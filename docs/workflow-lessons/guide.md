@@ -1,6 +1,6 @@
 # Development and CI workflow guide
 
-How to set up and run development and CI with AI coding agents on GitHub and GitHub Actions. The reasons are in [the report](https://github.com/fetch-laboratories/openttd-rust/blob/rust-migration/docs/workflow-lessons/report.md): read a rule's lesson there, cited like (4.9), before you drop or change it.
+How to set up and run development and CI with AI coding agents on GitHub and GitHub Actions. The reasons are in [the report](https://github.com/fetch-laboratories/openttd-rust/blob/rust-migration/docs/workflow-lessons/report.md): read a rule's lesson, cited like (4.9), before dropping or changing it.
 
 - The **owner** guides and pays for the project.
 - The **host** is the program that runs the agents. It must give an agent its own Git worktree (an isolated checkout) and wake it when its background job ends.
@@ -24,9 +24,9 @@ Set up in this order, then start a coordinator:
 Each step works beside what exists; replace a practice only where a step says so.
 
 1. **Measure.** Split PRs' ready-to-merged time into review, fix rounds, waits, CI runtime and CI failures, and count failed CI runs a local command would have caught. After steps 2 and 3, take the rest largest cost first.
-2. **Route.** Make `AGENTS.md` every-agent rules plus a routing table to the existing docs, without copying their rules. Add the missing briefs.
+2. **Route.** Put only every-agent rules in `AGENTS.md`, plus a routing table to the existing docs, without copying them. Add the missing briefs.
 3. **Local check and hooks.** Build the local check from the existing workflow's format, lint and test steps, and add the hooks. An existing hook manager serves as the installer.
-4. **Lint debt.** Baseline existing lint findings ([CI](#ci)). If code quality measures poorly, clean it up before adding agents, who copy what they find.
+4. **Lint debt.** Baseline existing lint findings ([CI](#ci)). If code quality measures poorly, clean it up before adding agents.
 5. **Tiers.** Sort the existing workflow's jobs into the tiers, leaving deploy and release jobs alone, and add the CI tool.
 6. **Merge queue.** It replaces "branch must be up to date", hand merges and auto-merge.
 7. **Review loop.** Add its two tools. It runs beside existing human review. Remove GitHub's required-approval rule if no separate account approves agent PRs.
@@ -52,7 +52,7 @@ Each step works beside what exists; replace a practice only where a step says so
 - One table sets each role's model and reasoning effort. Raise either only on a measured benefit.
 - The message that starts an agent is one fixed line naming the work item, the brief and the agent's name, model and effort. It restates no rules.
 - Start a fresh agent for each task and each review round, and give a waiting agent no new work. One that edits or checks out code gets its own worktree from the host.
-- **[team]** Cap implementers at what the machine can build, by measurement. An implementer counts from dispatch until its PR merges, waiting included. Other roles do not count.
+- **[team]** Cap implementers at what the machine can build, by measurement. An implementer counts from dispatch until its PR merges, waiting included. Other roles, and agents fixing the process, do not count.
 
 ## Planning
 
@@ -64,7 +64,7 @@ Each step works beside what exists; replace a practice only where a step says so
 
 ## Review
 
-1. In one step the implementer requests the heavy run, marks the PR ready and starts its reviewers, who do not wait for it.
+1. In one step the implementer requests the heavy run, marks the PR ready and starts its reviewers, without waiting for the run.
 2. Two reviewers read the whole PR in parallel, whatever its size. One compares behaviour with the specification or plan; one checks the written code standards. A PR with no product code gets the first only.
 3. The implementer fixes each finding, or answers it in one line of its status comment where a recorded rule or the reviewed plan allows what it reports.
 4. If a fix changed behaviour or test evidence, one fresh reviewer re-checks the fixing commits only. It raises new findings only in lines a fix changed, or for a defect users can reach.
@@ -94,7 +94,7 @@ Each step works beside what exists; replace a practice only where a step says so
 | Cadence **[later]** | After every Nth merge | Costly jobs that rarely catch anything; a failing run stops all merges |
 
 - With no heavy jobs, the cheap tier is the merge gate.
-- In the merge queue, the gate accepts only success on every required job: a missing, skipped, cancelled or stale run fails.
+- In the merge queue, a gate job accepts only success on every required job: a missing, skipped, cancelled or stale run fails.
 - Set a duration target for the merge gate and meet it with parallel jobs, never by dropping, sampling or caching test results.
 - After the heavy run, fixes go to the merge queue once the cheap tier passes. The CI tool refuses a second heavy run unless the request names the failed merge-gate run it diagnoses (tool).
 - When a check first fails in a late tier, add the cheapest job that sees the same kind of defect to an earlier tier. Prove an added or moved check by making it fail on a seeded defect.
@@ -106,7 +106,7 @@ Each step works beside what exists; replace a practice only where a step says so
 
 ## Merging
 
-- Use GitHub's merge queue (organisation-owned repositories only), with "branch must be up to date" off. Required checks must also run on `merge_group` events. Skip required heavy jobs on `pull_request` with a job-level `if:`: a skipped job counts as passed, so the PR can queue. Try the settings on a scratch repository first and record how to turn the queue off.
+- Use GitHub's merge queue (organisation-owned repositories only), with "branch must be up to date" off. Required checks must also run on `merge_group` events. Skip required heavy jobs on `pull_request` with a job-level `if:` (a skipped job counts as passed, so the PR can queue). Try the settings on a scratch repository first and record how to turn the queue off.
 - PRs enter the queue through the CI tool, never by hand merge, admin override or auto-merge. It refuses a draft, a PR without its review reports, a commit whose cheap tier has not passed, and a PR whose latest heavy run failed or is running (tool).
 - The pre-push hook refuses a push to main while the queue holds a PR (tool).
 - A confirmed regression on main stops merges. If only inert-file commits sit on top of the breaking merge and agents may force-push main, the coordinator, without asking, resets main to just before it, keeps the old tip on a recovery branch, reapplies those commits and reports afterwards.
@@ -118,7 +118,7 @@ Each step works beside what exists; replace a practice only where a step says so
 - Each agent stops only its own jobs, by ID, never by name pattern.
 - At each wake the coordinator lists its agents and has a cheap model resume any left idle past a set time on a finished job.
 - An implementer messages the coordinator only when its PR merges or leaves the queue, when a tool prints a line for the coordinator, or when it cannot continue. The coordinator sends no acknowledgements.
-- Put each limit that shows an implementer is stuck, such as review rounds, in the tool it runs at that step. Past the limit the tool refuses and prints one line for the coordinator (tool, 10.7).
+- Put each stuck-implementer limit, such as review rounds, in the tool run at that step. Past it, the tool refuses and prints one line for the coordinator (tool, 10.7).
 - Every agent-written issue, PR, comment and report carries `Agent: <name> | Model: <exact model> | Reasoning effort: <effort>`.
 - Each task keeps one status comment on its PR or issue, replaced, never appended to. On resume or shutdown, read state from GitHub, which outranks local notes and pending reports.
 - **[later]** A cleanup tool removes stale worktrees and build output, keeping open PRs' checkouts and unpushed work.
@@ -135,7 +135,7 @@ Each step works beside what exists; replace a practice only where a step says so
 All **[later]**.
 
 - Periodically, a separate agent audits the coordinator's work and has merged code checked independently for what review missed. It judges each rule change since the last audit by its cost against what it caught and corrects course in one commit.
-- A recurring process failure becomes a case issue stating its count and cost. A separate agent counts where it happened and where it did not, names the mechanism that separates them, proves the fix on past cases against a pass mark set beforehand, lands it, and records a number, with its failing value, for the next audit to read.
+- A recurring process failure becomes an issue stating its count and cost. A separate agent counts where it happened and where it did not, names the mechanism that separates them, proves the fix on past cases against a pass mark set beforehand, lands it, and records a number, with its failing value, for the next audit to read.
 - Before changing a rule, measure every instance in a window, not one example. Before adding one, work out the total it produces with existing rules, such as reviewers per PR, and decide that number on purpose.
 - Measure what each check, gate, review stage and rule catches against what it costs. Remove one that costs more.
 - Time implementers by activity and rank process problems by the minutes they take.
