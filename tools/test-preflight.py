@@ -1497,9 +1497,10 @@ class CompileCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
             stale, fresh = root / "build-rust/generated-abi", root / "fresh"
-            for folder, text in ((stale, "struct Town;\n"), (fresh, "")):
-                folder.mkdir(parents=True)
-                (folder / "abi.h").write_text(text)
+            # The change deleted abi.h: only the build's stale copy remains.
+            stale.mkdir(parents=True)
+            fresh.mkdir()
+            (stale / "abi.h").write_text("struct Town;\n")
             (root / "probe.cpp").write_text(
                 '#include "abi.h"\nTown *t;\nint main() {}\n'
             )
@@ -1517,12 +1518,13 @@ class CompileCheckTests(unittest.TestCase):
                         text=True,
                     )
                     self.assertEqual(result.returncode, code, result.stderr)
-                    self.assertEqual("Town" in result.stderr, bool(code))
+                    self.assertEqual("abi.h" in result.stderr, bool(code))
 
     def test_each_probe_family_builds_what_its_scenario_compiles(self) -> None:
-        # Review of #1116: each family's probes() is preflight's entry point;
-        # it must request exactly the compiles its scenario makes, recorded at
+        # Review of #1116: the compile check's child for each family must
+        # request exactly the compiles its scenario makes, recorded at
         # probe.compile, the one compiler boundary both use.
+        check = tool("compile-check")
         import probe
         from simulation import aircraft, clocks, registry
 
@@ -1564,7 +1566,10 @@ class CompileCheckTests(unittest.TestCase):
             for name in scenarios:
                 for entry in ("probes", "scenario"):
                     folder = Path(d) / name / entry
-                    folder.mkdir(parents=True)
+                    if entry == "probes":
+                        folder = Path(d) / "out/probes/linked" / name
+                    else:
+                        folder.mkdir(parents=True)
                     calls = recorded.setdefault((name, entry), [])
 
                     def compiled(
@@ -1604,10 +1609,20 @@ class CompileCheckTests(unittest.TestCase):
                             migration, "rust_archive", return_value=Path("/rust.a")
                         ),
                         patch.object(subprocess, "run", side_effect=ran),
+                        patch.object(check, "BUILD", build),
+                        patch.object(check, "OUT", Path(d) / "out"),
+                        patch.object(
+                            check.migration,
+                            "candidate_lock",
+                            return_value=nullcontext(),
+                        ),
+                        patch.object(sys, "addaudithook"),
+                        patch.dict(os.environ, {"PROBE_COMPILE_ONLY": ""}),
                     ):
+                        os.environ.pop("PROBE_COMPILE_ONLY")
                         events.clear()
                         if entry == "probes":
-                            families[name].probes(build, folder, {})
+                            self.assertEqual(check.child(None, None, probes=name), 0)
                             # Preflight runs nothing it builds.
                             self.assertNotIn("run", events)
                         else:
