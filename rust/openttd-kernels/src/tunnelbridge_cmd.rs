@@ -25,6 +25,7 @@ use crate::company_type::CompanyID;
 use crate::company_type::{INVALID_OWNER, OWNER_DEITY, OWNER_NONE, OWNER_TOWN, OWNER_WATER};
 use crate::direction_func::{axis_to_diag_dir_raw, diag_dir_to_axis_raw, reverse_diag_dir_raw};
 use crate::direction_type::{DIAGDIR_NE, DIAGDIR_NW, DIAGDIR_SE, DIAGDIR_SW, INVALID_DIAGDIR};
+use crate::economy_type::TUNNELBRIDGE_TRACKBIT_FACTOR;
 use crate::economy_type::{
     PR_BUILD_AQUEDUCT, PR_BUILD_BRIDGE, PR_BUILD_FOUNDATION, PR_BUILD_TUNNEL, PR_CLEAR_AQUEDUCT,
     PR_CLEAR_BRIDGE, PR_CLEAR_TUNNEL,
@@ -43,7 +44,7 @@ use crate::tile_type::{
     MP_CLEAR, MP_OBJECT, MP_RAILWAY, MP_ROAD, MP_STATION, MP_TUNNELBRIDGE, MP_WATER,
 };
 use crate::track_func::{axis_to_track, diag_dir_to_diag_track_raw};
-use crate::tunnelbridge::{TUNNELBRIDGE_TRACKBIT_FACTOR, get_tunnel_bridge_length};
+use crate::tunnelbridge::get_tunnel_bridge_length;
 use crate::witness as w;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -180,7 +181,7 @@ impl<'a> World<'a> {
         out.error(INVALID_STRING_ID);
     }
     fn length(&self, start: u32, end: u32) -> u32 {
-        get_tunnel_bridge_length(self.map, start, end)
+        get_tunnel_bridge_length(self.map, TileIndex(start), TileIndex(end))
     }
     fn slope_z(&self, tile: u32) -> (u8, i32) {
         let (slope, z) = crate::map_func::World::new(self.s).tile_slope_z(TileIndex(tile));
@@ -190,7 +191,7 @@ impl<'a> World<'a> {
         (self.town.environment.editor)()
     }
     fn bridge_height(&self, tile: u32) -> i32 {
-        crate::bridge_map::get_bridge_height(tile, self.s)
+        crate::map_func::World::new(self.s).get_bridge_height(TileIndex(tile))
     }
     fn clear_command(&self, out: Cost<'_>, tile: u32, flags: u16) {
         crate::landscape_cmd::clear_command_raw(self.cmd, out.0, tile, flags);
@@ -300,7 +301,7 @@ impl<'a> World<'a> {
         }
     }
     fn slope(&self, out: Cost<'_>, north: bool, axis: u8, slope: &mut u8, z: &mut i32) {
-        let foundation = get_bridge_foundation(*slope, axis);
+        let foundation = get_bridge_foundation(Slope(*slope), Axis(axis)).0;
         let applied = (self.s.apply_foundation)(Foundation(foundation), Slope(*slope));
         *z = z.wrapping_add(applied.z);
         *slope = applied.slope.0;
@@ -321,7 +322,7 @@ impl<'a> World<'a> {
     }
     fn clear_cost(&self, tile: u32, base: usize) -> i64 {
         let mut result = price_raw(base);
-        match crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) {
+        match crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile) {
             ROAD => {
                 let road = (self.s.road_type)(tile);
                 let tram = (self.s.tram_type)(tile).0;
@@ -488,7 +489,7 @@ impl<'a> World<'a> {
         if (self.s.is_bridge)(start)
             && (self.s.is_bridge)(end)
             && (self.a.other_bridge_end)(start) == end
-            && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(start)
+            && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(start)
                 == transport
         {
             w::hit(w::TB_REPLACE_BRIDGE);
@@ -1064,7 +1065,7 @@ impl<'a> World<'a> {
         if company == OWNER_WATER || self.editor() {
             return;
         }
-        match crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) {
+        match crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile) {
             ROAD => {
                 let road = (self.s.road_type)(tile);
                 let tram = (self.s.tram_type)(tile).0;
@@ -1162,7 +1163,9 @@ impl<'a> World<'a> {
         let base = self.clear_cost(tile, PR_CLEAR_TUNNEL);
         let length = self.length(tile, end).wrapping_add(2);
         if flags & DoCommandFlag::EXECUTE != 0 {
-            if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) == RAIL {
+            if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile)
+                == RAIL
+            {
                 let dir = (self.s.tunnel_bridge_direction)(tile);
                 let track = diag_dir_to_diag_track_raw(dir, |ok| {
                     crate::movement::native_assert(self.s, ok);
@@ -1260,8 +1263,9 @@ impl<'a> World<'a> {
         let base = self.clear_cost(tile, PR_CLEAR_BRIDGE);
         let length = self.length(tile, end).wrapping_add(2);
         if flags & DoCommandFlag::EXECUTE != 0 {
-            let rail =
-                crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) == RAIL;
+            let rail = crate::map_func::World::new(self.s)
+                .get_tunnel_bridge_transport_type_raw(tile)
+                == RAIL;
             let owner = (self.s.tile_owner)(tile);
             let height = self.bridge_height(tile);
             let train = if rail {
@@ -1291,7 +1295,7 @@ impl<'a> World<'a> {
                         );
                     };
                 }
-            } else if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile)
+            } else if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile)
                 == ROAD
             {
                 self.update_road_infrastructure(
@@ -1400,7 +1404,8 @@ impl<'a> World<'a> {
         } else {
             0
         };
-        let transport = crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile);
+        let transport =
+            crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile);
         if transport == ROAD {
             for rtt in [0, 1] {
                 /* Update all roadtypes, no matter if they are present */
@@ -1547,7 +1552,8 @@ impl<'a> World<'a> {
         if (self.s.build_on_slopes)()
             && (self.s.autoslope)()
             && (self.s.is_bridge)(tile)
-            && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) != WATER
+            && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile)
+                != WATER
         {
             let direction = (self.s.tunnel_bridge_direction)(tile);
             let axis = diag_dir_to_axis_raw(direction, |ok| {

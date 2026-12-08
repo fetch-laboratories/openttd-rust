@@ -742,7 +742,7 @@ impl<'a> Ctx<'a> {
     }
     /// `GetBridgeHeight`.
     fn bridge_height(&self, tile: TileIndex) -> i32 {
-        crate::bridge_map::get_bridge_height(tile.0, self.shared)
+        crate::map_func::World::new(self.shared).get_bridge_height(tile)
     }
     /// `IsStationBridgeAboveOk`: test if a bridge can be built above a station.
     fn is_station_bridge_above_ok(&self, context: StationBridgeCheck<'_>) {
@@ -5300,7 +5300,9 @@ impl Ctx<'_> {
         (self.s.make_oilrig)(
             tile.0,
             (self.links().graphs.station_id)(st),
-            crate::map_func::World::new(self.shared).get_water_class(tile),
+            crate::map_func::World::new(self.shared)
+                .get_water_class(tile)
+                .0,
         );
         (self.s.set_station_owner)(st, CompanyID::NONE.0);
         (self.s.set_airport_kind_rotation)(st, AT_OILRIG, Direction::DIR_N.0);
@@ -5865,7 +5867,7 @@ impl Ctx<'_> {
                 }
                 /* Road stops were already handled above. */
                 StationType::Buoy | StationType::Dock
-                    if world.get_water_class(tile) == crate::water_map::WaterClass::Canal.0 =>
+                    if world.get_water_class(tile) == crate::water_map::WaterClass::Canal =>
                 {
                     unsafe {
                         CompanyInfrastructure::add_water(old_infrastructure, u32::MAX);

@@ -631,9 +631,7 @@ impl<'a> Signals<'a> {
                     if map.owner(tile) != owner {
                         continue;
                     }
-                    if TransportType(map.get_tunnel_bridge_transport_type(tile))
-                        != TransportType::TRANSPORT_RAIL
-                    {
+                    if map.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_RAIL {
                         continue;
                     }
                     let dir = map.get_tunnel_bridge_direction(tile);
@@ -775,8 +773,7 @@ impl<'a> Signals<'a> {
             if kind == TileType::MP_TUNNELBRIDGE {
                 // 'optimization assert' - do not try to update signals when it is not needed
                 self.source_assert(|| {
-                    TransportType(map.get_tunnel_bridge_transport_type(tile))
-                        == TransportType::TRANSPORT_RAIL
+                    map.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL
                 });
                 self.source_assert(|| {
                     dir == DiagDirection::INVALID_DIAGDIR

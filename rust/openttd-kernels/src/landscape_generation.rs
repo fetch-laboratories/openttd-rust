@@ -49,7 +49,7 @@ use crate::tile_type::{
 };
 use crate::tile_type::{MP_CLEAR, MP_VOID};
 use crate::water::WaterServices;
-use crate::water_type::WATER_CLASS_SEA;
+use crate::water_map::WaterClass;
 use crate::witness as w;
 #[repr(C)]
 pub struct Frame {
@@ -864,7 +864,7 @@ impl World<'_> {
     }
     fn connected_sea(&self, frame: *mut Frame, tile: u32, limit: usize) -> bool {
         if !self.water(tile)
-            || self.view().get_water_class(tile) != WATER_CLASS_SEA.0
+            || self.view().get_water_class(TileIndex(tile)) != WaterClass::Sea
             || !self.flat(tile)
         {
             return false;
@@ -924,7 +924,8 @@ impl World<'_> {
             if flat.flat
                 && (flat.height < begin_height || (flat.height == begin_height && self.water(end)))
             {
-                if self.water(end) && self.view().get_water_class(end) == WATER_CLASS_SEA.0 {
+                if self.water(end) && self.view().get_water_class(TileIndex(end)) == WaterClass::Sea
+                {
                     const MAX_SEA_SIZE_THRESHOLD: usize = 1024;
                     let threshold = (2.0 * f64::from(self.size()).sqrt()) as usize;
                     let threshold = threshold.min(MAX_SEA_SIZE_THRESHOLD);

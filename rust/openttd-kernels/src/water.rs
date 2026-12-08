@@ -94,7 +94,7 @@ pub(crate) unsafe fn restore(
     r: &RestorationServices,
 ) {
     let map = crate::map_func::World::new(s);
-    let mut class = map.get_water_class(tile);
+    let mut class = map.get_water_class(TileIndex(tile)).0;
     /* Autoslope might turn an originally canal or river tile into land */
     let (slope, z) = map.tile_slope_z(TileIndex(tile));
     if slope != crate::slope_type::Slope::SLOPE_FLAT {
@@ -259,7 +259,7 @@ impl<'a> World<'a> {
             6 => {
                 if self
                     .types
-                    .asserted(self.s, |m| crate::water_map::is_coast(m, tile))
+                    .asserted(self.s, |m| crate::water_map::is_coast(m, TileIndex(tile)))
                 {
                     return if is_slope_with_one_corner_raised_raw(
                         (self.types.asserted(self.s, |m| {
@@ -278,15 +278,15 @@ impl<'a> World<'a> {
                     };
                 }
                 u8::from(
-                    self.types
-                        .asserted(self.s, |m| crate::water_map::get_water_class(m, tile))
-                        == 0,
+                    self.types.asserted(self.s, |m| {
+                        crate::water_map::get_water_class(m, TileIndex(tile))
+                    }) == crate::water_map::WaterClass::Sea,
                 )
             }
             5 | 8 | 10 => u8::from(
-                self.types
-                    .asserted(self.s, |m| crate::water_map::get_water_class(m, tile))
-                    == 0,
+                self.types.asserted(self.s, |m| {
+                    crate::water_map::get_water_class(m, TileIndex(tile))
+                }) == crate::water_map::WaterClass::Sea,
             ),
             1 => {
                 if self.types.asserted(self.s, |m| {
@@ -481,12 +481,13 @@ impl<'a> World<'a> {
             }
             return;
         }
-        if !(self.s.is_bridge)(tile) {
+        let world = crate::map_func::World::new(self.s);
+        if !world.is_bridge_tile(TileIndex(tile)) {
             self.vehicles_on_tile(tile, 0);
             return;
         }
-        let end = (self.s.other_tunnel_end)(tile);
-        let z = crate::bridge_map::get_bridge_pixel_height(tile, self.s);
+        let end = world.get_other_bridge_end(TileIndex(tile)).0;
+        let z = world.get_bridge_pixel_height(TileIndex(tile));
         crate::ground::hit(crate::ground::Witness::BridgeStart);
         self.vehicles_on_tile(tile, z);
         crate::ground::hit(crate::ground::Witness::BridgeEnd);
@@ -495,10 +496,10 @@ impl<'a> World<'a> {
     /// `IsCanal(t) || IsRiver(t)`, with the canal test first.
     fn canal_or_river(&self, t: u32) -> bool {
         self.types
-            .asserted(self.s, |m| crate::water_map::is_canal(m, t))
+            .asserted(self.s, |m| crate::water_map::is_canal(m, TileIndex(t)))
             || self
                 .types
-                .asserted(self.s, |m| crate::water_map::is_river(m, t))
+                .asserted(self.s, |m| crate::water_map::is_river(m, TileIndex(t)))
     }
     fn dirty_neighbours(&self, tile: u32) {
         for direction in 0..8 {
@@ -716,7 +717,7 @@ pub(crate) unsafe fn water_tile_loop(
         // SAFETY: Live immutable tables; no owner access spans ambient sound.
         crate::newgrf_generic::ambient_sound_effect(ambient, TileIndex(tile));
         if types.asserted(unsafe { &*s }, |m| {
-            crate::water_map::is_non_flooding_water_tile(m, tile)
+            crate::water_map::is_non_flooding_water_tile(m, TileIndex(tile))
         }) {
             return;
         }

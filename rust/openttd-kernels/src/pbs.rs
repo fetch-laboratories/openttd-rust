@@ -180,9 +180,7 @@ impl<'a> Pbs<'a> {
                 }
             }
             TileType::MP_TUNNELBRIDGE => {
-                if TransportType(w.get_tunnel_bridge_transport_type(t))
-                    == TransportType::TRANSPORT_RAIL
-                {
+                if w.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL {
                     return (self.0.wormhole_bits)(t.0);
                 }
             }
@@ -302,8 +300,7 @@ impl<'a> Pbs<'a> {
                 }
             }
             TileType::MP_TUNNELBRIDGE => {
-                if TransportType(w.get_tunnel_bridge_transport_type(tile))
-                    == TransportType::TRANSPORT_RAIL
+                if w.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL
                     && (self.0.wormhole_bits)(tile.0) == TrackBits::TRACK_BIT_NONE
                 {
                     (self.0.set_wormhole)(tile.0, true);
@@ -344,9 +341,7 @@ impl<'a> Pbs<'a> {
                 }
             }
             TileType::MP_TUNNELBRIDGE => {
-                if TransportType(w.get_tunnel_bridge_transport_type(tile))
-                    == TransportType::TRANSPORT_RAIL
-                {
+                if w.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL {
                     (self.0.set_wormhole)(tile.0, false);
                 }
             }

@@ -251,7 +251,7 @@ fn can_plant_trees_on_tile(w: &World, tile: TileIndex, allow_desert: bool) -> bo
     match w.kind(tile) {
         TileType::MP_WATER => {
             !w.is_bridge_above(tile)
-                && w.asserted(|m| crate::water_map::is_coast(m, tile.0))
+                && w.is_coast(tile)
                 && !crate::slope_func::is_slope_with_one_corner_raised(w.tile_slope(tile))
         }
         TileType::MP_CLEAR => {
@@ -959,7 +959,7 @@ fn cmd_plant_tree(
 
                 kind @ (TileType::MP_WATER | TileType::MP_CLEAR) => {
                     if kind == TileType::MP_WATER
-                        && (!w.asserted(|m| crate::water_map::is_coast(m, current_tile.0))
+                        && (!w.is_coast(current_tile)
                             || crate::slope_func::is_slope_with_one_corner_raised(
                                 w.tile_slope(current_tile),
                             ))

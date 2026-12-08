@@ -521,8 +521,8 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
     let param1_v8 = tile_type() << 24
         | (map.tile_z(tile) as u32) << 16
         | gb(r, 16, 8) << 8
-        | (if map.asserted(|m| crate::water_map::has_tile_water_class(m, tile.0)) {
-            u32::from(map.get_water_class(tile))
+        | (if map.has_tile_water_class(tile) {
+            u32::from(map.get_water_class(tile).0)
         } else {
             0
         }) << 3

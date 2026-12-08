@@ -68,4 +68,10 @@ impl World<'_> {
         });
         has_bit(Self::byte(self.types.m5(t)), 4)
     }
+
+    /// Raw adapter: `GetTunnelBridgeTransportType` over a tile index.
+    #[inline]
+    pub(crate) fn get_tunnel_bridge_transport_type_raw(&self, t: u32) -> u8 {
+        self.get_tunnel_bridge_transport_type(TileIndex(t)).0
+    }
 }

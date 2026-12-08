@@ -980,9 +980,7 @@ impl Ctx<'_> {
         (self.s.make_buoy)(
             tile.0,
             (self.links().graphs.station_id)(wp),
-            crate::services::WaterClass(
-                crate::map_func::World::new(self.shared).get_water_class(tile),
-            ),
+            crate::map_func::World::new(self.shared).get_water_class(tile),
         );
         self.check_for_docking_tile(tile);
         (self.shared.mark_dirty)(tile.0);

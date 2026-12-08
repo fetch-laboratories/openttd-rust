@@ -46,7 +46,7 @@ pub extern "C" fn openttd_rust_script_bridge_type(s: &Services, tile: u32) -> u3
     if !bridge_tile(s, tile) {
         return u32::MAX;
     }
-    world(s).get_bridge_type(tile)
+    world(s).get_bridge_type(TileIndex(tile))
 }
 
 /// `ScriptBridge::GetMaxSpeed`.

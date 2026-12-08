@@ -362,8 +362,7 @@ pub(crate) fn clean_up_road_bits(
 
                     TileType::MP_WATER => {
                         /* Check for real water tile */
-                        connective =
-                            !world.asserted(|m| crate::water_map::is_water(m, neighbour_tile.0));
+                        connective = !world.is_water(neighbour_tile);
                     }
 
                     /* The definitely not connective ones */
@@ -3093,7 +3092,7 @@ fn get_current_max_speed<'w, 'a: 'w>(
 
         /* Vehicle is on the middle part of a bridge. */
         if u.state() == RVSB_WORMHOLE && !u.v.vehstatus().test(VehState::Hidden) {
-            let bridge_type = world().get_bridge_type(u.v.tile().0);
+            let bridge_type = world().get_bridge_type(u.v.tile());
             let speed = service!(crate::movement::table(ss).tunnel_bridge().speed)(bridge_type);
             max_speed = max_speed.min(i32::from(speed) * 2);
         }

@@ -140,16 +140,17 @@ impl World<'_> {
         Cost(ret, self.c)
     }
     fn class(&self, t: u32) -> u8 {
-        crate::map_func::World::new(self.s).get_water_class(t)
+        crate::map_func::World::new(self.s)
+            .get_water_class(TileIndex(t))
+            .0
     }
     fn rail(&self) -> &crate::rail_cmd::RailCommandServices {
         // SAFETY: native getter supplies an immutable process-lifetime table.
         unsafe { &*self.a.rail }
     }
     fn bridge_height(&self, tile: u32) -> i32 {
-        // SAFETY: canonical immutable station services; no owner state is borrowed.
-        let stations = unsafe { &*(self.s.station_commands)() };
-        crate::bridge_map::get_bridge_height((stations.southern_bridge_end)(tile), self.s)
+        let w = crate::map_func::World::new(self.s);
+        w.get_bridge_height(w.get_southern_bridge_end(TileIndex(tile)))
     }
     fn check_docking(&self, tile: u32) {
         // SAFETY: the immutable station table is live; docking borrows no water owner.

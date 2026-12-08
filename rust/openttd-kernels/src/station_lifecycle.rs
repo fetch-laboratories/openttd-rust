@@ -154,7 +154,7 @@ fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess, s: &Services) -> bool {
 }
 /// `CMSAWater`: whether the tile is a water tile.
 fn cmsa_water(tile: TileIndex, m: &TileTypeAccess) -> bool {
-    m.read(tile) == TileType::MP_WATER && crate::water_map::is_water(m, tile.0).unwrap()
+    m.read(tile) == TileType::MP_WATER && crate::water_map::is_water(m, tile).unwrap()
 }
 /// `CMSATree`: whether the tile is a tree tile.
 fn cmsa_tree(tile: TileIndex, m: &TileTypeAccess) -> bool {

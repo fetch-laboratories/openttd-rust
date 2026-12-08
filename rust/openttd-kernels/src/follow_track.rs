@@ -370,8 +370,8 @@ impl CFollowTrackT {
                 }
                 self.tiles_skipped = crate::tunnelbridge::get_tunnel_bridge_length(
                     w.dimensions,
-                    self.new_tile.0,
-                    self.old_tile.0,
+                    self.new_tile,
+                    self.old_tile,
                 ) as i32;
                 return;
             }

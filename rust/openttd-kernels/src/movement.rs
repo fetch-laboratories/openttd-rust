@@ -252,14 +252,13 @@ impl Context<'_> {
                 if self.world.is_tunnel(tile) {
                     Foundation::FOUNDATION_NONE
                 } else {
-                    Foundation(crate::bridge::get_bridge_foundation(
-                        tileh.0,
+                    crate::bridge::get_bridge_foundation(
+                        tileh,
                         diag_dir_to_axis(
                             self.world.get_tunnel_bridge_direction(tile),
                             self.check(),
-                        )
-                        .0,
-                    ))
+                        ),
+                    )
                 }
             }
             TileType::MP_HOUSE => {
@@ -351,10 +350,10 @@ impl Context<'_> {
             } else {
                 // IsBridge(tile)
                 let dir = self.world.get_tunnel_bridge_direction(tile);
-                let f = Foundation(crate::bridge::get_bridge_foundation(
-                    tileh.0,
-                    diag_dir_to_axis(dir, self.check()).0,
-                ));
+                let f = crate::bridge::get_bridge_foundation(
+                    tileh,
+                    diag_dir_to_axis(dir, self.check()),
+                );
                 z = z.wrapping_add(
                     crate::landscape::apply_pixel_foundation_to_slope(self.shared(), f, &mut tileh)
                         .cast_signed(),
@@ -1097,7 +1096,7 @@ impl Context<'_> {
             return 0;
         }
 
-        let mut ts = match WaterTileType(self.world.get_water_tile_type(tile)) {
+        let mut ts = match self.world.get_water_tile_type(tile) {
             WaterTileType::Clear => {
                 if self.world.tile_flat(tile) {
                     TrackBits::TRACK_BIT_ALL
@@ -1111,10 +1110,7 @@ impl Context<'_> {
             }
             WaterTileType::Lock => {
                 w::hit(w::MOVE_LOCK);
-                diag_dir_to_diag_track_bits(
-                    DiagDirection(self.world.get_lock_direction(tile)),
-                    self.check(),
-                )
+                diag_dir_to_diag_track_bits(self.world.get_lock_direction(tile), self.check())
             }
             WaterTileType::Depot => {
                 w::hit(w::MOVE_SHIP_DEPOT);
@@ -1151,7 +1147,7 @@ impl Context<'_> {
         side: DiagDirection,
     ) -> TrackStatus {
         w::hit(w::MOVE_TRACK_WORMHOLE);
-        let transport_type = TransportType(self.world.get_tunnel_bridge_transport_type(tile));
+        let transport_type = self.world.get_tunnel_bridge_transport_type(tile);
         if transport_type != mode
             || (transport_type == TransportType::TRANSPORT_ROAD
                 && !self.has_tile_road_type(tile, RoadTramType(sub_mode != 0)))

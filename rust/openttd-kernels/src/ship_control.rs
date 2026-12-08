@@ -354,13 +354,12 @@ impl<'a> Tables<'a> {
 /// a tile.
 #[inline]
 pub(crate) fn get_effective_water_class(world: &World<'_>, tile: TileIndex) -> WaterClass {
-    if world.asserted(|m| crate::water_map::has_tile_water_class(m, tile.0)) {
+    if world.has_tile_water_class(tile) {
         return world.get_water_class(tile);
     }
     if world.kind(tile) == TileType::MP_TUNNELBRIDGE {
         world.assert_with(|| {
-            TransportType(world.get_tunnel_bridge_transport_type(tile))
-                == TransportType::TRANSPORT_WATER
+            world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_WATER
         });
         return WaterClass::Canal;
     }

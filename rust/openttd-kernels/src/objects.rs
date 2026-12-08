@@ -741,7 +741,7 @@ impl<'a> World<'a> {
                 }
             }
             for t in self.tiles(area) {
-                if (self.shared.is_water_tile)(t) {
+                if crate::map_func::World::new(self.shared).is_water_tile(TileIndex(t)) {
                     crate::water::clear_neighbour_non_flooding_states(
                         TileIndex(t),
                         self.map.size_x(),
@@ -750,13 +750,11 @@ impl<'a> World<'a> {
                         self.shared,
                     );
                 }
-                if (self.shared.has_water_ground)(t) {
+                if crate::map_func::World::new(self.shared).has_tile_water_ground(TileIndex(t)) {
                     (&*(self.shared.water_services)()).invalidate_region(t, self.shared);
                 }
-                let wc = if (self.shared.is_water_tile)(t) {
-                    crate::services::WaterClass(
-                        crate::map_func::World::new(self.shared).get_water_class(t),
-                    )
+                let wc = if crate::map_func::World::new(self.shared).is_water_tile(TileIndex(t)) {
+                    crate::map_func::World::new(self.shared).get_water_class(TileIndex(t))
                 } else {
                     INVALID_WATER_CLASS
                 };
@@ -783,7 +781,7 @@ impl<'a> World<'a> {
                     CompanyInfrastructure::add_water(infrastructure, 1);
                     ((*self.s.command).infrastructure_dirty)(owner);
                 }
-                let remove = (self.shared.clear_square_services.docking)(t);
+                let remove = crate::map_func::World::new(self.shared).is_docking_tile(TileIndex(t));
                 (self.s.make)(t, owner, object.id, wc, self.shared.random());
                 if remove {
                     crate::station_cmd::remove_docking_tile(
@@ -869,7 +867,7 @@ impl<'a> World<'a> {
             }
             if company != OWNER_WATER {
                 if flags & DoCommandFlag::NO_WATER != 0
-                    && ((*(*self.s.industry).tiles).on_water)(tile)
+                    && crate::map_func::World::new(self.shared).is_tile_on_water(TileIndex(tile))
                 {
                     out.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
                     return;
@@ -1031,12 +1029,13 @@ impl<'a> World<'a> {
                 let water = shape.flags & (BUILT_ON_WATER | NOT_ON_LAND) != 0;
                 let ground = shape.flags & NOT_ON_LAND == 0;
                 for t in self.tiles(area) {
-                    if (self.shared.has_water_ground)(t) {
+                    if crate::map_func::World::new(self.shared).has_tile_water_ground(TileIndex(t))
+                    {
                         if !water {
                             out.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
                             return;
                         }
-                        if !(self.shared.is_water_tile)(t) {
+                        if !crate::map_func::World::new(self.shared).is_water_tile(TileIndex(t)) {
                             crate::landscape_cmd::clear_command_raw(
                                 self.commands(),
                                 tmp.0,
@@ -1156,8 +1155,11 @@ impl<'a> World<'a> {
                 }
                 if flags & DoCommandFlag::EXECUTE != 0 {
                     for t in self.tiles(area) {
-                        if (self.shared.has_water_ground)(t) {
-                            if !(self.shared.is_water_tile)(t) {
+                        if crate::map_func::World::new(self.shared)
+                            .has_tile_water_ground(TileIndex(t))
+                        {
+                            if !crate::map_func::World::new(self.shared).is_water_tile(TileIndex(t))
+                            {
                                 crate::landscape_cmd::clear_command_raw(
                                     self.commands(),
                                     tmp.0,
@@ -1183,11 +1185,8 @@ impl<'a> World<'a> {
                 if crate::map_func::World::new(self.shared).is_bridge_above(TileIndex(t))
                     && (shape.flags & UNDER_BRIDGE == 0
                         || (self.shared.tile_max_z)(t) + i32::from(admission.height) >= {
-                            let station = &*(self.shared.station_commands)();
-                            crate::bridge_map::get_bridge_height(
-                                (station.southern_bridge_end)(t),
-                                self.shared,
-                            )
+                            let w = crate::map_func::World::new(self.shared);
+                            w.get_bridge_height(w.get_southern_bridge_end(TileIndex(t)))
                         })
                 {
                     out.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
@@ -1446,7 +1445,9 @@ impl World<'_> {
             let mut clear = false;
             if (kind == OWNED || kind >= NEW_OBJECT_OFFSET) && new != INVALID_OWNER {
                 (self.shared.set_tile_owner)(tile, new);
-                if crate::map_func::World::new(self.shared).get_water_class(tile) == 1 {
+                if crate::map_func::World::new(self.shared).get_water_class(TileIndex(tile))
+                    == WaterClass::Canal
+                {
                     let infrastructure = CompanyInfrastructure::get(self.shared, CompanyID(old));
                     CompanyInfrastructure::add_water(infrastructure, u32::MAX);
                     let infrastructure = CompanyInfrastructure::get(self.shared, CompanyID(new));
@@ -1552,7 +1553,7 @@ impl World<'_> {
                     );
                 }
             }
-            let water = ((*(*self.s.industry).tiles).on_water)(tile);
+            let water = crate::map_func::World::new(self.shared).is_tile_on_water(TileIndex(tile));
             if water {
                 self.water_loop(tile, call);
             }
@@ -1659,7 +1660,8 @@ impl World<'_> {
         let mut tile = x + y * self.map.size_x();
         unsafe {
             if (self.shared.tile_type)(tile) != MP_WATER
-                || crate::map_func::World::new(self.shared).get_water_class(tile) != 0
+                || crate::map_func::World::new(self.shared).get_water_class(TileIndex(tile))
+                    != WaterClass::Sea
             {
                 return false;
             }

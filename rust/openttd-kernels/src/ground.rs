@@ -427,10 +427,7 @@ fn neighbour_is_normal(c: &TileLoop<'_>, tile: TileIndex) -> bool {
         if c.get_tropic_zone(t) != TropicZone::TROPICZONE_DESERT {
             return true;
         }
-        if w.asserted(|m| crate::water_map::has_tile_water_class(m, t.0))
-            && WaterClass(w.asserted(|m| crate::water_map::get_water_class(m, t.0)))
-                == WaterClass::Sea
-        {
+        if w.has_tile_water_class(t) && w.get_water_class(t) == WaterClass::Sea {
             return true;
         }
     }

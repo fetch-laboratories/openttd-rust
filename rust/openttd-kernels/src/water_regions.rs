@@ -134,8 +134,7 @@ fn get_water_tracks(movement: &CachedTable<'_>, tile: TileIndex) -> TrackBits {
 fn is_aqueduct_tile(world: &World<'_>, tile: TileIndex) -> bool {
     world.kind(tile) == TileType::MP_TUNNELBRIDGE
         && world.is_bridge(tile)
-        && TransportType(world.get_tunnel_bridge_transport_type(tile))
-            == TransportType::TRANSPORT_WATER
+        && world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_WATER
 }
 
 /// `GetOtherBridgeEnd`, through the service the track follower uses.
