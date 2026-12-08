@@ -3550,7 +3550,6 @@ pub(crate) mod tests {
                     town_tile: crate::test_tables::unreachable1,
                     town_id,
                     founder_info: crate::test_tables::unreachable1,
-                    callback_id: crate::test_tables::unreachable1,
                     psa: crate::test_tables::unreachable1,
                     set_psa: crate::test_tables::unreachable2,
                     unhandled: crate::test_tables::unreachable4,

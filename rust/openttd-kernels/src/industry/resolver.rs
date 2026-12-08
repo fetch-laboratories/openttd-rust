@@ -19,7 +19,7 @@ use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, IndustryCallbackMask, IndustryCallbackMasks,
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
-use crate::newgrf_spritegroup::VarSpriteGroupScope;
+use crate::newgrf_spritegroup::{ResolverObject, VarSpriteGroupScope};
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_common::{DAYS_TILL_ORIGINAL_BASE_YEAR, ORIGINAL_BASE_YEAR};
@@ -75,7 +75,6 @@ pub struct ResolverServices {
     pub town_tile: unsafe extern "C" fn(*const crate::services::TownHandle) -> u32,
     pub town_id: unsafe extern "C" fn(*const crate::services::TownHandle) -> u16,
     pub founder_info: unsafe extern "C" fn(u8) -> FounderInfo,
-    pub callback_id: unsafe extern "C" fn(*const c_void) -> u16,
     /// `Industry::psa`.
     pub psa: unsafe extern "C" fn(
         *mut c_void,
@@ -95,9 +94,9 @@ impl ResolverServices {
         unsafe { &*self.shared }
     }
     /// `ro.grffile`, the file of a resolver the original dereferences.
-    fn resolver_grffile(&self, ro: *const c_void) -> GRFFileRef<'_> {
-        // SAFETY: A resolver's file is live while it resolves.
-        unsafe { GRFFileRef::of(self.shared(), (self.shared().resolver_grf_file)(ro).cast()) }
+    fn resolver_grffile(&self, ro: *const ResolverObject) -> GRFFileRef<'_> {
+        // SAFETY: The evaluating record; a resolver's file is live while it resolves.
+        unsafe { GRFFileRef::of(self.shared(), (*ro).grffile) }
     }
     pub(crate) fn lifecycle(&self) -> &LifecycleServices {
         unsafe { &*self.lifecycle }
@@ -147,10 +146,6 @@ impl ResolverServices {
     unsafe fn psa(&self, industry: *mut c_void) -> Option<PersistentStorageRef> {
         // SAFETY: the caller's contract.
         unsafe { PersistentStorageRef::of((self.psa)(industry)) }
-    }
-    /// `ResolverObject::callback` of the native resolver.
-    fn resolver_callback(&self, ro: *const c_void) -> CallbackID {
-        CallbackID(unsafe { (self.callback_id)(ro) })
     }
 }
 /// `Town::xy`.
@@ -417,7 +412,7 @@ fn unhandled_variable(
 )]
 pub(crate) fn industries_get_variable(
     c: &ResolverContext,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     variable: u8,
     parameter: u32,
     available: *mut bool,
@@ -425,7 +420,8 @@ pub(crate) fn industries_get_variable(
     s: &ResolverServices,
 ) -> u32 {
     witness::hit(witness::INDUSTRY_RESOLVER_VARIABLE);
-    let callback = s.resolver_callback(ro);
+    // SAFETY: The evaluating record.
+    let callback = unsafe { (*ro).callback };
     let i = c.owner;
     if callback == CallbackID::CBID_INDUSTRY_LOCATION {
         // Variables available during construction check.
@@ -773,7 +769,7 @@ pub(crate) fn industries_get_variable(
 )]
 pub(crate) fn industry_tile_get_variable(
     c: &ResolverContext,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     variable: u8,
     parameter: u32,
     available: *mut bool,
@@ -924,7 +920,7 @@ pub unsafe extern "C" fn openttd_rust_storage_industry(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_variable(
     c: *const ResolverContext,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     var: u8,
     parameter: u32,
     available: *mut bool,
@@ -940,7 +936,7 @@ pub unsafe extern "C" fn openttd_rust_industry_variable(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_tile_variable(
     c: *const ResolverContext,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     var: u8,
     parameter: u32,
     available: *mut bool,
@@ -1283,7 +1279,6 @@ crate::abi::layouts! {
         town_tile,
         town_id,
         founder_info,
-        callback_id,
         psa,
         set_psa,
         unhandled,
@@ -1385,7 +1380,6 @@ mod tests {
             town_tile: unreachable1,
             town_id: unreachable1,
             founder_info: unreachable1,
-            callback_id: unreachable1,
             psa,
             set_psa,
             unhandled: unreachable4,

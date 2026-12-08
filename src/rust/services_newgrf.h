@@ -139,7 +139,6 @@ inline TownScopeResolver *RustResolverTownScope(Resolver *resolver, const Town *
 template <typename Resolver>
 inline ScopeResolver *RustResolverBaseScopeFor(Resolver *resolver, uint8_t scope, uint8_t relative) noexcept { return RustResolverBaseScope(resolver, scope, relative); }
 
-inline uint16_t RustResolverCallback(const ResolverObject *resolver) noexcept { return resolver->callback; }
 template <typename Spec> inline uint16_t RustSpecOverride(const Spec *spec) noexcept { return spec->grf_prop.override_id; }
 template <typename Spec> inline uint16_t RustSpecSubstitute(const Spec *spec) noexcept { return spec->grf_prop.subst_id; }
 template <typename Spec> inline uint32_t RustSpecGRFID(const Spec *spec) noexcept { return spec->grf_prop.grfid; }

@@ -127,7 +127,7 @@ static uint32_t IndustryMappingCount(uint8_t local, bool &available)
 	const auto saved = openttd_rust_storage_temp_get(0x100);
 	openttd_rust_storage_temp_store(0x100, 0x475475);
 	/* Var 67 counts the current industry but excludes it from the closest-distance search. */
-	const auto result = openttd_rust_industry_variable(&context, &resolver, 0x67, local, &available, builder.get(), &GetIndustryResolverServices());
+	const auto result = openttd_rust_industry_variable(&context, resolver.CommonState(), 0x67, local, &available, builder.get(), &GetIndustryResolverServices());
 	openttd_rust_storage_temp_store(0x100, saved);
 	return result;
 }

@@ -672,7 +672,7 @@ impl ScopeResolver {
                 ),
                 ScopeClass::INDUSTRIES => crate::industry::resolver::industries_get_variable(
                     &*self.data.industry,
-                    native,
+                    ro,
                     variable,
                     parameter,
                     available,
@@ -681,7 +681,7 @@ impl ScopeResolver {
                 ),
                 ScopeClass::INDUSTRY_TILE => crate::industry::resolver::industry_tile_get_variable(
                     &*self.data.industry,
-                    native,
+                    ro,
                     variable,
                     parameter,
                     available,
