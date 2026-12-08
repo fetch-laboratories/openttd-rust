@@ -176,8 +176,8 @@
   "operation": "newgrf_station::openttd_rust_station_animation_callback",
   "source_contract": "`GetAnimStationCallback` (src/newgrf_station.cpp)",
   "reason": "#1062 part 2a: `#[unsafe(no_mangle)]` C ABI export the C++ caller links against; its body, if any raw access, is the internal function's.",
-  "retiring_owner": "#669",
-  "retirement_condition": "Retires with the export's last C++ caller: the station drawing and GUI callers, the debug window and the native fixtures that build the C++ StationResolverObject (#669's NewGRF line, or phase 5's owner of those callers)."
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires with GetStationAnimationBinding (src/newgrf_station.cpp), the export's only consumer, when the animated_tile.rs pass builds the station animation binding in Rust and calls get_anim_station_callback directly."
  },
  {
   "kind": "suppression",
@@ -588,6 +588,30 @@
   "retirement_condition": "Retires if #734's closure sweep merges the arms with their comments kept."
  },
  {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_station.rs | fn airport_blocks | allow unsafe_code",
+  "operation": "newgrf_station::airport_blocks",
+  "source_contract": "`Station::GetNewGRFVariable`'s 0xF6 and 0xF7 cases (src/newgrf_station.cpp:424)",
+  "reason": "#1062 part 2a review: Reads the live station's airport blocks field through the aircraft table, one field-sized load.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires when the station spec, the BaseStation records and the sprite-group pool are Rust-owned (#669's NewGRF line and the station pool's storage port) and the scope reads them in place."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_station.rs | fn stop_status | allow unsafe_code",
+  "operation": "newgrf_station::stop_status",
+  "source_contract": "`Station::GetNewGRFVariable`'s 0xF2 and 0xF3 cases (src/newgrf_station.cpp:422)",
+  "reason": "#1062 part 2a review: Reads the live station's truck or bus stop list head and the stop's status byte through the road-stop table.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires when the station spec, the BaseStation records and the sprite-group pool are Rust-owned (#669's NewGRF line and the station pool's storage port) and the scope reads them in place."
+ },
+ {
   "kind": "growth",
   "counter": "exports",
   "added": {
@@ -597,8 +621,8 @@
   },
   "reason": "#1062 part 2a decisions 3, 7 and 11: one body each for the C++ StationScopeResolver and StationResolverObject constructors and for the animation binding's GetAnimStationCallback; openttd_rust_station_resolver_init goes, so exports rise by two net, and the C++ leaves that built resolvers for Rust (RustEvaluateStationCallback, resolve_random, GetAnimStationCallback) go.",
   "existing_alternatives": "Keeping the C++ constructor bodies would leave the root-group choice twice; the industry resolvers use the same constructor exports (openttd_rust_industries_scope_new) and binding (openttd_rust_industry_tile_animation_callback).",
-  "retiring_owner": "#3 phase 5 owners of the station drawing, GUI and debug window, or #669's NewGRF line",
-  "retirement_condition": "Retire with the C++ StationResolverObject class and its last C++ builders: GetCustomStationRelocation, GetCustomStationFoundationRelocation, the debug row and the native fixtures."
+  "retiring_owner": "#3 phase 5 owners of the station drawing, GUI and debug window, or #669's NewGRF line; #734's animated_tile.rs pass for the animation callback",
+  "retirement_condition": "Each export retires with its consumer: openttd_rust_station_scope_new and openttd_rust_station_resolver_object with the C++ StationScopeResolver and StationResolverObject and their last C++ builders (GetCustomStationRelocation, GetCustomStationFoundationRelocation, the debug row, the native fixtures); openttd_rust_station_animation_callback with GetStationAnimationBinding (src/newgrf_station.cpp), when the animated_tile.rs pass builds the station animation binding in Rust and calls get_anim_station_callback directly."
  },
  {
   "kind": "growth",
