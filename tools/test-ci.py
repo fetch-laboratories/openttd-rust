@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any, ClassVar, TypedDict, cast
 from unittest import mock
 from unittest.mock import patch
 from urllib.parse import unquote
@@ -5929,198 +5929,6 @@ class EnqueueTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     self.enqueue(**{**usual, **options})
 
-    def test_cadence_reads_each_unsuperseded_cadence_and_hands_the_newest_on(
-        self,
-    ) -> None:
-        """`cadence` reads the direct dispatches on rust-migration back to the
-        newest that passed, each at its latest attempt. Macos jobs no hosted runner
-        took, with only the checks that found their annotation and completion
-        failing beside them, are `unbuilt`; past CATCHUP_DAYS, `stale`; any other
-        failure is `red`, exit 1. `--output` hands the catch-up the newest
-        cadence's run and attempt when it is unbuilt (#1134)."""
-        capacity = "The job was not acquired by Runner of type hosted even after multiple attempts"
-        image: ci.Annotation = {
-            "message": "Node.js 20 is deprecated.",
-            "path": ".github",
-            "annotation_level": "warning",
-        }
-        warning: ci.Annotation = {
-            "message": "unused variable",
-            "path": "src/a.cpp",
-            "annotation_level": "warning",
-        }
-
-        def job(
-            job_id: int, name: str, conclusion: str, ran: bool = True
-        ) -> ci_log.Job:
-            return {
-                "id": job_id,
-                "run_id": 9,
-                "name": name,
-                "status": "completed",
-                "conclusion": conclusion,
-                "html_url": f"https://github.com/example/fork/actions/runs/9/job/{job_id}",
-                "runner_id": 7 if ran else 0,
-                "steps": [{"name": "Build", "number": 1, "conclusion": conclusion}]
-                if ran
-                else [],
-            }
-
-        debug = job(1, "Mac OS (arm64 - Debug) / CI", "cancelled", ran=False)
-        release = job(2, "Mac OS (arm64 - Release) / CI", "success")
-        windows_check = job(3, "Check windows annotations", "failure")
-        macos_check = job(4, "Check macos annotations", "failure")
-        complete = job(5, "complete", "skipped")
-        windows = job(6, "Windows (x64) / CI", "failure")
-        unbuilt = [debug, release, windows_check, macos_check, complete]
-        found = {"message": "1 annotation(s) found"}
-        notes: dict[int, list[list[object]]] = {
-            1: [[{"message": capacity}]],
-            # A second page, which a first-page read would miss.
-            2: [[image] * 30, [image]],
-            3: [[found]],
-            4: [[found]],
-        }
-        now = datetime(2026, 12, 9, tzinfo=timezone.utc)
-
-        def run(run_id: int, attempt: int, **fields: object) -> dict[str, object]:
-            return {
-                "id": run_id,
-                "status": "completed",
-                "conclusion": "failure",
-                "html_url": f"https://github.com/example/fork/actions/runs/{run_id}",
-                "run_attempt": attempt,
-                "created_at": "2026-12-08T19:24:17Z",
-                **fields,
-            }
-
-        def read(
-            runs: list[dict[str, object]],
-            jobs: Mapping[str, list[ci_log.Job]],
-            noted: Mapping[int, list[list[object]]] = notes,
-            *flags: str,
-        ) -> tuple[int, str, str, list[str]]:
-            """Run `cadence` with `flags`; `jobs` is keyed `RUN/ATTEMPT`."""
-            paths: list[str] = []
-
-            def gh(*args: str) -> str:
-                path = args[-1]
-                paths.append(path)
-                if "/runs?event=" in path:
-                    return json.dumps({"workflow_runs": runs})
-                if match := re.search(r"runs/(\d+)/attempts/(\d+)/jobs", path):
-                    return json.dumps([{"jobs": jobs[f"{match[1]}/{match[2]}"]}])
-                if match := re.search(r"check-runs/(\d+)/annotations", path):
-                    return json.dumps(noted.get(int(match[1]), [[]]))
-                raise AssertionError(path)
-
-            with tempfile.TemporaryDirectory() as folder:
-                output = Path(folder) / "output"
-                argv = ["ci.py", "cadence", "--repo", "example/fork", *flags]
-                argv += ["--output", str(output)]
-                out = io.StringIO()
-                with (
-                    patch.object(sys, "argv", argv),
-                    patch.object(ci, "gh", gh),
-                    patch.object(
-                        ci,
-                        "datetime",
-                        mock.Mock(
-                            now=lambda _: now, fromisoformat=datetime.fromisoformat
-                        ),
-                    ),
-                    contextlib.redirect_stdout(out),
-                ):
-                    try:
-                        code = ci.main()
-                    except SystemExit as exit:
-                        code = int(exit.code or 0)
-                return code, out.getvalue(), output.read_text(), paths
-
-        # Attempt 2 failed for real; attempt 3, the latest, only lacked a runner.
-        attempts = {"9/2": [debug, release, windows, *unbuilt[2:]], "9/3": unbuilt}
-        code, out, handed, paths = read([run(9, 3)], attempts)
-        self.assertEqual(code, 0)
-        self.assertTrue(
-            out.startswith(
-                "unbuilt: https://github.com/example/fork/actions/runs/9/attempts/3"
-            )
-        )
-        self.assertEqual(handed, "run=9\nattempt=3\n")
-        self.assertIn(
-            "actions/workflows/ci-build.yml/runs?event=workflow_dispatch&branch=rust-migration",
-            paths[0],
-        )
-        self.assertTrue(all("attempts/2" not in path for path in paths))
-        self.assertTrue(any("annotations?per_page=100" in path for path in paths))
-
-        nothing = "run=\nattempt=\n"
-        failed_release: ci_log.Job = {**release, "conclusion": "failure"}
-        cases: list[tuple[str, list[ci_log.Job], Mapping[int, list[list[object]]]]] = [
-            (
-                "macOS failed",
-                [debug, failed_release, *unbuilt[2:]],
-                notes,
-            ),
-            ("Windows failed", [*unbuilt, windows], notes),
-            (
-                "the Release job warned on page two",
-                unbuilt,
-                {**notes, 2: [[image] * 30, [warning]]},
-            ),
-            (
-                "a check could not read",
-                unbuilt,
-                {
-                    **notes,
-                    3: [[{"message": "could not read check-suites/1: HTTP 502"}]],
-                },
-            ),
-            (
-                "cancelled by hand",
-                unbuilt,
-                {**notes, 1: [[{"message": "The run was canceled by @someone."}]]},
-            ),
-        ]
-        for label, jobs, noted in cases:
-            with self.subTest(label):
-                code, out, handed, _ = read([run(9, 1)], {"9/1": jobs}, noted)
-                self.assertEqual((code, out.split(":")[0], handed), (1, "red", nothing))
-                code, out, handed, _ = read([run(9, 1)], {"9/1": jobs}, noted, "--json")
-                self.assertEqual((code, json.loads(out)[0]["state"]), (0, "red"))
-
-        # Too old to rerun: the platform reference has expired.
-        old = run(9, 1, created_at="2026-12-02T19:24:17Z")
-        code, out, handed, _ = read([old], {"9/1": unbuilt})
-        self.assertEqual((code, out.split(":")[0], handed), (0, "stale", nothing))
-
-        # A catch-up rerun still running when the next cadence starts, then red:
-        # it is read until a later cadence passes.
-        passed = run(7, 1, conclusion="success")
-        later = [
-            run(11, 1, status="in_progress", conclusion=None),
-            run(10, 2),
-            passed,
-            run(6, 1),
-        ]
-        code, out, handed, paths = read(later, {"10/2": [*unbuilt, windows]})
-        self.assertEqual(code, 1)
-        self.assertEqual(
-            [line.split(":")[0] for line in out.splitlines()],
-            ["running", "red", "passed"],
-        )
-        self.assertEqual(handed, nothing)
-        self.assertTrue(all("runs/6/" not in path for path in paths))
-        # Only the newest cadence is rerun: a newer one makes an older rerun pointless.
-        code, out, handed, _ = read(
-            [run(12, 1), run(10, 1)], {"12/1": [*unbuilt, windows], "10/1": unbuilt}
-        )
-        self.assertEqual((code, handed), (1, nothing))
-        code, out, handed, _ = read([], {})
-        self.assertEqual(
-            (code, out, handed), (0, "No platform cadence run found\n", nothing)
-        )
-
     def test_catchup_reruns_only_the_attempt_it_judged(self) -> None:
         """The write job reruns the run's failed jobs only while the run's latest
         attempt is the one the read job judged unbuilt, and has finished."""
@@ -7065,6 +6873,202 @@ def comment(number: int, body: str, at: str) -> review_report.Comment:
 def review(sha: str, agent: str, closing: str) -> str:
     attribution = f"Agent: {agent} | Model: m-1 | Reasoning effort: high"
     return f"Reviewed commit: {sha}\n{attribution}\n{closing}"
+
+
+CAPACITY = (
+    "The job was not acquired by Runner of type hosted even after multiple attempts"
+)
+IMAGE_NOTE: ci.Annotation = {
+    "message": "Node.js 20 is deprecated.",
+    "path": ".github",
+    "annotation_level": "warning",
+}
+NO_RERUN = "run=\nattempt=\n"
+
+
+def cadence_job(
+    job_id: int, name: str, conclusion: str, ran: bool = True
+) -> ci_log.Job:
+    return {
+        "id": job_id,
+        "run_id": 9,
+        "name": name,
+        "status": "completed",
+        "conclusion": conclusion,
+        "html_url": f"https://github.com/example/fork/actions/runs/9/job/{job_id}",
+        "runner_id": 7 if ran else 0,
+        "steps": [{"name": "Build", "number": 1, "conclusion": conclusion}]
+        if ran
+        else [],
+    }
+
+
+def cadence_run(run_id: int, attempt: int, **fields: object) -> dict[str, object]:
+    return {
+        "id": run_id,
+        "status": "completed",
+        "conclusion": "failure",
+        "html_url": f"https://github.com/example/fork/actions/runs/{run_id}",
+        "run_attempt": attempt,
+        "created_at": "2026-12-08T19:24:17Z",
+        **fields,
+    }
+
+
+@dataclass
+class CadenceRead:
+    """What one `ci.py cadence` run printed, exited with, handed the catch-up
+    and read."""
+
+    code: int
+    out: str
+    handed: str
+    paths: list[str]
+
+
+class CadenceTests(unittest.TestCase):
+    """`cadence` reads the direct dispatches on rust-migration back to the newest
+    that passed, each at its latest attempt. macOS jobs no hosted runner took,
+    with only the checks that found their annotation and completion failing
+    beside them, are `unbuilt`; past CATCHUP_DAYS, `stale`; any other failure is
+    `red`, exit 1. `--output` hands the catch-up the newest cadence's run and
+    attempt when it is unbuilt (#1134)."""
+
+    DEBUG = cadence_job(1, "Mac OS (arm64 - Debug) / CI", "cancelled", ran=False)
+    RELEASE = cadence_job(2, "Mac OS (arm64 - Release) / CI", "success")
+    WINDOWS = cadence_job(6, "Windows (x64) / CI", "failure")
+    UNBUILT = [
+        DEBUG,
+        RELEASE,
+        cadence_job(3, "Check windows annotations", "failure"),
+        cadence_job(4, "Check macos annotations", "failure"),
+        cadence_job(5, "complete", "skipped"),
+    ]
+    FOUND: ClassVar[list[list[object]]] = [[{"message": "1 annotation(s) found"}]]
+    NOTES: ClassVar[dict[int, list[list[object]]]] = {
+        1: [[{"message": CAPACITY}]],
+        # A second page, which a first-page read would miss.
+        2: [[IMAGE_NOTE] * 30, [IMAGE_NOTE]],
+        3: FOUND,
+        4: FOUND,
+    }
+
+    def read(
+        self,
+        runs: list[dict[str, object]],
+        jobs: Mapping[str, list[ci_log.Job]],
+        noted: Mapping[int, list[list[object]]] | None = None,
+        *flags: str,
+    ) -> CadenceRead:
+        """Run `cadence` with `flags`; `jobs` is keyed `RUN/ATTEMPT`."""
+        notes = self.NOTES if noted is None else noted
+        paths: list[str] = []
+
+        def gh(*args: str) -> str:
+            path = args[-1]
+            paths.append(path)
+            if "/runs?event=" in path:
+                return json.dumps({"workflow_runs": runs})
+            if match := re.search(r"runs/(\d+)/attempts/(\d+)/jobs", path):
+                return json.dumps([{"jobs": jobs[f"{match[1]}/{match[2]}"]}])
+            if match := re.search(r"check-runs/(\d+)/annotations", path):
+                return json.dumps(notes.get(int(match[1]), [[]]))
+            raise AssertionError(path)
+
+        now = datetime(2026, 12, 9, tzinfo=timezone.utc)
+        clock = mock.Mock(now=lambda _: now, fromisoformat=datetime.fromisoformat)
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "output"
+            argv = ["ci.py", "cadence", "--repo", "example/fork", *flags]
+            out = io.StringIO()
+            with (
+                patch.object(sys, "argv", [*argv, "--output", str(output)]),
+                patch.object(ci, "gh", gh),
+                patch.object(ci, "datetime", clock),
+                contextlib.redirect_stdout(out),
+            ):
+                try:
+                    code = ci.main()
+                except SystemExit as exit:
+                    code = int(exit.code or 0)
+            return CadenceRead(code, out.getvalue(), output.read_text(), paths)
+
+    def test_the_latest_attempt_of_an_unbuilt_cadence_is_handed_on(self) -> None:
+        # Attempt 2 failed for real; attempt 3, the latest, only lacked a runner.
+        attempts = {"9/2": [*self.UNBUILT, self.WINDOWS], "9/3": self.UNBUILT}
+        read = self.read([cadence_run(9, 3)], attempts)
+        self.assertEqual(read.code, 0)
+        self.assertTrue(
+            read.out.startswith(
+                "unbuilt: https://github.com/example/fork/actions/runs/9/attempts/3"
+            )
+        )
+        self.assertEqual(read.handed, "run=9\nattempt=3\n")
+        self.assertIn(
+            "actions/workflows/ci-build.yml/runs?event=workflow_dispatch&branch=rust-migration",
+            read.paths[0],
+        )
+        self.assertTrue(all("attempts/2" not in path for path in read.paths))
+        self.assertTrue(any("annotations?per_page=100" in path for path in read.paths))
+
+    def test_any_other_failure_is_red(self) -> None:
+        warning = {"message": "unused variable", "path": "src/a.cpp"}
+        unread = {"message": "could not read check-suites/1: HTTP 502"}
+        by_hand = {"message": "The run was canceled by @someone."}
+        failed: ci_log.Job = {**self.RELEASE, "conclusion": "failure"}
+        cases: list[tuple[str, list[ci_log.Job], Mapping[int, list[list[object]]]]] = [
+            ("macOS failed", [self.DEBUG, failed, *self.UNBUILT[2:]], self.NOTES),
+            ("Windows failed", [*self.UNBUILT, self.WINDOWS], self.NOTES),
+            (
+                "the Release job warned on page two",
+                self.UNBUILT,
+                {**self.NOTES, 2: [[IMAGE_NOTE] * 30, [warning]]},
+            ),
+            ("a check could not read", self.UNBUILT, {**self.NOTES, 3: [[unread]]}),
+            ("cancelled by hand", self.UNBUILT, {**self.NOTES, 1: [[by_hand]]}),
+        ]
+        for label, jobs, noted in cases:
+            with self.subTest(label):
+                read = self.read([cadence_run(9, 1)], {"9/1": jobs}, noted)
+                self.assertEqual(
+                    (read.code, read.out.split(":")[0], read.handed),
+                    (1, "red", NO_RERUN),
+                )
+                read = self.read([cadence_run(9, 1)], {"9/1": jobs}, noted, "--json")
+                self.assertEqual(
+                    (read.code, json.loads(read.out)[0]["state"]), (0, "red")
+                )
+
+    def test_a_cadence_past_the_platform_reference_is_stale(self) -> None:
+        old = cadence_run(9, 1, created_at="2026-12-02T19:24:17Z")
+        read = self.read([old], {"9/1": self.UNBUILT})
+        self.assertEqual(
+            (read.code, read.out.split(":")[0], read.handed), (0, "stale", NO_RERUN)
+        )
+
+    def test_a_red_catchup_is_read_until_a_later_cadence_passes(self) -> None:
+        # A catch-up rerun still running when the next cadence starts, then red.
+        later = [
+            cadence_run(11, 1, status="in_progress", conclusion=None),
+            cadence_run(10, 2),
+            cadence_run(7, 1, conclusion="success"),
+            cadence_run(6, 1),
+        ]
+        read = self.read(later, {"10/2": [*self.UNBUILT, self.WINDOWS]})
+        self.assertEqual(read.code, 1)
+        states = [line.split(":")[0] for line in read.out.splitlines()]
+        self.assertEqual(states, ["running", "red", "passed"])
+        self.assertEqual(read.handed, NO_RERUN)
+        self.assertTrue(all("runs/6/" not in path for path in read.paths))
+        # Only the newest cadence is rerun: a newer one makes an older rerun pointless.
+        jobs = {"12/1": [*self.UNBUILT, self.WINDOWS], "10/1": self.UNBUILT}
+        read = self.read([cadence_run(12, 1), cadence_run(10, 1)], jobs)
+        self.assertEqual((read.code, read.handed), (1, NO_RERUN))
+        read = self.read([], {})
+        self.assertEqual(
+            (read.code, read.out, read.handed),
+            (0, "No platform cadence run found\n", NO_RERUN),
+        )
 
 
 class ReviewReportTests(unittest.TestCase):
