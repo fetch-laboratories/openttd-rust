@@ -102,7 +102,6 @@ pub struct GenerationServices {
     pub increase_progress: extern "C" fn(*mut Frame, Progress) -> bool,
     pub begin_loop: extern "C" fn(*mut Frame) -> *const Loop,
     pub end_loop: extern "C" fn(*mut Frame),
-    pub tgp_settings: extern "C" fn() -> crate::tgp::Input,
     pub terrain_template: extern "C" fn(u32) -> Template,
     pub flat_height: extern "C" fn(u32) -> FlatHeight,
     pub river: extern "C" fn(u32) -> bool,
@@ -1086,7 +1085,7 @@ impl World<'_> {
             if !(self.a.set_progress)(frame, GWP_LANDSCAPE, steps + GLS_TERRAGENESIS) {
                 return false;
             }
-            if !crate::tgp::run(self, frame, (self.a.tgp_settings)()) {
+            if !crate::tgp::generate_terrain_perlin(self, frame) {
                 return false;
             }
         } else {
@@ -1560,6 +1559,6 @@ crate::abi::layouts! {
     "OpenTTDGenerationLoop" ["landscape"] => crate::landscape_generation::Loop {settings,services,};
     "OpenTTDLandscapeGenerationSettings" ["landscape"] => crate::landscape_generation::Settings {max_search_nodes,climate,generator,rivers,min_river_length,route_random,terrain,sea,snow_coverage,desert_coverage,tree_placer,height_limit,rotation,heightmap_height,freeform,};
     "OpenTTDLandscapeGenerationServices" ["landscape"] => crate::landscape_generation::GenerationServices {
-        shared, clear, water, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, tgp_settings, terrain_template, flat_height, river, set_snow_line, river_debug, sea_construct, sea_destroy, sea_insert, sea_contains, sea_size, sea_first, sea_next, set_freeform, clear_bridge_middle,
+        shared, clear, water, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, terrain_template, flat_height, river, set_snow_line, river_debug, sea_construct, sea_destroy, sea_insert, sea_contains, sea_size, sea_first, sea_next, set_freeform, clear_bridge_middle,
     };
 }

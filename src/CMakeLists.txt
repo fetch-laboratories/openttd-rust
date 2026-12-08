@@ -541,7 +541,6 @@ add_files(
     textfile_gui.cpp
     textfile_gui.h
     textfile_type.h
-    tgp.cpp
     tgp.h
     thread.h
     tile_cmd.h

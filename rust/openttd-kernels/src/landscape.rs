@@ -315,6 +315,67 @@ mod water_edges_tests {
 }
 
 #[cfg(test)]
+mod slope_z_in_corner_tests {
+    use crate::slope_type::{Corner, Slope};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static FAILED_CHECKS: AtomicU32 = AtomicU32::new(0);
+    extern "C" fn count_failed_check(condition: bool) {
+        if !condition {
+            FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// `GetSlopeZInCorner` is `(tileh & SlopeWithOneCornerRaised(corner)) != 0` plus
+    /// `tileh == SteepSlope(corner)`: here the corner's bit and its steep slope, written
+    /// out per corner from `slope_type.h`, for every slope without a halftile bit.
+    #[test]
+    fn every_continuous_slope_and_corner_matches_the_original() {
+        // CORNER_W, CORNER_S, CORNER_E and CORNER_N.
+        const CORNER_BIT: [u8; 4] = [0x01, 0x02, 0x04, 0x08];
+        // SLOPE_STEEP_W, SLOPE_STEEP_S, SLOPE_STEEP_E and SLOPE_STEEP_N.
+        const STEEP: [u8; 4] = [0x1b, 0x17, 0x1e, 0x1d];
+        for tileh in 0..0x20_u8 {
+            for corner in 0..4 {
+                let expected =
+                    i32::from(tileh & CORNER_BIT[corner] != 0) + i32::from(tileh == STEEP[corner]);
+                assert_eq!(
+                    super::get_slope_z_in_corner(Slope(tileh), Corner(corner as u8)),
+                    expected,
+                    "slope {tileh:#04x} corner {corner}"
+                );
+            }
+        }
+    }
+
+    /// The precondition: the slope must not be a halftile slope (`landscape.cpp:341`).
+    /// Neither scenarios nor the rail autoslope callers reach it.
+    #[test]
+    fn a_halftile_slope_fails_the_original_assertion() {
+        if crate::services_assert::isolate_test_check(
+            "landscape::slope_z_in_corner_tests::a_halftile_slope_fails_the_original_assertion",
+            count_failed_check,
+        ) {
+            return;
+        }
+        assert_eq!(
+            super::get_slope_z_in_corner(Slope::SLOPE_N, Corner::CORNER_N),
+            1
+        );
+        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);
+        // SLOPE_HALFTILE_N on SLOPE_N: the assertion fails once, and the value follows.
+        assert_eq!(
+            super::get_slope_z_in_corner(
+                Slope(Slope::SLOPE_HALFTILE_N.0 | Slope::SLOPE_N.0),
+                Corner::CORNER_N
+            ),
+            1
+        );
+        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 1);
+    }
+}
+
+#[cfg(test)]
 mod partial_pixel_z_tests {
     //! Original-only `math-comparison.cpp` `GetPartialPixelZ` observations (#736 U).
     use crate::oracle;

@@ -25,6 +25,9 @@ pub const GWM_HEIGHTMAP: u8 = 3;
 pub const LG_ORIGINAL: u8 = 0;
 /// `LG_TERRAGENESIS`.
 pub const LG_TERRAGENESIS: u8 = 1;
+/// `CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY`: value for custom terrain type in difficulty
+/// settings.
+pub const CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY: u32 = 5;
 /// `CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY`.
 pub const CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY: u8 = 4;
 /// Original map height limit (`MAP_HEIGHT_LIMIT_ORIGINAL`).
@@ -289,8 +292,7 @@ pub(crate) unsafe fn setup(
         } else if mode.0 == GWM_HEIGHTMAP {
             u32::from(unsafe { settings.heightmap_height.read() })
         } else if unsafe { settings.land_generator.read() } == LG_TERRAGENESIS {
-            let input = unsafe { ((*s.landscape).tgp_settings)() };
-            unsafe { crate::tgp::openttd_rust_tgp_estimate(&raw const input) }
+            crate::tgp::get_estimation_tgp_map_height(unsafe { &*(*s.landscape).shared })
         } else {
             0
         };
