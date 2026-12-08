@@ -162,15 +162,6 @@ impl CommandServices {
             crate::tile_type::TileIndex(tile),
         );
     }
-    /// Tile ownership checks also require a live canonical map interval.
-    pub(crate) unsafe fn tile_ownership(&self, out: *mut CommandCost, tile: u32) {
-        let company = unsafe { &*(self.company)() };
-        crate::company::check_tile_ownership(
-            company,
-            Cost(out, company.cost),
-            crate::tile_type::TileIndex(tile),
-        );
-    }
 }
 
 /// Opaque native town shell. Its address identifies the shell, not the Rust owner.
@@ -569,6 +560,9 @@ pub struct Services {
     pub grf_cargo_map: extern "C" fn(*const c_void, u8) -> u8,
     /// `ConvertBooleanCallback` for a non-null file.
     pub grf_boolean_callback: extern "C" fn(*const c_void, u16, u16) -> bool,
+    /// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`: record that a `NewGRF` returned an
+    /// unknown/invalid callback result.
+    pub error_unknown_callback_result: extern "C" fn(u32, crate::newgrf_callbacks::CallbackID, u16),
     /// Loaded GRF file at an index, or null past the end.
     pub grf_file_at_or_null: extern "C" fn(usize) -> *mut c_void,
     /// `GRFFile::grfid` of a non-null file.
@@ -943,6 +937,7 @@ crate::abi::layouts! {
         grf_price_shift,
         grf_cargo_map,
         grf_boolean_callback,
+        error_unknown_callback_result,
         grf_file_at_or_null,
         grf_file_id,
         grf_file_name,
@@ -1162,6 +1157,13 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn unexpected_boolean(_: *const c_void, _: u16, _: u16) -> bool {
         std::process::abort()
     }
+    extern "C" fn unexpected_unknown_callback_result(
+        _: u32,
+        _: crate::newgrf_callbacks::CallbackID,
+        _: u16,
+    ) {
+        std::process::abort()
+    }
     extern "C" fn unexpected_badges(_: *const c_void, _: *const u32, _: usize, _: u32) -> u32 {
         std::process::abort()
     }
@@ -1231,6 +1233,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_price_shift: unexpected_price_shift,
         grf_cargo_map: unexpected_cargo_map,
         grf_boolean_callback: unexpected_boolean,
+        error_unknown_callback_result: unexpected_unknown_callback_result,
         grf_file_at_or_null: unexpected_file_at,
         grf_file_id: unexpected_file_id,
         grf_file_name: unexpected_file_name,

@@ -508,7 +508,7 @@ fn capabilities(
     capabilities.vehicles = leak(vehicles);
     leak(capabilities)
 }
-unsafe extern "C" fn no_object(_: u32) -> crate::objects::Next {
+extern "C" fn no_object(_: u32) -> crate::company::PoolCursor {
     // The vehicles' cache bits when object recolouring begins.
     let valid = CACHES.with(|c| {
         c.borrow()
@@ -518,10 +518,9 @@ unsafe extern "C" fn no_object(_: u32) -> crate::objects::Next {
             .join(" ")
     });
     trace(format!("UpdateObjectColours caches {valid}"));
-    crate::objects::Next {
-        object: std::ptr::null_mut(),
-        id: 0,
-        tile: 0,
+    crate::company::PoolCursor {
+        item: std::ptr::null_mut(),
+        index: 0,
     }
 }
 extern "C" fn object_services() -> *const crate::objects::ObjectServices {

@@ -22,7 +22,7 @@ inline bool OpenTTDCompanyIsValid(uint8_t company) noexcept { return Company::Is
 inline void *RustCompanyGroupAll(Company *company, uint8_t type) noexcept { return company->group_all[static_cast<VehicleType>(type)].state.state; }
 inline void *RustCompanyGroupDefault(Company *company, uint8_t type) noexcept { return company->group_default[static_cast<VehicleType>(type)].state.state; }
 inline void RustCompanyReleaseFreeGroup(Company *company, uint16_t number) noexcept { company->freegroups.ReleaseID(number); }
-inline uint32_t RustCompanyLocationOfHQ(Company *company) noexcept { return company->location_of_HQ.base(); }
+inline uint32_t *RustCompanyLocationOfHQ(Company *company) noexcept { return reinterpret_cast<uint32_t *>(&company->location_of_HQ); }
 inline bool RustCompanyAllowsPublicKey(uint8_t company, std::string_view public_key) noexcept { return Company::Get(company)->allow_list.Contains(public_key); }
 inline bool OpenTTDCompanyIsValidHuman(uint8_t company) noexcept { return Company::IsValidHumanID(CompanyID(company)); }
 inline CompanyID OpenTTDCurrentCompany() noexcept { return _current_company; }
@@ -62,5 +62,4 @@ inline void RustSetCompanyRoadTypes(uint8_t id, uint64_t types) noexcept { Compa
 inline bool RustIsInteractiveCompany(uint8_t id) noexcept { return IsInteractiveCompany(CompanyID{id}); }
 inline CompanyInfrastructure *RustCompanyInfrastructure(uint8_t owner) noexcept { return &Company::Get(CompanyID{owner})->infrastructure; }
 inline uint8_t RustCompanyRecolour(const Company *company, bool two) noexcept { return company->GetCompanyRecolourOffset(LS_DEFAULT, two); }
-inline uint8_t RustObjectRecolour(uint8_t owner, bool two) noexcept { return RustCompanyRecolour(Company::Get(CompanyID(owner)), two); }
 #endif /* RUST_COMPANY_SERVICES_H */

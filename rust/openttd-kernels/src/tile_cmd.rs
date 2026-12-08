@@ -85,7 +85,12 @@ pub(crate) fn add_accepted_cargo(
                     &*c.c.industry_tile,
                 );
             }
-            _ => crate::objects::openttd_rust_object_cargo(c.c.object, tile.0, cargoes, always),
+            _ => crate::objects::add_accepted_cargo_object(
+                &*c.c.object,
+                tile,
+                &mut *cargoes.cast::<CargoArray>(),
+                &mut *always.cast::<CargoTypes>(),
+            ),
         }
     }
 }
@@ -104,12 +109,9 @@ pub(crate) fn add_produced_cargo(
             TileType::MP_HOUSE => {
                 crate::town::house::openttd_rust_house_produced(c.c.town, c.s, tile.0, cargoes);
             }
-            TileType::MP_OBJECT => crate::objects::openttd_rust_object_cargo(
-                c.c.object,
-                tile.0,
-                cargoes,
-                std::ptr::null_mut(),
-            ),
+            TileType::MP_OBJECT => {
+                crate::objects::add_produced_cargo_object(&*c.c.object, tile, &mut *produced);
+            }
             _ => {}
         }
     }

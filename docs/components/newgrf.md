@@ -138,7 +138,7 @@
 
 ## Sprite-group evaluation and the resolver record (#1064 part 4a)
 
-- Rust owns: every body of `newgrf_spritegroup.cpp` but `TileLayoutSpriteGroup::ProcessRegisters`, and `newgrf_spritegroup.h`'s vocabulary; `ResolverObject` as one record (`newgrf_spritegroup::ResolverObject`) that the C++ object embeds and reaches through its active-record pointer, with its scopes as values; the generic, cargo and house resolver objects, which their Rust callers build on their own stacks, and the house's rerandomisation (`DoTriggerHouseRandomisation`).
+- Rust owns: every body of `newgrf_spritegroup.cpp` but `TileLayoutSpriteGroup::ProcessRegisters`, and `newgrf_spritegroup.h`'s vocabulary; `ResolverObject` as one record (`newgrf_spritegroup::ResolverObject`) that the C++ object embeds and reaches through its active-record pointer, with its scopes as values; the generic, cargo, house and object resolver objects, which their Rust callers build on their own stacks, and the house's rerandomisation (`DoTriggerHouseRandomisation`).
 - C++ keeps: the sprite-group pool and its classes, read through one leaf for each member a body reads (#669's line that holds `SpriteGroupPool`); a view of a Rust-built record for a native fixture group's `Resolve` and `NewGRFProfiler::BeginResolve`; `resolver_binding` and `scope_binding` for C++-built objects; and the C++ classes below with their remaining builders.
 
   | C++ class | Rust-called leaf still building it | Remaining C++ builders |
@@ -151,7 +151,7 @@
   | `AirportResolverObject`, `AirportTileResolverObject` | `RustEvaluateAirportTile` (#1062 part 2) | airport and airport-tile drawing; debug rows |
   | `RoadStopResolverObject` | `resolve_callback`, `resolve_reseed` (#1062 part 3) | drawing; debug row |
   | `VehicleResolverObject` | `VehicleResolverCallback`, `VehicleResolverRandom` (#1062 part 4) | `newgrf_engine.cpp`; debug row; `fleet-console.cpp` |
-  | `ObjectResolverObject` | `evaluate` (workset 18) | drawing; debug row; `objects-console.cpp` |
+  | `ObjectResolverObject` | none | `DrawNewObjectTile`, `DrawNewObjectTileInGUI`; debug row; `objects-console.cpp` |
 
 - Limits: a narrowed zero divisor and `INT32_MIN / -1` in `EvalAdjustT` diverge from the original's trap (#1040). #156 tracks the range assertion, which cannot fail, and the order of the house rerandomisation's tile reads, which no fixture observes.
 - PRs: see #1064.

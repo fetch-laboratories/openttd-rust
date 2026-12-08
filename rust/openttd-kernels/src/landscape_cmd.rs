@@ -306,8 +306,8 @@ impl<'a> World<'a> {
     /// `coa != nullptr && coa->first_tile != t` over `FindClearedObject(t)`: whether the
     /// tile belongs to an object which was already cleared via another tile.
     fn indirectly_cleared(&self, t: TileIndex) -> bool {
-        crate::objects::openttd_rust_object_indirectly_cleared_abi(t.0, self.map.dimensions.log_x)
-            != 0
+        crate::objects::find_cleared_object(self.map.dimensions, t)
+            .is_some_and(|coa| crate::objects::cleared_object_first_tile(coa) != t)
     }
 
     /// `_tile_type_procs[GetTileType(tile)]->clear_tile_proc(tile, flags)`, into `cost`.
@@ -333,7 +333,7 @@ impl<'a> World<'a> {
                     );
                 }),
                 TileType::MP_HOUSE => crate::town::house::clear_tile_town(
-                    (*owners.objects).town,
+                    (*owners.objects).towns,
                     self.s,
                     cost.0,
                     tile,
@@ -385,12 +385,12 @@ impl<'a> World<'a> {
                     );
                 }),
                 TileType::MP_OBJECT => with_cost(self.c, |ret| {
-                    crate::objects::openttd_rust_object_clear(
-                        owners.objects,
+                    crate::objects::clear_tile_object_entry(
+                        &*owners.objects,
                         cost.0,
                         ret.0,
-                        tile.0,
-                        flags.0,
+                        tile,
+                        flags,
                     );
                 }),
                 // Like the native table, which the map's type indexes, the map holds
@@ -440,7 +440,7 @@ impl<'a> World<'a> {
                     );
                 }),
                 TileType::MP_HOUSE => crate::town::house::terraform_tile_town(
-                    (*owners.objects).town,
+                    (*owners.objects).towns,
                     self.s,
                     cost.0,
                     tile,
@@ -489,13 +489,13 @@ impl<'a> World<'a> {
                         tileh_new.0,
                     );
                 }),
-                TileType::MP_OBJECT => crate::objects::openttd_rust_object_terraform(
-                    owners.objects,
+                TileType::MP_OBJECT => crate::objects::terraform_tile_object_entry(
+                    &*owners.objects,
                     cost.0,
-                    tile.0,
-                    flags.0,
+                    tile,
+                    flags,
                     z_new,
-                    tileh_new.0,
+                    tileh_new,
                 ),
                 // Like the native table, which the map's type indexes, the map holds
                 // only defined tile types.

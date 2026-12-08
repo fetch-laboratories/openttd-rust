@@ -677,7 +677,7 @@ pub unsafe extern "C" fn openttd_test_object_generate(
     aux: *mut crate::services::CommandCost,
     frame: *mut crate::objects::GenerationFrame,
 ) -> u8 {
-    u8::from(unsafe { crate::objects::generate(s, out, tmp, aux, frame) })
+    u8::from(unsafe { crate::objects::generate_objects(s, out, tmp, aux, frame) })
 }
 
 /// Exercise production tree generation with native fixture callbacks.
