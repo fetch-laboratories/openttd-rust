@@ -436,8 +436,6 @@ mod road_price_tests {
 
     const PR_BUILD_ROAD: Price = Price::PR_BUILD_ROAD;
     const PR_CLEAR_ROAD: Price = Price::PR_CLEAR_ROAD;
-    const ROADTYPE_ROAD: RoadType = RoadType::ROADTYPE_ROAD;
-    const ROADTYPE_TRAM: RoadType = RoadType::ROADTYPE_TRAM;
 
     /// One stand-in `RoadTypeInfo` per road type; `road_info` returns its address.
     static INFOS: [u8; 2] = [0, 1];
@@ -449,9 +447,9 @@ mod road_price_tests {
         (&raw const INFOS[usize::from(rt.0)]).cast()
     }
     extern "C" fn cost_multiplier(rti: *const RoadTypeInfo) -> u16 {
-        if rti == road_info(ROADTYPE_ROAD) {
+        if rti == road_info(RoadType::ROADTYPE_ROAD) {
             3
-        } else if rti == road_info(ROADTYPE_TRAM) {
+        } else if rti == road_info(RoadType::ROADTYPE_TRAM) {
             u16::MAX
         } else {
             unreachable!()
@@ -475,8 +473,8 @@ mod road_price_tests {
             (
                 price(PR_BUILD_ROAD),
                 price(PR_CLEAR_ROAD),
-                road_mask.replace(1 << ROADTYPE_ROAD.0),
-                tram_mask.replace(1 << ROADTYPE_TRAM.0),
+                road_mask.replace(1 << RoadType::ROADTYPE_ROAD.0),
+                tram_mask.replace(1 << RoadType::ROADTYPE_TRAM.0),
             )
         };
         TYPES.with(|t| {
@@ -492,28 +490,37 @@ mod road_price_tests {
         };
         set_price(PR_BUILD_ROAD, 7);
         set_price(PR_CLEAR_ROAD, -27);
-        assert_eq!(road_build_cost(&s, ROADTYPE_ROAD), 2);
-        assert_eq!(road_clear_cost(&s, ROADTYPE_ROAD), -27);
-        assert_eq!(road_convert_cost(&s, ROADTYPE_ROAD, ROADTYPE_ROAD), 0);
+        assert_eq!(road_build_cost(&s, RoadType::ROADTYPE_ROAD), 2);
+        assert_eq!(road_clear_cost(&s, RoadType::ROADTYPE_ROAD), -27);
+        assert_eq!(
+            road_convert_cost(&s, RoadType::ROADTYPE_ROAD, RoadType::ROADTYPE_ROAD),
+            0
+        );
         // Neither road nor tram: the source clear policy still earns removal value.
         // SAFETY: As above.
         unsafe { road_mask.write(0) };
-        assert_eq!(road_clear_cost(&s, ROADTYPE_ROAD), -28);
+        assert_eq!(road_clear_cost(&s, RoadType::ROADTYPE_ROAD), -28);
         set_price(PR_BUILD_ROAD, -7);
-        assert_eq!(road_build_cost(&s, ROADTYPE_ROAD), -3);
-        assert_eq!(road_clear_cost(&s, ROADTYPE_ROAD), -25);
+        assert_eq!(road_build_cost(&s, RoadType::ROADTYPE_ROAD), -3);
+        assert_eq!(road_clear_cost(&s, RoadType::ROADTYPE_ROAD), -25);
         set_price(PR_BUILD_ROAD, i64::MAX);
         assert_eq!(
-            road_build_cost(&s, ROADTYPE_TRAM),
+            road_build_cost(&s, RoadType::ROADTYPE_TRAM),
             1_152_921_504_606_846_975
         );
-        assert_eq!(road_clear_cost(&s, ROADTYPE_TRAM), -864_691_128_455_135_258);
+        assert_eq!(
+            road_clear_cost(&s, RoadType::ROADTYPE_TRAM),
+            -864_691_128_455_135_258
+        );
         set_price(PR_BUILD_ROAD, i64::MIN);
         assert_eq!(
-            road_build_cost(&s, ROADTYPE_TRAM),
+            road_build_cost(&s, RoadType::ROADTYPE_TRAM),
             -1_152_921_504_606_846_976
         );
-        assert_eq!(road_clear_cost(&s, ROADTYPE_TRAM), 864_691_128_455_135_205);
+        assert_eq!(
+            road_clear_cost(&s, RoadType::ROADTYPE_TRAM),
+            864_691_128_455_135_205
+        );
         set_price(PR_BUILD_ROAD, saved.0);
         set_price(PR_CLEAR_ROAD, saved.1);
         // SAFETY: As above.
