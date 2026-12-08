@@ -17,6 +17,17 @@
     "retiring_owner": "#734 closure"
   },
   {
+    "added": {
+      "tools/simulation/water-console.cpp": 3
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "The water console's existing `force` row clears an owned canal's depot without Auto and no row clears a buoy with ForceClearTile; a Rust test cannot compare the bodies with the original.",
+    "kind": "growth",
+    "reason": "Plan #1109 part 2 Evidence 2: rows comparing CmdLandscapeClear's forced buoy clear (by its owner and by another company, over three water classes) and its Auto forced clear of a canal depot with the original, the branches whose reads the pass moves from services to in-place readers.",
+    "retirement_condition": "Retires with the water console fixture when the original's C++ build retires.",
+    "retiring_owner": "#736"
+  },
+  {
     "after": 1,
     "before": 0,
     "kind": "suppression",
