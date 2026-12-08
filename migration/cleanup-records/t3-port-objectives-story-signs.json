@@ -500,7 +500,7 @@
   "existing_alternatives": "No Rust form of the viewport sign index or Sign::UpdateVirtCoord exists; the four composite sign services and the objectives table's four event services, vehicle_valid, subsidy link, element_id and the company table's sign_owner are deleted, so the net growth is one slot.",
   "kind": "growth",
   "reason": "Plan #1108 part 1 decisions 3 to 5: the sign commands make the original's calls through one leaf each in place of four composite C++ services, StoryPage::Get gets its asserting binding, Industry::IsValidID its full-width binding, and Link its one member address.",
-  "retirement_condition": "The sign member and goal, story and league pool leaves retire with their pools' ports (#638), industry_valid with the industry pool (#635), and update_virt_coord, mark_dirty and kdtree_remove with the viewport's port (phase 5).",
+  "retirement_condition": "The sign member and goal, story and league pool leaves retire with their pools' ports (#638), industry_valid with the industry pool (#635), and update_virt_coord, mark_dirty, kdtree_valid and kdtree_remove, which reach the sign's viewport member and index, with the viewport's port (phase 5).",
   "retiring_owner": "#638"
  },
  {
