@@ -289,28 +289,23 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Each has 
 
 [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)'s two slots are the standing limit. For root's session from 2026-12-08 06:10Z the user lifted it ("there is no worker limit. number of workers is dictated by system load", "for this session. not permanent"), and each workset below ran as a chain of its own. From the next session two slots hold again: the open PRs come first, then the chains in the [work order](#cleanup-work-order)'s order. A pass planned on an open PR's head is dispatched when that PR merges. Residue that passes left in files they did not finish is on #734, one comment for each pass since [merges 66 to 75](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6976329602), [steering 40's list](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-7187322409) and [steering 41's list](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-7213328774); two small porting points from #1000 wait on `residue/1000-porting-points` ([record](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
 
-In flight at merge 131 (`a496792bf7`), all stopped at a review that cannot start until #1124 is answered:
+In flight at merge 134 (`ebb15985c0`); since merge 131, #1114 (132), #1129 (133, the tools batch #1125) and #1121 (134, closing #1107) merged:
 
-- **Clocks chain:** **#1114** (#1101's first part, the four clock files). Every finding is fixed and its records are accepted; it needs the scoped review of its conflicted base update (merge `e3878d41f7`, `snow_line.rs` and `clocks.py`), then the queue.
-- **Road chain:** **#1121** (#1107's second part, `road_cmd.rs`; closes #1107), draft.
-- **NewGRF chain:** **#1122** (#1064's part 4b, the eleven industry and industry-tile carriers), draft.
-- **Generation chain:** **#1123** (#1109's part 2, `landscape_cmd.rs`), draft at `2c0b97ad9a` with preflight and `native` passed; it needs both whole-PR reviews.
+- **NewGRF chain:** **#1122** (#1064's part 4b, the eleven industry and industry-tile carriers), in review.
+- **Generation chain:** **#1123** (#1109's part 2, `landscape_cmd.rs`), in review.
+- **Objects chain:** **#1131** (#1108's `objects.rs`), draft. The animated-tile files follow #1062's part 3.
+- **Engines chain:** **#1130** (#1120's part 1: `engine/access.rs`, `engine/records.rs`, `engine/bindings.rs`, `engine_capabilities.rs`), draft. Part 3 goes after #1064's part 4b and not beside a pass that edits `newgrf_loading.rs`, `newgrf_act3/loading.rs` or `newgrf_vehicle.rs` ([answer](https://github.com/fetch-laboratories/openttd-rust/issues/1120#issuecomment-7514899401)).
+- **Clocks chain:** **#1101's part 2** (the linkgraph files; carries and closes #1032), dispatched at merge 134. Part 3 settles the form of the job's `join_date` ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1101#issuecomment-7514367864)); part 4 (the command files) is free of #1060 now.
+- **Maintenance:** **#1128** (#1127, the slope height on the vehicle path), draft, paused at a pushed checkpoint for host load; root resumes it when its counts can be taken.
 
-Planned, with root's answers on their issues, and held:
+Waiting on a merge or a plan:
 
-1. **#1108's `objects.rs`** (single-file pass, about 6,100 changed lines): ready since #1118 merged. The animated-tile files follow #1062's part 3.
-2. **#1101's part 2** (the linkgraph files; carries and closes #1032): after #1114. Part 3 settles the form of the job's `join_date` ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1101#issuecomment-7514367864)); part 4 (the command files) is free of #1060 now.
-3. **#1120's part 1** (workset 17: `engine/access.rs`, `engine/records.rs`, `engine/bindings.rs`, `engine_capabilities.rs`): ready since #1113 merged. Part 3 goes after #1064's part 4b and not beside a pass that edits `newgrf_loading.rs`, `newgrf_act3/loading.rs` or `newgrf_vehicle.rs` ([answer](https://github.com/fetch-laboratories/openttd-rust/issues/1120#issuecomment-7514899401)).
+1. **#1132 (workset 12, Water/bridge)**: opened at merge 134, in planning. #1123 and #1131 each edit `tunnelbridge_cmd.rs` and `water_map.rs`. Workset 19 (Scripts) follows 11 and 12.
+2. **#1062's parts 2 to 4** (workset 16, NewGRF domains; `newgrf_vehicle.rs`, 2,208 lines, has its own pass): follow #1064's part 4b and move the 26 `GRFFile` member slots of three finished definition files to the handle ([root's second answers](https://github.com/fetch-laboratories/openttd-rust/issues/1062#issuecomment-7154092829)). #1064's parts 5 to 7 follow them.
+3. **#1109's parts 3 and 4** (`landscape_generation.rs`, then `genworld.rs` after #1101's parts 3 and 5).
+4. **#1120's parts 2 and 3**, after #1130.
 
-Waiting on a merge, not yet planned:
-
-4. **#1062's parts 2 to 4** (workset 16, NewGRF domains; `newgrf_vehicle.rs`, 2,208 lines, has its own pass): follow #1064's part 4b and move the 26 `GRFFile` member slots of three finished definition files to the handle ([root's second answers](https://github.com/fetch-laboratories/openttd-rust/issues/1062#issuecomment-7154092829)). #1064's parts 5 to 7 follow them.
-5. **#1109's parts 3 and 4** (`landscape_generation.rs`, then `genworld.rs` after #1101's parts 3 and 5).
-6. **Workset 12 (Water/bridge)**, no issue yet: root opens it when #1121 merges. Workset 19 (Scripts) follows 11 and 12.
-
-Tools batch for merges 132 to 143: **#1125**, no plan yet; plan and dispatch within the interval.
-
-Maintenance, ranked behind the open file passes since no projection is in its band: **#1127** (the slope height on the vehicle path costs about 220M more instructions on Opus and Grok since #1111), no plan yet; plan it when reviews can run.
+The tools batch for merges 132 to 143 has merged; a second tools PR in the interval needs a defect that fails other PRs' runs or pushes ([selection](planning.md#selection)).
 
 Root plans the next entry when a dispatch leaves a chain without one ([team](team.md#ready-queue-and-pipelining)).
 

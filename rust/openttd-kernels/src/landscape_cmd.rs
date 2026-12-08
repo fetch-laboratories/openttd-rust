@@ -197,13 +197,12 @@ impl<'a> World<'a> {
                 MP_RAILWAY => {
                     crate::rail_cmd::clear_tile_track_raw(owners.rail, out.0, ret, flags, tile)
                 }
-                MP_ROAD => crate::road_cmd::openttd_rust_road_clear(
-                    (self.s.road_commands)(),
+                MP_ROAD => crate::road_cmd::clear_tile_road(
+                    &*(self.s.road_commands)(),
                     out.0,
                     ret,
-                    error,
-                    flags,
-                    tile,
+                    TileIndex(tile),
+                    crate::command_type::DoCommandFlags(flags),
                 ),
                 MP_HOUSE => crate::town::house::openttd_rust_house_clear(
                     (*owners.objects).towns,
@@ -264,14 +263,14 @@ impl<'a> World<'a> {
                 MP_ROAD => {
                     /* SAFETY: synchronous costs never escape or outlive this call. */
                     crate::command::with_cost(self.c, |ret| {
-                        crate::road_cmd::openttd_rust_road_terraform(
-                            (self.s.road_commands)(),
+                        crate::road_cmd::terraform_tile_road(
+                            &*(self.s.road_commands)(),
                             out.0,
                             ret.0,
-                            flags,
-                            tile,
+                            TileIndex(tile),
+                            crate::command_type::DoCommandFlags(flags),
                             z,
-                            slope,
+                            crate::slope_type::Slope(slope),
                         )
                     })
                 }

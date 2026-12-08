@@ -163,6 +163,8 @@ pub struct TownRatingCheckType(pub u8);
     reason = "original town.h TownRatingCheckType enumerators"
 )]
 impl TownRatingCheckType {
+    /// Removal of a road owned by the town.
+    pub const RoadRemove: Self = Self(0);
     /// Removal of a tunnel or bridge owned by the town.
     pub const TunnelBridgeRemove: Self = Self(1);
     /// End marker.
@@ -375,6 +377,12 @@ unsafe fn supplied_history(
 pub(crate) unsafe fn position(state: *const State) -> TileIndex {
     // SAFETY: Caller establishes owner lifetime and serialized access.
     TileIndex(unsafe { (*state).simulation.xy })
+}
+/// Read only `Town::cache.squared_town_zone_radius[zone]` at the original observation point.
+/// SAFETY: The caller supplies a live owner; this immediate copied read retains no borrow.
+pub(crate) unsafe fn squared_town_zone_radius(state: *const State, zone: HouseZone) -> u32 {
+    // SAFETY: Caller establishes owner lifetime and serialized access.
+    unsafe { (*state).simulation.radius[usize::from(zone.0)] }
 }
 /// Read only the canonical population at the original observation point.
 /// SAFETY: The caller supplies a live owner; this immediate copied read retains no borrow.
@@ -945,6 +953,44 @@ pub(crate) unsafe fn check_for_town_rating(
     town: *const crate::services::TownHandle,
     kind: TownRatingCheckType,
 ) {
+    let owner = OnceCell::new();
+    // SAFETY: As this function's contract.
+    unsafe {
+        check_for_town_rating_resolving(
+            a,
+            s,
+            c,
+            result,
+            flags,
+            ResolvingTown {
+                town,
+                owner: &owner,
+            },
+            kind,
+        );
+    }
+}
+/// A town shell and its owner, resolved at the owner's first access in the entry. The cell
+/// starts empty in each entry and only ever holds the owner of `town`, which stays live for
+/// the entry; it stores the raw pointer and keeps no borrow of the town's state.
+#[derive(Clone, Copy)]
+pub(crate) struct ResolvingTown<'a> {
+    pub town: *const crate::services::TownHandle,
+    pub owner: &'a OnceCell<*mut State>,
+}
+/// [`check_for_town_rating`], resolving the town's owner into `t.owner` at its first access,
+/// for a caller that resolves the town once per entry and uses it again afterwards.
+/// # Safety
+/// As [`check_for_town_rating`].
+pub(crate) unsafe fn check_for_town_rating_resolving(
+    a: &AuthorityServices,
+    s: &Services,
+    c: &crate::services::CommandCostServices,
+    result: *mut crate::services::CommandCost,
+    flags: DoCommandFlags,
+    t: ResolvingTown<'_>,
+    kind: TownRatingCheckType,
+) {
     /* minimum rating needed to be allowed to remove stuff */
     const NEEDED_RATING: [[i32; TownRatingCheckType::End.0 as usize]; 4] = [
         /* RoadRemove, TunnelBridgeRemove */
@@ -965,6 +1011,7 @@ pub(crate) unsafe fn check_for_town_rating(
             RATING_TUNNEL_BRIDGE_NEEDED_PERMISSIVE,
         ], // Permissive
     ];
+    let ResolvingTown { town, owner } = t;
     /* if magic_bulldozer cheat is active, town doesn't restrict your destructive actions */
     if town.is_null() {
         (c.zero)(result);
@@ -981,7 +1028,7 @@ pub(crate) unsafe fn check_for_town_rating(
      * difficulty setting. Minimum town rating selected by difficulty level
      */
     let needed = NEEDED_RATING[usize::from(council_tolerance(s))][usize::from(kind.0)];
-    let owner = (s.town_owner)(town);
+    let owner = *owner.get_or_init(|| (s.town_owner)(town));
     // SAFETY: Live owner, valid company; scratch/native rating access ends here.
     let rating = unsafe { get_rating(owner, town, CompanyID(company)) };
     if rating < needed {
@@ -1094,10 +1141,45 @@ struct HouseConstruction {
     /// Whether the house is protected from the town upgrading it.
     is_protected: bool,
 }
+/// `Command<CMD_BUILD_ROAD>::Do(flags, tile, rcmd, rt, DRD_NONE, town).Succeeded()` over the
+/// entry's road command context: [`build_road`] in the game, a recording mock in the growth
+/// fixtures.
+type BuildRoad = fn(
+    *const crate::road_cmd::CommandContext,
+    DoCommandFlags,
+    TileIndex,
+    RoadBits,
+    RoadType,
+    TownID,
+) -> bool;
+/// The game's [`BuildRoad`]: the road command over the entry's live native stack context.
+fn build_road(
+    road: *const crate::road_cmd::CommandContext,
+    flags: DoCommandFlags,
+    tile: TileIndex,
+    rcmd: RoadBits,
+    rt: RoadType,
+    town: TownID,
+) -> bool {
+    // SAFETY: growth entries supply a live outer native stack context.
+    unsafe {
+        let road = &*road;
+        road.do_build(
+            flags,
+            tile,
+            rcmd,
+            rt,
+            crate::road_type::DisallowedRoadDirections::DRD_NONE,
+            town,
+        );
+        road.succeeded()
+    }
+}
 /// `owner` is the town's live state for the entry; field accesses end before services.
 #[derive(Clone)]
 struct Engine<'a> {
     road: *const crate::road_cmd::CommandContext,
+    build_road: BuildRoad,
     leaves: &'a Leaves,
     services: &'a Services,
     map: OnceCell<Map>,
@@ -1231,10 +1313,6 @@ impl Engine<'_> {
     fn larger_town(&self) -> bool {
         read_field!(self.owner, simulation.larger_town)
     }
-    /// `Town::cache.squared_town_zone_radius`.
-    fn squared_town_zone_radius(&self) -> [u32; NUM_HOUSE_ZONES as usize] {
-        read_field!(self.owner, simulation.radius)
-    }
     fn goal(&self) -> [u32; NUM_TAE] {
         read_field!(self.owner, simulation.goal)
     }
@@ -1307,8 +1385,7 @@ impl Engine<'_> {
         rt: RoadType,
         town: TownID,
     ) -> bool {
-        // SAFETY: growth entries supply a live outer native stack context.
-        unsafe { (&*self.road).build(flags.0, tile.0, rcmd.0, rt.0, town.0) }
+        (self.build_road)(self.road, flags, tile, rcmd, rt, town)
     }
     /// `CMD_LANDSCAPE_CLEAR` or, with its slope and direction, `CMD_TERRAFORM_LAND`.
     fn landscape_command(
@@ -1370,7 +1447,8 @@ impl Engine<'_> {
         mut func: impl FnMut(&crate::station::CatchmentServices, *mut crate::station::BaseStation),
     ) {
         let xy = self.xy();
-        let radius = self.squared_town_zone_radius()[usize::from(HouseZone::TownEdge.0)];
+        // SAFETY: The bound town's live owner, as `Engine` holds it for the entry.
+        let radius = unsafe { squared_town_zone_radius(self.owner, HouseZone::TownEdge) };
         /* Ideally the search radius should be close to the actual town zone 0 radius.
          * The true radius is not stored or calculated anywhere, only the squared radius. */
         /* The efficiency of this search might be improved for large towns and many stations on the map,
@@ -1510,6 +1588,7 @@ fn engine<'a>(leaves: *const Leaves, services: *const Services) -> Engine<'a> {
     let services = unsafe { &*services };
     Engine {
         road: std::ptr::null(),
+        build_road,
         leaves,
         services,
         map: OnceCell::new(),
@@ -4370,7 +4449,7 @@ mod policy_tests {
 mod tunnel_tests {
     use super::*;
     use crate::oracle;
-    use crate::test_tables::{COMMAND_COSTS, RAIL_COMMANDS, ROAD_COMMANDS, SHARED, TOWN_LEAVES};
+    use crate::test_tables::{SHARED, TOWN_LEAVES};
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::fmt::Write as _;
@@ -4515,34 +4594,25 @@ mod tunnel_tests {
     extern "C" fn bay(id: u32) -> bool {
         at(id).stop == 2
     }
-    unsafe extern "C" fn do_build(
-        _: *const crate::road_cmd::RoadCommandServices,
-        _: *mut crate::road_cmd::CommandScratch,
-        out: *mut crate::services::CommandCost,
-        _: *mut crate::services::CommandCost,
-        flags: u16,
-        tile: u32,
-        bits: u8,
-        road_type: u8,
-        _: u8,
-        town: u16,
-    ) {
-        assert_eq!(flags, 10);
+    fn build_road(
+        _: *const crate::road_cmd::CommandContext,
+        flags: DoCommandFlags,
+        tile: TileIndex,
+        rcmd: RoadBits,
+        rt: RoadType,
+        town: TownID,
+    ) -> bool {
+        assert_eq!(flags.0, 10);
         trace([
             1,
-            u32::from(town),
-            tile,
-            u32::from(bits),
-            u32::from(road_type),
+            u32::from(town.0),
+            tile.0,
+            u32::from(rcmd.0),
+            u32::from(rt.0),
             0,
             0,
         ]);
-        // SAFETY: The context's cost slot is this test's bool.
-        unsafe { *out.cast::<bool>() = with(|w| w.failure != Some(0)) };
-    }
-    extern "C" fn success(out: *const crate::services::CommandCost) -> bool {
-        // SAFETY: The context's cost slot is this test's bool.
-        unsafe { *out.cast::<bool>() }
+        with(|w| w.failure != Some(0))
     }
 
     /// The fixture's map arrays, 1024 by 1024 tiles, and the tiles the last case wrote.
@@ -4644,22 +4714,8 @@ mod tunnel_tests {
         services.drive_through_axis = facing;
         services.is_bay_stop = bay;
         services.bay_stop_direction = facing;
-        let mut costs = COMMAND_COSTS;
-        costs.success = success;
-        let mut rail = RAIL_COMMANDS;
-        rail.cost = &raw const costs;
-        let mut roads = ROAD_COMMANDS;
-        roads.do_build = do_build;
-        roads.rail_commands = &raw const rail;
-        let mut road_ok = false;
-        let context = crate::road_cmd::CommandContext {
-            services: &raw const roads,
-            scratch: ptr::null_mut(),
-            cost: (&raw mut road_ok).cast(),
-            ret: ptr::null_mut(),
-        };
         let mut engine = engine(&raw const leaves, &raw const services);
-        engine.road = &raw const context;
+        engine.build_road = build_road;
         let t = TownID(TOWN as u16);
         let result = engine.bind(t).grow_town_with_tunnel(
             t,
@@ -4833,8 +4889,7 @@ mod protocol_tests {
     use crate::services::{CommandCost, CommandCostStorage, TownHandle};
     use crate::test_tables::{
         ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, HOUSE_ANIMATION, HOUSES,
-        LANDSCAPE, LANDSCAPE_TILES, MOVEMENT, RAIL_COMMANDS, ROAD_COMMANDS, SHARED, TILE_OWNERS,
-        TOWN_LEAVES, unreachable0,
+        LANDSCAPE, LANDSCAPE_TILES, MOVEMENT, SHARED, TILE_OWNERS, TOWN_LEAVES, unreachable0,
     };
     use crate::window_func::testing::Effect;
     use std::cell::{Cell, RefCell};
@@ -4978,21 +5033,16 @@ mod protocol_tests {
         0xABCD_EF01
     }
     /// The fixture's road command: count it; a test succeeds and an execution fails.
-    unsafe extern "C" fn do_build(
-        _: *const crate::road_cmd::RoadCommandServices,
-        _: *mut crate::road_cmd::CommandScratch,
-        out: *mut CommandCost,
-        _: *mut CommandCost,
-        flags: u16,
-        _: u32,
-        _: u8,
-        _: u8,
-        _: u8,
-        _: u16,
-    ) {
+    fn build_road(
+        _: *const crate::road_cmd::CommandContext,
+        flags: DoCommandFlags,
+        _: TileIndex,
+        _: RoadBits,
+        _: RoadType,
+        _: TownID,
+    ) -> bool {
         with(|w| w.roads += 1);
-        // SAFETY: The context's cost slot is this test's bool.
-        unsafe { *out.cast::<bool>() = flags & 1 == 0 };
+        !flags.test(DoCommandFlag::Execute)
     }
     extern "C" fn success(out: *const CommandCost) -> bool {
         // SAFETY: Every fixture cost is one bool.
@@ -5337,7 +5387,6 @@ mod protocol_tests {
             ..crate::settings_type::SettingAddresses::NULL
         });
         services.town_by_id = no_town_shell;
-        services.is_road_depot = no_tile;
         services.is_bay_stop = no_tile;
         services.road_bits = no_road_bits;
         services.tile_type = clear_type;
@@ -5556,23 +5605,6 @@ mod protocol_tests {
         let (r, a) = installed();
         assert_eq!(r, seeds.0, "the resolver registry is restored");
         assert_eq!(a, seeds.1, "the animation registry is restored");
-    }
-
-    /// The fixture's road command context: tests succeed, executions fail.
-    fn fixture_road() -> &'static crate::road_cmd::CommandContext {
-        let mut costs = COMMAND_COSTS;
-        costs.success = success;
-        let mut rail = RAIL_COMMANDS;
-        rail.cost = leak(costs);
-        let mut roads = ROAD_COMMANDS;
-        roads.do_build = do_build;
-        roads.rail_commands = leak(rail);
-        leak(crate::road_cmd::CommandContext {
-            services: leak(roads),
-            scratch: ptr::null_mut(),
-            cost: Box::into_raw(Box::new(false)).cast(),
-            ret: ptr::null_mut(),
-        })
     }
 
     /// The fixture's checks after each expansion (`town_protocol.hpp` lines 301, 303 and 308).
@@ -5848,10 +5880,9 @@ mod protocol_tests {
         let leaves = fixture_leaves(services);
         let (resolver, animation) = install_callbacks(services, leaves);
         let restore = RestoreCallbacks(resolver, animation);
-        let road = fixture_road();
         let expand = |modes: u8| {
             let mut engine = engine(leaves, services);
-            engine.road = road;
+            engine.build_road = build_road;
             let t = TownID(0);
             engine.bind(t).expand_town(t, 1, TownExpandModes(modes));
         };

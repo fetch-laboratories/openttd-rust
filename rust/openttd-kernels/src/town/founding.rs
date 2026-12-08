@@ -147,6 +147,7 @@ impl<'a> Founding<'a> {
         let _ = map.set(self.map());
         Engine {
             road: self.road,
+            build_road: super::build_road,
             leaves: self.leaves,
             services: self.shared,
             map,
@@ -719,7 +720,7 @@ pub(crate) unsafe fn cmd_found_town(
         }
         let previous = observed!((f.s.exchange_generating)(true));
         unsafe {
-            crate::road_cmd::openttd_rust_road_nearest_towns((*road).services, true);
+            crate::road_cmd::update_nearest_town_for_road_tiles(&*(*road).services, true);
         }
         let town = if random_location {
             unsafe { f.create_random_town(20, townnameparts, size, city, layout) }
@@ -741,7 +742,7 @@ pub(crate) unsafe fn cmd_found_town(
             Some(town)
         };
         unsafe {
-            crate::road_cmd::openttd_rust_road_nearest_towns((*road).services, false);
+            crate::road_cmd::update_nearest_town_for_road_tiles(&*(*road).services, false);
         }
         observed!((f.s.exchange_generating)(previous));
         let Some(town) = town else {

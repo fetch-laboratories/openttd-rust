@@ -1283,7 +1283,7 @@ unsafe fn town_post_destructor(s: &CommandServices) {
     (c.f.directory_rebuild)();
     // SAFETY: Road owner tables live for this call, and no town borrow exists after pool removal.
     unsafe {
-        crate::road_cmd::openttd_rust_road_nearest_towns((c.shared.road_commands)(), false);
+        crate::road_cmd::update_nearest_town_for_road_tiles(&*(c.shared.road_commands)(), false);
     }
     // Give objects a new home!
     let objects = c.objects();
