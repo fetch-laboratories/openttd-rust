@@ -5983,12 +5983,21 @@ class EnqueueTests(unittest.TestCase):
         self.assertEqual(
             read(run, [debug, release, windows_check, *downstream])[0].state, "unbuilt"
         )
-        both = [debug, dict(release, conclusion="cancelled", runner_id=0, steps=[])]
+        both: list[ci_log.Job] = [
+            debug,
+            {**release, "conclusion": "cancelled", "runner_id": 0, "steps": []},
+        ]
         self.assertEqual(read(run, both, {**notes, 2: notes[1]})[0].state, "unbuilt")
-        for label, jobs, noted in (
+        warning: ci.Annotation = {
+            "message": "unused variable",
+            "path": "src/a.cpp",
+            "annotation_level": "warning",
+        }
+        by_hand: ci.Annotation = {"message": "The run was canceled by @someone."}
+        cases: list[tuple[str, list[ci_log.Job], dict[int, list[ci.Annotation]]]] = [
             (
                 "macOS failed",
-                [debug, dict(release, conclusion="failure"), *downstream],
+                [debug, {**release, "conclusion": "failure"}, *downstream],
                 notes,
             ),
             (
@@ -5999,27 +6008,17 @@ class EnqueueTests(unittest.TestCase):
             (
                 "the Release job warned",
                 [debug, release, *downstream],
-                {
-                    **notes,
-                    2: [
-                        {
-                            "message": "unused variable",
-                            "path": "src/a.cpp",
-                            "annotation_level": "warning",
-                        }
-                    ],
-                },
+                {**notes, 2: [warning]},
             ),
             (
                 "cancelled by hand",
                 [debug, release, *downstream],
-                {**notes, 1: [{"message": "The run was canceled by @someone."}]},
+                {**notes, 1: [by_hand]},
             ),
-        ):
+        ]
+        for label, jobs, noted in cases:
             with self.subTest(label):
-                self.assertEqual(
-                    read(run, cast(list[ci_log.Job], jobs), noted)[0].state, "red"
-                )
+                self.assertEqual(read(run, jobs, noted)[0].state, "red")
         self.assertEqual(read(dict(run, conclusion="success"), [])[0].state, "passed")
         self.assertEqual(
             read(dict(run, status="in_progress", conclusion=None), [])[0].state,
