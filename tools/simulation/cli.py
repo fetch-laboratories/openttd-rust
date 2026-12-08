@@ -34,9 +34,7 @@ def prune_simulation_runs(root: Path) -> None:
 def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
     """The child's options; `migration.py simulate` reads `names` with it to
     refuse a run of every scenario that names none."""
-    parser = argparse.ArgumentParser(
-        prog=prog, description=__doc__.split("\n\n")[0]
-    )
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "names", nargs="*", help="run only scenarios whose name contains one of these"
     )

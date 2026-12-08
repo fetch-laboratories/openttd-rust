@@ -319,10 +319,13 @@ class DeepTests(unittest.TestCase):
                     command = member.command(root, 4, selectors)
                     expected = member.name in whole and not selectors
                     self.assertEqual("--all" in command, expected)
-                    self.assertEqual(command[len(command) - len(selectors) :], selectors)
+                    self.assertEqual(
+                        command[len(command) - len(selectors) :], selectors
+                    )
                     parser, args, simulate_args = migration.arguments(command[2:])
-                    with patch.object(migration, "SANITIZE", False), patch.object(
-                        migration, "TSAN", False
+                    with (
+                        patch.object(migration, "SANITIZE", False),
+                        patch.object(migration, "TSAN", False),
                     ):
                         migration.check_options(parser, args, simulate_args)
 

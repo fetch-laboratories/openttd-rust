@@ -53,7 +53,15 @@ def migration_command(
     def command(root: Path, jobs: int, selectors: Sequence[str]) -> list[str]:
         driver = str(root / "tools/migration.py")
         every = ["--all"] if whole_set and not selectors else []
-        return [sys.executable, driver, *action, "--jobs", str(jobs), *every, *selectors]
+        return [
+            sys.executable,
+            driver,
+            *action,
+            "--jobs",
+            str(jobs),
+            *every,
+            *selectors,
+        ]
 
     return command
 

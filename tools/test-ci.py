@@ -7315,25 +7315,34 @@ class AnnotationCheckTests(unittest.TestCase):
 
     @staticmethod
     def check(name: str, number: int, annotations: int) -> dict[str, Any]:
-        return {"name": name, "id": number, "output": {"annotations_count": annotations}}
+        return {
+            "name": name,
+            "id": number,
+            "output": {"annotations_count": annotations},
+        }
 
     @staticmethod
     def annotation(path: str, level: str) -> dict[str, Any]:
-        return {"path": path, "start_line": 1, "annotation_level": level, "message": "m"}
+        return {
+            "path": path,
+            "start_line": 1,
+            "annotation_level": level,
+            "message": "m",
+        }
 
     def counted(
         self, checks: list[dict[str, Any]], annotations: Mapping[int, list[Any]]
     ) -> tuple[int, str]:
         """The script's exit and output over a fake suite, one page per listing."""
 
-        def read(path: str) -> Any:
+        def read(path: str) -> str:
             if path == f"repos/{self.REPO}/actions/runs/7":
-                return {"check_suite_id": 9}
+                return json.dumps({"check_suite_id": 9})
             listing, query = path.split("?")
             self.assertEqual(query, "per_page=100&page=1")
             if listing == f"repos/{self.REPO}/check-suites/9/check-runs":
-                return {"check_runs": checks}
-            return annotations[int(listing.split("/")[-2])]
+                return json.dumps({"check_runs": checks})
+            return json.dumps(annotations[int(listing.split("/")[-2])])
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -7407,10 +7416,11 @@ class AnnotationCheckTests(unittest.TestCase):
     def test_reads_every_page(self) -> None:
         asked = []
 
-        def read(path: str) -> Any:
+        def read(path: str) -> str:
             asked.append(path)
             page = int(path.rsplit("=", 1)[1])
-            return {"items": [page] * (annotation_check.PAGE if page < 3 else 1)}
+            items = [page] * (annotation_check.PAGE if page < 3 else 1)
+            return json.dumps({"items": items})
 
         items = annotation_check.pages(read, "listing", "items")
         self.assertEqual(len(items), 2 * annotation_check.PAGE + 1)
@@ -7447,7 +7457,7 @@ class AnnotationCheckTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()),
             ):
                 if read:
-                    self.assertEqual(annotation_check.gh_api("x"), {"ok": True})
+                    self.assertEqual(annotation_check.gh_api("x"), '{"ok": true}')
                 else:
                     with self.assertRaisesRegex(annotation_check.ReadError, "HTTP"):
                         annotation_check.gh_api("x")
@@ -7455,7 +7465,7 @@ class AnnotationCheckTests(unittest.TestCase):
                 self.assertEqual(sleep.call_count, calls - 1)
 
     def test_an_unreadable_suite_fails_the_check(self) -> None:
-        def read(path: str) -> Any:
+        def read(path: str) -> str:
             raise annotation_check.ReadError(f"could not read {path}: HTTP 500")
 
         out = io.StringIO()
@@ -7468,7 +7478,12 @@ class AnnotationCheckTests(unittest.TestCase):
         """The job checks out only the script, so it imports nothing from tools/."""
         with tempfile.TemporaryDirectory() as directory:
             done = subprocess.run(
-                [sys.executable, "-I", str(ROOT / "tools/annotation_check.py"), "--help"],
+                [
+                    sys.executable,
+                    "-I",
+                    str(ROOT / "tools/annotation_check.py"),
+                    "--help",
+                ],
                 cwd=directory,
                 capture_output=True,
                 text=True,

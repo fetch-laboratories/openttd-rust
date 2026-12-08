@@ -26,10 +26,10 @@ from cleanup_contract import (
     context,
     default_event,
     pending_fails,
+    retire,
     review_state,
     rule_name,
     run,
-    retire,
     tracked,
     write,
 )

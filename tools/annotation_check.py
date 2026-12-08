@@ -50,16 +50,19 @@ def retried(error: subprocess.CalledProcessError) -> bool:
     return bool(SERVER_ERROR.search(text)) or not STATUS.search(text)
 
 
-def gh_api(path: str) -> Any:
-    """One GET through `gh api`, tried again on a server or connection error."""
+def gh_api(path: str) -> str:
+    """One GET through `gh api`, its JSON text; tried again on a server or
+    connection error."""
     for attempt in range(1, ATTEMPTS + 1):
         try:
             done = subprocess.run(
                 ["gh", "api", path], capture_output=True, text=True, check=True
             )
-            return json.loads(done.stdout)
+            return done.stdout
         except subprocess.CalledProcessError as error:
-            reason = (error.stderr or error.stdout or "").strip() or f"exit {error.returncode}"
+            reason = (
+                error.stderr or error.stdout or ""
+            ).strip() or f"exit {error.returncode}"
             if attempt == ATTEMPTS or not retried(error):
                 raise ReadError(f"could not read {path}: {reason}") from error
             print(
@@ -71,12 +74,12 @@ def gh_api(path: str) -> Any:
     raise AssertionError("unreachable")
 
 
-def pages(read: Callable[[str], Any], path: str, key: str | None) -> list[Any]:
+def pages(read: Callable[[str], str], path: str, key: str | None) -> list[Any]:
     """Every item of a listing: `key` names the list in an object response."""
     items: list[Any] = []
     page = 1
     while True:
-        body = read(f"{path}?per_page={PAGE}&page={page}")
+        body = json.loads(read(f"{path}?per_page={PAGE}&page={page}"))
         found = body[key] if key else body
         items += found
         if len(found) < PAGE:
@@ -91,9 +94,9 @@ def ignored(annotation: dict[str, Any]) -> bool:
     )
 
 
-def count(read: Callable[[str], Any], repo: str, run: str) -> int:
+def count(read: Callable[[str], str], repo: str, run: str) -> int:
     """The counted annotations of the run's other jobs, printed as the action did."""
-    suite = read(f"repos/{repo}/actions/runs/{run}")["check_suite_id"]
+    suite = json.loads(read(f"repos/{repo}/actions/runs/{run}"))["check_suite_id"]
     runs = pages(read, f"repos/{repo}/check-suites/{suite}/check-runs", "check_runs")
     print("Overview of jobs:")
     found = 0
@@ -120,7 +123,7 @@ def count(read: Callable[[str], Any], repo: str, run: str) -> int:
     return found
 
 
-def main(argv: list[str] | None = None, read: Callable[[str], Any] = gh_api) -> int:
+def main(argv: list[str] | None = None, read: Callable[[str], str] = gh_api) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "--run", default=os.environ.get("GITHUB_RUN_ID"), help="default: this run"
