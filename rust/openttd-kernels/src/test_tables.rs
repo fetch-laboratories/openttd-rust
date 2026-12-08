@@ -558,35 +558,22 @@ pub(crate) const SIGNALS: crate::signal::SignalServices = crate::signal::SignalS
 /// `crate::landscape_cmd::LandscapeServices` with every entry unreachable.
 pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
     crate::landscape_cmd::LandscapeServices {
-        shared: ptr::null(),
-        costs: ptr::null(),
         commands: ptr::null(),
-        tile_procs: ptr::null(),
-        water: ptr::null(),
-        on_water: unreachable1,
-        coast: unreachable1,
-        buoy: unreachable1,
-        canal: unreachable1,
-        max_bridge_height: unreachable0,
-        freeform_edges: unreachable0,
-        editor: unreachable0,
-        founding: ptr::null(),
-        tunnel_in_way: unreachable2,
+        costs: ptr::null(),
         mark_dirty_height: unreachable2,
-        set_height: unreachable2,
-        paused: unreachable0,
+        shared: ptr::null(),
+        tile_procs: ptr::null(),
+        tunnel_in_way: unreachable2,
     };
 
 /// `crate::landscape_cmd::TileServices` with every entry unreachable.
 pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     crate::landscape_cmd::TileServices {
-        clear: unreachable3,
-        terraform: unreachable5,
-        owners: ptr::null(),
-        trees: ptr::null(),
-        industry_policy: ptr::null(),
         industry_costs: ptr::null(),
         industry_generation: ptr::null(),
+        industry_policy: ptr::null(),
+        owners: ptr::null(),
+        trees: ptr::null(),
     };
 
 /// `crate::tile_owner::Services` with every entry unreachable.

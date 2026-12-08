@@ -62,7 +62,6 @@
 #include "rust/landscape_command_ffi.h"
 #include "rust/settings_services.h"
 #include "tunnel_map.h"
-#include "rust/town_founding_ffi.h"
 #include "rust/command_services.h"
 #include "rust/environment_services.h"
 
@@ -649,35 +648,23 @@ std::tuple<CommandCost, Money> CmdClearArea(DoCommandFlags flags, TileIndex tile
 
 const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcept
 {
-	static_assert(to_underlying(WaterClass::Canal) == 1);
 	static const OpenTTDLandscapeTileServices tiles{
-		.clear = [](OpenTTDCommandCost *out, uint32_t tile, uint16_t flags) noexcept {
-			*reinterpret_cast<CommandCost *>(out) = _tile_type_procs[GetTileType(TileIndex{tile})]->clear_tile_proc(TileIndex{tile}, DoCommandFlags{flags});
-		},
-		.terraform = [](OpenTTDCommandCost *out, uint32_t tile, uint16_t flags, int32_t z, uint8_t slope) noexcept {
-			*reinterpret_cast<CommandCost *>(out) = _tile_type_procs[GetTileType(TileIndex{tile})]->terraform_tile_proc(TileIndex{tile}, DoCommandFlags{flags}, z, static_cast<Slope>(slope));
-		},
-		.owners = &GetRustTileOwnerServices(), .trees = &GetRustTreeServices(),
-		.industry_policy = &GetIndustryTilePolicyServices(), .industry_costs = &GetIndustryCostServices(), .industry_generation = &GetIndustryGenerationServices(),
+		.industry_costs = &GetIndustryCostServices(),
+		.industry_generation = &GetIndustryGenerationServices(),
+		.industry_policy = &GetIndustryTilePolicyServices(),
+		.owners = &GetRustTileOwnerServices(),
+		.trees = &GetRustTreeServices(),
 	};
 	static const OpenTTDLandscapeCommandServices services{
-		.shared = &GetRustSharedServices(), .costs = &GetRustCommandCostServices(), .commands = &GetRustCommandServices(),
-		.tile_procs = &tiles, .water = &GetRustWaterCommandServices(),
-		.on_water = RustOnWater,
-		.coast = [](uint32_t t) noexcept { return IsCoastTile(TileIndex{t}); },
-		.buoy = [](uint32_t t) noexcept { return IsBuoyTile(TileIndex{t}); },
-		.canal = RustIsCanal,
-		.max_bridge_height = RustMaxBridgeHeight,
-		.freeform_edges = OpenTTDFreeformEdges, .editor = OpenTTDEditor,
-		.founding = &GetRustTownFoundingServices(),
-		.tunnel_in_way = [](uint32_t t, int32_t z) noexcept { return IsTunnelInWay(TileIndex{t}, z); },
+		.commands = &GetRustCommandServices(),
+		.costs = &GetRustCommandCostServices(),
 		.mark_dirty_height = RustMarkTileDirtyAtHeight,
-		.set_height = RustSetTileHeight,
-		.paused = []() noexcept { return _pause_mode.Any(); },
+		.shared = &GetRustSharedServices(),
+		.tile_procs = &tiles,
+		.tunnel_in_way = [](uint32_t t, int32_t z) noexcept { return IsTunnelInWay(TileIndex{t}, z); },
 	};
 	return services;
 }
-
 
 OpenTTDLandscapeLoopServices RustLandscapeLoopServices(OpenTTDGroundCall *call, const OpenTTDRoadCommandContext *road) noexcept
 {
