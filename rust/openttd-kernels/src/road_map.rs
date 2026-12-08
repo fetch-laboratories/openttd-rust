@@ -71,12 +71,20 @@ fn get_road_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<RoadTileType> 
     Some(RoadTileType(gb_u8(fields.m5(), 6, 2)))
 }
 
-/// `IsNormalRoad`, as the precondition of `GetRoadBits` and `GetDisallowedRoadDirections`.
+/// `IsNormalRoad`: return whether a tile is a normal road. Requires
+/// `IsTileType(t, MP_ROAD)`.
+#[inline]
+fn is_normal_road(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    Some(get_road_tile_type(m, t)? == RoadTileType::Normal)
+}
+
+/// `assert(IsNormalRoad(t))`, the precondition of `GetRoadBits` and
+/// `GetDisallowedRoadDirections`, evaluated only where the native build asserts.
 #[inline]
 fn require_normal_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
     m.available(t)?;
     if m.assertions() {
-        m.check(get_road_tile_type(m, t)? == RoadTileType::Normal)?;
+        m.check(is_normal_road(m, t)?)?;
     }
     Some(())
 }
@@ -114,8 +122,8 @@ pub(crate) fn may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
         TileType::MP_ROAD => true,
         TileType::MP_STATION => crate::station_map::is_any_road_stop(m, t)?,
         TileType::MP_TUNNELBRIDGE => {
-            crate::tunnelbridge_map::get_tunnel_bridge_transport_type(m, t)?.0
-                == crate::transport_type::TRANSPORT_ROAD
+            crate::tunnelbridge_map::get_tunnel_bridge_transport_type(m, t)?
+                == crate::transport_type::TransportType::TRANSPORT_ROAD
         }
         _ => false,
     })
@@ -182,7 +190,7 @@ impl World<'_> {
     /// `IsTileType(t, MP_ROAD)`.
     #[inline]
     pub(crate) fn is_normal_road(&self, t: TileIndex) -> bool {
-        self.get_road_tile_type(t) == RoadTileType::Normal
+        self.asserted(|m| is_normal_road(m, t))
     }
 
     /// `IsNormalRoadTile`: return whether a tile is a normal road tile.
@@ -392,7 +400,7 @@ impl World<'_> {
     /// `HasRoadWorks`: check if a tile has road works.
     #[inline]
     pub(crate) fn has_road_works(&self, t: TileIndex) -> bool {
-        self.get_roadside(t) >= Roadside::GrassRoadWorks
+        self.asserted(|m| has_road_works(m, t))
     }
 
     /// `GetRoadDepotDirection`: get the direction of the exit of a road depot. Requires
@@ -462,7 +470,7 @@ fn get_roadside(m: &TileTypeAccess, tile: TileIndex) -> Option<Roadside> {
     Some(Roadside(gb_u8(m.m6(tile)?, 3, 3)))
 }
 
-/// `HasRoadWorks` over `TileTypeAccess`, for the setters' preconditions.
+/// `HasRoadWorks`: check if a tile has road works.
 #[inline]
 fn has_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
     Some(get_roadside(m, t)? >= Roadside::GrassRoadWorks)
@@ -470,7 +478,9 @@ fn has_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
 
 /// `StartRoadWorks`: start road works on a tile. Requires `!HasRoadWorks(t)`.
 pub(crate) fn start_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
-    m.check(!has_road_works(m, t)?)?;
+    if m.assertions() {
+        m.check(!has_road_works(m, t)?)?;
+    }
     /* Remove any trees or lamps in case or roadwork */
     match get_roadside(m, t)? {
         Roadside::Barren | Roadside::Grass => set_roadside(m, t, Roadside::GrassRoadWorks),
@@ -480,7 +490,9 @@ pub(crate) fn start_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
 
 /// `TerminateRoadWorks`: terminate road works on a tile. Requires `HasRoadWorks(t)`.
 pub(crate) fn terminate_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
-    m.check(has_road_works(m, t)?)?;
+    if m.assertions() {
+        m.check(has_road_works(m, t)?)?;
+    }
     set_roadside(
         m,
         t,
