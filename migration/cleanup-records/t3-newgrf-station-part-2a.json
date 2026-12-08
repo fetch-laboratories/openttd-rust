@@ -574,5 +574,40 @@
   "reason": "#1062 part 2a: one arm for each case of the original's three switches, in its order, with its comments; splitting it would add a helper for one call site.",
   "retiring_owner": "#734",
   "retirement_condition": "Retires if #734's closure sweep splits the body as the original would allow."
+ },
+ {
+  "kind": "growth",
+  "counter": "exports",
+  "added": {
+   "rust/expanded.rs | openttd_rust_station_animation_callback": 1,
+   "rust/expanded.rs | openttd_rust_station_resolver_object": 1,
+   "rust/expanded.rs | openttd_rust_station_scope_new": 1
+  },
+  "reason": "#1062 part 2a decisions 3, 7 and 11: one body each for the C++ StationScopeResolver and StationResolverObject constructors and for the animation binding's GetAnimStationCallback; openttd_rust_station_resolver_init goes, so exports rise by two net, and the C++ leaves that built resolvers for Rust (RustEvaluateStationCallback, resolve_random, GetAnimStationCallback) go.",
+  "existing_alternatives": "Keeping the C++ constructor bodies would leave the root-group choice twice; the industry resolvers use the same constructor exports (openttd_rust_industries_scope_new) and binding (openttd_rust_industry_tile_animation_callback).",
+  "retiring_owner": "#3 phase 5 owners of the station drawing, GUI and debug window, or #669's NewGRF line",
+  "retirement_condition": "Retire with the C++ StationResolverObject class and its last C++ builders: GetCustomStationRelocation, GetCustomStationFoundationRelocation, the debug row and the native fixtures."
+ },
+ {
+  "kind": "growth",
+  "counter": "generated_records",
+  "added": {
+   "abi-record-station_resolver.h": 23
+  },
+  "reason": "#1062 part 2a decision 1: StationScopeResolver and its six-entry cache, defined once in Rust and embedded by the C++ scope, in place of the hand-written OpenTTDStationResolverState; four other hand-written records (OpenTTDStationSpecIdentity, OpenTTDStationReseed, OpenTTDStationResolverSpec, OpenTTDStationSlopeResult) and OpenTTDGRFClassIdentity go.",
+  "existing_alternatives": "A record both languages use is defined once in Rust (porting, storage ports); the hand-written record could not hold the original's optionals.",
+  "retiring_owner": "#3 phase 5 owners of the station drawing, GUI and debug window, or #669's NewGRF line",
+  "retirement_condition": "Retire with the C++ StationScopeResolver that embeds the record."
+ },
+ {
+  "kind": "growth",
+  "counter": "tools_cpp",
+  "added": {
+   "tools/simulation/station-resolver-console.hpp": 13
+  },
+  "reason": "#1062 part 2a Evidence: three GetStationCallback calls whose parent scope reads the town tile, for a station, a tile without a station and no tile, so the Rust-built object's town holder is compared with the original's; every other parent-scope line builds the C++ object.",
+  "existing_alternatives": "No existing fixture line calls GetStationCallback with a parent-scope group; a Rust test cannot compare with the original game.",
+  "retiring_owner": "#736",
+  "retirement_condition": "Retires with the station resolver fixture when the station scenarios move to Rust-built fixtures."
  }
 ]
