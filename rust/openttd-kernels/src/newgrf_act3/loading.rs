@@ -13,7 +13,7 @@ use crate::newgrf::{
     GSF_TRAINS, GSF_TRAMTYPES,
 };
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
-use crate::newgrf_commons::{SG_DEFAULT, StandardSpriteGroup};
+use crate::newgrf_commons::{CargoGRFFileProps, StandardSpriteGroup};
 use crate::newgrf_loading::{self as loading, Services};
 use crate::newgrf_specs::SpecServices;
 use std::ffi::c_void;
@@ -102,15 +102,19 @@ unsafe fn vehicle_map(
                 grf_msg!(7, "VehicleMapSpriteGroup: [{i}] Engine {}...", engine.0);
                 if override_wagon {
                     let last = (&*LAST_ENGINES.get()).clone();
-                    crate::engine::bindings::set_wagon_override(
-                        s.shared(),
-                        *record,
-                        cargo,
-                        group(id),
+                    crate::engine::bindings::set_wagon_override_sprites(
+                        crate::vehicle::EngineRef::of(*record),
+                        crate::cargo_type::CargoType(cargo),
+                        group(id).cast(),
                         &last,
                     );
                 } else {
-                    crate::engine::bindings::set_custom_sprites(*record, *engine, cargo, group(id));
+                    crate::engine::bindings::set_custom_engine_sprites(
+                        crate::vehicle::EngineRef::of(*record),
+                        *engine,
+                        crate::cargo_type::CargoType(cargo),
+                        group(id).cast(),
+                    );
                 }
             }
         }
@@ -122,16 +126,24 @@ unsafe fn vehicle_map(
         for (engine, record) in engines {
             if override_wagon {
                 let last = (&*LAST_ENGINES.get()).clone();
-                crate::engine::bindings::set_wagon_override(
-                    s.shared(),
-                    record,
-                    SG_DEFAULT,
-                    group(id),
+                crate::engine::bindings::set_wagon_override_sprites(
+                    crate::vehicle::EngineRef::of(record),
+                    CargoGRFFileProps::SG_DEFAULT,
+                    group(id).cast(),
                     &last,
                 );
             } else {
-                crate::engine::bindings::set_custom_sprites(record, engine, SG_DEFAULT, group(id));
-                crate::engine::bindings::set_grf(s.shared(), record, file);
+                crate::engine::bindings::set_custom_engine_sprites(
+                    crate::vehicle::EngineRef::of(record),
+                    engine,
+                    CargoGRFFileProps::SG_DEFAULT,
+                    group(id).cast(),
+                );
+                crate::engine::bindings::set_engine_grf(
+                    s.shared(),
+                    crate::vehicle::EngineRef::of(record),
+                    file.cast(),
+                );
             }
         }
         Ok(())

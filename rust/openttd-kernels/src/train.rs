@@ -24,14 +24,12 @@ use crate::direction_func::{
     dir_to_diag_dir, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
-use crate::engine_type::{EngineID, EngineMiscFlag, EngineMiscFlags, VE_DISABLE_WAGON_POWER};
+use crate::engine_type::{EngineID, EngineMiscFlag, VE_DISABLE_WAGON_POWER};
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::ground_vehicle::{AccelStatus, GroundVehicleFlags};
 use crate::map_func::{Map, World};
 use crate::movement::CachedTable;
-use crate::newgrf_callbacks::{
-    CALLBACK_FAILED, CallbackID, VehicleCallbackMask, VehicleCallbackMasks,
-};
+use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_config::GRFBug;
 use crate::newgrf_debug::invalidate_newgrf_inspect_window;
 use crate::newgrf_properties::PropertyID;
@@ -858,14 +856,14 @@ impl Game<'_> {
                 }
                 .0
             );
-            u.set_railtypes(RailTypes(rvi_u.railtypes()));
+            u.set_railtypes(rvi_u.rail_veh_info().railtypes());
 
             if u.is_engine() {
                 first_engine = u.vehicle().engine_type();
             }
 
             /* Set user defined data to its default value */
-            u.set_user_def_data(rvi_u.train_user_data());
+            u.set_user_def_data(rvi_u.rail_veh_info().user_def_data());
             self.invalidate_newgrf_cache(this);
             self.invalidate_newgrf_cache(u);
             u = u.next();
@@ -888,7 +886,7 @@ impl Game<'_> {
         while u != Handle::NONE {
             let e_u = self.engine(u);
 
-            if !EngineMiscFlags(e_u.misc()).test(EngineMiscFlag::RailTilts) {
+            if !e_u.info().misc_flags().test(EngineMiscFlag::RailTilts) {
                 train_can_tilt = false;
             }
             min_curve_speed_mod = min_curve_speed_mod.min(self.get_curve_speed_modifier(u));
@@ -903,8 +901,8 @@ impl Game<'_> {
             /* Update powered-wagon-status and visual effect */
             crate::vehicle_effect::update_visual_effect(self.vs, self.services, u.vehicle(), true);
 
-            if rvi_v.wagon_power() != 0
-                && e_u.rail_kind() == RailVehicleTypes::WAGON
+            if rvi_v.rail_veh_info().pow_wag_power() != 0
+                && e_u.rail_veh_info().railveh_type() == RailVehicleTypes::WAGON
                 && crate::newgrf_vehicle::uses_wagon_override(self.vs.newgrf(), u.vehicle())
                 && !crate::bitmath_func::has_bit(
                     u.vehicle().cached_vis_effect(),
@@ -920,7 +918,7 @@ impl Game<'_> {
             if !u.is_articulated_part() {
                 /* Do not count powered wagons for the compatible railtypes, as wagons always
                 have railtype normal */
-                if e_u.ground_power(VehicleType::VEH_TRAIN) > 0 {
+                if e_u.rail_veh_info().power() > 0 {
                     this.set_compatible_railtypes(this.compatible_railtypes().with(
                         crate::rail::get_all_powered_rail_types(self.services, u.railtypes()),
                     ));
@@ -935,13 +933,14 @@ impl Game<'_> {
                 }
 
                 /* max speed is the minimum of the speed limits of all vehicles in the consist */
-                if (e_u.rail_kind() != RailVehicleTypes::WAGON || self.wagon_speed_limits())
+                if (e_u.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
+                    || self.wagon_speed_limits())
                     && !crate::newgrf_vehicle::uses_wagon_override(self.vs.newgrf(), u.vehicle())
                 {
                     let speed = self.get_vehicle_property(
                         u,
                         PropertyID::PROP_TRAIN_SPEED,
-                        i32::from(e_u.train_speed()),
+                        i32::from(e_u.rail_veh_info().max_speed()),
                     ) as u16;
                     if speed != 0 {
                         max_speed = speed.min(max_speed);
@@ -949,15 +948,12 @@ impl Game<'_> {
                 }
             }
 
-            // SAFETY: The current consist retains this shell during capacity callbacks.
-            let new_cap = unsafe {
-                crate::engine_capabilities::determine_capacity(
-                    self.leaves.capabilities,
-                    e_u.0.as_ptr(),
-                    u.vehicle().0.as_ptr(),
-                    std::ptr::null_mut(),
-                )
-            } as u16;
+            let new_cap = crate::engine_capabilities::determine_capacity(
+                self.leaves.capabilities,
+                e_u,
+                Some(u.vehicle()),
+                None,
+            ) as u16;
             if allowed_changes.test(ConsistChangeFlag::Capacity) {
                 /* Update vehicle capacity. */
                 if u.vehicle().cargo_cap() > new_cap {
@@ -982,12 +978,15 @@ impl Game<'_> {
                 .set_cached_cargo_age_period(self.get_vehicle_property(
                     u,
                     PropertyID::PROP_TRAIN_CARGO_AGE_PERIOD,
-                    i32::from(e_u.cargo_age()),
+                    i32::from(e_u.info().cargo_age_period()),
                 ) as u16);
 
             /* check the vehicle length (callback) */
             let mut veh_len = CALLBACK_FAILED;
-            if e_u.grf_version(self.services) >= 8 {
+            if e_u
+                .get_grf(self.services)
+                .is_some_and(|file| file.grf_version() >= 8)
+            {
                 /* Use callback 36 */
                 veh_len = self.get_vehicle_property(
                     u,
@@ -999,7 +998,7 @@ impl Game<'_> {
                     self.vs
                         .unknown_callback_result(e_u, CallbackID::CBID_VEHICLE_LENGTH, veh_len);
                 }
-            } else if VehicleCallbackMasks(e_u.callbacks()).test(VehicleCallbackMask::Length) {
+            } else if e_u.info().callback_mask().test(VehicleCallbackMask::Length) {
                 /* Use callback 11 */
                 veh_len = crate::newgrf_vehicle::get_vehicle_callback(
                     self.vs.newgrf(),
@@ -1011,7 +1010,7 @@ impl Game<'_> {
                 );
             }
             if veh_len == CALLBACK_FAILED {
-                veh_len = u16::from(e_u.train_shorten());
+                veh_len = u16::from(e_u.rail_veh_info().shorten_factor());
             }
             let veh_len = (VEHICLE_LENGTH as i32
                 - crate::math::clamp(
@@ -1104,7 +1103,7 @@ impl Game<'_> {
             self.vs.newgrf(),
             v.vehicle().engine_type(),
             PropertyID::PROP_TRAIN_CURVE_SPEED_MOD,
-            i32::from(self.engine(v).train_curve_mod()),
+            i32::from(self.engine(v).rail_veh_info().curve_speed_mod()),
             Some(v.vehicle()),
             true,
         ) as i16
@@ -2060,7 +2059,10 @@ impl Game<'_> {
             /* turn a single unit around */
 
             if v.is_multiheaded()
-                || VehicleCallbackMasks(self.engine(v).callbacks())
+                || self
+                    .engine(v)
+                    .info()
+                    .callback_mask()
                     .test(VehicleCallbackMask::ArticEngine)
             {
                 return c.error(STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS);
@@ -3968,14 +3970,16 @@ impl Game<'_> {
         loop {
             'part: {
                 let e = self.engine(v);
-                if e.train_price() == crate::economy_type::INVALID_PRICE {
+                if e.rail_veh_info().running_cost_class()
+                    == crate::economy_type::Price::INVALID_PRICE
+                {
                     break 'part;
                 }
 
                 let mut cost_factor = self.get_vehicle_property(
                     v,
                     PropertyID::PROP_TRAIN_RUNNING_COST_FACTOR,
-                    i32::from(e.train_running()),
+                    i32::from(e.rail_veh_info().running_cost()),
                 ) as u32;
                 if cost_factor == 0 {
                     break 'part;
@@ -3986,11 +3990,12 @@ impl Game<'_> {
                     cost_factor /= 2;
                 }
 
-                cost = cost.saturating_add(crate::engine_capabilities::price(
-                    self.vs.newgrf().capabilities,
-                    e.0.as_ptr(),
-                    u32::from(e.train_price()),
+                let shared = self.vs.newgrf().shared;
+                cost = cost.saturating_add(crate::economy_func::get_price(
+                    shared,
+                    e.rail_veh_info().running_cost_class(),
                     cost_factor,
+                    e.get_grf(shared),
                     0,
                 ));
             }

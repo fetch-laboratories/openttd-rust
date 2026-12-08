@@ -46,6 +46,10 @@ rust/openttd-kernels/src/economy_func.rs
 rust/openttd-kernels/src/effect.rs
 rust/openttd-kernels/src/effectvehicle_func.rs
 rust/openttd-kernels/src/encoded.rs
+rust/openttd-kernels/src/engine/access.rs
+rust/openttd-kernels/src/engine/bindings.rs
+rust/openttd-kernels/src/engine/records.rs
+rust/openttd-kernels/src/engine_capabilities.rs
 rust/openttd-kernels/src/error_func.rs
 rust/openttd-kernels/src/fleet/pending.rs
 rust/openttd-kernels/src/fleet/tests.rs
@@ -77,6 +81,7 @@ rust/openttd-kernels/src/integer.rs
 rust/openttd-kernels/src/json.rs
 rust/openttd-kernels/src/kdtree.rs
 rust/openttd-kernels/src/landscape.rs
+rust/openttd-kernels/src/landscape_cmd.rs
 rust/openttd-kernels/src/linkgraph/refresh.rs
 rust/openttd-kernels/src/livery.rs
 rust/openttd-kernels/src/map_func.rs
@@ -230,6 +235,7 @@ rust/openttd-kernels/src/vehicle_transactions/refit.rs
 rust/openttd-kernels/src/vehicle_transactions.rs
 rust/openttd-kernels/src/vehiclelist.rs
 rust/openttd-kernels/src/viewport_func.rs
+rust/openttd-kernels/src/void_cmd.rs
 rust/openttd-kernels/src/void_map.rs
 rust/openttd-kernels/src/water_regions.rs
 rust/openttd-kernels/src/widget_parser.rs

@@ -354,6 +354,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     resolver_grf_file_id: unreachable1,
     resolver_grf_version: unreachable1,
     yapf_rail_dump_state: unreachable2,
+    bad_variant_access: unreachable0,
     not_reached: unreachable0,
     fatal_error: unreachable2,
 };
@@ -566,35 +567,22 @@ pub(crate) const SIGNALS: crate::signal::SignalServices = crate::signal::SignalS
 /// `crate::landscape_cmd::LandscapeServices` with every entry unreachable.
 pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
     crate::landscape_cmd::LandscapeServices {
-        shared: ptr::null(),
-        costs: ptr::null(),
         commands: ptr::null(),
-        tile_procs: ptr::null(),
-        water: ptr::null(),
-        on_water: unreachable1,
-        coast: unreachable1,
-        buoy: unreachable1,
-        canal: unreachable1,
-        max_bridge_height: unreachable0,
-        freeform_edges: unreachable0,
-        editor: unreachable0,
-        founding: ptr::null(),
-        tunnel_in_way: unreachable2,
+        costs: ptr::null(),
         mark_dirty_height: unreachable2,
-        set_height: unreachable2,
-        paused: unreachable0,
+        shared: ptr::null(),
+        tile_procs: ptr::null(),
+        tunnel_in_way: unreachable2,
     };
 
 /// `crate::landscape_cmd::TileServices` with every entry unreachable.
 pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     crate::landscape_cmd::TileServices {
-        clear: unreachable3,
-        terraform: unreachable5,
-        owners: ptr::null(),
-        trees: ptr::null(),
-        industry_policy: ptr::null(),
         industry_costs: ptr::null(),
         industry_generation: ptr::null(),
+        industry_policy: ptr::null(),
+        owners: ptr::null(),
+        trees: ptr::null(),
     };
 
 /// `crate::tile_owner::Services` with every entry unreachable.
@@ -2003,7 +1991,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         cargo_type: unreachable1,
         unload_type: unreachable1,
         load_unload_ticks: unreachable1,
-        cargo_multiplier: unreachable1,
         passenger_cargo: unreachable1,
         station_length_penalty: unreachable0,
         current_company: unreachable0,
@@ -2096,7 +2083,6 @@ pub(crate) const REFIT: crate::vehicle_transactions::refit::Services =
         aircraft: &AIRCRAFT_LEAVES,
         ship: &SHIP_LEAVES,
         road_ground: &ROAD_GROUND,
-        engine: unreachable1,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
         cargo_kind: unreachable1,
         set_cargo_kind: unreachable3,

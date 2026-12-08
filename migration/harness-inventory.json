@@ -27,7 +27,6 @@
   "cargo-storage-unload",
   "clocks",
   "commands-lifecycle-control",
-  "content-protocol",
   "commands-lifecycle-reload",
   "commands-money",
   "commands-play-1",
@@ -51,6 +50,7 @@
   "companies-tie",
   "companies-timeout",
   "companies-warning",
+  "content-protocol",
   "disasters-big-sub-expiry",
   "disasters-big-sub-motion",
   "disasters-countdown-wrap",
@@ -239,6 +239,7 @@
   "newgrf-loading-v2",
   "newgrf-sets-arctic",
   "objectives",
+  "objectives-native-boundaries",
   "objects-commands",
   "objects-gaps",
   "objects-generation-0",
@@ -319,6 +320,7 @@
   "signals-reload",
   "signals-worksets",
   "signs",
+  "signs-native-boundaries",
   "stations-acceptance-loss",
   "stations-airport-definitions",
   "stations-airport-definitions-reload",
@@ -590,6 +592,9 @@
   "company-command-comparison.py": [
    "company financial command gap: 40320 unchanged-reference cases passed"
   ],
+  "compare-integers.py": [
+   "Integer comparison passed: 5312 API cases, 6 fatal diagnostic cases, 1624 builder formats, 13 fixed sink alias cases, 103 consumer byte gaps, 10 fatal timing gaps, 4 malformed strgen pragmas"
+  ],
   "core-boundary-comparison.py": [
    "Core boundary comparison passed: 6 sections, 21 builds"
   ],
@@ -632,9 +637,6 @@
   ],
   "widget-parser-comparison.py": [
    "Widget parser comparison passed: 163 registered descriptors, 3 modes"
-  ],
-  "compare-integers.py": [
-   "Integer comparison passed: 5312 API cases, 6 fatal diagnostic cases, 1624 builder formats, 13 fixed sink alias cases, 103 consumer byte gaps, 10 fatal timing gaps, 4 malformed strgen pragmas"
   ]
  },
  "masks": [

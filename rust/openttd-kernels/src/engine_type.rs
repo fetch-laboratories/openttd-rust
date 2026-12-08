@@ -44,10 +44,6 @@ pub const VE_OFFSET_COUNT: u8 = 4;
 /// `VE_TYPE_COUNT`.
 pub const VE_TYPE_COUNT: u8 = 2;
 
-/// `EngineMiscFlag::NoDefaultCargoMultiplier`.
-pub const NO_DEFAULT_CARGO_MULTIPLIER: u8 =
-    EngineMiscFlags::from_element(EngineMiscFlag::NoDefaultCargoMultiplier).0;
-
 /// `AIR_HELI`.
 pub const AIR_HELI: u8 = 0;
 /// `EC_DIESEL`.
@@ -81,9 +77,6 @@ impl EngineID {
 pub const ROAD_IS_TRAM: u8 = EngineMiscFlags::from_element(EngineMiscFlag::RoadIsTram).0;
 /// `AIR_FAST`.
 pub const AIR_FAST: u8 = 2;
-
-/// `EngineMiscFlag::AutoRefit`.
-pub const AUTO_REFIT: u8 = EngineMiscFlags::from_element(EngineMiscFlag::AutoRefit).0;
 
 /// Native `RailVehicleTypes : uint8_t`, with the same unrestricted byte domain.
 #[repr(transparent)]

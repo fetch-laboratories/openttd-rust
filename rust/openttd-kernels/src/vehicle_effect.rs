@@ -31,9 +31,7 @@ use crate::engine_type::{
     VE_TYPE_DEFAULT, VE_TYPE_DIESEL, VE_TYPE_ELECTRIC, VE_TYPE_START, VE_TYPE_STEAM,
 };
 use crate::map_func::World;
-use crate::newgrf_callbacks::{
-    CALLBACK_FAILED, CallbackID, VehicleCallbackMask, VehicleCallbackMasks,
-};
+use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_config::GRFBug;
 use crate::newgrf_sound::VehicleSoundEvent;
 use crate::newgrf_vehicle::{VehicleCallback, get_vehicle_callback, resolve_vehicle_callback};
@@ -47,6 +45,15 @@ use crate::vehicle_base::{VehState, VehStates, VisualEffectSpawnModel};
 use crate::vehicle_type::VehicleType;
 use std::mem::MaybeUninit;
 
+/// `e->GetGRF()`, which `UpdateVisualEffect` dereferences untested: a visual effect callback
+/// result comes from the engine's `NewGRF`.
+#[allow(unsafe_code)] // The file's liveness contract.
+fn grf_of(shared: &Services, e: crate::vehicle::EngineRef) -> crate::newgrf::GRFFileRef<'_> {
+    // SAFETY: The engine's file is live: the loader rebuilds the engines before it frees
+    // their files.
+    unsafe { crate::newgrf::GRFFileRef::of(shared, e.grf_prop().grffile()) }
+}
+
 /// `Vehicle::UpdateVisualEffect`: update the cached visual effect. `allow_power_change` is
 /// true if the wagon-is-powered-state may change.
 pub(crate) fn update_visual_effect(
@@ -59,11 +66,20 @@ pub(crate) fn update_visual_effect(
     let e = vs.newgrf().engine(this.engine_type());
 
     /* Evaluate properties */
+    let visual_effect = match e.r#type() {
+        VehicleType::TRAIN => e.rail_veh_info().visual_effect(),
+        VehicleType::ROAD => e.road_veh_info().visual_effect(),
+        VehicleType::SHIP => e.ship_veh_info().visual_effect(),
+        _ => 1 << VE_DISABLE_EFFECT,
+    };
     // `uint8_t visual_effect`, held widened for the bit helpers and stored truncated.
-    let mut visual_effect = u32::from(e.visual_effect());
+    let mut visual_effect = u32::from(visual_effect);
 
     /* Check powered wagon / visual effect callback */
-    if VehicleCallbackMasks(e.callbacks()).test(VehicleCallbackMask::VisualEffect) {
+    if e.info()
+        .callback_mask()
+        .test(VehicleCallbackMask::VisualEffect)
+    {
         let callback = get_vehicle_callback(
             vs.newgrf(),
             CallbackID::CBID_VEHICLE_VISUAL_EFFECT,
@@ -74,7 +90,7 @@ pub(crate) fn update_visual_effect(
         );
 
         if callback != CALLBACK_FAILED {
-            if callback >= 0x100 && e.grf_version(shared) >= 8 {
+            if callback >= 0x100 && grf_of(shared, e).grf_version() >= 8 {
                 vs.unknown_callback_result(e, CallbackID::CBID_VEHICLE_VISUAL_EFFECT, callback);
             }
 
@@ -96,10 +112,10 @@ pub(crate) fn update_visual_effect(
     {
         /* Only train engines have default effects.
          * Note: This is independent of whether the engine is a front engine or articulated part or whatever. */
-        if e.kind() != VehicleType::VEH_TRAIN
-            || e.rail_kind() == RailVehicleTypes::RAILVEH_WAGON
+        if e.r#type() != VehicleType::VEH_TRAIN
+            || e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
             || !crate::math::is_inside_mm(
-                usize::from(e.train_class()),
+                usize::from(e.rail_veh_info().engclass().0),
                 usize::from(EC_STEAM),
                 usize::from(EC_MONORAIL),
             )
@@ -112,15 +128,20 @@ pub(crate) fn update_visual_effect(
         } else {
             if visual_effect == u32::from(VE_DEFAULT) {
                 /* Also set the offset */
-                visual_effect =
-                    u32::from(VE_OFFSET_CENTRE - if e.train_class() == EC_STEAM { 4 } else { 0 })
-                        << VE_OFFSET_START;
+                visual_effect = u32::from(
+                    VE_OFFSET_CENTRE
+                        - if e.rail_veh_info().engclass().0 == EC_STEAM {
+                            4
+                        } else {
+                            0
+                        },
+                ) << VE_OFFSET_START;
             }
             sb(
                 &mut visual_effect,
                 VE_TYPE_START,
                 VE_TYPE_COUNT,
-                u32::from(e.train_class() - EC_STEAM + VE_TYPE_STEAM),
+                u32::from(e.rail_veh_info().engclass().0 - EC_STEAM + VE_TYPE_STEAM),
             );
         }
     }
@@ -667,8 +688,10 @@ mod tests {
         let mut ship = crate::engine::Lifecycle::default();
         ship.r#type = VehicleType::VEH_SHIP;
         ship.vehicle_info_type = VehicleType::VEH_SHIP;
-        ship.info.callback_mask =
-            VehicleCallbackMasks::from_element(VehicleCallbackMask::VisualEffect).0;
+        ship.info.callback_mask = crate::newgrf_callbacks::VehicleCallbackMasks::from_element(
+            VehicleCallbackMask::VisualEffect,
+        )
+        .0;
         ENGINE.set(Box::leak(Box::new(ship)));
         let vs = VehicleServices {
             newgrf,

@@ -1538,11 +1538,6 @@ pub(crate) unsafe fn generate(services: *const TreeServices, shared: *const Serv
     generate_trees(&unsafe { Trees::new(services, shared) })
 }
 
-/// Raw adapter for the landscape clear dispatch: `ClearTile_Trees` over base values.
-pub(crate) fn clear_tile(t: &TreeServices, s: &Services, tile: u32, flags: u16) -> i64 {
-    clear_tile_trees(&Trees { t, s }, TileIndex(tile), DoCommandFlags(flags))
-}
-
 /// `InitializeTrees`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_trees_initialize() {

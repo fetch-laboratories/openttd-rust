@@ -48,6 +48,7 @@ void openttd_rust_ship_set_rotation_y(OpenTTDShipState *, int16_t);
 uint8_t openttd_rust_ship_tick_abi(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *);
 extern "C++" inline bool openttd_rust_ship_tick(OpenTTDVehicle *a0, const OpenTTDShipLeaves *a1, const OpenTTDSharedServices *a2) { return openttd_rust_ship_tick_abi(a0, a1, a2) != 0; }
 void openttd_rust_ship_cache(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *);
+int64_t openttd_rust_ship_running_cost(const OpenTTDVehicleServices *, OpenTTDVehicle *);
 void openttd_rust_ship_destination(OpenTTDVehicle *, uint32_t);
 void openttd_rust_ship_find_depot(OpenTTDVehicle *, const OpenTTDShipLeaves *, const OpenTTDSharedServices *, OpenTTDOrdersClosest *);
 uint32_t openttd_rust_ship_station_destination(OpenTTDVehicle *, uint16_t, const OpenTTDShipLeaves *, const OpenTTDSharedServices *);

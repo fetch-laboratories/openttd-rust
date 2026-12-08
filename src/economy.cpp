@@ -324,10 +324,6 @@ static const OpenTTDStationLoading _rust_station_loading = {
 	.cargo_type = RustVehicleCargoType,
 	.unload_type = RustVehicleRead<uint8_t, RustVehicleOrderUnloadType>,
 	.load_unload_ticks = RustVehicleLoadUnloadTicks,
-	.cargo_multiplier = [](OpenTTDVehicle *handle) noexcept -> uint16_t {
-		Vehicle *v = VehicleOf(handle);
-		return CargoSpec::Get(v->cargo_type)->multiplier;
-	},
 	.passenger_cargo = [](OpenTTDVehicle *handle) noexcept -> bool {
 		Vehicle *v = VehicleOf(handle);
 		return IsCargoInClass(v->cargo_type, CargoClass::Passengers);

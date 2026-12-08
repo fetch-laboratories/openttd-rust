@@ -84,7 +84,7 @@ pub struct VehicleServices {
     pub can_allocate: extern "C" fn(usize) -> bool,
     /// `delete v`; the handle and its owner are dead afterwards.
     pub destroy: extern "C" fn(VehicleRef),
-    /// Only the current engine, for callers that do not consume its GRF version.
+    /// `v->GetEngine()`.
     pub engine: extern "C" fn(VehicleRef) -> EngineRef,
     pub first_sprite: extern "C" fn(VehicleRef) -> u32,
     pub length_changed: extern "C" fn(VehicleRef),
@@ -196,39 +196,21 @@ impl VehicleServices {
             visits::handle_loading(v, mode, self.visits());
         }
     }
-    /// `ErrorUnknownCallbackResult` for an engine's callback result.
-    #[allow(unsafe_code)]
+    /// `ErrorUnknownCallbackResult(e->GetGRFID(), callback, result)` for an engine's callback
+    /// result.
     pub(crate) fn unknown_callback_result(
         &self,
         engine: EngineRef,
         callback: CallbackID,
         result: u16,
     ) {
-        // SAFETY: The resolver table's capabilities and the live engine record.
-        unsafe {
-            crate::engine_capabilities::unknown_callback(
-                self.newgrf().capabilities,
-                engine.0.as_ptr(),
-                callback,
-                result,
-            );
-        }
-    }
-
-    /// `Ship::GetRunningCost` and `Aircraft::GetRunningCost`.
-    ///
-    /// # Safety
-    /// `v` is a live ship or aircraft.
-    #[allow(unsafe_code)]
-    pub(crate) unsafe fn running_cost(&self, v: VehicleRef) -> i64 {
-        // SAFETY: The caller's live vehicle and its current engine.
-        unsafe {
-            crate::engine_capabilities::get_vehicle_running_cost(
-                self.newgrf().capabilities,
-                (self.engine)(v).0.as_ptr(),
-                v.0.as_ptr(),
-            )
-        }
+        let capabilities = self.newgrf().capabilities;
+        crate::engine_capabilities::error_unknown_callback_result(
+            capabilities,
+            crate::engine_capabilities::get_grfid(capabilities, engine),
+            callback,
+            result,
+        );
     }
 }
 

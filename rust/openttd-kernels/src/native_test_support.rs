@@ -758,26 +758,25 @@ pub unsafe extern "C" fn openttd_test_engine_badges_assign(
     };
     *destination = crate::industrytype::NativeVec::from_vec(items);
 }
-/// `GRFFilePropsBase::SetSpriteGroup` for `cargo`.
+/// `e->grf_prop.SetSpriteGroup(cargo, group)` of the live engine record `engine`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_engine_sprite(
-    props: *mut crate::engine::bindings::GrfProps,
+pub extern "C" fn openttd_test_engine_sprite(
+    engine: *const crate::engine::Lifecycle,
     cargo: u8,
-    group: *const std::ffi::c_void,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
 ) {
-    unsafe {
-        crate::engine::bindings::set_sprite_group(props, cargo, group);
-    }
+    crate::vehicle::EngineRef::of(engine)
+        .grf_prop()
+        .set_sprite_group(crate::cargo_type::CargoType(cargo), group);
 }
-/// Appends a wagon override, as `SetWagonOverrideSprites`.
+/// `SetWagonOverrideSprites` of the live engine record `engine`.
 /// # Safety
 /// `ids` is readable for `count` ids.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_engine_override(
-    shared: &Services,
-    bindings: *mut crate::engine::bindings::Bindings,
+    engine: *const crate::engine::Lifecycle,
     cargo: u8,
-    group: *const std::ffi::c_void,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
     ids: *const crate::engine_type::EngineID,
     count: usize,
 ) {
@@ -786,9 +785,12 @@ pub unsafe extern "C" fn openttd_test_engine_override(
     } else {
         unsafe { std::slice::from_raw_parts(ids, count) }
     };
-    unsafe {
-        crate::engine::bindings::append_override(shared, bindings, cargo, group, ids);
-    }
+    crate::engine::bindings::set_wagon_override_sprites(
+        crate::vehicle::EngineRef::of(engine),
+        crate::cargo_type::CargoType(cargo),
+        group,
+        ids,
+    );
 }
 
 /// A ship search's input and the ship facts the controller supplies, with the

@@ -116,6 +116,8 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 		WaterCost("remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, other));
 		WaterState("restore-depot", tile); WaterState("restore-other", other);
 		WaterCost("depot-again", Command<CMD_BUILD_SHIP_DEPOT>::Do(DoCommandFlag::Execute, tile, axis));
+		/* CmdLandscapeClear's forced clear of the depot on its canal, with Auto: STR_ERROR_MUST_DEMOLISH_CANAL_FIRST. */
+		WaterCost("force-auto", Command<CMD_LANDSCAPE_CLEAR>::Do({DoCommandFlag::Auto, DoCommandFlag::ForceClearTile}, tile));
 		WaterCost("force", Command<CMD_LANDSCAPE_CLEAR>::Do({DoCommandFlag::Execute, DoCommandFlag::ForceClearTile}, tile));
 		WaterState("force-first", tile); WaterState("force-other", other);
 		WaterCost("no-water", _tile_type_water_procs.clear_tile_proc(other, DoCommandFlag::NoWater));
@@ -140,6 +142,9 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 		WaterState("buoy-restored", tile);
 		WaterCost("buoy-reuse", Command<CMD_BUILD_BUOY>::Do(DoCommandFlag::Execute, tile));
 		if (GetStationIndex(tile) != id) std::abort();
+		/* CmdLandscapeClear's forced clear of a buoy: the water under it is cleared and paid for only by its owner. */
+		WaterCost("buoy-force", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::ForceClearTile, tile));
+		{ Backup<CompanyID> other(_current_company, CompanyID(0)); WaterCost("buoy-force-other", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::ForceClearTile, tile)); }
 		WaterCost("buoy-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile));
 	}
 	WaterCost("invalid-axis", Command<CMD_BUILD_SHIP_DEPOT>::Do({}, tile, INVALID_AXIS));
