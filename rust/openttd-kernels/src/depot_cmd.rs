@@ -323,10 +323,13 @@ mod tests {
             data: std::ptr::null(),
             size: 0,
         };
-        let list = WindowNumber((7 << 28 | 1 << 26 | 3 << 23 | 5) as i32);
+        let list = WindowNumber(7 << 28 | 1 << 26 | 3 << 23 | 5);
         let expected = [
             Effect::SetWindowClassesDirty(WindowClass::WC_VEHICLE_ORDERS),
-            Effect::SetWindowDirty(WindowClass::WC_VEHICLE_DEPOT, WindowNumber(XY as i32)),
+            Effect::SetWindowDirty(
+                WindowClass::WC_VEHICLE_DEPOT,
+                WindowNumber(XY.cast_signed()),
+            ),
             Effect::SetWindowDirty(WindowClass::WC_ROADVEH_LIST, list),
         ];
         let out = std::ptr::null_mut::<CommandCost>();
@@ -339,11 +342,11 @@ mod tests {
             let args = CmdRenameDepot { depot_id: ID, text };
             cmd_rename_depot(s, Cost(out, s.costs), DoCommandFlags(0), args);
             assert_eq!(take(), []);
-            assert_eq!(CALLS.with(|c| c.take()), ["zero", "zero"]);
+            assert_eq!(CALLS.with(RefCell::take), ["zero", "zero"]);
             let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
             cmd_rename_depot(s, Cost(out, s.costs), execute, args);
             assert_eq!(take(), expected);
-            assert_eq!(CALLS.with(|c| c.take()), writes);
+            assert_eq!(CALLS.with(RefCell::take), writes);
         }
     }
 }

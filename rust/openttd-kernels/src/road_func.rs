@@ -95,9 +95,9 @@ mod tests {
         TYPES.with(Cell::get)
     }
 
-    /// `RoadMaintenanceCost` is `(_price[PR_INFRASTRUCTURE_ROAD] * maintenance_multiplier * num
-    /// * (1 + IntSqrt(total_num))) >> 12` in `Money`, worked out by hand: each product is in 64
-    /// bits, so `num * (1 + IntSqrt(total_num))` past 32 bits does not wrap, and a product past
+    /// `RoadMaintenanceCost` is `_price[PR_INFRASTRUCTURE_ROAD]` times `maintenance_multiplier`,
+    /// `num` and `1 + IntSqrt(total_num)`, shifted right by 12, in `Money`, worked out by hand:
+    /// each product is in 64 bits, so `num * (1 + IntSqrt(total_num))` past 32 bits does not wrap, and a product past
     /// `Money`'s range saturates before the shift.
     #[test]
     fn road_maintenance_cost_follows_the_original_formula() {
