@@ -31,6 +31,7 @@ jobs:
     outputs:
       run: ${{ steps.cadence.outputs.run }}
       attempt: ${{ steps.cadence.outputs.attempt }}
+      jobs: ${{ steps.cadence.outputs.jobs }}
     steps:
     - uses: actions/checkout@v6
       with:
@@ -51,20 +52,32 @@ jobs:
       actions: write
     steps:
     # Writes only: the read job judged one attempt from the protected definition.
-    # A rerun takes the run's latest attempt, so rerun only while that is still
-    # the judged one and has finished: a newer attempt may have failed otherwise.
+    # Rerun only the macOS jobs it judged runnerless, by ID, and their dependents
+    # (the annotation checks and completion), never a run's other failed jobs; and
+    # only while the run is still at that attempt and has finished.
     - uses: actions/github-script@v7
       env:
         RUN: ${{ needs.read.outputs.run }}
         ATTEMPT: ${{ needs.read.outputs.attempt }}
+        JOBS: ${{ needs.read.outputs.jobs }}
       with:
         script: |
           const run_id = Number(process.env.RUN);
           const attempt = Number(process.env.ATTEMPT);
+          const jobs = (process.env.JOBS || '').split(',').filter(Boolean).map(Number);
           const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id});
-          if (run.run_attempt !== attempt || run.status !== 'completed' || run.conclusion === 'success') {
-            core.info(`Run ${run_id} is at attempt ${run.run_attempt} (${run.status}/${run.conclusion}), not the judged attempt ${attempt}; nothing rerun`);
+          if (!jobs.length || run.run_attempt !== attempt || run.status !== 'completed' || run.conclusion === 'success') {
+            core.info(`Run ${run_id} is at attempt ${run.run_attempt} (${run.status}/${run.conclusion}), not the judged attempt ${attempt} of jobs [${jobs}]; nothing rerun`);
             return;
           }
-          await github.rest.actions.reRunWorkflowFailedJobs({...context.repo, run_id});
-          core.info(`Reran the failed jobs of ${run.html_url} attempt ${attempt}`);
+          // Once the first rerun starts the run, GitHub may refuse the next: the
+          // next tick reads that job as runnerless again and reruns it then.
+          for (const [index, job_id] of jobs.entries()) {
+            try {
+              await github.rest.actions.reRunJobForWorkflowRun({...context.repo, job_id});
+              core.info(`Reran job ${job_id} of ${run.html_url} attempt ${attempt}`);
+            } catch (error) {
+              if (index === 0) throw error;
+              core.warning(`Job ${job_id} left for the next tick: ${error.message}`);
+            }
+          }

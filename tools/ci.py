@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import itertools
 import json
 import re
 import subprocess
@@ -1893,23 +1894,26 @@ def capacity_only(repository: str, jobs: list[ci_log.Job]) -> list[ci_log.Job]:
         return bool(ANNOTATION_CHECK.search(job["name"].removeprefix("platform / ")))
 
     def follows(job: ci_log.Job) -> bool:
-        if job["name"].removeprefix("platform / ") == COMPLETION:
-            return True
         if job["conclusion"] not in JOB_FAILED:
             return True
+        if job["name"].removeprefix("platform / ") == COMPLETION:
+            # It ran its dependency check and failed it; one cancelled before a
+            # runner took it, or after, failed on its own.
+            return job["conclusion"] == "failure" and bool(job.get("steps"))
         return any(
             FOUND.match(note.get("message") or "")
             for note in annotations(repository, job)
         )
 
+    def completion(job: ci_log.Job) -> bool:
+        return job["name"].removeprefix("platform / ") == COMPLETION
+
     others = [job for job in jobs if job not in unstarted and not check(job)]
     if not unstarted or any(
-        job["conclusion"] in JOB_FAILED
-        and job["name"].removeprefix("platform / ") != COMPLETION
-        for job in others
+        job["conclusion"] in JOB_FAILED and not completion(job) for job in others
     ):
         return []
-    if not all(follows(job) for job in jobs if check(job)):
+    if not all(follows(job) for job in jobs if check(job) or completion(job)):
         return []
     if any(
         counted(note)
@@ -1945,6 +1949,8 @@ class Cadence:
     url: str
     created: str
     jobs: list[str]
+    # The jobs' IDs in this attempt: the catch-up reruns these and no others.
+    job_ids: list[int]
 
 
 def cadence_state(repository: str, run: ci_log.Run, now: datetime) -> Cadence:
@@ -1954,7 +1960,8 @@ def cadence_state(repository: str, run: ci_log.Run, now: datetime) -> Cadence:
     def cadence(state: str, jobs: list[ci_log.Job]) -> Cadence:
         names = [job["name"] for job in jobs]
         url = f"{run['html_url']}/attempts/{attempt}"
-        return Cadence(state, run["id"], attempt, url, created, names)
+        ids = [job["id"] for job in jobs]
+        return Cadence(state, run["id"], attempt, url, created, names, ids)
 
     if run["status"] != "completed":
         return cadence("running", [])
@@ -1969,21 +1976,28 @@ def cadence_state(repository: str, run: ci_log.Run, now: datetime) -> Cadence:
 
 
 def cadences(repository: str, now: datetime | None = None) -> list[Cadence]:
-    """The newest cadences back to the newest that passed, newest first. One a
-    later cadence passed past is superseded: that cadence built macOS on a later
-    commit. Any other stays listed, so a catch-up rerun that turns red after the
-    next cadence is dispatched is still reported."""
-    page = api(
-        repository,
-        f"actions/workflows/{CADENCE_WORKFLOW}/runs"
-        f"?event=workflow_dispatch&branch={PROTECTED_REF}&per_page={CADENCE_PAGE}",
-    )
-    found = []
-    for run in cast(list[ci_log.Run], page["workflow_runs"]):
-        found.append(cadence_state(repository, run, now or datetime.now(timezone.utc)))
-        if found[-1].state == "passed":
-            break
-    return found
+    """The newest cadences back to the newest that passed, newest first, read
+    page by page to the end of the listing if none passed. One a later cadence
+    passed past is superseded: that cadence built macOS on a later commit. Any
+    other stays listed, so a catch-up rerun that turns red after the next
+    cadence is dispatched is still reported."""
+    found: list[Cadence] = []
+    for number in itertools.count(1):
+        page = api(
+            repository,
+            f"actions/workflows/{CADENCE_WORKFLOW}/runs?event=workflow_dispatch"
+            f"&branch={PROTECTED_REF}&per_page={CADENCE_PAGE}&page={number}",
+        )
+        runs = cast(list[ci_log.Run], page["workflow_runs"])
+        for run in runs:
+            found.append(
+                cadence_state(repository, run, now or datetime.now(timezone.utc))
+            )
+            if found[-1].state == "passed":
+                return found
+        if len(runs) < CADENCE_PAGE:
+            return found
+    raise AssertionError("unreachable")
 
 
 def catchup(found: list[Cadence]) -> Cadence | None:
@@ -2007,14 +2021,16 @@ CADENCE_LINES = {
 def cadence_command(args: argparse.Namespace) -> None:
     """Print each cadence back to the newest that passed; exit 1 when one is red,
     unless --json, which the catch-up workflow reads. --output names the file
-    the catch-up's rerun job reads its `run` and `attempt` from (GITHUB_OUTPUT);
-    both are empty when there is nothing to rerun."""
+    the catch-up's rerun job reads its `run`, `attempt` and `jobs` from
+    (GITHUB_OUTPUT); each is empty when there is nothing to rerun."""
     found = cadences(repository_of(args.repo))
     if args.output:
         rerun = catchup(found)
         with Path(args.output).open("a") as output:
             output.write(f"run={rerun.run if rerun else ''}\n")
             output.write(f"attempt={rerun.attempt if rerun else ''}\n")
+            jobs = ",".join(map(str, rerun.job_ids)) if rerun else ""
+            output.write(f"jobs={jobs}\n")
     if args.json:
         print(json.dumps([asdict(cadence) for cadence in found]))
         return

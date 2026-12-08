@@ -5903,6 +5903,19 @@ class EnqueueTests(unittest.TestCase):
                 {"annotations": {**notes, 84: "unused variable"}},
                 "runs/8",
             ),
+            # Completion that no runner took did not fail on macOS.
+            (
+                "completion got no runner",
+                {
+                    "jobs": [
+                        unstarted,
+                        debug,
+                        *downstream[:2],
+                        job(82, "complete", "cancelled", ran=False),
+                    ]
+                },
+                "runs/8",
+            ),
             # A check that could not read the run failed on its own (#1100).
             (
                 "an annotation check could not read the run",
@@ -5928,41 +5941,6 @@ class EnqueueTests(unittest.TestCase):
             with self.subTest(label):
                 with self.assertRaisesRegex(ValueError, message):
                     self.enqueue(**{**usual, **options})
-
-    def test_catchup_reruns_only_the_attempt_it_judged(self) -> None:
-        """The write job reruns the run's failed jobs only while the run's latest
-        attempt is the one the read job judged unbuilt, and has finished."""
-        script = script_for("ci-macos-catchup.yml", "rerun")
-
-        def rerun(**fields: object) -> list[int]:
-            run: dict[str, object] = {
-                "run_attempt": 3,
-                "status": "completed",
-                "conclusion": "failure",
-                "html_url": "https://github.com/example/fork/actions/runs/9",
-                **fields,
-            }
-            return cast(
-                list[int],
-                node(f"""
-const reruns = [], context = {{repo: {{owner: 'example', repo: 'fork'}}}};
-const core = {{info: () => {{}}}};
-const process = {{env: {{RUN: '9', ATTEMPT: '3'}}}};
-const github = {{rest: {{actions: {{
-  getWorkflowRun: async () => ({{data: {json.dumps(run)}}}),
-  reRunWorkflowFailedJobs: async value => reruns.push(value.run_id)
-}}}}}};
-(async () => {{{script}}})().then(() => console.log(JSON.stringify(reruns)));
-"""),
-            )
-
-        self.assertEqual(rerun(), [9])
-        self.assertEqual(rerun(run_attempt=4), [])
-        self.assertEqual(rerun(status="in_progress", conclusion=None), [])
-        self.assertEqual(rerun(conclusion="success"), [])
-        jobs = job("ci-macos-catchup.yml", "rerun")
-        self.assertEqual(jobs["permissions"], {"actions": "write"})
-        self.assertEqual(jobs["needs"], "read")
 
     def test_a_failed_jobs_read_keeps_the_runs_it_read(self) -> None:
         """`state` shows the PR's runs while its enqueue checks say blocked."""
@@ -6883,7 +6861,7 @@ IMAGE_NOTE: ci.Annotation = {
     "path": ".github",
     "annotation_level": "warning",
 }
-NO_RERUN = "run=\nattempt=\n"
+NO_RERUN = "run=\nattempt=\njobs=\n"
 
 
 def cadence_job(
@@ -6903,16 +6881,16 @@ def cadence_job(
     }
 
 
-def cadence_run(run_id: int, attempt: int, **fields: object) -> dict[str, object]:
-    return {
+def cadence_run(run_id: int, attempt: int, **fields: object) -> ci_log.Run:
+    run = {
         "id": run_id,
         "status": "completed",
         "conclusion": "failure",
         "html_url": f"https://github.com/example/fork/actions/runs/{run_id}",
         "run_attempt": attempt,
         "created_at": "2026-12-08T19:24:17Z",
-        **fields,
     }
+    return cast(ci_log.Run, {**run, **fields})
 
 
 @dataclass
@@ -6955,7 +6933,7 @@ class CadenceTests(unittest.TestCase):
 
     def read(
         self,
-        runs: list[dict[str, object]],
+        runs: list[ci_log.Run],
         jobs: Mapping[str, list[ci_log.Job]],
         noted: Mapping[int, list[list[object]]] | None = None,
         *flags: str,
@@ -6968,7 +6946,11 @@ class CadenceTests(unittest.TestCase):
             path = args[-1]
             paths.append(path)
             if "/runs?event=" in path:
-                return json.dumps({"workflow_runs": runs})
+                number = int(path.rsplit("&page=", 1)[1])
+                size = ci.CADENCE_PAGE
+                return json.dumps(
+                    {"workflow_runs": runs[(number - 1) * size : number * size]}
+                )
             if match := re.search(r"runs/(\d+)/attempts/(\d+)/jobs", path):
                 return json.dumps([{"jobs": jobs[f"{match[1]}/{match[2]}"]}])
             if match := re.search(r"check-runs/(\d+)/annotations", path):
@@ -7003,7 +6985,7 @@ class CadenceTests(unittest.TestCase):
                 "unbuilt: https://github.com/example/fork/actions/runs/9/attempts/3"
             )
         )
-        self.assertEqual(read.handed, "run=9\nattempt=3\n")
+        self.assertEqual(read.handed, "run=9\nattempt=3\njobs=1\n")
         self.assertIn(
             "actions/workflows/ci-build.yml/runs?event=workflow_dispatch&branch=rust-migration",
             read.paths[0],
@@ -7069,6 +7051,102 @@ class CadenceTests(unittest.TestCase):
             (read.code, read.out, read.handed),
             (0, "No platform cadence run found\n", NO_RERUN),
         )
+
+    def test_completion_follows_only_when_it_ran_its_check(self) -> None:
+        ran = cadence_job(5, "complete", "failure")
+        unstarted = cadence_job(5, "complete", "cancelled", ran=False)
+        for label, completion, state in (
+            ("it ran and failed on macOS", ran, "unbuilt"),
+            ("no runner took it", unstarted, "red"),
+        ):
+            with self.subTest(label):
+                jobs = [*self.UNBUILT[:4], completion]
+                read = self.read([cadence_run(9, 1)], {"9/1": jobs})
+                self.assertEqual(read.out.split(":")[0], state)
+
+    def test_the_listing_is_read_past_its_first_page(self) -> None:
+        size = ci.CADENCE_PAGE
+        runs = [cadence_run(100 + n, 1) for n in range(size)]
+        runs += [cadence_run(50, 1), cadence_run(49, 1, conclusion="success")]
+        jobs = {f"{100 + n}/1": self.UNBUILT for n in range(size)}
+        jobs["50/1"] = [*self.UNBUILT, self.WINDOWS]
+        read = self.read(runs, jobs)
+        states = [line.split(":")[0] for line in read.out.splitlines()]
+        self.assertEqual(states, ["unbuilt"] * size + ["red", "passed"])
+        self.assertEqual(read.code, 1)
+        self.assertEqual(read.handed, "run=100\nattempt=1\njobs=1\n")
+
+    def catchup(self, handed: str, run: Mapping[str, object]) -> list[int] | None:
+        """Pass the CLI's handoff through the workflow's own output, condition and
+        environment expressions, then run its script; None when the job is skipped."""
+        outputs = dict(line.split("=", 1) for line in handed.splitlines())
+        read = job("ci-macos-catchup.yml", "read")
+        steps = {"cadence": {"outputs": outputs}}
+        needs = {
+            "read": {
+                "result": "success",
+                "outputs": {
+                    name: evaluate(value, interpolate=True, steps=steps)
+                    for name, value in read["outputs"].items()
+                },
+            }
+        }
+        rerun = job("ci-macos-catchup.yml", "rerun")
+        if not evaluate(rerun["if"], needs=needs):
+            return None
+        (step,) = rerun["steps"]
+        env = {
+            name: evaluate(value, interpolate=True, needs=needs)
+            for name, value in step["env"].items()
+        }
+        reruns = node(f"""
+const reruns = [], context = {{repo: {{owner: 'example', repo: 'fork'}}}};
+const core = {{info: () => {{}}, warning: () => {{}}}};
+const process = {{env: {json.dumps(env)}}};
+const github = {{rest: {{actions: {{
+  getWorkflowRun: async () => ({{data: {json.dumps(run)}}}),
+  reRunJobForWorkflowRun: async value => reruns.push(value.job_id),
+  reRunWorkflowFailedJobs: async () => reruns.push('all')
+}}}}}};
+(async () => {{{step["with"]["script"]}}})().then(() => console.log(JSON.stringify(reruns)));
+""")
+        return cast(list[int], reruns)
+
+    def test_the_catchup_reruns_only_the_judged_jobs_of_the_judged_attempt(
+        self,
+    ) -> None:
+        both: ci_log.Job = {
+            **self.RELEASE,
+            "conclusion": "cancelled",
+            "runner_id": 0,
+            "steps": [],
+        }
+        jobs = [self.DEBUG, both, *self.UNBUILT[2:]]
+        handed = self.read(
+            [cadence_run(9, 3)], {"9/3": jobs}, {**self.NOTES, 2: self.NOTES[1]}
+        ).handed
+        self.assertEqual(handed, "run=9\nattempt=3\njobs=1,2\n")
+        run = {
+            "id": 9,
+            "run_attempt": 3,
+            "status": "completed",
+            "conclusion": "failure",
+        }
+        run["html_url"] = "https://github.com/example/fork/actions/runs/9"
+        self.assertEqual(self.catchup(handed, run), [1, 2])
+        for label, fields in (
+            ("a newer attempt", {"run_attempt": 4}),
+            ("still running", {"status": "in_progress", "conclusion": None}),
+            ("passed", {"conclusion": "success"}),
+        ):
+            with self.subTest(label):
+                self.assertEqual(self.catchup(handed, {**run, **fields}), [])
+        red = self.read(
+            [cadence_run(9, 3)], {"9/3": [*self.UNBUILT, self.WINDOWS]}
+        ).handed
+        self.assertIsNone(self.catchup(red, run))
+        rerun = job("ci-macos-catchup.yml", "rerun")
+        self.assertEqual(rerun["permissions"], {"actions": "write"})
 
 
 class ReviewReportTests(unittest.TestCase):
