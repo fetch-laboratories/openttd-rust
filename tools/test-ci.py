@@ -7742,6 +7742,47 @@ class ReviewerTests(unittest.TestCase):
                 json.loads(out)["task"],
             )
 
+    def test_a_records_review_waits_while_a_re_check_has_no_report(self) -> None:
+        """#1096: a records review started beside an open re-check repeated its
+        acceptance of the pending records (#1100)."""
+        first = ["review-170-behaviour", "review-170-porting"]
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory)
+            # A PR whose fixes need no re-check still gets its records review;
+            # suppose that start's dispatch failed.
+            code, records, err = self.run_reviewer(
+                first, "records", "--commits", "c1", ledger=ledger
+            )
+            self.assertEqual(code, 0, err)
+            code, _, err = self.run_reviewer(
+                first, "recheck", "--commits", "c1", ledger=ledger
+            )
+            self.assertEqual(code, 0, err)
+            for argv in (["records", "--commits", "c2"], ["records", "--again"]):
+                with self.subTest(argv):
+                    code, out, err = self.run_reviewer(first, *argv, ledger=ledger)
+                    self.assertEqual((code, out), (1, ""))
+                    self.assertIn("re-check review-170-recheck has no report", err)
+                    self.assertIn("--release NAME", err)
+            # Released, the re-check holds nothing.
+            code, _, _ = self.run_reviewer(
+                first, "--release", "review-170-recheck", ledger=ledger
+            )
+            self.assertEqual(code, 0)
+            code, again, err = self.run_reviewer(
+                first, "records", "--again", ledger=ledger
+            )
+            self.assertEqual((code, again), (0, records), err)
+            # Reported, it holds nothing either.
+            code, _, err = self.run_reviewer(
+                [*first, "review-170-recheck"],
+                "records",
+                "--commits",
+                "c3",
+                ledger=ledger,
+            )
+            self.assertEqual(code, 0, err)
+
     def test_a_third_scoped_review_goes_to_root_first(self) -> None:
         agents = [
             "review-170-behaviour",
