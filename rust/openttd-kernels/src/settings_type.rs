@@ -29,6 +29,8 @@ crate::abi::shared_records! {
         pub construction_cost: *const u8,
         pub construction_limits: *const ConstructionLimits,
         pub custom_industry_number: *const u16,
+        pub custom_sea_level: *const u8,
+        pub custom_terrain_type: *const u8,
         pub disable_elrails: *const bool,
         pub disasters: *const bool,
         pub dist_local_authority: *const u8,
@@ -76,6 +78,7 @@ crate::abi::shared_records! {
         pub path_backoff_interval: *const u8,
         pub pause_on_newgame: *const bool,
         pub population_in_label: *const bool,
+        pub quantity_sea_lakes: *const u8,
         pub rail_crossing_penalty: *const u32,
         pub rail_curve45_penalty: *const u32,
         pub rail_curve90_penalty: *const u32,
@@ -120,20 +123,25 @@ crate::abi::shared_records! {
         pub ship_curve90_penalty: *const u32,
         pub show_finances: *const bool,
         pub smoke_amount: *const u8,
+        pub snow_line_height: *const u8,
         pub starting_colour: *const u8,
         pub station_noise: *const bool,
+        pub terrain_type: *const u8,
+        pub tgen_smoothness: *const u8,
         pub town_cargo_scale: *const u16,
         pub town_council_tolerance: *const u8,
         pub town_growth_rate: *const u8,
         pub train_acceleration_model: *const u8,
         pub tree_placer: *const u8,
         pub used_liveries: *const u64,
+        pub variety: *const u8,
         pub vehicle_breakdowns: *const u8,
         pub vehicle_costs: *const u8,
         pub wagon_speed_limits: *const bool,
         pub wait_for_pbs_path: *const u8,
         pub wait_oneway_signal: *const u8,
         pub wait_twoway_signal: *const u8,
+        pub water_borders: *const u8,
     }
 
 }
@@ -201,6 +209,65 @@ impl SettingAddresses {
     pub(crate) fn map_height_limit(&self) -> u8 {
         // SAFETY: As `road_side`.
         unsafe { self.height_limit.read() }
+    }    /// `_settings_game.game_creation.custom_sea_level`; one field-sized load.
+    pub(crate) fn custom_sea_level(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.custom_sea_level.read() }
+    }
+    /// `_settings_game.game_creation.custom_terrain_type`; one field-sized load.
+    pub(crate) fn custom_terrain_type(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.custom_terrain_type.read() }
+    }
+    /// `_settings_game.construction.freeform_edges`; one field-sized load.
+    pub(crate) fn freeform_edges(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.freeform_edges.read() }
+    }
+    /// `_settings_game.game_creation.generation_seed`; one field-sized load.
+    pub(crate) fn generation_seed(&self) -> u32 {
+        // SAFETY: As `road_side`.
+        unsafe { self.generation_seed.read() }
+    }
+    /// `_settings_game.game_creation.map_x`; one field-sized load.
+    pub(crate) fn map_x(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.map_x.read() }
+    }
+    /// `_settings_game.game_creation.map_y`; one field-sized load.
+    pub(crate) fn map_y(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.map_y.read() }
+    }
+    /// `_settings_game.difficulty.quantity_sea_lakes`; one field-sized load.
+    pub(crate) fn quantity_sea_lakes(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.quantity_sea_lakes.read() }
+    }
+    /// `_settings_game.game_creation.snow_line_height`; one field-sized load.
+    pub(crate) fn snow_line_height(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.snow_line_height.read() }
+    }
+    /// `_settings_game.difficulty.terrain_type`; one field-sized load.
+    pub(crate) fn terrain_type(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.terrain_type.read() }
+    }
+    /// `_settings_game.game_creation.tgen_smoothness`; one field-sized load.
+    pub(crate) fn tgen_smoothness(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.tgen_smoothness.read() }
+    }
+    /// `_settings_game.game_creation.variety`; one field-sized load.
+    pub(crate) fn variety(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.variety.read() }
+    }
+    /// `_settings_game.game_creation.water_borders`; one field-sized load.
+    pub(crate) fn water_borders(&self) -> crate::landscape_type::BorderFlags {
+        // SAFETY: As `road_side`.
+        crate::landscape_type::BorderFlags(unsafe { self.water_borders.read() })
     }
 }
 
@@ -216,6 +283,8 @@ impl SettingAddresses {
         construction_cost: std::ptr::null(),
         construction_limits: std::ptr::null(),
         custom_industry_number: std::ptr::null(),
+        custom_sea_level: std::ptr::null(),
+        custom_terrain_type: std::ptr::null(),
         disable_elrails: std::ptr::null(),
         disasters: std::ptr::null(),
         dist_local_authority: std::ptr::null(),
@@ -263,6 +332,7 @@ impl SettingAddresses {
         path_backoff_interval: std::ptr::null(),
         pause_on_newgame: std::ptr::null(),
         population_in_label: std::ptr::null(),
+        quantity_sea_lakes: std::ptr::null(),
         rail_crossing_penalty: std::ptr::null(),
         rail_curve45_penalty: std::ptr::null(),
         rail_curve90_penalty: std::ptr::null(),
@@ -307,20 +377,25 @@ impl SettingAddresses {
         ship_curve90_penalty: std::ptr::null(),
         show_finances: std::ptr::null(),
         smoke_amount: std::ptr::null(),
+        snow_line_height: std::ptr::null(),
         starting_colour: std::ptr::null(),
         station_noise: std::ptr::null(),
+        terrain_type: std::ptr::null(),
+        tgen_smoothness: std::ptr::null(),
         town_cargo_scale: std::ptr::null(),
         town_council_tolerance: std::ptr::null(),
         town_growth_rate: std::ptr::null(),
         train_acceleration_model: std::ptr::null(),
         tree_placer: std::ptr::null(),
         used_liveries: std::ptr::null(),
+        variety: std::ptr::null(),
         vehicle_breakdowns: std::ptr::null(),
         vehicle_costs: std::ptr::null(),
         wagon_speed_limits: std::ptr::null(),
         wait_for_pbs_path: std::ptr::null(),
         wait_oneway_signal: std::ptr::null(),
         wait_twoway_signal: std::ptr::null(),
+        water_borders: std::ptr::null(),
     };
 }
 

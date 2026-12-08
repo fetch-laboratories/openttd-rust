@@ -1322,7 +1322,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         service_at_helipad: flag0,
         set_tropic_zone: zone,
         snow_line_support: crate::snow_line::Support {
-            height: &0,
             destroy: unused_snow_line_destroy,
         },
         station_index: short,

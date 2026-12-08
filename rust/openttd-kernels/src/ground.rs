@@ -314,7 +314,7 @@ impl<'a> TileLoop<'a> {
         (self.s().mark_dirty)(tile.0);
     }
     fn get_snow_line(&self) -> i32 {
-        i32::from(crate::snow_line::get(self.s()))
+        i32::from(crate::snow_line::get_snow_line(self.s()))
     }
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
         self.world

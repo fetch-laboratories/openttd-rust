@@ -663,7 +663,7 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
                 // The higher we get, the more trees we plant
                 let mut j = get_tile_z(&w, tile) * 2;
                 // Above snowline more trees!
-                if landscape(s) == LandscapeType::Arctic && ht > i32::from(crate::snow_line::get(s))
+                if landscape(s) == LandscapeType::Arctic && ht > i32::from(crate::snow_line::get_snow_line(s))
                 {
                     j *= 3;
                 }
@@ -1174,7 +1174,7 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: &Loop
 /// `TileLoopTreesAlps`.
 #[allow(clippy::cast_sign_loss, reason = "std::min<uint> of a nonnegative int")]
 fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: &LoopSettings) {
-    let k = get_tile_z(w, tile) - i32::from(crate::snow_line::get(c.s)) + 1;
+    let k = get_tile_z(w, tile) - i32::from(crate::snow_line::get_snow_line(c.s)) + 1;
 
     if k < 0 {
         match w.asserted(|m| get_tree_ground(m, tile)) {
@@ -1878,6 +1878,7 @@ mod tests {
             freeform_edges: FREEFORM.with(Cell::as_ptr).cast_const(),
             height_limit: HEIGHT_LIMIT.with(Cell::as_ptr).cast_const(),
             dist_local_authority: AUTHORITY.with(Cell::as_ptr).cast_const(),
+            snow_line_height: SNOW_LINE.with(Cell::as_ptr).cast_const(),
             ..crate::settings_type::SettingAddresses::NULL
         }))
     }
@@ -1885,10 +1886,6 @@ mod tests {
         let fixture = crate::services::fixture(std::ptr::null_mut(), random);
         Box::leak(Box::new(Services {
             settings: settings(),
-            snow_line_support: crate::snow_line::Support {
-                height: SNOW_LINE.with(Cell::as_ptr).cast_const(),
-                ..fixture.snow_line_support
-            },
             movement: Box::leak(Box::new(crate::movement::MovementServices {
                 native_assert: record_assert,
                 ..crate::test_tables::MOVEMENT

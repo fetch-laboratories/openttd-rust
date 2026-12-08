@@ -433,7 +433,7 @@ pub extern "C" fn openttd_test_map_surrounded_by_water_abi(s: &Services) -> u8 {
 /// `HighestSnowLine`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_snow_line_highest(s: &Services) -> u8 {
-    crate::snow_line::highest(s)
+    crate::snow_line::highest_snow_line(s)
 }
 
 /// `CleanUpRoadBits` over a town's planned road bits.

@@ -1,11 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file snow_line_ffi.h Native loader allocation and live setting access. */
+/** @file snow_line_ffi.h The snow line's exports and the leaf that deletes a loaded table. */
 #ifndef RUST_SNOW_LINE_FFI_H
 #define RUST_SNOW_LINE_FFI_H
 #include "service_defaults.hpp"
 struct SnowLine;
 struct OpenTTDSnowLineSupport {
-	const uint8_t *height;
 	void (*destroy)(SnowLine *) noexcept OPENTTD_SERVICE_DEFAULT(destroy);
 };
 struct OpenTTDSharedServices;
