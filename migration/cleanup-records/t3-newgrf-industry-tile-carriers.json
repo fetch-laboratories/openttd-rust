@@ -125,7 +125,7 @@
  },
  {
   "added": {
-   "src/tests/industry.cpp": 48
+   "src/tests/industry.cpp": 64
   },
   "counter": "tests_cpp",
   "existing_alternatives": "The test holds the C++ temporary shell's lifetime (ADR 0023); no Rust test can build that shell.",
@@ -144,5 +144,17 @@
   "reason": "#1064 part 4b Evidence: the harness extension's parent-scope town cases, the only observation of the Rust-built industries object's town scope (live industry, closest town, none).",
   "retirement_condition": "Retires with the industries fixture.",
   "retiring_owner": "#736"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "industry::resolver::tests::rust_built_town_scope_is_built_once_and_reused",
+  "reason": "Behaviour review finding 4 on #1122: the test installs the process-wide house table in an isolated child, writes the stand-in owner's type and reaches the Rust-built object's town member through the raw pointers the evaluator uses, to count the town and index reads of the first and later parent-scope lookups.",
+  "retirement_condition": "Retires with the test when the town tables and the industry owner are Rust-owned and a test builds them without raw access.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/industry/resolver.rs | mod tests > fn rust_built_town_scope_is_built_once_and_reused | allow unsafe_code",
+  "source_contract": "`IndustriesResolverObject::GetTown` (src/newgrf_industries.cpp)",
+  "tool": "rust"
  }
 ]
