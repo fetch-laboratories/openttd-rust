@@ -20,7 +20,10 @@ use crate::league_type::{
     LeagueTableElement, LeagueTableElementID, LeagueTableID, Link, LinkTargetID, LinkType,
 };
 use crate::map_func::World;
+use crate::network_connection::ClientInfo;
+use crate::network_type::ClientID;
 use crate::script_event_types::ScriptEvent;
+use crate::script_goal::QuestionButton;
 use crate::story_base::{StoryPageButtonData, StoryPageElementType};
 use crate::story_type::{StoryPage, StoryPageElement, StoryPageElementID, StoryPageID};
 use crate::tile_type::TileIndex;
@@ -31,9 +34,10 @@ use crate::window_func::{
 };
 use crate::window_type::{WindowClass, WindowNumber};
 
-/// A native `EncodedString`, which stays a C++ `std::string` inside its record or the
-/// command's arguments. `strings_type::EncodedString` is a Rust value of its own and cannot
-/// stand for a string stored inside a C++ record, so bodies pass this one by address.
+/// A native `EncodedString`, the C++ class holding an encoded string, which stays inside its
+/// record or the command's arguments. `strings_type::EncodedString` is a Rust value of its
+/// own and cannot stand for a string stored inside a C++ record, so bodies pass this one by
+/// address.
 #[repr(C)]
 pub struct EncodedString {
     _private: [u8; 0],
@@ -42,98 +46,36 @@ pub struct EncodedString {
 /// The native operations and record members the objectives commands use.
 #[repr(C)]
 pub struct Services {
-    /// The shared table.
-    pub shared: &'static crate::services::Services,
     /// The company table: `_networking`, `_network_server` and the two pool deletions.
     pub company: &'static crate::company::Services,
     /// The road command table, for its `Town::IsValidID`.
     pub road_commands: &'static crate::road_cmd::RoadCommandServices,
     /// The vehicle scheduler's table, for the vehicle pool.
     pub scheduler: &'static crate::vehicle::scheduler::SchedulerServices,
-    /// `Goal::GetIfValid(index)`.
-    pub goal: extern "C" fn(GoalID) -> *mut Goal,
-    /// `&g->company`.
-    pub goal_company: extern "C" fn(*mut Goal) -> *mut CompanyID,
-    /// `&g->type`.
-    pub goal_type: extern "C" fn(*mut Goal) -> *mut GoalType,
-    /// `&g->dst`.
-    pub goal_dst: extern "C" fn(*mut Goal) -> *mut GoalTypeID,
-    /// `&g->text`.
-    pub goal_text: extern "C" fn(*mut Goal) -> *mut EncodedString,
-    /// `&g->progress`.
-    pub goal_progress: extern "C" fn(*mut Goal) -> *mut EncodedString,
-    /// `&g->completed`.
-    pub goal_completed: extern "C" fn(*mut Goal) -> *mut bool,
-    /// `Goal::GetNumItems()`.
-    pub goal_count: extern "C" fn() -> u32,
-    /// `Goal::CanAllocateItem()`.
-    pub goal_can_allocate: extern "C" fn() -> bool,
-    /// `new Goal(type, dest, company, text)`: the goal and its index.
-    pub goal_allocate:
-        extern "C" fn(GoalType, GoalTypeID, CompanyID, *const EncodedString) -> PoolCursor,
-    /// `StoryPage::GetIfValid(index)`.
-    pub page: extern "C" fn(u32) -> *mut StoryPage,
-    /// `StoryPage::Get(index)`, with the pool's native assertion.
-    pub page_get: extern "C" fn(StoryPageID) -> *mut StoryPage,
-    /// `&p->company`.
-    pub page_company: extern "C" fn(*mut StoryPage) -> *mut CompanyID,
-    /// `&p->title`.
-    pub page_title: extern "C" fn(*mut StoryPage) -> *mut EncodedString,
-    /// `&p->date`.
-    pub page_date: extern "C" fn(*mut StoryPage) -> *mut CalendarDate,
-    /// `StoryPage::GetNumItems()`.
-    pub page_count: extern "C" fn() -> u32,
-    /// `StoryPage::CanAllocateItem()`.
-    pub page_can_allocate: extern "C" fn() -> bool,
-    /// `new StoryPage(sort_value, date, company, title)->index`.
-    pub page_allocate:
-        extern "C" fn(u32, CalendarDate, CompanyID, *const EncodedString) -> StoryPageID,
+    /// The shared table.
+    pub shared: &'static crate::services::Services,
     /// `StoryPageElement::GetIfValid(index)`.
     pub element: extern "C" fn(StoryPageElementID) -> *mut StoryPageElement,
-    /// `&pe->page`.
-    pub element_page: extern "C" fn(*mut StoryPageElement) -> *mut StoryPageID,
-    /// `&pe->type`.
-    pub element_type: extern "C" fn(*mut StoryPageElement) -> *mut StoryPageElementType,
-    /// `&pe->text`.
-    pub element_text: extern "C" fn(*mut StoryPageElement) -> *mut EncodedString,
-    /// `&pe->referenced_id`.
-    pub element_referenced_id: extern "C" fn(*mut StoryPageElement) -> *mut u32,
-    /// `delete pe`.
-    pub element_destroy: extern "C" fn(*mut StoryPageElement),
-    /// `StoryPageElement::GetNumItems()`.
-    pub element_count: extern "C" fn() -> u32,
-    /// `StoryPageElement::CanAllocateItem()`.
-    pub element_can_allocate: extern "C" fn() -> bool,
     /// `new StoryPageElement(sort_value, type, page)`: the element and its index.
     pub element_allocate: extern "C" fn(u32, StoryPageElementType, StoryPageID) -> PoolCursor,
+    /// `StoryPageElement::CanAllocateItem()`.
+    pub element_can_allocate: extern "C" fn() -> bool,
+    /// `StoryPageElement::GetNumItems()`.
+    pub element_count: extern "C" fn() -> u32,
+    /// `delete pe`.
+    pub element_destroy: extern "C" fn(*mut StoryPageElement),
     /// `StoryPageElement::Iterate(from)`'s next element.
     pub element_next: extern "C" fn(u32) -> PoolCursor,
-    /// `LeagueTable::CanAllocateItem()`.
-    pub table_can_allocate: extern "C" fn() -> bool,
-    /// `new LeagueTable(title, header, footer)->index`.
-    pub table_allocate: extern "C" fn(
-        *const EncodedString,
-        *const EncodedString,
-        *const EncodedString,
-    ) -> LeagueTableID,
+    /// `&pe->page`.
+    pub element_page: extern "C" fn(*mut StoryPageElement) -> *mut StoryPageID,
+    /// `&pe->referenced_id`.
+    pub element_referenced_id: extern "C" fn(*mut StoryPageElement) -> *mut u32,
+    /// `&pe->text`.
+    pub element_text: extern "C" fn(*mut StoryPageElement) -> *mut EncodedString,
+    /// `&pe->type`.
+    pub element_type: extern "C" fn(*mut StoryPageElement) -> *mut StoryPageElementType,
     /// `LeagueTableElement::GetIfValid(index)`.
     pub entry: extern "C" fn(LeagueTableElementID) -> *mut LeagueTableElement,
-    /// `&lte->company`.
-    pub entry_company: extern "C" fn(*mut LeagueTableElement) -> *mut CompanyID,
-    /// `&lte->table`.
-    pub entry_table: extern "C" fn(*mut LeagueTableElement) -> *mut LeagueTableID,
-    /// `&lte->rating`.
-    pub entry_rating: extern "C" fn(*mut LeagueTableElement) -> *mut i64,
-    /// `&lte->text`.
-    pub entry_text: extern "C" fn(*mut LeagueTableElement) -> *mut EncodedString,
-    /// `&lte->score`.
-    pub entry_score: extern "C" fn(*mut LeagueTableElement) -> *mut EncodedString,
-    /// `&lte->link`.
-    pub entry_link: extern "C" fn(*mut LeagueTableElement) -> *mut Link,
-    /// `delete lte`.
-    pub entry_destroy: extern "C" fn(*mut LeagueTableElement),
-    /// `LeagueTableElement::CanAllocateItem()`.
-    pub entry_can_allocate: extern "C" fn() -> bool,
     /// `new LeagueTableElement(table, rating, company, text, score, link)->index`.
     pub entry_allocate: extern "C" fn(
         LeagueTableID,
@@ -143,22 +85,137 @@ pub struct Services {
         *const EncodedString,
         Link,
     ) -> LeagueTableElementID,
+    /// `LeagueTableElement::CanAllocateItem()`.
+    pub entry_can_allocate: extern "C" fn() -> bool,
+    /// `&lte->company`.
+    pub entry_company: extern "C" fn(*mut LeagueTableElement) -> *mut CompanyID,
+    /// `delete lte`.
+    pub entry_destroy: extern "C" fn(*mut LeagueTableElement),
+    /// `&lte->link`.
+    pub entry_link: extern "C" fn(*mut LeagueTableElement) -> *mut Link,
+    /// `&lte->rating`.
+    pub entry_rating: extern "C" fn(*mut LeagueTableElement) -> *mut i64,
+    /// `&lte->score`.
+    pub entry_score: extern "C" fn(*mut LeagueTableElement) -> *mut EncodedString,
+    /// `&lte->table`.
+    pub entry_table: extern "C" fn(*mut LeagueTableElement) -> *mut LeagueTableID,
+    /// `&lte->text`.
+    pub entry_text: extern "C" fn(*mut LeagueTableElement) -> *mut EncodedString,
+    /// `Goal::GetIfValid(index)`.
+    pub goal: extern "C" fn(GoalID) -> *mut Goal,
+    /// `new Goal(type, dest, company, text)`: the goal and its index.
+    pub goal_allocate:
+        extern "C" fn(GoalType, GoalTypeID, CompanyID, *const EncodedString) -> PoolCursor,
+    /// `Goal::CanAllocateItem()`.
+    pub goal_can_allocate: extern "C" fn() -> bool,
+    /// `&g->company`.
+    pub goal_company: extern "C" fn(*mut Goal) -> *mut CompanyID,
+    /// `&g->completed`.
+    pub goal_completed: extern "C" fn(*mut Goal) -> *mut bool,
+    /// `Goal::GetNumItems()`.
+    pub goal_count: extern "C" fn() -> u32,
+    /// `&g->dst`.
+    pub goal_dst: extern "C" fn(*mut Goal) -> *mut GoalTypeID,
+    /// `&g->progress`.
+    pub goal_progress: extern "C" fn(*mut Goal) -> *mut EncodedString,
+    /// `&g->text`.
+    pub goal_text: extern "C" fn(*mut Goal) -> *mut EncodedString,
+    /// `&g->type`.
+    pub goal_type: extern "C" fn(*mut Goal) -> *mut GoalType,
     /// `Industry::IsValidID(index)`, with the full `uint32_t` the callers pass.
     pub industry_valid: extern "C" fn(u32) -> bool,
-    /// `text.empty()`.
-    pub text_empty: extern "C" fn(*const EncodedString) -> bool,
-    /// `*member = text`.
-    pub text_assign: extern "C" fn(*mut EncodedString, *const EncodedString),
+    /// `StoryPage::GetIfValid(index)`.
+    pub page: extern "C" fn(u32) -> *mut StoryPage,
+    /// `new StoryPage(sort_value, date, company, title)->index`.
+    pub page_allocate:
+        extern "C" fn(u32, CalendarDate, CompanyID, *const EncodedString) -> StoryPageID,
+    /// `StoryPage::CanAllocateItem()`.
+    pub page_can_allocate: extern "C" fn() -> bool,
+    /// `&p->company`.
+    pub page_company: extern "C" fn(*mut StoryPage) -> *mut CompanyID,
+    /// `StoryPage::GetNumItems()`.
+    pub page_count: extern "C" fn() -> u32,
+    /// `&p->date`.
+    pub page_date: extern "C" fn(*mut StoryPage) -> *mut CalendarDate,
+    /// `StoryPage::Get(index)`, with the pool's native assertion.
+    pub page_get: extern "C" fn(StoryPageID) -> *mut StoryPage,
+    /// `&p->title`.
+    pub page_title: extern "C" fn(*mut StoryPage) -> *mut EncodedString,
     /// `ShowGoalQuestion(id, type, button_mask, question)`.
     pub question_show: extern "C" fn(u16, GoalQuestionType, u32, *const EncodedString),
     /// `ShowStoryBook(company, page_id, true)`.
     pub story_show: extern "C" fn(CompanyID, StoryPageID),
+    /// `new LeagueTable(title, header, footer)->index`.
+    pub table_allocate: extern "C" fn(
+        *const EncodedString,
+        *const EncodedString,
+        *const EncodedString,
+    ) -> LeagueTableID,
+    /// `LeagueTable::CanAllocateItem()`.
+    pub table_can_allocate: extern "C" fn() -> bool,
+    /// `*member = text`.
+    pub text_assign: extern "C" fn(*mut EncodedString, *const EncodedString),
+    /// `text.empty()`.
+    pub text_empty: extern "C" fn(*const EncodedString) -> bool,
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDStoryState" ["probe"] => StoryState { page_next_sort, element_next_sort };
-    "OpenTTDObjectivesServices" ["probe"] => Services { shared, company, road_commands, scheduler, goal, goal_company, goal_type, goal_dst, goal_text, goal_progress, goal_completed, goal_count, goal_can_allocate, goal_allocate, page, page_get, page_company, page_title, page_date, page_count, page_can_allocate, page_allocate, element, element_page, element_type, element_text, element_referenced_id, element_destroy, element_count, element_can_allocate, element_allocate, element_next, table_can_allocate, table_allocate, entry, entry_company, entry_table, entry_rating, entry_text, entry_score, entry_link, entry_destroy, entry_can_allocate, entry_allocate, industry_valid, text_empty, text_assign, question_show, story_show };
+    "OpenTTDStoryState" ["probe"] => StoryState {
+        page_next_sort,
+        element_next_sort,
+    };
+    "OpenTTDObjectivesServices" ["probe"] => Services {
+        company,
+        road_commands,
+        scheduler,
+        shared,
+        element,
+        element_allocate,
+        element_can_allocate,
+        element_count,
+        element_destroy,
+        element_next,
+        element_page,
+        element_referenced_id,
+        element_text,
+        element_type,
+        entry,
+        entry_allocate,
+        entry_can_allocate,
+        entry_company,
+        entry_destroy,
+        entry_link,
+        entry_rating,
+        entry_score,
+        entry_table,
+        entry_text,
+        goal,
+        goal_allocate,
+        goal_can_allocate,
+        goal_company,
+        goal_completed,
+        goal_count,
+        goal_dst,
+        goal_progress,
+        goal_text,
+        goal_type,
+        industry_valid,
+        page,
+        page_allocate,
+        page_can_allocate,
+        page_company,
+        page_count,
+        page_date,
+        page_get,
+        page_title,
+        question_show,
+        story_show,
+        table_allocate,
+        table_can_allocate,
+        text_assign,
+        text_empty,
+    };
 }
 
 crate::abi::shared_records! {
@@ -596,6 +653,14 @@ pub(crate) fn cmd_set_goal_completed(
     true
 }
 
+// The original's static_asserts beside `CmdGoalQuestion`'s casts and mask, as unsigned
+// differences that fail constant evaluation when negative: `sizeof(uint32_t) >=
+// sizeof(CompanyID)`, `sizeof(uint32_t) >= sizeof(ClientID)` and
+// `GOAL_QUESTION_BUTTON_COUNT < 29`.
+const _: usize = std::mem::size_of::<u32>() - std::mem::size_of::<CompanyID>();
+const _: usize = std::mem::size_of::<u32>() - std::mem::size_of::<ClientID>();
+const _: u32 = 28 - GOAL_QUESTION_BUTTON_COUNT;
+
 /// `CmdGoalQuestion`: ask a goal related question.
 #[allow(
     unsafe_code,
@@ -615,7 +680,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
         text,
     } = cmd;
     let company = CompanyID(target as u8);
-    let client = target;
+    let client = ClientID(target);
 
     button_mask &= (1_u32 << GOAL_QUESTION_BUTTON_COUNT) - 1;
 
@@ -631,7 +696,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
          * fact the client is no longer here. */
         if !flags.test(DoCommandFlag::Execute)
             && (s.company.network_server)()
-            && (s.shared.network_client_info)(client).is_null()
+            && ClientInfo::get_by_client_id(s.shared, client).is_null()
         {
             return false;
         }
@@ -650,7 +715,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
         if is_client {
             // SAFETY: The command post table's session table names the network frame table.
             let network = unsafe { &*((s.shared.command_post)().session)().network };
-            if client != crate::network_client::own_client_id(network.client).0 {
+            if client != crate::network_client::own_client_id(network.client) {
                 return true;
             }
         } else {
@@ -719,7 +784,7 @@ pub(crate) fn cmd_goal_question_answer(
         crate::game::new_event(&ScriptEvent::goal_question_answer(
             uniqueid,
             current_company(s),
-            1 << button,
+            QuestionButton(1 << button),
         ));
     }
 

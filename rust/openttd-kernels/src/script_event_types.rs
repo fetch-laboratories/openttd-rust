@@ -14,6 +14,7 @@
 use crate::company_type::CompanyID;
 use crate::industry_type::IndustryID;
 use crate::script_event::ScriptEventType;
+use crate::script_goal::QuestionButton;
 use crate::station_type::StationID;
 use crate::story_type::{StoryPageElementID, StoryPageID};
 use crate::subsidy_type::SubsidyID;
@@ -55,7 +56,7 @@ crate::abi::shared_records! {
         /// Number of victims.
         pub victims: u32,
         /// `ScriptGoal::QuestionButton`: the button a goal question was answered with.
-        pub button: u32,
+        pub button: i32,
         /// A station.
         pub station: u16,
         /// A subsidy.
@@ -321,11 +322,15 @@ impl ScriptEvent {
     /// `ScriptEventGoalQuestionAnswer(uniqueid, company, button)`: a company answered a
     /// question.
     #[must_use]
-    pub const fn goal_question_answer(uniqueid: u16, company: CompanyID, button: u32) -> Self {
+    pub const fn goal_question_answer(
+        uniqueid: u16,
+        company: CompanyID,
+        button: QuestionButton,
+    ) -> Self {
         Self {
             unique_id: uniqueid,
             company: company.0,
-            button,
+            button: button.0,
             ..Self::of(ScriptEventType::ET_GOAL_QUESTION_ANSWER)
         }
     }

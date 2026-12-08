@@ -2639,7 +2639,8 @@ pub(crate) fn change_ownership_of_company_items(
     });
 
     pool_items(s.next_sign, |si| {
-        let owner = ((s.signs)().owner)(si.item.cast());
+        // The iterated sign is mutable, so its owner address may be written.
+        let owner = ((s.signs)().owner)(si.item.cast()).cast_mut();
         // SAFETY: The live sign's owner member, read and written in place.
         unsafe {
             if owner.read() == old_owner {

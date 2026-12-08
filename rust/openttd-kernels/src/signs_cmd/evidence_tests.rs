@@ -156,9 +156,9 @@ extern "C" fn set_name(si: *mut Sign, text: ByteSpan) {
     });
     record(Call::SetName(state()));
 }
-extern "C" fn owner(si: *mut Sign) -> *mut Owner {
+extern "C" fn owner(si: *const Sign) -> *const Owner {
     record(Call::OwnerAccess);
-    member(si, std::mem::offset_of!(Record, owner))
+    member::<Owner>(si.cast_mut(), std::mem::offset_of!(Record, owner)).cast_const()
 }
 extern "C" fn x(si: *mut Sign) -> *mut i32 {
     member(si, std::mem::offset_of!(Record, x))
@@ -411,7 +411,13 @@ fn check_delete(s: &Services, editor: bool) {
             text: text(""),
         };
         cmd_rename_sign(s, out(), execute(), cmd);
-        let mut expected = vec![Call::OwnerAccess, Call::MarkDirty(state())];
+        let mut expected = vec![
+            Call::OwnerAccess,
+            Call::MarkDirty(Record {
+                kdtree_valid: valid,
+                ..placed(OTHER)
+            }),
+        ];
         if valid {
             expected.push(Call::KdtreeRemove(SignID(7)));
         }

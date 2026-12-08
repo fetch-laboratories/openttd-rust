@@ -13,104 +13,60 @@
 #include "../industry.h"
 #include "../gui.h"
 #include "../window_func.h"
+/** The pool cursor of a record a leaf has just allocated: the record and its index. */
 template <typename T> inline OpenTTDCompanyPoolCursor RustObjectives_cursor(T *item) noexcept { return {.item = item, .index = item->index.base()}; }
-inline Goal * RustObjectives_goal(uint16_t id) noexcept { return Goal::GetIfValid(GoalID(id)); }
-inline uint8_t * RustObjectives_goal_company(Goal * p) noexcept { return reinterpret_cast<uint8_t *>(&p->company); }
-inline uint8_t * RustObjectives_goal_type(Goal * p) noexcept { return reinterpret_cast<uint8_t *>(&p->type); }
-inline uint32_t * RustObjectives_goal_dst(Goal * p) noexcept { return &p->dst; }
-inline EncodedString * RustObjectives_goal_text(Goal * p) noexcept { return &p->text; }
-inline EncodedString * RustObjectives_goal_progress(Goal * p) noexcept { return &p->progress; }
-inline bool * RustObjectives_goal_completed(Goal * p) noexcept { return &p->completed; }
-inline uint32_t RustObjectives_goal_count() noexcept { return static_cast<uint32_t>(Goal::GetNumItems()); }
-inline bool RustObjectives_goal_can_allocate() noexcept { return Goal::CanAllocateItem(); }
-inline OpenTTDCompanyPoolCursor RustObjectives_goal_allocate(uint8_t type, uint32_t dest, uint8_t company, const EncodedString * text) noexcept { return RustObjectives_cursor(new Goal(GoalType(type), dest, CompanyID(company), *text)); }
-inline StoryPage * RustObjectives_page(uint32_t id) noexcept { return StoryPage::GetIfValid(id); }
-inline StoryPage * RustObjectives_page_get(uint16_t id) noexcept { return StoryPage::Get(StoryPageID(id)); }
-inline uint8_t * RustObjectives_page_company(StoryPage * p) noexcept { return reinterpret_cast<uint8_t *>(&p->company); }
-inline EncodedString * RustObjectives_page_title(StoryPage * p) noexcept { return &p->title; }
-inline int32_t * RustObjectives_page_date(StoryPage * p) noexcept { return reinterpret_cast<int32_t *>(&p->date); }
-inline uint32_t RustObjectives_page_count() noexcept { return static_cast<uint32_t>(StoryPage::GetNumItems()); }
-inline bool RustObjectives_page_can_allocate() noexcept { return StoryPage::CanAllocateItem(); }
-inline uint16_t RustObjectives_page_allocate(uint32_t sort, int32_t date, uint8_t company, const EncodedString * text) noexcept { return (new StoryPage(sort, TimerGameCalendar::Date(date), CompanyID(company), *text))->index.base(); }
-inline StoryPageElement * RustObjectives_element(uint16_t id) noexcept { return StoryPageElement::GetIfValid(StoryPageElementID(id)); }
-inline uint16_t * RustObjectives_element_page(StoryPageElement * p) noexcept { return reinterpret_cast<uint16_t *>(&p->page); }
-inline uint8_t * RustObjectives_element_type(StoryPageElement * p) noexcept { return reinterpret_cast<uint8_t *>(&p->type); }
-inline EncodedString * RustObjectives_element_text(StoryPageElement * p) noexcept { return &p->text; }
-inline uint32_t * RustObjectives_element_referenced_id(StoryPageElement * p) noexcept { return &p->referenced_id; }
-inline void RustObjectives_element_destroy(StoryPageElement * p) noexcept { delete p; }
-inline uint32_t RustObjectives_element_count() noexcept { return static_cast<uint32_t>(StoryPageElement::GetNumItems()); }
-inline bool RustObjectives_element_can_allocate() noexcept { return StoryPageElement::CanAllocateItem(); }
-inline OpenTTDCompanyPoolCursor RustObjectives_element_allocate(uint32_t sort, uint8_t type, uint16_t page) noexcept { return RustObjectives_cursor(new StoryPageElement(sort, StoryPageElementType(type), StoryPageID(page))); }
-inline OpenTTDCompanyPoolCursor RustObjectives_element_next(uint32_t from) noexcept { for (StoryPageElement *p : StoryPageElement::Iterate(from)) return RustObjectives_cursor(p); return {.item = nullptr, .index = UINT32_MAX}; }
-inline bool RustObjectives_table_can_allocate() noexcept { return LeagueTable::CanAllocateItem(); }
-inline uint8_t RustObjectives_table_allocate(const EncodedString * title, const EncodedString * header, const EncodedString * footer) noexcept { return (new LeagueTable(*title, *header, *footer))->index.base(); }
-inline LeagueTableElement * RustObjectives_entry(uint16_t id) noexcept { return LeagueTableElement::GetIfValid(LeagueTableElementID(id)); }
-inline uint8_t * RustObjectives_entry_company(LeagueTableElement * p) noexcept { return reinterpret_cast<uint8_t *>(&p->company); }
-inline uint8_t * RustObjectives_entry_table(LeagueTableElement * p) noexcept { return reinterpret_cast<uint8_t *>(&p->table); }
-inline int64_t * RustObjectives_entry_rating(LeagueTableElement * p) noexcept { return &p->rating; }
-inline EncodedString * RustObjectives_entry_text(LeagueTableElement * p) noexcept { return &p->text; }
-inline EncodedString * RustObjectives_entry_score(LeagueTableElement * p) noexcept { return &p->score; }
-inline Link * RustObjectives_entry_link(LeagueTableElement * p) noexcept { return &p->link; }
-inline void RustObjectives_entry_destroy(LeagueTableElement * p) noexcept { delete p; }
-inline bool RustObjectives_entry_can_allocate() noexcept { return LeagueTableElement::CanAllocateItem(); }
-inline uint16_t RustObjectives_entry_allocate(uint8_t table, int64_t rating, uint8_t company, const EncodedString * text, const EncodedString * score, Link link) noexcept { return (new LeagueTableElement(LeagueTableID(table), rating, CompanyID(company), *text, *score, link))->index.base(); }
-inline bool RustObjectives_industry_valid(uint32_t id) noexcept { return Industry::IsValidID(id); }
-inline bool RustObjectives_text_empty(const EncodedString * text) noexcept { return text->empty(); }
-inline void RustObjectives_text_assign(EncodedString * to, const EncodedString * text) noexcept { *to = *text; }
-inline void RustObjectives_question_show(uint16_t id, uint8_t type, uint32_t buttons, const EncodedString * text) noexcept { ShowGoalQuestion(id, GoalQuestionType(type), buttons, *text); }
-inline void RustObjectives_story_show(uint8_t company, uint16_t page) noexcept { ShowStoryBook(CompanyID(company), StoryPageID(page), true); }
 inline const OpenTTDObjectivesServices &GetRustObjectivesServices() noexcept
 {
 	static const OpenTTDObjectivesServices services{
-		.shared = &GetRustSharedServices(),
 		.company = &GetRustCompanyServices(),
 		.road_commands = &GetRustRoadCommandServices(),
 		.scheduler = &GetRustVehicleSchedulerServices(),
-		.goal = RustObjectives_goal,
-		.goal_company = RustObjectives_goal_company,
-		.goal_type = RustObjectives_goal_type,
-		.goal_dst = RustObjectives_goal_dst,
-		.goal_text = RustObjectives_goal_text,
-		.goal_progress = RustObjectives_goal_progress,
-		.goal_completed = RustObjectives_goal_completed,
-		.goal_count = RustObjectives_goal_count,
-		.goal_can_allocate = RustObjectives_goal_can_allocate,
-		.goal_allocate = RustObjectives_goal_allocate,
-		.page = RustObjectives_page,
-		.page_get = RustObjectives_page_get,
-		.page_company = RustObjectives_page_company,
-		.page_title = RustObjectives_page_title,
-		.page_date = RustObjectives_page_date,
-		.page_count = RustObjectives_page_count,
-		.page_can_allocate = RustObjectives_page_can_allocate,
-		.page_allocate = RustObjectives_page_allocate,
-		.element = RustObjectives_element,
-		.element_page = RustObjectives_element_page,
-		.element_type = RustObjectives_element_type,
-		.element_text = RustObjectives_element_text,
-		.element_referenced_id = RustObjectives_element_referenced_id,
-		.element_destroy = RustObjectives_element_destroy,
-		.element_count = RustObjectives_element_count,
-		.element_can_allocate = RustObjectives_element_can_allocate,
-		.element_allocate = RustObjectives_element_allocate,
-		.element_next = RustObjectives_element_next,
-		.table_can_allocate = RustObjectives_table_can_allocate,
-		.table_allocate = RustObjectives_table_allocate,
-		.entry = RustObjectives_entry,
-		.entry_company = RustObjectives_entry_company,
-		.entry_table = RustObjectives_entry_table,
-		.entry_rating = RustObjectives_entry_rating,
-		.entry_text = RustObjectives_entry_text,
-		.entry_score = RustObjectives_entry_score,
-		.entry_link = RustObjectives_entry_link,
-		.entry_destroy = RustObjectives_entry_destroy,
-		.entry_can_allocate = RustObjectives_entry_can_allocate,
-		.entry_allocate = RustObjectives_entry_allocate,
-		.industry_valid = RustObjectives_industry_valid,
-		.text_empty = RustObjectives_text_empty,
-		.text_assign = RustObjectives_text_assign,
-		.question_show = RustObjectives_question_show,
-		.story_show = RustObjectives_story_show,
+		.shared = &GetRustSharedServices(),
+		.element = [](uint16_t id) noexcept { return StoryPageElement::GetIfValid(StoryPageElementID(id)); },
+		.element_allocate = [](uint32_t sort, uint8_t type, uint16_t page) noexcept { return RustObjectives_cursor(new StoryPageElement(sort, StoryPageElementType(type), StoryPageID(page))); },
+		.element_can_allocate = []() noexcept { return StoryPageElement::CanAllocateItem(); },
+		.element_count = []() noexcept { return static_cast<uint32_t>(StoryPageElement::GetNumItems()); },
+		.element_destroy = [](StoryPageElement *pe) noexcept { delete pe; },
+		.element_next = [](uint32_t from) noexcept { for (StoryPageElement *pe : StoryPageElement::Iterate(from)) return RustObjectives_cursor(pe); return OpenTTDCompanyPoolCursor{.item = nullptr, .index = UINT32_MAX}; },
+		.element_page = [](StoryPageElement *pe) noexcept { return reinterpret_cast<uint16_t *>(&pe->page); },
+		.element_referenced_id = [](StoryPageElement *pe) noexcept { return &pe->referenced_id; },
+		.element_text = [](StoryPageElement *pe) noexcept { return &pe->text; },
+		.element_type = [](StoryPageElement *pe) noexcept { return reinterpret_cast<uint8_t *>(&pe->type); },
+		.entry = [](uint16_t id) noexcept { return LeagueTableElement::GetIfValid(LeagueTableElementID(id)); },
+		.entry_allocate = [](uint8_t table, int64_t rating, uint8_t company, const EncodedString *text, const EncodedString *score, Link link) noexcept { return (new LeagueTableElement(LeagueTableID(table), rating, CompanyID(company), *text, *score, link))->index.base(); },
+		.entry_can_allocate = []() noexcept { return LeagueTableElement::CanAllocateItem(); },
+		.entry_company = [](LeagueTableElement *lte) noexcept { return reinterpret_cast<uint8_t *>(&lte->company); },
+		.entry_destroy = [](LeagueTableElement *lte) noexcept { delete lte; },
+		.entry_link = [](LeagueTableElement *lte) noexcept { return &lte->link; },
+		.entry_rating = [](LeagueTableElement *lte) noexcept { return &lte->rating; },
+		.entry_score = [](LeagueTableElement *lte) noexcept { return &lte->score; },
+		.entry_table = [](LeagueTableElement *lte) noexcept { return reinterpret_cast<uint8_t *>(&lte->table); },
+		.entry_text = [](LeagueTableElement *lte) noexcept { return &lte->text; },
+		.goal = [](uint16_t id) noexcept { return Goal::GetIfValid(GoalID(id)); },
+		.goal_allocate = [](uint8_t type, uint32_t dest, uint8_t company, const EncodedString *text) noexcept { return RustObjectives_cursor(new Goal(GoalType(type), dest, CompanyID(company), *text)); },
+		.goal_can_allocate = []() noexcept { return Goal::CanAllocateItem(); },
+		.goal_company = [](Goal *g) noexcept { return reinterpret_cast<uint8_t *>(&g->company); },
+		.goal_completed = [](Goal *g) noexcept { return &g->completed; },
+		.goal_count = []() noexcept { return static_cast<uint32_t>(Goal::GetNumItems()); },
+		.goal_dst = [](Goal *g) noexcept { return &g->dst; },
+		.goal_progress = [](Goal *g) noexcept { return &g->progress; },
+		.goal_text = [](Goal *g) noexcept { return &g->text; },
+		.goal_type = [](Goal *g) noexcept { return reinterpret_cast<uint8_t *>(&g->type); },
+		.industry_valid = [](uint32_t index) noexcept { return Industry::IsValidID(index); },
+		.page = [](uint32_t id) noexcept { return StoryPage::GetIfValid(id); },
+		.page_allocate = [](uint32_t sort, int32_t date, uint8_t company, const EncodedString *title) noexcept { return (new StoryPage(sort, TimerGameCalendar::Date(date), CompanyID(company), *title))->index.base(); },
+		.page_can_allocate = []() noexcept { return StoryPage::CanAllocateItem(); },
+		.page_company = [](StoryPage *p) noexcept { return reinterpret_cast<uint8_t *>(&p->company); },
+		.page_count = []() noexcept { return static_cast<uint32_t>(StoryPage::GetNumItems()); },
+		.page_date = [](StoryPage *p) noexcept { return reinterpret_cast<int32_t *>(&p->date); },
+		.page_get = [](uint16_t id) noexcept { return StoryPage::Get(StoryPageID(id)); },
+		.page_title = [](StoryPage *p) noexcept { return &p->title; },
+		.question_show = [](uint16_t id, uint8_t type, uint32_t button_mask, const EncodedString *question) noexcept { ShowGoalQuestion(id, GoalQuestionType(type), button_mask, *question); },
+		.story_show = [](uint8_t company, uint16_t page_id) noexcept { ShowStoryBook(CompanyID(company), StoryPageID(page_id), true); },
+		.table_allocate = [](const EncodedString *title, const EncodedString *header, const EncodedString *footer) noexcept { return (new LeagueTable(*title, *header, *footer))->index.base(); },
+		.table_can_allocate = []() noexcept { return LeagueTable::CanAllocateItem(); },
+		.text_assign = [](EncodedString *member, const EncodedString *text) noexcept { *member = *text; },
+		.text_empty = [](const EncodedString *text) noexcept { return text->empty(); },
 	};
 	return services;
 }
