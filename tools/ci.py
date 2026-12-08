@@ -20,13 +20,13 @@ from urllib.parse import quote, urlsplit
 
 import ci_log
 import cleanup_contract
-from annotation_check import ANNOTATION_CHECK
 import preflight_stamp
 import review_report
 import review_report_comment
 import review_start
 import status_comment
 import vcs
+from annotation_check import ANNOTATION_CHECK
 
 PROFILES = ("rust", "native", "platform", "full")
 WORKFLOW = "ci-request.yml"
