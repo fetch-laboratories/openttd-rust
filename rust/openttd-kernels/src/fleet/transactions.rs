@@ -23,7 +23,6 @@ use crate::bitmath_func::{has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company::CompanyRef;
 use crate::company_type::{CompanyID, OpenTTDCompany};
 use crate::economy_type::ExpensesType;
 use crate::engine_capabilities::{
@@ -455,8 +454,8 @@ fn get_new_engine_type(
         return e;
     }
 
-    let groups = w.build().refit.common.base.groups;
     let company = w.company();
+    let groups = company.identity.groups;
     let mut replace_when_old = false;
     // `EngineReplacementForCompany(c, ...)`: the replacement in `c->engine_renew_list`.
     // SAFETY: The company's live renewal list slot; one pointer-sized load.
@@ -1540,12 +1539,14 @@ pub(crate) fn cmd_set_auto_replace(
         new_engine_type,
         when_old,
     } = args;
-    let groups = w.build().refit.common.base.groups;
     let identity = w.company().identity;
+    let groups = identity.groups;
     let current_company = groups.current_company();
-    let Some(c) = CompanyRef::get_if_valid(identity, current_company) else {
+    // `Company::GetIfValid(_current_company)`.
+    let c = (identity.company_if_valid)(current_company);
+    if c.is_null() {
         return cmd_error(cost);
-    };
+    }
 
     let g = group_get_if_valid(groups, id_g);
     if match g {
@@ -1565,7 +1566,7 @@ pub(crate) fn cmd_set_auto_replace(
         return cmd_error(cost);
     }
 
-    let engine_renew_list = (identity.renewal_head)(c.company);
+    let engine_renew_list = (identity.renewal_head)(c);
     if new_engine_type == EngineID::INVALID {
         remove_engine_replacement(
             groups,

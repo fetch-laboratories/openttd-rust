@@ -46,7 +46,7 @@ pub struct Services {
     /// The vehicle owner's table: its `NewGRF` resolver and `TEMP` shell destruction.
     pub(crate) vehicles: &'static crate::vehicle::VehicleServices,
     pub(crate) engine: extern "C" fn(u16) -> E,
-    engine_if_valid: extern "C" fn(u16) -> E,
+    pub(crate) engine_if_valid: extern "C" fn(u16) -> E,
     pub(crate) id: extern "C" fn(E) -> u16,
     pub(crate) loading: extern "C" fn() -> *const crate::engine_loading::Services,
     pub(crate) cargo_classes: extern "C" fn(u8) -> u16,
