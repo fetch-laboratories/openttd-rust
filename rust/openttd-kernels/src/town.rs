@@ -5031,10 +5031,18 @@ mod protocol_tests {
         // SAFETY: A live fixture cost.
         unsafe { *flag(cost) = false };
     }
-    /// The landscape command's start of its cost, `CommandCost cost(EXPENSES_CONSTRUCTION)`,
-    /// and of `ClearTile_Clear`'s: apply the fixture's outcome to each clear.
+    /// The landscape command's scratch result, which `CmdLandscapeClear` constructs for its
+    /// tile procedure.
+    unsafe extern "C" fn landscape_construct(storage: *mut CommandCostStorage) -> *mut CommandCost {
+        // SAFETY: As `construct`.
+        let cost = unsafe { construct(storage) };
+        HANDLER_RESULT.set(cost);
+        cost
+    }
+    /// `CommandCost(EXPENSES_CONSTRUCTION)`: the command's own cost succeeds; the tile
+    /// procedure's result, `ClearTile_Clear`'s, takes the fixture's outcome.
     extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
-        let ok = with(|w| !w.clear_fails);
+        let ok = cost != HANDLER_RESULT.get() || with(|w| !w.clear_fails);
         // SAFETY: A live fixture cost.
         unsafe { *flag(cost) = ok };
     }
@@ -5229,6 +5237,8 @@ mod protocol_tests {
         static SHARED_TABLE: Cell<*const Services> = const { Cell::new(ptr::null()) };
         /// Whether the clear being recorded executed `DoClearSquare`.
         static CLEARED_SQUARE: Cell<bool> = const { Cell::new(false) };
+        /// The landscape command's latest scratch result.
+        static HANDLER_RESULT: Cell<*mut CommandCost> = const { Cell::new(ptr::null_mut()) };
         static CATCHMENT_TABLE: Cell<*const crate::station::CatchmentServices> =
             const { Cell::new(ptr::null()) };
         static WATER_TABLE: Cell<*const crate::water::WaterServices> = const { Cell::new(ptr::null()) };
@@ -5400,6 +5410,7 @@ mod protocol_tests {
         let mut landscape = LANDSCAPE;
         landscape.shared = leak(landscape_world);
         landscape.costs = leak(crate::services::CommandCostServices {
+            construct: landscape_construct,
             expense_money: landscape_expense_money,
             add: landscape_add,
             ..*costs
