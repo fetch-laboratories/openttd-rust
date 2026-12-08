@@ -229,6 +229,11 @@ impl DoCommandFlags {
     pub const fn set(self, element: DoCommandFlag) -> Self {
         Self(self.0 | Self::from_element(element).0)
     }
+    /// Native `BaseBitSet::Any(other)`: whether any element of `other` is set.
+    #[must_use]
+    pub const fn any(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
 }
 
 impl CommandFlags {

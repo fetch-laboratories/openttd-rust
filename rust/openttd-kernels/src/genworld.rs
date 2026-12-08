@@ -207,6 +207,11 @@ pub(crate) fn generating() -> bool {
     read_field!(INFO.get(), generating)
 }
 
+/// `_generating_world = value` at the caller's serialized point.
+pub(crate) fn set_generating(value: bool) {
+    write_field!(INFO.get(), generating, value);
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_generating_world() -> *mut bool {
     unsafe { std::ptr::addr_of_mut!((*INFO.get()).generating) }

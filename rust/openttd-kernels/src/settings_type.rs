@@ -56,6 +56,7 @@ crate::abi::shared_records! {
         pub map_x: *const u8,
         pub map_y: *const u8,
         pub max_aircraft: *const u16,
+        pub max_bridge_height: *const u8,
         pub max_bridge_length: *const u16,
         pub max_companies: *const u8,
         pub max_competitors: *const u8,
@@ -227,6 +228,11 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.custom_terrain_type.read() }
     }
+    /// `_settings_game.construction.max_bridge_height`; one field-sized load.
+    pub(crate) fn max_bridge_height(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_bridge_height.read() }
+    }
     /// `_settings_game.construction.freeform_edges`; one field-sized load.
     pub(crate) fn freeform_edges(&self) -> bool {
         // SAFETY: As `road_side`.
@@ -318,6 +324,7 @@ impl SettingAddresses {
         map_x: std::ptr::null(),
         map_y: std::ptr::null(),
         max_aircraft: std::ptr::null(),
+        max_bridge_height: std::ptr::null(),
         max_bridge_length: std::ptr::null(),
         max_companies: std::ptr::null(),
         max_competitors: std::ptr::null(),

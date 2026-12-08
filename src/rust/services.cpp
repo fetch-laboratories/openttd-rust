@@ -298,6 +298,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.map_x = &_settings_game.game_creation.map_x,
 	.map_y = &_settings_game.game_creation.map_y,
 	.max_aircraft = &_settings_game.vehicle.max_aircraft,
+	.max_bridge_height = &_settings_game.construction.max_bridge_height,
 	.max_bridge_length = &_settings_game.construction.max_bridge_length,
 	.max_companies = &_settings_client.network.max_companies,
 	.max_competitors = &_settings_game.difficulty.max_no_competitors,

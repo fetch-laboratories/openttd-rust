@@ -25,6 +25,5 @@ inline void RustMakeCanal(uint32_t tile, uint8_t owner, uint8_t random) noexcept
 inline void RustMakeRiver(uint32_t tile, uint8_t random) noexcept { MakeRiver(TileIndex{tile}, random); }
 inline bool RustOnWater(uint32_t tile) noexcept { return IsTileOnWater(TileIndex(tile)); }
 inline bool RustIsRiver(uint32_t tile) noexcept { return IsRiver(TileIndex{tile}); }
-inline bool RustIsCanal(uint32_t tile) noexcept { return IsCanal(TileIndex{tile}); }
 
 #endif /* RUST_SERVICES_WATER_H */

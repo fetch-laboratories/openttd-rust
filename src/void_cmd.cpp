@@ -32,12 +32,6 @@ static void DrawTile_Void(TileInfo *ti)
 
 
 
-static CommandCost ClearTile_Void(TileIndex, DoCommandFlags)
-{
-	return CommandCost(STR_ERROR_OFF_EDGE_OF_MAP);
-}
-
-
 static void GetTileDesc_Void(TileIndex, TileDesc &td)
 {
 	td.str = STR_EMPTY;
@@ -51,15 +45,10 @@ static void ChangeTileOwner_Void(TileIndex, Owner, Owner)
 }
 
 
-static CommandCost TerraformTile_Void(TileIndex, DoCommandFlags, int, Slope)
-{
-	return CommandCost(STR_ERROR_OFF_EDGE_OF_MAP);
-}
-
 extern const TileTypeProcs _tile_type_void_procs = {
 	DrawTile_Void,            // draw_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	ClearTile_Void,           // clear_tile_proc
+	nullptr, // Rust landscape commands dispatch directly.
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Void,         // get_tile_desc_proc
 	nullptr, // Rust movement owner dispatches directly.
@@ -69,6 +58,6 @@ extern const TileTypeProcs _tile_type_void_procs = {
 	nullptr,                     // add_produced_cargo_proc
 	nullptr,                     // vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
-	TerraformTile_Void,       // terraform_tile_proc
+	nullptr, // Rust landscape commands dispatch directly.
 	nullptr, // check_build_above_proc
 };

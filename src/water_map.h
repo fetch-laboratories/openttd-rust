@@ -152,17 +152,6 @@ inline bool IsSea(Tile t)
 }
 
 /**
- * Is it a canal tile?
- * @param t Water tile to query.
- * @return \c true if it is a canal tile.
- * @pre IsTileType(t, MP_WATER)
- */
-inline bool IsCanal(Tile t)
-{
-	return IsWater(t) && GetWaterClass(t) == WaterClass::Canal;
-}
-
-/**
  * Is it a river water tile?
  * @param t Water tile to query.
  * @return \c true if it is a river water tile.
