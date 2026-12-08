@@ -125,8 +125,8 @@
     "kind": "suppression",
     "operation": "fleet::transactions::with_cost",
     "reason": "Plan #1060 part 3 decision 2: an unsafe fn over `command::with_cost`, whose callers state at each call that the body keeps neither the temporary nor its address past its return.",
-    "retirement_condition": "Retires when the vehicle and engine pools move to Rust (#637) and the records and tables are reached without raw places.",
-    "retiring_owner": "#637",
+    "retirement_condition": "Retires when `CommandCost` moves to Rust and its results no longer cross as native stack storage (the `CommandCostServices` boundary).",
+    "retiring_owner": "#734",
     "site": "rust/openttd-kernels/src/fleet/transactions.rs | fn with_cost | allow unsafe_code",
     "source_contract": "`ReplaceChain` (src/autoreplace_cmd.cpp)",
     "tool": "rust"
@@ -268,8 +268,8 @@
     "kind": "suppression",
     "operation": "fleet::transactions::copy_head_specific_things",
     "reason": "Plan #1060 part 3 decision 2: the nested commands' results are `with_cost` temporaries whose bodies keep no address.",
-    "retirement_condition": "Retires when the vehicle and engine pools move to Rust (#637) and the records and tables are reached without raw places.",
-    "retiring_owner": "#637",
+    "retirement_condition": "Retires when `CommandCost` moves to Rust and its results no longer cross as native stack storage (the `CommandCostServices` boundary).",
+    "retiring_owner": "#734",
     "site": "rust/openttd-kernels/src/fleet/transactions.rs | fn copy_head_specific_things | allow unsafe_code",
     "source_contract": "`CopyHeadSpecificThings` (src/autoreplace_cmd.cpp)",
     "tool": "rust"
@@ -280,8 +280,8 @@
     "kind": "suppression",
     "operation": "fleet::transactions::replace_free_unit",
     "reason": "Plan #1060 part 3 decision 2: the nested commands' results are `with_cost` temporaries whose bodies keep no address.",
-    "retirement_condition": "Retires when the vehicle and engine pools move to Rust (#637) and the records and tables are reached without raw places.",
-    "retiring_owner": "#637",
+    "retirement_condition": "Retires when `CommandCost` moves to Rust and its results no longer cross as native stack storage (the `CommandCostServices` boundary).",
+    "retiring_owner": "#734",
     "site": "rust/openttd-kernels/src/fleet/transactions.rs | fn replace_free_unit | allow unsafe_code",
     "source_contract": "`ReplaceFreeUnit` (src/autoreplace_cmd.cpp)",
     "tool": "rust"
