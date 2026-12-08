@@ -46,6 +46,8 @@ pub const ROADTYPE_BEGIN: u8 = RoadType::ROADTYPE_BEGIN.0;
 pub const RTT_ROAD: RoadTramType = RoadTramType::RTT_ROAD;
 /// `RTT_TRAM`.
 pub const RTT_TRAM: RoadTramType = RoadTramType::RTT_TRAM;
+/// `_roadtramtypes`.
+pub const ROADTRAMTYPES: [RoadTramType; 2] = [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM];
 
 /// `ROAD_NONE`.
 pub const ROAD_NONE: u8 = RoadBits::ROAD_NONE.0;

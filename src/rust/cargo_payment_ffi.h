@@ -16,7 +16,6 @@ struct OpenTTDVehicleServices;
 struct OpenTTDCargoRegistryServices;
 struct OpenTTDSubsidyServices;
 struct OpenTTDIndustryResolverServices;
-struct OpenTTDIndustryDeliveryServices;
 struct Station;
 struct OpenTTDTownHandle;
 struct OpenTTDCargoStorageServices;
@@ -48,7 +47,6 @@ struct OpenTTDCargoServices {
 	void (OPENTTD_RUST_CALL *detach_payment)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(detach_payment);
 	void (OPENTTD_RUST_CALL *feeder_animation)(int32_t, int32_t, int32_t, int64_t, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(feeder_animation);
 	const OpenTTDCompanyFinanceServices *finance;
-	const OpenTTDIndustryDeliveryServices *industry_delivery;
 	const OpenTTDCargoRegistryServices *registry;
 	const OpenTTDIndustryResolverServices *resolver;
 	const OpenTTDSharedServices *shared;

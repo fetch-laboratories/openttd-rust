@@ -365,7 +365,7 @@ pub(crate) unsafe fn town_get_variable(
                 u32::from(clamp_to_u16(i64::from(state.simulation.population)))
                     >> (8 * (variable & 1))
             }
-            0x8A => u32::from(state.growth.counter / TOWN_GROWTH_TICKS),
+            0x8A => (i32::from(state.growth.counter) / TOWN_GROWTH_TICKS).cast_unsigned(),
             // In original game, 0x92 and 0x93 are one word.
             0x92 => u32::from(state.growth.flags),
             0x93 => 0,
@@ -387,7 +387,7 @@ pub(crate) unsafe fn town_get_variable(
             0xAE => u32::from(state.simulation.have_ratings),
             0xB2 => u32::from(state.simulation.statues),
             0xB6 => u32::from(clamp_to_u16(i64::from(state.simulation.num_houses))),
-            0xB9 => u32::from(state.growth.rate / TOWN_GROWTH_TICKS),
+            0xB9 => (i32::from(state.growth.rate) / TOWN_GROWTH_TICKS).cast_unsigned(),
             0xCC..=0xD3 => {
                 let index = variable - 0xCC;
                 let effect = if index & 2 == 0 {
@@ -1000,6 +1000,30 @@ impl TownScope {
             },
             readonly,
         }
+    }
+}
+/// [`TEST_TABLE`] over the town tables `towns` and the shared table `shared`, which
+/// `TownScope::new` reads.
+#[cfg(test)]
+pub(crate) const fn town_scope_table(
+    towns: *const Leaves,
+    shared: *const Services,
+) -> ResolverServices {
+    ResolverServices {
+        towns,
+        shared,
+        ..TEST_TABLE
+    }
+}
+#[cfg(test)]
+impl TownScope {
+    /// The scope's town.
+    pub(crate) const fn town(&self) -> *mut TownHandle {
+        self.town
+    }
+    /// Whether the scope may not change persistent storage of the town.
+    pub(crate) const fn readonly(&self) -> bool {
+        self.readonly
     }
 }
 /// `TownScopeResolver::TownScopeResolver`, for the C++ scope's constructor.

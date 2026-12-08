@@ -1,5 +1,6 @@
 """Clock ownership: semantic DATE state and unchanged-original subscription probes."""
 
+import signal
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -34,6 +35,22 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     return console_adapter(
         build, folder, env, ROOT / "tools/simulation/clocks-console.cpp", "clocks"
     )
+
+
+def policy_cases(
+    target: Path, label: str, assertions: bool, env: dict[str, str]
+) -> None:
+    """The duplicate priority and both SetDate fractions follow the build's policy."""
+    for case in ("duplicate", "setdate-calendar", "setdate-economy"):
+        run = subprocess.run(
+            [target / "probe", case], env=env, capture_output=True, check=False
+        )
+        (target / f"{case}.log").write_bytes(run.stdout + run.stderr)
+        # A native assertion reports its expression and aborts; without assertions
+        # each case returns 0, and 2 is a SetDate that did not store its fraction.
+        asserted = run.returncode == -signal.SIGABRT and b"Assertion" in run.stderr
+        if not (asserted if assertions else run.returncode == 0):
+            raise RuntimeError(f"{label}: native {case} assertion policy differs")
 
 
 def build_native_probes(
@@ -124,17 +141,7 @@ def native_probes(folder: Path, env: dict[str, str]) -> None:
         if expected is None:
             expected = output
         probe.same(expected, output, label, target)
-        duplicate = subprocess.run(
-            [target / "probe", "duplicate"],
-            env=env,
-            capture_output=True,
-            check=False,
-        )
-        (target / "duplicate.log").write_bytes(duplicate.stdout + duplicate.stderr)
-        if (duplicate.returncode != 0) != assertions:
-            raise RuntimeError(
-                f"{label}: native duplicate-priority assertion policy differs"
-            )
+        policy_cases(target, label, assertions, env)
     if expected is None or b"CLOCK exception-snapshot-cleanup true" not in expected:
         raise RuntimeError("clock native comparison did not run")
 

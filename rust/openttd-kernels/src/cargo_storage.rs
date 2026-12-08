@@ -3541,23 +3541,8 @@ pub(crate) mod tests {
             let resolver: &'static _ =
                 Box::leak(Box::new(crate::industry::resolver::ResolverServices {
                     shared,
-                    lifecycle: std::ptr::null(),
-                    tile: std::ptr::null(),
-                    get: crate::test_tables::unreachable1,
-                    clean_gfx: crate::test_tables::unreachable1,
-                    nearby: crate::test_tables::unreachable3,
-                    water_distance: crate::test_tables::unreachable2,
-                    town_tile: crate::test_tables::unreachable1,
                     town_id,
-                    founder_info: crate::test_tables::unreachable1,
-                    psa: crate::test_tables::unreachable1,
-                    set_psa: crate::test_tables::unreachable2,
-                    unhandled: crate::test_tables::unreachable4,
-                    base_scope: crate::test_tables::unreachable3,
-                    existing_town: crate::test_tables::unreachable1,
-                    make_town: crate::test_tables::unreachable3,
-                    callback: crate::test_tables::unreachable6,
-                    callback_error: crate::test_tables::unreachable3,
+                    ..crate::test_tables::INDUSTRY_RESOLVER
                 }));
             let stations: &'static _ = Box::leak(Box::new(crate::station_service::World {
                 station,

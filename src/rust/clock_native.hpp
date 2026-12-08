@@ -5,14 +5,14 @@
 #include "clock_ffi.h"
 #include "../script/script_fatalerror.hpp"
 #include <exception>
-inline bool RustClockRelayScheduledConsole(void (*run)(), void *exception) noexcept
+inline uint8_t RustClockRelayScheduledConsole(void (*run)(), void *exception) noexcept
 {
 	try {
 		run();
-		return true;
+		return 1;
 	} catch (const Script_FatalError &) {
 		*static_cast<std::exception_ptr *>(exception) = std::current_exception();
-		return false;
+		return 0;
 	}
 }
 #endif

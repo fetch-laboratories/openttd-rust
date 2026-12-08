@@ -216,7 +216,8 @@ impl World<'_> {
 
     /// `IsLevelCrossing`: return whether a tile is a level crossing. Requires
     /// `IsTileType(t, MP_ROAD)`.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn is_level_crossing(&self, t: TileIndex) -> bool {
         self.get_road_tile_type(t) == RoadTileType::Crossing
     }
@@ -252,7 +253,8 @@ impl World<'_> {
     }
 
     /// `GetAllRoadBits`: get all set `RoadBits` on the given tile.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn get_all_road_bits(&self, tile: TileIndex) -> RoadBits {
         self.get_road_bits(tile, RoadTramType::RTT_ROAD)
             | self.get_road_bits(tile, RoadTramType::RTT_TRAM)
@@ -268,6 +270,12 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_road_type_tram(&self, t: TileIndex) -> RoadType {
         self.asserted(|m| get_road_type_tram(m, t))
+    }
+
+    /// `HasRoadTypeTram`.
+    #[inline]
+    pub(crate) fn has_road_type_tram(&self, t: TileIndex) -> bool {
+        self.get_road_type_tram(t) != RoadType::INVALID_ROADTYPE
     }
 
     /// `GetRoadType`.
@@ -299,13 +307,15 @@ impl World<'_> {
     }
 
     /// `HasTileRoadType`: check if a tile has a road or a tram road type.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn has_tile_road_type(&self, t: TileIndex, rtt: RoadTramType) -> bool {
         self.asserted(|m| has_tile_road_type(m, t, rtt))
     }
 
     /// `HasTileAnyRoadType`: check if a tile has one of the specified road types.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn has_tile_any_road_type(&self, t: TileIndex, rts: RoadTypes) -> bool {
         if !self.may_have_road(t) {
             return false;
@@ -314,7 +324,8 @@ impl World<'_> {
     }
 
     /// `GetRoadOwner`: get the owner of a specific road type.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn get_road_owner(&self, t: TileIndex, rtt: RoadTramType) -> Owner {
         self.assert_with(|| self.may_have_road(t));
         if rtt == RoadTramType::RTT_ROAD {
@@ -334,7 +345,8 @@ impl World<'_> {
 
     /// `IsRoadOwner`: check if a specific road type is owned by an owner. Requires
     /// `HasTileRoadType(t, rtt)`.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn is_road_owner(&self, t: TileIndex, rtt: RoadTramType, o: Owner) -> bool {
         self.assert_with(|| self.has_tile_road_type(t, rtt));
         self.get_road_owner(t, rtt) == o
@@ -451,6 +463,27 @@ pub(crate) fn get_any_road_bits(
         u8::from(rtt.0),
         straight_tunnel_bridge_entrance,
     ))
+}
+
+/// `IsValidDisallowedRoadDirections`: checks if a `DisallowedRoadDirections` is valid.
+#[inline]
+pub(crate) fn is_valid_disallowed_road_directions(drt: DisallowedRoadDirections) -> bool {
+    drt < DisallowedRoadDirections::DRD_END
+}
+
+/// `SetRoadType`: set the road type of a tile.
+#[inline]
+pub(crate) fn set_road_type(
+    s: &crate::services::Services,
+    t: TileIndex,
+    rtt: RoadTramType,
+    rt: RoadType,
+) {
+    if rtt == RoadTramType::RTT_TRAM {
+        set_road_type_tram(s, t, rt);
+    } else {
+        set_road_type_road(s, t, rt);
+    }
 }
 
 /// `SetRoadTypeRoad`: set the road road type of a tile, through the typed map service.
@@ -589,16 +622,6 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_crossing_road_axis_raw(&self, t: u32) -> u8 {
         self.get_crossing_road_axis(TileIndex(t)).0
-    }
-    /// Raw adapter: `GetCrossingRailBits`.
-    #[inline]
-    pub(crate) fn get_crossing_rail_bits_raw(&self, t: u32) -> u8 {
-        self.get_crossing_rail_bits(TileIndex(t)).0
-    }
-    /// Raw adapter: `HasRoadWorks`.
-    #[inline]
-    pub(crate) fn has_road_works_raw(&self, t: u32) -> bool {
-        self.has_road_works(TileIndex(t))
     }
     /// Raw adapter: `GetRoadDepotDirection`.
     #[inline]

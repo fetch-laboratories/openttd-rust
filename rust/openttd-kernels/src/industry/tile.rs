@@ -74,7 +74,8 @@ pub struct TileServices {
     pub transport: unsafe extern "C" fn(u32) -> bool,
     pub build_oilrig: unsafe extern "C" fn(u32),
     pub pixel_max_z: unsafe extern "C" fn(u32) -> i32,
-    pub callback: unsafe extern "C" fn(u32, u16, u16, u32, u32) -> u16,
+    /// The industry resolver table, which points at this table.
+    pub resolver: unsafe extern "C" fn() -> *const super::resolver::ResolverServices,
 }
 impl TileServices {
     /// `GetIndustryGfx`.
@@ -105,9 +106,26 @@ impl TileServices {
     fn set_industry_animation_loop(&self, tile: TileIndex, count: u8) {
         unsafe { (self.set_animation_loop)(tile.0, count) };
     }
-    /// `GetIndustryTileCallback` for `tile` with no parameters.
+    /// `GetIndustryTileCallback(callback, 0, 0, gfx, Industry::GetByTile(tile), tile)`.
     fn tile_callback(&self, tile: TileIndex, gfx: IndustryGfx, callback: CallbackID) -> u16 {
-        unsafe { (self.callback)(tile.0, gfx.0, callback.0, 0, 0) }
+        // SAFETY: The tables live for the process.
+        let (s, shared) = unsafe { (&*(self.resolver)(), &*self.shared) };
+        // SAFETY: As above.
+        let catchment = unsafe { &*(shared.station_catchment)() };
+        let industry = crate::industry_map::get_industry_by_tile(
+            &crate::map_func::World::new(shared).types,
+            tile,
+            catchment.industry_by_id,
+            crate::movement::table(shared).native_assert,
+        );
+        super::resolver::get_industry_tile_callback(
+            s,
+            &super::resolver::IndustryTileResolverArgs {
+                callback,
+                ..super::resolver::IndustryTileResolverArgs::new(gfx, tile, industry)
+            },
+            crate::newgrf_spritegroup::RegisterSpan::EMPTY,
+        )
     }
 }
 fn ambient(s: &Services) -> bool {

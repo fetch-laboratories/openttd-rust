@@ -89,6 +89,7 @@ static const T *VectorLeaf(const std::vector<T> &vector, size_t *size) noexcept
 static const DeterministicSpriteGroup &Deterministic(const SpriteGroup *group) { return *static_cast<const DeterministicSpriteGroup *>(group); }
 static const RandomizedSpriteGroup &Randomized(const SpriteGroup *group) { return *static_cast<const RandomizedSpriteGroup *>(group); }
 static const RealSpriteGroup &Real(const SpriteGroup *group) { return *static_cast<const RealSpriteGroup *>(group); }
+static const IndustryProductionSpriteGroup &Production(const SpriteGroup *group) { return *static_cast<const IndustryProductionSpriteGroup *>(group); }
 static OpenTTDScopeResolver ScopeValue(OpenTTDScopeClass class_, const void *data, ScopeResolver *native) { return {class_, data, native}; }
 static void ScopeBinding(ScopeResolver *scope, OpenTTDScopeResolver *out) noexcept
 {
@@ -116,7 +117,7 @@ static void ResolverBinding(ResolverObject *ro, OpenTTDResolverScopes *out) noex
 		out->resolver_class = OpenTTDResolverClass::Station; out->state = &st->station_scope.state;
 		ScopeBinding(&st->station_scope, &out->self_scope);
 	} else if (auto *i = dynamic_cast<IndustriesResolverObject *>(ro)) {
-		out->resolver_class = OpenTTDResolverClass::Industries; out->state = &i->industries_scope.context;
+		out->resolver_class = OpenTTDResolverClass::Industries;
 		ScopeBinding(&i->industries_scope, &out->self_scope);
 	} else if (auto *it = dynamic_cast<IndustryTileResolverObject *>(ro)) {
 		out->resolver_class = OpenTTDResolverClass::IndustryTile;
@@ -147,9 +148,13 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 {
 	static const OpenTTDSpriteGroupServices services{
 		.active_profiler = ActiveProfiler,
+		.add_output = [](const SpriteGroup *g) noexcept { return Production(g).add_output.data(); },
 		.adjusts = [](const SpriteGroup *g, size_t *size) noexcept { return VectorLeaf(Deterministic(g).adjusts, size); },
+		.again = [](const SpriteGroup *g) noexcept { return &Production(g).again; },
 		.airport = &GetAirportResolverServices(),
 		.begin_resolve = [](NewGRFProfiler *p, OpenTTDResolverObject *ro) noexcept { WithResolver(ro, [&](ResolverObject &object) { p->BeginResolve(object); }); },
+		.cargo_input = [](const SpriteGroup *g) noexcept { return Production(g).cargo_input.data(); },
+		.cargo_output = [](const SpriteGroup *g) noexcept { return Production(g).cargo_output.data(); },
 		.cmp_mode = [](const SpriteGroup *g) noexcept -> uint8_t { return Randomized(g).cmp_mode; },
 		.count = [](const SpriteGroup *g) noexcept { return Randomized(g).count; },
 		.default_result = [](const SpriteGroup *g) noexcept { return &Deterministic(g).default_result; },
@@ -166,6 +171,8 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 		.loading = [](const SpriteGroup *g, size_t *size) noexcept { return VectorLeaf(Real(g).loading, size); },
 		.lowest_randbit = [](const SpriteGroup *g) noexcept { return Randomized(g).lowest_randbit; },
 		.native = [](const SpriteGroup *g, OpenTTDResolverObject *ro) noexcept { return WithResolver(ro, [&](ResolverObject &object) { return RustResult(RustNativeSpriteGroup(g, object)); }); },
+		.num_input = [](const SpriteGroup *g) noexcept { return &Production(g).num_input; },
+		.num_output = [](const SpriteGroup *g) noexcept { return &Production(g).num_output; },
 		.object = &GetRustObjectServices(),
 		.randomized_var_scope = [](const SpriteGroup *g) noexcept -> uint8_t { return Randomized(g).var_scope; },
 		.random_bits = [](const ScopeResolver *s) noexcept { return s->GetRandomBits(); },
@@ -180,9 +187,11 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 		.size = [](const SpriteGroup *g) noexcept -> uint8_t { return Deterministic(g).size; },
 		.storage = &GetRustStorageServices(),
 		.store_psa = [](ScopeResolver *s, uint32_t reg, int32_t value) noexcept { s->StorePSA(reg, value); },
+		.subtract_input = [](const SpriteGroup *g) noexcept { return Production(g).subtract_input.data(); },
 		.triggers = [](const SpriteGroup *g) noexcept { return Randomized(g).triggers; },
 		.variable = [](const ScopeResolver *s, uint8_t var, uint32_t param, bool *available) noexcept { return s->GetVariable(var, param, *available); },
 		.vehicle = &GetRustVehicleResolverServices(),
+		.version = [](const SpriteGroup *g) noexcept { return &Production(g).version; },
 	};
 	return services;
 }

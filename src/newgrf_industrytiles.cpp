@@ -43,17 +43,6 @@
 }
 
 /**
- * Get the associated NewGRF file from the industry graphics.
- * @param gfx Graphics to query.
- * @return Grf file associated with the graphics, if any.
- */
-static const GRFFile *GetIndTileGrffile(IndustryGfx gfx)
-{
-	const IndustryTileSpec *its = GetIndustryTileSpec(gfx);
-	return (its != nullptr) ? its->grf_prop.grffile : nullptr;
-}
-
-/**
  * Constructor of the industry tiles scope resolver.
  * @param gfx Graphics of the industry.
  * @param tile %Tile of the industry.
@@ -64,12 +53,12 @@ static const GRFFile *GetIndTileGrffile(IndustryGfx gfx)
  */
 IndustryTileResolverObject::IndustryTileResolverObject(IndustryGfx gfx, TileIndex tile, Industry *indus,
 			CallbackID callback, uint32_t callback_param1, uint32_t callback_param2)
-	: SpecializedResolverObject<IndustryRandomTriggers>(GetIndTileGrffile(gfx), callback, callback_param1, callback_param2),
+	: SpecializedResolverObject<IndustryRandomTriggers>(openttd_rust_industry_tile_grffile(gfx), callback, callback_param1, callback_param2),
 	indtile_scope(*this, indus, tile),
 	ind_scope(*this, tile, indus, indus->type),
 	gfx(gfx)
 {
-	this->root_spritegroup = openttd_rust_industry_tile_root(&this->indtile_scope.context, gfx);
+	openttd_rust_industry_tile_root(this->CommonState(), indus, gfx, &GetIndustryResolverServices());
 }
 
 GrfSpecFeature IndustryTileResolverObject::GetFeature() const
@@ -105,11 +94,8 @@ static void IndustryDrawTileLayout(const TileInfo *ti, const DrawTileSpriteSpan 
 
 uint16_t GetIndustryTileCallback(CallbackID callback, uint32_t param1, uint32_t param2, IndustryGfx gfx_id, Industry *industry, TileIndex tile, std::span<int32_t> regs100)
 {
-	assert(industry != nullptr && IsValidTile(tile));
-	assert(industry->index == IndustryID::Invalid() || IsTileType(tile, MP_INDUSTRY));
-
-	IndustryTileResolverObject object(gfx_id, tile, industry, callback, param1, param2);
-	return object.ResolveCallback(regs100);
+	const OpenTTDIndustryTileResolverArgs args{gfx_id, tile.base(), industry, callback, param1, param2};
+	return openttd_rust_industry_tile_callback(&args, regs100.data(), regs100.size(), &GetIndustryResolverServices());
 }
 
 bool DrawNewIndustryTile(TileInfo *ti, Industry *i, IndustryGfx gfx, const IndustryTileSpec *inds)
@@ -138,39 +124,12 @@ bool DrawNewIndustryTile(TileInfo *ti, Industry *i, IndustryGfx gfx, const Indus
 	return true;
 }
 
-/**
- * Check the slope of a tile of a new industry.
- * @param ind_base_tile Base tile of the industry.
- * @param ind_tile      Tile to check.
- * @param its           Tile specification.
- * @param type          Industry type.
- * @param gfx           Gfx of the tile.
- * @param layout_index  Layout.
- * @param initial_random_bits Random bits of industry after construction
- * @param founder       Industry founder
- * @param creation_type The circumstances the industry is created under.
- * @return Succeeded or failed command.
- */
-extern "C" OpenTTDIndustryLocationResult openttd_industry_resolve_shape(Industry *industry, uint32_t tile, uint16_t gfx, uint32_t parameter) noexcept
-{
-	OpenTTDIndustryLocationResult result{};
-	result.callback = GetIndustryTileCallback(CBID_INDTILE_SHAPE_CHECK, 0, parameter, gfx, industry, TileIndex(tile), result.registers);
-	return result;
-}
-
-
-/* Simple wrapper for GetHouseCallback to keep the animation unified. */
-uint16_t GetSimpleIndustryCallback(CallbackID callback, uint32_t param1, uint32_t param2, const IndustryTileSpec *spec, Industry *ind, TileIndex tile, int)
-{
-	return GetIndustryTileCallback(callback, param1, param2, spec - GetIndustryTileSpec(0), ind, tile);
-}
-
 /** Helper class for animation control. */
 const OpenTTDIndustryAnimation &GetIndustryAnimationBinding() noexcept
 {
-	static const auto binding = MakeRustAnimationBinding<IndustryTileSpec, Industry, int, GetSimpleIndustryCallback>(
+	static const auto binding = MakeRustAnimationBindingDirect<IndustryTileSpec, Industry, int>(
 		[](uint32_t t) noexcept -> OpenTTDIndustryAnimationEntry { const auto *s = GetIndustryTileSpec(GetIndustryGfx(TileIndex{t})); if (s == nullptr) return {nullptr, nullptr}; return {s, RustIndustryByTile(t)}; },
-		openttd_rust_industry_tile_animation_info);
+		openttd_rust_industry_tile_animation_info, openttd_rust_industry_tile_animation_callback);
 	return binding;
 }
 
@@ -226,13 +185,6 @@ OpenTTDIndustryRandomisationSpec IndustryRandomisationSpec(uint32_t index) noexc
 	IndustryGfx gfx = GetIndustryGfx(tile);
 	return {gfx, RustSpecHasSpriteGroups(GetIndustryTileSpec(gfx))};
 }
-OpenTTDIndustryReseed IndustryResolveReseed(uint32_t tile, uint16_t gfx, void *industry, uint8_t waiting) noexcept
-{
-	IndustryTileResolverObject object(gfx, TileIndex(tile), static_cast<Industry *>(industry), CBID_RANDOM_TRIGGER);
-	object.SetWaitingRandomTriggers(IndustryRandomTriggers(waiting));
-	object.ResolveRerandomisation();
-	return {object.reseed[VSG_SCOPE_SELF], object.reseed[VSG_SCOPE_PARENT], object.GetUsedRandomTriggers().base()};
-}
 OpenTTDIndustryAnimationSpec IndustryAnimationSpec(uint32_t tile) noexcept
 {
 	const IndustryTileSpec *spec = GetIndustryTileSpec(GetIndustryGfx(TileIndex(tile)));
@@ -240,10 +192,11 @@ OpenTTDIndustryAnimationSpec IndustryAnimationSpec(uint32_t tile) noexcept
 }
 
 IndustryTileScopeResolver::IndustryTileScopeResolver(ResolverObject &ro, Industry *industry, TileIndex tile)
-	: ScopeResolver(ro), context{industry == nullptr ? nullptr : industry->production_owner.get(), industry, industry == nullptr ? nullptr : industry->town, tile.base(), 0, industry == nullptr ? IndustryID::Invalid().base() : industry->index.base(), 0}
+	: ScopeResolver(ro)
 {
+	openttd_rust_industry_tile_scope_new(&this->context, industry, tile.base(), &GetIndustryResolverServices());
 }
-ScopeResolver *IndustryTileResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative)
+ScopeResolver *IndustryTileResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t)
 {
-	return openttd_rust_industry_tile_scope(this, &this->indtile_scope, &this->ind_scope, scope, relative, &GetIndustryResolverServices());
+	return openttd_rust_industry_tile_scope(&this->indtile_scope, &this->ind_scope, &this->default_scope, scope);
 }

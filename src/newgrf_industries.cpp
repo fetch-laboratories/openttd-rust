@@ -66,17 +66,6 @@ IndustryTileOverrideManager _industile_mngr(NEW_INDUSTRYTILEOFFSET, NUM_INDUSTRY
 }
 
 /**
- * Get the grf file associated with the given industry type.
- * @param type Industry type to query.
- * @return The associated GRF file, if any.
- */
-static const GRFFile *GetGrffile(IndustryType type)
-{
-	const IndustrySpec *indspec = GetIndustrySpec(type);
-	return (indspec != nullptr) ? indspec->grf_prop.grffile : nullptr;
-}
-
-/**
  * Constructor of the industries resolver.
  * @param tile %Tile owned by the industry.
  * @param indus %Industry being resolved.
@@ -88,10 +77,10 @@ static const GRFFile *GetGrffile(IndustryType type)
  */
 IndustriesResolverObject::IndustriesResolverObject(TileIndex tile, Industry *indus, IndustryType type, uint32_t random_bits,
 		CallbackID callback, uint32_t callback_param1, uint32_t callback_param2)
-	: ResolverObject(GetGrffile(type), callback, callback_param1, callback_param2),
+	: ResolverObject(openttd_rust_industry_grffile(type), callback, callback_param1, callback_param2),
 	industries_scope(*this, tile, indus, type, random_bits)
 {
-	this->root_spritegroup = openttd_rust_industry_resolver_root(&this->industries_scope.context);
+	openttd_rust_industry_resolver_root(this->CommonState(), indus, type, &GetIndustryResolverServices());
 }
 
 /**
@@ -126,28 +115,8 @@ uint32_t IndustriesResolverObject::GetDebugID() const
  */
 uint16_t GetIndustryCallback(CallbackID callback, uint32_t param1, uint32_t param2, Industry *industry, IndustryType type, TileIndex tile, std::span<int32_t> regs100)
 {
-	IndustriesResolverObject object(tile, industry, type, 0, callback, param1, param2);
-	return object.ResolveCallback(regs100);
-}
-
-/**
- * Check that the industry callback allows creation of the industry.
- * @param tile %Tile to build the industry.
- * @param type Type of industry to build.
- * @param layout Layout number.
- * @param seed Seed for the random generator.
- * @param initial_random_bits The random bits the industry is going to have after construction.
- * @param founder Industry founder
- * @param creation_type The circumstances the industry is created under.
- * @return Succeeded or failed command.
- */
-extern "C" OpenTTDIndustryLocationResult openttd_industry_resolve_location(Industry *industry, uint32_t tile, uint8_t type, uint32_t seed, uint8_t creation) noexcept
-{
-	industry->psa = nullptr;
-	IndustriesResolverObject object(TileIndex(tile), industry, type, seed, CBID_INDUSTRY_LOCATION, 0, creation);
-	OpenTTDIndustryLocationResult result{};
-	result.callback = object.ResolveCallback(result.registers);
-	return result;
+	const OpenTTDIndustriesResolverArgs args{tile.base(), industry, type, 0, callback, param1, param2};
+	return openttd_rust_industry_callback(&args, regs100.data(), regs100.size(), &GetIndustryResolverServices());
 }
 
 
@@ -162,44 +131,6 @@ uint32_t GetIndustryProbabilityCallback(IndustryType type, IndustryAvailabilityC
 	return openttd_rust_industry_probability(type, creation_type, default_prob, &GetIndustryResolverServices());
 }
 
-static void RustIndustryResolveProduction(void *context, uint32_t random, uint32_t parameter, OpenTTDIndustryProductionResult *out) noexcept
-{
-	auto &object = *static_cast<IndustriesResolverObject *>(context);
-	object.callback_param1 = random;
-	object.callback_param2 = parameter;
-	const auto *group = object.Resolve<IndustryProductionSpriteGroup>();
-	out->present = group != nullptr;
-	if (group == nullptr) return;
-	out->version = group->version;
-	if (group->version == 0xFF) return;
-	out->num_input = group->num_input;
-	out->num_output = group->num_output;
-	auto deref = [&](int field) { return group->version >= 1 ? object.GetRegister(field) : field; };
-	for (size_t n = 0; n < group->num_input; n++) {
-		out->subtract[n] = deref(group->subtract_input[n]);
-		if (group->version >= 2) out->cargo_input[n] = group->cargo_input[n];
-	}
-	for (size_t n = 0; n < group->num_output; n++) {
-		out->add[n] = deref(group->add_output[n]);
-		if (group->version >= 2) out->cargo_output[n] = group->cargo_output[n];
-	}
-	out->again = deref(group->again);
-}
-const OpenTTDIndustryDeliveryServices &GetIndustryDeliveryServices() noexcept
-{
-	static_assert(sizeof(IndustriesResolverObject) <= sizeof(OpenTTDIndustryProductionStorage));
-	static_assert(alignof(IndustriesResolverObject) <= alignof(OpenTTDIndustryProductionStorage));
-	static const OpenTTDIndustryDeliveryServices services = {
-		.construct = [](OpenTTDIndustryProductionStorage *storage, Industry *ind) noexcept {
-			auto *object = std::construct_at(reinterpret_cast<IndustriesResolverObject *>(storage), ind->location.tile, ind, ind->type);
-			return reinterpret_cast<OpenTTDIndustryProductionContext *>(object);
-		},
-		.destroy = [](OpenTTDIndustryProductionContext *context) noexcept { reinterpret_cast<IndustriesResolverObject *>(context)->~IndustriesResolverObject(); },
-		.resolve = [](OpenTTDIndustryProductionContext *context, uint32_t random, uint32_t parameter, OpenTTDIndustryProductionResult *out) noexcept { RustIndustryResolveProduction(context, random, parameter, out); },
-	};
-	return services;
-}
-
 /**
  * Get the industry production callback and apply it to the industry.
  * @param ind    the industry this callback has to be called for
@@ -207,13 +138,7 @@ const OpenTTDIndustryDeliveryServices &GetIndustryDeliveryServices() noexcept
  */
 void IndustryProductionCallback(Industry *ind, int reason)
 {
-	const IndustrySpec *spec = GetIndustrySpec(ind->type);
-	IndustriesResolverObject object(ind->location.tile, ind, ind->type);
-	/* Resolution is bounded and does not run scripts/commands. Rust owns random,
-	 * repeat limit, version policy and all slot mutations; this leaf only resolves
-	 * and copies register values while the native resolver context is live. */
-	openttd_rust_industry_production_callback(ind, ind->production_owner.get(), &object, spec->behaviour.base(), reason,
-		RustIndustryResolveProduction, &GetIndustryRustServices());
+	openttd_rust_industry_production_callback(ind, ind->production_owner.get(), reason, &GetIndustryRustServices());
 }
 
 /**
@@ -230,12 +155,13 @@ bool IndustryTemporarilyRefusesCargo(Industry *ind, CargoType cargo_type)
 }
 
 IndustriesScopeResolver::IndustriesScopeResolver(ResolverObject &ro, TileIndex tile, Industry *industry, IndustryType type, uint32_t random_bits)
-	: ScopeResolver(ro), context{industry == nullptr ? nullptr : industry->production_owner.get(), industry, industry == nullptr ? nullptr : industry->town, tile.base(), random_bits, industry == nullptr ? IndustryID::Invalid().base() : industry->index.base(), type}
+	: ScopeResolver(ro)
 {
+	openttd_rust_industries_scope_new(&this->context, tile.base(), industry, type, random_bits, &GetIndustryResolverServices());
 }
-ScopeResolver *IndustriesResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative)
+ScopeResolver *IndustriesResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t)
 {
-	return openttd_rust_industry_resolver_scope(&this->industries_scope.context, this, &this->industries_scope, scope, relative, &GetIndustryResolverServices());
+	return openttd_rust_industry_resolver_scope(&this->industries_scope.context, this, &this->industries_scope, &this->default_scope, scope, &GetIndustryResolverServices());
 }
 
 /* Spec, Action2 and native associations remain live for synchronous resolution.
@@ -264,11 +190,11 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 			else if (tile) Debug(grf, 1, "Unhandled industry tile variable 0x{:X}", variable);
 			else Debug(grf, 1, "Unhandled industry variable 0x{:X}", variable);
 		},
-		.base_scope = RustResolverBaseScope,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<IndustriesResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<IndustriesResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
-		.callback = [](uint16_t cb, uint32_t p1, uint32_t p2, Industry *i, uint8_t type, uint32_t tile) noexcept { return GetIndustryCallback(static_cast<CallbackID>(cb), p1, p2, i, type, TileIndex(tile)); },
+		.town = OpenTTDIndustryTownHandle,
 		.callback_error = [](const IndustrySpec *spec, uint16_t cb, uint16_t result) noexcept { RustSpecCallbackError<IndustrySpec, IndustrySpec>(spec, cb, result); },
+		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
 	};
 	return services;
 }

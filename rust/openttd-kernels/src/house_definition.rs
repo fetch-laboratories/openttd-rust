@@ -30,7 +30,7 @@ use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_bytereader::{ByteReaderRef, NativeByteReader, OTTDByteReaderSignal, Read};
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
-use crate::timer_game_common::{MAX_YEAR, MIN_YEAR, ORIGINAL_BASE_YEAR};
+use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::{newgrf_loading, override_manager};
 use std::ffi::c_void;
 type Spec = *const c_void;
@@ -268,10 +268,11 @@ fn property(
                 let years = reader.read_word()?;
                 let year = |v: u32| {
                     if v > 150 {
-                        MAX_YEAR
+                        CalendarTime::MAX_YEAR
                     } else {
-                        ORIGINAL_BASE_YEAR + v as i32
+                        CalendarTime::ORIGINAL_BASE_YEAR + v as i32
                     }
+                    .base()
                 };
                 (s.set_min_year)(spec, year(gb(u32::from(years), 0, 8)));
                 (s.set_max_year)(spec, year(gb(u32::from(years), 8, 8)));
@@ -423,7 +424,7 @@ fn property(
                 (s.set_max_year)(
                     spec,
                     if year == u16::MAX {
-                        MAX_YEAR
+                        CalendarTime::MAX_YEAR.base()
                     } else {
                         i32::from(year)
                     },
@@ -590,15 +591,15 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
 }
 /// Ensure a house is available in year 0 for exactly one climate and one town zone.
 fn early_house(s: &Services, mask: HouseZones) {
-    let mut min_year = MAX_YEAR;
+    let mut min_year = CalendarTime::MAX_YEAR;
     for id in 0..(s.count)() {
         let info = (s.early)((s.get)(id as HouseID));
         if !info.enabled || !HouseZones(info.availability).all(mask) {
             continue;
         }
-        min_year = min_year.min(info.year);
+        min_year = std::cmp::min(min_year, CalendarYear(info.year));
     }
-    if min_year == 0 {
+    if min_year == CalendarYear(0) {
         return;
     }
     for id in 0..(s.count)() {
@@ -607,8 +608,8 @@ fn early_house(s: &Services, mask: HouseZones) {
         if !info.enabled || !HouseZones(info.availability).all(mask) {
             continue;
         }
-        if info.year == min_year {
-            (s.set_min_year)(spec, MIN_YEAR);
+        if CalendarYear(info.year) == min_year {
+            (s.set_min_year)(spec, CalendarTime::MIN_YEAR.base());
         }
     }
 }

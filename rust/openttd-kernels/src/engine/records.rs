@@ -266,7 +266,7 @@ pub unsafe extern "C" fn openttd_rust_engine_construct(
             },
             mixed: false,
         };
-        record.info.cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS;
+        record.info.cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS as u16;
         record.info.variant_id = EngineID::INVALID;
         return;
     }

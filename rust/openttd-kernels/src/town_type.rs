@@ -55,6 +55,12 @@ pub const RATING_TUNNEL_BRIDGE_NEEDED_NEUTRAL: i32 = 208;
 pub const RATING_TUNNEL_BRIDGE_NEEDED_HOSTILE: i32 = 400;
 /// "Permissive" (local authority disabled).
 pub const RATING_TUNNEL_BRIDGE_NEEDED_PERMISSIVE: i32 = RATING_MINIMUM;
+/// Rating decrease for removing a roadpiece in the middle (`RATING_ROAD_DOWN_STEP_INNER`).
+pub const RATING_ROAD_DOWN_STEP_INNER: i32 = -50;
+/// Rating decrease for removing a roadpiece at the edge (`RATING_ROAD_DOWN_STEP_EDGE`).
+pub const RATING_ROAD_DOWN_STEP_EDGE: i32 = -18;
+/// Minimum rating after removing town owned road (`RATING_ROAD_MINIMUM`).
+pub const RATING_ROAD_MINIMUM: i32 = -100;
 /// Rating needed to remove town road, "Lenient" difficulty settings.
 pub const RATING_ROAD_NEEDED_LENIENT: i32 = 16;
 /// "Neutral".

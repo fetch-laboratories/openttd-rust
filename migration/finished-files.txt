@@ -9,6 +9,7 @@ rust/openttd-kernels/src/airport_definitions.rs
 rust/openttd-kernels/src/airport.rs
 rust/openttd-kernels/src/alternating.rs
 rust/openttd-kernels/src/auth.rs
+rust/openttd-kernels/src/autoslope.rs
 rust/openttd-kernels/src/base_consist.rs
 rust/openttd-kernels/src/base_station_base.rs
 rust/openttd-kernels/src/binaryheap.rs
@@ -138,6 +139,7 @@ rust/openttd-kernels/src/random_func.rs
 rust/openttd-kernels/src/raw_field.rs
 rust/openttd-kernels/src/road/availability.rs
 rust/openttd-kernels/src/road.rs
+rust/openttd-kernels/src/road_cmd.rs
 rust/openttd-kernels/src/road_data.rs
 rust/openttd-kernels/src/road_func.rs
 rust/openttd-kernels/src/road_map.rs
@@ -180,6 +182,10 @@ rust/openttd-kernels/src/tile_loop.rs
 rust/openttd-kernels/src/tile_map.rs
 rust/openttd-kernels/src/tile_owner.rs
 rust/openttd-kernels/src/tilearea.rs
+rust/openttd-kernels/src/timer_game_calendar.rs
+rust/openttd-kernels/src/timer_game_common.rs
+rust/openttd-kernels/src/timer_game_economy.rs
+rust/openttd-kernels/src/timer_game_tick.rs
 rust/openttd-kernels/src/town/commands.rs
 rust/openttd-kernels/src/town/founding.rs
 rust/openttd-kernels/src/town/house.rs

@@ -5,12 +5,12 @@
 #include "clock_ffi.h"
 inline void RustClockRegister(BaseTimer<TimerGameCalendar> &timer) noexcept
 {
-	assert(openttd_rust_calendar_valid(timer.period));
+	assert(openttd_rust_calendar_validate(timer.period) != 0);
 	openttd_rust_calendar_register(reinterpret_cast<OpenTTDNativeClockTimer *>(&timer), &timer.period, &timer.clock_binding);
 }
 inline void RustClockRegister(BaseTimer<TimerGameEconomy> &timer) noexcept
 {
-	assert(openttd_rust_economy_valid(timer.period));
+	assert(openttd_rust_economy_validate(timer.period) != 0);
 	openttd_rust_economy_register(reinterpret_cast<OpenTTDNativeClockTimer *>(&timer), &timer.period, &timer.clock_binding);
 }
 inline void RustClockUnregister(BaseTimer<TimerGameCalendar> &timer) noexcept

@@ -27,6 +27,24 @@ pub fn mirror_road_bits(r: RoadBits, check: impl Fn(bool)) -> RoadBits {
     RoadBits(gb_u8(r.0, 0, 2) << 2 | gb_u8(r.0, 2, 2))
 }
 
+/// `ComplementRoadBits`: calculate the complement of a `RoadBits` value.
+#[inline]
+pub fn complement_road_bits(r: RoadBits, check: impl Fn(bool)) -> RoadBits {
+    if !is_valid_road_bits(r) {
+        check(false);
+    }
+    RoadBits(RoadBits::ROAD_ALL.0 ^ r.0)
+}
+
+/// `IsStraightRoad`: check if we've got a straight road.
+#[inline]
+pub fn is_straight_road(r: RoadBits, check: impl Fn(bool)) -> bool {
+    if !is_valid_road_bits(r) {
+        check(false);
+    }
+    r == RoadBits::ROAD_X || r == RoadBits::ROAD_Y
+}
+
 /// `DiagDirToRoadBits`: create the road-part which belongs to the given `DiagDirection`.
 #[inline]
 pub fn diag_dir_to_road_bits(d: DiagDirection, check: impl Fn(bool)) -> RoadBits {

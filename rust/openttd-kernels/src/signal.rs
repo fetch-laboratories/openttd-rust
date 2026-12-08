@@ -636,7 +636,7 @@ impl<'a> Signals<'a> {
                     {
                         continue;
                     }
-                    let dir = DiagDirection(map.tunnel_bridge_dir(tile.0));
+                    let dir = map.get_tunnel_bridge_direction(tile);
                     crate::witness::hit(crate::witness::SIGNAL_WORMHOLE);
 
                     if enterdir == DiagDirection::INVALID_DIAGDIR {
@@ -780,8 +780,7 @@ impl<'a> Signals<'a> {
                 });
                 self.source_assert(|| {
                     dir == DiagDirection::INVALID_DIAGDIR
-                        || dir
-                            == reverse_diag_dir(DiagDirection(map.tunnel_bridge_dir(tile.0)), check)
+                        || dir == reverse_diag_dir(map.get_tunnel_bridge_direction(tile), check)
                 });
                 add_to_set(|s| &mut s.tbdset, tile, DiagDirection::INVALID_DIAGDIR); // we can safely start from wormhole centre
                 let other = TileIndex(read!(self, rail, other_tunnel_bridge_end, tile.0));

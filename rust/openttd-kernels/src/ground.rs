@@ -840,15 +840,16 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
             // SAFETY: the batch owns both native result slots of the command context.
             unsafe {
                 let command = &*c.ground.road_command;
-                crate::road_cmd::openttd_rust_road_remove(
-                    command.services,
+                crate::road_cmd::remove_road(
+                    &*command.services,
                     command.cost,
-                    command.ret,
-                    flags.0,
-                    tile.0,
-                    (old_rb ^ new_rb).0,
-                    u8::from(crate::road_type::RTT_ROAD.0),
-                    true,
+                    flags,
+                    crate::road_cmd::RemoveRoad {
+                        tile,
+                        pieces: old_rb ^ new_rb,
+                        rtt: crate::road_type::RTT_ROAD,
+                        town_check: true,
+                    },
                 );
             }
             hit(Witness::RoadRemove);

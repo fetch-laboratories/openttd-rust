@@ -261,7 +261,6 @@ static const OpenTTDCargoServices _cargo_services = {
 	.detach_payment = RustVehicleDetachPayment,
 	.feeder_animation = RustFeederIncomeAnimation,
 	.finance = &GetRustCompanyFinanceServices(),
-	.industry_delivery = &GetIndustryDeliveryServices(),
 	.registry = &GetRustCargoRegistryServices(),
 	.resolver = &GetIndustryResolverServices(),
 	.shared = &GetRustSharedServices(),

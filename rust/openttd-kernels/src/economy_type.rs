@@ -74,6 +74,9 @@ pub const PR_CLEAR_WAYPOINT_BUOY: usize = Price::PR_CLEAR_WAYPOINT_BUOY.0 as usi
 pub const LEVELCROSSING_TRACKBIT_FACTOR: u32 = 2;
 /// `ROAD_STOP_TRACKBIT_FACTOR`.
 pub const ROAD_STOP_TRACKBIT_FACTOR: u32 = 2;
+/// `ROAD_DEPOT_TRACKBIT_FACTOR`: multiplier for how many regular track bits a road depot
+/// counts.
+pub const ROAD_DEPOT_TRACKBIT_FACTOR: u32 = 2;
 
 /// `PR_END`.
 pub const PR_END: u8 = Price::PR_END.0;

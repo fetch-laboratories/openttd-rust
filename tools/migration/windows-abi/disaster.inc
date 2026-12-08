@@ -86,8 +86,8 @@ static void Disasters()
 	openttd_rust_industry_metadata(coal_mine)->tile = 0;
 	openttd_rust_industry_metadata(coal_mine)->type = 0;
 	static OpenTTDIndustryTransactionServices transaction{};
-	transaction.town = [](OpenTTDIndustryShell *) noexcept { return reinterpret_cast<const OpenTTDTownHandle *>(&_disaster_town); };
 	static OpenTTDIndustryResolverServices industry_resolver{};
+	industry_resolver.town = [](Industry *) noexcept { return reinterpret_cast<const OpenTTDTownHandle *>(&_disaster_town); };
 	industry_resolver.town_id = [](const OpenTTDTownHandle *town) noexcept { CHECK(town == reinterpret_cast<const OpenTTDTownHandle *>(&_disaster_town)); return uint16_t{3}; };
 	OpenTTDIndustryServices industries{};
 	industries.resolver = &industry_resolver;

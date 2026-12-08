@@ -102,6 +102,8 @@ pub struct RoadTypeFlag(pub u8);
     reason = "original road.h RoadTypeFlag enumerators"
 )]
 impl RoadTypeFlag {
+    /// Bit number for disabling level crossing
+    pub const NoLevelCrossing: Self = Self(1);
     /// Bit number for setting this roadtype as not house friendly
     pub const NoHouses: Self = Self(2);
     /// Bit number for hidden from construction.
@@ -210,6 +212,27 @@ impl<'a> RoadTypeInfoRef<'a> {
     }
 }
 
+/// `OtherRoadTramType` (`road.h`).
+#[must_use]
+pub(crate) fn other_road_tram_type(rtt: RoadTramType) -> RoadTramType {
+    if rtt == RoadTramType::RTT_ROAD {
+        RoadTramType::RTT_TRAM
+    } else {
+        RoadTramType::RTT_ROAD
+    }
+}
+
+/// `HasPowerOnRoad` (`road.h`): checks if an engine of the given `RoadType` got power on a
+/// tile with a given `RoadType`. This would normally just be an equality check, but for
+/// electrified roads (which also support non-electric vehicles) this is not the case.
+pub(crate) fn has_power_on_road(
+    shared: &Services,
+    enginetype: RoadType,
+    tiletype: RoadType,
+) -> bool {
+    (shared.road_powered)(enginetype.0, tiletype.0)
+}
+
 /// `RoadBuildCost` (`road.h`): returns the cost of building the specified roadtype.
 pub(crate) fn road_build_cost(shared: &Services, roadtype: RoadType) -> i64 {
     crate::services_assert::assert_with(|| roadtype < RoadType::ROADTYPE_END);
@@ -242,6 +265,14 @@ pub(crate) fn road_convert_cost(shared: &Services, from: RoadType, to: RoadType)
 
     /* Same cost as removing and then building. */
     road_build_cost(shared, to).saturating_add(road_clear_cost(shared, from))
+}
+
+/// `RoadNoLevelCrossing` (`road.h`): test if road disallows level crossings.
+pub(crate) fn road_no_level_crossing(shared: &Services, roadtype: RoadType) -> bool {
+    crate::services_assert::assert_with(|| roadtype < RoadType::ROADTYPE_END);
+    get_road_type_info(crate::type_availability::services(shared), roadtype)
+        .flags()
+        .test(RoadTypeFlag::NoLevelCrossing)
 }
 
 /// `RoadBuildCost`, for `road.h`'s native callers.
@@ -872,7 +903,7 @@ impl<'a> Game<'a> {
     }
     /// `GetTunnelBridgeDirection(tile)`.
     fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        DiagDirection(self.world().tunnel_bridge_dir(tile.0))
+        self.world().get_tunnel_bridge_direction(tile)
     }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and
@@ -2959,7 +2990,10 @@ impl<'a> Game<'a> {
         let cost = self
             .get_running_cost(v)
             .saturating_mul(i64::from(v.v.running_ticks()))
-            / i64::from(crate::timer_game_common::DAYS_IN_YEAR * crate::timer_game_tick::DAY_TICKS);
+            / i64::from(
+                crate::timer_game_calendar::CalendarTime::DAYS_IN_YEAR
+                    * crate::timer_game_tick::DAY_TICKS,
+            );
 
         service!(self.vs.write_profit)(v.v, service!(self.vs.profit)(v.v).saturating_sub(cost));
         v.v.set_running_ticks(0);
