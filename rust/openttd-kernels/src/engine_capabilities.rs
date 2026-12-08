@@ -785,7 +785,7 @@ pub(crate) unsafe fn unknown_callback(
     result: u16,
 ) {
     let grfid = unsafe { openttd_rust_engine_grfid(s, e) };
-    unsafe { ((*((s.loading)())).unknown_refit)(grfid, callback.0, result) };
+    (s.shared.error_unknown_callback_result)(grfid, callback, result);
 }
 
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
@@ -807,13 +807,16 @@ pub(crate) const TEST_TABLE: crate::engine_capabilities::Services =
         assertions: false,
         life_extension: crate::test_tables::unreachable0,
     };
-/// `TEST_TABLE` over another engine loading table, for tests outside this module.
+/// `TEST_TABLE` over another engine loading table and another shared table, for tests outside
+/// this module.
 #[cfg(test)]
-pub(crate) const fn test_table_with_loading(
+pub(crate) const fn test_table_with_loading_and_shared(
     loading: extern "C" fn() -> *const crate::engine_loading::Services,
+    shared: &'static crate::services::Services,
 ) -> crate::engine_capabilities::Services {
     crate::engine_capabilities::Services {
         loading,
+        shared,
         ..TEST_TABLE
     }
 }
