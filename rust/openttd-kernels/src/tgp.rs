@@ -265,22 +265,25 @@ fn tgp_get_max_height(s: &Services) -> Height {
     const MAX_HEIGHT: [[i32; (crate::map_type::MAX_MAP_SIZE_BITS - MIN_MAP_SIZE_BITS + 1)
         as usize]; 5] = [
         /* 64  128  256  512 1024 2048 4096 */
-        [3, 3, 3, 3, 4, 5, 7],         // Very flat
-        [5, 7, 8, 9, 14, 19, 31],      // Flat
-        [8, 9, 10, 15, 23, 37, 61],    // Hilly
-        [10, 11, 17, 19, 49, 63, 73],  // Mountainous
-        [12, 19, 25, 31, 67, 75, 87],  // Alpinist
+        [3, 3, 3, 3, 4, 5, 7],        // Very flat
+        [5, 7, 8, 9, 14, 19, 31],     // Flat
+        [8, 9, 10, 15, 23, 37, 61],   // Hilly
+        [10, 11, 17, 19, 49, 63, 73], // Mountainous
+        [12, 19, 25, 31, 67, 75, 87], // Alpinist
     ];
 
-    let map_size_bucket =
-        s.map().log_x.min(s.map_log_y()).wrapping_sub(MIN_MAP_SIZE_BITS) as i32;
+    let map_size_bucket = s
+        .map()
+        .log_x
+        .min(s.map_log_y())
+        .wrapping_sub(MIN_MAP_SIZE_BITS) as i32;
     let mut max_height_from_table =
         MAX_HEIGHT[usize::from(settings.terrain_type())][map_size_bucket as usize];
 
     // If there is a manual map height limit, clamp to it.
     if settings.map_height_limit() != 0 {
-        max_height_from_table = (max_height_from_table as u32)
-            .min(u32::from(settings.map_height_limit())) as i32;
+        max_height_from_table =
+            (max_height_from_table as u32).min(u32::from(settings.map_height_limit())) as i32;
     }
 
     i2h(max_height_from_table)
@@ -308,9 +311,9 @@ fn get_amplitude(s: &Services, frequency: i32) -> Amplitude {
     // Base noise amplitudes (multiplied by 1024) and indexed by "smoothness setting" and log2(frequency).
     const AMPLITUDES: [[Amplitude; 7]; 4] = [
         /* lowest frequency ...... highest (every corner) */
-        [16000, 5600, 1968, 688, 240, 16, 16],        // Very smooth
-        [24000, 12800, 6400, 2700, 1024, 128, 16],    // Smooth
-        [32000, 19200, 12800, 8000, 3200, 256, 64],   // Rough
+        [16000, 5600, 1968, 688, 240, 16, 16], // Very smooth
+        [24000, 12800, 6400, 2700, 1024, 128, 16], // Smooth
+        [32000, 19200, 12800, 8000, 3200, 256, 64], // Rough
         [48000, 24000, 19200, 16000, 8000, 512, 320], // Very rough
     ];
     // Extrapolation factors for ranges before the table.
@@ -610,7 +613,8 @@ fn height_map_sine_transform(s: &Services, h_min: Height, h_max: Height) {
             _ => crate::services_assert::not_reached(),
         }
         // Transform it back into h_min..h_max space
-        *h = (fheight * f64::from(i32::from(h_max) - i32::from(h_min)) + f64::from(h_min)) as Height;
+        *h =
+            (fheight * f64::from(i32::from(h_max) - i32::from(h_min)) + f64::from(h_min)) as Height;
         if *h < 0 {
             *h = i2h(0);
         }
@@ -770,7 +774,8 @@ fn height_map_curves(s: &Services, level: u32) {
 
                     if *h >= p1.x && *h < p2.x {
                         ht[t] = (i32::from(p1.y)
-                            + (i32::from(*h) - i32::from(p1.x)) * (i32::from(p2.y) - i32::from(p1.y))
+                            + (i32::from(*h) - i32::from(p1.x))
+                                * (i32::from(p2.y) - i32::from(p1.y))
                                 / (i32::from(p2.x) - i32::from(p1.x)))
                             as Height;
                         found = true;
@@ -1083,12 +1088,13 @@ fn height_map_smooth_slopes(dh_max: Height) {
 )]
 fn height_map_normalize(s: &Services) {
     let settings = s.settings();
-    let water_percent: i64 =
-        if u32::from(settings.quantity_sea_lakes()) != u32::from(CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY) {
-            WATER_PERCENT[usize::from(settings.quantity_sea_lakes())]
-        } else {
-            i64::from(i32::from(settings.custom_sea_level()) * WATER_PERCENT_FACTOR / 100)
-        };
+    let water_percent: i64 = if u32::from(settings.quantity_sea_lakes())
+        != u32::from(CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY)
+    {
+        WATER_PERCENT[usize::from(settings.quantity_sea_lakes())]
+    } else {
+        i64::from(i32::from(settings.custom_sea_level()) * WATER_PERCENT_FACTOR / 100)
+    };
     let h_max_new = tgp_get_max_height(s);
     let roughness = (7 + 3 * i32::from(settings.tgen_smoothness())) as Height;
 
@@ -1302,7 +1308,10 @@ mod tests {
         super::alloc_height_map(&s);
         assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);
         let hm = super::height_map();
-        assert_eq!((hm.size_x, hm.size_y, hm.dim_x, hm.h.len()), (64, 128, 65, 65 * 129));
+        assert_eq!(
+            (hm.size_x, hm.size_y, hm.dim_x, hm.h.len()),
+            (64, 128, 65, 65 * 129)
+        );
 
         // The map is not empty: the assertion fails, and the vector is resized as it was.
         super::alloc_height_map(&s);

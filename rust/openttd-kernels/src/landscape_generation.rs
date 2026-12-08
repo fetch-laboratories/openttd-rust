@@ -22,11 +22,11 @@ use crate::direction_type::Direction;
 use crate::direction_type::{
     DIAGDIRDIFF_90LEFT, DIAGDIRDIFF_90RIGHT, DIAGDIRDIFF_END, DIAGDIRDIFF_REVERSE, DIAGDIRDIFF_SAME,
 };
+use crate::fileio_type::DetailedFileType;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GWM_HEIGHTMAP, GWP_LANDSCAPE, GWP_RIVER, LG_ORIGINAL,
     LG_TERRAGENESIS, Progress,
 };
-use crate::fileio_type::DetailedFileType;
 use crate::ground::ClearServices;
 use crate::heightmap::{
     HM_CLOCKWISE, HM_COUNTER_CLOCKWISE, Image, Input, MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS,
@@ -639,18 +639,21 @@ impl World<'_> {
             if !self.valid(tile) {
                 continue;
             }
-            if crate::genland::MAKE_DESERT_OR_RAINFOREST_DATA.iter().all(|&diff| {
-                let other = self
-                    .map
-                    .add_tile_index_diff_c_wrap(TileIndex(tile), diff, self.size_y)
-                    .0;
-                other == INVALID_TILE
-                    || (crate::tile_map::tile_height_in(
-                        &crate::map_func::World::new(self.s),
-                        TileIndex(other),
-                    ) < line
-                        && (self.s.tile_type)(other) != MP_WATER)
-            }) {
+            if crate::genland::MAKE_DESERT_OR_RAINFOREST_DATA
+                .iter()
+                .all(|&diff| {
+                    let other = self
+                        .map
+                        .add_tile_index_diff_c_wrap(TileIndex(tile), diff, self.size_y)
+                        .0;
+                    other == INVALID_TILE
+                        || (crate::tile_map::tile_height_in(
+                            &crate::map_func::World::new(self.s),
+                            TileIndex(other),
+                        ) < line
+                            && (self.s.tile_type)(other) != MP_WATER)
+                })
+            {
                 (self.s.set_tropic_zone)(tile, TROPICZONE_DESERT);
                 w::hit(w::GENERATION_DESERT);
             }
@@ -668,15 +671,18 @@ impl World<'_> {
             if !self.valid(tile) {
                 continue;
             }
-            if crate::genland::MAKE_DESERT_OR_RAINFOREST_DATA.iter().all(|&diff| {
-                let other = self
-                    .map
-                    .add_tile_index_diff_c_wrap(TileIndex(tile), diff, self.size_y)
-                    .0;
-                other == INVALID_TILE
-                    || (self.s.tile_type)(other) != MP_CLEAR
-                    || (self.s.clear_ground)(other).0 != CLEAR_DESERT
-            }) {
+            if crate::genland::MAKE_DESERT_OR_RAINFOREST_DATA
+                .iter()
+                .all(|&diff| {
+                    let other = self
+                        .map
+                        .add_tile_index_diff_c_wrap(TileIndex(tile), diff, self.size_y)
+                        .0;
+                    other == INVALID_TILE
+                        || (self.s.tile_type)(other) != MP_CLEAR
+                        || (self.s.clear_ground)(other).0 != CLEAR_DESERT
+                })
+            {
                 (self.s.set_tropic_zone)(tile, TROPICZONE_RAINFOREST);
                 w::hit(w::GENERATION_RAINFOREST);
             }

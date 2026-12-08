@@ -296,7 +296,10 @@ mod water_edges_tests {
             (2, 2),
         ];
         for failure in 0..=expected.len() {
-            for bad in [(crate::slope_type::Slope::SLOPE_W, 0), (crate::slope_type::Slope::SLOPE_FLAT, 8)] {
+            for bad in [
+                (crate::slope_type::Slope::SLOPE_W, 0),
+                (crate::slope_type::Slope::SLOPE_FLAT, 8),
+            ] {
                 let mut observed = Vec::new();
                 let success = super::scan_water_edges(2, 3, |x, y| {
                     let index = observed.len();

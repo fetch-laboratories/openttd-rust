@@ -209,7 +209,8 @@ impl SettingAddresses {
     pub(crate) fn map_height_limit(&self) -> u8 {
         // SAFETY: As `road_side`.
         unsafe { self.height_limit.read() }
-    }    /// `_settings_game.game_creation.custom_sea_level`; one field-sized load.
+    }
+    /// `_settings_game.game_creation.custom_sea_level`; one field-sized load.
     pub(crate) fn custom_sea_level(&self) -> u8 {
         // SAFETY: As `road_side`.
         unsafe { self.custom_sea_level.read() }

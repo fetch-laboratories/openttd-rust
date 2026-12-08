@@ -2876,14 +2876,10 @@ impl<'a> Ctx<'a> {
         };
 
         /* The height of the track_corner must not be changed. The rest ensures GetRailFoundation() already. */
-        z_old += crate::landscape::get_slope_z_in_corner(
-            remove_halftile_slope(tileh_old),
-            track_corner,
-        );
-        z_new += crate::landscape::get_slope_z_in_corner(
-            remove_halftile_slope(tileh_new),
-            track_corner,
-        );
+        z_old +=
+            crate::landscape::get_slope_z_in_corner(remove_halftile_slope(tileh_old), track_corner);
+        z_new +=
+            crate::landscape::get_slope_z_in_corner(remove_halftile_slope(tileh_new), track_corner);
         if z_old != z_new {
             return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK.0);
         }

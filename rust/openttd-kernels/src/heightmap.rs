@@ -325,8 +325,10 @@ unsafe fn read_heightmap_bmp_image_data(map: &mut [u8], bmp: &Bmp) {
     for y in 0..bmp.height as usize {
         let mut pixel = y * width;
         // SAFETY: `BmpReadBitmap` stores `width` pixels of `bpp / 8` bytes per line.
-        let mut bitmap =
-            unsafe { bmp.bitmap.add(y * width * if bmp.bpp == 24 { 3 } else { 1 }) };
+        let mut bitmap = unsafe {
+            bmp.bitmap
+                .add(y * width * if bmp.bpp == 24 { 3 } else { 1 })
+        };
 
         for _ in 0..width {
             if bmp.bpp != 24 {
@@ -437,8 +439,7 @@ pub unsafe extern "C" fn openttd_rust_heightmap_dimensions_abi(
     y: *mut u32,
 ) -> u8 {
     // SAFETY: The caller's contract.
-    let Some((width, height)) =
-        get_heightmap_dimensions(unsafe { &*input }, DetailedFileType(dft))
+    let Some((width, height)) = get_heightmap_dimensions(unsafe { &*input }, DetailedFileType(dft))
     else {
         return u8::from(false);
     };

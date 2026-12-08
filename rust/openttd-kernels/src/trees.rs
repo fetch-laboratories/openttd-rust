@@ -663,7 +663,8 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
                 // The higher we get, the more trees we plant
                 let mut j = get_tile_z(&w, tile) * 2;
                 // Above snowline more trees!
-                if landscape(s) == LandscapeType::Arctic && ht > i32::from(crate::snow_line::get_snow_line(s))
+                if landscape(s) == LandscapeType::Arctic
+                    && ht > i32::from(crate::snow_line::get_snow_line(s))
                 {
                     j *= 3;
                 }

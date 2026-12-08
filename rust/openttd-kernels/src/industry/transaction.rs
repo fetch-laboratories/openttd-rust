@@ -224,7 +224,8 @@ impl Engine<'_> {
             // the arctic climate.
             CheckProc::CHECK_FOREST => {
                 if self.arctic()
-                    && (shared.tile_z)(tile.0) < i32::from(crate::snow_line::highest_snow_line(shared)) + 2
+                    && (shared.tile_z)(tile.0)
+                        < i32::from(crate::snow_line::highest_snow_line(shared)) + 2
                 {
                     return self.fail(STR_ERROR_FOREST_CAN_ONLY_BE_PLANTED);
                 }
