@@ -2734,8 +2734,8 @@ fn delete_order_warnings(v: VehicleRef, s: &Leaves) {
 /// `Depot::Get(id)->xy`: the strict pool lookup, which asserts natively on an invalid
 /// index, and the member read from the depot it returns.
 fn depot_get_xy(id: crate::depot_type::DepotID, s: &Leaves) -> TileIndex {
-    let d = (s.depots().get)(id);
-    TileIndex((s.depots().xy)(d))
+    let d = s.depots().get(id);
+    s.depots().xy(d)
 }
 
 /// `Order::GetLocation`: returns a tile somewhat representing the order destination (not
@@ -3958,13 +3958,15 @@ pub(crate) fn cmd_insert_order(
                         return crate::command_func::cmd_error(cost);
                     }
                 } else {
-                    let dp = (s.depots().depot)(new_order.destination().to_depot_id());
+                    let dp = s
+                        .depots()
+                        .get_if_valid(new_order.destination().to_depot_id());
 
                     if dp.is_null() {
                         return crate::command_func::cmd_error(cost);
                     }
 
-                    let xy = TileIndex((s.depots().xy)(dp));
+                    let xy = s.depots().xy(dp);
                     let map = crate::map_func::World::new(s.shared());
                     cost.ownership(s.commands(), map.owner(xy).0, 0);
                     if !cost.ok() {

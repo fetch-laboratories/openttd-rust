@@ -30,9 +30,9 @@ pub struct Services {
     /// Canonical `MakeDefaultName<Depot>` leaf, shared by every depot type.
     pub rail: &'static crate::rail_cmd::RailCommandServices,
     /// `Depot::GetIfValid`.
-    pub depot: extern "C" fn(DepotID) -> *mut Depot,
+    pub depot: extern "C" fn(u16) -> *mut Depot,
     /// `Depot::Get`, with its native assertion on an invalid index.
-    pub get: extern "C" fn(DepotID) -> *mut Depot,
+    pub get: extern "C" fn(u16) -> *mut Depot,
     /// `Depot::GetPoolSize`.
     pub pool_size: extern "C" fn() -> u32,
     /// `Depot::xy`, as its base tile index.
@@ -58,8 +58,16 @@ struct CmdRenameDepot {
 }
 
 impl Services {
+    /// `Depot::GetIfValid(index)`.
+    pub(crate) fn get_if_valid(&self, index: DepotID) -> *mut Depot {
+        (self.depot)(index.0)
+    }
+    /// `Depot::Get(index)`.
+    pub(crate) fn get(&self, index: DepotID) -> *mut Depot {
+        (self.get)(index.0)
+    }
     /// `d->xy`.
-    fn xy(&self, d: *const Depot) -> TileIndex {
+    pub(crate) fn xy(&self, d: *const Depot) -> TileIndex {
         TileIndex((self.xy)(d))
     }
 }
@@ -67,7 +75,7 @@ impl Services {
 /// `IsUniqueDepotName`: check whether the given name is globally unique amongst depots.
 fn is_unique_depot_name(s: &Services, name: ByteSpan) -> bool {
     for index in (0..=u16::MAX).take((s.pool_size)() as usize) {
-        let d = (s.depot)(DepotID(index));
+        let d = s.get_if_valid(DepotID(index));
         if d.is_null() {
             continue;
         }
@@ -82,7 +90,7 @@ fn is_unique_depot_name(s: &Services, name: ByteSpan) -> bool {
 
 /// `CmdRenameDepot`: rename a depot.
 fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: CmdRenameDepot) {
-    let d = (s.depot)(args.depot_id);
+    let d = s.get_if_valid(args.depot_id);
     if d.is_null() {
         return crate::command_func::cmd_error(out);
     }
@@ -143,14 +151,17 @@ pub unsafe extern "C" fn openttd_rust_depot_rename(
     s: &Services,
     out: *mut CommandCost,
     flags: u16,
-    depot_id: DepotID,
+    depot_id: u16,
     text: ByteSpan,
 ) {
     cmd_rename_depot(
         s,
         Cost(out, s.costs),
         DoCommandFlags(flags),
-        CmdRenameDepot { depot_id, text },
+        CmdRenameDepot {
+            depot_id: DepotID(depot_id),
+            text,
+        },
     );
 }
 
@@ -183,15 +194,15 @@ mod tests {
     fn depot_ptr() -> *mut Depot {
         DEPOT.with(Cell::as_ptr).cast()
     }
-    extern "C" fn depot(id: DepotID) -> *mut Depot {
-        assert_eq!(id, ID);
+    extern "C" fn depot(id: u16) -> *mut Depot {
+        assert_eq!(id, ID.0);
         depot_ptr()
     }
     extern "C" fn pool_size() -> u32 {
         u32::from(ID.0) + 1
     }
-    extern "C" fn other_depots(id: DepotID) -> *mut Depot {
-        if id == ID {
+    extern "C" fn other_depots(id: u16) -> *mut Depot {
+        if id == ID.0 {
             depot_ptr()
         } else {
             std::ptr::null_mut()
