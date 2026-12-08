@@ -456,12 +456,12 @@
  },
  {
   "added": {
-   "tools/simulation/clocks-native.cpp": 5
+   "tools/simulation/clocks-native.cpp": 17
   },
   "counter": "tools_cpp",
   "existing_alternatives": "Keeping the deleted one-call slot and the C++ vehicle iterator wrapper for the probe, which the plan rejects as design faults.",
   "kind": "growth",
-  "reason": "Plan #1101 decisions 5 and 6: the standalone clock probe's clock table now names a settings catalog for the calendar setting and empty vehicle and link graph pools for the year wrap, in place of the deleted minutes slot, `vehicle_next` and graph pool address; its observations are unchanged.",
+  "reason": "Plan #1101 decisions 4, 5 and 6 and the behaviour review of #1114: the standalone clock probe's clock table now names a settings catalog for the calendar setting and empty vehicle and link graph pools for the year wrap, in place of the deleted minutes slot, `vehicle_next` and graph pool address; the probe binds its build's assertion policy, as the game does at startup, now that SetDate asserts in Rust, and runs both SetDate calls with a full day's fraction under each policy. Its existing observations are unchanged.",
   "retirement_condition": "Retires with the native clock probe, when the timer shells and registrations move to Rust.",
   "retiring_owner": "#734"
  },

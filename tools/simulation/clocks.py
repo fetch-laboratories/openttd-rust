@@ -35,6 +35,21 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
+def policy_cases(
+    target: Path, label: str, assertions: bool, env: dict[str, str]
+) -> None:
+    """The duplicate priority and both SetDate fractions follow the build's policy."""
+    for case in ("duplicate", "setdate-calendar", "setdate-economy"):
+        run = subprocess.run(
+            [target / "probe", case], env=env, capture_output=True, check=False
+        )
+        (target / f"{case}.log").write_bytes(run.stdout + run.stderr)
+        # A native assertion stops the probe; without assertions each case returns 0,
+        # and 2 is a SetDate that did not store its fraction.
+        if (run.returncode != 0) != assertions or run.returncode == 2:
+            raise RuntimeError(f"{label}: native {case} assertion policy differs")
+
+
 def native_probes(folder: Path, env: dict[str, str]) -> None:
     """Native aliases, registration threads and exceptions do not appear in saves."""
     import probe
@@ -105,20 +120,7 @@ def native_probes(folder: Path, env: dict[str, str]) -> None:
             if expected is None:
                 expected = output
             probe.same(expected, output, label, target)
-            for case in ("duplicate", "setdate-calendar", "setdate-economy"):
-                run = subprocess.run(
-                    [target / "probe", case],
-                    env=env,
-                    capture_output=True,
-                    check=False,
-                )
-                (target / f"{case}.log").write_bytes(run.stdout + run.stderr)
-                # A native assertion stops the probe; without assertions each case
-                # returns 0, and 2 is a SetDate that did not store its fraction.
-                if (run.returncode != 0) != assertions or run.returncode == 2:
-                    raise RuntimeError(
-                        f"{label}: native {case} assertion policy differs"
-                    )
+            policy_cases(target, label, assertions, env)
     if expected is None or b"CLOCK exception-snapshot-cleanup true" not in expected:
         raise RuntimeError("clock native comparison did not run")
 

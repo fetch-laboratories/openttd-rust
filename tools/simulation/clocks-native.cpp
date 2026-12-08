@@ -34,11 +34,8 @@ static const RustPoolDescriptor no_items{};
 static const RustPoolDescriptor *const empty_pool = &no_items;
 static const OpenTTDLiveGraphServices graphs{.pool = &empty_pool};
 static const OpenTTDVehicleSchedulerServices scheduler{.pool = &empty_pool};
-#ifdef WITH_ASSERT
-static const OpenTTDMapStatics assertion_policy{.assertions = true};
-#else
-static const OpenTTDMapStatics assertion_policy{.assertions = false};
-#endif
+/* The native build's policy: the assert sets the flag only where assertions are compiled. */
+static const OpenTTDMapStatics assertion_policy{.assertions = [] { bool on = false; assert((on = true)); return on; }()};
 const OpenTTDClockServices &GetRustClockServices() noexcept
 {
 	static OpenTTDSettingAddresses settings{};
@@ -189,19 +186,14 @@ int main(int argc, char **argv)
 	_game_mode = GM_NORMAL;
 	_settings_game.economy.minutes_per_calendar_year = CalendarTime::DEF_MINUTES_PER_YEAR;
 	_settings_game.economy.timekeeping_units = TKU_CALENDAR;
-	if (argc > 1 && std::string_view{argv[1]} == "duplicate") {
+	const std::string_view mode = argc > 1 ? argv[1] : "";
+	if (mode == "duplicate") {
 		IntervalTimer<TimerGameCalendar> a({TimerGameCalendar::DAY, TimerGameCalendar::ENGINE}, [](auto) {});
 		IntervalTimer<TimerGameCalendar> b({TimerGameCalendar::DAY, TimerGameCalendar::ENGINE}, [](auto) {});
 		return 0;
 	}
 	/* SetDate asserts its fraction; without assertions it stores the fraction. */
-	if (argc > 1 && std::string_view{argv[1]} == "setdate-calendar") {
-		TimerGameCalendar::SetDate(TimerGameCalendar::Date{3}, Ticks::DAY_TICKS);
-		return TimerGameCalendar::date_fract == Ticks::DAY_TICKS ? 0 : 2;
-	}
-	if (argc > 1 && std::string_view{argv[1]} == "setdate-economy") {
-		TimerGameEconomy::SetDate(TimerGameEconomy::Date{3}, Ticks::DAY_TICKS);
-		return TimerGameEconomy::date_fract == Ticks::DAY_TICKS ? 0 : 2;
-	}
+	if (mode == "setdate-calendar") { TimerGameCalendar::SetDate(TimerGameCalendar::Date{3}, Ticks::DAY_TICKS); return TimerGameCalendar::date_fract == Ticks::DAY_TICKS ? 0 : 2; }
+	if (mode == "setdate-economy") { TimerGameEconomy::SetDate(TimerGameEconomy::Date{3}, Ticks::DAY_TICKS); return TimerGameEconomy::date_fract == Ticks::DAY_TICKS ? 0 : 2; }
 	Subscriptions(); Timeouts(); LiveEconomy(); ThreadsAndAliases(); Exceptions();
 }
