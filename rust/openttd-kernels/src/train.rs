@@ -4397,34 +4397,6 @@ pub unsafe extern "C" fn openttd_rust_train_update_crossing(
         force_bar != 0,
     );
 }
-/// `MarkDirtyAdjacentLevelCrossingTiles`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_adjacent_crossing_dirty(
-    tile: u32,
-    road_axis: u8,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services)
-        .mark_dirty_adjacent_level_crossing_tiles(TileIndex(tile), Axis(road_axis));
-}
-/// `UpdateAdjacentLevelCrossingTilesOnLevelCrossingRemoval`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_crossing_removed(
-    tile: u32,
-    road_axis: u8,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services).update_adjacent_level_crossing_tiles_on_level_crossing_removal(
-        TileIndex(tile),
-        Axis(road_axis),
-    );
-}
 /// `TrainController`.
 /// # Safety
 /// As [`openttd_rust_train_consist_changed`].

@@ -11,25 +11,11 @@
 #include "road_command_ffi.h"
 #include "command_cost_services.h"
 #include "../roadveh.h"
-#include <memory>
-#include <optional>
-struct OpenTTDRoadConvertFrame { std::vector<OpenTTDVehicle *> affected; };
-struct RoadConversionScratch {
-	OpenTTDRoadConvertFrame frame;
-	CommandCost error, ret;
-};
-/* No world layout enters Rust. This caller-owned stack slot supplies only the
- * extra results a direct nested owner call needs. Conversion remains lazy. */
-struct OpenTTDRoadCommandScratch {
-	std::optional<CommandCost> ret;
-	std::optional<RoadConversionScratch> conversion;
-};
-/* Each outer native entry owns one scratch and two results, with no table copies,
- * heap allocation or state. Conversion is lazy, as is a road vehicle slot's context. */
+/* Each outer native entry owns two results, with no table copies, heap
+ * allocation or state. A road vehicle slot's context is built lazily. */
 struct RustRoadCommandContext {
-	OpenTTDRoadCommandScratch scratch;
 	CommandCost cost, ret;
-	OpenTTDRoadCommandContext view{&GetRustRoadCommandServices(), &scratch, RustCommandCost(&cost), RustCommandCost(&ret)};
+	OpenTTDRoadCommandContext view{&GetRustRoadCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret)};
 };
 /* Not std::optional: its GCC 15 constructor zero-fills the payload on every road tick. */
 struct OpenTTDRoadCommandSlot {

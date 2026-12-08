@@ -270,6 +270,12 @@ impl World<'_> {
         self.asserted(|m| get_road_type_tram(m, t))
     }
 
+    /// `HasRoadTypeTram`.
+    #[inline]
+    pub(crate) fn has_road_type_tram(&self, t: TileIndex) -> bool {
+        self.get_road_type_tram(t) != RoadType::INVALID_ROADTYPE
+    }
+
     /// `GetRoadType`.
     #[allow(clippy::inline_always)]
     #[inline(always)]
@@ -453,6 +459,27 @@ pub(crate) fn get_any_road_bits(
     ))
 }
 
+/// `IsValidDisallowedRoadDirections`: checks if a `DisallowedRoadDirections` is valid.
+#[inline]
+pub(crate) fn is_valid_disallowed_road_directions(drt: DisallowedRoadDirections) -> bool {
+    drt < DisallowedRoadDirections::DRD_END
+}
+
+/// `SetRoadType`: set the road type of a tile.
+#[inline]
+pub(crate) fn set_road_type(
+    s: &crate::services::Services,
+    t: TileIndex,
+    rtt: RoadTramType,
+    rt: RoadType,
+) {
+    if rtt == RoadTramType::RTT_TRAM {
+        set_road_type_tram(s, t, rt);
+    } else {
+        set_road_type_road(s, t, rt);
+    }
+}
+
 /// `SetRoadTypeRoad`: set the road road type of a tile, through the typed map service.
 #[allow(clippy::inline_always)]
 #[inline(always)]
@@ -589,16 +616,6 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_crossing_road_axis_raw(&self, t: u32) -> u8 {
         self.get_crossing_road_axis(TileIndex(t)).0
-    }
-    /// Raw adapter: `GetCrossingRailBits`.
-    #[inline]
-    pub(crate) fn get_crossing_rail_bits_raw(&self, t: u32) -> u8 {
-        self.get_crossing_rail_bits(TileIndex(t)).0
-    }
-    /// Raw adapter: `HasRoadWorks`.
-    #[inline]
-    pub(crate) fn has_road_works_raw(&self, t: u32) -> bool {
-        self.has_road_works(TileIndex(t))
     }
     /// Raw adapter: `GetRoadDepotDirection`.
     #[inline]

@@ -308,8 +308,6 @@ pub struct Services {
     pub context: *mut c_void,
     /// Canonical `ShowCostOrIncomeAnimation` presentation leaf.
     pub cost_animation: extern "C" fn(i32, i32, i32, i64),
-    /// Original `GetCrossingRoadBits`.
-    pub crossing_road_bits: extern "C" fn(u32) -> RoadBits,
     /// Current native command actor, read at the original short-circuit point.
     pub current_company: extern "C" fn() -> u8,
     /// `GetDepotIndex`.
@@ -335,8 +333,6 @@ pub struct Services {
     pub is_drive_through_stop: extern "C" fn(u32) -> bool,
     /// Original native `is_plain_rail` map observation.
     pub is_plain_rail: extern "C" fn(u32) -> bool,
-    /// Original native `is_road_depot` map observation.
-    pub is_road_depot: extern "C" fn(u32) -> bool,
     /// `IsWaterTile`: water category and clear subtype (sea, canal or river).
     pub is_water_tile: extern "C" fn(u32) -> bool,
     /// `_local_company`, read at the original's observation point.
@@ -823,7 +819,6 @@ crate::abi::layouts! {
         company_valid,
         context,
         cost_animation,
-        crossing_road_bits,
         current_company,
         depot_index,
         disaster_sound,
@@ -836,7 +831,6 @@ crate::abi::layouts! {
         is_bridge,
         is_drive_through_stop,
         is_plain_rail,
-        is_road_depot,
         is_water_tile,
         local_company,
         set_local_company_id,
@@ -1271,7 +1265,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         company_valid: unused_company_valid,
         context,
         cost_animation: fixture_cost_animation,
-        crossing_road_bits: fixture_crossing_road_bits,
         current_company: unused_current_company,
         depot_index: short,
         disaster_sound: flag0,
@@ -1284,7 +1277,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         is_bridge: flag,
         is_drive_through_stop: flag,
         is_plain_rail: flag,
-        is_road_depot: flag,
         is_water_tile: flag,
         local_company: unused_current_company,
         set_local_company_id: unused_set_local_company_id,
@@ -1377,10 +1369,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
 #[cfg(test)]
 extern "C" fn fixture_tram_type(_: u32) -> RoadType {
     RoadType(0)
-}
-#[cfg(test)]
-extern "C" fn fixture_crossing_road_bits(_: u32) -> RoadBits {
-    RoadBits(0)
 }
 #[cfg(test)]
 extern "C" fn fixture_crossing_update(_: u32, _: bool) {}
@@ -1573,10 +1561,6 @@ impl Cost<'_> {
     /// `EnsureNoVehicleOnGround`.
     pub(crate) fn no_vehicle(self, command: &CommandServices, tile: u32) {
         command.no_vehicle_raw(self.0, tile);
-    }
-    /// `TunnelBridgeIsFree` with no ignored vehicle.
-    pub(crate) fn wormhole_free(self, command: &CommandServices, tile: u32, end: u32) {
-        command.wormhole_free_raw(self.0, tile, end);
     }
 }
 

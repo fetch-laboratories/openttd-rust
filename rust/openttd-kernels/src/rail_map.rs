@@ -283,10 +283,6 @@ impl World<'_> {
 /// Raw adapters with integer signatures for callers in files no pass has finished. Each
 /// wraps its arguments, calls the typed reader above and unwraps its result.
 impl World<'_> {
-    /// Raw adapter: `GetRailTileType`.
-    pub(crate) fn get_rail_tile_type_raw(&self, t: u32) -> u8 {
-        self.get_rail_tile_type(TileIndex(t)).0
-    }
     /// Raw adapter: `IsPlainRailTile`.
     pub(crate) fn is_plain_rail_tile_raw(&self, t: u32) -> bool {
         self.is_plain_rail_tile(TileIndex(t))

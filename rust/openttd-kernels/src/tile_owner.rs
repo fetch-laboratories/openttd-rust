@@ -63,13 +63,12 @@ pub(crate) unsafe fn change_tile_owner(
             }
             TileType::MP_ROAD => {
                 let road = &*context.road;
-                road_cmd::openttd_rust_road_change_owner(
-                    road.services,
+                road_cmd::change_tile_owner_road(
+                    &*road.services,
                     road.cost,
-                    road.ret,
-                    tile,
-                    old,
-                    new,
+                    TileIndex(tile),
+                    old_owner,
+                    new_owner,
                 );
             }
             TileType::MP_HOUSE => (s.house)(tile, old, new),

@@ -368,7 +368,7 @@ fn difficulty_noise_change(s: &Services) {
 fn check_road_side(s: &Services) -> bool {
     let allowed = menu()
         || !crate::road_cmd::road_vehicles_are_built(
-            vehicles(s).map(crate::vehicle::VehicleRef::vehicle_type_raw),
+            vehicles(s).map(crate::vehicle::VehicleRef::vehicle_type),
         );
     if !allowed {
         hit(witness::SETTINGS_ROAD_SIDE_REFUSED);

@@ -654,7 +654,7 @@ pub(crate) fn get_road_foundation(
     }
 
     /* Leveled RoadBits on a slope */
-    if RoadBits(crate::road_cmd::INVALID_SLOPES[0][usize::from(tileh.0)]) & bits
+    if crate::road_cmd::INVALID_TILEH_SLOPES_ROAD[0][usize::from(tileh.0)] & bits
         == RoadBits::ROAD_NONE
     {
         return Foundation::FOUNDATION_LEVELED;
@@ -662,7 +662,7 @@ pub(crate) fn get_road_foundation(
 
     /* Straight roads without foundation on a slope */
     if !is_slope_with_one_corner_raised(tileh)
-        && RoadBits(crate::road_cmd::INVALID_SLOPES[1][usize::from(tileh.0)]) & bits
+        && crate::road_cmd::INVALID_TILEH_SLOPES_ROAD[1][usize::from(tileh.0)] & bits
             == RoadBits::ROAD_NONE
     {
         return Foundation::FOUNDATION_NONE;
@@ -679,10 +679,6 @@ pub(crate) fn get_road_foundation(
 /// and `ground.rs` until their passes.
 pub(crate) fn rail_foundation(s: u8, b: u8, check: impl Fn(bool) + Copy) -> u8 {
     get_rail_foundation(Slope(s), TrackBits(b), check).0
-}
-/// Temporary raw adapter of [`get_road_foundation`] for `road_cmd.rs` until its pass.
-pub(crate) fn road_foundation(s: u8, b: u8, check: impl Fn(bool) + Copy) -> u8 {
-    get_road_foundation(Slope(s), RoadBits(b), check).0
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_rail_foundation(
