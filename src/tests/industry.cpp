@@ -391,33 +391,59 @@ namespace IndustryTemporaryFixture {
 static std::vector<uint8_t> trace;
 static uint16_t result;
 static uint8_t slope, version;
-static IndustryTileSpec tile_spec;
 static GRFFile tile_file;
 static OpenTTDIndustry *active_owner;
-static OpenTTDIndustryLocationResult Observe(Industry *shell)
+static Industry *active_shell;
+/** The end of both chains: the checks on the shell the temporary_shell double holds, and the case's result. */
+struct ObserveGroup final : SpriteGroup {
+	ResolverResult Resolve(ResolverObject &object) const override
+	{
+		Industry *shell = active_shell;
+		CHECK(shell->production_owner.get() == active_owner);
+		CHECK(shell->index == IndustryID::Invalid());
+		CHECK(shell->location.tile == TileIndex(123));
+		CHECK(shell->location.w == 0);
+		CHECK(shell->type == 7);
+		CHECK(shell->random == 0xABCD);
+		CHECK(shell->founder == Owner(2));
+		CHECK(shell->accepted.empty());
+		CHECK(shell->produced.empty());
+		trace.push_back(3);
+		object.SetRegister(0x103, 456);
+		if (result == CALLBACK_FAILED) return std::monostate{};
+		return CallbackResult{result};
+	}
+};
+static DeterministicSpriteGroupAdjust Read(uint8_t variable, uint32_t mask = UINT32_MAX, DeterministicSpriteGroupAdjustOperation operation = DSGA_OP_RST)
 {
-	CHECK(shell->production_owner.get() == active_owner);
-	CHECK(shell->index == IndustryID::Invalid());
-	CHECK(shell->location.tile == TileIndex(123));
-	CHECK(shell->location.w == 0);
-	CHECK(shell->type == 7);
-	CHECK(shell->random == 0xABCD);
-	CHECK(shell->founder == Owner(2));
-	CHECK(shell->accepted.empty());
-	CHECK(shell->produced.empty());
-	trace.push_back(3);
-	OpenTTDIndustryLocationResult output{};
-	output.callback = result;
-	output.registers[3] = 456;
-	return output;
+	return {.operation = operation, .type = DSGA_TYPE_NONE, .variable = variable, .parameter = 0, .shift_num = 0, .and_mask = mask};
+}
+/** A group of `scope` that stores each variable of `stores` into its register, then resolves `next`. */
+static DeterministicSpriteGroup *Stores(VarSpriteGroupScope scope, std::initializer_list<std::pair<uint8_t, uint16_t>> stores, const SpriteGroup *next)
+{
+	SpriteGroup::CanAllocateItem();
+	auto *group = new DeterministicSpriteGroup();
+	group->var_scope = scope;
+	group->size = DSG_SIZE_DWORD;
+	for (auto [variable, reg] : stores) {
+		group->adjusts.push_back(Read(variable));
+		group->adjusts.push_back(Read(0x1A, reg, DSGA_OP_STO));
+	}
+	group->default_result.group = next;
+	return group;
 }
 }
 TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 {
 	using namespace IndustryTemporaryFixture;
 	auto shared = GetRustSharedServices();
+	/* The location and shape checks build their resolvers on the Rust stack, over the real
+	 * resolver table and this test's shared table. */
+	auto resolver = GetIndustryResolverServices();
+	resolver.shared = &shared;
 	OpenTTDIndustryServices production{};
 	production.shared = &shared;
+	production.resolver = &resolver;
 	OpenTTDIndustryGenerationServices generation{};
 	OpenTTDIndustryConstructionServices construction{};
 	OpenTTDIndustryLifecycleServices lifecycle{};
@@ -425,7 +451,24 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	OpenTTDIndustryCommandServices commands{};
 	OpenTTDIndustryCostServices costs{};
 	OpenTTDIndustryTransactionServices transaction{};
-	tile_spec.grf_prop.grffile = &tile_file;
+	/* Industry type 7's groups and the stored tile spec of graphics 8 read what the old
+	 * resolver doubles checked: the location's tile (80), seed (8F), layout (86), founder (A7)
+	 * and creation type (18); the shape's parameter (18), the offset of tile 456 from the
+	 * shell's tile 123 (43) and, through the parent scope, the founder (A7). */
+	SpriteGroup::CanAllocateItem();
+	auto *observe = new ObserveGroup();
+	auto *location = Stores(VSG_SCOPE_SELF, {{0x80, 0x100}, {0x8F, 0x101}, {0x86, 0x102}, {0xA7, 0x104}, {0x18, 0x105}}, observe);
+	auto *parent = Stores(VSG_SCOPE_PARENT, {{0xA7, 0x104}}, observe);
+	auto *shape = Stores(VSG_SCOPE_SELF, {{0x18, 0x100}, {0x43, 0x101}}, parent);
+	auto *spec = const_cast<IndustrySpec *>(GetIndustrySpec(7));
+	auto *tile_spec = const_cast<IndustryTileSpec *>(GetIndustryTileSpec(8));
+	Backup<IndustrySpec> spec_backup(*spec);
+	Backup<IndustryTileSpec> tile_backup(*tile_spec);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, location);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, location);
+	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, shape);
+	tile_spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, shape);
+	tile_spec->grf_prop.grffile = &tile_file;
 	commands.owner = RustIndustryCanonicalOwner<Industry *>;
 	construction.set_town = [](void *shell, const OpenTTDTownHandle *town) noexcept { CHECK(town == nullptr); static_cast<Industry *>(shell)->town = nullptr; };
 	const OpenTTDFixtureMap map{Map::LogX()};
@@ -437,16 +480,26 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	transaction.temporary_shell = [](OpenTTDIndustry *owner, void *context, OpenTTDIndustryTemporaryVisit visit) noexcept {
 		active_owner = owner;
 		trace.push_back(1);
-		{ Industry shell(owner); shell.index = IndustryID::Invalid(); visit(context, &shell); }
+		{ Industry shell(owner); shell.index = IndustryID::Invalid(); active_shell = &shell; visit(context, &shell); }
 		trace.push_back(5);
 		/* The owner still lives after the actual native destructor returns. */
 		CHECK(openttd_rust_industry_metadata(owner)->width == 0);
-		active_owner = nullptr;
+		active_owner = nullptr; active_shell = nullptr;
 	};
-	transaction.resolve_location = [](Industry *shell, uint32_t tile, uint8_t kind, uint32_t seed, uint8_t creation) noexcept -> OpenTTDIndustryLocationResult { CHECK(tile == 123); CHECK(kind == 7); CHECK(seed == 0x12345678); CHECK(creation == 2); CHECK(shell->selected_layout == 2); return Observe(shell); };
-	transaction.resolve_shape = [](Industry *shell, uint32_t tile, uint16_t gfx, uint32_t parameter) noexcept -> OpenTTDIndustryLocationResult { CHECK(tile == 456); CHECK(gfx == 8); CHECK(parameter == 0x302); CHECK(shell->selected_layout == 0); return Observe(shell); };
-	transaction.location_error = [](CommandCost *out, const OpenTTDIndustryLocationResult *callback, const OpenTTDIndustrySpecHandle *spec) noexcept { CHECK(reinterpret_cast<const IndustrySpec *>(spec) == GetIndustrySpec(7)); CHECK(callback->registers[3] == 456); trace.push_back(4); *out = CommandCost(EXPENSES_OTHER, Money(789)); };
-	transaction.shape_error = [](CommandCost *out, const OpenTTDIndustryLocationResult *callback, const IndustryTileSpec *spec) noexcept { CHECK(spec == &tile_spec); CHECK(callback->registers[3] == 456); trace.push_back(4); *out = CommandCost(EXPENSES_OTHER, Money(789)); };
+	transaction.location_error = [](CommandCost *out, const OpenTTDIndustryLocationResult *callback, const OpenTTDIndustrySpecHandle *spec) noexcept {
+		CHECK(reinterpret_cast<const IndustrySpec *>(spec) == GetIndustrySpec(7));
+		CHECK(callback->registers[0] == 123); CHECK(static_cast<uint32_t>(callback->registers[1]) == 0x12345678); CHECK(callback->registers[2] == 2);
+		CHECK(callback->registers[3] == 456); CHECK(callback->registers[4] == 2); CHECK(callback->registers[5] == 2);
+		trace.push_back(4); *out = CommandCost(EXPENSES_OTHER, Money(789));
+	};
+	transaction.shape_error = [](CommandCost *out, const OpenTTDIndustryLocationResult *callback, const IndustryTileSpec *spec) noexcept {
+		CHECK(spec == GetIndustryTileSpec(8));
+		/* Tile 456 is (8, 7) and tile 123 is (59, 1) on the 64-wide slope map. */
+		const uint8_t x = static_cast<uint8_t>(8 - 59), y = 6;
+		CHECK(callback->registers[0] == 0x302); CHECK(static_cast<uint32_t>(callback->registers[1]) == ((y & 0xFU) << 20 | (x & 0xFU) << 16 | uint32_t{y} << 8 | x));
+		CHECK(callback->registers[3] == 456); CHECK(callback->registers[4] == 2);
+		trace.push_back(4); *out = CommandCost(EXPENSES_OTHER, Money(789));
+	};
 	shared.grf_file_version = [](const GRFFile *file) noexcept -> uint8_t { CHECK(file == &tile_file); trace.push_back(6); return version; };
 	costs.zero = [](CommandCost *out) noexcept { *out = CommandCost(); };
 	costs.error = [](CommandCost *out, uint32_t message) noexcept { *out = CommandCost(message); };
@@ -469,9 +522,9 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 		static OpenTTDFixtureMap slope_map{6, 4096};
 		shared.map = &slope_map.statics;
 		for (uint8_t grf_version : {6, 7, 8}) for (uint8_t current_slope : {0, 16}) {
-			version = grf_version; slope = current_slope; tile_spec.slopes_refused = SLOPE_FLAT; trace.clear();
+			version = grf_version; slope = current_slope; tile_spec->slopes_refused = SLOPE_FLAT; trace.clear();
 			slope_map.base[456].height = current_slope == 0 ? 0 : 2;
-			openttd_rust_industry_shape_check(&cost, 123, 456, &tile_spec, 7, 8, 258, 0xABCD, 2, 3, &context);
+			openttd_rust_industry_shape_check(&cost, 123, 456, tile_spec, 7, 8, 258, 0xABCD, 2, 3, &context);
 			CHECK(cost.Succeeded() == (callback == 0xFFFF ? slope == 0 : version >= 7 || callback != 0));
 			CHECK(cost.GetCost() == (callback != 0xFFFF && version >= 7 ? 789 : 0));
 			if (callback == 0xFFFF) { CHECK(cost.GetErrorMessage() == (slope == 0 ? INVALID_STRING_ID : STR_ERROR_SITE_UNSUITABLE)); CHECK(trace == (std::vector<uint8_t>{1, 3, 5})); }
@@ -481,6 +534,7 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 		shared.map = &map.statics;
 	}
 	CHECK(Industry::GetNumItems() == pool_count);
+	delete shape; delete parent; delete location; delete observe;
 }
 
 #include "../newgrf_storage.h"

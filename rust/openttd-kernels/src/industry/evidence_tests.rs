@@ -13,7 +13,7 @@
 //! The resolver, animation callback, cargo translation and map leaves stand in for the
 //! native ones exactly as the probe's did; the tests prove the Rust decisions, the order
 //! of their leaf calls and draws, and the values they write.
-use super::lifecycle::{AnimationSpec, LifecycleServices, RandomisationSpec, Reseed};
+use super::lifecycle::{AnimationSpec, LifecycleServices, RandomisationSpec};
 use super::*;
 use crate::animated_tile_map::AnimatedTileState;
 use crate::cargo_type::{CargoArray, CargoTypes};
@@ -22,14 +22,16 @@ use crate::industrytype::get_industry_tile_spec;
 use crate::newgrf_animation_base::{Binding, Entry, Info};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CBID_INDTILE_ANIMATION_TRIGGER, CallbackID};
+use crate::newgrf_commons::StandardSpriteGroup;
+use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
 use crate::oracle;
 use crate::test_tables::{
-    ANIMATION, INDUSTRIES, INDUSTRY_CONSTRUCTION, INDUSTRY_LIFECYCLE, INDUSTRY_TILES, SHARED,
-    unreachable1, unreachable3,
+    ANIMATION, CATCHMENT, INDUSTRIES, INDUSTRY_CONSTRUCTION, INDUSTRY_LIFECYCLE, INDUSTRY_RESOLVER,
+    INDUSTRY_TILES, SHARED, unreachable1, unreachable3,
 };
 use crate::tile_type::MP_INDUSTRY;
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 const ORACLE: &str = include_str!("lifecycle-oracle.txt");
@@ -143,33 +145,6 @@ unsafe extern "C" fn set_random_triggers(tile: u32, bits: u8) {
     with(|w| w.tiles[tile as usize].triggers = bits);
     record([1, tile, bits.into(), 0]);
 }
-/// The probe's resolver: reseed masks from the case mask, and a live tile write before the
-/// caller reads the bits back.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the used triggers are the waiting byte's masked bits"
-)]
-unsafe extern "C" fn resolve_reseed(
-    tile: u32,
-    _: u16,
-    industry: *mut c_void,
-    waiting: u8,
-) -> Reseed {
-    assert_eq!(
-        industry,
-        shell(),
-        "the resolver receives the industry shell"
-    );
-    let (triggers, mask) = with(|w| (w.tiles[tile as usize].triggers, w.mask));
-    record([4, tile, waiting.into(), triggers.into()]);
-    // Resolver may affect live tile state before the source reads it.
-    with(|w| w.tiles[tile as usize].bits ^= 0x35);
-    Reseed {
-        own: mask ^ tile.wrapping_mul(0x0101),
-        parent: mask,
-        used: (u32::from(waiting) & (1 << (tile % 3))) as u8,
-    }
-}
 unsafe extern "C" fn random_bits(tile: u32) -> u8 {
     with(|w| w.tiles[tile as usize].bits)
 }
@@ -263,8 +238,53 @@ unsafe extern "C" fn tile_industry(_: u32) -> TileIndustry {
         owner: with(|w| w.owner) as *mut Industry,
     }
 }
-unsafe extern "C" fn tile_callback(tile: u32, _: u16, callback: u16, _: u32, _: u32) -> u16 {
-    record([14, tile, callback.into(), 0]);
+/// The fixture's industry `Industry::index`.
+extern "C" fn industry_id(_: *mut ShellHandle) -> IndustryID {
+    IndustryID(0)
+}
+/// The fixture's industry's canonical owner.
+extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut Industry {
+    with(|w| w.owner) as *mut Industry
+}
+/// `Industry::town`: the fixture's industry has none.
+extern "C" fn industry_town(_: *mut ShellHandle) -> *const crate::services::TownHandle {
+    ptr::null()
+}
+/// The root group of every tile spec the fixture uses: any non-null address, since every
+/// group of its sprite-group table is a native one answered by `resolver_group`.
+static ROOT: u8 = 0;
+/// The probe's resolver, as the root group of a Rust-built industry tile object: for the
+/// rerandomisation, reseed masks from the case mask and a live tile write before the
+/// caller reads the bits back; for a tile callback, the case's results and the acceptance
+/// mutation.
+#[allow(
+    unsafe_code,
+    clippy::cast_possible_truncation,
+    reason = "the record being resolved; the used triggers are the waiting byte's masked bits"
+)]
+unsafe extern "C" fn resolver_group(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
+    // SAFETY: The record being resolved, whose self scope is the tile's.
+    let (tile, callback, waiting) = unsafe {
+        (
+            (*(*ro).scopes.self_scope.data.industry).tile,
+            (*ro).callback,
+            (*ro).waiting_random_triggers,
+        )
+    };
+    if callback == CallbackID::CBID_RANDOM_TRIGGER {
+        let (triggers, mask) = with(|w| (w.tiles[tile as usize].triggers, w.mask));
+        record([4, tile, waiting, triggers.into()]);
+        // Resolver may affect live tile state before the source reads it.
+        with(|w| w.tiles[tile as usize].bits ^= 0x35);
+        // SAFETY: As above; `DoResolve` reset these before the resolution.
+        unsafe {
+            (*ro).reseed[0] = mask ^ tile.wrapping_mul(0x0101);
+            (*ro).reseed[1] = mask;
+            (*ro).used_random_triggers = u32::from((waiting & (1 << (tile % 3))) as u8);
+        }
+        return ResolverResult::Monostate.into();
+    }
+    record([14, tile, callback.0.into(), 0]);
     let (accept, amount, mutate, owner) = with(|w| {
         (
             w.accept_result,
@@ -273,14 +293,62 @@ unsafe extern "C" fn tile_callback(tile: u32, _: u16, callback: u16, _: u32, _: 
             w.owner as *mut Industry,
         )
     });
-    if callback == CallbackID::CBID_INDTILE_CARGO_ACCEPTANCE.0 && mutate {
+    if callback == CallbackID::CBID_INDTILE_CARGO_ACCEPTANCE && mutate {
         // SAFETY: The test's live owner; no view of its accepted list is held.
         unsafe { (*accepted(owner, 0)).cargo = 63 };
     }
-    if callback == CallbackID::CBID_INDTILE_ACCEPT_CARGO.0 {
+    ResolverResult::CallbackResult(if callback == CallbackID::CBID_INDTILE_ACCEPT_CARGO {
         accept
     } else {
         amount
+    })
+    .into()
+}
+const RESOLVER_TABLE: crate::newgrf_spritegroup::Services =
+    crate::newgrf_spritegroup::native_table(resolver_group);
+extern "C" fn resolver_table() -> *const crate::newgrf_spritegroup::Services {
+    &RESOLVER_TABLE
+}
+/// The fixture's resolver table, which `tables` leaks.
+static RESOLVER: AtomicPtr<crate::industry::resolver::ResolverServices> =
+    AtomicPtr::new(ptr::null_mut());
+extern "C" fn resolver() -> *const crate::industry::resolver::ResolverServices {
+    RESOLVER.load(Ordering::SeqCst)
+}
+/// Make the tile specs `gfx` resolve through `resolver_group`, returning their default
+/// groups to restore.
+#[allow(
+    unsafe_code,
+    reason = "the process-wide spec table, serialized by the test lock"
+)]
+fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const c_void> {
+    let default = StandardSpriteGroup::Default.0 as usize;
+    gfx.map(|gfx| {
+        let spec = get_industry_tile_spec(IndustryGfx(gfx));
+        // SAFETY: Serialized by the lock; restored by `restore_roots`.
+        unsafe {
+            std::mem::replace(
+                &mut (*spec).grf_prop.spritegroups[default],
+                (&raw const ROOT).cast(),
+            )
+        }
+    })
+    .collect()
+}
+/// Restore the default groups `install_roots(first..)` replaced.
+#[allow(
+    unsafe_code,
+    reason = "the process-wide spec table, serialized by the test lock"
+)]
+fn restore_roots(first: u16, saved: Vec<*const c_void>) {
+    let default = StandardSpriteGroup::Default.0 as usize;
+    for (gfx, group) in (first..).zip(saved) {
+        // SAFETY: Serialized by the lock.
+        unsafe {
+            (*get_industry_tile_spec(IndustryGfx(gfx)))
+                .grf_prop
+                .spritegroups[default] = group;
+        }
     }
 }
 
@@ -289,12 +357,18 @@ const LIFECYCLE: LifecycleServices = LifecycleServices {
     randomisation_spec,
     random_triggers,
     set_random_triggers,
-    resolve_reseed,
     random_bits,
     set_random_bits,
     animation_spec,
     ..INDUSTRY_LIFECYCLE
 };
+
+/// The fixture's station-catchment table, which `tables` leaks.
+static CATCHMENT_TABLE: AtomicPtr<crate::station::CatchmentServices> =
+    AtomicPtr::new(ptr::null_mut());
+extern "C" fn catchment() -> *const crate::station::CatchmentServices {
+    CATCHMENT_TABLE.load(Ordering::SeqCst)
+}
 
 /// The fixture's tables, leaked so the installed animation table outlives the test.
 struct Tables {
@@ -319,9 +393,30 @@ fn tables() -> Tables {
     crate::cargo_registry::stub_test_label_file(&mut shared);
     shared.settings = leak(settings);
     shared.map = crate::map_func::fixture::statics();
+    shared.station_catchment = catchment;
     let shared = leak(shared);
+    CATCHMENT_TABLE.store(
+        Box::into_raw(Box::new(crate::station::CatchmentServices {
+            shared,
+            industry_id,
+            industry_owner,
+            ..CATCHMENT
+        })),
+        Ordering::SeqCst,
+    );
+    let resolver_services = leak(crate::industry::resolver::ResolverServices {
+        shared,
+        town: industry_town,
+        common: resolver_table,
+        ..INDUSTRY_RESOLVER
+    });
+    RESOLVER.store(
+        ptr::from_ref(resolver_services).cast_mut(),
+        Ordering::SeqCst,
+    );
     let mut industries = INDUSTRIES;
     industries.shared = shared;
+    industries.resolver = resolver_services;
     let industries = leak(industries);
     let mut tiles = INDUSTRY_TILES;
     tiles.shared = shared;
@@ -331,7 +426,7 @@ fn tables() -> Tables {
     tiles.set_animation_loop = set_animation_loop;
     tiles.toffee_offset = toffee_offset;
     tiles.industry = tile_industry;
-    tiles.callback = tile_callback;
+    tiles.resolver = resolver;
     let tiles = leak(tiles);
     let binding: &'static Binding<TileSpec, ShellHandle, i32> = leak(Binding {
         entry: animation_entry,
@@ -555,10 +650,13 @@ fn lifecycle_case(
 #[test]
 fn lifecycle_triggers_match_original() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let t = tables();
     let _scope = AnimationScope::new(t.animation);
     let sections = oracle::parse(ORACLE);
     let owner = openttd_rust_industry_new();
+    with(|w| w.owner = owner as usize);
+    let roots = install_roots(0..7);
     // SAFETY: The live owner allocated above.
     unsafe {
         let metadata = &mut *openttd_rust_industry_metadata(owner);
@@ -591,8 +689,10 @@ fn lifecycle_triggers_match_original() {
             }
         }
     }
+    restore_roots(0, roots);
     // SAFETY: The owner allocated above; no view of it remains.
     unsafe { openttd_rust_industry_destroy(owner) };
+    with(|w| w.owner = 0);
     assert_eq!(oracle::check(&sections, "lifecycle", cases), 3136);
 }
 
@@ -801,7 +901,11 @@ fn tile_acceptance_matches_original() {
         labels
     };
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
     let t = tables();
+    // `GetIndustryTileCallback` asserts that the tile is a valid industry tile.
+    let _map = install_map(|_| true);
+    let roots = install_roots(2..3);
     let sections = oracle::parse(ORACLE);
     let cargos: Vec<u8> = LABELS[..31]
         .iter()
@@ -860,6 +964,7 @@ fn tile_acceptance_matches_original() {
         openttd_rust_industry_destroy(owner);
     }
     with(|w| w.owner = 0);
+    restore_roots(2, roots);
     crate::cargo_registry::clear_test_labels();
     assert_eq!(oracle::check(&sections, "acceptance", cases), 9216);
 }
