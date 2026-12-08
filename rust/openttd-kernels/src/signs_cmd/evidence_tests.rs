@@ -38,6 +38,7 @@ struct Record {
     name: [u8; 4],
 }
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     /// The one stand-in sign of this thread.
     static RECORD: Cell<Record> = const {
