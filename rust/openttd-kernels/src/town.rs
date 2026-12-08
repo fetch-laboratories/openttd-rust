@@ -990,7 +990,6 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
     t: ResolvingTown<'_>,
     kind: TownRatingCheckType,
 ) {
-    let ResolvingTown { town, owner } = t;
     /* minimum rating needed to be allowed to remove stuff */
     const NEEDED_RATING: [[i32; TownRatingCheckType::End.0 as usize]; 4] = [
         /* RoadRemove, TunnelBridgeRemove */
@@ -1011,6 +1010,7 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
             RATING_TUNNEL_BRIDGE_NEEDED_PERMISSIVE,
         ], // Permissive
     ];
+    let ResolvingTown { town, owner } = t;
     /* if magic_bulldozer cheat is active, town doesn't restrict your destructive actions */
     if town.is_null() {
         (c.zero)(result);
