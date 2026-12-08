@@ -1198,8 +1198,8 @@ pub(crate) fn clear_command(
     let world = unsafe { World::new(&*(commands.landscape_commands)()) };
     world.do_landscape_clear(world.cost(out), flags, tile);
 }
-/// Raw adapter of [`clear_command`] for `objects.rs`, `road_cmd.rs`, `tunnelbridge_cmd.rs`,
-/// `water.rs` and `water_cmd.rs` until their passes.
+/// Raw adapter of [`clear_command`] for `objects.rs`, `tunnelbridge_cmd.rs`, `water.rs` and
+/// `water_cmd.rs` until their passes.
 pub(crate) fn clear_command_raw(
     commands: &CommandServices,
     out: *mut CommandCost,
