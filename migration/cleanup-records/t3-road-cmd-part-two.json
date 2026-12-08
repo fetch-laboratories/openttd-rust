@@ -110,18 +110,6 @@
   {
     "kind": "suppression",
     "tool": "rust",
-    "site": "rust/openttd-kernels/src/road_cmd.rs | fn openttd_rust_road_do_build | allow unsafe_code",
-    "operation": "road_cmd::openttd_rust_road_do_build",
-    "source_contract": "`Command<CMD_BUILD_ROAD>::Do(DoCommandFlags flags, TileIndex tile, RoadBits pieces, RoadType rt, DisallowedRoadDirections toggle_drd, TownID town_id)` (src/command_func.h, src/road_cmd.cpp)",
-    "reason": "Plan #1107 part 2 decision 1 and Done: the export stays only as the shim of tools/simulation/roads-console.cpp's road build; its `#[unsafe(no_mangle)]` is its only unsafe code, scoped to the item.",
-    "retiring_owner": "#736",
-    "retirement_condition": "Retires with the native road console fixture that calls it.",
-    "before": 0,
-    "after": 1
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
     "site": "rust/openttd-kernels/src/road_cmd.rs | impl CommandContext | allow unsafe_code",
     "operation": "road_cmd::CommandContext",
     "source_contract": "`Command<CMD_BUILD_ROAD>::Do(...).Succeeded()` of the town growth engine (src/town_cmd.cpp) and the tram's dead-end query (src/roadveh_cmd.cpp)",

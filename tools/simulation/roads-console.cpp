@@ -140,15 +140,7 @@ static void RoadPrint(std::string_view name, const CommandCost &cost, Money extr
 {
 	fmt::print(stderr, "ROADCMD {} {} {} {} {} {}\n", name, cost.Succeeded(), cost.GetCost(), cost.GetErrorMessage(), static_cast<int>(cost.GetExpensesType()), extra);
 }
-#ifdef WITH_RUST
-#include "rust/road_command_services.h"
-static CommandCost RoadBuild(DoCommandFlags flags, TileIndex tile, RoadBits bits, RoadType rt, DisallowedRoadDirections drd, TownID town)
-{
-	RustRoadCommandContext c; openttd_rust_road_do_build(c.view.services, c.view.cost, c.view.ret, flags.base(), tile.base(), bits, rt, drd, town.base()); return std::move(c.cost);
-}
-#else
 static constexpr auto RoadBuild = Command<CMD_BUILD_ROAD>::Do;
-#endif
 template <Commands Tcmd, typename... Args>
 static void RoadRun(std::string_view name, Args... args)
 {

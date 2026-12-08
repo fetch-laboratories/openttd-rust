@@ -3004,36 +3004,6 @@ pub extern "C" fn openttd_rust_road_build(
     );
 }
 
-/// `Command<CMD_BUILD_ROAD>::Do(flags, tile, pieces, rt, toggle_drd, town_id)`, for the road
-/// simulation console.
-#[allow(unsafe_code, reason = "the native fixture's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_do_build(
-    s: &RoadCommandServices,
-    cost: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    pieces: u8,
-    rt: u8,
-    toggle_drd: u8,
-    town_id: u16,
-) {
-    let x = Ctx::new(s);
-    x.build_road_into(
-        x.c(cost),
-        x.c(ret),
-        DoCommandFlags(flags),
-        CmdBuildRoad {
-            tile: TileIndex(tile),
-            pieces: RoadBits(pieces),
-            rt: RoadType(rt),
-            toggle_drd: DisallowedRoadDirections(toggle_drd),
-            town_id: TownID(town_id),
-        },
-    );
-}
-
 /// `CmdBuildLongRoad`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
