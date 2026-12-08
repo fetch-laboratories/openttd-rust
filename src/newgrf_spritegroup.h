@@ -301,8 +301,8 @@ protected:
 	 * Constructor of a view of a record a Rust caller built, which leaves the record unchanged.
 	 * @param record The Rust record.
 	 */
-	explicit ResolverObject(OpenTTDResolverObject *record)
-		: active(record), default_scope(*this), callback(this->active->callback), callback_param1(this->active->callback_param1), callback_param2(this->active->callback_param2), last_value(this->active->last_value), waiting_random_triggers(this->active->waiting_random_triggers), used_random_triggers(this->active->used_random_triggers), reseed(this->active->reseed), grffile(this->active->grffile), root_spritegroup(this->active->root_spritegroup)
+	explicit ResolverObject(OpenTTDResolverObject &record)
+		: active(&record), default_scope(*this), callback(this->active->callback), callback_param1(this->active->callback_param1), callback_param2(this->active->callback_param2), last_value(this->active->last_value), waiting_random_triggers(this->active->waiting_random_triggers), used_random_triggers(this->active->used_random_triggers), reseed(this->active->reseed), grffile(this->active->grffile), root_spritegroup(this->active->root_spritegroup)
 	{
 	}
 

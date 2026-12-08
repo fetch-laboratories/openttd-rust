@@ -61,7 +61,7 @@ ResolverResult RustNativeSpriteGroup(const SpriteGroup *group, ResolverObject &o
 
 /** The C++ view of a record a Rust caller built, for the unported bodies that take a C++ object: a fixture group's Resolve and the profiler's BeginResolve. */
 struct RustResolverView final : ResolverObject {
-	explicit RustResolverView(OpenTTDResolverObject *record) : ResolverObject(record) {}
+	explicit RustResolverView(OpenTTDResolverObject *record) : ResolverObject(*record) {}
 	GrfSpecFeature GetFeature() const override { return static_cast<GrfSpecFeature>(openttd_rust_resolver_feature(this->CommonState())); }
 	uint32_t GetDebugID() const override { return openttd_rust_resolver_debug_id(&GetRustSpriteGroupServices(), this->CommonState()); }
 };
