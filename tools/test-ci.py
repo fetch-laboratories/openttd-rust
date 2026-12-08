@@ -5305,7 +5305,10 @@ class EnqueueTests(unittest.TestCase):
 
     def pull(self, world: EnqueueWorld, heads: Iterator[str]) -> dict[str, Any]:
         """The PR at its next head."""
-        head = dict(PULL["head"], sha=next(heads, world.heads[-1]))
+        head = {
+            **cast(dict[str, Any], PULL["head"]),
+            "sha": next(heads, world.heads[-1]),
+        }
         return dict(PULL, created_at="2026-11-11T00:00:00Z", head=head)
 
     def status_call(
