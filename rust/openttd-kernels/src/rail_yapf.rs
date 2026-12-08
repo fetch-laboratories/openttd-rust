@@ -654,7 +654,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         // SAFETY: The settings catalog holds canonical process-lifetime addresses.
         let (max_search_nodes, p0, p1, p2, max_signals) = unsafe {
             (
-                settings.max_search_nodes.read(),
+                settings.max_search_nodes(),
                 settings.rail_look_ahead_signal_p0.read(),
                 settings.rail_look_ahead_signal_p1.read(),
                 settings.rail_look_ahead_signal_p2.read(),

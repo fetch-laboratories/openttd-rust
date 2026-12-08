@@ -115,7 +115,6 @@ pub struct SetupFrame {
 pub struct LandscapeCall {
     pub frame: *mut landscape_generation::Frame,
     pub decoder: *const crate::heightmap::Input,
-    pub settings: landscape_generation::Settings,
 }
 #[repr(C)]
 pub struct TownCall {
@@ -441,13 +440,7 @@ impl World<'_> {
         let call = (s.landscape_begin)(self.frame);
         let mode = read_field!(INFO.get(), mode).0;
         let generated = unsafe {
-            landscape_generation::generate_landscape(
-                s.landscape,
-                call.frame,
-                call.decoder,
-                call.settings,
-                mode,
-            )
+            landscape_generation::generate_landscape(s.landscape, call.frame, call.decoder, mode)
         };
         native((s.landscape_end)(self.frame))?;
         Ok(generated)
@@ -550,17 +543,15 @@ impl World<'_> {
                     landscape_generation::flat_empty_world(
                         s.landscape,
                         settings.se_flat_world_height.read(),
-                        settings.freeform_edges.read(),
-                        settings.height_limit.read(),
                     );
                 }
             }
             unsafe {
-                landscape_generation::openttd_rust_convert_ground_water(s.landscape);
+                landscape_generation::convert_ground_tiles_into_water_tiles(s.landscape);
             }
             (s.count_land)();
             self.increase(GWP_OBJECT)?;
-            (a.set_snow_line)(DEF_SNOWLINE_HEIGHT);
+            shared.settings().set_snow_line_height(DEF_SNOWLINE_HEIGHT);
         } else {
             self.clear_tiles()?;
             (s.count_land)();
@@ -682,7 +673,7 @@ fn generation_seed(s: &WorldServices) -> u32 {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDWorldLandscape" ["genworld"] => LandscapeCall { frame, decoder, settings, };
+    "OpenTTDWorldLandscape" ["genworld"] => LandscapeCall { frame, decoder, };
     "OpenTTDWorldTown" ["genworld"] => TownCall { frame, names, road, layout, };
     "OpenTTDWorldObject" ["genworld"] => ObjectCall { frame, out, tmp, aux, };
     "OpenTTDWorldServices" ["genworld"] => WorldServices {

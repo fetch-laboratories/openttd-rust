@@ -991,7 +991,7 @@ fn road_input(s: &Services, v: VehicleRef, trackdir: Trackdir) -> Input {
     // SAFETY: The settings catalog holds canonical process-lifetime addresses.
     let (max_nodes, slope, crossing, stop, occupied, bay, curve) = unsafe {
         (
-            settings.max_search_nodes.read(),
+            settings.max_search_nodes(),
             settings.road_slope_penalty.read(),
             settings.road_crossing_penalty.read(),
             settings.road_stop_penalty.read(),

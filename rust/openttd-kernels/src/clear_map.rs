@@ -12,8 +12,6 @@ use crate::industry_type::IndustryID;
 use crate::map_func::{TileFields, TileTypeAccess, World};
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
-/// `ClearGround::CLEAR_GRASS`.
-pub(crate) const CLEAR_GRASS: u8 = ClearGround::CLEAR_GRASS.0;
 /// `ClearGround::CLEAR_ROUGH`.
 pub(crate) const CLEAR_ROUGH: u8 = ClearGround::CLEAR_ROUGH.0;
 /// `ClearGround::CLEAR_ROCKS`.

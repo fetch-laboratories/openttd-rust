@@ -31,10 +31,6 @@ impl HeightmapRotation {
     /// Rotate the map clockwise 45 degrees.
     pub(crate) const HM_CLOCKWISE: Self = Self(1);
 }
-/// Raw adapter for `HeightmapRotation::HM_COUNTER_CLOCKWISE`.
-pub(crate) const HM_COUNTER_CLOCKWISE: u8 = HeightmapRotation::HM_COUNTER_CLOCKWISE.0;
-/// Raw adapter for `HeightmapRotation::HM_CLOCKWISE`.
-pub(crate) const HM_CLOCKWISE: u8 = HeightmapRotation::HM_CLOCKWISE.0;
 
 /// Maximum number of pixels for one dimension of a heightmap image.
 /// Do not allow images for which the longest side is twice the maximum number of
@@ -98,8 +94,6 @@ pub struct Bmp {
 pub struct Input {
     /// The C++ input the steps take.
     pub context: *mut c_void,
-    /// The type of `_file_to_saveload`, whose name it fixes as the file to read.
-    pub source: extern "C" fn(*mut c_void) -> u8,
     /// Open the file and `png_read_png` it.
     pub png: extern "C" fn(*mut c_void, *mut Png) -> u8,
     /// Open the file and `BmpReadHeader` it.
@@ -465,7 +459,7 @@ crate::abi::layouts! {
     "Colour" ["landscape"] => crate::gfx_type::Colour { r, g, b, a, };
     "OpenTTDHeightmapPng" ["landscape"] => Png { width, height, rows, palette, palette_size, channels, bit_depth, has_palette, };
     "OpenTTDHeightmapBmp" ["landscape"] => Bmp { width, height, palette_size, palette, palette_len, bitmap, bpp, };
-    "OpenTTDHeightmapInput" ["landscape"] => Input { context, source, png, bmp_header, bmp_bitmap, finish, };
+    "OpenTTDHeightmapInput" ["landscape"] => Input { context, png, bmp_header, bmp_bitmap, finish, };
 }
 
 #[cfg(test)]

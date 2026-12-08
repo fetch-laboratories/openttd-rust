@@ -391,6 +391,8 @@ pub struct Services {
     pub pbs_services: extern "C" fn(*const Services) -> *const crate::pbs::PbsServices,
     /// Shared live service at helipad observation.
     pub service_at_helipad: extern "C" fn() -> bool,
+    /// `ClearBridgeMiddle`.
+    pub clear_bridge_middle: extern "C" fn(u32),
     /// `SetTropicZone`.
     pub set_tropic_zone: extern "C" fn(u32, u8),
     /// Native record deletion and canonical configured height address.
@@ -862,6 +864,7 @@ crate::abi::layouts! {
         type_availability,
         pbs_services,
         service_at_helipad,
+        clear_bridge_middle,
         set_tropic_zone,
         snow_line_support,
         station_index,
@@ -1311,6 +1314,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         type_availability: fixture_type_availability,
         pbs_services: train_safe,
         service_at_helipad: flag0,
+        clear_bridge_middle: tile,
         set_tropic_zone: zone,
         snow_line_support: crate::snow_line::Support {
             destroy: unused_snow_line_destroy,

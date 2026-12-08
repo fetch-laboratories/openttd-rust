@@ -23,7 +23,7 @@ use crate::direction_type::DiagDirection;
 use crate::follow_track::{CFollowTrackT as State, get_speed_limit};
 use crate::genworld::Callback;
 use crate::heightmap::Input as HeightmapInput;
-use crate::landscape_generation::{Frame as GenerationFrame, GenerationServices, Settings};
+use crate::landscape_generation::{Frame as GenerationFrame, GenerationServices};
 use crate::map_func::{MapStatics, TileTypeAccess, World};
 use crate::movement::native_test_support::{MapLeafOracle, map_read_probe};
 use crate::pbs::Pbs;
@@ -368,10 +368,9 @@ pub unsafe extern "C" fn openttd_test_generate_landscape_abi(
     a: *const GenerationServices,
     frame: *mut GenerationFrame,
     input: *const HeightmapInput,
-    g: Settings,
     mode: u8,
 ) -> u8 {
-    u8::from(unsafe { crate::landscape_generation::generate_landscape(a, frame, input, g, mode) })
+    u8::from(unsafe { crate::landscape_generation::generate_landscape(a, frame, input, mode) })
 }
 
 /// `LoadHeightmap`, which has no production caller beside `GenerateLandscape`.
@@ -382,20 +381,12 @@ pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
     a: *const GenerationServices,
     input: *const HeightmapInput,
     dft: u8,
-    rotation: u8,
-    freeform: bool,
-    heightmap_height: u8,
-    max_height: u8,
 ) -> u8 {
     u8::from(unsafe {
         crate::landscape_generation::load_heightmap(
             a,
             input,
             crate::fileio_type::DetailedFileType(dft),
-            rotation,
-            freeform,
-            heightmap_height,
-            max_height,
         )
     })
 }
@@ -404,11 +395,9 @@ pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_flat_empty_world(
     a: *const GenerationServices,
-    height: u8,
-    freeform: bool,
-    max_height: u8,
+    tile_height: u8,
 ) {
-    unsafe { crate::landscape_generation::flat_empty_world(a, height, freeform, max_height) }
+    unsafe { crate::landscape_generation::flat_empty_world(a, tile_height) }
 }
 
 /// `LoadTownData` coordinate policy, compared with the original native expression.

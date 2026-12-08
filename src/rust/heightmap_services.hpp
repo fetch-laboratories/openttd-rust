@@ -24,14 +24,15 @@ struct RustHeightmapCodec {
 	BmpData bmp_data{};
 	~RustHeightmapCodec();
 };
-/* Generation's input has no file until source reads _file_to_saveload, so no
- * filename view crosses generation progress. */
+/* The file to read. Generation's input has none: it opens _file_to_saveload.name
+ * where the file is opened, so no filename view crosses generation progress. */
 struct RustHeightmapInput {
-	std::string_view filename;
+	std::optional<std::string_view> filename;
 	std::optional<RustHeightmapCodec> codec;
 	OpenTTDHeightmapInput view;
 	RustHeightmapInput();
 	explicit RustHeightmapInput(std::string_view filename);
+	std::string_view Filename() const;
 	RustHeightmapInput(const RustHeightmapInput &) = delete;
 	RustHeightmapInput &operator=(const RustHeightmapInput &) = delete;
 };

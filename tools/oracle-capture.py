@@ -201,6 +201,20 @@ def policy(lines: Sequence[str]) -> list[str]:
     return [line for kind in "HRZAP" for line in section(kind, s[kind])]
 
 
+def sea_set(lines: Sequence[str]) -> list[str]:
+    """Each stream's insert summary and cutoff result, then each set's tiles in iteration order."""
+    s = streams(lines)
+    orders: dict[str, list[str]] = {}
+    for line in s["order"]:
+        name, _, tile = line.partition(" ")
+        orders.setdefault(name, []).append(tile)
+    return [
+        *section("insert", s["insert"]),
+        *section("cutoff", s["cutoff"]),
+        *(row for name, tiles in orders.items() for row in section(f"order-{name}", tiles)),
+    ]
+
+
 @dataclass(frozen=True)
 class Recipe:
     oracle: str
@@ -218,6 +232,26 @@ class Recipe:
 
 
 RECIPE: dict[str, Recipe] = {
+    "sea_set": Recipe(
+        oracle="landscape_generation/sea-set-oracle.txt",
+        fixture=None,
+        convert=sea_set,
+        extract=(
+            (
+                "sea-map-original.inc",
+                "src/map.cpp",
+                "extern const TileIndexDiffC _tileoffs_by_diagdir[] = {",
+                "\n\n/**",
+            ),
+            ("sea-map-original.inc", "src/map.cpp", "uint DistanceFromEdge(", ""),
+            (
+                "sea-count-original.inc",
+                "src/landscape.cpp",
+                "static bool CountConnectedSeaTiles(",
+                "",
+            ),
+        ),
+    ),
     "session_pause": Recipe(
         oracle="session/pause-oracle.txt",
         fixture=None,
