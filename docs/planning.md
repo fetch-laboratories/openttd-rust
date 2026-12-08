@@ -37,7 +37,7 @@
 - Count a diff as the PR will: both sides of each rewritten body, the new tests, the cleanup records and the callers in other files. Plans that left those out came in at a median 1.8 times their estimate over 24 PRs.
 - Split a workset only at a file boundary, and only when its diff would exceed about 5,000 changed lines (provisional). The seven passes of merges 82 to 89 ran from 2,500 to 10,000 changed lines and #1056 came to 15,000, and the larger ones left no more behind for each line.
 - Run concurrent file passes on worksets that do not call each other where the order allows. Two passes in one workset, or in a workset and its callee, rewrite the same files: in merges 84 to 89 four of six passes needed a reviewed base update for it, each with another CI run, and accessors that two passes had both added stayed duplicated.
-- A file over about 1,500 lines gets its own single-file pass, placed by fan-in: before its workset's other files when they call it, otherwise immediately after that workset's pass. A single-file pass does not split.
+- A file over about 1,500 lines gets its own single-file pass, placed by fan-in: before its workset's other files when they call it, otherwise immediately after that workset's pass. Where that pass waits on another chain's merges and the single file does not, the single file goes first, and its plan counts the call sites the later pass edits again. A single-file pass does not split.
 
 ## Issue placement and deferral
 
