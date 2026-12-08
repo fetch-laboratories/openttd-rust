@@ -6,7 +6,8 @@
 #include "services_ffi.h"
 #include "abi-record-company.h"
 #include "abi-record-objectives.h"
-struct Goal; struct StoryPage; struct StoryPageElement; struct LeagueTableElement; struct Link; class EncodedString;
+#include "../league_type.h"
+struct Goal; struct StoryPage; struct StoryPageElement; struct LeagueTableElement; class EncodedString;
 struct OpenTTDCompanyServices;
 struct OpenTTDRoadCommandServices;
 struct OpenTTDSharedServices;
