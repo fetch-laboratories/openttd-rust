@@ -69,7 +69,10 @@ crate::base_bitset_type::impl_bitset_ops!(LandscapeTypes);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BorderFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "BorderFlag's enumerators (landscape_type.h)"
+)]
 impl BorderFlag {
     /// Border on North East.
     pub const NorthEast: Self = Self(0);
