@@ -792,17 +792,18 @@ impl<'a> Ctx<'a> {
         station_type: StationType,
         layout: StationGfx,
     ) {
-        if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
+        let world = crate::map_func::World::new(self.shared);
+        if !world.is_bridge_above(tile) {
             return out.zero();
         }
-        let rampsouth = crate::map_func::World::new(self.shared).get_southern_bridge_end(tile);
+        let rampsouth = world.get_southern_bridge_end(tile);
         self.is_station_bridge_above_ok(StationBridgeCheck {
             out,
             tile,
             bridgeable_info: (self.s.default_bridge_info)(station_type.0),
             station_type,
             layout,
-            bridge_height: crate::map_func::World::new(self.shared).get_bridge_height(rampsouth),
+            bridge_height: world.get_bridge_height(rampsouth),
             disallowed_msg: STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
         });
     }
@@ -1896,10 +1897,11 @@ impl Ctx<'_> {
         station_type: StationType,
         layout: StationGfx,
     ) {
-        if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
+        let world = crate::map_func::World::new(self.shared);
+        if !world.is_bridge_above(tile) {
             return out.zero();
         }
-        let rampsouth = crate::map_func::World::new(self.shared).get_southern_bridge_end(tile);
+        let rampsouth = world.get_southern_bridge_end(tile);
         let bridgeable_info = if spec.is_null() {
             (self.s.default_bridge_info)(station_type.0)
         } else {
@@ -1911,7 +1913,7 @@ impl Ctx<'_> {
             bridgeable_info,
             station_type,
             layout,
-            bridge_height: crate::map_func::World::new(self.shared).get_bridge_height(rampsouth),
+            bridge_height: world.get_bridge_height(rampsouth),
             disallowed_msg: STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
         });
     }
@@ -2853,10 +2855,11 @@ impl Ctx<'_> {
         station_type: StationType,
         layout: StationGfx,
     ) {
-        if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
+        let world = crate::map_func::World::new(self.shared);
+        if !world.is_bridge_above(tile) {
             return out.zero();
         }
-        let rampsouth = crate::map_func::World::new(self.shared).get_southern_bridge_end(tile);
+        let rampsouth = world.get_southern_bridge_end(tile);
         let bridgeable_info = if spec.is_null() {
             (self.s.default_bridge_info)(station_type.0)
         } else {
@@ -2868,7 +2871,7 @@ impl Ctx<'_> {
             bridgeable_info,
             station_type,
             layout,
-            bridge_height: crate::map_func::World::new(self.shared).get_bridge_height(rampsouth),
+            bridge_height: world.get_bridge_height(rampsouth),
             disallowed_msg: STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
         });
     }
