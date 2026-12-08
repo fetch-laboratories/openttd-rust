@@ -3,18 +3,6 @@
   "after": 1,
   "before": 0,
   "kind": "suppression",
-  "operation": "industry::production_policy_tests::production_callback_matches_complete_original_corpus",
-  "reason": "#1064 part 4b Evidence: the reworked corpus test sets the borrowed spec's behaviour and root group in the process-wide `_industry_specs` and restores them, so the cases run through the production path.",
-  "retirement_condition": "Retires with the test when the industry spec tables and the sprite-group pool are Rust-owned and a test builds them without raw access.",
-  "retiring_owner": "#669",
-  "site": "rust/openttd-kernels/src/industry.rs | mod production_policy_tests > fn production_callback_matches_complete_original_corpus | allow unsafe_code",
-  "source_contract": "`IndustryProductionCallback` (src/newgrf_industries.cpp)",
-  "tool": "rust"
- },
- {
-  "after": 1,
-  "before": 0,
-  "kind": "suppression",
   "operation": "industry::evidence_tests::install_roots",
   "reason": "#1064 part 4b: the lifecycle and acceptance evidence now resolve through Rust-built industry tile objects, whose root group is read from the tile spec; the fixture installs a native root group there under the test lock.",
   "retirement_condition": "Retires with the test when the industry spec tables and the sprite-group pool are Rust-owned and a test builds them without raw access.",
@@ -161,11 +149,11 @@
   "after": 1,
   "before": 0,
   "kind": "suppression",
-  "operation": "industry::production_policy_tests::borrow_corpus_spec",
-  "reason": "Porting review finding 10 on #1122: the corpus test gives the borrowed spec of the process-wide `_industry_specs` a stand-in file and distinct default and purchase groups, so a live industry is seen to resolve the default group; the caller restores the saved spec.",
+  "operation": "industry::production_policy_tests::swap_corpus_spec",
+  "reason": "Re-check finding 2 on #1122: the corpus test sets and restores only the four fields it changes on the borrowed spec of the process-wide `_industry_specs` (behaviour, file, default and purchase groups), each a field-sized access, and reads the spec's name for the expected warning.",
   "retirement_condition": "Retires with the test when the industry spec tables and the sprite-group pool are Rust-owned and a test builds them without raw access.",
   "retiring_owner": "#669",
-  "site": "rust/openttd-kernels/src/industry.rs | mod production_policy_tests > fn borrow_corpus_spec | allow unsafe_code",
+  "site": "rust/openttd-kernels/src/industry.rs | mod production_policy_tests > fn swap_corpus_spec | allow unsafe_code",
   "source_contract": "`IndustryProductionCallback` (src/newgrf_industries.cpp)",
   "tool": "rust"
  }
