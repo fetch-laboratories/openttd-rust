@@ -414,6 +414,10 @@ mod tests {
     extern "C" fn no_callback(_: u32) -> u8 {
         std::process::abort()
     }
+    #[allow(
+        unsafe_code,
+        reason = "the handler's write to the test's live tile backing"
+    )]
     extern "C" fn returning_assert(ok: bool) {
         assert!(!ok);
         let calls = ASSERTS.get() + 1;
@@ -421,7 +425,6 @@ mod tests {
         let tile = MUTATE.get();
         if !tile.is_null() {
             // SAFETY: The test supplies live backing, without a tile reference.
-            #[allow(unsafe_code)]
             unsafe {
                 (*tile).kind = if calls < 3 { MP_TREES } else { MP_INDUSTRY } << 4;
                 (*tile).m1 = 2 << 5;
@@ -432,7 +435,10 @@ mod tests {
     // Tile 1 is readable but outside the logical one-tile map. This distinguishes
     // the original repeated GetTileType assertions without out-of-allocation reads.
     #[test]
-    #[allow(unsafe_code)]
+    #[allow(
+        unsafe_code,
+        reason = "the test's raw map access and its writes to the live tile backing"
+    )]
     fn water_class_returning_assertions_keep_short_circuit_observations() {
         let mut base = std::array::from_fn::<_, 2, _>(|_| BaseTileLayout {
             kind: 0,

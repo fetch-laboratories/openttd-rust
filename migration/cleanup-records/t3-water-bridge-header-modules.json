@@ -64,5 +64,29 @@
   "retirement_condition": "Retires when the native caller is ported and the export no longer crosses the boundary.",
   "before": 0,
   "after": 1
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "site": "rust/openttd-kernels/src/water_map.rs | mod tests > fn returning_assert | allow unsafe_code",
+  "operation": "water_map::tests::returning_assert",
+  "source_contract": "The native assertion handler of `HasTileWaterClass` and `GetWaterClass` (`water_map.h`), which may return and let the next observation see a changed tile",
+  "reason": "The returning handler changes the test's live tile backing between the original's repeated `IsTileType` observations; the write through the raw tile pointer is its only unsafe code. It moves from the block to the function so the allow names an item.",
+  "before": 0,
+  "after": 1,
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the shared map storage is owned in Rust (#565) and the test builds its map without raw allocation pointers."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "site": "rust/openttd-kernels/src/water_map.rs | mod tests > fn water_class_returning_assertions_keep_short_circuit_observations | allow unsafe_code",
+  "operation": "water_map::tests::water_class_returning_assertions_keep_short_circuit_observations",
+  "source_contract": "`HasTileWaterClass` and `GetWaterClass` (`water_map.h`) over a `TileTypeAccess` built from raw allocation pointers",
+  "reason": "The test builds a raw `TileTypeAccess` over its own arrays and writes their bytes between cases; the item-level allow, unchanged from the base, covers only that test.",
+  "before": 1,
+  "after": 1,
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the shared map storage is owned in Rust (#565) and the test builds its map without raw allocation pointers."
  }
 ]
