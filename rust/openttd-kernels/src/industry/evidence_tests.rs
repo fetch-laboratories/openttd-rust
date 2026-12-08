@@ -418,9 +418,9 @@ fn tables() -> Tables {
     CATCHMENT_TABLE.store(
         Box::into_raw(Box::new(crate::station::CatchmentServices {
             shared,
+            industry_by_id,
             industry_id,
             industry_owner,
-            industry_by_id,
             ..CATCHMENT
         })),
         Ordering::SeqCst,

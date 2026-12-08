@@ -2080,7 +2080,8 @@ mod tests {
                 let ro = (*object).bind();
                 (&raw const (*object).industries_scope, (*ro).scopes.state)
             };
-            (TOWN_READS.set(0), INDEX_READS.set(0));
+            TOWN_READS.set(0);
+            INDEX_READS.set(0);
             let lookup = || unsafe { get_town(scope, rust_town_holder(state), &s) };
             let first = lookup().expect("the industry's town scope");
             assert_eq!((TOWN_READS.get(), INDEX_READS.get()), (1, 1));

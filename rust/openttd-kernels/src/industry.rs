@@ -2327,6 +2327,36 @@ fn show_production_callback_error(spec: *const IndustrySpec, detail: &EncodedStr
         CompanyID::INVALID,
     );
 }
+/// `IndustryProductionCallback`'s error for a callback that repeats endlessly.
+fn endless_production_callback_error(spec: *const IndustrySpec, s: &Services) {
+    // SAFETY: A live spec.
+    let name = u64::from(unsafe { (*spec).name });
+    show_production_callback_error(
+        spec,
+        &get_encoded_string(
+            STR_NEWGRF_BUGGY_ENDLESS_PRODUCTION_CALLBACK,
+            &[StringParameterData::Empty, Integer(name)],
+        ),
+        s,
+    );
+}
+/// `IndustryProductionCallback`'s error for a result marked invalid on load.
+fn invalid_cargo_production_callback_error(
+    spec: *const IndustrySpec,
+    owner: *mut Industry,
+    s: &Services,
+) {
+    // SAFETY: A live spec and owner.
+    let (name, tile) = unsafe { (u64::from((*spec).name), u64::from(location_tile(owner).0)) };
+    show_production_callback_error(
+        spec,
+        &get_encoded_string(
+            STR_NEWGRF_BUGGY_INVALID_CARGO_PRODUCTION_CALLBACK,
+            &[StringParameterData::Empty, Integer(name), Integer(tile)],
+        ),
+        s,
+    );
+}
 /// `IndustryProductionCallback`, for the C++ facade.
 ///
 /// # Safety
@@ -2380,16 +2410,7 @@ pub(crate) fn industry_production_callback(
         if loop_ >= 0x10000 {
             // display error message; abort the function early, this error isn't critical and
             // will allow the game to continue to run
-            // SAFETY: A live spec.
-            let name = u64::from(unsafe { (*spec).name });
-            show_production_callback_error(
-                spec,
-                &get_encoded_string(
-                    STR_NEWGRF_BUGGY_ENDLESS_PRODUCTION_CALLBACK,
-                    &[StringParameterData::Empty, Integer(name)],
-                ),
-                s,
-            );
+            endless_production_callback_error(spec, s);
             break;
         }
 
@@ -2404,17 +2425,7 @@ pub(crate) fn industry_production_callback(
         if group.version() == 0xFF {
             // Result was marked invalid on load, display error message; abort the function
             // early, this error isn't critical and will allow the game to continue to run
-            // SAFETY: A live spec and owner.
-            let (name, tile) =
-                unsafe { (u64::from((*spec).name), u64::from(location_tile(owner).0)) };
-            show_production_callback_error(
-                spec,
-                &get_encoded_string(
-                    STR_NEWGRF_BUGGY_INVALID_CARGO_PRODUCTION_CALLBACK,
-                    &[StringParameterData::Empty, Integer(name), Integer(tile)],
-                ),
-                s,
-            );
+            invalid_cargo_production_callback_error(spec, owner, s);
             break;
         }
 
@@ -3726,7 +3737,10 @@ mod production_policy_tests {
             WindowNumber::from(CORPUS_ID),
         );
         assert!(windows.iter().all(|e| *e == dirty), "{windows:?}");
-        (errors as u32, windows.len() as u32)
+        (
+            u32::try_from(errors).unwrap(),
+            u32::try_from(windows.len()).unwrap(),
+        )
     }
     /// The resolution of the root group: the case's next callback parameters are checked
     /// and counted; past the case's limit it resolves to nothing, else to the case's
@@ -3791,6 +3805,37 @@ mod production_policy_tests {
         }
         industry
     }
+    /// Make this thread's station-catchment table read the corpus's stand-in shell.
+    fn install_corpus_catchment(shared: &crate::services::Services) {
+        CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
+            shared,
+            industry_id: corpus_industry_id,
+            industry_owner: corpus_owner,
+            ..crate::test_tables::CATCHMENT
+        })));
+    }
+    /// Give the borrowed spec its stand-in file and its default and purchase groups; return
+    /// the spec to restore.
+    #[allow(
+        unsafe_code,
+        reason = "the borrowed spec of the process-wide table, saved and restored"
+    )]
+    fn borrow_corpus_spec(
+        spec: *mut crate::industrytype::IndustrySpec,
+    ) -> crate::industrytype::IndustrySpec {
+        use crate::newgrf_commons::StandardSpriteGroup;
+        let group = |group: StandardSpriteGroup| usize::try_from(group.0).unwrap();
+        // SAFETY: The spec table lives for the process; only this test uses this type.
+        unsafe {
+            let saved = (*spec).clone();
+            (*spec).grf_prop.grffile = (&raw const FILE).cast();
+            (*spec).grf_prop.spritegroups[group(StandardSpriteGroup::Default)] =
+                (&raw const ROOT).cast();
+            (*spec).grf_prop.spritegroups[group(StandardSpriteGroup::Purchase)] =
+                (&raw const PURCHASE).cast();
+            saved
+        }
+    }
     /// `IndustryProductionCallback` over the original's complete corpus: each case's group
     /// resolves through the production path, a Rust-built `IndustriesResolverObject` over a
     /// spec whose behaviour and root group the case sets.
@@ -3806,12 +3851,7 @@ mod production_policy_tests {
             grf_file_name: corpus_file_name,
             ..crate::services::fixture(ptr::null_mut(), random)
         };
-        CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
-            shared: &raw const shared,
-            industry_id: corpus_industry_id,
-            industry_owner: corpus_owner,
-            ..crate::test_tables::CATCHMENT
-        })));
+        install_corpus_catchment(&shared);
         let mut services = services(&shared);
         let resolver = resolver::ResolverServices {
             shared: &raw const shared,
@@ -3821,19 +3861,7 @@ mod production_policy_tests {
         };
         services.resolver = &raw const resolver;
         let spec = crate::industrytype::get_industry_spec(CORPUS_TYPE);
-        let groups = |group: crate::newgrf_commons::StandardSpriteGroup| group.0 as usize;
-        let (default, purchase) = (
-            groups(crate::newgrf_commons::StandardSpriteGroup::Default),
-            groups(crate::newgrf_commons::StandardSpriteGroup::Purchase),
-        );
-        // SAFETY: The spec table lives for the process; only this test uses this type.
-        let saved = unsafe { (*spec).clone() };
-        // SAFETY: As above.
-        unsafe {
-            (*spec).grf_prop.grffile = (&raw const FILE).cast();
-            (*spec).grf_prop.spritegroups[default] = (&raw const ROOT).cast();
-            (*spec).grf_prop.spritegroups[purchase] = (&raw const PURCHASE).cast();
-        }
+        let saved = borrow_corpus_spec(spec);
         corpus_effects();
         let oracle = crate::oracle::parse(include_str!("industry/production-oracle.txt"));
         let section = &oracle["I"];
