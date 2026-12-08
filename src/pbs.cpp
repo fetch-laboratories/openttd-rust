@@ -38,7 +38,6 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 		.show_reservation = RustShowTrackReservation,
 		.station = RustBaseStationByTile,
 
-		.is_crossing = MapSvcRoadIsLevelCrossing,
 		.read_train_on_res = [](const OpenTTDPbsTrainOutput *slot) noexcept -> OpenTTDTrainHandle { return {RustVehicle(*reinterpret_cast<Vehicle *const *>(slot)), nullptr}; },
 		.write_train_on_res = [](OpenTTDPbsTrainOutput *slot, OpenTTDTrainHandle v) noexcept { *reinterpret_cast<Vehicle **>(slot) = static_cast<Train *>(VehicleFromRecord(v.record)); },
 #if !defined(NDEBUG) || defined(WITH_ASSERT)

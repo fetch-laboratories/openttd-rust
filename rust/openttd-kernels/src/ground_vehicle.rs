@@ -723,8 +723,7 @@ impl GroundVehicleType for RoadVehicle {
     #[inline]
     fn get_max_track_speed(s: &Services, w: &World<'_>, v: VehicleRef) -> u16 {
         let rtt = crate::road::availability::get_road_tram_type(Self::roadtype(s, v));
-        let tile = v.tile().0;
-        let roadtype = w.asserted(|m| crate::road_map::get_road_type(m, tile, rtt));
+        let roadtype = w.get_road_type(v.tile(), rtt);
         (crate::movement::table(s.shared()).road_type_speed)(roadtype)
     }
     /// Checks if the vehicle is at a tile that can be sloped.
@@ -1042,7 +1041,8 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
     fn is_chain_in_depot(s: &Services, this: VehicleRef, o: Owner) -> bool {
         let v = this.first();
         /* Is the front engine stationary in the depot? */
-        if !World::new(s.shared()).depot(v.tile().0, T::TRANSPORT.0) || v.cur_speed() != 0 {
+        if !World::new(s.shared()).is_depot_type_tile(v.tile(), T::TRANSPORT) || v.cur_speed() != 0
+        {
             return false;
         }
 

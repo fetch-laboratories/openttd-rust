@@ -1,0 +1,92 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/depot_cmd.rs | fn openttd_rust_depot_rename | allow unsafe_code",
+    "operation": "depot_cmd::openttd_rust_depot_rename",
+    "source_contract": "`CmdRenameDepot` (src/depot_cmd.cpp)",
+    "reason": "Plan #1107 decision 6: the module's file-level unsafe_code allow goes; the native export's `#[unsafe(no_mangle)]` and its unsafe signature over the native output and borrowed text are the module's only unsafe code, scoped to the item.",
+    "retiring_owner": "#638",
+    "retirement_condition": "Retires when the depot pool moves to Rust (#638) and CmdRenameDepot's native entry no longer crosses the boundary.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn road_tile_type | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_road_tile_type | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn level_crossing_tile | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_level_crossing_tile | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn is_normal_road | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_normal_road | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn is_normal_road_tile | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_normal_road_tile | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn disallowed_road_directions | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_disallowed_road_directions | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn has_road_works | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn has_road_works | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn road_bits | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_road_bits | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn road_depot | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_road_depot_tile | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn road_depot_dir | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_road_depot_direction | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn road_type | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_road_type | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/depot_map.rs | impl crate::map_func::World<'_> > fn depot | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/depot_map.rs | impl World<'_> > fn is_depot_type_tile | allow clippy::inline_always"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_road_depot | allow clippy::inline_always",
+    "operation": "road_map::World::is_road_depot",
+    "source_contract": "`IsRoadDepot` (src/road_map.h), `[[debug_inline]] inline static`",
+    "reason": "The original forces this header reader inline. Left to the compiler it stays out of line under the road followers and costs play-grok-159-001-manual about 0.75 billion instructions against the base; the other road readers of the header keep the inline(always) they had at the base.",
+    "retiring_owner": "#275",
+    "retirement_condition": "Retires when the speed work (#275) shows the reader inlines without the attribute on the measured scenarios.",
+    "before": 0,
+    "after": 1
+  }
+]

@@ -5,434 +5,27 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Shared `road_map.h` values.
-use crate::tile_type::TileIndex;
-use crate::tile_type::TileType;
-/// `Roadside::Trees`.
-pub const ROADSIDE_TREES: Roadside = Roadside::Trees;
-/// `Roadside::Paved`.
-pub const ROADSIDE_PAVED: Roadside = Roadside::Paved;
+//! Map accessors for roads (`road_map.h`), as `World` methods over the shared map descriptor.
+//!
+//! Each reader reads its field in place at the original's observation point and keeps the
+//! original's assertions: one on a value is `World::check`, one whose condition reads the
+//! map is `World::assert_with`, so that the read runs only where the native build asserts.
+//! A reader whose precondition the native test fixtures probe keeps its body as a function
+//! over `TileTypeAccess`, where `None` is a failed precondition, and its method runs that body
+//! through `World::asserted`. The `_raw` methods at the end keep integer signatures for files
+//! no pass has finished. `SetRoadType` and the tile builders stay typed map services; the
+//! setters below write in place.
+use crate::bitmath_func::{gb_u8, has_bit};
+use crate::company_type::{CompanyID, Owner};
+use crate::direction_func::other_axis;
+use crate::direction_type::{Axis, DiagDirection};
+use crate::map_func::{TileTypeAccess, World};
+use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType, RoadTypes};
+use crate::tile_type::{TileIndex, TileType};
+use crate::track_func::{axis_to_track, axis_to_track_bits};
+use crate::track_type::{Track, TrackBits};
 
-/// `RoadTileType::Normal`.
-pub const ROAD_TILE_NORMAL: u8 = RoadTileType::Normal.0;
-/// `RoadTileType::Crossing`.
-pub const ROAD_TILE_CROSSING: u8 = RoadTileType::Crossing.0;
-/// `RoadTileType::Depot`.
-pub const ROAD_TILE_DEPOT: u8 = RoadTileType::Depot.0;
-
-/// `SetRoadTypeRoad` delegates to the canonical typed map setter.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub fn set_road_type_road(
-    s: &crate::services::Services,
-    tile: TileIndex,
-    rt: crate::road_type::RoadType,
-) {
-    (s.set_road_type)(
-        tile.0,
-        u8::from(crate::road_type::RoadTramType::RTT_ROAD.0),
-        rt.0,
-    );
-}
-/// `SetRoadTypeTram` delegates to the canonical typed map setter.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub fn set_road_type_tram(
-    s: &crate::services::Services,
-    tile: TileIndex,
-    rt: crate::road_type::RoadType,
-) {
-    (s.set_road_type)(
-        tile.0,
-        u8::from(crate::road_type::RoadTramType::RTT_TRAM.0),
-        rt.0,
-    );
-}
-
-/// `Roadside::GrassRoadWorks`.
-pub const ROADSIDE_GRASS_ROAD_WORKS: Roadside = Roadside(6);
-
-/// `GetRoadTileType`, retaining its `IsTileType` assertion.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn get_road_tile_type(
-    m: &crate::map_func::TileTypeAccess,
-    tile: u32,
-) -> Option<crate::services::RoadTileKind> {
-    let fields = m.require_type(TileIndex(tile), TileType::MP_ROAD)?;
-    Some(crate::services::RoadTileKind(fields.m5() >> 6))
-}
-/// `IsNormalRoad`.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn is_normal_road(m: &crate::map_func::TileTypeAccess, tile: u32) -> Option<bool> {
-    Some(get_road_tile_type(m, tile)?.0 == ROAD_TILE_NORMAL)
-}
-#[allow(clippy::inline_always)]
-#[inline(always)]
-fn require_normal_road(m: &crate::map_func::TileTypeAccess, tile: u32) -> Option<()> {
-    m.available(TileIndex(tile))?;
-    if m.assertions() {
-        m.check(is_normal_road(m, tile)?)?;
-    }
-    Some(())
-}
-/// `GetRoadBits`.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn get_road_bits(
-    m: &crate::map_func::TileTypeAccess,
-    tile: u32,
-    kind: crate::services::RoadTramType,
-) -> Option<crate::services::RoadBits> {
-    require_normal_road(m, tile)?;
-    Some(crate::services::RoadBits(
-        if kind.0 == crate::road_type::RTT_TRAM.0 {
-            m.m3(TileIndex(tile))?
-        } else {
-            m.m5(TileIndex(tile))?
-        } & 15,
-    ))
-}
-/// `GetDisallowedRoadDirections`.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn get_disallowed_road_directions(
-    m: &crate::map_func::TileTypeAccess,
-    tile: u32,
-) -> Option<u8> {
-    require_normal_road(m, tile)?;
-    Some((m.m5(TileIndex(tile))? >> 4) & 3)
-}
-/// `GetRoadside`.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn get_roadside(m: &crate::map_func::TileTypeAccess, tile: u32) -> Option<Roadside> {
-    Some(Roadside((m.m6(TileIndex(tile))? >> 3) & 7))
-}
-/// `HasRoadWorks`.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn has_road_works(m: &crate::map_func::TileTypeAccess, tile: u32) -> Option<bool> {
-    Some(get_roadside(m, tile)?.0 >= ROADSIDE_GRASS_ROAD_WORKS.0)
-}
-/// `MayHaveRoad`, retaining the source tile dispatch and named predicates.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn may_have_road(m: &crate::map_func::TileTypeAccess, tile: TileIndex) -> Option<bool> {
-    Some(match crate::tile_map::get_tile_type(m, tile)? {
-        TileType::MP_ROAD => true,
-        TileType::MP_STATION => crate::station_map::is_any_road_stop(m, tile)?,
-        TileType::MP_TUNNELBRIDGE => {
-            crate::tunnelbridge_map::get_tunnel_bridge_transport_type(m, tile)?.0
-                == crate::transport_type::TRANSPORT_ROAD
-        }
-        _ => false,
-    })
-}
-#[allow(clippy::inline_always)]
-#[inline(always)]
-fn require_may_have_road(m: &crate::map_func::TileTypeAccess, tile: u32) -> Option<()> {
-    m.available(TileIndex(tile))?;
-    if m.assertions() {
-        m.check(may_have_road(m, TileIndex(tile))?)?;
-    }
-    Some(())
-}
-/// `GetRoadTypeRoad`, with the canonical `MayHaveRoad` precondition.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn get_road_type_road(
-    m: &crate::map_func::TileTypeAccess,
-    tile: u32,
-) -> Option<crate::services::RoadType> {
-    require_may_have_road(m, tile)?;
-    Some(crate::services::RoadType(m.m4(TileIndex(tile))? & 63))
-}
-/// `GetRoadTypeTram`, with the canonical `MayHaveRoad` precondition.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn get_road_type_tram(
-    m: &crate::map_func::TileTypeAccess,
-    tile: u32,
-) -> Option<crate::services::RoadType> {
-    require_may_have_road(m, tile)?;
-    Some(crate::services::RoadType(
-        u8::try_from((m.m8(TileIndex(tile))? >> 6) & 63).expect("six-bit road type"),
-    ))
-}
-/// `GetRoadType`.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn get_road_type(
-    m: &crate::map_func::TileTypeAccess,
-    tile: u32,
-    kind: crate::services::RoadTramType,
-) -> Option<crate::services::RoadType> {
-    if kind.0 == crate::road_type::RTT_TRAM.0 {
-        get_road_type_tram(m, tile)
-    } else {
-        get_road_type_road(m, tile)
-    }
-}
-/// `HasTileRoadType`.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn has_tile_road_type(
-    m: &crate::map_func::TileTypeAccess,
-    tile: u32,
-    kind: crate::services::RoadTramType,
-) -> Option<bool> {
-    Some(get_road_type(m, tile, kind)?.0 != crate::road_type::INVALID_ROADTYPE)
-}
-
-/// `Roadside::Barren`.
-pub const ROADSIDE_BARREN: Roadside = Roadside(0);
-/// `Roadside::Grass`.
-pub const ROADSIDE_GRASS: Roadside = Roadside(1);
-
-#[allow(clippy::cast_possible_truncation)] // GB returns the original field width.
-impl crate::map_func::World<'_> {
-    /// `GetRoadTileType`.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    pub(crate) fn road_tile_type(&self, t: u32) -> crate::services::RoadTileKind {
-        self.asserted(|m| get_road_tile_type(m, t))
-    }
-    /// `IsLevelCrossingTile`.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    pub(crate) fn level_crossing_tile(&self, t: u32) -> bool {
-        self.kind(TileIndex(t)) == TileType::MP_ROAD
-            && self.road_tile_type(t).0 == ROAD_TILE_CROSSING
-    }
-    /// `IsLevelCrossing`, with `GetRoadTileType`'s tile-type assertion.
-    pub(crate) fn level_crossing(&self, t: u32) -> bool {
-        self.road_tile_type(t).0 == ROAD_TILE_CROSSING
-    }
-    /// `IsCrossingBarred`.
-    pub(crate) fn crossing_barred(&self, t: u32) -> bool {
-        self.check(self.level_crossing(t));
-        crate::bitmath_func::has_bit(Self::byte(self.types.m5(TileIndex(t))), 5)
-    }
-    /// `SetCrossingBarred`: set the bar state of a level crossing.
-    pub(crate) fn set_crossing_barred(&self, t: TileIndex, barred: bool) {
-        self.check(self.level_crossing(t.0));
-        let mut m5 = u32::from(Self::byte(self.types.m5(t)));
-        crate::bitmath_func::assign_bit(&mut m5, 5, barred);
-        let _ = self.types.set_m5(t, m5 as u8);
-    }
-    /// `GetCrossingRailBits`: `AxisToTrackBits(GetCrossingRailAxis(t))`.
-    pub(crate) fn crossing_rail_bits(&self, t: u32) -> u8 {
-        self.check(self.level_crossing(t));
-        let check = |ok| self.check(ok);
-        let axis = crate::direction_func::other_axis_raw(self.crossing_road_axis(t), check);
-        crate::track_func::axis_to_track_bits_raw(axis, check)
-    }
-    /// `GetAllRoadBits`.
-    pub(crate) fn all_road_bits(&self, t: u32) -> u8 {
-        self.road_bits(t, false) | self.road_bits(t, true)
-    }
-    /// `GetCrossingRoadAxis`, with its `IsLevelCrossing` assertion.
-    pub(crate) fn crossing_road_axis(&self, t: u32) -> u8 {
-        self.check(self.road_tile_type(t).0 == ROAD_TILE_CROSSING);
-        Self::byte(self.types.m5(TileIndex(t))) & 1
-    }
-    /// `IsRoadDepot`: return whether a tile is a road depot.
-    #[inline]
-    pub(crate) fn is_road_depot(&self, t: TileIndex) -> bool {
-        self.road_tile_type(t.0).0 == ROAD_TILE_DEPOT
-    }
-    /// `IsNormalRoad`.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    pub(crate) fn is_normal_road(&self, t: u32) -> bool {
-        self.road_tile_type(t).0 == ROAD_TILE_NORMAL
-    }
-    /// `IsNormalRoadTile`.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    pub(crate) fn is_normal_road_tile(&self, t: u32) -> bool {
-        self.asserted(|m| crate::tile_map::get_tile_type(m, TileIndex(t))) == TileType::MP_ROAD
-            && self.is_normal_road(t)
-    }
-    /// `GetDisallowedRoadDirections`.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    pub(crate) fn disallowed_road_directions(&self, t: u32) -> u8 {
-        self.asserted(|m| get_disallowed_road_directions(m, t))
-    }
-    /// `HasRoadWorks`.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    pub(crate) fn has_road_works(&self, t: u32) -> bool {
-        self.asserted(|m| has_road_works(m, t))
-    }
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    pub(crate) fn road_bits(&self, t: u32, tram: bool) -> u8 {
-        self.asserted(|m| get_road_bits(m, t, crate::services::RoadTramType(tram)))
-            .0
-    }
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    /// `IsRoadDepotTile`: return whether a tile is a road depot tile.
-    pub(crate) fn road_depot(&self, t: TileIndex) -> bool {
-        self.kind(t) == TileType::MP_ROAD && self.is_road_depot(t)
-    }
-    /// `GetRoadDepotDirection`: get the direction of the exit of a road depot. `IsRoadDepot`
-    /// and its nested `GetRoadTileType` assertion are evaluated only where the native build
-    /// asserts.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    pub(crate) fn road_depot_dir(&self, t: u32) -> u8 {
-        self.assert_with(|| self.is_road_depot(TileIndex(t)));
-        crate::bitmath_func::gb(u32::from(self.asserted(|m| m.m5(TileIndex(t)))), 0, 2) as u8
-    }
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    pub(crate) fn road_type(&self, t: u32, tram: bool) -> u8 {
-        self.asserted(|m| get_road_type(m, t, crate::services::RoadTramType(tram)))
-            .0
-    }
-    /// `GetRoadOwner`, with its `MayHaveRoad` assertion.
-    pub(crate) fn road_owner(&self, t: u32, tram: bool) -> u8 {
-        self.asserted(|m| require_may_have_road(m, t));
-        if !tram {
-            let field = if self.is_normal_road_tile(t) {
-                Self::byte(self.types.m1(TileIndex(t)))
-            } else {
-                Self::byte(self.types.m7(TileIndex(t)))
-            };
-            return field & 0x1F;
-        }
-        /* Trams don't need OWNER_TOWN, and remapping OWNER_NONE
-         * to OWNER_TOWN makes it use one bit less */
-        let o = (Self::byte(self.types.m3(TileIndex(t))) >> 4) & 0xF;
-        if o == crate::company_type::OWNER_TOWN {
-            crate::company_type::OWNER_NONE
-        } else {
-            o
-        }
-    }
-}
-
-/// `HasTownOwnedRoad`, preserving the short circuit before `GetRoadOwner`.
-pub(crate) fn has_town_owned_road(world: &crate::map_func::World<'_>, tile: u32) -> bool {
-    world.road_type(tile, false) != crate::road_type::INVALID_ROADTYPE
-        && world.road_owner(tile, false) == crate::company_type::OWNER_TOWN
-}
-
-/// `GetPresentRoadTypes` over the canonical map fields.
-pub(crate) fn get_present_road_types(world: &crate::map_func::World<'_>, tile: u32) -> u64 {
-    let mut types = 0;
-    if may_have_road(&world.types, TileIndex(tile)).expect("map tile") {
-        for tram in [false, true] {
-            if world.road_type(tile, tram) != crate::road_type::INVALID_ROADTYPE {
-                types |= 1_u64 << world.road_type(tile, tram);
-            }
-        }
-    }
-    types
-}
-/// `HasTileAnyRoadType`, including the `MayHaveRoad` short circuit.
-pub(crate) fn has_tile_any_road_type(
-    world: &crate::map_func::World<'_>,
-    tile: u32,
-    types: u64,
-) -> bool {
-    may_have_road(&world.types, TileIndex(tile)).expect("map tile")
-        && get_present_road_types(world, tile) & types != 0
-}
-
-/// `GetCrossingRailAxis`: get the rail axis of a level crossing.
-pub(crate) fn get_crossing_rail_axis(
-    world: &crate::map_func::World<'_>,
-    t: TileIndex,
-) -> crate::direction_type::Axis {
-    world.check(world.level_crossing(t.0));
-    crate::direction_func::other_axis(
-        crate::direction_type::Axis(world.crossing_road_axis(t.0)),
-        |ok| world.check(ok),
-    )
-}
-/// `GetCrossingRailTrack`: get the rail track of a level crossing.
-pub(crate) fn get_crossing_rail_track(
-    world: &crate::map_func::World<'_>,
-    tile: TileIndex,
-) -> crate::track_type::Track {
-    crate::track_func::axis_to_track(get_crossing_rail_axis(world, tile), |ok| world.check(ok))
-}
-/// `SetRoadside`: set the decorations of a road.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "SB stores back into the original uint8_t m6"
-)]
-pub(crate) fn set_roadside(
-    m: &crate::map_func::TileTypeAccess,
-    tile: TileIndex,
-    s: Roadside,
-) -> Option<()> {
-    let mut bits = u32::from(m.m6(tile)?);
-    crate::bitmath_func::sb(&mut bits, 3, 3, u32::from(s.0));
-    m.set_m6(tile, bits as u8)
-}
-/// `IncreaseRoadWorksCounter`: increase the progress counter of road works. Returns true if
-/// the road works are in the last stage.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "AB stores back into the original uint8_t m7"
-)]
-pub(crate) fn increase_road_works_counter(
-    m: &crate::map_func::TileTypeAccess,
-    t: TileIndex,
-) -> Option<bool> {
-    let mut bits = u32::from(m.m7(t)?);
-    crate::bitmath_func::ab(&mut bits, 0, 4, 1);
-    m.set_m7(t, bits as u8)?;
-
-    Some(crate::bitmath_func::gb(u32::from(m.m7(t)?), 0, 4) == 15)
-}
-/// `StartRoadWorks`: start road works on a tile. Requires `!HasRoadWorks(t)`.
-pub(crate) fn start_road_works(m: &crate::map_func::TileTypeAccess, t: TileIndex) -> Option<()> {
-    m.check(!has_road_works(m, t.0)?)?;
-    /* Remove any trees or lamps in case or roadwork */
-    match get_roadside(m, t.0)? {
-        Roadside::Barren | Roadside::Grass => set_roadside(m, t, Roadside::GrassRoadWorks),
-        _ => set_roadside(m, t, Roadside::PavedRoadWorks),
-    }
-}
-/// `TerminateRoadWorks`: terminate road works on a tile. Requires `HasRoadWorks(t)`.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "SB stores back into the original uint8_t m7"
-)]
-pub(crate) fn terminate_road_works(
-    m: &crate::map_func::TileTypeAccess,
-    t: TileIndex,
-) -> Option<()> {
-    m.check(has_road_works(m, t.0)?)?;
-    set_roadside(
-        m,
-        t,
-        if get_roadside(m, t.0)? == Roadside::GrassRoadWorks {
-            Roadside::Grass
-        } else {
-            Roadside::Paved
-        },
-    )?;
-    /* Stop the counter */
-    let mut bits = u32::from(m.m7(t)?);
-    crate::bitmath_func::sb(&mut bits, 0, 4, 0);
-    m.set_m7(t, bits as u8)
-}
-
-/// Native `Roadside` representation; every byte pattern is retained.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Roadside(pub u8);
-
-/// Native road tile kind.
+/// The different types of road tiles.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadTileType(pub u8);
@@ -447,6 +40,11 @@ impl RoadTileType {
     pub const Depot: Self = Self(2);
 }
 
+/// The possible road side decorations.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Roadside(pub u8);
+
 #[allow(non_upper_case_globals)]
 impl Roadside {
     /// Road on barren land
@@ -457,12 +55,556 @@ impl Roadside {
     pub const Paved: Self = Self(2);
     /// Road with street lights on paved sidewalks
     pub const StreetLights: Self = Self(3);
+    /* 4 is unused for historical reasons */
     /// Road with trees on paved sidewalks
     pub const Trees: Self = Self(5);
     /// Road on grass with road works
     pub const GrassRoadWorks: Self = Self(6);
     /// Road with sidewalks and road works
     pub const PavedRoadWorks: Self = Self(7);
+}
+
+/// `GetRoadTileType`: get the type of the road tile. Requires `IsTileType(t, MP_ROAD)`.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn get_road_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<RoadTileType> {
+    let fields = m.require_type(t, TileType::MP_ROAD)?;
+    Some(RoadTileType(gb_u8(fields.m5(), 6, 2)))
+}
+
+/// `IsNormalRoad`: return whether a tile is a normal road. Requires
+/// `IsTileType(t, MP_ROAD)`.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn is_normal_road(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    Some(get_road_tile_type(m, t)? == RoadTileType::Normal)
+}
+
+/// `assert(IsNormalRoad(t))`, the precondition of `GetRoadBits` and
+/// `GetDisallowedRoadDirections`, evaluated only where the native build asserts.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn require_normal_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
+    m.available(t)?;
+    if m.assertions() {
+        m.check(is_normal_road(m, t)?)?;
+    }
+    Some(())
+}
+
+/// `GetRoadBits`: get the present road bits for a specific road type. Requires
+/// `IsNormalRoad(t)`.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+pub(crate) fn get_road_bits(
+    m: &TileTypeAccess,
+    t: TileIndex,
+    rtt: RoadTramType,
+) -> Option<RoadBits> {
+    require_normal_road(m, t)?;
+    if rtt == RoadTramType::RTT_TRAM {
+        return Some(RoadBits(gb_u8(m.m3(t)?, 0, 4)));
+    }
+    Some(RoadBits(gb_u8(m.m5(t)?, 0, 4)))
+}
+
+/// `GetDisallowedRoadDirections`: gets the disallowed directions. Requires `IsNormalRoad(t)`.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+pub(crate) fn get_disallowed_road_directions(
+    m: &TileTypeAccess,
+    t: TileIndex,
+) -> Option<DisallowedRoadDirections> {
+    require_normal_road(m, t)?;
+    Some(DisallowedRoadDirections(gb_u8(m.m5(t)?, 4, 2)))
+}
+
+/// `MayHaveRoad` (`road.cpp`): return whether a tile type may have road on it, by its tile
+/// type and, for stations and tunnels or bridges, its kind.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+pub(crate) fn may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    Some(match crate::tile_map::get_tile_type(m, t)? {
+        TileType::MP_ROAD => true,
+        TileType::MP_STATION => crate::station_map::is_any_road_stop(m, t)?,
+        TileType::MP_TUNNELBRIDGE => {
+            crate::tunnelbridge_map::get_tunnel_bridge_transport_type(m, t)?
+                == crate::transport_type::TransportType::TRANSPORT_ROAD
+        }
+        _ => false,
+    })
+}
+
+/// `MayHaveRoad`, as the precondition of the road type and owner readers.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn require_may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
+    m.available(t)?;
+    if m.assertions() {
+        m.check(may_have_road(m, t)?)?;
+    }
+    Some(())
+}
+
+/// `GetRoadTypeRoad`. Requires `MayHaveRoad(t)`.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn get_road_type_road(m: &TileTypeAccess, t: TileIndex) -> Option<RoadType> {
+    require_may_have_road(m, t)?;
+    Some(RoadType(gb_u8(m.m4(t)?, 0, 6)))
+}
+
+/// `GetRoadTypeTram`. Requires `MayHaveRoad(t)`.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "GetRoadTypeTram's (RoadType) cast of the six-bit field of m8"
+)]
+fn get_road_type_tram(m: &TileTypeAccess, t: TileIndex) -> Option<RoadType> {
+    require_may_have_road(m, t)?;
+    Some(RoadType(
+        crate::bitmath_func::gb(u32::from(m.m8(t)?), 6, 6) as u8
+    ))
+}
+
+/// `GetRoadType`.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn get_road_type(m: &TileTypeAccess, t: TileIndex, rtt: RoadTramType) -> Option<RoadType> {
+    if rtt == RoadTramType::RTT_TRAM {
+        get_road_type_tram(m, t)
+    } else {
+        get_road_type_road(m, t)
+    }
+}
+
+/// `HasTileRoadType`: check if a tile has a road or a tram road type.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+pub(crate) fn has_tile_road_type(
+    m: &TileTypeAccess,
+    t: TileIndex,
+    rtt: RoadTramType,
+) -> Option<bool> {
+    Some(get_road_type(m, t, rtt)? != RoadType::INVALID_ROADTYPE)
+}
+
+impl World<'_> {
+    /// `GetRoadTileType`: get the type of the road tile. Requires `IsTileType(t, MP_ROAD)`.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn get_road_tile_type(&self, t: TileIndex) -> RoadTileType {
+        self.asserted(|m| get_road_tile_type(m, t))
+    }
+
+    /// `IsNormalRoad`: return whether a tile is a normal road. Requires
+    /// `IsTileType(t, MP_ROAD)`.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn is_normal_road(&self, t: TileIndex) -> bool {
+        self.asserted(|m| is_normal_road(m, t))
+    }
+
+    /// `IsNormalRoadTile`: return whether a tile is a normal road tile.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn is_normal_road_tile(&self, t: TileIndex) -> bool {
+        self.asserted(|m| crate::tile_map::get_tile_type(m, t)) == TileType::MP_ROAD
+            && self.is_normal_road(t)
+    }
+
+    /// `IsLevelCrossing`: return whether a tile is a level crossing. Requires
+    /// `IsTileType(t, MP_ROAD)`.
+    #[inline]
+    pub(crate) fn is_level_crossing(&self, t: TileIndex) -> bool {
+        self.get_road_tile_type(t) == RoadTileType::Crossing
+    }
+
+    /// `IsLevelCrossingTile`: return whether a tile is a level crossing tile.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn is_level_crossing_tile(&self, t: TileIndex) -> bool {
+        self.is_tile_type(t, TileType::MP_ROAD) && self.is_level_crossing(t)
+    }
+
+    /// `IsRoadDepot`: return whether a tile is a road depot. Requires
+    /// `IsTileType(t, MP_ROAD)`.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn is_road_depot(&self, t: TileIndex) -> bool {
+        self.get_road_tile_type(t) == RoadTileType::Depot
+    }
+
+    /// `IsRoadDepotTile`: return whether a tile is a road depot tile.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn is_road_depot_tile(&self, t: TileIndex) -> bool {
+        self.is_tile_type(t, TileType::MP_ROAD) && self.is_road_depot(t)
+    }
+
+    /// `GetRoadBits`: get the present road bits for a specific road type. Requires
+    /// `IsNormalRoad(t)`.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn get_road_bits(&self, t: TileIndex, rtt: RoadTramType) -> RoadBits {
+        self.asserted(|m| get_road_bits(m, t, rtt))
+    }
+
+    /// `GetAllRoadBits`: get all set `RoadBits` on the given tile.
+    #[inline]
+    pub(crate) fn get_all_road_bits(&self, tile: TileIndex) -> RoadBits {
+        self.get_road_bits(tile, RoadTramType::RTT_ROAD)
+            | self.get_road_bits(tile, RoadTramType::RTT_TRAM)
+    }
+
+    /// `GetRoadTypeRoad`. Requires `MayHaveRoad(t)`.
+    #[inline]
+    pub(crate) fn get_road_type_road(&self, t: TileIndex) -> RoadType {
+        self.asserted(|m| get_road_type_road(m, t))
+    }
+
+    /// `GetRoadTypeTram`. Requires `MayHaveRoad(t)`.
+    #[inline]
+    pub(crate) fn get_road_type_tram(&self, t: TileIndex) -> RoadType {
+        self.asserted(|m| get_road_type_tram(m, t))
+    }
+
+    /// `GetRoadType`.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn get_road_type(&self, t: TileIndex, rtt: RoadTramType) -> RoadType {
+        self.asserted(|m| get_road_type(m, t, rtt))
+    }
+
+    /// `MayHaveRoad` (`road.cpp`): return whether a tile type may have road on it.
+    #[inline]
+    pub(crate) fn may_have_road(&self, t: TileIndex) -> bool {
+        self.asserted(|m| may_have_road(m, t))
+    }
+
+    /// `GetPresentRoadTypes`: get the present road types of a tile.
+    #[inline]
+    pub(crate) fn get_present_road_types(&self, t: TileIndex) -> RoadTypes {
+        let mut result = RoadTypes::EMPTY;
+        if self.may_have_road(t) {
+            if self.get_road_type_road(t) != RoadType::INVALID_ROADTYPE {
+                result = result.set(self.get_road_type_road(t), true);
+            }
+            if self.get_road_type_tram(t) != RoadType::INVALID_ROADTYPE {
+                result = result.set(self.get_road_type_tram(t), true);
+            }
+        }
+        result
+    }
+
+    /// `HasTileRoadType`: check if a tile has a road or a tram road type.
+    #[inline]
+    pub(crate) fn has_tile_road_type(&self, t: TileIndex, rtt: RoadTramType) -> bool {
+        self.asserted(|m| has_tile_road_type(m, t, rtt))
+    }
+
+    /// `HasTileAnyRoadType`: check if a tile has one of the specified road types.
+    #[inline]
+    pub(crate) fn has_tile_any_road_type(&self, t: TileIndex, rts: RoadTypes) -> bool {
+        if !self.may_have_road(t) {
+            return false;
+        }
+        self.get_present_road_types(t).any(rts)
+    }
+
+    /// `GetRoadOwner`: get the owner of a specific road type.
+    #[inline]
+    pub(crate) fn get_road_owner(&self, t: TileIndex, rtt: RoadTramType) -> Owner {
+        self.assert_with(|| self.may_have_road(t));
+        if rtt == RoadTramType::RTT_ROAD {
+            let field = if self.is_normal_road_tile(t) {
+                Self::byte(self.types.m1(t))
+            } else {
+                Self::byte(self.types.m7(t))
+            };
+            return CompanyID(gb_u8(field, 0, 5));
+        }
+
+        /* Trams don't need OWNER_TOWN, and remapping OWNER_NONE
+         * to OWNER_TOWN makes it use one bit less */
+        let o = CompanyID(gb_u8(Self::byte(self.types.m3(t)), 4, 4));
+        if o == Owner::TOWN { Owner::NONE } else { o }
+    }
+
+    /// `IsRoadOwner`: check if a specific road type is owned by an owner. Requires
+    /// `HasTileRoadType(t, rtt)`.
+    #[inline]
+    pub(crate) fn is_road_owner(&self, t: TileIndex, rtt: RoadTramType, o: Owner) -> bool {
+        self.assert_with(|| self.has_tile_road_type(t, rtt));
+        self.get_road_owner(t, rtt) == o
+    }
+
+    /// `HasTownOwnedRoad`: checks if given tile has town owned road. Requires
+    /// `IsTileType(t, MP_ROAD)`.
+    #[inline]
+    pub(crate) fn has_town_owned_road(&self, t: TileIndex) -> bool {
+        self.has_tile_road_type(t, RoadTramType::RTT_ROAD)
+            && self.is_road_owner(t, RoadTramType::RTT_ROAD, Owner::TOWN)
+    }
+
+    /// `GetDisallowedRoadDirections`: gets the disallowed directions.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn get_disallowed_road_directions(&self, t: TileIndex) -> DisallowedRoadDirections {
+        self.asserted(|m| get_disallowed_road_directions(m, t))
+    }
+
+    /// `GetCrossingRoadAxis`: get the road axis of a level crossing. Requires
+    /// `IsLevelCrossing(t)`.
+    #[inline]
+    pub(crate) fn get_crossing_road_axis(&self, t: TileIndex) -> Axis {
+        self.assert_with(|| self.is_level_crossing(t));
+        Axis(gb_u8(Self::byte(self.types.m5(t)), 0, 1))
+    }
+
+    /// `GetCrossingRailAxis`: get the rail axis of a level crossing. Requires
+    /// `IsLevelCrossing(t)`.
+    #[inline]
+    pub(crate) fn get_crossing_rail_axis(&self, t: TileIndex) -> Axis {
+        self.assert_with(|| self.is_level_crossing(t));
+        other_axis(self.get_crossing_road_axis(t), |ok| self.check(ok))
+    }
+
+    /// `GetCrossingRoadBits`: get the road bits of a level crossing.
+    #[inline]
+    pub(crate) fn get_crossing_road_bits(&self, tile: TileIndex) -> RoadBits {
+        if self.get_crossing_road_axis(tile) == Axis::AXIS_X {
+            RoadBits::ROAD_X
+        } else {
+            RoadBits::ROAD_Y
+        }
+    }
+
+    /// `GetCrossingRailTrack`: get the rail track of a level crossing.
+    #[inline]
+    pub(crate) fn get_crossing_rail_track(&self, tile: TileIndex) -> Track {
+        axis_to_track(self.get_crossing_rail_axis(tile), |ok| self.check(ok))
+    }
+
+    /// `GetCrossingRailBits`: get the rail track bits of a level crossing.
+    #[inline]
+    pub(crate) fn get_crossing_rail_bits(&self, tile: TileIndex) -> TrackBits {
+        axis_to_track_bits(self.get_crossing_rail_axis(tile), |ok| self.check(ok))
+    }
+
+    /// `IsCrossingBarred`: check if the level crossing is barred. Requires
+    /// `IsLevelCrossing(t)`.
+    #[inline]
+    pub(crate) fn is_crossing_barred(&self, t: TileIndex) -> bool {
+        self.assert_with(|| self.is_level_crossing(t));
+        has_bit(Self::byte(self.types.m5(t)), 5)
+    }
+
+    /// `SetCrossingBarred`: set the bar state of a level crossing. Requires
+    /// `IsLevelCrossing(t)`.
+    #[inline]
+    pub(crate) fn set_crossing_barred(&self, t: TileIndex, barred: bool) {
+        self.assert_with(|| self.is_level_crossing(t));
+        let mut m5 = Self::byte(self.types.m5(t));
+        crate::bitmath_func::assign_bit8(&mut m5, 5, barred);
+        let _ = self.types.set_m5(t, m5);
+    }
+
+    /// `GetRoadside`: get the decorations of a road.
+    #[inline]
+    pub(crate) fn get_roadside(&self, tile: TileIndex) -> Roadside {
+        self.asserted(|m| get_roadside(m, tile))
+    }
+
+    /// `HasRoadWorks`: check if a tile has road works.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn has_road_works(&self, t: TileIndex) -> bool {
+        self.asserted(|m| has_road_works(m, t))
+    }
+
+    /// `GetRoadDepotDirection`: get the direction of the exit of a road depot. Requires
+    /// `IsRoadDepot(t)`.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn get_road_depot_direction(&self, t: TileIndex) -> DiagDirection {
+        self.assert_with(|| self.is_road_depot(t));
+        DiagDirection(gb_u8(self.asserted(|m| m.m5(t)), 0, 2))
+    }
+}
+
+/// `GetAnyRoadBits` (`road_map.cpp`): returns the `RoadBits` on an arbitrary tile, through
+/// the native body. The road vehicle controller, the station and tunnel-bridge headers it
+/// reads stay with that body until its port (#565).
+#[inline]
+pub(crate) fn get_any_road_bits(
+    shared: &crate::services::Services,
+    tile: TileIndex,
+    rtt: RoadTramType,
+    straight_tunnel_bridge_entrance: bool,
+) -> RoadBits {
+    // The native body's road stop and road transport assertions hold by `MayHaveRoad`, which
+    // it checks first.
+    RoadBits((shared.road_bits)(
+        tile.0,
+        u8::from(rtt.0),
+        straight_tunnel_bridge_entrance,
+    ))
+}
+
+/// `SetRoadTypeRoad`: set the road road type of a tile, through the typed map service.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+pub fn set_road_type_road(s: &crate::services::Services, t: TileIndex, rt: RoadType) {
+    (s.set_road_type)(t.0, u8::from(RoadTramType::RTT_ROAD.0), rt.0);
+}
+
+/// `SetRoadTypeTram`: set the tram road type of a tile, through the typed map service.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+pub fn set_road_type_tram(s: &crate::services::Services, t: TileIndex, rt: RoadType) {
+    (s.set_road_type)(t.0, u8::from(RoadTramType::RTT_TRAM.0), rt.0);
+}
+
+/// `SetRoadside`: set the decorations of a road.
+pub(crate) fn set_roadside(m: &TileTypeAccess, tile: TileIndex, s: Roadside) -> Option<()> {
+    let mut m6 = m.m6(tile)?;
+    crate::bitmath_func::sb_u8(&mut m6, 3, 3, s.0);
+    m.set_m6(tile, m6)
+}
+
+/// `IncreaseRoadWorksCounter`: increase the progress counter of road works. Returns true if
+/// the road works are in the last stage.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "AB stores back into the original uint8_t m7"
+)]
+pub(crate) fn increase_road_works_counter(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    let mut bits = u32::from(m.m7(t)?);
+    crate::bitmath_func::ab(&mut bits, 0, 4, 1);
+    m.set_m7(t, bits as u8)?;
+
+    Some(gb_u8(m.m7(t)?, 0, 4) == 15)
+}
+
+/// `GetRoadside` over `TileTypeAccess`, for the setters' reads.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn get_roadside(m: &TileTypeAccess, tile: TileIndex) -> Option<Roadside> {
+    Some(Roadside(gb_u8(m.m6(tile)?, 3, 3)))
+}
+
+/// `HasRoadWorks`: check if a tile has road works.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+fn has_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    Some(get_roadside(m, t)? >= Roadside::GrassRoadWorks)
+}
+
+/// `StartRoadWorks`: start road works on a tile. Requires `!HasRoadWorks(t)`.
+pub(crate) fn start_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
+    if m.assertions() {
+        m.check(!has_road_works(m, t)?)?;
+    }
+    /* Remove any trees or lamps in case or roadwork */
+    match get_roadside(m, t)? {
+        Roadside::Barren | Roadside::Grass => set_roadside(m, t, Roadside::GrassRoadWorks),
+        _ => set_roadside(m, t, Roadside::PavedRoadWorks),
+    }
+}
+
+/// `TerminateRoadWorks`: terminate road works on a tile. Requires `HasRoadWorks(t)`.
+pub(crate) fn terminate_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
+    if m.assertions() {
+        m.check(has_road_works(m, t)?)?;
+    }
+    set_roadside(
+        m,
+        t,
+        if get_roadside(m, t)? == Roadside::GrassRoadWorks {
+            Roadside::Grass
+        } else {
+            Roadside::Paved
+        },
+    )?;
+    /* Stop the counter */
+    let mut m7 = m.m7(t)?;
+    crate::bitmath_func::sb_u8(&mut m7, 0, 4, 0);
+    m.set_m7(t, m7)
+}
+
+/// `Roadside::Trees`, for `tunnelbridge_cmd.rs` until its pass.
+pub const ROADSIDE_TREES: Roadside = Roadside::Trees;
+/// `Roadside::Paved`, for `tunnelbridge_cmd.rs` until its pass.
+pub const ROADSIDE_PAVED: Roadside = Roadside::Paved;
+/// `RoadTileType::Normal`, for `script_tile.rs` until its pass.
+pub const ROAD_TILE_NORMAL: u8 = RoadTileType::Normal.0;
+/// `RoadTileType::Depot`, for `script_road.rs` and `road/tests.rs` until their passes.
+pub const ROAD_TILE_DEPOT: u8 = RoadTileType::Depot.0;
+
+/// Raw adapters over base values, for the files no pass has finished.
+impl World<'_> {
+    /// Raw adapter: `GetRoadTileType`.
+    #[inline]
+    pub(crate) fn get_road_tile_type_raw(&self, t: u32) -> u8 {
+        self.get_road_tile_type(TileIndex(t)).0
+    }
+    /// Raw adapter: `IsNormalRoadTile`.
+    #[inline]
+    pub(crate) fn is_normal_road_tile_raw(&self, t: u32) -> bool {
+        self.is_normal_road_tile(TileIndex(t))
+    }
+    /// Raw adapter: `IsLevelCrossingTile`.
+    #[inline]
+    pub(crate) fn is_level_crossing_tile_raw(&self, t: u32) -> bool {
+        self.is_level_crossing_tile(TileIndex(t))
+    }
+    /// Raw adapter: `GetRoadBits`.
+    #[inline]
+    pub(crate) fn get_road_bits_raw(&self, t: u32, tram: bool) -> u8 {
+        self.get_road_bits(TileIndex(t), RoadTramType(tram)).0
+    }
+    /// Raw adapter: `GetRoadType`.
+    #[inline]
+    pub(crate) fn get_road_type_raw(&self, t: u32, tram: bool) -> u8 {
+        self.get_road_type(TileIndex(t), RoadTramType(tram)).0
+    }
+    /// Raw adapter: `GetPresentRoadTypes`.
+    #[inline]
+    pub(crate) fn get_present_road_types_raw(&self, t: u32) -> u64 {
+        self.get_present_road_types(TileIndex(t)).0
+    }
+    /// Raw adapter: `GetRoadOwner`.
+    #[inline]
+    pub(crate) fn get_road_owner_raw(&self, t: u32, tram: bool) -> u8 {
+        self.get_road_owner(TileIndex(t), RoadTramType(tram)).0
+    }
+    /// Raw adapter: `GetDisallowedRoadDirections`.
+    #[inline]
+    pub(crate) fn get_disallowed_road_directions_raw(&self, t: u32) -> u8 {
+        self.get_disallowed_road_directions(TileIndex(t)).0
+    }
+    /// Raw adapter: `GetCrossingRoadAxis`.
+    #[inline]
+    pub(crate) fn get_crossing_road_axis_raw(&self, t: u32) -> u8 {
+        self.get_crossing_road_axis(TileIndex(t)).0
+    }
+    /// Raw adapter: `GetCrossingRailBits`.
+    #[inline]
+    pub(crate) fn get_crossing_rail_bits_raw(&self, t: u32) -> u8 {
+        self.get_crossing_rail_bits(TileIndex(t)).0
+    }
+    /// Raw adapter: `HasRoadWorks`.
+    #[inline]
+    pub(crate) fn has_road_works_raw(&self, t: u32) -> bool {
+        self.has_road_works(TileIndex(t))
+    }
+    /// Raw adapter: `GetRoadDepotDirection`.
+    #[inline]
+    pub(crate) fn get_road_depot_direction_raw(&self, t: u32) -> u8 {
+        self.get_road_depot_direction(TileIndex(t)).0
+    }
 }
 
 #[cfg(test)]
@@ -481,10 +623,9 @@ mod crossing_tests {
         CHECKS.with(|c| std::mem::take(&mut *c.borrow_mut()))
     }
 
-    /// A shared table over a four-tile map whose native assertion records: tile 0 a level
-    /// crossing (`MP_ROAD`, `ROAD_TILE_CROSSING` in m5 bits 6..7) with every other m5 bit
-    /// set, tile 1 a rail depot facing each direction in turn, the rest clear.
-    fn map(m5: [u8; 4], kinds: [u8; 4]) -> &'static crate::services::Services {
+    /// A shared table over a four-tile map whose native assertion records, with the given
+    /// m5 bytes and tile types, and native assertions on or off.
+    fn map(m5: [u8; 4], kinds: [u8; 4], assertions: bool) -> &'static crate::services::Services {
         let base: Box<[BaseTileLayout]> = (0..4)
             .map(|i| BaseTileLayout {
                 kind: kinds[i] << 4,
@@ -508,7 +649,7 @@ mod crossing_tests {
                 base: Box::into_raw(base).cast::<BaseTileLayout>(),
                 extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
                 count: 4,
-                assertions: true,
+                assertions,
             },
             1,
         );
@@ -523,22 +664,38 @@ mod crossing_tests {
     }
 
     /// `SetCrossingBarred` stores the bar bit (m5 bit 5) in place, leaves the tile's other
-    /// bits, agrees with `IsCrossingBarred`, and asserts `IsLevelCrossing(t)`.
+    /// bits, agrees with `IsCrossingBarred`, and asserts `IsLevelCrossing(t)`. Tile 0 is a
+    /// level crossing (`MP_ROAD`, `RoadTileType::Crossing` in m5 bits 6..7) with every other
+    /// m5 bit set; tile 1 is a normal road.
     #[test]
     fn set_crossing_barred_stores_bit_5_and_asserts_a_level_crossing() {
         let road = crate::tile_type::TileType::MP_ROAD.0;
-        let shared = map([0x40 | 0x1F, 0, 0, 0], [road, road, 0, 0]);
+        let shared = map([0x40 | 0x1F, 0, 0, 0], [road, road, 0, 0], true);
         let world = World::new(shared);
         world.set_crossing_barred(TileIndex(0), true);
-        assert!(world.crossing_barred(0));
+        assert!(world.is_crossing_barred(TileIndex(0)));
         assert_eq!(world.types.m5(TileIndex(0)), Some(0x40 | 0x20 | 0x1F));
         world.set_crossing_barred(TileIndex(0), false);
-        assert!(!world.crossing_barred(0));
+        assert!(!world.is_crossing_barred(TileIndex(0)));
         assert_eq!(world.types.m5(TileIndex(0)), Some(0x40 | 0x1F));
         assert!(take_checks().iter().all(|&ok| ok));
         // Tile 1 is a normal road: the precondition fails once.
         world.set_crossing_barred(TileIndex(1), true);
         assert_eq!(take_checks().iter().filter(|&&ok| !ok).count(), 1);
+    }
+
+    /// `SetCrossingBarred`'s `assert(IsLevelCrossing(t))` reads the map only where the native
+    /// build asserts: with assertions off it records no check on a normal road tile and
+    /// still stores the bar bit, as the release build's `AssignBit` does.
+    #[test]
+    fn set_crossing_barred_reads_its_precondition_only_where_the_build_asserts() {
+        let road = crate::tile_type::TileType::MP_ROAD.0;
+        let shared = map([0, 0, 0, 0], [road, road, 0, 0], false);
+        let world = World::new(shared);
+        take_checks();
+        world.set_crossing_barred(TileIndex(1), true);
+        assert_eq!(take_checks(), Vec::<bool>::new());
+        assert_eq!(world.types.m5(TileIndex(1)), Some(0x20));
     }
 
     /// `GetRailDepotTrack` is `DiagDirToDiagTrack(GetRailDepotDirection(t))`: `TRACK_X` for
@@ -547,7 +704,7 @@ mod crossing_tests {
     fn get_rail_depot_track_follows_the_depot_direction() {
         let rail = crate::tile_type::TileType::MP_RAILWAY.0;
         for (dir, track) in [(0, 0), (1, 1), (2, 0), (3, 1)] {
-            let shared = map([0, 0xC0 | dir, 0, 0], [0, rail, 0, 0]);
+            let shared = map([0, 0xC0 | dir, 0, 0], [0, rail, 0, 0], true);
             let world = World::new(shared);
             assert_eq!(
                 world.get_rail_depot_track(TileIndex(1)),

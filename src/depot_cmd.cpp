@@ -23,25 +23,12 @@
 #include "rust/rail_command_ffi.h"
 #include "rust/services_ffi.h"
 #include "rust/shared_services_table.h"
-#include "rust/station_command_ffi.h"
-#include "rust/vehicle_refit_ffi.h"
 
 #include "table/strings.h"
 
 #include "safeguards.h"
 
 static_assert(MAX_LENGTH_DEPOT_NAME_CHARS == 32);
-
-static void RustDepotRenamed(Depot *d) noexcept
-{
-	/* Update the orders and depot */
-	GetRustStationCommandServices().orders_dirty();
-	SetWindowDirty(WC_VEHICLE_DEPOT, d->xy);
-
-	/* Update the depot list */
-	VehicleType vt = GetRustVehicleBuildServices().depot_kind(d->xy.base());
-	SetWindowDirty(GetWindowClassForVehicleType(vt), VehicleListIdentifier(VL_DEPOT_LIST, vt, CompanyID(GetRustSharedServices().tile_owner(d->xy.base())), d->index).ToWindowNumber());
-}
 
 const OpenTTDDepotServices &GetRustDepotServices() noexcept
 {
@@ -56,7 +43,6 @@ const OpenTTDDepotServices &GetRustDepotServices() noexcept
 		.xy = [](const Depot *d) noexcept { return d->xy.base(); },
 		.name = [](const Depot *d) noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(d->name.data()), d->name.size()}; },
 		.set_name = [](Depot *d, OpenTTDByteSpan text) noexcept { d->name.assign(reinterpret_cast<const char *>(text.data), text.size); },
-		.renamed = RustDepotRenamed,
 	};
 	return services;
 }

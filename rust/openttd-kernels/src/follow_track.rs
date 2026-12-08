@@ -14,7 +14,7 @@ use crate::direction_type::DiagDirection;
 use crate::map_func::World;
 use crate::pbs::Pbs;
 use crate::rail_type::RailTypes;
-use crate::road_type::{RoadBits, RoadTramType, RoadType, RoadTypes};
+use crate::road_type::{RoadBits, RoadTramType, RoadTypes};
 use crate::services::Services;
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{
@@ -188,8 +188,8 @@ impl CFollowTrackT {
     ) -> DiagDirection {
         w.check(self.is_tram(w, road)); // this function shouldn't be called in other cases
 
-        if w.is_normal_road_tile(tile.0) {
-            let rb = RoadBits(w.road_bits(tile.0, RoadTramType::RTT_TRAM.0));
+        if w.is_normal_road_tile(tile) {
+            let rb = w.get_road_bits(tile, RoadTramType::RTT_TRAM);
             match rb {
                 RoadBits::ROAD_NW => return DiagDirection::DIAGDIR_NW,
                 RoadBits::ROAD_SW => return DiagDirection::DIAGDIR_SW,
@@ -445,8 +445,8 @@ impl CFollowTrackT {
         }
 
         /* road depots can be also left in one direction only */
-        if self.mode == ROAD && w.depot(self.old_tile.0, self.mode.0) {
-            let exitdir = DiagDirection(w.road_depot_dir(self.old_tile.0));
+        if self.mode == ROAD && w.is_depot_type_tile(self.old_tile, self.mode) {
+            let exitdir = w.get_road_depot_direction(self.old_tile);
             if exitdir != self.exitdir {
                 self.err = ErrorCode::EC_NO_WAY;
                 return false;
@@ -478,8 +478,8 @@ impl CFollowTrackT {
         }
 
         /* road and rail depots can also be entered from one direction only */
-        if self.mode == ROAD && w.depot(self.new_tile.0, self.mode.0) {
-            let exitdir = DiagDirection(w.road_depot_dir(self.new_tile.0));
+        if self.mode == ROAD && w.is_depot_type_tile(self.new_tile, self.mode) {
+            let exitdir = w.get_road_depot_direction(self.new_tile);
             if reverse_diag_dir(exitdir, |ok| w.check(ok)) != self.exitdir {
                 self.err = ErrorCode::EC_NO_WAY;
                 return false;
@@ -490,7 +490,7 @@ impl CFollowTrackT {
                 return false;
             }
         }
-        if self.mode == RAIL && w.depot(self.new_tile.0, self.mode.0) {
+        if self.mode == RAIL && w.is_depot_type_tile(self.new_tile, self.mode) {
             let exitdir = w.get_rail_depot_direction(self.new_tile);
             if reverse_diag_dir(exitdir, |ok| w.check(ok)) != self.exitdir {
                 self.err = ErrorCode::EC_NO_WAY;
@@ -517,7 +517,7 @@ impl CFollowTrackT {
 
         /* road transport is possible only on compatible road types */
         if self.mode == ROAD {
-            let roadtype = RoadType(w.road_type(self.new_tile.0, self.is_tram(w, road)));
+            let roadtype = w.get_road_type(self.new_tile, RoadTramType(self.is_tram(w, road)));
             let compatible_roadtypes = road.map_or_else(
                 || {
                     RoadTypes((crate::movement::table(w.shared).road_compatible)(
@@ -596,11 +596,11 @@ impl CFollowTrackT {
     /// return true if we must reverse (in depots and single tram bits)
     fn forced_reverse(&mut self, w: &World<'_>, road: Option<&RoadContext>) -> bool {
         /* rail and road depots cause reversing */
-        if self.mode != WATER && w.depot(self.old_tile.0, self.mode.0) {
+        if self.mode != WATER && w.is_depot_type_tile(self.old_tile, self.mode) {
             let exitdir = if self.mode == RAIL {
                 w.get_rail_depot_direction(self.old_tile)
             } else {
-                DiagDirection(w.road_depot_dir(self.old_tile.0))
+                w.get_road_depot_direction(self.old_tile)
             };
             if exitdir != self.exitdir {
                 /* reverse */
@@ -696,7 +696,7 @@ pub(crate) fn get_speed_limit_with_road(
     if mode == ROAD {
         /* max_speed is already in roadvehicle units, no need to further modify (divide by 2) */
         let rtt = rtt.unwrap_or_else(|| (m.road_kind)(deref_veh(veh)));
-        let road_speed = (m.road_type_speed)(RoadType(w.road_type(old_tile.0, rtt.0)));
+        let road_speed = (m.road_type_speed)(w.get_road_type(old_tile, rtt));
         if road_speed > 0 {
             max_speed = max_speed.min(i32::from(road_speed));
         }

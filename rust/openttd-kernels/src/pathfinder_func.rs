@@ -97,9 +97,9 @@ pub(crate) fn get_trackdir_bits_for_road_in_world(
 
     if rtt == RoadTramType::RTT_TRAM
         && bits == TrackdirBits::TRACKDIR_BIT_NONE
-        && map.is_normal_road_tile(tile.0)
+        && map.is_normal_road_tile(tile)
     {
-        let rb = RoadBits(map.road_bits(tile.0, RoadTramType::RTT_TRAM.0));
+        let rb = map.get_road_bits(tile, RoadTramType::RTT_TRAM);
         match rb {
             RoadBits::ROAD_NE | RoadBits::ROAD_SW => {
                 bits = TrackdirBits::TRACKDIR_BIT_X_NE | TrackdirBits::TRACKDIR_BIT_X_SW;

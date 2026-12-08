@@ -178,25 +178,21 @@ fn is_buildable(s: &Services, tile: u32) -> bool {
         TileType::MP_WATER => w.asserted(|m| crate::water_map::is_coast(m, tile)),
         TileType::MP_ROAD => {
             /* Tram bits aren't considered buildable */
-            if w.road_type(tile, true) != crate::road_type::INVALID_ROADTYPE {
+            if w.get_road_type_raw(tile, true) != crate::road_type::INVALID_ROADTYPE {
                 return false;
             }
             /* Depots and crossings aren't considered buildable */
-            if w.asserted(|m| crate::road_map::get_road_tile_type(m, tile))
-                .0
-                != crate::road_map::ROAD_TILE_NORMAL
-            {
+            if w.get_road_tile_type_raw(tile) != crate::road_map::ROAD_TILE_NORMAL {
                 return false;
             }
-            let bits =
-                w.asserted(|m| crate::road_map::get_road_bits(m, tile, crate::road_type::RTT_ROAD));
-            if !crate::bitmath_func::has_exactly_one_bit(bits.0) {
+            let bits = w.get_road_bits_raw(tile, false);
+            if !crate::bitmath_func::has_exactly_one_bit(bits) {
                 return false;
             }
-            if w.road_owner(tile, false) == crate::company_type::OWNER_TOWN {
+            if w.get_road_owner_raw(tile, false) == crate::company_type::OWNER_TOWN {
                 return true;
             }
-            w.road_owner(tile, false) == script_host::active_company()
+            w.get_road_owner_raw(tile, false) == script_host::active_company()
         }
         _ => false,
     }

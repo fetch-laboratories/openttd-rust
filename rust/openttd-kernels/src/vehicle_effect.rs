@@ -462,7 +462,7 @@ pub(crate) fn show_visual_effect(
             if effect_model == VisualEffectSpawnModel::VESM_NONE
                 || v.vehstatus().test(VehState::Hidden)
                 || is_bridge_above_vehicle(&world, v)
-                || crate::depot_map::is_depot_tile(&world, v.tile())
+                || world.is_depot_tile(v.tile())
                 || world.tunnel_tile(v.tile())
                 || (v.vehicle_type() == VehicleType::VEH_TRAIN
                     && !crate::rail::has_power_on_rail_types(

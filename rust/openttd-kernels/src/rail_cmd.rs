@@ -41,7 +41,7 @@ use crate::rail::{
 use crate::rail_map::{RailGroundType, RailTileType, is_pbs_signal};
 use crate::rail_type::RailType;
 use crate::rail_yapf::yapf_notify_track_layout_change;
-use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadType};
+use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::services::{
     CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services,
 };
@@ -758,12 +758,12 @@ impl<'a> Ctx<'a> {
                         return cost.take(ret);
                     }
 
-                    if self.world.is_normal_road(tile.0) {
-                        if self.world.has_road_works(tile.0) {
+                    if self.world.is_normal_road(tile) {
+                        if self.world.has_road_works(tile) {
                             return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS.0);
                         }
 
-                        if DisallowedRoadDirections(self.world.disallowed_road_directions(tile.0))
+                        if self.world.get_disallowed_road_directions(tile)
                             != DisallowedRoadDirections::DRD_NONE
                         {
                             return cost.error(STR_ERROR_CROSSING_ON_ONEWAY_ROAD.0);
@@ -773,8 +773,8 @@ impl<'a> Ctx<'a> {
                             return cost.error(STR_ERROR_CROSSING_DISALLOWED_RAIL.0);
                         }
 
-                        let roadtype_road = RoadType(self.world.road_type(tile.0, false));
-                        let roadtype_tram = RoadType(self.world.road_type(tile.0, true));
+                        let roadtype_road = self.world.get_road_type_road(tile);
+                        let roadtype_tram = self.world.get_road_type_tram(tile);
 
                         if roadtype_road != RoadType::INVALID_ROADTYPE
                             && (self.s.road_no_crossing)(roadtype_road.0)
@@ -787,15 +787,17 @@ impl<'a> Ctx<'a> {
                             return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
                         }
 
-                        let road = RoadBits(self.world.road_bits(tile.0, false));
-                        let tram = RoadBits(self.world.road_bits(tile.0, true));
+                        let road = self.world.get_road_bits(tile, RoadTramType::RTT_ROAD);
+                        let tram = self.world.get_road_bits(tile, RoadTramType::RTT_TRAM);
                         if (track == Track::TRACK_X
                             && (road | tram) & RoadBits::ROAD_X == RoadBits::ROAD_NONE)
                             || (track == Track::TRACK_Y
                                 && (road | tram) & RoadBits::ROAD_Y == RoadBits::ROAD_NONE)
                         {
-                            let road_owner = CompanyID(self.world.road_owner(tile.0, false));
-                            let tram_owner = CompanyID(self.world.road_owner(tile.0, true));
+                            let road_owner =
+                                self.world.get_road_owner(tile, RoadTramType::RTT_ROAD);
+                            let tram_owner =
+                                self.world.get_road_owner(tile, RoadTramType::RTT_TRAM);
                             /* Disallow breaking end-of-line of someone else
                              * so trams can still reverse on this tile. */
                             if (self.shared.company_valid)(tram_owner.0)
@@ -814,7 +816,7 @@ impl<'a> Ctx<'a> {
                             };
                             if num_new_road_pieces > 0 {
                                 cost.add_money(
-                                    crate::road_cost::build_cost(self.shared, roadtype_road.0)
+                                    crate::road::road_build_cost(self.shared, roadtype_road)
                                         .saturating_mul(i64::from(num_new_road_pieces)),
                                 );
                             }
@@ -826,7 +828,7 @@ impl<'a> Ctx<'a> {
                             };
                             if num_new_tram_pieces > 0 {
                                 cost.add_money(
-                                    crate::road_cost::build_cost(self.shared, roadtype_tram.0)
+                                    crate::road::road_build_cost(self.shared, roadtype_tram)
                                         .saturating_mul(i64::from(num_new_tram_pieces)),
                                 );
                             }
@@ -859,7 +861,7 @@ impl<'a> Ctx<'a> {
                                     self.train,
                                     self.shared,
                                     tile,
-                                    Axis(self.world.crossing_road_axis(tile.0)),
+                                    self.world.get_crossing_road_axis(tile),
                                 );
                                 // SAFETY: the company is live and serialized; the types
                                 // index its infrastructure arrays.
@@ -905,8 +907,8 @@ impl<'a> Ctx<'a> {
                         }
                     }
 
-                    if self.world.level_crossing(tile.0)
-                        && TrackBits(self.world.crossing_rail_bits(tile.0)) == trackbit
+                    if self.world.is_level_crossing(tile)
+                        && self.world.get_crossing_rail_bits(tile) == trackbit
                     {
                         return cost.error(STR_ERROR_ALREADY_BUILT.0);
                     }
@@ -1006,8 +1008,8 @@ impl<'a> Ctx<'a> {
 
         match self.world.kind(tile) {
             TileType::MP_ROAD => {
-                if !self.world.level_crossing(tile.0)
-                    || TrackBits(self.world.crossing_rail_bits(tile.0)) != trackbit
+                if !self.world.is_level_crossing(tile)
+                    || self.world.get_crossing_rail_bits(tile) != trackbit
                 {
                     return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK.0);
                 }
@@ -1034,7 +1036,7 @@ impl<'a> Ctx<'a> {
                         self.train,
                         self.shared,
                         tile,
-                        Axis(self.world.crossing_road_axis(tile.0)),
+                        self.world.get_crossing_road_axis(tile),
                     );
 
                     if self.pbs.has_reserved_tracks(tile, trackbit) {
@@ -1058,12 +1060,12 @@ impl<'a> Ctx<'a> {
                     (self.s.make_road)(
                         tile.0,
                         CrossingRoad {
-                            bits: (self.shared.crossing_road_bits)(tile.0),
-                            road_type: RoadType(self.world.road_type(tile.0, false)),
-                            tram_type: RoadType(self.world.road_type(tile.0, true)),
+                            bits: self.world.get_crossing_road_bits(tile),
+                            road_type: self.world.get_road_type_road(tile),
+                            tram_type: self.world.get_road_type_tram(tile),
                             town: (self.shared.town_index)(tile.0),
-                            road_owner: self.world.road_owner(tile.0, false),
-                            tram_owner: self.world.road_owner(tile.0, true),
+                            road_owner: self.world.get_road_owner(tile, RoadTramType::RTT_ROAD).0,
+                            tram_owner: self.world.get_road_owner(tile, RoadTramType::RTT_TRAM).0,
                         },
                     );
                     delete_newgrf_inspect_window(GrfSpecFeature::GSF_RAILTYPES, tile.0);
@@ -1816,7 +1818,7 @@ impl<'a> Ctx<'a> {
             }
 
             TileType::MP_ROAD => {
-                if !self.world.level_crossing(tile.0) {
+                if !self.world.is_level_crossing(*tile) {
                     return false;
                 }
             }
@@ -2332,7 +2334,7 @@ impl<'a> Ctx<'a> {
                         }
                     }
                     TileType::MP_ROAD => {
-                        if !self.world.level_crossing(tile.0) {
+                        if !self.world.is_level_crossing(tile) {
                             break 'tile;
                         }
                         if rail_no_level_crossings(self.shared, totype) {
@@ -2411,7 +2413,7 @@ impl<'a> Ctx<'a> {
                         {
                             let owner = self.world.owner(tile);
                             let c = CompanyInfrastructure::get(self.shared, owner);
-                            let mut num_pieces = if self.world.level_crossing_tile(tile.0) {
+                            let mut num_pieces = if self.world.is_level_crossing_tile(tile) {
                                 LEVELCROSSING_TRACKBIT_FACTOR
                             } else {
                                 1
@@ -2623,7 +2625,7 @@ impl<'a> Ctx<'a> {
                             let track = if tt == TileType::MP_STATION {
                                 self.world.get_rail_station_track(tile)
                             } else {
-                                crate::road_map::get_crossing_rail_track(&self.world, tile)
+                                self.world.get_crossing_rail_track(tile)
                             };
                             yapf_notify_track_layout_change(tile, track);
                         }

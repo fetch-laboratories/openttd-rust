@@ -250,7 +250,7 @@ pub extern "C" fn openttd_rust_script_tunnelbridge_road_piece(
                 .tile_offs_by_diag_dir(DiagDirection(dir), crate::map_func::native_check)
                 .cast_unsigned(),
         ),
-        bits: crate::road_func::diag_dir_to_road_bits_raw(bits_dir, check),
+        bits: crate::road_func::diag_dir_to_road_bits(DiagDirection(bits_dir), check).0,
     }
 }
 

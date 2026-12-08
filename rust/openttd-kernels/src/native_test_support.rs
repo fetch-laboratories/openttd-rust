@@ -450,7 +450,8 @@ pub unsafe extern "C" fn openttd_test_clean_up_road_bits(
     bits: u32,
 ) -> u32 {
     u32::from(
-        crate::road_cleanup::clean_up_road_bits(unsafe { &*shared }, tile, RoadBits(bits as u8)).0,
+        crate::road::clean_up_road_bits(unsafe { &*shared }, TileIndex(tile), RoadBits(bits as u8))
+            .0,
     )
 }
 
