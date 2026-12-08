@@ -365,6 +365,7 @@ impl World<'_> {
         });
         self.greyscale(&image, rotation, freeform, heightmap_height);
         self.fix_slopes(max_height);
+        // If all map borders are water, we will draw infinite water.
         (self.a.set_freeform)(!crate::landscape::is_map_surrounded_by_water(&self.view()));
         (self.a.shared().screen_dirty)();
         true

@@ -177,9 +177,11 @@ unsafe fn read_heightmap_png_image_data(map: &mut [u8], png: &Png) {
 
         let mut i = 0;
         while i < palette_size && (palette_size != 16 || all_gray) {
-            // SAFETY: libpng's palette holds `palette_size` RGB triples.
-            let [red, green, blue] =
-                unsafe { png.palette.add(3 * i as usize).cast::<[u8; 3]>().read() };
+            // SAFETY: libpng's palette holds `palette_size` `png_color`s of three bytes:
+            // `red`, `green` and `blue`.
+            let channel =
+                |offset: usize| unsafe { png.palette.add(3 * i as usize + offset).read() };
+            let (red, green, blue) = (channel(0), channel(1), channel(2));
             all_gray &= red == green && red == blue;
             gray_palette[i as usize] = rgb_to_greyscale(red, green, blue);
             i += 1;
@@ -293,7 +295,6 @@ unsafe fn read_heightmap_bmp_image_data(map: &mut [u8], bmp: &Bmp) {
     if bmp.palette_len != 0 {
         let mut all_gray = true;
 
-        // The original's `palette_size != 2` with its arms in the other order.
         if bmp.palette_size == 2 {
             // For a palette of size 2 we assume that the order of the palette determines the height;
             // the first entry is the sea (level 0), the second one is the land (level 1)
@@ -302,10 +303,18 @@ unsafe fn read_heightmap_bmp_image_data(map: &mut [u8], bmp: &Bmp) {
         } else {
             let mut i = 0;
             while i < bmp.palette_size && (bmp.palette_size != 16 || all_gray) {
-                // SAFETY: `BmpReadHeader` sized the palette to `palette_size`.
-                let c = unsafe { bmp.palette.add(i as usize).read() };
-                all_gray &= c.r == c.g && c.r == c.b;
-                gray_palette[i as usize] = rgb_to_greyscale(c.r, c.g, c.b);
+                let c = bmp.palette.wrapping_add(i as usize);
+                // SAFETY: `BmpReadHeader` sized the palette to `palette_size` `Colour`s, read
+                // here one channel at a time.
+                let (r, g, b) = unsafe {
+                    (
+                        std::ptr::addr_of!((*c).r).read(),
+                        std::ptr::addr_of!((*c).g).read(),
+                        std::ptr::addr_of!((*c).b).read(),
+                    )
+                };
+                all_gray &= r == g && r == b;
+                gray_palette[i as usize] = rgb_to_greyscale(r, g, b);
                 i += 1;
             }
 
@@ -324,14 +333,14 @@ unsafe fn read_heightmap_bmp_image_data(map: &mut [u8], bmp: &Bmp) {
     /* Read the raw image data and convert in 8-bit greyscale */
     let width = bmp.width as usize;
     for y in 0..bmp.height as usize {
-        // SAFETY: `BmpReadBitmap` stores `width` pixels of `bpp / 8` bytes per line.
+        // SAFETY: `BmpReadBitmap` stores three bytes per pixel at 24 bpp and one byte per
+        // pixel at 1, 4 and 8 bpp, `width` pixels per line.
         let mut bitmap = unsafe {
             bmp.bitmap
                 .add(y * width * if bmp.bpp == 24 { 3 } else { 1 })
         };
 
         for pixel in &mut map[y * width..(y + 1) * width] {
-            // The original's `bpp != 24` with its arms in the other order.
             if bmp.bpp == 24 {
                 // SAFETY: As `bitmap`.
                 *pixel = unsafe {

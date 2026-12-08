@@ -365,8 +365,9 @@ fn is_valid_xy(hm: &HeightMap, x: i32, y: i32) -> bool {
 fn alloc_height_map(hm: &mut HeightMap, s: &Services) {
     assert_with(|| hm.h.is_empty());
 
-    hm.size_x = s.map().size_x() as i32;
-    hm.size_y = (1_u32 << s.map_log_y()) as i32;
+    let map = crate::map_func::World::new(s);
+    hm.size_x = map.dimensions.size_x() as i32;
+    hm.size_y = map.size_y() as i32;
 
     // Allocate memory block for height map row pointers
     let total_size = (hm.size_x + 1) as usize * (hm.size_y + 1) as usize;
@@ -520,8 +521,9 @@ fn height_map_get_min_max_avg(hm: &mut HeightMap) -> (Height, Height, Height) {
     (h_min, h_max, h_avg)
 }
 
-/// `HeightMapMakeHistogram`: fill histogram and return its base point - the count of zero
-/// heights - as the offset of `hist_buf`'s first count from it, `h_min`.
+/// `HeightMapMakeHistogram`: fill the histogram `hist_buf`, whose first count is that of
+/// the height `h_min`; the caller indexes it from that offset, as the original's returned
+/// base point does.
 #[allow(
     clippy::cast_sign_loss,
     reason = "HeightMapMakeHistogram's hist[h] with hist = hist_buf - h_min, at the non-negative h - h_min"
@@ -1060,7 +1062,6 @@ fn height_map_smooth_slopes(hm: &mut HeightMap, dh_max: Height) {
 )]
 fn height_map_normalize(hm: &mut HeightMap, s: &Services) {
     let settings = s.settings();
-    // The original's `!=` with its arms in the other order.
     let water_percent: i64 = if u32::from(settings.quantity_sea_lakes())
         == u32::from(CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY)
     {
@@ -1180,12 +1181,8 @@ fn tgen_set_tile_height(
     crate::tile_map::set_tile_height(view, tile, height.cast_unsigned());
 
     // Only clear the tiles within the map area.
-    if crate::tile_map::is_inner_tile(view, tile, || world.freeform_edges()) {
-        (world.clear.make_clear)(
-            tile.0,
-            crate::services::ClearGroundType(crate::clear_map::CLEAR_GRASS),
-            3,
-        );
+    if crate::tile_map::is_inner_tile(view, tile, || world.s.settings().freeform_edges()) {
+        (world.clear.make_clear)(tile.0, crate::clear_map::ClearGround::CLEAR_GRASS, 3);
     }
 }
 
