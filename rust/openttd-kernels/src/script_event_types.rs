@@ -56,7 +56,7 @@ crate::abi::shared_records! {
         /// Number of victims.
         pub victims: u32,
         /// `ScriptGoal::QuestionButton`: the button a goal question was answered with.
-        pub button: i32,
+        pub button: u32,
         /// A station.
         pub station: u16,
         /// A subsidy.

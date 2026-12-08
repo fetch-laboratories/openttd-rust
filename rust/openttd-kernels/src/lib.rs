@@ -165,7 +165,7 @@ pub mod roadstop_base;
 mod roadveh;
 mod script_event;
 mod script_event_types;
-mod script_goal;
+pub mod script_goal;
 mod script_host;
 mod script_list;
 mod script_marine;

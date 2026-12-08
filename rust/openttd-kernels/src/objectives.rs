@@ -1545,7 +1545,7 @@ pub(crate) fn cmd_update_league_table_element_score(
 /// Arguments of `CmdRemoveLeagueTableElement`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRemoveLeagueTableElement {
-    /// Id of the element to update
+    /// Id of the element to remove
     pub element: LeagueTableElementID,
 }
 
