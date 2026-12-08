@@ -5229,12 +5229,13 @@ mod protocol_tests {
         Box::leak(Box::new(table))
     }
 
-    /// The fixture's 64x64 map: flat, empty clear ground, installed for this thread.
+    /// The fixture's 64x64 map: flat, empty clear ground, installed for this thread from
+    /// mutable pointers, since the fixture writes its centre road into it.
     fn fixture_map() -> (
         Vec<crate::map_func::BaseTileLayout>,
         Vec<crate::map_func::ExtendedTileLayout>,
     ) {
-        let base: Vec<_> = (0..4096)
+        let mut base: Vec<_> = (0..4096)
             .map(|_| crate::map_func::BaseTileLayout {
                 kind: 0,
                 height: 0,
@@ -5245,7 +5246,7 @@ mod protocol_tests {
                 m5: 0,
             })
             .collect();
-        let extended: Vec<_> = (0..4096)
+        let mut extended: Vec<_> = (0..4096)
             .map(|_| crate::map_func::ExtendedTileLayout {
                 m6: 0,
                 m7: 0,
@@ -5254,8 +5255,8 @@ mod protocol_tests {
             .collect();
         crate::map_func::fixture::set(
             crate::map_func::TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
+                base: base.as_mut_ptr().cast_const(),
+                extended: extended.as_mut_ptr().cast_const(),
                 count: 4096,
                 assertions: true,
             },
