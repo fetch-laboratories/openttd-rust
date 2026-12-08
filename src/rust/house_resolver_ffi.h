@@ -58,7 +58,6 @@ struct OpenTTDHouseResolverServices {
 	OpenTTDBadgeSpan (*badges)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(badges);
 	uint16_t (*spec_house)(const HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spec_house);
 	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
-	const HouseSpec *(*get)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(get);
 };
 const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept;
 extern "C" {

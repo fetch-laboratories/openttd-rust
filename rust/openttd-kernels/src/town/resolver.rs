@@ -94,8 +94,6 @@ pub struct ResolverServices {
     spec_house: extern "C" fn(*const c_void) -> u16,
     /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
     pub(crate) common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
-    /// `HouseSpec::Get`.
-    pub(crate) get: extern "C" fn(u16) -> *const HouseSpec,
 }
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
@@ -115,7 +113,6 @@ pub(crate) const TEST_TABLE: ResolverServices = ResolverServices {
     badges: crate::test_tables::unreachable1,
     spec_house: crate::test_tables::unreachable1,
     common: crate::test_tables::unreachable0,
-    get: crate::test_tables::unreachable1,
 };
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &Services {
@@ -895,7 +892,7 @@ crate::abi::layouts! {
     "OpenTTDHouseResolverServices" ["probe"] => ResolverServices {
         towns, shared, storage, commands, larger_towns, stage, age, random_bits,
         random_triggers, search_spec, nearby_spec, file_identity,
-        badges, spec_house, common, get, };
+        badges, spec_house, common, };
 }
 
 /// Immutable process-lifetime native leaves, installed on house-class reset
@@ -963,10 +960,14 @@ impl RandomTriggersBase for HouseRandomTriggers {
         Self(value as u8)
     }
 }
+/// `HouseSpec::Get`, through the animated-tile table's one binding of it.
+fn house_spec_get(house_id: HouseID) -> *const HouseSpec {
+    (crate::animated_tile::services().house_spec)(house_id).cast()
+}
 /// `GetHouseSpecGrf`: retrieve the grf file associated with a house, which may be null.
 fn get_house_spec_grf(house_id: HouseID) -> *const crate::newgrf::GRFFile {
     let s = services();
-    let hs = (s.get)(house_id);
+    let hs = house_spec_get(house_id);
     if hs.is_null() {
         std::ptr::null()
     } else {
@@ -1008,10 +1009,6 @@ pub extern "C" fn openttd_rust_town_scope_new(t: *mut TownHandle, readonly: bool
 }
 impl HouseScope {
     /// `HouseScopeResolver::HouseScopeResolver`: constructor of a house scope resolver.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the original constructor's seven parameters"
-    )]
     pub(crate) fn new(
         house_id: HouseID,
         tile: TileIndex,
@@ -1074,7 +1071,7 @@ unsafe fn house_resolver_object_body(
             || (not_yet_constructed && tile == TileIndex::INVALID)
     });
 
-    let spec = (s.get)(house_id);
+    let spec = house_spec_get(house_id);
     let group = (s.house_specs().standard().get_sprite_group)(spec, !not_yet_constructed);
     // SAFETY: The caller's contract.
     unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
@@ -1278,7 +1275,7 @@ pub(super) unsafe fn allow_construction(
 pub(crate) unsafe fn house_get_debug_id(s: &ResolverServices, scope: *const HouseScope) -> u32 {
     // SAFETY: The caller's contract.
     let house_id = unsafe { (*scope).house_id };
-    u32::from((s.house_specs().local_id)((s.get)(house_id)))
+    u32::from((s.house_specs().local_id)(house_spec_get(house_id)))
 }
 /// `HouseResolverObject::GetDebugID`, for the C++ object's override.
 ///
@@ -1492,16 +1489,18 @@ mod tests {
         };
         // SAFETY (each call): the scope's town, the files and the records are live.
         let store = |file: &*const c_void, readonly, pos, value| unsafe {
-            town_store_psa(&s, &scope(readonly), &raw const *&record(file), pos, value);
+            let ro = record(file);
+            town_store_psa(&s, &scope(readonly), &raw const ro, pos, value);
         };
         let read = |file: &*const c_void| {
             let mut available = true;
             // SAFETY: as above.
+            let ro = record(file);
             let value = unsafe {
                 town_get_variable(
                     &s,
                     &scope(false),
-                    &raw const *&record(file),
+                    &raw const ro,
                     0x7C,
                     0,
                     &raw mut available,

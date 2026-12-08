@@ -62,7 +62,6 @@ const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 		.badges = RustHouseBadgeView,
 		.spec_house = [](const HouseSpec *spec) noexcept -> uint16_t { return spec - HouseSpec::Get(0); },
 		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
-		.get = RustHouseSpec,
 	};
 	return services;
 }

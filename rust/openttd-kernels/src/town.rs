@@ -5058,10 +5058,6 @@ mod protocol_tests {
         COMMON.store(table, std::sync::atomic::Ordering::Release);
         table
     }
-    /// `HouseSpec::Get`: one stand-in spec for every house.
-    extern "C" fn house_spec(_: u16) -> *const crate::house::HouseSpec {
-        ptr::NonNull::dangling().as_ptr()
-    }
     extern "C" fn house_grffile(
         _: *const crate::house::HouseSpec,
     ) -> *const crate::newgrf::GRFFile {
@@ -5415,7 +5411,6 @@ mod protocol_tests {
         callbacks.shared = services;
         callbacks.towns = leaves;
         callbacks.common = common;
-        callbacks.get = house_spec;
         if !services.is_null() {
             // SAFETY: The test's own services; no table reads them during this write.
             unsafe {
