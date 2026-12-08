@@ -528,12 +528,4 @@ impl crate::map_func::World<'_> {
     pub(crate) fn station_axis(&self, t: u32) -> u8 {
         self.get_rail_station_axis(TileIndex(t)).0
     }
-    #[inline]
-    pub(crate) fn station_reserved(&self, t: u32) -> bool {
-        self.has_station_reservation(TileIndex(t))
-    }
-    #[inline]
-    pub(crate) fn compatible_station(&self, t: u32, start: u32) -> bool {
-        self.is_compatible_train_station_tile(TileIndex(t), TileIndex(start))
-    }
 }

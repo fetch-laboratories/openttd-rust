@@ -15,6 +15,7 @@
 #include "newgrf_badge.h"
 #include "newgrf_cargo.h"
 #include "newgrf_station.h"
+#include "newgrf_airport.h"
 #include "newgrf_spritegroup.h"
 #include "newgrf_sound.h"
 #include "newgrf_railtype.h"
@@ -46,49 +47,30 @@ static_assert(to_underlying(GoodsEntry::State::EverAccepted) == 2 && to_underlyi
 static_assert(to_underlying(GoodsEntry::State::CurrentMonth) == 4 && to_underlying(GoodsEntry::State::AcceptedBigtick) == 5);
 
 const OpenTTDCargoStorageServices *CargoStorageServices();
-static uint16_t RustEvaluateStationCallback(uint16_t cb, uint32_t p1, uint32_t p2, const StationSpec *s, BaseStation *st, uint32_t t, uint8_t axis, int32_t *regs, size_t count) noexcept
-{
-	StationResolverObject object(s, st, TileIndex{t}, static_cast<CallbackID>(cb), p1, p2);
-	object.station_scope.axis = static_cast<Axis>(axis);
-	return object.ResolveCallback({regs, count});
-}
-
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
-		.shared = &GetRustSharedServices(),
+		.build_date = RustStationBuildDate<BaseStation>,
+		.cached_cargo_triggers = RustStationCachedCargoTriggers,
 		.cargo = CargoStorageServices(),
 		.cargo_owner = RustStationExistingCargoOwner,
-		.group_count = [](const StationSpec *s) noexcept { return s->grf_prop.spritegroups.size(); },
-		.group_cargo = [](const StationSpec *s, size_t i) noexcept { return s->grf_prop.spritegroups[i].first; },
-		.group = [](const StationSpec *s, uint8_t c) noexcept { return s->grf_prop.GetSpriteGroup(c); },
-		.spec = [](const StationSpec *s) noexcept { return OpenTTDStationResolverSpec{s->cargo_threshold, s->flags.Test(StationSpecFlag::DivByStationSize)}; },
-		.axis = RustRailStationAxis,
-		.tile_random = RustStationTileRandomBits,
-		.station_random = RustStationRandomBits<BaseStation>,
-		.waiting = RustStationWaitingTriggers<BaseStation>,
-		.set_waiting = RustStationSetWaitingTriggers,
-		.set_random = RustStationSetRandomBits,
-		.cached_cargo = RustStationCachedCargoTriggers,
-		.spec_cargo = RustStationCargoTriggers,
-		.resolve_random = [](const StationSpec *s, BaseStation *st, uint32_t t, uint8_t waiting) noexcept {
-			StationResolverObject object(s, st, TileIndex{t}, CBID_RANDOM_TRIGGER, 0);
-			object.SetWaitingRandomTriggers(StationRandomTriggers(waiting));
-			object.ResolveRerandomisation();
-			return OpenTTDStationReseed{object.GetReseedSum(), object.GetUsedRandomTriggers().base()};
-		},
-		.resolve_callback = RustEvaluateStationCallback,
-		.company = RustCompanyInfo,
-		.nearby_station = RustNearbyStationTile,
-
-		.build_date = RustStationBuildDate<BaseStation>,
-		.airport_ttd_type = RustAirportTTDType,
-		.identity = [](BaseStation *st, uint8_t i) noexcept { const auto key = RustStationSlotKey(st, i); return OpenTTDStationSpecIdentity{key.grfid, key.local_id}; },
-		/* Only shared native ScopeResolver frames are materialized here; Rust
-		 * selects and caches the owner before either synchronous shell call. */
-		.town_scope = RustResolverTownScope<StationResolverObject>,
-		.default_scope = RustResolverBaseScopeFor<StationResolverObject>,
-		.slope_error = RustLocationCallbackError<StationSpec, StationSpec, OpenTTDStationSlopeResult, OpenTTDCommandCost, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION>,
+		.cargo_threshold = [](const StationSpec *s) noexcept { return s->cargo_threshold; },
+		.cargo_triggers = RustStationCargoTriggers,
+		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
+		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
+		.flags = [](const StationSpec *s) noexcept { return s->flags.base(); },
+		.get_sprite_group = RustSpecCargoSpriteGroup<StationSpec>,
+		.get_station_tile_random_bits = RustStationTileRandomBits,
+		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
+		.random_bits = RustStationRandomBits<BaseStation>,
+		.set_random_bits = RustStationSetRandomBits,
+		.set_waiting_random_triggers = RustStationSetWaitingTriggers,
+		.shared = &GetRustSharedServices(),
+		.speclist_grfid = RustStationSlotGRFID,
+		.speclist_localidx = RustStationSlotLocalID,
+		.spritegroups_cargo = RustSpecCargoGroupCargo<StationSpec>,
+		.spritegroups_size = RustSpecCargoGroupCount<StationSpec>,
+		.waiting_random_triggers = RustStationWaitingTriggers<BaseStation>,
 	};
 	return services;
 }
@@ -103,7 +85,6 @@ const OpenTTDStationAssociationServices &GetStationAssociationServices() noexcep
 		.count = RustStationSpecCount,
 		.vacancy = RustStationSlotVacancy,
 		.spec = RustStationSlotSpec,
-		.key = RustStationSlotKey,
 		.resize = RustStationSpecResize,
 		.clear = RustStationSpecClear,
 		.set_slot = RustStationSetSpecSlot,
@@ -157,13 +138,15 @@ TownScopeResolver *StationResolverObject::GetTown()
 	return openttd_rust_station_town_scope(&this->station_scope.state, this);
 }
 
-/* virtual */ uint32_t StationScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
+ScopeResolver *StationResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t)
 {
-	return openttd_rust_station_variable(&this->state, &this->ro, this->ro.grffile, variable, parameter, &available);
+	return openttd_rust_station_scope(&this->station_scope.state, this, &this->station_scope, &this->default_scope, scope);
 }
 
-
-
+/* virtual */ uint32_t StationScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
+{
+	return openttd_rust_station_variable(&this->state, this->ro.CommonState(), variable, parameter, &available);
+}
 
 GrfSpecFeature StationResolverObject::GetFeature() const
 {
@@ -189,7 +172,7 @@ StationResolverObject::StationResolverObject(const StationSpec *statspec, BaseSt
 	: SpecializedResolverObject<StationRandomTriggers>(statspec->grf_prop.grffile, callback, callback_param1, callback_param2),
 	station_scope(*this, statspec, base_station, tile)
 {
-	/* StationScopeResolver initialized the canonical Rust state and published its root. */
+	openttd_rust_station_resolver_object(this->CommonState(), &this->station_scope.state);
 }
 
 /**
@@ -382,18 +365,13 @@ const StationSpec *GetStationSpec(TileIndex t)
 	return specindex < st->speclist.size() ? st->speclist[specindex].spec : nullptr;
 }
 
-/** Wrapper for animation control, see GetStationCallback. */
-uint16_t GetAnimStationCallback(CallbackID callback, uint32_t param1, uint32_t param2, const StationSpec *statspec, BaseStation *st, TileIndex tile, int)
-{
-	return RustEvaluateStationCallback(callback, param1, param2, statspec, st, tile.base(), INVALID_AXIS, nullptr, 0);
-}
-
 /** Helper class for animation control. */
 const OpenTTDStationAnimation &GetStationAnimationBinding() noexcept
 {
-	static const auto binding = MakeRustAnimationBinding<StationSpec, BaseStation, int, GetAnimStationCallback>(
+	static const auto binding = MakeRustAnimationBindingDirect<StationSpec, BaseStation, int>(
 		[](uint32_t t) noexcept -> OpenTTDStationAnimationEntry { const auto *s = RustAnimationRailSpec(t); if (s == nullptr) return {nullptr, nullptr}; return {s, RustBaseStationByTile(t)}; },
-		[](const StationSpec *s) noexcept -> OpenTTDAnimationInfo { return {s->animation.speed, s->animation.frames, s->animation.status == AnimationStatus::Looping, s->callback_mask.Test(StationCallbackMask::AnimationSpeed), s->callback_mask.Test(StationCallbackMask::AnimationNextFrame), s->flags.Test(StationSpecFlag::Cb141RandomBits), true}; });
+		[](const StationSpec *s) noexcept -> OpenTTDAnimationInfo { return {s->animation.speed, s->animation.frames, s->animation.status == AnimationStatus::Looping, s->callback_mask.Test(StationCallbackMask::AnimationSpeed), s->callback_mask.Test(StationCallbackMask::AnimationNextFrame), s->flags.Test(StationSpecFlag::Cb141RandomBits), true}; },
+		openttd_rust_station_animation_callback);
 	return binding;
 }
 
@@ -416,7 +394,6 @@ void TriggerStationAnimation(BaseStation *st, TileIndex trigger_tile, StationAni
  */
 void TriggerStationRandomisation(BaseStation *st, TileIndex trigger_tile, StationRandomTrigger trigger, CargoType cargo_type)
 {
-	assert(st != nullptr);
 	openttd_rust_station_randomisation(st, trigger_tile.base(), static_cast<uint8_t>(trigger), cargo_type);
 }
 

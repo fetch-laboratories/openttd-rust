@@ -63,6 +63,7 @@ const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 		.dummy_fta = RustDummyAirportFTA(),
 		.fta = RustAirportSpecFTA,
 		.catchment = [](const AirportSpec *spec) noexcept { return spec->catchment; },
+		.ttd_airport_type = RustAirportTTDType,
 		.base_spec = RustAirportSpec<const AirportSpec *>,
 		.min_year = [](const AirportSpec *spec) noexcept { return spec->min_year.base(); },
 		.max_year = [](const AirportSpec *spec) noexcept { return spec->max_year.base(); },

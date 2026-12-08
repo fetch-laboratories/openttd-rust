@@ -9,6 +9,7 @@ struct OpenTTDSharedServices;
 struct AirportSpec; struct AirportTileSpec;
 struct Town;
 enum VehicleType : uint8_t;
+enum TTDPAirportType : uint8_t;
 struct AirportResolverObject; struct AirportTileResolverObject; struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct SpriteGroup; struct AirportFTAClass; struct OpenTTDVehicleServices; struct OpenTTDEngine; struct OpenTTDVehicle; struct RoadStop;
 struct OpenTTDAirportResolverState {
 	Station *station; const AirportSpec *spec; const AirportTileSpec *tile_spec;
@@ -39,6 +40,7 @@ struct OpenTTDAirportResolverServices {
 	const AirportFTAClass *dummy_fta;
 	const AirportFTAClass *(*fta)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(fta);
 	uint8_t (*catchment)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(catchment);
+	TTDPAirportType (*ttd_airport_type)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(ttd_airport_type);
 	const AirportSpec *(*base_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(base_spec);
 	int32_t (*min_year)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(min_year);
 	int32_t (*max_year)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(max_year);

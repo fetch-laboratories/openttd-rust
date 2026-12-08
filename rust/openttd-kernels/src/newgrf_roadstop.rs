@@ -394,7 +394,7 @@ pub(crate) unsafe fn variable(
     }
     if !c.station.is_null() {
         return unsafe {
-            crate::newgrf_station::station_base_variable(
+            crate::newgrf_station::base_station_get_newgrf_variable_raw(
                 c.station,
                 file,
                 variable,

@@ -115,7 +115,6 @@ inline uint32_t RustNewGRFVersion() noexcept { return _openttd_newgrf_version; }
 inline uint32_t RustNearbyTileWithAxis(uint8_t parameter, uint32_t tile, bool signed_offsets, Axis axis) noexcept { return GetNearbyTile(parameter, TileIndex(tile), signed_offsets, axis).base(); }
 inline uint32_t RustNearbyTile(uint8_t parameter, uint32_t tile, bool signed_offsets) noexcept { return RustNearbyTileWithAxis(parameter, tile, signed_offsets, INVALID_AXIS); }
 inline uint32_t RustSignedNearbyTile(uint8_t parameter, uint32_t tile) noexcept { return RustNearbyTile(parameter, tile, true); }
-inline uint32_t RustNearbyStationTile(uint8_t parameter, uint32_t tile, Axis axis) noexcept { return RustNearbyTileWithAxis(parameter, tile, true, axis); }
 inline uint32_t RustNearbyTileInformation(uint32_t tile, bool version8) noexcept { return GetNearbyTileInformation(TileIndex(tile), version8); }
 inline uint32_t RustTerrainType(uint32_t tile) noexcept { return GetTerrainType(TileIndex(tile)); }
 template <typename Spec>
@@ -136,8 +135,6 @@ inline TownScopeResolver *RustResolverTownScope(Resolver *resolver, const Town *
 	if (!resolver->town_scope.has_value()) resolver->town_scope.emplace(*resolver, const_cast<Town *>(town), readonly);
 	return &*resolver->town_scope;
 }
-template <typename Resolver>
-inline ScopeResolver *RustResolverBaseScopeFor(Resolver *resolver, uint8_t scope, uint8_t relative) noexcept { return RustResolverBaseScope(resolver, scope, relative); }
 
 template <typename Spec> inline uint16_t RustSpecOverride(const Spec *spec) noexcept { return spec->grf_prop.override_id; }
 template <typename Spec> inline uint16_t RustSpecSubstitute(const Spec *spec) noexcept { return spec->grf_prop.subst_id; }

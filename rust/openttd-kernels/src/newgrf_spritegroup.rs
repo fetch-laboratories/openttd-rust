@@ -13,12 +13,12 @@
 //! C++ entry.
 //!
 //! The scope and resolver classes come in three forms:
-//! - **Converted** (generic, cargo, house, town, industry, industry tile): the feature's
+//! - **Converted** (generic, cargo, house, town, industry, industry tile, station): the feature's
 //!   function takes the record and its own Rust state. The same body serves a Rust-built and
-//!   a C++-built object. An industries object's town scope is built on first use: a
+//!   a C++-built object. An industries or station object's town scope is built on first use: a
 //!   Rust-built object holds it in its own member, which `scopes.state` reaches; a C++-built
 //!   one in its `std::optional<TownScopeResolver>`, through `existing_town` and `make_town`.
-//! - **Not yet converted** (vehicle, station, road stop, airport, airport tile, object): only
+//! - **Not yet converted** (vehicle, road stop, airport, airport tile, object): only
 //!   C++ builds these objects. Their arms call the feature's
 //!   function with the C++ object, and turn a C++ scope address into a value through
 //!   `scope_binding`. Each moves to the first form in its own file's pass.
@@ -504,7 +504,7 @@ pub union ScopeData {
     /// `IndustriesScopeResolver` and `IndustryTileScopeResolver`.
     pub industry: *const crate::industry::resolver::ResolverContext,
     /// `StationScopeResolver`.
-    pub station: *mut crate::newgrf_station::State,
+    pub station: *mut crate::newgrf_station::StationScopeResolver,
     /// `ObjectScopeResolver`.
     pub object: *const crate::objects::ObjectScope,
     /// `TownScopeResolver`.
@@ -719,8 +719,7 @@ impl ScopeResolver {
                 ),
                 ScopeClass::STATION => crate::newgrf_station::get_variable(
                     self.data.station,
-                    native,
-                    (*ro).grffile.cast(),
+                    ro,
                     variable,
                     parameter,
                     available,
@@ -1069,7 +1068,11 @@ impl ResolverObject {
                     group,
                 ),
                 ResolverClass::STATION => {
-                    crate::newgrf_station::resolve_real(s, (*ro).scopes.state.cast(), group)
+                    crate::newgrf_station::StationResolverObject::resolve_real(
+                        s,
+                        (*ro).scopes.self_scope.data.station,
+                        group,
+                    )
                 }
                 _ => {
                     let loaded = loaded(s, group);
@@ -1109,6 +1112,15 @@ impl ResolverObject {
                         scope,
                         (*scopes).self_scope,
                         || Self::industries_town(s, ro, context),
+                        (*scopes).default_scope,
+                    );
+                }
+                ResolverClass::STATION => {
+                    let station_scope = (*scopes).self_scope.data.station;
+                    return crate::newgrf_station::station_get_scope(
+                        scope,
+                        (*scopes).self_scope,
+                        || Self::station_town(s, ro, station_scope),
                         (*scopes).default_scope,
                     );
                 }
@@ -1155,13 +1167,6 @@ impl ResolverObject {
                         _ => (*scopes).default_scope,
                     };
                 }
-                ResolverClass::STATION => crate::newgrf_station::get_scope(
-                    (*scopes).state.cast(),
-                    native.cast(),
-                    (*scopes).self_scope.native.cast(),
-                    scope,
-                    relative,
-                ),
                 ResolverClass::ROAD_STOP => crate::newgrf_roadstop::get_scope(
                     (*scopes).state.cast(),
                     native.cast(),
@@ -1231,6 +1236,36 @@ impl ResolverObject {
         }
     }
 
+    /// `StationResolverObject::GetTown` of the evaluating object, whose station scope is
+    /// `station_scope`: the town scope held by a Rust-built object, or the C++ object's, as a
+    /// value.
+    ///
+    /// # Safety
+    /// The module's contract.
+    #[allow(unsafe_code, reason = "the module's contract")]
+    unsafe fn station_town(
+        s: &Services,
+        ro: *mut Self,
+        station_scope: *const crate::newgrf_station::StationScopeResolver,
+    ) -> Option<ScopeResolver> {
+        use crate::newgrf_station as station;
+        // SAFETY: The module's contract.
+        unsafe {
+            let native = (*ro).native;
+            if native.is_null() {
+                let holder = station::rust_town_holder((*ro).scopes.state);
+                station::get_town(station_scope, holder)
+            } else {
+                let holder = station::native_town_holder(native.cast());
+                station::get_town(station_scope, holder).map(|town| {
+                    let mut value = ScopeResolver::base(ptr::null_mut());
+                    (s.scope_binding)(town.cast(), &raw mut value);
+                    value
+                })
+            }
+        }
+    }
+
     /// `ResolverObject::GetWaitingRandomTriggers`: used by `RandomizedSpriteGroup`: triggers
     /// for rerandomisation.
     ///
@@ -1286,6 +1321,7 @@ impl ResolverObject {
                 ResolverClass::HOUSE => GrfSpecFeature::GSF_HOUSES,
                 ResolverClass::INDUSTRIES => GrfSpecFeature::GSF_INDUSTRIES,
                 ResolverClass::INDUSTRY_TILE => GrfSpecFeature::GSF_INDUSTRYTILES,
+                ResolverClass::STATION => GrfSpecFeature::GSF_STATIONS,
                 _ => GrfSpecFeature::GSF_INVALID,
             }
         }
@@ -1313,6 +1349,9 @@ impl ResolverObject {
                 ),
                 ResolverClass::INDUSTRY_TILE => {
                     crate::industry::resolver::industry_tile_get_debug_id((*scopes).state)
+                }
+                ResolverClass::STATION => {
+                    crate::newgrf_station::get_debug_id((*scopes).self_scope.data.station)
                 }
                 _ => 0,
             }

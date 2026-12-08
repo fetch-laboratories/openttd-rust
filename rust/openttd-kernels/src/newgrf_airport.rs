@@ -81,6 +81,8 @@ pub struct Services {
     pub(crate) fta: extern "C" fn(*const AirportSpec) -> *const c_void,
     /// `AirportSpec::catchment`.
     pub(crate) catchment: extern "C" fn(*const AirportSpec) -> u8,
+    /// `AirportSpec::ttd_airport_type`: the TTD airport type, for the station's variable F1.
+    pub(crate) ttd_airport_type: extern "C" fn(*const AirportSpec) -> TtdpAirportType,
     base_spec: extern "C" fn(u16) -> *const AirportSpec,
     min_year: extern "C" fn(*const AirportSpec) -> i32,
     max_year: extern "C" fn(*const AirportSpec) -> i32,
@@ -149,6 +151,7 @@ impl Services {
             dummy_fta: ptr::null(),
             fta: unreachable1,
             catchment: unreachable1,
+            ttd_airport_type: unreachable1,
             base_spec: unreachable1,
             min_year: unreachable1,
             max_year: unreachable1,
@@ -546,7 +549,7 @@ pub(crate) unsafe fn get_variable(
             .wrapping_sub(crate::timer_game_common::DAYS_TILL_ORIGINAL_BASE_YEAR)
             .clamp(0, 65535) as u32,
         _ => unsafe {
-            crate::newgrf_station::station_base_variable(
+            crate::newgrf_station::base_station_get_newgrf_variable_raw(
                 c.station,
                 file,
                 variable,
@@ -750,7 +753,7 @@ pub(crate) fn tile_callback(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAirportResolverState" ["probe"] => State { station, spec, tile_spec, tile, layout, town, };
-    "OpenTTDAirportResolverServices" ["probe"] => Services { shared, storage, airport_psa, set_airport_psa, vehicles, by_tile, station_id, facilities, get_station, check, engine_if_valid, engine_id,   fta_flags, has_hangar, hangar_tile, depot_count, depot_offset, rotated_offset, fta_heading, fta_position, dummy_spec, dummy_fta, fta, catchment, base_spec, min_year, max_year, station_layout, random, build_date, tile_spec, belongs, tile_random, frame, base_scope, town_scope, evaluate_tile, };
+    "OpenTTDAirportResolverServices" ["probe"] => Services { shared, storage, airport_psa, set_airport_psa, vehicles, by_tile, station_id, facilities, get_station, check, engine_if_valid, engine_id,   fta_flags, has_hangar, hangar_tile, depot_count, depot_offset, rotated_offset, fta_heading, fta_position, dummy_spec, dummy_fta, fta, catchment, ttd_airport_type, base_spec, min_year, max_year, station_layout, random, build_date, tile_spec, belongs, tile_random, frame, base_scope, town_scope, evaluate_tile, };
 }
 
 #[unsafe(no_mangle)]

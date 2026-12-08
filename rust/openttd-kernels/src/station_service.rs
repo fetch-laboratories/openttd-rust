@@ -509,52 +509,64 @@ pub(crate) fn has_rating(state: *mut Service, cargo: CargoType) -> bool {
     // SAFETY: scalar read of the live serialized owner; no borrow survives.
     goods_entry::has_rating(unsafe { goods_status(cp(state, cargo)) })
 }
-/// `Station::GetNewGRFVariable`'s cargo variables 0x61, 0x62 and 0x64 to 0x69 for one goods
-/// entry. `legacy` selects the deprecated 0x8C to 0xEC forms, which read the fields without
-/// the `HasVehicleEverTriedLoading` and `HasRating` tests. Container counts, source and periods
-/// are queried directly by the resolver's cargo owner. No station borrow survives a service call.
-pub(crate) unsafe fn newgrf_cargo_variable(
-    state: *mut Service,
-    cargo: CargoType,
-    variable: u8,
-    legacy: bool,
-) -> u32 {
-    let ge = unsafe { cp(state, cargo) };
-    unsafe {
-        match variable {
-            0x61 => {
-                if legacy || has_vehicle_ever_tried_loading((*ge).last_speed) {
-                    u32::from((*ge).time_since_pickup)
-                } else {
-                    0
-                }
-            }
-            0x62 => {
-                if legacy || has_rating(state, cargo) {
-                    u32::from((*ge).rating)
-                } else {
-                    0xFFFF_FFFF
-                }
-            }
-            0x64 => {
-                if has_vehicle_ever_tried_loading((*ge).last_speed) {
-                    u32::from((*ge).last_speed) | (u32::from((*ge).last_age) << 8)
-                } else {
-                    0xFF00
-                }
-            }
-            0x65 => {
-                if goods_status(ge).test(GoodsState::Acceptance) {
-                    1 << 3
-                } else {
-                    0
-                }
-            }
-            0x69 => u32::from(convert_state(goods_status(ge))),
-            0x66 => u32::from((*ge).last_speed),
-            0x67 => u32::from((*ge).last_age),
-            _ => unreachable!(),
-        }
+/// The members and methods of a live `GoodsEntry` that the `NewGRF` station variables read,
+/// each a field-sized load through the entry's pointer.
+impl CargoFields {
+    /// `GoodsEntry::status`.
+    ///
+    /// # Safety
+    /// `ge` is a live goods entry.
+    pub(crate) unsafe fn status(ge: *const Self) -> GoodsStates {
+        GoodsStates(unsafe { (&raw const (*ge).status).read() })
+    }
+    /// `GoodsEntry::time_since_pickup`.
+    ///
+    /// # Safety
+    /// As [`Self::status`].
+    pub(crate) unsafe fn time_since_pickup(ge: *const Self) -> u8 {
+        unsafe { (&raw const (*ge).time_since_pickup).read() }
+    }
+    /// `GoodsEntry::rating`.
+    ///
+    /// # Safety
+    /// As [`Self::status`].
+    pub(crate) unsafe fn rating(ge: *const Self) -> u8 {
+        unsafe { (&raw const (*ge).rating).read() }
+    }
+    /// `GoodsEntry::last_speed`.
+    ///
+    /// # Safety
+    /// As [`Self::status`].
+    pub(crate) unsafe fn last_speed(ge: *const Self) -> u8 {
+        unsafe { (&raw const (*ge).last_speed).read() }
+    }
+    /// `GoodsEntry::last_age`.
+    ///
+    /// # Safety
+    /// As [`Self::status`].
+    pub(crate) unsafe fn last_age(ge: *const Self) -> u8 {
+        unsafe { (&raw const (*ge).last_age).read() }
+    }
+    /// `GoodsEntry::HasVehicleEverTriedLoading`.
+    ///
+    /// # Safety
+    /// As [`Self::status`].
+    pub(crate) unsafe fn has_vehicle_ever_tried_loading(ge: *const Self) -> bool {
+        has_vehicle_ever_tried_loading(unsafe { Self::last_speed(ge) })
+    }
+    /// `GoodsEntry::HasRating`.
+    ///
+    /// # Safety
+    /// As [`Self::status`].
+    pub(crate) unsafe fn has_rating(ge: *const Self) -> bool {
+        goods_entry::has_rating(unsafe { Self::status(ge) })
+    }
+    /// `GoodsEntry::ConvertState`.
+    ///
+    /// # Safety
+    /// As [`Self::status`].
+    pub(crate) unsafe fn convert_state(ge: *const Self) -> u8 {
+        convert_state(unsafe { Self::status(ge) })
     }
 }
 /// `GetAcceptanceMask`: get a mask of the cargo types that the station accepts.
