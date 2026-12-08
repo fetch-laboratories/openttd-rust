@@ -1367,7 +1367,10 @@ class CompileCheckTests(unittest.TestCase):
         # failed on CI against the reference's headers.
         check = tool("compile-check")
         modules = [SimpleNamespace(__name__=f"simulation.{n}") for n in ("a", "b")]
-        with patch("simulation.registry.adapter_modules", return_value=modules):
+        with (
+            patch("simulation.registry.adapter_modules", return_value=modules),
+            patch("simulation.registry.probe_modules", return_value=[]),
+        ):
             listed = check.jobs(False, check.ROLES)
         self.assertEqual(
             [name for name, _ in listed],
@@ -1375,7 +1378,10 @@ class CompileCheckTests(unittest.TestCase):
             + ["adapter b candidate", "adapter b reference"],
         )
         self.assertEqual(listed[1][1][-2:], ["--role", "reference"])
-        with patch("simulation.registry.adapter_modules", return_value=modules[:1]):
+        with (
+            patch("simulation.registry.adapter_modules", return_value=modules[:1]),
+            patch("simulation.registry.probe_modules", return_value=[]),
+        ):
             compiled = check.jobs(False, check.ROLES, link_reference=False)
         names = [name for name, _ in compiled]
         self.assertEqual(
@@ -1407,6 +1413,111 @@ class CompileCheckTests(unittest.TestCase):
         self.assertEqual(sorted(seen), sorted(name for name, _ in listed))
         for env in seen.values():
             self.assertNotIn("PROBE_COMPILE_ONLY", env)
+
+    def test_each_family_with_scenario_probes_builds_them_linked(self) -> None:
+        # #1104: aircraft's range probe compiled only inside its scenario, so
+        # #1035, #1087 and #1102 failed on CI after a passing preflight.
+        check = tool("compile-check")
+        family = SimpleNamespace(__name__="simulation.p")
+        with (
+            patch("simulation.registry.adapter_modules", return_value=[]),
+            patch("simulation.registry.probe_modules", return_value=[family]),
+        ):
+            listed = check.jobs(False, check.ROLES)
+            fresh = check.jobs(False, check.ROLES, fresh_candidate=True)
+        self.assertEqual(listed, [("probes p", listed[0][1])])
+        self.assertEqual(listed[0][1][-2:], ["--probes", "p"])
+        names = [name for name, _ in fresh]
+        self.assertEqual(names, ["probes p", "probes p, compile only"])
+        self.assertEqual([check.adapter_job(name) for name in names], [True, False])
+
+    def test_a_scenario_probe_that_does_not_compile_fails_the_check(self) -> None:
+        # #1102: a removed forward declaration broke aircraft-range.cpp's
+        # compile; the family's probes() is the compile its scenario runs.
+        check = tool("compile-check")
+        import probe
+
+        for body, code in (("int main() {}\n", 0), ("Town *t;\n", check.FAILED)):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as d:
+                root = Path(d).resolve()
+                (root / "probe.cpp").write_text(body)
+
+                def probes(
+                    build: Path, folder: Path, env: dict[str, str], root: Path = root
+                ) -> None:
+                    command = ["c++", str(root / "probe.cpp"), "-o", folder / "p"]
+                    probe.compile(command, folder / "build.log", env)
+
+                family = SimpleNamespace(__name__="simulation.fixture", probes=probes)
+                with (
+                    patch("simulation.registry.probe_modules", return_value=[family]),
+                    patch.object(check, "OUT", root / "out"),
+                    patch.object(
+                        check.migration, "candidate_lock", return_value=nullcontext()
+                    ),
+                    patch.object(sys, "addaudithook"),
+                    patch("sys.stderr"),
+                ):
+                    self.assertEqual(check.child(None, None, probes="fixture"), code)
+                # A built probe is deleted unrun; a failed one keeps its log.
+                folder = root / "out/probes/linked/fixture"
+                self.assertFalse((folder / "p").exists())
+                self.assertEqual((folder / "build.log").exists(), bool(code))
+
+    def test_every_harness_source_a_scenario_compiles_is_built_by_the_check(
+        self,
+    ) -> None:
+        # #1104: the check builds a family's C++ through its adapter() or
+        # probes(). A harness source compiled anywhere else in a scenario
+        # family is compiled first on CI, as aircraft-range.cpp was.
+        import ast
+
+        from simulation import registry
+
+        harness = {
+            path.name
+            for folder in ("tools/simulation", "tools/migration")
+            for path in (REPO / folder).glob("*.cpp")
+        }
+
+        def named(node: ast.AST) -> set[str]:
+            return {
+                Path(n.value).name
+                for n in ast.walk(node)
+                if isinstance(n, ast.Constant)
+                and isinstance(n.value, str)
+                and Path(n.value).name in harness
+            }
+
+        unbuilt = []
+        for module in registry.scenario_modules():
+            tree = ast.parse(Path(str(module.__file__)).read_text())
+            constants = {
+                target.id: named(node.value)
+                for node in tree.body
+                if isinstance(node, ast.Assign)
+                for target in node.targets
+                if isinstance(target, ast.Name)
+            }
+            functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+            names = {
+                name: {n.id for n in ast.walk(f) if isinstance(n, ast.Name)}
+                for name, f in functions.items()
+            }
+            reached: set[str] = set()
+            pending = [name for name in ("adapter", "probes") if name in functions]
+            while pending:
+                name = pending.pop()
+                if name not in reached:
+                    reached.add(name)
+                    pending += sorted(names[name] & functions.keys())
+            for name, function in functions.items():
+                sources = named(function).union(
+                    *(constants.get(n, set()) for n in names[name])
+                )
+                if sources and name not in reached:
+                    unbuilt.append(f"{module.__name__}.{name}: {sorted(sources)}")
+        self.assertEqual(unbuilt, [])
 
     def fixture_build(self, root: Path, defined: bool) -> Path:
         """A one-object game whose ninja link line the adapter reads, and a
@@ -1549,6 +1660,7 @@ class CompileCheckTests(unittest.TestCase):
             environ = {k: v for k, v in os.environ.items() if k != "PROBE_COMPILE_ONLY"}
             with (
                 patch("simulation.registry.adapter_modules", return_value=[module]),
+                patch("simulation.registry.probe_modules", return_value=[]),
                 patch.object(check, "BUILD", build),
                 patch.object(check, "OUT", root / "out"),
                 patch.object(check.migration, "REFERENCE_BUILD", root / "none"),
