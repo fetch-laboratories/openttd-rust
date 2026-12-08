@@ -147,6 +147,7 @@ impl<'a> CachedTable<'a> {
 }
 
 /// Keeps only allocation metadata; each original observation loads fresh scalars.
+#[derive(Clone, Copy)]
 struct Context<'a> {
     s: &'a MovementServices,
     world: &'a World<'a>,
@@ -290,9 +291,10 @@ impl Context<'_> {
     }
     /// `GetSlopePixelZ`: the `get_slope_z_proc` of the tile at `TileVirtXY(x, y)`.
     /// Out of line, as the original's function is, so each `ground_vehicle`
-    /// value has one body however the crate's codegen units are divided.
+    /// value has one body however the crate's codegen units are divided. The
+    /// context arrives by value, so its two references arrive in registers.
     #[inline(never)]
-    fn slope_pixel_z<const GROUND_VEHICLE: bool>(&self, x: i32, y: i32) -> i32 {
+    fn slope_pixel_z<const GROUND_VEHICLE: bool>(self, x: i32, y: i32) -> i32 {
         let tile = self
             .world
             .dimensions
@@ -327,7 +329,7 @@ impl Context<'_> {
         {
             return self.world.tile_max_pixel_z(tile);
         }
-        let (mut tileh, mut z) = if kind == TileType::MP_VOID {
+        let (tileh, z) = if kind == TileType::MP_VOID {
             /* This function may be called on tiles outside the map, don't assume
              * that 'tile' is a valid tile index. See GetSlopePixelZOutsideMap. */
             self.world
@@ -335,10 +337,26 @@ impl Context<'_> {
         } else {
             self.world.tile_pixel_slope(tile)
         };
+        if matches!(kind, TileType::MP_RAILWAY | TileType::MP_ROAD) && tileh == Slope::SLOPE_FLAT {
+            return z;
+        }
+        self.sloped_pixel_z::<GROUND_VEHICLE>(tile, x, y, kind, tileh, z)
+    }
+    /// The rest of `get_slope_z_proc` once a flat rail or road tile has
+    /// returned: foundations, the tunnel and bridge ends, and
+    /// `GetPartialPixelZ`. Out of line so the flat path keeps its values in
+    /// registers.
+    #[inline(never)]
+    fn sloped_pixel_z<const GROUND_VEHICLE: bool>(
+        &self,
+        tile: TileIndex,
+        x: u32,
+        y: u32,
+        kind: TileType,
+        mut tileh: Slope,
+        mut z: i32,
+    ) -> i32 {
         if matches!(kind, TileType::MP_RAILWAY | TileType::MP_ROAD) {
-            if tileh == Slope::SLOPE_FLAT {
-                return z;
-            }
             let f = if kind == TileType::MP_RAILWAY {
                 get_rail_foundation(tileh, self.world.get_track_bits(tile), self.check())
             } else {

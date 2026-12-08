@@ -327,14 +327,14 @@ impl crate::map_func::World<'_> {
     #[inline(always)]
     pub(crate) fn tile_pixel_slope(&self, t: TileIndex) -> (Slope, i32) {
         let (x, y) = self.size();
-        self.asserted(|m| get_tile_pixel_slope(m, t, x, y))
+        self.asserted(move |m| get_tile_pixel_slope(m, t, x, y))
     }
     /// `GetTilePixelSlopeOutsideMap`.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn tile_pixel_slope_outside_map(&self, x: i32, y: i32) -> (Slope, i32) {
         let (width, height) = self.size();
-        self.asserted(|m| get_tile_pixel_slope_outside_map(m, x, y, width, height))
+        self.asserted(move |m| get_tile_pixel_slope_outside_map(m, x, y, width, height))
     }
     /// `GetTileSlopeZ`.
     #[allow(clippy::inline_always)]
@@ -366,19 +366,19 @@ impl crate::map_func::World<'_> {
     #[inline(never)]
     fn tile_slope_z_outside(&self, t: TileIndex) -> (Slope, i32) {
         let (x, y) = self.size();
-        self.asserted(|m| get_tile_slope_z(m, t, x, y))
+        self.asserted(move |m| get_tile_slope_z(m, t, x, y))
     }
     /// `GetTileZ`.
     #[inline]
     pub(crate) fn tile_z(&self, t: TileIndex) -> i32 {
         let (x, y) = self.size();
-        self.asserted(|m| get_tile_z(m, t, x, y))
+        self.asserted(move |m| get_tile_z(m, t, x, y))
     }
     /// `GetTileMaxZ`.
     #[inline]
     pub(crate) fn tile_max_z(&self, t: TileIndex) -> i32 {
         let (x, y) = self.size();
-        self.asserted(|m| get_tile_max_z(m, t, x, y))
+        self.asserted(move |m| get_tile_max_z(m, t, x, y))
     }
     /// `GetTileSlope`.
     #[allow(clippy::inline_always)]
@@ -388,21 +388,21 @@ impl crate::map_func::World<'_> {
     }
     /// `IsValidTile`: checks if a tile is valid, i.e. inside the map and not a void tile.
     pub(crate) fn is_valid_tile(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_valid_tile(m, t, m.count()))
+        self.asserted(move |m| is_valid_tile(m, t, m.count()))
     }
     /// `IsTileFlat` without the height output.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn tile_flat(&self, t: TileIndex) -> bool {
         let (x, y) = self.size();
-        self.asserted(|m| is_tile_flat(m, t, x, y))
+        self.asserted(move |m| is_tile_flat(m, t, x, y))
     }
     /// `GetTileMaxPixelZ`.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn tile_max_pixel_z(&self, t: TileIndex) -> i32 {
         let (x, y) = self.size();
-        self.asserted(|m| get_tile_max_pixel_z(m, t, x, y))
+        self.asserted(move |m| get_tile_max_pixel_z(m, t, x, y))
     }
 }
 
