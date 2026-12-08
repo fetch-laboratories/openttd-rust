@@ -140,8 +140,8 @@ impl World<'_> {
     }
 
     /// Raw adapter: `GetOtherBridgeEnd` over a tile index.
-    pub(crate) fn get_other_bridge_end_raw(&self, tile: u32) -> u32 {
-        self.get_other_bridge_end(TileIndex(tile)).0
+    pub(crate) fn get_other_bridge_end_raw(&self, t: u32) -> u32 {
+        self.get_other_bridge_end(TileIndex(t)).0
     }
 }
 
@@ -154,9 +154,9 @@ impl World<'_> {
     reason = "the export's #[unsafe(no_mangle)] and the table pointer it reads"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_bridge_height(s: *const Services, tile: u32) -> i32 {
+pub unsafe extern "C" fn openttd_rust_bridge_height(s: *const Services, t: u32) -> i32 {
     // SAFETY: `s` is the canonical immutable table from the native facade.
-    World::new(unsafe { &*s }).get_bridge_height(TileIndex(tile))
+    World::new(unsafe { &*s }).get_bridge_height(TileIndex(t))
 }
 
 #[cfg(test)]

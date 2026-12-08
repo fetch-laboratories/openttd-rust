@@ -392,13 +392,6 @@ impl World<'_> {
             && has_bit(Self::byte(self.types.m1(t)), 7)
     }
 
-    /// `IsNonFloodingWaterTile`: checks whether the tile is marked as a non-flooding water
-    /// tile.
-    #[inline]
-    pub(crate) fn is_non_flooding_water_tile(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_non_flooding_water_tile(m, t))
-    }
-
     /// Raw adapter: `HasTileWaterGround` over a tile index.
     #[inline]
     pub(crate) fn has_tile_water_ground_raw(&self, t: u32) -> bool {
@@ -521,6 +514,7 @@ mod tests {
 #[cfg(test)]
 mod plain_water_tests {
     use super::{DepotPart, LockPart, WaterClass, WaterTileType};
+    use crate::company_type::{CompanyID, Owner};
     use crate::direction_type::{Axis, DiagDirection};
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
     use crate::tile_type::{TileIndex, TileType};
@@ -536,35 +530,51 @@ mod plain_water_tests {
     fn map() -> World<'static> {
         let water =
             |m1: u8, kind: WaterTileType, m5: u8| (TileType::MP_WATER, m1, m5 | kind.0 << 4);
-        let class = |owner: u8, wc: WaterClass| owner | wc.0 << 5;
+        let class = |o: Owner, wc: WaterClass| o.0 | wc.0 << 5;
         let tiles = [
             (TileType::MP_CLEAR, 0, 0),
-            water(class(0x11, WaterClass::Sea), WaterTileType::Clear, 0),
-            water(class(0, WaterClass::Canal), WaterTileType::Clear, 0),
-            water(class(0x11, WaterClass::River), WaterTileType::Clear, 0),
-            water(class(0x11, WaterClass::Sea), WaterTileType::Coast, 0),
             water(
-                class(0, WaterClass::Sea),
+                class(Owner::WATER, WaterClass::Sea),
+                WaterTileType::Clear,
+                0,
+            ),
+            water(
+                class(CompanyID(0), WaterClass::Canal),
+                WaterTileType::Clear,
+                0,
+            ),
+            water(
+                class(Owner::WATER, WaterClass::River),
+                WaterTileType::Clear,
+                0,
+            ),
+            water(
+                class(Owner::WATER, WaterClass::Sea),
+                WaterTileType::Coast,
+                0,
+            ),
+            water(
+                class(CompanyID(0), WaterClass::Sea),
                 WaterTileType::Depot,
                 DepotPart::North.0 | Axis::AXIS_X.0 << 1,
             ),
             water(
-                class(0, WaterClass::Sea),
+                class(CompanyID(0), WaterClass::Sea),
                 WaterTileType::Depot,
                 DepotPart::South.0 | Axis::AXIS_X.0 << 1,
             ),
             water(
-                class(0, WaterClass::Sea),
+                class(CompanyID(0), WaterClass::Sea),
                 WaterTileType::Lock,
                 LockPart::Lower.0 << 2 | DiagDirection::DIAGDIR_NE.0,
             ),
             water(
-                class(0, WaterClass::Sea),
+                class(CompanyID(0), WaterClass::Sea),
                 WaterTileType::Lock,
                 LockPart::Middle.0 << 2 | DiagDirection::DIAGDIR_NE.0,
             ),
             water(
-                class(0, WaterClass::Sea),
+                class(CompanyID(0), WaterClass::Sea),
                 WaterTileType::Lock,
                 LockPart::Upper.0 << 2 | DiagDirection::DIAGDIR_NE.0,
             ),

@@ -74,8 +74,8 @@ pub extern "C" fn openttd_rust_bridge_length_cost(length: i32) -> i32 {
 /// `GetBridgeFoundation` for `tunnelbridge_cmd.cpp`.
 #[allow(unsafe_code, reason = "the export's #[unsafe(no_mangle)]")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_bridge_foundation(slope: u8, axis: Axis) -> Foundation {
-    get_bridge_foundation(Slope(slope), axis)
+pub extern "C" fn openttd_rust_bridge_foundation(tileh: Slope, axis: Axis) -> Foundation {
+    get_bridge_foundation(tileh, axis)
 }
 
 /// `HasBridgeFlatRamp` for `tunnelbridge_cmd.cpp`, as 0 or 1.
@@ -88,9 +88,9 @@ pub extern "C" fn openttd_rust_bridge_foundation(slope: u8, axis: Axis) -> Found
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_bridge_flat_ramp_abi(
     s: *const Services,
-    slope: u8,
+    tileh: Slope,
     axis: Axis,
 ) -> u8 {
     // SAFETY: `s` is the canonical immutable table from the native facade.
-    u8::from(has_bridge_flat_ramp(unsafe { &*s }, Slope(slope), axis))
+    u8::from(has_bridge_flat_ramp(unsafe { &*s }, tileh, axis))
 }
