@@ -451,14 +451,8 @@ macro_rules! timer_game_const {
 }
 pub(crate) use timer_game_const;
 
-/// `CalendarTime::MAX_YEAR` as its base integer, for the files no pass has finished.
-pub const MAX_YEAR: i32 = crate::timer_game_calendar::CalendarTime::MAX_YEAR.base();
-/// `CalendarTime::MIN_YEAR` as its base integer, for the files no pass has finished.
-pub const MIN_YEAR: i32 = crate::timer_game_calendar::CalendarTime::MIN_YEAR.base();
-/// `CalendarTime::MAX_DATE` as its base integer, for the files no pass has finished.
-pub const MAX_DATE: i32 = crate::timer_game_calendar::CalendarTime::MAX_DATE.base();
-/// `CalendarTime::INVALID_DATE` as its base integer, for the files no pass has finished.
-pub const INVALID_DATE: i32 = crate::timer_game_calendar::CalendarTime::INVALID_DATE.base();
+/// `EconomyTime::INVALID_DATE` as its base integer, for the files no pass has finished.
+pub const INVALID_DATE: i32 = crate::timer_game_economy::EconomyTime::INVALID_DATE.base();
 /// `CalendarTime::ORIGINAL_BASE_YEAR` as its base integer, for the files no pass has finished.
 pub const ORIGINAL_BASE_YEAR: i32 =
     crate::timer_game_calendar::CalendarTime::ORIGINAL_BASE_YEAR.base();

@@ -560,7 +560,10 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
                 let destination = (graphs.node)(st, cargo);
                 let edge_live = unsafe { &*owner }.nodes[usize::from(node)]
                     .edge(destination)
-                    .is_some_and(|e| e.last_update() != crate::timer_game_common::INVALID_DATE);
+                    .is_some_and(|e| {
+                        e.last_update()
+                            != crate::timer_game_economy::EconomyTime::INVALID_DATE.base()
+                    });
                 if edge_live {
                     unsafe {
                         (&mut *flows).delete_flows(id);

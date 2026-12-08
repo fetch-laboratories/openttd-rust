@@ -62,7 +62,7 @@ use crate::slope_func::{
 };
 use crate::slope_type::Slope;
 use crate::tile_type::{TROPICZONE_DESERT, TileIndex, TileType};
-use crate::timer_game_common::MAX_DATE;
+use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{
     RATING_GROWTH_MAXIMUM, RATING_GROWTH_UP_STEP, RATING_MAXIMUM, RATING_MINIMUM,
@@ -1538,7 +1538,9 @@ impl Engine<'_> {
             }
             /* Not yet introduced at this date. */
             let date = rti.introduction_date;
-            if (0..MAX_DATE).contains(&date) && date > crate::timer_game_common::calendar_date().0 {
+            if (0..CalendarTime::MAX_DATE.base()).contains(&date)
+                && date > crate::timer_game_common::calendar_date().0
+            {
                 continue;
             }
             let speed = if rti.max_speed == 0 {

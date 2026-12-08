@@ -30,7 +30,7 @@ use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_bytereader::{BadgeList, ByteReader, ReadError, Reader};
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
-use crate::timer_game_common::{MAX_YEAR, MIN_YEAR, ORIGINAL_BASE_YEAR};
+use crate::timer_game_calendar::CalendarTime;
 use crate::{newgrf_loading, override_manager};
 use std::ffi::c_void;
 type Spec = *const c_void;
@@ -274,9 +274,9 @@ fn property(
                 let years = reader.word()?;
                 let year = |v: u32| {
                     if v > 150 {
-                        MAX_YEAR
+                        CalendarTime::MAX_YEAR.base()
                     } else {
-                        ORIGINAL_BASE_YEAR + v as i32
+                        CalendarTime::ORIGINAL_BASE_YEAR.base() + v as i32
                     }
                 };
                 (s.set_min_year)(spec, year(gb(u32::from(years), 0, 8)));
@@ -427,7 +427,7 @@ fn property(
                 (s.set_max_year)(
                     spec,
                     if year == u16::MAX {
-                        MAX_YEAR
+                        CalendarTime::MAX_YEAR.base()
                     } else {
                         i32::from(year)
                     },
@@ -594,7 +594,7 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
 }
 /// Ensure a house is available in year 0 for exactly one climate and one town zone.
 fn early_house(s: &Services, mask: HouseZones) {
-    let mut min_year = MAX_YEAR;
+    let mut min_year = CalendarTime::MAX_YEAR.base();
     for id in 0..(s.count)() {
         let info = (s.early)((s.get)(id as HouseID));
         if !info.enabled || !HouseZones(info.availability).all(mask) {
@@ -612,7 +612,7 @@ fn early_house(s: &Services, mask: HouseZones) {
             continue;
         }
         if info.year == min_year {
-            (s.set_min_year)(spec, MIN_YEAR);
+            (s.set_min_year)(spec, CalendarTime::MIN_YEAR.base());
         }
     }
 }

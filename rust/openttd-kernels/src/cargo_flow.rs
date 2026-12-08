@@ -975,8 +975,10 @@ unsafe fn link_graph_job_destruct(s: &Services) {
                 || !(stations.is_station)(st2)
                 || (links.graphs.graph_id)(st2, cargo.0) != job.graph_index.0
                 || NodeID((links.graphs.node)(st2, cargo.0)) != dest_id
-                || live_edge()
-                    .is_none_or(|edge| edge.last_update() == crate::timer_game_common::INVALID_DATE)
+                || live_edge().is_none_or(|edge| {
+                    edge.last_update()
+                        == crate::timer_game_economy::EconomyTime::INVALID_DATE.base()
+                })
             {
                 // Edge has been removed. Delete flows.
                 let erased = flows.delete_flows(to);
@@ -987,7 +989,7 @@ unsafe fn link_graph_job_destruct(s: &Services) {
                     unsafe { &mut *geflows }.erase(station);
                 }
             } else if live_edge().unwrap().last_unrestricted_update
-                == crate::timer_game_common::INVALID_DATE
+                == crate::timer_game_economy::EconomyTime::INVALID_DATE.base()
             {
                 // Edge is fully restricted.
                 flows.restrict_flows(to);

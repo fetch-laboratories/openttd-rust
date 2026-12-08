@@ -43,7 +43,7 @@ use crate::table::strings::{
     STR_NULL,
 };
 use crate::tile_type::TILE_SIZE;
-use crate::timer_game_common::INVALID_DATE;
+use crate::timer_game_economy::EconomyTime;
 use crate::timer_game_tick::{
     STATION_ACCEPTANCE_TICKS, STATION_LINKGRAPH_TICKS, STATION_RATING_TICKS,
 };
@@ -1392,7 +1392,9 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
             } else {
                 let unrestricted =
                     unsafe { &*lg }.nodes[usize::from(node)].edges[index].last_unrestricted_update;
-                if unrestricted != INVALID_DATE && date.wrapping_sub(unrestricted) > timeout {
+                if unrestricted != EconomyTime::INVALID_DATE.base()
+                    && date.wrapping_sub(unrestricted) > timeout
+                {
                     crate::witness::hit(crate::witness::STATION_STALE_RESTRICT);
                     unsafe { &mut *lg }.nodes[usize::from(node)].edges[index].restrict();
                     let to_index = StationID((l.graphs.station_id)(to));
@@ -1414,7 +1416,9 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                 } else {
                     let restricted = unsafe { &*lg }.nodes[usize::from(node)].edges[index]
                         .last_restricted_update;
-                    if restricted != INVALID_DATE && date.wrapping_sub(restricted) > timeout {
+                    if restricted != EconomyTime::INVALID_DATE.base()
+                        && date.wrapping_sub(restricted) > timeout
+                    {
                         crate::witness::hit(crate::witness::STATION_STALE_RELEASE);
                         unsafe { &mut *lg }.nodes[usize::from(node)].edges[index].release();
                     }

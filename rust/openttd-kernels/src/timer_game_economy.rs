@@ -37,7 +37,9 @@ common::timer_game!(
         DAYS_IN_LEAP_YEAR,
         MONTHS_IN_YEAR,
         SECONDS_PER_DAY,
+        ORIGINAL_BASE_YEAR,
         MAX_YEAR,
+        DAYS_TILL_ORIGINAL_BASE_YEAR,
         MAX_DATE,
         INVALID_DATE,
     ],
@@ -317,7 +319,13 @@ mod tests {
 
         // Without wallclock units the economy date is the calendar's: day 30 is January 31.
         let calendar = clock(calendar);
-        assert_eq!(convert_date_to_ymd(&calendar, EconomyDate(30)), ymd(0, 0, 31));
-        assert_eq!(convert_ymd_to_date(&calendar, EconomyYear(0), 0, 31), EconomyDate(30));
+        assert_eq!(
+            convert_date_to_ymd(&calendar, EconomyDate(30)),
+            ymd(0, 0, 31)
+        );
+        assert_eq!(
+            convert_ymd_to_date(&calendar, EconomyYear(0), 0, 31),
+            EconomyDate(30)
+        );
     }
 }
