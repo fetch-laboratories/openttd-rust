@@ -44,6 +44,8 @@ HOOKS_URL = "https://github.com/OpenTTD/OpenTTD-git-hooks.git"
 WORKFLOW = quick_workflow.WORKFLOW
 COMMITS = "Check introduced commits with the pinned inherited checker"
 # Preflight's own step after Quick's (#923): CI compiles these in its native jobs.
+# It also builds the probes scenarios compile (#1104); the name stays, as the
+# step's timings in .local/preflight/timings.json are read by it.
 PROBES = "Compile comparison probes, and compile and link runtime adapters"
 # Quick's `run:` steps that preflight does not run. Steps that `uses:` an action
 # (checkouts, setup-uv) are skipped too: they only prepare the runner.

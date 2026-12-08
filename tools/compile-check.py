@@ -217,14 +217,23 @@ def jobs(
     link_reference: bool = True,
     fresh_candidate: bool = False,
 ) -> list[tuple[str, list[str]]]:
-    """Comparison compiles when ``probes``, then each adapter's build per role:
-    the reference's compiled only, unless ``link_reference``, and the
-    candidate's also compiled against the fresh ABI when ``fresh_candidate``;
-    then each family's scenario probes, against the candidate, the same way."""
+    """Each family's scenario probes, against the candidate; comparison compiles
+    when ``probes``; then each adapter's build per role: the reference's compiled
+    only, unless ``link_reference``, and the candidate's, like the probes, also
+    compiled against the fresh ABI when ``fresh_candidate``."""
     from simulation import registry
 
     python = sys.executable
-    listed = [
+    listed = []
+    # Scenario probes first: clocks' four compiles run in turn, about 30 s, so
+    # queued last they would end the pool alone.
+    for module in registry.probe_modules():
+        name = module.__name__.rsplit(".", 1)[-1]
+        command = [python, __file__, "--probes", name]
+        listed.append((f"probes {name}", command))
+        if fresh_candidate:
+            listed.append((f"probes {name}{COMPILE_ONLY}", command))
+    listed += [
         (path.stem, [python, __file__, "--comparison", str(path)])
         for path in (comparisons() if probes else [])
     ]
@@ -236,12 +245,6 @@ def jobs(
             listed.append((f"adapter {name} {role}{COMPILE_ONLY * only}", command))
             if role == "candidate" and fresh_candidate:
                 listed.append((f"adapter {name} candidate{COMPILE_ONLY}", command))
-    for module in registry.probe_modules():
-        name = module.__name__.rsplit(".", 1)[-1]
-        command = [python, __file__, "--probes", name]
-        listed.append((f"probes {name}", command))
-        if fresh_candidate:
-            listed.append((f"probes {name}{COMPILE_ONLY}", command))
     return listed
 
 
