@@ -116,6 +116,17 @@ pub(crate) fn get_tile_slope(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -
 /// earlier ones match, as the original returns at the first difference.
 #[inline]
 pub(crate) fn is_tile_flat(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Option<bool> {
+    Some(is_tile_flat_height(m, t, x, y)?.is_some())
+}
+/// `IsTileFlat(tile, &h)`: the tile's height if it is flat, else `None`. Each corner is read
+/// only while the earlier ones match, as the original returns at the first difference.
+#[inline]
+pub(crate) fn is_tile_flat_height(
+    m: &TileTypeAccess,
+    t: TileIndex,
+    x: u32,
+    y: u32,
+) -> Option<Option<i32>> {
     m.available(t)?;
     let map = crate::map_func::Map::from_log_x(x.trailing_zeros());
     let x1 = map.tile_x(t);
@@ -129,10 +140,10 @@ pub(crate) fn is_tile_flat(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> 
         map.tile_xy(x2, y2),
     ] {
         if tile_height(m, corner)? != height {
-            return Some(false);
+            return Some(None);
         }
     }
-    Some(true)
+    Some(Some(height))
 }
 #[allow(clippy::inline_always)]
 #[inline(always)]
@@ -396,6 +407,12 @@ impl crate::map_func::World<'_> {
     pub(crate) fn tile_flat(&self, t: TileIndex) -> bool {
         let (x, y) = self.size();
         self.asserted(|m| is_tile_flat(m, t, x, y))
+    }
+    /// `IsTileFlat(tile, &h)`: the tile's height if it is flat, else `None`.
+    #[inline]
+    pub(crate) fn tile_flat_height(&self, t: TileIndex) -> Option<i32> {
+        let (x, y) = self.size();
+        self.asserted(|m| is_tile_flat_height(m, t, x, y))
     }
     /// `GetTileMaxPixelZ`.
     #[allow(clippy::inline_always)]

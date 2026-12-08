@@ -154,6 +154,10 @@ impl crate::map_func::World<'_> {
     pub(crate) fn is_canal(&self, t: TileIndex) -> bool {
         self.asserted(|m| is_canal(m, t.0))
     }
+    /// `IsTileOnWater`: tests if the tile was built on water.
+    pub(crate) fn is_tile_on_water(&self, t: TileIndex) -> bool {
+        WaterClass(self.water_class(t.0)) != WaterClass::Invalid
+    }
     /// `IsWaterTile`: is it a water tile with plain water?
     pub(crate) fn is_water_tile(&self, t: TileIndex) -> bool {
         self.is_tile_type(t, TileType::MP_WATER) && self.asserted(|m| is_water(m, t.0))

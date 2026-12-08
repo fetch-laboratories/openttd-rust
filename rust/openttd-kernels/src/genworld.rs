@@ -482,7 +482,7 @@ impl World<'_> {
         native(completed)?;
         let call = (s.object_begin)(self.frame);
         let completed = unsafe {
-            crate::objects::generate(s.objects, call.out, call.tmp, call.aux, call.frame)
+            crate::objects::generate_objects(s.objects, call.out, call.tmp, call.aux, call.frame)
         };
         (s.object_end)(self.frame);
         native(completed)?;

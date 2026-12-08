@@ -365,11 +365,11 @@ impl<'a> World<'a> {
                     height,
                 ),
                 MP_TUNNELBRIDGE => self.build_above(out, tile, flags, axis, height),
-                MP_OBJECT => crate::objects::openttd_rust_object_build_above(
-                    self.a.objects,
+                MP_OBJECT => crate::objects::check_build_above_object(
+                    &*self.a.objects,
                     out.0,
-                    tile,
-                    flags,
+                    TileIndex(tile),
+                    crate::command_type::DoCommandFlags(flags),
                     height,
                 ),
                 _ => self.clear_command(out, tile, flags),
@@ -937,11 +937,42 @@ impl<'a> World<'a> {
             != complement_slope_raw(start_slope, |ok| crate::movement::native_assert(self.s, ok))
         {
             w::hit(w::TB_TUNNEL_TERRAFORM);
-            // The canonical scratch owner returns a stable index, then restores
-            // the first tile after recursive terraform may append/reallocate.
-            let hidden = crate::objects::openttd_rust_object_tunnel_hide(end, self.map.log_x);
+            // Mark the tile as already cleared for the terraform command.
+            // Do this for all tiles (like trees), not only objects.
+            let end_tile = TileIndex(end);
+            let coa_index =
+                crate::objects::find_cleared_object(self.map, end_tile).unwrap_or_else(|| {
+                    crate::objects::emplace_cleared_object(
+                        end_tile,
+                        crate::tilearea::TileArea {
+                            tile: end_tile,
+                            w: 1,
+                            h: 1,
+                        },
+                    )
+                });
+
+            // Hide the tile from the terraforming command
+            let old_first_tile = crate::objects::cleared_object_first_tile(coa_index);
+            crate::objects::set_cleared_object_first_tile(coa_index, TileIndex::INVALID);
+
+            // CMD_TERRAFORM_LAND may append further items to _cleared_object_areas,
+            // however it will never erase or re-order existing items. The index is the
+            // entry's stable form: `find_cleared_object` and `emplace_cleared_object` return
+            // the index of an entry inside the vector, which is what the original's assertion
+            // `coa >= begin && coa < begin + _cleared_object_areas.size()` tests.
+            // more than 2**32 cleared areas would be a bug in itself
+            crate::movement::native_assert(self.s, coa_index < u32::MAX as usize);
+
             (self.a.terraform)(ret.0, flags, end, end_slope & start_slope);
-            crate::objects::openttd_rust_object_restore_first(hidden);
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "the original's `(uint)coa_index`"
+            )]
+            crate::objects::set_cleared_object_first_tile(
+                coa_index as u32 as usize,
+                old_first_tile,
+            );
             if !ret.ok() {
                 return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND.0);
             }

@@ -24,7 +24,9 @@ namespace LandscapeProbe {
 static_assert(std::is_same_v<TileLoopProc, void(uint32_t) noexcept>);
 static inline uint32_t calls, reads, seen, expected_tile;
 static inline bool passed;
-static constexpr std::array<uint8_t, 4> NATIVE_TYPES{5, 10, 10, 5}; // Other kinds dispatch to Rust owners.
+/* Station tiles only: other kinds dispatch to Rust owners, and TileLoop_Object reads IsTileOnWater
+ * in place, which this probe's callback backend cannot serve. */
+static constexpr std::array<uint8_t, 4> NATIVE_TYPES{5, 5, 5, 5};
 static uint8_t Type(uint32_t tile) noexcept
 {
 	passed &= tile == expected_tile;
@@ -39,12 +41,6 @@ template<uint8_t Kind> static void Visit(uint32_t tile_index) noexcept
 	calls++;
 	expected_tile = (expected_tile >> 1) ^ ((0U - (expected_tile & 1U)) & 0xD8FU);
 }
-static OpenTTDObjectLoopPolicy ProbeObjectPolicy(uint32_t tile) noexcept
-{
-	Visit<10>(tile);
-	return {nullptr, nullptr, 0, 0, 0};
-}
-static bool ProbeObjectOnWater(uint32_t) noexcept { return false; }
 template<typename Check> void Run(Check check)
 {
 	calls = reads = seen = 0;
@@ -63,12 +59,6 @@ template<typename Check> void Run(Check check)
 	auto station = OpenTTDStationLifecycleServices{};
 	station.shared = &shared;
 	station.roadstop = &roadstops;
-	const OpenTTDIndustryTileServices object_tiles{.shared = nullptr, .on_water = ProbeObjectOnWater};
-	const OpenTTDIndustryLoopServices object_industry{nullptr, nullptr, nullptr, &object_tiles, nullptr};
-	auto objects = OpenTTDObjectServices{};
-	objects.shared = &shared;
-	objects.industry = &object_industry;
-	objects.loop_policy = ProbeObjectPolicy;
 	const OpenTTDLandscapeLoopServices services{
 		.shared = &shared,
 		.trees = nullptr,
@@ -76,7 +66,7 @@ template<typename Check> void Run(Check check)
 		.ground = {},
 		.town = nullptr,
 		.station = &station,
-		.objects = &objects,
+		.objects = nullptr,
 	};
 	shared.tick_counter = []() noexcept -> uint64_t { return 1; };
 	const OpenTTDTreeLoopSettings settings{.tick_counter = 0, .size_x = 64, .climate = 0, .extra = 0, .ambient = false, .ambient_callback = false};
@@ -85,7 +75,7 @@ template<typename Check> void Run(Check check)
 	SessionFixture fixture;
 	fixture.loop = {settings, &services};
 	check(fixture.Run());
-	check(passed && calls == 16 && reads == calls && seen == 0x420 && *openttd_rust_tile_loop_cursor() == expected_tile);
+	check(passed && calls == 16 && reads == calls && seen == 0x20 && *openttd_rust_tile_loop_cursor() == expected_tile);
 	*openttd_rust_tile_loop_cursor() = saved_cursor;
 }
 } // namespace LandscapeProbe

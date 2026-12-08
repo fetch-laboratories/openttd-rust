@@ -734,7 +734,9 @@ pub extern "C" fn openttd_rust_airport_class_spec(
 /// `s` is the process-lifetime class table.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_object_class_reset(s: *const Services<crate::objects::Spec>) {
+pub unsafe extern "C" fn openttd_rust_object_class_reset(
+    s: *const Services<crate::objects::ObjectSpec>,
+) {
     // SAFETY: The caller's table contract.
     unsafe { NewGRFClass::reset(s) };
 }
@@ -742,7 +744,7 @@ pub unsafe extern "C" fn openttd_rust_object_class_reset(s: *const Services<crat
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_allocate(global_id: u32, tmax: u16) -> u16 {
-    NewGRFClass::<crate::objects::Spec>::allocate(
+    NewGRFClass::<crate::objects::ObjectSpec>::allocate(
         global_id,
         crate::newgrf_object::ObjectClassID::from_index(tmax),
     )
@@ -753,45 +755,48 @@ pub extern "C" fn openttd_rust_object_class_allocate(global_id: u32, tmax: u16) 
 /// `spec` is a live native spec.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_object_class_assign(spec: *mut crate::objects::Spec) {
+pub unsafe extern "C" fn openttd_rust_object_class_assign(spec: *mut crate::objects::ObjectSpec) {
     // SAFETY: The caller's spec contract.
     unsafe { NewGRFClass::assign(spec) };
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_class_classes() -> *mut NewGRFClass<crate::objects::Spec> {
+pub extern "C" fn openttd_rust_object_class_classes() -> *mut NewGRFClass<crate::objects::ObjectSpec>
+{
     NewGRFClass::classes()
 }
 /// `NewGRFClass::GetClassCount`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_count() -> u32 {
-    NewGRFClass::<crate::objects::Spec>::get_class_count()
+    NewGRFClass::<crate::objects::ObjectSpec>::get_class_count()
 }
 /// `NewGRFClass::GetUIClassCount`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_ui_count() -> u32 {
-    NewGRFClass::<crate::objects::Spec>::get_ui_class_count()
+    NewGRFClass::<crate::objects::ObjectSpec>::get_ui_class_count()
 }
 /// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_class_specs(class: u16) -> *const *mut crate::objects::Spec {
+pub extern "C" fn openttd_rust_object_class_specs(
+    class: u16,
+) -> *const *mut crate::objects::ObjectSpec {
     NewGRFClass::at(usize::from(class)).specs().0
 }
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_spec_count(class: u16) -> u32 {
-    NewGRFClass::<crate::objects::Spec>::at(usize::from(class)).get_spec_count()
+    NewGRFClass::<crate::objects::ObjectSpec>::at(usize::from(class)).get_spec_count()
 }
 /// `NewGRFClass::GetUISpecCount` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_ui_spec_count(class: u16) -> u32 {
-    NewGRFClass::<crate::objects::Spec>::at(usize::from(class)).get_ui_spec_count()
+    NewGRFClass::<crate::objects::ObjectSpec>::at(usize::from(class)).get_ui_spec_count()
 }
 /// `NewGRFClass::GetSpec` of the C++ class whose `Index()` is `class`.
 #[allow(unsafe_code)]
@@ -799,7 +804,7 @@ pub extern "C" fn openttd_rust_object_class_ui_spec_count(class: u16) -> u32 {
 pub extern "C" fn openttd_rust_object_class_spec(
     class: u16,
     index: u32,
-) -> *const crate::objects::Spec {
+) -> *const crate::objects::ObjectSpec {
     NewGRFClass::at(usize::from(class)).get_spec(index)
 }
 /// `NewGRFClass::GetByGrf`.
@@ -808,7 +813,7 @@ pub extern "C" fn openttd_rust_object_class_spec(
 pub extern "C" fn openttd_rust_object_class_by_grf(
     grfid: u32,
     local_id: u16,
-) -> *const crate::objects::Spec {
+) -> *const crate::objects::ObjectSpec {
     NewGRFClass::get_by_grf(grfid, local_id)
 }
 
@@ -817,11 +822,11 @@ crate::abi::layouts! {
     "StationClass" ["station_service"] => NewGRFClass<crate::station_cmd::RailSpec> { global_id, name, index };
     "RoadStopClass" ["station_service"] => NewGRFClass<crate::station_cmd::RoadSpec> { global_id, name, index };
     "AirportClass" ["station_service"] => NewGRFClass<crate::station_cmd::AirportSpec> { global_id, name, index };
-    "ObjectClass" ["station_service"] => NewGRFClass<crate::objects::Spec> { global_id, name, index };
+    "ObjectClass" ["station_service"] => NewGRFClass<crate::objects::ObjectSpec> { global_id, name, index };
     "OpenTTDStationClassServices" ["station_service"] => Services<crate::station_cmd::RailSpec> { class_index, set_index, object, shared };
     "OpenTTDRoadStopClassServices" ["station_service"] => Services<crate::station_cmd::RoadSpec> { class_index, set_index, object, shared };
     "OpenTTDAirportClassServices" ["station_service"] => Services<crate::station_cmd::AirportSpec> { class_index, set_index, object, shared };
-    "OpenTTDObjectClassServices" ["station_service"] => Services<crate::objects::Spec> { class_index, set_index, object, shared };
+    "OpenTTDObjectClassServices" ["station_service"] => Services<crate::objects::ObjectSpec> { class_index, set_index, object, shared };
 }
 
 #[cfg(test)]
@@ -981,23 +986,26 @@ mod tests {
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
     }
 
-    /// The object eligibility of a stand-in: its views, every climate, and no flags.
+    /// `&spec->views` of a stand-in.
     #[allow(unsafe_code)]
-    unsafe extern "C" fn eligibility(
-        spec: *const crate::objects::Spec,
-    ) -> crate::objects::Eligibility {
-        crate::objects::Eligibility {
-            flags: 0,
-            climate: u8::MAX,
-            // SAFETY: Every spec the test passes is a live `StandIn`.
-            views: unsafe { (*spec.cast::<StandIn>()).views },
-        }
+    extern "C" fn views(spec: *const crate::objects::ObjectSpec) -> *const u8 {
+        // SAFETY: Every spec the test passes is a live `StandIn`.
+        unsafe { ptr::addr_of!((*spec.cast::<StandIn>()).views) }
     }
-    extern "C" fn no() -> bool {
-        false
+    /// `&spec->climate` of a stand-in: every climate.
+    extern "C" fn climate(
+        _: *const crate::objects::ObjectSpec,
+    ) -> *const crate::landscape_type::LandscapeTypes {
+        static CLIMATE: crate::landscape_type::LandscapeTypes =
+            crate::landscape_type::LandscapeTypes(u8::MAX);
+        &raw const CLIMATE
     }
-    extern "C" fn temperate() -> u8 {
-        0
+    /// `&spec->flags` of a stand-in: no flags.
+    extern "C" fn flags(
+        _: *const crate::objects::ObjectSpec,
+    ) -> *const crate::newgrf_object::ObjectFlags {
+        static FLAGS: crate::newgrf_object::ObjectFlags = crate::newgrf_object::ObjectFlags(0);
+        &raw const FLAGS
     }
 
     /// `ObjectClass::IsUIAvailable` is `GetSpec(index)->IsEverAvailable()`: `Assign` inserts
@@ -1012,26 +1020,20 @@ mod tests {
         ) {
             return;
         }
-        let mut shared = crate::test_tables::SHARED;
-        shared.clear_square_services.generating_world = no;
-        let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
-        let mut town = crate::test_tables::TOWN_LEAVES;
-        town.shared = shared;
-        town.climate = temperate;
-        town.environment.editor = no;
-        let resolver = crate::objects::ResolverServices {
-            shared: ptr::null(),
-            views: crate::test_tables::unreachable1,
-            eligibility,
-            introduction: crate::test_tables::unreachable1,
-            lifetime: crate::test_tables::unreachable1,
-            town_scope: crate::test_tables::unreachable3,
-            base_scope: crate::test_tables::unreachable3,
-            evaluate: crate::test_tables::unreachable6,
+        // A temperate game that is not being generated, outside the editor.
+        let landscape = Box::leak(Box::new(0_u8));
+        let settings = crate::settings_type::SettingAddresses {
+            climate: landscape,
+            ..crate::settings_type::SettingAddresses::NULL
         };
+        let mut shared = crate::test_tables::SHARED;
+        shared.settings = Box::leak(Box::new(settings));
+        let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
         let mut objects = crate::test_tables::OBJECTS;
-        objects.town = Box::leak(Box::new(town));
-        objects.resolver = Box::leak(Box::new(resolver));
+        objects.shared = shared;
+        objects.views = views;
+        objects.climate = climate;
+        objects.flags = flags;
         let objects: &'static crate::objects::ObjectServices = Box::leak(Box::new(objects));
         // SAFETY: The table lives for the process; `ObjectClass::InsertDefaults` reads none
         // of its leaves.

@@ -53,6 +53,7 @@
 #include "rust/ground_services.h"
 #include "rust/services_landscape.h"
 #include "rust/services_object.h"
+#include "abi-record-object.h"
 #include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
 #include "rust/settings_services.h"
@@ -149,7 +150,9 @@ void UpdateObjectColours(const Company *c)
 CommandCost CmdBuildObject(DoCommandFlags flags, TileIndex tile, ObjectType type, uint8_t view)
 {
 	CommandCost out, tmp, aux;
-	openttd_rust_object_build_command(&GetRustObjectServices(), RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux), flags.base(), tile.base(), type, view);
+	const OpenTTDBuildObjectCosts costs{RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux)};
+	const OpenTTDCmdBuildObject args{tile.base(), type, view};
+	openttd_rust_object_build_command(&GetRustObjectServices(), &costs, flags.base(), &args);
 	return out;
 }
 
@@ -166,7 +169,9 @@ CommandCost CmdBuildObject(DoCommandFlags flags, TileIndex tile, ObjectType type
 CommandCost CmdBuildObjectArea(DoCommandFlags flags, TileIndex tile, TileIndex start_tile, ObjectType type, uint8_t view, bool diagonal)
 {
 	CommandCost out, ret, tmp, aux, last;
-	openttd_rust_object_build_area(&GetRustObjectServices(), RustCommandCost(&out), RustCommandCost(&ret), RustCommandCost(&tmp), RustCommandCost(&aux), RustCommandCost(&last), flags.base(), tile.base(), start_tile.base(), type, view, diagonal);
+	const OpenTTDBuildObjectAreaCosts costs{RustCommandCost(&out), RustCommandCost(&ret), RustCommandCost(&tmp), RustCommandCost(&aux), RustCommandCost(&last)};
+	const OpenTTDCmdBuildObjectArea args{tile.base(), start_tile.base(), type, view, diagonal};
+	openttd_rust_object_build_area(&GetRustObjectServices(), &costs, flags.base(), &args);
 	return out;
 }
 
@@ -224,22 +229,16 @@ static void DrawTile_Object(TileInfo *ti)
 }
 
 
-/**
- * Perform the actual removal of the object from the map.
- * @param o The object to really clear.
- */
-
 
 static void AddAcceptedCargo_Object(TileIndex tile, CargoArray &acceptance, CargoTypes &always_accepted)
 {
-	openttd_rust_object_cargo(&GetRustObjectServices(), tile.base(), acceptance.data(), &always_accepted);
+	openttd_rust_object_accepted_cargo(&GetRustObjectServices(), tile.base(), acceptance.data(), &always_accepted);
 }
 
 static void AddProducedCargo_Object(TileIndex tile, CargoArray &produced)
 {
-	openttd_rust_object_cargo(&GetRustObjectServices(), tile.base(), produced.data(), nullptr);
+	openttd_rust_object_produced_cargo(&GetRustObjectServices(), tile.base(), produced.data());
 }
-
 
 static void GetTileDesc_Object(TileIndex tile, TileDesc &td)
 {
@@ -316,61 +315,59 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 {
 	static_assert(to_underlying(ObjectAnimationTrigger::Built) == 0 && to_underlying(ObjectAnimationTrigger::TileLoop) == 1 && to_underlying(ObjectAnimationTrigger::TileLoopNorth) == 2);
 	static_assert(NUM_OBJECTS == 64000 && OBJECT_HQ == 4 && OBJECT_OWNED_LAND == 3 && OBJECT_STATUE == 2);
-	static_assert(EXPENSES_CONSTRUCTION == 0 && CBID_OBJECT_AUTOSLOPE == 0x15D && PR_BUILD_FOUNDATION == 57 && PR_BUILD_OBJECT == 50 && PR_CLEAR_OBJECT == 51);
-	static_assert(OWNER_NONE.base() == 16 && OWNER_WATER.base() == 17 && OWNER_DEITY.base() == 18 && MAX_COMPANIES == 15);
-	static_assert(NEW_OBJECT_OFFSET == 5 && OBJECT_SIZE_1X1 == 0x11 && INVALID_STRING_ID == 0xFFFF && WaterClass::Invalid == static_cast<WaterClass>(3) && SourceType::Headquarters == static_cast<SourceType>(2));
+	static_assert(sizeof(ObjectFlags) == sizeof(uint16_t) && sizeof(ObjectCallbackMasks) == sizeof(uint8_t) && sizeof(ObjectAnimationTriggers) == sizeof(uint16_t) && sizeof(LandscapeTypes) == sizeof(uint8_t));
+	static_assert(sizeof(TimerGameCalendar::Date) == sizeof(int32_t) && sizeof(ObjectID) == sizeof(uint32_t) && sizeof(ObjectType) == sizeof(uint16_t));
 	static const OpenTTDObjectServices services{
-		.shared = &GetRustSharedServices(),
-		.cost = &GetRustCommandCostServices(),
+		.animation_triggers = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const uint16_t *>(&spec->animation.triggers); },
+		.authority = &GetRustTownAuthorityServices(),
+		.build_cost_multiplier = [](const ObjectSpec *spec) noexcept { return &spec->build_cost_multiplier; },
+		.build_date = [](Object *o) noexcept { return reinterpret_cast<int32_t *>(&o->build_date); },
+		.callback_mask = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const uint8_t *>(&spec->callback_mask); },
+		.can_allocate_item = []() noexcept { return Object::CanAllocateItem(); },
+		.cargo = CargoStorageServices(),
+		.clear_cost_multiplier = [](const ObjectSpec *spec) noexcept { return &spec->clear_cost_multiplier; },
+		.climate = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const uint8_t *>(&spec->climate); },
+		.colour = [](Object *o) noexcept { return &o->colour; },
 		.command = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
-		.cargo = CargoStorageServices(),
-		.town = &GetRustTownServices(),
-		.founding = &GetRustTownFoundingServices(),
-		.industry = &GetRustIndustryLoopServices(),
-		.spec_count = []() noexcept -> size_t { return ObjectSpec::Count(); },
-		.spec = [](uint16_t type) noexcept -> const ObjectSpec * { return ObjectSpec::Get(type); },
-		.callbacks = RustObjectSpecCallbacks,
-		.colour_policy = [](Object *o) noexcept -> OpenTTDObjectPolicy { const ObjectSpec *spec = RustObjectSpecByTile(o->location.tile.base()); return {RustObjectSpecFlags(spec), RustObjectSpecCallbacks(spec)}; },
-		.flags = RustObjectSpecFlags,
-		.footprint = [](const ObjectSpec *spec) noexcept -> OpenTTDObjectFootprint { return {RustObjectSpecFlags(spec), RustObjectSpecCallbacks(spec), spec->size}; },
-		.clearance = [](uint32_t tile) noexcept -> OpenTTDObjectClearance { const ObjectSpec *spec = RustObjectSpecByTile(tile); return {RustObjectSpecFlags(spec), spec->height}; },
-		.area_shape = [](const ObjectSpec *spec) noexcept -> OpenTTDObjectAreaShape { return {RustObjectViews(spec), spec->size}; },
-		.admission = [](const ObjectSpec *spec) noexcept -> OpenTTDObjectAdmission { return {RustObjectViews(spec), spec->height}; },
-		.generation = [](const ObjectSpec *spec) noexcept -> OpenTTDObjectGeneration { return {RustObjectSpecFlags(spec), spec->generate_amount, RustObjectViews(spec)}; },
-		.can_allocate = []() noexcept -> bool { return Object::CanAllocateItem(); },
-		.allocate = [](uint16_t type, const Town *town, OpenTTDObjectArea area, uint8_t view) noexcept -> OpenTTDObjectAllocation { Object *o = new Object(type, const_cast<Town *>(town), TileArea(TileIndex(area.tile), area.width, area.height), TimerGameCalendar::date, view); return {o, o->index.base()}; },
-		.object_type = [](uint32_t tile) noexcept { return GetObjectType(TileIndex(tile)); },
-		.loop_policy = [](uint32_t tile) noexcept -> OpenTTDObjectLoopPolicy { Object *o = RustObjectByTile(tile); const auto kind = o->type; const ObjectSpec *spec = RustObjectSpecByTile(tile); const auto flags = RustObjectSpecFlags(spec); return {spec, o, ObjectFlags{flags}.Test(ObjectFlag::Animation) ? o->location.tile.base() : 0, flags, kind}; },
-		.identity = [](uint32_t tile) noexcept -> OpenTTDObjectIdentity { Object *o = RustObjectByTile(tile); return {o, {o->location.tile.base(), o->location.w, o->location.h}, o->type}; },
-		.location = [](Object *o) noexcept -> OpenTTDObjectArea { const auto &a = o->location; return {a.tile.base(), a.w, a.h}; },
-		.next = [](uint32_t from) noexcept -> OpenTTDObjectNext { for (Object *o : Object::Iterate(from)) return {o, o->index.base(), o->location.tile.base()}; return {nullptr, UINT32_MAX, 0}; },
-		.set_colour = [](Object *o, uint8_t colour) noexcept -> void { o->colour = colour; },
-		.recolour = RustObjectRecolour,
-		.company_recolour = RustCompanyRecolour,
-		.colour_error = RustFixedSpecCallbackError<CBID_OBJECT_COLOUR, ObjectSpec>,
-		.make = [](uint32_t tile, uint8_t owner, uint32_t id, WaterClass water, uint32_t random) noexcept -> void { MakeObject(TileIndex(tile), Owner(owner), ObjectID(id), water, random); },
-		.delete_object = [](Object *o) noexcept -> void { delete o; },
-		.query = &GetRustObjectQueryServices(),
-		.resolver = &GetObjectResolverServices(),
-		.slope_error = RustLocationCallbackError<ObjectSpec, ObjectSpec, OpenTTDObjectSlopeResult, OpenTTDCommandCost, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION>,
-		.build_price = [](const ObjectSpec *spec) noexcept -> OpenTTDObjectPrice { return {spec->build_cost_multiplier, RustGRFPriceShift(RustSpecGRFFile(spec), PR_BUILD_OBJECT)}; },
-		.clear_price = [](const ObjectSpec *spec) noexcept -> OpenTTDObjectPrice { return {spec->clear_cost_multiplier, RustGRFPriceShift(RustSpecGRFFile(spec), PR_CLEAR_OBJECT)}; },
-		.set_hq = [](uint8_t owner, uint32_t tile) noexcept -> void { Company::Get(CompanyID(owner))->location_of_HQ = TileIndex(tile); SetWindowDirty(WC_COMPANY, owner); },
-		.statue_town = [](Object *o) noexcept -> OpenTTDTownRef { Town *t = o->town; return {t, t->growth_owner.get(), t->index.base()}; },
-		.close_inspect = RustCloseInspect<GSF_OBJECTS, uint32_t>,
-		.progress_set = [](OpenTTDObjectGenerationFrame *frame, uint32_t total) noexcept -> bool { return RunGenerationProgress(frame, [total] { RustSetGeneratingWorldProgress(GWP_OBJECT, total); }); },
+		.cost = &GetRustCommandCostServices(),
+		.delete_object = [](Object *o) noexcept { delete o; },
+		.end_of_life_date = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const int32_t *>(&spec->end_of_life_date); },
+		.flags = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const uint16_t *>(&spec->flags); },
+		.generate_amount = [](const ObjectSpec *spec) noexcept { return &spec->generate_amount; },
+		.get_by_tile = [](uint32_t tile) noexcept { return Object::GetByTile(TileIndex{tile}); },
+		.get_company_recolour_offset = RustCompanyRecolour,
+		.get_object_index = [](uint32_t tile) noexcept { return GetObjectIndex(TileIndex{tile}).base(); },
+		.get_object_random_bits = [](uint32_t tile) noexcept { return GetObjectRandomBits(TileIndex{tile}); },
+		.get_object_type = [](uint32_t tile) noexcept -> uint16_t { return GetObjectType(TileIndex{tile}); },
+		.height = [](const ObjectSpec *spec) noexcept { return &spec->height; },
+		.index = [](Object *o) noexcept { return reinterpret_cast<const uint32_t *>(&o->index); },
+		.introduction_date = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const int32_t *>(&spec->introduction_date); },
+		.location = [](Object *o) noexcept { return &o->location; },
+		.make_object = [](uint32_t tile, uint8_t owner, uint32_t index, WaterClass wc, uint8_t random) noexcept { MakeObject(TileIndex{tile}, Owner{owner}, ObjectID{index}, wc, random); },
+		.new_object = [](uint16_t type, Town *town, const OrthogonalTileArea *location, int32_t build_date, uint8_t view) noexcept { return new Object(type, town, *location, TimerGameCalendar::Date{build_date}, view); },
+		.next = [](uint32_t from) noexcept -> OpenTTDCompanyPoolCursor { for (Object *o : Object::Iterate(from)) return {o, o->index.base()}; return {nullptr, 0}; },
 		.progress_increase = [](OpenTTDObjectGenerationFrame *frame) noexcept -> bool { return RunGenerationProgress(frame, [] { RustIncreaseGeneratingWorldProgress(GWP_OBJECT); }); },
-		.normal = RustNormalGame,
+		.progress_set = [](OpenTTDObjectGenerationFrame *frame, uint32_t total) noexcept -> bool { return RunGenerationProgress(frame, [total] { RustSetGeneratingWorldProgress(GWP_OBJECT, total); }); },
+		.resolver = &GetObjectResolverServices(),
 		.restoration = &GetRustWaterRestorationServices(),
-
 		.scale_cargo = OpenTTDScaleTownCargo,
+		.shared = &GetRustSharedServices(),
+		.size = [](const ObjectSpec *spec) noexcept { return &spec->size; },
+		.slope_error = RustLocationCallbackErrorOf<STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION>,
+		.spec_get = [](uint16_t type) noexcept { return ObjectSpec::Get(type); },
+		.spec_get_by_tile = [](uint32_t tile) noexcept { return ObjectSpec::GetByTile(TileIndex{tile}); },
+		.specs_count = []() noexcept { return ObjectSpec::Count(); },
+		.town = [](Object *o) noexcept { return &o->town; },
+		.towns = &GetRustTownServices(),
+		.type = [](Object *o) noexcept { return &o->type; },
+		.view = [](Object *o) noexcept { return &o->view; },
+		.views = [](const ObjectSpec *spec) noexcept { return &spec->views; },
 	};
 	return services;
 }
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDObjectServices.hpp"
-#include "abi-visit-OpenTTDObjectQueryServices.hpp"
 #include "abi-visit-OpenTTDObjectResolverServices.hpp"
-bool CheckAbi_object_cmd() { return AbiServicesComplete(GetRustObjectServices()) && AbiServicesComplete(*GetRustObjectServices().query) && AbiServicesComplete(*GetRustObjectServices().resolver); }
+bool CheckAbi_object_cmd() { return AbiServicesComplete(GetRustObjectServices()) && AbiServicesComplete(*GetRustObjectServices().resolver); }

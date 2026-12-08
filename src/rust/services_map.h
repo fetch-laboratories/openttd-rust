@@ -29,8 +29,6 @@ inline bool Shared_is_bay_stop(uint32_t tile) noexcept { return IsBayRoadStopTil
 inline uint8_t Shared_bay_stop_direction(uint32_t tile) noexcept { return GetBayRoadStopDir(TileIndex{tile}); }
 inline int32_t SharedSlopePixelZ(int32_t x, int32_t y, bool ground_vehicle) noexcept { return GetSlopePixelZ(x, y, ground_vehicle); }
 
-inline uint32_t OpenTTDDistanceManhattan(uint32_t from, uint32_t to) noexcept { return DistanceManhattan(TileIndex(from), TileIndex(to)); }
-inline uint32_t OpenTTDDistanceSquare(uint32_t from, uint32_t to) noexcept { return DistanceSquare(TileIndex(from), TileIndex(to)); }
 /* Retain the existing orders-table carrier while sharing the typed leaves. */
 inline void RustCountLandTiles() noexcept { Map::CountLandTiles(); }
 #endif

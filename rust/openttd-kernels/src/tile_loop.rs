@@ -162,7 +162,7 @@ unsafe fn dispatch<const AMBIENT: bool>(
         },
         TileType::MP_TUNNELBRIDGE => ground::tile_loop_tunnel_bridge(ground, tile),
         TileType::MP_OBJECT => unsafe {
-            crate::objects::tile_loop(s.objects, g.call, tile);
+            crate::objects::tile_loop_object(&*s.objects, g.call, tile);
         },
         // `_tile_type_procs[GetTileType(tile)]` indexes its 16 entries without a check, and
         // only the original tile types above are ever stored, so this arm is unreachable
@@ -315,7 +315,7 @@ mod comparison_tests {
     use crate::framerate_type::testing::{self as framerate, Effect};
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::oracle;
-    use crate::test_tables::{INDUSTRY_TILES, OBJECTS, ROAD_STOPS, SHARED};
+    use crate::test_tables::{OBJECTS, ROAD_STOPS, SHARED};
     use std::cell::{Cell, RefCell};
     use std::ptr;
 
@@ -399,18 +399,21 @@ mod comparison_tests {
         visit(tile, 5);
         ptr::null_mut()
     }
-    unsafe extern "C" fn object_policy(tile: u32) -> crate::objects::LoopPolicy {
-        visit(tile, 10);
-        crate::objects::LoopPolicy {
-            spec: ptr::null(),
-            object: ptr::null_mut(),
-            north: 0,
-            flags: 0,
-            kind: 0,
-        }
+    /// `ObjectSpec::GetByTile`, the object tile loop's first native read: the visit.
+    extern "C" fn object_spec_by_tile(tile: TileIndex) -> *const crate::objects::ObjectSpec {
+        visit(tile.0, 10);
+        ptr::NonNull::dangling().as_ptr()
     }
-    unsafe extern "C" fn not_on_water(_: u32) -> bool {
-        false
+    /// The fixture spec's `flags`: no animation.
+    extern "C" fn object_flags(
+        _: *const crate::objects::ObjectSpec,
+    ) -> *const crate::newgrf_object::ObjectFlags {
+        static FLAGS: crate::newgrf_object::ObjectFlags = crate::newgrf_object::ObjectFlags(0);
+        &raw const FLAGS
+    }
+    /// `GetObjectType`: no fixture object is a headquarters.
+    extern "C" fn object_type(_: TileIndex) -> crate::object_type::ObjectType {
+        crate::object_type::ObjectType::OBJECT_TRANSMITTER
     }
 
     /// Run one batch from `start` and return the visit hash, count and committed cursor.
@@ -444,19 +447,11 @@ mod comparison_tests {
         let mut station = crate::station_lifecycle::TEST_TABLE;
         station.shared = shared;
         station.roadstop = &raw const roadstops;
-        let mut industry_tiles = INDUSTRY_TILES;
-        industry_tiles.on_water = not_on_water;
         let mut objects = OBJECTS;
         objects.shared = shared;
-        let object_industry = IndustryServices {
-            tiles: &raw const industry_tiles,
-            production: ptr::null(),
-            construction: ptr::null(),
-            lifecycle: ptr::null(),
-            generation: ptr::null(),
-        };
-        objects.industry = &raw const object_industry;
-        objects.loop_policy = object_policy;
+        objects.spec_get_by_tile = object_spec_by_tile;
+        objects.flags = object_flags;
+        objects.get_object_type = object_type;
         let services = Services {
             shared,
             trees: ptr::null(),
@@ -533,7 +528,8 @@ mod comparison_tests {
                 kind: (NATIVE_TYPES[(tile % 4) as usize] << 4) | (tile & 15) as u8,
                 height: 0,
                 m2: 0,
-                m1: 0,
+                // `WaterClass::Invalid`: the fixture's objects stand on land.
+                m1: 3 << 5,
                 m3: 0,
                 m4: 0,
                 m5: 0,
@@ -607,20 +603,23 @@ mod comparison_tests {
         let oracle = oracle::parse(ORACLE);
         // SAFETY: Serialized test access to the scheduler's cursor.
         let saved = unsafe { *openttd_rust_tile_loop_cursor() };
-        for raw in [false, true] {
+        // `TileLoop_Object` reads `IsTileOnWater` in place, which only the raw backend serves.
+        for raw in [true] {
             let cases = (6..=12)
                 .flat_map(|log_x| (6..=12).flat_map(move |log_y| map_cases(log_x, log_y, raw)));
             assert_eq!(oracle::check(&oracle, "loop", cases), 1470);
         }
         // The first callback mutates the next LFSR tile; nested entries mutate the same live
         // allocation. Each backend starts from a fresh map.
-        for raw in [false, true] {
+        // `TileLoop_Object` reads `IsTileOnWater` in place, which only the raw backend serves.
+        for raw in [true] {
             let mut tiles: Vec<_> = (0..4096_u32)
                 .map(|tile| BaseTileLayout {
                     kind: NATIVE_TYPES[(tile % 4) as usize] << 4,
                     height: 0,
                     m2: 0,
-                    m1: 0,
+                    // `WaterClass::Invalid`: the fixture's objects stand on land.
+                    m1: 3 << 5,
                     m3: 0,
                     m4: 0,
                     m5: 0,

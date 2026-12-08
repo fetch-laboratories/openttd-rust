@@ -112,7 +112,10 @@ impl<'a> World<'a> {
         }
     }
     fn indirectly_cleared(&self, t: u32) -> bool {
-        crate::objects::openttd_rust_object_indirectly_cleared_abi(t, self.map.log_x) != 0
+        // `const ClearedObjectArea *coa = FindClearedObject(t); coa != nullptr && coa->first_tile
+        // != t`.
+        crate::objects::find_cleared_object(self.map, TileIndex(t))
+            .is_some_and(|coa| crate::objects::cleared_object_first_tile(coa) != TileIndex(t))
     }
     fn area<T>(
         &self,
@@ -203,7 +206,7 @@ impl<'a> World<'a> {
                     tile,
                 ),
                 MP_HOUSE => crate::town::house::openttd_rust_house_clear(
-                    (*owners.objects).town,
+                    (*owners.objects).towns,
                     self.s,
                     out.0,
                     tile,
@@ -234,12 +237,12 @@ impl<'a> World<'a> {
                     t.industry_costs,
                     t.industry_generation,
                 ),
-                MP_OBJECT => crate::objects::openttd_rust_object_clear(
-                    owners.objects,
+                MP_OBJECT => crate::objects::clear_tile_object_entry(
+                    &*owners.objects,
                     out.0,
                     ret,
-                    tile,
-                    flags,
+                    TileIndex(tile),
+                    crate::command_type::DoCommandFlags(flags),
                 ),
                 _ => (t.clear)(out.0, tile, flags),
             }
@@ -273,7 +276,7 @@ impl<'a> World<'a> {
                     })
                 }
                 MP_HOUSE => crate::town::house::openttd_rust_house_terraform(
-                    (*owners.objects).town,
+                    (*owners.objects).towns,
                     self.s,
                     out.0,
                     tile,
@@ -306,13 +309,13 @@ impl<'a> World<'a> {
                         costs: &*t.industry_costs,
                     },
                 ),
-                MP_OBJECT => crate::objects::openttd_rust_object_terraform(
-                    owners.objects,
+                MP_OBJECT => crate::objects::terraform_tile_object_entry(
+                    &*owners.objects,
                     out.0,
-                    tile,
-                    flags,
+                    TileIndex(tile),
+                    crate::command_type::DoCommandFlags(flags),
                     z,
-                    slope,
+                    crate::slope_type::Slope(slope),
                 ),
                 _ => (t.terraform)(out.0, tile, flags, z, slope),
             }

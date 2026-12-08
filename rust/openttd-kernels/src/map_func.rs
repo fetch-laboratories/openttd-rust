@@ -94,6 +94,20 @@ impl Map {
         let scaled = n.wrapping_shl(self.log_x + size_y.ilog2() - 12);
         crate::math::ceil_div(scaled, 1 << 4)
     }
+    /// `Map::ScaleBySize1D`: scales the given value by the maps circumference, where the
+    /// given value is for a 256 by 256 map.
+    #[must_use]
+    #[inline]
+    pub fn scale_by_size_1d(self, size_y: u32, n: u32) -> u32 {
+        // Normal circumference for the X+Y is 256+256 = 1<<9
+        // Note, not actually taking the full circumference into account,
+        // just half of it.
+        crate::math::ceil_div(
+            n.wrapping_shl(self.log_x)
+                .wrapping_add(n.wrapping_shl(size_y.ilog2())),
+            1 << 9,
+        )
+    }
     /// `AddTileIndexDiffCWrap`: add a coordinate offset, returning invalid if it
     /// would leave the map.
     #[must_use]

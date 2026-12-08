@@ -95,7 +95,13 @@ pub(crate) unsafe fn change_tile_owner(
                 );
             }
             TileType::MP_OBJECT => {
-                objects::openttd_rust_object_change_owner(s.objects, context, tile, old, new);
+                objects::change_tile_owner_object(
+                    &*s.objects,
+                    context,
+                    TileIndex(tile),
+                    CompanyID(old),
+                    CompanyID(new),
+                );
             }
             // Like the native table, the map supplies only defined tile kinds.
             _ => std::hint::unreachable_unchecked(),

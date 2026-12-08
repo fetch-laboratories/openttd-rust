@@ -701,6 +701,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_price_shift = RustGRFPriceShift,
 	.grf_cargo_map = RustGRFCargoMap,
 	.grf_boolean_callback = OpenTTDConvertBooleanCallback,
+	.error_unknown_callback_result = RustUnknownCallbackResult,
 	.grf_file_at_or_null = RustGRFFileAtOrNull,
 	.grf_file_id = RustGRFFileID,
 	.grf_file_name = RustGRFFileName,

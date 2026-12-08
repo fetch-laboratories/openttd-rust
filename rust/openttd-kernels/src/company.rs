@@ -244,8 +244,8 @@ pub struct Services {
     pub group_all: extern "C" fn(*mut OpenTTDCompany, VehicleType) -> *mut (),
     /// `&c->group_default[type]`, the company's statistics of its ungrouped vehicles of a type.
     pub group_default: extern "C" fn(*mut OpenTTDCompany, VehicleType) -> *mut (),
-    /// `c->location_of_HQ`.
-    pub location_of_hq: extern "C" fn(*mut OpenTTDCompany) -> TileIndex,
+    /// `&c->location_of_HQ`.
+    pub location_of_hq: extern "C" fn(*mut OpenTTDCompany) -> *mut TileIndex,
     /// `NetworkAdminCompanyNew(c)`.
     pub network_admin_company_new: extern "C" fn(*mut OpenTTDCompany),
     /// `NetworkClientsToSpectators(company)`.
@@ -2240,8 +2240,10 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
     if update {
         write_field!(f, old_economy[0].performance_history, score);
         crate::objects::update_company_hq(
-            (s.identity.objects)(),
-            (s.location_of_hq)(c.company),
+            // SAFETY: The installed object table lives for the process.
+            unsafe { &*(s.identity.objects)() },
+            // SAFETY: The member address of a live company.
+            unsafe { (s.location_of_hq)(c.company).read() },
             score.cast_unsigned(),
         );
         let value = calculate_company_value(s, c, true);
