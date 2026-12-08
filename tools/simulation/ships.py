@@ -432,6 +432,15 @@ def check(
         }.items():
             if sum(row.startswith(f"cost {command} true ") for row in markers) != count:
                 raise RuntimeError("water fixture did not exercise " + command)
+        # CmdLandscapeClear's forced clears: the depot on its canal with Auto, and each
+        # water class's buoy by its owner and by another company.
+        for command, count in {
+            "force-auto": 2,
+            "buoy-force": 3,
+            "buoy-force-other": 3,
+        }.items():
+            if sum(row.startswith(f"cost {command} ") for row in markers) != count:
+                raise RuntimeError("water fixture did not exercise " + command)
         if (
             sum(row.startswith("cost above-lock-int-min false ") for row in markers)
             != 12

@@ -6,6 +6,17 @@
     "tool": "rust"
   },
   {
+    "added": {
+      "abi-record-setting_addresses.h": 1
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The catalog is where every other setting is read from; the two `max_bridge_height` service slots it replaces (landscape and tunnel-bridge tables) are deleted in this PR with `RustMaxBridgeHeight`.",
+    "kind": "growth",
+    "reason": "Plan #1109 part 2 decision 5: `_settings_game.construction.max_bridge_height` joins the settings catalog as one shared accessor, replacing the landscape and tunnel-bridge tables' integrated copies.",
+    "retirement_condition": "Retires with the settings catalog when the settings move to Rust.",
+    "retiring_owner": "#734 closure"
+  },
+  {
     "after": 1,
     "before": 0,
     "kind": "suppression",
