@@ -2,7 +2,7 @@
   {
     "from": "rust/openttd-kernels/src/disaster/tests.rs | fn clear | allow unsafe_code",
     "kind": "carry",
-    "to": "rust/openttd-kernels/src/disaster/tests.rs | fn finances | allow unsafe_code",
+    "to": "rust/openttd-kernels/src/disaster/tests.rs | fn observe_execution | allow unsafe_code",
     "tool": "rust"
   },
   {
@@ -229,6 +229,18 @@
     "retiring_owner": "#734 closure",
     "site": "rust/openttd-kernels/src/landscape_cmd.rs | fn terraform_tile_height | allow unsafe_code",
     "source_contract": "`TerraformTileHeight` (src/terraform_cmd.cpp)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "disaster::tests::clear_limit",
+    "reason": "The disaster clear fixture reads its leaked finance record's clear limit, which CmdLandscapeClear writes through the record's pointer only under DoCommandFlag::Execute, to observe each executed clear.",
+    "retirement_condition": "Retires with the disaster tests' leaked fixture tables.",
+    "retiring_owner": "#1109",
+    "site": "rust/openttd-kernels/src/disaster/tests.rs | fn clear_limit | allow unsafe_code",
+    "source_contract": "`CmdLandscapeClear`'s `c->clear_limit -= 1 << 16` (src/landscape.cpp)",
     "tool": "rust"
   }
 ]

@@ -258,12 +258,39 @@ extern "C" fn water_services() -> *const crate::water::WaterServices {
 fn clearing() -> TileIndex {
     CLEARING.get()
 }
+/// The finance record's clear limit: one field-sized load, with no reference formed, since
+/// the command writes the field through its pointer.
+#[allow(unsafe_code)]
+fn clear_limit() -> u32 {
+    // SAFETY: The test's leaked record, live for the process.
+    unsafe { std::ptr::addr_of!((*FINANCES.get()).clear_limit).read() }
+}
+/// Whether the command has taken from the clear limit since the last look: `CmdLandscapeClear`
+/// does so only under `DoCommandFlag::Execute`. If it has, the latest recorded clear is marked
+/// executed, and the disasters targeting industry 7 are released, as an industry deletion
+/// nested in the executed clear would.
+#[allow(unsafe_code)]
+fn observe_execution() {
+    let limit = clear_limit();
+    if limit < CLEAR_LIMIT.replace(limit) {
+        EVENTS.with_borrow_mut(|events| {
+            if let Some(Event::Clear { execute, .. }) = events.last_mut() {
+                *execute = true;
+            }
+        });
+        // SAFETY: The test's shared table outlives the command.
+        let shared = unsafe { &*SHARED_TABLE.get() };
+        super::release_disasters_targeting_industry(shared, crate::industry_type::IndustryID(7));
+    }
+}
 /// The landscape command's `CommandCost cost(EXPENSES_CONSTRUCTION)`, the first operation of
-/// each run of `CmdLandscapeClear`: record a clear, as not yet executed, with the current
-/// company. Only the expected tile is then marked as one an object already cleared through
-/// another tile, so the command passes it without its tile procedure; a command on any other
-/// tile reaches the real map's house or rail procedure, which the fixture does not supply.
+/// each run of `CmdLandscapeClear`. It first observes whether the previous run executed, then
+/// records this run as a clear not yet executed, with the current company. Only the expected
+/// tile is then marked as one an object already cleared through another tile, so the command
+/// passes it without its tile procedure; a command on any other tile reaches the real map's
+/// house or rail procedure, which the fixture does not supply.
 extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
+    observe_execution();
     let tile = clearing();
     event(Event::Clear {
         tile,
@@ -278,28 +305,14 @@ extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
     }]);
     set_cost_flag(cost, true);
 }
-/// `Company::GetIfValid(_current_company)`: the one finance record of every company.
-/// `CmdLandscapeClear` takes one from its clear limit only under `DoCommandFlag::Execute`;
-/// the command's money subtraction after an executed body reads the record again, before
-/// `DisasterClearSquare` restores the company. That read marks the clear it follows as
-/// executed and releases the disasters targeting industry 7, as an industry deletion nested
-/// in the executed clear would.
-#[allow(unsafe_code)]
+/// `Company::GetIfValid(_current_company)`: the one finance record of every company the
+/// clears run as. The command's money subtraction after an executed body reads it again,
+/// before `DisasterClearSquare` restores the company, and observes that run's execution there.
+/// A test phase that executed is observed at the next run's start instead, against the
+/// test-phase record, so it fails the expectations.
 extern "C" fn finances(_: u8) -> *mut crate::company::Finances {
-    let record = FINANCES.get();
-    // SAFETY: The test's leaked record; one field-sized load.
-    let limit = unsafe { (*record).clear_limit };
-    if limit < CLEAR_LIMIT.replace(limit) {
-        EVENTS.with_borrow_mut(|events| {
-            if let Some(Event::Clear { execute, .. }) = events.last_mut() {
-                *execute = true;
-            }
-        });
-        // SAFETY: The test's shared table outlives the command.
-        let shared = unsafe { &*SHARED_TABLE.get() };
-        super::release_disasters_targeting_industry(shared, crate::industry_type::IndustryID(7));
-    }
-    record
+    observe_execution();
+    FINANCES.get()
 }
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     if from == 0 {

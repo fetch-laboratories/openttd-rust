@@ -5039,6 +5039,14 @@ mod protocol_tests {
         HANDLER_RESULT.set(cost);
         cost
     }
+    /// The end of that scratch result's life: the fixture forgets it.
+    unsafe extern "C" fn landscape_destroy(cost: *mut CommandCost) {
+        if HANDLER_RESULT.get() == cost {
+            HANDLER_RESULT.set(ptr::null_mut());
+        }
+        // SAFETY: As `destroy`.
+        unsafe { destroy(cost) };
+    }
     /// `CommandCost(EXPENSES_CONSTRUCTION)`: the command's own cost succeeds; the tile
     /// procedure's result, `ClearTile_Clear`'s, takes the fixture's outcome.
     extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
@@ -5237,7 +5245,7 @@ mod protocol_tests {
         static SHARED_TABLE: Cell<*const Services> = const { Cell::new(ptr::null()) };
         /// Whether the clear being recorded executed `DoClearSquare`.
         static CLEARED_SQUARE: Cell<bool> = const { Cell::new(false) };
-        /// The landscape command's latest scratch result.
+        /// The landscape command's live scratch result, until its destruction.
         static HANDLER_RESULT: Cell<*mut CommandCost> = const { Cell::new(ptr::null_mut()) };
         static CATCHMENT_TABLE: Cell<*const crate::station::CatchmentServices> =
             const { Cell::new(ptr::null()) };
@@ -5411,6 +5419,7 @@ mod protocol_tests {
         landscape.shared = leak(landscape_world);
         landscape.costs = leak(crate::services::CommandCostServices {
             construct: landscape_construct,
+            destroy: landscape_destroy,
             expense_money: landscape_expense_money,
             add: landscape_add,
             ..*costs
