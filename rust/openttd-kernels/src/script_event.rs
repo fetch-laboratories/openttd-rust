@@ -52,10 +52,18 @@ impl ScriptEventType {
     pub const ET_TOWN_FOUNDED: Self = Self(22);
     /// `ET_AIRCRAFT_DEST_TOO_FAR`.
     pub const ET_AIRCRAFT_DEST_TOO_FAR: Self = Self(23);
+    /// `ET_GOAL_QUESTION_ANSWER`.
+    pub const ET_GOAL_QUESTION_ANSWER: Self = Self(26);
     /// `ET_EXCLUSIVE_TRANSPORT_RIGHTS`.
     pub const ET_EXCLUSIVE_TRANSPORT_RIGHTS: Self = Self(27);
     /// `ET_ROAD_RECONSTRUCTION`.
     pub const ET_ROAD_RECONSTRUCTION: Self = Self(28);
+    /// `ET_STORYPAGE_BUTTON_CLICK`.
+    pub const ET_STORYPAGE_BUTTON_CLICK: Self = Self(30);
+    /// `ET_STORYPAGE_TILE_SELECT`.
+    pub const ET_STORYPAGE_TILE_SELECT: Self = Self(31);
+    /// `ET_STORYPAGE_VEHICLE_SELECT`.
+    pub const ET_STORYPAGE_VEHICLE_SELECT: Self = Self(32);
     /// `ET_COMPANY_RENAMED`.
     pub const ET_COMPANY_RENAMED: Self = Self(33);
     /// `ET_PRESIDENT_RENAMED`.

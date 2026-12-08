@@ -45,6 +45,7 @@
 #include "services_objectives.h"
 #include "services_station.h"
 #include "settings_table_ffi.h"
+#include "signs_ffi.h"
 #include "station_lifecycle_ffi.h"
 #include "subsidy_ffi.h"
 #include "vehicle_services.h"
@@ -145,6 +146,7 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.engines = []() noexcept { return &EngineServices(); },
 		.objectives = GetRustObjectivesServices,
 		.settings = GetRustSettingServices,
+		.signs = GetRustSignServices,
 		.station_lifecycle = RustStationLifecycleServices,
 		.subsidies = RustSubsidyServices,
 		.ai_can_start_new = []() noexcept { return AI::CanStartNew(); },
@@ -195,7 +197,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.set_unitnumber = RustVehicleSetUnitNumber,
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
-		.sign_owner = [](Sign *si) noexcept { return reinterpret_cast<uint8_t *>(&si->owner); },
 		.signal_maintenance_cost = [](uint32_t num) noexcept { return SignalMaintenanceCost(num).base(); },
 		.snd_play_fx = [](uint8_t sound) noexcept { SndPlayFx(static_cast<SoundFx>(sound)); },
 		.station_maintenance_cost = [](uint32_t num) noexcept { return StationMaintenanceCost(num).base(); },
