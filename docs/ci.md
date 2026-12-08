@@ -74,7 +74,7 @@ Every merge goes through GitHub's merge queue ([ADR 0019](adr/0019-merge-queue.m
 - A pushed PR head's `Full validation` is set successful with the description `Full runs in the merge queue`, a placeholder so the PR can enter the queue; it is not a run.
 - A PR that adds, changes, renames or deletes a file under `.github/workflows/` stays pending: it needs a reviewed bootstrap Full first ([CI administration](root-workflow.md#ci-administration)).
 - The queue runs Full on the group commit (base, the PRs ahead and this PR) and merges it.
-- A head that already has a `Full validation` status keeps it; only a request's `PR head changed` failure is replaced. A head that started no Quick run gets no status by itself: one pushed before #1117 merged, one pushed while the PR had a merge conflict, one whose commit says `[skip ci]`, or one pushed while `CI_ON_DEMAND` was unset. Rerunning Quick does not help. Dispatch the status instead: `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N`.
+- A head that already has a `Full validation` status keeps it; only a request's `PR head changed` failure and the invalidator's own pending placeholder (`Request full CI for this PR head before merge`) are replaced. A head that started no Quick run gets no status by itself: one pushed before #1117 merged, one pushed while the PR had a merge conflict, one whose commit says `[skip ci]`, or one pushed while `CI_ON_DEMAND` was unset. Rerunning Quick does not help. Dispatch the status instead: `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N`.
 
 ### Carried validation
 

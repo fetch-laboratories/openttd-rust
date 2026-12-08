@@ -211,6 +211,7 @@ WORLD = {
     "statuses",
     "files",
     "tick",
+    "rejected",
 }
 
 
@@ -241,7 +242,8 @@ def execute_script(
     `commits`, getCommit by ref; `runs`, the workflow run listing; `progress`,
     the successive getWorkflowRun answers by run ID; `statuses`, the listed
     statuses of other refs; `files`, the PR file list (None fails the lookup);
-    and `tick`, the milliseconds each Date.now() call advances the clock.
+    `tick`, the milliseconds each Date.now() call advances the clock; and
+    `rejected`, the indices of the createCommitStatus calls that fail.
     """
     world = dict(world or {})
     if unknown := set(world) - WORLD:
@@ -251,6 +253,7 @@ def execute_script(
     runs = world.get("runs", "async () => ({data: {workflow_runs: []}})")
     progress, statuses = world.get("progress"), world.get("statuses")
     files, tick = world.get("files"), world.get("tick", 0)
+    rejected = world.get("rejected", [])
     script = script_for(filename, name)
     payload = {"pull_request": event, **(payload or {})}
     compare = compare or "async () => ({data: {behind_by: 0}})"
@@ -262,7 +265,7 @@ def execute_script(
         node(f"""
 const statuses = [], failures = [], outputs = {{}}, delays = [], cancels = [], calls = [], trees = {json.dumps(trees or {})};
 const commits = {json.dumps(commits or {})}, progress = {json.dumps(progress or {})};
-let now = 0;
+let now = 0, writes = 0;
 Date.now = () => (now += {tick});
 const setTimeout = (resolve, delay) => {{ delays.push(delay); resolve(); }};
 const context = {{repo: {{owner: 'example', repo: 'fork'}}, actor: 'root', eventName: {json.dumps(event_name)},
@@ -290,7 +293,10 @@ const github = {{paginate: async (method, args) => {{
     {json.dumps(list(previous))}.map(({{creator, ...status}}) => status) : {json.dumps([latest] if latest else [])}}}}}),
   compareCommitsWithBasehead: {compare},
   listCommitStatusesForRef: () => {{}},
-  createCommitStatus: async value => statuses.push(value)
+  createCommitStatus: async value => {{
+    if ({json.dumps(rejected)}.includes(writes++)) throw new Error('Service Unavailable');
+    statuses.push(value);
+  }}
 }}}}}};
 Object.assign(process.env, {json.dumps(env or {})});
 (async () => {{{script}}})().then(() => console.log(JSON.stringify({{statuses, failures, outputs, delays, cancels, calls}})))
@@ -346,11 +352,18 @@ class DispatchInputs(TypedDict):
     pr: str
 
 
+class TriggerPayload(TypedDict, total=False):
+    """The payload of the event: a Quick run's, or a dispatch's inputs."""
+
+    workflow_run: QuickPush
+    inputs: DispatchInputs
+
+
 class Trigger(TypedDict):
     """An event that starts the invalidator: GitHub's event name and its payload."""
 
     event_name: str
-    payload: dict[str, QuickPush | DispatchInputs]
+    payload: TriggerPayload
 
 
 def quick_push(
@@ -359,13 +372,15 @@ def quick_push(
     """The workflow_run event of a Quick run for a PR push: `pr` None lists no PR."""
     pulls = [] if pr is None else [PullNumber(number=pr)]
     run = QuickPush(event=event, head_sha=head_sha, pull_requests=pulls)
-    return Trigger(event_name="workflow_run", payload={"workflow_run": run})
+    payload = TriggerPayload(workflow_run=run)
+    return Trigger(event_name="workflow_run", payload=payload)
 
 
 def dispatched(pr: str = "170") -> Trigger:
     """A workflow_dispatch of the invalidator for PR `pr`."""
     inputs = DispatchInputs(pr=pr)
-    return Trigger(event_name="workflow_dispatch", payload={"inputs": inputs})
+    payload = TriggerPayload(inputs=inputs)
+    return Trigger(event_name="workflow_dispatch", payload=payload)
 
 
 TRIGGERS = {"workflow_run": quick_push(), "workflow_dispatch": dispatched()}
@@ -403,7 +418,7 @@ def execute_invalidator(
             step["env"]["PR"],
             interpolate=True,
             inputs=dict(event.get("inputs", {})),
-            github={"event_name": trigger["event_name"], "event": event},
+            github={"event_name": trigger["event_name"], "event": dict(event)},
         ),
     )
     result = execute_script(
@@ -413,10 +428,16 @@ def execute_invalidator(
         env={**(env or {}), "PR": number},
         **split_world({"latest": latest, **trigger, **carry}),
     )
+    # The PR the fixture's event names, apart from the binding under test.
+    if "inputs" in event:
+        named = event["inputs"]["pr"]
+    else:
+        pulls = event["workflow_run"]["pull_requests"]
+        named = str(pulls[0]["number"]) if pulls else ""
     calls = result["calls"]
     read = [value for kind, value in calls if kind == "pull"]
-    if read != ([int(number)] if re.fullmatch(r"[1-9][0-9]*", number) else []):
-        raise AssertionError(f"PR {number} read as {read}")
+    if read != ([int(named)] if re.fullmatch(r"[1-9][0-9]*", named) else []):
+        raise AssertionError(f"PR {named} read as {read}")
     listing = {
         "owner": "example",
         "repo": "fork",
@@ -1144,6 +1165,9 @@ class GateTests(unittest.TestCase):
             (f"matching tree, {name}", {"trigger": trigger}, carried)
             for name, trigger in TRIGGERS.items()
         ]
+        # The listing follows the PR's own head branch.
+        other_branch = dict(PULL, head={"sha": HEAD, "ref": "t3/other"})
+        cases.append(("another head branch", {"pull": other_branch}, carried))
         # The previous head is the newest other head that ran Quick, in any order.
         cases += [
             (
@@ -1214,7 +1238,8 @@ class GateTests(unittest.TestCase):
                     **good,
                     **change,
                 }
-                statuses = execute_invalidator(PULL, **carry)
+                pull = carry.pop("pull", PULL)
+                statuses = execute_invalidator(pull, **carry)
                 observed = [
                     (
                         s["sha"],
@@ -1237,6 +1262,18 @@ class GateTests(unittest.TestCase):
                     **own,
                 )
                 self.assertEqual(statuses, [])
+        # A write that fails leaves no Full validation, so a dispatch completes the carry.
+        for rejected in ([0], [1]):
+            with self.subTest("failed write", rejected=rejected):
+                written = execute_invalidator(PULL, rejected=rejected, **own)
+                latest = next((s for s in written if s["context"] == ci.CONTEXT), None)
+                self.assertIsNone(latest)
+                statuses = execute_invalidator(
+                    PULL, latest, trigger=dispatched(), **own
+                )
+                self.assertEqual(
+                    [s["context"] for s in statuses], ["Validated tree", ci.CONTEXT]
+                )
 
     def test_carry_and_post_merge_refresh_share_the_inventory_rule(self) -> None:
         for after, expected in inventory_cases():
