@@ -222,10 +222,9 @@ unsafe fn cmd_clone_vehicle(
     let mut new_id = invalid;
     loop {
         /* we build the rear ends of multiheaded trains with the front ones */
-        if crate::fleet::record(b.groups, v).vehicle_type() != VehicleType::TRAIN
-            || !crate::ground_vehicle::is_rear_dualheaded(
-                crate::fleet::transactions::record(c.transactions, v).subtype(),
-            )
+        let source = crate::fleet::record(b.groups, v);
+        if source.vehicle_type() != VehicleType::TRAIN
+            || !crate::ground_vehicle::is_rear_dualheaded(source.subtype())
         {
             /* In case we're building a multi headed vehicle and the maximum number of
              * vehicles is almost reached (e.g. max trains - 1) not all vehicles would
@@ -233,14 +232,13 @@ unsafe fn cmd_clone_vehicle(
              * 'new' vehicles whereas they would immediately be joined with a primary
              * engine. This caused the vehicle to be not build as 'the limit' had been
              * reached, resulting in partially build vehicles and such. */
-            let build_flags = if flags.test(DoCommandFlag::Execute)
-                && !{ crate::fleet::record(b.groups, v).is_primary_vehicle() }
+            let build_flags = if flags.test(DoCommandFlag::Execute) && !source.is_primary_vehicle()
             {
                 flags.with(DoCommandFlags::from_element(DoCommandFlag::AutoReplace))
             } else {
                 flags
             };
-            let engine = crate::fleet::record(b.groups, v).engine_type();
+            let engine = source.engine_type();
             let built = crate::command::nested(
                 b.commands,
                 b.shared,
@@ -378,24 +376,19 @@ unsafe fn cmd_clone_vehicle(
     loop {
         loop {
             if flags.test(DoCommandFlag::Execute) {
-                if c.transactions.assertions {
-                    c.transactions.check(!w.is_null());
-                }
+                crate::services_assert::assert_with(|| !w.is_null());
                 /* Find out what's the best sub type */
-                let cargo = unsafe { (c.transactions.cargo_type)(v) };
-                let subtype = unsafe { (c.transactions.subtype)(v, w, cargo) };
-                let new_cargo =
-                    (r.cargo_kind)(unsafe { super::vehicle_ref(w, c.vehicles) }.0.as_ptr());
+                let source = crate::fleet::record(b.groups, v);
+                let clone = crate::fleet::record(b.groups, w);
+                let cargo = source.cargo_type(b.groups.vehicles.newgrf());
+                let subtype = (c.transactions.get_best_fitting_sub_type)(source, clone, cargo);
+                let new_cargo = (r.cargo_kind)(clone.0.as_ptr());
                 // Subtype selection invokes NewGRF: observe the source cargo again.
-                if new_cargo.cargo != unsafe { (c.transactions.cargo_type)(v) }
+                if new_cargo.cargo != source.cargo_type(b.groups.vehicles.newgrf()).0
                     || new_cargo.subtype != subtype
                 {
-                    let id = {
-                        crate::fleet::record(b.groups, w)
-                            .index(b.groups.vehicles.newgrf())
-                            .0
-                    };
-                    let cargo = unsafe { (c.transactions.cargo_type)(v) };
+                    let id = clone.index(b.groups.vehicles.newgrf()).0;
+                    let cargo = source.cargo_type(b.groups.vehicles.newgrf()).0;
                     crate::command::nested(
                         b.commands,
                         b.shared,

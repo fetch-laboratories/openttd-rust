@@ -131,19 +131,6 @@ pub(crate) unsafe fn subtract_money(
     }
 }
 
-/// # Safety
-/// `result` is a live native result for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_command_subtract_money(
-    s: &CommandServices,
-    c: &CommandCostServices,
-    result: *const CommandCost,
-) {
-    unsafe {
-        subtract_money(s, c, result);
-    }
-}
-
 /// `RecursiveCommandCounter::_counter`, the process-wide command nesting depth.
 static COUNTER: GameState<i32> = GameState::new(0);
 

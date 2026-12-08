@@ -46,7 +46,10 @@ rust/openttd-kernels/src/effect.rs
 rust/openttd-kernels/src/effectvehicle_func.rs
 rust/openttd-kernels/src/encoded.rs
 rust/openttd-kernels/src/error_func.rs
+rust/openttd-kernels/src/fleet/pending.rs
 rust/openttd-kernels/src/fleet/tests.rs
+rust/openttd-kernels/src/fleet/transactions.rs
+rust/openttd-kernels/src/fleet/transactions/tests.rs
 rust/openttd-kernels/src/fleet.rs
 rust/openttd-kernels/src/follow_track.rs
 rust/openttd-kernels/src/game_state.rs
