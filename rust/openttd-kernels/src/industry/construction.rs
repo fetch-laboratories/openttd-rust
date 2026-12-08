@@ -128,7 +128,7 @@ fn industry_callback(
     super::resolver::get_industry_callback(
         r,
         &super::resolver::IndustriesResolverArgs {
-            callback: callback,
+            callback,
             callback_param1: param1,
             callback_param2: param2,
             ..super::resolver::IndustriesResolverArgs::new(

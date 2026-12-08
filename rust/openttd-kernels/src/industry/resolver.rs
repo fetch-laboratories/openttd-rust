@@ -1104,17 +1104,11 @@ pub unsafe extern "C" fn openttd_rust_industries_scope_new(
 pub unsafe extern "C" fn openttd_rust_industry_tile_scope_new(
     out: *mut ResolverContext,
     industry: *mut ShellHandle,
-    tile: u32,
+    tile: TileIndex,
     s: *const ResolverServices,
 ) {
     // SAFETY: The caller's contract.
-    unsafe {
-        out.write(ResolverContext::industry_tile(
-            industry,
-            TileIndex(tile),
-            &*s,
-        ))
-    };
+    unsafe { out.write(ResolverContext::industry_tile(industry, tile, &*s)) };
 }
 /// # Safety
 /// Live context; a non-null owner remains live through the immediate read.

@@ -2271,6 +2271,49 @@ pub(crate) unsafe fn trigger_industry_production(
         );
     }
 }
+/// `IndustryProductionCallback`'s `deref_ind_prod`: the register `field` names where the
+/// group's values are indirect, else `field` itself.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "deref_ind_prod passes its int field to GetRegister's uint as the original's implicit C++ integer conversion"
+)]
+fn deref_ind_prod(field: i32, use_register: bool) -> i32 {
+    if use_register {
+        crate::newgrf_spritegroup::get_register(field as u32)
+    } else {
+        field
+    }
+}
+/// `it->waiting = ClampTo<uint16_t>(it->waiting - amount * multiplier)`, of
+/// `IndustryProductionCallback`.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ClampTo<uint16_t> keeps the original's implicit C++ integer conversion"
+)]
+fn take_cargo(a: *mut Accepted, amount: i32, multiplier: i32) {
+    // SAFETY: A live slot of the industry being produced for.
+    unsafe {
+        (*a).waiting = i32::from((*a).waiting)
+            .wrapping_sub(amount.wrapping_mul(multiplier))
+            .clamp(0, i32::from(u16::MAX)) as u16;
+    }
+}
+/// `it->waiting = ClampTo<uint16_t>(it->waiting + std::max(amount, 0) * multiplier)`, of
+/// `IndustryProductionCallback`.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ClampTo<uint16_t> keeps the original's implicit C++ integer conversion"
+)]
+fn give_cargo(p: *mut Produced, amount: i32, multiplier: i32) {
+    // SAFETY: A live slot of the industry being produced for.
+    unsafe {
+        (*p).waiting = i32::from((*p).waiting)
+            .wrapping_add(amount.max(0).wrapping_mul(multiplier))
+            .clamp(0, i32::from(u16::MAX)) as u16;
+    }
+}
 /// `IndustryProductionCallback`, for the C++ facade.
 ///
 /// # Safety
@@ -2298,7 +2341,8 @@ pub(crate) fn industry_production_callback(
     reason: u8,
     s: &Services,
 ) {
-    let spec = spec_of(owner);
+    // GetIndustrySpec(ind->type)
+    let behaviour = spec_behaviour(spec_of(owner));
     let mut object = resolver::IndustriesResolverObject::new(
         s.resolver(),
         &resolver::IndustriesResolverArgs::new(
@@ -2307,7 +2351,6 @@ pub(crate) fn industry_production_callback(
             industry_type(owner),
         ),
     );
-    let behaviour = spec_behaviour(spec);
     if behaviour.test(IndustryBehaviour::ProdCallbackRandom) {
         object.base.callback_param1 = random(s);
     }
@@ -2317,15 +2360,7 @@ pub(crate) fn industry_production_callback(
     }
     object.base.callback_param2 = u32::from(reason);
 
-    let deref_ind_prod = |field: i32, use_register: bool| -> i32 {
-        if use_register {
-            crate::newgrf_spritegroup::get_register(field as u32)
-        } else {
-            field
-        }
-    };
     let common = unsafe { &*(s.resolver().common)() };
-
     for loop_ in 0u32.. {
         // limit the number of calls to break infinite loops.
         // 'loop' is provided as 16 bits to the newgrf, so abort when those are exceeded.
@@ -2341,92 +2376,78 @@ pub(crate) fn industry_production_callback(
         if group.is_null() {
             break;
         }
+        // SAFETY: The group the resolution returned, which lives until the loader's next reset.
+        let group = unsafe { crate::newgrf_spritegroup::ProductionGroup::new(common, group) };
 
-        // SAFETY (each reader): the group the resolution returned, which lives until the
-        // loader's next reset.
-        if unsafe { common.production_version(group) } == 0xFF {
+        if group.version() == 0xFF {
             // Result was marked invalid on load, display error message; abort the function
             // early, this error isn't critical and will allow the game to continue to run
             unsafe { (s.callback_error)(i, true) };
             break;
         }
 
-        let deref = unsafe { common.production_version(group) } >= 1;
+        let deref = group.version() >= 1;
 
-        if unsafe { common.production_version(group) } < 2 {
+        if group.version() < 2 {
             // Callback parameters map directly to industry cargo slot indices
             for n in 0.. {
-                if n >= usize::from(unsafe { common.production_num_input(group) })
-                    || n >= accepted_count(owner)
-                {
+                if n >= group.num_input() || n >= accepted_count(owner) {
                     break;
                 }
                 let a = accepted(owner, n);
                 if !is_valid_cargo_type(unsafe { (*a).cargo }) {
                     continue;
                 }
-                let subtract = i32::from(unsafe { common.production_subtract_input(group, n) });
-                unsafe {
-                    (*a).waiting = i32::from((*a).waiting)
-                        .wrapping_sub(deref_ind_prod(subtract, deref).wrapping_mul(multiplier))
-                        .clamp(0, i32::from(u16::MAX)) as u16;
-                }
+                take_cargo(
+                    a,
+                    deref_ind_prod(i32::from(group.subtract_input(n)), deref),
+                    multiplier,
+                );
             }
             for n in 0.. {
-                if n >= usize::from(unsafe { common.production_num_output(group) })
-                    || n >= produced_count(owner)
-                {
+                if n >= group.num_output() || n >= produced_count(owner) {
                     break;
                 }
                 let p = produced(owner, n);
                 if !is_valid_cargo_type(unsafe { (*p).cargo }) {
                     continue;
                 }
-                let add = i32::from(unsafe { common.production_add_output(group, n) });
-                unsafe {
-                    (*p).waiting = i32::from((*p).waiting)
-                        .wrapping_add(deref_ind_prod(add, deref).max(0).wrapping_mul(multiplier))
-                        .clamp(0, i32::from(u16::MAX)) as u16;
-                }
+                give_cargo(
+                    p,
+                    deref_ind_prod(i32::from(group.add_output(n)), deref),
+                    multiplier,
+                );
             }
         } else {
             // Callback receives list of cargos to apply for, which need to have their cargo
             // slots in industry looked up
-            for n in 0.. {
-                if n >= usize::from(unsafe { common.production_num_input(group) }) {
-                    break;
-                }
-                let cargo = CargoType(unsafe { common.production_cargo_input(group, n) });
-                let Some(slot) = (unsafe { get_cargo_accepted(owner, cargo) }) else {
+            for n in 0..group.num_input() {
+                let Some(slot) =
+                    (unsafe { get_cargo_accepted(owner, CargoType(group.cargo_input(n))) })
+                else {
                     continue;
                 };
-                let a = accepted(owner, slot);
-                let subtract = i32::from(unsafe { common.production_subtract_input(group, n) });
-                unsafe {
-                    (*a).waiting = i32::from((*a).waiting)
-                        .wrapping_sub(deref_ind_prod(subtract, deref).wrapping_mul(multiplier))
-                        .clamp(0, i32::from(u16::MAX)) as u16;
-                }
+                take_cargo(
+                    accepted(owner, slot),
+                    deref_ind_prod(i32::from(group.subtract_input(n)), deref),
+                    multiplier,
+                );
             }
-            for n in 0.. {
-                if n >= usize::from(unsafe { common.production_num_output(group) }) {
-                    break;
-                }
-                let cargo = CargoType(unsafe { common.production_cargo_output(group, n) });
-                let Some(slot) = (unsafe { get_cargo_produced(owner, cargo) }) else {
+            for n in 0..group.num_output() {
+                let Some(slot) =
+                    (unsafe { get_cargo_produced(owner, CargoType(group.cargo_output(n))) })
+                else {
                     continue;
                 };
-                let p = produced(owner, slot);
-                let add = i32::from(unsafe { common.production_add_output(group, n) });
-                unsafe {
-                    (*p).waiting = i32::from((*p).waiting)
-                        .wrapping_add(deref_ind_prod(add, deref).max(0).wrapping_mul(multiplier))
-                        .clamp(0, i32::from(u16::MAX)) as u16;
-                }
+                give_cargo(
+                    produced(owner, slot),
+                    deref_ind_prod(i32::from(group.add_output(n)), deref),
+                    multiplier,
+                );
             }
         }
 
-        let again = deref_ind_prod(i32::from(unsafe { common.production_again(group) }), deref);
+        let again = deref_ind_prod(i32::from(group.again()), deref);
         if again == 0 {
             break;
         }
@@ -3674,6 +3695,28 @@ mod production_policy_tests {
         &PRODUCTION_TABLE
     }
 
+    /// A corpus case's industry of the borrowed type: production level `level`, and three
+    /// accepted and three produced slots, the first of each of cargo `cargo`.
+    fn corpus_industry(cargo: u8, level: u8) -> Industry {
+        let mut industry = Industry::default();
+        industry.metadata.kind = CORPUS_TYPE.0;
+        industry.fields.prod_level = level;
+        for (cargo, waiting) in [(cargo, 65535), (255, 15), (3, 1)] {
+            industry.accepted.push(Accepted {
+                cargo,
+                waiting,
+                ..Accepted::default()
+            });
+        }
+        for (cargo, waiting) in [(cargo, 65535), (255, 15), (8, 1)] {
+            industry.produced.push(Produced {
+                cargo,
+                waiting,
+                ..Produced::default()
+            });
+        }
+        industry
+    }
     /// `IndustryProductionCallback` over the original's complete corpus: each case's group
     /// resolves through the production path, a Rust-built `IndustriesResolverObject` over a
     /// spec whose behaviour and root group the case sets.
@@ -3751,23 +3794,7 @@ mod production_policy_tests {
                     again: 6,
                 }),
             }));
-            let mut industry = Industry::default();
-            industry.metadata.kind = CORPUS_TYPE.0;
-            industry.fields.prod_level = level;
-            for (cargo, waiting) in [(cargo, 65535), (255, 15), (3, 1)] {
-                industry.accepted.push(Accepted {
-                    cargo,
-                    waiting,
-                    ..Accepted::default()
-                });
-            }
-            for (cargo, waiting) in [(cargo, 65535), (255, 15), (8, 1)] {
-                industry.produced.push(Produced {
-                    cargo,
-                    waiting,
-                    ..Produced::default()
-                });
-            }
+            let mut industry = corpus_industry(cargo, level);
             RNG.set(0x1234_5678);
             ERRORS.set(0);
             DIRTY.set(0);

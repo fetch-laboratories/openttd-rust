@@ -2065,67 +2065,74 @@ pub struct Services {
     version: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
 }
 
-/// The members of an `IndustryProductionSpriteGroup`, read in place through the table's leaves.
+/// An `IndustryProductionSpriteGroup`, whose members are read in place through the
+/// sprite-group table's leaves.
+#[derive(Clone, Copy)]
+pub(crate) struct ProductionGroup<'a> {
+    /// The sprite-group table.
+    s: &'a Services,
+    /// The group.
+    group: *const SpriteGroup,
+}
+
 #[allow(unsafe_code, reason = "loads from a live group's members")]
-impl Services {
-    /// `IndustryProductionSpriteGroup::version`: production callback version used, or 0xFF
-    /// if marked invalid.
+impl<'a> ProductionGroup<'a> {
+    /// The production group `group`.
     ///
     /// # Safety
-    /// `group` is a live `IndustryProductionSpriteGroup`, as for every reader below.
-    pub(crate) unsafe fn production_version(&self, group: *const SpriteGroup) -> u8 {
-        // SAFETY: The caller's contract.
-        unsafe { *(self.version)(group) }
+    /// `group` is an `IndustryProductionSpriteGroup` that outlives the value.
+    pub(crate) const unsafe fn new(s: &'a Services, group: *const SpriteGroup) -> Self {
+        Self { s, group }
     }
 
-    /// `IndustryProductionSpriteGroup::num_input`: how many `subtract_input` values are valid.
-    pub(crate) unsafe fn production_num_input(&self, group: *const SpriteGroup) -> u8 {
-        // SAFETY: The caller's contract.
-        unsafe { *(self.num_input)(group) }
+    /// `version`: production callback version used, or 0xFF if marked invalid.
+    pub(crate) fn version(self) -> u8 {
+        // SAFETY: `new`'s contract, as for every reader below.
+        unsafe { *(self.s.version)(self.group) }
     }
 
-    /// `IndustryProductionSpriteGroup::subtract_input[i]`: take this much of the input cargo
-    /// (can be negative, is indirect in cb version 1+).
-    pub(crate) unsafe fn production_subtract_input(
-        &self,
-        group: *const SpriteGroup,
-        i: usize,
-    ) -> i16 {
-        // SAFETY: The caller's contract; `i` is below `INDUSTRY_NUM_INPUTS`.
-        unsafe { *(self.subtract_input)(group).add(i) }
+    /// `num_input`: how many `subtract_input` values are valid.
+    pub(crate) fn num_input(self) -> usize {
+        // SAFETY: As above.
+        usize::from(unsafe { *(self.s.num_input)(self.group) })
     }
 
-    /// `IndustryProductionSpriteGroup::cargo_input[i]`: which input cargoes to take from
-    /// (only cb version 2).
-    pub(crate) unsafe fn production_cargo_input(&self, group: *const SpriteGroup, i: usize) -> u8 {
-        // SAFETY: The caller's contract; `i` is below `INDUSTRY_NUM_INPUTS`.
-        unsafe { *(self.cargo_input)(group).add(i) }
+    /// `subtract_input[i]`: take this much of the input cargo (can be negative, is indirect in
+    /// cb version 1+).
+    pub(crate) fn subtract_input(self, i: usize) -> i16 {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
+        unsafe { *(self.s.subtract_input)(self.group).add(i) }
     }
 
-    /// `IndustryProductionSpriteGroup::num_output`: how many `add_output` values are valid.
-    pub(crate) unsafe fn production_num_output(&self, group: *const SpriteGroup) -> u8 {
-        // SAFETY: The caller's contract.
-        unsafe { *(self.num_output)(group) }
+    /// `cargo_input[i]`: which input cargoes to take from (only cb version 2).
+    pub(crate) fn cargo_input(self, i: usize) -> u8 {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
+        unsafe { *(self.s.cargo_input)(self.group).add(i) }
     }
 
-    /// `IndustryProductionSpriteGroup::add_output[i]`: add this much output cargo when
-    /// successful (unsigned, is indirect in cb version 1+).
-    pub(crate) unsafe fn production_add_output(&self, group: *const SpriteGroup, i: usize) -> u16 {
-        // SAFETY: The caller's contract; `i` is below `INDUSTRY_NUM_OUTPUTS`.
-        unsafe { *(self.add_output)(group).add(i) }
+    /// `num_output`: how many `add_output` values are valid.
+    pub(crate) fn num_output(self) -> usize {
+        // SAFETY: As above.
+        usize::from(unsafe { *(self.s.num_output)(self.group) })
     }
 
-    /// `IndustryProductionSpriteGroup::cargo_output[i]`: which output cargoes to add to (only
-    /// cb version 2).
-    pub(crate) unsafe fn production_cargo_output(&self, group: *const SpriteGroup, i: usize) -> u8 {
-        // SAFETY: The caller's contract; `i` is below `INDUSTRY_NUM_OUTPUTS`.
-        unsafe { *(self.cargo_output)(group).add(i) }
+    /// `add_output[i]`: add this much output cargo when successful (unsigned, is indirect in
+    /// cb version 1+).
+    pub(crate) fn add_output(self, i: usize) -> u16 {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
+        unsafe { *(self.s.add_output)(self.group).add(i) }
     }
 
-    /// `IndustryProductionSpriteGroup::again`.
-    pub(crate) unsafe fn production_again(&self, group: *const SpriteGroup) -> u8 {
-        // SAFETY: The caller's contract.
-        unsafe { *(self.again)(group) }
+    /// `cargo_output[i]`: which output cargoes to add to (only cb version 2).
+    pub(crate) fn cargo_output(self, i: usize) -> u8 {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
+        unsafe { *(self.s.cargo_output)(self.group).add(i) }
+    }
+
+    /// `again`.
+    pub(crate) fn again(self) -> u8 {
+        // SAFETY: As above.
+        unsafe { *(self.s.again)(self.group) }
     }
 }
 
@@ -2414,14 +2421,14 @@ pub(crate) const fn production_table(
         unsafe { &raw const (*test(group)).again }
     }
     Services {
-        version,
-        num_input,
-        subtract_input,
-        cargo_input,
-        num_output,
         add_output,
-        cargo_output,
         again,
+        cargo_input,
+        cargo_output,
+        num_input,
+        num_output,
+        subtract_input,
+        version,
         ..native_table(native)
     }
 }

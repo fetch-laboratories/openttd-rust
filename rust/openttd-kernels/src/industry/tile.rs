@@ -113,7 +113,7 @@ impl TileServices {
         super::resolver::get_industry_tile_callback(
             s,
             &super::resolver::IndustryTileResolverArgs {
-                callback: callback,
+                callback,
                 ..super::resolver::IndustryTileResolverArgs::new(gfx, tile, industry)
             },
             crate::newgrf_spritegroup::RegisterSpan::EMPTY,
