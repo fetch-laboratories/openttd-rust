@@ -710,7 +710,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_parameter = RustGRFParameter,
 	.newgrf_specs = &_rust_newgrf_specs,
 	.resolver_grf_file = RustResolverGRFFile,
-	.resolver_badges = [](const ResolverObject *resolver, const BadgeID *badges, size_t count, uint32_t parameter) noexcept { return GetBadgeVariableResult(*RustResolverGRFFile(resolver), std::span{badges, count}, parameter); },
+	.get_badge_variable_result = [](const GRFFile *grffile, const BadgeID *badges, size_t count, uint32_t parameter) noexcept { return GetBadgeVariableResult(*grffile, std::span{badges, count}, parameter); },
 	.resolver_grf_file_id = RustResolverGRFFileID,
 	.resolver_grf_version = RustResolverGRFVersion,
 	.yapf_rail_dump_state = YapfRailDumpState,

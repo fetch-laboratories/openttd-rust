@@ -3355,7 +3355,6 @@ mod production_policy_tests {
             town_tile: unreachable1,
             town_id,
             founder_info: unreachable1,
-            callback_id: unreachable1,
             psa: unreachable1,
             set_psa: unreachable2,
             unhandled: unreachable4,

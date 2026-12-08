@@ -30,7 +30,7 @@ struct Adjust {
 }
 struct Deterministic {
     adjusts: Vec<Adjust>,
-    ranges: Vec<Range>,
+    ranges: Vec<DeterministicSpriteGroupRange>,
 }
 struct LayoutNode {
     sequence: u32,
@@ -133,9 +133,9 @@ extern "C" fn adjust_begin(group: Handle) -> AdjustStorage {
         subroutine: (&raw mut a.subroutine).cast(),
     }
 }
-extern "C" fn deterministic_default(_: Handle, _: GroupResult) {}
+extern "C" fn deterministic_default(_: Handle, _: DeterministicSpriteGroupResult) {}
 extern "C" fn deterministic_error(_: Handle, _: Handle) {}
-extern "C" fn range_append(group: Handle, range: Range) {
+extern "C" fn range_append(group: Handle, range: DeterministicSpriteGroupRange) {
     deterministic_of(group).ranges.push(range);
 }
 extern "C" fn layout_new(_: u32) -> Handle {
@@ -312,7 +312,7 @@ fn partial_reads_publication_and_interner() {
     let published = slot(200);
     let first_group = deterministic_of(published);
     assert_eq!(first_group.ranges.len(), 1);
-    let first_callback = first_group.ranges[0].result.group;
+    let first_callback: Handle = first_group.ranges[0].result.group.cast();
     assert_eq!(callback_of(first_callback), 3);
 
     // A truncated group allocates its node and interned callback, yet never publishes.
@@ -335,7 +335,10 @@ fn partial_reads_publication_and_interner() {
             .0
     );
     assert_eq!(
-        deterministic_of(slot(201)).ranges[0].result.group,
+        deterministic_of(slot(201)).ranges[0]
+            .result
+            .group
+            .cast::<c_void>(),
         first_callback
     );
     assert_eq!(count(), before + 1);
@@ -360,7 +363,7 @@ fn partial_reads_publication_and_interner() {
             .0
     );
     assert_eq!(
-        callback_of(deterministic_of(slot(203)).ranges[0].result.group),
+        callback_of(deterministic_of(slot(203)).ranges[0].result.group.cast()),
         3
     );
     VERSION.store(8, Ordering::SeqCst);
@@ -369,7 +372,7 @@ fn partial_reads_publication_and_interner() {
             .0
     );
     assert_eq!(
-        callback_of(deterministic_of(slot(204)).ranges[0].result.group),
+        callback_of(deterministic_of(slot(204)).ranges[0].result.group.cast()),
         0x7F03
     );
 
@@ -462,10 +465,10 @@ fn callback_interner_crosses_serialized_threads() {
         .unwrap()
     };
     assert!(parse(251));
-    let first = deterministic_of(slot(251)).ranges[0].result.group;
+    let first: Handle = deterministic_of(slot(251)).ranges[0].result.group.cast();
     let before = count();
     assert!(parse(252));
-    let second = deterministic_of(slot(252)).ranges[0].result.group;
+    let second: Handle = deterministic_of(slot(252)).ranges[0].result.group.cast();
     assert_eq!(first, second);
     assert_eq!(count(), before + 1);
 }

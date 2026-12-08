@@ -19,7 +19,7 @@ use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, IndustryCallbackMask, IndustryCallbackMasks,
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
-use crate::newgrf_spritegroup::{VSG_SCOPE_PARENT, VSG_SCOPE_SELF};
+use crate::newgrf_spritegroup::{ResolverObject, VarSpriteGroupScope};
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
@@ -76,7 +76,6 @@ pub struct ResolverServices {
     pub town_tile: unsafe extern "C" fn(*const crate::services::TownHandle) -> u32,
     pub town_id: unsafe extern "C" fn(*const crate::services::TownHandle) -> u16,
     pub founder_info: unsafe extern "C" fn(u8) -> FounderInfo,
-    pub callback_id: unsafe extern "C" fn(*const c_void) -> u16,
     /// `Industry::psa`.
     pub psa: unsafe extern "C" fn(
         *mut c_void,
@@ -96,9 +95,9 @@ impl ResolverServices {
         unsafe { &*self.shared }
     }
     /// `ro.grffile`, the file of a resolver the original dereferences.
-    fn resolver_grffile(&self, ro: *const c_void) -> GRFFileRef<'_> {
-        // SAFETY: A resolver's file is live while it resolves.
-        unsafe { GRFFileRef::of(self.shared(), (self.shared().resolver_grf_file)(ro).cast()) }
+    fn resolver_grffile(&self, ro: *const ResolverObject) -> GRFFileRef<'_> {
+        // SAFETY: The evaluating record; a resolver's file is live while it resolves.
+        unsafe { GRFFileRef::of(self.shared(), (*ro).grffile) }
     }
     pub(crate) fn lifecycle(&self) -> &LifecycleServices {
         unsafe { &*self.lifecycle }
@@ -148,10 +147,6 @@ impl ResolverServices {
     unsafe fn psa(&self, industry: *mut c_void) -> Option<PersistentStorageRef> {
         // SAFETY: the caller's contract.
         unsafe { PersistentStorageRef::of((self.psa)(industry)) }
-    }
-    /// `ResolverObject::callback` of the native resolver.
-    fn resolver_callback(&self, ro: *const c_void) -> CallbackID {
-        CallbackID(unsafe { (self.callback_id)(ro) })
     }
 }
 /// `Town::xy`.
@@ -416,9 +411,9 @@ fn unhandled_variable(
     clippy::too_many_lines,
     reason = "IndustriesScopeResolver::GetVariable is ported as the original's single body; its length is tracked in the Clippy debt ledger"
 )]
-fn industries_get_variable(
+pub(crate) fn industries_get_variable(
     c: &ResolverContext,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     variable: u8,
     parameter: u32,
     available: *mut bool,
@@ -426,7 +421,8 @@ fn industries_get_variable(
     s: &ResolverServices,
 ) -> u32 {
     witness::hit(witness::INDUSTRY_RESOLVER_VARIABLE);
-    let callback = s.resolver_callback(ro);
+    // SAFETY: The evaluating record.
+    let callback = unsafe { (*ro).callback };
     let i = c.owner;
     if callback == CallbackID::CBID_INDUSTRY_LOCATION {
         // Variables available during construction check.
@@ -434,7 +430,11 @@ fn industries_get_variable(
         match variable {
             0x7A => {
                 let badges = unsafe { (*get_industry_spec(c.industry_type())).badges.badge_view() };
-                return badges.get_badge_variable_result(s.shared(), ro, parameter);
+                return badges.get_badge_variable_result(
+                    s.shared(),
+                    s.resolver_grffile(ro),
+                    parameter,
+                );
             }
             0x80 => return c.tile().0,
             0x81 => return gb(c.tile().0, 8, 8),
@@ -663,7 +663,7 @@ fn industries_get_variable(
         }
         0x7A => {
             let badges = unsafe { (*get_industry_spec(c.industry_type())).badges.badge_view() };
-            badges.get_badge_variable_result(s.shared(), ro, parameter)
+            badges.get_badge_variable_result(s.shared(), s.resolver_grffile(ro), parameter)
         }
         // Get a variable from the persistent storage
         0x7C => {
@@ -771,9 +771,9 @@ fn industries_get_variable(
     clippy::cast_possible_truncation,
     reason = "IndustryTileScopeResolver::GetVariable keeps the original's implicit C++ integer conversions"
 )]
-fn industry_tile_get_variable(
+pub(crate) fn industry_tile_get_variable(
     c: &ResolverContext,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     variable: u8,
     parameter: u32,
     available: *mut bool,
@@ -845,7 +845,7 @@ fn industry_tile_get_variable(
         0x7A => {
             let gfx = crate::industry_map::get_industry_gfx(s.shared(), c.tile());
             let badges = unsafe { (*get_industry_tile_spec(gfx)).badges.badge_view() };
-            badges.get_badge_variable_result(s.shared(), ro, parameter)
+            badges.get_badge_variable_result(s.shared(), s.resolver_grffile(ro), parameter)
         }
         _ => unhandled_variable(
             variable,
@@ -924,7 +924,7 @@ pub unsafe extern "C" fn openttd_rust_storage_industry(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_variable(
     c: *const ResolverContext,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     var: u8,
     parameter: u32,
     available: *mut bool,
@@ -940,7 +940,7 @@ pub unsafe extern "C" fn openttd_rust_industry_variable(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_tile_variable(
     c: *const ResolverContext,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     var: u8,
     parameter: u32,
     available: *mut bool,
@@ -951,7 +951,7 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_variable(
 }
 impl ResolverContext {
     /// `IndustriesScopeResolver::GetRandomBits`.
-    fn random_bits(&self) -> u32 {
+    pub(crate) fn random_bits(&self) -> u32 {
         if self.owner.is_null() {
             0
         } else {
@@ -959,8 +959,21 @@ impl ResolverContext {
             u32::from(unsafe { (*self.owner).metadata.random })
         }
     }
+    /// `IndustryTileScopeResolver`'s two assertions on its industry and tile.
+    fn assert_tile(&self, s: &ResolverServices) {
+        let map = crate::map_func::World::new(s.shared());
+        crate::services_assert::assert_with(|| {
+            !self.industry.is_null() && map.is_valid_tile(self.tile())
+        });
+        crate::services_assert::assert_with(|| {
+            self.index() == IndustryID::INVALID
+                || map.is_tile_type(self.tile(), crate::tile_type::TileType::MP_INDUSTRY)
+        });
+    }
     /// `IndustryTileScopeResolver::GetRandomBits`.
-    fn tile_random_bits(&self, s: &ResolverServices) -> u32 {
+    pub(crate) fn tile_random_bits(&self, s: &ResolverServices) -> u32 {
+        self.assert_tile(s);
+
         if self.index() == IndustryID::INVALID {
             0
         } else {
@@ -968,7 +981,8 @@ impl ResolverContext {
         }
     }
     /// `IndustryTileScopeResolver::GetRandomTriggers`.
-    fn tile_random_triggers(&self, s: &ResolverServices) -> u32 {
+    pub(crate) fn tile_random_triggers(&self, s: &ResolverServices) -> u32 {
+        self.assert_tile(s);
         if self.index() == IndustryID::INVALID {
             0
         } else {
@@ -997,7 +1011,7 @@ pub unsafe extern "C" fn openttd_rust_industry_resolver_random(c: *const Resolve
     unsafe { (*c).random_bits() }
 }
 /// # Safety
-/// Original non-null industry/valid tile assertions are checked by the facade.
+/// Live context and table.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_tile_random(
     c: *const ResolverContext,
@@ -1006,7 +1020,7 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_random(
     unsafe { (*c).tile_random_bits(&*s) }
 }
 /// # Safety
-/// Original non-null industry/valid tile assertions are checked by the facade.
+/// Live context and table.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_tile_triggers(
     c: *const ResolverContext,
@@ -1081,30 +1095,30 @@ pub unsafe extern "C" fn openttd_rust_industry_resolver_scope(
     relative: u8,
     s: *const ResolverServices,
 ) -> *mut c_void {
-    unsafe { resolver_scope(&*c, ro, own, scope, relative, &*s) }
+    unsafe { resolver_scope(&*c, ro, own, VarSpriteGroupScope(scope), relative, &*s) }
 }
 /// `IndustriesResolverObject::GetScope`.
 /// # Safety
 /// All native scopes and resolver live for this synchronous resolution.
-unsafe fn resolver_scope(
+pub(crate) unsafe fn resolver_scope(
     c: &ResolverContext,
     ro: *mut c_void,
     own: *mut c_void,
-    scope: u8,
+    scope: VarSpriteGroupScope,
     relative: u8,
     s: &ResolverServices,
 ) -> *mut c_void {
     match scope {
-        VSG_SCOPE_SELF => own,
-        VSG_SCOPE_PARENT => {
+        VarSpriteGroupScope::VSG_SCOPE_SELF => own,
+        VarSpriteGroupScope::VSG_SCOPE_PARENT => {
             let tsr = get_town(c, ro, s);
             if tsr.is_null() {
-                unsafe { (s.base_scope)(ro, scope, relative) }
+                unsafe { (s.base_scope)(ro, scope.0, relative) }
             } else {
                 tsr
             }
         }
-        _ => unsafe { (s.base_scope)(ro, scope, relative) },
+        _ => unsafe { (s.base_scope)(ro, scope.0, relative) },
     }
 }
 /// # Safety
@@ -1118,21 +1132,28 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_scope(
     relative: u8,
     s: *const ResolverServices,
 ) -> *mut c_void {
-    tile_scope(ro, own, parent, scope, relative, unsafe { &*s })
+    tile_scope(
+        ro,
+        own,
+        parent,
+        VarSpriteGroupScope(scope),
+        relative,
+        unsafe { &*s },
+    )
 }
 /// `IndustryTileResolverObject::GetScope`.
-fn tile_scope(
+pub(crate) fn tile_scope(
     ro: *mut c_void,
     own: *mut c_void,
     parent: *mut c_void,
-    scope: u8,
+    scope: VarSpriteGroupScope,
     relative: u8,
     s: &ResolverServices,
 ) -> *mut c_void {
     match scope {
-        VSG_SCOPE_SELF => own,
-        VSG_SCOPE_PARENT => parent,
-        _ => unsafe { (s.base_scope)(ro, scope, relative) },
+        VarSpriteGroupScope::VSG_SCOPE_SELF => own,
+        VarSpriteGroupScope::VSG_SCOPE_PARENT => parent,
+        _ => unsafe { (s.base_scope)(ro, scope.0, relative) },
     }
 }
 /// `GetIndustryProbabilityCallback`: check with callback `CBID_INDUSTRY_PROBABILITY` whether
@@ -1262,7 +1283,6 @@ crate::abi::layouts! {
         town_tile,
         town_id,
         founder_info,
-        callback_id,
         psa,
         set_psa,
         unhandled,
@@ -1364,7 +1384,6 @@ mod tests {
             town_tile: unreachable1,
             town_id: unreachable1,
             founder_info: unreachable1,
-            callback_id: unreachable1,
             psa,
             set_psa,
             unhandled: unreachable4,
