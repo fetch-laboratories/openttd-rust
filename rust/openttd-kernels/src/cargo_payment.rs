@@ -1080,6 +1080,7 @@ mod income_tests {
     )]
     #[test]
     fn income_and_transfer_match_original() {
+        let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let mut registry = crate::cargo_registry::TEST_TABLE;
         registry.spec = registry_spec;
         registry.bitnum = bitnum;

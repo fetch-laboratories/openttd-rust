@@ -813,31 +813,51 @@ pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
     scope: u8,
     relative: u8,
 ) -> u8 {
-    unsafe { get_scope(s, state, scope, relative) }
+    unsafe {
+        get_scope(
+            s,
+            state,
+            crate::newgrf_spritegroup::VarSpriteGroupScope(scope),
+            relative,
+        )
+        .0
+    }
 }
 /// `VehicleResolverObject::GetScope`: the scope it returns, after it updates the relative
 /// scope.
 ///
 /// # Safety
 /// `state` is the evaluating object's live state.
-pub(crate) unsafe fn get_scope(_s: &Services, state: *mut State, scope: u8, relative: u8) -> u8 {
+pub(crate) unsafe fn get_scope(
+    _s: &Services,
+    state: *mut State,
+    scope: crate::newgrf_spritegroup::VarSpriteGroupScope,
+    relative: u8,
+) -> crate::newgrf_spritegroup::VarSpriteGroupScope {
     unsafe {
-        if scope != 2 {
+        if scope != crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_RELATIVE {
             return scope;
         }
         let self_v = (*state).self_scope.v;
         let mut count = i32::from(relative & 15);
         if !self_v.is_null() && (relative != (*state).cached_relative_count || count == 0) {
+            // Note: This caching only works as long as the VSG_SCOPE_RELATIVE cannot be used in
+            // VarAct2 with procedure calls.
             if count == 0 {
                 count = crate::newgrf_spritegroup::get_register(0x100);
             }
             let v = match relative >> 6 {
+                // count back (away from the engine), starting at this vehicle
                 0 => self_v,
+                // count forward (toward the engine), starting at this vehicle
                 1 => {
                     count = count.wrapping_neg();
                     self_v
                 }
+                // count back, starting at the engine
                 2 => (*state).parent.v,
+                // count back, starting at the first vehicle in this chain of vehicles with the
+                // same ID, as for vehicle variable 41
                 _ => {
                     let mut first: V = null_mut();
                     let mut u = crate::vehicle::VehicleRef::of(self_v).first().0.as_ptr();

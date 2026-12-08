@@ -1,0 +1,59 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+/** @file newgrf_spritegroup_table.h The sprite-group table: the group-member leaves, the profiler,
+ * the bindings of a C++-built object, the unported classes' virtuals and the features' tables. */
+#ifndef RUST_NEWGRF_SPRITEGROUP_TABLE_H
+#define RUST_NEWGRF_SPRITEGROUP_TABLE_H
+#include "newgrf_spritegroup_ffi.h"
+struct NewGRFProfiler;
+struct OpenTTDGlobalVariableServices;
+struct DeterministicSpriteGroupAdjust;
+struct DeterministicSpriteGroupRange;
+struct DeterministicSpriteGroupResult;
+struct OpenTTDAirportResolverServices;
+struct OpenTTDVehicleResolverServices;
+struct OpenTTDIndustryResolverServices;
+struct OpenTTDObjectServices;
+struct OpenTTDStorageServices;
+struct OpenTTDRoadStopResolverServices;
+struct OpenTTDHouseResolverServices;
+struct OpenTTDIndustryBuilder;
+struct OpenTTDSpriteGroupServices {
+	NewGRFProfiler *(*active_profiler)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(active_profiler);
+	const DeterministicSpriteGroupAdjust *(*adjusts)(const SpriteGroup *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(adjusts);
+	const OpenTTDAirportResolverServices *airport;
+	void (*begin_resolve)(NewGRFProfiler *, OpenTTDResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(begin_resolve);
+	uint8_t (*cmp_mode)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(cmp_mode);
+	uint8_t (*count)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(count);
+	const DeterministicSpriteGroupResult *(*default_result)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(default_result);
+	uint8_t (*deterministic_var_scope)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(deterministic_var_scope);
+	void (*end_resolve)(NewGRFProfiler *, const OpenTTDResolverResult *) noexcept OPENTTD_SERVICE_DEFAULT(end_resolve);
+	const SpriteGroup *(*error_group)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(error_group);
+	const OpenTTDGlobalVariableServices *global;
+	const SpriteGroup *const *(*groups)(const SpriteGroup *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(groups);
+	const OpenTTDHouseResolverServices *house;
+	const OpenTTDIndustryResolverServices *industry;
+	OpenTTDIndustryBuilder *(*industry_builder)() noexcept OPENTTD_SERVICE_DEFAULT(industry_builder);
+	uint8_t (*kind)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(kind);
+	const SpriteGroup *const *(*loaded)(const SpriteGroup *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(loaded);
+	const SpriteGroup *const *(*loading)(const SpriteGroup *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(loading);
+	uint8_t (*lowest_randbit)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(lowest_randbit);
+	OpenTTDResolverResult (*native)(const SpriteGroup *, OpenTTDResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(native);
+	const OpenTTDObjectServices *object;
+	uint8_t (*randomized_var_scope)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(randomized_var_scope);
+	uint32_t (*random_bits)(const ScopeResolver *) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
+	uint32_t (*random_triggers)(const ScopeResolver *) noexcept OPENTTD_SERVICE_DEFAULT(random_triggers);
+	const DeterministicSpriteGroupRange *(*ranges)(const SpriteGroup *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(ranges);
+	void (*recursive_resolve)(NewGRFProfiler *) noexcept OPENTTD_SERVICE_DEFAULT(recursive_resolve);
+	void (*resolver_binding)(ResolverObject *, OpenTTDResolverScopes *) noexcept OPENTTD_SERVICE_DEFAULT(resolver_binding);
+	uint16_t (*result)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(result);
+	const OpenTTDRoadStopResolverServices *roadstop;
+	ScopeResolver *(*scope)(ResolverObject *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(scope);
+	void (*scope_binding)(ScopeResolver *, OpenTTDScopeResolver *) noexcept OPENTTD_SERVICE_DEFAULT(scope_binding);
+	uint8_t (*size)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(size);
+	const OpenTTDStorageServices *storage;
+	void (*store_psa)(ScopeResolver *, uint32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(store_psa);
+	uint8_t (*triggers)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(triggers);
+	uint32_t (*variable)(const ScopeResolver *, uint8_t, uint32_t, bool *) noexcept OPENTTD_SERVICE_DEFAULT(variable);
+	const OpenTTDVehicleResolverServices *vehicle;
+};
+#endif

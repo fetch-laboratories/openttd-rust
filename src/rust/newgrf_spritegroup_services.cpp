@@ -23,6 +23,7 @@
 #include "../industry_map.h"
 #include "object_ffi.h"
 #include "newgrf_storage_ffi.h"
+#include "newgrf_spritegroup_table.h"
 #include "../safeguards.h"
 
 static_assert(VSG_SCOPE_SELF == 0 && VSG_SCOPE_PARENT == 1 && VSG_SCOPE_RELATIVE == 2 && VSG_END == 3);
@@ -106,40 +107,40 @@ static void ScopeBinding(ScopeResolver *scope, OpenTTDScopeResolver *out) noexce
 static void ResolverBinding(ResolverObject *ro, OpenTTDResolverScopes *out) noexcept
 {
 	const OpenTTDScopeResolver default_scope = ScopeValue(OpenTTDScopeClass::Base, nullptr, &ro->default_scope);
-	*out = {.class_ = OpenTTDResolverClass::Base, .self = default_scope, .parent = default_scope, .relative = default_scope, .default_scope = default_scope, .state = nullptr};
+	*out = {.resolver_class = OpenTTDResolverClass::Base, .self_scope = default_scope, .parent_scope = default_scope, .relative_scope = default_scope, .default_scope = default_scope, .state = nullptr};
 	/* Only the named scopes a class has are bound; an absent one keeps the default scope. */
 	if (auto *v = dynamic_cast<VehicleResolverObject *>(ro)) {
-		out->class_ = OpenTTDResolverClass::Vehicle; out->state = &v->state;
-		ScopeBinding(&v->self_scope, &out->self); ScopeBinding(&v->parent_scope, &out->parent); ScopeBinding(&v->relative_scope, &out->relative);
+		out->resolver_class = OpenTTDResolverClass::Vehicle; out->state = &v->state;
+		ScopeBinding(&v->self_scope, &out->self_scope); ScopeBinding(&v->parent_scope, &out->parent_scope); ScopeBinding(&v->relative_scope, &out->relative_scope);
 	} else if (auto *st = dynamic_cast<StationResolverObject *>(ro)) {
-		out->class_ = OpenTTDResolverClass::Station; out->state = &st->station_scope.state;
-		ScopeBinding(&st->station_scope, &out->self);
+		out->resolver_class = OpenTTDResolverClass::Station; out->state = &st->station_scope.state;
+		ScopeBinding(&st->station_scope, &out->self_scope);
 	} else if (auto *i = dynamic_cast<IndustriesResolverObject *>(ro)) {
-		out->class_ = OpenTTDResolverClass::Industries; out->state = &i->industries_scope.context;
-		ScopeBinding(&i->industries_scope, &out->self);
+		out->resolver_class = OpenTTDResolverClass::Industries; out->state = &i->industries_scope.context;
+		ScopeBinding(&i->industries_scope, &out->self_scope);
 	} else if (auto *it = dynamic_cast<IndustryTileResolverObject *>(ro)) {
-		out->class_ = OpenTTDResolverClass::IndustryTile;
-		ScopeBinding(&it->indtile_scope, &out->self); ScopeBinding(&it->ind_scope, &out->parent);
+		out->resolver_class = OpenTTDResolverClass::IndustryTile;
+		ScopeBinding(&it->indtile_scope, &out->self_scope); ScopeBinding(&it->ind_scope, &out->parent_scope);
 	} else if (auto *rs = dynamic_cast<RoadStopResolverObject *>(ro)) {
-		out->class_ = OpenTTDResolverClass::RoadStop; out->state = &rs->roadstop_scope.state;
-		ScopeBinding(&rs->roadstop_scope, &out->self);
+		out->resolver_class = OpenTTDResolverClass::RoadStop; out->state = &rs->roadstop_scope.state;
+		ScopeBinding(&rs->roadstop_scope, &out->self_scope);
 	} else if (auto *h = dynamic_cast<HouseResolverObject *>(ro)) {
-		out->class_ = OpenTTDResolverClass::House;
-		ScopeBinding(&h->house_scope, &out->self); ScopeBinding(&h->town_scope, &out->parent);
+		out->resolver_class = OpenTTDResolverClass::House;
+		ScopeBinding(&h->house_scope, &out->self_scope); ScopeBinding(&h->town_scope, &out->parent_scope);
 	} else if (auto *t = dynamic_cast<TownResolverObject *>(ro)) {
-		out->class_ = OpenTTDResolverClass::Town;
-		ScopeBinding(&t->town_scope, &out->self);
+		out->resolver_class = OpenTTDResolverClass::Town;
+		ScopeBinding(&t->town_scope, &out->self_scope);
 	} else if (auto *a = dynamic_cast<AirportResolverObject *>(ro)) {
-		out->class_ = OpenTTDResolverClass::Airport; out->state = &a->airport_scope.context;
-		ScopeBinding(&a->airport_scope, &out->self);
+		out->resolver_class = OpenTTDResolverClass::Airport; out->state = &a->airport_scope.context;
+		ScopeBinding(&a->airport_scope, &out->self_scope);
 	} else if (auto *at = dynamic_cast<AirportTileResolverObject *>(ro)) {
-		out->class_ = OpenTTDResolverClass::AirportTile; out->state = &at->tiles_scope.context;
-		ScopeBinding(&at->tiles_scope, &out->self); ScopeBinding(&at->airport_scope, &out->parent);
+		out->resolver_class = OpenTTDResolverClass::AirportTile; out->state = &at->tiles_scope.context;
+		ScopeBinding(&at->tiles_scope, &out->self_scope); ScopeBinding(&at->airport_scope, &out->parent_scope);
 	} else if (auto *o = dynamic_cast<ObjectResolverObject *>(ro)) {
-		out->class_ = OpenTTDResolverClass::Object; out->state = &o->object_scope.context;
-		ScopeBinding(&o->object_scope, &out->self);
+		out->resolver_class = OpenTTDResolverClass::Object; out->state = &o->object_scope.context;
+		ScopeBinding(&o->object_scope, &out->self_scope);
 	} else if (typeid(*ro) != typeid(ResolverObject)) {
-		out->class_ = OpenTTDResolverClass::Unported;
+		out->resolver_class = OpenTTDResolverClass::Unported;
 	}
 }
 const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept

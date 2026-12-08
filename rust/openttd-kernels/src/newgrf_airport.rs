@@ -25,7 +25,6 @@ use crate::debug::debug;
 use crate::game_state::GameState;
 use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_specs::{SpecServices, Specs};
-use crate::newgrf_spritegroup::{VSG_SCOPE_PARENT, VSG_SCOPE_SELF};
 use crate::newgrf_storage::{PersistentStorageArray, PersistentStorageRef};
 use crate::table::strings::{
     STR_AIRPORT_CLASS_HELIPORTS, STR_AIRPORT_CLASS_HUB, STR_AIRPORT_CLASS_LARGE,
@@ -399,7 +398,17 @@ pub unsafe extern "C" fn openttd_rust_airport_scope(
     relative: u8,
     s: *const Services,
 ) -> *mut c_void {
-    unsafe { get_scope(state, resolver, own, parent, scope, relative, s) }
+    unsafe {
+        get_scope(
+            state,
+            resolver,
+            own,
+            parent,
+            crate::newgrf_spritegroup::VarSpriteGroupScope(scope),
+            relative,
+            s,
+        )
+    }
 }
 /// `AirportResolverObject::GetScope` and `AirportTileResolverObject::GetScope`.
 ///
@@ -410,14 +419,14 @@ pub(crate) unsafe fn get_scope(
     resolver: *mut c_void,
     own: *mut c_void,
     parent: *mut c_void,
-    scope: u8,
+    scope: crate::newgrf_spritegroup::VarSpriteGroupScope,
     relative: u8,
     s: *const Services,
 ) -> *mut c_void {
-    if scope == VSG_SCOPE_SELF {
+    if scope == crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_SELF {
         return own;
     }
-    if scope == VSG_SCOPE_PARENT {
+    if scope == crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_PARENT {
         if !parent.is_null() {
             return parent;
         }
@@ -426,7 +435,7 @@ pub(crate) unsafe fn get_scope(
             return town;
         }
     }
-    (unsafe { &*s }.base_scope)(resolver, scope, relative)
+    (unsafe { &*s }.base_scope)(resolver, scope.0, relative)
 }
 /// `AirportScopeResolver::StorePSA`: store a value into the object's persistent storage.
 /// @param pos Position in the persistent storage to use.
@@ -619,6 +628,7 @@ pub(crate) unsafe fn tile_get_variable(
                 unsafe { crate::town::get_town_radius_group(owner, TileIndex(c.tile), s.map()) }.0,
             )
         }
+        // Position relative to most northern airport tile.
         0x43 => crate::industry::resolver::get_relative_position(
             TileIndex(c.tile),
             TileIndex((s.commands().airport_tile)(c.station)),

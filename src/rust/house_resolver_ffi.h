@@ -27,7 +27,7 @@ struct OpenTTDHouseScope {
 	uint32_t tile;
 	int32_t view;
 	uint16_t house_id;
-	uint8_t initial_random_bits;
+	uint16_t initial_random_bits;
 	bool not_yet_constructed;
 };
 struct OpenTTDHouseSearchSpec { uint32_t grfid; uint16_t local, house_class; bool has_file; };

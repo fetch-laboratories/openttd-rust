@@ -50,7 +50,7 @@ pub struct HouseScope {
     /// Type of house being queried.
     house_id: u16,
     /// Random bits during construction checks.
-    initial_random_bits: u8,
+    initial_random_bits: u16,
     /// True for construction check.
     not_yet_constructed: bool,
 }
@@ -875,7 +875,7 @@ unsafe fn acceptance_history(
         });
     }
     // Cargo triggered CB 148?
-    if scope.watched_cargo_triggers & (1_u64 << cargo.0) != 0 {
+    if crate::bitmath_func::has_bit64(scope.watched_cargo_triggers, cargo.0) {
         crate::bitmath_func::set_bit(&mut result, 4);
     }
     result
@@ -1024,7 +1024,7 @@ impl HouseScope {
             tile: tile.0,
             view,
             house_id,
-            initial_random_bits,
+            initial_random_bits: u16::from(initial_random_bits),
             not_yet_constructed,
         }
     }

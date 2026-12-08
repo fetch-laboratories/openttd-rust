@@ -470,7 +470,16 @@ pub unsafe extern "C" fn openttd_rust_roadstop_scope(
     relative: u8,
     s: *const Services,
 ) -> *mut c_void {
-    unsafe { get_scope(c, ro, own, scope, relative, s) }
+    unsafe {
+        get_scope(
+            c,
+            ro,
+            own,
+            crate::newgrf_spritegroup::VarSpriteGroupScope(scope),
+            relative,
+            s,
+        )
+    }
 }
 /// `RoadStopResolverObject::GetScope`.
 ///
@@ -480,21 +489,21 @@ pub(crate) unsafe fn get_scope(
     c: *mut State,
     ro: *mut c_void,
     own: *mut c_void,
-    scope: u8,
+    scope: crate::newgrf_spritegroup::VarSpriteGroupScope,
     relative: u8,
     s: *const Services,
 ) -> *mut c_void {
-    if scope == crate::newgrf_spritegroup::VSG_SCOPE_SELF {
+    if scope == crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_SELF {
         return own;
     }
     let s = unsafe { &*s };
-    if scope == crate::newgrf_spritegroup::VSG_SCOPE_PARENT {
+    if scope == crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_PARENT {
         let town = unsafe { town_scope(c, ro, s) };
         if !town.is_null() {
             return town;
         }
     }
-    unsafe { (s.base_scope)(ro, scope, relative) }
+    unsafe { (s.base_scope)(ro, scope.0, relative) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_roadstop_callback(

@@ -5760,6 +5760,7 @@ mod protocol_tests {
 
     #[test]
     fn protocol_matches_fixture_checks() {
+        let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
         // Commands the protocol reaches run nested, without the top-level money steps.
         crate::command::openttd_rust_command_enter();

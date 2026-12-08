@@ -104,6 +104,7 @@ fn resolve(group: &Group, param1: u32) -> (ResolverResult, u32) {
 /// its low 15 bits, `0x4003`.
 #[test]
 fn word_group_narrows_its_operands_and_result() {
+    let _temp_store = super::temp_store_lock();
     let group = halving_group(DeterministicSpriteGroupSize::DSG_SIZE_WORD);
     assert_eq!(
         resolve(&group, 0x0001_8005),

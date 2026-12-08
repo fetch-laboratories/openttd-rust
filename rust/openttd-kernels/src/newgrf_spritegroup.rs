@@ -516,26 +516,77 @@ pub union ScopeData {
     pub generic: *const crate::newgrf_generic::GenericScopeResolver,
 }
 
-/// `ScopeResolver`: interface to query and set values specific to a single
-/// [`VarSpriteGroupScope`] (action 2 scope). Multiple of these are combined into a
-/// [`ResolverObject`] to allow access to different game entities from a `SpriteGroup`-chain
-/// (action 1-2-3 chain).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct ScopeResolver {
-    /// The original subclass.
-    pub(crate) class: ScopeClass,
-    /// The subclass's Rust state.
-    pub(crate) data: ScopeData,
-    /// The C++ `ScopeResolver` this value stands for, or null for a Rust-built object's scope.
-    pub(crate) native: *mut NativeScopeResolver,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `ScopeResolver`: interface to query and set values specific to a single
+    /// [`VarSpriteGroupScope`] (action 2 scope). Multiple of these are combined into a
+    /// [`ResolverObject`] to allow access to different game entities from a `SpriteGroup`-chain
+    /// (action 1-2-3 chain).
+    #[derive(Clone, Copy)]
+    "OpenTTDScopeResolver" ["spritegroup"] => pub struct ScopeResolver {
+        /// The original subclass.
+        pub scope_class: ScopeClass => "OpenTTDScopeClass",
+        /// The subclass's Rust state.
+        pub data: ScopeData => "const void *",
+        /// The C++ `ScopeResolver` this value stands for, or null for a Rust-built object's
+        /// scope.
+        pub native: *mut NativeScopeResolver => "ScopeResolver *",
+    }
+    /// The object's class and its scopes: what the original's `GetScope`, `ResolveReal`,
+    /// `GetFeature` and `GetDebugID` overrides reach.
+    #[derive(Clone, Copy)]
+    "OpenTTDResolverScopes" ["spritegroup"] => pub struct ResolverScopes {
+        /// The original subclass of the object.
+        pub resolver_class: ResolverClass => "OpenTTDResolverClass",
+        /// The scope of `VSG_SCOPE_SELF`, or `default_scope` where the class has none.
+        pub self_scope: ScopeResolver,
+        /// The scope of `VSG_SCOPE_PARENT`, or `default_scope` where the class has none.
+        pub parent_scope: ScopeResolver,
+        /// The scope of `VSG_SCOPE_RELATIVE`, or `default_scope` where the class has none.
+        pub relative_scope: ScopeResolver,
+        /// `ResolverObject::default_scope`: the base class's scope, whose C++ address is the
+        /// C++ object's member, or null in a Rust-built object.
+        pub default_scope: ScopeResolver,
+        /// A pointer the feature owns: the vehicle's, station's, industry's, road stop's,
+        /// airport's or object's state, or the cargo's spec.
+        pub state: *mut c_void,
+    }
+    /// `ResolverObject`: interface for `SpriteGroup`s to access the gamestate. Using this
+    /// interface `SpriteGroup`-chains (action 1-2-3 chains) can be resolved, to get the
+    /// results of callbacks, rerandomisations or normal sprite lookups. The C++ object embeds
+    /// it and reaches it through its active-record pointer.
+    "OpenTTDResolverObject" ["spritegroup"] => pub struct ResolverObject {
+        /// Callback being resolved.
+        pub callback: CallbackID => "CallbackID",
+        /// First parameter (var 10) of the callback.
+        pub callback_param1: u32,
+        /// Second parameter (var 18) of the callback.
+        pub callback_param2: u32,
+        /// Result of most recent `DeterministicSpriteGroup` (including procedure calls)
+        pub last_value: u32,
+        /// Waiting triggers to be used by any rerandomisation. (scope independent)
+        pub waiting_random_triggers: u32,
+        /// Subset of `cur_triggers`, which actually triggered some rerandomisation. (scope
+        /// independent)
+        pub used_random_triggers: u32,
+        /// Collects bits to rerandomise while triggering triggers.
+        pub reseed: [u32; 3] => "std::array<uint32_t, 3>",
+        /// `GRFFile` the resolved `SpriteGroup` belongs to
+        pub grffile: *const GRFFile => "const GRFFile *",
+        /// Root `SpriteGroup` to use for resolving
+        pub root_spritegroup: *const SpriteGroup => "const SpriteGroup *",
+        /// The C++ object that embeds this record, or null for a record a Rust caller built.
+        pub native: *mut NativeResolverObject => "ResolverObject *",
+        /// The object's class and scopes, bound when an evaluation starts.
+        pub scopes: ResolverScopes,
+    }
 }
 
 impl ScopeResolver {
     /// A scope of `class` over `data`, with no C++ scope.
     pub(crate) const fn new(class: ScopeClass, data: ScopeData) -> Self {
         Self {
-            class,
+            scope_class: class,
             data,
             native: ptr::null_mut(),
         }
@@ -544,7 +595,7 @@ impl ScopeResolver {
     /// The base class's scope, with no state.
     const fn base(native: *mut NativeScopeResolver) -> Self {
         Self {
-            class: ScopeClass::BASE,
+            scope_class: ScopeClass::BASE,
             data: ScopeData { none: ptr::null() },
             native,
         }
@@ -561,16 +612,17 @@ impl ScopeResolver {
     unsafe fn get_random_bits(self, s: &Services) -> u32 {
         // SAFETY: The module's contract: the scope's state, the record and the tables are live.
         unsafe {
-            match self.class {
+            match self.scope_class {
                 ScopeClass::VEHICLE => {
                     crate::newgrf_vehicle::scope_random(&*s.vehicle, self.data.vehicle, false)
                 }
                 ScopeClass::STATION => crate::newgrf_station::get_random_bits(self.data.station),
                 ScopeClass::INDUSTRIES => (*self.data.industry).random_bits(),
                 ScopeClass::INDUSTRY_TILE => (*self.data.industry).tile_random_bits(&*s.industry),
-                ScopeClass::OBJECT => {
-                    crate::objects::get_random_bits(s.object, (*self.data.object).tile)
-                }
+                ScopeClass::OBJECT => crate::objects::get_random_bits(
+                    s.object,
+                    crate::tile_type::TileIndex((*self.data.object).tile),
+                ),
                 ScopeClass::ROAD_STOP => {
                     crate::newgrf_roadstop::scope_random(self.data.roadstop, false, s.roadstop)
                 }
@@ -580,7 +632,7 @@ impl ScopeResolver {
                 ScopeClass::AIRPORT | ScopeClass::AIRPORT_TILE => {
                     crate::newgrf_airport::scope_random(
                         self.data.airport,
-                        self.class == ScopeClass::AIRPORT_TILE,
+                        self.scope_class == ScopeClass::AIRPORT_TILE,
                         s.airport,
                     )
                 }
@@ -602,7 +654,7 @@ impl ScopeResolver {
     unsafe fn get_random_triggers(self, s: &Services) -> u32 {
         // SAFETY: The module's contract.
         unsafe {
-            match self.class {
+            match self.scope_class {
                 ScopeClass::VEHICLE => {
                     crate::newgrf_vehicle::scope_random(&*s.vehicle, self.data.vehicle, true)
                 }
@@ -649,7 +701,7 @@ impl ScopeResolver {
         // SAFETY: The module's contract.
         unsafe {
             let native = (*ro).native.cast::<c_void>();
-            match self.class {
+            match self.scope_class {
                 ScopeClass::VEHICLE => crate::newgrf_vehicle::get_variable(
                     &*s.vehicle,
                     self.data.vehicle,
@@ -692,7 +744,7 @@ impl ScopeResolver {
                     let scope = crate::objects::VariableScope {
                         obj: (*scope).object,
                         spec: (*scope).spec,
-                        tile: (*scope).tile,
+                        tile: crate::tile_type::TileIndex((*scope).tile),
                         view: (*scope).view,
                     };
                     crate::objects::get_variable(
@@ -770,7 +822,7 @@ impl ScopeResolver {
     unsafe fn store_psa(self, s: &Services, ro: *mut ResolverObject, reg: u32, value: i32) {
         // SAFETY: The module's contract.
         unsafe {
-            match self.class {
+            match self.scope_class {
                 ScopeClass::INDUSTRIES => crate::industry::resolver::store_psa(
                     &*s.industry,
                     &*s.storage,
@@ -811,33 +863,12 @@ fn scope_default_variable(variable: u8, available: *mut bool) -> u32 {
     u32::MAX
 }
 
-/// The object's class and its scopes: what the original's `GetScope`, `ResolveReal`,
-/// `GetFeature` and `GetDebugID` overrides reach.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct ResolverScopes {
-    /// The original subclass of the object.
-    pub(crate) class: ResolverClass,
-    /// The scope of `VSG_SCOPE_SELF`, or `default_scope` where the class has none.
-    pub(crate) self_scope: ScopeResolver,
-    /// The scope of `VSG_SCOPE_PARENT`, or `default_scope` where the class has none.
-    pub(crate) parent_scope: ScopeResolver,
-    /// The scope of `VSG_SCOPE_RELATIVE`, or `default_scope` where the class has none.
-    pub(crate) relative_scope: ScopeResolver,
-    /// `ResolverObject::default_scope`: the base class's scope, whose C++ address is the C++
-    /// object's member, or null in a Rust-built object.
-    pub(crate) default_scope: ScopeResolver,
-    /// A pointer the feature owns: the vehicle's, station's, industry's, road stop's,
-    /// airport's or object's state, or the cargo's spec.
-    pub(crate) state: *mut c_void,
-}
-
 impl ResolverScopes {
     /// The scopes of an object of `class` with no named scope of its own.
     pub(crate) const fn of(class: ResolverClass, state: *mut c_void) -> Self {
         let default_scope = ScopeResolver::base(ptr::null_mut());
         Self {
-            class,
+            resolver_class: class,
             self_scope: default_scope,
             parent_scope: default_scope,
             relative_scope: default_scope,
@@ -845,36 +876,6 @@ impl ResolverScopes {
             state,
         }
     }
-}
-
-/// `ResolverObject`: interface for `SpriteGroup`s to access the gamestate. Using this
-/// interface `SpriteGroup`-chains (action 1-2-3 chains) can be resolved, to get the results of
-/// callbacks, rerandomisations or normal sprite lookups.
-#[repr(C)]
-pub struct ResolverObject {
-    /// Callback being resolved.
-    pub(crate) callback: CallbackID,
-    /// First parameter (var 10) of the callback.
-    pub(crate) callback_param1: u32,
-    /// Second parameter (var 18) of the callback.
-    pub(crate) callback_param2: u32,
-    /// Result of most recent `DeterministicSpriteGroup` (including procedure calls)
-    pub(crate) last_value: u32,
-    /// Waiting triggers to be used by any rerandomisation. (scope independent)
-    waiting_random_triggers: u32,
-    /// Subset of `cur_triggers`, which actually triggered some rerandomisation. (scope
-    /// independent)
-    used_random_triggers: u32,
-    /// Collects bits to rerandomise while triggering triggers.
-    pub(crate) reseed: [u32; VarSpriteGroupScope::VSG_END.0 as usize],
-    /// `GRFFile` the resolved `SpriteGroup` belongs to
-    pub(crate) grffile: *const GRFFile,
-    /// Root `SpriteGroup` to use for resolving
-    pub(crate) root_spritegroup: *const SpriteGroup,
-    /// The C++ object that embeds this record, or null for a record a Rust caller built.
-    native: *mut NativeResolverObject,
-    /// The object's class and scopes, bound when an evaluation starts.
-    pub(crate) scopes: ResolverScopes,
 }
 
 impl ResolverObject {
@@ -1019,7 +1020,7 @@ impl ResolverObject {
     ) -> *const SpriteGroup {
         // SAFETY: The module's contract.
         unsafe {
-            match (*ro).scopes.class {
+            match (*ro).scopes.resolver_class {
                 ResolverClass::VEHICLE => crate::newgrf_vehicle::resolve_real(
                     &*s.vehicle,
                     s,
@@ -1058,95 +1059,95 @@ impl ResolverObject {
         use crate::industry::resolver as industry;
         // SAFETY: The module's contract.
         unsafe {
-            let scopes = (*ro).scopes;
+            let scopes = &raw const (*ro).scopes;
             let native = (*ro).native;
-            let bound = match scopes.class {
+            let bound = match (*scopes).resolver_class {
                 ResolverClass::GENERIC => {
                     return crate::newgrf_generic::GenericResolverObject::get_scope(
                         scope,
-                        scopes.self_scope,
-                        scopes.default_scope,
+                        (*scopes).self_scope,
+                        (*scopes).default_scope,
                     );
                 }
                 ResolverClass::HOUSE => {
                     return crate::town::resolver::house_get_scope(
                         scope,
-                        scopes.self_scope,
-                        scopes.parent_scope,
-                        scopes.default_scope,
+                        (*scopes).self_scope,
+                        (*scopes).parent_scope,
+                        (*scopes).default_scope,
                     );
                 }
                 ResolverClass::TOWN => {
                     return crate::town::resolver::town_get_scope(
                         scope,
-                        scopes.self_scope,
-                        scopes.default_scope,
+                        (*scopes).self_scope,
+                        (*scopes).default_scope,
                     );
                 }
                 ResolverClass::VEHICLE => {
-                    return match VarSpriteGroupScope(crate::newgrf_vehicle::get_scope(
+                    return match crate::newgrf_vehicle::get_scope(
                         &*s.vehicle,
-                        scopes.state.cast(),
-                        scope.0,
+                        (*scopes).state.cast(),
+                        scope,
                         relative,
-                    )) {
-                        VarSpriteGroupScope::VSG_SCOPE_SELF => scopes.self_scope,
-                        VarSpriteGroupScope::VSG_SCOPE_PARENT => scopes.parent_scope,
-                        VarSpriteGroupScope::VSG_SCOPE_RELATIVE => scopes.relative_scope,
-                        _ => scopes.default_scope,
+                    ) {
+                        VarSpriteGroupScope::VSG_SCOPE_SELF => (*scopes).self_scope,
+                        VarSpriteGroupScope::VSG_SCOPE_PARENT => (*scopes).parent_scope,
+                        VarSpriteGroupScope::VSG_SCOPE_RELATIVE => (*scopes).relative_scope,
+                        _ => (*scopes).default_scope,
                     };
                 }
                 ResolverClass::STATION => crate::newgrf_station::get_scope(
-                    scopes.state.cast(),
+                    (*scopes).state.cast(),
                     native.cast(),
-                    scopes.self_scope.native.cast(),
-                    scope.0,
+                    (*scopes).self_scope.native.cast(),
+                    scope,
                     relative,
                 ),
                 ResolverClass::INDUSTRIES => industry::resolver_scope(
-                    &*scopes.state.cast(),
+                    &*(*scopes).state.cast(),
                     native.cast(),
-                    scopes.self_scope.native.cast(),
+                    (*scopes).self_scope.native.cast(),
                     scope,
                     relative,
                     &*s.industry,
                 ),
                 ResolverClass::INDUSTRY_TILE => industry::tile_scope(
                     native.cast(),
-                    scopes.self_scope.native.cast(),
-                    scopes.parent_scope.native.cast(),
+                    (*scopes).self_scope.native.cast(),
+                    (*scopes).parent_scope.native.cast(),
                     scope,
                     relative,
                     &*s.industry,
                 ),
                 ResolverClass::ROAD_STOP => crate::newgrf_roadstop::get_scope(
-                    scopes.state.cast(),
+                    (*scopes).state.cast(),
                     native.cast(),
-                    scopes.self_scope.native.cast(),
-                    scope.0,
+                    (*scopes).self_scope.native.cast(),
+                    scope,
                     relative,
                     s.roadstop,
                 ),
                 ResolverClass::AIRPORT | ResolverClass::AIRPORT_TILE => {
                     crate::newgrf_airport::get_scope(
-                        scopes.state.cast(),
+                        (*scopes).state.cast(),
                         native.cast(),
-                        scopes.self_scope.native.cast(),
-                        scopes.parent_scope.native.cast(),
-                        scope.0,
+                        (*scopes).self_scope.native.cast(),
+                        (*scopes).parent_scope.native.cast(),
+                        scope,
                         relative,
                         s.airport,
                     )
                 }
                 ResolverClass::OBJECT => crate::objects::get_scope(
-                    scopes.state.cast(),
+                    (*scopes).state.cast(),
                     native.cast(),
-                    scopes.self_scope.native.cast(),
-                    scope.0,
+                    (*scopes).self_scope.native.cast(),
+                    scope,
                     relative,
                 ),
                 ResolverClass::UNPORTED => (s.scope)(native, scope.0, relative).cast(),
-                _ => return scopes.default_scope,
+                _ => return (*scopes).default_scope,
             };
             let mut value = ScopeResolver::base(ptr::null_mut());
             (s.scope_binding)(bound.cast(), &raw mut value);
@@ -1202,9 +1203,9 @@ impl ResolverObject {
     pub(crate) unsafe fn get_feature(ro: *const Self) -> GrfSpecFeature {
         // SAFETY: The caller's contract.
         unsafe {
-            let scopes = (*ro).scopes;
-            match scopes.class {
-                ResolverClass::GENERIC => (*scopes.self_scope.data.generic).feature(),
+            let scopes = &raw const (*ro).scopes;
+            match (*scopes).resolver_class {
+                ResolverClass::GENERIC => (*(*scopes).self_scope.data.generic).feature(),
                 ResolverClass::CARGO => GrfSpecFeature::GSF_CARGOES,
                 ResolverClass::HOUSE => GrfSpecFeature::GSF_HOUSES,
                 _ => GrfSpecFeature::GSF_INVALID,
@@ -1222,12 +1223,12 @@ impl ResolverObject {
     pub(crate) unsafe fn get_debug_id(s: &Services, ro: *const Self) -> u32 {
         // SAFETY: The caller's contract.
         unsafe {
-            let scopes = (*ro).scopes;
-            match scopes.class {
-                ResolverClass::CARGO => crate::cargo_registry::get_debug_id(scopes.state.cast()),
+            let scopes = &raw const (*ro).scopes;
+            match (*scopes).resolver_class {
+                ResolverClass::CARGO => crate::cargo_registry::get_debug_id((*scopes).state.cast()),
                 ResolverClass::HOUSE => crate::town::resolver::house_get_debug_id(
                     &*s.house,
-                    scopes.self_scope.data.house,
+                    (*scopes).self_scope.data.house,
                 ),
                 _ => 0,
             }
@@ -1672,8 +1673,13 @@ unsafe fn eval_adjust_t<T: AdjustSize>(
 }
 
 /// `RangeHighComparator`.
-fn range_high_comparator(range: &DeterministicSpriteGroupRange, value: u32) -> bool {
-    range.high < value
+///
+/// # Safety
+/// `range` is a live element of a group's ranges.
+#[allow(unsafe_code, reason = "a field-sized load from the group's live range")]
+unsafe fn range_high_comparator(range: *const DeterministicSpriteGroupRange, value: u32) -> bool {
+    // SAFETY: The caller's contract.
+    unsafe { (*range).high < value }
 }
 
 /// `DeterministicSpriteGroup::Resolve`.
@@ -1769,10 +1775,19 @@ unsafe fn resolve_deterministic(
         let ranges = vector(s.ranges, group);
         if ranges.len > 4 {
             witness::hit(witness::ACTION2_BINARY);
-            // SAFETY: The vector's elements are live and unchanged for the search, which
-            // calls nothing.
-            let lower = std::slice::from_raw_parts(ranges.data, ranges.len)
-                .partition_point(|range| range_high_comparator(range, value));
+            // std::lower_bound over the ranges, comparing each probed range's `high`.
+            let mut lower = 0;
+            let mut count = ranges.len;
+            while count > 0 {
+                let step = count / 2;
+                let middle = lower + step;
+                if range_high_comparator(ranges.data.add(middle), value) {
+                    lower = middle + 1;
+                    count -= step + 1;
+                } else {
+                    count = step;
+                }
+            }
             if lower != ranges.len {
                 let lower = ranges.data.add(lower);
                 let low = (*lower).low;
@@ -2093,11 +2108,17 @@ crate::abi::layouts! {
     "DeterministicSpriteGroupAdjust" ["storage"] => DeterministicSpriteGroupAdjust { operation, r#type => type, variable, parameter, shift_num, and_mask, add_val, divmod_val, subroutine };
     "DeterministicSpriteGroupRange" ["storage"] => DeterministicSpriteGroupRange { result, low, high };
     "DeterministicSpriteGroupResult" ["storage"] => DeterministicSpriteGroupResult { calculated_result, group };
-    "OpenTTDResolverObject" ["storage"] => ResolverObject { callback, callback_param1, callback_param2, last_value, waiting_random_triggers, used_random_triggers, reseed, grffile, root_spritegroup, native, scopes };
     "OpenTTDResolverResult" ["storage"] => ResultValue { group, callback, kind };
-    "OpenTTDResolverScopes" ["storage"] => ResolverScopes { class => class_, self_scope => self, parent_scope => parent, relative_scope => relative, default_scope, state };
-    "OpenTTDScopeResolver" ["storage"] => ScopeResolver { class => class_, data, native };
     "OpenTTDSpriteGroupServices" ["storage"] => Services { active_profiler, adjusts, airport, begin_resolve, cmp_mode, count, default_result, deterministic_var_scope, end_resolve, error_group, global, groups, house, industry, industry_builder, kind, loaded, loading, lowest_randbit, native, object, randomized_var_scope, random_bits, random_triggers, ranges, recursive_resolve, resolver_binding, result, roadstop, scope, scope_binding, size, storage, store_psa, triggers, variable, vehicle };
+}
+
+/// Serializes the tests that resolve through `DoResolve`, which writes the process-wide
+/// `TEMP_STORE`, so no two of them hold it at once.
+#[cfg(test)]
+pub(crate) fn temp_store_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Test-only table with no profiler and every other slot unreachable, for

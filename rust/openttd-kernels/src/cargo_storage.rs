@@ -3607,6 +3607,7 @@ pub(crate) mod tests {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     fn stage_order_and_payment_getter_reentry() {
+        let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let (service, state, front) = payment::fixture(&services());
         let veh = list(true);
         let st = list(false);
@@ -3780,6 +3781,7 @@ pub(crate) mod tests {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     fn all_forced_unloading_selectors() {
+        let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let (s, state, front) = payment::fixture(&services());
         for (unload_type, action) in [
             (OrderUnloadType::NoUnload, MoveToAction::MTA_KEEP),

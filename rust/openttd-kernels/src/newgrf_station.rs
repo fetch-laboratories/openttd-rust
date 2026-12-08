@@ -548,7 +548,15 @@ pub unsafe extern "C" fn openttd_rust_station_scope(
     scope: u8,
     relative: u8,
 ) -> *mut c_void {
-    unsafe { get_scope(state, resolver, station_scope, scope, relative) }
+    unsafe {
+        get_scope(
+            state,
+            resolver,
+            station_scope,
+            crate::newgrf_spritegroup::VarSpriteGroupScope(scope),
+            relative,
+        )
+    }
 }
 /// `StationResolverObject::GetScope`.
 ///
@@ -558,12 +566,12 @@ pub(crate) unsafe fn get_scope(
     state: *mut State,
     resolver: *mut c_void,
     station_scope: *mut c_void,
-    scope: u8,
+    scope: crate::newgrf_spritegroup::VarSpriteGroupScope,
     relative: u8,
 ) -> *mut c_void {
     match scope {
-        crate::newgrf_spritegroup::VSG_SCOPE_SELF => return station_scope,
-        crate::newgrf_spritegroup::VSG_SCOPE_PARENT => {
+        crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_SELF => return station_scope,
+        crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_PARENT => {
             let town = unsafe { openttd_rust_station_town_scope(state, resolver) };
             if !town.is_null() {
                 return town;
@@ -571,7 +579,7 @@ pub(crate) unsafe fn get_scope(
         }
         _ => {}
     }
-    (services().default_scope)(resolver, scope, relative)
+    (services().default_scope)(resolver, scope.0, relative)
 }
 fn unhandled(variable: u8, available: *mut bool) -> u32 {
     debug!(grf, 1, "Unhandled station variable 0x{:X}", variable);
@@ -769,6 +777,7 @@ pub(crate) unsafe fn get_variable(
     let tile = unsafe { (*state).tile };
     let spec = unsafe { (*state).spec };
     if st.is_null() {
+        // Station does not exist, so we're in a purchase list or the land slope check callback.
         return match variable {
             0x40 | 0x41 | 0x46 | 0x47 | 0x49 => 0x0211_0000,
             0x42 => 0,
