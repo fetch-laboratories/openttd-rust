@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/depot_cmd.rs | fn openttd_rust_depot_rename | allow unsafe_code",
+    "operation": "depot_cmd::openttd_rust_depot_rename",
+    "source_contract": "`CmdRenameDepot` (src/depot_cmd.cpp)",
+    "reason": "Plan #1107 decision 6: the module's file-level unsafe_code allow goes; the native export's `#[unsafe(no_mangle)]` and its unsafe signature over the native output and borrowed text are the module's only unsafe code, scoped to the item.",
+    "retiring_owner": "#638",
+    "retirement_condition": "Retires when the depot pool moves to Rust (#638) and CmdRenameDepot's native entry no longer crosses the boundary.",
+    "before": 0,
+    "after": 1
+  }
+]
