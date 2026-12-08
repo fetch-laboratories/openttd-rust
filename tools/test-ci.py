@@ -4856,7 +4856,11 @@ class EnqueueTests(unittest.TestCase):
 
         def gh(*args: str) -> str:
             if args[:2] == ("api", "--paginate"):
-                (pages,) = [v for key, v in listings.items() if key in args[-1]]
+                found = [v for key, v in listings.items() if key in args[-1]]
+                # A listing the world does not hold is one GitHub does not return.
+                (pages,) = found or [
+                    subprocess.CalledProcessError(1, args, "", "Not Found (HTTP 404)")
+                ]
                 if isinstance(pages, subprocess.CalledProcessError):
                     raise pages
                 return json.dumps(pages)
@@ -5393,6 +5397,58 @@ class EnqueueTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     self.enqueue(dispatched=[newer, green], commits=commits)
                 self.assertEqual(self.calls, [])
+
+    def test_a_failed_run_names_each_failed_step_and_the_rerun(self) -> None:
+        """Run 45776538246 (#1084): a shard lost a package download inside the
+        composite setup action and its completion job failed with it. The one-line
+        refusal names both jobs with their failed steps and the rerun (#1100)."""
+        green = self.at(PREVIOUS, 2, "2026-11-12T02:00:00Z")
+        failed = self.at(HEAD, 8, "2026-11-12T03:00:00Z", conclusion="failure")
+
+        def job(number: int, name: str, step: str) -> ci_log.Job:
+            return {
+                "id": number,
+                "run_id": 8,
+                "name": name,
+                "status": "completed",
+                "conclusion": "failure",
+                "html_url": f"https://github.com/example/fork/actions/runs/8/job/{number}",
+                "steps": [
+                    {"name": "Set up job", "conclusion": "success"},
+                    {"name": step, "conclusion": "failure"},
+                ],
+            }
+
+        jobs = [
+            job(
+                11,
+                "native / simulation (1)",
+                "Run ./.github/actions/native-environment",
+            ),
+            job(12, "native / complete", "Require every native job"),
+            {**job(13, "native / build", "unused"), "conclusion": "success"},
+        ]
+        with self.assertRaises(ValueError) as refused:
+            self.enqueue(
+                dispatched=[failed, green], commits=[PREVIOUS, HEAD], jobs=jobs
+            )
+        message = str(refused.exception)
+        self.assertNotIn("\n", message)
+        self.assertIn(
+            "failed jobs: native / simulation (1) at step "
+            "'Run ./.github/actions/native-environment', native / complete at step "
+            "'Require every native job'; ",
+            message,
+        )
+        self.assertIn("gh run rerun 8 --failed --repo example/fork", message)
+        self.assertNotIn("native / build", message)
+        # Jobs GitHub does not return leave the refusal as it was.
+        unread = subprocess.CalledProcessError(1, ["gh"], "", "HTTP 502")
+        with self.assertRaises(ValueError) as refused:
+            self.enqueue(
+                dispatched=[failed, green], commits=[PREVIOUS, HEAD], jobs=unread
+            )
+        self.assertTrue(str(refused.exception).endswith("actions/runs/8"))
 
     def test_a_run_outside_the_pr_commits_is_no_run(self) -> None:
         # A rebase or force-push drops the commits earlier runs tested.
@@ -6086,6 +6142,7 @@ class FakeGitHub:
             "event=workflow_dispatch": [{"workflow_runs": p} for p in runs],
             "event=pull_request": [{"workflow_runs": self.world.labeled}],
             "pulls/170/files": [[{"filename": "tools/ci.py"}]],
+            "/jobs": [{"jobs": []}],
         }
         (answer,) = [value for key, value in answers.items() if key in args[-1]]
         return json.dumps(answer)

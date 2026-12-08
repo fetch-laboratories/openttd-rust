@@ -1642,6 +1642,32 @@ def read_pr_runs(repository: str, pr: int, opened: str, head: str) -> PrRuns:
     return read
 
 
+def failed_steps(repository: str, run: dict) -> str:
+    """A completed failed run's jobs, each with its failed step, and the rerun
+    command, appended to the one-line refusal; empty where the jobs cannot be
+    read. A job that failed before any build or test is rerun once
+    (docs/workflow.md#checks)."""
+    if run["status"] != "completed":
+        return ""
+    try:
+        failed = failed_jobs(repository, run["id"])
+    except subprocess.CalledProcessError:
+        return ""
+    if not failed:
+        return ""
+    names = ", ".join(
+        f"{job['name']} at step {step.get('name', '?')!r}"
+        if (step := ci_log.failing_step(job))
+        else f"{job['name']} (no failed step listed)"
+        for job in failed
+    )
+    return (
+        f"; failed jobs: {names}; when each failed before any build or test, rerun "
+        f"them once with: gh run rerun {run['id']} --failed --repo {repository} "
+        "(docs/workflow.md#checks)"
+    )
+
+
 def gate_run(repository: str, pr: int, head: str, read: PrRuns) -> TestedRun:
     """The run `enqueue` reads: the PR's newest requested or bootstrap run on any of
     its own commits, which must have succeeded; a `platform` run that only lacked
@@ -1666,6 +1692,7 @@ def gate_run(repository: str, pr: int, head: str, read: PrRuns) -> TestedRun:
             f"The newest requested run of PR #{pr}, {newest.profile} at "
             f"{newest.commit}, is not green: "
             f"{run['status']}/{run['conclusion']}: {run['html_url']}"
+            + failed_steps(repository, run)
         )
     if changes_definitions(repository, pr):
         if newest.commit != head:
