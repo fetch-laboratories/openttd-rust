@@ -5169,9 +5169,6 @@ mod protocol_tests {
         with(|w| w.owner_reads += 1);
         owner()
     }
-    extern "C" fn no_road_type(_: u32) -> u8 {
-        63
-    }
     extern "C" fn no_stations() -> usize {
         0
     }
@@ -5187,9 +5184,6 @@ mod protocol_tests {
         } else {
             0
         }
-    }
-    extern "C" fn road_type_at_centre(tile: u32) -> u8 {
-        if tile == 2080 { 0 } else { 63 }
     }
 
     thread_local! {
@@ -5342,7 +5336,6 @@ mod protocol_tests {
         services.town_count = no_towns;
         services.town_next_id = next_town;
         services.tile_valid = yes_tile;
-        services.road_type = no_road_type;
         let services = Box::into_raw(Box::new(services));
         SHARED_TABLE.set(services);
         // No stations exist, so placed houses find no nearby station.
@@ -5766,8 +5759,15 @@ mod protocol_tests {
         unsafe {
             (*services).road_bits = road_at_centre;
             (*services).tile_type = road_tile_at_centre;
-            (*services).road_type = road_type_at_centre;
         }
+        // The centre road of road type 0 the services report is also in the map the in-place
+        // road readers see: `MP_ROAD`, `RoadTileType::Normal` and road type 0 in m4.
+        // SAFETY: As above.
+        let world = crate::map_func::World::new(unsafe { &*services });
+        let _ = world
+            .types
+            .set_kind(TileIndex(2080), crate::tile_type::MP_ROAD << 4);
+        let _ = world.types.set_m4(TileIndex(2080), 0);
         with(|w| {
             w.writes.clear();
             w.animations = 0;

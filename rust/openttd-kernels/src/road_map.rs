@@ -188,7 +188,8 @@ impl World<'_> {
     /// `IsNormalRoadTile`: return whether a tile is a normal road tile.
     #[inline]
     pub(crate) fn is_normal_road_tile(&self, t: TileIndex) -> bool {
-        self.is_tile_type(t, TileType::MP_ROAD) && self.is_normal_road(t)
+        self.asserted(|m| crate::tile_map::get_tile_type(m, t)) == TileType::MP_ROAD
+            && self.is_normal_road(t)
     }
 
     /// `IsLevelCrossing`: return whether a tile is a level crossing. Requires
@@ -385,7 +386,7 @@ impl World<'_> {
     /// `GetRoadside`: get the decorations of a road.
     #[inline]
     pub(crate) fn get_roadside(&self, tile: TileIndex) -> Roadside {
-        Roadside(gb_u8(Self::byte(self.types.m6(tile)), 3, 3))
+        self.asserted(|m| get_roadside(m, tile))
     }
 
     /// `HasRoadWorks`: check if a tile has road works.
@@ -399,7 +400,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_road_depot_direction(&self, t: TileIndex) -> DiagDirection {
         self.assert_with(|| self.is_road_depot(t));
-        DiagDirection(gb_u8(Self::byte(self.types.m5(t)), 0, 2))
+        DiagDirection(gb_u8(self.asserted(|m| m.m5(t)), 0, 2))
     }
 }
 
@@ -653,7 +654,7 @@ mod crossing_tests {
         let world = World::new(shared);
         take_checks();
         world.set_crossing_barred(TileIndex(1), true);
-        assert!(take_checks().is_empty());
+        assert_eq!(take_checks(), Vec::<bool>::new());
         assert_eq!(world.types.m5(TileIndex(1)), Some(0x20));
     }
 
