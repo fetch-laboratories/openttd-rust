@@ -152,14 +152,14 @@ def report(answer: Answer) -> tuple[list[str], int]:
         return ["the app server's answer has no rateLimits"], 1
     lines = []
     for name in ("primary", "secondary"):
-        window = cast(Snapshot, limits).get(name)
+        window = limits.get(name)
         if isinstance(window, dict):
             used = window.get("usedPercent")
             lines.append(
                 f"{name}: {used}% used, {length(window.get('windowDurationMins'))}, "
                 f"{reset(window.get('resetsAt'))}"
             )
-    reached = cast(Snapshot, limits).get("rateLimitReachedType")
+    reached = limits.get("rateLimitReachedType")
     if reached:
         lines.append(f"limit reached: {reached}")
     allowed = answer.get("ordinaryUsageAllowed")
