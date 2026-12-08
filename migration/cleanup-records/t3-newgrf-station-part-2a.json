@@ -562,5 +562,17 @@
   "reason": "#1062 part 2a: Writes the object's own record.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires when the station spec, the BaseStation records and the sprite-group pool are Rust-owned (#669's NewGRF line and the station pool's storage port) and the scope reads them in place."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_station.rs | fn station_get_newgrf_variable | allow clippy::too_many_lines",
+  "operation": "newgrf_station::station_get_newgrf_variable",
+  "source_contract": "`Station::GetNewGRFVariable` (src/newgrf_station.cpp:412)",
+  "reason": "#1062 part 2a: one arm for each case of the original's three switches, in its order, with its comments; splitting it would add a helper for one call site.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires if #734's closure sweep splits the body as the original would allow."
  }
 ]

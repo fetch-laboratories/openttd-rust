@@ -357,7 +357,7 @@ impl<'a> GRFFileRef<'a> {
         (self.shared.grf_file_traininfo_vehicle_width)(self.file())
     }
 
-    /// `GRFFile::stations.size()`: the number of StationSpec slots of the file.
+    /// `GRFFile::stations.size()`: the number of `StationSpec` slots of the file.
     pub(crate) fn stations_size(self) -> usize {
         (self.shared.grf_file_stations_size)(self.file())
     }
@@ -367,19 +367,19 @@ impl<'a> GRFFileRef<'a> {
         (self.shared.grf_file_stations_resize)(self.file_mut(), size);
     }
 
-    /// `GRFFile::stations[id].get()`: the StationSpec of local ID `id`, or null where none is defined. As
+    /// `GRFFile::stations[id].get()`: the `StationSpec` of local ID `id`, or null where none is defined. As
     /// the original, the index is not tested against the size.
     pub(crate) fn stations_get(self, id: usize) -> *mut crate::station_cmd::RailSpec {
         (self.shared.grf_file_stations_get)(self.file_mut(), id)
     }
 
-    /// `GRFFile::stations[id] = std::make_unique<StationSpec>()`: define the StationSpec of local ID `id`, and
+    /// `GRFFile::stations[id] = std::make_unique<StationSpec>()`: define the `StationSpec` of local ID `id`, and
     /// return it.
     pub(crate) fn stations_make_unique(self, id: usize) -> *mut crate::station_cmd::RailSpec {
         (self.shared.grf_file_stations_make_unique)(self.file_mut(), id)
     }
 
-    /// `GRFFile::roadstops.size()`: the number of RoadStopSpec slots of the file.
+    /// `GRFFile::roadstops.size()`: the number of `RoadStopSpec` slots of the file.
     pub(crate) fn roadstops_size(self) -> usize {
         (self.shared.grf_file_roadstops_size)(self.file())
     }
@@ -389,13 +389,13 @@ impl<'a> GRFFileRef<'a> {
         (self.shared.grf_file_roadstops_resize)(self.file_mut(), size);
     }
 
-    /// `GRFFile::roadstops[id].get()`: the RoadStopSpec of local ID `id`, or null where none is defined. As
+    /// `GRFFile::roadstops[id].get()`: the `RoadStopSpec` of local ID `id`, or null where none is defined. As
     /// the original, the index is not tested against the size.
     pub(crate) fn roadstops_get(self, id: usize) -> *mut crate::station_cmd::RoadSpec {
         (self.shared.grf_file_roadstops_get)(self.file_mut(), id)
     }
 
-    /// `GRFFile::roadstops[id] = std::make_unique<RoadStopSpec>()`: define the RoadStopSpec of local ID `id`, and
+    /// `GRFFile::roadstops[id] = std::make_unique<RoadStopSpec>()`: define the `RoadStopSpec` of local ID `id`, and
     /// return it.
     pub(crate) fn roadstops_make_unique(self, id: usize) -> *mut crate::station_cmd::RoadSpec {
         (self.shared.grf_file_roadstops_make_unique)(self.file_mut(), id)

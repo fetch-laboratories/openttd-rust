@@ -916,7 +916,7 @@ pub(crate) unsafe fn get_variable(
                 let index = usize::from(get_custom_station_spec_index(shared, nearby_tile));
                 let sm_grfid = (s.speclist_grfid)(base, index);
                 let sm_localidx = (s.speclist_localidx)(base, index);
-                res |= 1 << if sm_grfid != grfid { 9 } else { 8 }
+                res |= 1 << if sm_grfid == grfid { 8 } else { 9 }
                     | u32::from(crate::math::clamp_to_u8(i64::from(sm_localidx)));
             }
             res
@@ -1077,6 +1077,10 @@ pub(crate) unsafe fn base_station_get_newgrf_variable_raw(
     clippy::cast_possible_truncation,
     reason = "uint32_t value = GetAcceptanceMask(this) and return this->airport.blocks.base() keep the original's implicit conversions"
 )]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each case of the original's three switches, in its order"
+)]
 unsafe fn station_get_newgrf_variable(
     st: *mut BaseStation,
     object: *const ResolverObject,
@@ -1107,12 +1111,12 @@ unsafe fn station_get_newgrf_variable(
             });
         }
         0xF1 => {
-            return if (c.airport_tile)(st) != TileIndex::INVALID.0 {
+            return if (c.airport_tile)(st) == TileIndex::INVALID.0 {
+                u32::from(crate::newgrf_airport::ATP_TTDP_LARGE)
+            } else {
                 // SAFETY: The command table's airport table lives for the process.
                 let airports = unsafe { &*c.airport_runtime };
                 u32::from((s.airport_ttd_type)(crate::newgrf_airport::station_spec(st, airports)).0)
-            } else {
-                u32::from(crate::newgrf_airport::ATP_TTDP_LARGE)
             };
         }
         0xF2 | 0xF3 => {
@@ -1275,19 +1279,10 @@ unsafe fn waypoint_get_newgrf_variable(
     available: *mut bool,
 ) -> u32 {
     match variable {
-        // Accepted cargo types
-        0x48 => return 0,
         0x8A => return u32::from(crate::station_type::HVOT_WAYPOINT),
-        // airport type
-        0xF1 => return 0,
-        // truck stop status
-        0xF2 => return 0,
-        // bus stop status
-        0xF3 => return 0,
-        // airport flags
-        0xF6 => return 0,
-        // airport flags cont.
-        0xF7 => return 0,
+        // Accepted cargo types, airport type, truck stop status, bus stop status, airport flags
+        // and airport flags cont.
+        0x48 | 0xF1 | 0xF2 | 0xF3 | 0xF6 | 0xF7 => return 0,
         _ => {}
     }
 
