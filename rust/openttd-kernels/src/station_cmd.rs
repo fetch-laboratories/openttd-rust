@@ -932,8 +932,9 @@ impl Ctx<'_> {
                 continue;
             }
             let node = (self.links().graphs.node)(st, cargo);
+            let xy = base_station_base::xy(st);
             // SAFETY: The station's live graph; no call lies inside this borrow.
-            unsafe { &mut *lg }.nodes[usize::from(node)].update_location(base_station_base::xy(st));
+            unsafe { &mut *lg }.nodes[usize::from(node)].update_location(xy);
         }
     }
     /// `DeleteStationIfEmpty`: this is called right after a station was deleted.

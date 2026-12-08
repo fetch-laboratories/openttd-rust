@@ -339,7 +339,8 @@ trait Tannotation {
     /// `Comparator`: the set's first element is the best.
     type Key: Ord + Copy;
 
-    /// The key of `path`, after `UpdateAnnotation`.
+    /// `UpdateAnnotation`, then `GetAnnotation` with the node: the key the comparator orders
+    /// `path` by until its next `UpdateAnnotation`.
     fn key(path: &Path) -> Self::Key;
 
     /// `IsBetter`: determines if an extension to the given path with the given parameters is
@@ -402,9 +403,8 @@ impl Tannotation for DistanceAnnotation {
 struct CapacityAnnotation;
 
 impl Tannotation for CapacityAnnotation {
-    /// `CapacityAnnotation::Comparator` orders by `Greater<int>`: the cached capacity ratio,
-    /// then the node, both descending. The cached value is the ratio `UpdateAnnotation` stores,
-    /// which nothing changes before the path's next `UpdateAnnotation`.
+    /// `CapacityAnnotation::Comparator` orders by `Greater<int>`: the capacity ratio
+    /// `UpdateAnnotation` caches, then the node, both descending.
     type Key = (std::cmp::Reverse<i32>, std::cmp::Reverse<NodeID>);
 
     fn key(path: &Path) -> Self::Key {
@@ -572,10 +572,13 @@ impl MultiCommodityFlow {
         let m = map(job);
         let size = job.size().0;
         let mut annos = BTreeSet::new();
+        // Each node's annotation as `UpdateAnnotation` last cached it, which the set orders by.
+        let mut cached = Vec::with_capacity(usize::from(size));
         paths.resize(usize::from(size), None);
         for node in (0..size).map(NodeID) {
             let anno = job.paths.alloc(Path::new(node, node == source_node));
-            annos.insert((A::key(&job.paths[anno]), anno));
+            cached.push(A::key(&job.paths[anno]));
+            annos.insert((cached[usize::from(node.0)], anno));
             paths[usize::from(node.0)] = Some(anno);
         }
         let (nodes, all_paths) = (&job.nodes, &mut job.paths);
@@ -627,9 +630,10 @@ impl MultiCommodityFlow {
                     free_cap,
                     distance_anno,
                 ) {
-                    annos.remove(&(A::key(&all_paths[dest]), dest));
+                    annos.remove(&(cached[usize::from(to.0)], dest));
                     all_paths.fork(dest, source, capacity, free_cap, distance_anno);
-                    annos.insert((A::key(&all_paths[dest]), dest));
+                    cached[usize::from(to.0)] = A::key(&all_paths[dest]);
+                    annos.insert((cached[usize::from(to.0)], dest));
                 }
                 to = iter.next();
             }

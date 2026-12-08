@@ -588,6 +588,10 @@ pub(crate) unsafe fn run(
             &(*job).aborted,
         )
     };
+    // The test before the first handler, `Init`; the worker's date load follows it.
+    if aborted.load(Ordering::Acquire) {
+        return;
+    }
     // FlowMapper reads `JoinDate()` for each node; the worker loads it once here. The date
     // cheat's `ShiftDates` can write it while a job runs, and the original's result then
     // depends on thread timing (#1101's part 3 settles the member's form).
@@ -604,8 +608,8 @@ pub(crate) unsafe fn run(
         paths: Paths::new(),
         aborted,
     };
-    let handlers: [fn(&mut Job); 6] = [
-        |job| job.init(),
+    job_view.init();
+    let handlers: [fn(&mut Job); 5] = [
         |job| {
             super::DemandCalculator::new(job);
         },
