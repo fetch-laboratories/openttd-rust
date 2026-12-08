@@ -366,14 +366,13 @@ unsafe fn refit_vehicle(
         if refittable {
             (s.set_cargo_kind)(record.0.as_ptr(), cargo, actual_subtype);
         }
-        let mail = std::cell::Cell::new(0_u16);
+        let mut mail = 0_u16;
         let amount = crate::engine_capabilities::determine_capacity(
             s.capabilities,
             e,
             Some(record),
-            Some(&mail),
+            Some(std::ptr::NonNull::from(&mut mail)),
         );
-        let mail = mail.get();
         total.total = total.total.wrapping_add(amount);
         /* mail_capacity will always be zero if the vehicle is not an aircraft. */
         mail_total = mail_total.wrapping_add(u32::from(mail));

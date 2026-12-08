@@ -391,14 +391,13 @@ impl Refresher {
             let subtype = (r.common.transactions.get_best_fitting_sub_type)(v, v, self.cargo);
             v.set_cargo_subtype(vs, subtype);
 
-            let mail_capacity = std::cell::Cell::new(0_u16);
+            let mut mail_capacity = 0_u16;
             let amount = crate::engine_capabilities::determine_capacity(
                 r.capabilities,
                 e,
                 Some(v),
-                Some(&mail_capacity),
+                Some(std::ptr::NonNull::from(&mut mail_capacity)),
             );
-            let mail_capacity = mail_capacity.get();
 
             /* Restore the original cargo type */
             v.set_cargo_type(vs, temp_cargo_type);

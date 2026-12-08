@@ -294,14 +294,9 @@ pub(crate) unsafe fn cmd_build_aircraft(
             .as_ptr(),
     );
     // Source passes the live mail shell field, so callbacks see each optional write immediately.
-    // SAFETY: The shadow's live, initialised `cargo_cap` field, written only through the
-    // `Cell` meanwhile.
-    let mail_capacity = unsafe {
-        super::vehicle_ref(u, r.common.vehicles)
-            .cargo_cap_address()
-            .cast::<std::cell::Cell<u16>>()
-            .as_ref()
-    };
+    let mail_capacity = std::ptr::NonNull::new(
+        unsafe { super::vehicle_ref(u, r.common.vehicles) }.cargo_cap_address(),
+    );
     let capacity = crate::engine_capabilities::determine_capacity(
         r.capabilities,
         engine,

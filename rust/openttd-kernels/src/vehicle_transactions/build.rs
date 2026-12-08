@@ -279,13 +279,11 @@ pub(crate) unsafe fn cmd_build_vehicle(
             );
             result.capacity.total = result.capacity.cargo[usize::from(default_cargo)];
         } else {
-            let mail = std::cell::Cell::new(result.capacity.mail);
             result.capacity.total = crate::engine_capabilities::get_display_default_capacity(
                 r.capabilities,
                 e,
-                Some(&mail),
+                Some(std::ptr::NonNull::from(&mut result.capacity.mail)),
             );
-            result.capacity.mail = mail.get();
             result.capacity.cargo[usize::from(default_cargo)] = result.capacity.total;
             let mail = crate::cargo_registry::get_cargo_type_by_label(
                 crate::cargo_type::CargoLabel::CT_MAIL,

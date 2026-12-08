@@ -20,7 +20,7 @@ use crate::newgrf_vehicle::{get_engine_property, get_vehicle_callback};
 use crate::services_assert::{assert_with, not_reached};
 use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle::{EngineRef, OpenTTDEngine, OpenTTDVehicle, VehicleRef, VehicleType};
-use std::cell::Cell;
+use std::ptr::NonNull;
 
 /// Maximum of articulated parts per vehicle, i.e. when to abort calling the articulated
 /// vehicle callback.
@@ -132,9 +132,13 @@ pub(crate) fn can_carry_cargo(e: EngineRef) -> bool {
 /// aircraft the main capacity is determined. Mail might be present as well.
 ///
 /// `v` is the vehicle of interest, `None` in the purchase list; `mail_capacity` returns the
-/// secondary cargo (mail) capacity of aircraft. It is a `Cell` because a caller passes the
-/// live vehicle field that the callbacks between its two writes may read.
+/// secondary cargo (mail) capacity of aircraft. It is a raw place, written at the original's
+/// two stores and never read: C++ callers pass uninitialised outputs, and one caller passes
+/// the live vehicle field that the callbacks between the two stores may read.
+///
+/// A `mail_capacity` is writable for the call.
 #[allow(clippy::too_many_lines)] // The complete `Engine::DetermineCapacity` body.
+#[allow(unsafe_code)] // The caller's writable output place.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "`GetEngineProperty`'s `int` result stored in `uint16_t *mail_capacity`"
@@ -143,11 +147,12 @@ pub(crate) fn determine_capacity(
     s: &Services,
     e: EngineRef,
     v: Option<VehicleRef>,
-    mail_capacity: Option<&Cell<u16>>,
+    mail_capacity: Option<NonNull<u16>>,
 ) -> u32 {
     assert_with(|| v.is_none_or(|v| index(s, e) == v.engine_type()));
     if let Some(mail_capacity) = mail_capacity {
-        mail_capacity.set(0);
+        // SAFETY: The caller's writable output place.
+        unsafe { mail_capacity.write(0) };
     }
 
     if !can_carry_cargo(e) {
@@ -177,7 +182,8 @@ pub(crate) fn determine_capacity(
             u32::from(e.aircraft_veh_info().mail_capacity()),
             v,
         ) as u16;
-        mail_capacity.set(value);
+        // SAFETY: The caller's writable output place.
+        unsafe { mail_capacity.write(value) };
     }
 
     /* Check the refit capacity callback if we are not in the default configuration, or if we are using the new multiplier algorithm. */
@@ -320,7 +326,7 @@ fn multiplier(cargo: CargoType) -> u16 {
 pub(crate) fn get_display_default_capacity(
     s: &Services,
     e: EngineRef,
-    mail_capacity: Option<&Cell<u16>>,
+    mail_capacity: Option<NonNull<u16>>,
 ) -> u32 {
     determine_capacity(s, e, None, mail_capacity)
 }
@@ -944,22 +950,11 @@ pub unsafe extern "C" fn openttd_rust_engine_capacity(
     v: *mut OpenTTDVehicle,
     mail_capacity: *mut u16,
 ) -> u32 {
-    // `DetermineCapacity`'s first store, made here so that the output is initialised before
-    // it becomes a `Cell`: C++ callers pass uninitialised outputs, and nothing observes the
-    // output before the original's own first store.
-    // SAFETY: A non-null `mail_capacity` is writable (the caller's contract); after the store
-    // it holds a value, and `Cell` lets the callbacks read it between the writes.
-    let mail_capacity = unsafe {
-        if !mail_capacity.is_null() {
-            mail_capacity.write(0);
-        }
-        mail_capacity.cast::<Cell<u16>>().as_ref()
-    };
     determine_capacity(
         s,
         EngineRef::of(e),
-        std::ptr::NonNull::new(v).map(VehicleRef),
-        mail_capacity,
+        NonNull::new(v).map(VehicleRef),
+        NonNull::new(mail_capacity),
     )
 }
 

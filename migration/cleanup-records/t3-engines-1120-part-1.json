@@ -513,5 +513,17 @@
     "site": "rust/openttd-kernels/src/engine_capabilities.rs | fn get_next_articulated_part | allow unsafe_code",
     "source_contract": "`GetNextArticulatedPart` (src/articulated_vehicles.cpp)",
     "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "engine_capabilities::determine_capacity",
+    "reason": "Plan #1120 part 1: the module-wide allow is replaced by item allows. The original's two stores to the caller's `uint16_t *mail_capacity`, a raw place because C++ callers pass uninitialised outputs and `CmdBuildAircraft` passes the shadow's live `cargo_cap` that callbacks between the stores may read.",
+    "retirement_condition": "Retires when every caller of `Engine::DetermineCapacity` is Rust and passes an initialised output it owns.",
+    "retiring_owner": "#734",
+    "site": "rust/openttd-kernels/src/engine_capabilities.rs | fn determine_capacity | allow unsafe_code",
+    "source_contract": "`Engine::DetermineCapacity` (src/engine.cpp)",
+    "tool": "rust"
   }
 ]
