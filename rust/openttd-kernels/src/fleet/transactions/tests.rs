@@ -150,6 +150,10 @@ fn set_auto_replace(
 /// the lookups it did not reach, with no rule written; the removal makes the original's
 /// window calls with `Execute`, the autoreplace window's only for the local company.
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the seven guard rows and the three removal rows"
+)]
 fn cmd_set_auto_replace_guards_and_windows() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _world = World::new();
@@ -264,7 +268,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         (
             vec![
                 Effect::SetWindowDirty(WindowClass::WC_REPLACE_VEHICLE, road),
-                group_list.clone(),
+                group_list,
             ],
             vec!["invalidate_autoreplace_window 1 0".to_owned()]
         )
