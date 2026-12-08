@@ -342,8 +342,10 @@ trait Tannotation {
     /// `Comparator`: the set's first element is the best.
     type Key: Ord + Copy;
 
-    /// `UpdateAnnotation`, then `GetAnnotation` with the node: the key the comparator orders
-    /// `path` by until its next `UpdateAnnotation`.
+    /// `UpdateAnnotation`: update the cached annotation value.
+    fn update_annotation(path: &mut Path);
+
+    /// `GetAnnotation` with the node: the key the comparator orders `path` by.
     fn key(path: &Path) -> Self::Key;
 
     /// `IsBetter`: determines if an extension to the given path with the given parameters is
@@ -362,6 +364,8 @@ impl Tannotation for DistanceAnnotation {
     /// `DistanceAnnotation::Comparator` orders by `!Greater<uint>`: the distance, then the node,
     /// both ascending.
     type Key = (u32, NodeID);
+
+    fn update_annotation(_: &mut Path) {}
 
     fn key(path: &Path) -> Self::Key {
         (path.distance, path.get_node())
@@ -410,9 +414,13 @@ impl Tannotation for CapacityAnnotation {
     /// `UpdateAnnotation` caches, then the node, both descending.
     type Key = (std::cmp::Reverse<i32>, std::cmp::Reverse<NodeID>);
 
+    fn update_annotation(path: &mut Path) {
+        path.cached_annotation = path.get_capacity_ratio();
+    }
+
     fn key(path: &Path) -> Self::Key {
         (
-            std::cmp::Reverse(path.get_capacity_ratio()),
+            std::cmp::Reverse(path.cached_annotation),
             std::cmp::Reverse(path.get_node()),
         )
     }
@@ -575,13 +583,11 @@ impl MultiCommodityFlow {
         let m = map(job);
         let size = job.size().0;
         let mut annos = BTreeSet::new();
-        // Each node's annotation as `UpdateAnnotation` last cached it, which the set orders by.
-        let mut cached = Vec::with_capacity(usize::from(size));
         paths.resize(usize::from(size), None);
         for node in (0..size).map(NodeID) {
             let anno = job.paths.alloc(Path::new(node, node == source_node));
-            cached.push(A::key(&job.paths[anno]));
-            annos.insert((cached[usize::from(node.0)], anno));
+            A::update_annotation(&mut job.paths[anno]);
+            annos.insert((A::key(&job.paths[anno]), anno));
             paths[usize::from(node.0)] = Some(anno);
         }
         let (nodes, all_paths) = (&job.nodes, &mut job.paths);
@@ -633,10 +639,10 @@ impl MultiCommodityFlow {
                     free_cap,
                     distance_anno,
                 ) {
-                    annos.remove(&(cached[usize::from(to.0)], dest));
+                    annos.remove(&(A::key(&all_paths[dest]), dest));
                     all_paths.fork(dest, source, capacity, free_cap, distance_anno);
-                    cached[usize::from(to.0)] = A::key(&all_paths[dest]);
-                    annos.insert((cached[usize::from(to.0)], dest));
+                    A::update_annotation(&mut all_paths[dest]);
+                    annos.insert((A::key(&all_paths[dest]), dest));
                 }
                 to = iter.next();
             }

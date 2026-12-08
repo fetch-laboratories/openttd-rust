@@ -297,6 +297,9 @@ pub(crate) struct Path {
     num_children: u32,
     /// Parent leg of this one.
     parent: Option<PathRef>,
+    /// `CapacityAnnotation::cached_annotation`: the capacity ratio `UpdateAnnotation` last
+    /// stored, which a distance annotation leaves unused.
+    pub(crate) cached_annotation: i32,
 }
 
 /*
@@ -319,6 +322,7 @@ impl Path {
             origin: if source { n } else { NodeID::INVALID_NODE },
             num_children: 0,
             parent: None,
+            cached_annotation: 0,
         }
     }
 
