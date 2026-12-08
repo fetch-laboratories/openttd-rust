@@ -965,12 +965,9 @@ impl<'a> World<'a> {
             crate::movement::native_assert(self.s, coa_index < u32::MAX as usize);
 
             (self.a.terraform)(ret.0, flags, end, end_slope & start_slope);
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "the original's `(uint)coa_index`"
-            )]
+            // `_cleared_object_areas[(uint)coa_index]`.
             crate::objects::set_cleared_object_first_tile(
-                coa_index as u32 as usize,
+                coa_index & u32::MAX as usize,
                 old_first_tile,
             );
             if !ret.ok() {

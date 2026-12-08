@@ -461,6 +461,20 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// `&c->build_object_limit` of a live company.
+#[allow(unsafe_code, reason = "the address of a live company's finance member")]
+fn build_object_limit(company: crate::company::CompanyRef) -> *mut u32 {
+    // SAFETY: The company's finance record is live.
+    unsafe { ptr::addr_of_mut!((*company.finances).build_object_limit) }
+}
+
+/// `_object_mngr.GetID(grf_local_id, grfid)`.
+#[allow(unsafe_code, reason = "the native manager's live owner")]
+fn object_mngr_get_id(grf_local_id: u16, grfid: u32) -> u16 {
+    // SAFETY: The manager's owner lives for the process.
+    unsafe { (*crate::override_manager::object_mngr()).get_id(grf_local_id, grfid) }
+}
+
 /// `IsObjectType` (`object_map.h`): check whether the object on a tile is of a specific type.
 /// `t` is an object tile.
 fn is_object_type(c: Ctx<'_>, t: TileIndex, r#type: ObjectType) -> bool {
@@ -1260,10 +1274,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     // Don't allow building more objects if the company has reached its limit.
     let company =
         crate::company::CompanyRef::get_if_valid(c.company().identity, c.current_company());
-    let build_object_limit = company.map(|company| {
-        // SAFETY: The address of a live company's finance member.
-        unsafe { ptr::addr_of_mut!((*company.finances).build_object_limit) }
-    });
+    let build_object_limit = company.map(build_object_limit);
     if let Some(limit) = build_object_limit
         && crate::bitmath_func::gb(load(limit), 16, 16) < build_object_size
     {
@@ -1386,10 +1397,7 @@ fn cmd_build_object_area(
     let company =
         crate::company::CompanyRef::get_if_valid(c.company().identity, c.current_company());
     let mut limit = company.map_or(i32::MAX, |company| {
-        // SAFETY: A field-sized load from a live company's finance record.
-        #[allow(unsafe_code, reason = "a field-sized load from a live finance record")]
-        let build_object_limit = unsafe { (*company.finances).build_object_limit };
-        crate::bitmath_func::gb(build_object_limit, 16, 16).cast_signed()
+        crate::bitmath_func::gb(load(build_object_limit(company)), 16, 16).cast_signed()
     });
 
     let size = map.types.count();
@@ -2606,7 +2614,6 @@ fn get_count_and_distance_of_closest_instance(
 ) -> u32 {
     // Get the GRFID of the definition to look for in register 100h
     let mut grf_id = crate::newgrf_spritegroup::get_register(0x100).cast_unsigned();
-    let manager = crate::override_manager::object_mngr();
 
     // Determine what will be the object type to look for
     let idx = match grf_id {
@@ -2618,11 +2625,7 @@ fn get_count_and_distance_of_closest_instance(
                 grf_id = grfid;
             }
             // use the grfid specified in register 100h
-            // SAFETY: The manager's owner lives for the process.
-            #[allow(unsafe_code, reason = "the native manager's live owner")]
-            unsafe {
-                (*manager).get_id(u16::from(local_id), grf_id)
-            }
+            object_mngr_get_id(u16::from(local_id), grf_id)
         }
     };
 
