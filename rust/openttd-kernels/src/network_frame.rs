@@ -483,7 +483,7 @@ fn client_game_loop(
                     1,
                     "sync_err: {:08x}; {:02x}",
                     SignedHex(crate::timer_game_common::economy_date().0),
-                    crate::timer_game_common::economy_fraction()
+                    crate::timer_game_common::economy_date_fract()
                 );
                 debug!(net, 0, "Sync error detected");
                 crate::network_client::client_error(

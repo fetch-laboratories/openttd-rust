@@ -18,6 +18,7 @@
     clippy::too_many_lines,
     reason = "the native command tables, cost slots and train records; the original's long command bodies"
 )]
+use crate::autoslope::autoslope_check_for_entrance_edge;
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit, set_bit8, toggle_bit8};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
@@ -41,6 +42,7 @@ use crate::rail::{
 use crate::rail_map::{RailGroundType, RailTileType, is_pbs_signal};
 use crate::rail_type::RailType;
 use crate::rail_yapf::yapf_notify_track_layout_change;
+use crate::road::road_no_level_crossing;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::services::{
     CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services,
@@ -113,18 +115,10 @@ pub struct RailCommandServices {
     pub signal: *const crate::signal::SignalServices,
     /// The train table, for the reservation and level crossing owners.
     pub train: *const crate::train::Leaves,
-    /// `RoadNoLevelCrossing`.
-    pub road_no_crossing: extern "C" fn(u8) -> bool,
     /// `construction.crossing_with_competitor`.
     pub crossing_with_competitor: extern "C" fn() -> bool,
-    /// `AutoslopeCheckForEntranceEdge`.
-    pub entrance_edge: extern "C" fn(u32, i32, u8, u8) -> bool,
     /// `YapfNotifyTrackLayoutChange`.
     pub layout_changed: extern "C" fn(u32, u8),
-    /// `MarkDirtyAdjacentLevelCrossingTiles`.
-    pub mark_crossings: extern "C" fn(u32, u8),
-    /// `UpdateAdjacentLevelCrossingTilesOnLevelCrossingRemoval`.
-    pub crossing_removed: extern "C" fn(u32, u8),
     /// `MakeRoadCrossing(tile, road, tram, rail, road_axis, railtype, road_rt, tram_rt, town)`.
     pub make_crossing: extern "C" fn(u32, u8, u8, u8, u8, u8, u8, u8, u16),
     /// `MakeRoadNormal(tile, bits, road_rt, tram_rt, town, road_owner, tram_owner)`.
@@ -137,8 +131,6 @@ pub struct RailCommandServices {
     pub depot_name: extern "C" fn(u16),
     /// `delete Depot::GetByTile(tile)`.
     pub delete_depot: extern "C" fn(u32),
-    /// `InvalidateWindowData` of the depot and build-vehicle windows.
-    pub depot_windows: extern "C" fn(u32),
 }
 
 /// `_valid_tracks_on_leveled_foundation`: valid `TrackBits` on a specific (non-steep)-slope
@@ -777,12 +769,12 @@ impl<'a> Ctx<'a> {
                         let roadtype_tram = self.world.get_road_type_tram(tile);
 
                         if roadtype_road != RoadType::INVALID_ROADTYPE
-                            && (self.s.road_no_crossing)(roadtype_road.0)
+                            && road_no_level_crossing(self.shared, roadtype_road)
                         {
                             return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
                         }
                         if roadtype_tram != RoadType::INVALID_ROADTYPE
-                            && (self.s.road_no_crossing)(roadtype_tram.0)
+                            && road_no_level_crossing(self.shared, roadtype_tram)
                         {
                             return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
                         }
@@ -1829,7 +1821,7 @@ impl<'a> Ctx<'a> {
                 {
                     return false;
                 }
-                if DiagDirection(self.world.tunnel_bridge_dir(tile.0))
+                if self.world.get_tunnel_bridge_direction(*tile)
                     != trackdir_to_exitdir(*trackdir, self.check())
                 {
                     return false;
@@ -2541,7 +2533,7 @@ impl<'a> Ctx<'a> {
                         if flags.test(DoCommandFlag::Execute) {
                             w::hit(w::RAIL_CMD_CONVERT_WORMHOLE);
                             let track = diag_dir_to_diag_track(
-                                DiagDirection(self.world.tunnel_bridge_dir(tile.0)),
+                                self.world.get_tunnel_bridge_direction(tile),
                                 self.check(),
                             );
                             if (self.rail.wormhole_reserved)(tile.0) {
@@ -2986,11 +2978,12 @@ impl<'a> Ctx<'a> {
             });
         } else if (self.shared.build_on_slopes)()
             && (self.shared.autoslope)()
-            && (self.s.entrance_edge)(
-                tile.0,
+            && autoslope_check_for_entrance_edge(
+                &self.world,
+                tile,
                 z_new,
-                tileh_new.0,
-                self.world.get_rail_depot_direction(tile).0,
+                tileh_new,
+                self.world.get_rail_depot_direction(tile),
             )
         {
             w::hit(w::RAIL_CMD_TERRAFORM_DEPOT);
@@ -3358,19 +3351,14 @@ crate::abi::layouts! {
         command,
         signal,
         train,
-        road_no_crossing,
         crossing_with_competitor,
-        entrance_edge,
         layout_changed,
-        mark_crossings,
-        crossing_removed,
         make_crossing,
         make_road,
         depot_available,
         new_depot,
         depot_name,
         delete_depot,
-        depot_windows,
     };
     "OpenTTDCrossingRoad" ["probe"] => CrossingRoad {
         bits,

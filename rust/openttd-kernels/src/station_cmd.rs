@@ -2841,14 +2841,12 @@ impl Ctx<'_> {
     /// `UpdateCompanyRoadInfrastructure`.
     fn update_company_road_infrastructure(&self, rt: RoadType, o: CompanyID, count: i32) {
         // SAFETY: The shared road command tables are process-lifetime.
-        unsafe {
-            crate::road_cmd::update_company_road_infrastructure(
-                (self.shared.road_commands)(),
-                rt.0,
-                o.0,
-                count,
-            );
-        }
+        crate::road_cmd::update_company_road_infrastructure(
+            unsafe { &*(self.shared.road_commands)() },
+            rt,
+            o,
+            count,
+        );
     }
     /// `IsRoadStationBridgeAboveOk`: test if a road station can be built below
     /// a bridge.
@@ -2945,7 +2943,7 @@ impl Ctx<'_> {
                 .count_ones();
             if rt != RoadType::INVALID_ROADTYPE
                 && road_type_is_road(rt)
-                && !(self.shared.road_powered)(rt.0, road_rt.0)
+                && !crate::road::has_power_on_road(self.shared, rt, road_rt)
             {
                 return cost.error(STR_ERROR_NO_SUITABLE_ROAD.0);
             }
@@ -2993,7 +2991,7 @@ impl Ctx<'_> {
                 .count_ones();
             if rt != RoadType::INVALID_ROADTYPE
                 && road_type_is_tram(rt)
-                && !(self.shared.road_powered)(rt.0, tram_rt.0)
+                && !crate::road::has_power_on_road(self.shared, rt, tram_rt)
             {
                 return cost.error(STR_ERROR_NO_SUITABLE_ROAD.0);
             }
@@ -5599,18 +5597,19 @@ impl Ctx<'_> {
                     RoadTramType::RTT_ROAD,
                     false,
                 );
-                unsafe {
-                    crate::road_cmd::openttd_rust_road_allow_remove(
-                        (self.shared.road_commands)(),
-                        cost.0,
-                        tile.0,
-                        bits.0,
-                        CompanyID::TOWN.0,
-                        u8::from(RoadTramType::RTT_ROAD.0),
-                        flags.0,
-                        true,
-                    );
-                }
+                // SAFETY: The shared table returns the static immutable road command table.
+                crate::road_cmd::check_allow_remove_road(
+                    unsafe { &*(self.shared.road_commands)() },
+                    cost.0,
+                    flags,
+                    crate::road_cmd::CheckAllowRemoveRoad {
+                        tile,
+                        remove: bits,
+                        owner: CompanyID::TOWN,
+                        rtt: RoadTramType::RTT_ROAD,
+                        town_check: true,
+                    },
+                );
                 if !cost.ok() {
                     return;
                 }
@@ -5699,11 +5698,12 @@ impl Ctx<'_> {
                             world.get_drive_through_stop_axis(tile).0,
                         )
                     } else {
-                        (self.rail().entrance_edge)(
-                            tile.0,
+                        crate::autoslope::autoslope_check_for_entrance_edge(
+                            &world,
+                            tile,
                             z_new,
-                            tileh_new.0,
-                            world.bay_dir(tile.0),
+                            tileh_new,
+                            world.get_bay_road_stop_dir(tile),
                         )
                     }
                 }

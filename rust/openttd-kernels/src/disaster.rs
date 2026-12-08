@@ -74,8 +74,8 @@ use crate::table::strings::{
     STR_NEWS_DISASTER_SMALL_UFO, STR_NEWS_DISASTER_ZEPPELIN,
 };
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
+use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_calendar::CalendarYear;
-use crate::timer_game_common::MIN_DATE;
 use crate::track_func::track_status_to_track_bits;
 use crate::track_type::TrackBits;
 use crate::transport_type::TransportType;
@@ -329,7 +329,7 @@ impl<'a> Tables<'a> {
     }
     /// `v->age = CalendarTime::MIN_DATE`.
     fn reset_age(&self, v: VehicleRef) {
-        v.set_age(self.maintenance(), MIN_DATE);
+        v.set_age(self.maintenance(), CalendarTime::MIN_DATE);
     }
     /// `if (_settings_client.sound.disaster) SndPlayVehicleFx(SND_12_EXPLOSION, v)`.
     fn play_explosion(&self, v: VehicleRef) {

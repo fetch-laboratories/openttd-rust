@@ -58,7 +58,6 @@ pub struct Services {
     /// `ShowFeederIncomeAnimation`.
     pub(crate) feeder_animation: extern "C" fn(i32, i32, i32, i64, i64),
     pub(crate) finance: *const crate::company::FinanceServices,
-    pub(crate) industry_delivery: *const crate::industry::DeliveryServices,
     pub(crate) registry: *const crate::cargo_registry::Services,
     pub(crate) resolver: *const crate::industry::resolver::ResolverServices,
     pub(crate) shared: *const crate::services::Services,
@@ -428,8 +427,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
 )]
 pub(crate) fn trigger_industry_production_of_deliveries(s: &Services) {
     // SAFETY: The table names the immutable process-lifetime tables.
-    let (resolver, industry_delivery, shared) =
-        unsafe { (&*s.resolver, &*s.industry_delivery, &*s.shared) };
+    let (resolver, shared) = unsafe { (&*s.resolver, &*s.shared) };
     let catchment = crate::station::Ctx::from_shared(shared);
     // SAFETY: As above.
     let subsidies = unsafe { &*(s.subsidies)() };
@@ -447,7 +445,6 @@ pub(crate) fn trigger_industry_production_of_deliveries(s: &Services) {
                 (catchment.c.industry_id)(iid),
                 resolver,
                 &*subsidies.industry,
-                industry_delivery,
             );
         }
         index += 1;
@@ -785,7 +782,6 @@ crate::abi::layouts! {
         detach_payment,
         feeder_animation,
         finance,
-        industry_delivery,
         registry,
         resolver,
         shared,

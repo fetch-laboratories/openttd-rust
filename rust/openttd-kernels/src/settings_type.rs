@@ -67,6 +67,7 @@ crate::abi::shared_records! {
         pub max_train_length: *const u8,
         pub max_trains: *const u16,
         pub maximum_go_to_depot_penalty: *const u32,
+        pub minutes_per_calendar_year: *const u16,
         pub multiple_industry_per_town: *const bool,
         pub never_expire_airports: *const bool,
         pub never_expire_vehicles: *const bool,
@@ -154,6 +155,12 @@ impl SettingAddresses {
         // game-state mutex.
         crate::vehicle_type::AccelerationModel(unsafe { self.roadveh_acceleration_model.read() })
     }
+    /// `_settings_game.economy.minutes_per_calendar_year`; one field-sized load.
+    pub(crate) fn minutes_per_calendar_year(&self) -> u16 {
+        // SAFETY: The catalog names the canonical setting for the process.
+        unsafe { self.minutes_per_calendar_year.read() }
+    }
+
     /// `_settings_client.sound.ambient`; one field-sized load.
     pub(crate) fn ambient(&self) -> bool {
         // SAFETY: The catalog addresses the process-wide setting, serialized by the
@@ -328,6 +335,7 @@ impl SettingAddresses {
         max_train_length: std::ptr::null(),
         max_trains: std::ptr::null(),
         maximum_go_to_depot_penalty: std::ptr::null(),
+        minutes_per_calendar_year: std::ptr::null(),
         multiple_industry_per_town: std::ptr::null(),
         never_expire_airports: std::ptr::null(),
         never_expire_vehicles: std::ptr::null(),

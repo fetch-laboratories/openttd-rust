@@ -324,16 +324,13 @@ impl<'a> World<'a> {
                     crate::rail_cmd::clear_tile_track(owners.rail, cost.0, ret.0, tile, flags);
                 }),
                 TileType::MP_ROAD => with_cost(self.c, |ret| {
-                    with_cost(self.c, |error| {
-                        crate::road_cmd::openttd_rust_road_clear(
-                            (self.s.road_commands)(),
-                            cost.0,
-                            ret.0,
-                            error.0,
-                            flags.0,
-                            tile.0,
-                        );
-                    });
+                    crate::road_cmd::clear_tile_road(
+                        &*(self.s.road_commands)(),
+                        cost.0,
+                        ret.0,
+                        tile,
+                        flags,
+                    );
                 }),
                 TileType::MP_HOUSE => crate::town::house::clear_tile_town(
                     (*owners.objects).town,
@@ -432,14 +429,14 @@ impl<'a> World<'a> {
                     tileh_new,
                 ),
                 TileType::MP_ROAD => with_cost(self.c, |ret| {
-                    crate::road_cmd::openttd_rust_road_terraform(
-                        (self.s.road_commands)(),
+                    crate::road_cmd::terraform_tile_road(
+                        &*(self.s.road_commands)(),
                         cost.0,
                         ret.0,
-                        flags.0,
-                        tile.0,
+                        tile,
+                        flags,
                         z_new,
-                        tileh_new.0,
+                        tileh_new,
                     );
                 }),
                 TileType::MP_HOUSE => crate::town::house::terraform_tile_town(

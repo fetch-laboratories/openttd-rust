@@ -16,6 +16,11 @@ struct Town;
 struct IndustrySpec;
 struct IndustryTileSpec;
 struct SpriteGroup;
+struct OpenTTDSpriteGroupServices;
+enum CallbackID : uint16_t;
+/* The arguments of the two resolver objects' constructors, defined once in Rust
+ * (`industry/resolver.rs`). */
+#include "abi-record-industry_resolver.h"
 struct OpenTTDIndustryResolverContext {
 	OpenTTDIndustry *owner;
 	Industry *industry;
@@ -41,11 +46,11 @@ struct OpenTTDIndustryResolverServices {
 	OpenTTDStorage256 *(*psa)(Industry *) noexcept OPENTTD_SERVICE_DEFAULT(psa);
 	void (*set_psa)(Industry *, BasePersistentStorageArray *) noexcept OPENTTD_SERVICE_DEFAULT(set_psa);
 	void (*unhandled)(uint8_t, bool, bool, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(unhandled);
-	ScopeResolver *(*base_scope)(ResolverObject *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(base_scope);
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
-	uint16_t (*callback)(uint16_t, uint32_t, uint32_t, Industry *, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(callback);
+	const OpenTTDTownHandle *(*town)(Industry *) noexcept OPENTTD_SERVICE_DEFAULT(town);
 	void (*callback_error)(const IndustrySpec *, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(callback_error);
+	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
 };
 const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept;
 extern "C" {
@@ -55,11 +60,18 @@ uint32_t openttd_rust_industry_tile_variable(const OpenTTDIndustryResolverContex
 uint32_t openttd_rust_industry_resolver_random(const OpenTTDIndustryResolverContext *);
 uint32_t openttd_rust_industry_tile_random(const OpenTTDIndustryResolverContext *, const OpenTTDIndustryResolverServices *);
 uint32_t openttd_rust_industry_tile_triggers(const OpenTTDIndustryResolverContext *, const OpenTTDIndustryResolverServices *);
-const SpriteGroup *openttd_rust_industry_resolver_root(const OpenTTDIndustryResolverContext *);
-const SpriteGroup *openttd_rust_industry_tile_root(const OpenTTDIndustryResolverContext *, uint16_t);
+void openttd_rust_industries_scope_new(OpenTTDIndustryResolverContext *, uint32_t, Industry *, uint8_t, uint32_t, const OpenTTDIndustryResolverServices *);
+void openttd_rust_industry_tile_scope_new(OpenTTDIndustryResolverContext *, Industry *, uint32_t, const OpenTTDIndustryResolverServices *);
+const GRFFile *openttd_rust_industry_grffile(uint8_t);
+const GRFFile *openttd_rust_industry_tile_grffile(uint16_t);
+void openttd_rust_industry_resolver_root(OpenTTDResolverObject *, Industry *, uint8_t, const OpenTTDIndustryResolverServices *);
+void openttd_rust_industry_tile_root(OpenTTDResolverObject *, Industry *, uint16_t, const OpenTTDIndustryResolverServices *);
 TownScopeResolver *openttd_rust_industry_resolver_town(const OpenTTDIndustryResolverContext *, ResolverObject *, const OpenTTDIndustryResolverServices *);
-ScopeResolver *openttd_rust_industry_resolver_scope(const OpenTTDIndustryResolverContext *, ResolverObject *, ScopeResolver *, uint8_t, uint8_t, const OpenTTDIndustryResolverServices *);
-ScopeResolver *openttd_rust_industry_tile_scope(ResolverObject *, ScopeResolver *, ScopeResolver *, uint8_t, uint8_t, const OpenTTDIndustryResolverServices *);
+ScopeResolver *openttd_rust_industry_resolver_scope(const OpenTTDIndustryResolverContext *, ResolverObject *, ScopeResolver *, ScopeResolver *, uint8_t, const OpenTTDIndustryResolverServices *);
+ScopeResolver *openttd_rust_industry_tile_scope(ScopeResolver *, ScopeResolver *, ScopeResolver *, uint8_t);
+uint16_t openttd_rust_industry_callback(const OpenTTDIndustriesResolverArgs *, int32_t *, size_t, const OpenTTDIndustryResolverServices *);
+uint16_t openttd_rust_industry_tile_callback(const OpenTTDIndustryTileResolverArgs *, int32_t *, size_t, const OpenTTDIndustryResolverServices *);
+uint16_t openttd_rust_industry_tile_animation_callback(uint16_t, uint32_t, uint32_t, const IndustryTileSpec *, Industry *, uint32_t, int) noexcept;
 uint32_t openttd_rust_industry_probability(uint8_t, uint8_t, uint32_t, const OpenTTDIndustryResolverServices *);
 uint8_t openttd_rust_industry_refuses_abi(Industry *, OpenTTDIndustry *, uint8_t, const OpenTTDIndustryResolverServices *);
 extern "C++" inline bool openttd_rust_industry_refuses(Industry *a0, OpenTTDIndustry *a1, uint8_t a2, const OpenTTDIndustryResolverServices *a3) { return openttd_rust_industry_refuses_abi(a0, a1, a2, a3) != 0; }

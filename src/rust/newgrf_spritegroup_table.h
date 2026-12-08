@@ -19,9 +19,13 @@ struct OpenTTDHouseResolverServices;
 struct OpenTTDIndustryBuilder;
 struct OpenTTDSpriteGroupServices {
 	NewGRFProfiler *(*active_profiler)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(active_profiler);
+	const uint16_t *(*add_output)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(add_output);
 	const DeterministicSpriteGroupAdjust *(*adjusts)(const SpriteGroup *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(adjusts);
+	const uint8_t *(*again)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(again);
 	const OpenTTDAirportResolverServices *airport;
 	void (*begin_resolve)(NewGRFProfiler *, OpenTTDResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(begin_resolve);
+	const uint8_t *(*cargo_input)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_input);
+	const uint8_t *(*cargo_output)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_output);
 	uint8_t (*cmp_mode)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(cmp_mode);
 	uint8_t (*count)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(count);
 	const DeterministicSpriteGroupResult *(*default_result)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(default_result);
@@ -38,6 +42,8 @@ struct OpenTTDSpriteGroupServices {
 	const SpriteGroup *const *(*loading)(const SpriteGroup *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(loading);
 	uint8_t (*lowest_randbit)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(lowest_randbit);
 	OpenTTDResolverResult (*native)(const SpriteGroup *, OpenTTDResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(native);
+	const uint8_t *(*num_input)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(num_input);
+	const uint8_t *(*num_output)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(num_output);
 	const OpenTTDObjectServices *object;
 	uint8_t (*randomized_var_scope)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(randomized_var_scope);
 	uint32_t (*random_bits)(const ScopeResolver *) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
@@ -52,8 +58,10 @@ struct OpenTTDSpriteGroupServices {
 	uint8_t (*size)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(size);
 	const OpenTTDStorageServices *storage;
 	void (*store_psa)(ScopeResolver *, uint32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(store_psa);
+	const int16_t *(*subtract_input)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(subtract_input);
 	uint8_t (*triggers)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(triggers);
 	uint32_t (*variable)(const ScopeResolver *, uint8_t, uint32_t, bool *) noexcept OPENTTD_SERVICE_DEFAULT(variable);
 	const OpenTTDVehicleResolverServices *vehicle;
+	const uint8_t *(*version)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(version);
 };
 #endif

@@ -987,7 +987,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let running_cost = Self::call(|| unsafe { self.vs.running_cost(b) });
         /* Money's OverflowSafeInt multiplication saturates; the division does not. */
         let cost = running_cost.saturating_mul(i64::from(b.running_ticks()))
-            / i64::from(crate::timer_game_common::DAYS_IN_YEAR * crate::timer_game_tick::DAY_TICKS);
+            / i64::from(
+                crate::timer_game_calendar::CalendarTime::DAYS_IN_YEAR
+                    * crate::timer_game_tick::DAY_TICKS,
+            );
 
         let profit = Self::call(|| (self.vs.profit)(b));
         Self::call(|| (self.vs.write_profit)(b, profit.saturating_sub(cost)));

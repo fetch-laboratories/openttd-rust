@@ -144,7 +144,7 @@ static void RoadPrint(std::string_view name, const CommandCost &cost, Money extr
 #include "rust/road_command_services.h"
 static CommandCost RoadBuild(DoCommandFlags flags, TileIndex tile, RoadBits bits, RoadType rt, DisallowedRoadDirections drd, TownID town)
 {
-	RustRoadCommandContext c; openttd_rust_road_do_build(c.view.services, &c.scratch, c.view.cost, c.view.ret, flags.base(), tile.base(), bits, rt, drd, town.base()); return std::move(c.cost);
+	RustRoadCommandContext c; openttd_rust_road_do_build(c.view.services, c.view.cost, c.view.ret, flags.base(), tile.base(), bits, rt, drd, town.base()); return std::move(c.cost);
 }
 #else
 static constexpr auto RoadBuild = Command<CMD_BUILD_ROAD>::Do;

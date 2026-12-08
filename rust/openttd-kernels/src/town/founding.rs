@@ -147,6 +147,7 @@ impl<'a> Founding<'a> {
         let _ = map.set(self.map());
         Engine {
             road: self.road,
+            build_road: super::build_road,
             leaves: self.leaves,
             services: self.shared,
             map,
@@ -292,6 +293,11 @@ impl<'a> Founding<'a> {
         TileIndex::INVALID
     }
     /// Actually create a town (`town_cmd.cpp::DoCreateTown`); `town` is the town.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the int remainder of t->index % TOWN_GROWTH_TICKS is stored into grow_counter"
+    )]
     unsafe fn do_create_town(&self, town: TownRef, args: &DoCreateTown) {
         w::hit(w::TOWN_GENERATED);
         if args.manual {
@@ -322,7 +328,7 @@ impl<'a> Founding<'a> {
         // Spread growth across ticks so even if there are many
         // similar towns they're unlikely to grow all in one tick.
         unsafe {
-            (*town.state).growth.counter = town.id.0 % TOWN_GROWTH_TICKS;
+            (*town.state).growth.counter = (i32::from(town.id.0) % TOWN_GROWTH_TICKS) as u16;
             (*town.state).growth.rate = town_ticks_to_game_ticks(250);
         }
         // Town's native default initializes show_zone=false before this creation entry.
@@ -714,7 +720,7 @@ pub(crate) unsafe fn cmd_found_town(
         }
         let previous = observed!((f.s.exchange_generating)(true));
         unsafe {
-            crate::road_cmd::openttd_rust_road_nearest_towns((*road).services, true);
+            crate::road_cmd::update_nearest_town_for_road_tiles(&*(*road).services, true);
         }
         let town = if random_location {
             unsafe { f.create_random_town(20, townnameparts, size, city, layout) }
@@ -736,7 +742,7 @@ pub(crate) unsafe fn cmd_found_town(
             Some(town)
         };
         unsafe {
-            crate::road_cmd::openttd_rust_road_nearest_towns((*road).services, false);
+            crate::road_cmd::update_nearest_town_for_road_tiles(&*(*road).services, false);
         }
         observed!((f.s.exchange_generating)(previous));
         let Some(town) = town else {

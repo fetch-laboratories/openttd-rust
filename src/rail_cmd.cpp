@@ -1115,11 +1115,6 @@ static void RailMakeCrossing(uint32_t tile, uint8_t road, uint8_t tram, uint8_t 
 {
 	MakeRoadCrossing(TileIndex{tile}, Owner(road), Owner(tram), Owner(rail), static_cast<Axis>(axis), static_cast<RailType>(rt), static_cast<RoadType>(road_rt), static_cast<RoadType>(tram_rt), TownID(town));
 }
-static void RailDepotWindows(uint32_t tile) noexcept
-{
-	InvalidateWindowData(WC_VEHICLE_DEPOT, TileIndex{tile});
-	InvalidateWindowData(WC_BUILD_VEHICLE, TileIndex{tile});
-}
 
 const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 {
@@ -1130,19 +1125,14 @@ const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 		.command = &GetRustCommandServices(),
 		.signal = &GetRustSignalServices(),
 		.train = &GetTrainServices(),
-		.road_no_crossing = [](uint8_t rt) noexcept { return RoadNoLevelCrossing(static_cast<RoadType>(rt)); },
 		.crossing_with_competitor = RustCrossingWithCompetitor,
-		.entrance_edge = [](uint32_t tile, int32_t z, uint8_t tileh, uint8_t dir) noexcept { return AutoslopeCheckForEntranceEdge(TileIndex{tile}, z, static_cast<Slope>(tileh), static_cast<DiagDirection>(dir)); },
 		.layout_changed = [](uint32_t tile, uint8_t track) noexcept { YapfNotifyTrackLayoutChange(TileIndex{tile}, static_cast<Track>(track)); },
-		.mark_crossings = [](uint32_t tile, uint8_t axis) noexcept { MarkDirtyAdjacentLevelCrossingTiles(TileIndex{tile}, static_cast<Axis>(axis)); },
-		.crossing_removed = [](uint32_t tile, uint8_t axis) noexcept { UpdateAdjacentLevelCrossingTilesOnLevelCrossingRemoval(TileIndex{tile}, static_cast<Axis>(axis)); },
 		.make_crossing = RailMakeCrossing,
 		.make_road = RailMakeRoad,
 		.depot_available = []() noexcept { return Depot::CanAllocateItem(); },
 		.new_depot = [](uint32_t tile) noexcept { return (new Depot(TileIndex{tile}))->index.base(); },
 		.depot_name = [](uint16_t id) noexcept { MakeDefaultName(Depot::Get(DepotID(id))); },
 		.delete_depot = [](uint32_t tile) noexcept { delete Depot::GetByTile(TileIndex{tile}); },
-		.depot_windows = RailDepotWindows,
 	};
 	return services;
 }

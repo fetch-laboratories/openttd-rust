@@ -79,7 +79,6 @@ rebound | RustOpaqueVehicleInvoke | src/rust/vehicle_build_services.hpp | mail_c
 rebound | RustOtherTunnelBridgeEnd | src/rust/services.cpp | other_tunnel_bridge_end
 rebound | RustOtherTunnelBridgeEnd | src/rust/services.cpp | other_tunnel_end
 rebound | RustResolverBaseScope | src/newgrf_airport.cpp | base_scope
-rebound | RustResolverBaseScope | src/newgrf_industries.cpp | base_scope
 rebound | RustResolverBaseScope | src/newgrf_object.cpp | base_scope
 rebound | RustResolverBaseScope | src/newgrf_roadstop.cpp | base_scope
 rebound | RustResolverTownScope | src/newgrf_airport.cpp | town_scope

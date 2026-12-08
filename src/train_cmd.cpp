@@ -462,26 +462,6 @@ void UpdateLevelCrossing(TileIndex tile, bool sound, bool force_bar)
 }
 
 /**
- * Find adjacent level crossing tiles in this multi-track crossing and mark them dirty.
- * @param tile The tile which causes the update.
- * @param road_axis The road axis.
- */
-void MarkDirtyAdjacentLevelCrossingTiles(TileIndex tile, Axis road_axis)
-{
-	openttd_rust_train_adjacent_crossing_dirty(static_cast<uint32_t>(tile.base()), static_cast<uint8_t>(road_axis), &GetTrainServices(), &GetRustSharedServices());
-}
-
-/**
- * Update adjacent level crossing tiles in this multi-track crossing, due to removal of a level crossing tile.
- * @param tile The crossing tile which has been or is about to be removed, and which caused the update.
- * @param road_axis The road axis.
- */
-void UpdateAdjacentLevelCrossingTilesOnLevelCrossingRemoval(TileIndex tile, Axis road_axis)
-{
-	openttd_rust_train_crossing_removed(static_cast<uint32_t>(tile.base()), static_cast<uint8_t>(road_axis), &GetTrainServices(), &GetRustSharedServices());
-}
-
-/**
  * Bars crossing and plays ding-ding sound if not barred already
  * @param tile tile with crossing
  * @pre tile is a rail-road crossing

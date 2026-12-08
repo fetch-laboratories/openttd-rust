@@ -15,7 +15,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import partial
@@ -60,6 +60,34 @@ PULL = {
     "body": "Agent: /implementation | Model: m | Reasoning effort: high",
     "created_at": "2026-11-11T00:00:00Z",
 }
+# The Full validation status ci-invalidate.yml gives a head in merge-queue mode.
+GATE_STATUS: ci.CommitStatus = {
+    "context": "Full validation",
+    "state": "success",
+    "description": "Full runs in the merge queue",
+    "target_url": "https://github.com/example/fork/actions/runs/30",
+    "creator": {"login": "github-actions[bot]", "type": "Bot"},
+}
+# Its placeholder on a head that needs a Full of its own, or whose lookup failed.
+PLACEHOLDER_STATUS: ci.CommitStatus = {
+    **GATE_STATUS,
+    "state": "pending",
+    "description": ci.PLACEHOLDER,
+    "target_url": None,
+}
+
+
+class Variable(TypedDict):
+    """A repository variable as gh variable list --json name,value gives it."""
+
+    name: str
+    value: str
+
+
+def statuses_answer(*args: str) -> str | None:
+    """gh's answer to a read of a head's statuses: the gate's own; None for
+    any other call."""
+    return json.dumps([[GATE_STATUS]]) if "/statuses" in args[-1] else None
 
 
 # Paths the docs-only rule must judge so, beside every tracked path near them.
@@ -3641,11 +3669,13 @@ class RequestTests(unittest.TestCase):
         args = argparse.Namespace(repo="example/fork", pr=170)
         with (
             patch.object(ci, "api", side_effect=answers),
-            patch.object(ci, "gh", return_value="") as gh,
+            patch.object(
+                ci, "gh", side_effect=lambda *a: statuses_answer(*a) or ""
+            ) as gh,
             patch("builtins.print"),
         ):
             ci.ready(args)
-        return [call.args for call in gh.call_args_list]
+        return [call.args for call in gh.call_args_list if call.args[0] != "api"]
 
     def test_ready_restarts_a_quick_that_only_skipped(self) -> None:
         mark = ("pr", "ready", "170", "--repo", "example/fork")
@@ -4464,6 +4494,9 @@ def gateway_error(*args: str) -> subprocess.CalledProcessError:
 class RetryTests(unittest.TestCase):
     """Reads survive a gateway error; nothing that writes is repeated (#1013)."""
 
+    # The merge calls the last enqueue_after made.
+    merge_calls = 0
+
     def run_gh(
         self, failures: int, *args: str
     ) -> tuple[str | None, list[tuple[str, ...]], Exception | None]:
@@ -4484,6 +4517,17 @@ class RetryTests(unittest.TestCase):
                 return ci.gh(*args), calls, None
             except subprocess.CalledProcessError as error:
                 return None, calls, error
+
+    def test_the_queue_read_is_a_read_and_the_new_writes_are_not(self) -> None:
+        self.assertIn("mergeable", ci.QUEUE_STATE)
+        self.assertTrue(
+            ci.read_only(("api", "graphql", "-f", f"query={ci.QUEUE_STATE}"))
+        )
+        for write in (
+            ("workflow", "run", "ci-invalidate.yml", "--ref", "rust-migration"),
+            ("pr", "merge", "170", "--repo", "x/y", "--disable-auto"),
+        ):
+            self.assertFalse(ci.read_only(write))
 
     def test_a_read_that_fails_once_with_a_502_succeeds(self) -> None:
         queue = ("api", "graphql", "-f", f"query={ci.QUEUE_STATE}", "-F", "n=1")
@@ -4617,7 +4661,11 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(called.call_count, 1)
 
     def enqueue_after(
-        self, merge_failures: int, queued_after_failure: bool, state_failures: int
+        self,
+        merge_failures: int,
+        queued_after_failure: bool,
+        state_failures: int,
+        mergeable: str = "MERGEABLE",
     ) -> tuple[str, int]:
         """enqueue with gh's merge and queue-state calls failing as given."""
         merges = 0
@@ -4628,6 +4676,7 @@ class RetryTests(unittest.TestCase):
             nonlocal merges, states
             if args[:2] == ("pr", "merge"):
                 merges += 1
+                self.merge_calls = merges
                 if merges <= merge_failures:
                     raise gateway_error(*args)
                 return ""
@@ -4638,6 +4687,7 @@ class RetryTests(unittest.TestCase):
             pull = {
                 "mergeQueueEntry": entry if queued else None,
                 "autoMergeRequest": None,
+                "mergeable": mergeable,
             }
             return json.dumps({"data": {"repository": {"pullRequest": pull}}})
 
@@ -4647,11 +4697,17 @@ class RetryTests(unittest.TestCase):
             patch.object(ci, "api", return_value=PULL),
             patch.object(ci, "enqueue_checks", return_value=HEAD),
             patch.object(ci, "requeue_gate"),
+            patch.object(ci, "ensure_full_status", return_value=None),
             patch.object(ci.time, "sleep"),
             patch("sys.stderr"),
             patch("builtins.print"),
         ):
             return ci.enqueue(args), merges
+
+    def test_a_lost_merge_answer_on_a_conflicting_pr_is_not_retried(self) -> None:
+        with self.assertRaisesRegex(ValueError, "conflicts with rust-migration"):
+            self.enqueue_after(1, False, 0, mergeable="CONFLICTING")
+        self.assertEqual(self.merge_calls, 1)
 
     def test_enqueue_survives_a_502_on_the_merge_or_the_queue_read(self) -> None:
         # The merge took effect though its answer was lost: no second merge.
@@ -4811,8 +4867,11 @@ class RunWaitTests(unittest.TestCase):
         moves = iter(heads or [])
         calls: list[tuple[str, ...]] = []
 
+        self.pull_reads = 0
+
         def api(_repository: str, path: str) -> dict[str, Any]:
             if path == "pulls/170":
+                self.pull_reads += 1
                 marked = any(call[:2] == ("pr", "ready") for call in calls)
                 head = next(moves, (heads or [HEAD])[-1])
                 return dict(PULL, draft=draft and not marked, head={"sha": head})
@@ -4824,7 +4883,11 @@ class RunWaitTests(unittest.TestCase):
         clock = itertools.count(0, 10)
         with (
             patch.object(ci, "api", side_effect=api),
-            patch.object(ci, "gh", side_effect=lambda *a: calls.append(a) or ""),
+            patch.object(
+                ci,
+                "gh",
+                side_effect=lambda *a: statuses_answer(*a) or calls.append(a) or "",
+            ),
             patch.object(ci, "require_stamp"),
             patch.object(ci, "failure_logs"),
             patch.object(ci.time, "monotonic", side_effect=lambda: next(clock)),
@@ -4923,11 +4986,47 @@ class RunWaitTests(unittest.TestCase):
     def test_ready_wait_follows_the_head_it_marked(self) -> None:
         # A push lands between the ready mark and the wait: the wait stops.
         done = self.check("completed", "success")
-        status, output, _ = self.quick(
-            ["ready", "170", "--wait"], [done], heads=[HEAD, PREVIOUS]
+        status, output, calls = self.quick(
+            ["ready", "170", "--wait"], [done], heads=[HEAD, HEAD, PREVIOUS]
         )
+        self.assertEqual(calls, [("pr", "ready", "170", "--repo", "example/fork")])
         self.assertEqual(status, 1)
         self.assertIn("PR head changed", output)
+
+    def test_a_conflicting_pr_with_no_quick_run_ends_the_wait_at_once(self) -> None:
+        """GitHub starts no Quick run for a push to a conflicting PR."""
+        with patch.dict(PULL, mergeable=False):
+            status, output, _ = self.quick(["wait", "170", "--quick"], [None])
+        self.assertEqual(status, 1)
+        self.assertEqual(self.pull_reads, 1)
+        self.assertIn("conflicts with rust-migration", output)
+        self.assertIn("Integration, step 1) and push", output)
+
+    def test_a_conflicting_pr_with_only_a_skip_names_the_base_update(self) -> None:
+        skipped = dict(self.check("completed", "skipped"), started_at="")
+        with patch.dict(PULL, mergeable=False):
+            # A ready PR whose only check is its draft's skip: no grace, no ready.
+            for argv in (["wait", "170", "--quick"], ["ready", "170", "--wait"]):
+                with self.subTest(argv=argv):
+                    status, output, _ = self.quick(argv, [skipped], draft=False)
+                    self.assertEqual(status, 1)
+                    self.assertIn("merge origin/rust-migration", output)
+                    self.assertIn("the new head's Quick starts by itself", output)
+                    self.assertNotIn("ready 170", output)
+            # A draft's push skips Quick's jobs: mark the new head ready after.
+            status, output, _ = self.quick(["wait", "170", "--quick"], [skipped])
+        self.assertEqual(status, 1)
+        update = output.index("merge origin/rust-migration")
+        self.assertGreater(output.index("ready 170 --wait"), update)
+
+    def test_a_conflicting_pr_waits_out_a_quick_already_running(self) -> None:
+        running = self.check("in_progress", None)
+        done = self.check("completed", "success")
+        with patch.dict(PULL, mergeable=False):
+            status, _, _ = self.quick(
+                ["wait", "170", "--quick"], [running, running, done], draft=False
+            )
+        self.assertEqual(status, 0)
 
 
 class QueueWaitTests(unittest.TestCase):
@@ -5004,6 +5103,10 @@ class QueueWaitTests(unittest.TestCase):
                 return json.dumps(
                     {"data": {"repository": {"pullRequest": next(answers)}}}
                 )
+            if args[:2] == ("pr", "merge"):
+                if self.disarm_fails:
+                    raise subprocess.CalledProcessError(1, args, "", "HTTP 500")
+                return ""
             if "runs?event=merge_group" in args[1]:
                 return json.dumps(self.RUNS)
             if "/runs/7/jobs" in args[-1]:
@@ -5080,11 +5183,56 @@ class QueueWaitTests(unittest.TestCase):
         _, output, _ = self.run_main([queued, self.MERGED])
         self.assertEqual(output.splitlines()[0], "queued at position 2")
 
+    disarm_fails = False
+
     def test_pending_auto_merge_keeps_waiting(self) -> None:
         pending = dict(self.REMOVED, autoMergeRequest={"enabledAt": "date"})
-        code, output, _ = self.run_main([pending, self.MERGED])
+        # MERGEABLE, or UNKNOWN while GitHub computes it, is no reason to stop.
+        for mergeable in (None, "MERGEABLE", "UNKNOWN"):
+            with self.subTest(mergeable=mergeable):
+                read = dict(pending, mergeable=mergeable) if mergeable else pending
+                code, output, calls = self.run_main([read, self.MERGED])
+                self.assertEqual(code, 0)
+                self.assertTrue(
+                    output.startswith("awaiting entry to the merge queue\n")
+                )
+                self.assertFalse([call for call in calls if call[0] == "pr"])
+
+    def test_an_armed_conflicting_pr_out_of_the_queue_is_disarmed(self) -> None:
+        conflicting = dict(
+            self.REMOVED,
+            autoMergeRequest={"enabledAt": "date"},
+            mergeable="CONFLICTING",
+        )
+        disarm = ("pr", "merge", "170", "--repo", "example/fork", "--disable-auto")
+        code, output, calls = self.run_main([conflicting, self.MERGED])
+        self.assertEqual(code, 1)
+        self.assertEqual(calls[1:], [disarm])
+        self.assertEqual(len([c for c in calls if c[1] == "graphql"]), 1)
+        self.assertIn("auto-merge is disarmed", output)
+        self.assertIn("Merge origin/rust-migration into its branch", output)
+        self.assertIn("run enqueue again", output)
+        # A disarm that fails says how to do it by hand.
+        self.disarm_fails = True
+        code, output, _ = self.run_main([conflicting, conflicting])
+        self.assertEqual(code, 1)
+        self.assertIn(f"disarm it with `gh {' '.join(disarm)}`", output)
+        # The disarm took effect though its answer was lost.
+        unarmed = dict(conflicting, autoMergeRequest=None)
+        code, output, _ = self.run_main([conflicting, unarmed])
+        self.assertEqual(code, 1)
+        self.assertIn("auto-merge is disarmed", output)
+        # gh refuses to disarm a PR that entered the queue since the read: the
+        # wait follows it in the queue.
+        code, output, _ = self.run_main([conflicting, self.QUEUED, self.MERGED])
         self.assertEqual(code, 0)
-        self.assertTrue(output.startswith("awaiting entry to the merge queue\n"))
+        self.assertIn(f"PR #170 merged: {MERGE}", output)
+        self.disarm_fails = False
+        # A queued PR that conflicts is GitHub's to remove: it waits on.
+        queued = dict(self.QUEUED, mergeable="CONFLICTING")
+        code, _, calls = self.run_main([queued, self.MERGED])
+        self.assertEqual(code, 0)
+        self.assertFalse([call for call in calls if call[0] == "pr"])
 
     def test_still_queued_times_out_with_resume_command(self) -> None:
         code, output, _ = self.run_main([self.QUEUED] * 5, "--timeout", "30")
@@ -5144,6 +5292,24 @@ class EnqueueWorld:
     armed: dict[str, object] | None = None
     records: list[dict[str, Any]] = field(default_factory=list)
     comments: list[dict[str, str]] = field(default_factory=list)
+    # Successive reads of the head's statuses, the last repeating; the
+    # repository's variables; and the error a dispatch of ci-invalidate.yml meets.
+    # A read given as an error fails with it.
+    statuses: list[list[ci.CommitStatus] | subprocess.CalledProcessError] = field(
+        default_factory=lambda: [[GATE_STATUS]]
+    )
+    variables: list[Variable] | subprocess.CalledProcessError = field(
+        default_factory=lambda: [{"name": "CI_ON_DEMAND", "value": "true"}]
+    )
+    dispatch_error: subprocess.CalledProcessError | None = None
+    # Successive heads and mergeabilities the PR reads with, the last repeating;
+    # a head given as an error fails that read.
+    heads: list[str | subprocess.CalledProcessError] = field(
+        default_factory=lambda: [HEAD]
+    )
+    mergeables: list[bool | None] = field(default_factory=lambda: [True])
+    # A push to PREVIOUS lands as the head's Quick check is read.
+    push_at_quick: bool = False
 
 
 class EnqueueTests(unittest.TestCase):
@@ -5178,6 +5344,51 @@ class EnqueueTests(unittest.TestCase):
         world = EnqueueWorld(**cast(dict[str, Any], options))
         args = argparse.Namespace(repo="example/fork", pr=170, retry=world.retry)
         return self.within(world, lambda: ci.enqueue(args)), self.calls
+
+    def pull(
+        self,
+        world: EnqueueWorld,
+        heads: Iterator[str | subprocess.CalledProcessError],
+        mergeables: Iterator[bool | None],
+    ) -> dict[str, Any]:
+        """The PR at its next head and mergeability."""
+        sha = PREVIOUS if self.pushed else next(heads, world.heads[-1])
+        if isinstance(sha, subprocess.CalledProcessError):
+            raise sha
+        head = {**cast(dict[str, Any], PULL["head"]), "sha": sha}
+        mergeable = next(mergeables, world.mergeables[-1])
+        return dict(
+            PULL, created_at="2026-11-11T00:00:00Z", head=head, mergeable=mergeable
+        )
+
+    def push_at(self, world: EnqueueWorld, path: str) -> None:
+        """Land the world's push when the head's Quick check is read."""
+        self.pushed = self.pushed or (world.push_at_quick and "check-runs" in path)
+
+    def status_call(
+        self,
+        world: EnqueueWorld,
+        statuses: Iterator[list[ci.CommitStatus] | subprocess.CalledProcessError],
+        args: tuple[str, ...],
+    ) -> str | None:
+        """gh's answer to a status read, variable list or dispatch; None for
+        any other call."""
+        if "/statuses" in args[-1]:
+            self.status_reads += 1
+            read = next(statuses, world.statuses[-1])
+            if isinstance(read, subprocess.CalledProcessError):
+                raise read
+            return json.dumps([read])
+        if args[:2] == ("variable", "list"):
+            if isinstance(world.variables, subprocess.CalledProcessError):
+                raise world.variables
+            return json.dumps(world.variables)
+        if args[:2] != ("workflow", "run"):
+            return None
+        self.calls.append(args)
+        if world.dispatch_error:
+            raise world.dispatch_error
+        return ""
 
     def within(self, world: EnqueueWorld, command: Callable[[], str]) -> str:
         """Run `command` against `world`'s recorded answers."""
@@ -5227,13 +5438,23 @@ class EnqueueTests(unittest.TestCase):
         }
         calls: list[tuple[str, ...]] = []
         self.calls = calls
+        statuses = iter(world.statuses)
+        heads = iter(world.heads)
+        mergeables = iter(world.mergeables)
+        self.status_reads = 0
+        self.pushed = False
 
         def api(repository: str, path: str) -> dict:
+            if path == "pulls/170":
+                return self.pull(world, heads, mergeables)
+            self.push_at(world, path)
             # The longest key a path contains answers it: runs/9/jobs, not runs/9.
             key = max((key for key in answers if key in path), key=len)
             return cast(dict, answers[key])
 
         def gh(*args: str) -> str:
+            if (answer := self.status_call(world, statuses, args)) is not None:
+                return answer
             if args[:2] == ("api", "--paginate"):
                 found = [v for key, v in listings.items() if key in args[-1]]
                 # A listing the world does not hold is one GitHub does not return.
@@ -5264,9 +5485,12 @@ class EnqueueTests(unittest.TestCase):
             patch.object(
                 ci.preflight_stamp, "common_local", return_value=Path(directory)
             ),
-            patch("builtins.print"),
+            patch("builtins.print") as printed,
             patch.object(ci, "REQUESTS", Path(directory)),
+            patch.object(ci.time, "sleep"),
+            patch.object(ci.time, "monotonic", side_effect=itertools.count(0, 10)),
         ):
+            self.printed = printed
             if world.recorded:
                 record = {"pr": 170, "head": HEAD, "run_id": 9}
                 (Path(directory) / "old.json").write_text(json.dumps(record))
@@ -6119,6 +6343,220 @@ class EnqueueTests(unittest.TestCase):
                 self.enqueue()
         self.assertEqual(self.calls, [])
 
+    def output(self) -> str:
+        return "\n".join(str(c.args[0]) for c in self.printed.call_args_list)
+
+    def merges(self) -> list[tuple[str, ...]]:
+        return [call for call in self.calls if call[:2] == ("pr", "merge")]
+
+    def dispatches(self) -> list[tuple[str, ...]]:
+        return [call for call in self.calls if call[:2] == ("workflow", "run")]
+
+    DISPATCH = (
+        "workflow", "run", "ci-invalidate.yml", "--repo", "example/fork",
+        "--ref", "rust-migration", "-f", "pr=170",
+    )  # fmt: skip
+
+    def test_enqueue_refuses_a_conflicting_pr_before_any_write(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError,
+            r"conflicts with rust-migration: merge origin/rust-migration .*"
+            "enqueue again once Quick is green",
+        ):
+            self.enqueue(mergeables=[False])
+        self.assertEqual(self.calls, [])
+
+    def test_enqueue_dispatches_a_missing_full_validation_status(self) -> None:
+        armed = {"enabledAt": "date"}
+        text, calls = self.enqueue(statuses=[[], [], [GATE_STATUS]], armed=armed)
+        self.assertEqual(
+            text,
+            "auto-merge armed: GitHub queues the PR once its pending required checks pass",
+        )
+        self.assertEqual(self.dispatches(), [self.DISPATCH])
+        self.assertLess(calls.index(self.DISPATCH), calls.index(self.merges()[0]))
+        self.assertEqual(self.status_reads, 3)
+        # With the gate's status present nothing is dispatched.
+        self.enqueue(armed=armed)
+        self.assertEqual(self.dispatches(), [])
+        self.assertEqual(len(self.merges()), 1)
+
+    def test_enqueue_without_a_status_names_the_dispatch_and_queues_nothing(
+        self,
+    ) -> None:
+        command = "gh " + " ".join(self.DISPATCH)
+        failed = subprocess.CalledProcessError(1, "gh", "", "HTTP 422: no ref")
+        for label, options in (
+            ("never appears", {"statuses": [[]]}),
+            ("dispatch fails", {"statuses": [[]], "dispatch_error": failed}),
+        ):
+            with self.subTest(label):
+                with self.assertRaises(ValueError) as refused:
+                    self.enqueue(**options)
+                self.assertIn(command, str(refused.exception))
+                self.assertIn(
+                    "then run ci.py enqueue 170 again", str(refused.exception)
+                )
+                self.assertEqual(self.merges(), [])
+                self.assertEqual(len(self.dispatches()), 1)
+
+    def test_enqueue_on_a_foreign_status_or_a_kept_placeholder(self) -> None:
+        foreign = dict(GATE_STATUS, creator={"login": "someone", "type": "User"})
+        with self.assertRaisesRegex(ValueError, "set by someone.*push a commit"):
+            self.enqueue(statuses=[[foreign]])
+        self.assertEqual((self.dispatches(), self.merges()), ([], []))
+        with self.assertRaisesRegex(
+            ValueError, r"bootstrap Full .*file lookup failed.*pr=170"
+        ):
+            self.enqueue(statuses=[[PLACEHOLDER_STATUS]])
+        self.assertEqual((len(self.dispatches()), self.merges()), (1, []))
+        # A dispatch that replaces the placeholder lets the PR queue.
+        self.enqueue(
+            statuses=[[PLACEHOLDER_STATUS], [GATE_STATUS, PLACEHOLDER_STATUS]],
+            armed={"enabledAt": "date"},
+        )
+        self.assertEqual((len(self.dispatches()), len(self.merges())), (1, 1))
+
+    def ready(self, **options: object) -> list[tuple[str, ...]]:
+        """Run ready on an EnqueueWorld of `options`; return its writes."""
+        world = EnqueueWorld(**cast(dict[str, Any], options))
+        args = argparse.Namespace(repo="example/fork", pr=170)
+        self.within(world, lambda: ci.ready(args))
+        return self.calls
+
+    def test_ready_dispatches_a_missing_status_before_the_mark(self) -> None:
+        mark = ("pr", "ready", "170", "--repo", "example/fork")
+        self.assertEqual(
+            self.ready(statuses=[[], [GATE_STATUS]]), [self.DISPATCH, mark]
+        )
+        # Outside merge-queue tooling's window nothing is dispatched; it says why.
+        unset = [{"name": "CI_ON_DEMAND", "value": ""}]
+        self.assertEqual(self.ready(statuses=[[]], variables=unset), [mark])
+        self.assertIn("bootstrap window", self.output())
+
+    def test_a_workflow_change_holding_the_placeholder_is_not_dispatched(
+        self,
+    ) -> None:
+        """In merge-queue mode the invalidator would write its placeholder again."""
+        mark = ("pr", "ready", "170", "--repo", "example/fork")
+        queue_mode = [
+            {"name": "CI_ON_DEMAND", "value": "true"},
+            {"name": "CI_MERGE_QUEUE", "value": "true"},
+        ]
+        workflow = [{"filename": ".github/workflows/ci-quick.yml"}]
+        calls = self.ready(
+            statuses=[[PLACEHOLDER_STATUS]], variables=queue_mode, files=workflow
+        )
+        self.assertEqual(calls, [mark])
+        self.assertIn("needs root's reviewed bootstrap Full", self.output())
+        self.assertEqual(self.status_reads, 1)
+
+    def test_ready_marks_the_head_when_the_dispatch_fails(self) -> None:
+        mark = ("pr", "ready", "170", "--repo", "example/fork")
+        failed = subprocess.CalledProcessError(1, "gh", "", "HTTP 422: no ref")
+        self.assertEqual(
+            self.ready(statuses=[[]], dispatch_error=failed), [self.DISPATCH, mark]
+        )
+        self.assertIn("dispatching ci-invalidate.yml failed (HTTP 422", self.output())
+
+    def test_ready_marks_nothing_after_a_push_during_the_status_wait(self) -> None:
+        with self.assertRaisesRegex(ci.HeadMoved, "PR head changed"):
+            self.ready(statuses=[[]], heads=[HEAD, PREVIOUS])
+        self.assertEqual(self.calls, [self.DISPATCH])
+
+    FAILED_READ = subprocess.CalledProcessError(1, "gh", "", "HTTP 500: boom")
+
+    def test_enqueue_queues_nothing_once_the_pr_turns_conflicting(self) -> None:
+        """The base moves during the status wait and the PR conflicts."""
+        with self.assertRaisesRegex(ValueError, "conflicts with rust-migration"):
+            self.enqueue(statuses=[[], [GATE_STATUS]], mergeables=[True, True, False])
+        self.assertEqual((len(self.dispatches()), self.merges()), (1, []))
+
+    def test_a_foreign_replaceable_status_is_dispatched_over(self) -> None:
+        someone = {"login": "someone", "type": "User"}
+        armed = {"enabledAt": "date"}
+        moved = dict(GATE_STATUS, state="failure", description=ci.MOVED)
+        for status in (PLACEHOLDER_STATUS, moved):
+            foreign = dict(status, creator=someone)
+            with self.subTest(status["description"]):
+                self.enqueue(statuses=[[foreign], [GATE_STATUS]], armed=armed)
+                self.assertEqual((len(self.dispatches()), len(self.merges())), (1, 1))
+
+    def test_failed_reads_around_the_dispatch(self) -> None:
+        armed = {"enabledAt": "date"}
+        command = "gh " + " ".join(self.DISPATCH)
+        # A failed variable read leaves the rule to the workflow: it dispatches.
+        self.enqueue(
+            statuses=[[], [GATE_STATUS]], variables=self.FAILED_READ, armed=armed
+        )
+        self.assertEqual((len(self.dispatches()), len(self.merges())), (1, 1))
+        for label, options in (
+            ("status read", {"statuses": [self.FAILED_READ]}),
+            (
+                "pull read after the dispatch",
+                {"statuses": [[]], "heads": [HEAD, self.FAILED_READ]},
+            ),
+            ("status read after the dispatch", {"statuses": [[], self.FAILED_READ]}),
+        ):
+            with self.subTest(label):
+                with self.assertRaises(ValueError) as refused:
+                    self.enqueue(**options)
+                self.assertIn("HTTP 500: boom", str(refused.exception))
+                self.assertIn(command, str(refused.exception))
+                self.assertEqual(self.merges(), [])
+        # ready marks the head it read, whatever the status read said.
+        mark = ("pr", "ready", "170", "--repo", "example/fork")
+        self.assertEqual(self.ready(statuses=[self.FAILED_READ]), [mark])
+        self.assertIn("HTTP 500: boom", self.output())
+
+    def test_ready_marks_nothing_after_a_push_before_either_mark(self) -> None:
+        # A push lands while Quick is read: no mark.
+        with self.assertRaises(ci.HeadMoved):
+            self.ready(push_at_quick=True)
+        self.assertEqual(self.calls, [])
+        # A push lands between returning a skipped ready PR to draft and the mark.
+        mark = ("pr", "ready", "170", "--repo", "example/fork")
+        skipped = dict(self.QUICK, conclusion="skipped")
+        with self.assertRaises(ci.HeadMoved):
+            self.ready(quick=skipped, heads=[HEAD, HEAD, PREVIOUS])
+        self.assertEqual(self.calls, [(*mark, "--undo")])
+
+    def test_ready_after_a_failed_read_in_the_status_wait(self) -> None:
+        mark = ("pr", "ready", "170", "--repo", "example/fork")
+        self.assertEqual(
+            self.ready(statuses=[[], self.FAILED_READ]), [self.DISPATCH, mark]
+        )
+        self.assertIn("HTTP 500: boom", self.output())
+        # The head is read again before the mark: a push meanwhile is not marked.
+        with self.assertRaises(ci.HeadMoved):
+            self.ready(statuses=[[], self.FAILED_READ], heads=[HEAD, HEAD, PREVIOUS])
+        self.assertEqual(self.calls, [self.DISPATCH])
+
+    def test_no_status_read_starts_past_the_deadline(self) -> None:
+        with (
+            patch.object(ci.time, "monotonic", side_effect=[0, 299, 300]),
+            patch.object(ci.time, "sleep"),
+            patch.object(ci, "api", return_value=PULL),
+            patch.object(ci, "gh") as gh,
+        ):
+            reason = ci.await_full_status("example/fork", 170, HEAD, "retry")
+        gh.assert_not_called()
+        self.assertIn("300 seconds after the dispatch", reason or "")
+
+    def test_the_status_wait_sleeps_no_further_than_its_deadline(self) -> None:
+        with (
+            patch.object(ci.time, "monotonic", side_effect=[0, 299, 299, 310]),
+            patch.object(ci.time, "sleep") as sleep,
+            patch.object(ci, "api", return_value=PULL),
+            patch.object(ci, "gh", return_value=json.dumps([[]])),
+        ):
+            reason = ci.await_full_status("example/fork", 170, HEAD, "retry")
+        self.assertEqual([c.args for c in sleep.call_args_list], [(1,)])
+        self.assertEqual(
+            reason,
+            f"no Full validation status at {HEAD} 300 seconds after the dispatch; retry",
+        )
+
     def test_enqueue_names_every_missing_acceptance(self) -> None:
         growth = {"kind": "growth", "counter": "tools_cpp", "added": {"t.cpp": 3}}
         lint = {
@@ -6777,6 +7215,26 @@ class StateTests(unittest.TestCase):
         self.assertIn("enqueue checks: blocked: Quick validation at", output)
         _, output, _ = self.state(world=replace(running, quick_runs=[]))
         self.assertNotIn(QUICK_RUNNING["html_url"], output)
+
+    def test_a_conflict_shows_in_enqueue_checks_past_a_failed_run_read(self) -> None:
+        green = World(runs=[[self.NATIVE_GREEN]])
+        failed = subprocess.CalledProcessError(1, "gh", "", "HTTP 502")
+        with patch.dict(PULL, mergeable=False):
+            for label, read in (("read", None), ("failed read", failed)):
+                with (
+                    self.subTest(label),
+                    patch.object(
+                        ci, "read_pr_runs", side_effect=read, wraps=ci.read_pr_runs
+                    ),
+                ):
+                    _, output, _ = self.state(world=green)
+                self.assertIn(
+                    "enqueue checks: blocked: The PR conflicts with rust-migration",
+                    output,
+                )
+        with patch.dict(PULL, mergeable=None):
+            _, output, _ = self.state(world=green)
+        self.assertEqual(output.splitlines()[-1], "enqueue checks: pass")
 
     def test_green_head_passes_enqueue_checks_only_as_checks(self) -> None:
         green = World(runs=[[self.NATIVE_GREEN]])

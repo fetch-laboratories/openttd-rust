@@ -309,6 +309,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.max_train_length = &_settings_game.vehicle.max_train_length,
 	.max_trains = &_settings_game.vehicle.max_trains,
 	.maximum_go_to_depot_penalty = &_settings_game.pf.yapf.maximum_go_to_depot_penalty,
+	.minutes_per_calendar_year = &_settings_game.economy.minutes_per_calendar_year,
 	.multiple_industry_per_town = &_settings_game.economy.multiple_industry_per_town,
 	.never_expire_airports = &_settings_game.station.never_expire_airports,
 	.never_expire_vehicles = &_settings_game.vehicle.never_expire_vehicles,
@@ -505,7 +506,6 @@ static void SharedUpdateLevelCrossing(uint32_t tile, bool sound) noexcept { Upda
 static void SharedMarkBridgeDirty(uint32_t tile) noexcept { MarkBridgeDirty(TileIndex{tile}); }
 static Trackdir SharedTrainTrackdir(const Train *v) noexcept { return v->GetVehicleTrackdir(); }
 static RoadType SharedTramType(uint32_t tile) noexcept { return GetRoadTypeTram(TileIndex{tile}); }
-static RoadBits SharedCrossingRoadBits(uint32_t tile) noexcept { return GetCrossingRoadBits(TileIndex{tile}); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
 static uint32_t SharedMapMaxY() noexcept { return Map::MaxY(); }
 static uint8_t SharedPlaneSpeed() noexcept { return RustPlaneSpeed(); }
@@ -571,7 +571,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.company_valid = OpenTTDCompanyIsValid,
 	.context = nullptr,
 	.cost_animation = RustCostOrIncomeAnimation,
-	.crossing_road_bits = SharedCrossingRoadBits,
 	.current_company = RustCurrentCompanyID,
 	.depot_index = MapSvcDepotIndex,
 	.disaster_sound = SharedDisasterSound,
@@ -584,7 +583,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.is_bridge = Shared_is_bridge,
 	.is_drive_through_stop = Shared_is_drive_through_stop,
 	.is_plain_rail = RustPlainRailTile,
-	.is_road_depot = Shared_is_road_depot,
 	.is_water_tile = MapSvcIsWaterTile,
 	.local_company = RustLocalCompanyID,
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },

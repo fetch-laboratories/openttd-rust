@@ -38,17 +38,16 @@
 
 TimerGameEconomy::YearMonthDay TimerGameEconomy::ConvertDateToYMD(Date date)
 {
-	auto ymd = openttd_rust_economy_date_to_ymd(date.base(), UsingWallclockUnits());
+	auto ymd = openttd_rust_economy_date_to_ymd(&GetRustClockServices(), date.base());
 	return {Year{ymd.year}, ymd.month, ymd.day};
 }
 TimerGameEconomy::Date TimerGameEconomy::ConvertYMDToDate(Year year, Month month, Day day)
 {
-	return Date{openttd_rust_economy_ymd_to_date(year.base(), month, day, UsingWallclockUnits())};
+	return Date{openttd_rust_economy_ymd_to_date(&GetRustClockServices(), year.base(), month, day)};
 }
 void TimerGameEconomy::SetDate(Date date, DateFract fract)
 {
-	assert(fract < Ticks::DAY_TICKS);
-	openttd_rust_economy_set_date(date.base(), fract, UsingWallclockUnits());
+	openttd_rust_economy_set_date(&GetRustClockServices(), date.base(), fract);
 }
 bool TimerGameEconomy::UsingWallclockUnits(bool newgame)
 {

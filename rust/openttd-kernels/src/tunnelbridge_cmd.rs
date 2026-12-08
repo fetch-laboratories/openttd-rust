@@ -348,7 +348,12 @@ impl<'a> World<'a> {
                     crate::rail_cmd::openttd_rust_rail_build_above(self.a.rail, out.0, flags, tile);
                 }
                 MP_ROAD => {
-                    crate::road_cmd::openttd_rust_road_build_above(self.a.road, out.0, flags, tile);
+                    crate::road_cmd::check_build_above_road(
+                        &*self.a.road,
+                        out.0,
+                        TileIndex(tile),
+                        crate::command_type::DoCommandFlags(flags),
+                    );
                 }
                 MP_STATION => crate::station_cmd::openttd_rust_station_build_above(
                     (self.s.station_commands)(),
@@ -1090,7 +1095,12 @@ impl<'a> World<'a> {
     fn update_road_infrastructure(&self, road: u8, owner: u8, count: i32) {
         // Original UpdateCompanyRoadInfrastructure helper, owned with roads.
         unsafe {
-            crate::road_cmd::update_company_road_infrastructure(self.a.road, road, owner, count);
+            crate::road_cmd::update_company_road_infrastructure(
+                &*self.a.road,
+                crate::road_type::RoadType(road),
+                crate::company_type::CompanyID(owner),
+                count,
+            );
         }
     }
     fn clear(&self, cost: Cost<'_>, ret: Cost<'_>, tile: u32, flags: u16) {

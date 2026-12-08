@@ -1542,13 +1542,20 @@ class CompileCheckTests(unittest.TestCase):
         events: list[str] = []
 
         def ran(argv: list[object], **kwargs: object) -> CompletedProcess[object]:
-            # The duplicate-priority run aborts only under assertions.
-            duplicate = argv[1:] == ["duplicate"]
-            code = int(duplicate and "-True" in str(argv[0]))
-            if not duplicate:
+            # The clock policy cases abort with an assertion report only under
+            # assertions.
+            policy = argv[1:] in (
+                ["duplicate"],
+                ["setdate-calendar"],
+                ["setdate-economy"],
+            )
+            asserted = policy and "-True" in str(argv[0])
+            code = -signal.SIGABRT if asserted else 0
+            if not policy:
                 events.append("run")
             out = "" if kwargs.get("text") else b""
-            return CompletedProcess([str(a) for a in argv], code, out, out)
+            err = b"Assertion failed" if asserted else out
+            return CompletedProcess([str(a) for a in argv], code, out, err)
 
         with tempfile.TemporaryDirectory() as d:
             reference = Path(d) / "reference/src"

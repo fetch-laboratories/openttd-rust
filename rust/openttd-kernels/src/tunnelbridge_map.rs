@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared field access from `tunnelbridge_map.h`.
 use crate::bitmath_func::gb;
+use crate::direction_type::DiagDirection;
 use crate::map_func::TileTypeAccess;
 use crate::services::TransportType;
 use crate::tile_type::TileIndex;
@@ -27,8 +28,8 @@ impl crate::map_func::World<'_> {
     }
     /// `GetTunnelBridgeDirection`: the tile type is read only inside the assertion.
     #[inline]
-    pub(crate) fn tunnel_bridge_dir(&self, t: u32) -> u8 {
-        self.assert_with(|| self.is_tile_type(TileIndex(t), TileType::MP_TUNNELBRIDGE));
-        gb(u32::from(Self::byte(self.types.m5(TileIndex(t)))), 0, 2) as u8
+    pub(crate) fn get_tunnel_bridge_direction(&self, t: TileIndex) -> DiagDirection {
+        self.assert_with(|| self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
+        DiagDirection(gb(u32::from(Self::byte(self.types.m5(t))), 0, 2) as u8)
     }
 }
