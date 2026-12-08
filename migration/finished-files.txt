@@ -35,6 +35,8 @@ rust/openttd-kernels/src/crypto/ffi.rs
 rust/openttd-kernels/src/crypto.rs
 rust/openttd-kernels/src/crypto/tests.rs
 rust/openttd-kernels/src/debug.rs
+rust/openttd-kernels/src/depot_cmd.rs
+rust/openttd-kernels/src/depot_map.rs
 rust/openttd-kernels/src/direction_func.rs
 rust/openttd-kernels/src/disaster.rs
 rust/openttd-kernels/src/disaster/tests.rs
@@ -126,6 +128,9 @@ rust/openttd-kernels/src/random_func.rs
 rust/openttd-kernels/src/raw_field.rs
 rust/openttd-kernels/src/road/availability.rs
 rust/openttd-kernels/src/road.rs
+rust/openttd-kernels/src/road_data.rs
+rust/openttd-kernels/src/road_func.rs
+rust/openttd-kernels/src/road_map.rs
 rust/openttd-kernels/src/road_stop.rs
 rust/openttd-kernels/src/road_yapf.rs
 rust/openttd-kernels/src/roadveh.rs

@@ -7,6 +7,8 @@
 
 //! `roadveh_cmd.cpp`: handling of road vehicles, with the `RoadVehicle` members of
 //! `roadveh.h` whose state Rust owns.
+//! It also holds the ports of `road.h` and `road.cpp`: the road type information handle, the
+//! road costs and `CleanUpRoadBits`, with `availability`.
 //!
 //! Each entry receives a live vehicle record and the road owner its shell holds. Both stay
 //! live and serialized by the game-state mutex for the synchronous call. Every field is
@@ -244,8 +246,8 @@ pub(crate) fn road_convert_cost(shared: &Services, from: RoadType, to: RoadType)
 
 /// `RoadBuildCost`, for `road.h`'s native callers.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_build_cost(shared: &Services, roadtype: u8) -> i64 {
-    road_build_cost(shared, RoadType(roadtype))
+pub extern "C" fn openttd_rust_road_build_cost(shared: &Services, roadtype: RoadType) -> i64 {
+    road_build_cost(shared, roadtype)
 }
 
 /// `IsPossibleCrossing` (`road.cpp`): return if the tile is a valid tile for a crossing.

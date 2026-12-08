@@ -66,12 +66,6 @@ pub(crate) fn road_maintenance_cost(
         >> 12
 }
 
-/// Raw adapter: `DiagDirToRoadBits` over base values, for `script_tunnelbridge.rs` until its
-/// pass.
-pub fn diag_dir_to_road_bits_raw(dir: u8, check: impl Fn(bool)) -> u8 {
-    diag_dir_to_road_bits(DiagDirection(dir), check).0
-}
-
 #[cfg(test)]
 mod tests {
     use super::road_maintenance_cost;

@@ -414,6 +414,8 @@ pub(crate) fn get_any_road_bits(
     rtt: RoadTramType,
     straight_tunnel_bridge_entrance: bool,
 ) -> RoadBits {
+    // The native body's road stop and road transport assertions hold by `MayHaveRoad`, which
+    // it checks first.
     RoadBits((shared.road_bits)(
         tile.0,
         u8::from(rtt.0),
