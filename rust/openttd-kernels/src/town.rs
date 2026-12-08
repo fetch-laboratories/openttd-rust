@@ -954,13 +954,31 @@ pub(crate) unsafe fn check_for_town_rating(
     town: *const crate::services::TownHandle,
     kind: TownRatingCheckType,
 ) {
+    let owner = OnceCell::new();
     // SAFETY: As this function's contract.
     unsafe {
-        check_for_town_rating_resolving(a, s, c, result, flags, town, kind, &OnceCell::new());
+        check_for_town_rating_resolving(
+            a,
+            s,
+            c,
+            result,
+            flags,
+            ResolvingTown {
+                town,
+                owner: &owner,
+            },
+            kind,
+        );
     }
 }
-/// [`check_for_town_rating`], resolving `town`'s owner into `owner` at its first access, for
-/// a caller that resolves the town once per entry and uses it again afterwards.
+/// A town shell and its owner, resolved at the owner's first access in the entry.
+#[derive(Clone, Copy)]
+pub(crate) struct ResolvingTown<'a> {
+    pub town: *const crate::services::TownHandle,
+    pub owner: &'a OnceCell<*mut State>,
+}
+/// [`check_for_town_rating`], resolving the town's owner into `t.owner` at its first access,
+/// for a caller that resolves the town once per entry and uses it again afterwards.
 /// # Safety
 /// As [`check_for_town_rating`].
 pub(crate) unsafe fn check_for_town_rating_resolving(
@@ -969,10 +987,10 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
     c: &crate::services::CommandCostServices,
     result: *mut crate::services::CommandCost,
     flags: DoCommandFlags,
-    town: *const crate::services::TownHandle,
+    t: ResolvingTown<'_>,
     kind: TownRatingCheckType,
-    owner: &OnceCell<*mut State>,
 ) {
+    let ResolvingTown { town, owner } = t;
     /* minimum rating needed to be allowed to remove stuff */
     const NEEDED_RATING: [[i32; TownRatingCheckType::End.0 as usize]; 4] = [
         /* RoadRemove, TunnelBridgeRemove */

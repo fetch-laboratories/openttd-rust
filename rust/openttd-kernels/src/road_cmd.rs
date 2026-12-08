@@ -437,9 +437,8 @@ impl<'a> Ctx<'a> {
                 self.cost,
                 out.0,
                 flags,
-                t,
+                crate::town::ResolvingTown { town: t, owner },
                 kind,
-                owner,
             );
         }
     }
