@@ -175,8 +175,8 @@ impl VarSpriteGroupScope {
     pub const VSG_END: Self = Self(3);
 }
 
-/// `VSG_SCOPE_SELF`, for `newgrf_act2.rs`, `newgrf_airport.rs`, `newgrf_roadstop.rs`,
-/// `newgrf_station.rs` and `objects.rs`.
+/// `VSG_SCOPE_SELF`, for `newgrf_act2.rs`, `newgrf_airport.rs`, `newgrf_roadstop.rs` and
+/// `objects.rs`.
 pub const VSG_SCOPE_SELF: u8 = VarSpriteGroupScope::VSG_SCOPE_SELF.0;
 /// `VSG_SCOPE_PARENT`, for the same files.
 pub const VSG_SCOPE_PARENT: u8 = VarSpriteGroupScope::VSG_SCOPE_PARENT.0;

@@ -12,7 +12,7 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss
 )]
-use crate::cargo_type::NUM_CARGO;
+use crate::cargo_type::{CargoType, NUM_CARGO};
 use crate::game_state::GameState;
 use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_specs::{SpecServices, Specs};
@@ -125,7 +125,7 @@ unsafe fn init(c: *mut State, s: &Services) {
     } else if unsafe { (s.is_station)(st) } {
         for i in 0..unsafe { (s.group_count)(spec) } {
             let candidate = unsafe { (s.group_cargo)(spec, i) };
-            if candidate < NUM_CARGO && crate::newgrf_station::cargo_count(st, candidate) > 0 {
+            if candidate < NUM_CARGO && crate::newgrf_station::cargo_count(st, CargoType(candidate)) > 0 {
                 cargo = candidate;
                 break;
             }

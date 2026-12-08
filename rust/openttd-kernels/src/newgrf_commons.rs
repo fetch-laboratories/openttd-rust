@@ -169,13 +169,12 @@ impl CargoGRFFileProps {
 // user's pass (#734's residue).
 
 /// `CargoGRFFileProps::SG_DEFAULT`, for `engine/bindings.rs`, `newgrf_act3/loading.rs`,
-/// `newgrf_vehicle.rs`, `newgrf_station.rs` and `newgrf_roadstop.rs`.
+/// `newgrf_vehicle.rs` and `newgrf_roadstop.rs`.
 pub(crate) const SG_DEFAULT: u8 = CargoGRFFileProps::SG_DEFAULT.0;
-/// `CargoGRFFileProps::SG_PURCHASE`, for `newgrf_act3.rs`, `newgrf_vehicle.rs`,
-/// `newgrf_station.rs` and `newgrf_roadstop.rs`.
-pub(crate) const SG_PURCHASE: u8 = CargoGRFFileProps::SG_PURCHASE.0;
-/// `CargoGRFFileProps::SG_DEFAULT_NA`, for `newgrf_act3.rs`, `newgrf_station.rs` and
+/// `CargoGRFFileProps::SG_PURCHASE`, for `newgrf_act3.rs`, `newgrf_vehicle.rs` and
 /// `newgrf_roadstop.rs`.
+pub(crate) const SG_PURCHASE: u8 = CargoGRFFileProps::SG_PURCHASE.0;
+/// `CargoGRFFileProps::SG_DEFAULT_NA`, for `newgrf_act3.rs` and `newgrf_roadstop.rs`.
 pub(crate) const SG_DEFAULT_NA: u8 = CargoGRFFileProps::SG_DEFAULT_NA.0;
 
 /// `TileLayoutFlags::TLF_NOTHING`, for `newgrf_act2.rs`.

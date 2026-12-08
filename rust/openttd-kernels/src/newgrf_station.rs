@@ -88,12 +88,14 @@ pub(crate) fn get_rail_tile_area(
             while world.is_rail_station_tile(end + delta)
                 && world.is_compatible_train_station_tile(end + delta, tile)
             {
+                /* Nothing */
                 end += delta;
             }
             let mut start = tile;
             while world.is_rail_station_tile(start - delta)
                 && world.is_compatible_train_station_tile(start - delta, tile)
             {
+                /* Nothing */
                 start = start - delta;
             }
 
@@ -551,8 +553,8 @@ fn stations(shared: &Shared) -> &crate::station_service::World {
 /// `st->goods[cargo].TotalCount()`: the amount of cargo waiting at `st`, or 0 where the goods
 /// entry has no data. The road-stop resolver reads it too.
 #[allow(unsafe_code, reason = "the goods entry's live cargo list")]
-pub(crate) fn cargo_count(st: *mut BaseStation, cargo: u8) -> u32 {
-    let list = (services().cargo_owner)(st, cargo);
+pub(crate) fn cargo_count(st: *mut BaseStation, cargo: CargoType) -> u32 {
+    let list = (services().cargo_owner)(st, cargo.0);
     if list.is_null() {
         0
     } else {
@@ -565,7 +567,7 @@ pub(crate) fn cargo_count(st: *mut BaseStation, cargo: u8) -> u32 {
 pub(crate) fn get_empty_mask(st: *mut BaseStation) -> CargoTypes {
     let mut mask = CargoTypes(0);
     for cargo in 0..NUM_CARGO {
-        if cargo_count(st, cargo) == 0 {
+        if cargo_count(st, CargoType(cargo)) == 0 {
             crate::bitmath_func::set_bit64(&mut mask.0, cargo);
         }
     }
@@ -1157,7 +1159,7 @@ unsafe fn station_get_newgrf_variable(
         // SAFETY: Field-sized loads from the live goods entry.
         unsafe {
             match variable {
-                0x60 => return cargo_count(st, cargo.0).min(4095),
+                0x60 => return cargo_count(st, cargo).min(4095),
                 0x61 => {
                     return if GoodsEntry::has_vehicle_ever_tried_loading(ge) {
                         u32::from(GoodsEntry::time_since_pickup(ge))
@@ -1204,9 +1206,9 @@ unsafe fn station_get_newgrf_variable(
         unsafe {
             // The three bits leave no other value.
             return match gb(u32::from(variable - 0x8C), 0, 3) {
-                0 => cargo_count(st, cargo.0),
+                0 => cargo_count(st, cargo),
                 1 => {
-                    gb(cargo_count(st, cargo.0).min(4095), 0, 4)
+                    gb(cargo_count(st, cargo).min(4095), 0, 4)
                         | if GoodsEntry::status(g).test(State::Acceptance) {
                             1 << 7
                         } else {
@@ -1458,12 +1460,12 @@ impl StationResolverObject {
 
             CargoGRFFileProps::SG_DEFAULT => {
                 for c in 0..NUM_CARGO {
-                    cargo = cargo.wrapping_add(cargo_count(st, c));
+                    cargo = cargo.wrapping_add(cargo_count(st, CargoType(c)));
                 }
             }
 
             _ => {
-                cargo = cargo_count(st, cargo_type.0);
+                cargo = cargo_count(st, cargo_type);
             }
         }
 
@@ -1532,7 +1534,7 @@ unsafe fn station_resolver_object_body(
         /* Pick the first cargo that we have waiting */
         for i in 0..(s.spritegroups_size)(statspec) {
             let cargo = (s.spritegroups_cargo)(statspec, i);
-            if cargo < NUM_CARGO && cargo_count(st, cargo) > 0 {
+            if cargo < NUM_CARGO && cargo_count(st, CargoType(cargo)) > 0 {
                 ctype = CargoType(cargo);
                 break;
             }

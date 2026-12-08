@@ -114,6 +114,22 @@ static void StationResolverFixture(TileIndex origin, DoCommandFlags exec, bool r
 	StationNeed(retry.ResolveCallback({}) == CALLBACK_FAILED, __LINE__); st->town = original_town;
 	StationNeed(retry.ResolveCallback(parent_regs) == 0x400 && parent_regs[1] == 0x399, __LINE__);
 	fmt::print(stderr, "STCMD resolver-scope-fallback parent relative readonly retry\n");
+	/* GetStationCallback builds the object production uses. Its parent scope is the
+	 * station's town, the town closest to the tile without a station, or none, where the
+	 * default scope's town variable is unavailable and the callback fails. */
+	{
+		auto own_adjusts = det->adjusts;
+		det->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x80, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x100}};
+		spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_PURCHASE, det);
+		struct TownCase { const char *label; BaseStation *base; TileIndex tile; };
+		for (const TownCase &c : {TownCase{"station", st, tile}, TownCase{"tile", nullptr, tile}, TownCase{"none", nullptr, INVALID_TILE}}) {
+			std::array<int32_t, 1> regs{0x5EED};
+			uint16_t res = GetStationCallback(CBID_STATION_AVAILABILITY, 0, 0, &spec, c.base, c.tile, regs);
+			fmt::print(stderr, "STCMD callback-town-{} {} {}\n", c.label, res, regs[0]);
+		}
+		spec.grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_PURCHASE, nullptr);
+		det->adjusts = own_adjusts;
+	}
 
 #ifdef WITH_RUST
 	fmt::print(stderr, "STCMD resolver-parent {} {} {}\n", parent->context.town->index.base(), parent_regs[1], prototype.GetTown()->context.town->index.base());

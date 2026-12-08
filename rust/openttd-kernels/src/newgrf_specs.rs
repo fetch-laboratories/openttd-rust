@@ -35,8 +35,8 @@ impl BadgeSpan {
     }
 
     /// [`Self::get_badge_variable_result`] of `*ro.grffile`, for the resolvers of
-    /// `newgrf_vehicle.rs`, `objects.rs`, `newgrf_station.rs`, `newgrf_airport.rs` and
-    /// `newgrf_roadstop.rs`, which no pass has finished.
+    /// `newgrf_vehicle.rs`, `objects.rs`, `newgrf_airport.rs` and `newgrf_roadstop.rs`, which
+    /// no pass has finished.
     #[allow(unsafe_code, reason = "the evaluating resolver's live file")]
     pub(crate) fn get_badge_variable_result_raw(
         self,
