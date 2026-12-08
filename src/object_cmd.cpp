@@ -311,6 +311,12 @@ extern const TileTypeProcs _tile_type_object_procs = {
 	CheckBuildAbove_Object, // check_build_above_proc
 };
 
+/** Install the object table for the Rust entries that take none. */
+void InstallRustObjectServices()
+{
+	openttd_rust_object_services_exchange(&GetRustObjectServices());
+}
+
 const OpenTTDObjectServices &GetRustObjectServices() noexcept
 {
 	static_assert(to_underlying(ObjectAnimationTrigger::Built) == 0 && to_underlying(ObjectAnimationTrigger::TileLoop) == 1 && to_underlying(ObjectAnimationTrigger::TileLoopNorth) == 2);

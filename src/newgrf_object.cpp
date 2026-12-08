@@ -131,7 +131,7 @@ uint ObjectSpec::Index() const
 /** This function initialize the spec arrays of objects. */
 void ResetObjects()
 {
-	openttd_rust_object_services_exchange(&GetRustObjectServices());
+	InstallRustObjectServices();
 	/* Clean the pool. */
 	_object_specs.clear();
 

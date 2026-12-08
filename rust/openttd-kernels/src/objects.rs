@@ -247,15 +247,14 @@ pub struct HiddenArea {
     /// The entry's index.
     pub index: usize,
     /// The entry's `first_tile` before it was hidden.
-    pub first_tile: u32,
+    pub first_tile: TileIndex,
 }
 
 /// `coa != nullptr && coa->first_tile != tile` of `FindClearedObject(tile)`, for the kept
 /// objects fixture.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_object_indirectly_cleared_abi(tile: u32, log_x: u32) -> u8 {
-    let tile = TileIndex(tile);
+pub extern "C" fn openttd_rust_object_indirectly_cleared_abi(tile: TileIndex, log_x: u32) -> u8 {
     let coa = find_cleared_object(Map::from_log_x(log_x), tile);
     u8::from(coa.is_some_and(|coa| cleared_object_first_tile(coa) != tile))
 }
@@ -263,23 +262,19 @@ pub extern "C" fn openttd_rust_object_indirectly_cleared_abi(tile: u32, log_x: u
 /// `CmdBuildTunnel`'s hiding of its end tile, for the kept objects fixture.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_object_tunnel_hide(tile: u32, log_x: u32) -> HiddenArea {
-    let tile = TileIndex(tile);
+pub extern "C" fn openttd_rust_object_tunnel_hide(tile: TileIndex, log_x: u32) -> HiddenArea {
     let index = find_cleared_object(Map::from_log_x(log_x), tile)
         .unwrap_or_else(|| emplace_cleared_object(tile, TileArea { tile, w: 1, h: 1 }));
     let first_tile = cleared_object_first_tile(index);
     set_cleared_object_first_tile(index, TileIndex::INVALID);
-    HiddenArea {
-        index,
-        first_tile: first_tile.0,
-    }
+    HiddenArea { index, first_tile }
 }
 
 /// `CmdBuildTunnel`'s restoring of its end tile, for the kept objects fixture.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_object_restore_first(hidden: HiddenArea) {
-    set_cleared_object_first_tile(hidden.index, TileIndex(hidden.first_tile));
+    set_cleared_object_first_tile(hidden.index, hidden.first_tile);
 }
 
 /// The native leaves of the object bodies. Each member leaf returns the member's address.
@@ -458,10 +453,11 @@ impl<'a> Ctx<'a> {
     }
     /// `&t->statues` of the town `t`.
     #[allow(unsafe_code, reason = "the address of a live town owner's field")]
-    fn statues(self, t: *mut TownHandle) -> *mut u16 {
+    fn statues(self, t: *mut TownHandle) -> *mut crate::company_type::CompanyMask {
         let fields = crate::town::simulation((self.shared.town_owner)(t));
-        // SAFETY: `fields` addresses the live town owner's simulation fields.
-        unsafe { ptr::addr_of_mut!((*fields).statues) }
+        // SAFETY: `fields` addresses the live town owner's simulation fields; `CompanyMask` is
+        // its transparent `uint16_t`.
+        unsafe { ptr::addr_of_mut!((*fields).statues).cast() }
     }
 }
 
@@ -752,21 +748,14 @@ pub(crate) fn build_object(
 )]
 pub unsafe extern "C" fn openttd_rust_object_build(
     s: *const ObjectServices,
-    r#type: u16,
-    tile: u32,
-    owner: u8,
+    r#type: ObjectType,
+    tile: TileIndex,
+    owner: Owner,
     town: *mut TownHandle,
     view: u8,
 ) {
     // SAFETY: The caller passes the installed table.
-    build_object(
-        unsafe { &*s },
-        ObjectType(r#type),
-        TileIndex(tile),
-        CompanyID(owner),
-        town,
-        view,
-    );
+    build_object(unsafe { &*s }, r#type, tile, owner, town, view);
 }
 
 /// `IncreaseCompanyHQSize`: increase the HQ size. `tile` is the (northern) tile of the
@@ -823,11 +812,11 @@ pub(crate) fn update_company_hq(s: &ObjectServices, tile: TileIndex, score: u32)
 )]
 pub unsafe extern "C" fn openttd_rust_object_update_hq(
     s: *const ObjectServices,
-    tile: u32,
+    tile: TileIndex,
     score: u32,
 ) {
     // SAFETY: The caller passes the installed table.
-    update_company_hq(unsafe { &*s }, TileIndex(tile), score);
+    update_company_hq(unsafe { &*s }, tile, score);
 }
 
 /// `UpdateObjectColours`: updates the colour of the object whenever a company changes. `c` is
@@ -1630,10 +1619,7 @@ fn clear_tile_object(
             if flags.test(DoCommandFlag::Execute) {
                 let town = load((s.town)(o));
                 let statues = c.statues(town);
-                store(
-                    statues,
-                    load(statues) & !((1_u64 << map.owner(tile).0) as u16),
-                );
+                store(statues, *load(statues).reset(map.owner(tile)));
                 c.dirty_town_authority(town);
             }
         }
@@ -1685,7 +1671,7 @@ pub(crate) fn add_accepted_cargo_object(
     if crate::cargo_type::is_valid_cargo_type(pass.0) {
         let entry = &mut acceptance[usize::from(pass.0)];
         *entry = entry.wrapping_add(level.max(1));
-        always_accepted.0 |= 1 << pass.0;
+        crate::bitmath_func::set_bit64(&mut always_accepted.0, pass.0);
     }
 
     // Top town building generates 4, HQ can make up to 8. The
@@ -1696,7 +1682,7 @@ pub(crate) fn add_accepted_cargo_object(
     if crate::cargo_type::is_valid_cargo_type(mail.0) {
         let entry = &mut acceptance[usize::from(mail.0)];
         *entry = entry.wrapping_add((level / 2).max(1));
-        always_accepted.0 |= 1 << mail.0;
+        crate::bitmath_func::set_bit64(&mut always_accepted.0, mail.0);
     }
     crate::witness::hit(crate::witness::OBJECT_CARGO);
 }
@@ -1735,7 +1721,7 @@ pub(crate) fn add_produced_cargo_object(
 )]
 pub unsafe extern "C" fn openttd_rust_object_accepted_cargo(
     s: *const ObjectServices,
-    tile: u32,
+    tile: TileIndex,
     acceptance: *mut u32,
     always_accepted: *mut u64,
 ) {
@@ -1743,7 +1729,7 @@ pub unsafe extern "C" fn openttd_rust_object_accepted_cargo(
     unsafe {
         add_accepted_cargo_object(
             &*s,
-            TileIndex(tile),
+            tile,
             &mut *acceptance.cast::<CargoArray>(),
             &mut *always_accepted.cast::<CargoTypes>(),
         );
@@ -1761,11 +1747,11 @@ pub unsafe extern "C" fn openttd_rust_object_accepted_cargo(
 )]
 pub unsafe extern "C" fn openttd_rust_object_produced_cargo(
     s: *const ObjectServices,
-    tile: u32,
+    tile: TileIndex,
     produced: *mut u32,
 ) {
     // SAFETY: The caller passes the installed table and its live output.
-    unsafe { add_produced_cargo_object(&*s, TileIndex(tile), &mut *produced.cast::<CargoArray>()) };
+    unsafe { add_produced_cargo_object(&*s, tile, &mut *produced.cast::<CargoArray>()) };
 }
 
 /// `TileLoop_Object`.
@@ -1879,10 +1865,10 @@ pub(crate) fn tile_loop_object(
 pub unsafe extern "C" fn openttd_rust_object_tile_loop(
     s: *const ObjectServices,
     call: *mut crate::ground::Call,
-    tile: u32,
+    tile: TileIndex,
 ) {
     // SAFETY: The caller passes the installed table and its live ground context.
-    tile_loop_object(unsafe { &*s }, call, TileIndex(tile));
+    tile_loop_object(unsafe { &*s }, call, tile);
 }
 
 /// Whether an object of `type` stands within the 9x9 spiral around `tile`:
@@ -2008,13 +1994,31 @@ fn try_build_transmitter(c: Ctx<'_>) -> bool {
     false
 }
 
-/// `GenerateObjects`, with the native results of its `CmdBuildObject` calls. Returns false
-/// when the generation's progress leaf reports a cancellation, which the frame holds.
+/// `GenerateObjects`, for the world generation and the kept objects fixture: `out`, `tmp`
+/// and `aux` are the native results of its `CmdBuildObject` calls, and `frame` holds a
+/// cancellation. Returns false when the generation's progress leaf reports a cancellation.
+///
+/// # Safety
+/// `s` is the installed table, and the results and the frame are the caller's live records.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "ObjectSpec::Count() as uint, the spec's index as ObjectType and uint16_t amount, as the original"
 )]
-fn generate_objects_body(c: Ctx<'_>, costs: Costs<'_>, frame: *mut GenerationFrame) -> bool {
+#[allow(unsafe_code, reason = "the caller's live table")]
+pub(crate) unsafe fn generate_objects(
+    s: *const ObjectServices,
+    out: *mut CommandCost,
+    tmp: *mut CommandCost,
+    aux: *mut CommandCost,
+    frame: *mut GenerationFrame,
+) -> bool {
+    // SAFETY: The caller's contract.
+    let c = Ctx::new(unsafe { &*s });
+    let costs = Costs {
+        out: c.cost(out),
+        tmp: c.cost(tmp),
+        aux: c.cost(aux),
+    };
     let s = c.s;
     let map = c.map();
     let maxx = map.dimensions.max_x();
@@ -2127,30 +2131,6 @@ fn generate_objects_body(c: Ctx<'_>, costs: Costs<'_>, frame: *mut GenerationFra
     true
 }
 
-/// `GenerateObjects`, for the world generation and the kept objects fixture: `out`, `tmp`
-/// and `aux` are the native results of its `CmdBuildObject` calls, and `frame` holds a
-/// cancellation. Returns false when the generation was cancelled.
-///
-/// # Safety
-/// `s` is the installed table, and the results and the frame are the caller's live records.
-#[allow(unsafe_code, reason = "the caller's live table")]
-pub(crate) unsafe fn generate_objects(
-    s: *const ObjectServices,
-    out: *mut CommandCost,
-    tmp: *mut CommandCost,
-    aux: *mut CommandCost,
-    frame: *mut GenerationFrame,
-) -> bool {
-    // SAFETY: The caller's contract.
-    let c = Ctx::new(unsafe { &*s });
-    let costs = Costs {
-        out: c.cost(out),
-        tmp: c.cost(tmp),
-        aux: c.cost(aux),
-    };
-    generate_objects_body(c, costs, frame)
-}
-
 /// `ChangeTileOwner_Object`, entered from the shared ownership dispatcher.
 #[allow(
     unsafe_code,
@@ -2192,10 +2172,10 @@ pub(crate) fn change_tile_owner_object(
     } else if r#type == ObjectType::OBJECT_STATUE {
         let t = load((s.town)((s.get_by_tile)(tile)));
         let statues = c.statues(t);
-        store(statues, load(statues) & !((1_u64 << old_owner.0) as u16));
-        if new_owner != Owner::INVALID && load(statues) & ((1_u64 << new_owner.0) as u16) == 0 {
+        store(statues, *load(statues).reset(old_owner));
+        if new_owner != Owner::INVALID && !load(statues).test(new_owner) {
             // Transfer ownership to the new company
-            store(statues, load(statues) | (1_u64 << new_owner.0) as u16);
+            store(statues, *load(statues).set(new_owner));
             (c.shared.set_tile_owner)(tile.0, new_owner.0);
         } else {
             do_clear = true;
@@ -2293,7 +2273,7 @@ fn terraform_tile_object(
 pub unsafe extern "C" fn openttd_rust_object_terraform(
     s: *const ObjectServices,
     out: *mut CommandCost,
-    tile: u32,
+    tile: TileIndex,
     flags: u16,
     z_new: i32,
     tileh_new: u8,
@@ -2303,7 +2283,7 @@ pub unsafe extern "C" fn openttd_rust_object_terraform(
     terraform_tile_object(
         c,
         c.cost(out),
-        TileIndex(tile),
+        tile,
         DoCommandFlags(flags),
         z_new,
         Slope(tileh_new),
@@ -2353,18 +2333,12 @@ pub(crate) fn check_build_above_object(
 pub unsafe extern "C" fn openttd_rust_object_build_above(
     s: *const ObjectServices,
     out: *mut CommandCost,
-    tile: u32,
+    tile: TileIndex,
     flags: u16,
     height: i32,
 ) {
     // SAFETY: The caller passes the installed table and its live result.
-    check_build_above_object(
-        unsafe { &*s },
-        out,
-        TileIndex(tile),
-        DoCommandFlags(flags),
-        height,
-    );
+    check_build_above_object(unsafe { &*s }, out, tile, DoCommandFlags(flags), height);
 }
 
 /// `DoTriggerObjectTileAnimation`, with no extra `var18` bits.
@@ -2436,19 +2410,13 @@ fn trigger_object_animation(
 pub unsafe extern "C" fn openttd_rust_object_trigger_tile_abi(
     s: *const ObjectServices,
     o: *mut Object,
-    tile: u32,
+    tile: TileIndex,
     trigger: ObjectAnimationTrigger,
     spec: *const ObjectSpec,
 ) -> u8 {
     // SAFETY: The caller passes the installed table.
     let c = Ctx::new(unsafe { &*s });
-    u8::from(trigger_object_tile_animation(
-        c,
-        o,
-        TileIndex(tile),
-        trigger,
-        spec,
-    ))
+    u8::from(trigger_object_tile_animation(c, o, tile, trigger, spec))
 }
 
 /// `TriggerObjectAnimation`, for the native facade.
@@ -2511,11 +2479,11 @@ pub unsafe extern "C" fn openttd_rust_object_scope_init(
     scope: *mut ObjectScope,
     obj: *mut Object,
     spec: *const ObjectSpec,
-    tile: u32,
+    tile: TileIndex,
     view: u8,
 ) {
     // SAFETY: The caller's contract.
-    unsafe { scope.write(ObjectScope::new(obj, spec, TileIndex(tile), view)) };
+    unsafe { scope.write(ObjectScope::new(obj, spec, tile, view)) };
 }
 
 impl ObjectResolverArgs {
@@ -3136,7 +3104,7 @@ pub extern "C" fn openttd_rust_object_animation_callback(
     param2: u32,
     spec: *const ObjectSpec,
     o: *mut Object,
-    tile: u32,
+    tile: TileIndex,
     _extra: i32,
 ) -> u16 {
     get_object_callback(
@@ -3144,7 +3112,7 @@ pub extern "C" fn openttd_rust_object_animation_callback(
             callback: CallbackID(callback),
             param1,
             param2,
-            ..ObjectResolverArgs::new(spec, o, TileIndex(tile))
+            ..ObjectResolverArgs::new(spec, o, tile)
         },
         RegisterSpan::EMPTY,
     )

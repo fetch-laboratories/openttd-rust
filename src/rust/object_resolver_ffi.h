@@ -28,6 +28,7 @@ struct OpenTTDObjectResolverServices {
 };
 const OpenTTDObjectServices &GetRustObjectServices() noexcept;
 const OpenTTDObjectResolverServices &GetObjectResolverServices() noexcept;
+void InstallRustObjectServices();
 extern "C" {
 const OpenTTDObjectServices *openttd_rust_object_services_exchange(const OpenTTDObjectServices *);
 void openttd_rust_object_scope_init(OpenTTDObjectScope *, Object *, const ObjectSpec *, uint32_t, uint8_t);
