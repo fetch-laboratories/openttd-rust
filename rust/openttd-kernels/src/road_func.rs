@@ -50,7 +50,14 @@ pub(crate) fn axis_to_road_bits(a: Axis, check: impl Fn(bool)) -> RoadBits {
 }
 
 /// `RoadMaintenanceCost`: calculates the maintenance cost of a number of road bits.
+///
+/// Each factor reaches `Money`'s `operator*=(const int)`, so `num` and `1 + IntSqrt(total_num)`
+/// pass through `int` before the saturating multiplication.
 #[inline]
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
+)]
 pub(crate) fn road_maintenance_cost(
     shared: &crate::services::Services,
     roadtype: RoadType,
@@ -61,8 +68,8 @@ pub(crate) fn road_maintenance_cost(
     let rti = crate::road::get_road_type_info(crate::type_availability::services(shared), roadtype);
     crate::company::price(Price::PR_INFRASTRUCTURE_ROAD)
         .saturating_mul(i64::from(rti.maintenance_multiplier()))
-        .saturating_mul(i64::from(num))
-        .saturating_mul(i64::from(1 + crate::math::int_sqrt(total_num)))
+        .saturating_mul(i64::from(num as i32))
+        .saturating_mul(i64::from((1 + crate::math::int_sqrt(total_num)) as i32))
         >> 12
 }
 
@@ -97,8 +104,9 @@ mod tests {
 
     /// `RoadMaintenanceCost` is `_price[PR_INFRASTRUCTURE_ROAD]` times `maintenance_multiplier`,
     /// `num` and `1 + IntSqrt(total_num)`, shifted right by 12, in `Money`, worked out by hand:
-    /// each product is in 64 bits, so `num * (1 + IntSqrt(total_num))` past 32 bits does not wrap, and a product past
-    /// `Money`'s range saturates before the shift.
+    /// each factor passes through `OverflowSafeInt::operator*=(const int)`, so a `num` past
+    /// `INT32_MAX` multiplies as its negative `int`, and a product past `Money`'s range
+    /// saturates before the shift.
     #[test]
     fn road_maintenance_cost_follows_the_original_formula() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
@@ -121,8 +129,9 @@ mod tests {
         };
         // 1000 * 20 * 5 * (1 + 10) = 1,100,000; >> 12 = 268.
         assert_eq!(cost(1000, 20, 5, 100), 268);
-        // 3 * 1 * 4,000,000,000 * (1 + 65536) = 786,444,000,000,000; >> 12 = 192,002,929,687.
-        assert_eq!(cost(3, 1, 4_000_000_000, u32::MAX), 192_002_929_687);
+        // `int(4,000,000,000)` is -294,967,296: 3 * 1 * -294,967,296 * (1 + 65536) =
+        // -57,993,815,033,856; >> 12 = -14,158,646,249, the pinned original's result.
+        assert_eq!(cost(3, 1, 4_000_000_000, u32::MAX), -14_158_646_249);
         // Saturation at either end of `Money`, then the arithmetic shift.
         assert_eq!(cost(i64::MAX / 2, 3, 1, 0), i64::MAX >> 12);
         assert_eq!(cost(i64::MIN / 2, 3, 1, 0), i64::MIN >> 12);
