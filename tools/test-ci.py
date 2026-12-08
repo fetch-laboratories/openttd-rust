@@ -38,6 +38,8 @@ import status_comment
 import vcs
 import yaml
 
+import migration
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 HEAD = "a" * 40
@@ -3031,6 +3033,32 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(result["outputs"], expected)
                 self.assertEqual(result["delays"], [1000, 2000][: expected_calls - 1])
                 self.assertEqual("error" in result, not expected)
+
+    def test_clippy_steps_outside_the_gate_run_the_gates_command(self) -> None:
+        """#1098's 32-bit Clippy failed on lints the gate force-warns: each
+        platform's Clippy line is migration.clippy_command for its target, with
+        the gate's configuration directory (#1100)."""
+
+        directory = "${{ github.workspace }}/" + migration.CLIPPY_CONFIGURATION
+        for filename, name, target in (
+            ("ci-build.yml", "rust-32bit", '"$RUST_TARGET"'),
+            ("ci-windows.yml", "windows", '"$RUST_TARGET"'),
+            ("ci-macos.yml", "macos", "aarch64-apple-darwin"),
+        ):
+            with self.subTest(filename):
+                expected = " ".join(migration.clippy_command("--target", target))
+                (step,) = [
+                    step
+                    for step in job(filename, name)["steps"]
+                    if "cargo clippy" in step.get("run", "")
+                ]
+                lines = [
+                    line.strip()
+                    for line in step["run"].splitlines()
+                    if "cargo clippy" in line
+                ]
+                self.assertEqual(lines, [expected])
+                self.assertEqual(step["env"]["CLIPPY_CONF_DIR"], directory)
 
     def test_bootstrap_on_demand_and_docs_classification(self) -> None:
         readme = tree(entry("README.md"))
