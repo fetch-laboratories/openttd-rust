@@ -234,6 +234,8 @@ fn read_heightmap_png(input: &Input, want_map: bool) -> Option<Image> {
         bit_depth: 0,
         has_palette: false,
     };
+    // Allocate memory and read image, without alpha or 16-bit samples
+    // (result is either 8-bit indexed/greyscale or 24-bit RGB): the decoder's `png` step.
     match (input.png)(input.context, &raw mut png) {
         DECODE_OK => {}
         DECODE_NOT_FOUND => {
@@ -408,6 +410,7 @@ pub(crate) fn read_height_map(
     want_map: bool,
 ) -> Option<Image> {
     match dft {
+        // WITH_PNG: without libpng the decoder's `png` step is the original's `NOT_REACHED()`.
         DetailedFileType::DFT_HEIGHTMAP_PNG => read_heightmap_png(input, want_map),
         DetailedFileType::DFT_HEIGHTMAP_BMP => read_heightmap_bmp(input, want_map),
         _ => crate::services_assert::not_reached(),

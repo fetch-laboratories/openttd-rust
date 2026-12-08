@@ -656,6 +656,8 @@ fn height_map_curves(s: &Services, level: u32) {
 
     // Scaled curve maps; value is in height_ts.
     let f = |fraction: f64| (fraction * f64::from(mh)) as Height;
+    // Basically scale height X to height Y. Everything in between is interpolated:
+    // `x` is the height to scale from, `y` the height to scale to.
     let p = |x: f64, y: f64| ControlPoint { x: f(x), y: f(y) };
     let curve_map_1 = [p(0.0, 0.0), p(0.8, 0.13), p(1.0, 0.4)];
     let curve_map_2 = [p(0.0, 0.0), p(0.53, 0.13), p(0.8, 0.27), p(1.0, 0.6)];
