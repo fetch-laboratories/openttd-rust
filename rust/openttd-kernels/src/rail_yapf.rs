@@ -3216,7 +3216,6 @@ mod tests {
             depot_bits: unreachable1,
             crossing_bits: unreachable1,
             station_bits: unreachable1,
-            wormhole_bits: unreachable1,
             set_depot: unreachable2,
             set_station: unreachable2,
             set_wormhole: unreachable2,

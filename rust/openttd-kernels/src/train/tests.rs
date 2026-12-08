@@ -669,9 +669,6 @@ mod bodies {
         extern "C" fn play_sound(v: VehicleRef, sound: u16) {
             call(Call::Sound(v.0.as_ptr().cast(), sound));
         }
-        extern "C" fn wormhole_bits(_: u32) -> TrackBits {
-            TrackBits::TRACK_BIT_NONE
-        }
         extern "C" fn set_wormhole(tile: u32, reserved: bool) {
             assert!(reserved);
             call(Call::Wormhole(tile));
@@ -712,7 +709,6 @@ mod bodies {
                 p.set(Box::leak(Box::new(crate::pbs::PbsServices {
                     shared: f.shared,
                     try_track,
-                    wormhole_bits,
                     set_wormhole,
                     show_reservation: hidden,
                     assertions: false,

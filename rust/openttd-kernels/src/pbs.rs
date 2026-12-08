@@ -41,7 +41,6 @@ pub struct PbsServices {
     pub depot_bits: extern "C" fn(u32) -> TrackBits,
     pub crossing_bits: extern "C" fn(u32) -> TrackBits,
     pub station_bits: extern "C" fn(u32) -> TrackBits,
-    pub wormhole_bits: extern "C" fn(u32) -> TrackBits,
     pub set_depot: extern "C" fn(u32, bool) -> (),
     pub set_station: extern "C" fn(u32, bool) -> (),
     pub set_wormhole: extern "C" fn(u32, bool) -> (),
@@ -181,7 +180,7 @@ impl<'a> Pbs<'a> {
             }
             TileType::MP_TUNNELBRIDGE => {
                 if w.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL {
-                    return (self.0.wormhole_bits)(t.0);
+                    return w.get_tunnel_bridge_reservation_track_bits(t);
                 }
             }
             _ => {}
@@ -301,7 +300,7 @@ impl<'a> Pbs<'a> {
             }
             TileType::MP_TUNNELBRIDGE => {
                 if w.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL
-                    && (self.0.wormhole_bits)(tile.0) == TrackBits::TRACK_BIT_NONE
+                    && w.get_tunnel_bridge_reservation_track_bits(tile) == TrackBits::TRACK_BIT_NONE
                 {
                     (self.0.set_wormhole)(tile.0, true);
                     return true;
@@ -980,7 +979,6 @@ crate::abi::layouts! {
         depot_bits,
         crossing_bits,
         station_bits,
-        wormhole_bits,
         set_depot,
         set_station,
         set_wormhole,

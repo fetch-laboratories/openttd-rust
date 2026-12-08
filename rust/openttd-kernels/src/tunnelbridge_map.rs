@@ -18,6 +18,8 @@ use crate::bitmath_func::{gb_u8, has_bit};
 use crate::direction_type::DiagDirection;
 use crate::map_func::{TileTypeAccess, World};
 use crate::tile_type::{TileIndex, TileType};
+use crate::track_func::diag_dir_to_diag_track_bits;
+use crate::track_type::TrackBits;
 use crate::transport_type::TransportType;
 
 /// `GetTunnelBridgeTransportType`: tunnel: get the transport type of the tunnel (road or rail);
@@ -67,6 +69,17 @@ impl World<'_> {
             self.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL
         });
         has_bit(Self::byte(self.types.m5(t)), 4)
+    }
+
+    /// `GetTunnelBridgeReservationTrackBits`: get the reserved track bits for a rail
+    /// tunnel/bridge.
+    #[inline]
+    pub(crate) fn get_tunnel_bridge_reservation_track_bits(&self, t: TileIndex) -> TrackBits {
+        if self.has_tunnel_bridge_reservation(t) {
+            diag_dir_to_diag_track_bits(self.get_tunnel_bridge_direction(t), |ok| self.check(ok))
+        } else {
+            TrackBits::TRACK_BIT_NONE
+        }
     }
 
     /// Raw adapter: `GetTunnelBridgeDirection` over a tile index.

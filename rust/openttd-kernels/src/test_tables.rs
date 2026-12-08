@@ -465,7 +465,6 @@ pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
     depot_bits: unreachable1,
     crossing_bits: unreachable1,
     station_bits: unreachable1,
-    wormhole_bits: unreachable1,
     set_depot: unreachable2,
     set_station: unreachable2,
     set_wormhole: unreachable2,
@@ -1870,7 +1869,6 @@ pub(crate) const INDUSTRY_CONSTRUCTION: crate::industry::ConstructionServices =
     crate::industry::ConstructionServices {
         set_town: unreachable2,
         callback_error: unreachable3,
-        water_class: unreachable1,
         clear_tile: unreachable2,
         make_industry: unreachable5,
         set_construction_counter: unreachable2,

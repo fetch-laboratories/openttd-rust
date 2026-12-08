@@ -2830,7 +2830,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryConstructionServices" ["industry"] => crate::industry::ConstructionServices {
         set_town,
         callback_error,
-        water_class,
         clear_tile,
         make_industry,
         set_construction_counter,
