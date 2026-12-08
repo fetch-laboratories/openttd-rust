@@ -1763,8 +1763,7 @@ pub(crate) fn get_slope_pixel_z(shared: &Services, x: i32, y: i32, ground_vehicl
 pub(crate) fn get_foundation_slope(shared: &Services, tile: TileIndex) -> (Slope, i32) {
     table(shared).get_foundation_slope(tile)
 }
-/// Temporary raw adapter of [`get_foundation_slope`] for `water.rs`, `ground.rs`
-/// and `road_cleanup.rs` until their passes.
+/// Temporary raw adapter of [`get_foundation_slope`] for `water.rs` until its pass.
 pub(crate) fn foundation_slope(shared: &Services, tile: u32) -> FoundationSlope {
     let (slope, z) = get_foundation_slope(shared, TileIndex(tile));
     FoundationSlope { z, slope }
