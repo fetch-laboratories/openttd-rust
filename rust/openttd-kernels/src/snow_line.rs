@@ -87,7 +87,7 @@ pub(crate) fn get_snow_line(s: &Services) -> u8 {
     }
 
     let ymd =
-        crate::timer_game_common::calendar_date_to_ymd(crate::timer_game_common::calendar_date().0);
+        crate::timer_game_calendar::convert_date_to_ymd(crate::timer_game_common::calendar_date());
     // SAFETY: The module's contract: a non-null record is live until it is replaced.
     unsafe {
         ptr::addr_of!((*snow_line).table[usize::from(ymd.month)][usize::from(ymd.day)]).read()

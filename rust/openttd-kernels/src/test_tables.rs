@@ -1212,12 +1212,12 @@ pub(crate) const SETTINGS: crate::settings_table::Services = crate::settings_tab
 /// `crate::timer_game_common::ClockServices` with every entry unreachable.
 pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
     crate::timer_game_common::ClockServices {
+        graphs: ptr::null(),
+        scheduler: ptr::null(),
         shared: ptr::null(),
-        minutes_per_calendar_year: unreachable0,
         using_wallclock_units: unreachable1,
         vehicle_id: unreachable1,
         vehicle_shift_dates: unreachable2,
-        graph_pool: ptr::null(),
     };
 
 /// `crate::network_dispatch::Services` with every entry unreachable.

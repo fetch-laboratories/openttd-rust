@@ -54,7 +54,7 @@ use crate::table::strings::{
     STR_NEWS_MERGER_TAKEOVER_TITLE,
 };
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex, TileType};
-use crate::timer_game_common::{ORIGINAL_BASE_YEAR, ORIGINAL_MAX_YEAR};
+use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_tick::{DAY_TICKS, TICKS_PER_SECOND};
 use crate::town_type::RATING_INITIAL;
 use crate::track_type::TrackBits;
@@ -2935,8 +2935,10 @@ pub(crate) fn add_inflation(check_year: bool) -> bool {
     // because it only causes problems that can't be solved nicely and the
     // inflation doesn't add anything after that either; it even makes playing
     // it impossible due to the diverging cost and income rates.
-    let year = crate::timer_game_common::calendar_year().0;
-    if check_year && !(ORIGINAL_BASE_YEAR..ORIGINAL_MAX_YEAR).contains(&year) {
+    let year = crate::timer_game_common::calendar_year();
+    if check_year
+        && (year < CalendarTime::ORIGINAL_BASE_YEAR || year >= CalendarTime::ORIGINAL_MAX_YEAR)
+    {
         return true;
     }
 
@@ -3258,10 +3260,11 @@ pub(crate) fn startup_economy(s: &Services, industry_builder: *mut crate::indust
 
     if unsafe { settings.inflation.read() } {
         // Apply inflation that happened before our game start year.
-        let months = (crate::timer_game_common::calendar_year()
-            .0
-            .min(ORIGINAL_MAX_YEAR)
-            - ORIGINAL_BASE_YEAR)
+        let months = (std::cmp::min(
+            crate::timer_game_common::calendar_year(),
+            CalendarTime::ORIGINAL_MAX_YEAR,
+        ) - CalendarTime::ORIGINAL_BASE_YEAR)
+            .base()
             * 12;
         for _ in 0..months {
             add_inflation(false);

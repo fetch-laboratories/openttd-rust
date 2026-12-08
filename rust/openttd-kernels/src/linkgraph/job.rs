@@ -101,7 +101,8 @@ pub unsafe extern "C" fn openttd_rust_linkgraph_job_new(
         INVALID_DATE
     } else {
         crate::timer_game_common::economy_date().0.wrapping_add(
-            i32::from(settings.recalc_time) / crate::timer_game_common::SECONDS_PER_DAY,
+            i32::from(settings.recalc_time)
+                / crate::timer_game_economy::EconomyTime::SECONDS_PER_DAY,
         )
     };
     Box::into_raw(Box::new(JobRecord {
@@ -128,7 +129,10 @@ pub(crate) unsafe fn run(job: *mut JobRecord, cargo_classes: u16, map_max_x: u32
     let graph = unsafe { (*job).graph };
     let settings = unsafe { (*job).settings };
     let runtime = unsafe { (*job).join_date }
-        .wrapping_sub(i32::from(settings.recalc_time) / crate::timer_game_common::SECONDS_PER_DAY)
+        .wrapping_sub(
+            i32::from(settings.recalc_time)
+                / crate::timer_game_calendar::CalendarTime::SECONDS_PER_DAY,
+        )
         .wrapping_sub(unsafe { (*graph).last_compression })
         .wrapping_add(1);
     let input = Settings {

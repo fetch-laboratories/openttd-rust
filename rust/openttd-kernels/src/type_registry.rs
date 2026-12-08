@@ -32,7 +32,7 @@ use crate::services::{RailMapServices, Services as Shared};
 use crate::strings_type::StringID;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarDate;
-use crate::timer_game_common::INVALID_DATE;
+use crate::timer_game_calendar::CalendarTime;
 use crate::transport_type::TransportType;
 use crate::type_availability;
 use std::ffi::c_void;
@@ -959,7 +959,7 @@ pub(crate) fn allocate_road_type(label: RoadTypeLabel, rtt: RoadTramType) -> Roa
         (road.set_label)(rti, label);
         (road.alternate_labels_clear)(rti);
         (road.set_flags)(rti, RoadTypeFlags(0));
-        (road.set_introduction_date)(rti, CalendarDate(INVALID_DATE));
+        (road.set_introduction_date)(rti, CalendarTime::INVALID_DATE);
 
         /* Make us compatible with ourself. */
         (road.set_powered_roadtypes)(rti, RoadTypes::from_element(rt));

@@ -53,10 +53,10 @@ fn get_town_road_type_first_introduction_date(leaves: &Leaves) -> CalendarDate {
         if !rti.town_build {
             continue;
         }
-        if CalendarDate(rti.introduction_date) >= best {
+        if rti.introduction_date >= best {
             continue;
         }
-        best = CalendarDate(rti.introduction_date);
+        best = rti.introduction_date;
     }
     best
 }
@@ -153,7 +153,7 @@ mod tests {
     extern "C" fn road_info(rt: u8) -> RoadChoice {
         assert_eq!(rt, 0);
         RoadChoice {
-            introduction_date: INTRODUCTION.get(),
+            introduction_date: crate::timer_game_calendar::CalendarDate(INTRODUCTION.get()),
             max_speed: 0,
             town_build: true,
         }

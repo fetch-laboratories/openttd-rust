@@ -634,7 +634,7 @@ pub(crate) fn get_life_length_in_days(s: &Services, e: E) -> i32 {
     EngineRef::of(e)
         .life_years()
         .wrapping_add((s.life_extension)())
-        .wrapping_mul(crate::timer_game_common::DAYS_IN_LEAP_YEAR)
+        .wrapping_mul(crate::timer_game_calendar::CalendarTime::DAYS_IN_LEAP_YEAR)
 }
 /// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays` in C++.
 #[unsafe(no_mangle)]

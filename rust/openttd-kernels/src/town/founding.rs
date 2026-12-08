@@ -292,6 +292,11 @@ impl<'a> Founding<'a> {
         TileIndex::INVALID
     }
     /// Actually create a town (`town_cmd.cpp::DoCreateTown`); `town` is the town.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the int remainder of t->index % TOWN_GROWTH_TICKS is stored into grow_counter"
+    )]
     unsafe fn do_create_town(&self, town: TownRef, args: &DoCreateTown) {
         w::hit(w::TOWN_GENERATED);
         if args.manual {
@@ -322,7 +327,7 @@ impl<'a> Founding<'a> {
         // Spread growth across ticks so even if there are many
         // similar towns they're unlikely to grow all in one tick.
         unsafe {
-            (*town.state).growth.counter = town.id.0 % TOWN_GROWTH_TICKS;
+            (*town.state).growth.counter = (i32::from(town.id.0) % TOWN_GROWTH_TICKS) as u16;
             (*town.state).growth.rate = town_ticks_to_game_ticks(250);
         }
         // Town's native default initializes show_zone=false before this creation entry.

@@ -85,7 +85,7 @@ public:
 		if constexpr (IsRustGameClock<TTimerType>) {
 			RustClockBind(*this, {[](const void *context, void *) noexcept {
 				const_cast<IntervalTimer *>(static_cast<const IntervalTimer *>(context))->Elapsed(1);
-				return true;
+				return uint8_t{1};
 			}, this}, nullptr);
 		}
 	}
@@ -140,7 +140,7 @@ public:
 		if constexpr (IsRustGameClock<TTimerType>) {
 			RustClockBind(*this, {[](const void *context, void *) noexcept {
 				const_cast<TimeoutTimer *>(static_cast<const TimeoutTimer *>(context))->Elapsed(1);
-				return true;
+				return uint8_t{1};
 			}, this}, &this->fired);
 		}
 	}
