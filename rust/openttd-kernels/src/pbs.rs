@@ -241,7 +241,7 @@ impl<'a> Pbs<'a> {
     /// `TryReserveRailTrack` and `UnreserveRailTrack` make before changing a reservation.
     fn mark_reservation_dirty(self, tile: TileIndex) {
         if (self.0.show_reservation)() {
-            if (self.shared().is_bridge)(tile.0) {
+            if World::new(self.shared()).is_bridge_tile(tile) {
                 (self.shared().mark_bridge_dirty)(tile.0);
             } else {
                 (self.shared().mark_dirty)(tile.0);
@@ -576,7 +576,7 @@ impl<'a> Pbs<'a> {
                 /* The target tile is a bridge/tunnel, also check the other end tile. */
                 self.check_trains_on_track(
                     &mut ftoti,
-                    TileIndex((self.rail().other_tunnel_bridge_end)(res_tile.0)),
+                    World::new(self.shared()).get_other_tunnel_bridge_end(res_tile),
                 );
                 if !ftoti.best.record.is_null() {
                     train_on_res.write(ftoti.best.first());
@@ -655,7 +655,7 @@ impl<'a> Pbs<'a> {
             if is_tile_type(s, res_tile, TileType::MP_TUNNELBRIDGE) {
                 self.check_trains_on_track(
                     &mut ftoti,
-                    TileIndex((self.rail().other_tunnel_bridge_end)(res_tile.0)),
+                    World::new(self.shared()).get_other_tunnel_bridge_end(res_tile),
                 );
                 if !ftoti.best.record.is_null() {
                     crate::witness::hit(crate::witness::PBS_OTHER_END_TRAIN);

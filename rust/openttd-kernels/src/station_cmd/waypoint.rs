@@ -927,7 +927,7 @@ impl Ctx<'_> {
     fn cmd_build_buoy(&self, call: WaypointCall<'_>, args: CmdBuildBuoy) {
         w::hit(w::WAYPOINT_BUILD_BUOY);
         let (cost, ret, flags, tile) = (call.cost, call.ret, call.flags, args.tile);
-        if tile.0 == 0 || !(self.shared.has_water_ground)(tile.0) {
+        if tile.0 == 0 || !crate::map_func::World::new(self.shared).has_tile_water_ground(tile) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE.0);
         }
         // `IsBuoyBridgeAboveOk`.
@@ -947,7 +947,7 @@ impl Ctx<'_> {
         cost.set(crate::company::price(
             crate::economy_type::Price::PR_BUILD_WAYPOINT_BUOY,
         ));
-        if !(self.shared.is_water_tile)(tile.0) {
+        if !crate::map_func::World::new(self.shared).is_water_tile(tile) {
             crate::landscape_cmd::clear_command(
                 self.command,
                 ret.0,

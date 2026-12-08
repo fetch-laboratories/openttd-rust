@@ -486,15 +486,18 @@ impl<'a> World<'a> {
         let new_owner;
         let mut road = INVALID_ROADTYPE;
         let mut tram = INVALID_ROADTYPE;
-        if (self.s.is_bridge)(start)
-            && (self.s.is_bridge)(end)
-            && (self.a.other_bridge_end)(start) == end
+        if crate::map_func::World::new(self.s).is_bridge_tile_raw(start)
+            && crate::map_func::World::new(self.s).is_bridge_tile_raw(end)
+            && crate::map_func::World::new(self.s).get_other_bridge_end_raw(start) == end
             && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(start)
                 == transport
         {
             w::hit(w::TB_REPLACE_BRIDGE);
             match transport {
-                RAIL => reservation = (self.rail.wormhole_reserved)(start),
+                RAIL => {
+                    reservation =
+                        crate::map_func::World::new(self.s).has_tunnel_bridge_reservation_raw(start)
+                }
                 ROAD => {
                     road = (self.s.road_type)(start);
                     tram = (self.s.tram_type)(start).0;
@@ -594,10 +597,13 @@ impl<'a> World<'a> {
                 if !crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile)) {
                     continue;
                 }
-                if axis == (self.s.bridge_axis)(tile) {
+                if axis == crate::map_func::World::new(self.s).get_bridge_axis_raw(tile) {
                     return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
                 }
-                if start_z.wrapping_add(1) == self.bridge_height((self.a.northern_bridge_end)(tile))
+                if start_z.wrapping_add(1)
+                    == self.bridge_height(
+                        crate::map_func::World::new(self.s).get_northern_bridge_end_raw(tile),
+                    )
                 {
                     return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
                 }
@@ -884,7 +890,7 @@ impl<'a> World<'a> {
         if direction == INVALID_DIAGDIR {
             return cost.error(STR_ERROR_SITE_UNSUITABLE_FOR_TUNNEL.0);
         }
-        if (self.s.has_water_ground)(start) {
+        if crate::map_func::World::new(self.s).has_tile_water_ground_raw(start) {
             return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
         }
         self.clear_command(ret, start, flags);
@@ -945,7 +951,7 @@ impl<'a> World<'a> {
         if tiles > i32::from((self.a.max_tunnel_length)()) {
             return cost.error(STR_ERROR_TUNNEL_TOO_LONG.0);
         }
-        if (self.s.has_water_ground)(end) {
+        if crate::map_func::World::new(self.s).has_tile_water_ground_raw(end) {
             return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
         }
         self.clear_command(ret, end, flags);
@@ -1137,7 +1143,7 @@ impl<'a> World<'a> {
         if !ret.ok() {
             return cost.take(ret);
         }
-        let end = (self.s.other_tunnel_end)(tile);
+        let end = crate::map_func::World::new(self.s).get_other_tunnel_end_raw(tile);
         self.cmd.wormhole_free_raw(ret.0, tile, end);
         if !ret.ok() {
             w::hit(w::TB_OCCUPIED);
@@ -1166,7 +1172,7 @@ impl<'a> World<'a> {
             if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile)
                 == RAIL
             {
-                let dir = (self.s.tunnel_bridge_direction)(tile);
+                let dir = crate::map_func::World::new(self.s).get_tunnel_bridge_direction_raw(tile);
                 let track = diag_dir_to_diag_track_raw(dir, |ok| {
                     crate::movement::native_assert(self.s, ok);
                 });
@@ -1233,13 +1239,13 @@ impl<'a> World<'a> {
         if !ret.ok() {
             return cost.take(ret);
         }
-        let end = (self.a.other_bridge_end)(tile);
+        let end = crate::map_func::World::new(self.s).get_other_bridge_end_raw(tile);
         self.cmd.wormhole_free_raw(ret.0, tile, end);
         if !ret.ok() {
             w::hit(w::TB_OCCUPIED);
             return cost.take(ret);
         }
-        let direction = (self.s.tunnel_bridge_direction)(tile);
+        let direction = crate::map_func::World::new(self.s).get_tunnel_bridge_direction_raw(tile);
         let delta = self
             .map
             .tile_offs_by_diag_dir(DiagDirection(direction), crate::map_func::native_check)
@@ -1373,7 +1379,7 @@ impl<'a> World<'a> {
         cost.set(base.saturating_mul(i64::from(length)));
     }
     fn release_reservation(&self, tile: u32, track: u8) -> *mut Train {
-        if !(self.rail.wormhole_reserved)(tile) {
+        if !crate::map_func::World::new(self.s).has_tunnel_bridge_reservation_raw(tile) {
             return std::ptr::null_mut();
         }
         w::hit(w::TB_RESERVATION);
@@ -1394,7 +1400,7 @@ impl<'a> World<'a> {
         // Resolve at the first original access; the raw pointer retains no Rust borrow.
         let mut old_infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
         w::hit(w::TB_OWNER);
-        let end = (self.rail.other_tunnel_bridge_end)(tile);
+        let end = crate::map_func::World::new(self.s).get_other_tunnel_bridge_end_raw(tile);
         /* Set number of pieces to zero if it's the southern tile as we
          * don't want to update the infrastructure counts twice. */
         let pieces = if tile < end {
@@ -1551,11 +1557,12 @@ impl<'a> World<'a> {
     ) {
         if (self.s.build_on_slopes)()
             && (self.s.autoslope)()
-            && (self.s.is_bridge)(tile)
+            && crate::map_func::World::new(self.s).is_bridge_tile_raw(tile)
             && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile)
                 != WATER
         {
-            let direction = (self.s.tunnel_bridge_direction)(tile);
+            let direction =
+                crate::map_func::World::new(self.s).get_tunnel_bridge_direction_raw(tile);
             let axis = diag_dir_to_axis_raw(direction, |ok| {
                 crate::movement::native_assert(self.s, ok);
             });
@@ -1574,9 +1581,12 @@ impl<'a> World<'a> {
         w::hit(w::TB_BUILD_ABOVE);
         if (self.a.is_tunnel)(tile)
             || (axis
-                != diag_dir_to_axis_raw((self.s.tunnel_bridge_direction)(tile), |ok| {
-                    crate::movement::native_assert(self.s, ok);
-                })
+                != diag_dir_to_axis_raw(
+                    crate::map_func::World::new(self.s).get_tunnel_bridge_direction_raw(tile),
+                    |ok| {
+                        crate::movement::native_assert(self.s, ok);
+                    },
+                )
                 && height > self.bridge_height(tile))
         {
             out.zero();

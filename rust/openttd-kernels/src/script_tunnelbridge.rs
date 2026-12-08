@@ -120,15 +120,11 @@ pub extern "C" fn openttd_rust_script_bridge_min_length(
 
 /// `ScriptBridge::GetOtherBridgeEnd`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_bridge_other_end(
-    s: &Services,
-    tb: &TunnelBridgeServices,
-    tile: u32,
-) -> u32 {
+pub extern "C" fn openttd_rust_script_bridge_other_end(s: &Services, tile: u32) -> u32 {
     if !valid(&world(s), tile) || !bridge_tile(s, tile) {
         return crate::tile_type::INVALID_TILE;
     }
-    (tb.other_bridge_end)(tile)
+    world(s).get_other_bridge_end(TileIndex(tile)).0
 }
 
 /// `ScriptTunnel::GetOtherTunnelEnd`: the other end of a tunnel, or the first
@@ -141,7 +137,7 @@ pub extern "C" fn openttd_rust_script_tunnel_other_end(s: &Services, mut tile: u
     }
     /* If it's a tunnel already, take the easy way out! */
     if tunnel_tile(s, tile) {
-        return (s.command.shared.other_tunnel_end)(tile);
+        return w.get_other_tunnel_end(TileIndex(tile)).0;
     }
     let (x, y) = w.size();
     let (start_tileh, start_z) =

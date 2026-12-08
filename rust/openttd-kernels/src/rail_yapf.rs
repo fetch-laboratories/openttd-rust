@@ -2784,8 +2784,7 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
 
         if trackdir_to_exitdir(td, |ok| crate::movement::native_assert(s, ok)) == dir_into_wormhole
         {
-            // SAFETY: The PBS table names the process-lifetime rail map table.
-            tile = TileIndex((unsafe { &*pbs.0.rail }.other_tunnel_bridge_end)(tile.0));
+            tile = World::new(s).get_other_tunnel_bridge_end(tile);
         }
         /* Now 'tile' is the tunnel entry/bridge ramp the train will reach when driving forward */
 
@@ -2808,10 +2807,7 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
         if trackdir_to_exitdir(td_rev, |ok| crate::movement::native_assert(s, ok))
             == dir_into_wormhole
         {
-            // SAFETY: The PBS table names the process-lifetime rail map table.
-            tile_rev = TileIndex((unsafe { &*pbs.0.rail }.other_tunnel_bridge_end)(
-                tile_rev.0,
-            ));
+            tile_rev = World::new(s).get_other_tunnel_bridge_end(tile_rev);
         }
         /* Now 'tile_rev' is the tunnel entry/bridge ramp the train will reach when reversing */
 

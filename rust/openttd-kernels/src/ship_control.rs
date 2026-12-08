@@ -57,7 +57,7 @@ use crate::transport_type::TransportType;
 use crate::vehicle::{VehicleRef, VehicleServices, maintenance};
 use crate::vehicle_base::{ClosestDepot, VehState, VehStates};
 use crate::vehicle_type::VehicleType;
-use crate::water_map::WaterClass;
+use crate::water_map::{LockPart, WaterClass};
 use crate::water_regions::{
     WATER_REGION_EDGE_LENGTH, WaterRegionPatchDesc, WaterVisit, calculate_water_region_patch_hash,
     get_water_region_patch_info, visit_water_region_patch_neighbours,
@@ -913,7 +913,10 @@ const SHIP_SUBCOORD: [[ShipSubcoordData; Track::TRACK_END.0 as usize];
 fn ship_test_up_down_on_lock(t: &Tables<'_>, v: VehicleRef) -> i32 {
     let world = t.world();
     /* Suitable tile? */
-    if !(t.ss.water_middle_lock)(v.tile().0) {
+    if !world.is_tile_type(v.tile(), TileType::MP_WATER)
+        || !world.is_lock(v.tile())
+        || world.get_lock_part(v.tile()) != LockPart::Middle
+    {
         return 0;
     }
 
@@ -1379,7 +1382,7 @@ pub(crate) unsafe fn cmd_build_ship(
     let refit = s.refit;
     let base = refit.common.base;
     let mut shell = std::ptr::null_mut();
-    let tile = TileIndex((s.ship_tile)(tile.0));
+    let tile = World::new(base.shared).get_ship_depot_north_tile(tile);
     if flags.test(DoCommandFlag::Execute) {
         let engine = crate::vehicle::EngineRef::of(e);
         let svi = engine.ship_veh_info();

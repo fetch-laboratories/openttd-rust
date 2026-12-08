@@ -1403,7 +1403,7 @@ impl<'a> Game<'a> {
             });
             crate::vehicle_func::vehicles_on_tile(
                 self.map(),
-                TileIndex(service!(self.ss.other_tunnel_end)(v.v.tile().0)),
+                World::new(self.ss).get_other_tunnel_bridge_end(v.v.tile()),
                 |u| {
                     self.find_closest_blocking_road_veh(u, &mut rvf);
                 },

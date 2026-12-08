@@ -493,7 +493,7 @@ pub(crate) unsafe fn tile_loop(
     let (prod, cons) = unsafe { (&*services.production, &*services.construction) };
     let (life, tiles) = unsafe { (&*services.lifecycle, &*services.tiles) };
     let generation = unsafe { &*services.generation };
-    if unsafe { (tiles.on_water)(tile.0) } {
+    if crate::map_func::World::new(prod.shared()).is_tile_on_water(tile) {
         unsafe { crate::water::tree_industry_water_loop(tile.0, call, prod.shared()) };
     }
     // Normally this doesn't happen, but if an industry NewGRF is removed an industry that

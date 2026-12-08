@@ -418,7 +418,7 @@ impl World<'_> {
         (self.a.flat_height)(tile).flat
     }
     fn water(&self, tile: u32) -> bool {
-        (self.s.is_water_tile)(tile)
+        crate::map_func::World::new(self.s).is_water_tile(TileIndex(tile))
     }
     fn valid(&self, tile: u32) -> bool {
         (self.s.tile_valid)(tile)

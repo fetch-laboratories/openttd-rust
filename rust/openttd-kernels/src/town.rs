@@ -1233,16 +1233,16 @@ impl Engine<'_> {
         (self.services.tile_max_z)(tile.0)
     }
     fn has_tile_water_ground(&self, tile: TileIndex) -> bool {
-        (self.services.has_water_ground)(tile.0)
+        crate::map_func::World::new(self.services).has_tile_water_ground(tile)
     }
     fn is_bridge_above(&self, tile: TileIndex) -> bool {
         crate::map_func::World::new(self.services).is_bridge_above(tile)
     }
     fn get_tunnel_bridge_transport_type(&self, tile: TileIndex) -> TransportType {
-        TransportType((self.services.tunnel_transport)(tile.0))
+        crate::map_func::World::new(self.services).get_tunnel_bridge_transport_type(tile)
     }
     fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        DiagDirection((self.services.tunnel_bridge_direction)(tile.0))
+        crate::map_func::World::new(self.services).get_tunnel_bridge_direction(tile)
     }
     /// `GetRoadTypeInfo(rt)->flags`.
     fn road_type_flags(&self, rt: RoadType) -> RoadTypeFlags {
@@ -1683,7 +1683,8 @@ impl Engine<'_> {
         }
         /* Prevent towns from building roads under bridges along the bridge. Looks silly. */
         if self.is_bridge_above(tile)
-            && Axis((self.services.bridge_axis)(tile.0)) == diag_dir_to_axis(dir, self.check())
+            && crate::map_func::World::new(self.services).get_bridge_axis(tile)
+                == diag_dir_to_axis(dir, self.check())
         {
             return false;
         }
@@ -1982,8 +1983,7 @@ impl Engine<'_> {
                 }
                 bridge_tile += delta;
                 if !(self.is_valid_tile(bridge_tile)
-                    && (((self.services.is_water_tile)(bridge_tile.0)
-                        && !world.is_sea(bridge_tile))
+                    && ((world.is_water_tile(bridge_tile) && !world.is_sea(bridge_tile))
                         || world.is_plain_rail_tile(bridge_tile)
                         || one_way_road(bridge_tile)))
                 {
@@ -2000,7 +2000,7 @@ impl Engine<'_> {
                 }
                 bridge_tile += delta;
                 if !(self.is_valid_tile(bridge_tile)
-                    && ((self.services.is_water_tile)(bridge_tile.0)
+                    && (world.is_water_tile(bridge_tile)
                         || world.is_plain_rail_tile(bridge_tile)
                         || one_way_road(bridge_tile)))
                 {
@@ -2033,7 +2033,7 @@ impl Engine<'_> {
                 /* Only consider bridge head tiles. */
                 /* Only consider road bridges. */
                 /* If the bridge is facing the same direction as the proposed bridge, we've found a redundant bridge. */
-                if (self.services.is_bridge)(at.0)
+                if crate::map_func::World::new(self.services).is_bridge_tile(at)
                     && self.get_tunnel_bridge_transport_type(at) == TransportType::TRANSPORT_ROAD
                     && self.get_tile_slope(at)
                         & inclined_slope(reverse_diag_dir(bridge_dir, self.check()), || {
@@ -2342,7 +2342,8 @@ impl Engine<'_> {
                 if self.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_ROAD
                     && (target_dir != DiagDirection::DIAGDIR_END || chance16(self.services, 1, 2))
                 {
-                    *tile_ptr = TileIndex((self.services.other_tunnel_end)(tile.0));
+                    *tile_ptr = crate::map_func::World::new(self.services)
+                        .get_other_tunnel_bridge_end(tile);
                 }
                 return TownGrowthResult::Continue;
             }

@@ -121,6 +121,30 @@ impl World<'_> {
     }
 }
 
+impl World<'_> {
+    /// Raw adapter: `IsBridgeTile` over a tile index.
+    #[inline]
+    pub(crate) fn is_bridge_tile_raw(&self, t: u32) -> bool {
+        self.is_bridge_tile(TileIndex(t))
+    }
+
+    /// Raw adapter: `GetBridgeAxis` over a tile index.
+    #[inline]
+    pub(crate) fn get_bridge_axis_raw(&self, t: u32) -> u8 {
+        self.get_bridge_axis(TileIndex(t)).0
+    }
+
+    /// Raw adapter: `GetNorthernBridgeEnd` over a tile index.
+    pub(crate) fn get_northern_bridge_end_raw(&self, t: u32) -> u32 {
+        self.get_northern_bridge_end(TileIndex(t)).0
+    }
+
+    /// Raw adapter: `GetOtherBridgeEnd` over a tile index.
+    pub(crate) fn get_other_bridge_end_raw(&self, tile: u32) -> u32 {
+        self.get_other_bridge_end(TileIndex(tile)).0
+    }
+}
+
 /// `GetBridgeHeight` for `bridge_map.cpp`.
 /// # Safety
 /// `s` is the native facade's immutable process-lifetime shared table, and the caller holds

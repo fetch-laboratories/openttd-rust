@@ -537,9 +537,7 @@ impl<'a> Commands<'a> {
         let adjacent = tile
             + self.map().tile_offs_by_diag_dir(
                 crate::direction_func::reverse_diag_dir(
-                    crate::direction_type::DiagDirection((self.shared.tunnel_bridge_direction)(
-                        tile.0,
-                    )),
+                    crate::map_func::World::new(self.shared).get_tunnel_bridge_direction(tile),
                     |ok| crate::movement::native_assert(self.shared, ok),
                 ),
                 |ok| crate::movement::native_assert(self.shared, ok),
@@ -557,14 +555,12 @@ impl<'a> Commands<'a> {
             return true;
         }
         // Or other adjacent road.
-        let end = (unsafe { &*self.s.rail }.other_tunnel_bridge_end)(tile.0);
+        let end = crate::map_func::World::new(self.shared).get_other_tunnel_bridge_end(tile);
         // The other end's direction is added to this tile, not to the other end.
         owns(
             tile + self.map().tile_offs_by_diag_dir(
                 crate::direction_func::reverse_diag_dir(
-                    crate::direction_type::DiagDirection((self.shared.tunnel_bridge_direction)(
-                        end,
-                    )),
+                    crate::map_func::World::new(self.shared).get_tunnel_bridge_direction(end),
                     |ok| crate::movement::native_assert(self.shared, ok),
                 ),
                 |ok| crate::movement::native_assert(self.shared, ok),

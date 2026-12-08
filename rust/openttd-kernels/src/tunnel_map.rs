@@ -49,4 +49,9 @@ impl World<'_> {
             }
         }
     }
+
+    /// Raw adapter: `GetOtherTunnelEnd` over a tile index.
+    pub(crate) fn get_other_tunnel_end_raw(&self, tile: u32) -> u32 {
+        self.get_other_tunnel_end(TileIndex(tile)).0
+    }
 }

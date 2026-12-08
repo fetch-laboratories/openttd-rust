@@ -358,15 +358,11 @@ impl CFollowTrackT {
                 /* we are entering the tunnel / bridge */
                 if w.is_tunnel(self.old_tile) {
                     self.is_tunnel = true;
-                    self.new_tile = TileIndex((w.shared.other_tunnel_end)(self.old_tile.0));
+                    self.new_tile = w.get_other_tunnel_end(self.old_tile);
                 } else {
                     // IsBridge(old_tile)
                     self.is_bridge = true;
-                    self.new_tile = TileIndex((crate::movement::table(w.shared)
-                        .tunnel_bridge()
-                        .other_bridge_end)(
-                        self.old_tile.0
-                    ));
+                    self.new_tile = w.get_other_bridge_end(self.old_tile);
                 }
                 self.tiles_skipped = crate::tunnelbridge::get_tunnel_bridge_length(
                     w.dimensions,

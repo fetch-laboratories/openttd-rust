@@ -105,7 +105,7 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
         crate::animated_tile::openttd_rust_animation_delete(tile.0, true);
     }
 
-    let remove = (s.clear_square_services.docking)(tile.0);
+    let remove = World::new(s).is_docking_tile(tile);
     // SAFETY: the native getter supplies immutable process-lifetime service tables.
     let water = unsafe { &*(s.water_services)() };
     // SAFETY: as above.

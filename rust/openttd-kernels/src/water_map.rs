@@ -398,6 +398,12 @@ impl World<'_> {
     pub(crate) fn is_non_flooding_water_tile(&self, t: TileIndex) -> bool {
         self.asserted(|m| is_non_flooding_water_tile(m, t))
     }
+
+    /// Raw adapter: `HasTileWaterGround` over a tile index.
+    #[inline]
+    pub(crate) fn has_tile_water_ground_raw(&self, t: u32) -> bool {
+        self.has_tile_water_ground(TileIndex(t))
+    }
 }
 
 #[cfg(test)]

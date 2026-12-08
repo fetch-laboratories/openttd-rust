@@ -76,7 +76,7 @@ use crate::track_func::reverse_trackdir;
 use crate::track_type::{Track, TrackBits};
 use crate::vehicle_type::VehicleType;
 use crate::viewport_func::TILE_HEIGHT_STEP;
-use crate::water_map::WaterClass;
+use crate::water_map::{LockPart, WaterClass};
 use crate::widgets::station_widget::StationViewWidgets;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_widget_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
@@ -800,7 +800,7 @@ impl<'a> Ctx<'a> {
         if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
             return out.zero();
         }
-        let rampsouth = TileIndex((self.s.southern_bridge_end)(tile.0));
+        let rampsouth = crate::map_func::World::new(self.shared).get_southern_bridge_end(tile);
         self.is_station_bridge_above_ok(StationBridgeCheck {
             out,
             tile,
@@ -1904,7 +1904,7 @@ impl Ctx<'_> {
         if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
             return out.zero();
         }
-        let rampsouth = TileIndex((self.s.southern_bridge_end)(tile.0));
+        let rampsouth = crate::map_func::World::new(self.shared).get_southern_bridge_end(tile);
         let bridgeable_info = if spec.is_null() {
             (self.s.default_bridge_info)(station_type.0)
         } else {
@@ -2861,7 +2861,7 @@ impl Ctx<'_> {
         if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
             return out.zero();
         }
-        let rampsouth = TileIndex((self.s.southern_bridge_end)(tile.0));
+        let rampsouth = crate::map_func::World::new(self.shared).get_southern_bridge_end(tile);
         let bridgeable_info = if spec.is_null() {
             (self.s.default_bridge_info)(station_type.0)
         } else {
@@ -4781,8 +4781,8 @@ impl Ctx<'_> {
     fn is_possible_docking_tile(&self, t: TileIndex) -> bool {
         match TileType((self.shared.tile_type)(t.0)) {
             TileType::MP_WATER => {
-                // `IsLock(t) && GetLockPart(t) == LockPart::Middle`.
-                if (self.shared.water_middle_lock)(t.0) {
+                let world = crate::map_func::World::new(self.shared);
+                if world.is_lock(t) && world.get_lock_part(t) == LockPart::Middle {
                     return false;
                 }
             }
@@ -4939,7 +4939,7 @@ impl Ctx<'_> {
          * Clearing object tiles may result in water tiles which are already accounted for in the water infrastructure total.
          * See: MakeWaterKeepingClass() */
         if wc == WaterClass::Canal
-            && !((self.shared.has_water_class)(flat_tile.0)
+            && !(world.has_tile_water_class(flat_tile)
                 && world.get_water_class(flat_tile) == WaterClass::Canal
                 && (self.shared.tile_owner)(flat_tile.0) == (self.shared.current_company)())
         {
@@ -5009,7 +5009,7 @@ impl Ctx<'_> {
             crate::movement::native_assert(self.shared, ok);
         });
         /* Docks cannot be placed on rapids */
-        if (self.shared.has_water_ground)(tile.0) {
+        if world.has_tile_water_ground(tile) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE.0);
         }
         self.check_if_authority_allows_new_station(cost, tile, flags);
@@ -5031,7 +5031,7 @@ impl Ctx<'_> {
             + self.map().tile_offs_by_diag_dir(direction, |ok| {
                 crate::movement::native_assert(self.shared, ok);
             });
-        if !(self.shared.has_water_ground)(tile_cur.0) || !world.tile_flat(tile_cur) {
+        if !world.has_tile_water_ground(tile_cur) || !world.tile_flat(tile_cur) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE.0);
         }
         self.default_bridge_above_ok(
@@ -5051,7 +5051,7 @@ impl Ctx<'_> {
         }
         /* Get the water class of the water tile before it is cleared.*/
         let wc = world.get_water_class(tile_cur);
-        let add_cost = !(self.shared.is_water_tile)(tile_cur.0);
+        let add_cost = !world.is_water_tile(tile_cur);
         crate::landscape_cmd::clear_command(self.command, ret.0, tile_cur, flags);
         if !ret.ok() {
             return cost.take(ret);

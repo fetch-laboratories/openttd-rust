@@ -288,7 +288,7 @@ impl<'a> Game<'a> {
     }
     /// `GetOtherTunnelBridgeEnd(tile)`.
     fn get_other_tunnel_bridge_end(&self, tile: TileIndex) -> TileIndex {
-        TileIndex((self.services.other_tunnel_end)(tile.0))
+        self.world.get_other_tunnel_bridge_end(tile)
     }
     /// `TunnelBridgeIsFree(tile, endtile, ignore).Succeeded()`.
     fn tunnel_bridge_is_free(&self, tile: TileIndex, endtile: TileIndex, ignore: Handle) -> bool {

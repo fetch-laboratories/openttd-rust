@@ -137,11 +137,6 @@ fn is_aqueduct_tile(world: &World<'_>, tile: TileIndex) -> bool {
         && world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_WATER
 }
 
-/// `GetOtherBridgeEnd`, through the service the track follower uses.
-fn get_other_bridge_end(s: &Services, tile: TileIndex) -> TileIndex {
-    TileIndex((crate::movement::table(s).tunnel_bridge().other_bridge_end)(tile.0))
-}
-
 /// `GetWaterRegionX`.
 fn get_water_region_x(map: Map, tile: TileIndex) -> i32 {
     (map.tile_x(tile) / WATER_REGION_EDGE_LENGTH.cast_unsigned()).cast_signed()
@@ -923,7 +918,7 @@ pub(crate) fn visit_water_region_patch_neighbours(
             if !is_aqueduct_tile(world, tile) {
                 continue;
             }
-            let other_end_tile = get_other_bridge_end(s, tile);
+            let other_end_tile = world.get_other_bridge_end(tile);
             if get_water_region_index_for_tile(map, tile)
                 != get_water_region_index_for_tile(map, other_end_tile)
             {
