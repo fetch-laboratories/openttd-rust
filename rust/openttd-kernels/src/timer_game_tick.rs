@@ -6,6 +6,8 @@ use crate::gfx_type::MILLISECONDS_PER_TICK;
 
 /// `TimerGameTick::Ticks`: the type to store ticks in.
 pub type Ticks = i32;
+/// `TimerGameTick::TickCounter`: the type that the tick counter is stored in.
+pub type TickCounter = u64;
 
 /// Representation of an invalid number of ticks.
 pub const INVALID_TICKS: Ticks = -1;

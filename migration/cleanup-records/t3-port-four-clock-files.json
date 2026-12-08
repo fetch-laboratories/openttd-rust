@@ -464,5 +464,17 @@
   "reason": "Plan #1101 decisions 5 and 6: the standalone clock probe's clock table now names a settings catalog for the calendar setting and empty vehicle and link graph pools for the year wrap, in place of the deleted minutes slot, `vehicle_next` and graph pool address; its observations are unchanged.",
   "retirement_condition": "Retires with the native clock probe, when the timer shells and registrations move to Rust.",
   "retiring_owner": "#734"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "timer_game_common::Priority",
+  "reason": "Plan #1101 decision 1 and both reviews of #1114: `TimerGame<T>::Priority`'s whole set of named priorities has one Rust definition; only `NONE` has a non-test Rust caller, since the native registrations name the others, and the crate's private modules with `-D warnings` reject the unused constants. Scoped to the impl.",
+  "retirement_condition": "Retires when the timer registrations move to Rust and name the priorities.",
+  "retiring_owner": "#734",
+  "site": "rust/openttd-kernels/src/timer_game_common.rs | impl Priority | allow dead_code",
+  "source_contract": "`TimerGame<T>::Priority` (src/timer/timer_game_common.h)",
+  "tool": "rust"
  }
 ]

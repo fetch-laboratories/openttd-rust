@@ -19,8 +19,11 @@
 //! before it publishes its aliases, and the storage lives through the destruction of the native
 //! static timers. Each access to it is a field-sized load or store that ends before any
 //! callback, which may change either clock or timer set. A registered timer's `period` and
-//! `binding` live at the addresses it registered until it unregisters, and each timer callback's
-//! context is the process-lifetime table its registration names.
+//! `binding` live at the addresses it registered until it unregisters. The copy of a timer set
+//! that an `Elapsed` dispatches names timers whose objects live through that dispatch, as the
+//! original's copy of its `std::set` does: a callback may unregister a copied timer, which is
+//! still called, as the original calls it, while its object lives. Each timer callback's context
+//! is the process-lifetime table its registration names.
 
 use crate::game_state::GameState;
 use std::collections::BTreeMap;
@@ -57,11 +60,33 @@ impl Trigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Priority(pub u8);
+#[allow(
+    dead_code,
+    reason = "TimerGame<T>::Priority's whole set: the native registrations name the priorities"
+)]
 impl Priority {
     /// These timers can be executed in any order; there is no `Random()` in them, so order is not
-    /// relevant. All other may have a `Random()` call in them, so order is important. For safety,
-    /// you can only setup a single timer on a single priority.
+    /// relevant.
     pub const NONE: Self = Self(0);
+
+    // All other may have a `Random()` call in them, so order is important. For safety, you can
+    // only setup a single timer on a single priority.
+    /// `COMPANY`.
+    pub const COMPANY: Self = Self(1);
+    /// `DISASTER`.
+    pub const DISASTER: Self = Self(2);
+    /// `ENGINE`.
+    pub const ENGINE: Self = Self(3);
+    /// `INDUSTRY`.
+    pub const INDUSTRY: Self = Self(4);
+    /// `STATION`.
+    pub const STATION: Self = Self(5);
+    /// `SUBSIDY`.
+    pub const SUBSIDY: Self = Self(6);
+    /// `TOWN`.
+    pub const TOWN: Self = Self(7);
+    /// `VEHICLE`.
+    pub const VEHICLE: Self = Self(8);
 }
 
 /// `TimerGame<T>::TPeriod`. The derived order compares the trigger, then the priority, as its
@@ -628,12 +653,13 @@ fn validate(registry: &Registry, period: TPeriod) -> bool {
     // are deterministic.
     for timer in registry.values() {
         // SAFETY: The module's contract: a registered timer's period lives.
-        let timer_period = unsafe { timer.period.read() };
-        if timer_period.trigger != period.trigger {
+        if unsafe { std::ptr::addr_of!((*timer.period).trigger).read() } != period.trigger {
             continue;
         }
 
-        if timer_period.priority == period.priority {
+        // `assert(timer->period.priority != period.priority)`.
+        // SAFETY: As above.
+        if unsafe { std::ptr::addr_of!((*timer.period).priority).read() } == period.priority {
             return false;
         }
     }
@@ -797,7 +823,7 @@ pub(crate) fn dispatch(
     exception: *mut ConsoleException,
 ) -> bool {
     for timer in timers {
-        // SAFETY: The module's contract: a registered timer's binding lives.
+        // SAFETY: The module's contract: a copied timer's binding lives through the dispatch.
         let fired = unsafe { std::ptr::addr_of!((*timer.binding).fired).read() };
         // `TimeoutTimer::Elapsed`: `if (this->fired) return;`.
         // SAFETY: As above, for the timer's `fired`.
@@ -806,7 +832,7 @@ pub(crate) fn dispatch(
         }
 
         // SAFETY: As above, for the period.
-        if unsafe { timer.period.read() }.trigger != trigger {
+        if unsafe { std::ptr::addr_of!((*timer.period).trigger).read() } != trigger {
             continue;
         }
         // BaseTimer registers before derived construction binds the callback, so the binding is
@@ -1118,29 +1144,29 @@ mod tests {
     extern "C" fn never(_: *const c_void, _: *mut ConsoleException) -> u8 {
         unreachable!("validation calls no callback")
     }
-    const fn period(trigger: Trigger, priority: u8) -> TPeriod {
-        TPeriod {
-            trigger,
-            priority: Priority(priority),
-        }
+    const fn period(trigger: Trigger, priority: Priority) -> TPeriod {
+        TPeriod { trigger, priority }
     }
 
-    /// `TimerManager<T>::Validate` accepts any number of `Priority::NONE` timers on one
-    /// trigger and one timer of a priority on each trigger, and rejects a second timer of one
-    /// trigger and priority, which the `clocks` scenario never registers.
+    /// `TimerManager<T>::Validate` accepts a second `Priority::NONE` timer on one trigger and a
+    /// second timer of one priority on another trigger, which the native clock probe never
+    /// registers; the probe's duplicate-priority case observes the rejection, which this test
+    /// repeats on a local timer set.
     #[test]
-    fn validate_rejects_only_a_repeated_trigger_and_priority() {
-        // COMPANY, DISASTER and ENGINE are priorities 1, 2 and 3.
+    fn validate_accepts_none_and_other_triggers_and_rejects_a_repeat() {
         let timers = registry(&[
-            period(Trigger::DAY, 0),
-            period(Trigger::DAY, 1),
-            period(Trigger::MONTH, 2),
+            period(Trigger::DAY, Priority::NONE),
+            period(Trigger::DAY, Priority::COMPANY),
+            period(Trigger::MONTH, Priority::DISASTER),
         ]);
-        assert!(validate(&timers, period(Trigger::DAY, 0)));
-        assert!(validate(&timers, period(Trigger::DAY, 3)));
-        assert!(validate(&timers, period(Trigger::MONTH, 1)));
-        assert!(validate(&timers, period(Trigger::YEAR, 2)));
-        assert!(!validate(&timers, period(Trigger::DAY, 1)));
-        assert!(!validate(&timers, period(Trigger::MONTH, 2)));
+        assert!(validate(&timers, period(Trigger::DAY, Priority::NONE)));
+        assert!(validate(&timers, period(Trigger::DAY, Priority::ENGINE)));
+        assert!(validate(&timers, period(Trigger::MONTH, Priority::COMPANY)));
+        assert!(validate(&timers, period(Trigger::YEAR, Priority::DISASTER)));
+        assert!(!validate(&timers, period(Trigger::DAY, Priority::COMPANY)));
+        assert!(!validate(
+            &timers,
+            period(Trigger::MONTH, Priority::DISASTER)
+        ));
     }
 }
