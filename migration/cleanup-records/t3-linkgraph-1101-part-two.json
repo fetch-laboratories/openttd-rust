@@ -394,5 +394,17 @@
     "retirement_condition": "Retires when the link graph and job pools and the station goods entries are Rust-owned and Rust holds the records by reference.",
     "before": 0,
     "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/linkgraph/live.rs | mod tests > fn remove_node_past_the_end_takes_the_native_assertion | allow unsafe_code",
+    "operation": "linkgraph::live::tests::remove_node_past_the_end_takes_the_native_assertion",
+    "source_contract": "`LinkGraph::RemoveNode(NodeID id)`'s `assert(id < this->Size())` (src/linkgraph/linkgraph.cpp)",
+    "reason": "Plan #1101 part 2 Evidence: the test calls the unsafe `LinkGraph::remove_node` on a graph it owns to observe the native assertion; the allow is scoped to the test item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when `remove_node` is a safe method over a Rust-owned graph pool.",
+    "before": 0,
+    "after": 1
   }
 ]

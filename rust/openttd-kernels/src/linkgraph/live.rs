@@ -16,7 +16,7 @@
 
 use crate::cargo_type::CargoType;
 use crate::debug::debug;
-use crate::linkgraph_type::{EdgeUpdateModes, LinkGraphID, NodeID};
+use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
 use crate::services_assert::assert_with;
 use crate::station::BaseStation;
 use crate::station_type::StationID;
@@ -67,9 +67,7 @@ crate::abi::shared_records! {
         pub edges: NativeVec<BaseEdge> => "RustVector<OpenTTDLiveEdge>",
     }
     /// A connected component of a link graph. Contains a complete set of stations
-    /// connected by links as nodes and edges. Each component also holds a copy of
-    /// the link graph settings at the time of its creation. The global settings
-    /// might change between the creation and join time so we can't rely on them.
+    /// connected by links as nodes and edges.
     "OpenTTDLiveGraph" ["station_service"] => pub struct LinkGraph {
         /// The native shell, which holds the pool identity; a job's copy has none.
         pub shell: *mut NativeGraph => "LinkGraph *",
@@ -124,7 +122,7 @@ impl BaseEdge {
         assert_with(|| self.capacity > 0);
         assert_with(|| capacity >= usage);
 
-        if modes.test(EdgeUpdateModes::INCREASE) {
+        if modes.test(EdgeUpdateMode::Increase) {
             if self.travel_time_sum == 0 {
                 self.travel_time_sum = u64::from(self.capacity.wrapping_add(capacity))
                     .wrapping_mul(u64::from(travel_time));
@@ -140,7 +138,7 @@ impl BaseEdge {
             }
             self.capacity = self.capacity.wrapping_add(capacity);
             self.usage = self.usage.wrapping_add(usage);
-        } else if modes.test(EdgeUpdateModes::REFRESH) {
+        } else if modes.test(EdgeUpdateMode::Refresh) {
             if self.travel_time_sum == 0 {
                 self.capacity = self.capacity.max(capacity);
                 self.travel_time_sum = u64::from(travel_time) * u64::from(self.capacity);
@@ -151,10 +149,10 @@ impl BaseEdge {
             }
             self.usage = self.usage.max(usage);
         }
-        if modes.test(EdgeUpdateModes::UNRESTRICTED) {
+        if modes.test(EdgeUpdateMode::Unrestricted) {
             self.last_unrestricted_update = economy_date();
         }
-        if modes.test(EdgeUpdateModes::RESTRICTED) {
+        if modes.test(EdgeUpdateMode::Restricted) {
             self.last_restricted_update = economy_date();
         }
     }
@@ -253,10 +251,10 @@ impl BaseNode {
         edge.capacity = capacity;
         edge.usage = usage;
         edge.travel_time_sum = u64::from(travel_time) * u64::from(capacity);
-        if modes.test(EdgeUpdateModes::UNRESTRICTED) {
+        if modes.test(EdgeUpdateMode::Unrestricted) {
             edge.last_unrestricted_update = economy_date();
         }
-        if modes.test(EdgeUpdateModes::RESTRICTED) {
+        if modes.test(EdgeUpdateMode::Restricted) {
             edge.last_restricted_update = economy_date();
         }
         self.edges.insert(index, edge);
@@ -311,9 +309,12 @@ impl BaseNode {
         let edge = self
             .edges
             .get(self.get_edge(dest))
-            .filter(|edge| edge.dest_node == dest)?;
-        assert_with(|| self.has_edge_to(dest));
-        Some(edge)
+            .filter(|edge| edge.dest_node == dest);
+        let found = edge.is_some();
+        if found {
+            assert_with(|| found);
+        }
+        edge
     }
 
     /// `BaseNode::GetEdge`: the position of the first edge not before `dest`.
@@ -448,7 +449,7 @@ impl LinkGraph {
                 (*graph).cargo,
             )
         };
-        let index = (services.index)(graph);
+        let index = LinkGraphID((services.index)(graph));
         // SAFETY: As above.
         for node1 in 0..unsafe { (*other).size().0 } {
             // SAFETY: As above.
@@ -546,10 +547,8 @@ impl LinkGraph {
         }
     }
 
-    /// `LinkGraph::AddNode`: add a node to the component and create empty edges associated with
-    /// it. Set the station's `last_component` to this component. Calculate the distances to all
-    /// other nodes. The distances to _all_ nodes are important as the demand calculator relies
-    /// on their availability. Returns the new node's ID.
+    /// `LinkGraph::AddNode`: add a node for the station `st` to the component, with the
+    /// station's location, ID and acceptance of the graph's cargo. Returns the new node's ID.
     ///
     /// # Safety
     /// `graph` is a live graph and `st` a live station.
@@ -713,7 +712,7 @@ pub unsafe extern "C" fn openttd_rust_live_node_update_edge(
     capacity: u32,
     usage: u32,
     travel_time: u32,
-    modes: EdgeUpdateModes,
+    modes: u8,
 ) {
     // SAFETY: This function's contract.
     unsafe { &mut *graph }.nodes[usize::from(id)].update_edge(
@@ -721,7 +720,7 @@ pub unsafe extern "C" fn openttd_rust_live_node_update_edge(
         capacity,
         usage,
         travel_time,
-        modes,
+        EdgeUpdateModes(modes),
     );
 }
 /// `BaseNode::AddEdge`, for the `stations` scenario's graph probe.
@@ -737,7 +736,7 @@ pub unsafe extern "C" fn openttd_rust_live_node_add_edge(
     capacity: u32,
     usage: u32,
     travel_time: u32,
-    modes: EdgeUpdateModes,
+    modes: u8,
 ) {
     // SAFETY: This function's contract.
     unsafe { &mut *graph }.nodes[usize::from(id)].add_edge(
@@ -745,7 +744,7 @@ pub unsafe extern "C" fn openttd_rust_live_node_add_edge(
         capacity,
         usage,
         travel_time,
-        modes,
+        EdgeUpdateModes(modes),
     );
 }
 /// The loader's `edges.emplace_back()` of a node: a new edge with no destination yet.
@@ -828,7 +827,7 @@ pub struct Services {
     /// `st->index`.
     pub station_id: extern "C" fn(*const BaseStation) -> u16,
     /// `lg->index`.
-    pub index: extern "C" fn(*const LinkGraph) -> LinkGraphID,
+    pub index: extern "C" fn(*const LinkGraph) -> u16,
     /// `delete lg`.
     pub delete_graph: extern "C" fn(*mut LinkGraph),
     /// `st->goods[cargo].link_graph`.
@@ -893,7 +892,7 @@ pub(crate) fn station_graph(
 pub(crate) unsafe fn join(graph: *mut LinkGraph, st: *mut BaseStation, services: &Services) {
     // SAFETY: The module's contract; one field-sized read.
     let cargo = unsafe { (*graph).cargo };
-    (services.set_link_graph)(st, cargo.0, (services.index)(graph).0);
+    (services.set_link_graph)(st, cargo.0, (services.index)(graph));
     // SAFETY: This function's contract.
     let node = unsafe { LinkGraph::add_node(graph, st, services) };
     (services.set_node)(st, cargo.0, node.0);
@@ -993,7 +992,10 @@ mod tests {
         ) {
             return;
         }
-        graph(1, 0).nodes[0].update_edge(NodeID(1), 1, 2, 0, EdgeUpdateModes::INCREASE);
+        // No edge exists yet, so only `UpdateEdge`'s own assertion stands before `AddEdge`.
+        let mut graph = LinkGraph::new_empty();
+        graph.init(2);
+        graph.nodes[0].update_edge(NodeID(1), 1, 2, 0, EdgeUpdateModes::INCREASE);
     }
 
     #[test]
@@ -1007,6 +1009,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(unsafe_code, reason = "removes a node of a graph the test owns")]
     fn remove_node_past_the_end_takes_the_native_assertion() {
         if isolate_test_exit(
             "linkgraph::live::tests::remove_node_past_the_end_takes_the_native_assertion",
@@ -1016,7 +1019,6 @@ mod tests {
         let mut graph = graph(1, 0);
         // The assertion comes before the first station call, so no table entry is reached.
         // SAFETY: A graph the test owns.
-        #[allow(unsafe_code, reason = "removes a node of a graph the test owns")]
         unsafe {
             LinkGraph::remove_node(&raw mut graph, NodeID(2), &crate::test_tables::LINK_GRAPHS);
         }

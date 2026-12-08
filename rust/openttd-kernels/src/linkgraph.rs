@@ -298,13 +298,16 @@ impl DemandCalculator {
             m.distance_max_plus_manhattan(m.tile_xy(0, 0), m.tile_xy(job.map_max_x, job.map_max_y)),
         )
         .cast_signed();
-        let settings = *job.settings();
+        let settings = job.settings();
 
         let mut this = Self {
             base_distance,
             accuracy: i32::from(settings.accuracy),
             mod_dist: i32::from(settings.demand_distance),
         };
+        // The members the switch reads, before the calculation borrows the job.
+        let distribution_type = settings.get_distribution_type(job.cargo_classes);
+        let demand_size = settings.demand_size;
         if this.mod_dist > 100 {
             /* Increase effect of mod_dist > 100.
              * Quadratic:
@@ -317,9 +320,9 @@ impl DemandCalculator {
             this.mod_dist = 100 + ((over100 * over100) / 12);
         }
 
-        match settings.get_distribution_type(job.cargo_classes) {
+        match distribution_type {
             DistributionType::DT_SYMMETRIC => {
-                this.calc_demand(job, SymmetricScaler::new(u32::from(settings.demand_size)));
+                this.calc_demand(job, SymmetricScaler::new(u32::from(demand_size)));
             }
             DistributionType::DT_ASYMMETRIC => {
                 this.calc_demand(job, AsymmetricScaler);
@@ -449,8 +452,8 @@ trait TedgeIterator<'a> {
     fn next(&mut self) -> NodeID;
 }
 
-/// `GraphEdgeIterator`: iterator class for getting the edges in the order of their `next_edge`
-/// members.
+/// `GraphEdgeIterator`: iterator class for getting the edges of a node in the order of its edge
+/// annotations.
 struct GraphEdgeIterator<'a> {
     /// Job being executed.
     nodes: &'a [NodeAnnotation<'a>],

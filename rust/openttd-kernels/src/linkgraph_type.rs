@@ -45,10 +45,10 @@ impl EdgeUpdateModes {
     pub const RESTRICTED: Self = Self::from_element(EdgeUpdateMode::Restricted);
     /// `EdgeUpdateMode::Unrestricted`.
     pub const UNRESTRICTED: Self = Self::from_element(EdgeUpdateMode::Unrestricted);
-    /// `EnumBitSet::Test`, for one named update mode.
+    /// `EnumBitSet::Test`: whether the set holds the update mode `element`.
     #[must_use]
-    pub const fn test(self, mode: Self) -> bool {
-        self.0 & mode.0 != 0
+    pub const fn test(self, element: EdgeUpdateMode) -> bool {
+        self.0 & Self::from_element(element).0 != 0
     }
     /// Set union, `{a, b}`.
     #[must_use]

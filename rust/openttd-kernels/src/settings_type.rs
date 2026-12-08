@@ -176,7 +176,7 @@ crate::abi::shared_records! {
 impl LinkGraphSettings {
     /// `LinkGraphSettings::GetDistributionType`, over the classes of the cargo as the caller
     /// observed them: `IsCargoInClass` tests the cargo's classes.
-    pub(crate) fn get_distribution_type(self, classes: CargoClasses) -> DistributionType {
+    pub(crate) fn get_distribution_type(&self, classes: CargoClasses) -> DistributionType {
         if classes.any(CargoClasses::from_element(CargoClass::Passengers)) {
             return self.distribution_pax;
         }
