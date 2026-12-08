@@ -33,8 +33,8 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_object::{ObjectFlag, ObjectFlags};
 use crate::newgrf_spritegroup::{
-    NativeResolverObject, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
-    ScopeData, ScopeResolver, VarSpriteGroupScope,
+    NativeResolverObject, NativeScopeResolver, RegisterSpan, ResolverClass, ResolverObject,
+    ResolverScopes, ScopeClass, ScopeData, ScopeResolver, VarSpriteGroupScope,
 };
 use crate::object_type::{ObjectAnimationTrigger, ObjectAnimationTriggers, ObjectID, ObjectType};
 use crate::openttd::GameMode;
@@ -210,7 +210,7 @@ pub(crate) fn restore_areas(areas: Vec<ClearedObjectArea>) {
 /// tile. Returns the occupying entry's index, the stable form of the original's pointer, or
 /// `None`. `map` is the map's dimensions.
 pub(crate) fn find_cleared_object(map: Map, tile: TileIndex) -> Option<usize> {
-    let ta = TileArea { tile, w: 1, h: 1 };
+    let ta = TileArea::new(tile, 1, 1);
     with_state(|s| {
         s.cleared_object_areas.iter().position(|coa| {
             coa.area
@@ -273,7 +273,7 @@ pub extern "C" fn openttd_rust_object_tunnel_hide(tile: TileIndex, log_x: u32) -
 pub(crate) fn hide_for_tunnel(map: Map, end_tile: TileIndex) -> HiddenArea {
     let tile = end_tile;
     let index = find_cleared_object(map, tile)
-        .unwrap_or_else(|| emplace_cleared_object(tile, TileArea { tile, w: 1, h: 1 }));
+        .unwrap_or_else(|| emplace_cleared_object(tile, TileArea::new(tile, 1, 1)));
     let first_tile = cleared_object_first_tile(index);
     set_cleared_object_first_tile(index, TileIndex::INVALID);
     HiddenArea { index, first_tile }
@@ -359,18 +359,16 @@ pub struct ObjectServices {
     ) -> *mut Object,
     /// `Object::Iterate(from)`'s next object.
     pub next: extern "C" fn(u32) -> crate::company::PoolCursor,
-    /// `SetGeneratingWorldProgress(GWP_OBJECT, total)` in the generation's frame; false when
-    /// the generation was cancelled.
-    pub progress_increase: extern "C" fn(*mut GenerationFrame) -> bool,
     /// `IncreaseGeneratingWorldProgress(GWP_OBJECT)` in the generation's frame; false when the
     /// generation was cancelled.
+    pub progress_increase: extern "C" fn(*mut GenerationFrame) -> bool,
+    /// `SetGeneratingWorldProgress(GWP_OBJECT, total)` in the generation's frame; false when
+    /// the generation was cancelled.
     pub progress_set: extern "C" fn(*mut GenerationFrame, u32) -> bool,
     /// The resolver table.
     pub resolver: *const ResolverServices,
     /// The water restoration table.
     pub restoration: *const crate::water::RestorationServices,
-    /// `ScaleByCargoScale(amount, true)`.
-    pub scale_cargo: extern "C" fn(u32) -> u32,
     /// The shared table.
     pub shared: *const Services,
     /// `&spec->size`.
@@ -402,9 +400,10 @@ pub struct ResolverServices {
     /// The sprite-group table. A getter: that table's initialiser takes the object table.
     pub common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     /// `town_scope.has_value()` of a C++-built `ObjectResolverObject`: the scope, or null.
-    pub existing_town: extern "C" fn(*mut NativeResolverObject) -> *mut c_void,
+    pub existing_town: extern "C" fn(*mut NativeResolverObject) -> *mut NativeScopeResolver,
     /// `town_scope.emplace(*this, t, readonly)` of a C++-built `ObjectResolverObject`.
-    pub make_town: extern "C" fn(*mut NativeResolverObject, *mut TownHandle, bool) -> *mut c_void,
+    pub make_town:
+        extern "C" fn(*mut NativeResolverObject, *mut TownHandle, bool) -> *mut NativeScopeResolver,
 }
 
 /// The tables the object bodies share.
@@ -489,6 +488,13 @@ fn object_mngr_get_id(grf_local_id: u16, grfid: u32) -> u16 {
     unsafe { (*crate::override_manager::object_mngr()).get_id(grf_local_id, grfid) }
 }
 
+/// `o->location.tile`: one field-sized load from the object's location member.
+#[allow(unsafe_code, reason = "the address of a live object's member field")]
+fn location_tile(s: &ObjectServices, o: *mut Object) -> TileIndex {
+    // SAFETY: The module contract: the leaf returns the address of a live object's member.
+    load(unsafe { ptr::addr_of!((*(s.location)(o)).tile) })
+}
+
 /// `IsObjectType` (`object_map.h`): check whether the object on a tile is of a specific type.
 /// `t` is an object tile.
 fn is_object_type(c: Ctx<'_>, t: TileIndex, r#type: ObjectType) -> bool {
@@ -505,19 +511,19 @@ fn is_object_type_tile(c: Ctx<'_>, t: TileIndex, r#type: ObjectType) -> bool {
 /// ? 0 : 4, 4))`: the area an object of `size` takes at `tile` in `view`.
 fn object_area(tile: TileIndex, size: u8, view: u8) -> TileArea {
     let rotated = crate::bitmath_func::has_bit(view, 0);
-    TileArea {
+    TileArea::new(
         tile,
-        w: u16::from(crate::bitmath_func::gb_u8(
+        u16::from(crate::bitmath_func::gb_u8(
             size,
             if rotated { 4 } else { 0 },
             4,
         )),
-        h: u16::from(crate::bitmath_func::gb_u8(
+        u16::from(crate::bitmath_func::gb_u8(
             size,
             if rotated { 0 } else { 4 },
             4,
         )),
-    }
+    )
 }
 
 /// `ObjectSpec::IsEnabled`: test if this object is enabled.
@@ -709,7 +715,10 @@ pub(crate) fn build_object(
                     res,
                 );
             }
-            store((s.colour)(o), res.to_le_bytes()[0]);
+            store(
+                (s.colour)(o),
+                crate::bitmath_func::gb_u16(res, 0, 8).to_le_bytes()[0],
+            );
         }
     }
 
@@ -854,7 +863,7 @@ pub(crate) fn update_object_colours(
     let ctx = Ctx::new(s);
     crate::company::pool_items(s.next, |cursor| {
         let obj = cursor.item.cast::<Object>();
-        let location = load((s.location)(obj)).tile;
+        let location = location_tile(s, obj);
         let owner = ctx.map().owner(location);
         // Not the current owner, so colour doesn't change.
         if owner != index {
@@ -1789,7 +1798,7 @@ pub(crate) fn tile_loop_object(
     if load((s.flags)(spec)).test(ObjectFlag::Animation) {
         let o = (s.get_by_tile)(tile);
         trigger_object_tile_animation(c, o, tile, ObjectAnimationTrigger::TileLoop, spec);
-        if load((s.location)(o)).tile == tile {
+        if location_tile(s, o) == tile {
             trigger_object_animation(c, o, ObjectAnimationTrigger::TileLoopNorth, spec);
         }
     }
@@ -1811,7 +1820,7 @@ pub(crate) fn tile_loop_object(
     let level = u32::from(get_company_hq_size(tile)) + 1;
     crate::services_assert::native_check(level < 6);
 
-    let mut stations = crate::station::StationFinder::new(TileArea { tile, w: 2, h: 2 });
+    let mut stations = crate::station::StationFinder::new(TileArea::new(tile, 2, 2));
     let catchment = std::cell::OnceCell::new();
     let mut move_goods_to_station = |cargo: CargoType, amt: u32| {
         let ctx = catchment.get_or_init(|| crate::station::Ctx::from_shared(c.shared));
@@ -1847,7 +1856,7 @@ pub(crate) fn tile_loop_object(
         }
 
         // Scale by cargo scale setting.
-        amt = (s.scale_cargo)(amt);
+        amt = (table(table(s.towns).houses).scale_cargo)(amt);
 
         move_goods_to_station(pass, amt);
         crate::witness::hit(crate::witness::OBJECT_HQ_PASS);
@@ -1868,7 +1877,7 @@ pub(crate) fn tile_loop_object(
         }
 
         // Scale by cargo scale setting.
-        amt = (s.scale_cargo)(amt);
+        amt = (table(table(s.towns).houses).scale_cargo)(amt);
 
         move_goods_to_station(mail, amt);
         crate::witness::hit(crate::witness::OBJECT_HQ_MAIL);
@@ -2013,6 +2022,36 @@ fn try_build_transmitter(c: Ctx<'_>) -> bool {
     false
 }
 
+/// `GenerateObjects`' count of the water tiles at the map border, which `freeform_edges`
+/// needs.
+fn border_water_tiles(c: Ctx<'_>) -> u32 {
+    let map = c.map();
+    let max_x = map.dimensions.max_x();
+    let max_y = Map::max_y(map.size_y());
+
+    // Determine number of water tiles at map border needed for freeform_edges
+    let mut num_water_tiles = 0_u32;
+    if c.shared.settings().freeform_edges() {
+        for x in 0..max_x {
+            if map.is_tile_type(map.dimensions.tile_xy(x, 1), TileType::MP_WATER) {
+                num_water_tiles += 1;
+            }
+            if map.is_tile_type(map.dimensions.tile_xy(x, max_y - 1), TileType::MP_WATER) {
+                num_water_tiles += 1;
+            }
+        }
+        for y in 1..max_y - 1 {
+            if map.is_tile_type(map.dimensions.tile_xy(1, y), TileType::MP_WATER) {
+                num_water_tiles += 1;
+            }
+            if map.is_tile_type(map.dimensions.tile_xy(max_x - 1, y), TileType::MP_WATER) {
+                num_water_tiles += 1;
+            }
+        }
+    }
+    num_water_tiles
+}
+
 /// `GenerateObjects`, for the world generation and the kept objects fixture: `out`, `tmp`
 /// and `aux` are the native results of its `CmdBuildObject` calls, and `frame` holds a
 /// cancellation. Returns false when the generation's progress leaf reports a cancellation.
@@ -2045,30 +2084,7 @@ pub(crate) unsafe fn generate_objects(
     }
 
     // Each map view lives between two progress calls, which can yield the game-state mutex.
-    let map = c.map();
-    let max_x = map.dimensions.max_x();
-    let max_y = Map::max_y(map.size_y());
-
-    // Determine number of water tiles at map border needed for freeform_edges
-    let mut num_water_tiles = 0_u32;
-    if c.shared.settings().freeform_edges() {
-        for x in 0..max_x {
-            if map.is_tile_type(map.dimensions.tile_xy(x, 1), TileType::MP_WATER) {
-                num_water_tiles += 1;
-            }
-            if map.is_tile_type(map.dimensions.tile_xy(x, max_y - 1), TileType::MP_WATER) {
-                num_water_tiles += 1;
-            }
-        }
-        for y in 1..max_y - 1 {
-            if map.is_tile_type(map.dimensions.tile_xy(1, y), TileType::MP_WATER) {
-                num_water_tiles += 1;
-            }
-            if map.is_tile_type(map.dimensions.tile_xy(max_x - 1, y), TileType::MP_WATER) {
-                num_water_tiles += 1;
-            }
-        }
-    }
+    let num_water_tiles = border_water_tiles(c);
 
     // Iterate over all possible object types
     for index in 0..(s.specs_count)() {
@@ -2609,7 +2625,7 @@ fn get_closest_object(
             return;
         }
 
-        best_dist = best_dist.min(map.distance_manhattan(tile, load((c.s.location)(o)).tile));
+        best_dist = best_dist.min(map.distance_manhattan(tile, location_tile(c.s, o)));
     });
 
     best_dist
@@ -2649,7 +2665,12 @@ fn get_count_and_distance_of_closest_instance(
     }
 
     u32::from(get_type_count(ObjectType(idx))) << 16
-        | get_closest_object(c, tile, ObjectType(idx), current).min(u32::from(u16::MAX))
+        | u32::from(crate::math::clamp_to_u16(i64::from(get_closest_object(
+            c,
+            tile,
+            ObjectType(idx),
+            current,
+        ))))
 }
 
 /// `ObjectScopeResolver::GetVariable`: used by the resolver to get values for feature 0F
@@ -2744,7 +2765,7 @@ pub(crate) unsafe fn get_variable(
     match variable {
         // Relative position.
         0x40 => {
-            let offset = TileIndex(tile.0.wrapping_sub(load((s.location)(obj)).tile.0));
+            let offset = TileIndex(tile.0.wrapping_sub(location_tile(s, obj).0));
             let offset_x = map.dimensions.tile_x(offset);
             let offset_y = map.dimensions.tile_y(offset);
             offset_y << 20 | offset_x << 16 | offset_y << 8 | offset_x
@@ -2764,18 +2785,18 @@ pub(crate) unsafe fn get_variable(
 
         // Get town zone and Manhattan distance of closest town
         0x45 => {
+            let town = (c.shared.town_owner)(t);
             // SAFETY: A live town, which the object or the closest-town search gives.
             let (zone, xy) = unsafe {
                 (
-                    crate::town::radius_from_shell(c.shared, t, tile.0),
-                    crate::town::position((c.shared.town_owner)(t)),
+                    crate::town::get_town_radius_group(town, tile, map.dimensions),
+                    crate::town::position(town),
                 )
             };
-            u32::from(zone) << 16
-                | map
-                    .dimensions
-                    .distance_manhattan(tile, xy)
-                    .min(u32::from(u16::MAX))
+            u32::from(zone.0) << 16
+                | u32::from(crate::math::clamp_to_u16(i64::from(
+                    map.dimensions.distance_manhattan(tile, xy),
+                )))
         }
 
         // Get square of Euclidean distance of closest town
@@ -2912,7 +2933,7 @@ fn native_town(
     s: &ObjectServices,
     ro: *mut NativeResolverObject,
     object_scope: &ObjectScope,
-) -> Option<*mut c_void> {
+) -> Option<*mut NativeScopeResolver> {
     let r = table(s.resolver);
     get_town(
         s,
@@ -2936,10 +2957,10 @@ fn native_town(
 pub unsafe extern "C" fn openttd_rust_object_scope(
     object_scope: *const ObjectScope,
     ro: *mut NativeResolverObject,
-    own: *mut c_void,
-    default_scope: *mut c_void,
+    own: *mut NativeScopeResolver,
+    default_scope: *mut NativeScopeResolver,
     scope: u8,
-) -> *mut c_void {
+) -> *mut NativeScopeResolver {
     let s = services();
     object_get_scope(
         VarSpriteGroupScope(scope),
@@ -2961,7 +2982,7 @@ pub(crate) unsafe fn evaluating_town(
     s: &ObjectServices,
     ro: *mut ResolverObject,
     object_scope: &ObjectScope,
-    bind: impl FnOnce(*mut c_void) -> ScopeResolver,
+    bind: impl FnOnce(*mut NativeScopeResolver) -> ScopeResolver,
 ) -> Option<ScopeResolver> {
     // SAFETY: The caller's contract.
     let (native, state) = unsafe { ((*ro).native, (*ro).scopes.state) };
@@ -2974,9 +2995,10 @@ pub(crate) unsafe fn evaluating_town(
             // evaluation; no other access to its town scope is live.
             || unsafe { (*object).town_scope.as_ref() }.map(town_scope_value),
             |t, readonly| {
+                let scope = crate::town::resolver::TownScope::new(t, readonly);
                 // SAFETY: As above.
                 let town = unsafe { &mut (*object).town_scope };
-                town_scope_value(town.insert(crate::town::resolver::TownScope::new(t, readonly)))
+                town_scope_value(town.insert(scope))
             },
         )
     } else {
@@ -3173,7 +3195,6 @@ crate::abi::layouts! {
         progress_set,
         resolver,
         restoration,
-        scale_cargo,
         shared,
         size,
         slope_error,
@@ -3210,11 +3231,7 @@ mod tests {
 
         let map = Map::from_log_x(6);
         clear_areas();
-        let area = TileArea {
-            tile: TileIndex(10),
-            w: 2,
-            h: 2,
-        };
+        let area = TileArea::new(TileIndex(10), 2, 2);
         let index = emplace_cleared_object(TileIndex(10), area);
         let industry = snapshot_areas();
         // Tunnel hides its first tile while nested terraform appends/reallocates.

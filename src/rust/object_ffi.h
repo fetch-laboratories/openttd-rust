@@ -67,7 +67,6 @@ struct OpenTTDObjectServices {
 	bool (*progress_set)(OpenTTDObjectGenerationFrame *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(progress_set);
 	const OpenTTDObjectResolverServices *resolver;
 	const OpenTTDWaterRestorationServices *restoration;
-	uint32_t (*scale_cargo)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(scale_cargo);
 	const OpenTTDSharedServices *shared;
 	const uint8_t *(*size)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(size);
 	void (*slope_error)(OpenTTDCommandCost *, uint16_t, const int32_t *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(slope_error);

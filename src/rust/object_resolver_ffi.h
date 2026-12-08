@@ -13,7 +13,6 @@ struct Object;
 struct ObjectSpec;
 struct Town;
 struct ScopeResolver;
-struct TownScopeResolver;
 struct ResolverObject;
 struct OpenTTDResolverObject;
 struct OpenTTDSpriteGroupServices;
@@ -21,13 +20,8 @@ struct OpenTTDObjectServices;
 struct OpenTTDObjectResolverArgs;
 /* `ObjectScopeResolver`'s members, defined once in Rust (`objects.rs`). */
 #include "abi-record-object_scope.h"
-struct OpenTTDObjectResolverServices {
-	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
-	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
-	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
-};
+struct OpenTTDObjectResolverServices;
 const OpenTTDObjectServices &GetRustObjectServices() noexcept;
-const OpenTTDObjectResolverServices &GetObjectResolverServices() noexcept;
 void InstallRustObjectServices();
 extern "C" {
 const OpenTTDObjectServices *openttd_rust_object_services_exchange(const OpenTTDObjectServices *);

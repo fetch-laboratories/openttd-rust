@@ -53,6 +53,7 @@
 #include "rust/ground_services.h"
 #include "rust/services_landscape.h"
 #include "rust/services_object.h"
+#include "rust/object_resolver_table.h"
 #include "abi-record-object.h"
 #include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
@@ -357,7 +358,6 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 		.progress_set = [](OpenTTDObjectGenerationFrame *frame, uint32_t total) noexcept -> bool { return RunGenerationProgress(frame, [total] { RustSetGeneratingWorldProgress(GWP_OBJECT, total); }); },
 		.resolver = &GetObjectResolverServices(),
 		.restoration = &GetRustWaterRestorationServices(),
-		.scale_cargo = OpenTTDScaleTownCargo,
 		.shared = &GetRustSharedServices(),
 		.size = [](const ObjectSpec *spec) noexcept { return &spec->size; },
 		.slope_error = RustLocationCallbackErrorOf<STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION>,

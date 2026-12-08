@@ -644,6 +644,18 @@
   "after": 1,
   "before": 0,
   "kind": "suppression",
+  "operation": "objects::location_tile",
+  "reason": "Porting review #1131 finding 3: `o->location.tile` read as one field-sized load through the location member's address the leaf returns, under the module's lifetime contract, scoped to the item instead of the module.",
+  "retirement_condition": "Retires when the object pool and spec vector move to Rust (phase 2) and their members and tables are reached without raw places.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/objects.rs | fn location_tile | allow unsafe_code",
+  "source_contract": "`Object` and `ObjectSpec` members (src/object_base.h, src/newgrf_object.h)",
+  "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
   "operation": "objects::table",
   "reason": "Plan #1108 `objects.rs` decisions 2 and 4: the deref of a linked immutable process-lifetime table, under the module's lifetime contract, scoped to the item instead of the module.",
   "retirement_condition": "Retires when the object pool and spec vector move to Rust (phase 2) and their members and tables are reached without raw places.",

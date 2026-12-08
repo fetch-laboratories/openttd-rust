@@ -718,7 +718,6 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
     progress_set: unreachable2,
     resolver: ptr::null(),
     restoration: ptr::null(),
-    scale_cargo: unreachable1,
     shared: ptr::null(),
     size: unreachable1,
     slope_error: unreachable4,

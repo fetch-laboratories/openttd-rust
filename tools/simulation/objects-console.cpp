@@ -240,7 +240,7 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	parent->adjusts[2].and_mask = 0x432; auto writable_result = GetObjectCallback(CBID_OBJECT_LAND_SLOPE_CHECK, 0, 0, spec, object, tile, regs); int32_t written = regs[1];
 	parent->adjusts[2].and_mask = 0x433; auto readonly_result = GetObjectCallback(CBID_OBJECT_LAND_SLOPE_CHECK, 0, 0, spec, nullptr, tile, regs); int32_t read = regs[1];
 	object->town = nullptr; auto townless_result = GetObjectCallback(CBID_OBJECT_LAND_SLOPE_CHECK, 0, 0, spec, object, tile, regs); object->town = town;
-	ObjectNeed(writable_result == 0x400 && written == 0x432 && readonly_result == 0x400 && townless_result == CALLBACK_FAILED, __LINE__);
+	ObjectNeed(writable_result == 0x400 && written == 0x432 && readonly_result == 0x400 && read == 0x432 && townless_result == CALLBACK_FAILED, __LINE__);
 	fmt::print(stderr, "OBJECT invocation-parent-callback {} {} {} {} {}\n", writable_result, readonly_result, townless_result, written, read);
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, live_root); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, purchase_root);
 	Backup<bool> autosloping(_settings_game.construction.autoslope, true);

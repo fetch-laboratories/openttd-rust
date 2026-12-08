@@ -1182,7 +1182,7 @@ impl ResolverObject {
                 || {
                     crate::objects::evaluating_town(&*s.object, ro, object_scope, |town| {
                         let mut value = ScopeResolver::base(ptr::null_mut());
-                        (s.scope_binding)(town.cast(), &raw mut value);
+                        (s.scope_binding)(town, &raw mut value);
                         value
                     })
                 },

@@ -267,6 +267,7 @@ add_files(
     rust/command_services_ffi.h
     rust/object_ffi.h
     rust/object_resolver_ffi.h
+    rust/object_resolver_table.h
     rust/services_newgrf.h
     rust/newgrf_bytereader_services.h
     rust/services_object.h

@@ -30,6 +30,7 @@
 #include "newgrf_class_func.h"
 
 #include "rust/object_ffi.h"
+#include "rust/object_resolver_table.h"
 #include "abi-record-object.h"
 #include "rust/services_newgrf.h"
 #include "rust/tile_animation_services.h"
@@ -340,8 +341,8 @@ const OpenTTDObjectResolverServices &GetObjectResolverServices() noexcept
 {
 	static const OpenTTDObjectResolverServices services{
 		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
-		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<ObjectResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
-		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<ObjectResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
+		.existing_town = [](ResolverObject *r) noexcept -> ScopeResolver * { auto &town = static_cast<ObjectResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
+		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> ScopeResolver * { return &static_cast<ObjectResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 	};
 	return services;
 }
