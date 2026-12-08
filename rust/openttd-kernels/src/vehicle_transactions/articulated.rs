@@ -75,6 +75,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
         crate::witness::hit(crate::witness::VT_ARTICULATED);
         // Sets the previous part's cached first engine: needs to be set before first callback.
         let cache = (s.prepare_previous)(previous);
+        let e_artic = crate::engine_capabilities::get(r.capabilities, engine);
         let v = match kind {
             VehicleType::TRAIN => {
                 let v = (s.new_train)();
@@ -116,7 +117,6 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
                 std::process::abort()
             }
         };
-        let e_artic = crate::engine_capabilities::get(r.capabilities, engine);
         let image = match kind {
             VehicleType::TRAIN => e_artic.rail_veh_info().image_index(),
             _ => e_artic.road_veh_info().image_index(),

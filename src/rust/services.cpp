@@ -537,8 +537,12 @@ static size_t RustKdtreePartition(OpenTTDKdtreeKey *keys, size_t count) noexcept
 /** `FatalError` of a message Rust formatted. */
 static void RustFatalError(const uint8_t *message, size_t size) noexcept { FatalErrorI(std::string(reinterpret_cast<const char *>(message), size)); }
 
-/** `std::get`'s `std::bad_variant_access` on a variant holding another alternative. Nothing catches it, so the game terminates with that reason. */
-static void RustBadVariantAccess() noexcept { [] { throw std::bad_variant_access{}; }(); }
+/** `std::get` of an alternative the variant does not hold, which throws `std::bad_variant_access` with the standard library's own reason. Nothing catches it, so the game terminates. */
+static void RustBadVariantAccess() noexcept
+{
+	std::variant<std::monostate, int> variant;
+	static_cast<void>(std::get<int>(variant));
+}
 
 /** `&st->had_vehicle_of_type` of a resolved station, as its base byte's address. */
 static uint8_t *StationHadVehicleOfTypeField(Station *st) noexcept { return reinterpret_cast<uint8_t *>(&st->had_vehicle_of_type); }

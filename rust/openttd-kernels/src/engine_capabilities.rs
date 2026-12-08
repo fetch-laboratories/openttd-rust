@@ -944,9 +944,17 @@ pub unsafe extern "C" fn openttd_rust_engine_capacity(
     v: *mut OpenTTDVehicle,
     mail_capacity: *mut u16,
 ) -> u32 {
-    // SAFETY: A non-null `mail_capacity` is writable (the caller's contract); `Cell` lets
-    // the callbacks read it between the writes.
-    let mail_capacity = unsafe { mail_capacity.cast::<Cell<u16>>().as_ref() };
+    // `DetermineCapacity`'s first store, made here so that the output is initialised before
+    // it becomes a `Cell`: C++ callers pass uninitialised outputs, and nothing observes the
+    // output before the original's own first store.
+    // SAFETY: A non-null `mail_capacity` is writable (the caller's contract); after the store
+    // it holds a value, and `Cell` lets the callbacks read it between the writes.
+    let mail_capacity = unsafe {
+        if !mail_capacity.is_null() {
+            mail_capacity.write(0);
+        }
+        mail_capacity.cast::<Cell<u16>>().as_ref()
+    };
     determine_capacity(
         s,
         EngineRef::of(e),
