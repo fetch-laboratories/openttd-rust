@@ -12,10 +12,6 @@ inline Industry *OpenTTDNextIndustry(uint32_t from) noexcept { auto range = Indu
 inline Town *OpenTTDIndustryTown(const Industry *industry) noexcept { return industry->town; }
 inline const OpenTTDTownHandle *OpenTTDIndustryTownHandle(Industry *industry) noexcept { return reinterpret_cast<const OpenTTDTownHandle *>(OpenTTDIndustryTown(industry)); }
 inline Town *OpenTTDIndustryTownByTile(uint32_t tile) noexcept { return OpenTTDIndustryTown(RustIndustryByTile(tile)); }
-inline uint16_t OpenTTDIndustryTileCallback(uint32_t tile, uint16_t gfx, uint16_t callback, uint32_t parameter1, uint32_t parameter2) noexcept
-{
-	return GetIndustryTileCallback(static_cast<CallbackID>(callback), parameter1, parameter2, gfx, RustIndustryByTile(tile), TileIndex(tile));
-}
 template <class Handle> inline uint16_t RustIndustryID(Handle industry) noexcept { return static_cast<Industry *>(industry)->index.base(); }
 inline uint16_t RustIndustryTileIndex(uint32_t tile) noexcept { return GetIndustryIndex(TileIndex{tile}).base(); }
 inline bool RustIndustryTileBelongs(void *industry, uint32_t tile) noexcept { return static_cast<Industry *>(industry)->TileBelongsToIndustry(TileIndex{tile}); }

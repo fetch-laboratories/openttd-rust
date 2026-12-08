@@ -2,28 +2,34 @@
 //! Industry and industry-tile resolvers (`newgrf_industries.cpp`, `newgrf_industrytiles.cpp`).
 //! Contexts are stack values; industry state and the ordered registries are read directly,
 //! and Action2, town and storage calls can reenter.
-use super::{Builder, Industry, LifecycleServices, SpecHandle, TileServices, TownHandle};
+use super::{
+    Builder, Industry, LifecycleServices, ShellHandle, SpecHandle, TileServices, TownHandle,
+};
 use crate::bitmath_func::{gb, has_bit, set_bit};
 use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, Owner};
 use crate::debug::debug;
 use crate::history_type::{LAST_MONTH, THIS_MONTH};
-use crate::industry_type::{IndustryGfx, IndustryID, IndustryType};
+use crate::industry_type::{IndustryGfx, IndustryID, IndustryRandomTriggers, IndustryType};
 use crate::industrytype::{
     IndustryBehaviour, get_industry_spec, get_industry_tile_spec, spec_behaviour,
     spec_callback_mask,
 };
-use crate::newgrf::{GRFFileRef, GrfSpecFeature};
+use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, IndustryCallbackMask, IndustryCallbackMasks,
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
-use crate::newgrf_spritegroup::{ResolverObject, VarSpriteGroupScope};
+use crate::newgrf_spritegroup::{
+    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
+    ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
+};
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_economy::{EconomyDate, EconomyTime, EconomyYear};
+use crate::town::resolver::TownScope;
 use crate::town_type::TownID;
 use crate::witness;
 use std::{ffi::c_void, ptr};
@@ -84,14 +90,19 @@ pub struct ResolverServices {
     pub set_psa:
         unsafe extern "C" fn(*mut c_void, *mut crate::newgrf_storage::BasePersistentStorageArray),
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
-    pub base_scope: unsafe extern "C" fn(*mut c_void, u8, u8) -> *mut c_void,
+    /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
+    /// null.
     pub existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    /// `IndustriesResolverObject::town_scope.emplace` of a C++-built object.
     pub make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
-    pub callback: unsafe extern "C" fn(u16, u32, u32, *mut c_void, u8, u32) -> u16,
+    /// `Industry::town`.
+    pub town: unsafe extern "C" fn(*mut ShellHandle) -> *const TownHandle,
     pub callback_error: unsafe extern "C" fn(*const SpecHandle, u16, u16),
+    /// The sprite-group table.
+    pub common: unsafe extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
 }
 impl ResolverServices {
-    fn shared(&self) -> &crate::services::Services {
+    pub(crate) fn shared(&self) -> &crate::services::Services {
         unsafe { &*self.shared }
     }
     /// `ro.grffile`, the file of a resolver the original dereferences.
@@ -104,6 +115,25 @@ impl ResolverServices {
     }
     pub(crate) fn tile(&self) -> &TileServices {
         unsafe { &*self.tile }
+    }
+    /// The station-catchment table, whose `industry_owner` and `industry_id` read a shell.
+    fn catchment(&self) -> &crate::station::CatchmentServices {
+        // SAFETY: The catchment table lives for the process.
+        unsafe { &*(self.shared().station_catchment)() }
+    }
+    /// `industry->index`.
+    pub(crate) fn industry_id(&self, industry: *mut ShellHandle) -> IndustryID {
+        (self.catchment().industry_id)(industry)
+    }
+    /// `Industry::town`.
+    pub(crate) fn town(&self, industry: *mut ShellHandle) -> *const TownHandle {
+        // SAFETY: A live shell.
+        unsafe { (self.town)(industry) }
+    }
+    /// The sprite-group table.
+    fn common(&self) -> &crate::newgrf_spritegroup::Services {
+        // SAFETY: The sprite-group table lives for the process.
+        unsafe { &*(self.common)() }
     }
     fn map(&self) -> crate::map_func::Map {
         self.shared().map()
@@ -989,20 +1019,100 @@ impl ResolverContext {
             u32::from(unsafe { ((*s.lifecycle).random_triggers)(self.tile().0) })
         }
     }
-    /// The root sprite group of `IndustriesResolverObject`.
-    fn root(&self) -> *const c_void {
-        witness::hit(witness::INDUSTRY_RESOLVER_ROOT);
-        // SAFETY: Native specs live for the resolver invocation.
-        let props = unsafe { (*get_industry_spec(self.industry_type())).grf_prop };
-        props.sprite_group(!self.owner.is_null() && self.index() != IndustryID::INVALID)
+    /// `IndustriesScopeResolver::IndustriesScopeResolver`: scope resolver for industries.
+    /// `tile` is the tile owned by the industry, `industry` the industry being resolved,
+    /// `kind` its type and `random_bits` the random bits of a new industry.
+    pub(crate) fn industries(
+        tile: TileIndex,
+        industry: *mut ShellHandle,
+        kind: IndustryType,
+        random_bits: u32,
+        s: &ResolverServices,
+    ) -> Self {
+        let (owner, town, id) = Self::shell(industry, s);
+        Self {
+            owner,
+            industry: industry.cast(),
+            town,
+            tile: tile.0,
+            random_bits,
+            id: id.0,
+            kind: kind.0,
+        }
     }
-    /// The root sprite group of `IndustryTileResolverObject`.
-    fn tile_root(&self, gfx: IndustryGfx) -> *const c_void {
-        witness::hit(witness::INDUSTRY_RESOLVER_TILE_ROOT);
-        // SAFETY: Valid gfx precondition; stable native group.
-        let props = unsafe { (*get_industry_tile_spec(gfx)).grf_prop };
-        props.sprite_group(self.index() != IndustryID::INVALID)
+    /// `IndustryTileScopeResolver::IndustryTileScopeResolver`: scope resolver for the
+    /// industry tile `tile` of `industry`.
+    pub(crate) fn industry_tile(
+        industry: *mut ShellHandle,
+        tile: TileIndex,
+        s: &ResolverServices,
+    ) -> Self {
+        let (owner, town, id) = Self::shell(industry, s);
+        Self {
+            owner,
+            industry: industry.cast(),
+            town,
+            tile: tile.0,
+            random_bits: 0,
+            id: id.0,
+            kind: 0,
+        }
     }
+    /// The industry's canonical owner, town and index, which the scope constructors read once,
+    /// or null, null and `IndustryID::Invalid()` for no industry.
+    fn shell(
+        industry: *mut ShellHandle,
+        s: &ResolverServices,
+    ) -> (*mut Industry, *mut TownHandle, IndustryID) {
+        if industry.is_null() {
+            return (ptr::null_mut(), ptr::null_mut(), IndustryID::INVALID);
+        }
+        (
+            (s.catchment().industry_owner)(industry),
+            s.town(industry).cast_mut(),
+            s.industry_id(industry),
+        )
+    }
+}
+/// `IndustriesScopeResolver::IndustriesScopeResolver`, for the C++ scope's constructor, which
+/// passes its context.
+///
+/// # Safety
+/// `out` is writable, `industry` is null or a live industry, and `s` is the resolver table.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industries_scope_new(
+    out: *mut ResolverContext,
+    tile: TileIndex,
+    industry: *mut ShellHandle,
+    kind: IndustryType,
+    random_bits: u32,
+    s: *const ResolverServices,
+) {
+    // SAFETY: The caller's contract.
+    unsafe {
+        out.write(ResolverContext::industries(
+            tile,
+            industry,
+            kind,
+            random_bits,
+            &*s,
+        ));
+    }
+}
+/// `IndustryTileScopeResolver::IndustryTileScopeResolver`, for the C++ scope's constructor,
+/// which passes its context.
+///
+/// # Safety
+/// As [`openttd_rust_industries_scope_new`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industry_tile_scope_new(
+    out: *mut ResolverContext,
+    industry: *mut ShellHandle,
+    tile: TileIndex,
+    s: *const ResolverServices,
+) {
+    // SAFETY: The caller's contract.
+    unsafe { out.write(ResolverContext::industry_tile(industry, tile, &*s)) };
 }
 /// # Safety
 /// Live context; a non-null owner remains live through the immediate read.
@@ -1028,132 +1138,661 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_triggers(
 ) -> u32 {
     unsafe { (*c).tile_random_triggers(&*s) }
 }
-/// # Safety
-/// Live context and native specs; root group lives for the resolver invocation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_resolver_root(
-    c: *const ResolverContext,
-) -> *const c_void {
-    unsafe { (*c).root() }
-}
-/// # Safety
-/// Original non-null industry and valid gfx preconditions; stable native group.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_tile_root(
-    c: *const ResolverContext,
-    gfx: u16,
-) -> *const c_void {
-    unsafe { (*c).tile_root(IndustryGfx(gfx)) }
-}
-/// Get or create the town scope object associated with the industry.
-/// @return The associated town scope, if it exists.
-fn get_town(c: &ResolverContext, ro: *mut c_void, s: &ResolverServices) -> *mut c_void {
-    witness::hit(witness::INDUSTRY_RESOLVER_TOWN);
-    let existing = unsafe { (s.existing_town)(ro) };
-    if !existing.is_null() {
-        return existing;
-    }
-    let (t, readonly) = if !c.owner.is_null() {
-        (c.town, c.index() == IndustryID::INVALID)
-    } else if c.tile() != TileIndex::INVALID {
-        (
-            crate::town::spatial::closest_town_from_tile(s.shared(), c.tile(), u32::MAX)
-                .cast_mut()
-                .cast(),
-            true,
-        )
+/// `GetGrffile`: get the grf file associated with the given industry type, if any.
+fn get_grffile(kind: IndustryType) -> *const GRFFile {
+    let indspec = get_industry_spec(kind);
+    if indspec.is_null() {
+        ptr::null()
     } else {
-        (ptr::null_mut(), true)
-    };
-    if t.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { (s.make_town)(ro, t, readonly) }
+        // SAFETY: A spec lives for the process.
+        unsafe { (*indspec).grf_prop.grffile.cast() }
     }
 }
-/// `IndustriesResolverObject::GetTown`.
+/// `GetGrffile`, for the C++ `IndustriesResolverObject`'s base initialiser.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_industry_grffile(kind: u8) -> *const GRFFile {
+    get_grffile(IndustryType(kind))
+}
+/// `GetIndTileGrffile`: get the associated `NewGRF` file from the industry graphics, if any.
+fn get_ind_tile_grffile(gfx: IndustryGfx) -> *const GRFFile {
+    let its = get_industry_tile_spec(gfx);
+    if its.is_null() {
+        ptr::null()
+    } else {
+        // SAFETY: A spec lives for the process.
+        unsafe { (*its).grf_prop.grffile.cast() }
+    }
+}
+/// `GetIndTileGrffile`, for the C++ `IndustryTileResolverObject`'s base initialiser.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_industry_tile_grffile(gfx: u16) -> *const GRFFile {
+    get_ind_tile_grffile(IndustryGfx(gfx))
+}
+/// The body of `IndustriesResolverObject`'s constructor: the root group of `ro`.
 ///
 /// # Safety
-/// Live native industries resolver; optional town scope belongs to that stack frame.
+/// `ro` is the object's live record, and `indus` is null or a live industry.
+unsafe fn industries_resolver_object_body(
+    ro: *mut ResolverObject,
+    indus: *mut ShellHandle,
+    kind: IndustryType,
+    s: &ResolverServices,
+) {
+    witness::hit(witness::INDUSTRY_RESOLVER_ROOT);
+    // SAFETY: A spec lives for the process.
+    let grf_prop = unsafe { &(*get_industry_spec(kind)).grf_prop };
+    let group =
+        grf_prop.sprite_group(!indus.is_null() && s.industry_id(indus) != IndustryID::INVALID);
+    // SAFETY: The caller's contract.
+    unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
+}
+/// The body of `IndustriesResolverObject`'s constructor, for the C++ object.
+///
+/// # Safety
+/// As [`industries_resolver_object_body`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industry_resolver_root(
+    ro: *mut ResolverObject,
+    indus: *mut ShellHandle,
+    kind: u8,
+    s: *const ResolverServices,
+) {
+    unsafe { industries_resolver_object_body(ro, indus, IndustryType(kind), &*s) };
+}
+/// The body of `IndustryTileResolverObject`'s constructor: the root group of `ro`.
+///
+/// # Safety
+/// `ro` is the object's live record, and `indus` is a live industry.
+unsafe fn industry_tile_resolver_object_body(
+    ro: *mut ResolverObject,
+    indus: *mut ShellHandle,
+    gfx: IndustryGfx,
+    s: &ResolverServices,
+) {
+    witness::hit(witness::INDUSTRY_RESOLVER_TILE_ROOT);
+    // SAFETY: A spec lives for the process.
+    let grf_prop = unsafe { &(*get_industry_tile_spec(gfx)).grf_prop };
+    let group = grf_prop.sprite_group(s.industry_id(indus) != IndustryID::INVALID);
+    // SAFETY: The caller's contract.
+    unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
+}
+/// The body of `IndustryTileResolverObject`'s constructor, for the C++ object.
+///
+/// # Safety
+/// As [`industry_tile_resolver_object_body`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industry_tile_root(
+    ro: *mut ResolverObject,
+    indus: *mut ShellHandle,
+    gfx: u16,
+    s: *const ResolverServices,
+) {
+    unsafe { industry_tile_resolver_object_body(ro, indus, IndustryGfx(gfx), &*s) };
+}
+crate::abi::shared_records! {
+    fn abi_record;
+    /// The arguments of `IndustriesResolverObject`'s constructor, under its parameter names.
+    #[derive(Clone, Copy)]
+    "OpenTTDIndustriesResolverArgs" ["industry_resolver"] => pub struct IndustriesResolverArgs {
+        /// %Tile owned by the industry.
+        pub tile: TileIndex,
+        /// %Industry being resolved.
+        pub indus: *mut ShellHandle => "Industry *",
+        /// Type of the industry.
+        pub r#type: IndustryType,
+        /// Random bits of the new industry.
+        pub random_bits: u32,
+        /// Callback ID.
+        pub callback: CallbackID => "CallbackID",
+        /// First parameter (var 10) of the callback.
+        pub callback_param1: u32,
+        /// Second parameter (var 18) of the callback.
+        pub callback_param2: u32,
+    }
+    /// The arguments of `IndustryTileResolverObject`'s constructor, under its parameter names.
+    #[derive(Clone, Copy)]
+    "OpenTTDIndustryTileResolverArgs" ["industry_resolver"] => pub struct IndustryTileResolverArgs {
+        /// Graphics of the industry.
+        pub gfx: IndustryGfx,
+        /// %Tile of the industry.
+        pub tile: TileIndex,
+        /// %Industry owning the tile.
+        pub indus: *mut ShellHandle => "Industry *",
+        /// Callback ID.
+        pub callback: CallbackID => "CallbackID",
+        /// First parameter (var 10) of the callback.
+        pub callback_param1: u32,
+        /// Second parameter (var 18) of the callback.
+        pub callback_param2: u32,
+    }
+}
+impl IndustriesResolverArgs {
+    /// The constructor's arguments with its defaults: no random bits, no callback and no
+    /// parameters.
+    pub(crate) const fn new(tile: TileIndex, indus: *mut ShellHandle, kind: IndustryType) -> Self {
+        Self {
+            tile,
+            indus,
+            r#type: kind,
+            random_bits: 0,
+            callback: CallbackID::CBID_NO_CALLBACK,
+            callback_param1: 0,
+            callback_param2: 0,
+        }
+    }
+}
+impl IndustryTileResolverArgs {
+    /// The constructor's arguments with its defaults: no callback and no parameters.
+    pub(crate) const fn new(gfx: IndustryGfx, tile: TileIndex, indus: *mut ShellHandle) -> Self {
+        Self {
+            gfx,
+            tile,
+            indus,
+            callback: CallbackID::CBID_NO_CALLBACK,
+            callback_param1: 0,
+            callback_param2: 0,
+        }
+    }
+}
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "static_cast<IndustryRandomTriggers> keeps the original's implicit C++ integer conversions"
+)]
+impl RandomTriggersBase for IndustryRandomTriggers {
+    fn base(self) -> u32 {
+        u32::from(self.0)
+    }
+    fn from_base(value: u32) -> Self {
+        Self(value as u8)
+    }
+}
+/// `IndustriesResolverObject`: resolver for industries.
+pub(crate) struct IndustriesResolverObject<'a> {
+    /// The base resolver.
+    pub(crate) base: ResolverObject,
+    /// Scope resolver for the industry.
+    industries_scope: ResolverContext,
+    /// Scope resolver for the associated town (if needed and available, else `None`).
+    town_scope: Option<TownScope>,
+    /// The resolver table.
+    s: &'a ResolverServices,
+}
+impl<'a> IndustriesResolverObject<'a> {
+    /// `IndustriesResolverObject::IndustriesResolverObject`: constructor of the industries
+    /// resolver.
+    pub(crate) fn new(s: &'a ResolverServices, args: &IndustriesResolverArgs) -> Self {
+        let kind = args.r#type;
+        let mut object = Self {
+            base: ResolverObject::new(
+                get_grffile(kind),
+                args.callback,
+                args.callback_param1,
+                args.callback_param2,
+            ),
+            industries_scope: ResolverContext::industries(
+                args.tile,
+                args.indus,
+                kind,
+                args.random_bits,
+                s,
+            ),
+            town_scope: None,
+            s,
+        };
+        // SAFETY: The object's own record; the caller's industry is null or live.
+        unsafe { industries_resolver_object_body(&raw mut object.base, args.indus, kind, s) };
+        object
+    }
+    /// The record, with the industry's scope bound where the object is now.
+    fn bind(&mut self) -> *mut ResolverObject {
+        let state = (&raw mut *self).cast::<c_void>();
+        self.base.scopes = ResolverScopes {
+            self_scope: ScopeResolver::new(
+                ScopeClass::INDUSTRIES,
+                ScopeData {
+                    industry: &raw const self.industries_scope,
+                },
+            ),
+            ..ResolverScopes::of(ResolverClass::INDUSTRIES, state)
+        };
+        &raw mut self.base
+    }
+    /// `ResolverObject::ResolveCallback`.
+    pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
+        let common = self.s.common();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
+        // span is the caller's.
+        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
+    }
+    /// `ResolverObject::Resolve<IndustryProductionSpriteGroup>`: the production group, or
+    /// null.
+    pub(crate) fn resolve_industry_production_sprite_group(&mut self) -> *const SpriteGroup {
+        let common = self.s.common();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, and its spec's file and groups are live.
+        unsafe { ResolverObject::resolve_industry_production_sprite_group(common, ro) }
+    }
+}
+/// `IndustriesResolverObject::town_scope` of the Rust-built object `state`, which `bind`
+/// stored in the record's scopes.
+///
+/// # Safety
+/// `state` is a live `IndustriesResolverObject`.
+pub(crate) unsafe fn rust_town_holder(state: *mut c_void) -> RustTownHolder {
+    // SAFETY: The caller's contract.
+    RustTownHolder(unsafe { &raw mut (*state.cast::<IndustriesResolverObject<'_>>()).town_scope })
+}
+/// The holder of `IndustriesResolverObject::town_scope`, which `get_town` tests and fills.
+pub(crate) trait TownHolder {
+    /// What `GetTown` returns: a scope value, or the C++ scope's address.
+    type Scope;
+    /// `town_scope.has_value()`, and the scope if it has one.
+    fn existing(&mut self) -> Option<Self::Scope>;
+    /// `town_scope.emplace(*this, t, readonly)`.
+    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> Self::Scope;
+}
+/// The optional of a Rust-built object.
+pub(crate) struct RustTownHolder(*mut Option<TownScope>);
+impl TownHolder for RustTownHolder {
+    type Scope = ScopeResolver;
+    /// The value over the held scope.
+    fn existing(&mut self) -> Option<ScopeResolver> {
+        // SAFETY: The object outlives its evaluation, and no other access to the member is
+        // live.
+        unsafe { (*self.0).as_ref() }.map(|town| {
+            ScopeResolver::new(
+                ScopeClass::TOWN,
+                ScopeData {
+                    town: ptr::from_ref(town),
+                },
+            )
+        })
+    }
+    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> ScopeResolver {
+        let town = TownScope::new(t, readonly);
+        // SAFETY: As `existing`.
+        let town = unsafe { (*self.0).insert(town) };
+        ScopeResolver::new(
+            ScopeClass::TOWN,
+            ScopeData {
+                town: ptr::from_ref(town),
+            },
+        )
+    }
+}
+/// The `std::optional<TownScopeResolver>` of a C++-built object, through its two bindings.
+pub(crate) struct NativeTownHolder<'a> {
+    /// The C++ `IndustriesResolverObject`.
+    ro: *mut c_void,
+    /// The resolver table.
+    s: &'a ResolverServices,
+}
+impl<'a> NativeTownHolder<'a> {
+    /// The holder of the C++ object `ro`.
+    pub(crate) const fn new(ro: *mut c_void, s: &'a ResolverServices) -> Self {
+        Self { ro, s }
+    }
+}
+impl TownHolder for NativeTownHolder<'_> {
+    type Scope = *mut c_void;
+    fn existing(&mut self) -> Option<*mut c_void> {
+        // SAFETY: A live C++ object.
+        let town = unsafe { (self.s.existing_town)(self.ro) };
+        (!town.is_null()).then_some(town)
+    }
+    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> *mut c_void {
+        // SAFETY: A live C++ object and town.
+        unsafe { (self.s.make_town)(self.ro, t, readonly) }
+    }
+}
+/// `IndustriesResolverObject::GetTown`: get or create the town scope object associated with
+/// the industry of `industries_scope`, in `holder`. Returns the associated town scope, if it
+/// exists.
+///
+/// # Safety
+/// `industries_scope` is the object's live scope, whose industry is null or live.
+pub(crate) unsafe fn get_town<H: TownHolder>(
+    industries_scope: *const ResolverContext,
+    mut holder: H,
+    s: &ResolverServices,
+) -> Option<H::Scope> {
+    witness::hit(witness::INDUSTRY_RESOLVER_TOWN);
+    if let Some(town) = holder.existing() {
+        return Some(town);
+    }
+    let mut t: *mut TownHandle = ptr::null_mut();
+    let mut readonly = true;
+    // SAFETY: The caller's contract.
+    let (industry, tile) = unsafe {
+        (
+            (*industries_scope).industry.cast::<ShellHandle>(),
+            (*industries_scope).tile(),
+        )
+    };
+    if !industry.is_null() {
+        t = s.town(industry).cast_mut();
+        readonly = s.industry_id(industry) == IndustryID::INVALID;
+    } else if tile != TileIndex::INVALID {
+        t = crate::town::spatial::closest_town_from_tile(s.shared(), tile, u32::MAX)
+            .cast_mut()
+            .cast();
+    }
+    if t.is_null() {
+        return None;
+    }
+    Some(holder.emplace(t, readonly))
+}
+/// `IndustriesResolverObject::GetTown`, for the C++ object.
+///
+/// # Safety
+/// Live C++ industries resolver `ro` whose scope's context is `c`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_resolver_town(
     c: *const ResolverContext,
     ro: *mut c_void,
     s: *const ResolverServices,
 ) -> *mut c_void {
-    let c = unsafe { *c };
-    get_town(&c, ro, unsafe { &*s })
+    let s = unsafe { &*s };
+    unsafe { get_town(c, NativeTownHolder::new(ro, s), s) }.unwrap_or(ptr::null_mut())
 }
+/// `IndustriesResolverObject::GetScope`'s choice: `industries_scope` for `VSG_SCOPE_SELF`,
+/// `GetTown`'s scope for `VSG_SCOPE_PARENT` where there is a town, else
+/// `ResolverObject::GetScope`'s `default_scope`.
+pub(crate) fn industries_get_scope<T>(
+    scope: VarSpriteGroupScope,
+    industries_scope: T,
+    get_town: impl FnOnce() -> Option<T>,
+    default_scope: T,
+) -> T {
+    match scope {
+        VarSpriteGroupScope::VSG_SCOPE_SELF => industries_scope,
+        VarSpriteGroupScope::VSG_SCOPE_PARENT => get_town().unwrap_or(default_scope),
+        _ => default_scope,
+    }
+}
+/// `IndustriesResolverObject::GetScope`, for the C++ object's override.
+///
 /// # Safety
-/// All native scopes and resolver live for this synchronous resolution.
+/// Live C++ industries resolver `ro`, whose scope is `own` with the context `c`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_resolver_scope(
     c: *const ResolverContext,
     ro: *mut c_void,
     own: *mut c_void,
+    default_scope: *mut c_void,
     scope: u8,
-    relative: u8,
     s: *const ResolverServices,
 ) -> *mut c_void {
-    unsafe { resolver_scope(&*c, ro, own, VarSpriteGroupScope(scope), relative, &*s) }
-}
-/// `IndustriesResolverObject::GetScope`.
-/// # Safety
-/// All native scopes and resolver live for this synchronous resolution.
-pub(crate) unsafe fn resolver_scope(
-    c: &ResolverContext,
-    ro: *mut c_void,
-    own: *mut c_void,
-    scope: VarSpriteGroupScope,
-    relative: u8,
-    s: &ResolverServices,
-) -> *mut c_void {
-    match scope {
-        VarSpriteGroupScope::VSG_SCOPE_SELF => own,
-        VarSpriteGroupScope::VSG_SCOPE_PARENT => {
-            let tsr = get_town(c, ro, s);
-            if tsr.is_null() {
-                unsafe { (s.base_scope)(ro, scope.0, relative) }
-            } else {
-                tsr
-            }
-        }
-        _ => unsafe { (s.base_scope)(ro, scope.0, relative) },
-    }
-}
-/// # Safety
-/// Live tile resolver and its two native virtual facades, valid table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_tile_scope(
-    ro: *mut c_void,
-    own: *mut c_void,
-    parent: *mut c_void,
-    scope: u8,
-    relative: u8,
-    s: *const ResolverServices,
-) -> *mut c_void {
-    tile_scope(
-        ro,
-        own,
-        parent,
+    let s = unsafe { &*s };
+    industries_get_scope(
         VarSpriteGroupScope(scope),
-        relative,
-        unsafe { &*s },
+        own,
+        // SAFETY: The caller's contract.
+        || unsafe { get_town(c, NativeTownHolder::new(ro, s), s) },
+        default_scope,
     )
 }
-/// `IndustryTileResolverObject::GetScope`.
-pub(crate) fn tile_scope(
-    ro: *mut c_void,
-    own: *mut c_void,
-    parent: *mut c_void,
+/// `IndustryTileResolverObject::GetScope`'s choice: `indtile_scope` for `VSG_SCOPE_SELF`,
+/// `ind_scope` for `VSG_SCOPE_PARENT`, else `ResolverObject::GetScope`'s `default_scope`.
+pub(crate) fn industry_tile_get_scope<T>(
     scope: VarSpriteGroupScope,
-    relative: u8,
-    s: &ResolverServices,
-) -> *mut c_void {
+    indtile_scope: T,
+    ind_scope: T,
+    default_scope: T,
+) -> T {
     match scope {
-        VarSpriteGroupScope::VSG_SCOPE_SELF => own,
-        VarSpriteGroupScope::VSG_SCOPE_PARENT => parent,
-        _ => unsafe { (s.base_scope)(ro, scope.0, relative) },
+        VarSpriteGroupScope::VSG_SCOPE_SELF => indtile_scope,
+        VarSpriteGroupScope::VSG_SCOPE_PARENT => ind_scope,
+        _ => default_scope,
+    }
+}
+/// `IndustryTileResolverObject::GetScope`, for the C++ object's override.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_industry_tile_scope(
+    indtile_scope: *mut c_void,
+    ind_scope: *mut c_void,
+    default_scope: *mut c_void,
+    scope: u8,
+) -> *mut c_void {
+    industry_tile_get_scope(
+        VarSpriteGroupScope(scope),
+        indtile_scope,
+        ind_scope,
+        default_scope,
+    )
+}
+/// `IndustriesResolverObject::GetDebugID`: the local ID of the type of `industries_scope`.
+///
+/// # Safety
+/// `industries_scope` is a live scope.
+pub(crate) unsafe fn industries_get_debug_id(industries_scope: *const ResolverContext) -> u32 {
+    // SAFETY: The caller's contract; a spec lives for the process.
+    unsafe {
+        u32::from(
+            (*get_industry_spec((*industries_scope).industry_type()))
+                .grf_prop
+                .local_id,
+        )
+    }
+}
+/// `IndustryTileResolverObject`: resolver for industry tiles.
+pub(crate) struct IndustryTileResolverObject<'a> {
+    /// The base resolver.
+    base: SpecializedResolverObject<IndustryRandomTriggers>,
+    /// Scope resolver for the industry tile.
+    indtile_scope: ResolverContext,
+    /// Scope resolver for the industry owning the tile.
+    ind_scope: ResolverContext,
+    /// The tile's graphics.
+    gfx: IndustryGfx,
+    /// The resolver table.
+    s: &'a ResolverServices,
+}
+impl<'a> IndustryTileResolverObject<'a> {
+    /// `IndustryTileResolverObject::IndustryTileResolverObject`: constructor of the industry
+    /// tiles scope resolver.
+    pub(crate) fn new(s: &'a ResolverServices, args: &IndustryTileResolverArgs) -> Self {
+        let (gfx, tile) = (args.gfx, args.tile);
+        let base = SpecializedResolverObject::new(ResolverObject::new(
+            get_ind_tile_grffile(gfx),
+            args.callback,
+            args.callback_param1,
+            args.callback_param2,
+        ));
+        let indtile_scope = ResolverContext::industry_tile(args.indus, tile, s);
+        // `indus->type`, read through the industry's canonical owner, with no null test.
+        let kind = super::industry_type(indtile_scope.owner);
+        let ind_scope = ResolverContext::industries(tile, args.indus, kind, 0, s);
+        let mut object = Self {
+            base,
+            indtile_scope,
+            ind_scope,
+            gfx,
+            s,
+        };
+        // SAFETY: The object's own record; the caller's industry is live.
+        unsafe {
+            industry_tile_resolver_object_body(&raw mut object.base.base, args.indus, gfx, s);
+        }
+        object
+    }
+    /// The record, with the tile's and the industry's scopes bound where the object is now.
+    fn bind(&mut self) -> *mut ResolverObject {
+        let state = (&raw mut *self).cast::<c_void>();
+        self.base.base.scopes = ResolverScopes {
+            self_scope: ScopeResolver::new(
+                ScopeClass::INDUSTRY_TILE,
+                ScopeData {
+                    industry: &raw const self.indtile_scope,
+                },
+            ),
+            parent_scope: ScopeResolver::new(
+                ScopeClass::INDUSTRIES,
+                ScopeData {
+                    industry: &raw const self.ind_scope,
+                },
+            ),
+            ..ResolverScopes::of(ResolverClass::INDUSTRY_TILE, state)
+        };
+        &raw mut self.base.base
+    }
+    /// `ResolverObject::ResolveCallback`.
+    fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
+        let common = self.s.common();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
+        // span is the caller's.
+        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
+    }
+    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
+    pub(crate) fn set_waiting_random_triggers(&mut self, triggers: IndustryRandomTriggers) {
+        // SAFETY: The object's own record.
+        unsafe {
+            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
+        }
+    }
+    /// `ResolverObject::ResolveRerandomisation`.
+    pub(crate) fn resolve_rerandomisation(&mut self) {
+        let common = self.s.common();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, and its spec's file and groups are live.
+        unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
+    }
+    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
+    pub(crate) fn get_used_random_triggers(&self) -> IndustryRandomTriggers {
+        // SAFETY: The object's own record.
+        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
+    }
+    /// `ResolverObject::reseed[scope]`.
+    pub(crate) fn reseed(&self, scope: VarSpriteGroupScope) -> u32 {
+        self.base.base.reseed[usize::from(scope.0)]
+    }
+}
+/// `IndustryTileResolverObject::GetDebugID`: the local ID of the graphics of the Rust-built
+/// object `state`.
+///
+/// # Safety
+/// `state` is a live `IndustryTileResolverObject`.
+pub(crate) unsafe fn industry_tile_get_debug_id(state: *const c_void) -> u32 {
+    // SAFETY: The caller's contract; a spec lives for the process.
+    unsafe {
+        let gfx = (*state.cast::<IndustryTileResolverObject<'_>>()).gfx;
+        u32::from((*get_industry_tile_spec(gfx)).grf_prop.local_id)
+    }
+}
+/// `GetIndustryCallback`: perform an industry callback. `args` carries the callback, its two
+/// parameters, the industry, its type and the tile associated with the callback, with no
+/// random bits; `regs100` receives the additional result values from registers 100+.
+pub(crate) fn get_industry_callback(
+    s: &ResolverServices,
+    args: &IndustriesResolverArgs,
+    regs100: RegisterSpan,
+) -> u16 {
+    let mut object = IndustriesResolverObject::new(s, args);
+    object.resolve_callback(regs100)
+}
+/// `GetIndustryCallback`, for the C++ facade.
+///
+/// # Safety
+/// `args` is live, with a null or live industry, and `registers` holds `count` writable values
+/// or is null with `count` zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industry_callback(
+    args: *const IndustriesResolverArgs,
+    registers: *mut i32,
+    count: usize,
+    s: *const ResolverServices,
+) -> u16 {
+    // SAFETY: The caller's contract.
+    unsafe { get_industry_callback(&*s, &*args, RegisterSpan::from_raw(registers, count)) }
+}
+/// `GetIndustryTileCallback`: perform an industry tile callback for `args`, with the
+/// original's two assertions on its industry and tile.
+pub(crate) fn get_industry_tile_callback(
+    s: &ResolverServices,
+    args: &IndustryTileResolverArgs,
+    regs100: RegisterSpan,
+) -> u16 {
+    let map = crate::map_func::World::new(s.shared());
+    let (industry, tile) = (args.indus, args.tile);
+    crate::services_assert::assert_with(|| !industry.is_null() && map.is_valid_tile(tile));
+    crate::services_assert::assert_with(|| {
+        s.industry_id(industry) == IndustryID::INVALID
+            || map.is_tile_type(tile, crate::tile_type::TileType::MP_INDUSTRY)
+    });
+
+    let mut object = IndustryTileResolverObject::new(s, args);
+    object.resolve_callback(regs100)
+}
+/// `GetIndustryTileCallback`, for the C++ facade.
+///
+/// # Safety
+/// `args` is live, with a live industry, and `registers` holds `count` writable values or is
+/// null with `count` zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industry_tile_callback(
+    args: *const IndustryTileResolverArgs,
+    registers: *mut i32,
+    count: usize,
+    s: *const ResolverServices,
+) -> u16 {
+    // SAFETY: The caller's contract.
+    unsafe { get_industry_tile_callback(&*s, &*args, RegisterSpan::from_raw(registers, count)) }
+}
+/// `GetSimpleIndustryCallback`: the animation binding's wrapper of `GetIndustryTileCallback`,
+/// with the graphics index taken from the spec's address.
+///
+/// # Safety
+/// `spec` is an element of the industry tile spec table, and `ind` is a live industry.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "GetSimpleIndustryCallback converts spec - GetIndustryTileSpec(0) to IndustryGfx as the original's implicit C++ integer conversion"
+)]
+unsafe fn get_simple_industry_callback(
+    s: &ResolverServices,
+    callback: CallbackID,
+    param1: u32,
+    param2: u32,
+    spec: *const crate::industrytype::IndustryTileSpec,
+    ind: *mut ShellHandle,
+    tile: TileIndex,
+) -> u16 {
+    // SAFETY: The caller's contract: both addresses are in the one spec table.
+    let gfx =
+        IndustryGfx(unsafe { spec.offset_from(get_industry_tile_spec(IndustryGfx(0))) } as u16);
+    get_industry_tile_callback(
+        s,
+        &IndustryTileResolverArgs {
+            callback,
+            callback_param1: param1,
+            callback_param2: param2,
+            ..IndustryTileResolverArgs::new(gfx, tile, ind)
+        },
+        RegisterSpan::EMPTY,
+    )
+}
+/// `GetSimpleIndustryCallback`, for the animation binding, which has no table parameter: the
+/// resolver table is the animation table's industry table's.
+///
+/// # Safety
+/// As [`get_simple_industry_callback`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industry_tile_animation_callback(
+    callback: u16,
+    param1: u32,
+    param2: u32,
+    spec: *const crate::industrytype::IndustryTileSpec,
+    ind: *mut ShellHandle,
+    tile: TileIndex,
+    _: i32,
+) -> u16 {
+    // SAFETY: The animation table's industry production table lives for the process.
+    let s = unsafe { &*(*crate::animated_tile::services().industries).resolver };
+    // SAFETY: The caller's contract.
+    unsafe {
+        get_simple_industry_callback(s, CallbackID(callback), param1, param2, spec, ind, tile)
     }
 }
 /// `GetIndustryProbabilityCallback`: check with callback `CBID_INDUSTRY_PROBABILITY` whether
@@ -1168,16 +1807,15 @@ pub(crate) fn get_industry_probability_callback(
     witness::hit(witness::INDUSTRY_RESOLVER_PROBABILITY);
     let indspec = get_industry_spec(kind);
     if spec_callback_mask(indspec).test(IndustryCallbackMask::Probability) {
-        let res = unsafe {
-            (s.callback)(
-                CallbackID::CBID_INDUSTRY_PROBABILITY.0,
-                0,
-                u32::from(creation_type.0),
-                ptr::null_mut(),
-                kind.0,
-                TileIndex::INVALID.0,
-            )
-        };
+        let res = get_industry_callback(
+            s,
+            &IndustriesResolverArgs {
+                callback: CallbackID::CBID_INDUSTRY_PROBABILITY,
+                callback_param2: u32::from(creation_type.0),
+                ..IndustriesResolverArgs::new(TileIndex::INVALID, ptr::null_mut(), kind)
+            },
+            RegisterSpan::EMPTY,
+        );
         if res != CALLBACK_FAILED {
             // SAFETY: A spec's file is live until the loader's next reset.
             if unsafe { GRFFileRef::of(s.shared(), (*indspec).grf_prop.grffile.cast()) }
@@ -1246,16 +1884,15 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
         let grffile = unsafe { GRFFileRef::of(s.shared(), (*indspec).grf_prop.grffile.cast()) };
         let parameter = grffile.cargo_map(cargo_type);
         let tile = unsafe { super::location_tile(owner) };
-        let res = unsafe {
-            (s.callback)(
-                CallbackID::CBID_INDUSTRY_REFUSE_CARGO.0,
-                0,
-                u32::from(parameter),
-                industry,
-                kind.0,
-                tile.0,
-            )
-        };
+        let res = get_industry_callback(
+            s,
+            &IndustriesResolverArgs {
+                callback: CallbackID::CBID_INDUSTRY_REFUSE_CARGO,
+                callback_param2: u32::from(parameter),
+                ..IndustriesResolverArgs::new(tile, industry.cast(), kind)
+            },
+            RegisterSpan::EMPTY,
+        );
         if res != CALLBACK_FAILED {
             return !(s.shared().grf_boolean_callback)(
                 grffile.as_ptr().cast(),
@@ -1286,22 +1923,26 @@ crate::abi::layouts! {
         psa,
         set_psa,
         unhandled,
-        base_scope,
         existing_town,
         make_town,
-        callback,
-        callback_error,    };
+        town,
+        callback_error,
+        common,
+    };
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ResolverContext, ResolverServices, store_psa};
+    use super::{
+        IndustriesResolverArgs, IndustriesResolverObject, RegisterSpan, ResolverContext,
+        ResolverServices, ShellHandle, store_psa,
+    };
     use crate::industry_type::{IndustryID, IndustryType};
     use crate::industrytype::get_industry_spec;
     use crate::newgrf_storage::PersistentStorageArray;
     use crate::newgrf_storage::evidence_tests::fixture;
     use crate::test_tables::{
-        unreachable1, unreachable2, unreachable3, unreachable4, unreachable6,
+        unreachable0, unreachable1, unreachable2, unreachable3, unreachable4,
     };
     use std::cell::Cell;
     use std::ffi::c_void;
@@ -1337,6 +1978,140 @@ mod tests {
         if !condition {
             FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
         }
+    }
+
+    thread_local! {
+        /// Reads of `Industry::town` and of `Industry::index` through the bindings.
+        static TOWN_READS: Cell<usize> = const { Cell::new(0) };
+        static INDEX_READS: Cell<usize> = const { Cell::new(0) };
+    }
+    /// The industry's town, any non-null address.
+    static TOWN: u8 = 0;
+    fn town_handle() -> *mut crate::services::TownHandle {
+        (&raw const TOWN).cast_mut().cast()
+    }
+    extern "C" fn counted_town(_: *mut ShellHandle) -> *const crate::services::TownHandle {
+        TOWN_READS.set(TOWN_READS.get() + 1);
+        town_handle()
+    }
+    extern "C" fn counted_industry_id(_: *mut ShellHandle) -> IndustryID {
+        INDEX_READS.set(INDEX_READS.get() + 1);
+        INDEX.get()
+    }
+    static OWNER: std::sync::atomic::AtomicPtr<crate::industry::Industry> =
+        std::sync::atomic::AtomicPtr::new(ptr::null_mut());
+    extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut crate::industry::Industry {
+        OWNER.load(Ordering::SeqCst)
+    }
+    extern "C" fn town_owner(_: *const crate::services::TownHandle) -> *mut crate::town::State {
+        ptr::null_mut()
+    }
+    extern "C" fn town_index(_: *const crate::services::TownHandle) -> u16 {
+        7
+    }
+
+    /// The sprite-group table the test's resolver table returns, which `parent_scope_table`
+    /// builds over that resolver table.
+    static COMMON: std::sync::atomic::AtomicPtr<crate::newgrf_spritegroup::Services> =
+        std::sync::atomic::AtomicPtr::new(ptr::null_mut());
+    extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
+        COMMON.load(Ordering::SeqCst)
+    }
+    /// The borrowed spec's root group: any non-null address, since every group of the test's
+    /// table is the same parent-scope group.
+    static ROOT: u8 = 0;
+
+    /// `IndustriesResolverObject::GetTown` of a Rust-built object, through the evaluator: the
+    /// first resolution's parent-scope lookup reads the industry's town and index and builds
+    /// the scope in the object's own member, writable for a live industry and read-only for a
+    /// construction check; the object's next resolution finds that member and reads neither
+    /// again.
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "a stand-in industry owner, the borrowed spec and the process-wide house table in an isolated child"
+    )]
+    fn rust_built_town_scope_is_built_once_and_reused() {
+        const NAME: &str =
+            "industry::resolver::tests::rust_built_town_scope_is_built_once_and_reused";
+        if crate::services_assert::isolate_test_check(NAME, record_assertion) {
+            return;
+        }
+        OWNER.store(
+            crate::industry::openttd_rust_industry_new(),
+            Ordering::SeqCst,
+        );
+        // SAFETY: The owner and the spec table, which only this child uses.
+        unsafe {
+            (*OWNER.load(Ordering::SeqCst)).metadata.kind = 3;
+            let default =
+                usize::try_from(crate::newgrf_commons::StandardSpriteGroup::Default.0).unwrap();
+            (*get_industry_spec(IndustryType(3))).grf_prop.spritegroups[default] =
+                (&raw const ROOT).cast();
+        }
+        CATCHMENT.store(
+            Box::leak(Box::new(crate::station::CatchmentServices {
+                industry_id: counted_industry_id,
+                industry_owner,
+                ..crate::test_tables::CATCHMENT
+            })),
+            Ordering::SeqCst,
+        );
+        let shared = Box::leak(Box::new(crate::services::Services {
+            station_catchment,
+            town_owner,
+            ..crate::test_tables::SHARED
+        }));
+        // `TownScope::new` reads the town's owner and index through the house table.
+        let authority = Box::leak(Box::new(crate::town::AuthorityServices {
+            town_index,
+            ..crate::test_tables::TOWN_AUTHORITY
+        }));
+        let houses = Box::leak(Box::new(crate::town::house::HouseServices {
+            authority,
+            ..crate::test_tables::HOUSES
+        }));
+        let towns = Box::leak(Box::new(crate::town::Leaves {
+            houses,
+            ..crate::test_tables::TOWN_LEAVES
+        }));
+        let house_table = Box::leak(Box::new(crate::town::resolver::town_scope_table(
+            towns, shared,
+        )));
+        // SAFETY: The leaked table lives for the child's process.
+        unsafe { crate::town::resolver::openttd_rust_house_resolver_exchange(house_table) };
+        let s: &'static ResolverServices = Box::leak(Box::new(ResolverServices {
+            shared,
+            town: counted_town,
+            common,
+            ..crate::test_tables::INDUSTRY_RESOLVER
+        }));
+        COMMON.store(
+            Box::leak(Box::new(crate::newgrf_spritegroup::parent_scope_table(s))),
+            Ordering::SeqCst,
+        );
+        for (index, readonly) in [(IndustryID(4), false), (IndustryID::INVALID, true)] {
+            INDEX.set(index);
+            let mut object = IndustriesResolverObject::new(
+                s,
+                &IndustriesResolverArgs::new(
+                    crate::tile_type::TileIndex(5),
+                    ptr::dangling_mut(),
+                    IndustryType(3),
+                ),
+            );
+            TOWN_READS.set(0);
+            INDEX_READS.set(0);
+            assert_eq!(object.resolve_callback(RegisterSpan::EMPTY), 0);
+            assert_eq!((TOWN_READS.get(), INDEX_READS.get()), (1, 1));
+            let first = ptr::from_ref(object.town_scope.as_ref().expect("the held town scope"));
+            assert_eq!(object.resolve_callback(RegisterSpan::EMPTY), 0);
+            assert_eq!((TOWN_READS.get(), INDEX_READS.get()), (1, 1));
+            let held = object.town_scope.as_ref().expect("the held town scope");
+            assert_eq!(ptr::from_ref(held), first);
+            assert_eq!((held.town(), held.readonly()), (town_handle(), readonly));
+        }
+        assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
     }
 
     /// `IndustriesScopeResolver::StorePSA`: an industry whose live index is invalid stores
@@ -1387,11 +2162,11 @@ mod tests {
             psa,
             set_psa,
             unhandled: unreachable4,
-            base_scope: unreachable3,
             existing_town: unreachable1,
             make_town: unreachable3,
-            callback: unreachable6,
+            town: unreachable1,
             callback_error: unreachable3,
+            common: unreachable0,
         };
         let context = |id: IndustryID| ResolverContext {
             owner,

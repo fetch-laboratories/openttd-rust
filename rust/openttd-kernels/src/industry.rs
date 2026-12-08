@@ -29,21 +29,27 @@ use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, IndustryCallbackMask, IndustryCallbackMasks,
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
+use crate::newgrf_spritegroup::RegisterSpan;
 use crate::news_func::{add_industry_news_item, add_tile_news_item};
 use crate::news_type::NewsType;
 use crate::random_func::chance16_i;
 use crate::script_event_types::ScriptEvent;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
-use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
+use crate::strings_type::{EncodedString, StringID, StringParameterData};
 use crate::table::strings::{
-    STR_FORMAT_INDUSTRY_NAME, STR_LAST_STRINGID, STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_SMOOTH,
-    STR_NEWS_INDUSTRY_PRODUCTION_INCREASE_SMOOTH, STR_NULL, STR_TOWN_NAME,
+    STR_FORMAT_INDUSTRY_NAME, STR_LAST_STRINGID, STR_NEWGRF_BUGGY,
+    STR_NEWGRF_BUGGY_ENDLESS_PRODUCTION_CALLBACK,
+    STR_NEWGRF_BUGGY_INVALID_CARGO_PRODUCTION_CALLBACK,
+    STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_SMOOTH, STR_NEWS_INDUSTRY_PRODUCTION_INCREASE_SMOOTH,
+    STR_NULL, STR_TOWN_NAME,
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_tick::{DAY_TICKS, INDUSTRY_CUT_TREE_TICKS, INDUSTRY_PRODUCE_TICKS};
+use crate::window_func::set_window_dirty;
+use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::ptr;
 pub(crate) mod definitions;
@@ -488,21 +494,13 @@ pub struct FarmTile {
     pub ground: u8,
     pub grown: u8,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Change {
-    pub result: u16,
-    pub reg: i32,
-}
 /// Typed `noexcept` C++ services in `industry_ffi.h` order. Each is a world leaf;
 /// construction and commands return values at the original call site.
 #[repr(C)]
 pub struct Services {
     pub shared: *const crate::services::Services,
     pub next_tick: unsafe extern "C" fn(u32) -> Entry,
-    pub special_effect: unsafe extern "C" fn(*mut c_void, u32, u32) -> u16,
     pub tick_trigger: unsafe extern "C" fn(*mut c_void),
-    pub production_callback: unsafe extern "C" fn(*mut c_void, u8),
     pub scale_cargo: unsafe extern "C" fn(u32) -> u32,
     pub environment: *const crate::services::EnvironmentServices,
     pub farm_tile: unsafe extern "C" fn(u32) -> FarmTile,
@@ -510,17 +508,15 @@ pub struct Services {
     pub fence_wanted: unsafe extern "C" fn(u32, u8) -> bool,
     pub tile_completed: unsafe extern "C" fn(*mut c_void, u32) -> bool,
     pub harvest: unsafe extern "C" fn(u32),
-    pub change_callback: unsafe extern "C" fn(*mut c_void, bool, u32) -> Change,
     /// Shared text owner services for `MapGRFStringID`.
     pub text: *const crate::newgrf_text::Services,
-    pub callback_error: unsafe extern "C" fn(*mut c_void, bool),
     pub set_dirty: unsafe extern "C" fn(*mut c_void),
     pub destroy: unsafe extern "C" fn(*mut c_void),
     pub create: unsafe extern "C" fn(u8, u8) -> *mut c_void,
     pub num_items: unsafe extern "C" fn() -> u32,
     pub get: unsafe extern "C" fn(u16) -> *mut c_void,
     pub resolver: *const resolver::ResolverServices,
-    /// `Industry::town`, through the transaction table's shell accessor.
+    /// The transaction table, whose `industry` the disasters read.
     pub transaction: *const TransactionServices,
     pub company_none: unsafe extern "C" fn() -> u8,
     pub restore_company: unsafe extern "C" fn(u8),
@@ -530,6 +526,11 @@ impl Services {
     /// The immutable shared table outlives every synchronous industry entry.
     fn shared(&self) -> &crate::services::Services {
         unsafe { &*self.shared }
+    }
+    /// The industry resolver table.
+    pub(crate) fn resolver(&self) -> &resolver::ResolverServices {
+        // SAFETY: The resolver table lives for the process.
+        unsafe { &*self.resolver }
     }
     /// `assert(condition)`: evaluates the condition only where the native build asserts.
     pub(crate) fn assert_with(&self, condition: impl FnOnce() -> bool) {
@@ -809,7 +810,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
                 == 0
         }
     {
-        unsafe { (svc.production_callback)(i, 1) };
+        industry_production_callback(i, owner, 1, svc);
         produce_industry_goods_helper(owner, svc, false);
     }
     // All other production and special effects happen every 256 ticks, and cargo
@@ -835,7 +836,20 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
         }
         let cb_res = if callbacks.test(IndustryCallbackMask::SpecialEffect) {
             let random = random(svc);
-            unsafe { (svc.special_effect)(i, random, parameter) }
+            resolver::get_industry_callback(
+                svc.resolver(),
+                &resolver::IndustriesResolverArgs {
+                    callback: CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT,
+                    callback_param1: random,
+                    callback_param2: parameter,
+                    ..resolver::IndustriesResolverArgs::new(
+                        unsafe { location_tile(owner) },
+                        i.cast(),
+                        industry_type(owner),
+                    )
+                },
+                RegisterSpan::EMPTY,
+            )
         } else {
             CALLBACK_FAILED
         };
@@ -1124,8 +1138,25 @@ fn change_industry_production(
     });
     if callback_enabled {
         let random = random(svc);
-        let result = unsafe { (svc.change_callback)(i, monthly, random) };
-        let mut res = u32::from(result.result);
+        let mut reg = [0i32; 1];
+        let result = resolver::get_industry_callback(
+            svc.resolver(),
+            &resolver::IndustriesResolverArgs {
+                callback: if monthly {
+                    CallbackID::CBID_INDUSTRY_MONTHLYPROD_CHANGE
+                } else {
+                    CallbackID::CBID_INDUSTRY_PRODUCTION_CHANGE
+                },
+                callback_param2: random,
+                ..resolver::IndustriesResolverArgs::new(
+                    unsafe { location_tile(owner) },
+                    i.cast(),
+                    industry_type(owner),
+                )
+            },
+            RegisterSpan::from(&mut reg[..]),
+        );
+        let mut res = u32::from(result);
         // failed callback means "do nothing"
         if res != u32::from(CALLBACK_FAILED) {
             suppress_message = has_bit(res, 7);
@@ -1136,7 +1167,7 @@ fn change_industry_production(
                     crate::newgrf_text::openttd_rust_grf_text_map(
                         &*svc.text,
                         grfid,
-                        gb(result.reg as u32, 0, 16),
+                        gb(reg[0] as u32, 0, 16),
                     )
                 });
             }
@@ -1165,7 +1196,7 @@ fn change_industry_production(
                 // Set production to third byte of register 0x100
                 0xF => {
                     unsafe {
-                        (*state).prod_level = gb(result.reg as u32, 16, 8)
+                        (*state).prod_level = gb(reg[0] as u32, 16, 8)
                             .clamp(u32::from(PRODLEVEL_MINIMUM), u32::from(PRODLEVEL_MAXIMUM))
                             as u8;
                     }
@@ -1443,8 +1474,8 @@ pub(crate) fn industry_index(shell: *mut c_void, svc: &Services) -> IndustryID {
 }
 /// `i->town->index` of a live industry.
 pub(crate) fn town_index(shell: *mut c_void, svc: &Services) -> crate::town_type::TownId {
-    let (resolver, transaction) = unsafe { (&*svc.resolver, &*svc.transaction) };
-    resolver::town_index(unsafe { (transaction.town)(shell.cast()) }, resolver)
+    let resolver = svc.resolver();
+    resolver::town_index(resolver.town(shell.cast()), resolver)
 }
 /// Original `ReportNewsProductionChangeIndustry`: report news that industry production has
 /// changed significantly. `percent` is the percentage of change (>0 means increase, <0 means
@@ -2174,35 +2205,6 @@ fn chop_lumber_mill_trees(
         spiral = spiral.advance(width, map.size_y);
     }
 }
-#[repr(C)]
-pub struct ProductionResult {
-    pub subtract: [i32; 256],
-    pub add: [i32; 256],
-    pub again: i32,
-    pub cargo_input: [u8; 256],
-    pub cargo_output: [u8; 256],
-    pub version: u8,
-    pub num_input: u8,
-    pub num_output: u8,
-    pub present: u8,
-}
-/// Native `IndustriesResolverObject` in caller-owned stack storage; checked by C++.
-#[repr(C, align(16))]
-pub struct ProductionStorage {
-    storage: [std::mem::MaybeUninit<u8>; 1024],
-}
-/// One live native production resolver. Rust never inspects its representation.
-#[repr(C)]
-pub struct ProductionContext {
-    _private: [u8; 0],
-}
-#[repr(C)]
-pub struct DeliveryServices {
-    pub construct:
-        unsafe extern "C" fn(*mut ProductionStorage, *mut ShellHandle) -> *mut ProductionContext,
-    pub destroy: unsafe extern "C" fn(*mut ProductionContext),
-    pub resolve: unsafe extern "C" fn(*mut ProductionContext, u32, u32, *mut ProductionResult),
-}
 /// `TriggerIndustryProduction`.
 ///
 /// SAFETY: Live serialized industry, immutable services and spec; callbacks retain no owner borrows.
@@ -2217,7 +2219,6 @@ pub(crate) unsafe fn trigger_industry_production(
     id: IndustryID,
     resolver: &resolver::ResolverServices,
     services: &Services,
-    delivery: &DeliveryServices,
 ) {
     let indspec = spec_of(owner);
     let cbm = spec_callback_mask(indspec);
@@ -2226,20 +2227,7 @@ pub(crate) unsafe fn trigger_industry_production(
         || cbm.test(IndustryCallbackMask::Production256Ticks)
     {
         if cbm.test(IndustryCallbackMask::ProductionCargoArrival) {
-            // IndustryProductionCallback(i, 0)
-            let mut storage = std::mem::MaybeUninit::<ProductionStorage>::uninit();
-            let context = unsafe { (delivery.construct)(storage.as_mut_ptr(), shell) };
-            industry_production_callback(
-                shell.cast(),
-                owner,
-                spec_behaviour(indspec),
-                0,
-                services,
-                |random, parameter, result| unsafe {
-                    (delivery.resolve)(context, random, parameter, result);
-                },
-            );
-            unsafe { (delivery.destroy)(context) };
+            industry_production_callback(shell.cast(), owner, 0, services);
         } else {
             unsafe { (services.set_dirty)(shell.cast()) };
         }
@@ -2287,142 +2275,231 @@ pub(crate) unsafe fn trigger_industry_production(
         );
     }
 }
-pub type Resolve = unsafe extern "C" fn(*mut c_void, u32, u32, *mut ProductionResult);
+/// `IndustryProductionCallback`'s `deref_ind_prod`: the register `field` names where the
+/// group's values are indirect, else `field` itself.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "deref_ind_prod passes its int field to GetRegister's uint as the original's implicit C++ integer conversion"
+)]
+fn deref_ind_prod(field: i32, use_register: bool) -> i32 {
+    if use_register {
+        crate::newgrf_spritegroup::get_register(field as u32)
+    } else {
+        field
+    }
+}
+/// `it->waiting = ClampTo<uint16_t>(it->waiting - amount * multiplier)`, of
+/// `IndustryProductionCallback`.
+fn take_cargo(a: *mut Accepted, amount: i32, multiplier: i32) {
+    // SAFETY: A live slot of the industry being produced for.
+    unsafe {
+        (*a).waiting = crate::math::clamp_to_u16(i64::from(
+            i32::from((*a).waiting).wrapping_sub(amount.wrapping_mul(multiplier)),
+        ));
+    }
+}
+/// `it->waiting = ClampTo<uint16_t>(it->waiting + std::max(amount, 0) * multiplier)`, of
+/// `IndustryProductionCallback`.
+fn give_cargo(p: *mut Produced, amount: i32, multiplier: i32) {
+    // SAFETY: A live slot of the industry being produced for.
+    unsafe {
+        (*p).waiting = crate::math::clamp_to_u16(i64::from(
+            i32::from((*p).waiting).wrapping_add(amount.max(0).wrapping_mul(multiplier)),
+        ));
+    }
+}
+/// The `ShowErrorMessage` of `IndustryProductionCallback`'s two aborts: `STR_NEWGRF_BUGGY` with
+/// the spec's file name, and `detail`.
+fn show_production_callback_error(spec: *const IndustrySpec, detail: &EncodedString, s: &Services) {
+    // SAFETY: A live spec, whose file the original dereferences.
+    let grffile =
+        unsafe { crate::newgrf::GRFFileRef::of(s.shared(), (*spec).grf_prop.grffile.cast()) };
+    crate::error::show_error_message(
+        &get_encoded_string(
+            STR_NEWGRF_BUGGY,
+            &[StringParameterData::String(grffile.filename())],
+        ),
+        detail,
+        crate::error::WarningLevel::WL_WARNING,
+        0,
+        0,
+        &EncodedString::default(),
+        CompanyID::INVALID,
+    );
+}
+/// `IndustryProductionCallback`'s error for a callback that repeats endlessly.
+fn endless_production_callback_error(spec: *const IndustrySpec, s: &Services) {
+    // SAFETY: A live spec.
+    let name = u64::from(unsafe { (*spec).name });
+    show_production_callback_error(
+        spec,
+        &get_encoded_string(
+            STR_NEWGRF_BUGGY_ENDLESS_PRODUCTION_CALLBACK,
+            &[StringParameterData::Empty, Integer(name)],
+        ),
+        s,
+    );
+}
+/// `IndustryProductionCallback`'s error for a result marked invalid on load.
+fn invalid_cargo_production_callback_error(
+    spec: *const IndustrySpec,
+    owner: *mut Industry,
+    s: &Services,
+) {
+    // SAFETY: A live spec and owner.
+    let (name, tile) = unsafe { (u64::from((*spec).name), u64::from(location_tile(owner).0)) };
+    show_production_callback_error(
+        spec,
+        &get_encoded_string(
+            STR_NEWGRF_BUGGY_INVALID_CARGO_PRODUCTION_CALLBACK,
+            &[StringParameterData::Empty, Integer(name), Integer(tile)],
+        ),
+        s,
+    );
+}
+/// `IndustryProductionCallback`, for the C++ facade.
+///
 /// # Safety
-/// Live industry and local bounded C++ resolver context for this call. Resolution
-/// observes live canonical fields but cannot execute scripts or commands. It
-/// copies only one result; no group or register references survive the service.
+/// `i` is a live industry whose canonical owner is `owner`, and `services` the industry table.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_production_callback(
     i: *mut c_void,
     owner: *mut Industry,
-    context: *mut c_void,
-    behaviour: u32,
-    reason: u8,
-    resolve: Resolve,
+    reason: i32,
     services: *const Services,
 ) {
-    industry_production_callback(
-        i,
-        owner,
-        IndustryBehaviours(behaviour),
-        reason,
-        unsafe { &*services },
-        |random, parameter, result| unsafe {
-            resolve(context, random, parameter, result);
-        },
-    );
+    industry_production_callback(i, owner, reason, unsafe { &*services });
 }
 /// `IndustryProductionCallback`: get the industry production callback and apply it to the
-/// industry. `reason` is the reason it is called (0 = incoming cargo, 1 = periodic tick
+/// industry `i`. `reason` is the reason it is called (0 = incoming cargo, 1 = periodic tick
 /// callback).
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "IndustryProductionCallback keeps the original's implicit C++ integer conversions"
 )]
-fn industry_production_callback(
+pub(crate) fn industry_production_callback(
     i: *mut c_void,
     owner: *mut Industry,
-    behaviour: IndustryBehaviours,
-    reason: u8,
+    reason: i32,
     s: &Services,
-    mut resolve: impl FnMut(u32, u32, *mut ProductionResult),
 ) {
-    let callback_param1 = if behaviour.test(IndustryBehaviour::ProdCallbackRandom) {
-        random(s)
-    } else {
-        0
-    };
-    let multiplier = if behaviour.test(IndustryBehaviour::ProdMultiHandling) {
-        unsafe { i32::from((*fields(owner)).prod_level) }
-    } else {
-        1
-    };
-    let mut callback_param2 = u32::from(reason);
-    for loop_ in 0..=0x10000 {
+    let spec = spec_of(owner);
+    let behaviour = spec_behaviour(spec);
+    let mut object = resolver::IndustriesResolverObject::new(
+        s.resolver(),
+        &resolver::IndustriesResolverArgs::new(
+            unsafe { location_tile(owner) },
+            i.cast(),
+            industry_type(owner),
+        ),
+    );
+    if behaviour.test(IndustryBehaviour::ProdCallbackRandom) {
+        object.base.callback_param1 = random(s);
+    }
+    let mut multiplier = 1;
+    if behaviour.test(IndustryBehaviour::ProdMultiHandling) {
+        multiplier = unsafe { i32::from((*fields(owner)).prod_level) };
+    }
+    object.base.callback_param2 = reason as u32;
+
+    let common = unsafe { &*(s.resolver().common)() };
+    for loop_ in 0u32.. {
         // limit the number of calls to break infinite loops.
         // 'loop' is provided as 16 bits to the newgrf, so abort when those are exceeded.
         if loop_ >= 0x10000 {
             // display error message; abort the function early, this error isn't critical and
             // will allow the game to continue to run
-            unsafe { (s.callback_error)(i, false) };
+            endless_production_callback_error(spec, s);
             break;
         }
-        sb(&mut callback_param2, 8, 16, loop_);
-        let mut result = ProductionResult {
-            subtract: [0; 256],
-            add: [0; 256],
-            again: 0,
-            cargo_input: [0; 256],
-            cargo_output: [0; 256],
-            version: 0,
-            num_input: 0,
-            num_output: 0,
-            present: 0,
-        };
-        resolve(callback_param1, callback_param2, &raw mut result);
-        if result.present == 0 {
+
+        sb(&mut object.base.callback_param2, 8, 16, loop_);
+        let group = object.resolve_industry_production_sprite_group();
+        if group.is_null() {
             break;
         }
-        if result.version == 0xFF {
+        // SAFETY: The group the resolution returned, which lives until the loader's next reset.
+        let group = unsafe { crate::newgrf_spritegroup::ProductionGroup::new(common, group) };
+
+        if group.version() == 0xFF {
             // Result was marked invalid on load, display error message; abort the function
             // early, this error isn't critical and will allow the game to continue to run
-            unsafe { (s.callback_error)(i, true) };
+            invalid_cargo_production_callback_error(spec, owner, s);
             break;
         }
-        // Version < 2: callback parameters map directly to industry cargo slot indices.
-        // Otherwise the callback receives a list of cargos to apply for, which need to have
-        // their cargo slots in industry looked up.
-        for n in 0..usize::from(result.num_input) {
-            let slot = if result.version < 2 {
-                if n >= accepted_count(owner) {
+
+        let deref = group.version() >= 1;
+
+        if group.version() < 2 {
+            // Callback parameters map directly to industry cargo slot indices
+            for n in 0.. {
+                if n >= group.num_input() || n >= accepted_count(owner) {
                     break;
                 }
-                Some(n)
-            } else {
-                unsafe { get_cargo_accepted(owner, CargoType(result.cargo_input[n])) }
-            };
-            if let Some(nslot) = slot {
-                let a = accepted(owner, nslot);
-                unsafe {
-                    if result.version < 2 && !is_valid_cargo_type((*a).cargo) {
-                        continue;
-                    }
-                    (*a).waiting = i32::from((*a).waiting)
-                        .wrapping_sub(result.subtract[n].wrapping_mul(multiplier))
-                        .clamp(0, i32::from(u16::MAX)) as u16;
+                let a = accepted(owner, n);
+                if !is_valid_cargo_type(unsafe { (*a).cargo }) {
+                    continue;
                 }
+                take_cargo(
+                    a,
+                    deref_ind_prod(i32::from(group.subtract_input(n)), deref),
+                    multiplier,
+                );
             }
-        }
-        for n in 0..usize::from(result.num_output) {
-            let slot = if result.version < 2 {
-                if n >= produced_count(owner) {
+            for n in 0.. {
+                if n >= group.num_output() || n >= produced_count(owner) {
                     break;
                 }
-                Some(n)
-            } else {
-                unsafe { get_cargo_produced(owner, CargoType(result.cargo_output[n])) }
-            };
-            if let Some(nslot) = slot {
-                let p = produced(owner, nslot);
-                unsafe {
-                    if result.version < 2 && !is_valid_cargo_type((*p).cargo) {
-                        continue;
-                    }
-                    (*p).waiting = i32::from((*p).waiting)
-                        .wrapping_add(result.add[n].max(0).wrapping_mul(multiplier))
-                        .clamp(0, i32::from(u16::MAX)) as u16;
+                let p = produced(owner, n);
+                if !is_valid_cargo_type(unsafe { (*p).cargo }) {
+                    continue;
                 }
+                give_cargo(
+                    p,
+                    deref_ind_prod(i32::from(group.add_output(n)), deref),
+                    multiplier,
+                );
+            }
+        } else {
+            // Callback receives list of cargos to apply for, which need to have their cargo
+            // slots in industry looked up
+            for n in 0..group.num_input() {
+                let Some(slot) = (unsafe { get_cargo_accepted(owner, group.cargo_input(n)) })
+                else {
+                    continue;
+                };
+                take_cargo(
+                    accepted(owner, slot),
+                    deref_ind_prod(i32::from(group.subtract_input(n)), deref),
+                    multiplier,
+                );
+            }
+            for n in 0..group.num_output() {
+                let Some(slot) = (unsafe { get_cargo_produced(owner, group.cargo_output(n)) })
+                else {
+                    continue;
+                };
+                give_cargo(
+                    produced(owner, slot),
+                    deref_ind_prod(i32::from(group.add_output(n)), deref),
+                    multiplier,
+                );
             }
         }
-        if result.again == 0 {
+
+        let again = deref_ind_prod(i32::from(group.again()), deref);
+        if again == 0 {
             break;
         }
-        sb(&mut callback_param2, 24, 8, result.again as u32);
+
+        sb(&mut object.base.callback_param2, 24, 8, again as u32);
     }
-    // SetWindowDirty(WC_INDUSTRY_VIEW, ind->index)
-    unsafe { (s.set_dirty)(i) };
+
+    set_window_dirty(
+        WindowClass::WC_INDUSTRY_VIEW,
+        WindowNumber::from(industry_index(i, s)),
+    );
 }
 
 /// # Safety
@@ -2649,7 +2726,6 @@ crate::abi::layouts! {
         kinds,
     };
     "OpenTTDIndustryTransactionServices" ["industry"] => crate::industry::TransactionServices {
-        town,
         population,
         town_position,
         industry,
@@ -2658,8 +2734,6 @@ crate::abi::layouts! {
         tile_height,
         set_company,
         temporary_shell,
-        resolve_location,
-        resolve_shape,
         location_error,
         shape_error,
         ignore_restrictions,
@@ -2727,8 +2801,8 @@ crate::abi::layouts! {
         transport,
         build_oilrig,
         pixel_max_z,
-        callback,
-        };
+        resolver,
+    };
     "OpenTTDIndustryPair" ["industry"] => Pair { first, second, };
     "Industry::ProducedHistory" ["industry"] => Pair { first => production, second => transported, };
     "Industry::AcceptedHistory" ["industry"] => Pair { first => accepted, second => waiting, };
@@ -2755,7 +2829,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryConstructionServices" ["industry"] => crate::industry::ConstructionServices {
         set_town,
-        callback,
         callback_error,
         water_class,
         clear_tile,
@@ -2791,11 +2864,6 @@ crate::abi::layouts! {
         kind => type,
         oilrig,
     };
-    "OpenTTDIndustryReseed" ["industry"] => crate::industry::Reseed {
-        own => self,
-        parent,
-        used,
-    };
     "OpenTTDIndustryRandomisationSpec" ["industry"] => crate::industry::RandomisationSpec {
         gfx,
         enabled,
@@ -2818,7 +2886,6 @@ crate::abi::layouts! {
         randomisation_spec,
         random_triggers,
         set_random_triggers,
-        resolve_reseed,
         random_bits,
         set_random_bits,
         animation_spec,
@@ -2867,9 +2934,7 @@ crate::abi::layouts! {
     "OpenTTDIndustryServices" ["industry"] => Services {
         shared,
         next_tick,
-        special_effect,
         tick_trigger,
-        production_callback,
         scale_cargo,
         environment,
         farm_tile,
@@ -2878,9 +2943,7 @@ crate::abi::layouts! {
         fence_wanted,
         tile_completed,
         harvest,
-        change_callback,
         text,
-        callback_error,
         set_dirty,
         destroy,
         create,
@@ -2891,19 +2954,6 @@ crate::abi::layouts! {
         company_none,
         restore_company,
         directory_dirty,
-    };
-    "OpenTTDIndustryProductionStorage" ["industry"] => ProductionStorage { storage, };
-    "OpenTTDIndustryDeliveryServices" ["industry"] => DeliveryServices { construct, destroy, resolve, };
-    "OpenTTDIndustryProductionResult" ["industry"] => ProductionResult {
-        subtract,
-        add,
-        again,
-        cargo_input,
-        cargo_output,
-        version,
-        num_input,
-        num_output,
-        present,
     };
     "OpenTTDIndustryMap" ["industry"] => Map {
         size_x,
@@ -2925,10 +2975,6 @@ crate::abi::layouts! {
         snow,
         ground,
         grown,
-    };
-    "OpenTTDIndustryChange" ["industry"] => Change {
-        result,
-        reg,
     };
 }
 
@@ -3083,11 +3129,12 @@ impl IndustryDirectoryInvalidateWindowData {
 #[cfg(test)]
 mod production_policy_tests {
     use super::*;
+    use crate::industry_type::{INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS};
+    use crate::newgrf_spritegroup;
     use std::cell::Cell;
 
     thread_local! {
         static RNG: Cell<u32> = const { Cell::new(0) };
-        static ERRORS: Cell<u32> = const { Cell::new(0) };
         static DIRTY: Cell<u32> = const { Cell::new(0) };
         /// The station catchment table this thread's test stored: its shared table names
         /// this thread's map statics, so another test thread must not read it.
@@ -3103,23 +3150,14 @@ mod production_policy_tests {
         RNG.set(value + 1);
         value
     }
-    extern "C" fn error(_: *mut c_void, _: bool) {
-        ERRORS.set(ERRORS.get() + 1);
-    }
     extern "C" fn dirty(_: *mut c_void) {
         DIRTY.set(DIRTY.get() + 1);
     }
     extern "C" fn unexpected_next_tick(_: u32) -> Entry {
         unreachable!("unexpected Services::next_tick")
     }
-    extern "C" fn unexpected_special_effect(_: *mut c_void, _: u32, _: u32) -> u16 {
-        unreachable!("unexpected Services::special_effect")
-    }
     extern "C" fn unexpected_tick_trigger(_: *mut c_void) {
         unreachable!("unexpected Services::tick_trigger")
-    }
-    extern "C" fn unexpected_production_callback(_: *mut c_void, _: u8) {
-        unreachable!("unexpected Services::production_callback")
     }
     extern "C" fn unexpected_scale_cargo(_: u32) -> u32 {
         unreachable!("unexpected Services::scale_cargo")
@@ -3138,9 +3176,6 @@ mod production_policy_tests {
     }
     extern "C" fn unexpected_harvest(_: u32) {
         unreachable!("unexpected Services::harvest")
-    }
-    extern "C" fn unexpected_change_callback(_: *mut c_void, _: bool, _: u32) -> Change {
-        unreachable!("unexpected Services::change_callback")
     }
     extern "C" fn unexpected_destroy(_: *mut c_void) {
         unreachable!("unexpected Services::destroy")
@@ -3167,9 +3202,7 @@ mod production_policy_tests {
         Services {
             shared,
             next_tick: unexpected_next_tick,
-            special_effect: unexpected_special_effect,
             tick_trigger: unexpected_tick_trigger,
-            production_callback: unexpected_production_callback,
             scale_cargo: unexpected_scale_cargo,
             environment: ptr::null(),
             farm_tile: unexpected_farm_tile,
@@ -3177,9 +3210,7 @@ mod production_policy_tests {
             fence_wanted: unexpected_fence_wanted,
             tile_completed: unexpected_tile_completed,
             harvest: unexpected_harvest,
-            change_callback: unexpected_change_callback,
             text: ptr::null(),
-            callback_error: error,
             set_dirty: dirty,
             destroy: unexpected_destroy,
             create: unexpected_create,
@@ -3209,43 +3240,6 @@ mod production_policy_tests {
             }
         }
         pairs
-    }
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        reason = "the test fixture narrows its IndustryProductionSpriteGroup values as the native result does"
-    )]
-    fn resolve_result(
-        out: &mut ProductionResult,
-        version: u8,
-        amount: i32,
-        cargo: u8,
-        limit: usize,
-        calls: usize,
-    ) {
-        out.present = u8::from(calls <= limit);
-        if out.present == 0 {
-            return;
-        }
-        out.version = version;
-        if version == 255 {
-            return;
-        }
-        out.num_input = 3;
-        out.num_output = 3;
-        for n in 0..3 {
-            out.subtract[n] = if version >= 1 { amount } else { n as i32 };
-            out.add[n] = if version >= 1 { amount } else { n as i32 + 3 };
-        }
-        out.cargo_input[..3].copy_from_slice(&[cargo, 255, 7]);
-        out.cargo_output[..3].copy_from_slice(&[cargo, 255, 9]);
-        out.again = if version == 0 {
-            6
-        } else if limit == 1 {
-            0
-        } else {
-            0x123
-        };
     }
     /// `ReportNewsProductionChangeIndustry`: the smooth increase or decrease headline with
     /// the cargo name, the industry and `abs(percent)`, as an industry news item whose type
@@ -3304,9 +3298,7 @@ mod production_policy_tests {
     /// The tables the news of an industry reach: its index (12) and owner through the
     /// station catchment, its town (5) through the transaction and resolver accessors.
     fn news_services(owner: *mut Industry) -> Services {
-        use crate::test_tables::{
-            unreachable1, unreachable2, unreachable3, unreachable4, unreachable5, unreachable6,
-        };
+        use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable4};
         thread_local! {
             static OWNER: std::cell::Cell<*mut Industry> = const { std::cell::Cell::new(ptr::null_mut()) };
         }
@@ -3358,14 +3350,13 @@ mod production_policy_tests {
             psa: unreachable1,
             set_psa: unreachable2,
             unhandled: unreachable4,
-            base_scope: unreachable3,
             existing_town: unreachable1,
             make_town: unreachable3,
-            callback: unreachable6,
+            town,
             callback_error: unreachable3,
+            common: crate::test_tables::unreachable0,
         }));
         s.transaction = Box::leak(Box::new(TransactionServices {
-            town,
             population: unreachable1,
             town_position: unreachable1,
             industry: unreachable1,
@@ -3373,8 +3364,6 @@ mod production_policy_tests {
             tile_height: unreachable1,
             set_company: unreachable1,
             temporary_shell: unreachable3,
-            resolve_location: unreachable5,
-            resolve_shape: unreachable4,
             location_error: unreachable3,
             shape_error: unreachable3,
             ignore_restrictions: crate::test_tables::unreachable0,
@@ -3686,10 +3675,264 @@ mod production_policy_tests {
         );
     }
 
+    /// One corpus case's expected callback parameters, the calls made so far, the
+    /// case's limit and amount, and the group the slot returns.
+    struct Case {
+        pairs: Vec<(u32, u32)>,
+        calls: usize,
+        limit: usize,
+        amount: i32,
+        again: i32,
+        group: Box<newgrf_spritegroup::TestProductionGroup>,
+    }
+    thread_local! {
+        static CASE: std::cell::RefCell<Option<Case>> = const { std::cell::RefCell::new(None) };
+    }
+    /// The industry type whose spec the corpus test borrows.
+    const CORPUS_TYPE: IndustryType = IndustryType(203);
+    /// The default group of the borrowed spec: any non-null address, since every group of the
+    /// test's table is a native one answered by `production_group`, which checks that a live
+    /// industry resolves this one and not `PURCHASE`.
+    static ROOT: u8 = 0;
+    static PURCHASE: u8 = 0;
+    /// The live stand-in shell, its file and the industry it stands for.
+    static SHELL: u8 = 0;
+    static FILE: u8 = 0;
+    const CORPUS_ID: IndustryID = IndustryID(9);
+    thread_local! {
+        static CORPUS_OWNER: Cell<*mut Industry> = const { Cell::new(ptr::null_mut()) };
+    }
+    extern "C" fn corpus_industry_id(shell: *mut tile::ShellHandle) -> IndustryID {
+        assert_eq!(shell, (&raw const SHELL).cast_mut().cast());
+        CORPUS_ID
+    }
+    extern "C" fn corpus_owner(shell: *mut tile::ShellHandle) -> *mut Industry {
+        assert_eq!(shell, (&raw const SHELL).cast_mut().cast());
+        CORPUS_OWNER.get()
+    }
+    extern "C" fn corpus_town(_: *mut tile::ShellHandle) -> *const crate::services::TownHandle {
+        ptr::null()
+    }
+    extern "C" fn corpus_file_name(file: *const c_void) -> crate::services::ByteSpan {
+        assert_eq!(file, (&raw const FILE).cast());
+        crate::services::ByteSpan {
+            data: b"corpus.grf".as_ptr(),
+            size: 10,
+        }
+    }
+    /// The case's errors and industry-window repaints since the last call; each error is
+    /// checked against `expected`, the warning of the case's abort.
+    fn corpus_effects(expected: Option<&crate::news_func::testing::Effect>) -> (u32, u32) {
+        let errors = crate::news_func::testing::take();
+        for error in &errors {
+            assert_eq!(Some(error), expected, "the production callback's warning");
+        }
+        let windows = crate::window_func::testing::take();
+        let dirty = crate::window_func::testing::Effect::SetWindowDirty(
+            WindowClass::WC_INDUSTRY_VIEW,
+            WindowNumber::from(CORPUS_ID),
+        );
+        assert!(windows.iter().all(|e| *e == dirty), "{windows:?}");
+        (
+            u32::try_from(errors.len()).unwrap(),
+            u32::try_from(windows.len()).unwrap(),
+        )
+    }
+    /// The resolution of the root group: the case's next callback parameters are checked
+    /// and counted; past the case's limit it resolves to nothing, else to the case's
+    /// production group, whose indirect amounts it writes to the temporary registers the
+    /// group's members name.
+    unsafe extern "C" fn production_group(
+        root: *const newgrf_spritegroup::SpriteGroup,
+        ro: *mut newgrf_spritegroup::ResolverObject,
+    ) -> newgrf_spritegroup::ResultValue {
+        assert_eq!(root, (&raw const ROOT).cast());
+        // SAFETY: The record being resolved.
+        let parameters = unsafe { ((*ro).callback_param1, (*ro).callback_param2) };
+        CASE.with_borrow_mut(|case| {
+            let case = case.as_mut().expect("a corpus case");
+            assert_eq!(
+                case.pairs.get(case.calls),
+                Some(&parameters),
+                "callback {}",
+                case.calls
+            );
+            case.calls += 1;
+            if case.calls > case.limit {
+                return newgrf_spritegroup::ResolverResult::Monostate.into();
+            }
+            if case.group.version >= 1 && case.group.version != 0xFF {
+                // `DoResolve` cleared the temporary registers before this resolution.
+                for n in 0..3 {
+                    newgrf_spritegroup::set_register(n, case.amount);
+                    newgrf_spritegroup::set_register(n + 3, case.amount);
+                }
+                newgrf_spritegroup::set_register(6, case.again);
+            }
+            let group = ptr::from_ref(&*case.group).cast();
+            newgrf_spritegroup::ResolverResult::IndustryProductionSpriteGroup(group).into()
+        })
+    }
+    const PRODUCTION_TABLE: newgrf_spritegroup::Services =
+        newgrf_spritegroup::production_table(production_group);
+    extern "C" fn production_table() -> *const newgrf_spritegroup::Services {
+        &PRODUCTION_TABLE
+    }
+
+    /// A corpus case's industry of the borrowed type: production level `level`, and three
+    /// accepted and three produced slots, the first of each of cargo `cargo`.
+    fn corpus_industry(cargo: u8, level: u8) -> Industry {
+        let mut industry = Industry::default();
+        industry.metadata.kind = CORPUS_TYPE.0;
+        industry.fields.prod_level = level;
+        for (cargo, waiting) in [(cargo, 65535), (255, 15), (3, 1)] {
+            industry.accepted.push(Accepted {
+                cargo,
+                waiting,
+                ..Accepted::default()
+            });
+        }
+        for (cargo, waiting) in [(cargo, 65535), (255, 15), (8, 1)] {
+            industry.produced.push(Produced {
+                cargo,
+                waiting,
+                ..Produced::default()
+            });
+        }
+        industry
+    }
+    /// Make this thread's station-catchment table read the corpus's stand-in shell.
+    fn install_corpus_catchment(shared: &crate::services::Services) {
+        CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
+            shared,
+            industry_id: corpus_industry_id,
+            industry_owner: corpus_owner,
+            ..crate::test_tables::CATCHMENT
+        })));
+    }
+    /// The fields of the borrowed spec the corpus sets: its behaviour, file and default and
+    /// purchase groups.
+    type CorpusSpec = (u32, *const c_void, *const c_void, *const c_void);
+    /// Replace the borrowed spec's corpus fields in place; return the previous ones and the
+    /// spec's name.
+    #[allow(
+        unsafe_code,
+        reason = "field-sized accesses to the borrowed spec of the process-wide table"
+    )]
+    fn swap_corpus_spec(fields: CorpusSpec) -> (CorpusSpec, u32) {
+        use crate::newgrf_commons::StandardSpriteGroup;
+        let group = |group: StandardSpriteGroup| usize::try_from(group.0).unwrap();
+        let (default, purchase) = (
+            group(StandardSpriteGroup::Default),
+            group(StandardSpriteGroup::Purchase),
+        );
+        let spec = crate::industrytype::get_industry_spec(CORPUS_TYPE);
+        // SAFETY: The spec table lives for the process; only this test uses this type, and
+        // each access is one field.
+        unsafe {
+            let props = &raw mut (*spec).grf_prop;
+            let previous = (
+                std::mem::replace(&mut (*spec).behaviour, fields.0),
+                std::mem::replace(&mut (*props).grffile, fields.1),
+                std::mem::replace(&mut (*props).spritegroups[default], fields.2),
+                std::mem::replace(&mut (*props).spritegroups[purchase], fields.3),
+            );
+            (previous, (*spec).name)
+        }
+    }
+    /// The warning `IndustryProductionCallback` shows for a version-0xFF group, or for an
+    /// endless repeat otherwise: `STR_NEWGRF_BUGGY` with the file name, and the detail with an
+    /// empty first parameter, the spec's name and, for the invalid cargo, the tile.
+    fn corpus_warning(version: u8, name: u32, tile: u32) -> crate::news_func::testing::Effect {
+        use crate::news_func::testing::{Param, encoded};
+        let (detail, numbers) = if version == 0xFF {
+            (
+                STR_NEWGRF_BUGGY_INVALID_CARGO_PRODUCTION_CALLBACK,
+                vec![Param::N(u64::from(name)), Param::N(u64::from(tile))],
+            )
+        } else {
+            (
+                STR_NEWGRF_BUGGY_ENDLESS_PRODUCTION_CALLBACK,
+                vec![Param::N(u64::from(name))],
+            )
+        };
+        let mut detailed_msg = encoded(detail.0, &numbers);
+        // The empty first parameter: its separator alone, after the ID.
+        detailed_msg.insert("\u{E001}".len() + format!("{:x}", detail.0).len(), 0x1E);
+        crate::news_func::testing::Effect::ShowErrorMessage {
+            summary_msg: encoded(STR_NEWGRF_BUGGY.0, &[Param::S(b"corpus.grf")]),
+            detailed_msg,
+            wl: crate::error::WarningLevel::WL_WARNING.0,
+            x: 0,
+            y: 0,
+            extra_msg: Vec::new(),
+            company: CompanyID::INVALID.0,
+        }
+    }
+    /// One corpus case: the expected callback parameters `pairs`, the case's limit and amount,
+    /// and its production group of `version`, whose first slots are of cargo `cargo`.
+    fn corpus_case(
+        pairs: Vec<(u32, u32)>,
+        version: u8,
+        limit: usize,
+        amount: i32,
+        cargo: u8,
+    ) -> Case {
+        // For version 0 the members are the amounts themselves; for versions 1 and 2 they
+        // name the registers `production_group` writes.
+        let mut subtract_input = [0; INDUSTRY_NUM_INPUTS];
+        subtract_input[..3].copy_from_slice(&[0, 1, 2]);
+        let mut add_output = [0; INDUSTRY_NUM_OUTPUTS];
+        add_output[..3].copy_from_slice(&[3, 4, 5]);
+        let mut cargo_input = [CargoType(0); INDUSTRY_NUM_INPUTS];
+        cargo_input[..3].copy_from_slice(&[CargoType(cargo), CargoType(255), CargoType(7)]);
+        let mut cargo_output = [CargoType(0); INDUSTRY_NUM_OUTPUTS];
+        cargo_output[..3].copy_from_slice(&[CargoType(cargo), CargoType(255), CargoType(9)]);
+        Case {
+            pairs,
+            calls: 0,
+            limit,
+            amount,
+            again: if limit == 1 { 0 } else { 0x123 },
+            group: Box::new(newgrf_spritegroup::TestProductionGroup {
+                version,
+                num_input: 3,
+                subtract_input,
+                cargo_input,
+                num_output: 3,
+                add_output,
+                cargo_output,
+                again: 6,
+            }),
+        }
+    }
+    /// `IndustryProductionCallback` over the original's complete corpus: each case's group
+    /// resolves through the production path, a Rust-built `IndustriesResolverObject` over a
+    /// spec whose behaviour and root group the case sets.
     #[test]
     fn production_callback_matches_complete_original_corpus() {
-        let shared = crate::services::fixture(ptr::null_mut(), random);
-        let services = services(&shared);
+        let _temp_store = newgrf_spritegroup::temp_store_lock();
+        let shared = crate::services::Services {
+            station_catchment: catchment,
+            grf_file_name: corpus_file_name,
+            ..crate::services::fixture(ptr::null_mut(), random)
+        };
+        install_corpus_catchment(&shared);
+        let mut services = services(&shared);
+        let resolver = resolver::ResolverServices {
+            shared: &raw const shared,
+            town: corpus_town,
+            common: production_table,
+            ..crate::test_tables::INDUSTRY_RESOLVER
+        };
+        services.resolver = &raw const resolver;
+        let (saved, name) = swap_corpus_spec((
+            0,
+            (&raw const FILE).cast(),
+            (&raw const ROOT).cast(),
+            (&raw const PURCHASE).cast(),
+        ));
+        corpus_effects(None);
         let oracle = crate::oracle::parse(include_str!("industry/production-oracle.txt"));
         let section = &oracle["I"];
         assert_eq!(section.len(), 4480, "Industry policy case count");
@@ -3714,49 +3957,30 @@ mod production_policy_tests {
             } else {
                 2
             };
-            let mut industry = Industry::default();
-            industry.fields.prod_level = level;
-            for (cargo, waiting) in [(cargo, 65535), (255, 15), (3, 1)] {
-                industry.accepted.push(Accepted {
-                    cargo,
-                    waiting,
-                    ..Accepted::default()
-                });
-            }
-            for (cargo, waiting) in [(cargo, 65535), (255, 15), (8, 1)] {
-                industry.produced.push(Produced {
-                    cargo,
-                    waiting,
-                    ..Produced::default()
-                });
-            }
+            swap_corpus_spec((
+                behaviour,
+                (&raw const FILE).cast(),
+                (&raw const ROOT).cast(),
+                (&raw const PURCHASE).cast(),
+            ));
+            CASE.set(Some(corpus_case(pairs, version, limit, amount, cargo)));
+            let mut industry = corpus_industry(cargo, level);
             RNG.set(0x1234_5678);
-            ERRORS.set(0);
-            DIRTY.set(0);
-            let mut calls = 0;
-            industry_production_callback(
-                ptr::null_mut(),
-                &raw mut industry,
-                IndustryBehaviours(behaviour),
-                reason,
-                &services,
-                |random, parameter, out| {
-                    assert_eq!(
-                        pairs.get(calls),
-                        Some(&(random, parameter)),
-                        "case {checked} callback {calls}"
-                    );
-                    calls += 1;
-                    // SAFETY: Production supplies one initialized result for this synchronous resolver.
-                    let out = unsafe { &mut *out };
-                    resolve_result(out, version, amount, cargo, limit, calls);
-                },
+            CORPUS_OWNER.set(&raw mut industry);
+            let shell = (&raw const SHELL).cast_mut().cast();
+            industry_production_callback(shell, &raw mut industry, reason, &services);
+            let warning = corpus_warning(version, name, industry.metadata.tile);
+            let (errors, dirty) = corpus_effects(Some(&warning));
+            let case = CASE.take().expect("a corpus case");
+            assert_eq!(
+                case.calls,
+                case.pairs.len(),
+                "case {checked}: truncated callbacks"
             );
-            assert_eq!(calls, pairs.len(), "case {checked}: truncated callbacks");
             let actual = [
                 RNG.get(),
-                ERRORS.get(),
-                DIRTY.get(),
+                errors,
+                dirty,
                 u32::from(industry.accepted[0].waiting),
                 u32::from(industry.accepted[1].waiting),
                 u32::from(industry.accepted[2].waiting),
@@ -3770,5 +3994,6 @@ mod production_policy_tests {
                 "case {checked} (version {version} level {level} behaviour {behaviour} limit {limit} reason {reason} amount {amount}): state/effects"
             );
         }
+        swap_corpus_spec(saved);
     }
 }
