@@ -3825,7 +3825,6 @@ pub(crate) struct CmdInsertOrder<'a> {
     clippy::too_many_lines,
     reason = "the original body, with its comments"
 )]
-#[allow(unsafe_code)]
 pub(crate) fn cmd_insert_order(
     s: &Leaves,
     cost: Cost<'_>,
