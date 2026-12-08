@@ -171,9 +171,6 @@ impl Ctx {
     fn tile(self, v: R) -> TileIndex {
         Self::vref(v).tile()
     }
-    fn assert(self, condition: impl FnOnce() -> bool) {
-        crate::services_assert::assert_with(condition);
-    }
     /// `Train::GetIfValid`.
     fn train(self, id: VehicleID) -> R {
         self.rec((self.s.train_if_valid)(id.0))
@@ -363,7 +360,7 @@ pub(crate) unsafe fn normalize_train_veh_in_depot(
 ) {
     let x = Ctx::new(b);
     let u = x.rec(u);
-    x.assert(|| x.is_engine(u));
+    crate::services_assert::assert_with(|| x.is_engine(u));
     for vehicle in get_free_wagons_in_depot(x, x.tile(u)) {
         if !unsafe {
             nested_move_rail_vehicle(
@@ -549,7 +546,7 @@ fn remove_from_consist(x: Ctx, part: R, chain: bool) {
 /// `InsertInConsist`: inserts a chain into the train at dst.
 fn insert_in_consist(x: Ctx, dst: R, chain: R) {
     /* We do not want to add something in the middle of an articulated part. */
-    x.assert(|| {
+    crate::services_assert::assert_with(|| {
         !dst.is_null() && {
             let next = x.next(dst);
             next.is_null() || !x.is_articulated(next)
@@ -591,12 +588,12 @@ fn normalise_subtypes(x: Ctx, chain: R) {
         return;
     }
     /* We must be the first in the chain. */
-    x.assert(|| x.previous(chain).is_null());
+    crate::services_assert::assert_with(|| x.previous(chain).is_null());
     /* Set the appropriate bits for the first in the chain. */
     if gv::is_wagon(x.subtype(chain)) {
         x.set_subtype(chain, gv::set_free_wagon);
     } else {
-        x.assert(|| x.is_engine(chain));
+        crate::services_assert::assert_with(|| x.is_engine(chain));
         x.set_subtype(chain, gv::set_front_engine);
     }
     /* Now clear the bits for the rest of the chain */
