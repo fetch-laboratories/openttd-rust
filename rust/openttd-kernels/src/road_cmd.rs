@@ -48,7 +48,7 @@ use crate::road_func::{
 use crate::road_map::{
     RoadTileType, get_any_road_bits, is_valid_disallowed_road_directions, set_road_type,
 };
-use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
+use crate::road_type::{DisallowedRoadDirections, ROADTRAMTYPES, RoadBits, RoadTramType, RoadType};
 use crate::services::{
     CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services, TownHandle,
     TransportType,
@@ -216,9 +216,6 @@ pub(crate) const INVALID_TILEH_SLOPES_ROAD: [[RoadBits; 15]; 2] = [
         RoadBits::ROAD_ALL,  // SLOPE_NW
     ],
 ];
-
-/// `_roadtramtypes`.
-const ROADTRAMTYPES: [RoadTramType; 2] = [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM];
 
 /// `CmdBuildRoad`'s parameters.
 #[derive(Clone, Copy)]
