@@ -573,13 +573,11 @@ impl<'a> World<'a> {
                 || self.map.owner(tile) == CompanyID((self.s.current_company)())
             {
                 do_clear = true;
-                cost.add_money(
-                    if self.map.get_water_class(tile) == WaterClass::Canal {
-                        crate::company::price(Price::PR_CLEAR_CANAL)
-                    } else {
-                        crate::company::price(Price::PR_CLEAR_WATER)
-                    },
-                );
+                cost.add_money(if self.map.get_water_class(tile) == WaterClass::Canal {
+                    crate::company::price(Price::PR_CLEAR_CANAL)
+                } else {
+                    crate::company::price(Price::PR_CLEAR_WATER)
+                });
             }
         }
 

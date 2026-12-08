@@ -403,8 +403,8 @@ impl World<'_> {
 #[cfg(test)]
 mod tests {
     use super::{WaterClass, get_water_class, has_tile_water_class};
-    use crate::tile_type::TileIndex;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAccess, TileTypeAllocation};
+    use crate::tile_type::TileIndex;
     use crate::tile_type::{MP_CLEAR, MP_INDUSTRY, MP_OBJECT, MP_STATION, MP_TREES, MP_WATER};
     use std::cell::Cell;
 
@@ -476,7 +476,10 @@ mod tests {
                 }
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(returning_assert, |m| has_tile_water_class(m, TileIndex(1))),
+                    map.with_native_assert(returning_assert, |m| has_tile_water_class(
+                        m,
+                        TileIndex(1)
+                    )),
                     Some(kind != MP_CLEAR)
                 );
                 assert_eq!(ASSERTS.get(), if assertions { checks } else { 0 });
@@ -508,4 +511,3 @@ mod tests {
         }
     }
 }
-

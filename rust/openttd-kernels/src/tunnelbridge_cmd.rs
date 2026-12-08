@@ -488,7 +488,8 @@ impl<'a> World<'a> {
         if (self.s.is_bridge)(start)
             && (self.s.is_bridge)(end)
             && (self.a.other_bridge_end)(start) == end
-            && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(start) == transport
+            && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(start)
+                == transport
         {
             w::hit(w::TB_REPLACE_BRIDGE);
             match transport {
@@ -1259,7 +1260,8 @@ impl<'a> World<'a> {
         let base = self.clear_cost(tile, PR_CLEAR_BRIDGE);
         let length = self.length(tile, end).wrapping_add(2);
         if flags & DoCommandFlag::EXECUTE != 0 {
-            let rail = crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) == RAIL;
+            let rail =
+                crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) == RAIL;
             let owner = (self.s.tile_owner)(tile);
             let height = self.bridge_height(tile);
             let train = if rail {
@@ -1289,7 +1291,9 @@ impl<'a> World<'a> {
                         );
                     };
                 }
-            } else if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) == ROAD {
+            } else if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile)
+                == ROAD
+            {
                 self.update_road_infrastructure(
                     (self.s.road_type)(tile),
                     crate::map_func::World::new(self.s).get_road_owner_raw(tile, false),

@@ -359,7 +359,8 @@ pub(crate) fn get_effective_water_class(world: &World<'_>, tile: TileIndex) -> W
     }
     if world.kind(tile) == TileType::MP_TUNNELBRIDGE {
         world.assert_with(|| {
-            TransportType(world.get_tunnel_bridge_transport_type(tile)) == TransportType::TRANSPORT_WATER
+            TransportType(world.get_tunnel_bridge_transport_type(tile))
+                == TransportType::TRANSPORT_WATER
         });
         return WaterClass::Canal;
     }
