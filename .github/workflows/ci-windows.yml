@@ -76,12 +76,14 @@ jobs:
     - name: Rust checks for actual selected target
       if: ${{ !inputs.cache-only }}
       shell: bash
+      env:
+        CLIPPY_CONF_DIR: ${{ github.workspace }}/migration/lints
       run: |
         # Git Bash prepends its unrelated link.exe; use the configured MSVC tools.
         export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
         cargo fmt --all -- --check
         cargo check --workspace --all-targets --locked --target "$RUST_TARGET"
-        cargo clippy --workspace --all-targets --locked --target "$RUST_TARGET" -- -D warnings
+        cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros
         cargo test --workspace --locked --target "$RUST_TARGET"
 
     - name: Identify runner image

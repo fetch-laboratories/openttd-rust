@@ -2005,19 +2005,38 @@ class TrackedRecordTests(unittest.TestCase):
                 [dict(carry, to="c"), self.MERGED, carry],
             )
             (root / merged).write_text(json.dumps([self.MERGED]))
-            # Writing keeps this branch's records, adds new ones once and deletes
-            # the merged PR's unchanged file.
+            # Writing keeps this branch's records, adds new ones once and leaves
+            # the merged PR's unchanged file in place (#1100).
             other = dict(carry, to="w")
             with contextlib.redirect_stdout(io.StringIO()):
-                cleanup_contract.write(base, [carry, other])
+                cleanup_contract.write([carry, other])
             self.assertEqual(
                 sorted(p.name for p in (root / "migration/cleanup-records").iterdir()),
-                ["tools-921-x.json"],
+                ["merged.json", "tools-921-x.json"],
             )
             written = json.loads((root / own).read_text())
             self.assertEqual(written, [self.MERGED, carry, other])
             self.assertEqual(
                 cleanup_contract.tracked(base), [self.MERGED, carry, other]
+            )
+
+    def test_retiring_deletes_only_files_unchanged_since_base(self) -> None:
+        """The tools batch's `--retire-records`: a merged file goes; the branch's
+        own file and a merged file the branch changed stay (#1100)."""
+        carry = {"kind": "carry", "tool": "rust", "from": "a", "to": "b"}
+        records = "migration/cleanup-records"
+        own = f"{records}/tools-921-x.json"
+        with self.branch({own: json.dumps([carry])}) as (root, base):
+            # A second merged file, which the branch then changes.
+            edited = root / records / "edited.json"
+            edited.write_text(json.dumps([carry]))
+            git("add", str(edited), cwd=root)
+            base = commit(root)
+            edited.write_text(json.dumps([carry, self.MERGED]))
+            self.assertEqual(cleanup_contract.retire(base), [f"{records}/merged.json"])
+            self.assertEqual(
+                sorted(p.name for p in (root / records).iterdir()),
+                ["edited.json", "tools-921-x.json"],
             )
 
     def test_same_item_never_reports_an_unreadable_file_as_changed(self) -> None:

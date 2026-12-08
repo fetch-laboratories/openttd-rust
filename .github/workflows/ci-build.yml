@@ -252,17 +252,31 @@ jobs:
     - name: Require 32-bit pointers
       run: rustc --print cfg --target "$RUST_TARGET" | grep -Fx 'target_pointer_width="32"'
     - name: Clippy at 32 bits
-      run: cargo clippy --workspace --all-targets --locked --target "$RUST_TARGET" -- -D warnings
+      env:
+        CLIPPY_CONF_DIR: ${{ github.workspace }}/migration/lints
+      run: cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros
     - name: Workspace Rust tests at 32 bits
       run: cargo test --workspace --locked --target "$RUST_TARGET"
 
+  # The annotation checks run tools/annotation_check.py from the workflow's own
+  # commit: a requested run takes this workflow from base and its tree from a PR
+  # head that may predate the script.
   annotations_emscripten:
     name: Check emscripten annotations
     needs: emscripten
     if: always() && needs.emscripten.result != 'skipped' && (inputs.checkout-ref != '' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
-    - uses: OpenTTD/actions/annotation-check@v6
+    - uses: actions/checkout@v6
+      with:
+        ref: ${{ github.workflow_sha }}
+        persist-credentials: false
+        sparse-checkout: tools/annotation_check.py
+        sparse-checkout-cone-mode: false
+    - name: Check annotations
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 -I tools/annotation_check.py
 
   annotations_linux:
     name: Check linux annotations
@@ -270,7 +284,16 @@ jobs:
     if: always() && needs.linux.result != 'skipped' && (inputs.checkout-ref != '' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
-    - uses: OpenTTD/actions/annotation-check@v6
+    - uses: actions/checkout@v6
+      with:
+        ref: ${{ github.workflow_sha }}
+        persist-credentials: false
+        sparse-checkout: tools/annotation_check.py
+        sparse-checkout-cone-mode: false
+    - name: Check annotations
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 -I tools/annotation_check.py
 
   annotations_macos:
     name: Check macos annotations
@@ -278,7 +301,16 @@ jobs:
     if: always() && needs.macos.result != 'skipped' && (inputs.checkout-ref != '' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
-    - uses: OpenTTD/actions/annotation-check@v6
+    - uses: actions/checkout@v6
+      with:
+        ref: ${{ github.workflow_sha }}
+        persist-credentials: false
+        sparse-checkout: tools/annotation_check.py
+        sparse-checkout-cone-mode: false
+    - name: Check annotations
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 -I tools/annotation_check.py
 
   annotations_windows:
     name: Check windows annotations
@@ -286,7 +318,16 @@ jobs:
     if: always() && needs.windows.result != 'skipped' && (inputs.checkout-ref != '' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
-    - uses: OpenTTD/actions/annotation-check@v6
+    - uses: actions/checkout@v6
+      with:
+        ref: ${{ github.workflow_sha }}
+        persist-credentials: false
+        sparse-checkout: tools/annotation_check.py
+        sparse-checkout-cone-mode: false
+    - name: Check annotations
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 -I tools/annotation_check.py
 
   check_annotations:
     name: Check Annotations
@@ -311,8 +352,16 @@ jobs:
       env:
         RESULT: ${{ needs.platform-reference.result }}
       run: test "$RESULT" = success
+    - uses: actions/checkout@v6
+      with:
+        ref: ${{ github.workflow_sha }}
+        persist-credentials: false
+        sparse-checkout: tools/annotation_check.py
+        sparse-checkout-cone-mode: false
     - name: Check annotations
-      uses: OpenTTD/actions/annotation-check@v6
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 -I tools/annotation_check.py
 
   complete:
     if: always() && inputs.checkout-ref != ''

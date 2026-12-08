@@ -2,6 +2,7 @@
 """Exercise request identity and the actual privileged full-result publisher."""
 
 import argparse
+import contextlib
 import hashlib
 import io
 import itertools
@@ -10,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -23,6 +25,7 @@ from unittest import mock
 from unittest.mock import patch
 from urllib.parse import unquote
 
+import annotation_check
 import apt_archives
 import ci
 import ci_log
@@ -34,6 +37,8 @@ import source_fixture
 import status_comment
 import vcs
 import yaml
+
+import migration
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -3029,6 +3034,32 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(result["delays"], [1000, 2000][: expected_calls - 1])
                 self.assertEqual("error" in result, not expected)
 
+    def test_clippy_steps_outside_the_gate_run_the_gates_command(self) -> None:
+        """#1098's 32-bit Clippy failed on lints the gate force-warns: each
+        platform's Clippy line is migration.clippy_command for its target, with
+        the gate's configuration directory (#1100)."""
+
+        directory = "${{ github.workspace }}/" + migration.CLIPPY_CONFIGURATION
+        for filename, name, target in (
+            ("ci-build.yml", "rust-32bit", '"$RUST_TARGET"'),
+            ("ci-windows.yml", "windows", '"$RUST_TARGET"'),
+            ("ci-macos.yml", "macos", "aarch64-apple-darwin"),
+        ):
+            with self.subTest(filename):
+                expected = " ".join(migration.clippy_command("--target", target))
+                (step,) = [
+                    step
+                    for step in job(filename, name)["steps"]
+                    if "cargo clippy" in step.get("run", "")
+                ]
+                lines = [
+                    line.strip()
+                    for line in step["run"].splitlines()
+                    if "cargo clippy" in line
+                ]
+                self.assertEqual(lines, [expected])
+                self.assertEqual(step["env"]["CLIPPY_CONF_DIR"], directory)
+
     def test_bootstrap_on_demand_and_docs_classification(self) -> None:
         readme = tree(entry("README.md"))
         renamed = {"filename": "README.md", "previous_filename": "tools/tool.py"}
@@ -4853,7 +4884,11 @@ class EnqueueTests(unittest.TestCase):
 
         def gh(*args: str) -> str:
             if args[:2] == ("api", "--paginate"):
-                (pages,) = [v for key, v in listings.items() if key in args[-1]]
+                found = [v for key, v in listings.items() if key in args[-1]]
+                # A listing the world does not hold is one GitHub does not return.
+                (pages,) = found or [
+                    subprocess.CalledProcessError(1, args, "", "Not Found (HTTP 404)")
+                ]
                 if isinstance(pages, subprocess.CalledProcessError):
                     raise pages
                 return json.dumps(pages)
@@ -5390,6 +5425,89 @@ class EnqueueTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     self.enqueue(dispatched=[newer, green], commits=commits)
                 self.assertEqual(self.calls, [])
+
+    def test_a_failed_run_names_each_failed_step_and_the_rerun(self) -> None:
+        """Run 45776538246 (#1084): a shard lost a package download inside the
+        composite setup action and its completion job failed with it. The one-line
+        refusal names both jobs with their failed steps and the rerun (#1100)."""
+        green = self.at(PREVIOUS, 2, "2026-11-12T02:00:00Z")
+        failed = self.at(HEAD, 8, "2026-11-12T03:00:00Z", conclusion="failure")
+
+        def job(number: int, name: str, step: str) -> ci_log.Job:
+            return {
+                "id": number,
+                "run_id": 8,
+                "name": name,
+                "status": "completed",
+                "conclusion": "failure",
+                "html_url": f"https://github.com/example/fork/actions/runs/8/job/{number}",
+                "steps": [
+                    {"name": "Set up job", "conclusion": "success"},
+                    {"name": step, "conclusion": "failure"},
+                ],
+            }
+
+        jobs = [
+            job(
+                11,
+                "native / simulation (1)",
+                "Run ./.github/actions/native-environment",
+            ),
+            job(12, "native / complete", "Require every native job"),
+            {**job(13, "native / build", "unused"), "conclusion": "success"},
+        ]
+        with self.assertRaises(ValueError) as refused:
+            self.enqueue(
+                dispatched=[failed, green], commits=[PREVIOUS, HEAD], jobs=jobs
+            )
+        message = str(refused.exception)
+        self.assertNotIn("\n", message)
+        self.assertIn(
+            "failed jobs: native / simulation (1) at step "
+            "'Run ./.github/actions/native-environment', native / complete at step "
+            "'Require every native job'; ",
+            message,
+        )
+        self.assertIn("gh run rerun 8 --failed --repo example/fork", message)
+        self.assertNotIn("native / build", message)
+        # Jobs GitHub does not return leave the refusal as it was.
+        unread = subprocess.CalledProcessError(1, ["gh"], "", "HTTP 502")
+        with self.assertRaises(ValueError) as refused:
+            self.enqueue(
+                dispatched=[failed, green], commits=[PREVIOUS, HEAD], jobs=unread
+            )
+        self.assertTrue(str(refused.exception).endswith("actions/runs/8"))
+
+    def test_failed_steps_read_the_attempt_the_run_was_read_at(self) -> None:
+        """A rerun between the two reads: the jobs are attempt 1's, as the run
+        snapshot is, and no rerun is advised on them (#1100 review)."""
+        run = self.at(HEAD, 8, "2026-11-12T03:00:00Z", conclusion="failure")
+        run["run_attempt"] = 1
+        job: ci_log.Job = {
+            "id": 11,
+            "run_id": 8,
+            "name": "native / simulation (1)",
+            "status": "completed",
+            "conclusion": "failure",
+            "html_url": "https://github.com/example/fork/actions/runs/8/job/11",
+            "steps": [{"name": "Run scenarios", "conclusion": "failure"}],
+        }
+        with (
+            patch.object(ci, "run_jobs", return_value=[job]) as jobs,
+            patch.object(ci, "api", return_value={"run_attempt": 2}),
+        ):
+            message = ci.failed_steps("example/fork", run)
+        jobs.assert_called_once_with("example/fork", 8, 1)
+        self.assertIn("native / simulation (1) at step 'Run scenarios'", message)
+        self.assertIn("attempt 2 has started since", message)
+        self.assertNotIn("gh run rerun", message)
+        # Read at its latest attempt, the run gets the rerun command.
+        with (
+            patch.object(ci, "run_jobs", return_value=[job]),
+            patch.object(ci, "api", return_value={"run_attempt": 1}),
+        ):
+            message = ci.failed_steps("example/fork", run)
+        self.assertIn("gh run rerun 8 --failed --repo example/fork", message)
 
     def test_a_run_outside_the_pr_commits_is_no_run(self) -> None:
         # A rebase or force-push drops the commits earlier runs tested.
@@ -6083,6 +6201,7 @@ class FakeGitHub:
             "event=workflow_dispatch": [{"workflow_runs": p} for p in runs],
             "event=pull_request": [{"workflow_runs": self.world.labeled}],
             "pulls/170/files": [[{"filename": "tools/ci.py"}]],
+            "/jobs": [{"jobs": []}],
         }
         (answer,) = [value for key, value in answers.items() if key in args[-1]]
         return json.dumps(answer)
@@ -7303,6 +7422,194 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([w[0] for w in github.writes], ["POST"])
 
 
+class AnnotationCheckTests(unittest.TestCase):
+    """tools/annotation_check.py, which replaces OpenTTD/actions/annotation-check
+    in ci-build.yml: the action's rule, retried reads, every page, and annotation
+    checks skipped (#1100)."""
+
+    REPO = "example/fork"
+
+    @staticmethod
+    def check(name: str, number: int, annotations: int) -> annotation_check.CheckRun:
+        return {
+            "name": name,
+            "id": number,
+            "output": {"annotations_count": annotations},
+        }
+
+    @staticmethod
+    def annotation(path: str, level: str) -> annotation_check.Annotation:
+        return {
+            "path": path,
+            "start_line": 1,
+            "annotation_level": level,
+            "message": "m",
+        }
+
+    def counted(
+        self,
+        checks: list[annotation_check.CheckRun],
+        annotations: Mapping[int, list[annotation_check.Annotation]],
+    ) -> tuple[int, str]:
+        """The script's exit and output over a fake suite, one page per listing."""
+
+        def read(path: str) -> str:
+            if path == f"repos/{self.REPO}/actions/runs/7":
+                suite: annotation_check.WorkflowRun = {"check_suite_id": 9}
+                return json.dumps(suite)
+            listing, query = path.split("?")
+            self.assertEqual(query, "per_page=100&page=1")
+            if listing == f"repos/{self.REPO}/check-suites/9/check-runs":
+                return json.dumps({"check_runs": checks})
+            return json.dumps(annotations[int(listing.split("/")[-2])])
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = annotation_check.main(["--run", "7", "--repo", self.REPO], read)
+        return code, out.getvalue()
+
+    def test_counts_as_the_action_did(self) -> None:
+        checks = [self.check("platform / Linux / CI", 1, 3), self.check("plan", 2, 0)]
+        code, out = self.counted(
+            checks,
+            {
+                1: [
+                    self.annotation(".github", "warning"),
+                    self.annotation(".github", "notice"),
+                    self.annotation(".github", "failure"),
+                    self.annotation("src/x.cpp", "warning"),
+                ]
+            },
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count("(ignored)"), 2)
+        self.assertIn("::error::2 annotation(s) found", out)
+        code, out = self.counted(checks, {1: [self.annotation(".github", "warning")]})
+        self.assertEqual((code, out.splitlines()[-1]), (0, "No annotations found"))
+
+    def test_skips_annotation_checks_whose_failure_tells_the_next_nothing(self) -> None:
+        """Run 45903829551: one check's API error left a failure annotation that the
+        later checks counted. Every annotation check is skipped, and named."""
+        names = [
+            "platform / Check emscripten annotations",
+            "Check linux annotations",
+            "platform / Check Annotations",
+        ]
+        checks = [self.check(name, n, 1) for n, name in enumerate(names)]
+        code, out = self.counted(checks, {})
+        self.assertEqual(code, 0)
+        for name in names:
+            self.assertIn(f"{name}: skipped, an annotation check", out)
+        for name in ("platform / Linux (Clang) / CI", "Check out annotations here"):
+            self.assertIsNone(annotation_check.ANNOTATION_CHECK.search(name))
+
+    def test_only_the_annotation_jobs_run_the_script_and_bear_its_names(self) -> None:
+        running = set()
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            for key, body in workflow(path.name)["jobs"].items():
+                runs = any(
+                    "annotation_check.py" in step.get("run", "")
+                    for step in body.get("steps", [])
+                )
+                name = body.get("name", "")
+                named = bool(annotation_check.ANNOTATION_CHECK.search(name))
+                with self.subTest(path.name, job=key):
+                    self.assertEqual(runs, named)
+                if not runs:
+                    continue
+                running.add((path.name, key))
+                checkout, run = body["steps"][-2:]
+                self.assertEqual(checkout["with"]["ref"], "${{ github.workflow_sha }}")
+                self.assertEqual(
+                    checkout["with"]["sparse-checkout"], "tools/annotation_check.py"
+                )
+                self.assertEqual(run["env"], {"GH_TOKEN": "${{ github.token }}"})
+                self.assertEqual(run["run"], "python3 -I tools/annotation_check.py")
+        jobs = ("emscripten", "linux", "macos", "windows")
+        self.assertEqual(
+            running,
+            {("ci-build.yml", name) for name in ("check_annotations",)}
+            | {("ci-build.yml", f"annotations_{job}") for job in jobs},
+        )
+
+    def test_reads_every_page(self) -> None:
+        asked = []
+
+        def read(path: str) -> str:
+            asked.append(path)
+            page = int(path.rsplit("=", 1)[1])
+            items = [page] * (annotation_check.PAGE if page < 3 else 1)
+            return json.dumps({"items": items})
+
+        items = annotation_check.pages(read, "listing", "items")
+        self.assertEqual(len(items), 2 * annotation_check.PAGE + 1)
+        self.assertEqual(asked[-1], "listing?per_page=100&page=3")
+
+    @staticmethod
+    def outcomes(*errors: str) -> list[Any]:
+        """Each `gh api` call's outcome in turn: an error's stderr, or "" for a body."""
+        return [
+            subprocess.CalledProcessError(1, ["gh"], "", error)
+            if error
+            else subprocess.CompletedProcess(["gh"], 0, '{"ok": true}', "")
+            for error in errors
+        ]
+
+    def test_tries_a_failed_read_again_and_fails_after_the_last(self) -> None:
+        attempts = annotation_check.ATTEMPTS
+        server = "gh: Server Error (HTTP 500)"
+        for outcomes, read, calls in (
+            ([server, ""], True, 2),
+            (["HTTP 502: Bad Gateway (https://api.github.com/x)", ""], True, 2),
+            (["error connecting to api.github.com", ""], True, 2),
+            ([server] * attempts, False, attempts),
+            (["gh: Not Found (HTTP 404)", ""], False, 1),
+        ):
+            with (
+                self.subTest(outcomes),
+                patch.object(
+                    annotation_check.subprocess,
+                    "run",
+                    side_effect=self.outcomes(*outcomes),
+                ) as run,
+                patch.object(annotation_check.time, "sleep") as sleep,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                if read:
+                    self.assertEqual(annotation_check.gh_api("x"), '{"ok": true}')
+                else:
+                    with self.assertRaisesRegex(annotation_check.ReadError, "HTTP"):
+                        annotation_check.gh_api("x")
+                self.assertEqual(run.call_count, calls)
+                self.assertEqual(sleep.call_count, calls - 1)
+
+    def test_an_unreadable_suite_fails_the_check(self) -> None:
+        def read(path: str) -> str:
+            raise annotation_check.ReadError(f"could not read {path}: HTTP 500")
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = annotation_check.main(["--run", "7", "--repo", self.REPO], read)
+        self.assertEqual(code, 1)
+        self.assertIn("::error::could not read", out.getvalue())
+
+    def test_runs_alone_from_any_directory(self) -> None:
+        """The job checks out only the script, so it imports nothing from tools/."""
+        with tempfile.TemporaryDirectory() as directory:
+            done = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    str(ROOT / "tools/annotation_check.py"),
+                    "--help",
+                ],
+                cwd=directory,
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
 @dataclass
 class ReviewerFixture:
     """What GitHub holds for example/fork #170 beyond its reports."""
@@ -7468,6 +7775,72 @@ class ReviewerTests(unittest.TestCase):
                 json.loads(out)["task"].endswith("Review the commits c3."),
                 json.loads(out)["task"],
             )
+
+    def test_only_records_reviews_beside_an_open_re_check_are_past_limits(
+        self,
+    ) -> None:
+        """The audit reads each scoped review as the kind it was started as, so a
+        simulation review beside an open re-check is within the limits (#1100)."""
+        url = f"{self.URL}#issuecomment-1"
+
+        def review(name: str, at: str, reported: bool = True) -> review_start.Review:
+            stage = review_start.stage(170, name)
+            return review_start.Review(name, stage, at, url if reported else None)
+
+        first = [
+            review("review-170-behaviour", "1"),
+            review("review-170-porting", "2"),
+            review("review-170-recheck", "3", reported=False),
+        ]
+        for name, past in (
+            ("review-170-simulation-behaviour", []),
+            ("review-170-records-porting", ["review-170-records-porting"]),
+        ):
+            with self.subTest(name):
+                self.assertEqual(
+                    review_start.past_limits(170, [*first, review(name, "4")]), past
+                )
+
+    def test_a_records_review_waits_while_a_re_check_has_no_report(self) -> None:
+        """#1096: a records review started beside an open re-check repeated its
+        acceptance of the pending records (#1100)."""
+        first = ["review-170-behaviour", "review-170-porting"]
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory)
+            # A PR whose fixes need no re-check still gets its records review;
+            # suppose that start's dispatch failed.
+            code, records, err = self.run_reviewer(
+                first, "records", "--commits", "c1", ledger=ledger
+            )
+            self.assertEqual(code, 0, err)
+            code, _, err = self.run_reviewer(
+                first, "recheck", "--commits", "c1", ledger=ledger
+            )
+            self.assertEqual(code, 0, err)
+            for argv in (["records", "--commits", "c2"], ["records", "--again"]):
+                with self.subTest(argv):
+                    code, out, err = self.run_reviewer(first, *argv, ledger=ledger)
+                    self.assertEqual((code, out), (1, ""))
+                    self.assertIn("re-check review-170-recheck has no report", err)
+                    self.assertIn("--release NAME", err)
+            # Released, the re-check holds nothing.
+            code, _, _ = self.run_reviewer(
+                first, "--release", "review-170-recheck", ledger=ledger
+            )
+            self.assertEqual(code, 0)
+            code, again, err = self.run_reviewer(
+                first, "records", "--again", ledger=ledger
+            )
+            self.assertEqual((code, again), (0, records), err)
+            # Reported, it holds nothing either.
+            code, _, err = self.run_reviewer(
+                [*first, "review-170-recheck"],
+                "records",
+                "--commits",
+                "c3",
+                ledger=ledger,
+            )
+            self.assertEqual(code, 0, err)
 
     def test_a_third_scoped_review_goes_to_root_first(self) -> None:
         agents = [

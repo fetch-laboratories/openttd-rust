@@ -31,21 +31,10 @@ def prune_simulation_runs(root: Path) -> None:
         shutil.rmtree(run, ignore_errors=True)
 
 
-def main(driver: ModuleType | None = None) -> int:
-    if driver is None:
-        import migration as driver
-
-    migration = driver
-    configuration.configure(
-        configuration.Configuration(
-            common_local=migration.COMMON_LOCAL,
-            reference=migration.REFERENCE,
-            reference_build=migration.REFERENCE_BUILD,
-            candidate_build=migration.CANDIDATE_BUILD,
-            sanitize=migration.SANITIZE,
-        )
-    )
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
+    """The child's options; `migration.py simulate` reads `names` with it to
+    refuse a run of every scenario that names none."""
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "names", nargs="*", help="run only scenarios whose name contains one of these"
     )
@@ -92,6 +81,24 @@ def main(driver: ModuleType | None = None) -> int:
         action="store_true",
         help="build the supplemental aircraft fixture with the pinned reference",
     )
+    return parser
+
+
+def main(driver: ModuleType | None = None) -> int:
+    if driver is None:
+        import migration as driver
+
+    migration = driver
+    configuration.configure(
+        configuration.Configuration(
+            common_local=migration.COMMON_LOCAL,
+            reference=migration.REFERENCE,
+            reference_build=migration.REFERENCE_BUILD,
+            candidate_build=migration.CANDIDATE_BUILD,
+            sanitize=migration.SANITIZE,
+        )
+    )
+    parser = argument_parser()
     args = parser.parse_args()
 
     if args.jobs < 1:
