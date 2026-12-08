@@ -1,0 +1,83 @@
+name: macOS cadence catch-up
+
+# GitHub's free macOS arm64 runners take few jobs from 10:00 to 21:00 UTC on
+# weekdays and nearly all outside it (#1134). A platform cadence dispatched in
+# that window often ends with macOS jobs that no runner took; rerunning at once
+# lands in the same window. These ticks rerun them outside it, on the same free
+# runners: no macOS job runs on a paid runner (ADR 0009).
+on:
+  schedule:
+  - cron: '17 22 * * *'
+  - cron: '17 2 * * *'
+  - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-cadence-catchup
+  cancel-in-progress: false
+
+jobs:
+  read:
+    if: github.ref == 'refs/heads/rust-migration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    outputs:
+      run: ${{ steps.cadence.outputs.run }}
+      attempt: ${{ steps.cadence.outputs.attempt }}
+      jobs: ${{ steps.cadence.outputs.jobs }}
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+        sparse-checkout: tools
+    - id: cadence
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPOSITORY: ${{ github.repository }}
+      run: python3 tools/ci.py cadence --repo "$REPOSITORY" --json --output "$GITHUB_OUTPUT"
+
+  rerun:
+    needs: read
+    if: needs.read.outputs.run != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+    # Writes only: the read job judged one attempt from the protected definition.
+    # Rerun only the macOS jobs it judged runnerless, by ID, and their dependents
+    # (the annotation checks and completion), never a run's other failed jobs; and
+    # only while the run is still at that attempt and has finished.
+    - uses: actions/github-script@v7
+      env:
+        RUN: ${{ needs.read.outputs.run }}
+        ATTEMPT: ${{ needs.read.outputs.attempt }}
+        JOBS: ${{ needs.read.outputs.jobs }}
+      with:
+        script: |
+          const run_id = Number(process.env.RUN);
+          const attempt = Number(process.env.ATTEMPT);
+          const jobs = (process.env.JOBS || '').split(',').filter(Boolean).map(Number);
+          const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id});
+          if (!jobs.length || run.run_attempt !== attempt || run.status !== 'completed' || run.conclusion === 'success') {
+            core.info(`Run ${run_id} is at attempt ${run.run_attempt} (${run.status}/${run.conclusion}), not the judged attempt ${attempt} of jobs [${jobs}]; nothing rerun`);
+            return;
+          }
+          // Once the first rerun starts the run, GitHub may refuse the next: the
+          // next tick reads that job as runnerless again and reruns it then.
+          for (const [index, job_id] of jobs.entries()) {
+            try {
+              await github.rest.actions.reRunJobForWorkflowRun({...context.repo, job_id});
+              core.info(`Reran job ${job_id} of ${run.html_url} attempt ${attempt}`);
+            } catch (error) {
+              if (index === 0) throw error;
+              core.warning(`Job ${job_id} left for the next tick: ${error.message}`);
+            }
+          }
