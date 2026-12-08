@@ -1005,6 +1005,13 @@ extern "C" fn unexpected_base_station(_: u16) -> *mut crate::station::BaseStatio
     unreachable!()
 }
 /// Standalone test table: map predicates return zero and writes do nothing.
+/// The catalog of a standalone fixture: only the snow line's fallback height, zero.
+#[cfg(test)]
+const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
+    crate::settings_type::SettingAddresses {
+        snow_line_height: &0,
+        ..crate::settings_type::SettingAddresses::NULL
+    };
 #[cfg(test)]
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
@@ -1294,10 +1301,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_local_company_id: unused_set_local_company_id,
         map: crate::map_func::fixture::statics(),
         // Only the snow line's fallback height, zero as the support table's was.
-        settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            snow_line_height: &0,
-            ..crate::settings_type::SettingAddresses::NULL
-        })),
+        settings: &FIXTURE_SETTINGS,
         map_max_x: word0,
         map_max_y: word0,
         mark_bridge_dirty: tile,
