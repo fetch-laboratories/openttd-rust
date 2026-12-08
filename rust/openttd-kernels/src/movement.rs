@@ -255,7 +255,7 @@ impl Context<'_> {
                     Foundation(crate::bridge::get_bridge_foundation(
                         tileh.0,
                         diag_dir_to_axis(
-                            DiagDirection(self.world.tunnel_bridge_dir(tile.0)),
+                            self.world.get_tunnel_bridge_direction(tile),
                             self.check(),
                         )
                         .0,
@@ -350,7 +350,7 @@ impl Context<'_> {
                 }
             } else {
                 // IsBridge(tile)
-                let dir = DiagDirection(self.world.tunnel_bridge_dir(tile.0));
+                let dir = self.world.get_tunnel_bridge_direction(tile);
                 let f = Foundation(crate::bridge::get_bridge_foundation(
                     tileh.0,
                     diag_dir_to_axis(dir, self.check()).0,
@@ -1159,7 +1159,7 @@ impl Context<'_> {
             return 0;
         }
 
-        let dir = DiagDirection(self.world.tunnel_bridge_dir(tile.0));
+        let dir = self.world.get_tunnel_bridge_direction(tile);
         if side != DiagDirection::INVALID_DIAGDIR && side != reverse_diag_dir(dir, self.check()) {
             return 0;
         }
@@ -1437,7 +1437,7 @@ impl MovementServices {
         }
         let world = World::new(self.shared());
         /* Direction into the wormhole */
-        let dir = DiagDirection(world.tunnel_bridge_dir(tile.0));
+        let dir = world.get_tunnel_bridge_direction(tile);
         /* Direction of the vehicle */
         let vdir = dir_to_diag_dir(v.direction(), self.check());
         /* New position of the vehicle on the tile */

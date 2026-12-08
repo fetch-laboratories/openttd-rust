@@ -1275,10 +1275,6 @@ impl Engine<'_> {
     fn larger_town(&self) -> bool {
         read_field!(self.owner, simulation.larger_town)
     }
-    /// `Town::cache.squared_town_zone_radius`.
-    fn squared_town_zone_radius(&self) -> [u32; NUM_HOUSE_ZONES as usize] {
-        read_field!(self.owner, simulation.radius)
-    }
     fn goal(&self) -> [u32; NUM_TAE] {
         read_field!(self.owner, simulation.goal)
     }
@@ -1413,7 +1409,7 @@ impl Engine<'_> {
         mut func: impl FnMut(&crate::station::CatchmentServices, *mut crate::station::BaseStation),
     ) {
         let xy = self.xy();
-        let radius = self.squared_town_zone_radius()[usize::from(HouseZone::TownEdge.0)];
+        let radius = unsafe { squared_town_zone_radius(self.owner, HouseZone::TownEdge) };
         /* Ideally the search radius should be close to the actual town zone 0 radius.
          * The true radius is not stored or calculated anywhere, only the squared radius. */
         /* The efficiency of this search might be improved for large towns and many stations on the map,

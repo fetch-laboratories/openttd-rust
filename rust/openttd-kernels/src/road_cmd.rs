@@ -15,6 +15,7 @@
 //! `CommandCost` pointer is a distinct live native object for the synchronous call.
 #![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit};
+use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_type::{CompanyID, Owner};
@@ -58,7 +59,6 @@ use crate::slope_func::{
     slope_with_one_corner_raised,
 };
 use crate::slope_type::{Foundation, Slope, VALID_LEVEL_CROSSING_SLOPES};
-use crate::strings_type::INVALID_STRING_ID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED,
     STR_ERROR_CROSSING_DISALLOWED_RAIL, STR_ERROR_CROSSING_DISALLOWED_ROAD,
@@ -531,7 +531,7 @@ impl<'a> Ctx<'a> {
     }
     /// `GetTunnelBridgeDirection`.
     fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        DiagDirection(self.world.tunnel_bridge_dir(tile.0))
+        self.world.get_tunnel_bridge_direction(tile)
     }
     /// `GetOtherTunnelBridgeEnd`.
     fn get_other_tunnel_bridge_end(&self, tile: TileIndex) -> TileIndex {
@@ -543,7 +543,7 @@ impl<'a> Ctx<'a> {
     }
     /// `IsBridge`.
     fn is_bridge(&self, tile: TileIndex) -> bool {
-        (self.shared.is_bridge)(tile.0)
+        self.world.bridge(tile)
     }
     /// `MarkBridgeDirty`.
     fn mark_bridge_dirty(&self, tile: TileIndex) {
@@ -828,7 +828,7 @@ impl<'a> Ctx<'a> {
 
             TileType::MP_STATION => {
                 if !self.world.is_drive_through_stop_tile(tile) {
-                    return cost.error(INVALID_STRING_ID);
+                    return cmd_error(cost);
                 }
 
                 self.ensure_no_vehicle_on_ground(cost, tile);
@@ -839,7 +839,7 @@ impl<'a> Ctx<'a> {
 
             TileType::MP_TUNNELBRIDGE => {
                 if self.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_ROAD {
-                    return cost.error(INVALID_STRING_ID);
+                    return cmd_error(cost);
                 }
                 self.tunnel_bridge_is_free(cost, tile, self.get_other_tunnel_bridge_end(tile));
                 if !cost.ok() {
@@ -847,7 +847,7 @@ impl<'a> Ctx<'a> {
                 }
             }
 
-            _ => return cost.error(INVALID_STRING_ID),
+            _ => return cmd_error(cost),
         }
 
         self.check_allow_remove_road(
@@ -996,7 +996,7 @@ impl<'a> Ctx<'a> {
                             [usize::from(tileh.0 & Slope::SLOPE_ELEVATED.0)])
                         == present
                 {
-                    return cost.error(INVALID_STRING_ID);
+                    return cmd_error(cost);
                 }
 
                 if flags.test(DoCommandFlag::Execute) {
@@ -1084,7 +1084,7 @@ impl<'a> Ctx<'a> {
                     & complement_road_bits(self.world.get_crossing_road_bits(tile), self.check()))
                     != RoadBits::ROAD_NONE
                 {
-                    return cost.error(INVALID_STRING_ID);
+                    return cmd_error(cost);
                 }
 
                 if flags.test(DoCommandFlag::Execute) {
@@ -1139,7 +1139,7 @@ impl<'a> Ctx<'a> {
                 cost.set(road_clear_cost(self.shared, existing_rt).saturating_mul(2));
             }
 
-            _ => cost.error(INVALID_STRING_ID),
+            _ => cmd_error(cost),
         }
     }
 
@@ -1180,7 +1180,7 @@ impl<'a> Ctx<'a> {
 
         /* If we can't build anything stop here */
         if *pieces == RoadBits::ROAD_NONE {
-            return out.error(INVALID_STRING_ID);
+            return cmd_error(out);
         }
 
         /* All RoadBit combos are valid on flat land */
@@ -1244,7 +1244,7 @@ impl<'a> Ctx<'a> {
                 return out.zero();
             }
         }
-        out.error(INVALID_STRING_ID);
+        cmd_error(out);
     }
 
     /// `CmdBuildRoad`: build a piece of road.
@@ -1275,7 +1275,7 @@ impl<'a> Ctx<'a> {
             || (company == Owner::TOWN && !(self.s.town_valid)(town_id.0))
             || (company == Owner::DEITY && town_id != TownID::INVALID)
         {
-            return cost.error(INVALID_STRING_ID);
+            return cmd_error(cost);
         }
         if company != Owner::TOWN {
             let town =
@@ -1301,10 +1301,10 @@ impl<'a> Ctx<'a> {
             || !is_valid_road_bits(pieces)
             || !is_valid_disallowed_road_directions(toggle_drd)
         {
-            return cost.error(INVALID_STRING_ID);
+            return cmd_error(cost);
         }
         if !val_param_road_type(self.shared, rt) {
-            return cost.error(INVALID_STRING_ID);
+            return cmd_error(cost);
         }
 
         let tileh = self.world.tile_slope(tile);
@@ -1660,7 +1660,7 @@ impl<'a> Ctx<'a> {
                         }
                         cost.add_money(ret.money());
                     } else {
-                        return cost.error(INVALID_STRING_ID);
+                        return cmd_error(cost);
                     }
                 }
             }
@@ -1818,23 +1818,23 @@ impl<'a> Ctx<'a> {
         } = args;
         w::hit(w::ROAD_COMMANDS_BUILD_LONG);
         if start_tile.0 >= self.map_size() {
-            return cost.error(INVALID_STRING_ID);
+            return cmd_error(cost);
         }
 
         if !val_param_road_type(self.shared, rt)
             || !is_valid_axis(axis)
             || !is_valid_disallowed_road_directions(drd)
         {
-            return cost.error(INVALID_STRING_ID);
+            return cmd_error(cost);
         }
 
         /* Only drag in X or Y direction dictated by the direction variable */
         let map = self.map();
         if axis == Axis::AXIS_X && map.tile_y(start_tile) != map.tile_y(end_tile) {
-            return cost.error(INVALID_STRING_ID); // x-axis
+            return cmd_error(cost); // x-axis
         }
         if axis == Axis::AXIS_Y && map.tile_x(start_tile) != map.tile_x(end_tile) {
-            return cost.error(INVALID_STRING_ID); // y-axis
+            return cmd_error(cost); // y-axis
         }
 
         let mut dir = axis_to_diag_dir(axis, self.check());
@@ -1862,7 +1862,7 @@ impl<'a> Ctx<'a> {
         }
 
         cost.set(0);
-        last_error.error(INVALID_STRING_ID);
+        cmd_error(last_error);
         let mut tile = start_tile;
         let mut had_bridge = false;
         let mut had_tunnel = false;
@@ -1981,22 +1981,22 @@ impl<'a> Ctx<'a> {
         cost.set(0);
 
         if start_tile.0 >= self.map_size() {
-            cost.error(INVALID_STRING_ID);
+            cmd_error(cost);
             return 0;
         }
         if !val_param_road_type(self.shared, rt) || !is_valid_axis(axis) {
-            cost.error(INVALID_STRING_ID);
+            cmd_error(cost);
             return 0;
         }
 
         /* Only drag in X or Y direction dictated by the direction variable */
         let map = self.map();
         if axis == Axis::AXIS_X && map.tile_y(start_tile) != map.tile_y(end_tile) {
-            cost.error(INVALID_STRING_ID); // x-axis
+            cmd_error(cost); // x-axis
             return 0;
         }
         if axis == Axis::AXIS_Y && map.tile_x(start_tile) != map.tile_x(end_tile) {
-            cost.error(INVALID_STRING_ID); // y-axis
+            cmd_error(cost); // y-axis
             return 0;
         }
 
@@ -2009,7 +2009,7 @@ impl<'a> Ctx<'a> {
         let money_available = crate::command::available_money(self.command);
         let mut money_spent = 0_i64;
         let mut tile = start_tile;
-        last_error.error(INVALID_STRING_ID);
+        cmd_error(last_error);
         let mut had_success = false;
         /* Start tile is the small number. */
         loop {
@@ -2106,7 +2106,7 @@ impl<'a> Ctx<'a> {
         let CmdBuildRoadDepot { tile, rt, dir } = args;
         w::hit(w::ROAD_COMMANDS_DEPOT_BUILD);
         if !val_param_road_type(self.shared, rt) || !is_valid_diag_direction(dir) {
-            return cost.error(INVALID_STRING_ID);
+            return cmd_error(cost);
         }
 
         cost.set(0);
@@ -2157,7 +2157,7 @@ impl<'a> Ctx<'a> {
             }
 
             if !(self.r.depot_available)() {
-                return cost.error(INVALID_STRING_ID);
+                return cmd_error(cost);
             }
         }
 
@@ -2319,7 +2319,7 @@ impl<'a> Ctx<'a> {
         self.world
             .assert_with(|| !invalidate || self.town.generating_world());
 
-        for t in (0..self.map_size()).map(TileIndex) {
+        for t in Map::iterate(self.map_size()) {
             if self.world.is_tile_type(t, TileType::MP_ROAD)
                 && !self.world.is_road_depot(t)
                 && !self.world.has_town_owned_road(t)
@@ -2594,10 +2594,10 @@ impl<'a> Ctx<'a> {
         w::hit(w::ROAD_COMMANDS_CONVERT);
 
         if !val_param_road_type(self.shared, to_type) {
-            return cost.error(INVALID_STRING_ID);
+            return cmd_error(cost);
         }
         if area_start.0 >= self.map_size() {
-            return cost.error(INVALID_STRING_ID);
+            return cmd_error(cost);
         }
 
         let mut affected_rvs: Vec<VehicleRef> = Vec::new();
@@ -2687,7 +2687,7 @@ impl<'a> Ctx<'a> {
                     );
                     self.check_for_town_rating(
                         ret,
-                        DoCommandFlags(0),
+                        DoCommandFlags::EMPTY,
                         t,
                         if tt == TileType::MP_TUNNELBRIDGE {
                             TownRatingCheckType::TunnelBridgeRemove

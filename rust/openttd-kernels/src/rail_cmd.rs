@@ -1821,7 +1821,7 @@ impl<'a> Ctx<'a> {
                 {
                     return false;
                 }
-                if DiagDirection(self.world.tunnel_bridge_dir(tile.0))
+                if self.world.get_tunnel_bridge_direction(*tile)
                     != trackdir_to_exitdir(*trackdir, self.check())
                 {
                     return false;
@@ -2533,7 +2533,7 @@ impl<'a> Ctx<'a> {
                         if flags.test(DoCommandFlag::Execute) {
                             w::hit(w::RAIL_CMD_CONVERT_WORMHOLE);
                             let track = diag_dir_to_diag_track(
-                                DiagDirection(self.world.tunnel_bridge_dir(tile.0)),
+                                self.world.get_tunnel_bridge_direction(tile),
                                 self.check(),
                             );
                             if (self.rail.wormhole_reserved)(tile.0) {

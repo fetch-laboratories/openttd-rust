@@ -5703,7 +5703,7 @@ impl Ctx<'_> {
                             tile,
                             z_new,
                             tileh_new,
-                            DiagDirection(world.bay_dir(tile.0)),
+                            world.get_bay_road_stop_dir(tile),
                         )
                     }
                 }

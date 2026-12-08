@@ -903,7 +903,7 @@ impl<'a> Game<'a> {
     }
     /// `GetTunnelBridgeDirection(tile)`.
     fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        DiagDirection(self.world().tunnel_bridge_dir(tile.0))
+        self.world().get_tunnel_bridge_direction(tile)
     }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and

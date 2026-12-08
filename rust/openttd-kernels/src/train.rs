@@ -680,7 +680,7 @@ impl<'a> Game<'a> {
     }
     /// `GetTunnelBridgeDirection(tile)`.
     fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        DiagDirection(self.world().tunnel_bridge_dir(tile.0))
+        self.world().get_tunnel_bridge_direction(tile)
     }
     /// `GetOtherTunnelBridgeEnd(tile)`.
     fn get_other_tunnel_bridge_end(&self, tile: TileIndex) -> TileIndex {
