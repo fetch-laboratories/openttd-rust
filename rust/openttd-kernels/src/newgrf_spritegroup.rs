@@ -864,6 +864,26 @@ fn scope_default_variable(variable: u8, available: *mut bool) -> u32 {
 }
 
 impl ResolverScopes {
+    /// The parent scope the airport's `GetScope` body takes: the airport scope of an airport
+    /// tile, and null for an airport, which has none.
+    ///
+    /// # Safety
+    /// `scopes` are the evaluating record's bound scopes.
+    #[allow(
+        unsafe_code,
+        reason = "field-sized loads from the evaluating record's scopes"
+    )]
+    unsafe fn airport_parent(scopes: *const Self) -> *mut NativeScopeResolver {
+        // SAFETY: The caller's contract.
+        unsafe {
+            if (*scopes).resolver_class == ResolverClass::AIRPORT_TILE {
+                (*scopes).parent_scope.native
+            } else {
+                ptr::null_mut()
+            }
+        }
+    }
+
     /// The scopes of an object of `class` with no named scope of its own.
     pub(crate) const fn of(class: ResolverClass, state: *mut c_void) -> Self {
         let default_scope = ScopeResolver::base(ptr::null_mut());
@@ -1129,18 +1149,11 @@ impl ResolverObject {
                     s.roadstop,
                 ),
                 ResolverClass::AIRPORT | ResolverClass::AIRPORT_TILE => {
-                    // An airport object has no parent scope of its own: the airport's body
-                    // takes a null parent for it, and the airport scope for an airport tile.
-                    let parent = if (*scopes).resolver_class == ResolverClass::AIRPORT_TILE {
-                        (*scopes).parent_scope.native
-                    } else {
-                        ptr::null_mut()
-                    };
                     crate::newgrf_airport::get_scope(
                         (*scopes).state.cast(),
                         native.cast(),
                         (*scopes).self_scope.native.cast(),
-                        parent.cast(),
+                        ResolverScopes::airport_parent(scopes).cast(),
                         scope,
                         relative,
                         s.airport,

@@ -657,5 +657,40 @@
     "reason": "Plan #1064 part 4a Evidence, harness extension (1): the production house rerandomisation entered through each build's tile scheduler, which no other fixture reaches.",
     "retirement_condition": "Retires with the towns harness's native fixtures when the house tile loop and its scenario move to a Rust-side observation.",
     "retiring_owner": "#734"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "range_high_comparator",
+    "reason": "Porting review finding 2: `RangeHighComparator` reads the probed range's `high` by a field-sized load through the element's address in the group's live vector; the allow is scoped to the item instead of the module.",
+    "retirement_condition": "Retires when `SpriteGroup` storage moves to Rust (#669's NewGRF line) and ranges are read from a Rust vector.",
+    "retiring_owner": "#669",
+    "site": "rust/openttd-kernels/src/newgrf_spritegroup.rs | fn range_high_comparator | allow unsafe_code",
+    "source_contract": "`RangeHighComparator` (src/newgrf_spritegroup.cpp)",
+    "tool": "rust"
+  },
+  {
+    "added": {
+      "abi-record-spritegroup.h": 29
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "A hand-written C++ declaration checked only by a layout row, which storage ports does not allow for a record Rust owns.",
+    "kind": "growth",
+    "reason": "Porting review finding 3 and plan #1064 part 4a decision 1: the resolver record and its scopes are defined once in Rust and their C++ declarations generated, replacing the hand-written declarations in src/rust/newgrf_spritegroup_ffi.h.",
+    "retirement_condition": "Retires when the C++ ResolverObject classes leave and no C++ reads the record.",
+    "retiring_owner": "#669"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "airport_parent",
+    "reason": "The airport's scope body tells an airport tile from an airport by a null parent: field-sized loads from the evaluating record's bound scopes, under `newgrf_spritegroup.rs`'s module contract; the allow is scoped to the item instead of the module.",
+    "retirement_condition": "Retires when `newgrf_airport.rs`'s pass converts the airport classes (#1062 part 2).",
+    "retiring_owner": "#1062",
+    "site": "rust/openttd-kernels/src/newgrf_spritegroup.rs | impl ResolverScopes > fn airport_parent | allow unsafe_code",
+    "source_contract": "`AirportResolverObject::GetScope`, `AirportTileResolverObject::GetScope` (src/newgrf_airport.cpp, src/newgrf_airporttiles.cpp)",
+    "tool": "rust"
   }
 ]
