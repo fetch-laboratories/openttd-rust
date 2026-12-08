@@ -1,0 +1,68 @@
+[
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/water_map.rs | impl crate::map_func::World<'_> > fn water_tile_type | allow clippy::inline_always",
+  "to": "rust/openttd-kernels/src/water_map.rs | impl World<'_> > fn get_water_tile_type | allow clippy::inline_always"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/water_map.rs | impl crate::map_func::World<'_> > fn water_class | allow clippy::inline_always",
+  "to": "rust/openttd-kernels/src/water_map.rs | impl World<'_> > fn get_water_class | allow clippy::inline_always"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/water_map.rs | impl crate::map_func::World<'_> > fn is_docking_tile | allow clippy::inline_always",
+  "to": "rust/openttd-kernels/src/water_map.rs | impl World<'_> > fn is_docking_tile | allow clippy::inline_always"
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "site": "rust/openttd-kernels/src/bridge.rs | fn openttd_rust_bridge_length_cost | allow unsafe_code",
+  "operation": "bridge::openttd_rust_bridge_length_cost",
+  "source_contract": "`int CalcBridgeLenCostFactor(int length)` (src/tunnelbridge_cmd.cpp), called by the native bridge command and GUI",
+  "reason": "Plan #1132 decisions 4 and 8: the module's file-level unsafe_code allow goes; this export's `#[unsafe(no_mangle)]` is the native facade's shim and its only unsafe code, scoped to the item.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the native caller is ported and the export no longer crosses the boundary.",
+  "before": 0,
+  "after": 1
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "site": "rust/openttd-kernels/src/bridge.rs | fn openttd_rust_bridge_foundation | allow unsafe_code",
+  "operation": "bridge::openttd_rust_bridge_foundation",
+  "source_contract": "`Foundation GetBridgeFoundation(Slope tileh, Axis axis)` (src/tunnelbridge_cmd.cpp), called by native tile procs",
+  "reason": "Plan #1132 decisions 4 and 8: the module's file-level unsafe_code allow goes; this export's `#[unsafe(no_mangle)]` is the native facade's shim and its only unsafe code, scoped to the item.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the native caller is ported and the export no longer crosses the boundary.",
+  "before": 0,
+  "after": 1
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "site": "rust/openttd-kernels/src/bridge.rs | fn openttd_rust_bridge_flat_ramp_abi | allow unsafe_code",
+  "operation": "bridge::openttd_rust_bridge_flat_ramp_abi",
+  "source_contract": "`bool HasBridgeFlatRamp(Slope tileh, Axis axis)` (src/tunnelbridge_cmd.cpp), called by native tile procs",
+  "reason": "Plan #1132 decisions 4 and 8: the module's file-level unsafe_code allow goes; this export's `#[unsafe(no_mangle)]` and its read of the shared table pointer is the native facade's shim and its only unsafe code, scoped to the item.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the native caller is ported and the export no longer crosses the boundary.",
+  "before": 0,
+  "after": 1
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "site": "rust/openttd-kernels/src/bridge_map.rs | fn openttd_rust_bridge_height | allow unsafe_code",
+  "operation": "bridge_map::openttd_rust_bridge_height",
+  "source_contract": "`int GetBridgeHeight(TileIndex t)` (src/bridge_map.cpp), called by native map and drawing code",
+  "reason": "Plan #1132 decisions 4 and 8: the module's file-level unsafe_code allow goes; this export's `#[unsafe(no_mangle)]` and its read of the shared table pointer is the native facade's shim and its only unsafe code, scoped to the item.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the native caller is ported and the export no longer crosses the boundary.",
+  "before": 0,
+  "after": 1
+ }
+]
