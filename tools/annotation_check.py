@@ -27,7 +27,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypedDict, cast
 
 ATTEMPTS = 4
 PAUSE = 5  # seconds; the pause before attempt n is PAUSE * (n - 1)
@@ -42,6 +42,33 @@ ANNOTATION_CHECK = re.compile(r"(?:^|/ )Check (?:Annotations|[a-z]+ annotations)
 
 class ReadError(RuntimeError):
     pass
+
+
+class WorkflowRun(TypedDict):
+    """A workflow run as the runs API gives it, with the field read here."""
+
+    check_suite_id: int
+
+
+class CheckOutput(TypedDict):
+    annotations_count: int
+
+
+class CheckRun(TypedDict):
+    """A check run as the check-suite listing gives it, with the fields read here."""
+
+    id: int
+    name: str
+    output: CheckOutput
+
+
+class Annotation(TypedDict):
+    """A check run annotation as the annotations listing gives it."""
+
+    path: str
+    start_line: int
+    annotation_level: str
+    message: str
 
 
 def retried(error: subprocess.CalledProcessError) -> bool:
@@ -87,7 +114,7 @@ def pages(read: Callable[[str], str], path: str, key: str | None) -> list[Any]:
         page += 1
 
 
-def ignored(annotation: dict[str, Any]) -> bool:
+def ignored(annotation: Annotation) -> bool:
     return annotation["path"] == ".github" and annotation["annotation_level"] in (
         "warning",
         "notice",
@@ -96,8 +123,14 @@ def ignored(annotation: dict[str, Any]) -> bool:
 
 def count(read: Callable[[str], str], repo: str, run: str) -> int:
     """The counted annotations of the run's other jobs, printed as the action did."""
-    suite = json.loads(read(f"repos/{repo}/actions/runs/{run}"))["check_suite_id"]
-    runs = pages(read, f"repos/{repo}/check-suites/{suite}/check-runs", "check_runs")
+    workflow_run = cast(
+        WorkflowRun, json.loads(read(f"repos/{repo}/actions/runs/{run}"))
+    )
+    suite = workflow_run["check_suite_id"]
+    runs = cast(
+        list[CheckRun],
+        pages(read, f"repos/{repo}/check-suites/{suite}/check-runs", "check_runs"),
+    )
     print("Overview of jobs:")
     found = 0
     for check in runs:
@@ -107,9 +140,11 @@ def count(read: Callable[[str], str], repo: str, run: str) -> int:
         if check["output"]["annotations_count"] == 0:
             continue
         print(f"::group::{check['name']}")
-        for annotation in pages(
-            read, f"repos/{repo}/check-runs/{check['id']}/annotations", None
-        ):
+        annotations = cast(
+            list[Annotation],
+            pages(read, f"repos/{repo}/check-runs/{check['id']}/annotations", None),
+        )
+        for annotation in annotations:
             message = (
                 f"{annotation['path']}:{annotation['start_line']}"
                 f" - {annotation['message']}"

@@ -5478,6 +5478,29 @@ class EnqueueTests(unittest.TestCase):
             )
         self.assertTrue(str(refused.exception).endswith("actions/runs/8"))
 
+    def test_failed_steps_read_the_attempt_the_run_was_read_at(self) -> None:
+        """A rerun between the two reads: the jobs are attempt 1's, as the run
+        snapshot is, and the command says it reruns attempt 2's (#1100 review)."""
+        run = self.at(HEAD, 8, "2026-11-12T03:00:00Z", conclusion="failure")
+        run["run_attempt"] = 1
+        job: ci_log.Job = {
+            "id": 11,
+            "run_id": 8,
+            "name": "native / simulation (1)",
+            "status": "completed",
+            "conclusion": "failure",
+            "html_url": "https://github.com/example/fork/actions/runs/8/job/11",
+            "steps": [{"name": "Run scenarios", "conclusion": "failure"}],
+        }
+        with (
+            patch.object(ci, "run_jobs", return_value=[job]) as jobs,
+            patch.object(ci, "api", return_value={"run_attempt": 2}),
+        ):
+            message = ci.failed_steps("example/fork", run)
+        jobs.assert_called_once_with("example/fork", 8, 1)
+        self.assertIn("native / simulation (1) at step 'Run scenarios'", message)
+        self.assertIn("(it reruns attempt 2's failed jobs, not attempt 1's)", message)
+
     def test_a_run_outside_the_pr_commits_is_no_run(self) -> None:
         # A rebase or force-push drops the commits earlier runs tested.
         outside = self.at(PREVIOUS, 2, "2026-11-12T02:00:00Z")
@@ -7399,7 +7422,7 @@ class AnnotationCheckTests(unittest.TestCase):
     REPO = "example/fork"
 
     @staticmethod
-    def check(name: str, number: int, annotations: int) -> dict[str, Any]:
+    def check(name: str, number: int, annotations: int) -> annotation_check.CheckRun:
         return {
             "name": name,
             "id": number,
@@ -7407,7 +7430,7 @@ class AnnotationCheckTests(unittest.TestCase):
         }
 
     @staticmethod
-    def annotation(path: str, level: str) -> dict[str, Any]:
+    def annotation(path: str, level: str) -> annotation_check.Annotation:
         return {
             "path": path,
             "start_line": 1,
@@ -7416,7 +7439,9 @@ class AnnotationCheckTests(unittest.TestCase):
         }
 
     def counted(
-        self, checks: list[dict[str, Any]], annotations: Mapping[int, list[Any]]
+        self,
+        checks: list[annotation_check.CheckRun],
+        annotations: Mapping[int, list[annotation_check.Annotation]],
     ) -> tuple[int, str]:
         """The script's exit and output over a fake suite, one page per listing."""
 
@@ -7741,6 +7766,31 @@ class ReviewerTests(unittest.TestCase):
                 json.loads(out)["task"].endswith("Review the commits c3."),
                 json.loads(out)["task"],
             )
+
+    def test_only_records_reviews_beside_an_open_re_check_are_past_limits(
+        self,
+    ) -> None:
+        """The audit reads each scoped review as the kind it was started as, so a
+        simulation review beside an open re-check is within the limits (#1100)."""
+        url = f"{self.URL}#issuecomment-1"
+
+        def review(name: str, at: str, reported: bool = True) -> review_start.Review:
+            stage = review_start.stage(170, name)
+            return review_start.Review(name, stage, at, url if reported else None)
+
+        first = [
+            review("review-170-behaviour", "1"),
+            review("review-170-porting", "2"),
+            review("review-170-recheck", "3", reported=False),
+        ]
+        for name, past in (
+            ("review-170-simulation-behaviour", []),
+            ("review-170-records-porting", ["review-170-records-porting"]),
+        ):
+            with self.subTest(name):
+                self.assertEqual(
+                    review_start.past_limits(170, [*first, review(name, "4")]), past
+                )
 
     def test_a_records_review_waits_while_a_re_check_has_no_report(self) -> None:
         """#1096: a records review started beside an open re-check repeated its

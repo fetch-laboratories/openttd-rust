@@ -462,6 +462,7 @@ class SimulateSelectionTests(unittest.TestCase):
         for argv, message in (
             (["simulate", "--all", "NAME"], "drop it or the scenario names"),
             (["simulate", ""], "empty scenario selector"),
+            (["env", "--all"], "--all applies only to simulate"),
             (["simulate", "--all", ""], "empty scenario selector"),
             (["simulate", "NAME", ""], "empty scenario selector"),
             (["simulate", "--all", "--threaded"], "--all applies only to simulate"),
@@ -471,7 +472,11 @@ class SimulateSelectionTests(unittest.TestCase):
             (["coverage", "--all"], "--all applies only to simulate"),
         ):
             with self.subTest(argv):
-                self.assertIn(message, self.refusal(*argv))
+                errors = self.refusal(*argv)
+                self.assertIn(message, errors)
+                if "empty" in message:
+                    self.assertIn("simulate --list", errors)
+                    self.assertIn("ci.py request PR --profile native", errors)
 
     def test_a_listing_refuses_as_a_run_does(self) -> None:
         errors = io.StringIO()

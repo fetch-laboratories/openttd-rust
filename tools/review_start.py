@@ -283,8 +283,17 @@ def past_limits(
         review.name
         for index, review in enumerate(earlier)
         if not review.void
-        and refusal(pr, NEXT.get(review.stage, "records"), earlier[:index], required)
+        and refusal(pr, kind_of(pr, review), earlier[:index], required)
     ]
+
+
+def kind_of(pr: int, review: Review) -> str:
+    """The kind a review was started as: its stage, or for a scoped review the
+    kind its name begins with. A hand-written scoped name counts as records."""
+    if review.stage in NEXT:
+        return NEXT[review.stage]
+    rest = review.name.removeprefix(f"review-{pr}-")
+    return next((kind for kind in SCOPED if rest.startswith(kind)), "records")
 
 
 class DelegateTarget(TypedDict):

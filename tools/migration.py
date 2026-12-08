@@ -1224,6 +1224,8 @@ def arguments(
         and (args.action != "build" or simulate_args != ["--instructions"])
     ):
         parser.error(f"unrecognized arguments: {' '.join(simulate_args)}")
+    if args.all and args.action != "simulate":
+        parser.error("--all applies only to simulate without --threaded/--multiplayer")
     if args.member and args.action != "deep":
         parser.error("--member applies only to deep")
     if args.no_ccache and (args.ccache or args.ccache_bypass):
@@ -1286,12 +1288,12 @@ def check_options(
     check_selection(parser, args, simulate_args)
 
 
-# The refusal of a simulate that names no scenario; the full set runs on CI.
-WHOLE_SET_REFUSAL = (
-    "simulate with no scenario runs every scenario on this host; scenario "
-    "comparisons run on CI (ADR 0020): name scenarios (simulate --list lists "
-    "them), request the PR's run with python3 tools/ci.py request PR --profile "
-    "native, or pass --all to run the whole set here"
+# What a simulate that would run every scenario unasked does instead; the full
+# set runs on CI.
+WHOLE_SET_DIRECTIONS = (
+    "scenario comparisons run on CI (ADR 0020): name scenarios (simulate --list "
+    "lists them), request the PR's run with python3 tools/ci.py request PR "
+    "--profile native, or pass --all to run the whole set here"
 )
 
 
@@ -1314,7 +1316,7 @@ def check_selection(
     child = argument_parser(prog="tools/simulate.py").parse_args(simulate_args)
     if "" in child.names:
         parser.error(
-            "an empty scenario selector matches every scenario; name one or drop it"
+            "an empty scenario selector matches every scenario; " + WHOLE_SET_DIRECTIONS
         )
     if args.all and child.names:
         parser.error("--all runs every scenario; drop it or the scenario names")
@@ -1326,7 +1328,10 @@ def check_selection(
         or child.prepare_water_save
         or child.prepare_aircraft_save
     ):
-        parser.error(WHOLE_SET_REFUSAL)
+        parser.error(
+            "simulate with no scenario runs every scenario on this host; "
+            + WHOLE_SET_DIRECTIONS
+        )
 
 
 def run_listing(argv: Sequence[str]) -> int | None:

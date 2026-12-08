@@ -1645,26 +1645,28 @@ def read_pr_runs(repository: str, pr: int, opened: str, head: str) -> PrRuns:
 def failed_steps(repository: str, run: ci_log.Run) -> str:
     """A completed failed run's jobs, each with its failed step, and the rerun
     command, appended to the one-line refusal; empty where the jobs cannot be
-    read. A job that failed before any build or test is rerun once
-    (docs/workflow.md#checks)."""
+    read. The jobs are the attempt the run was read at, and the command says when
+    a later attempt is what it reruns. A job that failed before any build or test
+    is rerun once (docs/workflow.md#checks)."""
     if run["status"] != "completed":
         return ""
+    attempt = run.get("run_attempt")
     try:
-        failed = failed_jobs(repository, run["id"])
+        jobs = run_jobs(repository, run["id"], attempt)
     except subprocess.CalledProcessError:
         return ""
+    failed = [
+        cast(ci_log.Job, {**job, "name": f"{job['name']} at step {step['name']!r}"})
+        if (step := ci_log.failing_step(job)) and "name" in step
+        else job
+        for job in jobs
+        if job["conclusion"] in JOB_FAILED
+    ]
     if not failed:
         return ""
-    names = ", ".join(
-        f"{job['name']} at step {step.get('name', '?')!r}"
-        if (step := ci_log.failing_step(job))
-        else f"{job['name']} (no failed step listed)"
-        for job in failed
-    )
     return (
-        f"; failed jobs: {names}; when each failed before any build or test, rerun "
-        f"them once with: gh run rerun {run['id']} --failed --repo {repository} "
-        "(docs/workflow.md#checks)"
+        f"; {rerun_hint(repository, run['id'], failed, attempt)}; rerun them once "
+        "only when each failed before any build or test (docs/workflow.md#checks)"
     )
 
 
