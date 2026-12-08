@@ -1543,7 +1543,7 @@ impl MovementServices {
             // IsBridge(tile)
             if h.kind != VehicleType::VEH_SHIP {
                 /* modify speed of vehicle */
-                let mut spd = (self.shared().bridge_speed)(tile.0);
+                let mut spd = (self.tunnel_bridge().speed)(world.get_bridge_type(tile));
 
                 if h.kind == VehicleType::VEH_ROAD {
                     if spd > u16::MAX / 2 {
