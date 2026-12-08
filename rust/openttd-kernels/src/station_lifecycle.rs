@@ -13,7 +13,7 @@ use crate::industrytype::{IndustryLifeType, IndustryLifeTypes};
 use crate::landscape_type::LandscapeType;
 use crate::map_func::TileTypeAccess;
 use crate::math::is_inside_mm;
-use crate::road_map::{ROADSIDE_BARREN, ROADSIDE_GRASS, ROADSIDE_PAVED};
+use crate::road_map::Roadside;
 use crate::services::{Map, Services as Shared};
 use crate::station::BaseStation;
 use crate::station_cmd::StationNaming;
@@ -473,9 +473,9 @@ pub(crate) unsafe fn tile_loop_station(
             };
             /* Adjust road ground type depending on 'new_zone' */
             let new_rs = if new_zone == HouseZone::TownEdge {
-                ROADSIDE_GRASS
+                Roadside::Grass
             } else {
-                ROADSIDE_PAVED
+                Roadside::Paved
             };
             let cur_rs = m.asserted(s.shared, |m| {
                 crate::station_map::get_road_waypoint_roadside(m, tile)
@@ -485,10 +485,10 @@ pub(crate) unsafe fn tile_loop_station(
                     crate::station_map::set_road_waypoint_roadside(
                         m,
                         tile,
-                        if cur_rs == ROADSIDE_BARREN {
+                        if cur_rs == Roadside::Barren {
                             new_rs
                         } else {
-                            ROADSIDE_BARREN
+                            Roadside::Barren
                         },
                     )
                 });

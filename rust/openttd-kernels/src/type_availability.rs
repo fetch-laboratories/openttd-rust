@@ -31,6 +31,8 @@ pub struct Services {
     /// The engine at or after the given ID, in ascending ID order (`Engine::Iterate`), or a
     /// null shell past the end.
     pub next: unsafe extern "C" fn(u32) -> EngineRef,
+    /// `RoadTypeInfo::cost_multiplier`.
+    pub road_cost_multiplier: extern "C" fn(*const RoadTypeInfo) -> u16,
     /// `RoadTypeInfo::flags`.
     pub road_flags: extern "C" fn(*const RoadTypeInfo) -> RoadTypeFlags,
     /// `GetRoadTypeInfo`, with its assertion.
@@ -43,6 +45,8 @@ pub struct Services {
     pub road_introduction_required_roadtypes: extern "C" fn(*const RoadTypeInfo) -> RoadTypes,
     /// `RoadTypeInfo::label`.
     pub road_label: extern "C" fn(*const RoadTypeInfo) -> RoadTypeLabel,
+    /// `RoadTypeInfo::maintenance_multiplier`.
+    pub road_maintenance_multiplier: extern "C" fn(*const RoadTypeInfo) -> u16,
     /// Store `Company::Get(company)->avail_railtypes`.
     pub set_company_railtypes: extern "C" fn(u8, u64),
     /// Store `Company::Get(company)->avail_roadtypes`.
@@ -90,12 +94,14 @@ crate::abi::layouts! {
         avail_roadtypes,
         environment,
         next,
+        road_cost_multiplier,
         road_flags,
         road_info,
         road_introduces_roadtypes,
         road_introduction_date,
         road_introduction_required_roadtypes,
         road_label,
+        road_maintenance_multiplier,
         set_company_railtypes,
         set_company_roadtypes,
         shared,

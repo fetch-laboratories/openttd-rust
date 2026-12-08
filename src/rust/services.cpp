@@ -489,7 +489,6 @@ static bool Shared_has_water_ground(uint32_t tile) noexcept { return HasTileWate
 static bool Shared_is_bridge(uint32_t tile) noexcept { return IsBridgeTile(TileIndex{tile}); }
 static uint8_t Shared_drive_through_axis(uint32_t tile) noexcept { return GetDriveThroughStopAxis(TileIndex{tile}); }
 static uint8_t Shared_road_type(uint32_t tile) noexcept { return GetRoadTypeRoad(TileIndex{tile}); }
-static bool Shared_has_road_type(uint32_t tile) noexcept { return RustHasTileRoadType(tile, RTT_ROAD); }
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 static void SharedUpdateLevelCrossing(uint32_t tile, bool sound) noexcept { UpdateLevelCrossing(TileIndex{tile}, sound); }
@@ -569,7 +568,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.drive_through_axis = Shared_drive_through_axis,
 	.forbid_90_deg = RustForbid90Deg,
 	.free_train_reservation = SharedFreeTrainReservation,
-	.has_road_type = Shared_has_road_type,
 	.has_water_ground = Shared_has_water_ground,
 	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
 	.is_bay_stop = Shared_is_bay_stop,
@@ -594,8 +592,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.powered_roadtypes = RustRoadTypePoweredRoadTypes,
 	.random = SharedRandom,
 	.road_bits = Shared_road_bits,
-	.road_cost_multiplier = RustRoadCostMultiplier,
-	.road_depot_direction = Shared_road_depot_direction,
 	.road_type = Shared_road_type,
 	.crossing_reserved = RustCrossingReserved,
 	.set_crossing_reserved = RustSetCrossingReserved,

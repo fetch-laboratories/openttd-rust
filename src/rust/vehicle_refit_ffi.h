@@ -89,7 +89,6 @@ struct OpenTTDVehicleBuildServices {
 	const OpenTTDVehicleRefitServices *refit;
 	const OpenTTDVehicleMassServices *mass;
 	const OpenTTDRandomServices *random;
-	VehicleType (*depot_kind)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_kind);
 	uint16_t (*free_unit)(VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(free_unit);
 	const OpenTTDVehicleConstructServices *construct;
 	const OpenTTDRailConstructionServices *rail;

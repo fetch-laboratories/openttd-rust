@@ -16,7 +16,6 @@ pub use crate::map_func::Map;
 pub use crate::rail_map::RailGroundType;
 pub use crate::rail_map::RailTileType;
 pub use crate::rail_type::RailType;
-pub use crate::road_map::RoadTileType as RoadTileKind;
 pub use crate::road_map::Roadside;
 pub use crate::road_type::RoadBits;
 pub use crate::road_type::RoadTramType;
@@ -323,8 +322,6 @@ pub struct Services {
     pub forbid_90_deg: extern "C" fn() -> bool,
     /// `FreeTrainTrackReservation(v)`.
     pub free_train_reservation: unsafe extern "C" fn(*const Train),
-    /// Original native `has_road_type` map observation.
-    pub has_road_type: extern "C" fn(u32) -> bool,
     /// Original native `has_water_ground` map observation.
     pub has_water_ground: extern "C" fn(u32) -> bool,
     /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
@@ -374,10 +371,6 @@ pub struct Services {
     pub random: extern "C" fn(*mut c_void) -> u32,
     /// Original `GetAnyRoadBits`, parameterized by `RoadTramType`.
     pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
-    /// Only the road type's construction price multiplier.
-    pub road_cost_multiplier: extern "C" fn(u8) -> u16,
-    /// Original native `road_depot_direction` map observation.
-    pub road_depot_direction: extern "C" fn(u32) -> u8,
     /// Original native `road_type` map observation.
     pub road_type: extern "C" fn(u32) -> u8,
     /// Canonical native `HasCrossingReservation`.
@@ -837,7 +830,6 @@ crate::abi::layouts! {
         drive_through_axis,
         forbid_90_deg,
         free_train_reservation,
-        has_road_type,
         has_water_ground,
         industry_gfx,
         is_bay_stop,
@@ -862,8 +854,6 @@ crate::abi::layouts! {
         powered_roadtypes,
         random,
         road_bits,
-        road_cost_multiplier,
-        road_depot_direction,
         road_type,
         crossing_reserved,
         set_crossing_reserved,
@@ -1281,7 +1271,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         drive_through_axis: byte,
         forbid_90_deg: flag0,
         free_train_reservation: train,
-        has_road_type: flag,
         has_water_ground: flag,
         industry_gfx: unused_industry_gfx,
         is_bay_stop: flag,
@@ -1306,8 +1295,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         powered_roadtypes: unexpected_powered,
         random,
         road_bits: bits,
-        road_cost_multiplier: unused_road_cost_multiplier,
-        road_depot_direction: byte,
         road_type: byte,
         crossing_reserved: flag,
         set_crossing_reserved: set_reserved,
@@ -1625,10 +1612,6 @@ extern "C" fn fixture_station_catchment() -> *const crate::station::CatchmentSer
 }
 
 #[cfg(test)]
-extern "C" fn unused_road_cost_multiplier(_: u8) -> u16 {
-    panic!("unused road cost multiplier")
-}
-
 #[cfg(test)]
 extern "C" fn fixture_road_commands() -> *const crate::road_cmd::RoadCommandServices {
     panic!("unused road commands")

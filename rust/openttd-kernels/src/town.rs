@@ -37,7 +37,7 @@ use crate::bridge::MAX_BRIDGES;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::TownAcceptanceEffect;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, OWNER_NONE, OWNER_TOWN};
+use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, OWNER_TOWN, Owner};
 use crate::direction_func::{
     change_diag_dir, diag_dir_to_axis, is_valid_diag_direction, reverse_diag_dir,
 };
@@ -1163,23 +1163,19 @@ impl Engine<'_> {
     fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
         DiagDirection((self.services.tunnel_bridge_direction)(tile.0))
     }
-    fn get_road_type_road(&self, tile: TileIndex) -> RoadType {
-        RoadType((self.services.road_type)(tile.0))
-    }
     /// `GetRoadTypeInfo(rt)->flags`.
     fn road_type_flags(&self, rt: RoadType) -> RoadTypeFlags {
         RoadTypeFlags((self.leaves.road_flags)(rt.0))
     }
     /// Return the `RoadBits` of a tile, ignoring depot and bay road stops (`GetTownRoadBits`).
     fn get_town_road_bits(&self, tile: TileIndex) -> RoadBits {
-        if (self.services.is_road_depot)(tile.0) || (self.services.is_bay_stop)(tile.0) {
+        if crate::map_func::World::new(self.services).is_road_depot_tile(tile)
+            || (self.services.is_bay_stop)(tile.0)
+        {
             return RoadBits::ROAD_NONE;
         }
-        RoadBits((self.services.road_bits)(
-            tile.0,
-            u8::from(RoadTramType::RTT_ROAD.0),
-            true,
-        ))
+
+        crate::road_map::get_any_road_bits(self.services, tile, RoadTramType::RTT_ROAD, true)
     }
     /// `RandomDiagDir`.
     fn random_diag_dir(&self) -> DiagDirection {
@@ -1839,8 +1835,9 @@ impl Engine<'_> {
             }
             /* If the next tile is a road depot, allow if it's facing the right way. */
             TileType::MP_ROAD => {
-                return (self.services.is_road_depot)(next_tile.0)
-                    && DiagDirection((self.services.road_depot_direction)(next_tile.0))
+                let world = crate::map_func::World::new(self.services);
+                return world.is_road_depot(next_tile)
+                    && world.get_road_depot_direction(next_tile)
                         == reverse_diag_dir(road_dir, self.check());
             }
             /* If the next tile is a railroad track, check if towns are allowed to build level crossings.
@@ -1892,8 +1889,8 @@ impl Engine<'_> {
             (self.population() / 1000 + base_bridge_length).min(TOWN_BRIDGE_LENGTH_CAP);
         let world = || crate::map_func::World::new(self.services);
         let one_way_road = |tile: TileIndex| {
-            world().is_normal_road_tile(tile.0)
-                && DisallowedRoadDirections(world().disallowed_road_directions(tile.0))
+            world().is_normal_road_tile(tile)
+                && world().get_disallowed_road_directions(tile)
                     != DisallowedRoadDirections::DRD_NONE
         };
         if slope == Slope::SLOPE_FLAT {
@@ -2084,7 +2081,7 @@ impl Engine<'_> {
                 continue;
             }
             allow = true;
-            let road_rt = self.get_road_type_road(cur_tile);
+            let road_rt = crate::map_func::World::new(self.services).get_road_type_road(cur_tile);
             if road_rt != RoadType::INVALID_ROADTYPE
                 && !self.road_type_flags(road_rt).test(RoadTypeFlag::NoHouses)
             {
@@ -2102,7 +2099,7 @@ impl Engine<'_> {
             return true;
         }
         /* Allow extending on roadtypes which can be built by town, or if the road type matches the type the town will build. */
-        let rt = self.get_road_type_road(tile);
+        let rt = crate::map_func::World::new(self.services).get_road_type_road(tile);
         self.road_type_flags(rt).test(RoadTypeFlag::TownBuild) || self.get_town_road_type() == rt
     }
     /// `CanFollowRoad`: whether a road can be followed or is a dead end that can
@@ -2373,7 +2370,7 @@ impl Engine<'_> {
             return TownGrowthResult::SearchStopped;
         }
         /* Make the roads look nicer */
-        rcmd = crate::road_cleanup::clean_up_road_bits(self.services, tile.0, rcmd);
+        rcmd = crate::road::clean_up_road_bits(self.services, tile, rcmd);
         if rcmd == RoadBits::ROAD_NONE {
             return TownGrowthResult::SearchStopped;
         }
@@ -2479,16 +2476,19 @@ impl Engine<'_> {
             tile = self
                 .map()
                 .tile_add_by_diag_dir(tile, target_dir, self.check());
+            let world = crate::map_func::World::new(self.services);
             if self.is_tile_type(tile, TileType::MP_ROAD)
-                && !(self.services.is_road_depot)(tile.0)
-                && (self.services.has_road_type)(tile.0)
+                && !world.is_road_depot(tile)
+                && world.has_tile_road_type(tile, RoadTramType::RTT_ROAD)
             {
-                let owner = crate::map_func::World::new(self.services).road_owner(tile.0, false);
                 /* Don't allow building over roads of other cities */
-                if owner == OWNER_TOWN && TownID((self.services.town_index)(tile.0)) != t {
+                if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::TOWN)
+                    && TownID((self.services.town_index)(tile.0)) != t
+                {
                     return false;
-                }
-                if owner == OWNER_NONE && (self.leaves.environment.editor)() {
+                } else if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::NONE)
+                    && (self.leaves.environment.editor)()
+                {
                     /* If we are in the SE, and this road-piece has no town owner yet, it just found an
                      * owner :) (happy happy happy road now) */
                     (self.leaves.set_road_town)(tile.0, u32::from(t.0));
@@ -4516,9 +4516,6 @@ mod tunnel_tests {
     extern "C" fn bay(id: u32) -> bool {
         at(id).stop == 2
     }
-    extern "C" fn depot(id: u32) -> bool {
-        at(id).stop == 3
-    }
     unsafe extern "C" fn do_build(
         _: *const crate::road_cmd::RoadCommandServices,
         _: *mut crate::road_cmd::CommandScratch,
@@ -4549,10 +4546,76 @@ mod tunnel_tests {
         unsafe { *out.cast::<bool>() }
     }
 
+    /// The fixture's map arrays, 1024 by 1024 tiles, and the tiles the last case wrote.
+    type MapArrays = (
+        Vec<crate::map_func::BaseTileLayout>,
+        Vec<crate::map_func::ExtendedTileLayout>,
+        Vec<u32>,
+    );
+    thread_local! {
+        static MAP: RefCell<MapArrays> = const {
+            RefCell::new((Vec::new(), Vec::new(), Vec::new()))
+        };
+    }
+
+    /// Install the map arrays the in-place road readers see: each fixture tile's type and, for
+    /// an `MP_ROAD` tile, its `RoadTileType` (`RoadTileType::Depot` where `stop` is 3) and its
+    /// depot facing in m5. Every other field and tile stays zero.
+    fn install_map(tiles: &HashMap<u32, Tile>) {
+        MAP.with(|map| {
+            let (base, extended, written) = &mut *map.borrow_mut();
+            if base.is_empty() {
+                extended.resize_with(1 << 20, || crate::map_func::ExtendedTileLayout {
+                    m6: 0,
+                    m7: 0,
+                    m8: 0,
+                });
+                base.resize_with(1 << 20, || crate::map_func::BaseTileLayout {
+                    kind: 0,
+                    height: 0,
+                    m2: 0,
+                    m1: 0,
+                    m3: 0,
+                    m4: 0,
+                    m5: 0,
+                });
+            }
+            for index in written.drain(..) {
+                base[index as usize].kind = 0;
+                base[index as usize].m5 = 0;
+            }
+            for (&index, tile) in tiles {
+                let Some(fields) = base.get_mut(index as usize) else {
+                    continue;
+                };
+                fields.kind = (tile.kind << 4) as u8;
+                if tile.kind == MP_ROAD {
+                    let road_tile_type = if tile.stop == 3 {
+                        crate::road_map::RoadTileType::Depot
+                    } else {
+                        crate::road_map::RoadTileType::Normal
+                    };
+                    fields.m5 = road_tile_type.0 << 6 | tile.facing as u8;
+                }
+                written.push(index);
+            }
+            crate::map_func::fixture::set(
+                crate::map_func::TileTypeAllocation {
+                    base: base.as_ptr(),
+                    extended: extended.as_ptr(),
+                    count: 1 << 20,
+                    assertions: false,
+                },
+                10,
+            );
+        });
+    }
+
     /// Run `GrowTownWithTunnel` on one fixture; output `result effects draws | trace...`.
     fn run(world: World) -> String {
         let population = world.population;
         let direction = world.direction;
+        install_map(&world.tiles);
         WORLD.with(|slot| *slot.borrow_mut() = Some(world));
         OWNER.with(|owner| {
             *owner.borrow_mut() = State::default();
@@ -4582,8 +4645,6 @@ mod tunnel_tests {
         services.drive_through_axis = facing;
         services.is_bay_stop = bay;
         services.bay_stop_direction = facing;
-        services.is_road_depot = depot;
-        services.road_depot_direction = facing;
         let mut costs = COMMAND_COSTS;
         costs.success = success;
         let mut rail = RAIL_COMMANDS;

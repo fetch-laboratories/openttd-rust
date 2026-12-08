@@ -15,12 +15,14 @@ struct OpenTTDTypeAvailabilityServices {
 	uint64_t (*avail_roadtypes)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(avail_roadtypes);
 	const OpenTTDEnvironmentServices *environment;
 	OpenTTDEngineRef (*next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next);
+	uint16_t (*road_cost_multiplier)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_cost_multiplier);
 	uint8_t (*road_flags)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_flags);
 	const RoadTypeInfo *(*road_info)(RoadType) noexcept OPENTTD_SERVICE_DEFAULT(road_info);
 	uint64_t (*road_introduces_roadtypes)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_introduces_roadtypes);
 	int32_t (*road_introduction_date)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_introduction_date);
 	uint64_t (*road_introduction_required_roadtypes)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_introduction_required_roadtypes);
 	uint32_t (*road_label)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_label);
+	uint16_t (*road_maintenance_multiplier)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_maintenance_multiplier);
 	void (*set_company_railtypes)(uint8_t, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_company_railtypes);
 	void (*set_company_roadtypes)(uint8_t, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_company_roadtypes);
 	const OpenTTDSharedServices *shared;

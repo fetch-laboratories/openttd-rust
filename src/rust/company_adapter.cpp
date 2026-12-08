@@ -184,7 +184,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.price_base_start_price = [](uint8_t price) noexcept { return _price_base_specs[price].start_price.base(); },
 		.rail_maintenance_cost = [](uint8_t railtype, uint32_t num, uint32_t total_num) noexcept { return RailMaintenanceCost(static_cast<RailType>(railtype), num, total_num).base(); },
 		.release_free_group = RustCompanyReleaseFreeGroup,
-		.road_maintenance_cost = [](uint8_t roadtype, uint32_t num, uint32_t total_num) noexcept { return RoadMaintenanceCost(static_cast<RoadType>(roadtype), num, total_num).base(); },
 		.script_random_next = [](uint32_t max) noexcept { return ScriptObject::GetRandomizer(OWNER_NONE).Next(max); },
 		.send_company_manager_face = Co_send_company_manager_face,
 		.set_avail_railtypes = [](Company *c, uint64_t types) noexcept { c->avail_railtypes = RailTypes{types}; },

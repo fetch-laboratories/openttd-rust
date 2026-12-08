@@ -95,7 +95,12 @@ pub extern "C" fn openttd_rust_script_road_build_cost(
         return -1;
     }
     let price = match build_type {
-        0 => return crate::road_cost::build_cost(s.command.shared, road_type as u8),
+        0 => {
+            return crate::road::road_build_cost(
+                s.command.shared,
+                crate::road_type::RoadType(road_type as u8),
+            );
+        }
         1 => PR_BUILD_DEPOT_ROAD,
         2 => PR_BUILD_STATION_BUS,
         3 => PR_BUILD_STATION_TRUCK,
@@ -106,7 +111,7 @@ pub extern "C" fn openttd_rust_script_road_build_cost(
 
 /// `GetPresentRoadTypes(tile).Test(road_type)`.
 fn has_present(w: &World<'_>, tile: u32, road_type: u8) -> bool {
-    crate::road_map::get_present_road_types(w, tile) & (1_u64 << road_type) != 0
+    w.get_present_road_types_raw(tile) & (1_u64 << road_type) != 0
 }
 
 /// The shared prefix of the current-road-type tile predicates.
@@ -125,7 +130,7 @@ fn current_road_tile(s: &Services, tile: u32, read: impl Fn(&World<'_>, u8) -> b
 fn road_depot_tile(s: &Services, tile: u32) -> bool {
     current_road_tile(s, tile, |w, rt| {
         w.kind(TileIndex(tile)) == TileType::MP_ROAD
-            && w.road_tile_type(tile).0 == crate::road_map::ROAD_TILE_DEPOT
+            && w.get_road_tile_type_raw(tile) == crate::road_map::ROAD_TILE_DEPOT
             && has_present(w, tile, rt)
     })
 }
@@ -148,7 +153,7 @@ fn road_tile(s: &Services, tile: u32) -> bool {
         return false;
     }
     (w.kind(TileIndex(tile)) == TileType::MP_ROAD
-        && w.road_tile_type(tile).0 != crate::road_map::ROAD_TILE_DEPOT)
+        && w.get_road_tile_type_raw(tile) != crate::road_map::ROAD_TILE_DEPOT)
         || drive_through_station_tile(s, tile)
 }
 
@@ -218,8 +223,8 @@ fn tiles_connected(s: &Services, t1: u32, t2: u32) -> bool {
         3
     };
     let dir_2 = 2 ^ dir_1;
-    let drd2 = if w.is_normal_road_tile(t2) {
-        w.asserted(|m| crate::road_map::get_disallowed_road_directions(m, t2))
+    let drd2 = if w.is_normal_road_tile_raw(t2) {
+        w.get_disallowed_road_directions_raw(t2)
     } else {
         DRD_NONE
     };
@@ -476,13 +481,8 @@ pub extern "C" fn openttd_rust_script_road_can_build_parts_here(
     let index = |x, y| crate::script_tile::openttd_rust_script_map_tile_index(s, x, y);
     /* ROAD_NW, ROAD_SW, ROAD_SE, ROAD_NE */
     let neighbours = [index(0, -1), index(1, 0), index(0, 1), index(-1, 0)];
-    let rb = if w.is_normal_road_tile(tile) {
-        let bits = |tram| {
-            w.asserted(|m| {
-                crate::road_map::get_road_bits(m, tile, crate::services::RoadTramType(tram))
-            })
-            .0
-        };
+    let rb = if w.is_normal_road_tile_raw(tile) {
+        let bits = |tram| w.get_road_bits_raw(tile, tram);
         bits(false) | bits(true)
     } else {
         any_road_bits(s, tile, false) | any_road_bits(s, tile, true)
@@ -515,7 +515,9 @@ fn neighbour_has_reachable_road(w: &World<'_>, rt: u8, start_tile: u32, neighbou
         return false;
     }
     match w.kind(TileIndex(neighbour_tile)) {
-        TileType::MP_ROAD => w.road_tile_type(neighbour_tile).0 != crate::road_map::ROAD_TILE_DEPOT,
+        TileType::MP_ROAD => {
+            w.get_road_tile_type_raw(neighbour_tile) != crate::road_map::ROAD_TILE_DEPOT
+        }
         TileType::MP_STATION => {
             w.drive_through_stop_tile(neighbour_tile)
                 && crate::direction_func::diag_dir_to_axis_raw(neighbour, check(w))
@@ -564,7 +566,7 @@ pub extern "C" fn openttd_rust_script_road_depot_front_tile(s: &Services, depot:
     let w = world(s);
     (TileIndex(depot)
         + w.dimensions.tile_offs_by_diag_dir(
-            DiagDirection(w.road_depot_dir(depot)),
+            DiagDirection(w.get_road_depot_direction_raw(depot)),
             crate::map_func::native_check,
         ))
     .0
@@ -744,7 +746,7 @@ fn remove_road_depot(s: &Services, tile: u32) -> bool {
             ERR_PRECONDITION_FAILED,
         )
         && enforce(
-            w.road_tile_type(tile).0 == crate::road_map::ROAD_TILE_DEPOT,
+            w.get_road_tile_type_raw(tile) == crate::road_map::ROAD_TILE_DEPOT,
             ERR_PRECONDITION_FAILED,
         )
 }

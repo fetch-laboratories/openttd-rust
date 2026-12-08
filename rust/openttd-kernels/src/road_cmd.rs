@@ -359,9 +359,7 @@ impl<'a> Ctx<'a> {
         (self.shared.tile_type)(tile)
     }
     fn kind(&self, tile: u32) -> u8 {
-        crate::map_func::World::new(self.shared)
-            .road_tile_type(tile)
-            .0
+        crate::map_func::World::new(self.shared).get_road_tile_type_raw(tile)
     }
     fn rt(&self, tile: u32, rtt: u8) -> u8 {
         if rtt == 0 {
@@ -372,13 +370,13 @@ impl<'a> Ctx<'a> {
     }
     fn owner(&self, tile: u32, rtt: u8) -> u8 {
         if rtt == 0 {
-            crate::map_func::World::new(self.shared).road_owner(tile, false)
+            crate::map_func::World::new(self.shared).get_road_owner_raw(tile, false)
         } else {
-            crate::map_func::World::new(self.shared).road_owner(tile, true)
+            crate::map_func::World::new(self.shared).get_road_owner_raw(tile, true)
         }
     }
     fn bits(&self, tile: u32, rtt: u8) -> u8 {
-        crate::map_func::World::new(self.shared).road_bits(tile, rtt != 0)
+        crate::map_func::World::new(self.shared).get_road_bits_raw(tile, rtt != 0)
     }
     fn any_bits(&self, tile: u32, rtt: u8) -> u8 {
         (self.shared.road_bits)(tile, rtt, false)
@@ -602,7 +600,7 @@ impl<'a> Ctx<'a> {
                 let end = (self.rail.other_tunnel_bridge_end)(tile);
                 let len = self.length(tile, end).wrapping_add(2);
                 cost.add_money(
-                    crate::road_cost::clear_cost(self.shared, rt)
+                    crate::road::road_clear_cost(self.shared, crate::road_type::RoadType(rt))
                         .saturating_mul(i64::from(len.wrapping_mul(2))),
                 );
                 if flags & DoCommandFlag::EXECUTE != 0 {
@@ -625,7 +623,10 @@ impl<'a> Ctx<'a> {
                 }
             } else {
                 w::hit(w::ROAD_COMMANDS_REMOVE_STOP);
-                cost.add_money(crate::road_cost::clear_cost(self.shared, rt).saturating_mul(2));
+                cost.add_money(
+                    crate::road::road_clear_cost(self.shared, crate::road_type::RoadType(rt))
+                        .saturating_mul(2),
+                );
                 if flags & DoCommandFlag::EXECUTE != 0 {
                     self.infrastructure(rt, self.owner(tile, rtt), -2);
                     (self.shared.set_road_type)(tile, rtt, INVALID);
@@ -646,7 +647,7 @@ impl<'a> Ctx<'a> {
                 let foundation = crate::movement::road_foundation(slope, present, |ok| {
                     crate::movement::native_assert(self.shared, ok);
                 });
-                if crate::map_func::World::new(self.shared).has_road_works(tile)
+                if crate::map_func::World::new(self.shared).has_road_works_raw(tile)
                     && (self.shared.current_company)() != OWNER_WATER
                 {
                     cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS.0);
@@ -671,7 +672,7 @@ impl<'a> Ctx<'a> {
                     return;
                 }
                 if flags & DoCommandFlag::EXECUTE != 0 {
-                    if crate::map_func::World::new(self.shared).has_road_works(tile) {
+                    if crate::map_func::World::new(self.shared).has_road_works_raw(tile) {
                         debug_assert_eq!((self.shared.current_company)(), OWNER_WATER);
                         w::hit(w::ROAD_COMMANDS_FLOOD_WORKS);
                         let mut from = 0;
@@ -710,7 +711,7 @@ impl<'a> Ctx<'a> {
                     }
                 }
                 cost.set(
-                    crate::road_cost::clear_cost(self.shared, rt)
+                    crate::road::road_clear_cost(self.shared, crate::road_type::RoadType(rt))
                         .saturating_mul(i64::from(pieces.count_ones())),
                 );
                 if foundation == 0
@@ -731,20 +732,20 @@ impl<'a> Ctx<'a> {
                     (self.r.crossing_removed)(
                         tile,
                         crate::services::Axis(
-                            crate::map_func::World::new(self.shared).crossing_road_axis(tile),
+                            crate::map_func::World::new(self.shared)
+                                .get_crossing_road_axis_raw(tile),
                         )
                         .0,
                     );
                     /* A full diagonal road tile has two road bits. */
                     self.infrastructure(rt, self.owner(tile, rtt), -2);
-                    let track = crate::road_map::get_crossing_rail_track(
-                        &crate::map_func::World::new(self.shared),
-                        TileIndex(tile),
-                    )
-                    .0;
+                    let track = crate::map_func::World::new(self.shared)
+                        .get_crossing_rail_track(TileIndex(tile))
+                        .0;
                     if self.rt(tile, rtt ^ 1) == INVALID {
                         let tracks = crate::services::TrackBits(
-                            crate::map_func::World::new(self.shared).crossing_rail_bits(tile),
+                            crate::map_func::World::new(self.shared)
+                                .get_crossing_rail_bits_raw(tile),
                         )
                         .0;
                         let reserved = (self.shared.crossing_reserved)(tile);
@@ -785,7 +786,10 @@ impl<'a> Ctx<'a> {
                     (self.shared.mark_dirty)(tile);
                     (self.r.layout_changed)(tile, track);
                 }
-                cost.set(crate::road_cost::clear_cost(self.shared, rt).saturating_mul(2));
+                cost.set(
+                    crate::road::road_clear_cost(self.shared, crate::road_type::RoadType(rt))
+                        .saturating_mul(2),
+                );
             }
             _ => cost.error(INVALID_STRING_ID),
         }
@@ -913,7 +917,7 @@ impl<'a> Ctx<'a> {
         match self.tile_type(tile) {
             MP_ROAD => match self.kind(tile) {
                 0 => {
-                    if crate::map_func::World::new(self.shared).has_road_works(tile) {
+                    if crate::map_func::World::new(self.shared).has_road_works_raw(tile) {
                         cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS.0);
                         return;
                     }
@@ -922,7 +926,7 @@ impl<'a> Ctx<'a> {
                         existing = self.bits(tile, rtt);
                         if rtt == 0
                             && (crate::map_func::World::new(self.shared)
-                                .disallowed_road_directions(tile)
+                                .get_disallowed_road_directions_raw(tile)
                                 != 0
                                 || toggle != 0)
                             && !straight(existing | pieces)
@@ -942,7 +946,7 @@ impl<'a> Ctx<'a> {
                                     }
                                 }
                                 let old = crate::map_func::World::new(self.shared)
-                                    .disallowed_road_directions(tile);
+                                    .get_disallowed_road_directions_raw(tile);
                                 let new = old ^ toggle;
                                 if old.count_ones() <= new.count_ones() {
                                     ret.no_vehicle(self.commands, tile);
@@ -1100,13 +1104,19 @@ impl<'a> Ctx<'a> {
                                 tile,
                                 crate::services::Axis(
                                     crate::map_func::World::new(self.shared)
-                                        .crossing_road_axis(tile),
+                                        .get_crossing_road_axis_raw(tile),
                                 )
                                 .0,
                             );
                             (self.shared.mark_dirty)(tile);
                         }
-                        cost.set(crate::road_cost::build_cost(self.shared, rt).saturating_mul(2));
+                        cost.set(
+                            crate::road::road_build_cost(
+                                self.shared,
+                                crate::road_type::RoadType(rt),
+                            )
+                            .saturating_mul(2),
+                        );
                         return;
                     }
                 }
@@ -1176,7 +1186,7 @@ impl<'a> Ctx<'a> {
         if !clear {
             if self.tile_type(tile) == MP_ROAD {
                 pieces &= existing ^ 15;
-                if crate::map_func::World::new(self.shared).is_normal_road_tile(tile) {
+                if crate::map_func::World::new(self.shared).is_normal_road_tile_raw(tile) {
                     let slope =
                         crate::map_func::World::new(self.shared).tile_slope(TileIndex(tile));
                     let new = crate::movement::road_foundation(slope.0, pieces | existing, |ok| {
@@ -1199,7 +1209,7 @@ impl<'a> Ctx<'a> {
                 return;
             }
             if self.tile_type(tile) == MP_ROAD
-                && crate::map_func::World::new(self.shared).is_normal_road_tile(tile)
+                && crate::map_func::World::new(self.shared).is_normal_road_tile_raw(tile)
             {
                 let old = self.rt(tile, rtt);
                 if old != INVALID && old != rt {
@@ -1227,7 +1237,8 @@ impl<'a> Ctx<'a> {
             pieces.count_ones()
         };
         cost.add_money(
-            crate::road_cost::build_cost(self.shared, rt).saturating_mul(i64::from(num)),
+            crate::road::road_build_cost(self.shared, crate::road_type::RoadType(rt))
+                .saturating_mul(i64::from(num)),
         );
         if flags & DoCommandFlag::EXECUTE != 0 {
             match self.tile_type(tile) {
@@ -1284,13 +1295,14 @@ impl<'a> Ctx<'a> {
             self.infrastructure(rt, self.owner(tile, rtt), num as i32);
             if rtt == 0
                 && self.tile_type(tile) == MP_ROAD
-                && crate::map_func::World::new(self.shared).is_normal_road_tile(tile)
+                && crate::map_func::World::new(self.shared).is_normal_road_tile_raw(tile)
             {
                 existing |= pieces;
                 (self.shared.set_road_directions)(
                     tile,
                     if straight(existing) {
-                        crate::map_func::World::new(self.shared).disallowed_road_directions(tile)
+                        crate::map_func::World::new(self.shared)
+                            .get_disallowed_road_directions_raw(tile)
                             ^ toggle
                     } else {
                         0
@@ -1557,7 +1569,7 @@ impl<'a> Ctx<'a> {
                 cost.take(ret);
                 return;
             }
-            if dir == crate::map_func::World::new(self.shared).road_depot_dir(tile) {
+            if dir == crate::map_func::World::new(self.shared).get_road_depot_direction_raw(tile) {
                 cost.zero();
                 return;
             }
@@ -1768,7 +1780,8 @@ impl<'a> Ctx<'a> {
                 let rt = self.rt(tile, rtt);
                 if rt != INVALID {
                     /* A level crossing has two road bits. No need to dirty windows here, we'll redraw the whole screen anyway. */
-                    let num = if crate::map_func::World::new(self.shared).level_crossing_tile(tile)
+                    let num = if crate::map_func::World::new(self.shared)
+                        .is_level_crossing_tile_raw(tile)
                     {
                         2
                     } else {
@@ -1814,15 +1827,13 @@ impl<'a> Ctx<'a> {
                 );
             }
         }
-        if crate::map_func::World::new(self.shared).level_crossing_tile(tile)
+        if crate::map_func::World::new(self.shared).is_level_crossing_tile_raw(tile)
             && (self.shared.tile_owner)(tile) == old
         {
             if new == INVALID_OWNER {
-                let track = crate::road_map::get_crossing_rail_track(
-                    &crate::map_func::World::new(self.shared),
-                    TileIndex(tile),
-                )
-                .0;
+                let track = crate::map_func::World::new(self.shared)
+                    .get_crossing_rail_track(TileIndex(tile))
+                    .0;
                 self.command(
                     ret,
                     DoCommandFlag::EXECUTE | DoCommandFlag::BANKRUPT,
@@ -1899,7 +1910,7 @@ impl<'a> Ctx<'a> {
                     tile,
                     z,
                     slope,
-                    crate::map_func::World::new(self.shared).road_depot_dir(tile),
+                    crate::map_func::World::new(self.shared).get_road_depot_direction_raw(tile),
                 ),
                 0 => {
                     let bits = self.bits(tile, 0) | self.bits(tile, 1);
@@ -2061,7 +2072,7 @@ impl<'a> Ctx<'a> {
                 }
             }
             MP_ROAD => {
-                if crate::map_func::World::new(self.shared).level_crossing_tile(tile)
+                if crate::map_func::World::new(self.shared).is_level_crossing_tile_raw(tile)
                     && (self.r.road_no_crossing)(to)
                 {
                     error.make_error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
@@ -2115,8 +2126,12 @@ impl<'a> Ctx<'a> {
             }
             *found = true;
             cost.add_money(
-                crate::road_cost::convert_cost(self.shared, from, to)
-                    .saturating_mul(i64::from(num)),
+                crate::road::road_convert_cost(
+                    self.shared,
+                    crate::road_type::RoadType(from),
+                    crate::road_type::RoadType(to),
+                )
+                .saturating_mul(i64::from(num)),
             );
             if flags & DoCommandFlag::EXECUTE != 0 {
                 w::hit(w::ROAD_COMMANDS_CONVERT_TILE);
@@ -2175,8 +2190,12 @@ impl<'a> Ctx<'a> {
             let num = self.length(tile, other).wrapping_add(2).wrapping_mul(2);
             *found = true;
             cost.add_money(
-                crate::road_cost::convert_cost(self.shared, from, to)
-                    .saturating_mul(i64::from(num)),
+                crate::road::road_convert_cost(
+                    self.shared,
+                    crate::road_type::RoadType(from),
+                    crate::road_type::RoadType(to),
+                )
+                .saturating_mul(i64::from(num)),
             );
             if flags & DoCommandFlag::EXECUTE != 0 {
                 w::hit(w::ROAD_COMMANDS_CONVERT_WORMHOLE);

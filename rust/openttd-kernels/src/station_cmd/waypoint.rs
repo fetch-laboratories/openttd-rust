@@ -147,7 +147,7 @@ impl Ctx<'_> {
             return crate::map_func::World::new(self.shared).get_drive_through_stop_axis(tile);
         }
         /* Non-plain road type, no valid axis for waypoints. */
-        if !crate::map_func::World::new(self.shared).is_normal_road_tile(tile.0) {
+        if !crate::map_func::World::new(self.shared).is_normal_road_tile(tile) {
             return Axis::INVALID_AXIS;
         }
         let ground = unsafe { &*self.s.road_ground };
@@ -863,16 +863,22 @@ impl Ctx<'_> {
             self.before_add_tile(ret, wp, cur_tile, StationRectMode::ADD_TRY);
             /* Update company infrastructure counts. If the current tile is a normal road tile, remove the old
              * bits first. */
-            if world().is_normal_road_tile(cur_tile.0) {
+            if world().is_normal_road_tile(cur_tile) {
                 self.update_company_road_infrastructure(
                     road_rt,
                     road_owner,
-                    -(world().road_bits(cur_tile.0, false).count_ones() as i32),
+                    -(world()
+                        .get_road_bits(cur_tile, RoadTramType::RTT_ROAD)
+                        .0
+                        .count_ones() as i32),
                 );
                 self.update_company_road_infrastructure(
                     tram_rt,
                     tram_owner,
-                    -(world().road_bits(cur_tile.0, true).count_ones() as i32),
+                    -(world()
+                        .get_road_bits(cur_tile, RoadTramType::RTT_TRAM)
+                        .0
+                        .count_ones() as i32),
                 );
             }
             self.update_company_road_infrastructure(

@@ -88,12 +88,12 @@ fn rail_tile(s: &Services, tile: u32) -> bool {
     }
     (w.kind(TileIndex(tile)) == TileType::MP_RAILWAY && !w.is_rail_depot_tile_raw(tile))
         || (w.station_rail_raw(tile) && !w.station_blocked(tile))
-        || w.level_crossing_tile(tile)
+        || w.is_level_crossing_tile_raw(tile)
 }
 
 fn level_crossing_tile(s: &Services, tile: u32) -> bool {
     let w = world(s);
-    valid(&w, tile) && w.level_crossing_tile(tile)
+    valid(&w, tile) && w.is_level_crossing_tile_raw(tile)
 }
 
 fn rail_depot_tile(s: &Services, tile: u32) -> bool {
@@ -124,7 +124,7 @@ fn rail_tracks(s: &Services, tile: u32) -> u32 {
         return u32::from(track_to_track_bits_raw(track, c));
     }
     if level_crossing_tile(s, tile) {
-        let axis = crate::direction_func::other_axis_raw(w.crossing_road_axis(tile), c);
+        let axis = crate::direction_func::other_axis_raw(w.get_crossing_road_axis_raw(tile), c);
         return u32::from(axis_to_track_bits_raw(axis, c));
     }
     if rail_depot_tile(s, tile) {
@@ -574,7 +574,7 @@ pub extern "C" fn openttd_rust_script_rail_remove_track(
     let w = world(s);
     if !enforce(valid(&w, tile), ERR_PRECONDITION_FAILED)
         || !enforce(
-            w.is_plain_rail_tile_raw(tile) || w.level_crossing_tile(tile),
+            w.is_plain_rail_tile_raw(tile) || w.is_level_crossing_tile_raw(tile),
             ERR_PRECONDITION_FAILED,
         )
         || !enforce(
