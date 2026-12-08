@@ -576,6 +576,18 @@
   "retirement_condition": "Retires if #734's closure sweep splits the body as the original would allow."
  },
  {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_station.rs | fn waypoint_get_newgrf_variable | allow clippy::match_same_arms",
+  "operation": "newgrf_station::waypoint_get_newgrf_variable",
+  "source_contract": "`Waypoint::GetNewGRFVariable` (src/newgrf_station.cpp:473)",
+  "reason": "#1062 part 2a: the original's switch gives each variable its own case and comment; merging the arms drops the comments' place.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires if #734's closure sweep merges the arms with their comments kept."
+ },
+ {
   "kind": "growth",
   "counter": "exports",
   "added": {

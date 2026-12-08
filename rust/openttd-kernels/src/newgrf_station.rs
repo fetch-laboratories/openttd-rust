@@ -1271,6 +1271,10 @@ fn first_station(st: *mut BaseStation, cargo: CargoType) -> crate::station_type:
 /// # Safety
 /// `available` is writable.
 #[allow(unsafe_code, reason = "the caller's writable flag")]
+#[allow(
+    clippy::match_same_arms,
+    reason = "the original's switch gives each variable its own case and comment"
+)]
 unsafe fn waypoint_get_newgrf_variable(
     _: *mut BaseStation,
     _: *const ResolverObject,
@@ -1279,10 +1283,19 @@ unsafe fn waypoint_get_newgrf_variable(
     available: *mut bool,
 ) -> u32 {
     match variable {
+        // Accepted cargo types
+        0x48 => return 0,
         0x8A => return u32::from(crate::station_type::HVOT_WAYPOINT),
-        // Accepted cargo types, airport type, truck stop status, bus stop status, airport flags
-        // and airport flags cont.
-        0x48 | 0xF1 | 0xF2 | 0xF3 | 0xF6 | 0xF7 => return 0,
+        // airport type
+        0xF1 => return 0,
+        // truck stop status
+        0xF2 => return 0,
+        // bus stop status
+        0xF3 => return 0,
+        // airport flags
+        0xF6 => return 0,
+        // airport flags cont.
+        0xF7 => return 0,
         _ => {}
     }
 
