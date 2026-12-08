@@ -1934,8 +1934,8 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::{
-        IndustriesResolverArgs, IndustriesResolverObject, ResolverContext, ResolverServices,
-        ShellHandle, get_town, rust_town_holder, store_psa,
+        IndustriesResolverArgs, IndustriesResolverObject, RegisterSpan, ResolverContext,
+        ResolverServices, ShellHandle, store_psa,
     };
     use crate::industry_type::{IndustryID, IndustryType};
     use crate::industrytype::get_industry_spec;
@@ -2010,14 +2010,26 @@ mod tests {
         7
     }
 
-    /// `IndustriesResolverObject::GetTown` of a Rust-built object: the first parent-scope
-    /// lookup reads the industry's town and index and builds the scope in the object's own
-    /// member, writable for a live industry and read-only for a construction check; later
-    /// lookups of the same object return that member and read neither again.
+    /// The sprite-group table the test's resolver table returns, which `parent_scope_table`
+    /// builds over that resolver table.
+    static COMMON: std::sync::atomic::AtomicPtr<crate::newgrf_spritegroup::Services> =
+        std::sync::atomic::AtomicPtr::new(ptr::null_mut());
+    extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
+        COMMON.load(Ordering::SeqCst)
+    }
+    /// The borrowed spec's root group: any non-null address, since every group of the test's
+    /// table is the same parent-scope group.
+    static ROOT: u8 = 0;
+
+    /// `IndustriesResolverObject::GetTown` of a Rust-built object, through the evaluator: the
+    /// first resolution's parent-scope lookup reads the industry's town and index and builds
+    /// the scope in the object's own member, writable for a live industry and read-only for a
+    /// construction check; the object's next resolution finds that member and reads neither
+    /// again.
     #[test]
     #[allow(
         unsafe_code,
-        reason = "a stand-in industry owner and the process-wide house table in an isolated child"
+        reason = "a stand-in industry owner, the borrowed spec and the process-wide house table in an isolated child"
     )]
     fn rust_built_town_scope_is_built_once_and_reused() {
         const NAME: &str =
@@ -2029,8 +2041,14 @@ mod tests {
             crate::industry::openttd_rust_industry_new(),
             Ordering::SeqCst,
         );
-        // SAFETY: The owner just created, which only this child uses.
-        unsafe { (*OWNER.load(Ordering::SeqCst)).metadata.kind = 3 };
+        // SAFETY: The owner and the spec table, which only this child uses.
+        unsafe {
+            (*OWNER.load(Ordering::SeqCst)).metadata.kind = 3;
+            let default =
+                usize::try_from(crate::newgrf_commons::StandardSpriteGroup::Default.0).unwrap();
+            (*get_industry_spec(IndustryType(3))).grf_prop.spritegroups[default] =
+                (&raw const ROOT).cast();
+        }
         CATCHMENT.store(
             Box::leak(Box::new(crate::station::CatchmentServices {
                 industry_id: counted_industry_id,
@@ -2062,44 +2080,35 @@ mod tests {
         )));
         // SAFETY: The leaked table lives for the child's process.
         unsafe { crate::town::resolver::openttd_rust_house_resolver_exchange(house_table) };
-        let s = ResolverServices {
+        let s: &'static ResolverServices = Box::leak(Box::new(ResolverServices {
             shared,
             town: counted_town,
+            common,
             ..crate::test_tables::INDUSTRY_RESOLVER
-        };
+        }));
+        COMMON.store(
+            Box::leak(Box::new(crate::newgrf_spritegroup::parent_scope_table(s))),
+            Ordering::SeqCst,
+        );
         for (index, readonly) in [(IndustryID(4), false), (IndustryID::INVALID, true)] {
             INDEX.set(index);
             let mut object = IndustriesResolverObject::new(
-                &s,
+                s,
                 &IndustriesResolverArgs::new(
                     crate::tile_type::TileIndex(5),
                     ptr::dangling_mut(),
                     IndustryType(3),
                 ),
             );
-            let object = &raw mut object;
-            // SAFETY (each access): the object on this stack frame, reached only through
-            // `object`, as the evaluator reaches it through the record.
-            let (scope, state) = unsafe {
-                let ro = (*object).bind();
-                (&raw const (*object).industries_scope, (*ro).scopes.state)
-            };
             TOWN_READS.set(0);
             INDEX_READS.set(0);
-            let lookup = || unsafe { get_town(scope, rust_town_holder(state), &s) };
-            let first = lookup().expect("the industry's town scope");
+            assert_eq!(object.resolve_callback(RegisterSpan::EMPTY), 0);
             assert_eq!((TOWN_READS.get(), INDEX_READS.get()), (1, 1));
-            let second = lookup().expect("the industry's town scope");
+            let first = ptr::from_ref(object.town_scope.as_ref().expect("the held town scope"));
+            assert_eq!(object.resolve_callback(RegisterSpan::EMPTY), 0);
             assert_eq!((TOWN_READS.get(), INDEX_READS.get()), (1, 1));
-            let held = unsafe { (*object).town_scope.as_ref() }.expect("the held town scope");
-            unsafe {
-                assert_eq!(first.data.town, ptr::from_ref(held));
-                assert_eq!(second.data.town, ptr::from_ref(held));
-            }
-            assert_eq!(
-                first.scope_class,
-                crate::newgrf_spritegroup::ScopeClass::TOWN
-            );
+            let held = object.town_scope.as_ref().expect("the held town scope");
+            assert_eq!(ptr::from_ref(held), first);
             assert_eq!((held.town(), held.readonly()), (town_handle(), readonly));
         }
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);

@@ -2363,6 +2363,55 @@ pub(crate) const fn native_table(
     }
 }
 
+/// A test table whose every group is a deterministic group of `VSG_SCOPE_PARENT` with no
+/// adjusts, no ranges and a calculated default result, over the industry resolver table
+/// `industry`: each resolution asks the object's `GetScope` for its parent scope once.
+#[cfg(test)]
+pub(crate) const fn parent_scope_table(
+    industry: *const crate::industry::resolver::ResolverServices,
+) -> Services {
+    const RESULT: DeterministicSpriteGroupResult = DeterministicSpriteGroupResult {
+        calculated_result: true,
+        group: ptr::null(),
+    };
+    extern "C" fn kind(_: *const SpriteGroup) -> u8 {
+        SpriteGroupKind::DETERMINISTIC.0
+    }
+    extern "C" fn var_scope(_: *const SpriteGroup) -> u8 {
+        VarSpriteGroupScope::VSG_SCOPE_PARENT.0
+    }
+    extern "C" fn size(_: *const SpriteGroup) -> u8 {
+        DeterministicSpriteGroupSize::DSG_SIZE_DWORD.0
+    }
+    /// No adjusts: `vector` leaves the size it passes at zero.
+    extern "C" fn adjusts(
+        _: *const SpriteGroup,
+        _: *mut usize,
+    ) -> *const DeterministicSpriteGroupAdjust {
+        ptr::null()
+    }
+    /// No ranges, as above.
+    extern "C" fn ranges(
+        _: *const SpriteGroup,
+        _: *mut usize,
+    ) -> *const DeterministicSpriteGroupRange {
+        ptr::null()
+    }
+    extern "C" fn default_result(_: *const SpriteGroup) -> *const DeterministicSpriteGroupResult {
+        &RESULT
+    }
+    Services {
+        adjusts,
+        default_result,
+        deterministic_var_scope: var_scope,
+        industry,
+        kind,
+        ranges,
+        size,
+        ..TEST_TABLE
+    }
+}
+
 /// A test's `IndustryProductionSpriteGroup`: the members a [`production_table`] reads, which
 /// a native group of that table returns as its production group.
 #[cfg(test)]

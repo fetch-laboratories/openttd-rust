@@ -3720,17 +3720,13 @@ mod production_policy_tests {
             size: 10,
         }
     }
-    /// The case's errors and industry-window repaints since the last call.
-    fn corpus_effects() -> (u32, u32) {
-        let errors = crate::news_func::testing::take()
-            .iter()
-            .filter(|e| {
-                matches!(
-                    e,
-                    crate::news_func::testing::Effect::ShowErrorMessage { .. }
-                )
-            })
-            .count();
+    /// The case's errors and industry-window repaints since the last call; each error is
+    /// checked against `expected`, the warning of the case's abort.
+    fn corpus_effects(expected: Option<&crate::news_func::testing::Effect>) -> (u32, u32) {
+        let errors = crate::news_func::testing::take();
+        for error in &errors {
+            assert_eq!(Some(error), expected, "the production callback's warning");
+        }
         let windows = crate::window_func::testing::take();
         let dirty = crate::window_func::testing::Effect::SetWindowDirty(
             WindowClass::WC_INDUSTRY_VIEW,
@@ -3738,7 +3734,7 @@ mod production_policy_tests {
         );
         assert!(windows.iter().all(|e| *e == dirty), "{windows:?}");
         (
-            u32::try_from(errors).unwrap(),
+            u32::try_from(errors.len()).unwrap(),
             u32::try_from(windows.len()).unwrap(),
         )
     }
@@ -3814,36 +3810,106 @@ mod production_policy_tests {
             ..crate::test_tables::CATCHMENT
         })));
     }
-    /// Give the borrowed spec its stand-in file and its default and purchase groups; return
-    /// the spec to restore.
+    /// The fields of the borrowed spec the corpus sets: its behaviour, file and default and
+    /// purchase groups.
+    type CorpusSpec = (u32, *const c_void, *const c_void, *const c_void);
+    /// Replace the borrowed spec's corpus fields in place; return the previous ones and the
+    /// spec's name.
     #[allow(
         unsafe_code,
-        reason = "the borrowed spec of the process-wide table, saved and restored"
+        reason = "field-sized accesses to the borrowed spec of the process-wide table"
     )]
-    fn borrow_corpus_spec(
-        spec: *mut crate::industrytype::IndustrySpec,
-    ) -> crate::industrytype::IndustrySpec {
+    fn swap_corpus_spec(fields: CorpusSpec) -> (CorpusSpec, u32) {
         use crate::newgrf_commons::StandardSpriteGroup;
         let group = |group: StandardSpriteGroup| usize::try_from(group.0).unwrap();
-        // SAFETY: The spec table lives for the process; only this test uses this type.
+        let (default, purchase) = (
+            group(StandardSpriteGroup::Default),
+            group(StandardSpriteGroup::Purchase),
+        );
+        let spec = crate::industrytype::get_industry_spec(CORPUS_TYPE);
+        // SAFETY: The spec table lives for the process; only this test uses this type, and
+        // each access is one field.
         unsafe {
-            let saved = (*spec).clone();
-            (*spec).grf_prop.grffile = (&raw const FILE).cast();
-            (*spec).grf_prop.spritegroups[group(StandardSpriteGroup::Default)] =
-                (&raw const ROOT).cast();
-            (*spec).grf_prop.spritegroups[group(StandardSpriteGroup::Purchase)] =
-                (&raw const PURCHASE).cast();
-            saved
+            let props = &raw mut (*spec).grf_prop;
+            let previous = (
+                std::mem::replace(&mut (*spec).behaviour, fields.0),
+                std::mem::replace(&mut (*props).grffile, fields.1),
+                std::mem::replace(&mut (*props).spritegroups[default], fields.2),
+                std::mem::replace(&mut (*props).spritegroups[purchase], fields.3),
+            );
+            (previous, (*spec).name)
+        }
+    }
+    /// The warning `IndustryProductionCallback` shows for a version-0xFF group, or for an
+    /// endless repeat otherwise: `STR_NEWGRF_BUGGY` with the file name, and the detail with an
+    /// empty first parameter, the spec's name and, for the invalid cargo, the tile.
+    fn corpus_warning(version: u8, name: u32, tile: u32) -> crate::news_func::testing::Effect {
+        use crate::news_func::testing::{Param, encoded};
+        let (detail, numbers) = if version == 0xFF {
+            (
+                STR_NEWGRF_BUGGY_INVALID_CARGO_PRODUCTION_CALLBACK,
+                vec![Param::N(u64::from(name)), Param::N(u64::from(tile))],
+            )
+        } else {
+            (
+                STR_NEWGRF_BUGGY_ENDLESS_PRODUCTION_CALLBACK,
+                vec![Param::N(u64::from(name))],
+            )
+        };
+        let mut detailed_msg = encoded(detail.0, &numbers);
+        // The empty first parameter: its separator alone, after the ID.
+        detailed_msg.insert("\u{E001}".len() + format!("{:x}", detail.0).len(), 0x1E);
+        crate::news_func::testing::Effect::ShowErrorMessage {
+            summary_msg: encoded(STR_NEWGRF_BUGGY.0, &[Param::S(b"corpus.grf")]),
+            detailed_msg,
+            wl: crate::error::WarningLevel::WL_WARNING.0,
+            x: 0,
+            y: 0,
+            extra_msg: Vec::new(),
+            company: CompanyID::INVALID.0,
+        }
+    }
+    /// One corpus case: the expected callback parameters `pairs`, the case's limit and amount,
+    /// and its production group of `version`, whose first slots are of cargo `cargo`.
+    fn corpus_case(
+        pairs: Vec<(u32, u32)>,
+        version: u8,
+        limit: usize,
+        amount: i32,
+        cargo: u8,
+    ) -> Case {
+        // For version 0 the members are the amounts themselves; for versions 1 and 2 they
+        // name the registers `production_group` writes.
+        let mut subtract_input = [0; INDUSTRY_NUM_INPUTS];
+        subtract_input[..3].copy_from_slice(&[0, 1, 2]);
+        let mut add_output = [0; INDUSTRY_NUM_OUTPUTS];
+        add_output[..3].copy_from_slice(&[3, 4, 5]);
+        let mut cargo_input = [CargoType(0); INDUSTRY_NUM_INPUTS];
+        cargo_input[..3].copy_from_slice(&[CargoType(cargo), CargoType(255), CargoType(7)]);
+        let mut cargo_output = [CargoType(0); INDUSTRY_NUM_OUTPUTS];
+        cargo_output[..3].copy_from_slice(&[CargoType(cargo), CargoType(255), CargoType(9)]);
+        Case {
+            pairs,
+            calls: 0,
+            limit,
+            amount,
+            again: if limit == 1 { 0 } else { 0x123 },
+            group: Box::new(newgrf_spritegroup::TestProductionGroup {
+                version,
+                num_input: 3,
+                subtract_input,
+                cargo_input,
+                num_output: 3,
+                add_output,
+                cargo_output,
+                again: 6,
+            }),
         }
     }
     /// `IndustryProductionCallback` over the original's complete corpus: each case's group
     /// resolves through the production path, a Rust-built `IndustriesResolverObject` over a
     /// spec whose behaviour and root group the case sets.
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "the borrowed spec of the process-wide table, saved and restored"
-    )]
     fn production_callback_matches_complete_original_corpus() {
         let _temp_store = newgrf_spritegroup::temp_store_lock();
         let shared = crate::services::Services {
@@ -3860,9 +3926,13 @@ mod production_policy_tests {
             ..crate::test_tables::INDUSTRY_RESOLVER
         };
         services.resolver = &raw const resolver;
-        let spec = crate::industrytype::get_industry_spec(CORPUS_TYPE);
-        let saved = borrow_corpus_spec(spec);
-        corpus_effects();
+        let (saved, name) = swap_corpus_spec((
+            0,
+            (&raw const FILE).cast(),
+            (&raw const ROOT).cast(),
+            (&raw const PURCHASE).cast(),
+        ));
+        corpus_effects(None);
         let oracle = crate::oracle::parse(include_str!("industry/production-oracle.txt"));
         let section = &oracle["I"];
         assert_eq!(section.len(), 4480, "Industry policy case count");
@@ -3887,41 +3957,20 @@ mod production_policy_tests {
             } else {
                 2
             };
-            // SAFETY: As above.
-            unsafe { (*spec).behaviour = behaviour };
-            // For version 0 the members are the amounts themselves; for versions 1 and 2 they
-            // name the registers `production_group` writes.
-            let mut subtract_input = [0; INDUSTRY_NUM_INPUTS];
-            subtract_input[..3].copy_from_slice(&[0, 1, 2]);
-            let mut add_output = [0; INDUSTRY_NUM_OUTPUTS];
-            add_output[..3].copy_from_slice(&[3, 4, 5]);
-            let mut cargo_input = [CargoType(0); INDUSTRY_NUM_INPUTS];
-            cargo_input[..3].copy_from_slice(&[CargoType(cargo), CargoType(255), CargoType(7)]);
-            let mut cargo_output = [CargoType(0); INDUSTRY_NUM_OUTPUTS];
-            cargo_output[..3].copy_from_slice(&[CargoType(cargo), CargoType(255), CargoType(9)]);
-            CASE.set(Some(Case {
-                pairs,
-                calls: 0,
-                limit,
-                amount,
-                again: if limit == 1 { 0 } else { 0x123 },
-                group: Box::new(newgrf_spritegroup::TestProductionGroup {
-                    version,
-                    num_input: 3,
-                    subtract_input,
-                    cargo_input,
-                    num_output: 3,
-                    add_output,
-                    cargo_output,
-                    again: 6,
-                }),
-            }));
+            swap_corpus_spec((
+                behaviour,
+                (&raw const FILE).cast(),
+                (&raw const ROOT).cast(),
+                (&raw const PURCHASE).cast(),
+            ));
+            CASE.set(Some(corpus_case(pairs, version, limit, amount, cargo)));
             let mut industry = corpus_industry(cargo, level);
             RNG.set(0x1234_5678);
             CORPUS_OWNER.set(&raw mut industry);
             let shell = (&raw const SHELL).cast_mut().cast();
             industry_production_callback(shell, &raw mut industry, reason, &services);
-            let (errors, dirty) = corpus_effects();
+            let warning = corpus_warning(version, name, industry.metadata.tile);
+            let (errors, dirty) = corpus_effects(Some(&warning));
             let case = CASE.take().expect("a corpus case");
             assert_eq!(
                 case.calls,
@@ -3945,7 +3994,6 @@ mod production_policy_tests {
                 "case {checked} (version {version} level {level} behaviour {behaviour} limit {limit} reason {reason} amount {amount}): state/effects"
             );
         }
-        // SAFETY: As above.
-        unsafe { *spec = saved };
+        swap_corpus_spec(saved);
     }
 }
