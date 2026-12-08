@@ -696,16 +696,6 @@ fn clamp_build_date(date: CalendarDate) -> u32 {
     )))
 }
 
-/// The land info of variable 0x67: `GetNearbyTileInformation(tile, grf_version8) ^ (swap ?
-/// SLOPE_EW : 0)`, where the slope's west and east corners differ on a station of axis Y.
-fn land_info(world: &World<'_>, tile: TileIndex, axis: Axis, grf_version8: bool) -> u32 {
-    let tileh = world.tile_slope(tile);
-    let swap = axis == Axis::AXIS_Y && has_bit(tileh.0, CORNER_W) != has_bit(tileh.0, CORNER_E);
-
-    (world.shared.nearby_tile_information)(tile.0, grf_version8)
-        ^ if swap { u32::from(SLOPE_EW) } else { 0 }
-}
-
 /// `StationScopeResolver::GetVariable`: the variable `variable` with `parameter` of the scope
 /// `scope` of the object `ro`; `available` is set to false where the variable does not exist.
 ///
@@ -757,7 +747,12 @@ pub(crate) unsafe fn get_variable(
                         tile = get_nearby_tile(&world, parameter as u8, tile, true, axis);
                     }
 
-                    return land_info(&world, tile, axis, grffile().grf_version() >= 8);
+                    let tileh = world.tile_slope(tile);
+                    let swap = axis == Axis::AXIS_Y
+                        && has_bit(tileh.0, CORNER_W) != has_bit(tileh.0, CORNER_E);
+
+                    return (shared.nearby_tile_information)(tile.0, grffile().grf_version() >= 8)
+                        ^ if swap { u32::from(SLOPE_EW) } else { 0 };
                 }
             }
 
@@ -888,7 +883,12 @@ pub(crate) unsafe fn get_variable(
                 tile = get_nearby_tile(&world, parameter as u8, tile, true, Axis::INVALID_AXIS);
             }
 
-            land_info(&world, tile, axis, grffile().grf_version() >= 8)
+            let tileh = world.tile_slope(tile);
+            let swap =
+                axis == Axis::AXIS_Y && has_bit(tileh.0, CORNER_W) != has_bit(tileh.0, CORNER_E);
+
+            (shared.nearby_tile_information)(tile.0, grffile().grf_version() >= 8)
+                ^ if swap { u32::from(SLOPE_EW) } else { 0 }
         }
 
         // Station info of nearby tiles
