@@ -25,7 +25,7 @@ python3 tools/migration.py deep [SELECTOR...]
 | `python3 tools/migration.py simulate --threaded` | Unchanged road Opus and Padhattan 2000 inputs. |
 | `python3 tools/migration.py build --tsan` or `python3 tools/migration.py simulate --tsan --threaded` | Rust is not instrumented, so reference-only findings can reflect accesses moved to Rust. |
 | `python3 tools/migration.py simulate --multiplayer` | Exercises spectator networking and server unpause, not client construction commands, release-version or arbitrary NewGRF interoperability. |
-| `python3 tools/migration.py build --sanitize` or `python3 tools/migration.py simulate --sanitize` | Linux only. The precompiled standard library is uninstrumented. |
+| `python3 tools/migration.py build --sanitize` or `python3 tools/migration.py simulate --sanitize NAME` (or `--all` for every scenario) | Linux only. The precompiled standard library is uninstrumented. |
 
 - The threaded inputs do not establish arbitrary SDL determinism, interactive RNG equality or Rust race freedom.
 - Sanitizer reports common to both roles are recorded as original behaviour; candidate-only reports fail the scenario; reference-only reports are recorded. A UBSan suppression in `tools/simulation/ubsan-suppressions.txt` names reference undefined behaviour in the same scenario and its original site.

@@ -392,5 +392,93 @@ class SimulateListTests(unittest.TestCase):
             self.assertIn("unrecognized arguments", errors.getvalue())
 
 
+class SimulateSelectionTests(unittest.TestCase):
+    """A simulate that names no scenario refuses without `--all`, before the
+    reference check, the build and the sanitizer restart (#1100 item 1)."""
+
+    def setUp(self) -> None:
+        for target, value in (
+            ("ensure_reference", mock.Mock(side_effect=AssertionError("reference"))),
+            ("build_games", mock.Mock(side_effect=AssertionError("built"))),
+            ("sanitizer_exec", mock.Mock(side_effect=AssertionError("restarted"))),
+            ("command_deep", mock.Mock(side_effect=AssertionError("deep"))),
+            ("SANITIZE", False),
+            ("TSAN", False),
+        ):
+            patch = mock.patch.object(migration, target, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def refusal(self, *argv: str) -> str:
+        """Run the driver; the stderr of its exit 2, which built nothing."""
+        errors = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", ["migration.py", *argv]),
+            contextlib.redirect_stderr(errors),
+            self.assertRaises(SystemExit) as exit,
+        ):
+            migration.main()
+        self.assertEqual(exit.exception.code, 2, errors.getvalue())
+        return errors.getvalue()
+
+    def checked(self, *argv: str) -> list[str]:
+        """The child's arguments once the driver's checks pass."""
+        parser, args, simulate_args = migration.arguments(list(argv))
+        migration.check_options(parser, args, simulate_args)
+        return simulate_args
+
+    def test_a_simulate_naming_no_scenario_refuses_before_any_build(self) -> None:
+        for argv in (
+            [],
+            ["--self"],
+            ["--soak"],
+            ["--sanitize"],
+            ["--benchmark", "1", "--jobs", "1"],
+            ["--timeout", "600"],
+        ):
+            with self.subTest(argv):
+                errors = self.refusal("simulate", *argv)
+                self.assertIn("--all", errors)
+                self.assertIn("simulate --list", errors)
+                self.assertIn("python3 tools/ci.py request PR --profile native", errors)
+
+    def test_named_listed_and_fixed_runs_pass(self) -> None:
+        for argv, child in (
+            (["NAME"], ["NAME"]),
+            (["--timeout", "600", "NAME"], ["--timeout", "600", "NAME"]),
+            (["--all"], []),
+            (["--soak", "--all"], ["--soak"]),
+            (["--list"], ["--list"]),
+            (["--instructions"], ["--instructions"]),
+            (["--prepare-aircraft-save"], ["--prepare-aircraft-save"]),
+            (["--prepare-water-save", "ferry"], ["--prepare-water-save", "ferry"]),
+            (["--threaded"], []),
+            (["--multiplayer"], []),
+        ):
+            with self.subTest(argv):
+                self.assertEqual(self.checked("simulate", *argv), child)
+
+    def test_contradictions_empty_selectors_and_other_actions_refuse(self) -> None:
+        for argv, message in (
+            (["simulate", "--all", "NAME"], "drop it or the scenario names"),
+            (["simulate", ""], "empty scenario selector"),
+            (["simulate", "--all", ""], "empty scenario selector"),
+            (["simulate", "NAME", ""], "empty scenario selector"),
+            (["simulate", "--all", "--threaded"], "--all applies only to simulate"),
+            (["simulate", "--all", "--multiplayer"], "--all applies only to simulate"),
+            (["build", "--all"], "--all applies only to simulate"),
+            (["deep", "--all"], "--all applies only to simulate"),
+            (["coverage", "--all"], "--all applies only to simulate"),
+        ):
+            with self.subTest(argv):
+                self.assertIn(message, self.refusal(*argv))
+
+    def test_a_listing_refuses_as_a_run_does(self) -> None:
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+            migration.run_listing(["simulate", "--all", "NAME", "--list"])
+        self.assertIn("drop it or the scenario names", errors.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
