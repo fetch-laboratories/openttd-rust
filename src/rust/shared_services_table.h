@@ -290,7 +290,11 @@ inline OpenTTDSharedServices OpenTTDFixtureSharedServices(void *context, uint32_
 {
 	/* The snow line's fallback height, zero as the support table's was. */
 	static const uint8_t snow_line_height = 0;
-	static const OpenTTDSettingAddresses settings{.snow_line_height = &snow_line_height};
+	static const OpenTTDSettingAddresses settings = [] {
+		OpenTTDSettingAddresses catalog{};
+		catalog.snow_line_height = &snow_line_height;
+		return catalog;
+	}();
 	return {
 		.clear_square_services = {},
 		.context = context,
