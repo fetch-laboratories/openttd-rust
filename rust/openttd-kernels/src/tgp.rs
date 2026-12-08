@@ -243,17 +243,10 @@ const WATER_PERCENT: [i64; 4] = [70, 170, 270, 420];
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
     reason = "TGPGetMaxHeight's uint map_size_bucket stored as int, std::min<uint> stored as int and I2H(...) - 1 returned as Height"
 )]
 fn tgp_get_max_height(s: &Services) -> Height {
-    let settings = s.settings();
-    if u32::from(settings.terrain_type()) == CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY {
-        // TGP never reaches this height; this means that if a user inputs "2",
-        // it would create a flat map without the "+ 1". But that would
-        // overflow on "255". So we reduce it by 1 to get back in range.
-        return (i32::from(i2h(i32::from(settings.custom_terrain_type()) + 1)) - 1) as Height;
-    }
-
     // Desired maximum height - indexed by:
     //  - _settings_game.difficulty.terrain_type
     //  - min(Map::LogX(), Map::LogY()) - MIN_MAP_SIZE_BITS
@@ -271,6 +264,14 @@ fn tgp_get_max_height(s: &Services) -> Height {
         [10, 11, 17, 19, 49, 63, 73], // Mountainous
         [12, 19, 25, 31, 67, 75, 87], // Alpinist
     ];
+
+    let settings = s.settings();
+    if u32::from(settings.terrain_type()) == CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY {
+        // TGP never reaches this height; this means that if a user inputs "2",
+        // it would create a flat map without the "+ 1". But that would
+        // overflow on "255". So we reduce it by 1 to get back in range.
+        return (i32::from(i2h(i32::from(settings.custom_terrain_type()) + 1)) - 1) as Height;
+    }
 
     let map_size_bucket = s
         .map()
@@ -461,10 +462,11 @@ fn height_map_generate(s: &Services) {
         while y <= hm.size_y {
             let mut x = 0;
             while x <= hm.size_x - 2 * step {
-                let h00 = *hm.height((x + 0 * step) as u32, y as u32);
+                let h00 = *hm.height(x as u32, y as u32);
                 let h02 = *hm.height((x + 2 * step) as u32, y as u32);
-                let h01 = ((i32::from(h00) + i32::from(h02)) / 2) as Height;
-                *hm.height((x + 1 * step) as u32, y as u32) = h01;
+                // `(h00 + h02) / 2`: the int division rounds towards zero, as `midpoint` does.
+                let h01 = i32::from(h00).midpoint(i32::from(h02)) as Height;
+                *hm.height((x + step) as u32, y as u32) = h01;
                 x += 2 * step;
             }
             y += 2 * step;
@@ -475,10 +477,10 @@ fn height_map_generate(s: &Services) {
         while y <= hm.size_y - 2 * step {
             let mut x = 0;
             while x <= hm.size_x {
-                let h00 = *hm.height(x as u32, (y + 0 * step) as u32);
+                let h00 = *hm.height(x as u32, y as u32);
                 let h20 = *hm.height(x as u32, (y + 2 * step) as u32);
-                let h10 = ((i32::from(h00) + i32::from(h20)) / 2) as Height;
-                *hm.height(x as u32, (y + 1 * step) as u32) = h10;
+                let h10 = i32::from(h00).midpoint(i32::from(h20)) as Height;
+                *hm.height(x as u32, (y + step) as u32) = h10;
                 x += step;
             }
             y += 2 * step;
@@ -568,8 +570,9 @@ fn height_map_sine_transform(s: &Services, h_min: Height, h_max: Height) {
                 fheight = 2.0 * fheight - 1.0;
                 // Sine transform
                 fheight = (fheight * M_PI_2).sin();
-                // Transform it back from -1..1 into 0..1 space
-                fheight = 0.5 * (fheight + 1.0);
+                // Transform it back from -1..1 into 0..1 space; `0.5 * (fheight + 1)`, which
+                // `midpoint` computes with the same rounding for these magnitudes.
+                fheight = fheight.midpoint(1.0);
             }
 
             LandscapeType::Arctic => {
@@ -587,7 +590,7 @@ fn height_map_sine_transform(s: &Services, h_min: Height, h_max: Height) {
                     // Sine wave transform
                     fheight = (fheight * M_PI_2).sin();
                     // Get -1..1 back to 0..(1 - (1 - sine_upper_limit) / linear_compression) == 0.0..m
-                    fheight = 0.5 * (fheight + 1.0) * m;
+                    fheight = fheight.midpoint(1.0) * m;
                 }
             }
 
@@ -651,18 +654,19 @@ struct ControlPoint {
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
-    clippy::similar_names,
-    clippy::too_many_lines,
     reason = "HeightMapCurves' (Height), (int), (uint) and (float) casts, its int coordinates promoted to uint and float, and its float results stored as Height"
 )]
 fn height_map_curves(s: &Services, level: u32) {
     let mh = (i32::from(tgp_get_max_height(s)) - i32::from(i2h(1))) as Height; // height levels above sea level only
 
     // Scaled curve maps; value is in height_ts.
-    let f = |fraction: f64| (fraction * f64::from(mh)) as Height;
+    let scale = |fraction: f64| (fraction * f64::from(mh)) as Height; // F(fraction)
     // Basically scale height X to height Y. Everything in between is interpolated:
     // `x` is the height to scale from, `y` the height to scale to.
-    let p = |x: f64, y: f64| ControlPoint { x: f(x), y: f(y) };
+    let p = |x: f64, y: f64| ControlPoint {
+        x: scale(x),
+        y: scale(y),
+    };
     let curve_map_1 = [p(0.0, 0.0), p(0.8, 0.13), p(1.0, 0.4)];
     let curve_map_2 = [p(0.0, 0.0), p(0.53, 0.13), p(0.8, 0.27), p(1.0, 0.6)];
     let curve_map_3 = [p(0.0, 0.0), p(0.53, 0.27), p(0.8, 0.57), p(1.0, 0.8)];
@@ -683,18 +687,11 @@ fn height_map_curves(s: &Services, level: u32) {
 
     // Set up a grid to choose curve maps based on location; attempt to get a somewhat square grid
     let factor = (hm.size_x as f32 / hm.size_y as f32).sqrt();
-    let sx = crate::math::clamp(
-        (f64::from((1_i32 << level) as f32 * factor) + 0.5) as i32,
-        1,
-        128,
-        native_check,
-    ) as u32;
-    let sy = crate::math::clamp(
-        (f64::from((1_i32 << level) as f32 / factor) + 0.5) as i32,
-        1,
-        128,
-        native_check,
-    ) as u32;
+    // `(uint)Clamp((int)(side + 0.5), 1, 128)` of each float side of the grid.
+    let grid =
+        |side: f32| crate::math::clamp((f64::from(side) + 0.5) as i32, 1, 128, native_check) as u32;
+    let sx = grid((1_i32 << level) as f32 * factor);
+    let sy = grid((1_i32 << level) as f32 / factor);
     let mut c = vec![0_u8; sx as usize * sy as usize];
 
     for i in 0..sx * sy {
@@ -710,7 +707,7 @@ fn height_map_curves(s: &Services, level: u32) {
         let mut xr = 2.0 * (fx - x1 as f32) - 1.0;
         xr = (f64::from(xr) * M_PI_2).sin() as f32;
         xr = (f64::from(xr) * M_PI_2).sin() as f32;
-        xr = 0.5 * (xr + 1.0);
+        xr = xr.midpoint(1.0); // 0.5f * (xr + 1.0f)
         let xri = 1.0 - xr;
 
         if x1 > 0 {
@@ -728,7 +725,7 @@ fn height_map_curves(s: &Services, level: u32) {
             let mut yr = 2.0 * (fy - y1 as f32) - 1.0;
             yr = (f64::from(yr) * M_PI_2).sin() as f32;
             yr = (f64::from(yr) * M_PI_2).sin() as f32;
-            yr = 0.5 * (yr + 1.0);
+            yr = yr.midpoint(1.0); // 0.5f * (yr + 1.0f)
             let yri = 1.0 - yr;
 
             if y1 > 0 {
@@ -869,7 +866,6 @@ fn height_map_adjust_water_level(water_percent: i64, h_max_new: Height) {
 /// give the perlin noise a bit more of a random feel.
 #[allow(
     clippy::cast_sign_loss,
-    clippy::too_many_lines,
     reason = "HeightMapCoastLines' non-negative int coordinates passed to HeightMap::height as uint"
 )]
 fn height_map_coast_lines(s: &Services, water_borders: BorderFlags) {
@@ -1088,12 +1084,13 @@ fn height_map_smooth_slopes(dh_max: Height) {
 )]
 fn height_map_normalize(s: &Services) {
     let settings = s.settings();
+    // The original's `!=` with its arms in the other order.
     let water_percent: i64 = if u32::from(settings.quantity_sea_lakes())
-        != u32::from(CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY)
+        == u32::from(CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY)
     {
-        WATER_PERCENT[usize::from(settings.quantity_sea_lakes())]
-    } else {
         i64::from(i32::from(settings.custom_sea_level()) * WATER_PERCENT_FACTOR / 100)
+    } else {
+        WATER_PERCENT[usize::from(settings.quantity_sea_lakes())]
     };
     let h_max_new = tgp_get_max_height(s);
     let roughness = (7 + 3 * i32::from(settings.tgen_smoothness())) as Height;
@@ -1334,7 +1331,7 @@ mod tests {
         assert_eq!(hist[13], 1);
 
         super::free_height_map();
-        assert!(super::height_map().h.is_empty());
+        assert_eq!(super::height_map().h.len(), 0);
     }
 
     /// `HeightMapMakeHistogram` asserts `h >= h_min` (`tgp.cpp:452`) before it counts the
@@ -1346,14 +1343,14 @@ mod tests {
         ) {
             return;
         }
-        let mut hm = super::HeightMap {
+        let hm = super::HeightMap {
             h: vec![2, 1, 3],
             dim_x: 2,
             size_x: 1,
             size_y: 1,
         };
         let mut hist = [0_i32; 2];
-        super::height_map_make_histogram(&mut hm, 2, 3, &mut hist);
+        super::height_map_make_histogram(&hm, 2, 3, &mut hist);
         unreachable!("the height 1 is below the minimum 2");
     }
 }

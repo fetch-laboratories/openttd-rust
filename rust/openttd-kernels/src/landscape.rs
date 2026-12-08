@@ -31,6 +31,7 @@ pub(crate) fn get_slope_z_in_corner(tileh: Slope, corner: Corner) -> i32 {
 /// unsigned and shifts logically, and the others shift the signed value before the
 /// conversion to the `uint` result. Signed additions wrap, adding no panic path.
 // Casts implement the original's unsigned promotions and its conversion to `uint`.
+#[allow(clippy::too_many_lines)] // The original's switch over 20 slopes, kept together.
 #[allow(
     clippy::cast_sign_loss,
     clippy::cast_possible_wrap,
@@ -339,11 +340,12 @@ mod slope_z_in_corner_tests {
         // SLOPE_STEEP_W, SLOPE_STEEP_S, SLOPE_STEEP_E and SLOPE_STEEP_N.
         const STEEP: [u8; 4] = [0x1b, 0x17, 0x1e, 0x1d];
         for tileh in 0..0x20_u8 {
-            for corner in 0..4 {
+            for corner in 0..4_u8 {
+                let index = usize::from(corner);
                 let expected =
-                    i32::from(tileh & CORNER_BIT[corner] != 0) + i32::from(tileh == STEEP[corner]);
+                    i32::from(tileh & CORNER_BIT[index] != 0) + i32::from(tileh == STEEP[index]);
                 assert_eq!(
-                    super::get_slope_z_in_corner(Slope(tileh), Corner(corner as u8)),
+                    super::get_slope_z_in_corner(Slope(tileh), Corner(corner)),
                     expected,
                     "slope {tileh:#04x} corner {corner}"
                 );
