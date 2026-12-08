@@ -1129,11 +1129,18 @@ impl ResolverObject {
                     s.roadstop,
                 ),
                 ResolverClass::AIRPORT | ResolverClass::AIRPORT_TILE => {
+                    // An airport object has no parent scope of its own: the airport's body
+                    // takes a null parent for it, and the airport scope for an airport tile.
+                    let parent = if (*scopes).resolver_class == ResolverClass::AIRPORT_TILE {
+                        (*scopes).parent_scope.native
+                    } else {
+                        ptr::null_mut()
+                    };
                     crate::newgrf_airport::get_scope(
                         (*scopes).state.cast(),
                         native.cast(),
                         (*scopes).self_scope.native.cast(),
-                        (*scopes).parent_scope.native.cast(),
+                        parent.cast(),
                         scope,
                         relative,
                         s.airport,
