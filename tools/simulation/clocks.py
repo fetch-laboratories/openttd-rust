@@ -1,6 +1,7 @@
 """Clock ownership: semantic DATE state and unchanged-original subscription probes."""
 
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import core
@@ -37,13 +38,13 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 
 def build_native_probes(
     folder: Path, env: dict[str, str]
-) -> list[tuple[str, bool, Path]]:
-    """Compile each native clock probe without running it: label, assertions and
-    folder of each. Preflight's compile check builds them too (#1104)."""
+) -> Iterator[tuple[str, bool, Path]]:
+    """Compile each native clock probe in turn, yielding its label, assertions
+    and folder before compiling the next, so the scenario runs each as it is
+    built. Preflight's compile check builds them all and runs none (#1104)."""
     import probe
 
     out = probe.output("clock-native", folder)
-    built = []
     for assertions in (False, True):
         for label, source in probe.LABELS:
             target = out / f"{label}-{assertions}"
@@ -104,13 +105,13 @@ def build_native_probes(
                 target / "build.log",
                 env,
             )
-            built.append((label, assertions, target))
-    return built
+            yield label, assertions, target
 
 
 def probes(build: Path, folder: Path, env: dict[str, str]) -> None:
     """Build every probe this family compiles while a scenario runs; run none."""
-    build_native_probes(folder, env)
+    for _built in build_native_probes(folder, env):
+        pass
 
 
 def native_probes(folder: Path, env: dict[str, str]) -> None:

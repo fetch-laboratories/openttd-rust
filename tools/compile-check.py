@@ -173,10 +173,14 @@ def build_probes(family: str) -> None:
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     try:
+        # The environment check() chose for this job: a compile-only job's CPATH
+        # names the fresh ABI headers, which environment() would put the
+        # build's before again.
         with migration.candidate_lock(BUILD, shared=True):
-            module.probes(BUILD, folder, migration.environment())
-    except subprocess.CalledProcessError:
-        # Each probe keeps its compiler's output in a log in its folder.
+            module.probes(BUILD, folder, dict(os.environ))
+    except (subprocess.CalledProcessError, SystemExit):
+        # A failed compile, linked or compile only (probe.COMPILE_FAILED), keeps
+        # its compiler's output in a log in the probe's folder.
         for log in sorted(folder.rglob("*.log")):
             print(f"{log}:\n{log.read_text(errors='replace')}", file=sys.stderr)
         raise

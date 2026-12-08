@@ -1456,13 +1456,173 @@ class CompileCheckTests(unittest.TestCase):
                         check.migration, "candidate_lock", return_value=nullcontext()
                     ),
                     patch.object(sys, "addaudithook"),
-                    patch("sys.stderr"),
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
                 ):
                     self.assertEqual(check.child(None, None, probes="fixture"), code)
+                # The compiler's error reaches the job's log.
+                self.assertEqual("Town" in stderr.getvalue(), bool(code))
                 # A built probe is deleted unrun; a failed one keeps its log.
                 folder = root / "out/probes/linked/fixture"
                 self.assertFalse((folder / "p").exists())
                 self.assertEqual((folder / "build.log").exists(), bool(code))
+
+    def test_a_compile_only_probe_reads_the_fresh_abi_and_logs_its_error(
+        self,
+    ) -> None:
+        # Review of #1116: environment() put the build's generated ABI back
+        # before the fresh one, and a compile-only failure exits through
+        # SystemExit, not CalledProcessError. `abi.h` declares Town only in the
+        # build's copy; the probe reaches it through CPATH alone.
+        child = (
+            "import importlib.util, sys\n"
+            "from contextlib import nullcontext\n"
+            "from pathlib import Path\n"
+            "from types import SimpleNamespace\n"
+            "import probe, simulation.registry as registry\n"
+            "root, script = Path(sys.argv[1]), sys.argv[2]\n"
+            "spec = importlib.util.spec_from_file_location('check', script)\n"
+            "g = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(g)\n"
+            "g.BUILD, g.OUT = root / 'build-rust', root / 'out'\n"
+            "g.migration.CANDIDATE_BUILD = g.BUILD\n"
+            "g.migration.candidate_lock = lambda *a, **k: nullcontext()\n"
+            "def probes(build, folder, env):\n"
+            "    command = ['c++', root / 'probe.cpp', '-o', folder / 'p']\n"
+            "    probe.compile(command, folder / 'build.log', env)\n"
+            "family = SimpleNamespace(__name__='simulation.fixture', probes=probes)\n"
+            "registry.probe_modules = lambda: [family]\n"
+            "sys.exit(g.child(None, None, probes='fixture'))\n"
+        )
+        check = tool("compile-check")
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            stale, fresh = root / "build-rust/generated-abi", root / "fresh"
+            for folder, text in ((stale, "struct Town;\n"), (fresh, "")):
+                folder.mkdir(parents=True)
+                (folder / "abi.h").write_text(text)
+            (root / "probe.cpp").write_text(
+                '#include "abi.h"\nTown *t;\nint main() {}\n'
+            )
+            base = {k: v for k, v in os.environ.items() if k != "PROBE_COMPILE_ONLY"}
+            for compile_only, code in (("", 0), (str(fresh), check.FAILED)):
+                env = {**base, "CPATH": compile_only or str(stale)}
+                if compile_only:
+                    env["PROBE_COMPILE_ONLY"] = compile_only
+                with self.subTest(compile_only=bool(compile_only)):
+                    result = subprocess.run(
+                        [sys.executable, "-c", child, str(root), str(check.__file__)],
+                        cwd=REPO / "tools",
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual("Town" in result.stderr, bool(code))
+
+    def test_each_probe_family_builds_what_its_scenario_compiles(self) -> None:
+        # Review of #1116: each family's probes() is preflight's entry point;
+        # it must request exactly the compiles its scenario makes, recorded at
+        # probe.compile, the one compiler boundary both use.
+        import probe
+        from simulation import aircraft, clocks, registry
+
+        import migration
+
+        build = REPO / "build-rust"
+        scenarios = {
+            "aircraft": lambda f, env: aircraft.finite_range_probe(f, build, env),
+            "clocks": clocks.native_probes,
+        }
+        families = {m.__name__.rsplit(".", 1)[-1]: m for m in registry.probe_modules()}
+        self.assertEqual(sorted(families), sorted(scenarios))
+
+        # Each compile and each first run of a built probe, in order.
+        events: list[str] = []
+
+        def ran(argv: list[object], **kwargs: object) -> CompletedProcess[object]:
+            # The duplicate-priority run aborts only under assertions.
+            duplicate = argv[1:] == ["duplicate"]
+            code = int(duplicate and "-True" in str(argv[0]))
+            if not duplicate:
+                events.append("run")
+            out = "" if kwargs.get("text") else b""
+            return CompletedProcess([str(a) for a in argv], code, out, out)
+
+        with tempfile.TemporaryDirectory() as d:
+            reference = Path(d) / "reference/src"
+            (reference / "timer").mkdir(parents=True)
+            (reference / "aircraft_cmd.cpp").write_text(
+                "static void AircraftHandleDestTooFar(){}\nbool Aircraft::Tick()"
+            )
+            for clock, start in (
+                ("common", "#define M("),
+                ("calendar", "TimerGameCalendar::Year TimerGame"),
+                ("economy", "TimerGameEconomy::Year TimerGame"),
+            ):
+                (reference / f"timer/timer_game_{clock}.cpp").write_text(start)
+            recorded: dict[tuple[str, str], list[list[str]]] = {}
+            for name in scenarios:
+                for entry in ("probes", "scenario"):
+                    folder = Path(d) / name / entry
+                    folder.mkdir(parents=True)
+                    calls = recorded.setdefault((name, entry), [])
+
+                    def compiled(
+                        command: list[object],
+                        _log: object,
+                        _env: object = None,
+                        folder: Path = folder,
+                        calls: list[list[str]] = calls,
+                    ) -> None:
+                        events.append("compile")
+                        calls.append(
+                            [str(a).replace(str(folder), "<out>") for a in command]
+                        )
+
+                    with (
+                        patch.object(probe, "compile", side_effect=compiled),
+                        patch.object(probe, "output", side_effect=lambda _n, f: f),
+                        patch.object(probe, "compiler", return_value="c++"),
+                        patch.object(probe, "target_flags", return_value=[]),
+                        patch.object(probe, "rust", return_value=["-DWITH_RUST"]),
+                        patch.object(
+                            probe,
+                            "LABELS",
+                            (("reference", reference.parent), ("candidate", REPO)),
+                        ),
+                        patch.object(
+                            probe,
+                            "execute",
+                            side_effect=lambda *_a, **_k: (
+                                events.append("run")
+                                or b"CLOCK exception-snapshot-cleanup true"
+                            ),
+                        ),
+                        patch.object(probe, "same"),
+                        patch.object(migration, "REFERENCE", reference.parent),
+                        patch.object(
+                            migration, "rust_archive", return_value=Path("/rust.a")
+                        ),
+                        patch.object(subprocess, "run", side_effect=ran),
+                    ):
+                        events.clear()
+                        if entry == "probes":
+                            families[name].probes(build, folder, {})
+                            # Preflight runs nothing it builds.
+                            self.assertNotIn("run", events)
+                        else:
+                            scenarios[name](folder, {})
+                            # The scenario runs each probe as soon as it is
+                            # built, so a later failed compile keeps the
+                            # evidence of the runs before it.
+                            self.assertEqual(
+                                events, ["compile", "run"] * (len(events) // 2)
+                            )
+                with self.subTest(family=name):
+                    self.assertTrue(recorded[name, "scenario"])
+                    self.assertEqual(
+                        recorded[name, "probes"], recorded[name, "scenario"]
+                    )
 
     def test_every_harness_source_a_scenario_compiles_is_built_by_the_check(
         self,
