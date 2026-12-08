@@ -105,17 +105,20 @@ def native_probes(folder: Path, env: dict[str, str]) -> None:
             if expected is None:
                 expected = output
             probe.same(expected, output, label, target)
-            duplicate = subprocess.run(
-                [target / "probe", "duplicate"],
-                env=env,
-                capture_output=True,
-                check=False,
-            )
-            (target / "duplicate.log").write_bytes(duplicate.stdout + duplicate.stderr)
-            if (duplicate.returncode != 0) != assertions:
-                raise RuntimeError(
-                    f"{label}: native duplicate-priority assertion policy differs"
+            for case in ("duplicate", "setdate-calendar", "setdate-economy"):
+                run = subprocess.run(
+                    [target / "probe", case],
+                    env=env,
+                    capture_output=True,
+                    check=False,
                 )
+                (target / f"{case}.log").write_bytes(run.stdout + run.stderr)
+                # A native assertion stops the probe; without assertions each case
+                # returns 0, and 2 is a SetDate that did not store its fraction.
+                if (run.returncode != 0) != assertions or run.returncode == 2:
+                    raise RuntimeError(
+                        f"{label}: native {case} assertion policy differs"
+                    )
     if expected is None or b"CLOCK exception-snapshot-cleanup true" not in expected:
         raise RuntimeError("clock native comparison did not run")
 

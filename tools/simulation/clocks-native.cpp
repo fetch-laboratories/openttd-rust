@@ -8,6 +8,7 @@
 #include "settings_type.h"
 #include "openttd.h"
 #include "script/script_fatalerror.hpp"
+#include <string_view>
 #include <thread>
 #include <cstdio>
 
@@ -24,6 +25,7 @@ GameSettings _settings_game{}, _settings_newgame{};
 #include "rust/clock_native.hpp"
 #include "rust/linkgraph_ffi.h"
 #include "rust/pool_ffi.h"
+#include "rust/services_assert.h"
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_scheduler_table.h"
 #include "abi-record-setting_addresses.h"
@@ -32,12 +34,18 @@ static const RustPoolDescriptor no_items{};
 static const RustPoolDescriptor *const empty_pool = &no_items;
 static const OpenTTDLiveGraphServices graphs{.pool = &empty_pool};
 static const OpenTTDVehicleSchedulerServices scheduler{.pool = &empty_pool};
+#ifdef WITH_ASSERT
+static const OpenTTDMapStatics assertion_policy{.assertions = true};
+#else
+static const OpenTTDMapStatics assertion_policy{.assertions = false};
+#endif
 const OpenTTDClockServices &GetRustClockServices() noexcept
 {
 	static OpenTTDSettingAddresses settings{};
 	static OpenTTDSharedServices shared{};
 	settings.minutes_per_calendar_year = &_settings_game.economy.minutes_per_calendar_year;
 	shared.settings = &settings;
+	shared.map = &assertion_policy;
 	static const OpenTTDClockServices services{
 		.graphs = &graphs,
 		.scheduler = &scheduler,
@@ -172,15 +180,28 @@ static void Exceptions()
 	CalendarEnd(); FixtureClockElapsed<C>();
 	Check("exception-snapshot-cleanup", C::year == 2000 && effects == 1213);
 }
-int main(int argc, char **)
+int main(int argc, char **argv)
 {
+#ifdef WITH_RUST
+	/* The game binds the native assertion policy at startup; so does the probe. */
+	openttd_rust_assert_bind(RustAssertCondition, GetRustClockServices().shared);
+#endif
 	_game_mode = GM_NORMAL;
 	_settings_game.economy.minutes_per_calendar_year = CalendarTime::DEF_MINUTES_PER_YEAR;
 	_settings_game.economy.timekeeping_units = TKU_CALENDAR;
-	if (argc > 1) {
+	if (argc > 1 && std::string_view{argv[1]} == "duplicate") {
 		IntervalTimer<TimerGameCalendar> a({TimerGameCalendar::DAY, TimerGameCalendar::ENGINE}, [](auto) {});
 		IntervalTimer<TimerGameCalendar> b({TimerGameCalendar::DAY, TimerGameCalendar::ENGINE}, [](auto) {});
 		return 0;
+	}
+	/* SetDate asserts its fraction; without assertions it stores the fraction. */
+	if (argc > 1 && std::string_view{argv[1]} == "setdate-calendar") {
+		TimerGameCalendar::SetDate(TimerGameCalendar::Date{3}, Ticks::DAY_TICKS);
+		return TimerGameCalendar::date_fract == Ticks::DAY_TICKS ? 0 : 2;
+	}
+	if (argc > 1 && std::string_view{argv[1]} == "setdate-economy") {
+		TimerGameEconomy::SetDate(TimerGameEconomy::Date{3}, Ticks::DAY_TICKS);
+		return TimerGameEconomy::date_fract == Ticks::DAY_TICKS ? 0 : 2;
 	}
 	Subscriptions(); Timeouts(); LiveEconomy(); ThreadsAndAliases(); Exceptions();
 }
