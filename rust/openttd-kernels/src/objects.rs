@@ -263,7 +263,16 @@ pub extern "C" fn openttd_rust_object_indirectly_cleared_abi(tile: TileIndex, lo
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_object_tunnel_hide(tile: TileIndex, log_x: u32) -> HiddenArea {
-    let index = find_cleared_object(Map::from_log_x(log_x), tile)
+    hide_for_tunnel(Map::from_log_x(log_x), tile)
+}
+
+/// `CmdBuildTunnel`'s hiding of `end_tile` from the terraforming command: mark the tile as
+/// already cleared, for all tiles (like trees), not only objects. Returns the entry's index,
+/// which stays valid while the terraforming command appends further items, with its old
+/// `first_tile`.
+pub(crate) fn hide_for_tunnel(map: Map, end_tile: TileIndex) -> HiddenArea {
+    let tile = end_tile;
+    let index = find_cleared_object(map, tile)
         .unwrap_or_else(|| emplace_cleared_object(tile, TileArea { tile, w: 1, h: 1 }));
     let first_tile = cleared_object_first_tile(index);
     set_cleared_object_first_tile(index, TileIndex::INVALID);
@@ -274,7 +283,12 @@ pub extern "C" fn openttd_rust_object_tunnel_hide(tile: TileIndex, log_x: u32) -
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_object_restore_first(hidden: HiddenArea) {
-    set_cleared_object_first_tile(hidden.index, hidden.first_tile);
+    restore_after_tunnel(hidden);
+}
+
+/// `_cleared_object_areas[(uint)coa_index].first_tile = old_first_tile` of `CmdBuildTunnel`.
+pub(crate) fn restore_after_tunnel(hidden: HiddenArea) {
+    set_cleared_object_first_tile(hidden.index & u32::MAX as usize, hidden.first_tile);
 }
 
 /// The native leaves of the object bodies. Each member leaf returns the member's address.
@@ -1427,16 +1441,19 @@ fn cmd_build_object_area(
         }
 
         had_success = true;
+        // `ret.GetCost()` of the test run: the execution below writes its own result into the
+        // same slot, which the original discards.
+        let ret_cost = ret.money();
         if flags.test(DoCommandFlag::Execute) {
-            money = money.saturating_sub(ret.money());
+            money = money.saturating_sub(ret_cost);
 
             // If we run out of money, stop building.
-            if ret.money() > 0 && money < 0 {
+            if ret_cost > 0 && money < 0 {
                 break;
             }
             build_object_do(c, called, flags, t, r#type, view);
         }
-        cost.add_money(ret.money());
+        cost.add_money(ret_cost);
         iter.advance(map.dimensions, size, check);
     }
 
@@ -2022,14 +2039,15 @@ pub(crate) unsafe fn generate_objects(
         aux: c.cost(aux),
     };
     let s = c.s;
-    let map = c.map();
-    let max_x = map.dimensions.max_x();
-    let max_y = Map::max_y(map.size_y());
-
     // Set a guestimate on how much we progress
     if !(s.progress_set)(frame, (s.specs_count)() as u32) {
         return false;
     }
+
+    // Each map view lives between two progress calls, which can yield the game-state mutex.
+    let map = c.map();
+    let max_x = map.dimensions.max_x();
+    let max_y = Map::max_y(map.size_y());
 
     // Determine number of water tiles at map border needed for freeform_edges
     let mut num_water_tiles = 0_u32;
@@ -2055,6 +2073,9 @@ pub(crate) unsafe fn generate_objects(
     // Iterate over all possible object types
     for index in 0..(s.specs_count)() {
         let index = ObjectType(index as u16);
+        let map = c.map();
+        let max_x = map.dimensions.max_x();
+        let max_y = Map::max_y(map.size_y());
         let spec = (s.spec_get)(index);
 
         // Continue, if the object was never available till now or shall not be placed

@@ -350,9 +350,16 @@ mod comparison_tests {
         TICK.get()
     }
 
-    extern "C" fn shared_tile_type(tile: u32) -> u8 {
+    /// The fixture tile's own kind: station (5) or object (10).
+    fn fixture_kind(tile: u32) -> u8 {
         // SAFETY: The test's live allocation covers every visited tile.
         unsafe { (*TILES.get().add(tile as usize)).kind >> 4 }
+    }
+    /// The callback backend's `GetTileType`: every tile is a station. `TileLoop_Object` reads
+    /// `IsTileOnWater` in place, which this backend cannot serve, so the station stub stands in
+    /// for both kinds and visits with the tile's own fixture kind.
+    extern "C" fn shared_tile_type(_: u32) -> u8 {
+        TileType::MP_STATION.0
     }
     extern "C" fn station_type(_: u32) -> crate::station_type::StationType {
         crate::station_type::StationType::End
@@ -396,7 +403,7 @@ mod comparison_tests {
         }
     }
     unsafe extern "C" fn station_by_tile(tile: u32) -> *mut crate::station::BaseStation {
-        visit(tile, 5);
+        visit(tile, fixture_kind(tile));
         ptr::null_mut()
     }
     /// `ObjectSpec::GetByTile`, the object tile loop's first native read: the visit.
@@ -603,18 +610,14 @@ mod comparison_tests {
         let oracle = oracle::parse(ORACLE);
         // SAFETY: Serialized test access to the scheduler's cursor.
         let saved = unsafe { *openttd_rust_tile_loop_cursor() };
-        // `TileLoop_Object` reads `IsTileOnWater` in place, which only the raw backend serves.
-        {
-            let raw = true;
+        for raw in [false, true] {
             let cases = (6..=12)
                 .flat_map(|log_x| (6..=12).flat_map(move |log_y| map_cases(log_x, log_y, raw)));
             assert_eq!(oracle::check(&oracle, "loop", cases), 1470);
         }
         // The first callback mutates the next LFSR tile; nested entries mutate the same live
         // allocation. Each backend starts from a fresh map.
-        // `TileLoop_Object` reads `IsTileOnWater` in place, which only the raw backend serves.
-        {
-            let raw = true;
+        for raw in [false, true] {
             let mut tiles: Vec<_> = (0..4096_u32)
                 .map(|tile| BaseTileLayout {
                     kind: NATIVE_TYPES[(tile % 4) as usize] << 4,

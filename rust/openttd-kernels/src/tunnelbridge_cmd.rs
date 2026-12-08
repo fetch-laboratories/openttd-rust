@@ -942,39 +942,18 @@ impl<'a> World<'a> {
             != complement_slope_raw(start_slope, |ok| crate::movement::native_assert(self.s, ok))
         {
             w::hit(w::TB_TUNNEL_TERRAFORM);
-            // Mark the tile as already cleared for the terraform command.
-            // Do this for all tiles (like trees), not only objects.
-            let end_tile = TileIndex(end);
-            let coa_index =
-                crate::objects::find_cleared_object(self.map, end_tile).unwrap_or_else(|| {
-                    crate::objects::emplace_cleared_object(
-                        end_tile,
-                        crate::tilearea::TileArea {
-                            tile: end_tile,
-                            w: 1,
-                            h: 1,
-                        },
-                    )
-                });
-
-            // Hide the tile from the terraforming command
-            let old_first_tile = crate::objects::cleared_object_first_tile(coa_index);
-            crate::objects::set_cleared_object_first_tile(coa_index, TileIndex::INVALID);
-
-            // CMD_TERRAFORM_LAND may append further items to _cleared_object_areas,
-            // however it will never erase or re-order existing items. The index is the
-            // entry's stable form: `find_cleared_object` and `emplace_cleared_object` return
-            // the index of an entry inside the vector, which is what the original's assertion
+            // Mark the tile as already cleared for the terraform command and hide it from
+            // the terraforming command, which may append further items to
+            // _cleared_object_areas but never erases or re-orders existing items. The index is
+            // the entry's stable form: `hide_for_tunnel` returns the index of an entry inside
+            // the vector, which is what the original's assertion
             // `coa >= begin && coa < begin + _cleared_object_areas.size()` tests.
+            let hidden = crate::objects::hide_for_tunnel(self.map, TileIndex(end));
             // more than 2**32 cleared areas would be a bug in itself
-            crate::movement::native_assert(self.s, coa_index < u32::MAX as usize);
+            crate::movement::native_assert(self.s, hidden.index < u32::MAX as usize);
 
             (self.a.terraform)(ret.0, flags, end, end_slope & start_slope);
-            // `_cleared_object_areas[(uint)coa_index]`.
-            crate::objects::set_cleared_object_first_tile(
-                coa_index & u32::MAX as usize,
-                old_first_tile,
-            );
+            crate::objects::restore_after_tunnel(hidden);
             if !ret.ok() {
                 return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND.0);
             }

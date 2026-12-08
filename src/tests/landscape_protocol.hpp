@@ -11,6 +11,7 @@
 #include "../../tools/simulation/session-fixture.hpp"
 #include "fixture_map.hpp"
 #include "../tile_cmd.h"
+#include "../water_map.h"
 #include "../rust/landscape_loop_ffi.h"
 #include "../rust/station_lifecycle_ffi.h"
 #include "../rust/roadstop_resolver_ffi.h"
@@ -22,16 +23,9 @@
 
 namespace LandscapeProbe {
 static_assert(std::is_same_v<TileLoopProc, void(uint32_t) noexcept>);
-static inline uint32_t calls, reads, seen, expected_tile;
+static inline uint32_t calls, seen, expected_tile;
 static inline bool passed;
-/* Station tiles only: other kinds dispatch to Rust owners, and TileLoop_Object reads IsTileOnWater
- * in place, which this probe's callback backend cannot serve. */
-static constexpr std::array<uint8_t, 4> NATIVE_TYPES{5, 5, 5, 5};
-static uint8_t Type(uint32_t tile) noexcept
-{
-	passed &= tile == expected_tile;
-	return NATIVE_TYPES[reads++ % NATIVE_TYPES.size()];
-}
+static constexpr std::array<uint8_t, 4> NATIVE_TYPES{5, 10, 10, 5}; // Other kinds dispatch to Rust owners.
 template<uint8_t Kind> static void Visit(uint32_t tile_index) noexcept
 {
 	/* Exactly the local strong-index construction used by every native handler. */
@@ -41,17 +35,26 @@ template<uint8_t Kind> static void Visit(uint32_t tile_index) noexcept
 	calls++;
 	expected_tile = (expected_tile >> 1) ^ ((0U - (expected_tile & 1U)) & 0xD8FU);
 }
+/* The Rust object loop's first native call is ObjectSpec::GetByTile; its spec has no animation. */
+static const ObjectSpec *ProbeObjectSpec(uint32_t tile) noexcept { Visit<10>(tile); return reinterpret_cast<const ObjectSpec *>(&calls); }
+static const uint16_t *ProbeObjectFlags(const ObjectSpec *) noexcept { static const uint16_t none = 0; return &none; }
+static uint16_t ProbeObjectType(uint32_t) noexcept { return 0; } // Not OBJECT_HQ.
 template<typename Check> void Run(Check check)
 {
-	calls = reads = seen = 0;
+	calls = seen = 0;
 	expected_tile = 1;
 	passed = true;
-	/* A zero-size 64x64 map selects the callback backend for every tile read; the tile loop
-	 * reads its dimensions from this table. */
-	const OpenTTDFixtureMap callbacks{6};
+	/* A 64x64 map read in place: TileLoop_Object reads IsTileOnWater from it. Each tile the
+	 * scheduler visits holds the kind expected at its visit, objects on land and stations with
+	 * no station type. */
+	const OpenTTDFixtureMap tiles{6, 64 * 64};
+	for (uint32_t k = 0, t = 1; k < 16; k++, t = (t >> 1) ^ ((0U - (t & 1U)) & 0xD8FU)) {
+		tiles.base[t].type = NATIVE_TYPES[k % NATIVE_TYPES.size()] << 4;
+		tiles.base[t].m1 = to_underlying(WaterClass::Invalid) << 5;
+		tiles.extended[t].m6 = to_underlying(StationType::End) << 3;
+	}
 	auto shared = OpenTTDSharedServices{};
-	shared.map = &callbacks.statics;
-	shared.tile_type = Type;
+	shared.map = &tiles.statics;
 	shared.station_type = [](uint32_t) noexcept { return StationType::End; };
 	/* The Rust station loop's first native call is GetByTile. */
 	OpenTTDRoadStopResolverServices roadstops{};
@@ -59,6 +62,11 @@ template<typename Check> void Run(Check check)
 	auto station = OpenTTDStationLifecycleServices{};
 	station.shared = &shared;
 	station.roadstop = &roadstops;
+	auto objects = OpenTTDObjectServices{};
+	objects.shared = &shared;
+	objects.spec_get_by_tile = ProbeObjectSpec;
+	objects.flags = ProbeObjectFlags;
+	objects.get_object_type = ProbeObjectType;
 	const OpenTTDLandscapeLoopServices services{
 		.shared = &shared,
 		.trees = nullptr,
@@ -66,7 +74,7 @@ template<typename Check> void Run(Check check)
 		.ground = {},
 		.town = nullptr,
 		.station = &station,
-		.objects = nullptr,
+		.objects = &objects,
 	};
 	shared.tick_counter = []() noexcept -> uint64_t { return 1; };
 	const OpenTTDTreeLoopSettings settings{.tick_counter = 0, .size_x = 64, .climate = 0, .extra = 0, .ambient = false, .ambient_callback = false};
@@ -75,7 +83,7 @@ template<typename Check> void Run(Check check)
 	SessionFixture fixture;
 	fixture.loop = {settings, &services};
 	check(fixture.Run());
-	check(passed && calls == 16 && reads == calls && seen == 0x20 && *openttd_rust_tile_loop_cursor() == expected_tile);
+	check(passed && calls == 16 && seen == 0x420 && *openttd_rust_tile_loop_cursor() == expected_tile);
 	*openttd_rust_tile_loop_cursor() = saved_cursor;
 }
 } // namespace LandscapeProbe
