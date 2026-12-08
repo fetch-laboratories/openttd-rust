@@ -1057,6 +1057,88 @@ impl TownScope {
         self.readonly
     }
 }
+/// The holder of a resolver's `std::optional<TownScopeResolver> town_scope`, which its
+/// `GetTown` tests and fills.
+pub(crate) trait TownHolder {
+    /// What `GetTown` returns: a scope value, or the C++ scope's address.
+    type Scope;
+    /// `town_scope.has_value()`, and the scope if it has one.
+    fn existing(&mut self) -> Option<Self::Scope>;
+    /// `town_scope.emplace(*this, t, readonly)`.
+    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> Self::Scope;
+}
+/// The optional of a Rust-built object.
+pub(crate) struct RustTownHolder(*mut Option<TownScope>);
+impl RustTownHolder {
+    /// The holder of the member `town_scope` of a Rust-built object, which outlives the
+    /// holder.
+    pub(crate) const fn new(town_scope: *mut Option<TownScope>) -> Self {
+        Self(town_scope)
+    }
+}
+impl TownHolder for RustTownHolder {
+    type Scope = ScopeResolver;
+    /// The value over the held scope.
+    fn existing(&mut self) -> Option<ScopeResolver> {
+        // SAFETY: The object outlives its evaluation, and no other access to the member is
+        // live.
+        unsafe { (*self.0).as_ref() }.map(|town| {
+            ScopeResolver::new(
+                ScopeClass::TOWN,
+                ScopeData {
+                    town: std::ptr::from_ref(town),
+                },
+            )
+        })
+    }
+    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> ScopeResolver {
+        let town = TownScope::new(t, readonly);
+        // SAFETY: As `existing`.
+        let town = unsafe { (*self.0).insert(town) };
+        ScopeResolver::new(
+            ScopeClass::TOWN,
+            ScopeData {
+                town: std::ptr::from_ref(town),
+            },
+        )
+    }
+}
+/// The `std::optional<TownScopeResolver>` of a C++-built object, through its feature's two
+/// bindings.
+pub(crate) struct NativeTownHolder {
+    /// The C++ resolver object.
+    ro: *mut c_void,
+    /// `town_scope.has_value() ? &*town_scope : nullptr`.
+    existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    /// `&town_scope.emplace(*this, t, readonly)`.
+    make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
+}
+impl NativeTownHolder {
+    /// The holder of the C++ object `ro`, through its feature's two bindings.
+    pub(crate) const fn new(
+        ro: *mut c_void,
+        existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+        make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
+    ) -> Self {
+        Self {
+            ro,
+            existing_town,
+            make_town,
+        }
+    }
+}
+impl TownHolder for NativeTownHolder {
+    type Scope = *mut c_void;
+    fn existing(&mut self) -> Option<*mut c_void> {
+        // SAFETY: A live C++ object.
+        let town = unsafe { (self.existing_town)(self.ro) };
+        (!town.is_null()).then_some(town)
+    }
+    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> *mut c_void {
+        // SAFETY: A live C++ object and town.
+        unsafe { (self.make_town)(self.ro, t, readonly) }
+    }
+}
 /// `TownScopeResolver::TownScopeResolver`, for the C++ scope's constructor.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_town_scope_new(t: *mut TownHandle, readonly: bool) -> TownScope {

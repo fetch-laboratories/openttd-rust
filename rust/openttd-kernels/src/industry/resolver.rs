@@ -32,7 +32,7 @@ use crate::newgrf_storage::PersistentStorageRef;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_economy::{EconomyDate, EconomyTime, EconomyYear};
-use crate::town::resolver::TownScope;
+use crate::town::resolver::{NativeTownHolder, RustTownHolder, TownHolder, TownScope};
 use crate::town_type::TownID;
 use crate::witness;
 use std::{ffi::c_void, ptr};
@@ -1427,70 +1427,9 @@ impl<'a> IndustriesResolverObject<'a> {
 /// `state` is a live `IndustriesResolverObject`.
 pub(crate) unsafe fn rust_town_holder(state: *mut c_void) -> RustTownHolder {
     // SAFETY: The caller's contract.
-    RustTownHolder(unsafe { &raw mut (*state.cast::<IndustriesResolverObject<'_>>()).town_scope })
-}
-/// The holder of `IndustriesResolverObject::town_scope`, which `get_town` tests and fills.
-pub(crate) trait TownHolder {
-    /// What `GetTown` returns: a scope value, or the C++ scope's address.
-    type Scope;
-    /// `town_scope.has_value()`, and the scope if it has one.
-    fn existing(&mut self) -> Option<Self::Scope>;
-    /// `town_scope.emplace(*this, t, readonly)`.
-    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> Self::Scope;
-}
-/// The optional of a Rust-built object.
-pub(crate) struct RustTownHolder(*mut Option<TownScope>);
-impl TownHolder for RustTownHolder {
-    type Scope = ScopeResolver;
-    /// The value over the held scope.
-    fn existing(&mut self) -> Option<ScopeResolver> {
-        // SAFETY: The object outlives its evaluation, and no other access to the member is
-        // live.
-        unsafe { (*self.0).as_ref() }.map(|town| {
-            ScopeResolver::new(
-                ScopeClass::TOWN,
-                ScopeData {
-                    town: ptr::from_ref(town),
-                },
-            )
-        })
-    }
-    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> ScopeResolver {
-        let town = TownScope::new(t, readonly);
-        // SAFETY: As `existing`.
-        let town = unsafe { (*self.0).insert(town) };
-        ScopeResolver::new(
-            ScopeClass::TOWN,
-            ScopeData {
-                town: ptr::from_ref(town),
-            },
-        )
-    }
-}
-/// The `std::optional<TownScopeResolver>` of a C++-built object, through its two bindings.
-pub(crate) struct NativeTownHolder<'a> {
-    /// The C++ `IndustriesResolverObject`.
-    ro: *mut c_void,
-    /// The resolver table.
-    s: &'a ResolverServices,
-}
-impl<'a> NativeTownHolder<'a> {
-    /// The holder of the C++ object `ro`.
-    pub(crate) const fn new(ro: *mut c_void, s: &'a ResolverServices) -> Self {
-        Self { ro, s }
-    }
-}
-impl TownHolder for NativeTownHolder<'_> {
-    type Scope = *mut c_void;
-    fn existing(&mut self) -> Option<*mut c_void> {
-        // SAFETY: A live C++ object.
-        let town = unsafe { (self.s.existing_town)(self.ro) };
-        (!town.is_null()).then_some(town)
-    }
-    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> *mut c_void {
-        // SAFETY: A live C++ object and town.
-        unsafe { (self.s.make_town)(self.ro, t, readonly) }
-    }
+    RustTownHolder::new(unsafe {
+        &raw mut (*state.cast::<IndustriesResolverObject<'_>>()).town_scope
+    })
 }
 /// `IndustriesResolverObject::GetTown`: get or create the town scope object associated with
 /// the industry of `industries_scope`, in `holder`. Returns the associated town scope, if it
@@ -1540,7 +1479,14 @@ pub unsafe extern "C" fn openttd_rust_industry_resolver_town(
     s: *const ResolverServices,
 ) -> *mut c_void {
     let s = unsafe { &*s };
-    unsafe { get_town(c, NativeTownHolder::new(ro, s), s) }.unwrap_or(ptr::null_mut())
+    unsafe {
+        get_town(
+            c,
+            NativeTownHolder::new(ro, s.existing_town, s.make_town),
+            s,
+        )
+    }
+    .unwrap_or(ptr::null_mut())
 }
 /// `IndustriesResolverObject::GetScope`'s choice: `industries_scope` for `VSG_SCOPE_SELF`,
 /// `GetTown`'s scope for `VSG_SCOPE_PARENT` where there is a town, else
@@ -1575,7 +1521,13 @@ pub unsafe extern "C" fn openttd_rust_industry_resolver_scope(
         VarSpriteGroupScope(scope),
         own,
         // SAFETY: The caller's contract.
-        || unsafe { get_town(c, NativeTownHolder::new(ro, s), s) },
+        || unsafe {
+            get_town(
+                c,
+                NativeTownHolder::new(ro, s.existing_town, s.make_town),
+                s,
+            )
+        },
         default_scope,
     )
 }

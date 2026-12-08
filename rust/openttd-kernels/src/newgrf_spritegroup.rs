@@ -1217,7 +1217,11 @@ impl ResolverObject {
                 let holder = industry::rust_town_holder((*ro).scopes.state);
                 industry::get_town(industries_scope, holder, &*s.industry)
             } else {
-                let holder = industry::NativeTownHolder::new(native.cast(), &*s.industry);
+                let holder = crate::town::resolver::NativeTownHolder::new(
+                    native.cast(),
+                    (*s.industry).existing_town,
+                    (*s.industry).make_town,
+                );
                 industry::get_town(industries_scope, holder, &*s.industry).map(|town| {
                     let mut value = ScopeResolver::base(ptr::null_mut());
                     (s.scope_binding)(town.cast(), &raw mut value);
