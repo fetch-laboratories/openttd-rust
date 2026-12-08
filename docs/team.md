@@ -16,7 +16,7 @@ Under a Claude Code root, Opus handles all code-touching work; Sonnet handles on
 
 ## Slots
 
-At most two implementers exist at once ([ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)). An implementer holds its slot from dispatch until its PR merges or root stops it, including while it waits on CI, review or the merge queue, and root gives it no new work meanwhile. A running profile counts as one. Reviews, planning and research do not count, and neither does a fathom agent or the PR it opens ([ADR 0053](adr/0053-a-fathom-takes-no-slot.md)).
+At most two implementers exist at once ([ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)). An implementer holds its slot from dispatch until its PR merges or root stops it, including while it waits on CI, review or the merge queue, and root gives it no new work meanwhile. A running profile counts as one. Reviews, planning and research do not count, and neither does a fathom agent or the PR it opens ([ADR 0053](adr/0053-a-fathom-takes-no-slot.md)). Reviews draw on the Codex allowance, which root reads before each dispatch ([root workflow](root-workflow.md#integration)).
 
 ## Spawning
 
