@@ -6,7 +6,15 @@ pub(crate) struct AbstractFileType(pub u8);
 pub(crate) const FT_SAVEGAME: AbstractFileType = AbstractFileType(1);
 pub(crate) const FT_SCENARIO: AbstractFileType = AbstractFileType(2);
 pub(crate) const FT_HEIGHTMAP: AbstractFileType = AbstractFileType(3);
-/// `DFT_HEIGHTMAP_BMP`.
-pub(crate) const DFT_HEIGHTMAP_BMP: u8 = 2;
-/// `DFT_HEIGHTMAP_PNG`.
-pub(crate) const DFT_HEIGHTMAP_PNG: u8 = 3;
+
+/// Native `DetailedFileType : uint8_t`: kinds of files in each `AbstractFileType`.
+/// Every underlying byte remains valid.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DetailedFileType(pub u8);
+impl DetailedFileType {
+    /// BMP file.
+    pub(crate) const DFT_HEIGHTMAP_BMP: Self = Self(2);
+    /// PNG file.
+    pub(crate) const DFT_HEIGHTMAP_PNG: Self = Self(3);
+}

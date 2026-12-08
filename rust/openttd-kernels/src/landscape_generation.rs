@@ -26,6 +26,7 @@ use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GWM_HEIGHTMAP, GWP_LANDSCAPE, GWP_RIVER, LG_ORIGINAL,
     LG_TERRAGENESIS, Progress,
 };
+use crate::fileio_type::DetailedFileType;
 use crate::ground::ClearServices;
 use crate::heightmap::{
     HM_CLOCKWISE, HM_COUNTER_CLOCKWISE, Image, Input, MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS,
@@ -347,12 +348,13 @@ impl World<'_> {
     fn load_heightmap(
         &self,
         input: &Input,
+        dft: DetailedFileType,
         rotation: u8,
         freeform: bool,
         heightmap_height: u8,
         max_height: u8,
     ) -> bool {
-        let Some(image) = input.read(true) else {
+        let Some(image) = crate::heightmap::read_height_map(input, dft, true) else {
             w::hit(w::GENERATION_LOAD_FAILURE);
             return false;
         };
@@ -392,6 +394,7 @@ pub(crate) unsafe fn flat_empty_world(
 pub(crate) unsafe fn load_heightmap(
     a: *const GenerationServices,
     input: *const Input,
+    dft: DetailedFileType,
     rotation: u8,
     freeform: bool,
     heightmap_height: u8,
@@ -399,6 +402,7 @@ pub(crate) unsafe fn load_heightmap(
 ) -> bool {
     unsafe { World::new(&*a) }.load_heightmap(
         unsafe { &*input },
+        dft,
         rotation,
         freeform,
         heightmap_height,
@@ -636,17 +640,10 @@ impl World<'_> {
             if !self.valid(tile) {
                 continue;
             }
-            if crate::genland::DESERT_RAINFOREST.iter().all(|&(dx, dy)| {
+            if crate::genland::MAKE_DESERT_OR_RAINFOREST_DATA.iter().all(|&diff| {
                 let other = self
                     .map
-                    .add_tile_index_diff_c_wrap(
-                        TileIndex(tile),
-                        crate::map_type::TileIndexDiffC {
-                            x: dx as i16,
-                            y: dy as i16,
-                        },
-                        self.size_y,
-                    )
+                    .add_tile_index_diff_c_wrap(TileIndex(tile), diff, self.size_y)
                     .0;
                 other == INVALID_TILE
                     || (crate::tile_map::tile_height_in(
@@ -672,17 +669,10 @@ impl World<'_> {
             if !self.valid(tile) {
                 continue;
             }
-            if crate::genland::DESERT_RAINFOREST.iter().all(|&(dx, dy)| {
+            if crate::genland::MAKE_DESERT_OR_RAINFOREST_DATA.iter().all(|&diff| {
                 let other = self
                     .map
-                    .add_tile_index_diff_c_wrap(
-                        TileIndex(tile),
-                        crate::map_type::TileIndexDiffC {
-                            x: dx as i16,
-                            y: dy as i16,
-                        },
-                        self.size_y,
-                    )
+                    .add_tile_index_diff_c_wrap(TileIndex(tile), diff, self.size_y)
                     .0;
                 other == INVALID_TILE
                     || (self.s.tile_type)(other) != MP_CLEAR
@@ -1076,8 +1066,11 @@ impl World<'_> {
             if !(self.a.set_progress)(frame, GWP_LANDSCAPE, steps + GLS_HEIGHTMAP) {
                 return false;
             }
+            // `_file_to_saveload`'s type and name, `LoadHeightmap`'s arguments.
+            let dft = DetailedFileType((input.source)(input.context));
             if !self.load_heightmap(
                 input,
+                dft,
                 g.rotation,
                 g.freeform,
                 g.heightmap_height,

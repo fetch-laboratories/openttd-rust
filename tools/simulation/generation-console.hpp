@@ -32,8 +32,8 @@ static bool GenerationLandscape(uint8_t mode)
 static bool GenerationLoadHeightmap(DetailedFileType type, std::string_view filename)
 {
 #ifdef WITH_RUST
-	RustHeightmapInput input(type, filename);
-	return openttd_test_load_heightmap(&GetRustLandscapeGenerationServices(), &input.view, _settings_game.game_creation.heightmap_rotation, _settings_game.construction.freeform_edges, _settings_game.game_creation.heightmap_height, _settings_game.construction.map_height_limit);
+	RustHeightmapInput input(filename);
+	return openttd_test_load_heightmap(&GetRustLandscapeGenerationServices(), &input.view, type, _settings_game.game_creation.heightmap_rotation, _settings_game.construction.freeform_edges, _settings_game.game_creation.heightmap_height, _settings_game.construction.map_height_limit);
 #else
 	return LoadHeightmap(type, filename);
 #endif

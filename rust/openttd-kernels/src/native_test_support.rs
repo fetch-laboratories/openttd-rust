@@ -381,6 +381,7 @@ pub unsafe extern "C" fn openttd_test_generate_landscape_abi(
 pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
     a: *const GenerationServices,
     input: *const HeightmapInput,
+    dft: u8,
     rotation: u8,
     freeform: bool,
     heightmap_height: u8,
@@ -390,6 +391,7 @@ pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
         crate::landscape_generation::load_heightmap(
             a,
             input,
+            crate::fileio_type::DetailedFileType(dft),
             rotation,
             freeform,
             heightmap_height,
