@@ -121,7 +121,6 @@ typedef struct OpenTTDIndustryServices {
 	void (*harvest)(uint32_t tile) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(harvest);
 	/* Monthly, daily, builder and command entries. */
 	const OpenTTDGrfTextServices *text;
-	void (*callback_error)(void *industry, bool invalid_cargo) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(callback_error);
 	void (*set_dirty)(void *industry) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(set_dirty);
 	void (*destroy)(void *industry) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(destroy);
 	void *(*create)(uint8_t type, uint8_t creation) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(create);
@@ -255,7 +254,7 @@ extern "C++" inline bool openttd_rust_industry_set_text_command(uint16_t a0, boo
 void openttd_rust_industry_build_reset(OpenTTDIndustryBuilder *builder, const OpenTTDIndustryServices *services);
 void openttd_rust_industry_trim(OpenTTDIndustry *industry);
 struct OpenTTDIndustrySpecHandle;
-void openttd_rust_industry_production_callback(void *industry, OpenTTDIndustry *owner, uint8_t reason, const OpenTTDIndustryServices *services);
+void openttd_rust_industry_production_callback(void *industry, OpenTTDIndustry *owner, int reason, const OpenTTDIndustryServices *services);
 /** Minimal live tile lookup; no persistent shell observation. */
 typedef struct OpenTTDIndustryTileOwner {
 	OpenTTDIndustryShell *shell;

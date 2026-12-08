@@ -734,13 +734,6 @@ static const OpenTTDIndustryServices _industry_services = {
 		Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, TileIndex(tile));
 	},
 	.text = &GetRustGrfTextServices(),
-	.callback_error = [](void *handle, bool invalid_cargo) noexcept {
-		Industry *i = RustIndustry(handle);
-		const IndustrySpec *spec = GetIndustrySpec(i->type);
-		auto detail = !invalid_cargo ? GetEncodedString(STR_NEWGRF_BUGGY_ENDLESS_PRODUCTION_CALLBACK, std::monostate{}, spec->name)
-			: GetEncodedString(STR_NEWGRF_BUGGY_INVALID_CARGO_PRODUCTION_CALLBACK, std::monostate{}, spec->name, i->location.tile);
-		ShowErrorMessage(GetEncodedString(STR_NEWGRF_BUGGY, spec->grf_prop.grffile->filename), std::move(detail), WL_WARNING);
-	},
 	.set_dirty = [](void *i) noexcept { SetWindowDirty(WC_INDUSTRY_VIEW, RustIndustry(i)->index); },
 	.destroy = [](void *i) noexcept { delete RustIndustry(i); },
 	.create = [](uint8_t type, uint8_t creation) noexcept -> void * { return CreateNewIndustry(RandomTile(), type, static_cast<IndustryAvailabilityCallType>(creation)); },

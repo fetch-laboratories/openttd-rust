@@ -1406,10 +1406,15 @@ impl TownHolder for RustTownHolder {
         })
     }
     fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> ScopeResolver {
+        let town = TownScope::new(t, readonly);
         // SAFETY: As `existing`.
-        unsafe { *self.0 = Some(TownScope::new(t, readonly)) };
-        self.existing()
-            .unwrap_or_else(|| crate::services_assert::not_reached())
+        let town = unsafe { (*self.0).insert(town) };
+        ScopeResolver::new(
+            ScopeClass::TOWN,
+            ScopeData {
+                town: ptr::from_ref(town),
+            },
+        )
     }
 }
 /// The `std::optional<TownScopeResolver>` of a C++-built object, through its two bindings.
@@ -1741,6 +1746,34 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_callback(
     clippy::cast_sign_loss,
     reason = "GetSimpleIndustryCallback converts spec - GetIndustryTileSpec(0) to IndustryGfx as the original's implicit C++ integer conversion"
 )]
+unsafe fn get_simple_industry_callback(
+    s: &ResolverServices,
+    callback: CallbackID,
+    param1: u32,
+    param2: u32,
+    spec: *const crate::industrytype::IndustryTileSpec,
+    ind: *mut ShellHandle,
+    tile: TileIndex,
+) -> u16 {
+    // SAFETY: The caller's contract: both addresses are in the one spec table.
+    let gfx =
+        IndustryGfx(unsafe { spec.offset_from(get_industry_tile_spec(IndustryGfx(0))) } as u16);
+    get_industry_tile_callback(
+        s,
+        &IndustryTileResolverArgs {
+            callback,
+            callback_param1: param1,
+            callback_param2: param2,
+            ..IndustryTileResolverArgs::new(gfx, tile, ind)
+        },
+        RegisterSpan::EMPTY,
+    )
+}
+/// `GetSimpleIndustryCallback`, for the animation binding, which has no table parameter: the
+/// resolver table is the animation table's industry table's.
+///
+/// # Safety
+/// As [`get_simple_industry_callback`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_tile_animation_callback(
     callback: u16,
@@ -1751,21 +1784,12 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_animation_callback(
     tile: TileIndex,
     _: i32,
 ) -> u16 {
-    // SAFETY: The caller's contract: both addresses are in the one spec table.
-    let gfx = unsafe { spec.offset_from(get_industry_tile_spec(IndustryGfx(0))) };
     // SAFETY: The animation table's industry production table lives for the process.
     let s = unsafe { &*(*crate::animated_tile::services().industries).resolver };
-    let gfx = IndustryGfx(gfx as u16);
-    get_industry_tile_callback(
-        s,
-        &IndustryTileResolverArgs {
-            callback: CallbackID(callback),
-            callback_param1: param1,
-            callback_param2: param2,
-            ..IndustryTileResolverArgs::new(gfx, tile, ind)
-        },
-        RegisterSpan::EMPTY,
-    )
+    // SAFETY: The caller's contract.
+    unsafe {
+        get_simple_industry_callback(s, CallbackID(callback), param1, param2, spec, ind, tile)
+    }
 }
 /// `GetIndustryProbabilityCallback`: check with callback `CBID_INDUSTRY_PROBABILITY` whether
 /// the industry `kind` can be built, for the reason `creation_type`. Returns `default_prob`

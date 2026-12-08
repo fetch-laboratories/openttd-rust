@@ -108,8 +108,16 @@ impl TileServices {
     }
     /// `GetIndustryTileCallback(callback, 0, 0, gfx, Industry::GetByTile(tile), tile)`.
     fn tile_callback(&self, tile: TileIndex, gfx: IndustryGfx, callback: CallbackID) -> u16 {
-        // SAFETY: The resolver table lives for the process, and `tile` is an industry tile.
-        let (s, industry) = unsafe { (&*(self.resolver)(), (self.industry)(tile.0).shell) };
+        // SAFETY: The tables live for the process.
+        let (s, shared) = unsafe { (&*(self.resolver)(), &*self.shared) };
+        // SAFETY: As above.
+        let catchment = unsafe { &*(shared.station_catchment)() };
+        let industry = crate::industry_map::get_industry_by_tile(
+            &crate::map_func::World::new(shared).types,
+            tile,
+            catchment.industry_by_id,
+            crate::movement::table(shared).native_assert,
+        );
         super::resolver::get_industry_tile_callback(
             s,
             &super::resolver::IndustryTileResolverArgs {

@@ -238,6 +238,15 @@ unsafe extern "C" fn tile_industry(_: u32) -> TileIndustry {
         owner: with(|w| w.owner) as *mut Industry,
     }
 }
+/// `Industry::Get(index)` of the fixture's one industry.
+extern "C" fn industry_by_id(index: IndustryID) -> *mut ShellHandle {
+    assert_eq!(index, IndustryID(0));
+    shell().cast()
+}
+/// `assert(condition)`: the fixture's lookups hold.
+extern "C" fn native_assert(condition: bool) {
+    assert!(condition);
+}
 /// The fixture's industry `Industry::index`.
 extern "C" fn industry_id(_: *mut ShellHandle) -> IndustryID {
     IndustryID(0)
@@ -401,12 +410,17 @@ fn tables() -> Tables {
     shared.settings = leak(settings);
     shared.map = crate::map_func::fixture::statics();
     shared.station_catchment = catchment;
+    shared.movement = leak(crate::movement::MovementServices {
+        native_assert,
+        ..crate::test_tables::MOVEMENT
+    });
     let shared = leak(shared);
     CATCHMENT_TABLE.store(
         Box::into_raw(Box::new(crate::station::CatchmentServices {
             shared,
             industry_id,
             industry_owner,
+            industry_by_id,
             ..CATCHMENT
         })),
         Ordering::SeqCst,

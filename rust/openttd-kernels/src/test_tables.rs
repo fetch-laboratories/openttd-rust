@@ -1907,7 +1907,6 @@ pub(crate) const INDUSTRIES: crate::industry::Services = crate::industry::Servic
     tile_completed: unreachable2,
     harvest: unreachable1,
     text: ptr::null(),
-    callback_error: unreachable2,
     set_dirty: unreachable1,
     destroy: unreachable1,
     create: unreachable2,

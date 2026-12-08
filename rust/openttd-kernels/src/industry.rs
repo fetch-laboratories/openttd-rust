@@ -36,15 +36,20 @@ use crate::random_func::chance16_i;
 use crate::script_event_types::ScriptEvent;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
-use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
+use crate::strings_type::{EncodedString, StringID, StringParameterData};
 use crate::table::strings::{
-    STR_FORMAT_INDUSTRY_NAME, STR_LAST_STRINGID, STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_SMOOTH,
-    STR_NEWS_INDUSTRY_PRODUCTION_INCREASE_SMOOTH, STR_NULL, STR_TOWN_NAME,
+    STR_FORMAT_INDUSTRY_NAME, STR_LAST_STRINGID, STR_NEWGRF_BUGGY,
+    STR_NEWGRF_BUGGY_ENDLESS_PRODUCTION_CALLBACK,
+    STR_NEWGRF_BUGGY_INVALID_CARGO_PRODUCTION_CALLBACK,
+    STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_SMOOTH, STR_NEWS_INDUSTRY_PRODUCTION_INCREASE_SMOOTH,
+    STR_NULL, STR_TOWN_NAME,
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_tick::{DAY_TICKS, INDUSTRY_CUT_TREE_TICKS, INDUSTRY_PRODUCE_TICKS};
+use crate::window_func::set_window_dirty;
+use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::ptr;
 pub(crate) mod definitions;
@@ -505,7 +510,6 @@ pub struct Services {
     pub harvest: unsafe extern "C" fn(u32),
     /// Shared text owner services for `MapGRFStringID`.
     pub text: *const crate::newgrf_text::Services,
-    pub callback_error: unsafe extern "C" fn(*mut c_void, bool),
     pub set_dirty: unsafe extern "C" fn(*mut c_void),
     pub destroy: unsafe extern "C" fn(*mut c_void),
     pub create: unsafe extern "C" fn(u8, u8) -> *mut c_void,
@@ -2286,33 +2290,42 @@ fn deref_ind_prod(field: i32, use_register: bool) -> i32 {
 }
 /// `it->waiting = ClampTo<uint16_t>(it->waiting - amount * multiplier)`, of
 /// `IndustryProductionCallback`.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "ClampTo<uint16_t> keeps the original's implicit C++ integer conversion"
-)]
 fn take_cargo(a: *mut Accepted, amount: i32, multiplier: i32) {
     // SAFETY: A live slot of the industry being produced for.
     unsafe {
-        (*a).waiting = i32::from((*a).waiting)
-            .wrapping_sub(amount.wrapping_mul(multiplier))
-            .clamp(0, i32::from(u16::MAX)) as u16;
+        (*a).waiting = crate::math::clamp_to_u16(i64::from(
+            i32::from((*a).waiting).wrapping_sub(amount.wrapping_mul(multiplier)),
+        ));
     }
 }
 /// `it->waiting = ClampTo<uint16_t>(it->waiting + std::max(amount, 0) * multiplier)`, of
 /// `IndustryProductionCallback`.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "ClampTo<uint16_t> keeps the original's implicit C++ integer conversion"
-)]
 fn give_cargo(p: *mut Produced, amount: i32, multiplier: i32) {
     // SAFETY: A live slot of the industry being produced for.
     unsafe {
-        (*p).waiting = i32::from((*p).waiting)
-            .wrapping_add(amount.max(0).wrapping_mul(multiplier))
-            .clamp(0, i32::from(u16::MAX)) as u16;
+        (*p).waiting = crate::math::clamp_to_u16(i64::from(
+            i32::from((*p).waiting).wrapping_add(amount.max(0).wrapping_mul(multiplier)),
+        ));
     }
+}
+/// The `ShowErrorMessage` of `IndustryProductionCallback`'s two aborts: `STR_NEWGRF_BUGGY` with
+/// the spec's file name, and `detail`.
+fn show_production_callback_error(spec: *const IndustrySpec, detail: &EncodedString, s: &Services) {
+    // SAFETY: A live spec, whose file the original dereferences.
+    let grffile =
+        unsafe { crate::newgrf::GRFFileRef::of(s.shared(), (*spec).grf_prop.grffile.cast()) };
+    crate::error::show_error_message(
+        &get_encoded_string(
+            STR_NEWGRF_BUGGY,
+            &[StringParameterData::String(grffile.filename())],
+        ),
+        detail,
+        crate::error::WarningLevel::WL_WARNING,
+        0,
+        0,
+        &EncodedString::default(),
+        CompanyID::INVALID,
+    );
 }
 /// `IndustryProductionCallback`, for the C++ facade.
 ///
@@ -2322,7 +2335,7 @@ fn give_cargo(p: *mut Produced, amount: i32, multiplier: i32) {
 pub unsafe extern "C" fn openttd_rust_industry_production_callback(
     i: *mut c_void,
     owner: *mut Industry,
-    reason: u8,
+    reason: i32,
     services: *const Services,
 ) {
     industry_production_callback(i, owner, reason, unsafe { &*services });
@@ -2338,11 +2351,11 @@ pub unsafe extern "C" fn openttd_rust_industry_production_callback(
 pub(crate) fn industry_production_callback(
     i: *mut c_void,
     owner: *mut Industry,
-    reason: u8,
+    reason: i32,
     s: &Services,
 ) {
-    // GetIndustrySpec(ind->type)
-    let behaviour = spec_behaviour(spec_of(owner));
+    let spec = spec_of(owner);
+    let behaviour = spec_behaviour(spec);
     let mut object = resolver::IndustriesResolverObject::new(
         s.resolver(),
         &resolver::IndustriesResolverArgs::new(
@@ -2358,7 +2371,7 @@ pub(crate) fn industry_production_callback(
     if behaviour.test(IndustryBehaviour::ProdMultiHandling) {
         multiplier = unsafe { i32::from((*fields(owner)).prod_level) };
     }
-    object.base.callback_param2 = u32::from(reason);
+    object.base.callback_param2 = reason as u32;
 
     let common = unsafe { &*(s.resolver().common)() };
     for loop_ in 0u32.. {
@@ -2367,7 +2380,16 @@ pub(crate) fn industry_production_callback(
         if loop_ >= 0x10000 {
             // display error message; abort the function early, this error isn't critical and
             // will allow the game to continue to run
-            unsafe { (s.callback_error)(i, false) };
+            // SAFETY: A live spec.
+            let name = u64::from(unsafe { (*spec).name });
+            show_production_callback_error(
+                spec,
+                &get_encoded_string(
+                    STR_NEWGRF_BUGGY_ENDLESS_PRODUCTION_CALLBACK,
+                    &[StringParameterData::Empty, Integer(name)],
+                ),
+                s,
+            );
             break;
         }
 
@@ -2382,7 +2404,17 @@ pub(crate) fn industry_production_callback(
         if group.version() == 0xFF {
             // Result was marked invalid on load, display error message; abort the function
             // early, this error isn't critical and will allow the game to continue to run
-            unsafe { (s.callback_error)(i, true) };
+            // SAFETY: A live spec and owner.
+            let (name, tile) =
+                unsafe { (u64::from((*spec).name), u64::from(location_tile(owner).0)) };
+            show_production_callback_error(
+                spec,
+                &get_encoded_string(
+                    STR_NEWGRF_BUGGY_INVALID_CARGO_PRODUCTION_CALLBACK,
+                    &[StringParameterData::Empty, Integer(name), Integer(tile)],
+                ),
+                s,
+            );
             break;
         }
 
@@ -2422,8 +2454,7 @@ pub(crate) fn industry_production_callback(
             // Callback receives list of cargos to apply for, which need to have their cargo
             // slots in industry looked up
             for n in 0..group.num_input() {
-                let Some(slot) =
-                    (unsafe { get_cargo_accepted(owner, CargoType(group.cargo_input(n))) })
+                let Some(slot) = (unsafe { get_cargo_accepted(owner, group.cargo_input(n)) })
                 else {
                     continue;
                 };
@@ -2434,8 +2465,7 @@ pub(crate) fn industry_production_callback(
                 );
             }
             for n in 0..group.num_output() {
-                let Some(slot) =
-                    (unsafe { get_cargo_produced(owner, CargoType(group.cargo_output(n))) })
+                let Some(slot) = (unsafe { get_cargo_produced(owner, group.cargo_output(n)) })
                 else {
                     continue;
                 };
@@ -2455,8 +2485,10 @@ pub(crate) fn industry_production_callback(
         sb(&mut object.base.callback_param2, 24, 8, again as u32);
     }
 
-    // SetWindowDirty(WC_INDUSTRY_VIEW, ind->index)
-    unsafe { (s.set_dirty)(i) };
+    set_window_dirty(
+        WindowClass::WC_INDUSTRY_VIEW,
+        WindowNumber::from(industry_index(i, s)),
+    );
 }
 
 /// # Safety
@@ -2901,7 +2933,6 @@ crate::abi::layouts! {
         tile_completed,
         harvest,
         text,
-        callback_error,
         set_dirty,
         destroy,
         create,
@@ -3087,12 +3118,12 @@ impl IndustryDirectoryInvalidateWindowData {
 #[cfg(test)]
 mod production_policy_tests {
     use super::*;
+    use crate::industry_type::{INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS};
     use crate::newgrf_spritegroup;
     use std::cell::Cell;
 
     thread_local! {
         static RNG: Cell<u32> = const { Cell::new(0) };
-        static ERRORS: Cell<u32> = const { Cell::new(0) };
         static DIRTY: Cell<u32> = const { Cell::new(0) };
         /// The station catchment table this thread's test stored: its shared table names
         /// this thread's map statics, so another test thread must not read it.
@@ -3107,9 +3138,6 @@ mod production_policy_tests {
         let value = RNG.get();
         RNG.set(value + 1);
         value
-    }
-    extern "C" fn error(_: *mut c_void, _: bool) {
-        ERRORS.set(ERRORS.get() + 1);
     }
     extern "C" fn dirty(_: *mut c_void) {
         DIRTY.set(DIRTY.get() + 1);
@@ -3172,7 +3200,6 @@ mod production_policy_tests {
             tile_completed: unexpected_tile_completed,
             harvest: unexpected_harvest,
             text: ptr::null(),
-            callback_error: error,
             set_dirty: dirty,
             destroy: unexpected_destroy,
             create: unexpected_create,
@@ -3652,17 +3679,64 @@ mod production_policy_tests {
     }
     /// The industry type whose spec the corpus test borrows.
     const CORPUS_TYPE: IndustryType = IndustryType(203);
-    /// The root group of the borrowed spec: any non-null address, since every group of the
-    /// test's table is a native one answered by `production_group`.
+    /// The default group of the borrowed spec: any non-null address, since every group of the
+    /// test's table is a native one answered by `production_group`, which checks that a live
+    /// industry resolves this one and not `PURCHASE`.
     static ROOT: u8 = 0;
+    static PURCHASE: u8 = 0;
+    /// The live stand-in shell, its file and the industry it stands for.
+    static SHELL: u8 = 0;
+    static FILE: u8 = 0;
+    const CORPUS_ID: IndustryID = IndustryID(9);
+    thread_local! {
+        static CORPUS_OWNER: Cell<*mut Industry> = const { Cell::new(ptr::null_mut()) };
+    }
+    extern "C" fn corpus_industry_id(shell: *mut tile::ShellHandle) -> IndustryID {
+        assert_eq!(shell, (&raw const SHELL).cast_mut().cast());
+        CORPUS_ID
+    }
+    extern "C" fn corpus_owner(shell: *mut tile::ShellHandle) -> *mut Industry {
+        assert_eq!(shell, (&raw const SHELL).cast_mut().cast());
+        CORPUS_OWNER.get()
+    }
+    extern "C" fn corpus_town(_: *mut tile::ShellHandle) -> *const crate::services::TownHandle {
+        ptr::null()
+    }
+    extern "C" fn corpus_file_name(file: *const c_void) -> crate::services::ByteSpan {
+        assert_eq!(file, (&raw const FILE).cast());
+        crate::services::ByteSpan {
+            data: b"corpus.grf".as_ptr(),
+            size: 10,
+        }
+    }
+    /// The case's errors and industry-window repaints since the last call.
+    fn corpus_effects() -> (u32, u32) {
+        let errors = crate::news_func::testing::take()
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    crate::news_func::testing::Effect::ShowErrorMessage { .. }
+                )
+            })
+            .count();
+        let windows = crate::window_func::testing::take();
+        let dirty = crate::window_func::testing::Effect::SetWindowDirty(
+            WindowClass::WC_INDUSTRY_VIEW,
+            WindowNumber::from(CORPUS_ID),
+        );
+        assert!(windows.iter().all(|e| *e == dirty), "{windows:?}");
+        (errors as u32, windows.len() as u32)
+    }
     /// The resolution of the root group: the case's next callback parameters are checked
     /// and counted; past the case's limit it resolves to nothing, else to the case's
     /// production group, whose indirect amounts it writes to the temporary registers the
     /// group's members name.
     unsafe extern "C" fn production_group(
-        _: *const newgrf_spritegroup::SpriteGroup,
+        root: *const newgrf_spritegroup::SpriteGroup,
         ro: *mut newgrf_spritegroup::ResolverObject,
     ) -> newgrf_spritegroup::ResultValue {
+        assert_eq!(root, (&raw const ROOT).cast());
         // SAFETY: The record being resolved.
         let parameters = unsafe { ((*ro).callback_param1, (*ro).callback_param2) };
         CASE.with_borrow_mut(|case| {
@@ -3727,17 +3801,40 @@ mod production_policy_tests {
     )]
     fn production_callback_matches_complete_original_corpus() {
         let _temp_store = newgrf_spritegroup::temp_store_lock();
-        let shared = crate::services::fixture(ptr::null_mut(), random);
+        let shared = crate::services::Services {
+            station_catchment: catchment,
+            grf_file_name: corpus_file_name,
+            ..crate::services::fixture(ptr::null_mut(), random)
+        };
+        CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
+            shared: &raw const shared,
+            industry_id: corpus_industry_id,
+            industry_owner: corpus_owner,
+            ..crate::test_tables::CATCHMENT
+        })));
         let mut services = services(&shared);
         let resolver = resolver::ResolverServices {
+            shared: &raw const shared,
+            town: corpus_town,
             common: production_table,
             ..crate::test_tables::INDUSTRY_RESOLVER
         };
         services.resolver = &raw const resolver;
         let spec = crate::industrytype::get_industry_spec(CORPUS_TYPE);
-        let default = crate::newgrf_commons::StandardSpriteGroup::Default.0 as usize;
+        let groups = |group: crate::newgrf_commons::StandardSpriteGroup| group.0 as usize;
+        let (default, purchase) = (
+            groups(crate::newgrf_commons::StandardSpriteGroup::Default),
+            groups(crate::newgrf_commons::StandardSpriteGroup::Purchase),
+        );
         // SAFETY: The spec table lives for the process; only this test uses this type.
-        let saved = unsafe { ((*spec).behaviour, (*spec).grf_prop.spritegroups[default]) };
+        let saved = unsafe { (*spec).clone() };
+        // SAFETY: As above.
+        unsafe {
+            (*spec).grf_prop.grffile = (&raw const FILE).cast();
+            (*spec).grf_prop.spritegroups[default] = (&raw const ROOT).cast();
+            (*spec).grf_prop.spritegroups[purchase] = (&raw const PURCHASE).cast();
+        }
+        corpus_effects();
         let oracle = crate::oracle::parse(include_str!("industry/production-oracle.txt"));
         let section = &oracle["I"];
         assert_eq!(section.len(), 4480, "Industry policy case count");
@@ -3763,20 +3860,17 @@ mod production_policy_tests {
                 2
             };
             // SAFETY: As above.
-            unsafe {
-                (*spec).behaviour = behaviour;
-                (*spec).grf_prop.spritegroups[default] = (&raw const ROOT).cast();
-            }
+            unsafe { (*spec).behaviour = behaviour };
             // For version 0 the members are the amounts themselves; for versions 1 and 2 they
             // name the registers `production_group` writes.
-            let mut subtract_input = [0; 16];
+            let mut subtract_input = [0; INDUSTRY_NUM_INPUTS];
             subtract_input[..3].copy_from_slice(&[0, 1, 2]);
-            let mut add_output = [0; 16];
+            let mut add_output = [0; INDUSTRY_NUM_OUTPUTS];
             add_output[..3].copy_from_slice(&[3, 4, 5]);
-            let mut cargo_input = [0; 16];
-            cargo_input[..3].copy_from_slice(&[cargo, 255, 7]);
-            let mut cargo_output = [0; 16];
-            cargo_output[..3].copy_from_slice(&[cargo, 255, 9]);
+            let mut cargo_input = [CargoType(0); INDUSTRY_NUM_INPUTS];
+            cargo_input[..3].copy_from_slice(&[CargoType(cargo), CargoType(255), CargoType(7)]);
+            let mut cargo_output = [CargoType(0); INDUSTRY_NUM_OUTPUTS];
+            cargo_output[..3].copy_from_slice(&[CargoType(cargo), CargoType(255), CargoType(9)]);
             CASE.set(Some(Case {
                 pairs,
                 calls: 0,
@@ -3796,9 +3890,10 @@ mod production_policy_tests {
             }));
             let mut industry = corpus_industry(cargo, level);
             RNG.set(0x1234_5678);
-            ERRORS.set(0);
-            DIRTY.set(0);
-            industry_production_callback(ptr::null_mut(), &raw mut industry, reason, &services);
+            CORPUS_OWNER.set(&raw mut industry);
+            let shell = (&raw const SHELL).cast_mut().cast();
+            industry_production_callback(shell, &raw mut industry, reason, &services);
+            let (errors, dirty) = corpus_effects();
             let case = CASE.take().expect("a corpus case");
             assert_eq!(
                 case.calls,
@@ -3807,8 +3902,8 @@ mod production_policy_tests {
             );
             let actual = [
                 RNG.get(),
-                ERRORS.get(),
-                DIRTY.get(),
+                errors,
+                dirty,
                 u32::from(industry.accepted[0].waiting),
                 u32::from(industry.accepted[1].waiting),
                 u32::from(industry.accepted[2].waiting),
@@ -3823,6 +3918,6 @@ mod production_policy_tests {
             );
         }
         // SAFETY: As above.
-        unsafe { ((*spec).behaviour, (*spec).grf_prop.spritegroups[default]) = saved };
+        unsafe { *spec = saved };
     }
 }

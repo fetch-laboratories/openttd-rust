@@ -2105,9 +2105,9 @@ impl<'a> ProductionGroup<'a> {
     }
 
     /// `cargo_input[i]`: which input cargoes to take from (only cb version 2).
-    pub(crate) fn cargo_input(self, i: usize) -> u8 {
+    pub(crate) fn cargo_input(self, i: usize) -> crate::cargo_type::CargoType {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
-        unsafe { *(self.s.cargo_input)(self.group).add(i) }
+        crate::cargo_type::CargoType(unsafe { *(self.s.cargo_input)(self.group).add(i) })
     }
 
     /// `num_output`: how many `add_output` values are valid.
@@ -2124,9 +2124,9 @@ impl<'a> ProductionGroup<'a> {
     }
 
     /// `cargo_output[i]`: which output cargoes to add to (only cb version 2).
-    pub(crate) fn cargo_output(self, i: usize) -> u8 {
+    pub(crate) fn cargo_output(self, i: usize) -> crate::cargo_type::CargoType {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
-        unsafe { *(self.s.cargo_output)(self.group).add(i) }
+        crate::cargo_type::CargoType(unsafe { *(self.s.cargo_output)(self.group).add(i) })
     }
 
     /// `again`.
@@ -2370,11 +2370,13 @@ pub(crate) const fn native_table(
 pub(crate) struct TestProductionGroup {
     pub(crate) version: u8,
     pub(crate) num_input: u8,
-    pub(crate) subtract_input: [i16; 16],
-    pub(crate) cargo_input: [u8; 16],
+    pub(crate) subtract_input: [i16; crate::industry_type::INDUSTRY_NUM_INPUTS],
+    pub(crate) cargo_input:
+        [crate::cargo_type::CargoType; crate::industry_type::INDUSTRY_NUM_INPUTS],
     pub(crate) num_output: u8,
-    pub(crate) add_output: [u16; 16],
-    pub(crate) cargo_output: [u8; 16],
+    pub(crate) add_output: [u16; crate::industry_type::INDUSTRY_NUM_OUTPUTS],
+    pub(crate) cargo_output:
+        [crate::cargo_type::CargoType; crate::industry_type::INDUSTRY_NUM_OUTPUTS],
     pub(crate) again: u8,
 }
 
