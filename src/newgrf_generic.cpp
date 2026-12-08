@@ -15,7 +15,7 @@
 #include "newgrf_sound.h"
 #include "water_map.h"
 
-#include "rust/generic_resolver.h"
+#include "rust/generic_ffi.h"
 #include "rust/newgrf_global_ffi.h"
 #include "rust/services_newgrf.h"
 #include "rust/services_cargo.h"
@@ -25,17 +25,9 @@
 static_assert(GSF_SOUNDFX == 12 && GSF_END == 22);
 static_assert(CBID_GENERIC_AI_PURCHASE_SELECTION == 0x18 && CBID_SOUNDS_AMBIENT_EFFECT == 0x144);
 static_assert(IT_AI_UNKNOWN == 0xFE && IT_AI_TOWN == 0xFF);
-static uint16_t EvaluateGeneric(const OpenTTDGenericInvocation *invocation, int32_t *regs, size_t count) noexcept
-{
-	GenericResolverObject object(*invocation);
-	// This leaf constructs the required native virtual/profiler frame only.
-	// Evaluation and all generic dispatch return directly to their Rust owners.
-	return openttd_rust_generic_evaluate(invocation, &object, object.CommonState(), regs, count);
-}
 const OpenTTDGenericServices &GetRustGenericServices() noexcept
 {
 	static const OpenTTDGenericServices services{
-		.callback_frame = EvaluateGeneric,
 		.common = &GetRustSpriteGroupServices(),
 		.global = &GetRustGlobalVariableServices(),
 		.play_tile_sound = RustGRFPlayTileSound,

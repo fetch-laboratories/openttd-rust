@@ -34,7 +34,7 @@ static uint16_t RustEvaluateAirportTile(uint16_t callback, uint32_t p1, uint32_t
 	/* Native shells and optional scopes live for this synchronous invocation.
 	 * Common evaluation and feature operations call their canonical Rust owners. */
 	AirportTileResolverObject object(spec, TileIndex{tile}, station, static_cast<CallbackID>(callback), p1, p2);
-	return openttd_rust_resolver_callback(&GetRustSpriteGroupServices(), object.root_spritegroup, &object, object.CommonState(), object.grffile, registers, count);
+	return openttd_rust_resolver_callback(&GetRustSpriteGroupServices(), object.CommonState(), registers, count);
 }
 const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 {

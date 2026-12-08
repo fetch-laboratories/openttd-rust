@@ -47,7 +47,7 @@ IndustryTileOverrideManager _industile_mngr(NEW_INDUSTRYTILEOFFSET, NUM_INDUSTRY
 
 /* virtual */ uint32_t IndustriesScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
-	return openttd_rust_industry_variable(&this->context, &this->ro, variable, parameter, &available, RustIndustryBuilderState(), &GetIndustryResolverServices());
+	return openttd_rust_industry_variable(&this->context, this->ro.CommonState(), variable, parameter, &available, RustIndustryBuilderState(), &GetIndustryResolverServices());
 }
 
 /* virtual */ uint32_t IndustriesScopeResolver::GetRandomBits() const
@@ -257,7 +257,6 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 			const Company *company = Company::GetIfValid(CompanyID(founder));
 			return {company == nullptr ? uint8_t{0} : RustCompanyRecolour(company, true), company != nullptr && company->is_ai};
 		},
-		.callback_id = RustResolverCallback,
 		.psa = [](Industry *industry) noexcept { return industry->psa == nullptr ? nullptr : industry->psa->rust_storage; },
 		.set_psa = [](Industry *industry, BasePersistentStorageArray *psa) noexcept { industry->psa = static_cast<PersistentStorage *>(psa); },
 		.unhandled = [](uint8_t variable, bool tile, bool missing, uint16_t callback) noexcept {

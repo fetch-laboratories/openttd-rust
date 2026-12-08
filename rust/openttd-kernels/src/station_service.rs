@@ -837,7 +837,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
                 var10,
                 var18,
                 cs,
-                &mut [],
+                crate::newgrf_spritegroup::RegisterSpan::EMPTY,
             );
             if callback != crate::newgrf_callbacks::CALLBACK_FAILED {
                 skip = true;
