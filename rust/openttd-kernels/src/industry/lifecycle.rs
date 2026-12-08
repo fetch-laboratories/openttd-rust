@@ -9,14 +9,16 @@
 //! invalidation and resolver calls can revisit Rust; map and pool storage stay native.
 use super::{Builder, Industry, Map, Services, TileArea};
 use crate::company_type::Owner;
-use crate::industry_type::IndustryID;
 use crate::industry_type::{
     IndustryAnimationTrigger, IndustryAnimationTriggers, IndustryRandomTrigger,
     IndustryRandomTriggers,
 };
+use crate::industry_type::{IndustryGfx, IndustryID};
 use crate::industrytype::{IndustryBehaviour, IndustryBehaviours};
 use crate::newgrf::GrfSpecFeature;
+use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
+use crate::newgrf_spritegroup::VarSpriteGroupScope;
 use crate::tile_type::{TileIndex, TileType};
 use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -27,12 +29,6 @@ pub struct CleanupTile {
     pub industry: u16,
     pub kind: u8,
     pub oilrig: bool,
-}
-#[repr(C)]
-pub struct Reseed {
-    pub own: u32,
-    pub parent: u32,
-    pub used: u8,
 }
 #[repr(C)]
 pub struct RandomisationSpec {
@@ -59,7 +55,6 @@ pub struct LifecycleServices {
     pub randomisation_spec: unsafe extern "C" fn(u32) -> RandomisationSpec,
     pub random_triggers: unsafe extern "C" fn(u32) -> u8,
     pub set_random_triggers: unsafe extern "C" fn(u32, u8),
-    pub resolve_reseed: unsafe extern "C" fn(u32, u16, *mut c_void, u8) -> Reseed,
     pub random_bits: unsafe extern "C" fn(u32) -> u8,
     pub set_random_bits: unsafe extern "C" fn(u32, u8),
     pub animation_spec: unsafe extern "C" fn(u32) -> AnimationSpec,
@@ -247,22 +242,40 @@ unsafe fn do_trigger_industry_tile_randomisation(
     if !spec.enabled {
         return 0;
     }
+    let mut object = super::resolver::IndustryTileResolverObject::new(
+        s.resolver(),
+        &super::resolver::IndustryTileResolverArgs {
+            callback: CallbackID::CBID_RANDOM_TRIGGER.0,
+            ..super::resolver::IndustryTileResolverArgs::new(
+                IndustryGfx(spec.gfx),
+                tile,
+                ind.cast(),
+            )
+        },
+    );
     let waiting_random_triggers = IndustryRandomTriggers(unsafe { (w.random_triggers)(tile.0) })
         .with(IndustryRandomTriggers::from_element(trigger));
     unsafe { (w.set_random_triggers)(tile.0, waiting_random_triggers.0) }; // store now for var 5F
-    let object = unsafe { (w.resolve_reseed)(tile.0, spec.gfx, ind, waiting_random_triggers.0) };
+    object.set_waiting_random_triggers(waiting_random_triggers);
+
+    object.resolve_rerandomisation();
+
     // Store remaining triggers.
-    let waiting_random_triggers = waiting_random_triggers & !IndustryRandomTriggers(object.used);
+    let waiting_random_triggers = waiting_random_triggers & !object.get_used_random_triggers();
     unsafe { (w.set_random_triggers)(tile.0, waiting_random_triggers.0) };
+
     // Rerandomise tile bits
     let new_random_bits = s.shared().random() as u8;
-    let random_bits = unsafe { (w.random_bits)(tile.0) };
-    let random_bits = (random_bits & !(object.own as u8)) | (new_random_bits & object.own as u8);
+    let mut random_bits = unsafe { (w.random_bits)(tile.0) };
+    let own = object.reseed(VarSpriteGroupScope::VSG_SCOPE_SELF);
+    random_bits &= !(own as u8);
+    random_bits |= new_random_bits & own as u8;
     unsafe {
         (w.set_random_bits)(tile.0, random_bits);
         (s.shared().mark_dirty)(tile.0);
     }
-    object.parent
+
+    object.reseed(VarSpriteGroupScope::VSG_SCOPE_PARENT)
 }
 /// Original `DoReseedIndustry`: reseeds the random bits of an industry.
 #[allow(

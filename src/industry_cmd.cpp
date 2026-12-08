@@ -697,16 +697,11 @@ static const OpenTTDIndustryServices _industry_services = {
 		if (i == nullptr) return {};
 		return {i, RustIndustryCanonicalOwner(i), RustIndustryID(i)};
 	},
-	.special_effect = [](void *handle, uint32_t random, uint32_t parameter) noexcept -> uint16_t {
-		Industry *i = RustIndustry(handle);
-		return GetIndustryCallback(CBID_INDUSTRY_SPECIAL_EFFECT, random, parameter, i, i->type, i->location.tile);
-	},
 	.tick_trigger = [](void *handle) noexcept {
 		Industry *i = RustIndustry(handle);
 		TriggerIndustryRandomisation(i, IndustryRandomTrigger::IndustryTick);
 		TriggerIndustryAnimation(i, IndustryAnimationTrigger::IndustryTick);
 	},
-	.production_callback = [](void *i, uint8_t reason) noexcept { IndustryProductionCallback(RustIndustry(i), reason); },
 	.scale_cargo = OpenTTDScaleIndustryCargo,
 	.environment = &GetRustEnvironmentServices(),
 	.farm_tile = [](uint32_t index) noexcept -> OpenTTDIndustryFarmTile {
@@ -737,12 +732,6 @@ static const OpenTTDIndustryServices _industry_services = {
 		if (_settings_client.sound.ambient) RustPlayTileSound(tile, SND_38_LUMBER_MILL_1);
 		AutoRestoreBackup<CompanyID> current(_current_company, OWNER_NONE);
 		Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, TileIndex(tile));
-	},
-	.change_callback = [](void *handle, bool monthly, uint32_t random) noexcept -> OpenTTDIndustryChange {
-		Industry *i = RustIndustry(handle);
-		std::array<int32_t, 1> reg{};
-		uint16_t result = GetIndustryCallback(monthly ? CBID_INDUSTRY_MONTHLYPROD_CHANGE : CBID_INDUSTRY_PRODUCTION_CHANGE, 0, random, i, i->type, i->location.tile, reg);
-		return {result, reg[0]};
 	},
 	.text = &GetRustGrfTextServices(),
 	.callback_error = [](void *handle, bool invalid_cargo) noexcept {
@@ -789,7 +778,6 @@ static const OpenTTDIndustryLifecycleServices _industry_lifecycle_services = {
 	.randomisation_spec = IndustryRandomisationSpec,
 	.random_triggers = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryRandomTriggers(TileIndex(tile)).base(); },
 	.set_random_triggers = [](uint32_t tile, uint8_t bits) noexcept { SetIndustryRandomTriggers(TileIndex(tile), IndustryRandomTriggers(bits)); },
-	.resolve_reseed = IndustryResolveReseed,
 	.random_bits = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryRandomBits(TileIndex(tile)); },
 	.set_random_bits = [](uint32_t tile, uint8_t bits) noexcept { SetIndustryRandomBits(TileIndex(tile), bits); },
 	.animation_spec = IndustryAnimationSpec,
@@ -819,10 +807,6 @@ const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices()
 {
 	static const OpenTTDIndustryConstructionServices services = {
 		.set_town = [](void *shell, const OpenTTDTownHandle *town) noexcept { RustIndustry(shell)->town = const_cast<Town *>(reinterpret_cast<const Town *>(town)); },
-		.callback = [](void *shell, uint16_t callback, uint32_t parameter, uint32_t random) noexcept -> uint16_t {
-			Industry *i = RustIndustry(shell);
-			return GetIndustryCallback(static_cast<CallbackID>(callback), parameter, random, i, i->type, INVALID_TILE);
-		},
 		.callback_error = RustSpecCallbackError<IndustrySpec, OpenTTDIndustrySpecHandle>,
 		.water_class = [](uint32_t tile) noexcept -> uint8_t { return IsWaterTile(TileIndex(tile)) ? to_underlying(RustWaterClass(tile)) : to_underlying(WaterClass::Invalid); },
 		.clear_tile = [](uint32_t tile, uint16_t flags) noexcept { Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlags{flags}, TileIndex(tile)); },
@@ -855,7 +839,7 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 		.transport = [](uint32_t tile) noexcept -> bool { return TransportIndustryGoods(TileIndex(tile)); },
 		.build_oilrig = [](uint32_t tile) noexcept { BuildOilRig(TileIndex(tile)); },
 		.pixel_max_z = OpenTTDTileMaxPixelZ,
-		.callback = OpenTTDIndustryTileCallback,
+		.resolver = []() noexcept { return &GetIndustryResolverServices(); },
 	};
 	return services;
 }
@@ -895,7 +879,6 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 static const OpenTTDIndustryTransactionServices &GetIndustryTransactionServices()
 {
 	static const OpenTTDIndustryTransactionServices services = {
-		.town = OpenTTDIndustryTownHandle,
 		.population = [](const OpenTTDTownHandle *town) noexcept -> uint32_t { return reinterpret_cast<const Town *>(town)->cache.population; },
 		.town_position = OpenTTDTownTile,
 		.industry = RustIndustryByID<uint32_t>,
@@ -903,8 +886,6 @@ static const OpenTTDIndustryTransactionServices &GetIndustryTransactionServices(
 		.tile_height = [](uint32_t tile) noexcept -> uint32_t { return TileHeight(TileIndex(tile)); },
 		.set_company = [](uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); },
 		.temporary_shell = [](OpenTTDIndustry *owner, void *context, OpenTTDIndustryTemporaryVisit visit) noexcept { Industry industry(owner); industry.index = IndustryID::Invalid(); visit(context, &industry); },
-		.resolve_location = openttd_industry_resolve_location,
-		.resolve_shape = openttd_industry_resolve_shape,
 		.location_error = RustLocationCallbackError<IndustrySpec, OpenTTDIndustrySpecHandle, OpenTTDIndustryLocationResult, OpenTTDIndustryCost, STR_ERROR_SITE_UNSUITABLE>,
 		.shape_error = RustLocationCallbackError<IndustryTileSpec, IndustryTileSpec, OpenTTDIndustryLocationResult, OpenTTDIndustryCost, STR_ERROR_SITE_UNSUITABLE>,
 		.ignore_restrictions = []() noexcept -> bool { return _ignore_industry_restrictions; },
@@ -934,7 +915,6 @@ static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDIndustryResolverServices.hpp"
 #include "abi-visit-OpenTTDIndustryServices.hpp"
-#include "abi-visit-OpenTTDIndustryDeliveryServices.hpp"
 #include "abi-visit-OpenTTDIndustryLifecycleServices.hpp"
 #include "abi-visit-OpenTTDIndustryGenerationServices.hpp"
 #include "abi-visit-OpenTTDIndustryConstructionServices.hpp"
@@ -946,8 +926,7 @@ static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 #include "abi-visit-OpenTTDEnvironmentServices.hpp"
 bool CheckAbi_industry_cmd()
 {
-	return AbiServicesComplete(GetIndustryDeliveryServices()) &&
-		AbiServicesComplete(GetIndustryGenerationServices().environment) &&
+	return AbiServicesComplete(GetIndustryGenerationServices().environment) &&
 		AbiServicesComplete(GetIndustryResolverServices()) &&
 		AbiServicesComplete(GetIndustryRustServices()) &&
 		AbiServicesComplete(GetIndustryLifecycleRustServices()) &&
