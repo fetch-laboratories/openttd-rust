@@ -674,7 +674,7 @@ pub(crate) fn get_speed_limit_with_road(
     let mut max_speed = i32::MAX; // no limit
 
     /* Check for on-bridge speed limit */
-    if mode != WATER && w.kind(old_tile) == TileType::MP_TUNNELBRIDGE && w.is_bridge(old_tile) {
+    if mode != WATER && w.is_bridge_tile(old_tile) {
         let mut spd = i32::from((m.tunnel_bridge().speed)(w.get_bridge_type(old_tile)));
         if mode == ROAD {
             spd *= 2;

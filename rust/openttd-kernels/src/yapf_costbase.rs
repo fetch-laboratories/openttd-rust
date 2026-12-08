@@ -9,7 +9,7 @@
 //! share.
 use crate::direction_func::diag_dir_to_axis;
 use crate::map_func::World;
-use crate::tile_type::{TileIndex, TileType};
+use crate::tile_type::TileIndex;
 use crate::track_func::{is_diagonal_trackdir, is_uphill_trackdir, trackdir_to_exitdir};
 use crate::track_type::Trackdir;
 
@@ -18,7 +18,7 @@ use crate::track_type::Trackdir;
 #[inline]
 pub(crate) fn st_slope_cost(world: &World<'_>, tile: TileIndex, td: Trackdir) -> bool {
     if is_diagonal_trackdir(td, |ok| world.check(ok)) {
-        if world.kind(tile) == TileType::MP_TUNNELBRIDGE && world.is_bridge(tile) {
+        if world.is_bridge_tile(tile) {
             /* it is bridge ramp, check if we are entering the bridge */
             if world.get_tunnel_bridge_direction(tile)
                 != trackdir_to_exitdir(td, |ok| world.check(ok))
