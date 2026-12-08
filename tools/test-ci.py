@@ -913,7 +913,7 @@ class GateTests(unittest.TestCase):
                 self.assertNotIn(
                     "pull_request_target", yaml.safe_load(path.read_text())[True]
                 )
-        triggers = workflow("ci-invalidate.yml")[True]
+        triggers = cast(dict[Any, Any], workflow("ci-invalidate.yml"))[True]
         self.assertEqual(set(triggers), {"workflow_run", "workflow_dispatch"})
         self.assertEqual(
             triggers["workflow_run"],
@@ -1000,7 +1000,7 @@ class GateTests(unittest.TestCase):
                     f"{event_name}: other base",
                     {
                         "trigger": trigger,
-                        "pull": dict(PULL, base=dict(PULL["base"], ref="main")),
+                        "pull": dict(PULL, base={"sha": BASE, "ref": "main"}),
                     },
                     None,
                     [],
@@ -1070,7 +1070,7 @@ class GateTests(unittest.TestCase):
         missing = "async () => { throw new Error('Not Found'); }"
         other = "7" * 40
         bad_runs = (None, "", "run", RUN + "/extra", RUN.replace("fork", "other"))
-        cases = [
+        cases: list[tuple[str, dict[str, Any], list[Any]]] = [
             (f"matching tree, {name}", {"trigger": trigger}, carried)
             for name, trigger in TRIGGERS.items()
         ]
@@ -1139,7 +1139,11 @@ class GateTests(unittest.TestCase):
             cases.append((label, change, pending))
         for label, change, expected in cases:
             with self.subTest(label):
-                carry = {"trees": {BASE: INVENTORY, TREE: tree(CODE)}, **good, **change}
+                carry: dict[str, Any] = {
+                    "trees": {BASE: INVENTORY, TREE: tree(CODE)},
+                    **good,
+                    **change,
+                }
                 statuses = execute_invalidator(PULL, **carry)
                 observed = [
                     (
@@ -1153,14 +1157,14 @@ class GateTests(unittest.TestCase):
                 ]
                 self.assertEqual(observed, expected)
         # A head with a status of its own keeps it.
-        carry = {"trees": {BASE: INVENTORY, TREE: tree(CODE)}, **good}
+        own: dict[str, Any] = {"trees": {BASE: INVENTORY, TREE: tree(CODE)}, **good}
         for event_name, trigger in TRIGGERS.items():
             with self.subTest("own status", event=event_name):
                 statuses = execute_invalidator(
                     PULL,
                     {"context": ci.CONTEXT, "state": "pending"},
                     trigger=trigger,
-                    **carry,
+                    **own,
                 )
                 self.assertEqual(statuses, [])
 
@@ -1868,7 +1872,7 @@ class MergeQueueTests(unittest.TestCase):
         # A carried Full result still wins, so the head keeps a tested tree marker,
         # except that in queue mode only a bootstrap Full at the head itself admits
         # a workflow change (tools/ci.py:gate_run), so its earlier marker is not read.
-        carry = {
+        carry: dict[str, Any] = {
             "runs": EARLIER_HEAD,
             "previous": validation(tree=BASE),
             "trees": {BASE: INVENTORY, TREE: tree(CODE)},
