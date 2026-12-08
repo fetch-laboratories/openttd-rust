@@ -5718,7 +5718,7 @@ pub(crate) fn cmd_set_timetable_start(
     let start_date = get_date_from_start_tick(start_tick, s);
 
     /* Don't let a timetable start at an invalid date. */
-    if start_date.base() < 0 || start_date > EconomyTime::MAX_DATE {
+    if start_date < EconomyDate(0) || start_date > EconomyTime::MAX_DATE {
         return crate::command_func::cmd_error(cost);
     }
 
@@ -5731,8 +5731,8 @@ pub(crate) fn cmd_set_timetable_start(
         return crate::command_func::cmd_error(cost);
     }
     /* ...or 1 year in the past. */
-    if (crate::timer_game_common::economy_date() - start_date).base()
-        > EconomyTime::DAYS_IN_LEAP_YEAR
+    if crate::timer_game_common::economy_date() - start_date
+        > EconomyDate(EconomyTime::DAYS_IN_LEAP_YEAR)
     {
         return crate::command_func::cmd_error(cost);
     }

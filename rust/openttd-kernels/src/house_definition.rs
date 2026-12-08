@@ -603,7 +603,7 @@ fn early_house(s: &Services, mask: HouseZones) {
         }
         min_year = std::cmp::min(min_year, CalendarYear(info.year));
     }
-    if min_year.base() == 0 {
+    if min_year == CalendarYear(0) {
         return;
     }
     for id in 0..(s.count)() {
