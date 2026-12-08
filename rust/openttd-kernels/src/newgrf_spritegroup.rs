@@ -2356,34 +2356,72 @@ pub(crate) const fn native_table(
     }
 }
 
-/// The `IndustryProductionSpriteGroup` member leaves of a test table.
+/// A test's `IndustryProductionSpriteGroup`: the members a [`production_table`] reads, which
+/// a native group of that table returns as its production group.
 #[cfg(test)]
-pub(crate) struct ProductionLeaves {
-    pub(crate) version: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
-    pub(crate) num_input: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
-    pub(crate) subtract_input: unsafe extern "C" fn(*const SpriteGroup) -> *const i16,
-    pub(crate) cargo_input: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
-    pub(crate) num_output: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
-    pub(crate) add_output: unsafe extern "C" fn(*const SpriteGroup) -> *const u16,
-    pub(crate) cargo_output: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
-    pub(crate) again: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
+#[repr(C)]
+pub(crate) struct TestProductionGroup {
+    pub(crate) version: u8,
+    pub(crate) num_input: u8,
+    pub(crate) subtract_input: [i16; 16],
+    pub(crate) cargo_input: [u8; 16],
+    pub(crate) num_output: u8,
+    pub(crate) add_output: [u16; 16],
+    pub(crate) cargo_output: [u8; 16],
+    pub(crate) again: u8,
 }
 
-/// [`native_table`] whose production groups' members are read through `leaves`.
+/// [`native_table`] whose production groups are [`TestProductionGroup`]s.
 #[cfg(test)]
+#[allow(unsafe_code, reason = "the test's live production group")]
 pub(crate) const fn production_table(
     native: unsafe extern "C" fn(*const SpriteGroup, *mut ResolverObject) -> ResultValue,
-    leaves: ProductionLeaves,
 ) -> Services {
+    /// The test group `group` stands for.
+    fn test(group: *const SpriteGroup) -> *const TestProductionGroup {
+        group.cast()
+    }
+    extern "C" fn version(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: Every production group of the table is a test's live group.
+        unsafe { &raw const (*test(group)).version }
+    }
+    extern "C" fn num_input(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: As above.
+        unsafe { &raw const (*test(group)).num_input }
+    }
+    extern "C" fn subtract_input(group: *const SpriteGroup) -> *const i16 {
+        // SAFETY: As above.
+        unsafe { (&raw const (*test(group)).subtract_input).cast() }
+    }
+    extern "C" fn cargo_input(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: As above.
+        unsafe { (&raw const (*test(group)).cargo_input).cast() }
+    }
+    extern "C" fn num_output(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: As above.
+        unsafe { &raw const (*test(group)).num_output }
+    }
+    extern "C" fn add_output(group: *const SpriteGroup) -> *const u16 {
+        // SAFETY: As above.
+        unsafe { (&raw const (*test(group)).add_output).cast() }
+    }
+    extern "C" fn cargo_output(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: As above.
+        unsafe { (&raw const (*test(group)).cargo_output).cast() }
+    }
+    extern "C" fn again(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: As above.
+        unsafe { &raw const (*test(group)).again }
+    }
     Services {
-        version: leaves.version,
-        num_input: leaves.num_input,
-        subtract_input: leaves.subtract_input,
-        cargo_input: leaves.cargo_input,
-        num_output: leaves.num_output,
-        add_output: leaves.add_output,
-        cargo_output: leaves.cargo_output,
-        again: leaves.again,
+        version,
+        num_input,
+        subtract_input,
+        cargo_input,
+        num_output,
+        add_output,
+        cargo_output,
+        again,
         ..native_table(native)
     }
 }

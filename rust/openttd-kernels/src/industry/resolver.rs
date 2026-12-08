@@ -1296,14 +1296,14 @@ impl IndustryTileResolverArgs {
         }
     }
 }
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "static_cast<IndustryRandomTriggers> keeps the original's implicit C++ integer conversions"
+)]
 impl RandomTriggersBase for IndustryRandomTriggers {
     fn base(self) -> u32 {
         u32::from(self.0)
     }
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "static_cast<IndustryRandomTriggers> keeps the original's implicit C++ integer conversions"
-    )]
     fn from_base(value: u32) -> Self {
         Self(value as u8)
     }
@@ -1742,6 +1742,11 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_callback(
 ///
 /// # Safety
 /// `spec` is an element of the industry tile spec table, and `ind` is a live industry.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "GetSimpleIndustryCallback converts spec - GetIndustryTileSpec(0) to IndustryGfx as the original's implicit C++ integer conversion"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_tile_animation_callback(
     callback: u16,
@@ -1756,11 +1761,6 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_animation_callback(
     let gfx = unsafe { spec.offset_from(get_industry_tile_spec(IndustryGfx(0))) };
     // SAFETY: The animation table's industry production table lives for the process.
     let s = unsafe { &*(*crate::animated_tile::services().industries).resolver };
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "spec - GetIndustryTileSpec(0) converts to IndustryGfx as the original's implicit C++ integer conversion"
-    )]
     let gfx = IndustryGfx(gfx as u16);
     get_industry_tile_callback(
         s,

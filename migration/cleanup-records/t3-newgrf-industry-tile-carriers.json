@@ -1,0 +1,148 @@
+[
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "industry::production_policy_tests::production_callback_matches_complete_original_corpus",
+  "reason": "#1064 part 4b Evidence: the reworked corpus test sets the borrowed spec's behaviour and root group in the process-wide `_industry_specs` and restores them, so the cases run through the production path.",
+  "retirement_condition": "Retires with the test when the industry spec tables and the sprite-group pool are Rust-owned and a test builds them without raw access.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/industry.rs | mod production_policy_tests > fn production_callback_matches_complete_original_corpus | allow unsafe_code",
+  "source_contract": "`IndustryProductionCallback` (src/newgrf_industries.cpp)",
+  "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "industry::evidence_tests::install_roots",
+  "reason": "#1064 part 4b: the lifecycle and acceptance evidence now resolve through Rust-built industry tile objects, whose root group is read from the tile spec; the fixture installs a native root group there under the test lock.",
+  "retirement_condition": "Retires with the test when the industry spec tables and the sprite-group pool are Rust-owned and a test builds them without raw access.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/industry/evidence_tests.rs | fn install_roots | allow unsafe_code",
+  "source_contract": "`DoTriggerIndustryTileRandomisation`, `AddAcceptedCargo_Industry` (src/newgrf_industrytiles.cpp, src/industry_cmd.cpp)",
+  "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "industry::evidence_tests::restore_roots",
+  "reason": "#1064 part 4b: restores the tile specs' default groups `install_roots` replaced.",
+  "retirement_condition": "Retires with the test when the industry spec tables and the sprite-group pool are Rust-owned and a test builds them without raw access.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/industry/evidence_tests.rs | fn restore_roots | allow unsafe_code",
+  "source_contract": "As `install_roots`",
+  "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "industry::evidence_tests::resolver_group",
+  "reason": "#1064 part 4b: the probe's former resolver double becomes the native root group of the Rust-built frame; it reads the record's scope, callback and waiting triggers and writes the reseed masks and used triggers the old double returned.",
+  "retirement_condition": "Retires with the test when the industry spec tables and the sprite-group pool are Rust-owned and a test builds them without raw access.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/industry/evidence_tests.rs | fn resolver_group | allow unsafe_code",
+  "source_contract": "`IndustryTileResolverObject::ResolveRerandomisation`, `GetIndustryTileCallback`",
+  "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "newgrf_spritegroup::production_table",
+  "reason": "#1064 part 4b Evidence: the test table's production leaves return the members of a test's group record, as the C++ leaves return a C++ group's.",
+  "retirement_condition": "Retires with the test when the industry spec tables and the sprite-group pool are Rust-owned and a test builds them without raw access.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/newgrf_spritegroup.rs | fn production_table | allow unsafe_code",
+  "source_contract": "`IndustryProductionSpriteGroup` (src/newgrf_spritegroup.h)",
+  "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "newgrf_spritegroup::ResolverObject::industries_town",
+  "reason": "#1064 part 4b decision 3: the evaluator's industries arm reaches the town scope's holder through the evaluating record's fields (`native`, `scopes.state`) and binds a C++ scope through `scope_binding`.",
+  "retirement_condition": "Retires when `IndustriesResolverObject`'s last C++ builder goes and the record is Rust-only.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/newgrf_spritegroup.rs | impl ResolverObject > fn industries_town | allow unsafe_code",
+  "source_contract": "`IndustriesResolverObject::GetScope`, `GetTown` (src/newgrf_industries.cpp)",
+  "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "newgrf_spritegroup::ResolverObject::resolve_industry_production_sprite_group",
+  "reason": "#1064 part 4b decision 8: the module's contract over the evaluating record, as `resolve_result_sprite_group` beside it.",
+  "retirement_condition": "Retires with the module's other record accessors when the record is Rust-only.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/newgrf_spritegroup.rs | impl ResolverObject > fn resolve_industry_production_sprite_group | allow unsafe_code",
+  "source_contract": "`ResolverObject::Resolve<IndustryProductionSpriteGroup>` (src/newgrf_spritegroup.h)",
+  "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "newgrf_spritegroup::Services::production_*",
+  "reason": "#1064 part 4b decision 8: the eight readers load a live production group's members in place through the leaves' addresses.",
+  "retirement_condition": "Retires when `SpriteGroupPool` moves to Rust and the readers read Rust storage.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/newgrf_spritegroup.rs | impl Services | allow unsafe_code",
+  "source_contract": "`IndustryProductionSpriteGroup` (src/newgrf_spritegroup.h)",
+  "tool": "rust"
+ },
+ {
+  "added": {
+   "rust/expanded.rs | openttd_rust_industries_scope_new": 1,
+   "rust/expanded.rs | openttd_rust_industry_callback": 1,
+   "rust/expanded.rs | openttd_rust_industry_grffile": 1,
+   "rust/expanded.rs | openttd_rust_industry_tile_animation_callback": 1,
+   "rust/expanded.rs | openttd_rust_industry_tile_callback": 1,
+   "rust/expanded.rs | openttd_rust_industry_tile_grffile": 1,
+   "rust/expanded.rs | openttd_rust_industry_tile_scope_new": 1
+  },
+  "counter": "exports",
+  "existing_alternatives": "Keeping the C++ bodies would leave each body twice (plan decision 6, rejected alternative); the house resolver uses the same facade form (openttd_rust_house_callback).",
+  "kind": "growth",
+  "reason": "#1064 part 4b decisions 1, 2, 6 and 9: one body each for the C++ resolver classes' constructors (scope constructors, file lookups) and for the C++ facades GetIndustryCallback, GetIndustryTileCallback and the animation binding's callback, whose remaining callers are the GUI, drawing, debug rows and fixtures; the eleven C++ leaves that built resolvers go.",
+  "retirement_condition": "Retire with the C++ IndustriesResolverObject and IndustryTileResolverObject classes and the last C++ callers of the two facades.",
+  "retiring_owner": "#3 phase 5 owners of the industry GUI and drawing, or #669's NewGRF line"
+ },
+ {
+  "added": {
+   "abi-record-industry_resolver.h": 19
+  },
+  "counter": "generated_records",
+  "existing_alternatives": "Passing eight scalars exceeds the seven-parameter limit; the hand-written records removed are not the constructors' arguments.",
+  "kind": "growth",
+  "reason": "#1064 part 4b decision 1: the two constructors' argument structs, defined once in Rust, as HouseResolverObject's CallbackArgs; seven hand-written record types go with this PR.",
+  "retirement_condition": "Retire with the C++ facades that pass the structs.",
+  "retiring_owner": "#3 phase 5 owners of the industry GUI and drawing, or #669's NewGRF line"
+ },
+ {
+  "added": {
+   "src/tests/industry.cpp": 45
+  },
+  "counter": "tests_cpp",
+  "existing_alternatives": "The test holds the C++ temporary shell's lifetime (ADR 0023); no Rust test can build that shell.",
+  "kind": "growth",
+  "reason": "#1064 part 4b Evidence: the kept borrowed-shell test's location and shape doubles become sprite groups resolved by the Rust-built frames, with checks of what the doubles checked.",
+  "retirement_condition": "Retires with the test when the industry shell is Rust-owned.",
+  "retiring_owner": "#736"
+ },
+ {
+  "added": {
+   "tools/simulation/industries-console.cpp": 38
+  },
+  "counter": "tools_cpp",
+  "existing_alternatives": "No existing fixture evaluates the parent scope of a Rust-built industries object.",
+  "kind": "growth",
+  "reason": "#1064 part 4b Evidence: the harness extension's parent-scope town cases, the only observation of the Rust-built industries object's town scope (live industry, closest town, none).",
+  "retirement_condition": "Retires with the industries fixture.",
+  "retiring_owner": "#736"
+ }
+]

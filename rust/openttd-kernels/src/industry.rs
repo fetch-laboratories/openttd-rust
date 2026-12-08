@@ -3616,17 +3616,6 @@ mod production_policy_tests {
         );
     }
 
-    /// The production group the corpus test's native slot returns: its members, as the
-    /// table's leaves return them.
-    struct Group {
-        version: u8,
-        num: u8,
-        subtract_input: [i16; 3],
-        cargo_input: [u8; 3],
-        add_output: [u16; 3],
-        cargo_output: [u8; 3],
-        again: u8,
-    }
     /// One corpus case's expected callback parameters, the calls made so far, the
     /// case's limit and amount, and the group the slot returns.
     struct Case {
@@ -3635,7 +3624,7 @@ mod production_policy_tests {
         limit: usize,
         amount: i32,
         again: i32,
-        group: Group,
+        group: Box<newgrf_spritegroup::TestProductionGroup>,
     }
     thread_local! {
         static CASE: std::cell::RefCell<Option<Case>> = const { std::cell::RefCell::new(None) };
@@ -3650,7 +3639,7 @@ mod production_policy_tests {
     /// production group, whose indirect amounts it writes to the temporary registers the
     /// group's members name.
     unsafe extern "C" fn production_group(
-        group: *const newgrf_spritegroup::SpriteGroup,
+        _: *const newgrf_spritegroup::SpriteGroup,
         ro: *mut newgrf_spritegroup::ResolverObject,
     ) -> newgrf_spritegroup::ResultValue {
         // SAFETY: The record being resolved.
@@ -3675,48 +3664,12 @@ mod production_policy_tests {
                 }
                 newgrf_spritegroup::set_register(6, case.again);
             }
+            let group = ptr::from_ref(&*case.group).cast();
             newgrf_spritegroup::ResolverResult::IndustryProductionSpriteGroup(group).into()
         })
     }
-    /// The address of one member of the case's group, which lives in the thread's `CASE`
-    /// until the case ends.
-    fn member<T>(field: impl FnOnce(&Group) -> &T) -> *const T {
-        CASE.with_borrow(|case| ptr::from_ref(field(&case.as_ref().expect("a corpus case").group)))
-    }
-    extern "C" fn version(_: *const newgrf_spritegroup::SpriteGroup) -> *const u8 {
-        member(|g| &g.version)
-    }
-    extern "C" fn num(_: *const newgrf_spritegroup::SpriteGroup) -> *const u8 {
-        member(|g| &g.num)
-    }
-    extern "C" fn subtract_input(_: *const newgrf_spritegroup::SpriteGroup) -> *const i16 {
-        member(|g| &g.subtract_input).cast()
-    }
-    extern "C" fn cargo_input(_: *const newgrf_spritegroup::SpriteGroup) -> *const u8 {
-        member(|g| &g.cargo_input).cast()
-    }
-    extern "C" fn add_output(_: *const newgrf_spritegroup::SpriteGroup) -> *const u16 {
-        member(|g| &g.add_output).cast()
-    }
-    extern "C" fn cargo_output(_: *const newgrf_spritegroup::SpriteGroup) -> *const u8 {
-        member(|g| &g.cargo_output).cast()
-    }
-    extern "C" fn again(_: *const newgrf_spritegroup::SpriteGroup) -> *const u8 {
-        member(|g| &g.again)
-    }
-    const PRODUCTION_TABLE: newgrf_spritegroup::Services = newgrf_spritegroup::production_table(
-        production_group,
-        newgrf_spritegroup::ProductionLeaves {
-            version,
-            num_input: num,
-            subtract_input,
-            cargo_input,
-            num_output: num,
-            add_output,
-            cargo_output,
-            again,
-        },
-    );
+    const PRODUCTION_TABLE: newgrf_spritegroup::Services =
+        newgrf_spritegroup::production_table(production_group);
     extern "C" fn production_table() -> *const newgrf_spritegroup::Services {
         &PRODUCTION_TABLE
     }
@@ -3773,21 +3726,30 @@ mod production_policy_tests {
             }
             // For version 0 the members are the amounts themselves; for versions 1 and 2 they
             // name the registers `production_group` writes.
+            let mut subtract_input = [0; 16];
+            subtract_input[..3].copy_from_slice(&[0, 1, 2]);
+            let mut add_output = [0; 16];
+            add_output[..3].copy_from_slice(&[3, 4, 5]);
+            let mut cargo_input = [0; 16];
+            cargo_input[..3].copy_from_slice(&[cargo, 255, 7]);
+            let mut cargo_output = [0; 16];
+            cargo_output[..3].copy_from_slice(&[cargo, 255, 9]);
             CASE.set(Some(Case {
                 pairs,
                 calls: 0,
                 limit,
                 amount,
                 again: if limit == 1 { 0 } else { 0x123 },
-                group: Group {
+                group: Box::new(newgrf_spritegroup::TestProductionGroup {
                     version,
-                    num: 3,
-                    subtract_input: [0, 1, 2],
-                    cargo_input: [cargo, 255, 7],
-                    add_output: [3, 4, 5],
-                    cargo_output: [cargo, 255, 9],
+                    num_input: 3,
+                    subtract_input,
+                    cargo_input,
+                    num_output: 3,
+                    add_output,
+                    cargo_output,
                     again: 6,
-                },
+                }),
             }));
             let mut industry = Industry::default();
             industry.metadata.kind = CORPUS_TYPE.0;
