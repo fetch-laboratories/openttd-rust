@@ -261,6 +261,7 @@ static_assert(std::is_same_v<std::underlying_type_t<LandscapeType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<EconomyType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<ParticipateSurvey>, uint8_t>);
 static_assert(LS_DEFAULT == 0);
+static_assert(sizeof(BorderFlags) == sizeof(uint8_t));
 static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.allow_town_level_crossings = &_settings_game.economy.allow_town_level_crossings,
 	.allow_town_roads = &_settings_game.economy.allow_town_roads,
@@ -270,6 +271,8 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.construction_cost = &_settings_game.difficulty.construction_cost,
 	.construction_limits = &_settings_game.construction.limits,
 	.custom_industry_number = &_settings_game.game_creation.custom_industry_number,
+	.custom_sea_level = &_settings_game.game_creation.custom_sea_level,
+	.custom_terrain_type = &_settings_game.game_creation.custom_terrain_type,
 	.disable_elrails = &_settings_game.vehicle.disable_elrails,
 	.disasters = &_settings_game.difficulty.disasters,
 	.dist_local_authority = &_settings_game.economy.dist_local_authority,
@@ -317,6 +320,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.path_backoff_interval = &_settings_game.pf.path_backoff_interval,
 	.pause_on_newgame = &_settings_client.gui.pause_on_newgame,
 	.population_in_label = &_settings_client.gui.population_in_label,
+	.quantity_sea_lakes = &_settings_game.difficulty.quantity_sea_lakes,
 	.rail_crossing_penalty = &_settings_game.pf.yapf.rail_crossing_penalty,
 	.rail_curve45_penalty = &_settings_game.pf.yapf.rail_curve45_penalty,
 	.rail_curve90_penalty = &_settings_game.pf.yapf.rail_curve90_penalty,
@@ -361,20 +365,25 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.ship_curve90_penalty = &_settings_game.pf.yapf.ship_curve90_penalty,
 	.show_finances = &_settings_client.gui.show_finances,
 	.smoke_amount = &_settings_game.vehicle.smoke_amount,
+	.snow_line_height = &_settings_game.game_creation.snow_line_height,
 	.starting_colour = reinterpret_cast<const uint8_t *>(&_settings_client.gui.starting_colour),
 	.station_noise = &_settings_game.economy.station_noise_level,
+	.terrain_type = &_settings_game.difficulty.terrain_type,
+	.tgen_smoothness = &_settings_game.game_creation.tgen_smoothness,
 	.town_cargo_scale = &_settings_game.economy.town_cargo_scale,
 	.town_council_tolerance = &_settings_game.difficulty.town_council_tolerance,
 	.town_growth_rate = &_settings_game.economy.town_growth_rate,
 	.train_acceleration_model = &_settings_game.vehicle.train_acceleration_model,
 	.tree_placer = &_settings_game.game_creation.tree_placer,
 	.used_liveries = &_loaded_newgrf_features.used_liveries,
+	.variety = &_settings_game.game_creation.variety,
 	.vehicle_breakdowns = &_settings_game.difficulty.vehicle_breakdowns,
 	.vehicle_costs = &_settings_game.difficulty.vehicle_costs,
 	.wagon_speed_limits = &_settings_game.vehicle.wagon_speed_limits,
 	.wait_for_pbs_path = &_settings_game.pf.wait_for_pbs_path,
 	.wait_oneway_signal = &_settings_game.pf.wait_oneway_signal,
 	.wait_twoway_signal = &_settings_game.pf.wait_twoway_signal,
+	.water_borders = reinterpret_cast<const uint8_t *>(&_settings_game.game_creation.water_borders),
 };
 constinit const OpenTTDMapStatics _rust_map_statics = OpenTTDNativeTileTypeAccess::Statics();
 
@@ -489,7 +498,6 @@ static bool Shared_has_water_ground(uint32_t tile) noexcept { return HasTileWate
 static bool Shared_is_bridge(uint32_t tile) noexcept { return IsBridgeTile(TileIndex{tile}); }
 static uint8_t Shared_drive_through_axis(uint32_t tile) noexcept { return GetDriveThroughStopAxis(TileIndex{tile}); }
 static uint8_t Shared_road_type(uint32_t tile) noexcept { return GetRoadTypeRoad(TileIndex{tile}); }
-static bool Shared_has_road_type(uint32_t tile) noexcept { return RustHasTileRoadType(tile, RTT_ROAD); }
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 static void SharedUpdateLevelCrossing(uint32_t tile, bool sound) noexcept { UpdateLevelCrossing(TileIndex{tile}, sound); }
@@ -569,7 +577,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.drive_through_axis = Shared_drive_through_axis,
 	.forbid_90_deg = RustForbid90Deg,
 	.free_train_reservation = SharedFreeTrainReservation,
-	.has_road_type = Shared_has_road_type,
 	.has_water_ground = Shared_has_water_ground,
 	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
 	.is_bay_stop = Shared_is_bay_stop,
@@ -594,8 +601,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.powered_roadtypes = RustRoadTypePoweredRoadTypes,
 	.random = SharedRandom,
 	.road_bits = Shared_road_bits,
-	.road_cost_multiplier = RustRoadCostMultiplier,
-	.road_depot_direction = Shared_road_depot_direction,
 	.road_type = Shared_road_type,
 	.crossing_reserved = RustCrossingReserved,
 	.set_crossing_reserved = RustSetCrossingReserved,
@@ -610,7 +615,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.service_at_helipad = SharedServiceAtHelipad,
 	.set_tropic_zone = SharedSetTropicZone,
 
-	.snow_line_support = { .height = &_settings_game.game_creation.snow_line_height, .destroy = DestroySnowLine },
+	.snow_line_support = { .destroy = DestroySnowLine },
 	.station_index = MapSvcStationIndex,
 	.station_had_vehicle_of_type = [](uint16_t station) noexcept -> uint8_t { return *StationHadVehicleOfTypeField(Station::Get(StationID(station))); },
 	.station_add_vehicle_of_type = [](uint16_t station, uint8_t type) noexcept { *StationHadVehicleOfTypeField(Station::Get(StationID(station))) |= type; },
@@ -627,7 +632,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_gfx = [](uint32_t tile) noexcept { return GetStationGfx(TileIndex{tile}); },
 	.station_serve_neutral = RustServeNeutralIndustries,
 	.station_type = [](uint32_t tile) noexcept { return GetStationType(TileIndex{tile}); },
-	.storage_discard = RustStorageDiscard,
 
 	.tile_animation_set_frame = OpenTTDSetAnimationFrame,
 	.town_next_id = OpenTTDNextTownID,
@@ -1004,6 +1008,7 @@ static_assert(ScriptEvent::ET_VEHICLE_CRASHED == 12 && ScriptEvent::ET_VEHICLE_W
 static_assert(ScriptEvent::ET_DISASTER_ZEPPELINER_CRASHED == 20 && ScriptEvent::ET_DISASTER_ZEPPELINER_CLEARED == 21);
 static_assert(ScriptEvent::ET_TOWN_FOUNDED == 22 && ScriptEvent::ET_AIRCRAFT_DEST_TOO_FAR == 23 && ScriptEvent::ET_EXCLUSIVE_TRANSPORT_RIGHTS == 27 && ScriptEvent::ET_ROAD_RECONSTRUCTION == 28);
 static_assert(ScriptEvent::ET_VEHICLE_AUTOREPLACED == 29);
+static_assert(ScriptEvent::ET_GOAL_QUESTION_ANSWER == 26 && ScriptEvent::ET_STORYPAGE_BUTTON_CLICK == 30 && ScriptEvent::ET_STORYPAGE_TILE_SELECT == 31 && ScriptEvent::ET_STORYPAGE_VEHICLE_SELECT == 32);
 static_assert(ScriptEvent::ET_COMPANY_RENAMED == 33 && ScriptEvent::ET_PRESIDENT_RENAMED == 34);
 static_assert(ScriptEventVehicleCrashed::CRASH_RV_LEVEL_CROSSING == 1 && ScriptEventVehicleCrashed::CRASH_RV_UFO == 2 && ScriptEventVehicleCrashed::CRASH_PLANE_LANDING == 3 && ScriptEventVehicleCrashed::CRASH_AIRCRAFT_NO_AIRPORT == 4);
 
@@ -1029,9 +1034,13 @@ static ScriptEvent *RustScriptEvent(const OpenTTDScriptEvent &e) noexcept
 		case ScriptEvent::ET_DISASTER_ZEPPELINER_CLEARED: return new ScriptEventDisasterZeppelinerCleared(StationID{e.station});
 		case ScriptEvent::ET_TOWN_FOUNDED: return new ScriptEventTownFounded(TownID{e.town});
 		case ScriptEvent::ET_AIRCRAFT_DEST_TOO_FAR: return new ScriptEventAircraftDestTooFar(VehicleID{e.vehicle});
+		case ScriptEvent::ET_GOAL_QUESTION_ANSWER: return new ScriptEventGoalQuestionAnswer(e.unique_id, CompanyID{e.company}, static_cast<ScriptGoal::QuestionButton>(e.button));
 		case ScriptEvent::ET_EXCLUSIVE_TRANSPORT_RIGHTS: return new ScriptEventExclusiveTransportRights(CompanyID{e.company}, TownID{e.town});
 		case ScriptEvent::ET_ROAD_RECONSTRUCTION: return new ScriptEventRoadReconstruction(CompanyID{e.company}, TownID{e.town});
 		case ScriptEvent::ET_VEHICLE_AUTOREPLACED: return new ScriptEventVehicleAutoReplaced(VehicleID{e.vehicle}, VehicleID{e.other_vehicle});
+		case ScriptEvent::ET_STORYPAGE_BUTTON_CLICK: return new ScriptEventStoryPageButtonClick(CompanyID{e.company}, StoryPageID{e.page}, StoryPageElementID{e.element});
+		case ScriptEvent::ET_STORYPAGE_TILE_SELECT: return new ScriptEventStoryPageTileSelect(CompanyID{e.company}, StoryPageID{e.page}, StoryPageElementID{e.element}, TileIndex{e.tile});
+		case ScriptEvent::ET_STORYPAGE_VEHICLE_SELECT: return new ScriptEventStoryPageVehicleSelect(CompanyID{e.company}, StoryPageID{e.page}, StoryPageElementID{e.element}, VehicleID{e.vehicle});
 		case ScriptEvent::ET_COMPANY_RENAMED: return new ScriptEventCompanyRenamed(CompanyID{e.company}, std::string(reinterpret_cast<const char *>(e.text), e.text_length));
 		case ScriptEvent::ET_PRESIDENT_RENAMED: return new ScriptEventPresidentRenamed(CompanyID{e.company}, std::string(reinterpret_cast<const char *>(e.text), e.text_length));
 		default: NOT_REACHED();

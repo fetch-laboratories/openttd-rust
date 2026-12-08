@@ -1,46 +1,130 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Packed button data from `story_base.h`; native facades preserve setter assertions.
-#![allow(unsafe_code, missing_docs, clippy::cast_possible_truncation)]
-pub const SPET_TEXT: u8 = 0;
-pub const SPET_LOCATION: u8 = 1;
-pub const SPET_GOAL: u8 = 2;
-pub const SPET_BUTTON_PUSH: u8 = 3;
-pub const SPET_BUTTON_TILE: u8 = 4;
-pub const SPET_BUTTON_VEHICLE: u8 = 5;
-pub const SPBF_FLOAT_LEFT: u8 = 1;
-pub const SPBF_FLOAT_RIGHT: u8 = 2;
-pub const SPBC_END: u8 = 55;
-pub struct StoryPageButtonData(pub u32);
+//! Story page element types and button data from `story_base.h`, with the four
+//! `StoryPageButtonData::Validate*` bodies of `story.cpp`. The native members forward to the
+//! exports below; the setters and their assertions stay native.
+use crate::bitmath_func::gb;
+use crate::gfx_type::Colours;
+use crate::vehicle_type::VehicleType;
+
+/// Each story page element is one of these types.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StoryPageElementType(pub u8);
+impl StoryPageElementType {
+    /// A text element.
+    pub const SPET_TEXT: Self = Self(0);
+    /// An element that references a tile along with a one-line text.
+    pub const SPET_LOCATION: Self = Self(1);
+    /// An element that references a goal.
+    pub const SPET_GOAL: Self = Self(2);
+    /// A push button that triggers an immediate event.
+    pub const SPET_BUTTON_PUSH: Self = Self(3);
+    /// A button that allows the player to select a tile, and triggers an event with the tile.
+    pub const SPET_BUTTON_TILE: Self = Self(4);
+    /// A button that allows the player to select a vehicle, and triggers an event with the
+    /// vehicle.
+    pub const SPET_BUTTON_VEHICLE: Self = Self(5);
+}
+
+/// Flags available for buttons
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StoryPageButtonFlags(pub u8);
+impl StoryPageButtonFlags {
+    /// `SPBF_FLOAT_LEFT`.
+    pub const SPBF_FLOAT_LEFT: Self = Self(1 << 0);
+    /// `SPBF_FLOAT_RIGHT`.
+    pub const SPBF_FLOAT_RIGHT: Self = Self(1 << 1);
+}
+
+/// Mouse cursors usable by story page buttons.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StoryPageButtonCursor(pub u8);
+impl StoryPageButtonCursor {
+    /// `SPBC_END`.
+    pub const SPBC_END: Self = Self(55);
+}
+
+/// Helper to construct packed "id" values for button-type `StoryPageElement`
+#[derive(Clone, Copy)]
+pub struct StoryPageButtonData {
+    /// `referenced_id`.
+    pub referenced_id: u32,
+}
 impl StoryPageButtonData {
-    pub fn validate_colour(&self) -> bool {
-        (self.0 & 0xFF) < u32::from(crate::gfx_type::COLOUR_END)
+    /// Verify that the data stored a valid Colour value
+    #[must_use]
+    pub fn validate_colour(self) -> bool {
+        gb(self.referenced_id, 0, 8) < u32::from(Colours::COLOUR_END.0)
     }
-    pub fn validate_flags(&self) -> bool {
-        let flags = (self.0 >> 24) as u8;
-        (flags & SPBF_FLOAT_LEFT == 0 || flags & SPBF_FLOAT_RIGHT == 0)
-            && flags & !(SPBF_FLOAT_LEFT | SPBF_FLOAT_RIGHT) == 0
+
+    /// `ValidateFlags`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "`uint8_t flags = GB(this->referenced_id, 24, 8)` in `StoryPageButtonData::ValidateFlags`"
+    )]
+    #[must_use]
+    pub fn validate_flags(self) -> bool {
+        let flags = gb(self.referenced_id, 24, 8) as u8;
+        /* Don't allow float left and right together */
+        if (flags & StoryPageButtonFlags::SPBF_FLOAT_LEFT.0) != 0
+            && (flags & StoryPageButtonFlags::SPBF_FLOAT_RIGHT.0) != 0
+        {
+            return false;
+        }
+        /* Don't allow undefined flags */
+        if flags
+            & !(StoryPageButtonFlags::SPBF_FLOAT_LEFT.0 | StoryPageButtonFlags::SPBF_FLOAT_RIGHT.0)
+            != 0
+        {
+            return false;
+        }
+        true
     }
-    pub fn validate_cursor(&self) -> bool {
-        ((self.0 >> 8) & 0xFF) < u32::from(SPBC_END)
+
+    /// Verify that the data stores a valid `StoryPageButtonCursor` value
+    #[must_use]
+    pub fn validate_cursor(self) -> bool {
+        gb(self.referenced_id, 8, 8) < u32::from(StoryPageButtonCursor::SPBC_END.0)
     }
-    pub fn validate_vehicle_type(&self) -> bool {
-        let kind = ((self.0 >> 16) & 0xFF) as u8;
-        kind == crate::vehicle_type::VEH_INVALID || kind < crate::vehicle_type::VEH_COMPANY_END
+
+    /// Verity that the data stored a valid `VehicleType` value
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "`uint8_t vehtype = GB(this->referenced_id, 16, 8)` in `StoryPageButtonData::ValidateVehicleType`"
+    )]
+    #[must_use]
+    pub fn validate_vehicle_type(self) -> bool {
+        let vehtype = gb(self.referenced_id, 16, 8) as u8;
+        vehtype == VehicleType::VEH_INVALID.0 || vehtype < VehicleType::VEH_COMPANY_END.0
     }
 }
+
+/// `StoryPageButtonData::ValidateColour` of `referenced_id`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_story_button_validate_colour_abi(data: u32) -> u8 {
-    u8::from(StoryPageButtonData(data).validate_colour())
+#[allow(unsafe_code, reason = "the exported symbol")]
+pub extern "C" fn openttd_rust_story_button_validate_colour_abi(referenced_id: u32) -> u8 {
+    u8::from(StoryPageButtonData { referenced_id }.validate_colour())
 }
+
+/// `StoryPageButtonData::ValidateFlags` of `referenced_id`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_story_button_validate_flags_abi(data: u32) -> u8 {
-    u8::from(StoryPageButtonData(data).validate_flags())
+#[allow(unsafe_code, reason = "the exported symbol")]
+pub extern "C" fn openttd_rust_story_button_validate_flags_abi(referenced_id: u32) -> u8 {
+    u8::from(StoryPageButtonData { referenced_id }.validate_flags())
 }
+
+/// `StoryPageButtonData::ValidateCursor` of `referenced_id`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_story_button_validate_cursor_abi(data: u32) -> u8 {
-    u8::from(StoryPageButtonData(data).validate_cursor())
+#[allow(unsafe_code, reason = "the exported symbol")]
+pub extern "C" fn openttd_rust_story_button_validate_cursor_abi(referenced_id: u32) -> u8 {
+    u8::from(StoryPageButtonData { referenced_id }.validate_cursor())
 }
+
+/// `StoryPageButtonData::ValidateVehicleType` of `referenced_id`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_story_button_validate_vehicle_type_abi(data: u32) -> u8 {
-    u8::from(StoryPageButtonData(data).validate_vehicle_type())
+#[allow(unsafe_code, reason = "the exported symbol")]
+pub extern "C" fn openttd_rust_story_button_validate_vehicle_type_abi(referenced_id: u32) -> u8 {
+    u8::from(StoryPageButtonData { referenced_id }.validate_vehicle_type())
 }

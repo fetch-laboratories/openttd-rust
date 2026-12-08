@@ -705,7 +705,6 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(OpenTTDGroundCall *call, 
 #include "rust/services_yapf.h"
 #include "rust/services_assert.h"
 #include "rust/heightmap_services.hpp"
-#include "rust/tgp_ffi.h"
 
 #include "rust/landscape_generation_frame.hpp"
 
@@ -722,7 +721,6 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 		.increase_progress = [](OpenTTDGenerationFrame *f, GenWorldProgress stage) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(stage); }); },
 		.begin_loop = [](OpenTTDGenerationFrame *f) noexcept -> const OpenTTDGenerationLoop * { return &f->loop.emplace().view; },
 		.end_loop = [](OpenTTDGenerationFrame *f) noexcept { f->loop.reset(); },
-		.tgp_settings = RustTGPSettings,
 		.terrain_template = [](uint32_t index) noexcept {
 			const Sprite *templ = GetSprite(index, SpriteType::MapGen);
 			if (templ == nullptr) UserError("Map generator sprites could not be loaded");
@@ -732,7 +730,6 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 		.river = RustIsRiver,
 		.set_snow_line = RustSetSnowLineHeight,
 		.river_debug = RustRiverYapfDebug,
-		.assert_condition = RustAssertCondition,
 		.sea_construct = [](OpenTTDGenerationFrame *f) noexcept { f->sea.Construct(); },
 		.sea_destroy = [](OpenTTDGenerationFrame *f) noexcept { f->sea.Destroy(); },
 		.sea_insert = [](OpenTTDGenerationFrame *f, uint32_t tile) noexcept { f->sea.Insert(tile); },

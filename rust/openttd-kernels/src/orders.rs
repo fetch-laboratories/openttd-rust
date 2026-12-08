@@ -2733,11 +2733,9 @@ fn delete_order_warnings(v: VehicleRef, s: &Leaves) {
 
 /// `Depot::Get(id)->xy`: the strict pool lookup, which asserts natively on an invalid
 /// index, and the member read from the depot it returns.
-#[allow(unsafe_code)]
 fn depot_get_xy(id: crate::depot_type::DepotID, s: &Leaves) -> TileIndex {
-    let d = (s.depots().get)(id);
-    // SAFETY: `Depot::Get` returns the live depot of a valid index.
-    TileIndex(unsafe { (s.depots().xy)(d) })
+    let d = s.depots().get(id);
+    s.depots().xy(d)
 }
 
 /// `Order::GetLocation`: returns a tile somewhat representing the order destination (not
@@ -3827,7 +3825,6 @@ pub(crate) struct CmdInsertOrder<'a> {
     clippy::too_many_lines,
     reason = "the original body, with its comments"
 )]
-#[allow(unsafe_code)]
 pub(crate) fn cmd_insert_order(
     s: &Leaves,
     cost: Cost<'_>,
@@ -3960,14 +3957,15 @@ pub(crate) fn cmd_insert_order(
                         return crate::command_func::cmd_error(cost);
                     }
                 } else {
-                    let dp = (s.depots().depot)(new_order.destination().to_depot_id());
+                    let dp = s
+                        .depots()
+                        .get_if_valid(new_order.destination().to_depot_id());
 
                     if dp.is_null() {
                         return crate::command_func::cmd_error(cost);
                     }
 
-                    // SAFETY: The live depot `Depot::GetIfValid` returned.
-                    let xy = TileIndex(unsafe { (s.depots().xy)(dp) });
+                    let xy = s.depots().xy(dp);
                     let map = crate::map_func::World::new(s.shared());
                     cost.ownership(s.commands(), map.owner(xy).0, 0);
                     if !cost.ok() {
@@ -3982,7 +3980,7 @@ pub(crate) fn cmd_insert_order(
                         }
 
                         VehicleType::VEH_ROAD => {
-                            if !map.road_depot(xy) {
+                            if !map.is_road_depot_tile(xy) {
                                 return crate::command_func::cmd_error(cost);
                             }
                         }

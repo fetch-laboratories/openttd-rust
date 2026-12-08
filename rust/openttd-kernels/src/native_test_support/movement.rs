@@ -71,22 +71,20 @@ pub(crate) fn map_read_probe(
         {
             return false;
         }
-        if u32::from(world.is_normal_road_tile(tile.0)) != expected.normal_road {
+        if u32::from(world.is_normal_road_tile(tile)) != expected.normal_road {
             return false;
         }
         if expected.normal_road != 0
-            && (u32::from(world.disallowed_road_directions(tile.0)) != expected.directions
-                || u32::from(world.has_road_works(tile.0)) != expected.works
-                || u32::from(world.road_bits(tile.0, false)) != expected.road_bits
-                || u32::from(world.road_bits(tile.0, true)) != expected.tram_bits)
+            && (u32::from(world.get_disallowed_road_directions(tile).0) != expected.directions
+                || u32::from(world.has_road_works(tile)) != expected.works
+                || u32::from(world.get_road_bits(tile, RTT_ROAD).0) != expected.road_bits
+                || u32::from(world.get_road_bits(tile, RTT_TRAM).0) != expected.tram_bits)
         {
             return false;
         }
         if (shared.may_have_road)(tile.0)
-            && (u32::from(world.asserted(|m| has_tile_road_type(m, tile.0, RTT_ROAD)))
-                != expected.has_road
-                || u32::from(world.asserted(|m| has_tile_road_type(m, tile.0, RTT_TRAM)))
-                    != expected.has_tram)
+            && (u32::from(world.has_tile_road_type(tile, RTT_ROAD)) != expected.has_road
+                || u32::from(world.has_tile_road_type(tile, RTT_TRAM)) != expected.has_tram)
         {
             return false;
         }
@@ -106,22 +104,22 @@ pub(crate) fn map_read_probe(
         } else if world.types.assertions() == station.is_some() {
             return false;
         }
-        if !(kind == TileType::MP_ROAD && world.is_normal_road_tile(tile.0))
+        if !(kind == TileType::MP_ROAD && world.is_normal_road_tile(tile))
             && world.types.assertions()
-            && (get_road_bits(&world.types, tile.0, RTT_ROAD).is_some()
-                || get_disallowed_road_directions(&world.types, tile.0).is_some())
+            && (get_road_bits(&world.types, tile, RTT_ROAD).is_some()
+                || get_disallowed_road_directions(&world.types, tile).is_some())
         {
             return false;
         }
         if !(shared.may_have_road)(tile.0)
             && world.types.assertions()
-            && has_tile_road_type(&world.types, tile.0, RTT_ROAD).is_some()
+            && has_tile_road_type(&world.types, tile, RTT_ROAD).is_some()
         {
             return false;
         }
         if !world.types.assertions()
-            && (get_road_bits(&world.types, tile.0, RTT_TRAM).is_none()
-                || has_tile_road_type(&world.types, tile.0, RTT_TRAM).is_none())
+            && (get_road_bits(&world.types, tile, RTT_TRAM).is_none()
+                || has_tile_road_type(&world.types, tile, RTT_TRAM).is_none())
         {
             return false;
         }

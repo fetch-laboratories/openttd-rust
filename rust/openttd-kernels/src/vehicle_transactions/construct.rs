@@ -63,10 +63,9 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     let r = s.refit;
     let b = r.common.base;
     /* Check that the vehicle can drive on the road in question */
-    if !crate::road_map::has_tile_any_road_type(
-        &crate::map_func::World::new(b.shared),
-        tile,
-        crate::vehicle::EngineRef::of(e).powered_roadtypes(b.shared),
+    if !crate::map_func::World::new(b.shared).has_tile_any_road_type(
+        TileIndex(tile),
+        crate::road_type::RoadTypes(crate::vehicle::EngineRef::of(e).powered_roadtypes(b.shared)),
     ) {
         (b.cost.error)(out, STR_ERROR_DEPOT_WRONG_DEPOT_TYPE.0);
         return ptr::null_mut();

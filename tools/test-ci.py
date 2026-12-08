@@ -2,6 +2,7 @@
 """Exercise request identity and the actual privileged full-result publisher."""
 
 import argparse
+import contextlib
 import hashlib
 import io
 import itertools
@@ -10,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -23,6 +25,7 @@ from unittest import mock
 from unittest.mock import patch
 from urllib.parse import unquote
 
+import annotation_check
 import apt_archives
 import ci
 import ci_log
@@ -34,6 +37,8 @@ import source_fixture
 import status_comment
 import vcs
 import yaml
+
+import migration
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -47,7 +52,7 @@ RUN = "https://github.com/example/fork/actions/runs/123"
 ACTIONS = {"login": "github-actions[bot]", "type": "Bot"}
 PULL = {
     "state": "open",
-    "head": {"sha": HEAD},
+    "head": {"sha": HEAD, "ref": "t3/branch"},
     "base": {"sha": BASE, "ref": "rust-migration"},
     "labels": [],
     "mergeable": True,
@@ -131,14 +136,17 @@ def node(harness: str) -> object:
 
 
 def javascript(expression: str | bool) -> str:
-    """Translate one GitHub expression; hyphenated properties become subscripts."""
+    """Translate one GitHub expression; hyphenated properties become subscripts.
+
+    A property of a missing value is missing, as in GitHub, and interpolates as ''.
+    """
     if isinstance(expression, bool):
         return json.dumps(expression)
     expression = expression.strip().removeprefix("${{").removesuffix("}}")
     expression = expression.replace("fromJSON(", "JSON.parse(")
     parts = re.split(r"('[^']*')", expression)
     parts[::2] = [
-        re.sub(r"\.([\w-]+)", lambda match: f"[{json.dumps(match[1])}]", part)
+        re.sub(r"\.([\w-]+)", lambda match: f"?.[{json.dumps(match[1])}]", part)
         for part in parts[::2]
     ]
     return "".join(parts)
@@ -155,7 +163,7 @@ def evaluate(
     if interpolate:
         parts = re.split(r"\$\{\{(.*?)\}\}", cast(str, expression))
         parts[::2] = map(json.dumps, parts[::2])
-        parts[1::2] = [f"String({javascript(part)})" for part in parts[1::2]]
+        parts[1::2] = [f"String(({javascript(part)}) ?? '')" for part in parts[1::2]]
         expression = " + ".join(parts)
     else:
         expression = javascript(expression)
@@ -203,6 +211,7 @@ WORLD = {
     "statuses",
     "files",
     "tick",
+    "rejected",
 }
 
 
@@ -233,7 +242,8 @@ def execute_script(
     `commits`, getCommit by ref; `runs`, the workflow run listing; `progress`,
     the successive getWorkflowRun answers by run ID; `statuses`, the listed
     statuses of other refs; `files`, the PR file list (None fails the lookup);
-    and `tick`, the milliseconds each Date.now() call advances the clock.
+    `tick`, the milliseconds each Date.now() call advances the clock; and
+    `rejected`, the indices of the createCommitStatus calls that fail.
     """
     world = dict(world or {})
     if unknown := set(world) - WORLD:
@@ -243,6 +253,7 @@ def execute_script(
     runs = world.get("runs", "async () => ({data: {workflow_runs: []}})")
     progress, statuses = world.get("progress"), world.get("statuses")
     files, tick = world.get("files"), world.get("tick", 0)
+    rejected = world.get("rejected", [])
     script = script_for(filename, name)
     payload = {"pull_request": event, **(payload or {})}
     compare = compare or "async () => ({data: {behind_by: 0}})"
@@ -252,9 +263,9 @@ def execute_script(
     return cast(
         dict[str, Any],
         node(f"""
-const statuses = [], failures = [], outputs = {{}}, delays = [], cancels = [], trees = {json.dumps(trees or {})};
+const statuses = [], failures = [], outputs = {{}}, delays = [], cancels = [], calls = [], trees = {json.dumps(trees or {})};
 const commits = {json.dumps(commits or {})}, progress = {json.dumps(progress or {})};
-let now = 0;
+let now = 0, writes = 0;
 Date.now = () => (now += {tick});
 const setTimeout = (resolve, delay) => {{ delays.push(delay); resolve(); }};
 const context = {{repo: {{owner: 'example', repo: 'fork'}}, actor: 'root', eventName: {json.dumps(event_name)},
@@ -270,9 +281,10 @@ const github = {{paginate: async (method, args) => {{
   const listed = {json.dumps(listed)};
   if (!(args.ref in listed)) throw new Error('Unexpected status ref');
   return listed[args.ref];
-}}, rest: {{pulls: {{get: async () => ({{data: {json.dumps(pull)}}}), listFiles: () => {{}}}},
+}}, rest: {{pulls: {{get: async args => (calls.push(['pull', args.pull_number]), {{data: {json.dumps(pull)}}}),
+  listFiles: () => {{}}}},
   git: {{getTree: async args => ({{data: {{sha: args.tree_sha, ...trees[args.tree_sha]}}}})}},
-  actions: {{listWorkflowRuns: {runs}, cancelWorkflowRun: async args => cancels.push(args.run_id),
+  actions: {{listWorkflowRuns: async args => (calls.push(['runs', args]), ({runs})(args)), cancelWorkflowRun: async args => cancels.push(args.run_id),
     getWorkflowRun: async args => ({{data: progress[args.run_id].shift()}})}},
   repos: {{
   getCommit: async args => ({{data: commits[args.ref] ?? {json.dumps(tested)}}}),
@@ -281,11 +293,14 @@ const github = {{paginate: async (method, args) => {{
     {json.dumps(list(previous))}.map(({{creator, ...status}}) => status) : {json.dumps([latest] if latest else [])}}}}}),
   compareCommitsWithBasehead: {compare},
   listCommitStatusesForRef: () => {{}},
-  createCommitStatus: async value => statuses.push(value)
+  createCommitStatus: async value => {{
+    if ({json.dumps(rejected)}.includes(writes++)) throw new Error('Service Unavailable');
+    statuses.push(value);
+  }}
 }}}}}};
 Object.assign(process.env, {json.dumps(env or {})});
-(async () => {{{script}}})().then(() => console.log(JSON.stringify({{statuses, failures, outputs, delays, cancels}})))
-  .catch(error => console.log(JSON.stringify({{error: error.message, statuses, delays}})));
+(async () => {{{script}}})().then(() => console.log(JSON.stringify({{statuses, failures, outputs, delays, cancels, calls}})))
+  .catch(error => console.log(JSON.stringify({{error: error.message, statuses, delays, calls}})));
 """),
     )
 
@@ -321,19 +336,122 @@ def pending(url: str = RUN, creator: object = ACTIONS) -> dict[str, object]:
     return {"context": ci.CONTEXT, "target_url": url, "creator": creator}
 
 
+class PullNumber(TypedDict):
+    number: int
+
+
+class QuickPush(TypedDict):
+    """The fields of a workflow_run payload the invalidator reads."""
+
+    event: str
+    head_sha: str
+    pull_requests: list[PullNumber]
+
+
+class DispatchInputs(TypedDict):
+    pr: str
+
+
+class TriggerPayload(TypedDict, total=False):
+    """The payload of the event: a Quick run's, or a dispatch's inputs."""
+
+    workflow_run: QuickPush
+    inputs: DispatchInputs
+
+
+class Trigger(TypedDict):
+    """An event that starts the invalidator: GitHub's event name and its payload."""
+
+    event_name: str
+    payload: TriggerPayload
+
+
+def quick_push(
+    pr: int | None = 170, head_sha: str = HEAD, event: str = "pull_request"
+) -> Trigger:
+    """The workflow_run event of a Quick run for a PR push: `pr` None lists no PR."""
+    pulls = [] if pr is None else [PullNumber(number=pr)]
+    run = QuickPush(event=event, head_sha=head_sha, pull_requests=pulls)
+    payload = TriggerPayload(workflow_run=run)
+    return Trigger(event_name="workflow_run", payload=payload)
+
+
+def dispatched(pr: str = "170") -> Trigger:
+    """A workflow_dispatch of the invalidator for PR `pr`."""
+    inputs = DispatchInputs(pr=pr)
+    payload = TriggerPayload(inputs=inputs)
+    return Trigger(event_name="workflow_dispatch", payload=payload)
+
+
+TRIGGERS = {"workflow_run": quick_push(), "workflow_dispatch": dispatched()}
+
+
+def quick_runs(*heads: tuple[int, str]) -> str:
+    """A Quick run listing of (run ID, head SHA) pairs, for the `runs` world key."""
+    listed = [{"id": run, "head_sha": sha} for run, sha in heads]
+    return f"async () => ({{data: {{workflow_runs: {json.dumps(listed)}}}}})"
+
+
+EARLIER_HEAD = quick_runs((41, PREVIOUS), (42, HEAD))
+
+
 def execute_invalidator(
-    event: object, pull: object, latest: object = None, **carry: object
+    pull: Mapping[str, Any],
+    latest: object = None,
+    *,
+    trigger: Trigger | None = None,
+    env: Mapping[str, str] | None = None,
+    **carry: object,
 ) -> list[dict[str, Any]]:
-    return execute_script(
+    """Run the invalidator on `trigger` (by default PR 170's Quick run at HEAD).
+
+    The step's own PR binding is evaluated against the event, so a broken
+    expression fails here rather than only in GitHub. The PR the script reads
+    and its Quick run listing are checked against the event and `pull`.
+    """
+    trigger = trigger or quick_push()
+    event = trigger["payload"]
+    (step,) = job("ci-invalidate.yml", "invalidate")["steps"]
+    number = cast(
+        str,
+        evaluate(
+            step["env"]["PR"],
+            interpolate=True,
+            inputs=dict(event.get("inputs", {})),
+            github={"event_name": trigger["event_name"], "event": dict(event)},
+        ),
+    )
+    result = execute_script(
         "ci-invalidate.yml",
         "invalidate",
         pull,
-        event=event,
-        **split_world({"latest": latest, **carry}),
-    )["statuses"]
+        env={**(env or {}), "PR": number},
+        **split_world({"latest": latest, **trigger, **carry}),
+    )
+    # The PR the fixture's event names, apart from the binding under test.
+    if "inputs" in event:
+        named = event["inputs"]["pr"]
+    else:
+        pulls = event["workflow_run"]["pull_requests"]
+        named = str(pulls[0]["number"]) if pulls else ""
+    calls = result["calls"]
+    read = [value for kind, value in calls if kind == "pull"]
+    if read != ([int(named)] if re.fullmatch(r"[1-9][0-9]*", named) else []):
+        raise AssertionError(f"PR {named} read as {read}")
+    listing = {
+        "owner": "example",
+        "repo": "fork",
+        "workflow_id": "ci-quick.yml",
+        "event": "pull_request",
+        "branch": pull["head"]["ref"],
+        "per_page": 100,
+    }
+    for kind, value in calls:
+        if kind == "runs" and value != listing:
+            raise AssertionError(f"Quick runs listed with {value}")
+    return result["statuses"]
 
 
-SYNCHRONIZE = {"action": "synchronize", "before": PREVIOUS}
 QUEUE_REF = f"refs/heads/gh-readonly-queue/rust-migration/pr-170-{BASE}"
 # A merge group for PR 170: its commit MERGE merges HEAD into PARENT, the base
 # with any PRs queued ahead.
@@ -707,7 +825,7 @@ class GateTests(unittest.TestCase):
             with self.subTest(outcome):
                 failed = execute_publisher(needs(outcome), PULL)
                 self.assertEqual(failed["statuses"][0]["state"], "failure")
-        moved = dict(PULL, head={"sha": "c" * 40})
+        moved = dict(PULL, head={"sha": "c" * 40, "ref": "t3/branch"})
         self.assertEqual(
             execute_publisher(needs("success"), moved)["statuses"][0]["state"],
             "failure",
@@ -825,46 +943,252 @@ class GateTests(unittest.TestCase):
         ):
             concurrency = job(filename, name)["concurrency"]
             self.assertIs(concurrency["cancel-in-progress"], False)
-            # Dispatch inputs are strings; pull_request_target provides a number.
-            github = {"event": {"pull_request": {"number": 170}}}
+            # Every waiting writer runs in turn: the default keeps only the newest.
+            self.assertEqual(concurrency["queue"], "max")
+            # Dispatch inputs are strings; pull_request and workflow_run give numbers.
+            event = {
+                "pull_request": {"number": 170},
+                "workflow_run": {"pull_requests": [{"number": 170}]},
+            }
             for inputs in ({"pr": "170"}, {}):
                 group = concurrency["group"]
                 groups.append(
-                    evaluate(group, interpolate=True, inputs=inputs, github=github)
+                    evaluate(
+                        group,
+                        interpolate=True,
+                        inputs=inputs,
+                        github={"event_name": "workflow_dispatch", "event": event},
+                    )
                 )
         self.assertEqual(groups, ["validation-status-170"] * 6)
+        # The invalidator's lock and its step name the same PR.
+        invalidate = job("ci-invalidate.yml", "invalidate")
+        (step,) = invalidate["steps"]
+        self.assertEqual(
+            invalidate["concurrency"]["group"],
+            "validation-status-" + step["env"]["PR"],
+        )
 
-    def test_invalidation_only_marks_current_unvalidated_head_pending(self) -> None:
-        event = dict(PULL, number=170, updated_at="2026-10-07T12:00:00Z")
-        moved = dict(PULL, head={"sha": "c" * 40})
-        # A delayed invalidation preserves a request started at or after the push.
-        for updated, pull, expected in (
-            (None, PULL, [HEAD]),
-            ("2026-10-07T11:59:59Z", PULL, [HEAD]),
-            (event["updated_at"], PULL, []),
-            ("2026-10-07T12:00:01Z", PULL, []),
-            (None, moved, []),
+    def test_invalidator_runs_from_quick_and_dispatch_not_pull_request_target(
+        self,
+    ) -> None:
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            with self.subTest(path.name):
+                self.assertNotIn(
+                    "pull_request_target", yaml.safe_load(path.read_text())[True]
+                )
+        triggers = cast(dict[Any, Any], workflow("ci-invalidate.yml"))[True]
+        self.assertEqual(set(triggers), {"workflow_run", "workflow_dispatch"})
+        self.assertEqual(
+            triggers["workflow_run"],
+            {"workflows": [workflow("ci-quick.yml")["name"]], "types": ["requested"]},
+        )
+        (name,) = triggers["workflow_dispatch"]["inputs"]
+        self.assertEqual(name, "pr")
+        self.assertIs(triggers["workflow_dispatch"]["inputs"]["pr"]["required"], True)
+        condition = job("ci-invalidate.yml", "invalidate")["if"]
+        protected = "refs/heads/rust-migration"
+        for label, event_name, ref, quick_event, variable, expected in (
+            ("PR push", "workflow_run", protected, "pull_request", "true", True),
+            ("dispatch", "workflow_dispatch", protected, None, "true", True),
+            ("base push", "workflow_run", protected, "push", "true", False),
+            ("merge group", "workflow_run", protected, "merge_group", "true", False),
+            (
+                "dispatch on a PR branch",
+                "workflow_dispatch",
+                "refs/heads/x",
+                None,
+                "true",
+                False,
+            ),
+            (
+                "bootstrap window, push",
+                "workflow_run",
+                protected,
+                "pull_request",
+                "",
+                False,
+            ),
+            (
+                "bootstrap window, dispatch",
+                "workflow_dispatch",
+                protected,
+                None,
+                "",
+                False,
+            ),
         ):
-            latest = updated and {"context": ci.CONTEXT, "updated_at": updated}
-            with self.subTest(updated=updated, pull=pull["head"]):
-                statuses = execute_invalidator(event, pull, latest)
-                observed = [(s["sha"], s["state"], s["context"]) for s in statuses]
+            with self.subTest(label):
+                event = {"workflow_run": {"event": quick_event}} if quick_event else {}
+                github = {"event_name": event_name, "ref": ref, "event": event}
+                vars = {"CI_ON_DEMAND": variable}
                 self.assertEqual(
-                    observed, [(sha, "pending", ci.CONTEXT) for sha in expected]
+                    evaluate(condition, github=github, vars=vars), expected
                 )
 
+    def test_invalidation_only_marks_current_unvalidated_head_pending(self) -> None:
+        moved = dict(PULL, head={"sha": "c" * 40, "ref": "t3/branch"})
+        status = {"context": ci.CONTEXT}
+        unmarked = [(HEAD, "pending", ci.CONTEXT)]
+        cases: list[tuple[str, dict[str, Any], object, list[tuple[str, str, str]]]] = []
+        for event_name, trigger in TRIGGERS.items():
+            cases += [
+                (f"{event_name}: no status", {"trigger": trigger}, None, unmarked),
+                # A head keeps any status of a request or run, whenever it was written.
+                *(
+                    (
+                        f"{event_name}: {state} {description}",
+                        {"trigger": trigger},
+                        dict(
+                            status, state=state, description=description, updated_at=at
+                        ),
+                        [],
+                    )
+                    for state, description in (
+                        ("pending", "Full validation requested for PR #170"),
+                        ("success", "Passed"),
+                        (
+                            "failure",
+                            "Required validation failed, skipped, or was cancelled",
+                        ),
+                    )
+                    for at in ("2026-10-07T11:59:59Z", "2099-01-01T00:00:00Z")
+                ),
+                (
+                    f"{event_name}: closed",
+                    {"trigger": trigger, "pull": dict(PULL, state="closed")},
+                    None,
+                    [],
+                ),
+                (
+                    f"{event_name}: other base",
+                    {
+                        "trigger": trigger,
+                        "pull": dict(PULL, base={"sha": BASE, "ref": "main"}),
+                    },
+                    None,
+                    [],
+                ),
+            ]
+        cases += [
+            # An older push's run arrived after the head moved on.
+            ("late run", {"trigger": quick_push(), "pull": moved}, None, []),
+            (
+                "run of another head",
+                {"trigger": quick_push(head_sha=PREVIOUS)},
+                None,
+                [],
+            ),
+            # A dispatch reads the current head, whatever it is.
+            (
+                "dispatch, moved head",
+                {"trigger": dispatched(), "pull": moved},
+                None,
+                [("c" * 40, "pending", ci.CONTEXT)],
+            ),
+            # The PR comes from the event, whichever it names.
+            ("run for PR 171", {"trigger": quick_push(171)}, None, unmarked),
+            ("dispatch for PR 171", {"trigger": dispatched("171")}, None, unmarked),
+            ("run naming no PR", {"trigger": quick_push(None)}, None, []),
+            ("dispatch of no number", {"trigger": dispatched("170x")}, None, []),
+            ("dispatch of zero", {"trigger": dispatched("0")}, None, []),
+        ]
+        for label, options, latest, expected in cases:
+            with self.subTest(label):
+                pull = options.pop("pull", PULL)
+                statuses = execute_invalidator(pull, latest, **options)
+                observed = [(s["sha"], s["state"], s["context"]) for s in statuses]
+                self.assertEqual(observed, expected)
+
+    def test_statuses_that_say_nothing_of_the_head_are_replaced(self) -> None:
+        # Publish's failure when the PR's head moved during its run.
+        moved = dict(PULL, head={"sha": "c" * 40, "ref": "t3/branch"})
+        (failure,) = execute_publisher(good_needs(), moved)["statuses"]
+        self.assertEqual(failure["sha"], HEAD)
+        # The invalidator's own placeholder after a failed file lookup.
+        (placeholder,) = execute_invalidator(
+            PULL, env={"CI_MERGE_QUEUE": "true"}, files=None
+        )
+        self.assertEqual(placeholder["state"], "pending")
+        code = [{"filename": "src/game.cpp"}]
+        changed = [*code, {"filename": ".github/workflows/ci-request.yml"}]
+        pending = ("pending", "Request full CI for this PR head before merge")
+        for latest in (failure, placeholder):
+            for event_name, trigger in TRIGGERS.items():
+                for mode, files, expected in (
+                    ("", code, pending),
+                    ("true", code, ("success", ci.QUEUED)),
+                    # A workflow change, or a lookup that fails again, stays pending.
+                    ("true", changed, pending),
+                    ("true", None, pending),
+                ):
+                    with self.subTest(
+                        latest["description"], event=event_name, mode=mode, files=files
+                    ):
+                        statuses = execute_invalidator(
+                            PULL,
+                            latest,
+                            trigger=trigger,
+                            env={"CI_MERGE_QUEUE": mode},
+                            files=files,
+                        )
+                        observed = [(s["state"], s["description"]) for s in statuses]
+                        self.assertEqual(observed, [expected])
+        # A failure of the run itself, and a request's pending status, stay.
+        needs = good_needs()
+        needs["native"]["result"] = "failure"
+        (failed,) = execute_publisher(needs, PULL)["statuses"]
+        requested = execute_script(
+            "ci-request.yml",
+            "plan",
+            dict(PULL, number=170),
+            env={"PR": "170", "HEAD": HEAD, "PROFILE": "full"},
+        )["statuses"][0]
+        for latest in (failed, requested, dict(failure, description="PR head changed")):
+            with self.subTest("kept", description=latest["description"]):
+                self.assertEqual(execute_invalidator(PULL, latest), [])
+
     def test_unchanged_non_markdown_tree_carries_the_previous_head_result(self) -> None:
-        event = dict(PULL, number=170, updated_at="2026-10-07T12:00:00Z")
+        # The marker comes first: should the second write fail, the head has no
+        # Full validation status yet, so the next run or dispatch carries again.
         carried = [
-            (HEAD, "success", ci.CONTEXT, RUN, None),
             (HEAD, "success", "Validated tree", RUN, BASE),
+            (HEAD, "success", ci.CONTEXT, RUN, None),
         ]
         pending = [(HEAD, "pending", ci.CONTEXT, None, None)]
-        good = {"payload": SYNCHRONIZE, "previous": validation(tree=BASE)}
+        good = {"runs": EARLIER_HEAD, "previous": validation(tree=BASE)}
         behind = "async () => ({data: {behind_by: 1}})"
         missing = "async () => { throw new Error('Not Found'); }"
+        other = "7" * 40
         bad_runs = (None, "", "run", RUN + "/extra", RUN.replace("fork", "other"))
-        cases = [("matching tree", {}, carried)]
+        cases: list[tuple[str, dict[str, Any], list[Any]]] = [
+            (f"matching tree, {name}", {"trigger": trigger}, carried)
+            for name, trigger in TRIGGERS.items()
+        ]
+        # The listing follows the PR's own head branch.
+        other_branch = dict(PULL, head={"sha": HEAD, "ref": "t3/other"})
+        cases.append(("another head branch", {"pull": other_branch}, carried))
+        # The previous head is the newest other head that ran Quick, in any order.
+        cases += [
+            (
+                "several earlier heads",
+                {
+                    "runs": quick_runs(
+                        (30, other), (45, PREVIOUS), (50, HEAD), (40, other)
+                    ),
+                    "statuses": {other: []},
+                },
+                carried,
+            ),
+            (
+                "an older head with the result",
+                {
+                    "runs": quick_runs((45, PREVIOUS), (50, HEAD), (46, other)),
+                    "statuses": {other: []},
+                },
+                pending,
+            ),
+        ]
         for index in (0, 1):
             for creator in (None, {}, {"login": "writer", "type": "User"}):
                 forged = validation(tree=BASE)
@@ -885,10 +1209,10 @@ class GateTests(unittest.TestCase):
                     )
                 )
         for label, change in (
-            ("opened", {"payload": {"action": "opened", "before": PREVIOUS}}),
-            ("reopened", {"payload": {"action": "reopened"}}),
-            ("no previous head", {"payload": {"action": "synchronize"}}),
-            ("bad previous head", {"payload": dict(SYNCHRONIZE, before="9")}),
+            ("no earlier run", {"runs": quick_runs()}),
+            ("only runs of the head", {"runs": quick_runs((41, HEAD), (42, HEAD))}),
+            ("malformed earlier head", {"runs": quick_runs((41, "9"), (42, HEAD))}),
+            ("run listing failure", {"runs": missing}),
             ("head behind base", {"compare": behind}),
             ("lookup failure", {"compare": missing}),
             ("no previous result", {"previous": []}),
@@ -909,8 +1233,13 @@ class GateTests(unittest.TestCase):
             cases.append((label, change, pending))
         for label, change, expected in cases:
             with self.subTest(label):
-                carry = {"trees": {BASE: INVENTORY, TREE: tree(CODE)}, **good, **change}
-                statuses = execute_invalidator(event, PULL, **carry)
+                carry: dict[str, Any] = {
+                    "trees": {BASE: INVENTORY, TREE: tree(CODE)},
+                    **good,
+                    **change,
+                }
+                pull = carry.pop("pull", PULL)
+                statuses = execute_invalidator(pull, **carry)
                 observed = [
                     (
                         s["sha"],
@@ -922,13 +1251,31 @@ class GateTests(unittest.TestCase):
                     for s in statuses
                 ]
                 self.assertEqual(observed, expected)
-        # A request started after the push keeps its own status.
-        latest = {"context": ci.CONTEXT, "updated_at": "2026-10-07T12:00:01Z"}
-        carry = {"trees": {BASE: INVENTORY, TREE: tree(CODE)}, **good}
-        self.assertEqual(execute_invalidator(event, PULL, latest, **carry), [])
+        # A head with a status of its own keeps it.
+        own: dict[str, Any] = {"trees": {BASE: INVENTORY, TREE: tree(CODE)}, **good}
+        for event_name, trigger in TRIGGERS.items():
+            with self.subTest("own status", event=event_name):
+                statuses = execute_invalidator(
+                    PULL,
+                    {"context": ci.CONTEXT, "state": "pending"},
+                    trigger=trigger,
+                    **own,
+                )
+                self.assertEqual(statuses, [])
+        # A write that fails leaves no Full validation, so a dispatch completes the carry.
+        for rejected in ([0], [1]):
+            with self.subTest("failed write", rejected=rejected):
+                written = execute_invalidator(PULL, rejected=rejected, **own)
+                latest = next((s for s in written if s["context"] == ci.CONTEXT), None)
+                self.assertIsNone(latest)
+                statuses = execute_invalidator(
+                    PULL, latest, trigger=dispatched(), **own
+                )
+                self.assertEqual(
+                    [s["context"] for s in statuses], ["Validated tree", ci.CONTEXT]
+                )
 
     def test_carry_and_post_merge_refresh_share_the_inventory_rule(self) -> None:
-        event = dict(PULL, number=170, updated_at="2026-10-07T12:00:00Z")
         for after, expected in inventory_cases():
             for incomplete_side in (False, True):
                 left, right = (
@@ -936,9 +1283,8 @@ class GateTests(unittest.TestCase):
                 )
                 with self.subTest(after=after, incomplete_side=incomplete_side):
                     statuses = execute_invalidator(
-                        event,
                         PULL,
-                        payload=SYNCHRONIZE,
+                        runs=EARLIER_HEAD,
                         previous=validation(tree=BASE),
                         trees={BASE: left, TREE: right},
                     )
@@ -969,7 +1315,7 @@ class GateTests(unittest.TestCase):
                     for step in body["steps"]:
                         self.assertNotIn("run", step)
                         self.assertRegex(step["uses"], r"^actions/github-script@")
-        self.assertTrue(privileged)
+        self.assertIn(("ci-invalidate.yml", "invalidate"), privileged)
 
 
 EARLIER = "c" * 40  # An earlier group commit of the same PR head.
@@ -1556,7 +1902,6 @@ class MergeQueueTests(unittest.TestCase):
                     self.assertEqual([s["sha"] for s in result["statuses"]], pending)
 
     def test_queue_mode_satisfies_a_head_without_workflow_changes(self) -> None:
-        event = dict(PULL, number=170, updated_at="2026-10-07T12:00:00Z")
         code = [{"filename": "src/game.cpp"}]
         queued = (HEAD, "success", ci.CONTEXT, RUN, ci.QUEUED)
         pending = (
@@ -1618,7 +1963,7 @@ class MergeQueueTests(unittest.TestCase):
         ):
             with self.subTest(label):
                 statuses = execute_invalidator(
-                    event, PULL, env={"CI_MERGE_QUEUE": mode}, files=files
+                    PULL, env={"CI_MERGE_QUEUE": mode}, files=files
                 )
                 observed = [
                     (
@@ -1631,24 +1976,35 @@ class MergeQueueTests(unittest.TestCase):
                     for s in statuses
                 ]
                 self.assertEqual(observed, [expected])
-        # A carried Full result still wins, so the head keeps a tested tree marker.
-        statuses = execute_invalidator(
-            event,
-            PULL,
-            env={"CI_MERGE_QUEUE": "true"},
-            files=code,
-            payload=SYNCHRONIZE,
-            previous=validation(tree=BASE),
-            trees={BASE: INVENTORY, TREE: tree(CODE)},
-        )
-        self.assertEqual(
-            [s["context"] for s in statuses], [ci.CONTEXT, "Validated tree"]
-        )
-        # A request started after the push keeps its own status.
-        latest = {"context": ci.CONTEXT, "updated_at": "2026-10-07T12:00:01Z"}
+        # A carried Full result still wins, so the head keeps a tested tree marker,
+        # except that in queue mode only a bootstrap Full at the head itself admits
+        # a workflow change (tools/ci.py:gate_run), so its earlier marker is not read.
+        carry: dict[str, Any] = {
+            "runs": EARLIER_HEAD,
+            "previous": validation(tree=BASE),
+            "trees": {BASE: INVENTORY, TREE: tree(CODE)},
+        }
+        changed = [*code, {"filename": ".github/workflows/ci-request.yml"}]
+        carried = ["Validated tree", ci.CONTEXT]
+        for label, mode, files, expected in (
+            ("code", "true", code, carried),
+            ("workflow", "true", changed, [ci.CONTEXT]),
+            ("lookup failure", "true", None, [ci.CONTEXT]),
+            ("workflow, mode unset", "", changed, carried),
+            ("lookup failure, mode unset", "", None, carried),
+        ):
+            with self.subTest("carry", case=label):
+                statuses = execute_invalidator(
+                    PULL, env={"CI_MERGE_QUEUE": mode}, files=files, **carry
+                )
+                self.assertEqual([s["context"] for s in statuses], expected)
+                if expected == [ci.CONTEXT]:
+                    self.assertEqual(statuses[0]["state"], "pending")
+        # A head with a status of its own keeps it.
+        latest = {"context": ci.CONTEXT, "state": "pending"}
         self.assertEqual(
             execute_invalidator(
-                event, PULL, latest, env={"CI_MERGE_QUEUE": "true"}, files=code
+                PULL, latest, env={"CI_MERGE_QUEUE": "true"}, files=code
             ),
             [],
         )
@@ -3028,6 +3384,32 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(result["outputs"], expected)
                 self.assertEqual(result["delays"], [1000, 2000][: expected_calls - 1])
                 self.assertEqual("error" in result, not expected)
+
+    def test_clippy_steps_outside_the_gate_run_the_gates_command(self) -> None:
+        """#1098's 32-bit Clippy failed on lints the gate force-warns: each
+        platform's Clippy line is migration.clippy_command for its target, with
+        the gate's configuration directory (#1100)."""
+
+        directory = "${{ github.workspace }}/" + migration.CLIPPY_CONFIGURATION
+        for filename, name, target in (
+            ("ci-build.yml", "rust-32bit", '"$RUST_TARGET"'),
+            ("ci-windows.yml", "windows", '"$RUST_TARGET"'),
+            ("ci-macos.yml", "macos", "aarch64-apple-darwin"),
+        ):
+            with self.subTest(filename):
+                expected = " ".join(migration.clippy_command("--target", target))
+                (step,) = [
+                    step
+                    for step in job(filename, name)["steps"]
+                    if "cargo clippy" in step.get("run", "")
+                ]
+                lines = [
+                    line.strip()
+                    for line in step["run"].splitlines()
+                    if "cargo clippy" in line
+                ]
+                self.assertEqual(lines, [expected])
+                self.assertEqual(step["env"]["CLIPPY_CONF_DIR"], directory)
 
     def test_bootstrap_on_demand_and_docs_classification(self) -> None:
         readme = tree(entry("README.md"))
@@ -4853,7 +5235,11 @@ class EnqueueTests(unittest.TestCase):
 
         def gh(*args: str) -> str:
             if args[:2] == ("api", "--paginate"):
-                (pages,) = [v for key, v in listings.items() if key in args[-1]]
+                found = [v for key, v in listings.items() if key in args[-1]]
+                # A listing the world does not hold is one GitHub does not return.
+                (pages,) = found or [
+                    subprocess.CalledProcessError(1, args, "", "Not Found (HTTP 404)")
+                ]
                 if isinstance(pages, subprocess.CalledProcessError):
                     raise pages
                 return json.dumps(pages)
@@ -5390,6 +5776,89 @@ class EnqueueTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     self.enqueue(dispatched=[newer, green], commits=commits)
                 self.assertEqual(self.calls, [])
+
+    def test_a_failed_run_names_each_failed_step_and_the_rerun(self) -> None:
+        """Run 45776538246 (#1084): a shard lost a package download inside the
+        composite setup action and its completion job failed with it. The one-line
+        refusal names both jobs with their failed steps and the rerun (#1100)."""
+        green = self.at(PREVIOUS, 2, "2026-11-12T02:00:00Z")
+        failed = self.at(HEAD, 8, "2026-11-12T03:00:00Z", conclusion="failure")
+
+        def job(number: int, name: str, step: str) -> ci_log.Job:
+            return {
+                "id": number,
+                "run_id": 8,
+                "name": name,
+                "status": "completed",
+                "conclusion": "failure",
+                "html_url": f"https://github.com/example/fork/actions/runs/8/job/{number}",
+                "steps": [
+                    {"name": "Set up job", "conclusion": "success"},
+                    {"name": step, "conclusion": "failure"},
+                ],
+            }
+
+        jobs = [
+            job(
+                11,
+                "native / simulation (1)",
+                "Run ./.github/actions/native-environment",
+            ),
+            job(12, "native / complete", "Require every native job"),
+            {**job(13, "native / build", "unused"), "conclusion": "success"},
+        ]
+        with self.assertRaises(ValueError) as refused:
+            self.enqueue(
+                dispatched=[failed, green], commits=[PREVIOUS, HEAD], jobs=jobs
+            )
+        message = str(refused.exception)
+        self.assertNotIn("\n", message)
+        self.assertIn(
+            "failed jobs: native / simulation (1) at step "
+            "'Run ./.github/actions/native-environment', native / complete at step "
+            "'Require every native job'; ",
+            message,
+        )
+        self.assertIn("gh run rerun 8 --failed --repo example/fork", message)
+        self.assertNotIn("native / build", message)
+        # Jobs GitHub does not return leave the refusal as it was.
+        unread = subprocess.CalledProcessError(1, ["gh"], "", "HTTP 502")
+        with self.assertRaises(ValueError) as refused:
+            self.enqueue(
+                dispatched=[failed, green], commits=[PREVIOUS, HEAD], jobs=unread
+            )
+        self.assertTrue(str(refused.exception).endswith("actions/runs/8"))
+
+    def test_failed_steps_read_the_attempt_the_run_was_read_at(self) -> None:
+        """A rerun between the two reads: the jobs are attempt 1's, as the run
+        snapshot is, and no rerun is advised on them (#1100 review)."""
+        run = self.at(HEAD, 8, "2026-11-12T03:00:00Z", conclusion="failure")
+        run["run_attempt"] = 1
+        job: ci_log.Job = {
+            "id": 11,
+            "run_id": 8,
+            "name": "native / simulation (1)",
+            "status": "completed",
+            "conclusion": "failure",
+            "html_url": "https://github.com/example/fork/actions/runs/8/job/11",
+            "steps": [{"name": "Run scenarios", "conclusion": "failure"}],
+        }
+        with (
+            patch.object(ci, "run_jobs", return_value=[job]) as jobs,
+            patch.object(ci, "api", return_value={"run_attempt": 2}),
+        ):
+            message = ci.failed_steps("example/fork", run)
+        jobs.assert_called_once_with("example/fork", 8, 1)
+        self.assertIn("native / simulation (1) at step 'Run scenarios'", message)
+        self.assertIn("attempt 2 has started since", message)
+        self.assertNotIn("gh run rerun", message)
+        # Read at its latest attempt, the run gets the rerun command.
+        with (
+            patch.object(ci, "run_jobs", return_value=[job]),
+            patch.object(ci, "api", return_value={"run_attempt": 1}),
+        ):
+            message = ci.failed_steps("example/fork", run)
+        self.assertIn("gh run rerun 8 --failed --repo example/fork", message)
 
     def test_a_run_outside_the_pr_commits_is_no_run(self) -> None:
         # A rebase or force-push drops the commits earlier runs tested.
@@ -6083,6 +6552,7 @@ class FakeGitHub:
             "event=workflow_dispatch": [{"workflow_runs": p} for p in runs],
             "event=pull_request": [{"workflow_runs": self.world.labeled}],
             "pulls/170/files": [[{"filename": "tools/ci.py"}]],
+            "/jobs": [{"jobs": []}],
         }
         (answer,) = [value for key, value in answers.items() if key in args[-1]]
         return json.dumps(answer)
@@ -7303,6 +7773,194 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([w[0] for w in github.writes], ["POST"])
 
 
+class AnnotationCheckTests(unittest.TestCase):
+    """tools/annotation_check.py, which replaces OpenTTD/actions/annotation-check
+    in ci-build.yml: the action's rule, retried reads, every page, and annotation
+    checks skipped (#1100)."""
+
+    REPO = "example/fork"
+
+    @staticmethod
+    def check(name: str, number: int, annotations: int) -> annotation_check.CheckRun:
+        return {
+            "name": name,
+            "id": number,
+            "output": {"annotations_count": annotations},
+        }
+
+    @staticmethod
+    def annotation(path: str, level: str) -> annotation_check.Annotation:
+        return {
+            "path": path,
+            "start_line": 1,
+            "annotation_level": level,
+            "message": "m",
+        }
+
+    def counted(
+        self,
+        checks: list[annotation_check.CheckRun],
+        annotations: Mapping[int, list[annotation_check.Annotation]],
+    ) -> tuple[int, str]:
+        """The script's exit and output over a fake suite, one page per listing."""
+
+        def read(path: str) -> str:
+            if path == f"repos/{self.REPO}/actions/runs/7":
+                suite: annotation_check.WorkflowRun = {"check_suite_id": 9}
+                return json.dumps(suite)
+            listing, query = path.split("?")
+            self.assertEqual(query, "per_page=100&page=1")
+            if listing == f"repos/{self.REPO}/check-suites/9/check-runs":
+                return json.dumps({"check_runs": checks})
+            return json.dumps(annotations[int(listing.split("/")[-2])])
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = annotation_check.main(["--run", "7", "--repo", self.REPO], read)
+        return code, out.getvalue()
+
+    def test_counts_as_the_action_did(self) -> None:
+        checks = [self.check("platform / Linux / CI", 1, 3), self.check("plan", 2, 0)]
+        code, out = self.counted(
+            checks,
+            {
+                1: [
+                    self.annotation(".github", "warning"),
+                    self.annotation(".github", "notice"),
+                    self.annotation(".github", "failure"),
+                    self.annotation("src/x.cpp", "warning"),
+                ]
+            },
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count("(ignored)"), 2)
+        self.assertIn("::error::2 annotation(s) found", out)
+        code, out = self.counted(checks, {1: [self.annotation(".github", "warning")]})
+        self.assertEqual((code, out.splitlines()[-1]), (0, "No annotations found"))
+
+    def test_skips_annotation_checks_whose_failure_tells_the_next_nothing(self) -> None:
+        """Run 45903829551: one check's API error left a failure annotation that the
+        later checks counted. Every annotation check is skipped, and named."""
+        names = [
+            "platform / Check emscripten annotations",
+            "Check linux annotations",
+            "platform / Check Annotations",
+        ]
+        checks = [self.check(name, n, 1) for n, name in enumerate(names)]
+        code, out = self.counted(checks, {})
+        self.assertEqual(code, 0)
+        for name in names:
+            self.assertIn(f"{name}: skipped, an annotation check", out)
+        for name in ("platform / Linux (Clang) / CI", "Check out annotations here"):
+            self.assertIsNone(annotation_check.ANNOTATION_CHECK.search(name))
+
+    def test_only_the_annotation_jobs_run_the_script_and_bear_its_names(self) -> None:
+        running = set()
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            for key, body in workflow(path.name)["jobs"].items():
+                runs = any(
+                    "annotation_check.py" in step.get("run", "")
+                    for step in body.get("steps", [])
+                )
+                name = body.get("name", "")
+                named = bool(annotation_check.ANNOTATION_CHECK.search(name))
+                with self.subTest(path.name, job=key):
+                    self.assertEqual(runs, named)
+                if not runs:
+                    continue
+                running.add((path.name, key))
+                checkout, run = body["steps"][-2:]
+                self.assertEqual(checkout["with"]["ref"], "${{ github.workflow_sha }}")
+                self.assertEqual(
+                    checkout["with"]["sparse-checkout"], "tools/annotation_check.py"
+                )
+                self.assertEqual(run["env"], {"GH_TOKEN": "${{ github.token }}"})
+                self.assertEqual(run["run"], "python3 -I tools/annotation_check.py")
+        jobs = ("emscripten", "linux", "macos", "windows")
+        self.assertEqual(
+            running,
+            {("ci-build.yml", name) for name in ("check_annotations",)}
+            | {("ci-build.yml", f"annotations_{job}") for job in jobs},
+        )
+
+    def test_reads_every_page(self) -> None:
+        asked = []
+
+        def read(path: str) -> str:
+            asked.append(path)
+            page = int(path.rsplit("=", 1)[1])
+            items = [page] * (annotation_check.PAGE if page < 3 else 1)
+            return json.dumps({"items": items})
+
+        items = annotation_check.pages(read, "listing", "items")
+        self.assertEqual(len(items), 2 * annotation_check.PAGE + 1)
+        self.assertEqual(asked[-1], "listing?per_page=100&page=3")
+
+    @staticmethod
+    def outcomes(*errors: str) -> list[Any]:
+        """Each `gh api` call's outcome in turn: an error's stderr, or "" for a body."""
+        return [
+            subprocess.CalledProcessError(1, ["gh"], "", error)
+            if error
+            else subprocess.CompletedProcess(["gh"], 0, '{"ok": true}', "")
+            for error in errors
+        ]
+
+    def test_tries_a_failed_read_again_and_fails_after_the_last(self) -> None:
+        attempts = annotation_check.ATTEMPTS
+        server = "gh: Server Error (HTTP 500)"
+        for outcomes, read, calls in (
+            ([server, ""], True, 2),
+            (["HTTP 502: Bad Gateway (https://api.github.com/x)", ""], True, 2),
+            (["error connecting to api.github.com", ""], True, 2),
+            ([server] * attempts, False, attempts),
+            (["gh: Not Found (HTTP 404)", ""], False, 1),
+        ):
+            with (
+                self.subTest(outcomes),
+                patch.object(
+                    annotation_check.subprocess,
+                    "run",
+                    side_effect=self.outcomes(*outcomes),
+                ) as run,
+                patch.object(annotation_check.time, "sleep") as sleep,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                if read:
+                    self.assertEqual(annotation_check.gh_api("x"), '{"ok": true}')
+                else:
+                    with self.assertRaisesRegex(annotation_check.ReadError, "HTTP"):
+                        annotation_check.gh_api("x")
+                self.assertEqual(run.call_count, calls)
+                self.assertEqual(sleep.call_count, calls - 1)
+
+    def test_an_unreadable_suite_fails_the_check(self) -> None:
+        def read(path: str) -> str:
+            raise annotation_check.ReadError(f"could not read {path}: HTTP 500")
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = annotation_check.main(["--run", "7", "--repo", self.REPO], read)
+        self.assertEqual(code, 1)
+        self.assertIn("::error::could not read", out.getvalue())
+
+    def test_runs_alone_from_any_directory(self) -> None:
+        """The job checks out only the script, so it imports nothing from tools/."""
+        with tempfile.TemporaryDirectory() as directory:
+            done = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    str(ROOT / "tools/annotation_check.py"),
+                    "--help",
+                ],
+                cwd=directory,
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
 @dataclass
 class ReviewerFixture:
     """What GitHub holds for example/fork #170 beyond its reports."""
@@ -7444,6 +8102,96 @@ class ReviewerTests(unittest.TestCase):
             )
             self.assertEqual(code, 1)
             self.assertIn("a second re-check", err)
+
+    def test_a_records_review_judges_the_records_not_the_fixes(self) -> None:
+        agents = ["review-170-behaviour", "review-170-porting", "review-170-recheck"]
+        with tempfile.TemporaryDirectory() as directory:
+            code, out, err = self.run_reviewer(
+                agents, "records", "--commits", "c1", "c2", ledger=Path(directory)
+            )
+            self.assertEqual(code, 0, err)
+            self.assertEqual(
+                json.loads(out)["task"],
+                f"Do a records review of PR {self.URL} under `docs/review-brief.md`. "
+                "You are /root/review-170-records-porting, on gpt-6.2-sol at high "
+                "effort. Judge the cleanup records and `unsafe_code` items the "
+                "commits c1 c2 change.",
+            )
+            # The other scoped reviews keep their review of the commits.
+            code, out, err = self.run_reviewer(
+                agents, "base", "--commits", "c3", ledger=Path(directory)
+            )
+            self.assertEqual(code, 0, err)
+            self.assertTrue(
+                json.loads(out)["task"].endswith("Review the commits c3."),
+                json.loads(out)["task"],
+            )
+
+    def test_only_records_reviews_beside_an_open_re_check_are_past_limits(
+        self,
+    ) -> None:
+        """The audit reads each scoped review as the kind it was started as, so a
+        simulation review beside an open re-check is within the limits (#1100)."""
+        url = f"{self.URL}#issuecomment-1"
+
+        def review(name: str, at: str, reported: bool = True) -> review_start.Review:
+            stage = review_start.stage(170, name)
+            return review_start.Review(name, stage, at, url if reported else None)
+
+        first = [
+            review("review-170-behaviour", "1"),
+            review("review-170-porting", "2"),
+            review("review-170-recheck", "3", reported=False),
+        ]
+        for name, past in (
+            ("review-170-simulation-behaviour", []),
+            ("review-170-records-porting", ["review-170-records-porting"]),
+        ):
+            with self.subTest(name):
+                self.assertEqual(
+                    review_start.past_limits(170, [*first, review(name, "4")]), past
+                )
+
+    def test_a_records_review_waits_while_a_re_check_has_no_report(self) -> None:
+        """#1096: a records review started beside an open re-check repeated its
+        acceptance of the pending records (#1100)."""
+        first = ["review-170-behaviour", "review-170-porting"]
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory)
+            # A PR whose fixes need no re-check still gets its records review;
+            # suppose that start's dispatch failed.
+            code, records, err = self.run_reviewer(
+                first, "records", "--commits", "c1", ledger=ledger
+            )
+            self.assertEqual(code, 0, err)
+            code, _, err = self.run_reviewer(
+                first, "recheck", "--commits", "c1", ledger=ledger
+            )
+            self.assertEqual(code, 0, err)
+            for argv in (["records", "--commits", "c2"], ["records", "--again"]):
+                with self.subTest(argv):
+                    code, out, err = self.run_reviewer(first, *argv, ledger=ledger)
+                    self.assertEqual((code, out), (1, ""))
+                    self.assertIn("re-check review-170-recheck has no report", err)
+                    self.assertIn("--release NAME", err)
+            # Released, the re-check holds nothing.
+            code, _, _ = self.run_reviewer(
+                first, "--release", "review-170-recheck", ledger=ledger
+            )
+            self.assertEqual(code, 0)
+            code, again, err = self.run_reviewer(
+                first, "records", "--again", ledger=ledger
+            )
+            self.assertEqual((code, again), (0, records), err)
+            # Reported, it holds nothing either.
+            code, _, err = self.run_reviewer(
+                [*first, "review-170-recheck"],
+                "records",
+                "--commits",
+                "c3",
+                ledger=ledger,
+            )
+            self.assertEqual(code, 0, err)
 
     def test_a_third_scoped_review_goes_to_root_first(self) -> None:
         agents = [
@@ -7663,7 +8411,7 @@ class ReviewerTests(unittest.TestCase):
                 [], "records", "--again", "review-170-records-porting", ledger=ledger
             )
             self.assertEqual(code, 0)
-            self.assertIn("commits a.", json.loads(out)["task"])
+            self.assertIn("the commits a change.", json.loads(out)["task"])
 
     def test_a_ledger_entry_without_a_usable_call_is_refused(self) -> None:
         entry = {

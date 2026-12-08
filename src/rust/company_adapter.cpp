@@ -45,6 +45,7 @@
 #include "services_objectives.h"
 #include "services_station.h"
 #include "settings_table_ffi.h"
+#include "signs_ffi.h"
 #include "station_lifecycle_ffi.h"
 #include "subsidy_ffi.h"
 #include "vehicle_services.h"
@@ -145,6 +146,7 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.engines = []() noexcept { return &EngineServices(); },
 		.objectives = GetRustObjectivesServices,
 		.settings = GetRustSettingServices,
+		.signs = GetRustSignServices,
 		.station_lifecycle = RustStationLifecycleServices,
 		.subsidies = RustSubsidyServices,
 		.ai_can_start_new = []() noexcept { return AI::CanStartNew(); },
@@ -184,7 +186,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.price_base_start_price = [](uint8_t price) noexcept { return _price_base_specs[price].start_price.base(); },
 		.rail_maintenance_cost = [](uint8_t railtype, uint32_t num, uint32_t total_num) noexcept { return RailMaintenanceCost(static_cast<RailType>(railtype), num, total_num).base(); },
 		.release_free_group = RustCompanyReleaseFreeGroup,
-		.road_maintenance_cost = [](uint8_t roadtype, uint32_t num, uint32_t total_num) noexcept { return RoadMaintenanceCost(static_cast<RoadType>(roadtype), num, total_num).base(); },
 		.script_random_next = [](uint32_t max) noexcept { return ScriptObject::GetRandomizer(OWNER_NONE).Next(max); },
 		.send_company_manager_face = Co_send_company_manager_face,
 		.set_avail_railtypes = [](Company *c, uint64_t types) noexcept { c->avail_railtypes = RailTypes{types}; },
@@ -195,7 +196,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.set_unitnumber = RustVehicleSetUnitNumber,
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
-		.sign_owner = [](Sign *si) noexcept { return reinterpret_cast<uint8_t *>(&si->owner); },
 		.signal_maintenance_cost = [](uint32_t num) noexcept { return SignalMaintenanceCost(num).base(); },
 		.snd_play_fx = [](uint8_t sound) noexcept { SndPlayFx(static_cast<SoundFx>(sound)); },
 		.station_maintenance_cost = [](uint32_t num) noexcept { return StationMaintenanceCost(num).base(); },

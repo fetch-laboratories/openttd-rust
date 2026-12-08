@@ -31,7 +31,6 @@ pub struct Services {
     pub refit: &'static refit::Services,
     pub mass: &'static mass::Services,
     pub random: &'static RandomServices,
-    pub depot_kind: extern "C" fn(u32) -> VehicleType,
     pub free_unit: extern "C" fn(VehicleType) -> u16,
     pub construct: &'static construct::Services,
     pub rail: &'static rail::Services,
@@ -83,17 +82,14 @@ pub(crate) unsafe fn cmd_build_vehicle(
     let value = Cost(out, b.cost);
     let company = (b.shared.current_company)();
     /* Elementary check for valid location. */
-    if !crate::depot_map::is_depot_tile(&crate::map_func::World::new(b.shared), TileIndex(tile))
-        || !crate::tile_map::is_tile_owner(
-            b.shared,
-            TileIndex(tile),
-            crate::company_type::CompanyID(company),
-        )
+    let world = crate::map_func::World::new(b.shared);
+    if !world.is_depot_tile(TileIndex(tile))
+        || !world.is_tile_owner(TileIndex(tile), crate::company_type::CompanyID(company))
     {
         value.error(ERROR);
         return Result::default();
     }
-    let kind = (s.depot_kind)(tile);
+    let kind = world.get_depot_vehicle_type(TileIndex(tile));
     /* Validate the engine type. */
     // SAFETY: The command table names the process-lifetime company and engine tables.
     let engines = unsafe { &*((*(b.commands.company)()).engines)() };
@@ -394,7 +390,7 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleBuildResult" ["probe"] => Result { id, capacity, };
     "OpenTTDVehicleBuildServices" ["probe"] => Services {
-        refit, mass, random, depot_kind,
+        refit, mass, random,
         free_unit, construct, rail, ship_tile, new_ship, set_purchase,
         is_engine, presentation, use_unit,
     };

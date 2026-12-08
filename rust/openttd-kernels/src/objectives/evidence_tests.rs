@@ -2,9 +2,9 @@
 //! Component-local replacements for the selected objectives fixture observations.
 //! Expectations below come from the unchanged original, never from candidate output.
 
-use super::valid_goal_destination;
+use super::is_valid_goal_destination;
 use crate::company_type::CompanyID;
-use crate::goal_type::GT_NONE;
+use crate::goal_type::{GoalQuestionType, GoalType};
 
 #[test]
 fn goal_none_destination_matches_original_matrix_without_callbacks() {
@@ -15,10 +15,14 @@ fn goal_none_destination_matches_original_matrix_without_callbacks() {
     // The complete destination command matrix remains on its native dispatch route.
     let services = crate::test_tables::OBJECTIVES;
     for (destination, expected) in [(0, true), (u32::MAX, false), (0x1_0000, false)] {
-        // SAFETY: This source branch inspects no native record or service. Every
-        // callback is an aborting default, so any unexpected observation fails.
-        let actual =
-            unsafe { valid_goal_destination(&services, CompanyID::INVALID, GT_NONE, destination) };
+        // This source branch inspects no native record or service. Every callback is an
+        // aborting default, so any unexpected observation fails.
+        let actual = is_valid_goal_destination(
+            &services,
+            CompanyID::INVALID,
+            GoalType::GT_NONE,
+            destination,
+        );
         assert_eq!(actual, expected, "destination {destination}");
     }
 }
@@ -33,12 +37,12 @@ fn goal_question_matrix_matches_original_without_side_effects() {
     extern "C" fn text_empty(_: *const super::EncodedString) -> bool {
         false
     }
-    let shared = crate::services::Services {
+    const SHARED: crate::services::Services = crate::services::Services {
         current_company: deity,
         ..crate::test_tables::SHARED
     };
     let services = super::Services {
-        shared: &raw const shared,
+        shared: &SHARED,
         text_empty,
         ..crate::test_tables::OBJECTIVES
     };
@@ -50,20 +54,18 @@ fn goal_question_matrix_matches_original_without_side_effects() {
     let token = 0_u8;
     for kind in 0..=4 {
         for buttons in [0, 1, 7, 15, u32::MAX] {
-            // SAFETY: Only text_empty can receive the live opaque token. All other
-            // callbacks abort, so test mode must not publish a question or an event.
-            let result = unsafe {
-                super::openttd_rust_goal_question_abi(
-                    &services,
-                    0,
-                    42,
-                    u32::from(CompanyID::INVALID.0),
-                    false,
-                    buttons,
-                    kind,
-                    (&raw const token).cast(),
-                )
+            // Only text_empty can receive the live opaque token. All other callbacks abort,
+            // so test mode must not publish a question or an event.
+            let cmd = super::CmdGoalQuestion {
+                uniqueid: 42,
+                target: u32::from(CompanyID::INVALID.0),
+                is_client: false,
+                button_mask: buttons,
+                r#type: GoalQuestionType(kind),
+                text: (&raw const token).cast(),
             };
+            // The facade's route: the record by address through the export shim.
+            let result = super::openttd_rust_goal_question_abi(&services, 0, &raw const cmd);
             actual.push((format!("kind={kind},buttons={buttons}"), result.to_string()));
         }
     }

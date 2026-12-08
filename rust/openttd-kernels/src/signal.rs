@@ -612,13 +612,13 @@ impl<'a> Signals<'a> {
                 }
 
                 TileType::MP_ROAD => {
-                    if !map.level_crossing(tile.0) {
+                    if !map.is_level_crossing(tile) {
                         continue;
                     }
                     if map.owner(tile) != owner {
                         continue;
                     }
-                    if diag_dir_to_axis(enterdir, check).0 == map.crossing_road_axis(tile.0) {
+                    if diag_dir_to_axis(enterdir, check) == map.get_crossing_road_axis(tile) {
                         continue; // different axis
                     }
 

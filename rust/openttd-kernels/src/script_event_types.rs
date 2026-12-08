@@ -14,7 +14,9 @@
 use crate::company_type::CompanyID;
 use crate::industry_type::IndustryID;
 use crate::script_event::ScriptEventType;
+use crate::script_goal::QuestionButton;
 use crate::station_type::StationID;
+use crate::story_type::{StoryPageElementID, StoryPageID};
 use crate::subsidy_type::SubsidyID;
 use crate::tile_type::TileIndex;
 use crate::town_type::TownId;
@@ -55,6 +57,8 @@ crate::abi::shared_records! {
         pub crash_reason: CrashReason,
         /// Number of victims.
         pub victims: u32,
+        /// `ScriptGoal::QuestionButton`: the button a goal question was answered with.
+        pub button: u32,
         /// A station.
         pub station: u16,
         /// A subsidy.
@@ -63,6 +67,12 @@ crate::abi::shared_records! {
         pub industry: u16,
         /// A town.
         pub town: u16,
+        /// The unique ID of a goal question.
+        pub unique_id: u16,
+        /// A story page.
+        pub page: u16,
+        /// A story page element.
+        pub element: u16,
         /// A company.
         pub company: u8,
         /// A second company: `ScriptEventCompanyMerger`'s new owner.
@@ -98,10 +108,14 @@ impl ScriptEvent {
             tile: 0,
             crash_reason: CrashReason(0),
             victims: 0,
+            button: 0,
             station: 0,
             subsidy: 0,
             industry: 0,
             town: 0,
+            unique_id: 0,
+            page: 0,
+            element: 0,
             company: 0,
             other_company: 0,
             value: 0,
@@ -316,6 +330,74 @@ impl ScriptEvent {
             company: company.0,
             town: town.0,
             ..Self::of(ScriptEventType::ET_ROAD_RECONSTRUCTION)
+        }
+    }
+
+    /// `ScriptEventGoalQuestionAnswer(uniqueid, company, button)`: a company answered a
+    /// question.
+    #[must_use]
+    pub const fn goal_question_answer(
+        uniqueid: u16,
+        company: CompanyID,
+        button: QuestionButton,
+    ) -> Self {
+        Self {
+            unique_id: uniqueid,
+            company: company.0,
+            button: button.0,
+            ..Self::of(ScriptEventType::ET_GOAL_QUESTION_ANSWER)
+        }
+    }
+
+    /// `ScriptEventStoryPageButtonClick(company_id, page_id, element_id)`: a story page
+    /// push button was clicked.
+    #[must_use]
+    pub const fn story_page_button_click(
+        company_id: CompanyID,
+        page_id: StoryPageID,
+        element_id: StoryPageElementID,
+    ) -> Self {
+        Self {
+            company: company_id.0,
+            page: page_id.0,
+            element: element_id.0,
+            ..Self::of(ScriptEventType::ET_STORYPAGE_BUTTON_CLICK)
+        }
+    }
+
+    /// `ScriptEventStoryPageTileSelect(company_id, page_id, element_id, tile_index)`: a tile
+    /// was selected with a story page button.
+    #[must_use]
+    pub const fn story_page_tile_select(
+        company_id: CompanyID,
+        page_id: StoryPageID,
+        element_id: StoryPageElementID,
+        tile_index: TileIndex,
+    ) -> Self {
+        Self {
+            company: company_id.0,
+            page: page_id.0,
+            element: element_id.0,
+            tile: tile_index.0,
+            ..Self::of(ScriptEventType::ET_STORYPAGE_TILE_SELECT)
+        }
+    }
+
+    /// `ScriptEventStoryPageVehicleSelect(company_id, page_id, element_id, vehicle_id)`: a
+    /// vehicle was selected with a story page button.
+    #[must_use]
+    pub const fn story_page_vehicle_select(
+        company_id: CompanyID,
+        page_id: StoryPageID,
+        element_id: StoryPageElementID,
+        vehicle_id: VehicleID,
+    ) -> Self {
+        Self {
+            company: company_id.0,
+            page: page_id.0,
+            element: element_id.0,
+            vehicle: vehicle_id.0,
+            ..Self::of(ScriptEventType::ET_STORYPAGE_VEHICLE_SELECT)
         }
     }
 }

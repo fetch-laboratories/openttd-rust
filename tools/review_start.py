@@ -63,7 +63,7 @@ review row of docs/team.md with the fixed message of docs/implementer-brief.md,
 or refuse a review beyond the PR's limits and print the line to send root.
 KIND is behaviour or porting (the first stage), recheck, or a scoped review:
 base (a base update's conflicts), simulation (a CI-found simulation fix) or
-records (a cleanup record or unsafe_code item a fix changed)."""
+records (the acceptance of a cleanup record or unsafe_code item a fix changed)."""
 
 
 def review_row(team: Path = TEAM) -> dict[str, tuple[str, str]]:
@@ -208,6 +208,22 @@ class Refusal:
     fixed: bool  # an ADR's limit, which root's answer does not lift
 
 
+def recheck_open(kind: str, earlier: list[Review]) -> Refusal | None:
+    """A records review while a re-check started here has no report: the re-check
+    accepts the pending records itself (#1096, #1100). Simulation and base reviews
+    read behaviour and are not held."""
+    waiting = [r.name for r in earlier if r.stage == "recheck" and not r.url]
+    if kind != "records" or not waiting:
+        return None
+    return Refusal(
+        f"a records review while the re-check {', '.join(waiting)} has no report: "
+        "the re-check accepts the pending records itself (docs/workflow.md, "
+        "Review). Wait for its report, or free a re-check that ended with none "
+        "with --release NAME",
+        True,
+    )
+
+
 def refusal(
     pr: int, kind: str, earlier: list[Review], required: tuple[str, ...] = FIRST_STAGE
 ) -> Refusal | None:
@@ -236,6 +252,8 @@ def refusal(
             f"{' and a '.join(missing)} report on the review row",
             True,
         )
+    if found := recheck_open(kind, earlier):
+        return found
     scoped = [review.name for review in earlier if review.stage == "scoped"]
     if kind in SCOPED and kind != "base" and len(scoped) >= SCOPED_LIMIT:
         return Refusal(
@@ -265,8 +283,17 @@ def past_limits(
         review.name
         for index, review in enumerate(earlier)
         if not review.void
-        and refusal(pr, NEXT.get(review.stage, "records"), earlier[:index], required)
+        and refusal(pr, kind_of(pr, review), earlier[:index], required)
     ]
+
+
+def kind_of(pr: int, review: Review) -> str:
+    """The kind a review was started as: its stage, or for a scoped review the
+    kind its name begins with. A hand-written scoped name counts as records."""
+    if review.stage in NEXT:
+        return NEXT[review.stage]
+    rest = review.name.removeprefix(f"review-{pr}-")
+    return next((kind for kind in SCOPED if rest.startswith(kind)), "records")
 
 
 class DelegateTarget(TypedDict):
@@ -433,6 +460,13 @@ def message(url: str, start: Start, row: tuple[str, str]) -> str:
         return (
             f"Re-check PR {url} under `docs/review-brief.md`. {you} Check the fixing "
             f"commits {commits} against the findings in {' '.join(start.findings)}."
+        )
+    if start.kind == "records":
+        # An acceptance, not a third review of the fixes (#1073).
+        return (
+            f"Do a records review of PR {url} under `docs/review-brief.md`. {you} "
+            f"Judge the cleanup records and `unsafe_code` items the commits {commits} "
+            "change."
         )
     review = SCOPED.get(start.kind, start.kind)
     scope = f"the commits {commits}" if start.kind in SCOPED else "the whole PR"
@@ -604,6 +638,12 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
         facts = read_reviews(repository, pr)
         head, earlier = facts.head, facts.earlier
         if args.again:
+            # A start printed again is held by an open re-check as a new one is.
+            if found := recheck_open(kind, [r for r in earlier if not r.void]):
+                print(
+                    f"Not started: PR #{pr} asks for {found.reason}.", file=sys.stderr
+                )
+                raise SystemExit(1)
             again(pr, kind, earlier, None if args.again is True else args.again)
             return
         name = name_for(pr, kind, earlier)

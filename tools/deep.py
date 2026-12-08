@@ -44,10 +44,24 @@ class Member:
     command: Callable[[Path, int, Sequence[str]], list[str]]  # root, jobs, selectors
 
 
-def migration_command(*action: str) -> Callable[[Path, int, Sequence[str]], list[str]]:
+def migration_command(
+    *action: str, whole_set: bool = False
+) -> Callable[[Path, int, Sequence[str]], list[str]]:
+    """A member's driver command. A `whole_set` member runs every scenario when no
+    selector narrows it, so it passes the `--all` a bare simulate requires."""
+
     def command(root: Path, jobs: int, selectors: Sequence[str]) -> list[str]:
         driver = str(root / "tools/migration.py")
-        return [sys.executable, driver, *action, "--jobs", str(jobs), *selectors]
+        every = ["--all"] if whole_set and not selectors else []
+        return [
+            sys.executable,
+            driver,
+            *action,
+            "--jobs",
+            str(jobs),
+            *every,
+            *selectors,
+        ]
 
     return command
 
@@ -55,13 +69,17 @@ def migration_command(*action: str) -> Callable[[Path, int, Sequence[str]], list
 DEEP_SET = (
     Member(
         "simulate-soak",
-        migration_command("simulate", "--soak", "--timeout", str(GAME_TIMEOUT)),
+        migration_command(
+            "simulate", "--soak", "--timeout", str(GAME_TIMEOUT), whole_set=True
+        ),
     ),
     # Runs second: reference-gap probes in scenario preparation link the ordinary
     # candidate archive, which the soak member has just built (#505).
     Member(
         "simulate-sanitized",
-        migration_command("simulate", "--sanitize", "--timeout", str(GAME_TIMEOUT)),
+        migration_command(
+            "simulate", "--sanitize", "--timeout", str(GAME_TIMEOUT), whole_set=True
+        ),
     ),
     Member(
         "simulate-threaded",

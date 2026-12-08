@@ -315,12 +315,14 @@ impl<'a> World<'a> {
                 let tram = (self.s.tram_type)(tile).0;
                 if road != INVALID_ROADTYPE {
                     result = result.saturating_add(
-                        crate::road_cost::clear_cost(self.s, road).saturating_mul(2),
+                        crate::road::road_clear_cost(self.s, crate::road_type::RoadType(road))
+                            .saturating_mul(2),
                     );
                 }
                 if tram != INVALID_ROADTYPE {
                     result = result.saturating_add(
-                        crate::road_cost::clear_cost(self.s, tram).saturating_mul(2),
+                        crate::road::road_clear_cost(self.s, crate::road_type::RoadType(tram))
+                            .saturating_mul(2),
                     );
                 }
             }
@@ -668,13 +670,13 @@ impl<'a> World<'a> {
                     if new_owner {
                         /* Also give unowned present roadtypes to new owner */
                         if hasroad
-                            && crate::map_func::World::new(self.s).road_owner(start, false)
+                            && crate::map_func::World::new(self.s).get_road_owner_raw(start, false)
                                 == OWNER_NONE
                         {
                             hasroad = false;
                         }
                         if hastram
-                            && crate::map_func::World::new(self.s).road_owner(start, true)
+                            && crate::map_func::World::new(self.s).get_road_owner_raw(start, true)
                                 == OWNER_NONE
                         {
                             hastram = false;
@@ -704,12 +706,12 @@ impl<'a> World<'a> {
                         }
                     }
                     let owner_road = if hasroad {
-                        crate::map_func::World::new(self.s).road_owner(start, false)
+                        crate::map_func::World::new(self.s).get_road_owner_raw(start, false)
                     } else {
                         company
                     };
                     let owner_tram = if hastram {
-                        crate::map_func::World::new(self.s).road_owner(start, true)
+                        crate::map_func::World::new(self.s).get_road_owner_raw(start, true)
                     } else {
                         company
                     };
@@ -790,13 +792,13 @@ impl<'a> World<'a> {
                 ROAD => {
                     if road != INVALID_ROADTYPE {
                         cost.add_money(
-                            crate::road_cost::build_cost(self.s, road)
+                            crate::road::road_build_cost(self.s, crate::road_type::RoadType(road))
                                 .saturating_mul(i64::from(length.wrapping_mul(2))),
                         );
                     }
                     if tram != INVALID_ROADTYPE {
                         cost.add_money(
-                            crate::road_cost::build_cost(self.s, tram)
+                            crate::road::road_build_cost(self.s, crate::road_type::RoadType(tram))
                                 .saturating_mul(i64::from(length.wrapping_mul(2))),
                         );
                     }
@@ -948,7 +950,7 @@ impl<'a> World<'a> {
         cost.add_money(price_raw(PR_BUILD_TUNNEL));
         match transport {
             ROAD => cost.add_money(
-                crate::road_cost::build_cost(self.s, roadtype)
+                crate::road::road_build_cost(self.s, crate::road_type::RoadType(roadtype))
                     .saturating_mul(i64::from(tiles.wrapping_add(2)))
                     .saturating_mul(2),
             ),
@@ -1050,10 +1052,11 @@ impl<'a> World<'a> {
                 let mut road_owner = company;
                 let mut tram_owner = company;
                 if road != INVALID_ROADTYPE {
-                    road_owner = crate::map_func::World::new(self.s).road_owner(tile, false);
+                    road_owner =
+                        crate::map_func::World::new(self.s).get_road_owner_raw(tile, false);
                 }
                 if tram != INVALID_ROADTYPE {
-                    tram_owner = crate::map_func::World::new(self.s).road_owner(tile, true);
+                    tram_owner = crate::map_func::World::new(self.s).get_road_owner_raw(tile, true);
                 }
                 if road_owner == OWNER_TOWN
                     && company != OWNER_TOWN
@@ -1177,7 +1180,7 @@ impl<'a> World<'a> {
             } else {
                 self.update_road_infrastructure(
                     (self.s.road_type)(tile),
-                    crate::map_func::World::new(self.s).road_owner(tile, false),
+                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, false),
                     length
                         .wrapping_mul(2)
                         .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
@@ -1185,7 +1188,7 @@ impl<'a> World<'a> {
                 );
                 self.update_road_infrastructure(
                     (self.s.tram_type)(tile).0,
-                    crate::map_func::World::new(self.s).road_owner(tile, true),
+                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, true),
                     length
                         .wrapping_mul(2)
                         .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
@@ -1266,7 +1269,7 @@ impl<'a> World<'a> {
             } else if crate::map_func::World::new(self.s).tunnel_bridge_transport(tile) == ROAD {
                 self.update_road_infrastructure(
                     (self.s.road_type)(tile),
-                    crate::map_func::World::new(self.s).road_owner(tile, false),
+                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, false),
                     length
                         .wrapping_mul(2)
                         .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
@@ -1274,7 +1277,7 @@ impl<'a> World<'a> {
                 );
                 self.update_road_infrastructure(
                     (self.s.tram_type)(tile).0,
-                    crate::map_func::World::new(self.s).road_owner(tile, true),
+                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, true),
                     length
                         .wrapping_mul(2)
                         .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
@@ -1297,7 +1300,7 @@ impl<'a> World<'a> {
             // SAFETY: immutable table; only original scalar observations cross.
             let road_ground = unsafe { &*self.a.road_ground };
             while middle != end {
-                if crate::map_func::World::new(self.s).is_normal_road_tile(middle)
+                if crate::map_func::World::new(self.s).is_normal_road_tile_raw(middle)
                     && (road_ground.roadside)(middle).0 == ROADSIDE_TREES.0
                 {
                     let min_z = (self.s.tile_max_z)(middle).wrapping_add(3);
@@ -1375,9 +1378,9 @@ impl<'a> World<'a> {
             for rtt in [0, 1] {
                 /* Update all roadtypes, no matter if they are present */
                 let owner = if rtt == 0 {
-                    crate::map_func::World::new(self.s).road_owner(tile, false)
+                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, false)
                 } else {
-                    crate::map_func::World::new(self.s).road_owner(tile, true)
+                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, true)
                 };
                 if owner == old {
                     let kind = if rtt == 0 {

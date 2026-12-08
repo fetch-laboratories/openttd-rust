@@ -161,8 +161,7 @@ impl std::ops::Deref for Context<'_> {
 impl Context<'_> {
     #[inline]
     fn has_tile_road_type(&self, tile: TileIndex, rtt: RoadTramType) -> bool {
-        self.world
-            .asserted(|m| crate::road_map::has_tile_road_type(m, tile.0, rtt))
+        self.world.has_tile_road_type(tile, rtt)
     }
 }
 
@@ -240,12 +239,8 @@ impl Context<'_> {
             }
             // `GetFoundation_Road`.
             TileType::MP_ROAD => {
-                if self.world.is_normal_road(tile.0) {
-                    get_road_foundation(
-                        tileh,
-                        RoadBits(self.world.all_road_bits(tile.0)),
-                        self.check(),
-                    )
+                if self.world.is_normal_road(tile) {
+                    get_road_foundation(tileh, self.world.get_all_road_bits(tile), self.check())
                 } else {
                     flattening_foundation(tileh)
                 }
@@ -315,7 +310,7 @@ impl Context<'_> {
             kind,
             TileType::MP_HOUSE | TileType::MP_INDUSTRY | TileType::MP_STATION
         ) || (kind == TileType::MP_RAILWAY && !self.world.is_plain_rail(tile))
-            || (kind == TileType::MP_ROAD && !self.world.is_normal_road(tile.0))
+            || (kind == TileType::MP_ROAD && !self.world.is_normal_road(tile))
             || (kind == TileType::MP_OBJECT
                 && !unsafe {
                     ((*(*(*(self.shared().station_commands)()).command)
@@ -341,11 +336,7 @@ impl Context<'_> {
             let f = if kind == TileType::MP_RAILWAY {
                 get_rail_foundation(tileh, self.world.get_track_bits(tile), self.check())
             } else {
-                get_road_foundation(
-                    tileh,
-                    RoadBits(self.world.all_road_bits(tile.0)),
-                    self.check(),
-                )
+                get_road_foundation(tileh, self.world.get_all_road_bits(tile), self.check())
             };
             z = z.wrapping_add(
                 crate::landscape::apply_pixel_foundation_to_slope(self.shared(), f, &mut tileh)
@@ -386,8 +377,7 @@ impl Context<'_> {
             }
         }
         z.wrapping_add(
-            crate::landscape::partial_pixel_z((x & 0xF) as i32, (y & 0xF) as i32, tileh.0)
-                .unwrap_or_else(|| crate::services_assert::not_reached())
+            crate::landscape::get_partial_pixel_z((x & 0xF) as i32, (y & 0xF) as i32, tileh)
                 .cast_signed(),
         )
     }
@@ -890,10 +880,9 @@ impl Context<'_> {
         let mut red_signals = TrackdirBits::TRACKDIR_BIT_NONE; // crossing barred
         match mode {
             TransportType::TRANSPORT_RAIL => {
-                if self.world.level_crossing(tile.0) {
-                    trackdirbits = track_bits_to_trackdir_bits(TrackBits(
-                        self.world.crossing_rail_bits(tile.0),
-                    ));
+                if self.world.is_level_crossing(tile) {
+                    trackdirbits =
+                        track_bits_to_trackdir_bits(self.world.get_crossing_rail_bits(tile));
                 }
             }
 
@@ -902,11 +891,11 @@ impl Context<'_> {
                 if !self.has_tile_road_type(tile, rtt) {
                     return 0;
                 }
-                match self.world.road_tile_type(tile.0) {
+                match self.world.get_road_tile_type(tile) {
                     RoadTileType::Normal => {
                         const DRD_TO_MULTIPLIER: [u16; DisallowedRoadDirections::DRD_END.0
                             as usize] = [0x101, 0x100, 0x1, 0x0];
-                        let bits = RoadBits(self.world.road_bits(tile.0, rtt.0));
+                        let bits = self.world.get_road_bits(tile, rtt);
 
                         /* no roadbit at this side of tile, return 0 */
                         if side != DiagDirection::INVALID_DIAGDIR
@@ -919,10 +908,10 @@ impl Context<'_> {
                         let drd = if rtt == RoadTramType::RTT_TRAM {
                             DisallowedRoadDirections::DRD_NONE
                         } else {
-                            DisallowedRoadDirections(self.world.disallowed_road_directions(tile.0))
+                            self.world.get_disallowed_road_directions(tile)
                         };
                         let multiplier = DRD_TO_MULTIPLIER[usize::from(drd.0)];
-                        if self.world.has_road_works(tile.0) {
+                        if self.world.has_road_works(tile) {
                             w::hit(w::MOVE_ROAD_WORKS);
                         } else {
                             trackdirbits = TrackdirBits(
@@ -932,7 +921,7 @@ impl Context<'_> {
                     }
 
                     RoadTileType::Crossing => {
-                        let axis = Axis(self.world.crossing_road_axis(tile.0));
+                        let axis = self.world.get_crossing_road_axis(tile);
 
                         if side != DiagDirection::INVALID_DIAGDIR
                             && axis != diag_dir_to_axis(side, self.check())
@@ -942,7 +931,7 @@ impl Context<'_> {
 
                         trackdirbits =
                             track_bits_to_trackdir_bits(axis_to_track_bits(axis, self.check()));
-                        if self.world.crossing_barred(tile.0) {
+                        if self.world.is_crossing_barred(tile) {
                             w::hit(w::MOVE_CROSSING_BARRED);
                             red_signals = trackdirbits;
                             if crate::train::train_on_crossing(self.train(), self.shared(), tile) {
@@ -953,8 +942,8 @@ impl Context<'_> {
                                 |t: TileIndex,
                                  mask: TrackdirBits,
                                  red_signals: &mut TrackdirBits| {
-                                    if self.world.level_crossing_tile(t.0)
-                                        && self.world.crossing_barred(t.0)
+                                    if self.world.is_level_crossing_tile(t)
+                                        && self.world.is_crossing_barred(t)
                                     {
                                         w::hit(w::MOVE_CROSSING_ESCAPE);
                                         *red_signals &= mask;
@@ -990,7 +979,7 @@ impl Context<'_> {
 
                     _ => {
                         // RoadTileType::Depot
-                        let dir = DiagDirection(self.world.road_depot_dir(tile.0));
+                        let dir = self.world.get_road_depot_direction(tile);
 
                         if side == DiagDirection::INVALID_DIAGDIR || side == dir {
                             trackdirbits = track_bits_to_trackdir_bits(
@@ -1300,16 +1289,17 @@ impl MovementServices {
         tile: TileIndex,
     ) -> VehicleEnterTileStates {
         let world = World::new(self.shared());
-        if world.road_tile_type(tile.0) == RoadTileType::Depot {
+        if world.get_road_tile_type(tile) == RoadTileType::Depot {
             if h.kind != VehicleType::VEH_ROAD {
                 return VehicleEnterTileStates(0);
             }
 
             let rv = h.road;
             if unsafe { crate::road::frame(rv) } == RVC_DEPOT_STOP_FRAME {
-                let dir = world.road_depot_dir(tile.0);
-                if ROADVEH_ENTER_DEPOT_DIR[usize::from(dir)] == unsafe { crate::road::state(rv) } {
-                    w::hit(w::MOVE_ROAD_DEPOT_ENTER_0 + usize::from(dir));
+                let dir = world.get_road_depot_direction(tile);
+                if ROADVEH_ENTER_DEPOT_DIR[usize::from(dir.0)] == unsafe { crate::road::state(rv) }
+                {
+                    w::hit(w::MOVE_ROAD_DEPOT_ENTER_0 + usize::from(dir.0));
                     unsafe {
                         crate::road::set_state(rv, RVSB_IN_DEPOT);
                     }
@@ -1772,8 +1762,7 @@ pub(crate) fn get_slope_pixel_z(shared: &Services, x: i32, y: i32, ground_vehicl
 pub(crate) fn get_foundation_slope(shared: &Services, tile: TileIndex) -> (Slope, i32) {
     table(shared).get_foundation_slope(tile)
 }
-/// Temporary raw adapter of [`get_foundation_slope`] for `water.rs`, `ground.rs`
-/// and `road_cleanup.rs` until their passes.
+/// Temporary raw adapter of [`get_foundation_slope`] for `water.rs` until its pass.
 pub(crate) fn foundation_slope(shared: &Services, tile: u32) -> FoundationSlope {
     let (slope, z) = get_foundation_slope(shared, TileIndex(tile));
     FoundationSlope { z, slope }

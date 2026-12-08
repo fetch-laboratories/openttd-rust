@@ -1,38 +1,69 @@
 name: Invalidate previous validation
 
+# GitHub blocks pull_request_target on public repositories by default (#1117). A
+# workflow_run workflow, like pull_request_target, runs the default branch's definition
+# with a write token, whatever the PR changes.
 on:
-  pull_request_target:
-    branches: [rust-migration]
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: [Quick validation]
+    types: [requested]
+  # For a head that started no Quick run: pushed before #1117, while the PR conflicted,
+  # with [skip ci], or inside a bootstrap window (docs/ci.md#merge-queue).
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
 
 permissions:
+  actions: read
   contents: read
   pull-requests: read
   statuses: write
 
 jobs:
   invalidate:
-    if: vars.CI_ON_DEMAND == 'true'
+    if: >-
+      vars.CI_ON_DEMAND == 'true' &&
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/rust-migration' ||
+       github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
-    # Share the plan/publish lock so a delayed read cannot erase a newer request.
+    # Share the plan/publish lock so a delayed read cannot erase a newer request. Queue
+    # every waiting writer: by default a newcomer cancels the one already waiting.
     concurrency:
-      group: validation-status-${{ github.event.pull_request.number }}
+      group: validation-status-${{ inputs.pr || github.event.workflow_run.pull_requests[0].number }}
       cancel-in-progress: false
+      queue: max
     steps:
-    # The protected base defines this job. Never check out the PR here.
+    # The protected base defines this job. Never check out the PR here. The event names
+    # only which PR to read: its head, base, files and statuses come from the API.
     - uses: actions/github-script@v7
       env:
         CI_MERGE_QUEUE: ${{ vars.CI_MERGE_QUEUE }}
+        PR: ${{ inputs.pr || github.event.workflow_run.pull_requests[0].number }}
       with:
         script: |
-          const event = context.payload.pull_request;
-          const head = event.head.sha;
-          const {data: pull} = await github.rest.pulls.get({...context.repo, pull_number: event.number});
-          if (pull.head.sha !== head) return; // An older synchronize event arrived late.
+          const number = process.env.PR;
+          if (!/^[1-9][0-9]*$/.test(number || '')) {
+            core.info(`No pull request number in the event (${number}); nothing to mark`);
+            return;
+          }
+          const {data: pull} = await github.rest.pulls.get({...context.repo, pull_number: Number(number)});
+          if (pull.state !== 'open' || pull.base.ref !== 'rust-migration') return;
+          const head = pull.head.sha;
+          // An older push's Quick run arrived late.
+          if (context.eventName === 'workflow_run' && context.payload.workflow_run.head_sha !== head) return;
           const {data: combined} = await github.rest.repos.getCombinedStatusForRef({...context.repo, ref: head});
           const latest = combined.statuses.find(status => status.context === 'Full validation');
-          // Never let a delayed invalidation overwrite a request started after this push.
-          if (latest && latest.updated_at >= event.updated_at) return;
+          // A head keeps the Full validation status it has: a delayed run, a ready_for_review
+          // Quick run or a dispatch never overwrites a request's pending status or result. The
+          // exceptions say nothing about this commit: publish's moved-head failure, and this job's
+          // own placeholder, which a failed lookup may have left. A head that returns to an
+          // earlier commit so keeps that commit's status, as it would had it never moved.
+          const placeholder = 'Request full CI for this PR head before merge';
+          if (latest && !(latest.state === 'failure' && latest.description === 'PR head changed; request validation again') &&
+              !(latest.state === 'pending' && latest.description === placeholder)) return;
           // Same non-Markdown inventory rule as the post-merge cache refresh in ci-policy.yml.
           // Docs-only files, which no build, test or check reads: AGENTS.md, GitHub's PR and issue
           // forms, the Codex host's settings, and docs/ except scripts and what a build reads there:
@@ -60,8 +91,15 @@ jobs:
           // A push that keeps the previous head's Full-tested non-Markdown tree, such as a
           // base update over docs-only commits, inherits that result instead of a new run.
           const carried = async () => {
-            const before = context.payload.before;
-            if (context.payload.action !== 'synchronize' || !/^[0-9a-f]{40}$/.test(before || '')) return null;
+            // The previous head is the newest other head of the branch that ran Quick for a PR.
+            // A wrong or stale choice only finds no carry: every check below still applies.
+            const {data: listed} = await github.rest.actions.listWorkflowRuns({
+              ...context.repo, workflow_id: 'ci-quick.yml', event: 'pull_request', branch: pull.head.ref, per_page: 100
+            });
+            const earlier = listed.workflow_runs.filter(run =>
+              /^[0-9a-f]{40}$/.test(run.head_sha || '') && run.head_sha !== head).sort((a, b) => b.id - a.id);
+            if (!earlier.length) return null;
+            const before = earlier[0].head_sha;
             // Strict protection merges only a head containing its base, so the head tree is the merged tree.
             const {data: comparison} = await github.rest.repos.compareCommitsWithBasehead({
               ...context.repo, basehead: `${pull.base.sha}...${head}`
@@ -84,24 +122,6 @@ jobs:
             if (validated === null || current === null || JSON.stringify(validated) !== JSON.stringify(current)) return null;
             return {run, tree: marker.description, before};
           };
-          let carry = null;
-          try {
-            carry = await carried();
-          } catch (error) {
-            core.info(`Carry lookup failed, so the head needs its own run: ${error.message}`);
-          }
-          if (carry) {
-            core.info(`Non-Markdown tree matches ${carry.tree} from ${carry.before}; carry its Full validation`);
-            await github.rest.repos.createCommitStatus({
-              ...context.repo, sha: head, context: 'Full validation', state: 'success', target_url: carry.run,
-              description: `Carried from ${carry.before.slice(0, 10)}: non-Markdown tree unchanged`
-            });
-            await github.rest.repos.createCommitStatus({
-              ...context.repo, sha: head, context: 'Validated tree', state: 'success',
-              target_url: carry.run, description: carry.tree
-            });
-            return;
-          }
           // The queue runs the group commit's own workflow definitions with write permissions, so in
           // merge-queue mode only a reviewed bootstrap Full admits a PR that changes them. Any doubt
           // counts as a change.
@@ -116,12 +136,33 @@ jobs:
           };
           // Merge-queue mode: Full runs on each merge group, and a PR needs its required checks green
           // to enter the queue, so its head needs no Full of its own. Any doubt leaves it pending.
-          const queued = async () => process.env.CI_MERGE_QUEUE === 'true' && await definitionsUnchanged(event.number);
+          const queued = async () => process.env.CI_MERGE_QUEUE === 'true' && await definitionsUnchanged(number);
           let queue = false;
           try {
             queue = await queued();
           } catch (error) {
             core.info(`File lookup failed, so the head needs its own run: ${error.message}`);
+          }
+          // In merge-queue mode a PR that changes workflow definitions waits for its bootstrap Full,
+          // as enqueue does: a marker from the branch's history must not pass it.
+          let carry = null;
+          try {
+            if (queue || process.env.CI_MERGE_QUEUE !== 'true') carry = await carried();
+          } catch (error) {
+            core.info(`Carry lookup failed, so the head needs its own run: ${error.message}`);
+          }
+          if (carry) {
+            core.info(`Non-Markdown tree matches ${carry.tree} from ${carry.before}; carry its Full validation`);
+            // The marker first: a failed second write leaves no success that a retry would keep.
+            await github.rest.repos.createCommitStatus({
+              ...context.repo, sha: head, context: 'Validated tree', state: 'success',
+              target_url: carry.run, description: carry.tree
+            });
+            await github.rest.repos.createCommitStatus({
+              ...context.repo, sha: head, context: 'Full validation', state: 'success', target_url: carry.run,
+              description: `Carried from ${carry.before.slice(0, 10)}: non-Markdown tree unchanged`
+            });
+            return;
           }
           if (queue) {
             await github.rest.repos.createCommitStatus({
@@ -132,6 +173,5 @@ jobs:
             return;
           }
           await github.rest.repos.createCommitStatus({
-            ...context.repo, sha: head, context: 'Full validation', state: 'pending',
-            description: 'Request full CI for this PR head before merge'
+            ...context.repo, sha: head, context: 'Full validation', state: 'pending', description: placeholder
           });

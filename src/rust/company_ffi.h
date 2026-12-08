@@ -25,11 +25,11 @@ struct OpenTTDCompanyIdentityServices;
 struct OpenTTDEngineServices;
 struct OpenTTDObjectivesServices;
 struct OpenTTDSettingServices;
+struct OpenTTDSignServices;
 struct OpenTTDStationLifecycleServices;
 struct OpenTTDSubsidyServices;
 struct OpenTTDTileOwnerContext;
 struct OpenTTDVehicle;
-struct Sign;
 struct StoryPage;
 
 /* Company IDs, owners, vehicle types, price bases and expenses cross as uint8_t;
@@ -80,6 +80,7 @@ struct OpenTTDCompanyServices {
 	const OpenTTDEngineServices *(OPENTTD_RUST_CALL *engines)() noexcept OPENTTD_SERVICE_DEFAULT(engines);
 	const OpenTTDObjectivesServices &(*objectives)() noexcept OPENTTD_SERVICE_DEFAULT(objectives);
 	const OpenTTDSettingServices &(*settings)() noexcept OPENTTD_SERVICE_DEFAULT(settings);
+	const OpenTTDSignServices &(*signs)() noexcept OPENTTD_SERVICE_DEFAULT(signs);
 	const OpenTTDStationLifecycleServices *(OPENTTD_RUST_CALL *station_lifecycle)() noexcept OPENTTD_SERVICE_DEFAULT(station_lifecycle);
 	const OpenTTDSubsidyServices *(OPENTTD_RUST_CALL *subsidies)() noexcept OPENTTD_SERVICE_DEFAULT(subsidies);
 	bool (OPENTTD_RUST_CALL *ai_can_start_new)() noexcept OPENTTD_SERVICE_DEFAULT(ai_can_start_new);
@@ -117,7 +118,6 @@ struct OpenTTDCompanyServices {
 	int64_t (OPENTTD_RUST_CALL *price_base_start_price)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(price_base_start_price);
 	int64_t (OPENTTD_RUST_CALL *rail_maintenance_cost)(uint8_t, uint32_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(rail_maintenance_cost);
 	void (OPENTTD_RUST_CALL *release_free_group)(Company *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(release_free_group);
-	int64_t (OPENTTD_RUST_CALL *road_maintenance_cost)(uint8_t, uint32_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(road_maintenance_cost);
 	uint32_t (OPENTTD_RUST_CALL *script_random_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(script_random_next);
 	void (OPENTTD_RUST_CALL *send_company_manager_face)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(send_company_manager_face);
 	void (OPENTTD_RUST_CALL *set_avail_railtypes)(Company *, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_avail_railtypes);
@@ -128,7 +128,6 @@ struct OpenTTDCompanyServices {
 	void (OPENTTD_RUST_CALL *set_unitnumber)(OpenTTDVehicle *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_unitnumber);
 	void (OPENTTD_RUST_CALL *show_buy_company_dialog)(uint8_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(show_buy_company_dialog);
 	void (OPENTTD_RUST_CALL *show_company_finances)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(show_company_finances);
-	uint8_t *(OPENTTD_RUST_CALL *sign_owner)(Sign *) noexcept OPENTTD_SERVICE_DEFAULT(sign_owner);
 	int64_t (OPENTTD_RUST_CALL *signal_maintenance_cost)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(signal_maintenance_cost);
 	void (OPENTTD_RUST_CALL *snd_play_fx)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(snd_play_fx);
 	int64_t (OPENTTD_RUST_CALL *station_maintenance_cost)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(station_maintenance_cost);

@@ -25,6 +25,9 @@ pub const GWM_HEIGHTMAP: u8 = 3;
 pub const LG_ORIGINAL: u8 = 0;
 /// `LG_TERRAGENESIS`.
 pub const LG_TERRAGENESIS: u8 = 1;
+/// `CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY`: value for custom terrain type in difficulty
+/// settings.
+pub const CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY: u32 = 5;
 /// `CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY`.
 pub const CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY: u8 = 4;
 /// Original map height limit (`MAP_HEIGHT_LIMIT_ORIGINAL`).
@@ -289,8 +292,7 @@ pub(crate) unsafe fn setup(
         } else if mode.0 == GWM_HEIGHTMAP {
             u32::from(unsafe { settings.heightmap_height.read() })
         } else if unsafe { settings.land_generator.read() } == LG_TERRAGENESIS {
-            let input = unsafe { ((*s.landscape).tgp_settings)() };
-            unsafe { crate::tgp::openttd_rust_tgp_estimate(&raw const input) }
+            crate::tgp::get_estimation_tgp_map_height(unsafe { &*(*s.landscape).shared })
         } else {
             0
         };
@@ -369,19 +371,6 @@ impl World<'_> {
     fn abort(&self) -> Result<(), Failure> {
         native(unsafe { openttd_rust_world_handle_abort_abi(self.s, self.frame) != 0 })?;
         Err(Failure::Abort)
-    }
-    fn storage_mode(&self, mode: u8, ignore: bool) {
-        let landscape = unsafe { &*self.s.landscape };
-        // SAFETY: the shared table is immutable for the process lifetime.
-        let discard = unsafe { (*landscape.shared).storage_discard };
-        unsafe {
-            crate::newgrf_storage::openttd_rust_storage_switch_mode(
-                mode,
-                ignore,
-                landscape.assert_condition,
-                discard,
-            );
-        }
     }
     fn clear_tiles(&self) -> Result<(), Failure> {
         let a = unsafe { &*self.s.landscape };
@@ -524,7 +513,10 @@ impl World<'_> {
         self.set_progress(GWP_MAP_INIT, 2)?;
         (s.place_cursor)();
         (s.randomizers)();
-        self.storage_mode(crate::newgrf_storage::PSM_ENTER_GAMELOOP, false);
+        crate::newgrf_storage::switch_mode(
+            crate::newgrf_storage::PersistentStorageMode::PSM_ENTER_GAMELOOP,
+            false,
+        );
         self.increase(GWP_MAP_INIT)?;
         let company = unsafe { &*s.company };
         crate::company::startup_economy(unsafe { &*company.services }, (s.industry_builder)());
@@ -603,7 +595,10 @@ impl World<'_> {
                 write_field!(INFO.get(), generating, false);
             }
         }
-        self.storage_mode(crate::newgrf_storage::PSM_LEAVE_GAMELOOP, false);
+        crate::newgrf_storage::switch_mode(
+            crate::newgrf_storage::PersistentStorageMode::PSM_LEAVE_GAMELOOP,
+            false,
+        );
         (s.reset_object)();
         (s.trash_company)(self.frame);
         // `_current_company = _local_company = GenWorldInfo::lc`.
@@ -652,7 +647,10 @@ fn run(s: &WorldServices, frame: *mut Frame) -> u8 {
         Err(Failure::Native) if (s.exception_kind)(frame) != 1 => 2,
         Err(_) => {
             world.cleanup();
-            world.storage_mode(crate::newgrf_storage::PSM_LEAVE_GAMELOOP, true);
+            crate::newgrf_storage::switch_mode(
+                crate::newgrf_storage::PersistentStorageMode::PSM_LEAVE_GAMELOOP,
+                true,
+            );
             if (s.company_valid)(frame) {
                 (s.restore_company)(frame);
             }

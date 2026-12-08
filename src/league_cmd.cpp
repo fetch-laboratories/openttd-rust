@@ -69,7 +69,8 @@ std::tuple<CommandCost, LeagueTableID> CmdCreateLeagueTable(DoCommandFlags flags
 std::tuple<CommandCost, LeagueTableElementID> CmdCreateLeagueTableElement(DoCommandFlags flags, LeagueTableID table, int64_t rating, CompanyID company, const EncodedString &text, const EncodedString &score, LinkType link_type, LinkTargetID link_target)
 {
 	uint16_t result;
-	bool success = openttd_rust_create_league_table_element(&GetRustObjectivesServices(), flags.base(), table.base(), rating, company.base(), &text, &score, link_type, link_target, &result);
+	const OpenTTDCmdCreateLeagueTableElement args{.table = table.base(), .rating = rating, .company = company.base(), .text = &text, .score = &score, .link_type = link_type, .link_target = link_target};
+	bool success = openttd_rust_create_league_table_element(&GetRustObjectivesServices(), flags.base(), &args, &result);
 	return { success ? CommandCost() : CMD_ERROR, LeagueTableElementID(result) };
 }
 

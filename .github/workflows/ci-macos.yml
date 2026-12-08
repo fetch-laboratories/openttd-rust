@@ -57,10 +57,12 @@ jobs:
         rustup target list --installed | tee .local/macos-evidence/installed-targets.txt
 
     - name: Rust checks
+      env:
+        CLIPPY_CONF_DIR: ${{ github.workspace }}/migration/lints
       run: |
         cargo fmt --all -- --check
         cargo check --workspace --all-targets --locked --target aarch64-apple-darwin
-        cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+        cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support --target aarch64-apple-darwin -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros
         cargo test --workspace --locked --target aarch64-apple-darwin
 
     - name: Setup vcpkg

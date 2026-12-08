@@ -9,7 +9,7 @@ struct OpenTTDSharedServices;
 struct OpenTTDCommandServices;
 struct OpenTTDRailCommandServices;
 struct Depot;
-/** Name assignment and window refresh are whole native operations. */
+/** The native depot pool's leaves; name assignment is a whole native operation. */
 struct OpenTTDDepotServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDCommandServices *command;
@@ -21,7 +21,6 @@ struct OpenTTDDepotServices {
 	uint32_t (*xy)(const Depot *) noexcept OPENTTD_SERVICE_DEFAULT(xy);
 	OpenTTDByteSpan (*name)(const Depot *) noexcept OPENTTD_SERVICE_DEFAULT(name);
 	void (*set_name)(Depot *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(set_name);
-	void (*renamed)(Depot *) noexcept OPENTTD_SERVICE_DEFAULT(renamed);
 };
 extern "C" {
 void openttd_rust_depot_rename(const OpenTTDDepotServices *, OpenTTDCommandCost *, uint16_t, uint16_t, OpenTTDByteSpan);

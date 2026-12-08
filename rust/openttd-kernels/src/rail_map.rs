@@ -78,8 +78,6 @@ impl RailGroundType {
     pub const HalfTileSnow: Self = Self(14);
 }
 
-/// `RailTileType::Normal`, for the files no pass has finished.
-pub const RAIL_TILE_NORMAL: u8 = RailTileType::Normal.0;
 /// `RailGroundType::HalfTileWater`, for the files no pass has finished.
 pub const RAIL_GROUND_HALF_TILE_WATER: u8 = RailGroundType::HalfTileWater.0;
 

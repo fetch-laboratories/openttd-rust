@@ -147,7 +147,7 @@ impl Ctx<'_> {
             return crate::map_func::World::new(self.shared).get_drive_through_stop_axis(tile);
         }
         /* Non-plain road type, no valid axis for waypoints. */
-        if !crate::map_func::World::new(self.shared).is_normal_road_tile(tile.0) {
+        if !crate::map_func::World::new(self.shared).is_normal_road_tile(tile) {
             return Axis::INVALID_AXIS;
         }
         let ground = unsafe { &*self.s.road_ground };
@@ -830,31 +830,31 @@ impl Ctx<'_> {
         }
         (self.s.virtual_coord)(wp);
         let id = (self.links().graphs.station_id)(wp);
-        let world = || crate::map_func::World::new(self.shared);
+        let world = crate::map_func::World::new(self.shared);
         let replacement_spec_index = i32::from(specindex.value);
         /* Check every tile in the area. */
         for cur_tile in roadstop_area.tiles(self.map()) {
             let tile = cur_tile;
             /* Get existing road types and owners before any tile clearing */
-            let road_rt = if self.may_have_road(tile) {
-                self.get_road_type(tile, RoadTramType::RTT_ROAD)
+            let road_rt = if world.may_have_road(tile) {
+                world.get_road_type(tile, RoadTramType::RTT_ROAD)
             } else {
                 RoadType::INVALID_ROADTYPE
             };
-            let tram_rt = if self.may_have_road(tile) {
-                self.get_road_type(tile, RoadTramType::RTT_TRAM)
+            let tram_rt = if world.may_have_road(tile) {
+                world.get_road_type(tile, RoadTramType::RTT_TRAM)
             } else {
                 RoadType::INVALID_ROADTYPE
             };
             let road_owner = if road_rt == RoadType::INVALID_ROADTYPE {
                 owner
             } else {
-                self.get_road_owner(tile, RoadTramType::RTT_ROAD)
+                world.get_road_owner(tile, RoadTramType::RTT_ROAD)
             };
             let tram_owner = if tram_rt == RoadType::INVALID_ROADTYPE {
                 owner
             } else {
-                self.get_road_owner(tile, RoadTramType::RTT_TRAM)
+                world.get_road_owner(tile, RoadTramType::RTT_TRAM)
             };
             if crate::station_map::is_road_waypoint_tile(tile, self.shared) {
                 self.remove_road_waypoint_stop(ret, tile, flags, replacement_spec_index);
@@ -863,16 +863,22 @@ impl Ctx<'_> {
             self.before_add_tile(ret, wp, cur_tile, StationRectMode::ADD_TRY);
             /* Update company infrastructure counts. If the current tile is a normal road tile, remove the old
              * bits first. */
-            if world().is_normal_road_tile(cur_tile.0) {
+            if world.is_normal_road_tile(cur_tile) {
                 self.update_company_road_infrastructure(
                     road_rt,
                     road_owner,
-                    -(world().road_bits(cur_tile.0, false).count_ones() as i32),
+                    -(world
+                        .get_road_bits(cur_tile, RoadTramType::RTT_ROAD)
+                        .0
+                        .count_ones() as i32),
                 );
                 self.update_company_road_infrastructure(
                     tram_rt,
                     tram_owner,
-                    -(world().road_bits(cur_tile.0, true).count_ones() as i32),
+                    -(world
+                        .get_road_bits(cur_tile, RoadTramType::RTT_TRAM)
+                        .0
+                        .count_ones() as i32),
                 );
             }
             self.update_company_road_infrastructure(

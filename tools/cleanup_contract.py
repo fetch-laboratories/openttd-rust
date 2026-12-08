@@ -3,7 +3,9 @@
 A change's carries and exception proposals live in its branch's file under
 `migration/cleanup-records/`, so the same tree gives the same result locally
 and in CI. Only records the change adds against the merge base count: a merged
-PR's file is inert at every later base, and `--write` deletes it. A reviewer's
+PR's file is inert at every later base. `--write` touches only the branch's own
+file, so a file pass carries no other PR's records; each interval's tools batch
+deletes the merged files with `lint-policy.py --retire-records`. A reviewer's
 acceptance stays an attributed PR comment in a fenced cleanup-acceptance JSON
 block. Shared GitHub credentials are deliberate: independence is the Agent
 path, not the login.
@@ -160,24 +162,32 @@ def records_between(base: str, revision: str | None = None) -> list[dict[str, An
     return found
 
 
-def write(base_ref: str, added: Iterable[dict[str, Any]]) -> None:
-    """Add records to this branch's file and delete files unchanged since base."""
-    base = merge_base(base_ref)
+def write(added: Iterable[dict[str, Any]]) -> None:
+    """Add records to this branch's file, leaving every other file in place."""
     branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
     if branch == "HEAD":
         raise ContractError("check out the change's branch to write cleanup records")
     own = ROOT / RECORDS / (branch.replace("/", "-") + ".json")
-    for path in sorted((ROOT / RECORDS).glob("*.json")):
-        relative = str(path.relative_to(ROOT))
-        if path.read_text() == at_base(base, relative):
-            path.unlink()
-            print(f"deleted the merged records in {relative}")
     name = str(own.relative_to(ROOT))
     records = file_records(own.read_text(), name) if own.is_file() else []
     records += [record for record in added if record not in records]
     own.parent.mkdir(parents=True, exist_ok=True)
     own.write_text(json.dumps(records, indent=2, sort_keys=True) + "\n")
     print(f"recorded {len(records)} records in {name}")
+
+
+def retire(base_ref: str) -> list[str]:
+    """Delete each record file unchanged since the merge base: a merged PR's,
+    inert at every later base. The tools batch runs it, so the deletion inflates
+    no file pass."""
+    base = merge_base(base_ref)
+    retired = []
+    for path in sorted((ROOT / RECORDS).glob("*.json")):
+        relative = str(path.relative_to(ROOT))
+        if path.read_text() == at_base(base, relative):
+            path.unlink()
+            retired.append(relative)
+    return retired
 
 
 SHA = re.compile(r"[0-9a-f]{40}")

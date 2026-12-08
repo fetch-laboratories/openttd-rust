@@ -515,7 +515,7 @@ impl<'a> CYapfRoad<'a> {
             match self.world.kind(tile) {
                 TileType::MP_ROAD => {
                     /* Increase the cost for level crossings */
-                    if self.world.level_crossing(tile.0) {
+                    if self.world.is_level_crossing(tile) {
                         cost = cost.wrapping_add(self.settings.crossing);
                     }
                 }
@@ -598,10 +598,10 @@ impl<'a> CYapfRoad<'a> {
             }
 
             /* stop if we have just entered the depot */
-            if self.world.road_depot(tile)
+            if self.world.is_road_depot_tile(tile)
                 && trackdir
                     == diag_dir_to_diag_trackdir(
-                        reverse_diag_dir(DiagDirection(self.world.road_depot_dir(tile.0)), |ok| {
+                        reverse_diag_dir(self.world.get_road_depot_direction(tile), |ok| {
                             self.check(ok);
                         }),
                         |ok| self.check(ok),
@@ -760,7 +760,7 @@ impl<'a> CYapfRoad<'a> {
     #[inline]
     fn pf_detect_destination_tile(&self, tile: TileIndex, trackdir: Trackdir) -> bool {
         if self.depot {
-            return self.world.road_depot(tile);
+            return self.world.is_road_depot_tile(tile);
         }
 
         if self.dest_station != StationID::INVALID {

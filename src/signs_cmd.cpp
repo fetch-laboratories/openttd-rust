@@ -30,55 +30,24 @@ static_assert(MAX_LENGTH_SIGN_NAME_CHARS == 32);
 
 static std::string_view RustText(OpenTTDByteSpan text) noexcept { return {reinterpret_cast<const char *>(text.data), text.size}; }
 
-static uint16_t RustSignPlace(uint8_t owner, int32_t x, int32_t y, int32_t z, OpenTTDByteSpan text) noexcept
-{
-	Sign *si = new Sign(CompanyID(owner), x, y, z, RustText(text));
-
-	si->UpdateVirtCoord();
-	InvalidateWindowData(WC_SIGN_LIST, 0, 0);
-	return si->index.base();
-}
-
-static void RustSignRename(Sign *si, uint8_t owner, OpenTTDByteSpan text) noexcept
-{
-	si->name = RustText(text);
-	si->owner = CompanyID(owner);
-
-	si->UpdateVirtCoord();
-	InvalidateWindowData(WC_SIGN_LIST, 0, 1);
-}
-
-static void RustSignRelocate(Sign *si, uint8_t owner, int32_t x, int32_t y, int32_t z) noexcept
-{
-	si->x = x;
-	si->y = y;
-	si->z = z;
-	si->owner = CompanyID(owner);
-
-	si->UpdateVirtCoord();
-}
-
-static void RustSignRemove(Sign *si) noexcept
-{
-	si->sign.MarkDirty();
-	if (si->sign.kdtree_valid) _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(si->index));
-	delete si;
-
-	InvalidateWindowData(WC_SIGN_LIST, 0, 0);
-}
-
 const OpenTTDSignServices &GetRustSignServices() noexcept
 {
 	static const OpenTTDSignServices services{
-		.shared = &GetRustSharedServices(),
 		.costs = &GetRustCommandCostServices(),
-		.sign = [](uint16_t id) noexcept { return Sign::GetIfValid(SignID(id)); },
-		.owner = [](const Sign *si) noexcept { return si->owner.base(); },
+		.shared = &GetRustSharedServices(),
 		.can_allocate = []() noexcept { return Sign::CanAllocateItem(); },
-		.place = RustSignPlace,
-		.rename = RustSignRename,
-		.relocate = RustSignRelocate,
-		.remove = RustSignRemove,
+		.delete_sign = [](Sign *si) noexcept { delete si; },
+		.kdtree_remove = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeSign(SignID(id))); },
+		.kdtree_valid = [](Sign *si) noexcept { return &si->sign.kdtree_valid; },
+		.mark_dirty = [](Sign *si) noexcept { si->sign.MarkDirty(); },
+		.new_sign = [](uint8_t owner, int32_t x, int32_t y, int32_t z, OpenTTDByteSpan text) noexcept { Sign *si = new Sign(CompanyID(owner), x, y, z, RustText(text)); return OpenTTDCompanyPoolCursor{.item = si, .index = si->index.base()}; },
+		.owner = [](const Sign *si) noexcept { return reinterpret_cast<const uint8_t *>(&si->owner); },
+		.set_name = [](Sign *si, OpenTTDByteSpan text) noexcept { si->name = RustText(text); },
+		.sign = [](uint16_t id) noexcept { return Sign::GetIfValid(SignID(id)); },
+		.update_virt_coord = [](Sign *si) noexcept { si->UpdateVirtCoord(); },
+		.x = [](Sign *si) noexcept { return &si->x; },
+		.y = [](Sign *si) noexcept { return &si->y; },
+		.z = [](Sign *si) noexcept { return &si->z; },
 	};
 	return services;
 }

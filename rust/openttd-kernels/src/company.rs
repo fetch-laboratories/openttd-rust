@@ -197,6 +197,8 @@ pub struct Services {
     pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
     /// The settings table, resolved at the call.
     pub settings: extern "C" fn() -> &'static crate::settings_table::Services,
+    /// The sign command table, resolved at the call.
+    pub signs: extern "C" fn() -> &'static crate::signs_cmd::Services,
     /// The station lifecycle table, resolved at the call.
     pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
     /// The subsidy table, resolved at the call.
@@ -273,8 +275,6 @@ pub struct Services {
     pub rail_maintenance_cost: extern "C" fn(crate::rail_type::RailType, u32, u32) -> i64,
     /// `c->freegroups.ReleaseID(number)`.
     pub release_free_group: extern "C" fn(*mut OpenTTDCompany, u16),
-    /// `RoadMaintenanceCost(roadtype, num, total_num)`.
-    pub road_maintenance_cost: extern "C" fn(crate::road_type::RoadType, u32, u32) -> i64,
     /// `ScriptObject::GetRandomizer(OWNER_NONE).Next(max)`.
     pub script_random_next: extern "C" fn(u32) -> u32,
     /// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, c->index, ...)` of the parsed
@@ -298,8 +298,6 @@ pub struct Services {
     pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
     /// `ShowCompanyFinances(company)`.
     pub show_company_finances: extern "C" fn(CompanyID),
-    /// `&si->owner`.
-    pub sign_owner: extern "C" fn(*mut crate::signs_type::Sign) -> *mut Owner,
     /// `SignalMaintenanceCost(num)`.
     pub signal_maintenance_cost: extern "C" fn(u32) -> i64,
     /// `SndPlayFx(sound)`.
@@ -1405,7 +1403,7 @@ crate::abi::shared_records! {
 
 /// `for (T *item : T::Iterate())` over a pool cursor; the next item is looked up after `body`
 /// returns, from the index after the visited one, so an item `body` deletes is not revisited.
-fn pool_items(next: extern "C" fn(u32) -> PoolCursor, mut body: impl FnMut(PoolCursor)) {
+pub(crate) fn pool_items(next: extern "C" fn(u32) -> PoolCursor, mut body: impl FnMut(PoolCursor)) {
     let mut from = 0_u32;
     loop {
         let cursor = next(from);
@@ -2586,7 +2584,9 @@ pub(crate) fn change_ownership_of_company_items(
                             break;
                         }
                     }
-                } else if world.level_crossing_tile(tile) && world.is_tile_owner(index, new_owner) {
+                } else if world.is_level_crossing_tile(index)
+                    && world.is_tile_owner(index, new_owner)
+                {
                     crate::train::update_level_crossing(leaves, s.shared, index, true, false);
                 }
             }
@@ -2639,7 +2639,8 @@ pub(crate) fn change_ownership_of_company_items(
     });
 
     pool_items(s.next_sign, |si| {
-        let owner = (s.sign_owner)(si.item.cast());
+        // The iterated sign is mutable, so its owner address may be written.
+        let owner = ((s.signs)().owner)(si.item.cast()).cast_mut();
         // SAFETY: The live sign's owner member, read and written in place.
         unsafe {
             if owner.read() == old_owner {
@@ -2666,13 +2667,10 @@ pub(crate) fn change_ownership_of_company_items(
         // SAFETY: The live page's company member.
         if unsafe { (objectives.page_company)(page).read() } == old_owner {
             // `delete sp`: the page's elements first, as its destructor deletes them.
-            // SAFETY: The page is live until its deletion below.
-            unsafe {
-                crate::objectives::delete_elements(
-                    objectives,
-                    crate::story_type::StoryPageID(sp.index as u16),
-                );
-            }
+            crate::objectives::delete_elements(
+                objectives,
+                crate::story_type::StoryPageID(sp.index as u16),
+            );
             (s.delete_story_page)(page);
         }
     });
@@ -2845,7 +2843,8 @@ fn companies_gen_statistics(s: &Services) {
                 let road = read_field!(infrastructure, road[usize::from(rt)]);
                 if road != 0 {
                     let rt = crate::road_type::RoadType(rt);
-                    cost = cost.saturating_add((s.road_maintenance_cost)(
+                    cost = cost.saturating_add(crate::road_func::road_maintenance_cost(
+                        s.shared,
                         rt,
                         road,
                         if crate::road::road_type_is_road(rt) {
@@ -3874,6 +3873,7 @@ crate::abi::layouts! {
         engines,
         objectives,
         settings,
+        signs,
         station_lifecycle,
         subsidies,
         ai_can_start_new,
@@ -3911,7 +3911,6 @@ crate::abi::layouts! {
         price_base_start_price,
         rail_maintenance_cost,
         release_free_group,
-        road_maintenance_cost,
         script_random_next,
         send_company_manager_face,
         set_avail_railtypes,
@@ -3922,7 +3921,6 @@ crate::abi::layouts! {
         set_unitnumber,
         show_buy_company_dialog,
         show_company_finances,
-        sign_owner,
         signal_maintenance_cost,
         snd_play_fx,
         station_maintenance_cost,

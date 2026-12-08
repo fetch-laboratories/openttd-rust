@@ -304,9 +304,11 @@ class RunTests(unittest.TestCase):
         for jobs, overlaps in ((2, True), (1, False)):
             meeting = threading.Barrier(2, timeout=1)
 
-            def meet(*_: object, meeting: threading.Barrier = meeting) -> tuple:
+            def meet(
+                *_: object, meeting: threading.Barrier = meeting
+            ) -> preflight.Outcome:
                 meeting.wait()
-                return True, 0.0
+                return preflight.Outcome(True, 0.0)
 
             with (
                 tempfile.TemporaryDirectory() as directory,
@@ -315,7 +317,9 @@ class RunTests(unittest.TestCase):
             ):
                 steps = steps_of(("a", "true"), ("b", "true"))
                 if overlaps:
-                    self.assertEqual(preflight.run_steps(steps, {}, Path(), jobs), [])
+                    self.assertEqual(
+                        preflight.run_steps(steps, {}, Path(), jobs).failed, []
+                    )
                 else:
                     with self.assertRaises(threading.BrokenBarrierError):
                         preflight.run_steps(steps, {}, Path(), jobs)
@@ -333,11 +337,13 @@ class RunTests(unittest.TestCase):
             for jobs in (1, 2):
                 same = steps_of(("Same", "false"), ("Same", "true"))
                 self.assertEqual(
-                    preflight.run_steps(same, {}, Path(directory), jobs), ["Same"]
+                    preflight.run_steps(same, {}, Path(directory), jobs).failed,
+                    ["Same"],
                 )
                 three = steps_of(("a", "false"), ("b", "true"), ("c", "false"))
                 self.assertEqual(
-                    preflight.run_steps(three, {}, Path(directory), jobs), ["a", "c"]
+                    preflight.run_steps(three, {}, Path(directory), jobs).failed,
+                    ["a", "c"],
                 )
 
     def test_an_interrupt_or_stop_signal_stops_every_running_step(self) -> None:
@@ -512,9 +518,9 @@ class RunTests(unittest.TestCase):
         started: list[str] = []
         steps = [preflight.Step(name, [name]) for name in ("a", "b", "c", "d")]
 
-        def record(step: preflight.Step, *_: object) -> tuple[bool, float]:
+        def record(step: preflight.Step, *_: object) -> preflight.Outcome:
             started.append(step.name)
-            return True, 1.0
+            return preflight.Outcome(True, 1.0)
 
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -522,10 +528,177 @@ class RunTests(unittest.TestCase):
             patch.object(preflight, "timed", side_effect=record),
         ):
             preflight.save_timings({"a": 1.0, "b": 30.0, "c": 2.0})
-            failed = preflight.run_steps(steps, {}, Path(directory), 1)
+            verdicts = preflight.run_steps(steps, {}, Path(directory), 1)
         # d has no time, so it may be the longest; then b, c and a.
         self.assertEqual(started, ["d", "b", "c", "a"])
-        self.assertEqual(failed, [])
+        self.assertEqual(verdicts, ([], []))
+
+    def stopping_run(
+        self, root: Path, sibling: list[str], jobs: int, keep_going: bool = False
+    ) -> tuple[preflight.Verdicts, float, dict[str, float], str]:
+        """Steps "Sibling", the Rust checks and "Queued", with recorded times
+        that queue Queued last. The Rust checks fail once Sibling has written
+        the marker given as its last argument, within 30 s. Returns the
+        verdicts, the seconds taken, the saved timings and the printed lines."""
+        marker = root / "sibling started"
+        wait = 'i=0; until [ -e "$1" ]; do i=$((i+1)); [ $i -gt 600 ] && exit 2; '
+        rust = [*preflight.SHELL, wait + "sleep 0.05; done; exit 1", "sh", str(marker)]
+        steps = [
+            preflight.Step("Sibling", [*sibling, str(marker)]),
+            preflight.Step(preflight.RUST_CHECKS, rust if jobs == 2 else ["false"]),
+            preflight.Step("Queued", ["touch", str(root / "queued ran")]),
+        ]
+        with (
+            patch.object(preflight.migration, "COMMON_LOCAL", root),
+            patch("builtins.print") as printed,
+        ):
+            preflight.save_timings({"Sibling": 90.0, "Queued": 5.0})
+            began = time.monotonic()
+            verdicts = preflight.run_steps(steps, {}, root, jobs, keep_going)
+            took = time.monotonic() - began
+            saved = preflight.last_timings()
+        if jobs == 2:
+            self.assertTrue(marker.exists(), "the Rust checks did not see Sibling")
+        lines = "\n".join(str(call.args[0]) for call in printed.call_args_list)
+        return verdicts, took, saved, lines
+
+    def test_a_rust_failure_stops_running_steps_and_starts_no_queued_one(
+        self,
+    ) -> None:
+        """The stopped steps keep their last times, and no queued step starts,
+        serially or in parallel; --keep-going runs them all."""
+        rust = preflight.RUST_CHECKS
+        slow = [*preflight.SHELL, 'touch "$1"; sleep 60', "sh"]
+        for jobs in (1, 2):
+            with tempfile.TemporaryDirectory(prefix="pre flight ") as directory:
+                root = Path(directory)
+                verdicts, took, saved, lines = self.stopping_run(root, slow, jobs)
+                self.assertEqual(verdicts, ([rust], ["Sibling", "Queued"]))
+                self.assertFalse((root / "queued ran").exists())
+                self.assertFalse((root / "03.log").exists())  # no log, no start
+                self.assertLess(took, preflight.STOP_SECONDS + 5)
+                self.assertEqual((saved["Sibling"], saved["Queued"]), (90.0, 5.0))
+                self.assertIn(rust, saved)
+                self.assertNotIn("--> Queued", lines)
+        with tempfile.TemporaryDirectory(prefix="pre flight ") as directory:
+            root = Path(directory)
+            quick = [*preflight.SHELL, 'touch "$1"', "sh"]
+            verdicts, _, saved, _ = self.stopping_run(root, quick, 2, keep_going=True)
+            self.assertEqual(verdicts, ([rust], []))
+            self.assertTrue((root / "queued ran").exists())
+            self.assertLess(saved["Sibling"], 90.0)
+
+    def test_a_step_that_passes_while_the_run_stops_counts_as_passed(self) -> None:
+        """Its printed result, its verdict and its saved time agree."""
+        finisher = [*preflight.SHELL, "trap '' TERM; touch \"$1\"; sleep 1", "sh"]
+        with tempfile.TemporaryDirectory(prefix="pre flight ") as directory:
+            verdicts, _, saved, lines = self.stopping_run(Path(directory), finisher, 2)
+        self.assertEqual(verdicts, ([preflight.RUST_CHECKS], ["Queued"]))
+        self.assertRegex(lines, r"\npass \d+s Sibling")
+        self.assertNotIn("stopped 0s Sibling", lines)
+        self.assertLess(saved["Sibling"], 90.0)
+
+    def test_a_stop_ends_processes_a_step_started_in_their_own_session(
+        self,
+    ) -> None:
+        detach = (
+            "import subprocess, sys\n"
+            "child = subprocess.Popen(['sleep', '60'], start_new_session=True)\n"
+            "open(sys.argv[1], 'w').write(str(child.pid))\n"
+            "child.wait()\n"
+        )
+        with tempfile.TemporaryDirectory(prefix="pre flight ") as directory:
+            root = Path(directory)
+            sibling = [sys.executable, "-c", detach]
+            verdicts, _, _, _ = self.stopping_run(root, sibling, 2)
+            pid = int((root / "sibling started").read_text())
+        self.assertEqual(verdicts.stopped, ["Sibling", "Queued"])
+        deadline = time.monotonic() + 5
+        while Path(f"/proc/{pid}").exists() and "Z" not in self.state(pid):
+            self.assertLess(time.monotonic(), deadline, "the detached sleep survived")
+            time.sleep(0.05)
+
+    def test_a_stop_ends_a_process_started_in_its_own_session_while_stopping(
+        self,
+    ) -> None:
+        """A step that starts a detached process when terminated."""
+        detach = (
+            "import signal, subprocess, sys, time\n"
+            "def detach(*_):\n"
+            "    child = subprocess.Popen(['sleep', '60'], start_new_session=True)\n"
+            "    open(sys.argv[1] + ' pid', 'w').write(str(child.pid))\n"
+            "    sys.exit(1)\n"
+            "signal.signal(signal.SIGTERM, detach)\n"
+            "open(sys.argv[1], 'w').close()\n"
+            "time.sleep(60)\n"
+        )
+        with tempfile.TemporaryDirectory(prefix="pre flight ") as directory:
+            root = Path(directory)
+            sibling = [sys.executable, "-c", detach]
+            verdicts, _, _, _ = self.stopping_run(root, sibling, 2)
+            pid = int((root / "sibling started pid").read_text())
+        self.assertEqual(verdicts.stopped, ["Sibling", "Queued"])
+        self.assertFalse(Path(f"/proc/{pid}").exists(), "the detached sleep survived")
+
+    def test_a_step_that_failed_before_the_rust_checks_keeps_its_failure(
+        self,
+    ) -> None:
+        failing = [*preflight.SHELL, 'touch "$1"; exit 23', "sh"]
+        with tempfile.TemporaryDirectory(prefix="pre flight ") as directory:
+            verdicts, _, saved, lines = self.stopping_run(Path(directory), failing, 2)
+        # Sibling's worker takes Queued before the Rust checks fail.
+        self.assertEqual(verdicts.failed, ["Sibling", preflight.RUST_CHECKS])
+        self.assertNotIn("Sibling", verdicts.stopped)
+        self.assertIn("exit 23", lines)
+        self.assertLess(saved["Sibling"], 90.0)
+
+    @staticmethod
+    def state(pid: int) -> str:
+        try:
+            return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        except (OSError, IndexError):
+            return "Z"
+
+    def test_a_stopped_run_lists_the_stopped_steps_and_records_no_stamp(
+        self,
+    ) -> None:
+        rust = preflight.RUST_CHECKS
+        quick = workflow(
+            {"name": rust, "run": "false"}, {"name": "Second", "run": "true"}
+        )
+        # The commit checker and the Rust checks run; the other two only
+        # with --keep-going.
+        for extra, commands_run in (([], 2), (["--keep-going"], 4)):
+            popen, commands = fake_popen()
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(preflight, "hooks_checkout", return_value=Path("/hooks")),
+                patch.object(preflight, "git", return_value="sha"),
+                patch.object(preflight, "stamp") as stamp,
+                patch.object(preflight.yaml, "safe_load", return_value=quick),
+                patch.object(preflight.migration, "LOCAL", Path(directory)),
+                patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+                patch.object(preflight.subprocess, "Popen", popen),
+                patch.object(sys, "argv", ["preflight.py", "--jobs", "1", *extra]),
+                patch("builtins.print") as printed,
+            ):
+                self.assertEqual(preflight.main(), 1)
+                runs, _ = preflight.read_runs(Path(directory) / preflight.RUNS)
+            stamp.assert_not_called()
+            self.assertEqual(len(commands), commands_run)
+            self.assertEqual([run["failed"] for run in runs], [[rust]])
+            lines = "\n".join(str(call.args[0]) for call in printed.call_args_list)
+            if extra:
+                self.assertNotIn("stopped", lines)
+            else:
+                self.assertIn("1/4 passed in", lines)
+                self.assertIn("stopped: Second\n", lines)
+                self.assertIn(f"stopped: {preflight.PROBES}", lines)
+
+    def test_the_rust_checks_are_a_step_of_quick(self) -> None:
+        quick = preflight.yaml.safe_load(preflight.WORKFLOW.read_text())
+        names = [step.name for step in preflight.workflow_steps(quick, "base")]
+        self.assertIn(preflight.RUST_CHECKS, names)
 
     def test_every_step_runs_and_any_failure_fails(self) -> None:
         quick = workflow(
@@ -1194,7 +1367,10 @@ class CompileCheckTests(unittest.TestCase):
         # failed on CI against the reference's headers.
         check = tool("compile-check")
         modules = [SimpleNamespace(__name__=f"simulation.{n}") for n in ("a", "b")]
-        with patch("simulation.registry.adapter_modules", return_value=modules):
+        with (
+            patch("simulation.registry.adapter_modules", return_value=modules),
+            patch("simulation.registry.probe_modules", return_value=[]),
+        ):
             listed = check.jobs(False, check.ROLES)
         self.assertEqual(
             [name for name, _ in listed],
@@ -1202,7 +1378,10 @@ class CompileCheckTests(unittest.TestCase):
             + ["adapter b candidate", "adapter b reference"],
         )
         self.assertEqual(listed[1][1][-2:], ["--role", "reference"])
-        with patch("simulation.registry.adapter_modules", return_value=modules[:1]):
+        with (
+            patch("simulation.registry.adapter_modules", return_value=modules[:1]),
+            patch("simulation.registry.probe_modules", return_value=[]),
+        ):
             compiled = check.jobs(False, check.ROLES, link_reference=False)
         names = [name for name, _ in compiled]
         self.assertEqual(
@@ -1234,6 +1413,286 @@ class CompileCheckTests(unittest.TestCase):
         self.assertEqual(sorted(seen), sorted(name for name, _ in listed))
         for env in seen.values():
             self.assertNotIn("PROBE_COMPILE_ONLY", env)
+
+    def test_each_family_with_scenario_probes_builds_them_linked(self) -> None:
+        # #1104: aircraft's range probe compiled only inside its scenario, so
+        # #1035, #1087 and #1102 failed on CI after a passing preflight.
+        check = tool("compile-check")
+        family = SimpleNamespace(__name__="simulation.p")
+        with (
+            patch("simulation.registry.adapter_modules", return_value=[]),
+            patch("simulation.registry.probe_modules", return_value=[family]),
+        ):
+            listed = check.jobs(False, check.ROLES)
+            fresh = check.jobs(False, check.ROLES, fresh_candidate=True)
+        self.assertEqual(listed, [("probes p", listed[0][1])])
+        self.assertEqual(listed[0][1][-2:], ["--probes", "p"])
+        names = [name for name, _ in fresh]
+        self.assertEqual(names, ["probes p", "probes p, compile only"])
+        self.assertEqual([check.adapter_job(name) for name in names], [True, False])
+
+    def test_a_scenario_probe_that_does_not_compile_fails_the_check(self) -> None:
+        # #1102: a removed forward declaration broke aircraft-range.cpp's
+        # compile; the family's probes() is the compile its scenario runs.
+        check = tool("compile-check")
+        import probe
+
+        for body, code in (("int main() {}\n", 0), ("Town *t;\n", check.FAILED)):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as d:
+                root = Path(d).resolve()
+                (root / "probe.cpp").write_text(body)
+
+                def probes(
+                    build: Path, folder: Path, env: dict[str, str], root: Path = root
+                ) -> None:
+                    command = ["c++", str(root / "probe.cpp"), "-o", folder / "p"]
+                    probe.compile(command, folder / "build.log", env)
+
+                family = SimpleNamespace(__name__="simulation.fixture", probes=probes)
+                with (
+                    patch("simulation.registry.probe_modules", return_value=[family]),
+                    patch.object(check, "OUT", root / "out"),
+                    patch.object(
+                        check.migration, "candidate_lock", return_value=nullcontext()
+                    ),
+                    patch.object(sys, "addaudithook"),
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                ):
+                    self.assertEqual(check.child(None, None, probes="fixture"), code)
+                # The compiler's error reaches the job's log.
+                self.assertEqual("Town" in stderr.getvalue(), bool(code))
+                # A built probe is deleted unrun; a failed one keeps its log.
+                folder = root / "out/probes/linked/fixture"
+                self.assertFalse((folder / "p").exists())
+                self.assertEqual((folder / "build.log").exists(), bool(code))
+
+    def test_a_compile_only_probe_reads_the_fresh_abi_and_logs_its_error(
+        self,
+    ) -> None:
+        # Review of #1116: environment() put the build's generated ABI back
+        # before the fresh one, and a compile-only failure exits through
+        # SystemExit, not CalledProcessError. `abi.h` declares Town only in the
+        # build's copy; the probe reaches it through CPATH alone.
+        child = (
+            "import importlib.util, sys\n"
+            "from contextlib import nullcontext\n"
+            "from pathlib import Path\n"
+            "from types import SimpleNamespace\n"
+            "import probe, simulation.registry as registry\n"
+            "root, script = Path(sys.argv[1]), sys.argv[2]\n"
+            "spec = importlib.util.spec_from_file_location('check', script)\n"
+            "g = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(g)\n"
+            "g.BUILD, g.OUT = root / 'build-rust', root / 'out'\n"
+            "g.migration.CANDIDATE_BUILD = g.BUILD\n"
+            "g.migration.candidate_lock = lambda *a, **k: nullcontext()\n"
+            "def probes(build, folder, env):\n"
+            "    command = ['c++', root / 'probe.cpp', '-o', folder / 'p']\n"
+            "    probe.compile(command, folder / 'build.log', env)\n"
+            "family = SimpleNamespace(__name__='simulation.fixture', probes=probes)\n"
+            "registry.probe_modules = lambda: [family]\n"
+            "sys.exit(g.child(None, None, probes='fixture'))\n"
+        )
+        check = tool("compile-check")
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            stale, fresh = root / "build-rust/generated-abi", root / "fresh"
+            # The change deleted abi.h: only the build's stale copy remains.
+            stale.mkdir(parents=True)
+            fresh.mkdir()
+            (stale / "abi.h").write_text("struct Town;\n")
+            (root / "probe.cpp").write_text(
+                '#include "abi.h"\nTown *t;\nint main() {}\n'
+            )
+            base = {k: v for k, v in os.environ.items() if k != "PROBE_COMPILE_ONLY"}
+            for compile_only, code in (("", 0), (str(fresh), check.FAILED)):
+                env = {**base, "CPATH": compile_only or str(stale)}
+                if compile_only:
+                    env["PROBE_COMPILE_ONLY"] = compile_only
+                with self.subTest(compile_only=bool(compile_only)):
+                    result = subprocess.run(
+                        [sys.executable, "-c", child, str(root), str(check.__file__)],
+                        cwd=REPO / "tools",
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual("abi.h" in result.stderr, bool(code))
+
+    def test_each_probe_family_builds_what_its_scenario_compiles(self) -> None:
+        # Review of #1116: the compile check's child for each family must
+        # request exactly the compiles its scenario makes, recorded at
+        # probe.compile, the one compiler boundary both use.
+        check = tool("compile-check")
+        import probe
+        from simulation import aircraft, clocks, registry
+
+        import migration
+
+        build = REPO / "build-rust"
+        scenarios = {
+            "aircraft": lambda f, env: aircraft.finite_range_probe(f, build, env),
+            "clocks": clocks.native_probes,
+        }
+        families = {m.__name__.rsplit(".", 1)[-1]: m for m in registry.probe_modules()}
+        self.assertEqual(sorted(families), sorted(scenarios))
+
+        # Each compile and each first run of a built probe, in order.
+        events: list[str] = []
+
+        def ran(argv: list[object], **kwargs: object) -> CompletedProcess[object]:
+            # The duplicate-priority run aborts only under assertions.
+            duplicate = argv[1:] == ["duplicate"]
+            code = int(duplicate and "-True" in str(argv[0]))
+            if not duplicate:
+                events.append("run")
+            out = "" if kwargs.get("text") else b""
+            return CompletedProcess([str(a) for a in argv], code, out, out)
+
+        with tempfile.TemporaryDirectory() as d:
+            reference = Path(d) / "reference/src"
+            (reference / "timer").mkdir(parents=True)
+            (reference / "aircraft_cmd.cpp").write_text(
+                "static void AircraftHandleDestTooFar(){}\nbool Aircraft::Tick()"
+            )
+            for clock, start in (
+                ("common", "#define M("),
+                ("calendar", "TimerGameCalendar::Year TimerGame"),
+                ("economy", "TimerGameEconomy::Year TimerGame"),
+            ):
+                (reference / f"timer/timer_game_{clock}.cpp").write_text(start)
+            recorded: dict[tuple[str, str], list[list[str]]] = {}
+            for name in scenarios:
+                for entry in ("probes", "scenario"):
+                    folder = Path(d) / name / entry
+                    if entry == "probes":
+                        folder = Path(d) / "out/probes/linked" / name
+                    else:
+                        folder.mkdir(parents=True)
+                    calls = recorded.setdefault((name, entry), [])
+
+                    def compiled(
+                        command: list[object],
+                        _log: object,
+                        _env: object = None,
+                        folder: Path = folder,
+                        calls: list[list[str]] = calls,
+                    ) -> None:
+                        events.append("compile")
+                        calls.append(
+                            [str(a).replace(str(folder), "<out>") for a in command]
+                        )
+
+                    with (
+                        patch.object(probe, "compile", side_effect=compiled),
+                        patch.object(probe, "output", side_effect=lambda _n, f: f),
+                        patch.object(probe, "compiler", return_value="c++"),
+                        patch.object(probe, "target_flags", return_value=[]),
+                        patch.object(probe, "rust", return_value=["-DWITH_RUST"]),
+                        patch.object(
+                            probe,
+                            "LABELS",
+                            (("reference", reference.parent), ("candidate", REPO)),
+                        ),
+                        patch.object(
+                            probe,
+                            "execute",
+                            side_effect=lambda *_a, **_k: (
+                                events.append("run")
+                                or b"CLOCK exception-snapshot-cleanup true"
+                            ),
+                        ),
+                        patch.object(probe, "same"),
+                        patch.object(migration, "REFERENCE", reference.parent),
+                        patch.object(
+                            migration, "rust_archive", return_value=Path("/rust.a")
+                        ),
+                        patch.object(subprocess, "run", side_effect=ran),
+                        patch.object(check, "BUILD", build),
+                        patch.object(check, "OUT", Path(d) / "out"),
+                        patch.object(
+                            check.migration,
+                            "candidate_lock",
+                            return_value=nullcontext(),
+                        ),
+                        patch.object(sys, "addaudithook"),
+                        patch.dict(os.environ, {"PROBE_COMPILE_ONLY": ""}),
+                    ):
+                        os.environ.pop("PROBE_COMPILE_ONLY")
+                        events.clear()
+                        if entry == "probes":
+                            self.assertEqual(check.child(None, None, probes=name), 0)
+                            # Preflight runs nothing it builds.
+                            self.assertNotIn("run", events)
+                        else:
+                            scenarios[name](folder, {})
+                            # The scenario runs each probe as soon as it is
+                            # built, so a later failed compile keeps the
+                            # evidence of the runs before it.
+                            self.assertEqual(
+                                events, ["compile", "run"] * (len(events) // 2)
+                            )
+                with self.subTest(family=name):
+                    self.assertTrue(recorded[name, "scenario"])
+                    self.assertEqual(
+                        recorded[name, "probes"], recorded[name, "scenario"]
+                    )
+
+    def test_every_harness_source_a_scenario_compiles_is_built_by_the_check(
+        self,
+    ) -> None:
+        # #1104: the check builds a family's C++ through its adapter() or
+        # probes(). A harness source compiled anywhere else in a scenario
+        # family is compiled first on CI, as aircraft-range.cpp was.
+        import ast
+
+        from simulation import registry
+
+        harness = {
+            path.name
+            for folder in ("tools/simulation", "tools/migration")
+            for path in (REPO / folder).glob("*.cpp")
+        }
+
+        def named(node: ast.AST) -> set[str]:
+            return {
+                Path(n.value).name
+                for n in ast.walk(node)
+                if isinstance(n, ast.Constant)
+                and isinstance(n.value, str)
+                and Path(n.value).name in harness
+            }
+
+        unbuilt = []
+        for module in registry.scenario_modules():
+            tree = ast.parse(Path(str(module.__file__)).read_text())
+            constants = {
+                target.id: named(node.value)
+                for node in tree.body
+                if isinstance(node, ast.Assign)
+                for target in node.targets
+                if isinstance(target, ast.Name)
+            }
+            functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+            names = {
+                name: {n.id for n in ast.walk(f) if isinstance(n, ast.Name)}
+                for name, f in functions.items()
+            }
+            reached: set[str] = set()
+            pending = [name for name in ("adapter", "probes") if name in functions]
+            while pending:
+                name = pending.pop()
+                if name not in reached:
+                    reached.add(name)
+                    pending += sorted(names[name] & functions.keys())
+            for name, function in functions.items():
+                sources = named(function).union(
+                    *(constants.get(n, set()) for n in names[name])
+                )
+                if sources and name not in reached:
+                    unbuilt.append(f"{module.__name__}.{name}: {sorted(sources)}")
+        self.assertEqual(unbuilt, [])
 
     def fixture_build(self, root: Path, defined: bool) -> Path:
         """A one-object game whose ninja link line the adapter reads, and a
@@ -1376,6 +1835,7 @@ class CompileCheckTests(unittest.TestCase):
             environ = {k: v for k, v in os.environ.items() if k != "PROBE_COMPILE_ONLY"}
             with (
                 patch("simulation.registry.adapter_modules", return_value=[module]),
+                patch("simulation.registry.probe_modules", return_value=[]),
                 patch.object(check, "BUILD", build),
                 patch.object(check, "OUT", root / "out"),
                 patch.object(check.migration, "REFERENCE_BUILD", root / "none"),

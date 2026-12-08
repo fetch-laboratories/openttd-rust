@@ -4,68 +4,67 @@
 #define RUST_OBJECTIVES_FFI_H
 #include "service_defaults.hpp"
 #include "services_ffi.h"
+#include "abi-record-company.h"
+#include "abi-record-objectives.h"
+#include "../league_type.h"
 struct Goal; struct StoryPage; struct StoryPageElement; struct LeagueTableElement; class EncodedString;
 struct OpenTTDCompanyServices;
-struct OpenTTDSubsidyServices;
 struct OpenTTDRoadCommandServices;
-/** Records and strings stay in native pools. Pointers address their live fields;
- * no pointer or borrow survives destruction, pool cleanup or a reentrant callback.
- * Commands hold the game-state mutex. Events enqueue without entering the VM. */
+struct OpenTTDSharedServices;
+struct OpenTTDVehicleSchedulerServices;
+/** Records and strings stay in native pools. Each member leaf returns the address of a live
+ * record's member; no address survives the record's deletion. Commands hold the game-state
+ * mutex. */
 struct OpenTTDObjectivesServices {
-	const OpenTTDSharedServices *shared;
 	const OpenTTDCompanyServices *company;
+	const OpenTTDRoadCommandServices *road_commands;
+	const OpenTTDVehicleSchedulerServices *scheduler;
+	const OpenTTDSharedServices *shared;
+	StoryPageElement * (*element)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(element);
+	OpenTTDCompanyPoolCursor (*element_allocate)(uint32_t, uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(element_allocate);
+	bool (*element_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(element_can_allocate);
+	uint32_t (*element_count)() noexcept OPENTTD_SERVICE_DEFAULT(element_count);
+	void (*element_destroy)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_destroy);
+	OpenTTDCompanyPoolCursor (*element_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(element_next);
+	uint16_t * (*element_page)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_page);
+	uint32_t * (*element_referenced_id)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_referenced_id);
+	EncodedString * (*element_text)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_text);
+	uint8_t * (*element_type)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_type);
+	LeagueTableElement * (*entry)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(entry);
+	uint16_t (*entry_allocate)(uint8_t, int64_t, uint8_t, const EncodedString *, const EncodedString *, Link) noexcept OPENTTD_SERVICE_DEFAULT(entry_allocate);
+	bool (*entry_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(entry_can_allocate);
+	uint8_t * (*entry_company)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_company);
+	void (*entry_destroy)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_destroy);
+	Link * (*entry_link)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_link);
+	int64_t * (*entry_rating)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_rating);
+	EncodedString * (*entry_score)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_score);
+	uint8_t * (*entry_table)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_table);
+	EncodedString * (*entry_text)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_text);
 	Goal * (*goal)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(goal);
+	OpenTTDCompanyPoolCursor (*goal_allocate)(uint8_t, uint32_t, uint8_t, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(goal_allocate);
+	bool (*goal_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(goal_can_allocate);
 	uint8_t * (*goal_company)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_company);
-	uint8_t * (*goal_type)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_type);
-	uint32_t * (*goal_dst)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_dst);
-	EncodedString * (*goal_text)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_text);
-	EncodedString * (*goal_progress)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_progress);
 	bool * (*goal_completed)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_completed);
 	uint32_t (*goal_count)() noexcept OPENTTD_SERVICE_DEFAULT(goal_count);
-	bool (*goal_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(goal_can_allocate);
+	uint32_t * (*goal_dst)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_dst);
+	EncodedString * (*goal_progress)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_progress);
+	EncodedString * (*goal_text)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_text);
+	uint8_t * (*goal_type)(Goal *) noexcept OPENTTD_SERVICE_DEFAULT(goal_type);
+	bool (*industry_valid)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(industry_valid);
 	StoryPage * (*page)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(page);
-	uint8_t * (*page_company)(StoryPage *) noexcept OPENTTD_SERVICE_DEFAULT(page_company);
-	EncodedString * (*page_title)(StoryPage *) noexcept OPENTTD_SERVICE_DEFAULT(page_title);
-	int32_t * (*page_date)(StoryPage *) noexcept OPENTTD_SERVICE_DEFAULT(page_date);
-	uint32_t (*page_count)() noexcept OPENTTD_SERVICE_DEFAULT(page_count);
-	bool (*page_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(page_can_allocate);
-	StoryPageElement * (*element)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(element);
-	uint16_t * (*element_page)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_page);
-	uint8_t * (*element_type)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_type);
-	EncodedString * (*element_text)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_text);
-	uint32_t * (*element_referenced_id)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_referenced_id);
-	void (*element_destroy)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_destroy);
-	uint32_t (*element_count)() noexcept OPENTTD_SERVICE_DEFAULT(element_count);
-	bool (*element_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(element_can_allocate);
-	LeagueTableElement * (*entry)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(entry);
-	uint8_t * (*entry_company)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_company);
-	uint8_t * (*entry_table)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_table);
-	int64_t * (*entry_rating)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_rating);
-	EncodedString * (*entry_text)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_text);
-	EncodedString * (*entry_score)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_score);
-	uint8_t * (*entry_link_type)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_link_type);
-	uint32_t * (*entry_link_target)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_link_target);
-	void (*entry_destroy)(LeagueTableElement *) noexcept OPENTTD_SERVICE_DEFAULT(entry_destroy);
-	bool (*entry_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(entry_can_allocate);
-	uint16_t (*goal_allocate)(uint8_t, uint32_t, uint8_t, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(goal_allocate);
 	uint16_t (*page_allocate)(uint32_t, int32_t, uint8_t, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(page_allocate);
-	uint16_t (*element_allocate)(uint32_t, uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(element_allocate);
-	StoryPageElement * (*element_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(element_next);
-	uint16_t (*element_id)(StoryPageElement *) noexcept OPENTTD_SERVICE_DEFAULT(element_id);
-	bool (*table_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(table_can_allocate);
-	uint8_t (*table_allocate)(const EncodedString *, const EncodedString *, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(table_allocate);
-	uint16_t (*entry_allocate)(uint8_t, int64_t, uint8_t, const EncodedString *, const EncodedString *, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(entry_allocate);
-	const OpenTTDSubsidyServices *subsidy;
-	const OpenTTDRoadCommandServices *road_commands;
-	bool (*vehicle_valid)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_valid);
-	bool (*text_empty)(const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(text_empty);
-	void (*text_assign)(EncodedString *, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(text_assign);
+	bool (*page_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(page_can_allocate);
+	uint8_t * (*page_company)(StoryPage *) noexcept OPENTTD_SERVICE_DEFAULT(page_company);
+	uint32_t (*page_count)() noexcept OPENTTD_SERVICE_DEFAULT(page_count);
+	int32_t * (*page_date)(StoryPage *) noexcept OPENTTD_SERVICE_DEFAULT(page_date);
+	StoryPage * (*page_get)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(page_get);
+	EncodedString * (*page_title)(StoryPage *) noexcept OPENTTD_SERVICE_DEFAULT(page_title);
 	void (*question_show)(uint16_t, uint8_t, uint32_t, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(question_show);
 	void (*story_show)(uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(story_show);
-	void (*question_event)(uint16_t, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(question_event);
-	void (*push_event)(uint8_t, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(push_event);
-	void (*tile_event)(uint8_t, uint16_t, uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_event);
-	void (*vehicle_event)(uint8_t, uint16_t, uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_event);
+	uint8_t (*table_allocate)(const EncodedString *, const EncodedString *, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(table_allocate);
+	bool (*table_can_allocate)() noexcept OPENTTD_SERVICE_DEFAULT(table_can_allocate);
+	void (*text_assign)(EncodedString *, const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(text_assign);
+	bool (*text_empty)(const EncodedString *) noexcept OPENTTD_SERVICE_DEFAULT(text_empty);
 };
 const OpenTTDObjectivesServices &GetRustObjectivesServices() noexcept;
 extern "C" {
@@ -81,14 +80,14 @@ uint8_t openttd_rust_set_goal_progress_abi(const OpenTTDObjectivesServices *, ui
 extern "C++" inline bool openttd_rust_set_goal_progress(const OpenTTDObjectivesServices *a0, uint16_t a1, uint16_t a2, const EncodedString *a3) { return openttd_rust_set_goal_progress_abi(a0, a1, a2, a3) != 0; }
 uint8_t openttd_rust_set_goal_completed_abi(const OpenTTDObjectivesServices *, uint16_t, uint16_t, bool);
 extern "C++" inline bool openttd_rust_set_goal_completed(const OpenTTDObjectivesServices *a0, uint16_t a1, uint16_t a2, bool a3) { return openttd_rust_set_goal_completed_abi(a0, a1, a2, a3) != 0; }
-uint8_t openttd_rust_goal_question_abi(const OpenTTDObjectivesServices *, uint16_t, uint16_t, uint32_t, bool, uint32_t, uint8_t, const EncodedString *);
-extern "C++" inline bool openttd_rust_goal_question(const OpenTTDObjectivesServices *a0, uint16_t a1, uint16_t a2, uint32_t a3, bool a4, uint32_t a5, uint8_t a6, const EncodedString *a7) { return openttd_rust_goal_question_abi(a0, a1, a2, a3, a4, a5, a6, a7) != 0; }
+uint8_t openttd_rust_goal_question_abi(const OpenTTDObjectivesServices *, uint16_t, const OpenTTDCmdGoalQuestion *);
+extern "C++" inline bool openttd_rust_goal_question(const OpenTTDObjectivesServices *a0, uint16_t a1, const OpenTTDCmdGoalQuestion *a2) { return openttd_rust_goal_question_abi(a0, a1, a2) != 0; }
 uint8_t openttd_rust_goal_question_answer_abi(const OpenTTDObjectivesServices *, uint16_t, uint16_t, uint8_t);
 extern "C++" inline bool openttd_rust_goal_question_answer(const OpenTTDObjectivesServices *a0, uint16_t a1, uint16_t a2, uint8_t a3) { return openttd_rust_goal_question_answer_abi(a0, a1, a2, a3) != 0; }
 uint8_t openttd_rust_create_story_page_abi(const OpenTTDObjectivesServices *, uint16_t, uint8_t, const EncodedString *, uint16_t *);
 extern "C++" inline bool openttd_rust_create_story_page(const OpenTTDObjectivesServices *a0, uint16_t a1, uint8_t a2, const EncodedString *a3, uint16_t *a4) { return openttd_rust_create_story_page_abi(a0, a1, a2, a3, a4) != 0; }
-uint8_t openttd_rust_create_story_page_element_abi(const OpenTTDObjectivesServices *, uint16_t, uint32_t, uint16_t, uint8_t, uint32_t, const EncodedString *, uint16_t *);
-extern "C++" inline bool openttd_rust_create_story_page_element(const OpenTTDObjectivesServices *a0, uint16_t a1, uint32_t a2, uint16_t a3, uint8_t a4, uint32_t a5, const EncodedString *a6, uint16_t *a7) { return openttd_rust_create_story_page_element_abi(a0, a1, a2, a3, a4, a5, a6, a7) != 0; }
+uint8_t openttd_rust_create_story_page_element_abi(const OpenTTDObjectivesServices *, uint16_t, const OpenTTDCmdCreateStoryPageElement *, uint16_t *);
+extern "C++" inline bool openttd_rust_create_story_page_element(const OpenTTDObjectivesServices *a0, uint16_t a1, const OpenTTDCmdCreateStoryPageElement *a2, uint16_t *a3) { return openttd_rust_create_story_page_element_abi(a0, a1, a2, a3) != 0; }
 uint8_t openttd_rust_update_story_page_element_abi(const OpenTTDObjectivesServices *, uint16_t, uint32_t, uint16_t, uint32_t, const EncodedString *);
 extern "C++" inline bool openttd_rust_update_story_page_element(const OpenTTDObjectivesServices *a0, uint16_t a1, uint32_t a2, uint16_t a3, uint32_t a4, const EncodedString *a5) { return openttd_rust_update_story_page_element_abi(a0, a1, a2, a3, a4, a5) != 0; }
 uint8_t openttd_rust_set_story_page_title_abi(const OpenTTDObjectivesServices *, uint16_t, uint16_t, const EncodedString *);
@@ -105,8 +104,8 @@ uint8_t openttd_rust_story_page_button_abi(const OpenTTDObjectivesServices *, ui
 extern "C++" inline bool openttd_rust_story_page_button(const OpenTTDObjectivesServices *a0, uint16_t a1, uint32_t a2, uint16_t a3, uint32_t a4) { return openttd_rust_story_page_button_abi(a0, a1, a2, a3, a4) != 0; }
 uint8_t openttd_rust_create_league_table_abi(const OpenTTDObjectivesServices *, uint16_t, const EncodedString *, const EncodedString *, const EncodedString *, uint8_t *);
 extern "C++" inline bool openttd_rust_create_league_table(const OpenTTDObjectivesServices *a0, uint16_t a1, const EncodedString *a2, const EncodedString *a3, const EncodedString *a4, uint8_t *a5) { return openttd_rust_create_league_table_abi(a0, a1, a2, a3, a4, a5) != 0; }
-uint8_t openttd_rust_create_league_table_element_abi(const OpenTTDObjectivesServices *, uint16_t, uint8_t, int64_t, uint8_t, const EncodedString *, const EncodedString *, uint8_t, uint32_t, uint16_t *);
-extern "C++" inline bool openttd_rust_create_league_table_element(const OpenTTDObjectivesServices *a0, uint16_t a1, uint8_t a2, int64_t a3, uint8_t a4, const EncodedString *a5, const EncodedString *a6, uint8_t a7, uint32_t a8, uint16_t *a9) { return openttd_rust_create_league_table_element_abi(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) != 0; }
+uint8_t openttd_rust_create_league_table_element_abi(const OpenTTDObjectivesServices *, uint16_t, const OpenTTDCmdCreateLeagueTableElement *, uint16_t *);
+extern "C++" inline bool openttd_rust_create_league_table_element(const OpenTTDObjectivesServices *a0, uint16_t a1, const OpenTTDCmdCreateLeagueTableElement *a2, uint16_t *a3) { return openttd_rust_create_league_table_element_abi(a0, a1, a2, a3) != 0; }
 uint8_t openttd_rust_update_league_table_element_data_abi(const OpenTTDObjectivesServices *, uint16_t, uint16_t, uint8_t, const EncodedString *, uint8_t, uint32_t);
 extern "C++" inline bool openttd_rust_update_league_table_element_data(const OpenTTDObjectivesServices *a0, uint16_t a1, uint16_t a2, uint8_t a3, const EncodedString *a4, uint8_t a5, uint32_t a6) { return openttd_rust_update_league_table_element_data_abi(a0, a1, a2, a3, a4, a5, a6) != 0; }
 uint8_t openttd_rust_update_league_table_element_score_abi(const OpenTTDObjectivesServices *, uint16_t, uint16_t, int64_t, const EncodedString *);

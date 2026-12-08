@@ -50,7 +50,6 @@ pub struct PbsServices {
     pub show_reservation: extern "C" fn() -> bool,
     pub station: extern "C" fn(u32) -> *mut crate::station::BaseStation,
 
-    pub is_crossing: extern "C" fn(u32) -> bool,
     pub read_train_on_res: extern "C" fn(*const TrainOutput) -> Handle,
     pub write_train_on_res: extern "C" fn(*mut TrainOutput, Handle),
     pub assertions: bool,
@@ -171,7 +170,7 @@ impl<'a> Pbs<'a> {
                 }
             }
             TileType::MP_ROAD => {
-                if (self.0.is_crossing)(t.0) {
+                if w.is_level_crossing(t) {
                     return (self.0.crossing_bits)(t.0);
                 }
             }
@@ -278,7 +277,7 @@ impl<'a> Pbs<'a> {
                 }
             }
             TileType::MP_ROAD => {
-                if (self.0.is_crossing)(tile.0) && !(s.crossing_reserved)(tile.0) {
+                if w.is_level_crossing(tile) && !(s.crossing_reserved)(tile.0) {
                     (s.set_crossing_reserved)(tile.0, true);
                     crate::train::update_level_crossing(self.train(), s, tile, false, false);
                     return true;
@@ -330,7 +329,7 @@ impl<'a> Pbs<'a> {
                 }
             }
             TileType::MP_ROAD => {
-                if (self.0.is_crossing)(tile.0) {
+                if w.is_level_crossing(tile) {
                     (s.set_crossing_reserved)(tile.0, false);
                     crate::train::update_level_crossing(self.train(), s, tile, true, false);
                 }
@@ -995,7 +994,6 @@ crate::abi::layouts! {
         show_reservation,
         station,
 
-        is_crossing,
         read_train_on_res,
         write_train_on_res,
         assertions,
