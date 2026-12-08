@@ -1642,7 +1642,7 @@ def read_pr_runs(repository: str, pr: int, opened: str, head: str) -> PrRuns:
     return read
 
 
-def failed_steps(repository: str, run: dict) -> str:
+def failed_steps(repository: str, run: ci_log.Run) -> str:
     """A completed failed run's jobs, each with its failed step, and the rerun
     command, appended to the one-line refusal; empty where the jobs cannot be
     read. A job that failed before any build or test is rerun once

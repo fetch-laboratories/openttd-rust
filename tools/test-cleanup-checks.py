@@ -2030,7 +2030,7 @@ class TrackedRecordTests(unittest.TestCase):
             # A second merged file, which the branch then changes.
             edited = root / records / "edited.json"
             edited.write_text(json.dumps([carry]))
-            git("add", edited, cwd=root)
+            git("add", str(edited), cwd=root)
             git("commit", "-qm", "Add: another merged file", cwd=root)
             base = git("rev-parse", "HEAD", cwd=root).strip()
             edited.write_text(json.dumps([carry, self.MERGED]))

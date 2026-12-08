@@ -472,6 +472,15 @@ def suppression_errors(
     return errors, ready
 
 
+def retire_records(base_ref: str) -> int:
+    """--retire-records: the tools batch's deletion of merged records files."""
+    retired = retire(base_ref)
+    for path in retired:
+        print(f"retired the merged records in {path}")
+    print(f"retired {len(retired)} merged cleanup records files")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-ref", default="origin/rust-migration")
@@ -510,11 +519,7 @@ def main() -> int:
         old, new = (git("show", f"{revision}:{path}") for revision in (accepted, head))
         return 0 if same_code(path, old, new, scope) else ITEM_DIFFERS
     if args.retire_records:
-        retired = retire(args.base_ref)
-        for path in retired:
-            print(f"retired the merged records in {path}")
-        print(f"retired {len(retired)} merged cleanup records files")
-        return 0
+        return retire_records(args.base_ref)
     args.base_ref = merge_base(args.base_ref, run=git, announce=True)
     # Quick runs lint policy on every change, so every record file is validated
     # here even when no gate needs its records.
