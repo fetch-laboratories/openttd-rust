@@ -589,6 +589,8 @@ pub struct Services {
     /// the native `DumpTarget` and node and segment `Dump` templates, which
     /// #725 retires.
     pub yapf_rail_dump_state: unsafe extern "C" fn(*const u32, u32),
+    /// Native `std::bad_variant_access` of `std::get`; it does not return.
+    pub bad_variant_access: extern "C" fn(),
     /// Native `NOT_REACHED`.
     pub not_reached: extern "C" fn(),
     /// Native `FatalErrorI` of a formatted message; it does not return.
@@ -948,6 +950,7 @@ crate::abi::layouts! {
         resolver_grf_file_id,
         resolver_grf_version,
         yapf_rail_dump_state,
+        bad_variant_access,
         not_reached,
         fatal_error,
     };
@@ -1249,6 +1252,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         string_data: unexpected_string_data,
         terrain_type: unexpected_terrain,
         yapf_rail_dump_state: unexpected_dump,
+        bad_variant_access: unexpected_path,
         not_reached: unexpected_path,
         fatal_error: unexpected_fatal,
         movement: std::ptr::null(),

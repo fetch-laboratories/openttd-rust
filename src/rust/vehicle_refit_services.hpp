@@ -25,7 +25,6 @@ const OpenTTDVehicleRefitServices &GetRustVehicleRefitServices() noexcept
 		.aircraft = &GetRustAircraftLeaves(),
 		.ship = &GetRustShipServices(),
 		.road_ground = &_rust_ground_services,
-		.engine = RustEngineByID,
 		.capabilities = &GetRustEngineCapabilitiesServices(),
 		.cargo_kind = VehicleRefitCargoKind,
 		.set_cargo_kind = RustVehicleSetCargoKind,

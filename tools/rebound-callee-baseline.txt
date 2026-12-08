@@ -34,8 +34,6 @@ rebound | RustBaseStationID | src/newgrf_airport.cpp | station_id
 rebound | RustBaseStationID | src/newgrf_roadstop.cpp | station_id
 rebound | RustBaseStationID | src/rust/services.cpp | station_id
 rebound | RustBaseStationID | src/station.cpp | id
-rebound | RustCargoClasses | src/rust/engine_capabilities_services.hpp | cargo_classes
-rebound | RustCargoClasses | src/rust/vehicle_services_newgrf.h | cargo_classes
 rebound | RustClearBridgeMiddle | src/landscape.cpp | clear_bridge_middle
 rebound | RustClearBridgeMiddle | src/tunnelbridge_cmd.cpp | clear_middle
 rebound | RustClosestWaterDistance | src/newgrf_industries.cpp | water_distance
@@ -48,7 +46,6 @@ rebound | RustCurrentCompanyID | src/rust/services.cpp | current_company
 rebound | RustCustomRoadStopIndex | src/newgrf_roadstop.cpp | index
 rebound | RustCustomRoadStopIndex | src/rust/station_command_services.hpp | custom_road_index
 rebound | RustEngineByID | src/rust/engine_capabilities_services.hpp | engine
-rebound | RustEngineByID | src/rust/vehicle_refit_services.hpp | engine
 rebound | RustEngineByID | src/rust/vehicle_services_newgrf.h | engine_by_id
 rebound | RustEngineByIDIfValid | src/newgrf_airport.cpp | engine_if_valid
 rebound | RustEngineByIDIfValid | src/rust/engine_capabilities_services.hpp | engine_if_valid
@@ -72,7 +69,6 @@ rebound | RustIndustryNeutralBaseStation | src/station.cpp | industry_neutral
 rebound | RustOpaqueVehicleInvoke | src/rust/rail_construction_services.hpp | invalidate_grf
 rebound | RustOpaqueVehicleInvoke | src/rust/rail_construction_services.hpp | release_unit
 rebound | RustOpaqueVehicleInvoke | src/rust/vehicle_articulated_services.hpp | flip_image
-rebound | RustOpaqueVehicleInvoke | src/rust/vehicle_build_services.hpp | mail_capacity_address
 rebound | RustOtherTunnelBridgeEnd | src/rust/services.cpp | other_tunnel_bridge_end
 rebound | RustOtherTunnelBridgeEnd | src/rust/services.cpp | other_tunnel_end
 rebound | RustResolverBaseScope | src/newgrf_airport.cpp | base_scope
@@ -144,10 +140,7 @@ rebound | RustSubsidyServices | src/rust/company_adapter.cpp | subsidies
 rebound | RustTownAuthorityIndex | src/newgrf_industries.cpp | town_id
 rebound | RustTownAuthorityIndex | src/town_cmd.cpp | town_index
 rebound | RustVehicleCargoType | src/economy.cpp | cargo_type
-rebound | RustVehicleCargoType | src/rust/engine_capabilities_services.hpp | vehicle_cargo
 rebound | RustVehicleCargoType | src/station_cmd.cpp | cargo_type
-rebound | RustVehicleGetEngine | src/rust/engine_capabilities_services.hpp | vehicle_engine_object
-rebound | RustVehicleGetEngine | src/rust/vehicle_services.cpp | engine
 rebound | RustVehicleIndexOpaque | src/pbs.cpp | index
 rebound | RustVehicleIndexOpaque | src/timer/timer_game_common.cpp | vehicle_id
 rebound | RustVehicleLoadUnloadTicks | src/economy.cpp | load_unload_ticks

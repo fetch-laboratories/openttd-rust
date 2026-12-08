@@ -26,17 +26,15 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, OpenTTDCompany};
 use crate::economy_type::ExpensesType;
 use crate::engine_capabilities::{
-    can_carry_cargo, engine_is_valid_id, get_articulated_refit_masks,
-    get_cargo_types_of_articulated_parts, get_cargo_types_of_articulated_vehicle,
-    get_union_of_articulated_refit_masks,
+    can_carry_cargo, get, get_articulated_refit_masks, get_cargo_types_of_articulated_parts,
+    get_cargo_types_of_articulated_vehicle, get_union_of_articulated_refit_masks, is_valid_id,
 };
-use crate::engine_type::{AIR_CTOL, EngineID, EngineMiscFlag, EngineMiscFlags, RailVehicleTypes};
+use crate::engine_type::{AIR_CTOL, EngineID, EngineMiscFlag, RailVehicleTypes};
 use crate::group::{GroupFlag, is_all_group_id, is_default_group_id};
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::news_type::AdviceType;
 use crate::order_type::{CloneOptions, VehicleOrderID};
-use crate::rail_type::RailTypes;
 use crate::road_type::RoadTypes;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{CommandCostServices, CommandServices, Cost};
@@ -48,7 +46,7 @@ use crate::table::strings::{
     STR_NEWS_VEHICLE_AUTORENEW_FAILED,
 };
 use crate::tile_type::{TILE_SIZE, TileIndex};
-use crate::vehicle::{EngineRef, VehicleRef};
+use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehState;
 use crate::vehicle_transactions::{TransactionServices, build, rail, refit};
 use crate::vehicle_type::{VehicleID, VehicleType};
@@ -183,7 +181,9 @@ fn is_rear_dualheaded(v: VehicleRef) -> bool {
 
 /// `RailVehInfo(engine_type)->railveh_type == RAILVEH_WAGON`.
 fn is_wagon(w: &Services, engine_type: EngineID) -> bool {
-    EngineRef::of((w.capabilities.engine)(engine_type.0)).rail_kind()
+    get(w.capabilities, engine_type)
+        .rail_veh_info()
+        .railveh_type()
         == RailVehicleTypes::RAILVEH_WAGON
 }
 
@@ -213,12 +213,12 @@ pub(crate) fn check_autoreplace_validity(
 ) -> bool {
     let capabilities = w.capabilities;
     crate::services_assert::assert_with(|| {
-        engine_is_valid_id(capabilities, from) && engine_is_valid_id(capabilities, to)
+        is_valid_id(capabilities, from) && is_valid_id(capabilities, to)
     });
 
-    let e_from = EngineRef::of((capabilities.engine)(from.0));
-    let e_to = EngineRef::of((capabilities.engine)(to.0));
-    let r#type = e_from.kind();
+    let e_from = get(capabilities, from);
+    let e_to = get(capabilities, to);
+    let r#type = e_from.r#type();
 
     /* check that the new vehicle type is available to the company and its type is the same as the original one */
     if !crate::engine::is_engine_buildable(w.engines(), to, r#type, company) {
@@ -229,16 +229,21 @@ pub(crate) fn check_autoreplace_validity(
     match r#type {
         VehicleType::VEH_TRAIN => {
             /* make sure the railtypes are compatible */
-            if !(RailTypes(e_from.compatible_railtypes(shared))
-                & RailTypes(e_to.compatible_railtypes(shared)))
+            if !(crate::rail::get_all_compatible_rail_types(
+                shared,
+                e_from.rail_veh_info().railtypes(),
+            ) & crate::rail::get_all_compatible_rail_types(
+                shared,
+                e_to.rail_veh_info().railtypes(),
+            ))
             .any()
             {
                 return false;
             }
 
             /* make sure we do not replace wagons with engines or vice versa */
-            if (e_from.rail_kind() == RailVehicleTypes::RAILVEH_WAGON)
-                != (e_to.rail_kind() == RailVehicleTypes::RAILVEH_WAGON)
+            if (e_from.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON)
+                != (e_to.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON)
             {
                 return false;
             }
@@ -246,15 +251,18 @@ pub(crate) fn check_autoreplace_validity(
 
         VehicleType::VEH_ROAD => {
             /* make sure the roadtypes are compatible */
-            if !RoadTypes(e_from.powered_roadtypes(shared))
-                .any(RoadTypes(e_to.powered_roadtypes(shared)))
-            {
+            if !RoadTypes((shared.powered_roadtypes)(
+                e_from.road_veh_info().roadtype(),
+            ))
+            .any(RoadTypes((shared.powered_roadtypes)(
+                e_to.road_veh_info().roadtype(),
+            ))) {
                 return false;
             }
 
             /* make sure that we do not replace a tram with a normal road vehicles or vice versa */
-            if EngineMiscFlags(e_from.misc()).test(EngineMiscFlag::RoadIsTram)
-                != EngineMiscFlags(e_to.misc()).test(EngineMiscFlag::RoadIsTram)
+            if e_from.info().misc_flags().test(EngineMiscFlag::RoadIsTram)
+                != e_to.info().misc_flags().test(EngineMiscFlag::RoadIsTram)
             {
                 return false;
             }
@@ -262,7 +270,8 @@ pub(crate) fn check_autoreplace_validity(
 
         /* make sure that we do not replace a plane with a helicopter or vice versa */
         VehicleType::VEH_AIRCRAFT
-            if (e_from.aircraft_subtype() & AIR_CTOL) != (e_to.aircraft_subtype() & AIR_CTOL) =>
+            if (e_from.aircraft_veh_info().subtype() & AIR_CTOL)
+                != (e_to.aircraft_veh_info().subtype() & AIR_CTOL) =>
         {
             return false;
         }
@@ -413,7 +422,7 @@ fn get_new_cargo_type_for_replace(
         let newgrf = w.newgrf();
         let mut part = Some(v.first());
         while let Some(v) = part {
-            if can_carry_cargo(w.capabilities, v.engine_type()) {
+            if can_carry_cargo(get(w.capabilities, v.engine_type())) {
                 /* Now we found a cargo type being carried on the train and we will see if it is possible to carry to this one */
                 let cargo_type = v.cargo_type(newgrf);
                 if has_bit64(available_cargo_types.0, cargo_type.0) {
@@ -1679,12 +1688,12 @@ pub(crate) fn cmd_set_auto_replace(
         return cmd_error(cost);
     }
     let capabilities = w.capabilities;
-    if !engine_is_valid_id(capabilities, old_engine_type) {
+    if !is_valid_id(capabilities, old_engine_type) {
         return cmd_error(cost);
     }
-    let old_engine = EngineRef::of((capabilities.engine)(old_engine_type.0));
+    let old_engine = get(capabilities, old_engine_type);
     if let Some(g) = g
-        && g.vehicle_type() != old_engine.kind()
+        && g.vehicle_type() != old_engine.r#type()
     {
         return cmd_error(cost);
     }
@@ -1700,7 +1709,7 @@ pub(crate) fn cmd_set_auto_replace(
             flags,
         );
     } else {
-        if !engine_is_valid_id(capabilities, new_engine_type) {
+        if !is_valid_id(capabilities, new_engine_type) {
             return cmd_error(cost);
         }
         if !check_autoreplace_validity(w, old_engine_type, new_engine_type, current_company) {
@@ -1727,11 +1736,11 @@ pub(crate) fn cmd_set_auto_replace(
         if w.is_local_company() {
             crate::window_func::set_window_dirty(
                 WindowClass::WC_REPLACE_VEHICLE,
-                WindowNumber(i32::from(old_engine.kind().0)),
+                WindowNumber(i32::from(old_engine.r#type().0)),
             );
         }
 
-        let vt = old_engine.kind();
+        let vt = old_engine.r#type();
         crate::window_func::set_window_dirty(
             crate::vehicle_gui::get_window_class_for_vehicle_type(vt),
             VehicleListIdentifier {

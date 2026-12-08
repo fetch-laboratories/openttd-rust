@@ -79,13 +79,30 @@ pub unsafe extern "C" fn openttd_rust_engine_mapping_defaults(counts: *const u8)
         }
     }
 }
+/// `EngineOverrideManager::GetID`: looks up an `EngineID` of vehicle type `type` for the local
+/// id `grf_local_id` in the `NewGRF` scope `grfid`. If a `NewGRF` overrides the engines of
+/// another `NewGRF`, the "scope grfid" is the ID of the overridden `NewGRF`. If
+/// `dynamic_engines` is disabled, all `NewGRF`s share the same ID scope identified by
+/// `INVALID_GRFID`. Returns the engine ID if present, or `EngineID::Invalid()` if not.
+pub(crate) fn get_id(
+    r#type: crate::vehicle_type::VehicleType,
+    grf_local_id: u16,
+    grfid: u32,
+) -> crate::engine_type::EngineID {
+    // SAFETY: The mapping table is a process-wide static the serialized loader owns.
+    let map = unsafe { &(&*MAPPINGS.get())[usize::from(r#type.0)] };
+    let key = key(grfid, grf_local_id);
+    let it = map.partition_point(|m| m.key() < key);
+    crate::engine_type::EngineID(
+        map.get(it)
+            .filter(|m| m.key() == key)
+            .map_or(INVALID_ENGINE, |m| m.engine),
+    )
+}
+/// [`get_id`] for `EngineOverrideManager::GetID`'s C++ callers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_engine_mapping_get(kind: u8, local: u16, grfid: u32) -> u16 {
-    let map = unsafe { &(&*MAPPINGS.get())[usize::from(kind)] };
-    let index = map.partition_point(|m| m.key() < key(grfid, local));
-    map.get(index)
-        .filter(|m| m.key() == key(grfid, local))
-        .map_or(INVALID_ENGINE, |m| m.engine)
+    get_id(crate::vehicle_type::VehicleType(kind), local, grfid).0
 }
 /// `EngineOverrideManager::UseUnreservedID`: look for an unreserved `EngineID` matching the
 /// local id, and reserve it if found. `grfid` is the scope of `local`: the ID of the
@@ -315,6 +332,21 @@ fn scope(s: &Services, file: File, dynamic: bool) -> u32 {
     let id = (unsafe { &*s.shared }.grf_file_id)(file);
     unsafe { &*OVERRIDES.get() }.get(&id).copied().unwrap_or(id)
 }
+/// `GetNewEngineID`: return the ID of a new engine of the vehicle type `type`, with the
+/// `NewGRF`-internal ID `internal_id`, provided by the `NewGRF` `file`. Depending on the
+/// `dynamic_engine` setting and a possible override property the grfID may be unique or
+/// overwriting or partially re-defining properties of an existing engine.
+pub(crate) fn get_new_engine_id(
+    s: &Services,
+    file: Option<crate::newgrf::GRFFileRef<'_>>,
+    r#type: crate::vehicle_type::VehicleType,
+    internal_id: u16,
+) -> crate::engine_type::EngineID {
+    let file = file.map_or(std::ptr::null(), |file| file.as_ptr().cast());
+    // If not using dynamic_engines, all newgrfs share their ID range.
+    get_id(r#type, internal_id, scope(s, file, (s.dynamic)()))
+}
+/// [`get_new_engine_id`] for `GetNewEngineID`'s C++ callers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_engine_new_id(
     s: &Services,
@@ -322,7 +354,9 @@ pub unsafe extern "C" fn openttd_rust_engine_new_id(
     kind: u8,
     local: u16,
 ) -> u16 {
-    unsafe { openttd_rust_engine_mapping_get(kind, local, scope(s, file, (s.dynamic)())) }
+    // SAFETY: A non-null `file` is the caller's live `NewGRF`.
+    let file = unsafe { crate::newgrf::GRFFileRef::new(&*s.shared, file.cast()) };
+    get_new_engine_id(s, file, crate::vehicle_type::VehicleType(kind), local).0
 }
 unsafe fn initialize_rail_labels(engine: EngineRef) {
     let railtypes = read_field!(OpenTTDEngine::rail(engine.shell), railtypes);
@@ -357,10 +391,10 @@ pub unsafe extern "C" fn openttd_rust_engine_definition(
         let id = unsafe { openttd_rust_engine_mapping_get(kind, local, scope) };
         if id != INVALID_ENGINE {
             let engine = (s.resolve)(id);
-            if crate::raw_field::read_field!(engine.shell, bindings.grf_prop.grffile).is_null() {
-                unsafe {
-                    crate::engine::bindings::set_grf(&*s.shared, engine.shell, file);
-                }
+            let e = crate::vehicle::EngineRef::of(engine.shell);
+            if !e.grf_prop().has_grf_file() {
+                e.grf_prop()
+                    .set_grf_file(unsafe { &*s.shared }, file.cast());
             }
             return engine.shell;
         }
@@ -376,10 +410,10 @@ pub unsafe extern "C" fn openttd_rust_engine_definition(
     .0;
     if id != INVALID_ENGINE {
         let engine = (s.resolve)(id);
-        if crate::raw_field::read_field!(engine.shell, bindings.grf_prop.grffile).is_null() {
-            unsafe {
-                crate::engine::bindings::set_grf(&*s.shared, engine.shell, file);
-            }
+        let e = crate::vehicle::EngineRef::of(engine.shell);
+        if !e.grf_prop().has_grf_file() {
+            e.grf_prop()
+                .set_grf_file(unsafe { &*s.shared }, file.cast());
             grf_msg!(
                 5,
                 "Replaced engine at index {} for GRFID {:x}, type {}, index {}",
@@ -400,9 +434,9 @@ pub unsafe extern "C" fn openttd_rust_engine_definition(
     }
     let size = (s.pool_size)();
     let engine = (s.construct)(kind, local);
-    unsafe {
-        crate::engine::bindings::set_grf(&*s.shared, engine.shell, file);
-    }
+    crate::vehicle::EngineRef::of(engine.shell)
+        .grf_prop()
+        .set_grf_file(unsafe { &*s.shared }, file.cast());
     unsafe {
         openttd_rust_engine_mapping_set(
             kind,
@@ -558,7 +592,10 @@ fn default_masks(s: &Services, kind: u8, shell: E, id: u16, label: u32) -> (u16,
             ),
         }
     } else if kind == VEH_TRAIN
-        && crate::vehicle::EngineRef::of(shell).rail_kind() != RailVehicleTypes::WAGON
+        && crate::vehicle::EngineRef::of(shell)
+            .rail_veh_info()
+            .railveh_type()
+            != RailVehicleTypes::WAGON
     {
         (
             PASSENGERS | CC_MAIL | CC_ARMOURED | CC_EXPRESS | CC_BULK | CC_PIECEGOODS | CC_LIQUID,
@@ -632,7 +669,9 @@ pub(crate) unsafe fn openttd_rust_engine_calculate_refits(s: &Services) {
             if e.kind.0 != VEH_TRAIN || read_field!(OpenTTDEngine::rail(e.shell), capacity) != 0 {
                 let label = if e.kind.0 == VEH_AIRCRAFT
                     || (e.kind.0 == VEH_TRAIN
-                        && crate::vehicle::EngineRef::of(e.shell).rail_kind()
+                        && crate::vehicle::EngineRef::of(e.shell)
+                            .rail_veh_info()
+                            .railveh_type()
                             != RailVehicleTypes::WAGON)
                 {
                     CT_INVALID
@@ -648,7 +687,9 @@ pub(crate) unsafe fn openttd_rust_engine_calculate_refits(s: &Services) {
                     write_field!(OpenTTDEngine::ship(e.shell), old_refittable, true);
                 } else if e.kind.0 != VEH_AIRCRAFT
                     && (e.kind.0 != VEH_TRAIN
-                        || crate::vehicle::EngineRef::of(e.shell).rail_kind()
+                        || crate::vehicle::EngineRef::of(e.shell)
+                            .rail_veh_info()
+                            .railveh_type()
                             == RailVehicleTypes::WAGON)
                 {
                     unsafe {
@@ -795,7 +836,10 @@ pub(crate) unsafe fn openttd_rust_engine_calculate_refits(s: &Services) {
         }
         if !is_valid_cargo_type(cargo)
             && e.kind.0 == VEH_TRAIN
-            && crate::vehicle::EngineRef::of(e.shell).rail_kind() != RailVehicleTypes::WAGON
+            && crate::vehicle::EngineRef::of(e.shell)
+                .rail_veh_info()
+                .railveh_type()
+                != RailVehicleTypes::WAGON
             && read_field!(OpenTTDEngine::rail(e.shell), capacity) == 0
             && engine_label(e.shell) != CT_INVALID
         {
@@ -880,7 +924,11 @@ pub(crate) unsafe fn openttd_rust_engine_finalise(s: &Services) {
                 crate::engine_type::EngineID(id)
             );
         }
-        if !crate::vehicle::EngineRef::of(e.shell).climate(climate(s).0) {
+        if !crate::vehicle::EngineRef::of(e.shell)
+            .info()
+            .climates()
+            .test(climate(s))
+        {
             continue;
         }
         match e.kind.0 {
@@ -888,30 +936,31 @@ pub(crate) unsafe fn openttd_rust_engine_finalise(s: &Services) {
                 let railtypes = read_field!(OpenTTDEngine::rail(e.shell), railtypes);
                 for rt in 0_u8..64 {
                     if railtypes & (1_u64 << rt) != 0 {
-                        unsafe {
-                            crate::engine::bindings::append_copyable_badges(
-                                &*s.shared,
-                                e.shell,
-                                ((*s.resolver).rail_badge)(crate::services::RailType(rt)),
-                                crate::newgrf::GSF_TRAINS,
-                            );
-                        }
+                        crate::engine::bindings::append_copyable_badge_list(
+                            unsafe { &*s.shared },
+                            crate::vehicle::EngineRef::of(e.shell),
+                            unsafe { ((*s.resolver).rail_badge)(crate::services::RailType(rt)) },
+                            crate::newgrf::GrfSpecFeature::GSF_TRAINS,
+                        );
                     }
                 }
             }
             VEH_ROAD => unsafe {
                 let rt = (*OpenTTDEngine::road(e.shell)).roadtype;
-                crate::engine::bindings::append_copyable_badges(
+                crate::engine::bindings::append_copyable_badge_list(
                     &*s.shared,
-                    e.shell,
+                    crate::vehicle::EngineRef::of(e.shell),
                     ((*s.resolver).road_badge)(crate::services::RoadType(rt)),
-                    crate::newgrf::GSF_ROADVEHICLES,
+                    crate::newgrf::GrfSpecFeature::GSF_ROADVEHICLES,
                 );
             },
             _ => (),
         }
         if e.kind.0 != VEH_TRAIN
-            || crate::vehicle::EngineRef::of(e.shell).rail_kind() != RailVehicleTypes::WAGON
+            || crate::vehicle::EngineRef::of(e.shell)
+                .rail_veh_info()
+                .railveh_type()
+                != RailVehicleTypes::WAGON
         {
             let ls = crate::company_identity::get_engine_livery_scheme(
                 s.identity,

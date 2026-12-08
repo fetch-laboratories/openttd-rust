@@ -18,7 +18,7 @@
     clippy::struct_excessive_bools,
     clippy::fn_params_excessive_bools
 )]
-mod access;
+pub(crate) mod access;
 pub(crate) mod bindings;
 pub(crate) mod records;
 use crate::industrytype::NativeVec;
@@ -60,40 +60,6 @@ impl Drop for Lifecycle {
     fn drop(&mut self) {
         // Native binding members are destroyed before the lifecycle/name owner.
         drop(std::mem::take(&mut self.bindings));
-    }
-}
-impl Lifecycle {
-    /// Active payload pointer for a live serialized record; never retained across mutation/drop.
-    pub(crate) unsafe fn rail(record: *const Self) -> *mut records::RailVehicleInfo {
-        assert_eq!(
-            read_field!(record, vehicle_info_type).0,
-            VehicleType::TRAIN.0
-        );
-        unsafe { std::ptr::addr_of_mut!((*record.cast_mut()).vehicle_info.rail) }
-    }
-    /// Active payload pointer for a live serialized record; never retained across mutation/drop.
-    pub(crate) unsafe fn road(record: *const Self) -> *mut records::RoadVehicleInfo {
-        assert_eq!(
-            read_field!(record, vehicle_info_type).0,
-            VehicleType::ROAD.0
-        );
-        unsafe { std::ptr::addr_of_mut!((*record.cast_mut()).vehicle_info.road) }
-    }
-    /// Active payload pointer for a live serialized record; never retained across mutation/drop.
-    pub(crate) unsafe fn ship(record: *const Self) -> *mut records::ShipVehicleInfo {
-        assert_eq!(
-            read_field!(record, vehicle_info_type).0,
-            VehicleType::SHIP.0
-        );
-        unsafe { std::ptr::addr_of_mut!((*record.cast_mut()).vehicle_info.ship) }
-    }
-    /// Active payload pointer for a live serialized record; never retained across mutation/drop.
-    pub(crate) unsafe fn aircraft(record: *const Self) -> *mut records::AircraftVehicleInfo {
-        assert_eq!(
-            read_field!(record, vehicle_info_type).0,
-            VehicleType::AIRCRAFT.0
-        );
-        unsafe { std::ptr::addr_of_mut!((*record.cast_mut()).vehicle_info.aircraft) }
     }
 }
 impl Default for Lifecycle {
@@ -354,7 +320,10 @@ unsafe fn start_one(s: &Services, e: EngineRef, aging: Ymd, seed: u32) {
         ^ seed
         ^ read_field!(e.state, info.base_intro) as u32
         ^ u32::from(e.kind.0)
-        ^ unsafe { crate::engine_capabilities::openttd_rust_engine_grfid(s.capabilities, e.shell) };
+        ^ crate::engine_capabilities::get_grfid(
+            s.capabilities,
+            crate::vehicle::EngineRef::of(e.shell),
+        );
     unsafe { call!(rng, set_seed, intro_seed) };
     let r = call!(shared, random, shared.context);
     let cutoff = crate::timer_game_calendar::convert_ymd_to_date(
@@ -397,7 +366,10 @@ unsafe fn start_one(s: &Services, e: EngineRef, aging: Ymd, seed: u32) {
         ^ (read_field!(re.state, info.lifelength) as u32).wrapping_shl(4)
         ^ (i32::from(read_field!(re.state, info.retire_early)) as u32)
         ^ u32::from(e.kind.0)
-        ^ unsafe { crate::engine_capabilities::openttd_rust_engine_grfid(s.capabilities, e.shell) };
+        ^ crate::engine_capabilities::get_grfid(
+            s.capabilities,
+            crate::vehicle::EngineRef::of(e.shell),
+        );
     unsafe { call!(rng, set_seed, reliability_seed) };
     let r = call!(shared, random, shared.context);
     write_field!(
@@ -693,12 +665,9 @@ unsafe fn preview_company(s: &Services, e: EngineRef) -> u8 {
                 continue;
             }
             let cargo = unsafe { call!(s, vehicle_cargo, v.shell) };
-            if !unsafe {
-                crate::engine_capabilities::openttd_rust_engine_can_carry_abi(
-                    s.capabilities,
-                    cargo.engine,
-                ) != 0
-            } || mask & 1u64.wrapping_shl(u32::from(cargo.cargo)) == 0
+            if !crate::engine_capabilities::can_carry_cargo(crate::vehicle::EngineRef::of(
+                cargo.engine,
+            )) || mask & 1u64.wrapping_shl(u32::from(cargo.cargo)) == 0
             {
                 continue;
             }
@@ -817,7 +786,10 @@ unsafe fn available(s: &Services, e: EngineRef, date: i32) {
     }
     if e.kind == VehicleType::TRAIN {
         let types = unsafe { &*s.types };
-        let rails = crate::vehicle::EngineRef::of(e.shell).railtypes();
+        let rails = crate::vehicle::EngineRef::of(e.shell)
+            .rail_veh_info()
+            .railtypes()
+            .0;
         if types.assertions {
             assert_ne!(rails, 0);
         }
@@ -840,7 +812,10 @@ unsafe fn available(s: &Services, e: EngineRef, date: i32) {
         }
     } else if e.kind == VehicleType::ROAD {
         let types = unsafe { &*s.types };
-        let rt = crate::vehicle::EngineRef::of(e.shell).roadtype();
+        let rt = crate::vehicle::EngineRef::of(e.shell)
+            .road_veh_info()
+            .roadtype()
+            .0;
         if types.assertions {
             assert!(rt < crate::road_type::ROADTYPE_END);
         }
@@ -984,16 +959,24 @@ unsafe fn buildable(s: &Services, e: EngineRef, kind: VehicleType, company: u8) 
     if company != OWNER_DEITY {
         if kind == VehicleType::TRAIN
             && unsafe {
-                crate::vehicle::EngineRef::of(e.shell).compatible_railtypes(&*s.shared)
-                    & call!((*s.types), avail_railtypes, company)
+                crate::rail::get_all_compatible_rail_types(
+                    &*s.shared,
+                    crate::vehicle::EngineRef::of(e.shell)
+                        .rail_veh_info()
+                        .railtypes(),
+                )
+                .0 & call!((*s.types), avail_railtypes, company)
             } == 0
         {
             return false;
         }
         if kind == VehicleType::ROAD
             && unsafe {
-                crate::vehicle::EngineRef::of(e.shell).powered_roadtypes(&*s.shared)
-                    & call!((*s.types), avail_roadtypes, company)
+                ((*s.shared).powered_roadtypes)(
+                    crate::vehicle::EngineRef::of(e.shell)
+                        .road_veh_info()
+                        .roadtype(),
+                ) & call!((*s.types), avail_roadtypes, company)
             } == 0
         {
             return false;
@@ -1322,24 +1305,6 @@ crate::abi::layouts! {
     };
 }
 
-/// Fields observed together by `Engine::CanCarryCargo` before any callback.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct Carrying {
-    pub kind: VehicleType,
-    pub ground_capacity: u8,
-    pub default_cargo: u8,
-}
-/// Capacity configuration is immutable through `GetVehicleCallback`/`GetEngineProperty`:
-/// `SpriteGroup::Resolve` reads parsed specs/variables and writes registers or PSA;
-/// it cannot load GRFs, reset engines, execute commands/scripts or yield the mutex.
-#[repr(C)]
-pub(crate) struct CapacityConfig {
-    pub id: u16,
-    pub callbacks: u16,
-    pub misc: u8,
-}
-
 unsafe fn climate(s: &Services, e: *const OpenTTDEngine) -> bool {
     let climate = unsafe { (*s.shared).settings().climate.read() };
     read_field!(e, info.climates) & (1 << climate) != 0
@@ -1351,5 +1316,9 @@ pub unsafe extern "C" fn openttd_rust_engine_enabled_abi(
     s: &Services,
     e: *const OpenTTDEngine,
 ) -> u8 {
-    u8::from(unsafe { crate::vehicle::EngineRef::of(e).valid_string() && climate(s, e) })
+    u8::from(unsafe {
+        crate::vehicle::EngineRef::of(e).info().string_id()
+            != crate::table::strings::STR_NEWGRF_INVALID_ENGINE
+            && climate(s, e)
+    })
 }

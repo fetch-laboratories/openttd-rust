@@ -212,6 +212,7 @@ const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
 		.group = [](const CargoSpec *cs) noexcept { return cs->group; },
 		.index = RustCargoSpecIndex,
 		.label = RustCargoSpecLabel,
+		.multiplier = [](const CargoSpec *cs) noexcept { return cs->multiplier; },
 		.town_acceptance_effect = [](const CargoSpec *cs) noexcept -> uint8_t { return cs->town_acceptance_effect; },
 		.town_production_effect = [](const CargoSpec *cs) noexcept -> uint8_t { return cs->town_production_effect; },
 		.town_production_multiplier = [](const CargoSpec *cs) noexcept { return cs->town_production_multiplier; },

@@ -426,11 +426,8 @@ unsafe fn cmd_clone_vehicle(
                 }
             } else {
                 let e = r.vehicle_engine(unsafe { super::vehicle_ref(v, c.vehicles) }.0.as_ptr());
-                let initial = if unsafe {
-                    crate::engine_capabilities::openttd_rust_engine_can_carry_abi(r.capabilities, e)
-                        != 0
-                } {
-                    crate::vehicle::EngineRef::of(e).default_cargo()
+                let initial = if crate::engine_capabilities::can_carry_cargo(e) {
+                    e.get_default_cargo_type().0
                 } else {
                     CargoType::INVALID_CARGO.0
                 };

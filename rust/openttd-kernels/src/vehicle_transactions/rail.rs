@@ -287,13 +287,9 @@ unsafe fn cmd_build_rail_wagon(
 ) -> R {
     let CmdBuildRailWagon { tile, e } = cmd;
     /* Check that the wagon can drive on the track in question */
-    let railtypes = crate::vehicle::EngineRef::of(e).railtypes();
+    let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
-    if !crate::rail::is_compatible_rail_types(
-        x.t.shared,
-        crate::rail_type::RailTypes(railtypes),
-        tiletype,
-    ) {
+    if !crate::rail::is_compatible_rail_types(x.t.shared, railtypes, tiletype) {
         (x.t.cost.error)(out, ERROR);
         return ptr::null_mut();
     }
@@ -419,7 +415,9 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     let CmdBuildRailVehicle { tile, e } = cmd;
     let x = Ctx::new(b);
     let s = x.s;
-    let kind = crate::vehicle::EngineRef::of(e).rail_kind();
+    let kind = crate::vehicle::EngineRef::of(e)
+        .rail_veh_info()
+        .railveh_type();
     if kind == RailVehicleTypes::WAGON {
         return Ctx::sh(unsafe {
             cmd_build_rail_wagon(x, out, flags, CmdBuildRailWagon { tile, e })
@@ -427,13 +425,9 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     }
     /* Check if depot and new engine uses the same kind of tracks *
      * We need to see if the engine got power on the tile to avoid electric engines in non-electric depots */
-    let railtypes = crate::vehicle::EngineRef::of(e).railtypes();
+    let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
-    if !crate::rail::has_power_on_rail_types(
-        x.t.shared,
-        crate::rail_type::RailTypes(railtypes),
-        tiletype,
-    ) {
+    if !crate::rail::has_power_on_rail_types(x.t.shared, railtypes, tiletype) {
         (x.t.cost.error)(out, ERROR);
         return ptr::null_mut();
     }
@@ -446,13 +440,19 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         v = x.rec((s.new_engine)(tile.0, e));
         (x.c.vehicles.set_max_age)(
             Ctx::vref(v),
-            crate::engine_capabilities::get_life_length_in_days(x.r.capabilities, e),
+            crate::engine_capabilities::get_life_length_in_days(
+                x.r.capabilities,
+                crate::vehicle::EngineRef::of(e),
+            )
+            .0,
         );
         (s.engine_dates)(Ctx::sh(v), e);
         (a.random_bits)(Ctx::sh(v), x.t.shared.random() as u16);
         (k.service_flags)(
             Ctx::sh(v),
-            crate::vehicle::EngineRef::of(e).exclusive_preview(),
+            crate::vehicle::EngineRef::of(e)
+                .flags()
+                .test(crate::engine_type::EngineFlag::ExclusivePreview),
             x.t.interval_is_percent(CompanyID(company)),
         );
         Ctx::vref(v).set_group_id(x.g, crate::group_type::GroupID::DEFAULT_GROUP);

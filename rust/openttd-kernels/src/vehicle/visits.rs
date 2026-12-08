@@ -359,7 +359,6 @@ impl Refresher {
     /// `LinkRefresher::HandleRefit`: handle refit orders by updating capacities and
     /// `refit_capacities`. Returns true if any vehicle was refit; false if none was.
     #[allow(
-        unsafe_code,
         clippy::cast_possible_truncation,
         reason = "the original's `uint` amount stored into the `uint16_t` RefitDesc fields"
     )]
@@ -373,7 +372,7 @@ impl Refresher {
         let mut part = Some(self.vehicle);
         while let Some(v) = part {
             let e = (vs.engine)(v);
-            if !crate::bitmath_func::has_bit64(e.refit_mask(), self.cargo.0) {
+            if !crate::bitmath_func::has_bit64(e.info().refit_mask().0, self.cargo.0) {
                 refit_it += 1;
                 part = v.next();
                 continue;
@@ -392,16 +391,12 @@ impl Refresher {
             v.set_cargo_subtype(vs, subtype);
 
             let mut mail_capacity = 0_u16;
-            // SAFETY: The vehicle's live engine and the live vehicle; `mail_capacity` is
-            // writable for the call.
-            let amount = unsafe {
-                crate::engine_capabilities::determine_capacity(
-                    r.capabilities,
-                    e.0.as_ptr(),
-                    v.0.as_ptr(),
-                    &raw mut mail_capacity,
-                )
-            };
+            let amount = crate::engine_capabilities::determine_capacity(
+                r.capabilities,
+                e,
+                Some(v),
+                Some(std::ptr::NonNull::from(&mut mail_capacity)),
+            );
 
             /* Restore the original cargo type */
             v.set_cargo_type(vs, temp_cargo_type);

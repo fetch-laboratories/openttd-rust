@@ -102,6 +102,11 @@ impl<'a> CargoSpecRef<'a> {
         (self.s.bitnum)(self.cs)
     }
 
+    /// `CargoSpec::multiplier`: capacity multiplier for vehicles. (8 fractional bits)
+    pub(crate) fn multiplier(self) -> u16 {
+        (self.s.multiplier)(self.cs)
+    }
+
     /// `CargoSpec::classes`: classes of this cargo type.
     pub(crate) fn classes(self) -> CargoClasses {
         CargoClasses((self.s.classes)(self.cs))

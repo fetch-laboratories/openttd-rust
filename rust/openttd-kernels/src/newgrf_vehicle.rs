@@ -696,13 +696,12 @@ pub(crate) fn uses_wagon_override(s: &Services, v: VehicleRef) -> bool {
 }
 unsafe fn wagon_override(s: &Services, id: u16, cargo: u8, overriding: u16) -> Group {
     let engine = unsafe { (s.engine_by_id)(id) };
-    unsafe {
-        crate::engine::bindings::wagon_override(
-            engine,
-            cargo,
-            crate::engine_type::EngineID(overriding),
-        )
-    }
+    crate::engine::bindings::get_wagon_override_sprite_set(
+        crate::vehicle::EngineRef::of(engine),
+        crate::cargo_type::CargoType(cargo),
+        crate::engine_type::EngineID(overriding),
+    )
+    .cast()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_wagon_override(
@@ -754,7 +753,12 @@ unsafe fn init(s: &Services, id: u16, v: V, wagon: u8, rotor: bool) -> State {
                 };
                 state.root = crate::newgrf_commons::get_first_sprite_group_of(
                     [cargo, CargoGRFFileProps::SG_DEFAULT],
-                    |cargo| crate::engine::bindings::sprite_group((s.engine_by_id)(id), cargo.0),
+                    |cargo| {
+                        crate::vehicle::EngineRef::of((s.engine_by_id)(id))
+                            .grf_prop()
+                            .get_sprite_group(cargo)
+                            .cast()
+                    },
                 );
             }
         }
@@ -1490,7 +1494,7 @@ unsafe fn variable(
             0x46 => return crate::vehicle::VehicleRef::of(v).motion_counter(),
             0x47 => return cargo_info(s, (s.cargo_type)(v), grf),
             0x48 => {
-                return u32::from((s.vehicle.engine)(h).flags());
+                return u32::from((s.vehicle.engine)(h).flags().0);
             }
             0x49 => return (s.build_year)(v) as u32,
             0x4a => {
@@ -1673,7 +1677,8 @@ unsafe fn variable(
             },
             0x64 => {
                 if kind() != 0 {
-                    return crate::engine::bindings::badges((s.vehicle.engine)(h).0.as_ptr())
+                    return (s.vehicle.engine)(h)
+                        .badges()
                         .get_badge_variable_result_raw(s.shared, ro, parameter);
                 }
                 if u64::from(parameter) >= (s.badge_count)(grf) as u64 {
@@ -1708,7 +1713,8 @@ unsafe fn variable(
                 _ => return u32::MAX,
             },
             0x7a => {
-                return crate::engine::bindings::badges((s.vehicle.engine)(h).0.as_ptr())
+                return (s.vehicle.engine)(h)
+                    .badges()
                     .get_badge_variable_result_raw(s.shared, ro, parameter);
             }
             0xfe | 0xff => {
@@ -2030,7 +2036,8 @@ pub(crate) unsafe fn get_variable(
             0x46 | 0xf2 => 0,
             0x47 => {
                 let cargo = crate::vehicle::EngineRef::of((s.engine_by_id)((*scope).self_type))
-                    .default_cargo();
+                    .get_default_cargo_type()
+                    .0;
                 if crate::cargo_type::is_valid_cargo_type(cargo) {
                     cargo_info(s, cargo, grf)
                 } else {
@@ -2038,11 +2045,14 @@ pub(crate) unsafe fn get_variable(
                 }
             }
             0x48 => u32::from(
-                crate::vehicle::EngineRef::of((s.engine_by_id)((*scope).self_type)).flags(),
+                crate::vehicle::EngineRef::of((s.engine_by_id)((*scope).self_type))
+                    .flags()
+                    .0,
             ),
             0x49 => crate::timer_game_common::calendar_year().0 as u32,
             0x4b => crate::timer_game_common::calendar_date().0 as u32,
-            0x7a => crate::engine::bindings::badges((s.engine_by_id)((*scope).self_type))
+            0x7a => crate::vehicle::EngineRef::of((s.engine_by_id)((*scope).self_type))
+                .badges()
                 .get_badge_variable_result_raw(s.shared, ro, parameter),
             0x92 => service_date(crate::timer_game_common::calendar_date().0),
             0x93 => service_date(crate::timer_game_common::calendar_date().0) >> 8,
