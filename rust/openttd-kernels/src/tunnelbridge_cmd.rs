@@ -68,6 +68,19 @@ use crate::town_type::{
 use crate::transport_type::{
     TRANSPORT_RAIL as RAIL, TRANSPORT_ROAD as ROAD, TRANSPORT_WATER as WATER,
 };
+/// `TUNNEL_SOUND_FRAME`: frame when the 'enter tunnel' sound should be played. This is the
+/// second frame on a tile, so the sound is played shortly after entering the tunnel tile, while
+/// the vehicle is still visible.
+pub(crate) const TUNNEL_SOUND_FRAME: u8 = 1;
+
+/// `_tunnel_visibility_frame`: frame when a vehicle should be hidden in a tunnel with a certain
+/// direction. This differs per direction, because of visibility / bounding box issues. Note
+/// that direction, in this case, is the direction leading into the tunnel. When entering a
+/// tunnel, hide the vehicle when it reaches the given frame. When leaving a tunnel, show the
+/// vehicle when it is one frame further to the 'outside', i.e. at (TILE_SIZE-1) - (frame) + 1
+pub(crate) const TUNNEL_VISIBILITY_FRAME: [u8; crate::direction_type::DIAGDIR_END as usize] =
+    [12, 8, 8, 12];
+
 // Process-wide hidden command output, also read from the GUI thread under the
 // game-state mutex. Atomic storage preserves that scope without Rust references.
 static END_TILE: AtomicU32 = AtomicU32::new(0);
@@ -308,7 +321,7 @@ impl<'a> World<'a> {
     }
     fn clear_cost(&self, tile: u32, base: usize) -> i64 {
         let mut result = price_raw(base);
-        match crate::map_func::World::new(self.s).tunnel_bridge_transport(tile) {
+        match crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) {
             ROAD => {
                 let road = (self.s.road_type)(tile);
                 let tram = (self.s.tram_type)(tile).0;
@@ -475,7 +488,7 @@ impl<'a> World<'a> {
         if (self.s.is_bridge)(start)
             && (self.s.is_bridge)(end)
             && (self.a.other_bridge_end)(start) == end
-            && crate::map_func::World::new(self.s).tunnel_bridge_transport(start) == transport
+            && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(start) == transport
         {
             w::hit(w::TB_REPLACE_BRIDGE);
             match transport {
@@ -576,7 +589,7 @@ impl<'a> World<'a> {
             }
             cost.add_money(south.money());
             for tile in [start, end] {
-                if !crate::map_func::World::new(self.s).bridge_above(TileIndex(tile)) {
+                if !crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile)) {
                     continue;
                 }
                 if axis == (self.s.bridge_axis)(tile) {
@@ -604,7 +617,7 @@ impl<'a> World<'a> {
                 {
                     return cost.error(STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN.0);
                 }
-                if crate::map_func::World::new(self.s).bridge_above(TileIndex(tile)) {
+                if crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile)) {
                     return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
                 }
                 self.build_above_tile(ret, tile, flags, axis, start_z.wrapping_add(1));
@@ -1050,7 +1063,7 @@ impl<'a> World<'a> {
         if company == OWNER_WATER || self.editor() {
             return;
         }
-        match crate::map_func::World::new(self.s).tunnel_bridge_transport(tile) {
+        match crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) {
             ROAD => {
                 let road = (self.s.road_type)(tile);
                 let tram = (self.s.tram_type)(tile).0;
@@ -1148,7 +1161,7 @@ impl<'a> World<'a> {
         let base = self.clear_cost(tile, PR_CLEAR_TUNNEL);
         let length = self.length(tile, end).wrapping_add(2);
         if flags & DoCommandFlag::EXECUTE != 0 {
-            if crate::map_func::World::new(self.s).tunnel_bridge_transport(tile) == RAIL {
+            if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) == RAIL {
                 let dir = (self.s.tunnel_bridge_direction)(tile);
                 let track = diag_dir_to_diag_track_raw(dir, |ok| {
                     crate::movement::native_assert(self.s, ok);
@@ -1246,7 +1259,7 @@ impl<'a> World<'a> {
         let base = self.clear_cost(tile, PR_CLEAR_BRIDGE);
         let length = self.length(tile, end).wrapping_add(2);
         if flags & DoCommandFlag::EXECUTE != 0 {
-            let rail = crate::map_func::World::new(self.s).tunnel_bridge_transport(tile) == RAIL;
+            let rail = crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) == RAIL;
             let owner = (self.s.tile_owner)(tile);
             let height = self.bridge_height(tile);
             let train = if rail {
@@ -1276,7 +1289,7 @@ impl<'a> World<'a> {
                         );
                     };
                 }
-            } else if crate::map_func::World::new(self.s).tunnel_bridge_transport(tile) == ROAD {
+            } else if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) == ROAD {
                 self.update_road_infrastructure(
                     (self.s.road_type)(tile),
                     crate::map_func::World::new(self.s).get_road_owner_raw(tile, false),
@@ -1383,7 +1396,7 @@ impl<'a> World<'a> {
         } else {
             0
         };
-        let transport = crate::map_func::World::new(self.s).tunnel_bridge_transport(tile);
+        let transport = crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile);
         if transport == ROAD {
             for rtt in [0, 1] {
                 /* Update all roadtypes, no matter if they are present */
@@ -1530,7 +1543,7 @@ impl<'a> World<'a> {
         if (self.s.build_on_slopes)()
             && (self.s.autoslope)()
             && (self.s.is_bridge)(tile)
-            && crate::map_func::World::new(self.s).tunnel_bridge_transport(tile) != WATER
+            && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type(tile) != WATER
         {
             let direction = (self.s.tunnel_bridge_direction)(tile);
             let axis = diag_dir_to_axis_raw(direction, |ok| {

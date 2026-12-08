@@ -1378,7 +1378,7 @@ impl Game<'_> {
             if self.is_tile_type(vt, TileType::MP_TUNNELBRIDGE) {
                 self.vehicle_enter_tile(v, vt, v.vehicle().x_pos(), v.vehicle().y_pos());
                 if v.track() != TrackBits::TRACK_BIT_WORMHOLE
-                    && self.world().bridge_tile(v.vehicle().tile())
+                    && self.world().is_bridge_tile(v.vehicle().tile())
                 {
                     /* We have just left the wormhole, possibly set the
                      * "goingdown" bit. UpdateInclination() can be used
@@ -3016,7 +3016,7 @@ impl Game<'_> {
                                         /* Vehicles entering tunnels enter the wormhole earlier than for bridges.
                                          * However, just choose the track into the wormhole. */
                                         crate::services_assert::assert_with(|| {
-                                            self.world().tunnel(prev.vehicle().tile())
+                                            self.world().is_tunnel(prev.vehicle().tile())
                                         });
                                         chosen_track = bits;
                                     } else {

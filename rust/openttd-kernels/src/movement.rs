@@ -50,7 +50,7 @@ use crate::track_func::{
 };
 use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
-use crate::tunnelbridge::{TUNNEL_SOUND_FRAME, TUNNEL_VISIBILITY};
+use crate::tunnelbridge_cmd::{TUNNEL_SOUND_FRAME, TUNNEL_VISIBILITY_FRAME};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_type::VehicleType;
@@ -249,7 +249,7 @@ impl Context<'_> {
             TileType::MP_STATION => flattening_foundation(tileh),
             // `GetFoundation_TunnelBridge`.
             TileType::MP_TUNNELBRIDGE => {
-                if self.world.tunnel(tile) {
+                if self.world.is_tunnel(tile) {
                     Foundation::FOUNDATION_NONE
                 } else {
                     Foundation(crate::bridge::get_bridge_foundation(
@@ -343,7 +343,7 @@ impl Context<'_> {
                     .cast_signed(),
             );
         } else if kind == TileType::MP_TUNNELBRIDGE {
-            if self.world.tunnel(tile) {
+            if self.world.is_tunnel(tile) {
                 /* In the tunnel entrance? */
                 if GROUND_VEHICLE {
                     return z;
@@ -1097,7 +1097,7 @@ impl Context<'_> {
             return 0;
         }
 
-        let mut ts = match WaterTileType(self.world.water_tile_type(tile.0)) {
+        let mut ts = match WaterTileType(self.world.get_water_tile_type(tile)) {
             WaterTileType::Clear => {
                 if self.world.tile_flat(tile) {
                     TrackBits::TRACK_BIT_ALL
@@ -1112,7 +1112,7 @@ impl Context<'_> {
             WaterTileType::Lock => {
                 w::hit(w::MOVE_LOCK);
                 diag_dir_to_diag_track_bits(
-                    DiagDirection(self.world.lock_direction(tile.0)),
+                    DiagDirection(self.world.get_lock_direction(tile)),
                     self.check(),
                 )
             }
@@ -1151,7 +1151,7 @@ impl Context<'_> {
         side: DiagDirection,
     ) -> TrackStatus {
         w::hit(w::MOVE_TRACK_WORMHOLE);
-        let transport_type = TransportType(self.world.tunnel_bridge_transport(tile.0));
+        let transport_type = TransportType(self.world.get_tunnel_bridge_transport_type(tile));
         if transport_type != mode
             || (transport_type == TransportType::TRANSPORT_ROAD
                 && !self.has_tile_road_type(tile, RoadTramType(sub_mode != 0)))
@@ -1453,9 +1453,9 @@ impl MovementServices {
         } else {
             pos
         };
-        let visibility_frame = TUNNEL_VISIBILITY[usize::from(dir.0)];
+        let visibility_frame = TUNNEL_VISIBILITY_FRAME[usize::from(dir.0)];
 
-        if world.tunnel(tile) {
+        if world.is_tunnel(tile) {
             if h.kind == VehicleType::VEH_TRAIN {
                 let t = h.train;
 
@@ -1771,7 +1771,7 @@ pub(crate) fn ticks_to_leave_depot(shared: &Services, v: crate::train::Handle) -
 /// Native afterload uses the same portal table as movement.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_movement_tunnel_visibility(direction: u8) -> u8 {
-    TUNNEL_VISIBILITY[usize::from(direction)]
+    TUNNEL_VISIBILITY_FRAME[usize::from(direction)]
 }
 
 /// `v->current_order.ShouldStopAtStation(v, station)`: whether `v` should stop at

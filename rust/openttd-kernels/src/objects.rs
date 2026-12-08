@@ -755,7 +755,7 @@ impl<'a> World<'a> {
                 }
                 let wc = if (self.shared.is_water_tile)(t) {
                     crate::services::WaterClass(
-                        crate::map_func::World::new(self.shared).water_class(t),
+                        crate::map_func::World::new(self.shared).get_water_class(t),
                     )
                 } else {
                     INVALID_WATER_CLASS
@@ -1180,7 +1180,7 @@ impl<'a> World<'a> {
                 return;
             }
             for t in self.tiles(area) {
-                if crate::map_func::World::new(self.shared).bridge_above(TileIndex(t))
+                if crate::map_func::World::new(self.shared).is_bridge_above(TileIndex(t))
                     && (shape.flags & UNDER_BRIDGE == 0
                         || (self.shared.tile_max_z)(t) + i32::from(admission.height) >= {
                             let station = &*(self.shared.station_commands)();
@@ -1446,7 +1446,7 @@ impl World<'_> {
             let mut clear = false;
             if (kind == OWNED || kind >= NEW_OBJECT_OFFSET) && new != INVALID_OWNER {
                 (self.shared.set_tile_owner)(tile, new);
-                if crate::map_func::World::new(self.shared).water_class(tile) == 1 {
+                if crate::map_func::World::new(self.shared).get_water_class(tile) == 1 {
                     let infrastructure = CompanyInfrastructure::get(self.shared, CompanyID(old));
                     CompanyInfrastructure::add_water(infrastructure, u32::MAX);
                     let infrastructure = CompanyInfrastructure::get(self.shared, CompanyID(new));
@@ -1659,7 +1659,7 @@ impl World<'_> {
         let mut tile = x + y * self.map.size_x();
         unsafe {
             if (self.shared.tile_type)(tile) != MP_WATER
-                || crate::map_func::World::new(self.shared).water_class(tile) != 0
+                || crate::map_func::World::new(self.shared).get_water_class(tile) != 0
             {
                 return false;
             }
@@ -1667,7 +1667,7 @@ impl World<'_> {
                 if (self.shared.tile_type)(tile) == MP_CLEAR
                     && ((*self.s.founding).flat)(crate::town::founding::Tile(tile))
                     && (self.shared.tile_z)(tile) <= 2
-                    && !crate::map_func::World::new(self.shared).bridge_above(TileIndex(tile))
+                    && !crate::map_func::World::new(self.shared).is_bridge_above(TileIndex(tile))
                 {
                     if self.near(tile, LIGHTHOUSE) {
                         return false;
@@ -1696,7 +1696,7 @@ impl World<'_> {
         if (self.shared.tile_type)(tile) == MP_CLEAR
             && unsafe { ((*self.s.founding).flat)(crate::town::founding::Tile(tile)) }
             && (self.shared.tile_z)(tile) >= 4
-            && !crate::map_func::World::new(self.shared).bridge_above(TileIndex(tile))
+            && !crate::map_func::World::new(self.shared).is_bridge_above(TileIndex(tile))
         {
             if self.near(tile, TRANSMITTER) {
                 return false;

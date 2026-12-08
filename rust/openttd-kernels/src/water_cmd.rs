@@ -140,7 +140,7 @@ impl World<'_> {
         Cost(ret, self.c)
     }
     fn class(&self, t: u32) -> u8 {
-        crate::map_func::World::new(self.s).water_class(t)
+        crate::map_func::World::new(self.s).get_water_class(t)
     }
     fn rail(&self) -> &crate::rail_cmd::RailCommandServices {
         // SAFETY: native getter supplies an immutable process-lifetime table.
@@ -237,8 +237,8 @@ impl World<'_> {
             self.error(out, STR_ERROR_MUST_BE_BUILT_ON_WATER.0);
             return;
         }
-        if crate::map_func::World::new(self.s).bridge_above(TileIndex(tile))
-            || crate::map_func::World::new(self.s).bridge_above(TileIndex(tile2))
+        if crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile))
+            || crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile2))
         {
             self.error(out, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
             return;
@@ -386,7 +386,7 @@ impl World<'_> {
             };
         }
         for (part, t) in [tile, lower, upper].into_iter().enumerate() {
-            if crate::map_func::World::new(self.s).bridge_above(TileIndex(t))
+            if crate::map_func::World::new(self.s).is_bridge_above(TileIndex(t))
                 && self.bridge_height(t)
                     < (self.s.tile_max_z)(t) + get_lock_part_minimal_bridge_height(part)
             {

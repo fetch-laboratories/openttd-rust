@@ -94,7 +94,7 @@ pub(crate) unsafe fn restore(
     r: &RestorationServices,
 ) {
     let map = crate::map_func::World::new(s);
-    let mut class = map.water_class(tile);
+    let mut class = map.get_water_class(tile);
     /* Autoslope might turn an originally canal or river tile into land */
     let (slope, z) = map.tile_slope_z(TileIndex(tile));
     if slope != crate::slope_type::Slope::SLOPE_FLAT {

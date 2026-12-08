@@ -701,7 +701,7 @@ impl<'a> Ctx<'a> {
         allow_steep: bool,
         check_bridge: bool,
     ) {
-        if check_bridge && crate::map_func::World::new(self.shared).bridge_above(tile) {
+        if check_bridge && crate::map_func::World::new(self.shared).is_bridge_above(tile) {
             return out.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
         }
         // SAFETY: the native output is a live command slot for this entry.
@@ -797,7 +797,7 @@ impl<'a> Ctx<'a> {
         station_type: StationType,
         layout: StationGfx,
     ) {
-        if !crate::map_func::World::new(self.shared).bridge_above(tile) {
+        if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
             return out.zero();
         }
         let rampsouth = TileIndex((self.s.southern_bridge_end)(tile.0));
@@ -1901,7 +1901,7 @@ impl Ctx<'_> {
         station_type: StationType,
         layout: StationGfx,
     ) {
-        if !crate::map_func::World::new(self.shared).bridge_above(tile) {
+        if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
             return out.zero();
         }
         let rampsouth = TileIndex((self.s.southern_bridge_end)(tile.0));
@@ -2131,7 +2131,7 @@ impl Ctx<'_> {
                         .wrapping_add(u32::from(j).wrapping_mul(tile_delta)),
                 );
                 /* Don't check the layout if there's no bridge above anyway. */
-                if !crate::map_func::World::new(self.shared).bridge_above(tile) {
+                if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
                     continue;
                 }
                 let position = u32::from(i) * u32::from(plat_len) + u32::from(j);
@@ -2858,7 +2858,7 @@ impl Ctx<'_> {
         station_type: StationType,
         layout: StationGfx,
     ) {
-        if !crate::map_func::World::new(self.shared).bridge_above(tile) {
+        if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
             return out.zero();
         }
         let rampsouth = TileIndex((self.s.southern_bridge_end)(tile.0));
@@ -4940,7 +4940,7 @@ impl Ctx<'_> {
          * See: MakeWaterKeepingClass() */
         if wc == WaterClass::Canal
             && !((self.shared.has_water_class)(flat_tile.0)
-                && WaterClass(world.water_class(flat_tile.0)) == WaterClass::Canal
+                && world.get_water_class(flat_tile) == WaterClass::Canal
                 && (self.shared.tile_owner)(flat_tile.0) == (self.shared.current_company)())
         {
             unsafe {
@@ -5050,7 +5050,7 @@ impl Ctx<'_> {
             return cost.take(ret);
         }
         /* Get the water class of the water tile before it is cleared.*/
-        let wc = WaterClass(world.water_class(tile_cur.0));
+        let wc = world.get_water_class(tile_cur);
         let add_cost = !(self.shared.is_water_tile)(tile_cur.0);
         crate::landscape_cmd::clear_command(self.command, ret.0, tile_cur, flags);
         if !ret.ok() {
@@ -5300,7 +5300,7 @@ impl Ctx<'_> {
         (self.s.make_oilrig)(
             tile.0,
             (self.links().graphs.station_id)(st),
-            crate::map_func::World::new(self.shared).water_class(tile.0),
+            crate::map_func::World::new(self.shared).get_water_class(tile),
         );
         (self.s.set_station_owner)(st, CompanyID::NONE.0);
         (self.s.set_airport_kind_rotation)(st, AT_OILRIG, Direction::DIR_N.0);
@@ -5865,7 +5865,7 @@ impl Ctx<'_> {
                 }
                 /* Road stops were already handled above. */
                 StationType::Buoy | StationType::Dock
-                    if world.water_class(tile.0) == crate::water_map::WaterClass::Canal.0 =>
+                    if world.get_water_class(tile) == crate::water_map::WaterClass::Canal.0 =>
                 {
                     unsafe {
                         CompanyInfrastructure::add_water(old_infrastructure, u32::MAX);

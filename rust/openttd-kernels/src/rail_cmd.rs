@@ -1424,7 +1424,7 @@ impl<'a> Ctx<'a> {
                 return;
             }
 
-            if self.world.bridge_above(tile) {
+            if self.world.is_bridge_above(tile) {
                 return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
             }
 
@@ -1816,7 +1816,7 @@ impl<'a> Ctx<'a> {
             }
 
             TileType::MP_TUNNELBRIDGE => {
-                if TransportType(self.world.tunnel_bridge_transport(tile.0))
+                if TransportType(self.world.get_tunnel_bridge_transport_type(tile))
                     != TransportType::TRANSPORT_RAIL
                 {
                     return false;
@@ -2335,7 +2335,7 @@ impl<'a> Ctx<'a> {
                         }
                     }
                     TileType::MP_TUNNELBRIDGE => {
-                        if TransportType(self.world.tunnel_bridge_transport(tile.0))
+                        if TransportType(self.world.get_tunnel_bridge_transport_type(tile))
                             != TransportType::TRANSPORT_RAIL
                         {
                             break 'tile;
@@ -2587,7 +2587,7 @@ impl<'a> Ctx<'a> {
                             yapf_notify_track_layout_change(tile, track);
                             yapf_notify_track_layout_change(endtile, track);
 
-                            if self.world.bridge(tile) {
+                            if self.world.is_bridge(tile) {
                                 (self.shared.mark_bridge_dirty)(tile.0);
                             } else {
                                 self.mark_tile_dirty_by_tile(tile);

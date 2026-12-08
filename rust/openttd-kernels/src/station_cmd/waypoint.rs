@@ -981,7 +981,7 @@ impl Ctx<'_> {
             tile.0,
             (self.links().graphs.station_id)(wp),
             crate::services::WaterClass(
-                crate::map_func::World::new(self.shared).water_class(tile.0),
+                crate::map_func::World::new(self.shared).get_water_class(tile),
             ),
         );
         self.check_for_docking_tile(tile);

@@ -563,7 +563,7 @@ impl<'a> World<'a> {
             && !self.map.is_coast_tile(tile)
         {
             if flags.test(DoCommandFlag::Auto)
-                && WaterClass(self.map.water_class(tile.0)) == WaterClass::Canal
+                && self.map.get_water_class(tile) == WaterClass::Canal
             {
                 cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST.0);
                 return;
@@ -574,7 +574,7 @@ impl<'a> World<'a> {
             {
                 do_clear = true;
                 cost.add_money(
-                    if WaterClass(self.map.water_class(tile.0)) == WaterClass::Canal {
+                    if self.map.get_water_class(tile) == WaterClass::Canal {
                         crate::company::price(Price::PR_CLEAR_CANAL)
                     } else {
                         crate::company::price(Price::PR_CLEAR_WATER)
@@ -916,7 +916,7 @@ impl<'a> World<'a> {
 
                 if pass == 0 {
                     /* Check if bridge would take damage */
-                    if self.map.bridge_above(t) {
+                    if self.map.is_bridge_above(t) {
                         // SAFETY: The native getter supplies the process-lifetime table.
                         let station = unsafe { &*(self.s.station_commands)() };
                         let bridge_height = crate::bridge_map::get_bridge_height(

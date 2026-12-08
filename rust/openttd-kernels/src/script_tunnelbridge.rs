@@ -32,12 +32,12 @@ fn bridge_tile(s: &Services, tile: u32) -> bool {
     let w = world(s);
     valid(&w, tile)
         && w.kind(TileIndex(tile)) == TileType::MP_TUNNELBRIDGE
-        && w.bridge(TileIndex(tile))
+        && w.is_bridge(TileIndex(tile))
 }
 
 fn tunnel_tile(s: &Services, tile: u32) -> bool {
     let w = world(s);
-    valid(&w, tile) && w.tunnel_tile(TileIndex(tile))
+    valid(&w, tile) && w.is_tunnel_tile(TileIndex(tile))
 }
 
 /// `ScriptBridge::GetBridgeType`; `(BridgeType)-1` for other tiles.
@@ -46,7 +46,7 @@ pub extern "C" fn openttd_rust_script_bridge_type(s: &Services, tile: u32) -> u3
     if !bridge_tile(s, tile) {
         return u32::MAX;
     }
-    world(s).bridge_type(tile)
+    world(s).get_bridge_type(tile)
 }
 
 /// `ScriptBridge::GetMaxSpeed`.

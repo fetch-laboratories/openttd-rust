@@ -280,7 +280,7 @@ impl<'a> Game<'a> {
     }
     /// `IsBridge(tile)`.
     fn is_bridge(&self, tile: TileIndex) -> bool {
-        self.world.bridge(tile)
+        self.world.is_bridge(tile)
     }
     /// `GetTunnelBridgeDirection(tile)`.
     fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {

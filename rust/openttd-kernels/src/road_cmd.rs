@@ -556,7 +556,7 @@ impl<'a> Ctx<'a> {
     }
     /// `IsBridge`.
     fn is_bridge(&self, tile: TileIndex) -> bool {
-        self.world.bridge(tile)
+        self.world.is_bridge(tile)
     }
     /// `MarkBridgeDirty`.
     fn mark_bridge_dirty(&self, tile: TileIndex) {
@@ -2166,7 +2166,7 @@ impl<'a> Ctx<'a> {
                 return;
             }
 
-            if self.world.bridge_above(tile) {
+            if self.world.is_bridge_above(tile) {
                 return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
             }
 

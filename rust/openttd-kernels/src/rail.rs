@@ -322,7 +322,7 @@ impl World<'_> {
                 return self.get_rail_type(tile);
             }
             TileType::MP_TUNNELBRIDGE
-                if TransportType(self.tunnel_bridge_transport(tile.0))
+                if TransportType(self.get_tunnel_bridge_transport_type(tile))
                     == TransportType::TRANSPORT_RAIL =>
             {
                 return self.get_rail_type(tile);
