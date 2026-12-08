@@ -88,7 +88,6 @@ pub struct TunnelBridgeServices {
     pub availability: extern "C" fn(u32) -> Availability,
     pub speed: extern "C" fn(u32) -> u16,
     pub price: extern "C" fn(u32) -> u16,
-    pub max_bridge_height: extern "C" fn() -> u8,
     pub max_tunnel_length: extern "C" fn() -> u16,
     pub crossing_tunnels: extern "C" fn() -> bool,
     pub other_bridge_end: extern "C" fn(u32) -> u32,
@@ -600,7 +599,8 @@ impl<'a> World<'a> {
                     return cost.error(STR_ERROR_BRIDGE_TOO_LOW_FOR_TERRAIN.0);
                 }
                 if start_z
-                    >= (self.s.tile_z)(tile).wrapping_add(i32::from((self.a.max_bridge_height)()))
+                    >= (self.s.tile_z)(tile)
+                        .wrapping_add(i32::from(self.s.settings().max_bridge_height()))
                 {
                     return cost.error(STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN.0);
                 }
@@ -1626,7 +1626,6 @@ crate::abi::layouts! {
         availability,
         speed,
         price,
-        max_bridge_height,
         max_tunnel_length,
         crossing_tunnels,
         other_bridge_end,

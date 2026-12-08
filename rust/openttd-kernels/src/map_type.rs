@@ -8,12 +8,19 @@ pub const MAX_MAP_SIZE_BITS: u32 = 12;
 /// `MAX_MAP_SIZE`.
 pub const MAX_MAP_SIZE: u32 = 1 << 12;
 
-/// `LM_LEVEL`.
-pub const LM_LEVEL: u8 = 0;
-/// `LM_LOWER`.
-pub const LM_LOWER: u8 = 1;
-/// `LM_RAISE`.
-pub const LM_RAISE: u8 = 2;
+/// Native `LevelMode`: argument for `CmdLevelLand` describing what to do,
+/// retaining every underlying `u8` value.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LevelMode(pub u8);
+impl LevelMode {
+    /// Level the land.
+    pub const LM_LEVEL: Self = Self(0);
+    /// Lower the land.
+    pub const LM_LOWER: Self = Self(1);
+    /// Raise the land.
+    pub const LM_RAISE: Self = Self(2);
+}
 
 /// `TileIndexDiffC` coordinate pair.
 /// `TileIndexDiff`: an offset between two tile indices.

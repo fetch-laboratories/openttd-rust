@@ -13,10 +13,13 @@
 //! C++ entry.
 //!
 //! The scope and resolver classes come in three forms:
-//! - **Converted** (generic, cargo, house, town): the feature's function takes the record
-//!   and its own Rust state. The same body serves a Rust-built and a C++-built object.
-//! - **Not yet converted** (industry, industry tile, vehicle, station, road stop, airport,
-//!   airport tile, object): only C++ builds these objects. Their arms call the feature's
+//! - **Converted** (generic, cargo, house, town, industry, industry tile): the feature's
+//!   function takes the record and its own Rust state. The same body serves a Rust-built and
+//!   a C++-built object. An industries object's town scope is built on first use: a
+//!   Rust-built object holds it in its own member, which `scopes.state` reaches; a C++-built
+//!   one in its `std::optional<TownScopeResolver>`, through `existing_town` and `make_town`.
+//! - **Not yet converted** (vehicle, station, road stop, airport, airport tile, object): only
+//!   C++ builds these objects. Their arms call the feature's
 //!   function with the C++ object, and turn a C++ scope address into a value through
 //!   `scope_binding`. Each moves to the first form in its own file's pass.
 //! - **Unported** (canals, rail and road types, badges and the fixtures' own classes): the
@@ -984,6 +987,24 @@ impl ResolverObject {
         }
     }
 
+    /// `ResolverObject::Resolve<IndustryProductionSpriteGroup>`: the industry production
+    /// group, or null.
+    ///
+    /// # Safety
+    /// As [`Self::do_resolve`].
+    #[allow(unsafe_code, reason = "the module's contract")]
+    pub(crate) unsafe fn resolve_industry_production_sprite_group(
+        s: &Services,
+        ro: *mut Self,
+    ) -> *const SpriteGroup {
+        // SAFETY: The caller's contract.
+        let result = unsafe { Self::do_resolve(s, ro) };
+        match result {
+            ResolverResult::IndustryProductionSpriteGroup(group) => group,
+            _ => ptr::null(),
+        }
+    }
+
     /// `ResolverObject::ResolveRerandomisation`: resolve bits to be rerandomised. Access
     /// results via:
     /// - reseed: Bits to rerandomise per scope, for features with proper PARENT
@@ -1082,6 +1103,23 @@ impl ResolverObject {
             let scopes = &raw const (*ro).scopes;
             let native = (*ro).native;
             let bound = match (*scopes).resolver_class {
+                ResolverClass::INDUSTRIES => {
+                    let context = (*scopes).self_scope.data.industry;
+                    return industry::industries_get_scope(
+                        scope,
+                        (*scopes).self_scope,
+                        || Self::industries_town(s, ro, context),
+                        (*scopes).default_scope,
+                    );
+                }
+                ResolverClass::INDUSTRY_TILE => {
+                    return industry::industry_tile_get_scope(
+                        scope,
+                        (*scopes).self_scope,
+                        (*scopes).parent_scope,
+                        (*scopes).default_scope,
+                    );
+                }
                 ResolverClass::GENERIC => {
                     return *crate::newgrf_generic::GenericResolverObject::get_scope(
                         scope,
@@ -1124,22 +1162,6 @@ impl ResolverObject {
                     scope,
                     relative,
                 ),
-                ResolverClass::INDUSTRIES => industry::resolver_scope(
-                    &*(*scopes).state.cast(),
-                    native.cast(),
-                    (*scopes).self_scope.native.cast(),
-                    scope,
-                    relative,
-                    &*s.industry,
-                ),
-                ResolverClass::INDUSTRY_TILE => industry::tile_scope(
-                    native.cast(),
-                    (*scopes).self_scope.native.cast(),
-                    (*scopes).parent_scope.native.cast(),
-                    scope,
-                    relative,
-                    &*s.industry,
-                ),
                 ResolverClass::ROAD_STOP => crate::newgrf_roadstop::get_scope(
                     (*scopes).state.cast(),
                     native.cast(),
@@ -1172,6 +1194,36 @@ impl ResolverObject {
             let mut value = ScopeResolver::base(ptr::null_mut());
             (s.scope_binding)(bound.cast(), &raw mut value);
             value
+        }
+    }
+
+    /// `IndustriesResolverObject::GetTown` of the evaluating object, whose industries scope is
+    /// `industries_scope`: the town scope held by a Rust-built object, or the C++ object's,
+    /// as a value.
+    ///
+    /// # Safety
+    /// The module's contract.
+    #[allow(unsafe_code, reason = "the module's contract")]
+    unsafe fn industries_town(
+        s: &Services,
+        ro: *mut Self,
+        industries_scope: *const crate::industry::resolver::ResolverContext,
+    ) -> Option<ScopeResolver> {
+        use crate::industry::resolver as industry;
+        // SAFETY: The module's contract.
+        unsafe {
+            let native = (*ro).native;
+            if native.is_null() {
+                let holder = industry::rust_town_holder((*ro).scopes.state);
+                industry::get_town(industries_scope, holder, &*s.industry)
+            } else {
+                let holder = industry::NativeTownHolder::new(native.cast(), &*s.industry);
+                industry::get_town(industries_scope, holder, &*s.industry).map(|town| {
+                    let mut value = ScopeResolver::base(ptr::null_mut());
+                    (s.scope_binding)(town.cast(), &raw mut value);
+                    value
+                })
+            }
         }
     }
 
@@ -1228,6 +1280,8 @@ impl ResolverObject {
                 ResolverClass::GENERIC => (*(*scopes).self_scope.data.generic).feature(),
                 ResolverClass::CARGO => GrfSpecFeature::GSF_CARGOES,
                 ResolverClass::HOUSE => GrfSpecFeature::GSF_HOUSES,
+                ResolverClass::INDUSTRIES => GrfSpecFeature::GSF_INDUSTRIES,
+                ResolverClass::INDUSTRY_TILE => GrfSpecFeature::GSF_INDUSTRYTILES,
                 _ => GrfSpecFeature::GSF_INVALID,
             }
         }
@@ -1250,6 +1304,12 @@ impl ResolverObject {
                     &*s.house,
                     (*scopes).self_scope.data.house,
                 ),
+                ResolverClass::INDUSTRIES => crate::industry::resolver::industries_get_debug_id(
+                    (*scopes).self_scope.data.industry,
+                ),
+                ResolverClass::INDUSTRY_TILE => {
+                    crate::industry::resolver::industry_tile_get_debug_id((*scopes).state)
+                }
                 _ => 0,
             }
         }
@@ -1908,15 +1968,23 @@ unsafe fn resolve_real_sprite_group(
 pub struct Services {
     /// The file's active profiler, or null (`std::ranges::find` with the `active` test).
     active_profiler: unsafe extern "C" fn(*const GRFFile) -> *mut NewGRFProfiler,
+    /// `&IndustryProductionSpriteGroup::add_output`: `data()`.
+    add_output: unsafe extern "C" fn(*const SpriteGroup) -> *const u16,
     /// `DeterministicSpriteGroup::adjusts`: `data()`, with `size()` written.
     adjusts: unsafe extern "C" fn(
         *const SpriteGroup,
         *mut usize,
     ) -> *const DeterministicSpriteGroupAdjust,
+    /// `&IndustryProductionSpriteGroup::again`.
+    again: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
     /// The airport resolver table.
     airport: *const crate::newgrf_airport::Services,
     /// `NewGRFProfiler::BeginResolve`, with the record's C++ object or its view.
     begin_resolve: unsafe extern "C" fn(*mut NewGRFProfiler, *mut ResolverObject),
+    /// `&IndustryProductionSpriteGroup::cargo_input`: `data()`.
+    cargo_input: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
+    /// `&IndustryProductionSpriteGroup::cargo_output`: `data()`.
+    cargo_output: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
     /// `RandomizedSpriteGroup::cmp_mode`.
     cmp_mode: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// `RandomizedSpriteGroup::count`.
@@ -1950,6 +2018,10 @@ pub struct Services {
     lowest_randbit: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// The virtual `Resolve` of a native group, with the record's C++ object or its view.
     native: unsafe extern "C" fn(*const SpriteGroup, *mut ResolverObject) -> ResultValue,
+    /// `&IndustryProductionSpriteGroup::num_input`.
+    num_input: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
+    /// `&IndustryProductionSpriteGroup::num_output`.
+    num_output: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
     /// The object table.
     object: *const crate::objects::ObjectServices,
     /// `RandomizedSpriteGroup::var_scope`.
@@ -1981,12 +2053,87 @@ pub struct Services {
     storage: *const crate::newgrf_storage::Services,
     /// The virtual `ScopeResolver::StorePSA` of an unported class.
     store_psa: unsafe extern "C" fn(*mut NativeScopeResolver, u32, i32),
+    /// `&IndustryProductionSpriteGroup::subtract_input`: `data()`.
+    subtract_input: unsafe extern "C" fn(*const SpriteGroup) -> *const i16,
     /// `RandomizedSpriteGroup::triggers`.
     triggers: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// The virtual `ScopeResolver::GetVariable` of an unported class.
     variable: unsafe extern "C" fn(*const NativeScopeResolver, u8, u32, *mut bool) -> u32,
     /// The vehicle resolver table.
     vehicle: *const crate::newgrf_vehicle::Services,
+    /// `&IndustryProductionSpriteGroup::version`.
+    version: unsafe extern "C" fn(*const SpriteGroup) -> *const u8,
+}
+
+/// An `IndustryProductionSpriteGroup`, whose members are read in place through the
+/// sprite-group table's leaves.
+#[derive(Clone, Copy)]
+pub(crate) struct ProductionGroup<'a> {
+    /// The sprite-group table.
+    s: &'a Services,
+    /// The group.
+    group: *const SpriteGroup,
+}
+
+#[allow(unsafe_code, reason = "loads from a live group's members")]
+impl<'a> ProductionGroup<'a> {
+    /// The production group `group`.
+    ///
+    /// # Safety
+    /// `group` is an `IndustryProductionSpriteGroup` that outlives the value.
+    pub(crate) const unsafe fn new(s: &'a Services, group: *const SpriteGroup) -> Self {
+        Self { s, group }
+    }
+
+    /// `version`: production callback version used, or 0xFF if marked invalid.
+    pub(crate) fn version(self) -> u8 {
+        // SAFETY: `new`'s contract, as for every reader below.
+        unsafe { *(self.s.version)(self.group) }
+    }
+
+    /// `num_input`: how many `subtract_input` values are valid.
+    pub(crate) fn num_input(self) -> usize {
+        // SAFETY: As above.
+        usize::from(unsafe { *(self.s.num_input)(self.group) })
+    }
+
+    /// `subtract_input[i]`: take this much of the input cargo (can be negative, is indirect in
+    /// cb version 1+).
+    pub(crate) fn subtract_input(self, i: usize) -> i16 {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
+        unsafe { *(self.s.subtract_input)(self.group).add(i) }
+    }
+
+    /// `cargo_input[i]`: which input cargoes to take from (only cb version 2).
+    pub(crate) fn cargo_input(self, i: usize) -> crate::cargo_type::CargoType {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
+        crate::cargo_type::CargoType(unsafe { *(self.s.cargo_input)(self.group).add(i) })
+    }
+
+    /// `num_output`: how many `add_output` values are valid.
+    pub(crate) fn num_output(self) -> usize {
+        // SAFETY: As above.
+        usize::from(unsafe { *(self.s.num_output)(self.group) })
+    }
+
+    /// `add_output[i]`: add this much output cargo when successful (unsigned, is indirect in
+    /// cb version 1+).
+    pub(crate) fn add_output(self, i: usize) -> u16 {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
+        unsafe { *(self.s.add_output)(self.group).add(i) }
+    }
+
+    /// `cargo_output[i]`: which output cargoes to add to (only cb version 2).
+    pub(crate) fn cargo_output(self, i: usize) -> crate::cargo_type::CargoType {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
+        crate::cargo_type::CargoType(unsafe { *(self.s.cargo_output)(self.group).add(i) })
+    }
+
+    /// `again`.
+    pub(crate) fn again(self) -> u8 {
+        // SAFETY: As above.
+        unsafe { *(self.s.again)(self.group) }
+    }
 }
 
 /// `ScopeResolver::GetRandomBits` and `GetRandomTriggers` of the C++ base class.
@@ -2129,7 +2276,7 @@ crate::abi::layouts! {
     "DeterministicSpriteGroupRange" ["storage"] => DeterministicSpriteGroupRange { result, low, high };
     "DeterministicSpriteGroupResult" ["storage"] => DeterministicSpriteGroupResult { calculated_result, group };
     "OpenTTDResolverResult" ["storage"] => ResultValue { group, callback, kind };
-    "OpenTTDSpriteGroupServices" ["storage"] => Services { active_profiler, adjusts, airport, begin_resolve, cmp_mode, count, default_result, deterministic_var_scope, end_resolve, error_group, global, groups, house, industry, industry_builder, kind, loaded, loading, lowest_randbit, native, object, randomized_var_scope, random_bits, random_triggers, ranges, recursive_resolve, resolver_binding, result, roadstop, scope, scope_binding, size, storage, store_psa, triggers, variable, vehicle };
+    "OpenTTDSpriteGroupServices" ["storage"] => Services { active_profiler, add_output, adjusts, again, airport, begin_resolve, cargo_input, cargo_output, cmp_mode, count, default_result, deterministic_var_scope, end_resolve, error_group, global, groups, house, industry, industry_builder, kind, loaded, loading, lowest_randbit, native, num_input, num_output, object, randomized_var_scope, random_bits, random_triggers, ranges, recursive_resolve, resolver_binding, result, roadstop, scope, scope_binding, size, storage, store_psa, subtract_input, triggers, variable, vehicle, version };
 }
 
 /// Serializes the tests that resolve through `DoResolve`, which writes the process-wide
@@ -2153,9 +2300,13 @@ pub(crate) const TEST_TABLE: Services = {
     }
     Services {
         active_profiler,
+        add_output: unreachable1,
         adjusts: unreachable2,
+        again: unreachable1,
         airport: ptr::null(),
         begin_resolve: unreachable2,
+        cargo_input: unreachable1,
+        cargo_output: unreachable1,
         cmp_mode: unreachable1,
         count: unreachable1,
         default_result: unreachable1,
@@ -2172,6 +2323,8 @@ pub(crate) const TEST_TABLE: Services = {
         loading: unreachable2,
         lowest_randbit: unreachable1,
         native: unreachable2,
+        num_input: unreachable1,
+        num_output: unreachable1,
         object: ptr::null(),
         randomized_var_scope: unreachable1,
         random_bits: unreachable1,
@@ -2186,9 +2339,11 @@ pub(crate) const TEST_TABLE: Services = {
         size: unreachable1,
         storage: ptr::null(),
         store_psa: unreachable3,
+        subtract_input: unreachable1,
         triggers: unreachable1,
         variable: unreachable4,
         vehicle: ptr::null(),
+        version: unreachable1,
     }
 };
 
@@ -2205,6 +2360,127 @@ pub(crate) const fn native_table(
         kind,
         native,
         ..TEST_TABLE
+    }
+}
+
+/// A test table whose every group is a deterministic group of `VSG_SCOPE_PARENT` with no
+/// adjusts, no ranges and a calculated default result, over the industry resolver table
+/// `industry`: each resolution asks the object's `GetScope` for its parent scope once.
+#[cfg(test)]
+pub(crate) const fn parent_scope_table(
+    industry: *const crate::industry::resolver::ResolverServices,
+) -> Services {
+    const RESULT: DeterministicSpriteGroupResult = DeterministicSpriteGroupResult {
+        calculated_result: true,
+        group: ptr::null(),
+    };
+    extern "C" fn kind(_: *const SpriteGroup) -> u8 {
+        SpriteGroupKind::DETERMINISTIC.0
+    }
+    extern "C" fn var_scope(_: *const SpriteGroup) -> u8 {
+        VarSpriteGroupScope::VSG_SCOPE_PARENT.0
+    }
+    extern "C" fn size(_: *const SpriteGroup) -> u8 {
+        DeterministicSpriteGroupSize::DSG_SIZE_DWORD.0
+    }
+    /// No adjusts: `vector` leaves the size it passes at zero.
+    extern "C" fn adjusts(
+        _: *const SpriteGroup,
+        _: *mut usize,
+    ) -> *const DeterministicSpriteGroupAdjust {
+        ptr::null()
+    }
+    /// No ranges, as above.
+    extern "C" fn ranges(
+        _: *const SpriteGroup,
+        _: *mut usize,
+    ) -> *const DeterministicSpriteGroupRange {
+        ptr::null()
+    }
+    extern "C" fn default_result(_: *const SpriteGroup) -> *const DeterministicSpriteGroupResult {
+        &RESULT
+    }
+    Services {
+        adjusts,
+        default_result,
+        deterministic_var_scope: var_scope,
+        industry,
+        kind,
+        ranges,
+        size,
+        ..TEST_TABLE
+    }
+}
+
+/// A test's `IndustryProductionSpriteGroup`: the members a [`production_table`] reads, which
+/// a native group of that table returns as its production group.
+#[cfg(test)]
+#[repr(C)]
+pub(crate) struct TestProductionGroup {
+    pub(crate) version: u8,
+    pub(crate) num_input: u8,
+    pub(crate) subtract_input: [i16; crate::industry_type::INDUSTRY_NUM_INPUTS],
+    pub(crate) cargo_input:
+        [crate::cargo_type::CargoType; crate::industry_type::INDUSTRY_NUM_INPUTS],
+    pub(crate) num_output: u8,
+    pub(crate) add_output: [u16; crate::industry_type::INDUSTRY_NUM_OUTPUTS],
+    pub(crate) cargo_output:
+        [crate::cargo_type::CargoType; crate::industry_type::INDUSTRY_NUM_OUTPUTS],
+    pub(crate) again: u8,
+}
+
+/// [`native_table`] whose production groups are [`TestProductionGroup`]s.
+#[cfg(test)]
+#[allow(unsafe_code, reason = "the test's live production group")]
+pub(crate) const fn production_table(
+    native: unsafe extern "C" fn(*const SpriteGroup, *mut ResolverObject) -> ResultValue,
+) -> Services {
+    /// The test group `group` stands for.
+    fn test(group: *const SpriteGroup) -> *const TestProductionGroup {
+        group.cast()
+    }
+    extern "C" fn version(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: Every production group of the table is a test's live group.
+        unsafe { &raw const (*test(group)).version }
+    }
+    extern "C" fn num_input(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: As above.
+        unsafe { &raw const (*test(group)).num_input }
+    }
+    extern "C" fn subtract_input(group: *const SpriteGroup) -> *const i16 {
+        // SAFETY: As above.
+        unsafe { (&raw const (*test(group)).subtract_input).cast() }
+    }
+    extern "C" fn cargo_input(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: As above.
+        unsafe { (&raw const (*test(group)).cargo_input).cast() }
+    }
+    extern "C" fn num_output(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: As above.
+        unsafe { &raw const (*test(group)).num_output }
+    }
+    extern "C" fn add_output(group: *const SpriteGroup) -> *const u16 {
+        // SAFETY: As above.
+        unsafe { (&raw const (*test(group)).add_output).cast() }
+    }
+    extern "C" fn cargo_output(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: As above.
+        unsafe { (&raw const (*test(group)).cargo_output).cast() }
+    }
+    extern "C" fn again(group: *const SpriteGroup) -> *const u8 {
+        // SAFETY: As above.
+        unsafe { &raw const (*test(group)).again }
+    }
+    Services {
+        add_output,
+        again,
+        cargo_input,
+        cargo_output,
+        num_input,
+        num_output,
+        subtract_input,
+        version,
+        ..native_table(native)
     }
 }
 

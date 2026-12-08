@@ -557,35 +557,22 @@ pub(crate) const SIGNALS: crate::signal::SignalServices = crate::signal::SignalS
 /// `crate::landscape_cmd::LandscapeServices` with every entry unreachable.
 pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
     crate::landscape_cmd::LandscapeServices {
-        shared: ptr::null(),
-        costs: ptr::null(),
         commands: ptr::null(),
-        tile_procs: ptr::null(),
-        water: ptr::null(),
-        on_water: unreachable1,
-        coast: unreachable1,
-        buoy: unreachable1,
-        canal: unreachable1,
-        max_bridge_height: unreachable0,
-        freeform_edges: unreachable0,
-        editor: unreachable0,
-        founding: ptr::null(),
-        tunnel_in_way: unreachable2,
+        costs: ptr::null(),
         mark_dirty_height: unreachable2,
-        set_height: unreachable2,
-        paused: unreachable0,
+        shared: ptr::null(),
+        tile_procs: ptr::null(),
+        tunnel_in_way: unreachable2,
     };
 
 /// `crate::landscape_cmd::TileServices` with every entry unreachable.
 pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     crate::landscape_cmd::TileServices {
-        clear: unreachable3,
-        terraform: unreachable5,
-        owners: ptr::null(),
-        trees: ptr::null(),
-        industry_policy: ptr::null(),
         industry_costs: ptr::null(),
         industry_generation: ptr::null(),
+        industry_policy: ptr::null(),
+        owners: ptr::null(),
+        trees: ptr::null(),
     };
 
 /// `crate::tile_owner::Services` with every entry unreachable.
@@ -750,7 +737,7 @@ pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
         transport: unreachable1,
         build_oilrig: unreachable1,
         pixel_max_z: unreachable1,
-        callback: unreachable5,
+        resolver: unreachable0,
     };
 
 /// `crate::aircraft::Leaves` with every entry unreachable.
@@ -1417,7 +1404,6 @@ pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::S
     detach_payment: unreachable1,
     feeder_animation: unreachable5,
     finance: ptr::null(),
-    industry_delivery: ptr::null(),
     registry: ptr::null(),
     resolver: ptr::null(),
     shared: ptr::null(),
@@ -1826,9 +1812,7 @@ pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services
 pub(crate) const INDUSTRIES: crate::industry::Services = crate::industry::Services {
     shared: ptr::null(),
     next_tick: unreachable1,
-    special_effect: unreachable3,
     tick_trigger: unreachable1,
-    production_callback: unreachable2,
     scale_cargo: unreachable1,
     environment: ptr::null(),
     farm_tile: unreachable1,
@@ -1836,9 +1820,7 @@ pub(crate) const INDUSTRIES: crate::industry::Services = crate::industry::Servic
     fence_wanted: unreachable2,
     tile_completed: unreachable2,
     harvest: unreachable1,
-    change_callback: unreachable3,
     text: ptr::null(),
-    callback_error: unreachable2,
     set_dirty: unreachable1,
     destroy: unreachable1,
     create: unreachable2,
@@ -1850,6 +1832,29 @@ pub(crate) const INDUSTRIES: crate::industry::Services = crate::industry::Servic
     restore_company: unreachable1,
     directory_dirty: unreachable1,
 };
+
+/// `crate::industry::resolver::ResolverServices` with every entry unreachable.
+pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices =
+    crate::industry::resolver::ResolverServices {
+        shared: ptr::null(),
+        lifecycle: ptr::null(),
+        tile: ptr::null(),
+        get: unreachable1,
+        clean_gfx: unreachable1,
+        nearby: unreachable3,
+        water_distance: unreachable2,
+        town_tile: unreachable1,
+        town_id: unreachable1,
+        founder_info: unreachable1,
+        psa: unreachable1,
+        set_psa: unreachable2,
+        unhandled: unreachable4,
+        existing_town: unreachable1,
+        make_town: unreachable3,
+        town: unreachable1,
+        callback_error: unreachable3,
+        common: unreachable0,
+    };
 
 /// `crate::industry::LifecycleServices` with every entry unreachable.
 pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
@@ -1867,7 +1872,6 @@ pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
         randomisation_spec: unreachable1,
         random_triggers: unreachable1,
         set_random_triggers: unreachable2,
-        resolve_reseed: unreachable4,
         random_bits: unreachable1,
         set_random_bits: unreachable2,
         animation_spec: unreachable1,
@@ -1877,7 +1881,6 @@ pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
 pub(crate) const INDUSTRY_CONSTRUCTION: crate::industry::ConstructionServices =
     crate::industry::ConstructionServices {
         set_town: unreachable2,
-        callback: unreachable4,
         callback_error: unreachable3,
         water_class: unreachable1,
         clear_tile: unreachable2,

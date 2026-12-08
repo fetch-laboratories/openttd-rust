@@ -77,6 +77,7 @@ rust/openttd-kernels/src/integer.rs
 rust/openttd-kernels/src/json.rs
 rust/openttd-kernels/src/kdtree.rs
 rust/openttd-kernels/src/landscape.rs
+rust/openttd-kernels/src/landscape_cmd.rs
 rust/openttd-kernels/src/linkgraph.rs
 rust/openttd-kernels/src/linkgraph/job.rs
 rust/openttd-kernels/src/linkgraph/live.rs
@@ -232,6 +233,7 @@ rust/openttd-kernels/src/vehicle_transactions/refit.rs
 rust/openttd-kernels/src/vehicle_transactions.rs
 rust/openttd-kernels/src/vehiclelist.rs
 rust/openttd-kernels/src/viewport_func.rs
+rust/openttd-kernels/src/void_cmd.rs
 rust/openttd-kernels/src/void_map.rs
 rust/openttd-kernels/src/water_regions.rs
 rust/openttd-kernels/src/widget_parser.rs

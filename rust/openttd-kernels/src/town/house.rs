@@ -1654,16 +1654,15 @@ pub(crate) unsafe fn tile_loop(leaves: *const Leaves, services: *const Services,
 pub(crate) unsafe fn animate(leaves: *const Leaves, services: *const Services, tile: TileIndex) {
     house(leaves, services).animate_tile_town(tile);
 }
-/// `ClearTile_Town` for the landscape clear dispatch, which passes base integers
-/// until its own pass.
-pub(crate) unsafe fn openttd_rust_house_clear(
+/// `ClearTile_Town`, for the landscape clear dispatch.
+pub(crate) unsafe fn clear_tile_town(
     leaves: *const Leaves,
     services: *const Services,
     result: *mut CommandCost,
-    tile: u32,
-    flags: u16,
+    tile: TileIndex,
+    flags: DoCommandFlags,
 ) {
-    house(leaves, services).clear_tile_town(result, TileIndex(tile), DoCommandFlags(flags));
+    house(leaves, services).clear_tile_town(result, tile, flags);
 }
 /// `GetFoundation_Town`, for the movement foundation dispatch.
 pub(crate) fn get_foundation_town(
@@ -1674,24 +1673,17 @@ pub(crate) fn get_foundation_town(
 ) -> Foundation {
     house(leaves, services).get_foundation_town(tile, tileh)
 }
-/// `TerraformTile_Town` for the landscape terraform dispatch, which passes base
-/// integers until its own pass.
-pub(crate) unsafe fn openttd_rust_house_terraform(
+/// `TerraformTile_Town`, for the landscape terraform dispatch.
+pub(crate) unsafe fn terraform_tile_town(
     leaves: *const Leaves,
     services: *const Services,
     result: *mut CommandCost,
-    tile: u32,
-    flags: u16,
+    tile: TileIndex,
+    flags: DoCommandFlags,
     z_new: i32,
-    slope: u8,
+    tileh_new: Slope,
 ) {
-    house(leaves, services).terraform_tile_town(
-        result,
-        TileIndex(tile),
-        DoCommandFlags(flags),
-        z_new,
-        Slope(slope),
-    );
+    house(leaves, services).terraform_tile_town(result, tile, flags, z_new, tileh_new);
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_house_place(

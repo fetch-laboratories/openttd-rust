@@ -76,7 +76,6 @@ pub struct ConstructionRequest {
 #[repr(C)]
 pub struct ConstructionServices {
     pub set_town: unsafe extern "C" fn(*mut c_void, *const TownHandle),
-    pub callback: unsafe extern "C" fn(*mut c_void, u16, u32, u32) -> u16,
     pub callback_error: unsafe extern "C" fn(*const SpecHandle, u16, u16),
     pub water_class: unsafe extern "C" fn(u32) -> u8,
     pub clear_tile: unsafe extern "C" fn(u32, u16),
@@ -116,6 +115,31 @@ fn populate(industry: *mut c_void, id: IndustryID, owner: *mut Industry, s: &Ser
         false
     });
 }
+/// `GetIndustryCallback(callback, param1, param2, i, i->type, INVALID_TILE)`, the form
+/// `DoCreateNewIndustry` calls.
+fn industry_callback(
+    r: &super::resolver::ResolverServices,
+    industry: *mut c_void,
+    owner: *mut Industry,
+    callback: CallbackID,
+    param1: u32,
+    param2: u32,
+) -> u16 {
+    super::resolver::get_industry_callback(
+        r,
+        &super::resolver::IndustriesResolverArgs {
+            callback,
+            callback_param1: param1,
+            callback_param2: param2,
+            ..super::resolver::IndustriesResolverArgs::new(
+                TileIndex::INVALID,
+                industry.cast(),
+                super::industry_type(owner),
+            )
+        },
+        crate::newgrf_spritegroup::RegisterSpan::EMPTY,
+    )
+}
 /// The `CBID_INDUSTRY_INPUT_CARGO_TYPES` or `CBID_INDUSTRY_OUTPUT_CARGO_TYPES` branch of
 /// `DoCreateNewIndustry`; `output` selects the produced list.
 #[allow(
@@ -129,8 +153,9 @@ fn cargo_callbacks(
     lists: &CargoLists,
     output: bool,
     c: &ConstructionServices,
-    shared: &crate::services::Services,
+    r: &super::resolver::ResolverServices,
 ) {
+    let shared = r.shared();
     let callback = if output {
         CallbackID::CBID_INDUSTRY_OUTPUT_CARGO_TYPES
     } else {
@@ -159,7 +184,7 @@ fn cargo_callbacks(
         INDUSTRY_ORIGINAL_NUM_INPUTS
     };
     for j in 0..maxcargoes {
-        let res = unsafe { (c.callback)(industry, callback.0, j as u32, 0) };
+        let res = industry_callback(r, industry, owner, callback, j as u32, 0);
         if res == CALLBACK_FAILED || gb(u32::from(res), 0, 8) == u32::from(u8::MAX) {
             break;
         }
@@ -364,14 +389,14 @@ pub(crate) unsafe fn do_create_new_industry(
     // Call callbacks after the regular fields got initialised.
     if callbacks.test(IndustryCallbackMask::ProdChangeBuild) {
         let random = prod.shared().random();
-        let res = unsafe {
-            (cons.callback)(
-                industry,
-                CallbackID::CBID_INDUSTRY_PROD_CHANGE_BUILD.0,
-                0,
-                random,
-            )
-        };
+        let res = industry_callback(
+            prod.resolver(),
+            industry,
+            owner,
+            CallbackID::CBID_INDUSTRY_PROD_CHANGE_BUILD,
+            0,
+            random,
+        );
         if res != CALLBACK_FAILED {
             if (u16::from(super::PRODLEVEL_MINIMUM)..=u16::from(super::PRODLEVEL_MAXIMUM))
                 .contains(&res)
@@ -393,9 +418,7 @@ pub(crate) unsafe fn do_create_new_industry(
     }
     if (prod.shared().clear_square_services.generating_world)() {
         if callbacks.test(IndustryCallbackMask::Production256Ticks) {
-            unsafe {
-                (prod.production_callback)(industry, 1);
-            }
+            super::industry_production_callback(industry, owner, 1, prod);
             for slot in 0..super::produced_count(owner) {
                 let p = produced(owner, slot);
                 if is_valid_cargo_type(unsafe { (*p).cargo }) {
@@ -432,8 +455,14 @@ pub(crate) unsafe fn do_create_new_industry(
         }
     }
     if callbacks.test(IndustryCallbackMask::DecideColour) {
-        let res =
-            unsafe { (cons.callback)(industry, CallbackID::CBID_INDUSTRY_DECIDE_COLOUR.0, 0, 0) };
+        let res = industry_callback(
+            prod.resolver(),
+            industry,
+            owner,
+            CallbackID::CBID_INDUSTRY_DECIDE_COLOUR,
+            0,
+            0,
+        );
         if res != CALLBACK_FAILED {
             if gb(u32::from(res), 4, 11) != 0 {
                 unsafe {
@@ -444,10 +473,26 @@ pub(crate) unsafe fn do_create_new_industry(
         }
     }
     if callbacks.test(IndustryCallbackMask::InputCargoTypes) {
-        cargo_callbacks(industry, owner, indspec, &lists, false, cons, prod.shared());
+        cargo_callbacks(
+            industry,
+            owner,
+            indspec,
+            &lists,
+            false,
+            cons,
+            prod.resolver(),
+        );
     }
     if callbacks.test(IndustryCallbackMask::OutputCargoTypes) {
-        cargo_callbacks(industry, owner, indspec, &lists, true, cons, prod.shared());
+        cargo_callbacks(
+            industry,
+            owner,
+            indspec,
+            &lists,
+            true,
+            cons,
+            prod.resolver(),
+        );
     }
     // Plant the tiles.
     let count = unsafe { (*req.layout).len() };

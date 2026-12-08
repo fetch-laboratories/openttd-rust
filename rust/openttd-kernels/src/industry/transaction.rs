@@ -25,10 +25,11 @@ use crate::industrytype::{
 };
 use crate::landscape_type::LandscapeType;
 use crate::newgrf_callbacks::{
-    CALLBACK_FAILED, IndustryCallbackMask, IndustryCallbackMasks, IndustryTileCallbackMask,
-    IndustryTileCallbackMasks,
+    CALLBACK_FAILED, CallbackID, IndustryCallbackMask, IndustryCallbackMasks,
+    IndustryTileCallbackMask, IndustryTileCallbackMasks,
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
+use crate::newgrf_spritegroup::RegisterSpan;
 use crate::slope_func::{complement_slope, is_steep_slope};
 use crate::slope_type::Slope;
 use crate::strings_func::get_encoded_string;
@@ -64,7 +65,6 @@ pub struct LocationResult {
 }
 #[repr(C)]
 pub struct TransactionServices {
-    pub town: unsafe extern "C" fn(*mut ShellHandle) -> *const TownHandle,
     pub population: unsafe extern "C" fn(*const TownHandle) -> u32,
     pub town_position: unsafe extern "C" fn(*const TownHandle) -> u32,
     pub industry: unsafe extern "C" fn(u32) -> *mut ShellHandle,
@@ -76,9 +76,6 @@ pub struct TransactionServices {
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, *mut ShellHandle),
     ),
-    pub resolve_location:
-        unsafe extern "C" fn(*mut ShellHandle, u32, u8, u32, u8) -> LocationResult,
-    pub resolve_shape: unsafe extern "C" fn(*mut ShellHandle, u32, u16, u32) -> LocationResult,
     pub location_error:
         unsafe extern "C" fn(*mut IndustryCost, *const LocationResult, *const SpecHandle),
     pub shape_error:
@@ -346,7 +343,7 @@ impl Engine<'_> {
         if !self.s.multiple_industry_per_town() {
             for n in 0..self.registry_count(kind) {
                 let shell = unsafe { (self.x.industry)(u32::from(self.registry_id(kind, n).0)) };
-                if unsafe { (self.x.town)(shell) } == town {
+                if self.s.resolver().town(shell) == town {
                     self.fail(STR_ERROR_ONLY_ONE_ALLOWED_PER_TOWN);
                     return None;
                 }
@@ -633,10 +630,10 @@ impl Engine<'_> {
                     crate::landscape_cmd::terraform_command(
                         &*self.context.command_checks,
                         self.out.cast(),
-                        tile_walk.0,
-                        Slope::SLOPE_N.0,
+                        tile_walk,
+                        Slope::SLOPE_N,
                         curh <= h,
-                        flags.reset(DoCommandFlag::Execute).0,
+                        flags.reset(DoCommandFlag::Execute),
                     )
                 };
                 if !self.succeeded() {
@@ -657,10 +654,10 @@ impl Engine<'_> {
                         crate::landscape_cmd::terraform_command(
                             &*self.context.command_checks,
                             self.out.cast(),
-                            tile_walk.0,
-                            Slope::SLOPE_N.0,
+                            tile_walk,
+                            Slope::SLOPE_N,
                             curh <= h,
-                            flags.0,
+                            flags,
                         )
                     };
                     curh = if curh > h {
@@ -841,15 +838,24 @@ unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandl
         (*owner).metadata.random = candidate.initial_random_bits;
         (*owner).metadata.founder = candidate.founder.0;
     }
-    let result = unsafe {
-        (e.x.resolve_location)(
-            shell,
-            candidate.tile.0,
-            candidate.kind.0,
-            call.seed,
-            candidate.creation_type.0,
-        )
+    let r = e.s.resolver();
+    // ind.psa = nullptr
+    unsafe { (r.set_psa)(shell.cast(), ptr::null_mut()) };
+
+    let mut object = super::resolver::IndustriesResolverObject::new(
+        r,
+        &super::resolver::IndustriesResolverArgs {
+            random_bits: call.seed,
+            callback: CallbackID::CBID_INDUSTRY_LOCATION,
+            callback_param2: u32::from(candidate.creation_type.0),
+            ..super::resolver::IndustriesResolverArgs::new(candidate.tile, shell, candidate.kind)
+        },
+    );
+    let mut result = LocationResult {
+        callback: 0,
+        registers: [0; 16],
     };
+    result.callback = object.resolve_callback(RegisterSpan::from(&mut result.registers[..]));
     // Unlike the "normal" cases, not having a valid result means we allow the building of
     // the industry, as that's how it's done in TTDP.
     if result.callback == CALLBACK_FAILED {
@@ -881,8 +887,19 @@ unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) 
         (*owner).metadata.founder = candidate.founder.0;
     }
     let parameter = (u32::from(candidate.creation_type.0) << 8) | candidate.layout_index as u32;
-    let callback_res =
-        unsafe { (e.x.resolve_shape)(shell, call.ind_tile.0, call.gfx.0, parameter) };
+    let mut callback_res = LocationResult {
+        callback: 0,
+        registers: [0; 16],
+    };
+    callback_res.callback = super::resolver::get_industry_tile_callback(
+        e.s.resolver(),
+        &super::resolver::IndustryTileResolverArgs {
+            callback: CallbackID::CBID_INDTILE_SHAPE_CHECK,
+            callback_param2: parameter,
+            ..super::resolver::IndustryTileResolverArgs::new(call.gfx, call.ind_tile, shell)
+        },
+        RegisterSpan::from(&mut callback_res.registers[..]),
+    );
     if callback_res.callback == CALLBACK_FAILED {
         if is_slope_refused(
             e.tile_slope(call.ind_tile),
