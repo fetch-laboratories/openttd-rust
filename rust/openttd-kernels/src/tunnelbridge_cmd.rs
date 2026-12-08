@@ -493,8 +493,8 @@ impl<'a> World<'a> {
             w::hit(w::TB_REPLACE_BRIDGE);
             match transport {
                 RAIL => {
-                    reservation =
-                        crate::map_func::World::new(self.s).has_tunnel_bridge_reservation_raw(start)
+                    reservation = crate::map_func::World::new(self.s)
+                        .has_tunnel_bridge_reservation_raw(start);
                 }
                 ROAD => {
                     road = (self.s.road_type)(start);

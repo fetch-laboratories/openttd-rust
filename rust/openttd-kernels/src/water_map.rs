@@ -322,10 +322,10 @@ impl World<'_> {
     /// `GetOtherShipDepotTile`: get the other tile of the ship depot.
     #[inline]
     pub(crate) fn get_other_ship_depot_tile(&self, t: TileIndex) -> TileIndex {
-        t + (if self.get_ship_depot_part(t) != DepotPart::North {
-            -1_i32
+        t + (if self.get_ship_depot_part(t) == DepotPart::North {
+            1_i32
         } else {
-            1
+            -1
         })
         .wrapping_mul(
             self.dimensions
