@@ -222,10 +222,9 @@ unsafe fn cmd_clone_vehicle(
     let mut new_id = invalid;
     loop {
         /* we build the rear ends of multiheaded trains with the front ones */
-        if crate::fleet::record(b.groups, v).vehicle_type() != VehicleType::TRAIN
-            || !crate::ground_vehicle::is_rear_dualheaded(
-                crate::fleet::record(b.groups, v).subtype(),
-            )
+        let source = crate::fleet::record(b.groups, v);
+        if source.vehicle_type() != VehicleType::TRAIN
+            || !crate::ground_vehicle::is_rear_dualheaded(source.subtype())
         {
             /* In case we're building a multi headed vehicle and the maximum number of
              * vehicles is almost reached (e.g. max trains - 1) not all vehicles would
@@ -381,23 +380,15 @@ unsafe fn cmd_clone_vehicle(
                 crate::services_assert::assert_with(|| !w.is_null());
                 /* Find out what's the best sub type */
                 let source = crate::fleet::record(b.groups, v);
+                let clone = crate::fleet::record(b.groups, w);
                 let cargo = source.cargo_type(b.groups.vehicles.newgrf());
-                let subtype = (c.transactions.get_best_fitting_sub_type)(
-                    source,
-                    crate::fleet::record(b.groups, w),
-                    cargo,
-                );
-                let new_cargo =
-                    (r.cargo_kind)(unsafe { super::vehicle_ref(w, c.vehicles) }.0.as_ptr());
+                let subtype = (c.transactions.get_best_fitting_sub_type)(source, clone, cargo);
+                let new_cargo = (r.cargo_kind)(clone.0.as_ptr());
                 // Subtype selection invokes NewGRF: observe the source cargo again.
                 if new_cargo.cargo != source.cargo_type(b.groups.vehicles.newgrf()).0
                     || new_cargo.subtype != subtype
                 {
-                    let id = {
-                        crate::fleet::record(b.groups, w)
-                            .index(b.groups.vehicles.newgrf())
-                            .0
-                    };
+                    let id = clone.index(b.groups.vehicles.newgrf()).0;
                     let cargo = source.cargo_type(b.groups.vehicles.newgrf()).0;
                     crate::command::nested(
                         b.commands,

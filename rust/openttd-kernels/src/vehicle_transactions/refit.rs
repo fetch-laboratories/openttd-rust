@@ -318,26 +318,23 @@ unsafe fn refit_vehicle(
     );
     let mut actual_subtype = subtype;
     while !v.is_null() {
+        // `v`, held for this visit.
+        let record = crate::fleet::record(b.groups, v);
         /* Reset actual_subtype for every new vehicle */
-        if !crate::fleet::record(b.groups, v).is_articulated_part() {
+        if !record.is_articulated_part() {
             actual_subtype = subtype;
         }
-        if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::TRAIN
+        if record.vehicle_type() == VehicleType::TRAIN
             && !only
-            && !transaction.0.selection.contains(&{
-                crate::fleet::record(b.groups, v)
-                    .index(b.groups.vehicles.newgrf())
-                    .0
-            })
+            && !transaction
+                .0
+                .selection
+                .contains(&{ record.index(b.groups.vehicles.newgrf()).0 })
         {
             v = unsafe { next(s, v) };
             continue;
         }
-        let e = s.vehicle_engine(
-            unsafe { super::vehicle_ref(v, s.common.vehicles) }
-                .0
-                .as_ptr(),
-        );
+        let e = s.vehicle_engine(record.0.as_ptr());
         if !unsafe {
             crate::engine_capabilities::openttd_rust_engine_can_carry_abi(s.capabilities, e) != 0
         } {
@@ -353,24 +350,17 @@ unsafe fn refit_vehicle(
         let engine = crate::vehicle::EngineRef::of(e);
         let refittable = engine.refit_mask() & (1_u64 << cargo) != 0
             && (!automatic || engine.misc() & crate::engine_type::AUTO_REFIT != 0);
-        if !refittable
-            && crate::fleet::record(b.groups, v)
-                .cargo_type(b.groups.vehicles.newgrf())
-                .0
-                != cargo
-        {
+        if !refittable && record.cargo_type(b.groups.vehicles.newgrf()).0 != cargo {
             let amount = unsafe {
                 crate::engine_capabilities::openttd_rust_engine_capacity(
                     s.capabilities,
                     e,
-                    super::vehicle_ref(v, s.common.vehicles).0.as_ptr(),
+                    record.0.as_ptr(),
                     ptr::null_mut(),
                 )
             };
             if amount > 0 {
-                let original = crate::fleet::record(b.groups, v)
-                    .cargo_type(b.groups.vehicles.newgrf())
-                    .0;
+                let original = record.cargo_type(b.groups.vehicles.newgrf()).0;
                 total.cargo[usize::from(original)] =
                     total.cargo[usize::from(original)].wrapping_add(amount);
             }
@@ -383,7 +373,6 @@ unsafe fn refit_vehicle(
         }
         /* Determine best fitting subtype if requested */
         if actual_subtype == 0xff {
-            let record = crate::fleet::record(b.groups, v);
             actual_subtype = (c.transactions.get_best_fitting_sub_type)(
                 record,
                 record,
@@ -391,26 +380,16 @@ unsafe fn refit_vehicle(
             );
         }
         /* Back up the vehicle's cargo type */
-        let old = (s.cargo_kind)(
-            unsafe { super::vehicle_ref(v, s.common.vehicles) }
-                .0
-                .as_ptr(),
-        );
+        let old = (s.cargo_kind)(record.0.as_ptr());
         if refittable {
-            (s.set_cargo_kind)(
-                unsafe { super::vehicle_ref(v, s.common.vehicles) }
-                    .0
-                    .as_ptr(),
-                cargo,
-                actual_subtype,
-            );
+            (s.set_cargo_kind)(record.0.as_ptr(), cargo, actual_subtype);
         }
         let mut mail = 0_u16;
         let amount = unsafe {
             crate::engine_capabilities::openttd_rust_engine_capacity(
                 s.capabilities,
                 e,
-                super::vehicle_ref(v, s.common.vehicles).0.as_ptr(),
+                record.0.as_ptr(),
                 &raw mut mail,
             )
         };
@@ -427,14 +406,8 @@ unsafe fn refit_vehicle(
         }
         if refittable {
             /* Restore the original cargo type */
-            (s.set_cargo_kind)(
-                unsafe { super::vehicle_ref(v, s.common.vehicles) }
-                    .0
-                    .as_ptr(),
-                old.cargo,
-                old.subtype,
-            );
-            let engine = crate::fleet::record(b.groups, v).engine_type();
+            (s.set_cargo_kind)(record.0.as_ptr(), old.cargo, old.subtype);
+            let engine = record.engine_type();
             let allowed =
                 unsafe { get_refit_cost(s, temp, v, engine, new_cargo_type, actual_subtype) };
             if automatic && !flags.test(DoCommandFlag::QueryCost) && !allowed {
@@ -443,21 +416,12 @@ unsafe fn refit_vehicle(
                  * It is not predictable. */
                 total.total = total.total.wrapping_sub(amount);
                 mail_total = mail_total.wrapping_sub(u32::from(mail));
-                if crate::fleet::record(b.groups, v)
-                    .cargo_type(b.groups.vehicles.newgrf())
-                    .0
-                    == cargo
-                {
+                if record.cargo_type(b.groups.vehicles.newgrf()).0 == cargo {
                     /* Add the old capacity nevertheless, if the cargo matches */
                     total.total = total.total.wrapping_add(u32::from(
-                        crate::vehicle::VehicleRef::of(
-                            unsafe { super::vehicle_ref(v, s.common.vehicles) }
-                                .0
-                                .as_ptr(),
-                        )
-                        .cargo_cap(),
+                        crate::vehicle::VehicleRef::of(record.0.as_ptr()).cargo_cap(),
                     ));
-                    if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::AIRCRAFT {
+                    if record.vehicle_type() == VehicleType::AIRCRAFT {
                         mail_total = mail_total.wrapping_add(u32::from(
                             crate::vehicle::VehicleRef::of(
                                 unsafe { super::vehicle_ref(next(s, v), s.common.vehicles) }

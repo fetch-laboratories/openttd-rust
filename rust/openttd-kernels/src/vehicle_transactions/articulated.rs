@@ -221,10 +221,11 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, mut 
     let mut real_intersection = crate::cargo_type::ALL_CARGOTYPES;
     let mut real_cargo = 0_u64;
     loop {
+        let record = crate::fleet::record(c.base.groups, v);
         let mask = unsafe {
             crate::engine_capabilities::available_cargo(
                 r.capabilities,
-                crate::fleet::record(c.base.groups, v).engine_type().0,
+                record.engine_type().0,
                 true,
             )
         };
@@ -232,11 +233,9 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, mut 
         if mask != 0 {
             real_intersection &= mask;
         }
-        let cargo = unsafe { super::vehicle_ref(v, c.vehicles) }
-            .cargo_type(c.vehicles.newgrf())
-            .0;
+        let cargo = record.cargo_type(c.vehicles.newgrf()).0;
         crate::services_assert::assert_with(|| cargo < CargoType::NUM_CARGO.0);
-        if unsafe { super::vehicle_ref(v, r.common.vehicles) }.cargo_cap() > 0 {
+        if record.cargo_cap() > 0 {
             crate::bitmath_func::set_bit64(&mut real_cargo, cargo);
         }
         v = if (s.has_articulated)(v) {

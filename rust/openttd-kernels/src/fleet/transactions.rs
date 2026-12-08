@@ -17,7 +17,7 @@
 
 use super::{
     EngineRenewRule, add_engine_replacement, add_profit_last_year, cmd_add_vehicle_group,
-    engine_replacement, group_get_if_valid, remove_engine_replacement, update_autoreplace,
+    group_get_if_valid, remove_engine_replacement, update_autoreplace,
 };
 use crate::bitmath_func::{has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
@@ -36,6 +36,8 @@ use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::news_type::AdviceType;
 use crate::order_type::{CloneOptions, VehicleOrderID};
+use crate::rail_type::RailTypes;
+use crate::road_type::RoadTypes;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{CommandCostServices, CommandServices, Cost};
 use crate::strings_type::StringParameterData::Integer;
@@ -141,12 +143,16 @@ impl Services {
 }
 
 /// A `CommandCost` temporary: constructed before `body` and destroyed after it.
+///
+/// # Safety
+/// `body` keeps neither the temporary nor its address past its return, as
+/// [`crate::command::with_cost`] requires.
 #[allow(unsafe_code, reason = "the native result lives on this stack frame")]
-pub(crate) fn with_cost<T>(
+pub(crate) unsafe fn with_cost<T>(
     cost: &CommandCostServices,
     body: impl for<'a> FnOnce(Cost<'a>) -> T,
 ) -> T {
-    // SAFETY: No body of this file keeps the temporary or its address past its return.
+    // SAFETY: The caller's contract.
     unsafe { crate::command::with_cost(cost, body) }
 }
 
@@ -181,12 +187,8 @@ fn is_wagon(w: &Services, engine_type: EngineID) -> bool {
 }
 
 /// `Train::From(v)->gcache.cached_total_length`.
-#[allow(
-    unsafe_code,
-    reason = "a field-sized load of the live train's ground cache"
-)]
 fn cached_total_length(v: VehicleRef) -> u16 {
-    crate::raw_field::read_field!(train_from(v).ground_cache(), cached_total_length)
+    crate::train::Handle::from_vehicle(v).cached_total_length()
 }
 
 /// `EnginesHaveCargoInCommon`: figure out if two engines got at least one type of cargo in
@@ -226,7 +228,10 @@ pub(crate) fn check_autoreplace_validity(
     match r#type {
         VehicleType::VEH_TRAIN => {
             /* make sure the railtypes are compatible */
-            if e_from.compatible_railtypes(shared) & e_to.compatible_railtypes(shared) == 0 {
+            if !(RailTypes(e_from.compatible_railtypes(shared))
+                & RailTypes(e_to.compatible_railtypes(shared)))
+            .any()
+            {
                 return false;
             }
 
@@ -240,7 +245,9 @@ pub(crate) fn check_autoreplace_validity(
 
         VehicleType::VEH_ROAD => {
             /* make sure the roadtypes are compatible */
-            if e_from.powered_roadtypes(shared) & e_to.powered_roadtypes(shared) == 0 {
+            if !RoadTypes(e_from.powered_roadtypes(shared))
+                .any(RoadTypes(e_to.powered_roadtypes(shared)))
+            {
                 return false;
             }
 
@@ -346,15 +353,14 @@ fn get_incompatible_refit_order_id_for_autoreplace(
     };
     let mut i = VehicleOrderID(0);
     while i < orders.get_num_orders() {
-        // `GetOrderAt(i)` below `GetNumOrders()`: the stored order `i`.
-        let o = orders.order(usize::from(i.0)).view();
+        // `GetOrderAt(i)` is an order of the list below `GetNumOrders()`.
+        if let Some(o) = orders.get_order_at(i) {
+            let o = o.view();
+            if o.is_refit() && !has_bit64(union_refit_mask.0, o.refit_cargo().0) {
+                return i32::from(i.0);
+            }
+        }
         i = VehicleOrderID(i.0 + 1);
-        if !o.is_refit() {
-            continue;
-        }
-        if !has_bit64(union_refit_mask.0, o.refit_cargo().0) {
-            return i32::from(i.0 - 1);
-        }
     }
 
     -1
@@ -434,7 +440,6 @@ fn get_new_cargo_type_for_replace(
 /// `c` is forwarded because it's faster than refinding it; `always_replace` replaces even if
 /// not old. Returns `EngineID::INVALID` if no replacement is found, and writes an error to
 /// `cost` if the engine to build is not available.
-#[allow(unsafe_code, reason = "the company's live renewal list slot")]
 fn get_new_engine_type(
     w: &Services,
     cost: Cost<'_>,
@@ -457,12 +462,9 @@ fn get_new_engine_type(
     let company = w.company();
     let groups = company.identity.groups;
     let mut replace_when_old = false;
-    // `EngineReplacementForCompany(c, ...)`: the replacement in `c->engine_renew_list`.
-    // SAFETY: The company's live renewal list slot; one pointer-sized load.
-    let engine_renew_list = unsafe { (company.identity.renewal_head)(c).read() };
-    e = engine_replacement(
-        groups,
-        engine_renew_list,
+    e = crate::autoreplace_func::engine_replacement_for_company(
+        company.identity,
+        c,
         v.engine_type(),
         v.group_id(groups),
         Some(&mut replace_when_old),
@@ -594,19 +596,20 @@ fn build_replacement_vehicle(
 
     /* Build the new vehicle */
     let tile = old_veh.tile();
-    let result = with_cost(base.cost, |temporary| {
-        with_cost(base.cost, |refit_temporary| {
-            let mut result = build::Result::default();
-            command(
-                base,
-                cost,
-                tile,
-                DoCommandFlags::from_element(DoCommandFlag::Execute)
-                    .set(DoCommandFlag::AutoReplace),
-                |flags| {
-                    // SAFETY: The module's table contract; three distinct live results.
-                    result = unsafe {
-                        build::cmd_build_vehicle(
+    // SAFETY: The bodies keep neither temporary nor its address past their return; the
+    // build body takes the module's tables and three distinct live results.
+    let result = unsafe {
+        with_cost(base.cost, |temporary| {
+            with_cost(base.cost, |refit_temporary| {
+                let mut result = build::Result::default();
+                command(
+                    base,
+                    cost,
+                    tile,
+                    DoCommandFlags::from_element(DoCommandFlag::Execute)
+                        .set(DoCommandFlag::AutoReplace),
+                    |flags| {
+                        result = build::cmd_build_vehicle(
                             b,
                             cost.0,
                             temporary.0,
@@ -619,13 +622,13 @@ fn build_replacement_vehicle(
                                 cargo: CargoType::INVALID_CARGO,
                                 client_id: ClientID::INVALID_CLIENT_ID,
                             },
-                        )
-                    };
-                },
-            );
-            result
+                        );
+                    },
+                );
+                result
+            })
         })
-    });
+    };
     if !cost.ok() {
         return None;
     }
@@ -642,16 +645,17 @@ fn build_replacement_vehicle(
         let subtype = (w.get_best_fitting_sub_type)(old_veh, new_veh, refit_cargo);
 
         let veh_id = new_veh.index(newgrf);
-        with_cost(base.cost, |ret| {
-            with_cost(base.cost, |temporary| {
-                command(
-                    base,
-                    ret,
-                    TileIndex(0),
-                    DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    |flags| {
-                        // SAFETY: The module's table contract; two distinct live results.
-                        unsafe {
+        // SAFETY: The bodies keep neither temporary nor its address past their return; the
+        // refit body takes the module's tables and two distinct live results.
+        unsafe {
+            with_cost(base.cost, |ret| {
+                with_cost(base.cost, |temporary| {
+                    command(
+                        base,
+                        ret,
+                        TileIndex(0),
+                        DoCommandFlags::from_element(DoCommandFlag::Execute),
+                        |flags| {
                             refit::cmd_refit_vehicle(
                                 b.refit,
                                 ret.0,
@@ -666,12 +670,12 @@ fn build_replacement_vehicle(
                                     num_vehicles: 0,
                                 },
                             );
-                        }
-                    },
-                );
-            });
-            cost.add(ret);
-        });
+                        },
+                    );
+                });
+                cost.add(ret);
+            })
+        };
         crate::services_assert::assert_with(|| cost.ok()); // This should be ensured by GetNewCargoTypeForReplace()
     }
 
@@ -688,27 +692,30 @@ fn build_replacement_vehicle(
         {
             let veh_id = new_veh.index(newgrf);
             let scheduler = groups.vehicles.orders().scheduler();
-            with_cost(base.cost, |ret| {
-                command(
-                    base,
-                    ret,
-                    TileIndex(0),
-                    DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    |flags| {
-                        crate::train::cmd_reverse_train_direction(
-                            b,
-                            ret.0,
-                            flags,
-                            crate::train::CmdReverseTrainDirection {
-                                veh_id,
-                                reverse_single_veh: true,
-                            },
-                            scheduler.train(),
-                            scheduler.shared(),
-                        );
-                    },
-                );
-            });
+            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            unsafe {
+                with_cost(base.cost, |ret| {
+                    command(
+                        base,
+                        ret,
+                        TileIndex(0),
+                        DoCommandFlags::from_element(DoCommandFlag::Execute),
+                        |flags| {
+                            crate::train::cmd_reverse_train_direction(
+                                b,
+                                ret.0,
+                                flags,
+                                crate::train::CmdReverseTrainDirection {
+                                    veh_id,
+                                    reverse_single_veh: true,
+                                },
+                                scheduler.train(),
+                                scheduler.shared(),
+                            );
+                        },
+                    );
+                })
+            };
         }
     }
 
@@ -799,6 +806,7 @@ fn sell_vehicle(w: &Services, cost: Cost<'_>, flags: DoCommandFlags, v: VehicleR
 /// `CopyHeadSpecificThings`: copy head specific things from the old front vehicle `old_head`
 /// (no wagons attached anymore) to the new head `new_head` of the completely replaced
 /// vehicle chain after it was successfully constructed, the cost in `cost`.
+#[allow(unsafe_code, reason = "the command results are stack temporaries")]
 fn copy_head_specific_things(
     w: &Services,
     cost: Cost<'_>,
@@ -816,72 +824,84 @@ fn copy_head_specific_things(
     if cost.ok() && old_head != new_head {
         let veh_dst = new_head.index(newgrf);
         let veh_src = old_head.index(newgrf);
-        with_cost(base.cost, |ret| {
-            command(
-                base,
-                ret,
-                TileIndex(0),
-                DoCommandFlags::from_element(DoCommandFlag::Execute),
-                |flags| {
-                    crate::orders::cmd_clone_order(
-                        common.orders,
-                        ret,
-                        flags,
-                        crate::orders::CmdCloneOrder {
-                            action: CloneOptions::CO_SHARE,
-                            veh_dst,
-                            veh_src,
-                        },
-                    );
-                },
-            );
-            cost.add(ret);
-        });
+        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        unsafe {
+            with_cost(base.cost, |ret| {
+                command(
+                    base,
+                    ret,
+                    TileIndex(0),
+                    DoCommandFlags::from_element(DoCommandFlag::Execute),
+                    |flags| {
+                        crate::orders::cmd_clone_order(
+                            common.orders,
+                            ret,
+                            flags,
+                            crate::orders::CmdCloneOrder {
+                                action: CloneOptions::CO_SHARE,
+                                veh_dst,
+                                veh_src,
+                            },
+                        );
+                    },
+                );
+                cost.add(ret);
+            })
+        };
     }
 
     /* Copy group membership */
     if cost.ok() && old_head != new_head {
         let group_id = old_head.group_id(groups);
         let veh_id = new_head.index(newgrf);
-        with_cost(base.cost, |ret| {
-            command(
-                base,
-                ret,
-                TileIndex(0),
-                DoCommandFlags::from_element(DoCommandFlag::Execute),
-                |flags| {
-                    cmd_add_vehicle_group(
-                        groups,
-                        ret,
-                        flags,
-                        crate::fleet::CmdAddVehicleGroup {
-                            group_id,
-                            veh_id,
-                            add_shared: false,
-                            vli: VehicleListIdentifier::default(),
-                        },
-                    );
-                },
-            );
-            cost.add(ret);
-        });
+        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        unsafe {
+            with_cost(base.cost, |ret| {
+                command(
+                    base,
+                    ret,
+                    TileIndex(0),
+                    DoCommandFlags::from_element(DoCommandFlag::Execute),
+                    |flags| {
+                        cmd_add_vehicle_group(
+                            groups,
+                            ret,
+                            flags,
+                            crate::fleet::CmdAddVehicleGroup {
+                                group_id,
+                                veh_id,
+                                add_shared: false,
+                                vli: VehicleListIdentifier::default(),
+                            },
+                        );
+                    },
+                );
+                cost.add(ret);
+            })
+        };
     }
 
     /* Perform start/stop check whether the new vehicle suits newgrf restrictions etc. */
     if cost.ok() {
         /* Start the vehicle, might be denied by certain things */
         crate::services_assert::assert_with(|| new_head.vehstatus().test(VehState::Stopped));
-        with_cost(base.cost, |ret| {
-            do_cmd_start_stop_vehicle(w, ret, new_head, true);
-            cost.add(ret);
-        });
+        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        unsafe {
+            with_cost(base.cost, |ret| {
+                do_cmd_start_stop_vehicle(w, ret, new_head, true);
+                cost.add(ret);
+            })
+        };
 
         /* Stop the vehicle again, but do not care about evil newgrfs allowing starting but not stopping :p */
         if cost.ok() {
-            with_cost(base.cost, |ret| {
-                do_cmd_start_stop_vehicle(w, ret, new_head, false);
-                cost.add(ret);
-            });
+            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            unsafe {
+                with_cost(base.cost, |ret| {
+                    do_cmd_start_stop_vehicle(w, ret, new_head, false);
+                    cost.add(ret);
+                })
+            };
         }
     }
 
@@ -903,6 +923,7 @@ fn copy_head_specific_things(
 /// `ReplaceFreeUnit`: replace the single unit `single_unit` of a free wagon chain, the cost
 /// in `cost`. `nothing_to_do` is set to false when something was done (only valid when not
 /// failed).
+#[allow(unsafe_code, reason = "the command results are stack temporaries")]
 fn replace_free_unit(
     w: &Services,
     cost: Cost<'_>,
@@ -920,11 +941,14 @@ fn replace_free_unit(
     cost.expense_money(ExpensesType::EXPENSES_NEW_VEHICLES, 0);
 
     /* Build and refit replacement vehicle */
-    let new_v = with_cost(base.cost, |ret| {
-        let new_v = build_replacement_vehicle(w, ret, old_v, false, flags);
-        cost.add(ret);
-        new_v
-    });
+    // SAFETY: The body keeps neither the temporary nor its address past its return.
+    let new_v = unsafe {
+        with_cost(base.cost, |ret| {
+            let new_v = build_replacement_vehicle(w, ret, old_v, false, flags);
+            cost.add(ret);
+            new_v
+        })
+    };
 
     /* Was a new vehicle constructed? */
     if cost.ok()
@@ -934,16 +958,19 @@ fn replace_free_unit(
 
         if flags.test(DoCommandFlag::Execute) {
             /* Move the new vehicle behind the old */
-            with_cost(base.cost, |ret| {
-                cmd_move_vehicle(
-                    w,
-                    ret,
-                    new_v,
-                    Some(old_v),
-                    DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    false,
-                );
-            });
+            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            unsafe {
+                with_cost(base.cost, |ret| {
+                    cmd_move_vehicle(
+                        w,
+                        ret,
+                        new_v,
+                        Some(old_v),
+                        DoCommandFlags::from_element(DoCommandFlag::Execute),
+                        false,
+                    );
+                })
+            };
 
             /* Take over cargo
              * Note: We do only transfer cargo from the old to the new vehicle.
@@ -962,21 +989,27 @@ fn replace_free_unit(
         }
 
         /* Sell the old vehicle */
-        with_cost(base.cost, |ret| {
-            sell_vehicle(w, ret, flags, old_v);
-            cost.add(ret);
-        });
+        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        unsafe {
+            with_cost(base.cost, |ret| {
+                sell_vehicle(w, ret, flags, old_v);
+                cost.add(ret);
+            })
+        };
 
         /* If we are not in DoCommandFlag::Execute undo everything */
         if !flags.test(DoCommandFlag::Execute) {
-            with_cost(base.cost, |ret| {
-                sell_vehicle(
-                    w,
-                    ret,
-                    DoCommandFlags::from_element(DoCommandFlag::Execute),
-                    new_v,
-                );
-            });
+            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            unsafe {
+                with_cost(base.cost, |ret| {
+                    sell_vehicle(
+                        w,
+                        ret,
+                        DoCommandFlags::from_element(DoCommandFlag::Execute),
+                        new_v,
+                    );
+                })
+            };
         }
     }
 }
@@ -1034,8 +1067,10 @@ fn replace_chain(
             clippy::cast_possible_truncation,
             reason = "the original's `uint16_t` store"
         )]
-        let old_total_length =
-            (u32::from(cached_total_length(old_head)).div_ceil(TILE_SIZE) * TILE_SIZE) as u16;
+        let old_total_length = (crate::math::ceil_div(
+            u32::from(cached_total_length(old_head)),
+            TILE_SIZE,
+        ) * TILE_SIZE) as u16;
 
         let mut replacements: Vec<ReplaceChainItem> = Vec::new();
 
@@ -1050,14 +1085,17 @@ fn replace_chain(
             });
             let index = replacements.len() - 1;
 
-            let failed = with_cost(base.cost, |ret| {
-                let replacement = &mut replacements[index];
-                replacement.new_veh =
-                    build_replacement_vehicle(w, ret, replacement.old_veh, true, flags);
-                replacement.cost = ret.money();
-                cost.add(ret);
-                !cost.ok()
-            });
+            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            let failed = unsafe {
+                with_cost(base.cost, |ret| {
+                    let replacement = &mut replacements[index];
+                    replacement.new_veh =
+                        build_replacement_vehicle(w, ret, replacement.old_veh, true, flags);
+                    replacement.cost = ret.money();
+                    cost.add(ret);
+                    !cost.ok()
+                })
+            };
             if failed {
                 break;
             }
@@ -1074,10 +1112,13 @@ fn replace_chain(
             /* Separate the head, so we can start constructing the new chain */
             let second = train_from(old_head).next_unit();
             if let Some(second) = second {
-                with_cost(base.cost, |ret| {
-                    cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
-                    cost.add(ret);
-                });
+                // SAFETY: The body keeps neither the temporary nor its address past its return.
+                unsafe {
+                    with_cost(base.cost, |ret| {
+                        cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
+                        cost.add(ret);
+                    })
+                };
             }
 
             crate::services_assert::assert_with(|| train_from(new_head).next_unit().is_none());
@@ -1099,18 +1140,31 @@ fn replace_chain(
                         /* Move the old engine to a separate row with DoCommandFlag::AutoReplace. Else
                          * moving the wagon in front may fail later due to unitnumber limit.
                          * (We have to attach wagons without DoCommandFlag::AutoReplace.) */
-                        with_cost(base.cost, |ret| {
-                            cmd_move_vehicle(w, ret, it.old_veh, None, execute_autoreplace, false);
-                        });
+                        // SAFETY: The body keeps neither the temporary nor its address past its return.
+                        unsafe {
+                            with_cost(base.cost, |ret| {
+                                cmd_move_vehicle(
+                                    w,
+                                    ret,
+                                    it.old_veh,
+                                    None,
+                                    execute_autoreplace,
+                                    false,
+                                );
+                            })
+                        };
                     }
 
                     if last_engine.is_none() {
                         last_engine = Some(append);
                     }
-                    with_cost(base.cost, |ret| {
-                        cmd_move_vehicle(w, ret, append, Some(new_head), execute, false);
-                        cost.add(ret);
-                    });
+                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    unsafe {
+                        with_cost(base.cost, |ret| {
+                            cmd_move_vehicle(w, ret, append, Some(new_head), execute, false);
+                            cost.add(ret);
+                        })
+                    };
                     if !cost.ok() {
                         break;
                     }
@@ -1135,35 +1189,38 @@ fn replace_chain(
 
                     if is_wagon(w, append.engine_type()) {
                         /* Insert wagon after 'last_engine' */
-                        let stop = with_cost(base.cost, |res| {
-                            cmd_move_vehicle(w, res, append, last_engine, execute, false);
+                        // SAFETY: The body keeps neither the temporary nor its address past its return.
+                        let stop = unsafe {
+                            with_cost(base.cost, |res| {
+                                cmd_move_vehicle(w, res, append, last_engine, execute, false);
 
-                            /* When we allow removal of wagons, either the move failing due
-                             * to the train becoming too long, or the train becoming longer
-                             * would move the vehicle to the empty vehicle chain. */
-                            if wagon_removal
-                                && if res.ok() {
-                                    cached_total_length(new_head) > old_total_length
-                                } else {
-                                    res.message() == STR_ERROR_TRAIN_TOO_LONG.0
+                                /* When we allow removal of wagons, either the move failing due
+                                 * to the train becoming too long, or the train becoming longer
+                                 * would move the vehicle to the empty vehicle chain. */
+                                if wagon_removal
+                                    && if res.ok() {
+                                        cached_total_length(new_head) > old_total_length
+                                    } else {
+                                        res.message() == STR_ERROR_TRAIN_TOO_LONG.0
+                                    }
+                                {
+                                    with_cost(base.cost, |ret| {
+                                        cmd_move_vehicle(
+                                            w,
+                                            ret,
+                                            append,
+                                            None,
+                                            execute_autoreplace,
+                                            false,
+                                        );
+                                    });
+                                    return true;
                                 }
-                            {
-                                with_cost(base.cost, |ret| {
-                                    cmd_move_vehicle(
-                                        w,
-                                        ret,
-                                        append,
-                                        None,
-                                        execute_autoreplace,
-                                        false,
-                                    );
-                                });
-                                return true;
-                            }
 
-                            cost.add(res);
-                            !cost.ok()
-                        });
+                                cost.add(res);
+                                !cost.ok()
+                            })
+                        };
                         if stop {
                             break;
                         }
@@ -1192,10 +1249,13 @@ fn replace_chain(
                     crate::services_assert::assert_with(|| is_wagon(w, wagon.engine_type()));
 
                     /* Sell wagon */
-                    with_cost(base.cost, |ret| {
-                        sell_vehicle(w, ret, execute, wagon);
-                        crate::services_assert::assert_with(|| ret.ok());
-                    });
+                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    unsafe {
+                        with_cost(base.cost, |ret| {
+                            sell_vehicle(w, ret, execute, wagon);
+                            crate::services_assert::assert_with(|| ret.ok());
+                        })
+                    };
                     it.new_veh = None;
 
                     /* Revert the money subtraction when the vehicle was built.
@@ -1206,10 +1266,13 @@ fn replace_chain(
 
             /* The new vehicle chain is constructed, now take over orders and everything... */
             if cost.ok() {
-                with_cost(base.cost, |ret| {
-                    copy_head_specific_things(w, ret, old_head, new_head, flags);
-                    cost.add(ret);
-                });
+                // SAFETY: The body keeps neither the temporary nor its address past its return.
+                unsafe {
+                    with_cost(base.cost, |ret| {
+                        copy_head_specific_things(w, ret, old_head, new_head, flags);
+                        cost.add(ret);
+                    })
+                };
             }
 
             if cost.ok() {
@@ -1241,10 +1304,13 @@ fn replace_chain(
                     /* Sell the vehicle.
                      * Note: This might temporarily construct new trains, so use DoCommandFlag::AutoReplace to prevent
                      *       it from failing due to engine limits. */
-                    with_cost(base.cost, |ret| {
-                        sell_vehicle(w, ret, flags.set(DoCommandFlag::AutoReplace), w_old);
-                        cost.add(ret);
-                    });
+                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    unsafe {
+                        with_cost(base.cost, |ret| {
+                            sell_vehicle(w, ret, flags.set(DoCommandFlag::AutoReplace), w_old);
+                            cost.add(ret);
+                        })
+                    };
                 }
 
                 if flags.test(DoCommandFlag::Execute) {
@@ -1261,25 +1327,31 @@ fn replace_chain(
                 /* Separate the head, so we can reattach the old vehicles */
                 let second = train_from(old_head).next_unit();
                 if let Some(second) = second {
-                    with_cost(base.cost, |ret| {
-                        cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
-                    });
+                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    unsafe {
+                        with_cost(base.cost, |ret| {
+                            cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
+                        })
+                    };
                 }
 
                 crate::services_assert::assert_with(|| train_from(old_head).next_unit().is_none());
 
                 for it in replacements.iter().rev() {
-                    with_cost(base.cost, |ret| {
-                        cmd_move_vehicle(
-                            w,
-                            ret,
-                            it.old_veh,
-                            Some(old_head),
-                            execute_autoreplace,
-                            false,
-                        );
-                        crate::services_assert::assert_with(|| ret.ok());
-                    });
+                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    unsafe {
+                        with_cost(base.cost, |ret| {
+                            cmd_move_vehicle(
+                                w,
+                                ret,
+                                it.old_veh,
+                                Some(old_head),
+                                execute_autoreplace,
+                                false,
+                            );
+                            crate::services_assert::assert_with(|| ret.ok());
+                        })
+                    };
                 }
             }
         }
@@ -1288,18 +1360,22 @@ fn replace_chain(
         if !flags.test(DoCommandFlag::Execute) {
             for it in replacements.iter_mut().rev() {
                 if let Some(new_veh) = it.new_veh {
-                    with_cost(base.cost, |ret| sell_vehicle(w, ret, execute, new_veh));
+                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    unsafe { with_cost(base.cost, |ret| sell_vehicle(w, ret, execute, new_veh)) };
                     it.new_veh = None;
                 }
             }
         }
     } else {
         /* Build and refit replacement vehicle */
-        let new_head = with_cost(base.cost, |ret| {
-            let new_head = build_replacement_vehicle(w, ret, old_head, true, flags);
-            cost.add(ret);
-            new_head
-        });
+        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        let new_head = unsafe {
+            with_cost(base.cost, |ret| {
+                let new_head = build_replacement_vehicle(w, ret, old_head, true, flags);
+                cost.add(ret);
+                new_head
+            })
+        };
 
         /* Was a new vehicle constructed? */
         if cost.ok()
@@ -1308,10 +1384,13 @@ fn replace_chain(
             *nothing_to_do = false;
 
             /* The new vehicle is constructed, now take over orders and everything... */
-            with_cost(base.cost, |ret| {
-                copy_head_specific_things(w, ret, old_head, new_head, flags);
-                cost.add(ret);
-            });
+            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            unsafe {
+                with_cost(base.cost, |ret| {
+                    copy_head_specific_things(w, ret, old_head, new_head, flags);
+                    cost.add(ret);
+                })
+            };
 
             if cost.ok() {
                 /* The new vehicle is constructed, now take over cargo */
@@ -1329,15 +1408,19 @@ fn replace_chain(
                 }
 
                 /* Sell the old vehicle */
-                with_cost(base.cost, |ret| {
-                    sell_vehicle(w, ret, flags, old_head);
-                    cost.add(ret);
-                });
+                // SAFETY: The body keeps neither the temporary nor its address past its return.
+                unsafe {
+                    with_cost(base.cost, |ret| {
+                        sell_vehicle(w, ret, flags, old_head);
+                        cost.add(ret);
+                    })
+                };
             }
 
             /* If we are not in DoCommandFlag::Execute undo everything */
             if !flags.test(DoCommandFlag::Execute) {
-                with_cost(base.cost, |ret| sell_vehicle(w, ret, execute, new_head));
+                // SAFETY: The body keeps neither the temporary nor its address past its return.
+                unsafe { with_cost(base.cost, |ret| sell_vehicle(w, ret, execute, new_head)) };
             }
         }
     }
@@ -1410,15 +1493,18 @@ pub(crate) fn cmd_autoreplace_vehicle(
     let mut unit = Some(v);
     let mut any_replacements = false;
     while let Some(u) = unit {
-        let e = with_cost(base.cost, |ret| {
-            let e = get_new_engine_type(w, ret, u, c, false);
-            if ret.ok() {
-                Some(e)
-            } else {
-                cost.take(ret);
-                None
-            }
-        });
+        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        let e = unsafe {
+            with_cost(base.cost, |ret| {
+                let e = get_new_engine_type(w, ret, u, c, false);
+                if ret.ok() {
+                    Some(e)
+                } else {
+                    cost.take(ret);
+                    None
+                }
+            })
+        };
         let Some(e) = e else {
             return;
         };
@@ -1438,10 +1524,13 @@ pub(crate) fn cmd_autoreplace_vehicle(
 
         /* Stop the vehicle */
         if !was_stopped {
-            with_cost(base.cost, |ret| {
-                do_cmd_start_stop_vehicle(w, ret, v, true);
-                cost.add(ret);
-            });
+            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            unsafe {
+                with_cost(base.cost, |ret| {
+                    do_cmd_start_stop_vehicle(w, ret, v, true);
+                    cost.add(ret);
+                })
+            };
         }
         if !cost.ok() {
             return;
@@ -1456,49 +1545,58 @@ pub(crate) fn cmd_autoreplace_vehicle(
          * to prevent desyncs and to replay newgrf callbacks during DoCommandFlag::Execute */
         // SAFETY: The random table saves both streams without a draw.
         let saved_seeds = unsafe { (b.random.save)() };
-        with_cost(base.cost, |ret| {
-            if free_wagon {
-                replace_free_unit(
-                    w,
-                    ret,
-                    &mut v,
-                    flags.reset(DoCommandFlag::Execute),
-                    &mut nothing_to_do,
-                );
-            } else {
-                replace_chain(
-                    w,
-                    ret,
-                    &mut v,
-                    flags.reset(DoCommandFlag::Execute),
-                    wagon_removal,
-                    &mut nothing_to_do,
-                );
-            }
-            cost.add(ret);
-        });
+        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        unsafe {
+            with_cost(base.cost, |ret| {
+                if free_wagon {
+                    replace_free_unit(
+                        w,
+                        ret,
+                        &mut v,
+                        flags.reset(DoCommandFlag::Execute),
+                        &mut nothing_to_do,
+                    );
+                } else {
+                    replace_chain(
+                        w,
+                        ret,
+                        &mut v,
+                        flags.reset(DoCommandFlag::Execute),
+                        wagon_removal,
+                        &mut nothing_to_do,
+                    );
+                }
+                cost.add(ret);
+            })
+        };
         // SAFETY: As the save's.
         unsafe {
             (b.random.restore)(saved_seeds);
         }
 
         if cost.ok() && flags.test(DoCommandFlag::Execute) {
-            with_cost(base.cost, |ret| {
-                if free_wagon {
-                    replace_free_unit(w, ret, &mut v, flags, &mut nothing_to_do);
-                } else {
-                    replace_chain(w, ret, &mut v, flags, wagon_removal, &mut nothing_to_do);
-                }
-                crate::services_assert::assert_with(|| ret.ok() && ret.money() == cost.money());
-            });
+            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            unsafe {
+                with_cost(base.cost, |ret| {
+                    if free_wagon {
+                        replace_free_unit(w, ret, &mut v, flags, &mut nothing_to_do);
+                    } else {
+                        replace_chain(w, ret, &mut v, flags, wagon_removal, &mut nothing_to_do);
+                    }
+                    crate::services_assert::assert_with(|| ret.ok() && ret.money() == cost.money());
+                })
+            };
         }
 
         /* Restart the vehicle */
         if !was_stopped {
-            with_cost(base.cost, |ret| {
-                do_cmd_start_stop_vehicle(w, ret, v, false);
-                cost.add(ret);
-            });
+            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            unsafe {
+                with_cost(base.cost, |ret| {
+                    do_cmd_start_stop_vehicle(w, ret, v, false);
+                    cost.add(ret);
+                })
+            };
         }
     }
 
@@ -1632,6 +1730,7 @@ pub unsafe extern "C" fn openttd_rust_fleet_valid_abi(
     company: u8,
 ) -> u8 {
     u8::from(check_autoreplace_validity(
+        // SAFETY: The caller's live transaction table.
         unsafe { &*w },
         EngineID(from),
         EngineID(to),
@@ -1651,6 +1750,7 @@ pub unsafe extern "C" fn openttd_rust_fleet_autoreplace(
     flags: u16,
     veh_id: u32,
 ) {
+    // SAFETY: The caller's live transaction table.
     let w = unsafe { &*w };
     cmd_autoreplace_vehicle(
         w,
@@ -1677,6 +1777,7 @@ pub unsafe extern "C" fn openttd_rust_fleet_set_rule(
     new_engine_type: u16,
     when_old: u8,
 ) {
+    // SAFETY: The caller's live transaction table.
     let w = unsafe { &*w };
     cmd_set_auto_replace(
         w,

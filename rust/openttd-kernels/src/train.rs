@@ -404,7 +404,7 @@ impl Handle {
         self.vehicle().cached_veh_length()
     }
     /// `GroundVehicleCache::cached_total_length`.
-    fn cached_total_length(self) -> u16 {
+    pub(crate) fn cached_total_length(self) -> u16 {
         read_field!(self.vehicle().ground_cache(), cached_total_length)
     }
     /// `Train::IsInDepot`.

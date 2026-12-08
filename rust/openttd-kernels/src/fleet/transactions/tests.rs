@@ -154,10 +154,8 @@ fn engine_record(id: u16) -> *const crate::engine::Lifecycle {
             } else {
                 e.r#type = VehicleType::VEH_AIRCRAFT;
                 e.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
-                // SAFETY: The aircraft member of the fresh record's union.
-                unsafe {
-                    e.vehicle_info.aircraft.subtype = if id == 1 { AIR_CTOL } else { 0 };
-                }
+                // The aircraft member of the fresh record's union.
+                e.vehicle_info.aircraft.subtype = if id == 1 { AIR_CTOL } else { 0 };
                 // Available to company 0 and introduced in the fixture's climate.
                 e.company_avail = 1;
                 e.info.climates = 1;

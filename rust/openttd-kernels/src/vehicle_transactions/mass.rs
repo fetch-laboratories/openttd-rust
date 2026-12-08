@@ -173,17 +173,13 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
         }
     }
     for i in 0..list.0.len() {
-        let v = list.0[i];
-        if crate::fleet::record(b.groups, v)
-            .vehstatus()
-            .test(crate::vehicle_base::VehState::Stopped)
-            != cmd.do_start
-        {
+        let v = crate::fleet::record(b.groups, list.0[i]);
+        if v.vehstatus().test(crate::vehicle_base::VehState::Stopped) != cmd.do_start {
             continue;
         }
         if !cmd.vehicle_list_window
             && !crate::vehicle_base::is_chain_in_depot(
-                crate::fleet::record(b.groups, v),
+                v,
                 (s.common.transactions.build)().refit.train.physics,
             )
         {
@@ -191,16 +187,7 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
         }
         /* Just try and don't care if some vehicle's can't be stopped. */
         unsafe {
-            nested_start(
-                s,
-                item,
-                flags,
-                VehicleID(
-                    crate::fleet::record(b.groups, v)
-                        .index(b.groups.vehicles.newgrf())
-                        .0,
-                ),
-            );
+            nested_start(s, item, flags, v.index(b.groups.vehicles.newgrf()));
         }
     }
     (b.cost.zero)(cost);
@@ -284,11 +271,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
                 s,
                 item,
                 flags,
-                VehicleID(
-                    crate::fleet::record(b.groups, v)
-                        .index(b.groups.vehicles.newgrf())
-                        .0,
-                ),
+                crate::fleet::record(b.groups, v).index(b.groups.vehicles.newgrf()),
             );
         }
         if (b.cost.success)(item) {
@@ -369,19 +352,22 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
             continue;
         }
         let veh_id = v.index(b.groups.vehicles.newgrf());
-        crate::fleet::transactions::with_cost(b.cost, |ret| {
-            crate::fleet::transactions::command(b, ret, TileIndex(0), flags, |flags| {
-                crate::fleet::transactions::cmd_autoreplace_vehicle(
-                    w,
-                    ret,
-                    flags,
-                    crate::fleet::transactions::CmdAutoreplaceVehicle { veh_id },
-                );
-            });
-            if ret.ok() {
-                (b.cost.amount)(cost, ret.money());
-            }
-        });
+        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        unsafe {
+            crate::fleet::transactions::with_cost(b.cost, |ret| {
+                crate::fleet::transactions::command(b, ret, TileIndex(0), flags, |flags| {
+                    crate::fleet::transactions::cmd_autoreplace_vehicle(
+                        w,
+                        ret,
+                        flags,
+                        crate::fleet::transactions::CmdAutoreplaceVehicle { veh_id },
+                    );
+                });
+                if ret.ok() {
+                    (b.cost.amount)(cost, ret.money());
+                }
+            })
+        };
     }
 }
 /// # Safety

@@ -15,18 +15,6 @@
     "after": 1,
     "before": 0,
     "kind": "suppression",
-    "operation": "fleet::transactions::cached_total_length",
-    "reason": "Plan #1060 part 3 decision 9: the module-wide allow is replaced by item allows; a field-sized load of the live train's ground cache.",
-    "retirement_condition": "Retires when the vehicle and engine pools move to Rust (#637) and the records and tables are reached without raw places.",
-    "retiring_owner": "#637",
-    "site": "rust/openttd-kernels/src/fleet/transactions.rs | fn cached_total_length | allow unsafe_code",
-    "source_contract": "`ReplaceChain` (src/autoreplace_cmd.cpp)",
-    "tool": "rust"
-  },
-  {
-    "after": 1,
-    "before": 0,
-    "kind": "suppression",
     "operation": "fleet::transactions::cmd_autoreplace_vehicle",
     "reason": "Plan #1060 part 3 decision 9: the module-wide allow is replaced by item allows; the random table's save and restore leaves around the test pass.",
     "retirement_condition": "Retires when the vehicle and engine pools move to Rust (#637) and the records and tables are reached without raw places.",
@@ -57,18 +45,6 @@
     "retiring_owner": "#637",
     "site": "rust/openttd-kernels/src/fleet/transactions.rs | fn do_cmd_start_stop_vehicle | allow unsafe_code",
     "source_contract": "`DoCmdStartStopVehicle` (src/autoreplace_cmd.cpp)",
-    "tool": "rust"
-  },
-  {
-    "after": 1,
-    "before": 0,
-    "kind": "suppression",
-    "operation": "fleet::transactions::get_new_engine_type",
-    "reason": "Plan #1060 part 3 decision 9: the module-wide allow is replaced by item allows; a pointer-sized load of the company's live renewal list slot.",
-    "retirement_condition": "Retires when the vehicle and engine pools move to Rust (#637) and the records and tables are reached without raw places.",
-    "retiring_owner": "#637",
-    "site": "rust/openttd-kernels/src/fleet/transactions.rs | fn get_new_engine_type | allow unsafe_code",
-    "source_contract": "`GetNewEngineType` (src/autoreplace_cmd.cpp)",
     "tool": "rust"
   },
   {
@@ -148,7 +124,7 @@
     "before": 0,
     "kind": "suppression",
     "operation": "fleet::transactions::with_cost",
-    "reason": "Plan #1060 part 3 decision 9: the module-wide allow is replaced by item allows; a CommandCost temporary constructed and destroyed on this stack frame.",
+    "reason": "Plan #1060 part 3 decision 2: an unsafe fn over `command::with_cost`, whose callers state at each call that the body keeps neither the temporary nor its address past its return.",
     "retirement_condition": "Retires when the vehicle and engine pools move to Rust (#637) and the records and tables are reached without raw places.",
     "retiring_owner": "#637",
     "site": "rust/openttd-kernels/src/fleet/transactions.rs | fn with_cost | allow unsafe_code",
@@ -285,5 +261,29 @@
     "existing_alternatives": "No field of the record holds a second vehicle; the event callback it replaces was a carrier for one call site.",
     "retiring_owner": "#734",
     "retirement_condition": "Retires when the script event classes move to Rust and the native factory goes."
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "fleet::transactions::copy_head_specific_things",
+    "reason": "Plan #1060 part 3 decision 2: the nested commands' results are `with_cost` temporaries whose bodies keep no address.",
+    "retirement_condition": "Retires when the vehicle and engine pools move to Rust (#637) and the records and tables are reached without raw places.",
+    "retiring_owner": "#637",
+    "site": "rust/openttd-kernels/src/fleet/transactions.rs | fn copy_head_specific_things | allow unsafe_code",
+    "source_contract": "`CopyHeadSpecificThings` (src/autoreplace_cmd.cpp)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "fleet::transactions::replace_free_unit",
+    "reason": "Plan #1060 part 3 decision 2: the nested commands' results are `with_cost` temporaries whose bodies keep no address.",
+    "retirement_condition": "Retires when the vehicle and engine pools move to Rust (#637) and the records and tables are reached without raw places.",
+    "retiring_owner": "#637",
+    "site": "rust/openttd-kernels/src/fleet/transactions.rs | fn replace_free_unit | allow unsafe_code",
+    "source_contract": "`ReplaceFreeUnit` (src/autoreplace_cmd.cpp)",
+    "tool": "rust"
   }
 ]

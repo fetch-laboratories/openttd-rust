@@ -33,13 +33,8 @@ use crate::vehicle_type::VehicleID;
 use std::collections::BTreeMap;
 
 /// `SetCurrentCompany`, through the command table's finance owner.
-#[allow(
-    unsafe_code,
-    reason = "the command table pointer names the process-lifetime table"
-)]
-fn set_current_company(t: &TransactionServices, company: CompanyID) {
-    // SAFETY: The command table is immutable for the process lifetime.
-    (unsafe { &*t.commands }.finance.set_current_company)(company.0);
+fn set_current_company(finance: &crate::company::FinanceServices, company: CompanyID) {
+    (finance.set_current_company)(company.0);
 }
 
 /// `_vehicles_to_autoreplace`: the vehicles to autoreplace at the end of the tick, each with
@@ -54,6 +49,7 @@ static VEHICLES_TO_AUTOREPLACE: GameState<BTreeMap<VehicleID, bool>> =
     reason = "the process-wide pending map, under the module contract"
 )]
 pub(crate) unsafe fn clear() {
+    // SAFETY: The caller's serialized access; the borrow ends with the statement.
     unsafe { (&mut *VEHICLES_TO_AUTOREPLACE.get()).clear() };
 }
 /// [`clear`], for `InitializeVehicles`.
@@ -65,6 +61,7 @@ pub(crate) unsafe fn clear() {
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_pending_clear() {
+    // SAFETY: The caller's contract, which is `clear`'s.
     unsafe { clear() };
 }
 /// `_vehicles_to_autoreplace[index] = leave_depot`.
@@ -75,6 +72,7 @@ pub unsafe extern "C" fn openttd_rust_fleet_pending_clear() {
     reason = "the process-wide pending map, under the module contract"
 )]
 pub(crate) unsafe fn add(index: VehicleID, leave_depot: bool) {
+    // SAFETY: The caller's serialized access; the borrow ends with the statement.
     unsafe { (&mut *VEHICLES_TO_AUTOREPLACE.get()).insert(index, leave_depot) };
 }
 /// `for (auto &it : _vehicles_to_autoreplace)`: the walk of the live map, copying one entry
@@ -89,6 +87,7 @@ pub(crate) unsafe fn add(index: VehicleID, leave_depot: bool) {
 unsafe fn for_each_pending(mut action: impl FnMut(VehicleID, bool)) {
     let mut from = VehicleID(0);
     loop {
+        // SAFETY: The caller's serialized access; the borrow ends before `action` runs.
         let item = unsafe {
             (&*VEHICLES_TO_AUTOREPLACE.get())
                 .range(from..)
@@ -124,6 +123,9 @@ struct Tables {
 )]
 #[allow(clippy::many_single_char_names, reason = "the original's names")]
 pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
+    // SAFETY: The command table is immutable for the process lifetime and names the
+    // process-lifetime finance table.
+    let finance = unsafe { &*w.commands }.finance;
     let cur_company = g.current_company();
     let mut tables: Option<Tables> = None;
     let visit = |id: VehicleID, leave_depot: bool| {
@@ -143,7 +145,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
             crate::services_assert::not_reached()
         };
         /* Autoreplace needs the current company set as the vehicle owner */
-        set_current_company(w, v.owner());
+        set_current_company(finance, v.owner());
 
         /* Start vehicle if we stopped them in VehicleEnteredDepotThisTick()
          * We need to stop them between VehicleEnteredDepotThisTick() and here or we risk that
@@ -159,7 +161,6 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
 
         let identity = t.company.identity;
         let c = (identity.company)(g.current_company());
-        let finance = unsafe { &*w.commands }.finance;
         crate::company::subtract_money_from_company(
             base.shared,
             finance,
@@ -167,74 +168,78 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
             ExpensesType::EXPENSES_NEW_VEHICLES,
         );
         // `v->index` is the map's key: the pool stores each vehicle at its index.
-        crate::fleet::transactions::with_cost(base.cost, |res| {
-            crate::fleet::transactions::command(
-                base,
-                res,
-                TileIndex(0),
-                DoCommandFlags::from_element(DoCommandFlag::Execute),
-                |flags| {
-                    super::transactions::cmd_autoreplace_vehicle(
-                        w,
-                        res,
-                        flags,
-                        CmdAutoreplaceVehicle { veh_id: id },
-                    );
-                },
-            );
-            crate::company::subtract_money_from_company(
-                base.shared,
-                finance,
-                -i64::from((identity.engine_renew_money)(c)),
-                ExpensesType::EXPENSES_NEW_VEHICLES,
-            );
+        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        unsafe {
+            crate::fleet::transactions::with_cost(base.cost, |res| {
+                crate::fleet::transactions::command(
+                    base,
+                    res,
+                    TileIndex(0),
+                    DoCommandFlags::from_element(DoCommandFlag::Execute),
+                    |flags| {
+                        super::transactions::cmd_autoreplace_vehicle(
+                            w,
+                            res,
+                            flags,
+                            CmdAutoreplaceVehicle { veh_id: id },
+                        );
+                    },
+                );
+                crate::company::subtract_money_from_company(
+                    base.shared,
+                    finance,
+                    -i64::from((identity.engine_renew_money)(c)),
+                    ExpensesType::EXPENSES_NEW_VEHICLES,
+                );
 
-            if !w.is_local_company() {
-                return;
-            }
+                if !w.is_local_company() {
+                    return;
+                }
 
-            if res.ok() {
-                (base.shared.cost_animation)(x, y, z, res.money());
-                return;
-            }
+                if res.ok() {
+                    (base.shared.cost_animation)(x, y, z, res.money());
+                    return;
+                }
 
-            let mut error_message = res.message();
-            if error_message == STR_ERROR_AUTOREPLACE_NOTHING_TO_DO.0
-                || error_message == INVALID_STRING_ID
-            {
-                return;
-            }
+                let mut error_message = res.message();
+                if error_message == STR_ERROR_AUTOREPLACE_NOTHING_TO_DO.0
+                    || error_message == INVALID_STRING_ID
+                {
+                    return;
+                }
 
-            if error_message == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0 {
-                error_message = STR_ERROR_AUTOREPLACE_MONEY_LIMIT.0;
-            }
+                if error_message == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0 {
+                    error_message = STR_ERROR_AUTOREPLACE_MONEY_LIMIT.0;
+                }
 
-            // The vehicle may be sold by now; `v->index` is still the map's key.
-            let headline = if error_message == STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT.0 {
-                crate::strings_func::get_encoded_string(
-                    crate::strings_type::StringID(error_message),
-                    &[Integer(u64::from(id.0))],
-                )
-            } else {
-                crate::strings_func::get_encoded_string(
-                    STR_NEWS_VEHICLE_AUTORENEW_FAILED,
-                    &[
-                        Integer(u64::from(id.0)),
-                        Integer(u64::from(error_message)),
-                        Empty,
-                    ],
-                )
-            };
+                // The vehicle may be sold by now; `v->index` is still the map's key.
+                let headline = if error_message == STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT.0 {
+                    crate::strings_func::get_encoded_string(
+                        crate::strings_type::StringID(error_message),
+                        &[Integer(u64::from(id.0))],
+                    )
+                } else {
+                    crate::strings_func::get_encoded_string(
+                        STR_NEWS_VEHICLE_AUTORENEW_FAILED,
+                        &[
+                            Integer(u64::from(id.0)),
+                            Integer(u64::from(error_message)),
+                            Empty,
+                        ],
+                    )
+                };
 
-            crate::news_func::add_vehicle_advice_news_item(
-                AdviceType::AutorenewFailed,
-                &headline,
-                id,
-            );
-        });
+                crate::news_func::add_vehicle_advice_news_item(
+                    AdviceType::AutorenewFailed,
+                    &headline,
+                    id,
+                );
+            })
+        };
     };
+    // SAFETY: The caller's serialized access; `visit` holds no map borrow.
     unsafe { for_each_pending(visit) };
-    set_current_company(w, cur_company);
+    set_current_company(finance, cur_company);
 }
 
 /// Serializes the tests that touch the process-wide pending map.
@@ -250,11 +255,14 @@ mod tests {
     fn pending_iteration_observes_later_insertions_and_overwrites() {
         let _guard = TEST_LOCK.lock().unwrap();
         // This test retains no pending-map entry while reentering insertion.
+        // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
         unsafe { openttd_rust_fleet_pending_clear() };
         for (id, leave) in [(5, true), (3, false), (7, true)] {
+            // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
             unsafe { add(VehicleID(id), leave) };
         }
         let mut trace = Vec::new();
+        // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
         unsafe {
             for_each_pending(|id, leave| {
                 trace.push((id.0, leave));
@@ -279,6 +287,7 @@ mod tests {
             ]
         );
         // Earlier/current keys remain stored, but are not revisited this tick.
+        // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
         unsafe {
             assert_eq!(
                 (&*VEHICLES_TO_AUTOREPLACE.get()).get(&VehicleID(2)),
