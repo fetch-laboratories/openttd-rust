@@ -394,11 +394,25 @@ static uint8_t slope, version;
 static GRFFile tile_file;
 static OpenTTDIndustry *active_owner;
 static Industry *active_shell;
-/** The end of both chains: the checks on the shell the temporary_shell double holds, and the case's result. */
+/** GetRelativePosition of tile 456 from the shell's tile 123, in the game's map coordinates. */
+static uint32_t RelativePosition()
+{
+	const TileIndex tile{456}, base{123};
+	const uint8_t x = static_cast<uint8_t>(TileX(tile) - TileX(base)), y = static_cast<uint8_t>(TileY(tile) - TileY(base));
+	return (y & 0xFU) << 20 | (x & 0xFU) << 16 | uint32_t{y} << 8 | x;
+}
+/**
+ * The end of both chains: the frame's own shell, which must be the one the temporary_shell
+ * double holds, with the checks on it; the inputs the chain stored, on every path; and the
+ * case's result.
+ */
 struct ObserveGroup final : SpriteGroup {
 	ResolverResult Resolve(ResolverObject &object) const override
 	{
-		Industry *shell = active_shell;
+		/* The self scope is the industries scope of the location check and the tile scope of the shape check. */
+		const auto *scope = static_cast<const OpenTTDIndustryResolverContext *>(object.CommonState()->scopes.self_scope.data);
+		Industry *shell = scope->industry;
+		CHECK(shell == active_shell);
 		CHECK(shell->production_owner.get() == active_owner);
 		CHECK(shell->index == IndustryID::Invalid());
 		CHECK(shell->location.tile == TileIndex(123));
@@ -408,6 +422,16 @@ struct ObserveGroup final : SpriteGroup {
 		CHECK(shell->founder == Owner(2));
 		CHECK(shell->accepted.empty());
 		CHECK(shell->produced.empty());
+		if (object.callback == CBID_INDUSTRY_LOCATION) {
+			CHECK(shell->selected_layout == 2);
+			CHECK(object.GetRegister(0x100) == 123); CHECK(static_cast<uint32_t>(object.GetRegister(0x101)) == 0x12345678); CHECK(object.GetRegister(0x102) == 2);
+			CHECK(object.GetRegister(0x104) == 2); CHECK(object.GetRegister(0x105) == 2);
+		} else {
+			CHECK(object.callback == CBID_INDTILE_SHAPE_CHECK);
+			CHECK(shell->selected_layout == 0);
+			CHECK(object.GetRegister(0x100) == 0x302); CHECK(static_cast<uint32_t>(object.GetRegister(0x101)) == RelativePosition());
+			CHECK(object.GetRegister(0x104) == 2);
+		}
 		trace.push_back(3);
 		object.SetRegister(0x103, 456);
 		if (result == CALLBACK_FAILED) return std::monostate{};
@@ -496,10 +520,7 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	};
 	transaction.shape_error = [](CommandCost *out, const OpenTTDIndustryLocationResult *callback, const IndustryTileSpec *spec) noexcept {
 		CHECK(spec == GetIndustryTileSpec(8));
-		/* GetRelativePosition of tile 456 from the shell's tile 123, in the game's map coordinates. */
-		const TileIndex tile{456}, base{123};
-		const uint8_t x = static_cast<uint8_t>(TileX(tile) - TileX(base)), y = static_cast<uint8_t>(TileY(tile) - TileY(base));
-		CHECK(callback->registers[0] == 0x302); CHECK(static_cast<uint32_t>(callback->registers[1]) == ((y & 0xFU) << 20 | (x & 0xFU) << 16 | uint32_t{y} << 8 | x));
+		CHECK(callback->registers[0] == 0x302); CHECK(static_cast<uint32_t>(callback->registers[1]) == RelativePosition());
 		CHECK(callback->registers[3] == 456); CHECK(callback->registers[4] == 2);
 		trace.push_back(4); *out = CommandCost(EXPENSES_OTHER, Money(789));
 	};

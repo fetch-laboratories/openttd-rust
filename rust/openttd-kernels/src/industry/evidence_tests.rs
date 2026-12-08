@@ -264,13 +264,20 @@ static ROOT: u8 = 0;
 )]
 unsafe extern "C" fn resolver_group(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
     // SAFETY: The record being resolved, whose self scope is the tile's.
-    let (tile, callback, waiting) = unsafe {
+    let (tile, industry, callback, waiting) = unsafe {
+        let scope = (*ro).scopes.self_scope.data.industry;
         (
-            (*(*ro).scopes.self_scope.data.industry).tile,
+            (*scope).tile,
+            (*scope).industry,
             (*ro).callback,
             (*ro).waiting_random_triggers,
         )
     };
+    assert_eq!(
+        industry,
+        shell(),
+        "the resolver receives the industry shell"
+    );
     if callback == CallbackID::CBID_RANDOM_TRIGGER {
         let (triggers, mask) = with(|w| (w.tiles[tile as usize].triggers, w.mask));
         record([4, tile, waiting, triggers.into()]);

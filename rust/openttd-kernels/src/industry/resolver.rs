@@ -1905,7 +1905,10 @@ crate::abi::layouts! {
 
 #[cfg(test)]
 mod tests {
-    use super::{ResolverContext, ResolverServices, store_psa};
+    use super::{
+        IndustriesResolverArgs, IndustriesResolverObject, ResolverContext, ResolverServices,
+        ShellHandle, get_town, rust_town_holder, store_psa,
+    };
     use crate::industry_type::{IndustryID, IndustryType};
     use crate::industrytype::get_industry_spec;
     use crate::newgrf_storage::PersistentStorageArray;
@@ -1947,6 +1950,130 @@ mod tests {
         if !condition {
             FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
         }
+    }
+
+    thread_local! {
+        /// Reads of `Industry::town` and of `Industry::index` through the bindings.
+        static TOWN_READS: Cell<usize> = const { Cell::new(0) };
+        static INDEX_READS: Cell<usize> = const { Cell::new(0) };
+    }
+    /// The industry's town, any non-null address.
+    static TOWN: u8 = 0;
+    fn town_handle() -> *mut crate::services::TownHandle {
+        (&raw const TOWN).cast_mut().cast()
+    }
+    extern "C" fn counted_town(_: *mut ShellHandle) -> *const crate::services::TownHandle {
+        TOWN_READS.set(TOWN_READS.get() + 1);
+        town_handle()
+    }
+    extern "C" fn counted_industry_id(_: *mut ShellHandle) -> IndustryID {
+        INDEX_READS.set(INDEX_READS.get() + 1);
+        INDEX.get()
+    }
+    static OWNER: std::sync::atomic::AtomicPtr<crate::industry::Industry> =
+        std::sync::atomic::AtomicPtr::new(ptr::null_mut());
+    extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut crate::industry::Industry {
+        OWNER.load(Ordering::SeqCst)
+    }
+    extern "C" fn town_owner(_: *const crate::services::TownHandle) -> *mut crate::town::State {
+        ptr::null_mut()
+    }
+    extern "C" fn town_index(_: *const crate::services::TownHandle) -> u16 {
+        7
+    }
+
+    /// `IndustriesResolverObject::GetTown` of a Rust-built object: the first parent-scope
+    /// lookup reads the industry's town and index and builds the scope in the object's own
+    /// member, writable for a live industry and read-only for a construction check; later
+    /// lookups of the same object return that member and read neither again.
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "a stand-in industry owner and the process-wide house table in an isolated child"
+    )]
+    fn rust_built_town_scope_is_built_once_and_reused() {
+        const NAME: &str =
+            "industry::resolver::tests::rust_built_town_scope_is_built_once_and_reused";
+        if crate::services_assert::isolate_test_check(NAME, record_assertion) {
+            return;
+        }
+        OWNER.store(
+            crate::industry::openttd_rust_industry_new(),
+            Ordering::SeqCst,
+        );
+        // SAFETY: The owner just created, which only this child uses.
+        unsafe { (*OWNER.load(Ordering::SeqCst)).metadata.kind = 3 };
+        CATCHMENT.store(
+            Box::leak(Box::new(crate::station::CatchmentServices {
+                industry_id: counted_industry_id,
+                industry_owner,
+                ..crate::test_tables::CATCHMENT
+            })),
+            Ordering::SeqCst,
+        );
+        let shared = Box::leak(Box::new(crate::services::Services {
+            station_catchment,
+            town_owner,
+            ..crate::test_tables::SHARED
+        }));
+        // `TownScope::new` reads the town's owner and index through the house table.
+        let authority = Box::leak(Box::new(crate::town::AuthorityServices {
+            town_index,
+            ..crate::test_tables::TOWN_AUTHORITY
+        }));
+        let houses = Box::leak(Box::new(crate::town::house::HouseServices {
+            authority,
+            ..crate::test_tables::HOUSES
+        }));
+        let towns = Box::leak(Box::new(crate::town::Leaves {
+            houses,
+            ..crate::test_tables::TOWN_LEAVES
+        }));
+        let house_table = Box::leak(Box::new(crate::town::resolver::town_scope_table(
+            towns, shared,
+        )));
+        // SAFETY: The leaked table lives for the child's process.
+        unsafe { crate::town::resolver::openttd_rust_house_resolver_exchange(house_table) };
+        let s = ResolverServices {
+            shared,
+            town: counted_town,
+            ..crate::test_tables::INDUSTRY_RESOLVER
+        };
+        for (index, readonly) in [(IndustryID(4), false), (IndustryID::INVALID, true)] {
+            INDEX.set(index);
+            let mut object = IndustriesResolverObject::new(
+                &s,
+                &IndustriesResolverArgs::new(
+                    crate::tile_type::TileIndex(5),
+                    ptr::dangling_mut(),
+                    IndustryType(3),
+                ),
+            );
+            let object = &raw mut object;
+            // SAFETY (each access): the object on this stack frame, reached only through
+            // `object`, as the evaluator reaches it through the record.
+            let (scope, state) = unsafe {
+                let ro = (*object).bind();
+                (&raw const (*object).industries_scope, (*ro).scopes.state)
+            };
+            (TOWN_READS.set(0), INDEX_READS.set(0));
+            let lookup = || unsafe { get_town(scope, rust_town_holder(state), &s) };
+            let first = lookup().expect("the industry's town scope");
+            assert_eq!((TOWN_READS.get(), INDEX_READS.get()), (1, 1));
+            let second = lookup().expect("the industry's town scope");
+            assert_eq!((TOWN_READS.get(), INDEX_READS.get()), (1, 1));
+            let held = unsafe { (*object).town_scope.as_ref() }.expect("the held town scope");
+            unsafe {
+                assert_eq!(first.data.town, ptr::from_ref(held));
+                assert_eq!(second.data.town, ptr::from_ref(held));
+            }
+            assert_eq!(
+                first.scope_class,
+                crate::newgrf_spritegroup::ScopeClass::TOWN
+            );
+            assert_eq!((held.town(), held.readonly()), (town_handle(), readonly));
+        }
+        assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);
     }
 
     /// `IndustriesScopeResolver::StorePSA`: an industry whose live index is invalid stores
