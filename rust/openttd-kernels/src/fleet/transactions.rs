@@ -468,12 +468,7 @@ fn get_new_engine_type(
         Some(&mut replace_when_old),
     );
     let needs_autorenewing = |use_renew_setting| {
-        crate::vehicle::maintenance::needs_autorenewing_entry::<false>(
-            v,
-            w.vehicles,
-            c,
-            use_renew_setting,
-        )
+        crate::vehicle::maintenance::needs_autorenewing_counted(v, w.vehicles, c, use_renew_setting)
     };
     if !always_replace && replace_when_old && !needs_autorenewing(false) {
         e = EngineID::INVALID;
@@ -1566,17 +1561,7 @@ pub(crate) fn cmd_set_auto_replace(
         return cmd_error(cost);
     }
 
-    let engine_renew_list = (identity.renewal_head)(c);
-    if new_engine_type == EngineID::INVALID {
-        remove_engine_replacement(
-            groups,
-            cost,
-            engine_renew_list,
-            old_engine_type,
-            id_g,
-            flags,
-        );
-    } else {
+    if new_engine_type != EngineID::INVALID {
         if !engine_is_valid_id(capabilities, new_engine_type) {
             return cmd_error(cost);
         }
@@ -1584,16 +1569,27 @@ pub(crate) fn cmd_set_auto_replace(
             return cmd_error(cost);
         }
 
+        // `AddEngineReplacementForCompany(c, ...)`: the rule in `&c->engine_renew_list`.
         add_engine_replacement(
             groups,
             cost,
-            engine_renew_list,
+            (identity.renewal_head)(c),
             EngineRenewRule {
                 old_engine: old_engine_type,
                 new_engine: new_engine_type,
                 group: id_g,
                 replace_when_old: when_old,
             },
+            flags,
+        );
+    } else {
+        // `RemoveEngineReplacementForCompany(c, ...)`.
+        remove_engine_replacement(
+            groups,
+            cost,
+            (identity.renewal_head)(c),
+            old_engine_type,
+            id_g,
             flags,
         );
     }

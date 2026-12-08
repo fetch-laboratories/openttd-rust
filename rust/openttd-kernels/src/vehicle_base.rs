@@ -313,7 +313,8 @@ pub(crate) fn is_stopped_in_depot(
     v: crate::vehicle::VehicleRef,
     physics: &crate::ground_vehicle::Services,
 ) -> bool {
-    crate::services_assert::assert_with(|| v == v.first());
+    // `this == this->First()` compares the raw link, which a broken chain leaves null.
+    crate::services_assert::assert_with(|| v.first_link() == Some(v));
     /* Free wagons have no VehState::Stopped state */
     if v.is_primary_vehicle() && !v.vehstatus().test(VehState::Stopped) {
         return false;

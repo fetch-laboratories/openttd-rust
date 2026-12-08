@@ -1,16 +1,18 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `CmdSetAutoReplace`'s guards and window calls, and `GetNewEngineType`'s assertion and
-//! rear-head return. Expectations are `autoreplace_cmd.cpp`'s.
+//! `CmdSetAutoReplace`'s guards, rule removal and window calls, and `GetNewEngineType`'s
+//! assertion and rear-head return. Expectations are `autoreplace_cmd.cpp`'s.
 //!
 //! The fixture is `fleet/tests.rs`'s group pool, recording cost and window table, with a
-//! company table whose identity reaches that group pool, a recording company and engine
-//! lookup, and an engine table whose lookup resolves no engine.
+//! company table whose identity reaches that group pool and records its company and renewal
+//! list lookups, and one engine pool behind the capability and engine tables: the plane 1,
+//! the helicopter 2, both buildable by company 0, and the train engine 3.
 
 use super::*;
 use crate::fleet::tests::{
-    COSTS, CURRENT, FINANCES, IDENTITY, RENEWALS, ROAD_GROUP_LIST, SHARED_TABLE, World, call,
-    calls, execute, group_all, group_default, run, table, vehicle,
+    COSTS, CURRENT, FINANCES, IDENTITY, RENEWALS, SHARED_TABLE, World, call, calls, execute,
+    group_all, group_default, run, table, vehicle,
 };
+use crate::fleet::{EngineRenewList, GroupServices, OpenTTDEngineRenew, Renew};
 use crate::window_func::testing::{Effect, take};
 use std::cell::Cell;
 use std::ptr;
@@ -19,9 +21,12 @@ use std::ptr;
 thread_local! {
     /// `_local_company`.
     static LOCAL: Cell<u8> = const { Cell::new(0) };
+    /// `_settings_game.game_creation.landscape`.
+    static CLIMATE: u8 = const { 0 };
 }
 
-// The company table: the company pool, which holds company 0 only, and its group pool.
+// The company table: the company pool, which holds company 0 only, its renewal list and its
+// group pool.
 extern "C" fn company_if_valid(index: CompanyID) -> *mut OpenTTDCompany {
     call(format!("company_if_valid {}", index.0));
     if index == CompanyID(0) {
@@ -30,24 +35,87 @@ extern "C" fn company_if_valid(index: CompanyID) -> *mut OpenTTDCompany {
         ptr::null_mut()
     }
 }
+extern "C" fn renewal_head(_: *const OpenTTDCompany) -> *mut EngineRenewList {
+    call("renewal_head");
+    RENEWALS.with(Cell::as_ptr).cast()
+}
 extern "C" fn local_company() -> u8 {
     LOCAL.get()
 }
+/// A renewal's shell is its owner.
+extern "C" fn renew_state(shell: *mut OpenTTDEngineRenew) -> *mut Renew {
+    shell.cast()
+}
+extern "C" fn renew_delete(_: *mut OpenTTDEngineRenew) {
+    call("renew_delete");
+}
+fn groups() -> &'static GroupServices {
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static TABLE: &'static GroupServices = Box::leak(Box::new(GroupServices {
+            renew_state,
+            renew_delete,
+            ..*table()
+        }));
+    }
+    TABLE.with(|t| *t)
+}
+/// The rule replacing engine 1 in `ALL_GROUP`, alone in the company's renewal list.
+fn seed_rule() {
+    let rule = Box::leak(Box::new(Renew {
+        from: 1,
+        to: 2,
+        next: ptr::null_mut(),
+        group_id: GroupID::ALL_GROUP.0,
+        replace_when_old: false,
+    }));
+    RENEWALS.set(ptr::from_mut(rule).cast());
+}
+
+// The engine table, over the same engine pool as the capability table.
 extern "C" fn resolve(id: u16) -> crate::engine::EngineRef {
-    call(format!("buildable {id}"));
+    call(format!("resolve {id}"));
+    let e = engine_record(id);
     crate::engine::EngineRef {
-        shell: ptr::null(),
-        state: ptr::null_mut(),
+        shell: e,
+        state: e.cast_mut(),
         id,
-        kind: VehicleType::VEH_ROAD,
+        kind: if e.is_null() {
+            VehicleType::VEH_INVALID
+        } else {
+            // SAFETY: The fixture's live engine record.
+            #[allow(unsafe_code, reason = "the fixture's engine record, read in place")]
+            unsafe {
+                (*e).r#type
+            }
+        },
     }
 }
+fn engine_shared() -> &'static crate::services::Services {
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static TABLE: &'static crate::services::Services =
+            Box::leak(Box::new(crate::services::Services {
+                settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
+                    climate: CLIMATE.with(ptr::from_ref),
+                    ..crate::settings_type::SettingAddresses::NULL
+                })),
+                ..SHARED_TABLE
+            }));
+    }
+    TABLE.with(|t| *t)
+}
 extern "C" fn engines() -> *const crate::engine::Services {
-    const TABLE: crate::engine::Services = crate::engine::Services {
-        resolve,
-        ..crate::test_tables::ENGINE
-    };
-    &TABLE
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static TABLE: &'static crate::engine::Services =
+            Box::leak(Box::new(crate::engine::Services {
+                shared: engine_shared(),
+                resolve,
+                ..crate::test_tables::ENGINE
+            }));
+    }
+    TABLE.with(|t| ptr::from_ref(*t))
 }
 extern "C" fn company_table() -> *const crate::company::Services {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -56,7 +124,8 @@ extern "C" fn company_table() -> *const crate::company::Services {
             Box::leak(Box::new(crate::company::Services {
                 identity: Box::leak(Box::new(crate::company_identity::Services {
                     company_if_valid,
-                    groups: table(),
+                    groups: groups(),
+                    renewal_head,
                     ..IDENTITY
                 })),
                 shared: Box::leak(Box::new(crate::services::Services {
@@ -72,17 +141,28 @@ extern "C" fn company_table() -> *const crate::company::Services {
     TABLE.with(|t| ptr::from_ref(*t))
 }
 
-// The engine pool: road engines 1 and 2 and the train engine 3.
+// The engine pool.
+#[allow(unsafe_code, reason = "the fixture's engine records, built in place")]
 fn engine_record(id: u16) -> *const crate::engine::Lifecycle {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static ENGINES: [&'static crate::engine::Lifecycle; 3] = [1, 2, 3].map(|id| {
             let e = Box::leak(Box::new(crate::engine::Lifecycle::default()));
-            e.r#type = if id == 3 {
-                VehicleType::VEH_TRAIN
+            if id == 3 {
+                e.r#type = VehicleType::VEH_TRAIN;
+                e.vehicle_info_type = VehicleType::VEH_TRAIN;
             } else {
-                VehicleType::VEH_ROAD
-            };
+                e.r#type = VehicleType::VEH_AIRCRAFT;
+                e.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
+                // SAFETY: The aircraft member of the fresh record's union.
+                unsafe {
+                    e.vehicle_info.aircraft.subtype = if id == 1 { AIR_CTOL } else { 0 };
+                }
+                // Available to company 0 and introduced in the fixture's climate.
+                e.company_avail = 1;
+                e.info.climates = 1;
+                e.info.string_id = 0;
+            }
             &*e
         });
     }
@@ -116,6 +196,7 @@ fn services() -> Services {
     let mut capabilities = crate::engine_capabilities::TEST_TABLE;
     capabilities.engine = engine;
     capabilities.engine_if_valid = engine_if_valid;
+    capabilities.shared = engine_shared();
     Services {
         capabilities: Box::leak(Box::new(capabilities)),
         commands,
@@ -147,8 +228,9 @@ fn set_auto_replace(
 }
 
 /// Evidence 1: each guard of `CmdSetAutoReplace` returns `CMD_ERROR` at its place, shown by
-/// the lookups it did not reach, with no rule written; the removal makes the original's
-/// window calls with `Execute`, the autoreplace window's only for the local company.
+/// the lookups it did not reach, without reaching the company's renewal list. The removal of
+/// a rule succeeds and makes the original's window calls with `Execute`, the autoreplace
+/// window's only for the local company; without `Execute` it keeps the rule and makes none.
 #[test]
 #[allow(
     clippy::too_many_lines,
@@ -159,11 +241,12 @@ fn cmd_set_auto_replace_guards_and_windows() {
     let _world = World::new();
     let w = services();
     let error = Some(crate::strings_type::INVALID_STRING_ID);
+    let all = format!("get_if_valid {}", GroupID::ALL_GROUP.0);
 
     // An invalid current company: no group lookup.
     CURRENT.set(9);
     assert_eq!(
-        set_auto_replace(&w, execute(), GroupID(0), 1, EngineID(2)),
+        set_auto_replace(&w, execute(), GroupID::ALL_GROUP, 1, EngineID(2)),
         error
     );
     assert_eq!(calls(), ["company_if_valid 9"]);
@@ -190,14 +273,10 @@ fn cmd_set_auto_replace_guards_and_windows() {
     );
     assert_eq!(
         calls(),
-        [
-            "company_if_valid 0",
-            format!("get_if_valid {}", GroupID::ALL_GROUP.0).as_str(),
-            "engine_if_valid 7"
-        ]
+        ["company_if_valid 0", all.as_str(), "engine_if_valid 7"]
     );
 
-    // A train group for a road engine.
+    // A train group for an aircraft engine.
     assert_eq!(
         set_auto_replace(&w, execute(), GroupID(3), 1, EngineID(2)),
         error
@@ -214,31 +293,32 @@ fn cmd_set_auto_replace_guards_and_windows() {
 
     // A new engine that names no engine: no validity check.
     assert_eq!(
-        set_auto_replace(&w, execute(), GroupID(0), 1, EngineID(50)),
+        set_auto_replace(&w, execute(), GroupID::ALL_GROUP, 1, EngineID(50)),
         error
     );
     assert_eq!(
         calls(),
         [
             "company_if_valid 0",
-            "get_if_valid 0",
+            all.as_str(),
             "engine_if_valid 1",
             "engine 1",
             "engine_if_valid 50"
         ]
     );
 
-    // A valid new engine that `CheckAutoreplaceValidity` rejects, as no company can build
-    // it: no renewal written.
+    // A buildable new engine that `CheckAutoreplaceValidity` rejects: a helicopter for a
+    // plane. The buildability read precedes the rejection, and the renewal list is not
+    // reached.
     assert_eq!(
-        set_auto_replace(&w, execute(), GroupID(0), 1, EngineID(2)),
+        set_auto_replace(&w, execute(), GroupID::ALL_GROUP, 1, EngineID(2)),
         error
     );
     assert_eq!(
         calls(),
         [
             "company_if_valid 0",
-            "get_if_valid 0",
+            all.as_str(),
             "engine_if_valid 1",
             "engine 1",
             "engine_if_valid 2",
@@ -246,37 +326,73 @@ fn cmd_set_auto_replace_guards_and_windows() {
             "engine_if_valid 2",
             "engine 1",
             "engine 2",
-            "buildable 2"
+            "resolve 2"
         ]
     );
     assert!(RENEWALS.get().is_null());
     assert_eq!(take(), []);
+    // The rejection is the plane and helicopter's, not the buildability's.
+    #[allow(unsafe_code, reason = "the fixture's process-lifetime engine table")]
+    // SAFETY: The fixture's leaked engine table.
+    let engine_table = unsafe { &*engines() };
+    assert!(crate::engine::is_engine_buildable(
+        engine_table,
+        EngineID(2),
+        VehicleType::VEH_AIRCRAFT,
+        CompanyID(0)
+    ));
+    assert_eq!(calls(), ["resolve 2"]);
 
-    // `EngineID::INVALID` removes the rule: the window calls follow with `Execute`.
-    let road = WindowNumber(i32::from(VehicleType::VEH_ROAD.0));
-    let group_list = Effect::SetWindowDirty(WindowClass::WC_ROADVEH_LIST, ROAD_GROUP_LIST);
+    // `EngineID::INVALID` removes the rule through the company's renewal list.
+    let aircraft = WindowNumber(i32::from(VehicleType::VEH_AIRCRAFT.0));
+    // `VehicleListIdentifier(VL_GROUP_LIST, AIRCRAFT, 0).ToWindowNumber()`.
+    let group_list = Effect::SetWindowDirty(
+        WindowClass::WC_AIRCRAFT_LIST,
+        WindowNumber((4 << 23) | (3 << 26)),
+    );
+    let invalidate = format!("invalidate_autoreplace_window 1 {}", GroupID::ALL_GROUP.0);
     let remove = |flags| {
-        set_auto_replace(&w, flags, GroupID(0), 1, EngineID::INVALID);
-        let invalidated = calls()
+        seed_rule();
+        let rule = RENEWALS.get();
+        let result = set_auto_replace(&w, flags, GroupID::ALL_GROUP, 1, EngineID::INVALID);
+        let effects = calls()
             .into_iter()
-            .filter(|c| c.starts_with("invalidate_autoreplace_window"))
+            .filter(|c| c == "renewal_head" || c == "renew_delete" || c.starts_with("invalidate"))
             .collect::<Vec<_>>();
-        (take(), invalidated)
+        (result, RENEWALS.get() == rule, effects, take())
     };
     assert_eq!(
         remove(execute()),
         (
+            None,
+            false,
             vec![
-                Effect::SetWindowDirty(WindowClass::WC_REPLACE_VEHICLE, road),
-                group_list,
+                "renewal_head".to_owned(),
+                "renew_delete".to_owned(),
+                invalidate
             ],
-            vec!["invalidate_autoreplace_window 1 0".to_owned()]
+            vec![
+                Effect::SetWindowDirty(WindowClass::WC_REPLACE_VEHICLE, aircraft),
+                group_list,
+            ]
         )
     );
     LOCAL.set(5);
-    assert_eq!(remove(execute()), (vec![group_list], Vec::new()));
+    assert_eq!(
+        remove(execute()),
+        (
+            None,
+            false,
+            vec!["renewal_head".to_owned(), "renew_delete".to_owned()],
+            vec![group_list]
+        )
+    );
     LOCAL.set(0);
-    assert_eq!(remove(DoCommandFlags(0)), (Vec::new(), Vec::new()));
+    assert_eq!(
+        remove(DoCommandFlags(0)),
+        (None, true, vec!["renewal_head".to_owned()], Vec::new())
+    );
+    RENEWALS.set(ptr::null_mut());
 }
 
 /// Evidence 2: `GetNewEngineType` on the rear head of a dual-headed engine returns

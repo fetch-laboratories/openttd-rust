@@ -871,7 +871,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_needs_automatic_service_abi(
     u8::from(needs_automatic_servicing(v, unsafe { &*base }))
 }
 /// `Vehicle::NeedsAutorenewing`, resolving the vehicle's resolver table.
-pub(crate) fn needs_autorenewing_entry<const C: bool>(
+fn needs_autorenewing_entry<const C: bool>(
     v: VehicleRef,
     base: &VehicleServices,
     c: *const OpenTTDCompany,
@@ -891,13 +891,27 @@ pub unsafe extern "C" fn openttd_rust_vehicle_needs_renew_abi(
     company: *const OpenTTDCompany,
     use_renew_setting: bool,
 ) -> u8 {
-    let base = unsafe { &*base };
-    u8::from(if crate::witness::enabled() {
+    u8::from(needs_autorenewing_counted(
+        v,
+        unsafe { &*base },
+        company,
+        use_renew_setting,
+    ))
+}
+/// `Vehicle::NeedsAutorenewing` for Rust and C++ callers, with the maintenance witnesses of
+/// its entry; `company` is the vehicle owner the caller passes.
+pub(crate) fn needs_autorenewing_counted(
+    v: VehicleRef,
+    base: &VehicleServices,
+    company: *const OpenTTDCompany,
+    use_renew_setting: bool,
+) -> bool {
+    if crate::witness::enabled() {
         crate::witness::hit(crate::witness::VEHICLE_MAINT_ENTRIES);
         needs_autorenewing_entry::<true>(v, base, company, use_renew_setting)
     } else {
         needs_autorenewing_entry::<false>(v, base, company, use_renew_setting)
-    })
+    }
 }
 /// `Vehicle::NeedsServicing`.
 /// # Safety
