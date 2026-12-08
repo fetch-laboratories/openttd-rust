@@ -15,7 +15,6 @@
 //! address across later calls on the map. A reference to a node lasts only for the method or
 //! the borrow that made it. Callers serialise access: the game-state mutex for a station's
 //! flows, and the worker that owns a job's maps until the join.
-use crate::cargo_type::CargoType;
 use crate::linkgraph_type::NodeID;
 use crate::station_type::StationID;
 use std::collections::BTreeMap;
@@ -891,7 +890,7 @@ pub struct Services {
     /// `&GoodsEntry::GetOrCreateData().flows`.
     pub get_or_create_data_flows:
         extern "C" fn(*mut crate::station_base::GoodsEntry) -> *mut FlowStatMap,
-    pub job: *mut crate::linkgraph::job::JobRecord,
+    pub job: *mut crate::linkgraph::job::LinkGraphJob,
     pub links: *const crate::station_service::Links,
     pub stations: *const crate::station_service::World,
 }
@@ -901,7 +900,7 @@ pub struct Services {
     unsafe_code,
     reason = "the job's node maps, private to the game thread after the join"
 )]
-fn erase_flows(job: &crate::linkgraph::job::JobRecord, size: u16, from: StationID) {
+fn erase_flows(job: &crate::linkgraph::job::LinkGraphJob, size: u16, from: StationID) {
     for node_id in (0..size).map(NodeID) {
         let flows = job.nodes[usize::from(node_id.0)].flows;
         // SAFETY: Each job node owns its map, which no other borrow covers after the join.
@@ -931,12 +930,12 @@ unsafe fn link_graph_job_destruct(s: &Services) {
 
     // SAFETY: The job's immutable snapshot, which the job owns.
     let snapshot = unsafe { &*job.graph };
-    let cargo = CargoType(snapshot.cargo);
-    let size = snapshot.size();
+    let cargo = snapshot.cargo;
+    let size = snapshot.size().0;
     let mut edge_begin = 0;
     for node_id in (0..size).map(NodeID) {
         let from = &snapshot.nodes[usize::from(node_id.0)];
-        let station = StationID(from.station);
+        let station = from.station;
         let first_edge = edge_begin;
         edge_begin += from.edges.len();
 
@@ -966,18 +965,17 @@ unsafe fn link_graph_job_destruct(s: &Services) {
             if job.edge_flows[first_edge + index] == 0 {
                 continue;
             }
-            let dest_id = NodeID(edge.dest_node);
-            let to = StationID(snapshot.nodes[usize::from(dest_id.0)].station);
+            let dest_id = edge.dest_node;
+            let to = snapshot.nodes[usize::from(dest_id.0)].station;
             let st2 = (stations.get)(to.0);
             // SAFETY: The live graph, which no station leaf changes.
-            let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.0)].edge(dest_id.0);
+            let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.0)].edge(dest_id);
             if st2.is_null()
                 || !(stations.is_station)(st2)
                 || (links.graphs.graph_id)(st2, cargo.0) != job.graph_index.0
                 || NodeID((links.graphs.node)(st2, cargo.0)) != dest_id
                 || live_edge().is_none_or(|edge| {
-                    edge.last_update()
-                        == crate::timer_game_economy::EconomyTime::INVALID_DATE.base()
+                    edge.last_update() == crate::timer_game_economy::EconomyTime::INVALID_DATE
                 })
             {
                 // Edge has been removed. Delete flows.
@@ -989,7 +987,7 @@ unsafe fn link_graph_job_destruct(s: &Services) {
                     unsafe { &mut *geflows }.erase(station);
                 }
             } else if live_edge().unwrap().last_unrestricted_update
-                == crate::timer_game_economy::EconomyTime::INVALID_DATE.base()
+                == crate::timer_game_economy::EconomyTime::INVALID_DATE
             {
                 // Edge is fully restricted.
                 flows.restrict_flows(to);
@@ -1082,12 +1080,16 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::linkgraph::job::{JobNode, JobRecord, SnapshotSettings};
-    use crate::linkgraph::live::{self, Graph};
+    use crate::cargo_type::CargoType;
+    use crate::linkgraph::job::{JobNode, LinkGraphJob};
+    use crate::linkgraph::live::{self, LinkGraph};
+    use crate::linkgraph_type::DistributionType;
     use crate::linkgraph_type::{EdgeUpdateModes, LinkGraphID};
     use crate::pool::{PoolDescriptor, PoolSlot};
+    use crate::settings_type::LinkGraphSettings;
     use crate::station::BaseStation;
     use crate::station_base::GoodsEntry;
+    use crate::timer_game_economy::EconomyDate;
     use crate::window_func::testing::Effect;
     use crate::window_type::{WindowClass, WindowNumber};
     use std::cell::{Cell, RefCell};
@@ -1335,7 +1337,7 @@ mod tests {
     }
 
     /// A pool descriptor with 43 slots, holding `graph` at index 42.
-    fn graph_pool(graph: *mut Graph) -> *mut PoolDescriptor {
+    fn graph_pool(graph: *mut LinkGraph) -> *mut PoolDescriptor {
         let mut slots = vec![
             PoolSlot {
                 shell: std::ptr::null_mut(),
@@ -1367,43 +1369,33 @@ mod tests {
     /// A job of graph 42 over stations 100 to 103, at nodes 0 to 3; node 0 has one
     /// annotated edge, to node 2, carrying 10. The snapshot is also the live graph.
     #[allow(unsafe_code, reason = "builds the raw snapshot graph and job record")]
-    fn job_fixture(flows: [FlowStatMap; STATIONS]) -> (*mut Graph, *mut JobRecord) {
-        let graph = live::openttd_rust_live_graph_new(0);
-        let settings = SnapshotSettings {
+    fn job_fixture(flows: [FlowStatMap; STATIONS]) -> (*mut LinkGraph, *mut LinkGraphJob) {
+        let graph = Box::into_raw(Box::new(LinkGraph::new(CargoType(0))));
+        let settings = LinkGraphSettings {
             recalc_time: 60,
             recalc_interval: 4,
-            distribution_pax: 1,
-            distribution_mail: 1,
-            distribution_armoured: 1,
-            distribution_default: 1,
+            distribution_pax: DistributionType::DT_ASYMMETRIC,
+            distribution_mail: DistributionType::DT_ASYMMETRIC,
+            distribution_armoured: DistributionType::DT_ASYMMETRIC,
+            distribution_default: DistributionType::DT_ASYMMETRIC,
             accuracy: 2,
             demand_size: 100,
             demand_distance: 100,
             short_path_saturation: 80,
         };
         unsafe {
-            (*graph).last_compression = 0;
-            live::openttd_rust_live_graph_init(graph, u32::from(NODES));
+            (*graph).last_compression = EconomyDate(0);
+            (*graph).init(u32::from(NODES));
             for node in 0..NODES {
-                (&mut (*graph).nodes)[usize::from(node)].station = 100 + node;
+                (&mut (*graph).nodes)[usize::from(node)].station = StationID(100 + node);
             }
-            live::openttd_rust_live_node_add_edge(
-                graph,
-                0,
-                2,
-                20,
-                0,
-                0,
-                EdgeUpdateModes::UNRESTRICTED,
-            );
+            (&mut (*graph).nodes)[0].add_edge(NodeID(2), 20, 0, 0, EdgeUpdateModes::UNRESTRICTED);
         }
-        let job = unsafe {
-            crate::linkgraph::job::openttd_rust_linkgraph_job_new(
-                graph,
-                LinkGraphID(42),
-                &raw const settings,
-            )
-        };
+        let job = Box::into_raw(Box::new(LinkGraphJob::new(
+            unsafe { &*graph },
+            LinkGraphID(42),
+            settings,
+        )));
         unsafe {
             (*job).nodes = crate::industrytype::NativeVec::from_vec(
                 flows
@@ -1563,8 +1555,8 @@ mod tests {
             EVENTS.with(|events| assert_eq!(*events.borrow(), expected_events(manual)));
 
             unsafe {
-                crate::linkgraph::job::openttd_rust_linkgraph_job_delete(job);
-                live::openttd_rust_live_graph_delete(graph);
+                drop(Box::from_raw(job));
+                drop(Box::from_raw(graph));
                 drop(Box::from_raw(pool));
                 crate::cargo_storage::tests::clean(list);
                 crate::station_service::openttd_rust_station_service_destroy(OWNER.get());
@@ -1619,8 +1611,8 @@ mod tests {
             openttd_rust_flow_apply(&raw const services);
             // The job's flows are untouched.
             assert!((*(&(*job).nodes)[0].flows).find(StationID(1)).is_some());
-            crate::linkgraph::job::openttd_rust_linkgraph_job_delete(job);
-            live::openttd_rust_live_graph_delete(graph);
+            drop(Box::from_raw(job));
+            drop(Box::from_raw(graph));
             drop(Box::from_raw(pool));
         }
     }

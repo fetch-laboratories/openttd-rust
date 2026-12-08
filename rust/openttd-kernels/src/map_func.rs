@@ -179,6 +179,20 @@ impl Map {
         crate::math::delta(self.tile_x(a), self.tile_x(b))
             .wrapping_add(crate::math::delta(self.tile_y(a), self.tile_y(b)))
     }
+    /// `DistanceMaxPlusManhattan`: gets the biggest distance component (x or y) between the two
+    /// given tiles plus the Manhattan distance, i.e. two times the biggest distance component and
+    /// once the smallest component.
+    #[must_use]
+    #[inline]
+    pub fn distance_max_plus_manhattan(self, t0: TileIndex, t1: TileIndex) -> u32 {
+        let dx = crate::math::delta(self.tile_x(t0), self.tile_x(t1));
+        let dy = crate::math::delta(self.tile_y(t0), self.tile_y(t1));
+        if dx > dy {
+            dx.wrapping_mul(2).wrapping_add(dy)
+        } else {
+            dy.wrapping_mul(2).wrapping_add(dx)
+        }
+    }
     /// Original `DistanceMax`, the L-infinity norm.
     #[must_use]
     #[inline]

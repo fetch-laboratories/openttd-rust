@@ -1928,18 +1928,17 @@ pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves {
 
 /// `crate::linkgraph::live::Services` with every entry unreachable.
 pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgraph::live::Services {
-    assertions: false,
     pool: ptr::null(),
     station_id: unreachable1,
     index: unreachable1,
-    station: unreachable2,
-    attach: unreachable4,
-    set_node: unreachable3,
     delete_graph: unreachable1,
     graph_id: unreachable2,
     node: unreachable2,
+    set_link_graph: unreachable3,
+    set_node: unreachable3,
     available: unreachable0,
     allocate: unreachable1,
+    shared: ptr::null(),
 };
 
 /// `crate::station_service::World` with every entry unreachable.
