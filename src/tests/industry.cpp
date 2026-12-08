@@ -21,6 +21,7 @@
 #include "../rust/movement_ffi.h"
 #include "../newgrf.h"
 #include "../newgrf_spritegroup.h"
+#include "../rust/newgrf_spritegroup_table.h"
 #include "../rust/newgrf_global_ffi.h"
 #include "../rust/shared_services_table.h"
 #include "../object_base.h"
