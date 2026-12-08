@@ -523,7 +523,7 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
     reason = "UpdateCache's uint raw_speed and the uint16_t cache members of GetVehicleProperty's int"
 )]
 pub(crate) fn update_cache(t: &Tables<'_>, v: Ship) {
-    let svi = (t.vs.engine)(v.v);
+    let svi = (t.vs.engine)(v.v).ship_veh_info();
 
     /* Get speed fraction for the current water type. Aqueducts are always canals. */
     let is_ocean = get_effective_water_class(t.world(), v.v.tile()) == WaterClass::Sea;
@@ -531,13 +531,13 @@ pub(crate) fn update_cache(t: &Tables<'_>, v: Ship) {
         t.vs.newgrf(),
         v.v,
         PropertyID::PROP_SHIP_SPEED,
-        i32::from(svi.ship_speed()),
+        i32::from(svi.max_speed()),
     ) as u32;
     v.v.set_cached_max_speed(crate::engine_type::apply_water_class_speed_frac(
         raw_speed,
         is_ocean,
-        svi.ship_speed_fraction(true),
-        svi.ship_speed_fraction(false),
+        svi.ocean_speed_frac(),
+        svi.canal_speed_frac(),
     ) as u16);
 
     /* Update cargo aging period. */
@@ -545,7 +545,7 @@ pub(crate) fn update_cache(t: &Tables<'_>, v: Ship) {
         t.vs.newgrf(),
         v.v,
         PropertyID::PROP_SHIP_CARGO_AGE_PERIOD,
-        i32::from((t.vs.engine)(v.v).cargo_age()),
+        i32::from((t.vs.engine)(v.v).info().cargo_age_period()),
     ) as u16);
 
     crate::vehicle_effect::update_visual_effect(t.vs, t.ss, v.v, true);
@@ -583,8 +583,7 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Servic
         return;
     }
 
-    // SAFETY: The live ship and its engine; the cost callbacks retain no reference.
-    let cost = unsafe { t.vs.running_cost(v.v) }.saturating_mul(i64::from(v.v.running_ticks()))
+    let cost = get_running_cost(t.vs, v.v).saturating_mul(i64::from(v.v.running_ticks()))
         / i64::from(
             crate::timer_game_calendar::CalendarTime::DAYS_IN_YEAR
                 * crate::timer_game_tick::DAY_TICKS,
@@ -1382,7 +1381,8 @@ pub(crate) unsafe fn cmd_build_ship(
     let mut shell = std::ptr::null_mut();
     let tile = TileIndex((s.ship_tile)(tile.0));
     if flags.test(DoCommandFlag::Execute) {
-        let svi = crate::vehicle::EngineRef::of(e);
+        let engine = crate::vehicle::EngineRef::of(e);
+        let svi = engine.ship_veh_info();
 
         shell = (s.new_ship)();
         // SAFETY: The new shell's record.
@@ -1415,24 +1415,30 @@ pub(crate) unsafe fn cmd_build_ship(
                 .with(VehStates::from_element(VehState::DefaultPalette)),
         );
 
-        (tables.vs.write_spritenum)(v.v, svi.ship_image_index());
-        v.v.set_cargo_type(tables.vs, crate::cargo_type::CargoType(svi.default_cargo()));
+        (tables.vs.write_spritenum)(v.v, svi.image_index());
+        v.v.set_cargo_type(tables.vs, engine.get_default_cargo_type());
         crate::services_assert::assert_with(|| {
             is_valid_cargo_type(v.v.cargo_type(tables.vs.newgrf()).0)
         });
-        v.v.set_cargo_cap(svi.ship_capacity());
+        v.v.set_cargo_cap(svi.capacity());
         v.v.set_refit_cap(0);
 
         v.v.set_last_station_visited(StationID::INVALID);
         v.v.set_last_loading_station(tables.vs.visits(), StationID::INVALID);
-        v.v.set_engine_type(crate::engine_type::EngineID((refit.capabilities.id)(e)));
+        v.v.set_engine_type(crate::engine_capabilities::index(
+            refit.capabilities,
+            engine,
+        ));
 
-        v.v.set_reliability(tables.vs, svi.reliability());
+        v.v.set_reliability(tables.vs, engine.reliability());
         // SAFETY: The base table names the static maintenance table.
-        v.v.set_reliability_spd_dec(unsafe { &*tables.vs.maintenance }, svi.reliability_decay());
+        v.v.set_reliability_spd_dec(
+            unsafe { &*tables.vs.maintenance },
+            engine.reliability_spd_dec(),
+        );
         (tables.vs.set_max_age)(
             v.v,
-            crate::engine_capabilities::get_life_length_in_days(refit.capabilities, e),
+            crate::engine_capabilities::get_life_length_in_days(refit.capabilities, engine).0,
         );
 
         v.set_state(TrackBits::TRACK_BIT_DEPOT);
@@ -1442,27 +1448,26 @@ pub(crate) unsafe fn cmd_build_ship(
         (construct.build_stamp)(shell);
         (articulated.random_bits)(shell, base.shared.random() as u16);
 
-        v.v.set_acceleration(svi.ship_acceleration());
+        v.v.set_acceleration(svi.acceleration());
         update_cache(&tables, v);
 
         (construct.service_flags)(
             shell,
-            svi.exclusive_preview(),
+            engine
+                .flags()
+                .test(crate::engine_type::EngineFlag::ExclusivePreview),
             base.interval_is_percent(company),
         );
 
         // SAFETY: The live new shell; no reference spans the invalidation.
         unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(tables.vs.newgrf(), v.v) };
 
-        // SAFETY: The build transaction retains the new shell across the capacity callbacks.
-        v.v.set_cargo_cap(unsafe {
-            crate::engine_capabilities::determine_capacity(
-                refit.capabilities,
-                e,
-                v.v.0.as_ptr(),
-                std::ptr::null_mut(),
-            )
-        } as u16);
+        v.v.set_cargo_cap(crate::engine_capabilities::determine_capacity(
+            refit.capabilities,
+            engine,
+            Some(v.v),
+            None,
+        ) as u16);
 
         // SAFETY: As above.
         unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(tables.vs.newgrf(), v.v) };
@@ -1506,6 +1511,35 @@ pub unsafe extern "C" fn openttd_rust_ship_tick_abi(
 ) -> u8 {
     // SAFETY: As the entries' contract.
     u8::from(scheduler_tick(v, unsafe { &*leaves }, unsafe { &*shared }))
+}
+/// `Ship::GetRunningCost`: the ship's yearly running cost.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "`GetVehicleProperty`'s `int` result stored in `uint cost_factor`"
+)]
+pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
+    let r = vs.newgrf();
+    let e = (vs.engine)(v);
+    let cost_factor = get_vehicle_property(
+        r,
+        v,
+        PropertyID::PROP_SHIP_RUNNING_COST_FACTOR,
+        i32::from(e.ship_veh_info().running_cost()),
+    ) as u32;
+    crate::economy_func::get_price(
+        r.shared,
+        crate::economy_type::Price::PR_RUNNING_SHIP,
+        cost_factor,
+        e.get_grf(r.shared),
+        0,
+    )
+}
+
+/// [`get_running_cost`] for `Ship::GetRunningCost`.
+#[allow(unsafe_code)] // Export attribute only.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_ship_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
+    get_running_cost(vs, v)
 }
 /// `Ship::UpdateCache`.
 #[allow(unsafe_code)]

@@ -886,14 +886,26 @@ crate::abi::layouts! {
 }
 
 impl CommonServices {
+    /// `v->GetGRF()->grf_version`, which its callers dereference untested after the
+    /// vehicle's `NewGRF` answered a callback.
+    #[allow(unsafe_code)] // The file's liveness contract.
     fn engine_grf_version(&self, v: crate::vehicle::VehicleRef) -> u8 {
-        (self.vehicles.engine)(v).grf_version(self.base.shared)
+        // SAFETY: The engine's file is live: the loader rebuilds the engines before it
+        // frees their files.
+        unsafe {
+            crate::newgrf::GRFFileRef::of(
+                self.base.shared,
+                (self.vehicles.engine)(v).grf_prop().grffile(),
+            )
+        }
+        .grf_version()
     }
     /// `GetGRFStringID(v->GetGRFID(), string)`.
     fn grf_text(&self, v: VehicleRef, string: GRFStringID) -> StringID {
-        let cap = unsafe { (&*(self.vehicles.newgrf)()).capabilities };
-        let e = (self.vehicles.engine)(v).0.as_ptr();
-        let grfid = unsafe { crate::engine_capabilities::openttd_rust_engine_grfid(cap, e) };
+        let grfid = crate::engine_capabilities::get_grfid(
+            self.vehicles.newgrf().capabilities,
+            (self.vehicles.engine)(v),
+        );
         StringID((self.grf_string)(grfid, string.0))
     }
 }

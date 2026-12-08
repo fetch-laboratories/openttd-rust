@@ -151,7 +151,6 @@ inline void RustWriteVehicleZ(Vehicle *v, int32_t z) noexcept { v->Record().z_po
 inline int64_t RustVehicleProfit(const Vehicle *v) noexcept { return v->profit_this_year; }
 inline VehicleType RustVehicleVehicleType(const Vehicle *v) noexcept { return v->GetType(); }
 
-inline uint16_t *RustVehicleCargoCapacityAddress(Vehicle *v) noexcept { return &v->Record().cargo_cap; }
 
 /** Typed shell adapter; canonical reads keep their actual return types.
  * Result also preserves existing wider legacy table signatures. */

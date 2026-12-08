@@ -28,6 +28,7 @@ struct OpenTTDCargoRegistryServices {
 	const SpriteGroup *(*group)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(group);
 	uint8_t (*index)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(index);
 	uint32_t (*label)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(label);
+	uint16_t (*multiplier)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(multiplier);
 	uint8_t (*town_acceptance_effect)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(town_acceptance_effect);
 	uint8_t (*town_production_effect)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(town_production_effect);
 	uint16_t (*town_production_multiplier)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(town_production_multiplier);

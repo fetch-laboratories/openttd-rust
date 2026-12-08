@@ -13,19 +13,8 @@ const OpenTTDEngineCapabilitiesServices &GetRustEngineCapabilitiesServices() noe
 		.engine_if_valid = RustEngineByIDIfValid,
 		.id = RustEngineID,
 		.loading = []() noexcept { return &GetRustEngineLoadingServices(); },
-		.cargo_classes = RustCargoClasses,
-		.multiplier = RustCargoMultiplier,
 		.new_temporary = EngineTemporaryNew,
-		.vehicle_engine_object = RustVehicleGetEngine,
-		.vehicle_cargo = RustVehicleCargoType,
-		.vehicle_subtype = RustVehicleRead<uint8_t, RustVehicleCargoSubtype>,
 		.shared = &GetRustSharedServices(),
-#if !defined(NDEBUG) || defined(WITH_ASSERT)
-		.assertions = true,
-#else
-		.assertions = false,
-#endif
-		.life_extension = RustVehicleLifeExtension,
 	};
 	return services;
 }

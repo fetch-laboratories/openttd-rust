@@ -345,6 +345,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     resolver_grf_file_id: unreachable1,
     resolver_grf_version: unreachable1,
     yapf_rail_dump_state: unreachable2,
+    bad_variant_access: unreachable0,
     not_reached: unreachable0,
     fatal_error: unreachable2,
 };
@@ -1982,7 +1983,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         cargo_type: unreachable1,
         unload_type: unreachable1,
         load_unload_ticks: unreachable1,
-        cargo_multiplier: unreachable1,
         passenger_cargo: unreachable1,
         station_length_penalty: unreachable0,
         current_company: unreachable0,
@@ -2075,7 +2075,6 @@ pub(crate) const REFIT: crate::vehicle_transactions::refit::Services =
         aircraft: &AIRCRAFT_LEAVES,
         ship: &SHIP_LEAVES,
         road_ground: &ROAD_GROUND,
-        engine: unreachable1,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
         cargo_kind: unreachable1,
         set_cargo_kind: unreachable3,

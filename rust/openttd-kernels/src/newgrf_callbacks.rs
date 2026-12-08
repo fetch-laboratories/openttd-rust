@@ -757,19 +757,6 @@ pub const CBID_OBJECT_COLOUR: CallbackID = CallbackID::CBID_OBJECT_COLOUR;
 pub const CBID_VEHICLE_CUSTOM_REFIT: CallbackID = CallbackID::CBID_VEHICLE_CUSTOM_REFIT;
 /// `CallbackID::CBID_CARGO_PROFIT_CALC`, for `cargo_payment.rs`.
 pub const CBID_CARGO_PROFIT_CALC: CallbackID = CallbackID::CBID_CARGO_PROFIT_CALC;
-/// `CallbackID::CBID_VEHICLE_REFIT_CAPACITY`, for `engine_capabilities.rs`.
-pub const CBID_VEHICLE_REFIT_CAPACITY: CallbackID = CallbackID::CBID_VEHICLE_REFIT_CAPACITY;
-/// `CallbackID::CBID_VEHICLE_ARTIC_ENGINE`, for `engine_capabilities.rs`.
-pub const CBID_VEHICLE_ARTIC_ENGINE: CallbackID = CallbackID::CBID_VEHICLE_ARTIC_ENGINE;
-/// The raw `VehicleCallbackMask::RefitCapacity` bit, for `engine_capabilities.rs`.
-pub const VEHICLE_REFIT_CAPACITY: u16 =
-    VehicleCallbackMasks::from_element(VehicleCallbackMask::RefitCapacity).0;
-/// The raw `VehicleCallbackMask::ArticEngine` bit, for `engine_capabilities.rs`.
-pub const VEHICLE_ARTIC_ENGINE: u16 =
-    VehicleCallbackMasks::from_element(VehicleCallbackMask::ArticEngine).0;
-/// The raw `VehicleCallbackMask::CargoSuffix` bit, for `engine_capabilities.rs`.
-pub const VEHICLE_CARGO_SUFFIX: u16 =
-    VehicleCallbackMasks::from_element(VehicleCallbackMask::CargoSuffix).0;
 /// The raw `VehicleCallbackMask::CustomRefit` bit, for `engine_loading.rs`.
 pub const VEHICLE_CUSTOM_REFIT: u16 =
     VehicleCallbackMasks::from_element(VehicleCallbackMask::CustomRefit).0;

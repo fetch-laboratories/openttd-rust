@@ -130,7 +130,20 @@ impl CargoType {
 impl CargoTypes {
     /// All cargo slots, including undefined slots.
     pub const ALL_CARGOTYPES: Self = Self(u64::MAX);
+
+    /// `HasBit(cargoes, cargo)`.
+    #[must_use]
+    pub fn has_bit(self, cargo: CargoType) -> bool {
+        crate::bitmath_func::has_bit64(self.0, cargo.0)
+    }
+
+    /// `SetBit(cargoes, cargo)`.
+    pub fn set_bit(&mut self, cargo: CargoType) {
+        crate::bitmath_func::set_bit64(&mut self.0, cargo.0);
+    }
 }
+
+crate::base_bitset_type::impl_bitset_ops!(CargoTypes);
 
 impl CargoLabel {
     /// Native `CT_PASSENGERS` cargo label.

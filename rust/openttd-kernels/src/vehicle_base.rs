@@ -1437,10 +1437,6 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn set_engine_type(self, value: EngineID) {
         write_field!(self.0.as_ptr(), engine_type, value);
     }
-    #[inline]
-    pub(crate) fn set_engine_type_raw(self, value: u16) {
-        self.set_engine_type(EngineID(value));
-    }
     pub(crate) fn cur_speed(self) -> u16 {
         read_field!(self.0.as_ptr(), cur_speed)
     }
@@ -1452,6 +1448,12 @@ impl crate::vehicle::VehicleRef {
     }
     pub(crate) fn set_cargo_cap(self, value: u16) {
         write_field!(self.0.as_ptr(), cargo_cap, value);
+    }
+    /// `&Vehicle::cargo_cap`, the live field a caller passes as an output that callbacks may
+    /// read between its writes.
+    pub(crate) fn cargo_cap_address(self) -> *mut u16 {
+        // SAFETY: The record is live (the type's contract); this takes the field's address.
+        unsafe { std::ptr::addr_of_mut!((*self.0.as_ptr()).cargo_cap) }
     }
     pub(crate) fn refit_cap(self) -> u16 {
         read_field!(self.0.as_ptr(), refit_cap)
@@ -1531,10 +1533,6 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn set_owner(self, value: Owner) {
         write_field!(self.0.as_ptr(), owner, value);
-    }
-    #[inline]
-    pub(crate) fn set_owner_raw(self, value: u8) {
-        self.set_owner(CompanyID(value));
     }
     #[inline]
     pub(crate) fn direction(self) -> Direction {

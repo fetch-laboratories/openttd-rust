@@ -83,7 +83,7 @@ extern "C" fn resolve(id: u16) -> crate::engine::EngineRef {
         kind: if e.is_null() {
             VehicleType::VEH_INVALID
         } else {
-            crate::vehicle::EngineRef::of(e).kind()
+            crate::vehicle::EngineRef::of(e).r#type()
         },
     }
 }

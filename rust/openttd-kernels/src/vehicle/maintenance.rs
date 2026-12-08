@@ -21,9 +21,9 @@ use crate::autoreplace_func::{engine_has_replacement_for_company, engine_replace
 use crate::bitmath_func::{gb, has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::company::{OpenTTDCompany, get_available_money};
-use crate::company_type::{CompanyID, CompanyMask};
+use crate::company_type::CompanyID;
 use crate::effectvehicle_func::EffectVehicleType;
-use crate::engine_type::{EngineID, EngineMiscFlag, EngineMiscFlags};
+use crate::engine_type::{EngineID, EngineMiscFlag};
 use crate::landscape_type::LandscapeType;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_sound::VehicleSoundEvent as SoundEvent;
@@ -330,7 +330,8 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
                 break 'check;
             }
             let engine = svc!(C, capabilities.engine, new_engine.0);
-            if !CompanyMask(crate::vehicle::EngineRef::of(engine).company_availability())
+            if !crate::vehicle::EngineRef::of(engine)
+                .company_avail()
                 .test(v.owner())
             {
                 break 'check;
@@ -527,6 +528,7 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
 /// adding smoke and sounds, and ending the breakdown when appropriate. Returns true iff the vehicle
 /// is stopped because of a breakdown; this function always returns false for aircraft, since these
 /// never stop for breakdowns.
+#[allow(clippy::too_many_lines)] // The complete `Vehicle::HandleBreakdown` body.
 fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -> bool {
     let resolved = std::cell::OnceCell::new();
     let r = || *resolved.get_or_init(|| resolver::<C>(base));
@@ -579,7 +581,9 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                 }
 
                 if !v.vehstatus().test(VehState::Hidden)
-                    && !EngineMiscFlags(svc!(C, base.engine, v).misc())
+                    && !svc!(C, base.engine, v)
+                        .info()
+                        .misc_flags()
                         .test(EngineMiscFlag::NoBreakdownSmoke)
                 {
                     let u = crate::effect::create_effect_vehicle_rel(
@@ -726,9 +730,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     let companies = m.company();
     let c = svc!(C, companies.company, v.owner()).cast_const();
     // Don't warn if a renew is active.
-    if svc!(C, companies.engine_renew, c)
-        && CompanyMask(svc!(C, base.engine, v).company_availability()).any()
-    {
+    if svc!(C, companies.engine_renew, c) && svc!(C, base.engine, v).company_avail().any() {
         return;
     }
     // Don't warn if a replacement is active.
@@ -1468,6 +1470,9 @@ mod tests {
                 },
             };
             engine.company_avail = 1;
+            // A `NewGRF` engine, so `GetPrice` reads its price shift; the stand-in file
+            // reaches only the recording `grf_price_shift`.
+            engine.bindings.grf_prop.grffile = std::ptr::from_ref(Box::leak(Box::new(0_u8))).cast();
             let engine = Box::into_raw(engine);
             ENGINE.set(engine);
             let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
