@@ -172,20 +172,36 @@ class AllowanceTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("primary: 7% used, 7-day window, reset not reported", out)
 
-    def test_a_terminated_read_ends_the_app_server(self) -> None:
+    def terminate(self, at_start: bool) -> None:
+        """Run the tool on a stand-in server that never answers and send the
+        tool SIGTERM, from its reader's start or while it waits; the server
+        must end with the tool."""
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / "server.py"
             script.write_text(server(None))
             pid = Path(directory) / "pid"
             tool = Path(__file__).with_name("review-allowance.py")
-            # The tool, with the stand-in server as its command.
+            hook = (
+                # The reader's start sends the signal once the server is up.
+                "def start(self):\n"
+                "    while not pid.exists() or not pid.read_text():\n"
+                "        time.sleep(0.05)\n"
+                "    os.kill(os.getpid(), signal.SIGTERM)\n"
+                "    time.sleep(5)\n"
+                "module.threading.Thread.start = start\n"
+                if at_start
+                else ""
+            )
             runner = (
-                "import importlib.util, sys\n"
+                "import importlib.util, os, signal, sys, time\n"
+                "from pathlib import Path\n"
+                f"pid = Path({str(pid)!r})\n"
                 f"spec = importlib.util.spec_from_file_location('r', {str(tool)!r})\n"
                 "module = importlib.util.module_from_spec(spec)\n"
                 "spec.loader.exec_module(module)\n"
-                f"module.COMMAND = (sys.executable, {str(script)!r}, {str(pid)!r})\n"
-                "sys.exit(module.main())\n"
+                f"module.COMMAND = (sys.executable, {str(script)!r}, str(pid))\n"
+                + hook
+                + "sys.exit(module.main())\n"
             )
             process = subprocess.Popen(
                 [sys.executable, "-c", runner],
@@ -196,12 +212,18 @@ class AllowanceTests(unittest.TestCase):
             while not pid.exists() or not pid.read_text():
                 self.assertLess(time.monotonic(), deadline)
                 time.sleep(0.05)
-            # The server has read its input and waits; the tool waits on it.
-            time.sleep(0.3)
-            process.send_signal(signal.SIGTERM)
+            if not at_start:
+                # The server has read its input and waits; so does the tool.
+                time.sleep(0.3)
+                process.send_signal(signal.SIGTERM)
             self.assertEqual(process.wait(timeout=10), 128 + signal.SIGTERM)
             with self.assertRaises(ProcessLookupError):
                 os.kill(int(pid.read_text()), 0)
+
+    def test_a_terminated_read_ends_the_app_server(self) -> None:
+        for at_start in (True, False):
+            with self.subTest(at_start=at_start):
+                self.terminate(at_start)
 
 
 if __name__ == "__main__":

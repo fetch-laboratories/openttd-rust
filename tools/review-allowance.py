@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from types import FrameType
-from typing import IO, Any, TypedDict, cast
+from typing import IO, TypedDict, cast
 
 COMMAND = ("codex", "app-server")
 TIMEOUT = 20
@@ -60,24 +60,28 @@ def lines_of(stream: IO[str], into: queue.Queue[str | None]) -> None:
 
 
 def read_limits(command: tuple[str, ...], timeout: float) -> Answer:
-    """The app server's answer to account/rateLimits/read, or raise ValueError."""
+    """The app server's answer to account/rateLimits/read, or raise ValueError.
+    Whatever ends the read once the server has started, SIGTERM included, ends
+    the server."""
+    process: subprocess.Popen[str] | None = None
+    reader: threading.Thread | None = None
     try:
-        process = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
+        try:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+        except OSError as error:
+            raise ValueError(f"cannot start {' '.join(command)}: {error}") from error
+        assert process.stdin and process.stdout
+        lines: queue.Queue[str | None] = queue.Queue()
+        reader = threading.Thread(
+            target=lines_of, args=(process.stdout, lines), daemon=True
         )
-    except OSError as error:
-        raise ValueError(f"cannot start {' '.join(command)}: {error}") from error
-    assert process.stdin and process.stdout
-    lines: queue.Queue[str | None] = queue.Queue()
-    reader = threading.Thread(
-        target=lines_of, args=(process.stdout, lines), daemon=True
-    )
-    reader.start()
-    try:
+        reader.start()
         info = {"name": "openttd-rust-review-allowance", "version": "1"}
         for message in (
             {"id": 1, "method": "initialize", "params": {"clientInfo": info}},
@@ -99,21 +103,16 @@ def read_limits(command: tuple[str, ...], timeout: float) -> Answer:
             except json.JSONDecodeError:
                 continue
             if isinstance(message, dict) and message.get("id") == REQUEST:
-                return answer_of(message)
+                return answer_of(cast(Reply, message))
         raise ValueError(f"no answer from the app server within {timeout} seconds")
     except BrokenPipeError as error:
         raise ValueError("the app server closed its input") from error
     finally:
-        process.kill()
-        process.wait()
-        # The killed process's output ends, so the reader stops and the pipes close.
-        reader.join(timeout=5)
-        with contextlib.suppress(OSError):
-            process.stdin.close()
-        process.stdout.close()
+        if process is not None:
+            end(process, reader)
 
 
-def answer_of(message: dict[str, Any]) -> Answer:
+def answer_of(message: Reply) -> Answer:
     """The result of the reply, or raise naming only the error's code: an
     error's message and data may carry account fields."""
     if "error" in message:
@@ -123,6 +122,29 @@ def answer_of(message: dict[str, Any]) -> Answer:
         raise ValueError(f"the app server refused the request{named}")
     result = message.get("result")
     return cast(Answer, result) if isinstance(result, dict) else Answer()
+
+
+def end(process: subprocess.Popen[str], reader: threading.Thread | None) -> None:
+    """Kill the app server; its output then ends, so the reader stops and the
+    pipes close."""
+    process.kill()
+    process.wait()
+    # A signal can arrive before the reader started.
+    if reader is not None and reader.ident is not None:
+        reader.join(timeout=5)
+    with contextlib.suppress(OSError):
+        if process.stdin:
+            process.stdin.close()
+    if process.stdout:
+        process.stdout.close()
+
+
+class Reply(TypedDict, total=False):
+    """A JSON-RPC reply from the app server, with the fields read here."""
+
+    id: int
+    result: object
+    error: object
 
 
 def length(minutes: object) -> str:
