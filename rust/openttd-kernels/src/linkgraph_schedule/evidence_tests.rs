@@ -29,7 +29,7 @@ use crate::linkgraph_type::LinkGraphID;
 use crate::openttd::PauseMode;
 use crate::pool::{PoolDescriptor, PoolSlot};
 use crate::services::{CommandCost, CommandCostStorage, CommandServices};
-use crate::timer_game_common::{write_economy_date, write_economy_fraction};
+use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
 use crate::timer_game_economy::EconomyDate;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -465,8 +465,8 @@ fn queue(graph: *mut GraphShell) {
 }
 /// `OnTick_LinkGraph` at `date` and `fract`; `client` sets `_networking` without a server.
 fn tick(date: i32, fract: u16, client: bool) {
-    write_economy_date(EconomyDate(date));
-    write_economy_fraction(fract);
+    set_economy_date(EconomyDate(date));
+    set_economy_date_fract(fract);
     with(|f| f.networking = client);
     // SAFETY: Installed by the test for its whole run.
     let company = unsafe { &*session().company };
@@ -477,8 +477,8 @@ fn tick(date: i32, fract: u16, client: bool) {
 /// `bits` (1 link graph, 2 normal): the frame runs the scheduler's pause control and returns
 /// for the modal window. `load` runs the after-load control on an unpaused game instead.
 fn pause(bits: u8, load: bool) {
-    write_economy_date(EconomyDate(1));
-    write_economy_fraction(19);
+    set_economy_date(EconomyDate(1));
+    set_economy_date_fract(19);
     let mut modes = 0;
     if bits & 1 != 0 {
         modes |= PauseMode::LINK_GRAPH.bit();
@@ -781,7 +781,7 @@ fn schedule_trace_matches_original() {
     let _unpublish = Unpublish;
     let saved = (
         crate::timer_game_common::economy_date(),
-        crate::timer_game_common::economy_fraction(),
+        crate::timer_game_common::economy_date_fract(),
         crate::session::pause(),
     );
     let schedule = install();
@@ -798,8 +798,8 @@ fn schedule_trace_matches_original() {
         delete_graph(graph);
     }
     with(|f| f.trace.clear());
-    write_economy_date(saved.0);
-    write_economy_fraction(saved.1);
+    set_economy_date(saved.0);
+    set_economy_date_fract(saved.1);
     crate::session::set_pause(saved.2);
 
     let oracle = crate::oracle::parse(include_str!("schedule-oracle.txt"));

@@ -2959,7 +2959,10 @@ impl<'a> Game<'a> {
         let cost = self
             .get_running_cost(v)
             .saturating_mul(i64::from(v.v.running_ticks()))
-            / i64::from(crate::timer_game_common::DAYS_IN_YEAR * crate::timer_game_tick::DAY_TICKS);
+            / i64::from(
+                crate::timer_game_calendar::CalendarTime::DAYS_IN_YEAR
+                    * crate::timer_game_tick::DAY_TICKS,
+            );
 
         service!(self.vs.write_profit)(v.v, service!(self.vs.profit)(v.v).saturating_sub(cost));
         v.v.set_running_ticks(0);

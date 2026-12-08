@@ -19,7 +19,8 @@
 #include "../rust/clock_ffi.h"
 #include "../rust/environment_services.h"
 #include "../rust/settings_services.h"
-#include "../rust/services_linkgraph.h"
+#include "../rust/linkgraph_ffi.h"
+#include "../rust/vehicle_ffi.h"
 #include "../rust/vehicle_services.h"
 #include "timer.h"
 
@@ -29,12 +30,12 @@
 const OpenTTDClockServices &GetRustClockServices() noexcept
 {
 	static const OpenTTDClockServices services{
+		.graphs = &GetRustLiveGraphServices(),
+		.scheduler = &GetRustVehicleSchedulerServices(),
 		.shared = &GetRustSharedServices(),
-		.minutes_per_calendar_year = RustMinutesPerCalendarYear,
 		.using_wallclock_units = RustUsingWallclockUnits,
 		.vehicle_id = RustVehicleIndexOpaque,
 		.vehicle_shift_dates = RustVehicleShiftDates,
-		.graph_pool = &_link_graph_pool.descriptor,
 	};
 	return services;
 }

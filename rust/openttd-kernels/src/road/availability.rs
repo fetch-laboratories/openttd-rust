@@ -7,7 +7,7 @@ use crate::road::{RoadTypeFlag, get_road_type_info};
 use crate::road_type::{RoadTramType, RoadType, RoadTypes};
 use crate::services::Services as Shared;
 use crate::timer_game_calendar::CalendarDate;
-use crate::timer_game_common::MAX_DATE;
+use crate::timer_game_calendar::CalendarTime;
 use crate::type_availability::{Services, company_available, services};
 use crate::type_registry::{roadtypes_hidden_mask, roadtypes_road, roadtypes_tram};
 use crate::vehicle_type::VehicleType;
@@ -225,7 +225,7 @@ pub extern "C" fn openttd_rust_road_types(s: &Services, introduces: bool) -> u64
 pub fn get_road_types(s: &Services, introduces: bool) -> RoadTypes {
     let rts = engine_road_types(s, None, introduces);
     if introduces {
-        return add_date_introduced_road_types(s, rts, CalendarDate(MAX_DATE));
+        return add_date_introduced_road_types(s, rts, CalendarTime::MAX_DATE);
     }
     rts
 }

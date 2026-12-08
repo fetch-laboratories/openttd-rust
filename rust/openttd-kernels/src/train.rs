@@ -4153,7 +4153,8 @@ impl Game<'_> {
                     .get_running_cost(this)
                     .saturating_mul(i64::from(this.vehicle().running_ticks()))
                     / i64::from(
-                        crate::timer_game_common::DAYS_IN_YEAR * crate::timer_game_tick::DAY_TICKS,
+                        crate::timer_game_calendar::CalendarTime::DAYS_IN_YEAR
+                            * crate::timer_game_tick::DAY_TICKS,
                     );
 
                 (self.vs.write_profit)(
