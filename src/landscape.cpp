@@ -649,14 +649,19 @@ std::tuple<CommandCost, Money> CmdClearArea(DoCommandFlags flags, TileIndex tile
 const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcept
 {
 	static const OpenTTDLandscapeTileServices tiles{
-		.owners = &GetRustTileOwnerServices(), .trees = &GetRustTreeServices(),
-		.industry_policy = &GetIndustryTilePolicyServices(), .industry_costs = &GetIndustryCostServices(), .industry_generation = &GetIndustryGenerationServices(),
+		.industry_costs = &GetIndustryCostServices(),
+		.industry_generation = &GetIndustryGenerationServices(),
+		.industry_policy = &GetIndustryTilePolicyServices(),
+		.owners = &GetRustTileOwnerServices(),
+		.trees = &GetRustTreeServices(),
 	};
 	static const OpenTTDLandscapeCommandServices services{
-		.shared = &GetRustSharedServices(), .costs = &GetRustCommandCostServices(), .commands = &GetRustCommandServices(),
+		.commands = &GetRustCommandServices(),
+		.costs = &GetRustCommandCostServices(),
+		.mark_dirty_height = RustMarkTileDirtyAtHeight,
+		.shared = &GetRustSharedServices(),
 		.tile_procs = &tiles,
 		.tunnel_in_way = [](uint32_t t, int32_t z) noexcept { return IsTunnelInWay(TileIndex{t}, z); },
-		.mark_dirty_height = RustMarkTileDirtyAtHeight,
 	};
 	return services;
 }

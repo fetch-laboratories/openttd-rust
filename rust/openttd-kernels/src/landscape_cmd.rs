@@ -46,32 +46,32 @@ use std::ptr::{addr_of, addr_of_mut};
 /// The tables the landscape commands reach.
 #[repr(C)]
 pub struct LandscapeServices {
-    /// The shared service table.
-    pub shared: *const Services,
-    /// The native `CommandCost` operations.
-    pub costs: *const CommandCostServices,
     /// The command lifecycle and command-check services.
     pub commands: *const CommandServices,
+    /// The native `CommandCost` operations.
+    pub costs: *const CommandCostServices,
+    /// Native `MarkTileDirtyByTile(tile, 0, height)`.
+    pub mark_dirty_height: extern "C" fn(u32, i32),
+    /// The shared service table.
+    pub shared: *const Services,
     /// The tables of the tile type procs the two dispatches call.
     pub tile_procs: *const TileServices,
     /// Native `IsTunnelInWay(tile, z)`.
     pub tunnel_in_way: extern "C" fn(u32, i32) -> bool,
-    /// Native `MarkTileDirtyByTile(tile, 0, height)`.
-    pub mark_dirty_height: extern "C" fn(u32, i32),
 }
 /// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
 #[repr(C)]
 pub struct TileServices {
-    /// The tile owners' tables.
-    pub owners: *const crate::tile_owner::Services,
-    /// The trees' tables.
-    pub trees: *const crate::trees::TreeServices,
-    /// The industry tiles' policy services.
-    pub industry_policy: *const crate::industry::TilePolicyServices,
     /// The industry tiles' cost services.
     pub industry_costs: *const crate::industry::IndustryCostServices,
     /// The industry generation services.
     pub industry_generation: *const crate::industry::GenerationServices,
+    /// The industry tiles' policy services.
+    pub industry_policy: *const crate::industry::TilePolicyServices,
+    /// The tile owners' tables.
+    pub owners: *const crate::tile_owner::Services,
+    /// The trees' tables.
+    pub trees: *const crate::trees::TreeServices,
 }
 
 /// The arguments of `CmdClearArea`.
@@ -143,13 +143,13 @@ fn terraform_set_height_of_tile(ts: &mut TerraformerState, tile: TileIndex, heig
     ts.tile_to_new_height.insert(tile, height);
 }
 
-/// Adds a tile to the "`tile_table`" in a `TerraformerState`.
+/// Adds a tile to the `dirty_tiles` of a `TerraformerState`.
 fn terraform_add_dirty_tile(ts: &mut TerraformerState, tile: TileIndex) {
     ts.dirty_tiles.insert(tile);
 }
 
 /// Adds all tiles that incident with the north corner of a specific tile to the
-/// "`tile_table`" in a `TerraformerState`.
+/// `dirty_tiles` of a `TerraformerState`.
 fn terraform_add_dirty_tile_around(map: Map, ts: &mut TerraformerState, tile: TileIndex) {
     /* Make sure all tiles passed to TerraformAddDirtyTile are within [0, Map::Size()] */
     if map.tile_y(tile) >= 1 {
@@ -164,6 +164,119 @@ fn terraform_add_dirty_tile_around(map: Map, ts: &mut TerraformerState, tile: Ti
     terraform_add_dirty_tile(ts, tile);
 }
 
+/// Terraform the north corner of a tile to a specific height.
+///
+/// @param w The command context.
+/// @param ts `TerraformerState`.
+/// @param tile Tile.
+/// @param height Aimed height.
+/// @return Error code or cost.
+#[allow(
+    unsafe_code,
+    reason = "the module's entry contract: the native scratch results"
+)]
+fn terraform_tile_height(
+    w: &World<'_>,
+    ts: &mut TerraformerState,
+    total_cost: Cost<'_>,
+    tile: TileIndex,
+    height: i32,
+) -> TileIndex {
+    crate::services_assert::assert_with(|| tile.0 < w.map.types.count());
+
+    /* Check range of destination height */
+    if height < 0 {
+        total_cost.error(STR_ERROR_ALREADY_AT_SEA_LEVEL.0);
+        return TileIndex::INVALID;
+    }
+    if height > i32::from(w.s.settings().map_height_limit()) {
+        total_cost.error(STR_ERROR_TOO_HIGH.0);
+        return TileIndex::INVALID;
+    }
+
+    /*
+     * Check if the terraforming has any effect.
+     * This can only be true, if multiple corners of the start-tile are terraformed (i.e. the terraforming is done by towns/industries etc.).
+     * In this case the terraforming should fail. (Don't know why.)
+     */
+    if height == terraform_get_height_of_tile(&w.map, ts, tile) {
+        // CMD_ERROR
+        total_cost.error(INVALID_STRING_ID);
+        return TileIndex::INVALID;
+    }
+
+    /* Check "too close to edge of map". Only possible when freeform-edges is off. */
+    let map = w.map.dimensions;
+    let mut x = map.tile_x(tile);
+    let mut y = map.tile_y(tile);
+    if !w.s.settings().freeform_edges()
+        && ((x <= 1) || (y <= 1) || (x >= map.max_x() - 1) || (y >= Map::max_y(w.map.size_y()) - 1))
+    {
+        /*
+         * Determine a sensible error tile
+         */
+        if x == 1 {
+            x = 0;
+        }
+        if y == 1 {
+            y = 0;
+        }
+        total_cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
+        return map.tile_xy(x, y);
+    }
+
+    /* Mark incident tiles that are involved in the terraforming. */
+    terraform_add_dirty_tile_around(map, ts, tile);
+
+    /* Store the height modification */
+    terraform_set_height_of_tile(ts, tile, height);
+
+    // CommandCost total_cost(EXPENSES_CONSTRUCTION);
+    total_cost.set(0);
+
+    /* Increment cost */
+    total_cost.add_money(crate::company::price(Price::PR_TERRAFORM));
+
+    /* Recurse to neighboured corners if height difference is larger than 1 */
+    for dir in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
+        let neighbour_tile = map.add_diff_c_wrap(tile, DiagDirection(dir), w.map.size_y());
+
+        /* Not using IsValidTile as we want to also change MP_VOID tiles, which IsValidTile excludes. */
+        if neighbour_tile == TileIndex::INVALID {
+            continue;
+        }
+
+        /* Get TileHeight of neighboured tile as of current terraform progress */
+        let r = terraform_get_height_of_tile(&w.map, ts, neighbour_tile);
+        let mut height_diff = height - r;
+
+        /* Is the height difference to the neighboured corner greater than 1? */
+        if height_diff.abs() > 1 {
+            crate::witness::hit(crate::witness::LANDSCAPE_CMD_RECURSIVE);
+            /* Terraform the neighboured corner. The resulting height difference should be 1. */
+            height_diff += if height_diff < 0 { 1 } else { -1 };
+            // SAFETY: The scratch result never escapes the call.
+            let failed = unsafe {
+                with_cost(w.c, |cost| {
+                    let err_tile =
+                        terraform_tile_height(w, ts, cost, neighbour_tile, r + height_diff);
+                    if !cost.ok() {
+                        total_cost.take(cost);
+                        return Some(err_tile);
+                    }
+                    total_cost.add_money(cost.money());
+                    None
+                })
+            };
+            if let Some(err_tile) = failed {
+                return err_tile;
+            }
+        }
+    }
+
+    TileIndex::INVALID
+}
+
 /// The landscape commands' context: the tables of one entry and its map descriptor.
 struct World<'a> {
     a: &'a LandscapeServices,
@@ -172,13 +285,10 @@ struct World<'a> {
     cmd: &'a CommandServices,
     map: map_func::World<'a>,
 }
-#[allow(
-    unsafe_code,
-    reason = "the module's entry contract: native tables, cost slots and finances"
-)]
 impl<'a> World<'a> {
     /// # Safety
     /// The module's entry contract.
+    #[allow(unsafe_code, reason = "the module's entry contract")]
     unsafe fn new(a: &'a LandscapeServices) -> Self {
         // SAFETY: The module's entry contract.
         let (s, c, cmd) = unsafe { (&*a.shared, &*a.costs, &*a.commands) };
@@ -193,10 +303,6 @@ impl<'a> World<'a> {
     fn cost(&self, out: *mut CommandCost) -> Cost<'_> {
         Cost(out, self.c)
     }
-    /// `Map::Size()`.
-    fn map_size(&self) -> u32 {
-        self.map.types.count()
-    }
     /// `coa != nullptr && coa->first_tile != t` over `FindClearedObject(t)`: whether the
     /// tile belongs to an object which was already cleared via another tile.
     fn indirectly_cleared(&self, t: TileIndex) -> bool {
@@ -206,6 +312,7 @@ impl<'a> World<'a> {
 
     /// `_tile_type_procs[GetTileType(tile)]->clear_tile_proc(tile, flags)`, into `cost`.
     /// Each arm opens the scratch results its proc takes.
+    #[allow(unsafe_code, reason = "the module's entry contract")]
     fn clear_tile_proc(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         // SAFETY: The module's entry contract; the scratch results never escape the call.
         unsafe {
@@ -298,6 +405,7 @@ impl<'a> World<'a> {
 
     /// `_tile_type_procs[GetTileType(tile)]->terraform_tile_proc(tile, flags, z_new,
     /// tileh_new)`, into `cost`. Each arm opens the scratch results its proc takes.
+    #[allow(unsafe_code, reason = "the module's entry contract")]
     fn terraform_tile_proc(
         &self,
         cost: Cost<'_>,
@@ -445,6 +553,7 @@ impl<'a> World<'a> {
         clippy::cast_possible_wrap,
         reason = "CmdLandscapeClear's (int)GB(c->clear_limit, 16, 16)"
     )]
+    #[allow(unsafe_code, reason = "the module's entry contract")]
     fn cmd_landscape_clear(&self, cost: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
         // CommandCost cost(EXPENSES_CONSTRUCTION);
         cost.set(0);
@@ -563,6 +672,7 @@ impl<'a> World<'a> {
         clippy::cast_possible_wrap,
         reason = "CmdClearArea's int limit holds GB(c->clear_limit, 16, 16)"
     )]
+    #[allow(unsafe_code, reason = "the module's entry contract")]
     fn cmd_clear_area(
         &self,
         cost: Cost<'_>,
@@ -576,7 +686,7 @@ impl<'a> World<'a> {
             start_tile,
             diagonal,
         } = *args;
-        if start_tile.0 >= self.map_size() {
+        if start_tile.0 >= self.map.types.count() {
             // CMD_ERROR
             cost.error(INVALID_STRING_ID);
             return 0;
@@ -607,7 +717,7 @@ impl<'a> World<'a> {
             flags = flags.set(DoCommandFlag::ForceClearTile);
         }
 
-        let (map, size) = (self.map.dimensions, self.map_size());
+        let (map, size) = (self.map.dimensions, self.map.types.count());
         let check = |ok| self.map.check(ok);
         let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal, check);
         while iter.tile() != TileIndex::INVALID {
@@ -676,117 +786,6 @@ impl<'a> World<'a> {
         0
     }
 
-    /// Terraform the north corner of a tile to a specific height.
-    ///
-    /// @param ts `TerraformerState`.
-    /// @param tile Tile.
-    /// @param height Aimed height.
-    /// @return Error code or cost.
-    fn terraform_tile_height(
-        &self,
-        ts: &mut TerraformerState,
-        total_cost: Cost<'_>,
-        tile: TileIndex,
-        height: i32,
-    ) -> TileIndex {
-        crate::services_assert::assert_with(|| tile.0 < self.map_size());
-
-        /* Check range of destination height */
-        if height < 0 {
-            total_cost.error(STR_ERROR_ALREADY_AT_SEA_LEVEL.0);
-            return TileIndex::INVALID;
-        }
-        if height > i32::from(self.s.settings().map_height_limit()) {
-            total_cost.error(STR_ERROR_TOO_HIGH.0);
-            return TileIndex::INVALID;
-        }
-
-        /*
-         * Check if the terraforming has any effect.
-         * This can only be true, if multiple corners of the start-tile are terraformed (i.e. the terraforming is done by towns/industries etc.).
-         * In this case the terraforming should fail. (Don't know why.)
-         */
-        if height == terraform_get_height_of_tile(&self.map, ts, tile) {
-            // CMD_ERROR
-            total_cost.error(INVALID_STRING_ID);
-            return TileIndex::INVALID;
-        }
-
-        /* Check "too close to edge of map". Only possible when freeform-edges is off. */
-        let map = self.map.dimensions;
-        let mut x = map.tile_x(tile);
-        let mut y = map.tile_y(tile);
-        if !self.s.settings().freeform_edges()
-            && ((x <= 1)
-                || (y <= 1)
-                || (x >= map.max_x() - 1)
-                || (y >= Map::max_y(self.map.size_y()) - 1))
-        {
-            /*
-             * Determine a sensible error tile
-             */
-            if x == 1 {
-                x = 0;
-            }
-            if y == 1 {
-                y = 0;
-            }
-            total_cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
-            return map.tile_xy(x, y);
-        }
-
-        /* Mark incident tiles that are involved in the terraforming. */
-        terraform_add_dirty_tile_around(map, ts, tile);
-
-        /* Store the height modification */
-        terraform_set_height_of_tile(ts, tile, height);
-
-        // CommandCost total_cost(EXPENSES_CONSTRUCTION);
-        total_cost.set(0);
-
-        /* Increment cost */
-        total_cost.add_money(crate::company::price(Price::PR_TERRAFORM));
-
-        /* Recurse to neighboured corners if height difference is larger than 1 */
-        for dir in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-            let neighbour_tile = map.add_diff_c_wrap(tile, DiagDirection(dir), self.map.size_y());
-
-            /* Not using IsValidTile as we want to also change MP_VOID tiles, which IsValidTile excludes. */
-            if neighbour_tile == TileIndex::INVALID {
-                continue;
-            }
-
-            /* Get TileHeight of neighboured tile as of current terraform progress */
-            let r = terraform_get_height_of_tile(&self.map, ts, neighbour_tile);
-            let mut height_diff = height - r;
-
-            /* Is the height difference to the neighboured corner greater than 1? */
-            if height_diff.abs() > 1 {
-                crate::witness::hit(crate::witness::LANDSCAPE_CMD_RECURSIVE);
-                /* Terraform the neighboured corner. The resulting height difference should be 1. */
-                height_diff += if height_diff < 0 { 1 } else { -1 };
-                // SAFETY: The scratch result never escapes the call.
-                let failed = unsafe {
-                    with_cost(self.c, |cost| {
-                        let err_tile =
-                            self.terraform_tile_height(ts, cost, neighbour_tile, r + height_diff);
-                        if !cost.ok() {
-                            total_cost.take(cost);
-                            return Some(err_tile);
-                        }
-                        total_cost.add_money(cost.money());
-                        None
-                    })
-                };
-                if let Some(err_tile) = failed {
-                    return err_tile;
-                }
-            }
-        }
-
-        TileIndex::INVALID
-    }
-
     /// Terraform land
     /// @param flags for this command type
     /// @param tile tile to terraform
@@ -801,6 +800,7 @@ impl<'a> World<'a> {
         clippy::cast_possible_truncation,
         reason = "CmdTerraformLand's (uint32_t)ts.tile_to_new_height.size()"
     )]
+    #[allow(unsafe_code, reason = "the module's entry contract")]
     fn cmd_terraform_land(
         &self,
         total_cost: Cost<'_>,
@@ -826,7 +826,8 @@ impl<'a> World<'a> {
             // SAFETY: The scratch result never escapes the call.
             unsafe {
                 with_cost(self.c, |cost| {
-                    let err_tile = self.terraform_tile_height(
+                    let err_tile = terraform_tile_height(
+                        self,
                         ts,
                         cost,
                         t,
@@ -844,21 +845,21 @@ impl<'a> World<'a> {
             }
         };
 
-        if (slope & Slope::SLOPE_W).0 != 0 && (tile + map.diff(1, 0)).0 < self.map_size() {
+        if (slope & Slope::SLOPE_W).0 != 0 && (tile + map.diff(1, 0)).0 < self.map.types.count() {
             let t = tile + map.diff(1, 0);
             if let Some(err_tile) = terraform_corner(&mut ts, t) {
                 return err_tile;
             }
         }
 
-        if (slope & Slope::SLOPE_S).0 != 0 && (tile + map.diff(1, 1)).0 < self.map_size() {
+        if (slope & Slope::SLOPE_S).0 != 0 && (tile + map.diff(1, 1)).0 < self.map.types.count() {
             let t = tile + map.diff(1, 1);
             if let Some(err_tile) = terraform_corner(&mut ts, t) {
                 return err_tile;
             }
         }
 
-        if (slope & Slope::SLOPE_E).0 != 0 && (tile + map.diff(0, 1)).0 < self.map_size() {
+        if (slope & Slope::SLOPE_E).0 != 0 && (tile + map.diff(0, 1)).0 < self.map.types.count() {
             let t = tile + map.diff(0, 1);
             if let Some(err_tile) = terraform_corner(&mut ts, t) {
                 return err_tile;
@@ -880,7 +881,7 @@ impl<'a> World<'a> {
                 crate::witness::hit(crate::witness::LANDSCAPE_CMD_TWO_PASS);
             }
             for &t in &ts.dirty_tiles {
-                crate::services_assert::assert_with(|| t.0 < self.map_size());
+                crate::services_assert::assert_with(|| t.0 < self.map.types.count());
                 /* MP_VOID tiles can be terraformed but as tunnels and bridges
                  * cannot go under / over these tiles they don't need checking. */
                 if self.map.is_tile_type(t, TileType::MP_VOID) {
@@ -1047,6 +1048,7 @@ impl<'a> World<'a> {
         clippy::cast_possible_wrap,
         reason = "CmdLevelLand's int limit holds GB(c->terraform_limit, 16, 16)"
     )]
+    #[allow(unsafe_code, reason = "the module's entry contract")]
     fn cmd_level_land(
         &self,
         cost: Cost<'_>,
@@ -1061,7 +1063,7 @@ impl<'a> World<'a> {
             diagonal,
             lm,
         } = *args;
-        if start_tile.0 >= self.map_size() {
+        if start_tile.0 >= self.map.types.count() {
             // CMD_ERROR
             cost.error(INVALID_STRING_ID);
             return (0, TileIndex::INVALID);
@@ -1116,7 +1118,7 @@ impl<'a> World<'a> {
         }
 
         let mut error_tile = TileIndex::INVALID;
-        let (map, size) = (self.map.dimensions, self.map_size());
+        let (map, size) = (self.map.dimensions, self.map.types.count());
         let check = |ok| self.map.check(ok);
         let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal, check);
         while iter.tile() != TileIndex::INVALID {
@@ -1347,19 +1349,26 @@ mod tests {
     use crate::services::CommandCost;
     use crate::table::strings::STR_ERROR_ALREADY_AT_SEA_LEVEL;
     use crate::tile_type::TileIndex;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
-    thread_local! {
-        static FAILED_CHECKS: Cell<u32> = const { Cell::new(0) };
-        static ERRORS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    /// One callback the entry makes, in order.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Call {
+        /// A failed native assertion.
+        FailedCheck,
+        /// `CommandCost(message)` written to the result.
+        Error(u32),
     }
-    extern "C" fn count_failed_check(condition: bool) {
+    thread_local! {
+        static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
+    }
+    extern "C" fn record_failed_check(condition: bool) {
         if !condition {
-            FAILED_CHECKS.set(FAILED_CHECKS.get() + 1);
+            CALLS.with_borrow_mut(|calls| calls.push(Call::FailedCheck));
         }
     }
     extern "C" fn error(_: *mut CommandCost, message: u32) {
-        ERRORS.with_borrow_mut(|errors| errors.push(message));
+        CALLS.with_borrow_mut(|calls| calls.push(Call::Error(message)));
     }
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
         unreachable!("the test draws nothing")
@@ -1368,14 +1377,14 @@ mod tests {
     /// `TerraformTileHeight` asserts `tile < Map::Size()` before its range checks of the
     /// height (`terraform_cmd.cpp:101`). The commands never pass such a tile: with a
     /// recording check, a tile at `Map::Size()` with a negative height reports the
-    /// assertion once and then returns at the first height check, with
-    /// `STR_ERROR_ALREADY_AT_SEA_LEVEL`, before any map read.
+    /// assertion once, before the first height check writes
+    /// `STR_ERROR_ALREADY_AT_SEA_LEVEL` and returns, with no map read.
     #[test]
     #[allow(unsafe_code)]
     fn terraform_tile_height_asserts_the_tile_before_its_height_checks() {
         if crate::services_assert::isolate_test_check(
             "landscape_cmd::tests::terraform_tile_height_asserts_the_tile_before_its_height_checks",
-            count_failed_check,
+            record_failed_check,
         ) {
             return;
         }
@@ -1424,12 +1433,22 @@ mod tests {
         // recording `error`.
         let w = unsafe { World::new(&landscape) };
         let mut ts = TerraformerState::default();
-        let err_tile =
-            w.terraform_tile_height(&mut ts, w.cost(std::ptr::null_mut()), TileIndex(4096), -1);
+        let err_tile = super::terraform_tile_height(
+            &w,
+            &mut ts,
+            w.cost(std::ptr::null_mut()),
+            TileIndex(4096),
+            -1,
+        );
 
         assert_eq!(err_tile, TileIndex::INVALID);
-        assert_eq!(FAILED_CHECKS.get(), 1);
-        assert_eq!(ERRORS.take(), [STR_ERROR_ALREADY_AT_SEA_LEVEL.0]);
+        assert_eq!(
+            CALLS.take(),
+            [
+                Call::FailedCheck,
+                Call::Error(STR_ERROR_ALREADY_AT_SEA_LEVEL.0)
+            ]
+        );
         assert!(ts.dirty_tiles.is_empty() && ts.tile_to_new_height.is_empty());
     }
 }
@@ -1437,14 +1456,18 @@ mod tests {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDLandscapeCommandServices" ["landscape"] => crate::landscape_cmd::LandscapeServices {
-        shared,
-        costs,
         commands,
+        costs,
+        mark_dirty_height,
+        shared,
         tile_procs,
         tunnel_in_way,
-        mark_dirty_height,
     };
     "OpenTTDLandscapeTileServices" ["landscape"] => crate::landscape_cmd::TileServices {
-        owners, trees, industry_policy, industry_costs, industry_generation,
+        industry_costs,
+        industry_generation,
+        industry_policy,
+        owners,
+        trees,
     };
 }

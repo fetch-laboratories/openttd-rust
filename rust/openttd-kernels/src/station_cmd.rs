@@ -5929,6 +5929,7 @@ pub(crate) unsafe fn clear_tile_station(
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
+    // SAFETY: The caller's tables are live and immutable for the call.
     let c = unsafe { Ctx::new(s) };
     c.clear_tile_station(c.c(cost), c.c(ret), c.c(error), tile, flags);
 }
@@ -5944,6 +5945,7 @@ pub unsafe extern "C" fn openttd_rust_station_clear(
     tile: u32,
     flags: u16,
 ) {
+    // SAFETY: This export's contract, which is `clear_tile_station`'s.
     unsafe { clear_tile_station(s, cost, ret, error, TileIndex(tile), DoCommandFlags(flags)) };
 }
 /// `TerraformTile_Station`.
@@ -5957,6 +5959,7 @@ pub(crate) unsafe fn terraform_tile_station(
     z_new: i32,
     tileh_new: Slope,
 ) {
+    // SAFETY: The caller's tables are live and immutable for the call.
     let c = unsafe { Ctx::new(s) };
     c.terraform_tile_station(c.c(cost), tile, flags, z_new, tileh_new);
 }
@@ -5972,6 +5975,7 @@ pub unsafe extern "C" fn openttd_rust_station_terraform(
     z: i32,
     slope: u8,
 ) {
+    // SAFETY: This export's contract, which is `terraform_tile_station`'s.
     unsafe {
         terraform_tile_station(
             s,
