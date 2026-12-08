@@ -69,11 +69,8 @@ impl Services {
         std::process::abort()
     }
     /// `v->GetEngine()`.
-    pub(crate) fn vehicle_engine(&self, v: *mut OpenTTDVehicle) -> *const OpenTTDEngine {
+    pub(crate) fn vehicle_engine(&self, v: *mut OpenTTDVehicle) -> crate::vehicle::EngineRef {
         (self.common.vehicles.engine)(crate::vehicle::VehicleRef::of(v))
-            .0
-            .as_ptr()
-            .cast_const()
     }
 }
 #[derive(Clone, Copy)]
@@ -124,19 +121,14 @@ unsafe fn get_refit_cost_factor(
 ) -> (i32, bool) {
     let (engine, cargo, subtype) = (engine_type.0, new_cargo_type.0, new_subtype);
     /* Prepare callback param with info about the new cargo type. */
-    let e = (s.engine)(engine);
+    let e = crate::engine_capabilities::get(s.capabilities, engine_type);
     /* Is this vehicle a NewGRF vehicle? */
-    if !crate::vehicle::EngineRef::of(e).grf().is_null() {
-        let classes = (s.capabilities.cargo_classes)(cargo);
-        // SAFETY: An engine's file is live until the loader's next reset.
-        let grffile = unsafe {
-            crate::newgrf::GRFFileRef::of(
-                s.common.base.shared,
-                crate::vehicle::EngineRef::of(e).grf().cast(),
-            )
-        };
-        let local = grffile.cargo_map(crate::cargo_type::CargoType(cargo));
-        let param = (u32::from(classes) << 16) | (u32::from(subtype) << 8) | u32::from(local);
+    if let Some(grffile) = e.get_grf(s.common.base.shared) {
+        let cs =
+            crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), new_cargo_type);
+        let local = grffile.cargo_map(new_cargo_type);
+        let param =
+            (u32::from(cs.classes().0) << 16) | (u32::from(subtype) << 8) | u32::from(local);
         let result = unsafe {
             crate::newgrf_vehicle::callback(
                 s.common.vehicles,
@@ -159,7 +151,7 @@ unsafe fn get_refit_cost_factor(
             return (factor, result & (1 << 14) != 0);
         }
     }
-    let factor = crate::vehicle::EngineRef::of(e).refit_cost();
+    let factor = e.info().refit_cost();
     let changed = v.is_null()
         || unsafe { super::vehicle_ref(v, s.common.vehicles) }
             .cargo_type(s.common.vehicles.newgrf())
@@ -178,10 +170,10 @@ pub(super) unsafe fn get_refit_cost(
     new_cargo_type: CargoType,
     new_subtype: u8,
 ) -> bool {
-    let e = (s.engine)(engine_type.0);
+    let e = crate::engine_capabilities::get(s.capabilities, engine_type);
     let (mut factor, automatic) =
         unsafe { get_refit_cost_factor(s, v, engine_type, new_cargo_type, new_subtype) };
-    let (price, expense) = match crate::vehicle::EngineRef::of(e).kind() {
+    let (price, expense) = match e.r#type() {
         VehicleType::SHIP => (
             Price::PR_BUILD_VEHICLE_SHIP,
             ExpensesType::EXPENSES_SHIP_RUN,
@@ -195,7 +187,7 @@ pub(super) unsafe fn get_refit_cost(
             ExpensesType::EXPENSES_AIRCRAFT_RUN,
         ),
         VehicleType::TRAIN => {
-            let price = if crate::vehicle::EngineRef::of(e).rail_kind() == RailVehicleTypes::WAGON {
+            let price = if e.rail_veh_info().railveh_type() == RailVehicleTypes::WAGON {
                 Price::PR_BUILD_VEHICLE_WAGON
             } else {
                 Price::PR_BUILD_VEHICLE_TRAIN
@@ -210,13 +202,7 @@ pub(super) unsafe fn get_refit_cost(
         s.capabilities.shared,
         price,
         factor.unsigned_abs(),
-        // SAFETY: An engine's file is live until the loader's next reset.
-        unsafe {
-            crate::newgrf::GRFFileRef::new(
-                s.capabilities.shared,
-                crate::vehicle::EngineRef::of(e).grf().cast(),
-            )
-        },
+        e.get_grf(s.capabilities.shared),
         -10,
     );
     (s.common.base.cost.expense_money)(
@@ -335,9 +321,7 @@ unsafe fn refit_vehicle(
             continue;
         }
         let e = s.vehicle_engine(record.0.as_ptr());
-        if !unsafe {
-            crate::engine_capabilities::openttd_rust_engine_can_carry_abi(s.capabilities, e) != 0
-        } {
+        if !crate::engine_capabilities::can_carry_cargo(e) {
             v = if only {
                 ptr::null_mut()
             } else {
@@ -347,18 +331,18 @@ unsafe fn refit_vehicle(
         }
         /* If the vehicle is not refittable, or does not allow automatic refitting,
          * count its capacity nevertheless if the cargo matches */
-        let engine = crate::vehicle::EngineRef::of(e);
-        let refittable = engine.refit_mask() & (1_u64 << cargo) != 0
-            && (!automatic || engine.misc() & crate::engine_type::AUTO_REFIT != 0);
+        let refittable = e.info().refit_mask().0 & (1_u64 << cargo) != 0
+            && (!automatic
+                || e.info()
+                    .misc_flags()
+                    .test(crate::engine_type::EngineMiscFlag::AutoRefit));
         if !refittable && record.cargo_type(b.groups.vehicles.newgrf()).0 != cargo {
-            let amount = unsafe {
-                crate::engine_capabilities::openttd_rust_engine_capacity(
-                    s.capabilities,
-                    e,
-                    record.0.as_ptr(),
-                    ptr::null_mut(),
-                )
-            };
+            let amount = crate::engine_capabilities::determine_capacity(
+                s.capabilities,
+                e,
+                Some(record),
+                None,
+            );
             if amount > 0 {
                 let original = record.cargo_type(b.groups.vehicles.newgrf()).0;
                 total.cargo[usize::from(original)] =
@@ -384,15 +368,14 @@ unsafe fn refit_vehicle(
         if refittable {
             (s.set_cargo_kind)(record.0.as_ptr(), cargo, actual_subtype);
         }
-        let mut mail = 0_u16;
-        let amount = unsafe {
-            crate::engine_capabilities::openttd_rust_engine_capacity(
-                s.capabilities,
-                e,
-                record.0.as_ptr(),
-                &raw mut mail,
-            )
-        };
+        let mail = std::cell::Cell::new(0_u16);
+        let amount = crate::engine_capabilities::determine_capacity(
+            s.capabilities,
+            e,
+            Some(record),
+            Some(&mail),
+        );
+        let mail = mail.get();
         total.total = total.total.wrapping_add(amount);
         /* mail_capacity will always be zero if the vehicle is not an aircraft. */
         mail_total = mail_total.wrapping_add(u32::from(mail));

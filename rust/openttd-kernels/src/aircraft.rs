@@ -719,11 +719,18 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
     /// `AircraftVehInfo(v->engine_type)->sfx`.
     fn engine_sfx(&self, v: Vehicle) -> SoundID {
-        SoundID(Self::call(|| (self.vs.engine)(v.base())).aircraft_sound())
+        SoundID(
+            Self::call(|| (self.vs.engine)(v.base()))
+                .aircraft_veh_info()
+                .sfx()
+                .0,
+        )
     }
     /// `AircraftVehInfo(v->engine_type)->subtype`.
     fn engine_subtype(&self, v: Vehicle) -> u8 {
-        Self::call(|| (self.vs.engine)(v.base())).aircraft_subtype()
+        Self::call(|| (self.vs.engine)(v.base()))
+            .aircraft_veh_info()
+            .subtype()
     }
     /// `GetVehicleProperty(v, property, fallback)`.
     fn get_vehicle_property(&self, v: VehicleRef, property: PropertyID, fallback: i32) -> i32 {
@@ -857,7 +864,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
             /* don't crash the plane if we know it can't land at the airport */
             if self.fta_flags(afc).test(AirportFTAClassFlag::SHORT_STRIP)
-                && avi.aircraft_subtype() & AIR_FAST != 0
+                && avi.aircraft_veh_info().subtype() & AIR_FAST != 0
                 && !Self::call(|| (self.ss.no_jetcrash)())
             {
                 return;
@@ -865,7 +872,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
             /* the plane won't land at any helicopter station */
             if !self.fta_flags(afc).test(AirportFTAClassFlag::AIRPLANES)
-                && avi.aircraft_subtype() & AIR_CTOL != 0
+                && avi.aircraft_veh_info().subtype() & AIR_CTOL != 0
             {
                 return;
             }
@@ -983,8 +990,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             return;
         }
 
-        // SAFETY: A live vehicle and its static NewGRF tables.
-        let running_cost = Self::call(|| unsafe { self.vs.running_cost(b) });
+        let running_cost = Self::call(|| get_running_cost(self.vs, b));
         /* Money's OverflowSafeInt multiplication saturates; the division does not. */
         let cost = running_cost.saturating_mul(i64::from(b.running_ticks()))
             / i64::from(crate::timer_game_common::DAYS_IN_YEAR * crate::timer_game_tick::DAY_TICKS);
@@ -1144,18 +1150,22 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             b.set_cached_max_speed(max_speed as u16);
         } else {
             /* Use the default max speed of the vehicle. */
-            b.set_cached_max_speed(Self::call(|| (self.vs.engine)(b)).aircraft_speed());
+            b.set_cached_max_speed(
+                Self::call(|| (self.vs.engine)(b))
+                    .aircraft_veh_info()
+                    .max_speed(),
+            );
         }
 
         /* Update cargo aging period. */
-        let cargo_age = Self::call(|| (self.vs.engine)(b)).cargo_age();
+        let cargo_age = Self::call(|| (self.vs.engine)(b)).info().cargo_age_period();
         b.set_cached_cargo_age_period(self.get_vehicle_property(
             b,
             PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD,
             i32::from(cargo_age),
         ) as u16);
         let u = next_part(b); // Shadow for mail
-        let cargo_age = Self::call(|| (self.vs.engine)(u)).cargo_age();
+        let cargo_age = Self::call(|| (self.vs.engine)(u)).info().cargo_age_period();
         u.set_cached_cargo_age_period(self.get_vehicle_property(
             u,
             PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD,
@@ -1164,7 +1174,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         /* Update aircraft range. */
         if update_range {
-            let max_range = Self::call(|| (self.vs.engine)(b)).aircraft_range();
+            let max_range = Self::call(|| (self.vs.engine)(b))
+                .aircraft_veh_info()
+                .max_range();
             v.set_cached_max_range(self.get_vehicle_property(
                 b,
                 PropertyID::PROP_AIRCRAFT_RANGE,
@@ -3282,6 +3294,35 @@ macro_rules! with_world {
 /// `UpdateAircraftCache`, for Rust callers.
 /// # Safety
 /// `leaves` is the live immutable table and `v` a live aircraft.
+/// `Aircraft::GetRunningCost`: the aircraft's yearly running cost.
+pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
+    let r = vs.newgrf();
+    let e = (vs.engine)(v);
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "`GetVehicleProperty`'s `int` result stored in `uint cost_factor`"
+    )]
+    let cost_factor = crate::newgrf_vehicle::get_vehicle_property(
+        r,
+        v,
+        PropertyID::PROP_AIRCRAFT_RUNNING_COST_FACTOR,
+        i32::from(e.aircraft_veh_info().running_cost()),
+    ) as u32;
+    crate::economy_func::get_price(
+        r.shared,
+        crate::economy_type::Price::PR_RUNNING_AIRCRAFT,
+        cost_factor,
+        e.get_grf(r.shared),
+        0,
+    )
+}
+
+/// [`get_running_cost`] for `Aircraft::GetRunningCost`.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_aircraft_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
+    get_running_cost(vs, v)
+}
+
 pub(crate) unsafe fn update_aircraft_cache(leaves: *const Leaves, v: Vehicle, update_range: bool) {
     crate::witness::hit(crate::witness::AIRCRAFT_CACHE_ENTRIES);
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);

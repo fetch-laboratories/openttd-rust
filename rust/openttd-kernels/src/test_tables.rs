@@ -373,6 +373,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     resolver_grf_file_id: unreachable1,
     resolver_grf_version: unreachable1,
     yapf_rail_dump_state: unreachable2,
+    bad_variant_access: unreachable0,
     not_reached: unreachable0,
     fatal_error: unreachable2,
 };

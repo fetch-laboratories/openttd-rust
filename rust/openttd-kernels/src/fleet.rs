@@ -878,7 +878,7 @@ pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
     while let Some(er) = EngineRenewRef::of(w, erl) {
         let (from, group_id) = (er.from(), er.group_id());
         let e = w.engine(from);
-        let stats = group_statistics_get(w, company, group_id, e.kind());
+        let stats = group_statistics_get(w, company, group_id, e.r#type());
         if !stats.autoreplace_defined() {
             stats.set_autoreplace_defined(true);
             stats.set_autoreplace_finished(true);
@@ -1838,7 +1838,7 @@ pub(crate) fn get_group_num_engines(
     }
 
     count.wrapping_add(u32::from(
-        group_statistics_get(w, company, id_g, w.engine(id_e).kind()).get_num_engines(id_e),
+        group_statistics_get(w, company, id_g, w.engine(id_e).r#type()).get_num_engines(id_e),
     ))
 }
 

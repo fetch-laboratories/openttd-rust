@@ -1739,7 +1739,7 @@ fn get_load_amount(
     // SAFETY: the static base services outlive this synchronous call.
     let vehicle = unsafe { &*l.vehicle };
     let e = (vehicle.engine)(v);
-    let mut load_amount = u32::from(e.load_amount());
+    let mut load_amount = u32::from(e.info().load_amount());
     /* The default loadamount for mail is 1/4 of the load amount for passengers */
     let air_mail = v.vehicle_type() == VehicleType::AIRCRAFT
         && !crate::aircraft::is_normal_aircraft(v.subtype());
@@ -1748,7 +1748,9 @@ fn get_load_amount(
     }
     if gradual_loading {
         let mut cb_load_amount = crate::newgrf_callbacks::CALLBACK_FAILED;
-        if e.grf_version(shared) >= 8 {
+        if e.get_grf(shared)
+            .is_some_and(|file| file.grf_version() >= 8)
+        {
             /* Use callback 36 */
             cb_load_amount = crate::newgrf_vehicle::get_vehicle_property(
                 vehicle.newgrf(),
@@ -1756,7 +1758,9 @@ fn get_load_amount(
                 crate::newgrf_properties::PropertyID::PROP_VEHICLE_LOAD_AMOUNT,
                 i32::from(crate::newgrf_callbacks::CALLBACK_FAILED),
             ) as u16;
-        } else if crate::newgrf_callbacks::VehicleCallbackMasks(e.callbacks())
+        } else if e
+            .info()
+            .callback_mask()
             .test(crate::newgrf_callbacks::VehicleCallbackMask::LoadAmount)
         {
             /* Use callback 12 */
@@ -1770,7 +1774,12 @@ fn get_load_amount(
             );
         }
         if cb_load_amount != crate::newgrf_callbacks::CALLBACK_FAILED {
-            if e.grf_version(shared) < 8 {
+            // SAFETY: A callback result comes from the engine's live `NewGRF`, which
+            // `e->GetGRF()->grf_version` dereferences untested.
+            if unsafe { crate::newgrf::GRFFileRef::of(shared, e.grf_prop().grffile()) }
+                .grf_version()
+                < 8
+            {
                 cb_load_amount = gb(u32::from(cb_load_amount), 0, 8) as u16;
             }
             if cb_load_amount >= 0x100 {
@@ -1785,7 +1794,7 @@ fn get_load_amount(
         }
     }
     /* Scale load amount the same as capacity */
-    if e.misc() & crate::engine_type::NO_DEFAULT_CARGO_MULTIPLIER != 0 && !air_mail {
+    if e.info().misc_flags().0 & crate::engine_type::NO_DEFAULT_CARGO_MULTIPLIER != 0 && !air_mail {
         load_amount = ceil_div(
             load_amount.wrapping_mul(u32::from((l.cargo_multiplier)(v))),
             0x100,
@@ -1897,7 +1906,7 @@ fn handle_station_refit(
     }
     let cur_company = (l.current_company)();
     (l.set_current_company)(v.owner().0);
-    let mut refit_mask = (unsafe { &*l.vehicle }.engine)(v).refit_mask();
+    let mut refit_mask = (unsafe { &*l.vehicle }.engine)(v).info().refit_mask().0;
     /* Remove old capacity from consist capacity and collect refit mask. */
     // `PrepareRefitAction`.
     iterate_vehicle_parts(v_start, |part| {
@@ -1906,7 +1915,7 @@ fn handle_station_refit(
         let cargo = usize::from(observed.cargo);
         consist_capleft[cargo] =
             consist_capleft[cargo].wrapping_sub(u32::from(part.cargo_cap()).wrapping_sub(reserved));
-        refit_mask |= (unsafe { &*l.vehicle }.engine)(part).refit_mask();
+        refit_mask |= (unsafe { &*l.vehicle }.engine)(part).info().refit_mask().0;
         true
     });
     let is_auto_refit = new_cargo_type == CargoType::CARGO_AUTO_REFIT;

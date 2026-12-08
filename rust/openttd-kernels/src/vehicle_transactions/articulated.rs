@@ -4,7 +4,6 @@
 use super::refit;
 use crate::cargo_type::CargoType;
 use crate::vehicle_type::VehicleType;
-use std::mem::MaybeUninit;
 #[repr(C)]
 pub struct Services {
     pub refit: &'static refit::Services,
@@ -45,27 +44,27 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
     let c = r.common;
     let g = c.base.groups;
     let kind = crate::fleet::record(g, first).vehicle_type();
-    if !unsafe {
-        crate::engine_capabilities::openttd_rust_articulated_is_abi(
-            r.capabilities,
-            crate::fleet::record(g, first).engine_type().0,
-        ) != 0
-    } {
+    if !crate::engine_capabilities::get(
+        r.capabilities,
+        crate::fleet::record(g, first).engine_type(),
+    )
+    .info()
+    .callback_mask()
+    .test(crate::newgrf_callbacks::VehicleCallbackMask::ArticEngine)
+    {
         return;
     }
     let mut previous = first;
     for index in 1..crate::engine_capabilities::MAX_ARTICULATED_PARTS {
-        let mut flip = MaybeUninit::uninit();
-        let engine = unsafe {
-            crate::engine_capabilities::openttd_rust_articulated_next(
-                r.capabilities,
-                index,
-                crate::fleet::record(g, first).engine_type().0,
-                super::vehicle_ref(first, c.vehicles).0.as_ptr(),
-                flip.as_mut_ptr(),
-            )
-        };
-        if engine == crate::engine_type::INVALID_ENGINE {
+        let mut flip = false;
+        let engine = crate::engine_capabilities::get_next_articulated_part(
+            r.capabilities,
+            index,
+            crate::fleet::record(g, first).engine_type(),
+            Some(unsafe { super::vehicle_ref(first, c.vehicles) }),
+            Some(&mut flip),
+        );
+        if engine == crate::engine_type::EngineID::INVALID {
             return;
         }
         /* In the (very rare) case the GRF reported wrong number of articulated parts
@@ -76,7 +75,6 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
         crate::witness::hit(crate::witness::VT_ARTICULATED);
         // Sets the previous part's cached first engine: needs to be set before first callback.
         let cache = (s.prepare_previous)(previous);
-        let e = (r.engine)(engine);
         let v = match kind {
             VehicleType::TRAIN => {
                 let v = (s.new_train)();
@@ -118,18 +116,22 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
                 std::process::abort()
             }
         };
-        let can_carry = unsafe {
-            crate::engine_capabilities::openttd_rust_engine_can_carry_abi(r.capabilities, e) != 0
+        let e_artic = crate::engine_capabilities::get(r.capabilities, engine);
+        let image = match kind {
+            VehicleType::TRAIN => e_artic.rail_veh_info().image_index(),
+            _ => e_artic.road_veh_info().image_index(),
         };
-        let specification = crate::vehicle::EngineRef::of(e);
-        let image = specification.ground_image(kind);
+        let can_carry = crate::engine_capabilities::can_carry_cargo(e_artic);
         let capacity = if can_carry {
-            u16::from(specification.ground_capacity(kind))
+            u16::from(match kind {
+                VehicleType::TRAIN => e_artic.rail_veh_info().capacity(),
+                _ => e_artic.road_veh_info().capacity(),
+            })
         } else {
             0
         };
         let cargo = if can_carry {
-            specification.default_cargo()
+            e_artic.get_default_cargo_type().0
         } else {
             unsafe { super::vehicle_ref(first, c.vehicles) }
                 .cargo_type(c.vehicles.newgrf())
@@ -151,9 +153,9 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
             (s.mark_road)(v);
         }
         /* get common values from first engine */
-        (s.copy_common)(v, first, engine);
+        (s.copy_common)(v, first, engine.0);
         (s.random_bits)(v, c.base.shared.random() as u16);
-        if unsafe { flip.assume_init() } {
+        if flip {
             (s.flip_image)(v);
         }
         if crate::fleet::record(g, v).vehicle_type() == VehicleType::TRAIN {
@@ -197,38 +199,28 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, mut 
             .0
             .as_ptr(),
     );
-    let mut purchase_union = 0;
-    let mut purchase_intersection = 0;
-    unsafe {
-        crate::engine_capabilities::openttd_rust_articulated_refit_masks(
+    let (purchase_union, purchase_intersection) =
+        crate::engine_capabilities::get_articulated_refit_masks(
             r.capabilities,
-            crate::fleet::record(c.base.groups, v).engine_type().0,
+            crate::fleet::record(c.base.groups, v).engine_type(),
             true,
-            &raw mut purchase_union,
-            &raw mut purchase_intersection,
         );
-    };
-    let mut purchase_capacity: crate::cargo_type::CargoArray =
-        [0; crate::cargo_type::NUM_CARGO as usize];
-    unsafe {
-        crate::engine_capabilities::openttd_rust_articulated_capacity(
-            r.capabilities,
-            crate::fleet::record(c.base.groups, v).engine_type().0,
-            purchase_capacity.as_mut_ptr(),
-        );
-    };
+    let (purchase_union, purchase_intersection) = (purchase_union.0, purchase_intersection.0);
+    let purchase_capacity = crate::engine_capabilities::get_capacity_of_articulated_parts(
+        r.capabilities,
+        crate::fleet::record(c.base.groups, v).engine_type(),
+    );
     let mut real_union = 0;
     let mut real_intersection = crate::cargo_type::ALL_CARGOTYPES;
     let mut real_cargo = 0_u64;
     loop {
         let record = crate::fleet::record(c.base.groups, v);
-        let mask = unsafe {
-            crate::engine_capabilities::available_cargo(
-                r.capabilities,
-                record.engine_type().0,
-                true,
-            )
-        };
+        let mask = crate::engine_capabilities::get_available_vehicle_cargo_types(
+            r.capabilities,
+            record.engine_type(),
+            true,
+        )
+        .0;
         real_union |= mask;
         if mask != 0 {
             real_intersection &= mask;
@@ -261,7 +253,7 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, mut 
     if real_union != purchase_union || real_intersection != purchase_intersection || more {
         /* show a warning once for each GRF after each game load */
         (c.vehicles.show_newgrf_vehicle_error)(
-            (r.capabilities.id)(e),
+            crate::engine_capabilities::index(r.capabilities, e).0,
             crate::table::strings::STR_NEWGRF_BUGGY.0,
             crate::table::strings::STR_NEWGRF_BUGGY_ARTICULATED_CARGO.0,
             crate::newgrf_config::GRFBug::VehRefit,

@@ -373,7 +373,7 @@ impl Refresher {
         let mut part = Some(self.vehicle);
         while let Some(v) = part {
             let e = (vs.engine)(v);
-            if !crate::bitmath_func::has_bit64(e.refit_mask(), self.cargo.0) {
+            if !crate::bitmath_func::has_bit64(e.info().refit_mask().0, self.cargo.0) {
                 refit_it += 1;
                 part = v.next();
                 continue;
@@ -391,17 +391,14 @@ impl Refresher {
             let subtype = (r.common.transactions.get_best_fitting_sub_type)(v, v, self.cargo);
             v.set_cargo_subtype(vs, subtype);
 
-            let mut mail_capacity = 0_u16;
-            // SAFETY: The vehicle's live engine and the live vehicle; `mail_capacity` is
-            // writable for the call.
-            let amount = unsafe {
-                crate::engine_capabilities::determine_capacity(
-                    r.capabilities,
-                    e.0.as_ptr(),
-                    v.0.as_ptr(),
-                    &raw mut mail_capacity,
-                )
-            };
+            let mail_capacity = std::cell::Cell::new(0_u16);
+            let amount = crate::engine_capabilities::determine_capacity(
+                r.capabilities,
+                e,
+                Some(v),
+                Some(&mail_capacity),
+            );
+            let mail_capacity = mail_capacity.get();
 
             /* Restore the original cargo type */
             v.set_cargo_type(vs, temp_cargo_type);

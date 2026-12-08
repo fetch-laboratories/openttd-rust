@@ -38,7 +38,6 @@
 
 #include <unordered_set>
 
-#include "rust/engine_capabilities_ffi.h"
 #include "rust/orders_ffi.h"
 #include "rust/services_ffi.h"
 #include "rust/industry_shell_services.h"
@@ -135,7 +134,7 @@ void Ship::UpdateCache()
 
 Money Ship::GetRunningCost() const
 {
-	return openttd_rust_engine_vehicle_running_cost(&GetRustEngineCapabilitiesServices(), RustEngine(this->GetEngine()), RustVehicle(this));
+	return openttd_rust_ship_running_cost(&GetRustVehicleServices(), RustVehicle(this));
 }
 
 void Ship::MarkDirty()

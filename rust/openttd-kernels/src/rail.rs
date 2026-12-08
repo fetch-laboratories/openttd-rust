@@ -449,13 +449,16 @@ pub(crate) fn get_company_rail_types(
     let mut rts = RailTypes::EMPTY;
     for e in train_engines(s) {
         let engine = crate::vehicle::EngineRef::of(e.shell);
-        if engine.climate(shared_of(s).settings().landscape().0)
+        if engine
+            .info()
+            .climates()
+            .test(shared_of(s).settings().landscape())
             && company_available(e, company)
-            && engine.rail_kind() != RailVehicleTypes::WAGON
+            && engine.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
         {
             rts = rts.with(engine_rail_types(
                 s,
-                RailTypes(engine.railtypes()),
+                engine.rail_veh_info().railtypes(),
                 introduces,
             ));
         }
@@ -472,14 +475,18 @@ pub(crate) fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
     let mut rts = RailTypes::EMPTY;
     for e in train_engines(s) {
         let engine = crate::vehicle::EngineRef::of(e.shell);
-        if !engine.climate(shared_of(s).settings().landscape().0) {
+        if !engine
+            .info()
+            .climates()
+            .test(shared_of(s).settings().landscape())
+        {
             continue;
         }
 
-        if engine.rail_kind() != RailVehicleTypes::WAGON {
+        if engine.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON {
             rts = rts.with(engine_rail_types(
                 s,
-                RailTypes(engine.railtypes()),
+                engine.rail_veh_info().railtypes(),
                 introduces,
             ));
         }

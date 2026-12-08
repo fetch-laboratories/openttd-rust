@@ -1,9 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Engine specification payloads and original constructor policy. The active tag gates
-//! every union read, including native monostate prototypes. Access is serialized and
-//! no record borrow survives mutation, native reentry or destruction.
-#![allow(unsafe_code, clippy::struct_field_names)]
-use crate::engine_type::EngineID;
+//! `EngineInfo` and the four `*VehicleInfo` records of `engine_type.h`, the variant that
+//! holds one of them, and `Engine::Engine(type, local_id)` over the original engine data.
+//! The variant's active tag, `vehicle_info_type`, gates every read of its payload.
+use crate::cargo_type::{CargoLabel, CargoType};
+use crate::engine_type::{EngineID, RailVehicleTypes};
 use crate::newgrf::CargoLabelChoice;
 use crate::table::strings::{
     STR_VEHICLE_NAME_AIRCRAFT_SAMPSON_U52, STR_VEHICLE_NAME_ROAD_VEHICLE_MPS_REGAL_BUS,
@@ -221,105 +221,159 @@ impl Default for VehicleInfo {
         }
     }
 }
-/// Original `Engine::Engine(type, local_id)`; the shell owns a unique live record.
-/// # Safety
-/// Native tables have their original sizes; type is a company vehicle type, and
-/// the unique owner has its original default fields. No observer runs mid-construction.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_construct(
-    record: *mut super::Lifecycle,
-    tables: &Defaults,
-    kind: VehicleType,
-    local: u16,
-) {
-    let index = usize::from(kind.0);
-    // SAFETY: unique live constructor owner and borrowed original tables.
-    let record = unsafe { &mut *record };
-    record.r#type = kind;
-    record.bindings.grf_prop.local_id = local;
-    record.list_position = local;
-    record.preview_company = 255;
-    if usize::from(local) >= usize::from(tables.counts[index]) {
-        record.vehicle_info = match kind {
-            VehicleType::TRAIN => VehicleInfo {
-                rail: RailVehicleInfo::default(),
-            },
-            VehicleType::ROAD => VehicleInfo {
-                road: RoadVehicleInfo::default(),
-            },
-            VehicleType::SHIP => VehicleInfo {
-                ship: ShipVehicleInfo::default(),
-            },
-            VehicleType::AIRCRAFT => VehicleInfo {
-                aircraft: AircraftVehicleInfo::default(),
-            },
-            _ => unreachable!(),
+impl super::Lifecycle {
+    /// `Engine::Engine(type, local_id)`, into the shell's freshly allocated `record`, from the
+    /// original engine data in `defaults`.
+    ///
+    /// # Safety
+    /// `record` is the shell's unique live record with its default fields, and no observer
+    /// runs during construction. `defaults` borrows the original tables at their original
+    /// sizes.
+    #[allow(unsafe_code)] // The unique record and the original tables' elements.
+    pub(crate) unsafe fn construct(
+        record: *mut Self,
+        defaults: &Defaults,
+        r#type: VehicleType,
+        local_id: u16,
+    ) {
+        // SAFETY: The constructor's unique live record (the caller's contract).
+        let this = unsafe { &mut *record };
+        this.r#type = r#type;
+        this.bindings.grf_prop.local_id = local_id;
+        this.list_position = local_id;
+        this.preview_company = crate::company_type::CompanyID::INVALID.0;
+
+        /* Check if this base engine is within the original engine data range */
+        if local_id >= u16::from(defaults.counts[usize::from(r#type.0)]) {
+            /* Initialise default type-specific information. */
+            match r#type {
+                VehicleType::TRAIN => {
+                    this.vehicle_info = VehicleInfo {
+                        rail: RailVehicleInfo::default(),
+                    };
+                    this.vehicle_info_type = r#type;
+                }
+                VehicleType::ROAD => {
+                    this.vehicle_info = VehicleInfo {
+                        road: RoadVehicleInfo::default(),
+                    };
+                    this.vehicle_info_type = r#type;
+                }
+                VehicleType::SHIP => {
+                    this.vehicle_info = VehicleInfo {
+                        ship: ShipVehicleInfo::default(),
+                    };
+                    this.vehicle_info_type = r#type;
+                }
+                VehicleType::AIRCRAFT => {
+                    this.vehicle_info = VehicleInfo {
+                        aircraft: AircraftVehicleInfo::default(),
+                    };
+                    this.vehicle_info_type = r#type;
+                }
+                _ => {}
+            }
+            /* Set model life to maximum to make wagons available */
+            this.info.base_life = 0xFF;
+            /* Aircraft must have CT_INVALID as default, as there is no property */
+            this.info.cargo_type = CargoType::INVALID_CARGO.0;
+            this.info.cargo_label = CargoLabelChoice {
+                value: if r#type == VehicleType::AIRCRAFT {
+                    CargoLabel::CT_INVALID.0
+                } else {
+                    CargoLabel::CT_PASSENGERS.0
+                },
+                mixed: false,
+            };
+            /* Set cargo aging period to the default value. */
+            this.info.cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS;
+            /* Not a variant */
+            this.info.variant_id = EngineID::INVALID;
+            return;
+        }
+
+        /* Copy the original engine info for this slot */
+        // SAFETY: The offset and local ID index the original `_orig_engine_info`.
+        this.info = unsafe {
+            *defaults
+                .info
+                .add(usize::from(defaults.offsets[usize::from(r#type.0)]) + usize::from(local_id))
         };
-        record.vehicle_info_type = kind;
-        record.info.base_life = 255;
-        record.info.cargo_type = crate::cargo_type::INVALID_CARGO;
-        record.info.cargo_label = CargoLabelChoice {
-            value: if kind == VehicleType::AIRCRAFT {
-                crate::cargo_type::CT_INVALID
-            } else {
-                crate::cargo_type::CT_PASSENGERS
-            },
-            mixed: false,
-        };
-        record.info.cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS;
-        record.info.variant_id = EngineID::INVALID;
-        return;
-    }
-    unsafe {
-        record.info = *tables
-            .info
-            .add(usize::from(tables.offsets[index]) + usize::from(local));
-        match kind {
+
+        /* Copy the original engine data for this slot */
+        match r#type {
             VehicleType::TRAIN => {
-                let rail = *tables.rail.add(usize::from(local));
-                record.vehicle_info = VehicleInfo { rail };
-                record.vehicle_info_type = kind;
-                record.original_image_index = rail.image_index;
-                record.info.string_id = STR_VEHICLE_NAME_TRAIN_ENGINE_RAIL_KIRBY_PAUL_TANK_STEAM
+                // SAFETY: The local ID indexes the original `_orig_rail_vehicle_info`.
+                let rvi = unsafe { *defaults.rail.add(usize::from(local_id)) };
+                this.vehicle_info = VehicleInfo { rail: rvi };
+                this.vehicle_info_type = r#type;
+                this.original_image_index = rvi.image_index;
+                this.info.string_id = STR_VEHICLE_NAME_TRAIN_ENGINE_RAIL_KIRBY_PAUL_TANK_STEAM
                     .0
-                    .wrapping_add(u32::from(local));
-                if rail.railveh_type == crate::vehicle::RailVehicleTypes::WAGON.0 {
-                    record.info.base_life = 255;
+                    .wrapping_add(u32::from(local_id));
+
+                /* Set the default model life of original wagons to "infinite" */
+                if RailVehicleTypes(rvi.railveh_type) == RailVehicleTypes::RAILVEH_WAGON {
+                    this.info.base_life = 0xFF;
                 }
             }
+
             VehicleType::ROAD => {
-                let road = *tables.road.add(usize::from(local));
-                record.vehicle_info = VehicleInfo { road };
-                record.vehicle_info_type = kind;
-                record.original_image_index = road.image_index;
-                record.info.string_id = STR_VEHICLE_NAME_ROAD_VEHICLE_MPS_REGAL_BUS
+                // SAFETY: The local ID indexes the original `_orig_road_vehicle_info`.
+                let rvi = unsafe { *defaults.road.add(usize::from(local_id)) };
+                this.vehicle_info = VehicleInfo { road: rvi };
+                this.vehicle_info_type = r#type;
+                this.original_image_index = rvi.image_index;
+                this.info.string_id = STR_VEHICLE_NAME_ROAD_VEHICLE_MPS_REGAL_BUS
                     .0
-                    .wrapping_add(u32::from(local));
+                    .wrapping_add(u32::from(local_id));
             }
+
             VehicleType::SHIP => {
-                let ship = *tables.ship.add(usize::from(local));
-                record.vehicle_info = VehicleInfo { ship };
-                record.vehicle_info_type = kind;
-                record.original_image_index = ship.image_index;
-                record.info.string_id = STR_VEHICLE_NAME_SHIP_MPS_OIL_TANKER
+                // SAFETY: The local ID indexes the original `_orig_ship_vehicle_info`.
+                let svi = unsafe { *defaults.ship.add(usize::from(local_id)) };
+                this.vehicle_info = VehicleInfo { ship: svi };
+                this.vehicle_info_type = r#type;
+                this.original_image_index = svi.image_index;
+                this.info.string_id = STR_VEHICLE_NAME_SHIP_MPS_OIL_TANKER
                     .0
-                    .wrapping_add(u32::from(local));
+                    .wrapping_add(u32::from(local_id));
             }
+
             VehicleType::AIRCRAFT => {
-                let aircraft = *tables.aircraft.add(usize::from(local));
-                record.vehicle_info = VehicleInfo { aircraft };
-                record.vehicle_info_type = kind;
-                record.original_image_index = aircraft.image_index;
-                record.info.string_id = STR_VEHICLE_NAME_AIRCRAFT_SAMPSON_U52
+                // SAFETY: The local ID indexes the original `_orig_aircraft_vehicle_info`.
+                let avi = unsafe { *defaults.aircraft.add(usize::from(local_id)) };
+                this.vehicle_info = VehicleInfo { aircraft: avi };
+                this.vehicle_info_type = r#type;
+                this.original_image_index = avi.image_index;
+                this.info.string_id = STR_VEHICLE_NAME_AIRCRAFT_SAMPSON_U52
                     .0
-                    .wrapping_add(u32::from(local));
+                    .wrapping_add(u32::from(local_id));
             }
-            _ => unreachable!(),
+
+            _ => crate::services_assert::not_reached(),
         }
     }
 }
 
+/// [`super::Lifecycle::construct`] for `Engine::Engine(type, local_id)`.
+///
+/// # Safety
+/// As [`super::Lifecycle::construct`].
+#[allow(unsafe_code)] // Export attribute and the constructor's contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_engine_construct(
+    record: *mut super::Lifecycle,
+    defaults: &Defaults,
+    r#type: VehicleType,
+    local_id: u16,
+) {
+    // SAFETY: The caller's contract is the constructor's.
+    unsafe { super::Lifecycle::construct(record, defaults, r#type, local_id) };
+}
+
 #[cfg(test)]
+#[allow(unsafe_code)] // The test reads the union payload the constructor installed.
 mod tests {
     use super::*;
     use std::fmt::Write;

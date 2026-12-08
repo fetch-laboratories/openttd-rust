@@ -1,14 +1,21 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Engine binding storage. GRF files and sprite groups are borrowed until reset; engines
-//! are rebuilt before those files are freed. Serialized entries end all views before
-//! logging, mutation, callbacks and drop. Nested engine lists retain source order.
-#![allow(unsafe_code, missing_docs)]
-use super::Lifecycle;
+//! `Engine`'s `NewGRF` members (`grf_prop`, `overrides`, `badges`), `CargoGRFFileProps`'
+//! sprite group list and the `newgrf_engine.cpp` bodies that fill them.
+//!
+//! The GRF files and sprite groups these members name are borrowed: the loader rebuilds the
+//! engines before it frees them. A [`GrfPropsRef`], like the [`EngineRef`] it comes from,
+//! names a live engine record in the current serialized entry; each body ends its borrow of
+//! a member vector before it logs or returns, and none runs a callback.
+use crate::cargo_type::CargoType;
 use crate::debug::grf_msg;
 use crate::engine_type::EngineID;
 use crate::industrytype::NativeVec;
-use crate::raw_field::write_field;
+use crate::newgrf::GRFFile;
+use crate::newgrf_commons::CargoGRFFileProps;
+use crate::newgrf_spritegroup::SpriteGroup;
+use crate::raw_field::{read_field, write_field};
 use crate::services::Services;
+use crate::vehicle::EngineRef;
 use std::ffi::c_void;
 crate::abi::shared_records! {
     fn abi_record;
@@ -49,130 +56,151 @@ impl Drop for Bindings {
         drop(std::mem::take(&mut self.grf_prop.spritegroups));
     }
 }
-pub(crate) unsafe fn sprite_group(engine: *const Lifecycle, cargo: u8) -> *const c_void {
-    let groups = unsafe { &(*engine).bindings.grf_prop.spritegroups }.as_slice();
-    let index = groups.partition_point(|entry| entry.cargo < cargo);
-    groups
-        .get(index)
-        .filter(|entry| entry.cargo == cargo)
-        .map_or(std::ptr::null(), |entry| entry.group)
+
+/// `Engine::grf_prop` (`CargoGRFFileProps`) of a live engine, under [`EngineRef`]'s
+/// contract.
+#[derive(Clone, Copy)]
+pub(crate) struct GrfPropsRef(pub(super) *mut GrfProps);
+#[allow(unsafe_code)] // Field-sized loads and stores, and the sprite group vector, of the live record.
+impl GrfPropsRef {
+    /// `GRFFilePropsBase::grffile`: grf file that introduced this entity.
+    pub(crate) fn grffile(self) -> *const GRFFile {
+        read_field!(self.0, grffile).cast()
+    }
+
+    /// `GRFFilePropsBase::HasGrfFile`: test if this entity was introduced by `NewGRF`.
+    pub(crate) fn has_grf_file(self) -> bool {
+        !self.grffile().is_null()
+    }
+
+    /// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with
+    /// grf props.
+    pub(crate) fn set_grf_file(self, shared: &Services, grffile: *const GRFFile) {
+        write_field!(self.0, grffile, grffile.cast());
+        let grfid = if grffile.is_null() {
+            0
+        } else {
+            // SAFETY: A non-null file passed to the setter is live (the loader's file).
+            unsafe { crate::newgrf::GRFFileRef::of(shared, grffile) }.grfid()
+        };
+        write_field!(self.0, grfid, grfid);
+    }
+
+    /// `VariableGRFFileProps::GetSpriteGroup`: the sprite group at the specified index, or
+    /// null if not present.
+    pub(crate) fn get_sprite_group(self, index: CargoType) -> *const SpriteGroup {
+        // SAFETY: The record is live; the borrow ends before the return.
+        let spritegroups = unsafe { &(*self.0).spritegroups }.as_slice();
+        let it = spritegroups.partition_point(|entry| entry.cargo < index.0);
+        match spritegroups.get(it) {
+            Some(entry) if entry.cargo == index.0 => entry.group.cast(),
+            _ => std::ptr::null(),
+        }
+    }
+
+    /// `VariableGRFFileProps::SetSpriteGroup`: set the sprite group at the specified index.
+    pub(crate) fn set_sprite_group(self, index: CargoType, spritegroup: *const SpriteGroup) {
+        // SAFETY: The record is live and nothing else borrows its vector during the call.
+        let destination = unsafe { &mut (*self.0).spritegroups };
+        let mut spritegroups = std::mem::take(destination).into_vec();
+        let it = spritegroups.partition_point(|entry| entry.cargo < index.0);
+        if it == spritegroups.len() || spritegroups[it].cargo != index.0 {
+            spritegroups.insert(
+                it,
+                CargoBinding {
+                    cargo: index.0,
+                    group: spritegroup.cast(),
+                },
+            );
+        } else {
+            spritegroups[it].group = spritegroup.cast();
+        }
+        *destination = NativeVec::from_vec(spritegroups);
+    }
 }
-pub(crate) unsafe fn set_custom_sprites(
-    engine: *const Lifecycle,
-    id: EngineID,
-    cargo: u8,
-    group: *const c_void,
+
+/// `SetWagonOverrideSprites`: append a wagon override of `e` for `cargo`, used by the
+/// engines `engine_ids`.
+#[allow(unsafe_code)] // The live record's override vector.
+pub(crate) fn set_wagon_override_sprites(
+    e: EngineRef,
+    cargo: CargoType,
+    group: *const SpriteGroup,
+    engine_ids: &[EngineID],
 ) {
-    if !unsafe { sprite_group(engine, cargo) }.is_null() {
-        grf_msg!(
-            6,
-            "SetCustomEngineSprites: engine {} cargo {} already has group -- replacing",
-            id.0,
-            cargo
-        );
-    }
-    unsafe {
-        set_sprite_group(
-            &raw mut (*engine.cast_mut()).bindings.grf_prop,
-            cargo,
-            group,
-        );
-    }
-}
-pub(crate) unsafe fn set_sprite_group(props: *mut GrfProps, cargo: u8, group: *const c_void) {
-    let destination = unsafe { &mut (*props).spritegroups };
-    let mut groups = std::mem::take(destination).into_vec();
-    let index = groups.partition_point(|entry| entry.cargo < cargo);
-    if index == groups.len() || groups[index].cargo != cargo {
-        groups.insert(index, CargoBinding { cargo, group });
-    } else {
-        groups[index].group = group;
-    }
-    *destination = NativeVec::from_vec(groups);
-}
-pub(crate) unsafe fn set_wagon_override(
-    shared: &Services,
-    engine: *const Lifecycle,
-    cargo: u8,
-    group: *const c_void,
-    engines: &[EngineID],
-) {
-    unsafe {
-        append_override(
-            shared,
-            &raw mut (*engine.cast_mut()).bindings,
-            cargo,
-            group,
-            engines,
-        );
-    }
-}
-pub(crate) unsafe fn append_override(
-    shared: &Services,
-    bindings: *mut Bindings,
-    cargo: u8,
-    group: *const c_void,
-    engines: &[EngineID],
-) {
-    crate::movement::native_assert(shared, cargo < crate::cargo_type::NUM_CARGO + 2);
-    let overrides = unsafe { &mut (*bindings).overrides };
+    // Include SpriteGroupCargo::SG_DEFAULT and SpriteGroupCargo::SG_PURCHASE pseudo cargoes.
+    crate::services_assert::assert_with(|| cargo.0 < CargoType::NUM_CARGO.0 + 2);
+
+    // SAFETY: The record is live and nothing else borrows its vector during the call.
+    let overrides = unsafe { &mut (*e.0.as_ptr()).bindings.overrides };
     overrides.push(WagonOverride {
-        engines: NativeVec::new(),
-        cargo: 0,
-        group: std::ptr::null(),
+        engines: NativeVec::from_vec(engine_ids.to_vec()),
+        cargo: cargo.0,
+        group: group.cast(),
     });
-    let entry = unsafe { overrides.as_mut_ptr().add(overrides.len() - 1) };
-    write_field!(entry, group, group);
-    write_field!(entry, cargo, cargo);
-    unsafe {
-        (*entry).engines = NativeVec::from_vec(engines.to_vec());
-    }
 }
-pub(crate) unsafe fn wagon_override(
-    engine: *const Lifecycle,
-    cargo: u8,
-    overriding: EngineID,
-) -> *const c_void {
-    for entry in unsafe { &(*engine).bindings.overrides }.as_slice() {
-        if (entry.cargo == cargo || entry.cargo == crate::newgrf_commons::SG_DEFAULT)
-            && entry.engines.as_slice().contains(&overriding)
-        {
-            return entry.group;
+
+/// `GetWagonOverrideSpriteSet`: the group of the first wagon override of `e` for `cargo`, or
+/// for the default cargo, that `overriding_engine` uses; null if there is none.
+#[allow(unsafe_code)] // The live record's override vector.
+pub(crate) fn get_wagon_override_sprite_set(
+    e: EngineRef,
+    cargo: CargoType,
+    overriding_engine: EngineID,
+) -> *const SpriteGroup {
+    // SAFETY: The record is live; the borrow ends before the return.
+    for wo in unsafe { &(*e.0.as_ptr()).bindings.overrides }.as_slice() {
+        if wo.cargo != cargo.0 && wo.cargo != CargoGRFFileProps::SG_DEFAULT.0 {
+            continue;
+        }
+        if wo.engines.as_slice().contains(&overriding_engine) {
+            return wo.group.cast();
         }
     }
     std::ptr::null()
 }
-pub(crate) unsafe fn set_grf(shared: &Services, engine: *const Lifecycle, file: *const c_void) {
-    write_field!(engine.cast_mut(), bindings.grf_prop.grffile, file);
-    let id = if file.is_null() {
-        0
-    } else {
-        (shared.grf_file_id)(file)
-    };
-    write_field!(engine.cast_mut(), bindings.grf_prop.grfid, id);
+
+/// `SetCustomEngineSprites`: set the sprite group of `e`, the engine `engine`, for `cargo`.
+pub(crate) fn set_custom_engine_sprites(
+    e: EngineRef,
+    engine: EngineID,
+    cargo: CargoType,
+    group: *const SpriteGroup,
+) {
+    if !e.grf_prop().get_sprite_group(cargo).is_null() {
+        grf_msg!(
+            6,
+            "SetCustomEngineSprites: engine {} cargo {} already has group -- replacing",
+            engine.0,
+            cargo.0
+        );
+    }
+    e.grf_prop().set_sprite_group(cargo, group);
 }
 
-pub(crate) unsafe fn badges(engine: *const Lifecycle) -> crate::newgrf_specs::BadgeSpan {
-    unsafe { &(*engine).bindings.badges }.badge_view()
+/// `SetEngineGRF`: tie a `GRFFile` entry to an engine, to allow us to retrieve GRF parameters
+/// etc during a game.
+pub(crate) fn set_engine_grf(shared: &Services, e: EngineRef, file: *const GRFFile) {
+    e.grf_prop().set_grf_file(shared, file);
 }
 
-pub(crate) unsafe fn append_copyable_badges(
+/// `AppendCopyableBadgeList(e->badges, src, feature)`: append the copyable badges of `src`
+/// that `e` lacks. The list itself is `newgrf_badge.cpp`'s, behind the shared table's
+/// `copyable_badges`.
+#[allow(unsafe_code)] // The live record's badge vector.
+pub(crate) fn append_copyable_badge_list(
     shared: &Services,
-    engine: *const Lifecycle,
-    source: crate::newgrf_specs::BadgeSpan,
+    e: EngineRef,
+    src: crate::newgrf_specs::BadgeSpan,
     feature: u8,
 ) {
-    let destination = unsafe { badges(engine) };
-    let mut result = Vec::with_capacity(
-        destination
-            .len
-            .checked_add(source.len)
-            .expect("badge capacity"),
-    );
-    let count = (shared.copyable_badges)(destination, source, feature, result.as_mut_ptr());
-    assert!(count <= result.capacity());
+    let dst = e.badges();
+    // The leaf writes at most every badge of both lists.
+    let mut result = vec![0; dst.len + src.len];
+    let count = (shared.copyable_badges)(dst, src, feature, result.as_mut_ptr());
+    result.truncate(count);
+    // SAFETY: The record is live and the leaf has returned, so nothing borrows the vector.
     unsafe {
-        result.set_len(count);
-        (*engine.cast_mut()).bindings.badges = NativeVec::from_vec(result);
+        (*e.0.as_ptr()).bindings.badges = NativeVec::from_vec(result);
     }
 }

@@ -32,8 +32,8 @@ void openttd_test_engine_bindings_drop(OpenTTDEngineBindings *);
 void openttd_test_engine_sprites_clear(RustVector<OpenTTDEngineCargoBinding> *);
 void openttd_test_engine_overrides_clear(RustVector<OpenTTDEngineWagonOverride> *);
 void openttd_test_engine_badges_assign(RustVector<BadgeID> *, const BadgeID *, size_t);
-void openttd_test_engine_sprite(OpenTTDEngineGRFProps *, CargoType, const SpriteGroup *);
-void openttd_test_engine_override(const OpenTTDSharedServices *, OpenTTDEngineBindings *, CargoType, const SpriteGroup *, const EngineID *, size_t);
+void openttd_test_engine_sprite(const OpenTTDEngine *, CargoType, const SpriteGroup *);
+void openttd_test_engine_override(const OpenTTDEngine *, CargoType, const SpriteGroup *, const EngineID *, size_t);
 }
 using FixtureEngineGRFProps = OpenTTDEngineGRFProps;
 inline bool operator==(const OpenTTDEngineCargoBinding &a, const OpenTTDEngineCargoBinding &b) { return a.cargo == b.cargo && a.group == b.group; }
@@ -63,9 +63,9 @@ template <typename T> struct FixtureEngineBackup {
 };
 inline void FixtureClearEngineSprites(Engine *e) { openttd_test_engine_sprites_clear(&EngineBindings(e).grf_prop.spritegroups); }
 inline void FixtureClearEngineOverrides(Engine *e) { openttd_test_engine_overrides_clear(&EngineBindings(e).overrides); }
-inline void FixtureSetEngineSprite(Engine *e, CargoType cargo, const SpriteGroup *group) { openttd_test_engine_sprite(&EngineBindings(e).grf_prop, cargo, group); }
+inline void FixtureSetEngineSprite(Engine *e, CargoType cargo, const SpriteGroup *group) { openttd_test_engine_sprite(&EngineFields(e), cargo, group); }
 inline void FixtureSetEngineBadges(Engine *e, std::span<const BadgeID> badges) { openttd_test_engine_badges_assign(&EngineBindings(e).badges, badges.data(), badges.size()); }
-inline void FixtureWagonOverride(EngineID engine, CargoType cargo, const SpriteGroup *group, std::span<EngineID> engines) { openttd_test_engine_override(&GetRustSharedServices(), &EngineBindings(Engine::Get(engine)), cargo, group, engines.data(), engines.size()); }
+inline void FixtureWagonOverride(EngineID engine, CargoType cargo, const SpriteGroup *group, std::span<EngineID> engines) { openttd_test_engine_override(&EngineFields(Engine::Get(engine)), cargo, group, engines.data(), engines.size()); }
 #else
 using FixtureEngineGRFProps = CargoGRFFileProps;
 template <typename T> using FixtureEngineBackup = Backup<T>;

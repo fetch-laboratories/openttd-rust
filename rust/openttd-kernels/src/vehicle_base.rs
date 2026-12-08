@@ -1437,10 +1437,6 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn set_engine_type(self, value: EngineID) {
         write_field!(self.0.as_ptr(), engine_type, value);
     }
-    #[inline]
-    pub(crate) fn set_engine_type_raw(self, value: u16) {
-        self.set_engine_type(EngineID(value));
-    }
     pub(crate) fn cur_speed(self) -> u16 {
         read_field!(self.0.as_ptr(), cur_speed)
     }
@@ -1531,10 +1527,6 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn set_owner(self, value: Owner) {
         write_field!(self.0.as_ptr(), owner, value);
-    }
-    #[inline]
-    pub(crate) fn set_owner_raw(self, value: u8) {
-        self.set_owner(CompanyID(value));
     }
     #[inline]
     pub(crate) fn direction(self) -> Direction {

@@ -62,10 +62,14 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     let a = k.articulated;
     let r = s.refit;
     let b = r.common.base;
+    let e = crate::vehicle::EngineRef::of(e);
     /* Check that the vehicle can drive on the road in question */
+    let rt = e.road_veh_info().roadtype();
+    // `GetRoadTypeInfo(rt)->powered_roadtypes`.
+    let powered_roadtypes = (b.shared.powered_roadtypes)(rt);
     if !crate::map_func::World::new(b.shared).has_tile_any_road_type(
         TileIndex(tile),
-        crate::road_type::RoadTypes(crate::vehicle::EngineRef::of(e).powered_roadtypes(b.shared)),
+        crate::road_type::RoadTypes(powered_roadtypes),
     ) {
         (b.cost.error)(out, STR_ERROR_DEPOT_WRONG_DEPOT_TYPE.0);
         return ptr::null_mut();
@@ -84,35 +88,33 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
             crate::roadveh::RVSB_IN_DEPOT,
         );
     };
-    let engine = crate::vehicle::EngineRef::of(e);
+    let engine = e;
     (a.set_part)(
         v,
-        engine.ground_image(VehicleType::ROAD),
-        engine.default_cargo(),
-        u16::from(engine.ground_capacity(VehicleType::ROAD)),
+        engine.road_veh_info().image_index(),
+        engine.get_default_cargo_type().0,
+        u16::from(engine.road_veh_info().capacity()),
         true,
     );
     (k.engine_common)(
         v,
-        (r.capabilities.id)(e),
+        crate::engine_capabilities::index(r.capabilities, engine).0,
         engine.reliability(),
-        engine.reliability_decay(),
+        engine.reliability_spd_dec(),
     );
     (r.common.vehicles.set_max_age)(
         unsafe { vehicle_ref(v, r.common.vehicles) },
-        crate::engine_capabilities::get_life_length_in_days(r.capabilities, e),
+        crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
     );
     (k.service_dates)(v, b.interval_default(company, VehicleType::ROAD) as u16);
     (k.build_stamp)(v);
     (a.random_bits)(v, b.shared.random() as u16);
-    (k.road_front)(
-        v,
-        crate::services::RoadType(engine.roadtype()),
-        engine.powered_roadtypes(b.shared),
-    );
+    (k.road_front)(v, rt, powered_roadtypes);
     (k.service_flags)(
         v,
-        engine.exclusive_preview(),
+        engine
+            .flags()
+            .test(crate::engine_type::EngineFlag::ExclusivePreview),
         b.interval_is_percent(company),
     );
     unsafe { articulated::add_articulated_parts(a, v) };
@@ -124,14 +126,13 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     );
     let mut u = v;
     while !u.is_null() {
-        let capacity = unsafe {
-            crate::engine_capabilities::openttd_rust_engine_capacity(
-                r.capabilities,
-                r.vehicle_engine(super::vehicle_ref(u, r.common.vehicles).0.as_ptr()),
-                super::vehicle_ref(u, r.common.vehicles).0.as_ptr(),
-                ptr::null_mut(),
-            )
-        };
+        let part = unsafe { super::vehicle_ref(u, r.common.vehicles) };
+        let capacity = crate::engine_capabilities::determine_capacity(
+            r.capabilities,
+            r.vehicle_engine(part.0.as_ptr()),
+            Some(part),
+            None,
+        );
         (k.road_capacity)(v, u, capacity as u16);
         u = unsafe { super::refit::next(r, u) };
     }
@@ -207,9 +208,9 @@ pub(crate) unsafe fn cmd_build_aircraft(
     let engine = crate::vehicle::EngineRef::of(e);
     (a.set_part)(
         v,
-        engine.aircraft_image(),
-        engine.default_cargo(),
-        engine.passenger_capacity(),
+        engine.aircraft_veh_info().image_index(),
+        engine.get_default_cargo_type().0,
+        engine.aircraft_veh_info().passenger_capacity(),
         true,
     );
     crate::vehicle::VehicleRef::of(
@@ -228,20 +229,20 @@ pub(crate) unsafe fn cmd_build_aircraft(
                 .0
                 .as_ptr(),
         )
-        .set_cargo_cap(u16::from(engine.mail_capacity()));
+        .set_cargo_cap(u16::from(engine.aircraft_veh_info().mail_capacity()));
     }
     (b.clear_name)(v);
     (k.engine_common)(
         v,
-        (r.capabilities.id)(e),
+        crate::engine_capabilities::index(r.capabilities, engine).0,
         engine.reliability(),
-        engine.reliability_decay(),
+        engine.reliability_spd_dec(),
     );
     (r.common.vehicles.set_max_age)(
         unsafe { vehicle_ref(v, r.common.vehicles) },
-        crate::engine_capabilities::get_life_length_in_days(r.capabilities, e),
+        crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
     );
-    let subtype = if engine.aircraft_subtype() & AIR_CTOL != 0 {
+    let subtype = if engine.aircraft_veh_info().subtype() & AIR_CTOL != 0 {
         AIR_AIRCRAFT
     } else {
         AIR_HELICOPTER
@@ -249,8 +250,8 @@ pub(crate) unsafe fn cmd_build_aircraft(
     (k.aircraft_properties)(
         v,
         u,
-        engine.aircraft_acceleration(),
-        (r.capabilities.id)(e),
+        engine.aircraft_veh_info().acceleration(),
+        crate::engine_capabilities::index(r.capabilities, engine).0,
         subtype,
     );
     unsafe { c.vehicles.set_next_shell(v.cast(), u.cast()) };
@@ -283,7 +284,9 @@ pub(crate) unsafe fn cmd_build_aircraft(
     (a.random_bits)(u, b.shared.random() as u16);
     (k.service_flags)(
         v,
-        engine.exclusive_preview(),
+        engine
+            .flags()
+            .test(crate::engine_type::EngineFlag::ExclusivePreview),
         b.interval_is_percent(company),
     );
     (r.invalidate_chain)(
@@ -292,14 +295,18 @@ pub(crate) unsafe fn cmd_build_aircraft(
             .as_ptr(),
     );
     // Source passes the live mail shell field, so callbacks see each optional write immediately.
-    let capacity = unsafe {
-        crate::engine_capabilities::openttd_rust_engine_capacity(
-            r.capabilities,
-            e,
-            super::vehicle_ref(v, r.common.vehicles).0.as_ptr(),
-            (k.mail_capacity_address)(u),
-        )
+    // SAFETY: The shadow's live `cargo_cap` field, written only through the `Cell` meanwhile.
+    let mail_capacity = unsafe {
+        (k.mail_capacity_address)(u)
+            .cast::<std::cell::Cell<u16>>()
+            .as_ref()
     };
+    let capacity = crate::engine_capabilities::determine_capacity(
+        r.capabilities,
+        engine,
+        Some(unsafe { super::vehicle_ref(v, r.common.vehicles) }),
+        mail_capacity,
+    );
     crate::vehicle::VehicleRef::of(
         unsafe { super::vehicle_ref(v, r.common.vehicles) }
             .0

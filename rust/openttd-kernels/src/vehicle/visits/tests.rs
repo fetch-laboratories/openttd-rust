@@ -106,24 +106,27 @@ extern "C" fn mark_dirty(_: VehicleRef) {
 unsafe extern "C" fn engine_by_id(_: u16) -> *const crate::engine_type::OpenTTDEngine {
     ENGINE.get()
 }
+/// Every callback fails. `DetermineCapacity`'s ship capacity property callback records the
+/// cargo type and subtype the vehicle has then.
 unsafe extern "C" fn no_callback(
     _: *mut crate::newgrf_vehicle::State,
     _: u16,
-    _: u16,
-    _: u32,
+    callback: u16,
+    property: u32,
     _: u32,
     _: *mut i32,
     _: usize,
 ) -> u16 {
+    if callback == crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_MODIFY_PROPERTY.0
+        && property == u32::from(crate::newgrf_properties::PropertyID::PROP_SHIP_CARGO_CAPACITY.0)
+    {
+        record(Call::Capacity(CARGO_TYPE.get(), CARGO_SUBTYPE.get()));
+    }
     crate::newgrf_callbacks::CALLBACK_FAILED
 }
 // The engine capability table's leaves.
 extern "C" fn capacity_engine_id(_: *const crate::engine_type::OpenTTDEngine) -> u16 {
     0
-}
-extern "C" fn capacity_cargo(_: *mut OpenTTDVehicle) -> u8 {
-    record(Call::Capacity(CARGO_TYPE.get(), CARGO_SUBTYPE.get()));
-    CARGO_TYPE.get()
 }
 extern "C" fn best_fitting_sub_type(_: VehicleRef, _: VehicleRef, cargo: CargoType) -> u8 {
     record(Call::BestFittingSubType(cargo.0, CARGO_TYPE.get()));
@@ -227,7 +230,6 @@ fn visits(
     let mut capabilities = crate::engine_capabilities::test_table_with_shared(shared);
     capabilities.vehicles = vehicles;
     capabilities.id = capacity_engine_id;
-    capabilities.vehicle_cargo = capacity_cargo;
     let refit = leak(refit::Services {
         common,
         capabilities: leak(capabilities),
@@ -371,6 +373,9 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
         crate::company_type::CompanyID(LOCAL),
         order(OrderType::OT_NOTHING, 0, 0xFE),
     );
+    // The ship is of engine 0, the engine `capacity_engine_id` names, as
+    // `DetermineCapacity` asserts.
+    v.set_engine_type(crate::engine_type::EngineID(0));
     let mut refresher = Refresher {
         vehicle: v,
         capacities: [0; CargoType::NUM_CARGO.0 as usize],
