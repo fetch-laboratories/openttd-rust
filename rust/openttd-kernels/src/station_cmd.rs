@@ -5940,8 +5940,23 @@ impl Ctx<'_> {
         }
     }
 }
+/// `ClearTile_Station`.
 /// # Safety
 /// Tables, three distinct native result slots and serialized map/pools remain live.
+pub(crate) unsafe fn clear_tile_station(
+    s: *const CommandServicesTable,
+    cost: *mut CommandCost,
+    ret: *mut CommandCost,
+    error: *mut CommandCost,
+    tile: TileIndex,
+    flags: DoCommandFlags,
+) {
+    let c = unsafe { Ctx::new(s) };
+    c.clear_tile_station(c.c(cost), c.c(ret), c.c(error), tile, flags);
+}
+/// [`clear_tile_station`] for the native facade, which a kept fixture calls.
+/// # Safety
+/// As [`clear_tile_station`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_clear(
     s: *const CommandServicesTable,
@@ -5951,17 +5966,25 @@ pub unsafe extern "C" fn openttd_rust_station_clear(
     tile: u32,
     flags: u16,
 ) {
-    let c = unsafe { Ctx::new(s) };
-    c.clear_tile_station(
-        c.c(cost),
-        c.c(ret),
-        c.c(error),
-        TileIndex(tile),
-        DoCommandFlags(flags),
-    );
+    unsafe { clear_tile_station(s, cost, ret, error, TileIndex(tile), DoCommandFlags(flags)) };
 }
+/// `TerraformTile_Station`.
 /// # Safety
 /// Tables and native output slot remain live for the serialized tile proc.
+pub(crate) unsafe fn terraform_tile_station(
+    s: *const CommandServicesTable,
+    cost: *mut CommandCost,
+    tile: TileIndex,
+    flags: DoCommandFlags,
+    z_new: i32,
+    tileh_new: Slope,
+) {
+    let c = unsafe { Ctx::new(s) };
+    c.terraform_tile_station(c.c(cost), tile, flags, z_new, tileh_new);
+}
+/// [`terraform_tile_station`] for the native facade, which a kept fixture calls.
+/// # Safety
+/// As [`terraform_tile_station`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_terraform(
     s: *const CommandServicesTable,
@@ -5971,14 +5994,16 @@ pub unsafe extern "C" fn openttd_rust_station_terraform(
     z: i32,
     slope: u8,
 ) {
-    let c = unsafe { Ctx::new(s) };
-    c.terraform_tile_station(
-        c.c(cost),
-        TileIndex(tile),
-        DoCommandFlags(flags),
-        z,
-        Slope(slope),
-    );
+    unsafe {
+        terraform_tile_station(
+            s,
+            cost,
+            TileIndex(tile),
+            DoCommandFlags(flags),
+            z,
+            Slope(slope),
+        );
+    }
 }
 /// # Safety
 /// Tables, native result slots and serialized map/pools remain live.

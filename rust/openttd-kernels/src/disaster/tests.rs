@@ -209,7 +209,7 @@ fn disaster_delay_is_process_wide_across_serialized_threads() {
 enum Event {
     /// `_current_company = company`.
     SetCompany(CompanyID),
-    /// The tile's clear procedure, in the test (`false`) or execute (`true`) phase, with the
+    /// The landscape command's clear, in the test (`false`) or execute (`true`) phase, with the
     /// current company of that call.
     Clear {
         tile: TileIndex,
@@ -226,6 +226,7 @@ thread_local! {
     static CURRENT: Cell<u8> = const { Cell::new(0) };
     static SHARED_TABLE: Cell<*const Shared> = const { Cell::new(ptr::null()) };
     static AIRPLANE: Cell<Option<DisasterVehicle>> = const { Cell::new(None) };
+    static CLEARING: Cell<TileIndex> = const { Cell::new(TileIndex(0)) };
 }
 fn event(e: Event) {
     EVENTS.with_borrow_mut(|events| events.push(e));
@@ -254,22 +255,39 @@ extern "C" fn water_services() -> *const crate::water::WaterServices {
     static WATER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *WATER.get_or_init(|| ptr::from_ref(leak(crate::water::fixture())) as usize) as *const _
 }
-/// The landscape command's own view of every tile: a kind it sends to the recording clear
-/// procedure, which stands for the tile's clear handler. `DisasterClearSquare` classifies
-/// the tile from the real map.
-extern "C" fn landscape_tile_type(_: u32) -> u8 {
-    TileType::MP_TUNNELBRIDGE.0
+/// The tile the test's landscape command clears.
+fn clearing() -> TileIndex {
+    CLEARING.get()
 }
-/// The tile's clear procedure. In the execute phase it releases the disasters targeting
-/// industry 7, as an industry deletion nested in a clear would.
+/// The landscape command's `CommandCost cost(EXPENSES_CONSTRUCTION)`, the first operation of
+/// each run of `CmdLandscapeClear`: record the clear, in the test phase and then, as a
+/// top-level command runs its body again, in the execute phase. The tile is then marked as
+/// one an object already cleared through another tile, so the command passes it without the
+/// tile procedure the real map's house and rail would reach. In the execute phase it releases
+/// the disasters targeting industry 7, as an industry deletion nested in a clear would.
 #[allow(unsafe_code)]
-extern "C" fn clear(cost: *mut CommandCost, tile: u32, flags: u16) {
-    let execute = flags & crate::command_type::DoCommandFlag::EXECUTE != 0;
-    event(Event::Clear {
-        tile: TileIndex(tile),
-        execute,
-        company: CompanyID(CURRENT.get()),
+extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
+    let tile = clearing();
+    let company = CompanyID(CURRENT.get());
+    let execute = EVENTS.with_borrow(|events| {
+        events.last()
+            == Some(&Event::Clear {
+                tile,
+                execute: false,
+                company,
+            })
     });
+    event(Event::Clear {
+        tile,
+        execute,
+        company,
+    });
+    crate::objects::restore_areas(vec![crate::objects::ClearArea {
+        first_tile: tile.0 + 1,
+        tile: tile.0,
+        width: 1,
+        height: 1,
+    }]);
     set_cost_flag(cost, true);
     if execute {
         // SAFETY: The test's shared table outlives the command.
@@ -318,7 +336,7 @@ extern "C" fn success(cost: *const CommandCost) -> bool {
 }
 
 /// The service table `disaster_clear_square_clears_house_and_human_rail_as_its_owner` runs
-/// under: the real landscape command over the recording clear procedure, the fixture's costs
+/// under: the real landscape command, whose cost records each clear, the fixture's costs
 /// and companies, and the signal buffer.
 fn clear_fixture() -> (&'static Services, &'static Shared) {
     let costs = leak(crate::services::CommandCostServices {
@@ -355,8 +373,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         ..crate::test_tables::MOVEMENT
     });
     let shared: &'static mut Shared = Box::leak(Box::new(shared));
-    let mut landscape_shared = Shared { ..*shared };
-    landscape_shared.tile_type = landscape_tile_type;
+    let landscape_shared = Shared { ..*shared };
     let landscape_shared = leak(landscape_shared);
     let commands: &'static crate::services::CommandServices =
         leak(crate::services::CommandServices {
@@ -370,10 +387,12 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     COMMANDS.set(commands);
     LANDSCAPE_TABLE.set(leak(crate::landscape_cmd::LandscapeServices {
         shared: landscape_shared,
-        costs,
+        costs: leak(crate::services::CommandCostServices {
+            expense_money: landscape_expense_money,
+            ..*costs
+        }),
         commands,
         tile_procs: leak(crate::landscape_cmd::TileServices {
-            clear,
             owners: leak(crate::test_tables::TILE_OWNERS),
             ..crate::test_tables::LANDSCAPE_TILES
         }),
@@ -454,6 +473,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
     for (tile, company) in [(house, Owner::NONE), (rail, Owner::WATER)] {
         CURRENT.set(saved.0);
         airplane.set_state(1);
+        CLEARING.set(tile);
         super::disaster_clear_square(&t, tile);
         let mut expected = vec![
             Event::SetCompany(company),

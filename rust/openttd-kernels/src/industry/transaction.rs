@@ -633,10 +633,10 @@ impl Engine<'_> {
                     crate::landscape_cmd::terraform_command(
                         &*self.context.command_checks,
                         self.out.cast(),
-                        tile_walk.0,
-                        Slope::SLOPE_N.0,
+                        tile_walk,
+                        Slope::SLOPE_N,
                         curh <= h,
-                        flags.reset(DoCommandFlag::Execute).0,
+                        flags.reset(DoCommandFlag::Execute),
                     )
                 };
                 if !self.succeeded() {
@@ -657,10 +657,10 @@ impl Engine<'_> {
                         crate::landscape_cmd::terraform_command(
                             &*self.context.command_checks,
                             self.out.cast(),
-                            tile_walk.0,
-                            Slope::SLOPE_N.0,
+                            tile_walk,
+                            Slope::SLOPE_N,
                             curh <= h,
-                            flags.0,
+                            flags,
                         )
                     };
                     curh = if curh > h {

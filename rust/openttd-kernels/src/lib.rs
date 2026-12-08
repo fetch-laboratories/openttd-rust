@@ -1220,6 +1220,7 @@ mod signs_cmd;
 pub mod signs_type;
 mod story_base;
 pub mod story_type;
+mod void_cmd;
 mod void_map;
 mod window_type;
 

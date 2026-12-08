@@ -1330,7 +1330,7 @@ impl Engine<'_> {
             crate::command::with_cost(costs, |out| {
                 if let Some((edges, dir)) = terraform {
                     crate::landscape_cmd::terraform_command(
-                        commands, out.0, tile.0, edges.0, dir, flags.0,
+                        commands, out.0, tile, edges, dir, flags,
                     );
                 } else {
                     crate::landscape_cmd::clear_command(commands, out.0, tile, flags);
@@ -4971,19 +4971,28 @@ mod protocol_tests {
         // SAFETY: A live fixture cost.
         unsafe { *flag(cost) = false };
     }
-    /// The landscape tile procedure: count each clear (a placement's tests apart) and apply the
-    /// fixture's outcome.
-    extern "C" fn clear(cost: *mut CommandCost, _: u32, flags: u16) {
-        let ok = with(|w| {
-            if w.placing && flags & 1 == 0 {
+    /// The landscape command's start of its cost, `CommandCost cost(EXPENSES_CONSTRUCTION)`,
+    /// and of `ClearTile_Clear`'s: apply the fixture's outcome to each clear.
+    extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
+        let ok = with(|w| !w.clear_fails);
+        // SAFETY: A live fixture cost.
+        unsafe { *flag(cost) = ok };
+    }
+    /// `DoClearSquare`'s redraw, in an executed `ClearTile_Clear` only.
+    extern "C" fn landscape_mark_dirty(_: u32) {
+        CLEARED_SQUARE.set(true);
+    }
+    /// The landscape command's one `cost.AddCost(clear_tile_proc(...))` per clear: count each
+    /// clear (a placement's tests apart, which clear no square) and apply its result.
+    extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
+        with(|w| {
+            if w.placing && !CLEARED_SQUARE.take() {
                 w.landscape_clears += 1;
             } else {
                 w.clears += 1;
             }
-            !w.clear_fails
         });
-        // SAFETY: A live fixture cost.
-        unsafe { *flag(cost) = ok };
+        add(cost, other);
     }
     extern "C" fn town_index(_: *const TownHandle) -> u16 {
         0
@@ -5135,6 +5144,8 @@ mod protocol_tests {
         static LANDSCAPE_TABLE: Cell<*const crate::landscape_cmd::LandscapeServices> =
             const { Cell::new(ptr::null()) };
         static SHARED_TABLE: Cell<*const Services> = const { Cell::new(ptr::null()) };
+        /// Whether the clear being recorded executed `DoClearSquare`.
+        static CLEARED_SQUARE: Cell<bool> = const { Cell::new(false) };
         static CATCHMENT_TABLE: Cell<*const crate::station::CatchmentServices> =
             const { Cell::new(ptr::null()) };
         static WATER_TABLE: Cell<*const crate::water::WaterServices> = const { Cell::new(ptr::null()) };
@@ -5157,18 +5168,6 @@ mod protocol_tests {
     extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
         LANDSCAPE_TABLE.get()
     }
-    /// Rust owns `MP_CLEAR` clearing; the landscape command alone sees this ground as a
-    /// kind still dispatched to the native procedure above.
-    extern "C" fn landscape_tile_type(tile: u32) -> u8 {
-        // SAFETY: The test's shared table outlives every landscape command.
-        let kind = unsafe { ((*SHARED_TABLE.get()).tile_type)(tile) };
-        if kind == crate::tile_type::MP_CLEAR {
-            crate::tile_type::MP_TUNNELBRIDGE
-        } else {
-            kind
-        }
-    }
-
     /// The fixture's tables live for the test process; its tests hold `&'static` chains, as the
     /// native facades do.
     fn leak<T>(table: T) -> &'static T {
@@ -5308,17 +5307,20 @@ mod protocol_tests {
         let mut owners = TILE_OWNERS;
         owners.shared = services;
         let mut tiles = LANDSCAPE_TILES;
-        tiles.clear = clear;
         tiles.owners = leak(owners);
         let mut commands = COMMANDS;
         commands.landscape_commands = landscape_commands;
         let commands = leak(commands);
         // SAFETY: Read once, before any later override; the copy keeps the setup's services.
         let mut landscape_world = unsafe { services.read() };
-        landscape_world.tile_type = landscape_tile_type;
+        landscape_world.mark_dirty = landscape_mark_dirty;
         let mut landscape = LANDSCAPE;
         landscape.shared = leak(landscape_world);
-        landscape.costs = costs;
+        landscape.costs = leak(crate::services::CommandCostServices {
+            expense_money: landscape_expense_money,
+            add: landscape_add,
+            ..*costs
+        });
         landscape.commands = commands;
         landscape.tile_procs = leak(tiles);
         LANDSCAPE_TABLE.set(leak(landscape));
@@ -5571,7 +5573,8 @@ mod protocol_tests {
             (1, (1, 1), 0x88),
             "rebuilt: houses, (writes, animations), growth flags"
         );
-        assert_eq!(with(|w| w.square_clears), 3, "rebuilds: square clears");
+        // Three house removals and the rebuilt house's clear of the cleared ground.
+        assert_eq!(with(|w| w.square_clears), 4, "rebuilds: square clears");
         // Each rebuild clears the old house: `ChangePopulation` without `population_in_label`,
         // then `DoClearTownHouseHelper`'s square clear and inspect window deletion.
         let removal = [
@@ -5595,7 +5598,15 @@ mod protocol_tests {
         ];
         assert_eq!(
             with(|w| std::mem::take(&mut w.presentation)),
-            [&removal[..], &removal[..], &removal[..]].concat(),
+            [
+                &removal[..],
+                &removal[..],
+                &removal[..],
+                // The rebuilt house's executed `CMD_LANDSCAPE_CLEAR` of the cleared ground:
+                // `ClearTile_Clear`'s `DoClearSquare`.
+                &[Presentation::ClearSquare(2080)][..],
+            ]
+            .concat(),
             "rebuilds: removal presentation"
         );
     }
@@ -5659,7 +5670,9 @@ mod protocol_tests {
             (10, 2),
             "placement: population, houses"
         );
-        // `ChangePopulation`'s presentation, with `population_in_label` set.
+        // `ChangePopulation`'s presentation, with `population_in_label` set, then each
+        // `ClearMakeHouseTile`'s executed `CMD_LANDSCAPE_CLEAR`: `ClearTile_Clear`'s
+        // `DoClearSquare`.
         assert_eq!(
             with(|w| std::mem::take(&mut w.presentation)),
             [
@@ -5676,6 +5689,10 @@ mod protocol_tests {
                     1,
                     false
                 )),
+                Presentation::ClearSquare(2080),
+                Presentation::ClearSquare(2144),
+                Presentation::ClearSquare(2081),
+                Presentation::ClearSquare(2145),
             ],
             "placement: ChangePopulation presentation"
         );

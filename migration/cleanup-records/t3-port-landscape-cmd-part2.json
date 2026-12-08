@@ -1,0 +1,140 @@
+[
+  {
+    "from": "rust/openttd-kernels/src/disaster/tests.rs | fn clear | allow unsafe_code",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/disaster/tests.rs | fn landscape_expense_money | allow unsafe_code",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "landscape_cmd::World",
+    "reason": "Plan #1109 part 2 decision 6: the context's methods construct the native scratch `CommandCost`s, call the tile owners' entries over their native tables, and load and store the company's clear and terraform limits through its finances pointer, under the module's one entry contract.",
+    "retirement_condition": "The pass retires with the native command facades and tables: when the tile owners and the company record are Rust-owned and the facades are gone.",
+    "retiring_owner": "#734 closure",
+    "site": "rust/openttd-kernels/src/landscape_cmd.rs | impl<'a> World<'a> | allow unsafe_code",
+    "source_contract": "`CmdLandscapeClear`, `CmdClearArea` (src/landscape.cpp) and terraform_cmd.cpp",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "landscape_cmd::clear_command",
+    "reason": "Plan #1109 part 2 decision 2: the shared entry dereferences the command table's process-lifetime landscape table for other Rust owners.",
+    "retirement_condition": "The pass retires with the native command facades and tables: when the tile owners and the company record are Rust-owned and the facades are gone.",
+    "retiring_owner": "#734 closure",
+    "site": "rust/openttd-kernels/src/landscape_cmd.rs | fn clear_command | allow unsafe_code",
+    "source_contract": "`Command<CMD_LANDSCAPE_CLEAR>::Do` (src/command_func.h)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "landscape_cmd::terraform_command",
+    "reason": "Plan #1109 part 2 decision 2: the shared entry dereferences the command table's process-lifetime landscape table for other Rust owners.",
+    "retirement_condition": "The pass retires with the native command facades and tables: when the tile owners and the company record are Rust-owned and the facades are gone.",
+    "retiring_owner": "#734 closure",
+    "site": "rust/openttd-kernels/src/landscape_cmd.rs | fn terraform_command | allow unsafe_code",
+    "source_contract": "`Command<CMD_TERRAFORM_LAND>::Do` (src/command_func.h)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "landscape_cmd::openttd_rust_landscape_clear",
+    "reason": "Plan #1109 part 2 decision 2: the native facade's export shim, an unsafe extern function with its no_mangle attribute.",
+    "retirement_condition": "The pass retires with the native command facades and tables: when the tile owners and the company record are Rust-owned and the facades are gone.",
+    "retiring_owner": "#734 closure",
+    "site": "rust/openttd-kernels/src/landscape_cmd.rs | fn openttd_rust_landscape_clear | allow unsafe_code",
+    "source_contract": "`CmdLandscapeClear` (src/landscape.cpp)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "landscape_cmd::openttd_rust_landscape_clear_area",
+    "reason": "Plan #1109 part 2 decision 2: the native facade's export shim, an unsafe extern function with its no_mangle attribute.",
+    "retirement_condition": "The pass retires with the native command facades and tables: when the tile owners and the company record are Rust-owned and the facades are gone.",
+    "retiring_owner": "#734 closure",
+    "site": "rust/openttd-kernels/src/landscape_cmd.rs | fn openttd_rust_landscape_clear_area | allow unsafe_code",
+    "source_contract": "`CmdClearArea` (src/landscape.cpp)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "landscape_cmd::openttd_rust_landscape_terraform",
+    "reason": "Plan #1109 part 2 decision 2: the native facade's and generation's export shim, an unsafe extern function with its no_mangle attribute.",
+    "retirement_condition": "The pass retires with the native command facades and tables: when the tile owners and the company record are Rust-owned and the facades are gone.",
+    "retiring_owner": "#734 closure",
+    "site": "rust/openttd-kernels/src/landscape_cmd.rs | fn openttd_rust_landscape_terraform | allow unsafe_code",
+    "source_contract": "`CmdTerraformLand` (src/terraform_cmd.cpp)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "landscape_cmd::openttd_rust_landscape_level",
+    "reason": "Plan #1109 part 2 decision 2: the native facade's export shim, an unsafe extern function with its no_mangle attribute; it writes the facade's Money output.",
+    "retirement_condition": "The pass retires with the native command facades and tables: when the tile owners and the company record are Rust-owned and the facades are gone.",
+    "retiring_owner": "#734 closure",
+    "site": "rust/openttd-kernels/src/landscape_cmd.rs | fn openttd_rust_landscape_level | allow unsafe_code",
+    "source_contract": "`CmdLevelLand` (src/terraform_cmd.cpp)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "landscape_cmd::World::cmd_terraform_land",
+    "reason": "Plan #1109 part 2 decision 1: the original's one function, with its four corner blocks, two passes and execute block, read beside the original.",
+    "retirement_condition": "Retires if the original function is split upstream; the port keeps the original's function boundaries.",
+    "retiring_owner": "#1109",
+    "site": "rust/openttd-kernels/src/landscape_cmd.rs | impl<'a> World<'a> > fn cmd_terraform_land | allow clippy::too_many_lines",
+    "source_contract": "`CmdTerraformLand` (src/terraform_cmd.cpp)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "landscape_cmd::World::cmd_level_land",
+    "reason": "Plan #1109 part 2 decision 1: the original's one function, with its area loop and its exits at their places, read beside the original.",
+    "retirement_condition": "Retires if the original function is split upstream; the port keeps the original's function boundaries.",
+    "retiring_owner": "#1109",
+    "site": "rust/openttd-kernels/src/landscape_cmd.rs | impl<'a> World<'a> > fn cmd_level_land | allow clippy::too_many_lines",
+    "source_contract": "`CmdLevelLand` (src/terraform_cmd.cpp)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "landscape_cmd::tests",
+    "reason": "Plan #1109 part 2 Evidence 1: the test builds the context over its own frame's tables with the unsafe constructor.",
+    "retirement_condition": "Retires with the context's unsafe constructor.",
+    "retiring_owner": "#1109",
+    "site": "rust/openttd-kernels/src/landscape_cmd.rs | mod tests > fn terraform_tile_height_asserts_the_tile_before_its_height_checks | allow unsafe_code",
+    "source_contract": "`TerraformTileHeight` (src/terraform_cmd.cpp:101)",
+    "tool": "rust"
+  },
+  {
+    "after": 1,
+    "before": 0,
+    "kind": "suppression",
+    "operation": "disaster::tests::landscape_expense_money",
+    "reason": "The fixture's recording cost releases the disasters through the test's leaked shared table, as the `clear` stand-in it replaces did.",
+    "retirement_condition": "Retires with the disaster tests' leaked fixture tables.",
+    "retiring_owner": "#1109",
+    "site": "rust/openttd-kernels/src/disaster/tests.rs | fn landscape_expense_money | allow unsafe_code",
+    "source_contract": "`DisasterClearSquare` (src/disaster_vehicle.cpp)",
+    "tool": "rust"
+  }
+]

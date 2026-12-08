@@ -599,26 +599,13 @@ pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
         costs: ptr::null(),
         commands: ptr::null(),
         tile_procs: ptr::null(),
-        water: ptr::null(),
-        on_water: unreachable1,
-        coast: unreachable1,
-        buoy: unreachable1,
-        canal: unreachable1,
-        max_bridge_height: unreachable0,
-        freeform_edges: unreachable0,
-        editor: unreachable0,
-        founding: ptr::null(),
         tunnel_in_way: unreachable2,
         mark_dirty_height: unreachable2,
-        set_height: unreachable2,
-        paused: unreachable0,
     };
 
 /// `crate::landscape_cmd::TileServices` with every entry unreachable.
 pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     crate::landscape_cmd::TileServices {
-        clear: unreachable3,
-        terraform: unreachable5,
         owners: ptr::null(),
         trees: ptr::null(),
         industry_policy: ptr::null(),

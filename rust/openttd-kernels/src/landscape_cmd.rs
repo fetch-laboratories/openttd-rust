@@ -1,24 +1,33 @@
-/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Landscape clear, terraform and level transactions. Ordered command-local scratch matches
-//! the original `std::map` and `std::set`; map writes and tile owners stay shared.
-#![allow(
-    unsafe_code,
-    missing_docs,
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::semicolon_if_nothing_returned,
-    clippy::if_not_else
-)]
-use crate::command_type::DoCommandFlag as F;
-use crate::command_type::DoCommandFlags;
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! Commands related to clearing and terraforming: `CmdLandscapeClear` and `CmdClearArea`
+//! (`landscape.cpp`) and `terraform_cmd.cpp`, with the dispatch that
+//! `_tile_type_procs[GetTileType(tile)]` stands for.
+//!
+//! Entry contract: the game-state mutex is held; the tables a [`LandscapeServices`] names
+//! are live for the call; each cost slot is a live native `CommandCost`, exclusively this
+//! call's; and a company's finances pointer is live until the command returns. The clear
+//! and terraform limits are read and written by field-sized loads and stores through that
+//! pointer, with no reference formed, since the nested clear commands write the same
+//! fields.
+use crate::bitmath_func::gb;
+use crate::command::with_cost;
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_type::CompanyID;
-use crate::map_type::{LM_LEVEL, LM_LOWER, LM_RAISE};
-use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Map, Services};
-use crate::slope_func::{SLOPE_E, SLOPE_FLAT, SLOPE_N, SLOPE_S, SLOPE_STEEP, SLOPE_W};
+use crate::direction_type::DiagDirection;
+use crate::economy_type::Price;
+use crate::effectvehicle_func::EffectVehicleType;
+use crate::map_func::{self, Map};
+use crate::map_type::LevelMode;
+use crate::openttd::{GameMode, PauseModes};
+use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::slope_type::Slope;
 use crate::strings_type::INVALID_STRING_ID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_AT_SEA_LEVEL, STR_ERROR_ALREADY_LEVELLED,
@@ -27,816 +36,1171 @@ use crate::table::strings::{
     STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST, STR_ERROR_MUST_DEMOLISH_CANAL_FIRST,
     STR_ERROR_TERRAFORM_LIMIT_REACHED, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP, STR_ERROR_TOO_HIGH,
 };
-use crate::tile_type::TileIndex;
-use crate::tile_type::{
-    INVALID_TILE, MP_CLEAR, MP_HOUSE, MP_INDUSTRY, MP_OBJECT, MP_RAILWAY, MP_ROAD, MP_STATION,
-    MP_TREES, MP_VOID, MP_WATER,
-};
-use crate::water_type::WATER_CLASS_CANAL;
+use crate::tile_map::{set_tile_height, tile_height_in};
+use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
+use crate::tilearea::TileIterator;
+use crate::water_type::WaterClass;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr::{addr_of, addr_of_mut};
 
+/// The tables the landscape commands reach.
 #[repr(C)]
 pub struct LandscapeServices {
+    /// The shared service table.
     pub shared: *const Services,
+    /// The native `CommandCost` operations.
     pub costs: *const CommandCostServices,
+    /// The command lifecycle and command-check services.
     pub commands: *const CommandServices,
+    /// The tables of the tile type procs the two dispatches call.
     pub tile_procs: *const TileServices,
-    pub water: *const crate::water_cmd::WaterCommandServices,
-    pub on_water: extern "C" fn(u32) -> bool,
-    pub coast: extern "C" fn(u32) -> bool,
-    pub buoy: extern "C" fn(u32) -> bool,
-    pub canal: extern "C" fn(u32) -> bool,
-    pub max_bridge_height: extern "C" fn() -> u8,
-    pub freeform_edges: extern "C" fn() -> bool,
-    pub editor: extern "C" fn() -> bool,
-    pub founding: *const crate::town::founding::FoundingServices,
+    /// Native `IsTunnelInWay(tile, z)`.
     pub tunnel_in_way: extern "C" fn(u32, i32) -> bool,
+    /// Native `MarkTileDirtyByTile(tile, 0, height)`.
     pub mark_dirty_height: extern "C" fn(u32, i32),
-    pub set_height: extern "C" fn(u32, u32),
-    pub paused: extern "C" fn() -> bool,
 }
-/// Immutable canonical tile-owner tables, resolved without copying world records.
+/// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
 #[repr(C)]
 pub struct TileServices {
-    pub clear: extern "C" fn(*mut CommandCost, u32, u16),
-    pub terraform: extern "C" fn(*mut CommandCost, u32, u16, i32, u8),
+    /// The tile owners' tables.
     pub owners: *const crate::tile_owner::Services,
+    /// The trees' tables.
     pub trees: *const crate::trees::TreeServices,
+    /// The industry tiles' policy services.
     pub industry_policy: *const crate::industry::TilePolicyServices,
+    /// The industry tiles' cost services.
     pub industry_costs: *const crate::industry::IndustryCostServices,
+    /// The industry generation services.
     pub industry_generation: *const crate::industry::GenerationServices,
 }
+
+/// The arguments of `CmdClearArea`.
+#[derive(Clone, Copy)]
+struct CmdClearArea {
+    /// End tile of area dragging.
+    tile: TileIndex,
+    /// Start tile of area dragging.
+    start_tile: TileIndex,
+    /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
+    diagonal: bool,
+}
+/// The arguments of `CmdTerraformLand`.
+#[derive(Clone, Copy)]
+struct CmdTerraformLand {
+    /// Tile to terraform.
+    tile: TileIndex,
+    /// Corners to terraform (`SLOPE_xxx`).
+    slope: Slope,
+    /// Direction; eg up (true) or down (false).
+    dir_up: bool,
+}
+/// The arguments of `CmdLevelLand`.
+#[derive(Clone, Copy)]
+struct CmdLevelLand {
+    /// End tile of area-drag.
+    tile: TileIndex,
+    /// Start tile of area drag.
+    start_tile: TileIndex,
+    /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
+    diagonal: bool,
+    /// Mode of leveling `LevelMode`.
+    lm: LevelMode,
+}
+
+/// Set of tiles.
+type TileIndexSet = BTreeSet<TileIndex>;
+/// Mapping of tiles to their height.
+type TileIndexToHeightMap = BTreeMap<TileIndex, i32>;
+
+/// State of the terraforming.
+#[derive(Default)]
+struct TerraformerState {
+    /// The tiles that need to be redrawn.
+    dirty_tiles: TileIndexSet,
+    /// The tiles for which the height has changed.
+    tile_to_new_height: TileIndexToHeightMap,
+}
+
+/// Gets the `TileHeight` (height of north corner) of a tile as of current terraforming
+/// progress.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "TerraformGetHeightOfTile returns TileHeight's uint as int"
+)]
+fn terraform_get_height_of_tile(
+    map: &map_func::World<'_>,
+    ts: &TerraformerState,
+    tile: TileIndex,
+) -> i32 {
+    match ts.tile_to_new_height.get(&tile) {
+        Some(&height) => height,
+        None => tile_height_in(map, tile) as i32,
+    }
+}
+
+/// Stores the `TileHeight` (height of north corner) of a tile in a `TerraformerState`.
+fn terraform_set_height_of_tile(ts: &mut TerraformerState, tile: TileIndex, height: i32) {
+    ts.tile_to_new_height.insert(tile, height);
+}
+
+/// Adds a tile to the "`tile_table`" in a `TerraformerState`.
+fn terraform_add_dirty_tile(ts: &mut TerraformerState, tile: TileIndex) {
+    ts.dirty_tiles.insert(tile);
+}
+
+/// Adds all tiles that incident with the north corner of a specific tile to the
+/// "`tile_table`" in a `TerraformerState`.
+fn terraform_add_dirty_tile_around(map: Map, ts: &mut TerraformerState, tile: TileIndex) {
+    /* Make sure all tiles passed to TerraformAddDirtyTile are within [0, Map::Size()] */
+    if map.tile_y(tile) >= 1 {
+        terraform_add_dirty_tile(ts, tile + map.diff(0, -1));
+    }
+    if map.tile_y(tile) >= 1 && map.tile_x(tile) >= 1 {
+        terraform_add_dirty_tile(ts, tile + map.diff(-1, -1));
+    }
+    if map.tile_x(tile) >= 1 {
+        terraform_add_dirty_tile(ts, tile + map.diff(-1, 0));
+    }
+    terraform_add_dirty_tile(ts, tile);
+}
+
+/// The landscape commands' context: the tables of one entry and its map descriptor.
 struct World<'a> {
     a: &'a LandscapeServices,
     s: &'a Services,
     c: &'a CommandCostServices,
     cmd: &'a CommandServices,
-    map: Map,
-    size: u32,
+    map: map_func::World<'a>,
 }
+#[allow(
+    unsafe_code,
+    reason = "the module's entry contract: native tables, cost slots and finances"
+)]
 impl<'a> World<'a> {
+    /// # Safety
+    /// The module's entry contract.
     unsafe fn new(a: &'a LandscapeServices) -> Self {
+        // SAFETY: The module's entry contract.
         let (s, c, cmd) = unsafe { (&*a.shared, &*a.costs, &*a.commands) };
-        let map = s.map();
         Self {
             a,
             s,
             c,
             cmd,
-            map,
-            size: ((s.map_max_y)() + 1) << map.log_x,
+            map: map_func::World::new(s),
         }
     }
     fn cost(&self, out: *mut CommandCost) -> Cost<'_> {
         Cost(out, self.c)
     }
-    fn finance(&self, flags: u16, clear: bool) -> *mut crate::company::Finances {
-        if clear && flags & (F::AUTO | F::BANKRUPT) != 0 {
-            return std::ptr::null_mut();
-        }
-        (self.cmd.finance.company_finances)((self.cmd.finance.current_company)())
+    /// `Map::Size()`.
+    fn map_size(&self) -> u32 {
+        self.map.types.count()
     }
-    fn clear_limit(c: *mut crate::company::Finances) -> i32 {
-        if c.is_null() {
-            i32::MAX
-        } else {
-            (unsafe { addr_of!((*c).clear_limit).read() >> 16 }) as i32
-        }
+    /// `coa != nullptr && coa->first_tile != t` over `FindClearedObject(t)`: whether the
+    /// tile belongs to an object which was already cleared via another tile.
+    fn indirectly_cleared(&self, t: TileIndex) -> bool {
+        crate::objects::openttd_rust_object_indirectly_cleared_abi(t.0, self.map.dimensions.log_x)
+            != 0
     }
-    fn terraform_limit(c: *mut crate::company::Finances) -> i32 {
-        if c.is_null() {
-            i32::MAX
-        } else {
-            (unsafe { addr_of!((*c).terraform_limit).read() >> 16 }) as i32
-        }
-    }
-    fn indirectly_cleared(&self, t: u32) -> bool {
-        crate::objects::openttd_rust_object_indirectly_cleared_abi(t, self.map.log_x) != 0
-    }
-    fn area<T>(
-        &self,
-        tile: u32,
-        start: u32,
-        diagonal: bool,
-        mut visit: impl FnMut(u32) -> Option<T>,
-    ) -> Option<T> {
-        let check = |ok| crate::movement::native_assert(self.s, ok);
-        let mut iter = crate::tilearea::TileIterator::create(
-            self.map,
-            self.size,
-            TileIndex(tile),
-            TileIndex(start),
-            diagonal,
-            check,
-        );
-        loop {
-            let t = iter.tile().0;
-            if t == INVALID_TILE {
-                return None;
-            }
-            if let Some(result) = visit(t) {
-                return Some(result);
-            }
-            iter.advance(self.map, self.size, check);
-        }
-    }
-    fn clear_tile(&self, out: Cost<'_>, tile: u32, flags: u16) {
-        let kind = (self.s.tile_type)(tile);
-        if matches!(
-            kind,
-            MP_RAILWAY | MP_ROAD | MP_STATION | MP_WATER | MP_OBJECT
-        ) {
-            unsafe {
-                /* SAFETY: synchronous costs never escape or outlive this call. */
-                crate::command::with_cost(self.c, |ret| {
-                    if matches!(kind, MP_ROAD | MP_STATION) {
-                        crate::command::with_cost(self.c, |error| {
-                            self.clear_tile_with(out, tile, flags, kind, ret.0, error.0)
-                        });
-                    } else {
-                        self.clear_tile_with(out, tile, flags, kind, ret.0, std::ptr::null_mut());
-                    }
-                })
-            };
-        } else {
-            self.clear_tile_with(
-                out,
-                tile,
-                flags,
-                kind,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            );
-        }
-    }
-    fn clear_tile_with(
-        &self,
-        out: Cost<'_>,
-        tile: u32,
-        flags: u16,
-        kind: u8,
-        ret: *mut CommandCost,
-        error: *mut CommandCost,
-    ) {
-        let t = unsafe { &*self.a.tile_procs };
-        let owners = unsafe { &*t.owners };
-        // SAFETY: the matching caller supplies exactly the independent native
-        // result slots used by this tile kind. Other cases do not read the slots.
+
+    /// `_tile_type_procs[GetTileType(tile)]->clear_tile_proc(tile, flags)`, into `cost`.
+    /// Each arm opens the scratch results its proc takes.
+    fn clear_tile_proc(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+        // SAFETY: The module's entry contract; the scratch results never escape the call.
         unsafe {
-            match kind {
-                MP_CLEAR => crate::ground::clear_tile_clear(
-                    out,
-                    TileIndex(tile),
-                    crate::command_type::DoCommandFlags(flags),
-                    self.s,
-                ),
-                MP_RAILWAY => {
-                    crate::rail_cmd::clear_tile_track_raw(owners.rail, out.0, ret, flags, tile)
-                }
-                MP_ROAD => crate::road_cmd::openttd_rust_road_clear(
-                    (self.s.road_commands)(),
-                    out.0,
-                    ret,
-                    error,
-                    flags,
-                    tile,
-                ),
-                MP_HOUSE => crate::town::house::openttd_rust_house_clear(
-                    (*owners.objects).town,
-                    self.s,
-                    out.0,
-                    tile,
-                    flags,
-                ),
-                MP_TREES => out.set(crate::trees::clear_tile(&*t.trees, self.s, tile, flags)),
-                MP_STATION => crate::station_cmd::openttd_rust_station_clear(
-                    owners.station,
-                    out.0,
-                    ret,
-                    error,
-                    tile,
-                    flags,
-                ),
-                MP_WATER => crate::water_cmd::openttd_rust_water_clear(
-                    owners.water,
-                    out.0,
-                    ret,
-                    flags,
-                    tile,
-                ),
-                MP_INDUSTRY => crate::industry::clear_tile_industry(
-                    out.0.cast(),
-                    TileIndex(tile),
-                    crate::command_type::DoCommandFlags(flags),
-                    owners.industry,
-                    t.industry_policy,
-                    t.industry_costs,
-                    t.industry_generation,
-                ),
-                MP_OBJECT => crate::objects::openttd_rust_object_clear(
-                    owners.objects,
-                    out.0,
-                    ret,
-                    tile,
-                    flags,
-                ),
-                _ => (t.clear)(out.0, tile, flags),
-            }
-        }
-    }
-    fn terraform_tile(&self, out: Cost<'_>, tile: u32, flags: u16, z: i32, slope: u8) {
-        let t = unsafe { &*self.a.tile_procs };
-        let owners = unsafe { &*t.owners };
-        unsafe {
-            match (self.s.tile_type)(tile) {
-                MP_RAILWAY => crate::rail_cmd::terraform_tile_track_raw(
-                    owners.rail,
-                    out.0,
-                    flags,
-                    tile,
-                    z,
-                    slope,
-                ),
-                MP_ROAD => {
-                    /* SAFETY: synchronous costs never escape or outlive this call. */
-                    crate::command::with_cost(self.c, |ret| {
-                        crate::road_cmd::openttd_rust_road_terraform(
+            let procs = &*self.a.tile_procs;
+            let owners = &*procs.owners;
+            match self.map.kind(tile) {
+                TileType::MP_CLEAR => crate::ground::clear_tile_clear(cost, tile, flags, self.s),
+                TileType::MP_RAILWAY => with_cost(self.c, |ret| {
+                    crate::rail_cmd::clear_tile_track(owners.rail, cost.0, ret.0, tile, flags);
+                }),
+                TileType::MP_ROAD => with_cost(self.c, |ret| {
+                    with_cost(self.c, |error| {
+                        crate::road_cmd::openttd_rust_road_clear(
                             (self.s.road_commands)(),
-                            out.0,
+                            cost.0,
                             ret.0,
-                            flags,
-                            tile,
-                            z,
-                            slope,
-                        )
-                    })
-                }
-                MP_HOUSE => crate::town::house::openttd_rust_house_terraform(
+                            error.0,
+                            flags.0,
+                            tile.0,
+                        );
+                    });
+                }),
+                TileType::MP_HOUSE => crate::town::house::clear_tile_town(
                     (*owners.objects).town,
                     self.s,
-                    out.0,
+                    cost.0,
                     tile,
                     flags,
-                    z,
-                    slope,
                 ),
-                MP_CLEAR | MP_TREES => self.clear_do(out, tile, flags),
-                MP_STATION => crate::station_cmd::openttd_rust_station_terraform(
-                    owners.station,
-                    out.0,
+                TileType::MP_TREES => cost.set(crate::trees::clear_tile_trees(
+                    &crate::trees::Trees::new(procs.trees, self.s),
                     tile,
                     flags,
-                    z,
-                    slope,
+                )),
+                TileType::MP_STATION => with_cost(self.c, |ret| {
+                    with_cost(self.c, |error| {
+                        crate::station_cmd::clear_tile_station(
+                            owners.station,
+                            cost.0,
+                            ret.0,
+                            error.0,
+                            tile,
+                            flags,
+                        );
+                    });
+                }),
+                TileType::MP_WATER => with_cost(self.c, |ret| {
+                    crate::water_cmd::openttd_rust_water_clear(
+                        owners.water,
+                        cost.0,
+                        ret.0,
+                        flags.0,
+                        tile.0,
+                    );
+                }),
+                TileType::MP_VOID => crate::void_cmd::clear_tile_void(cost, tile, flags),
+                TileType::MP_INDUSTRY => crate::industry::clear_tile_industry(
+                    cost.0.cast(),
+                    tile,
+                    flags,
+                    owners.industry,
+                    procs.industry_policy,
+                    procs.industry_costs,
+                    procs.industry_generation,
                 ),
-                MP_WATER => {
-                    crate::water_cmd::openttd_rust_water_terraform(owners.water, out.0, flags, tile)
+                TileType::MP_TUNNELBRIDGE => with_cost(self.c, |ret| {
+                    crate::tunnelbridge_cmd::openttd_rust_tunnelbridge_clear(
+                        owners.tunnel_bridge,
+                        cost.0,
+                        ret.0,
+                        tile.0,
+                        flags.0,
+                    );
+                }),
+                TileType::MP_OBJECT => with_cost(self.c, |ret| {
+                    crate::objects::openttd_rust_object_clear(
+                        owners.objects,
+                        cost.0,
+                        ret.0,
+                        tile.0,
+                        flags.0,
+                    );
+                }),
+                // Like the native table, which the map's type indexes, the map holds
+                // only defined tile types.
+                _ => std::hint::unreachable_unchecked(),
+            }
+        }
+    }
+
+    /// `_tile_type_procs[GetTileType(tile)]->terraform_tile_proc(tile, flags, z_new,
+    /// tileh_new)`, into `cost`. Each arm opens the scratch results its proc takes.
+    fn terraform_tile_proc(
+        &self,
+        cost: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+        z_new: i32,
+        tileh_new: Slope,
+    ) {
+        // SAFETY: The module's entry contract; the scratch results never escape the call.
+        unsafe {
+            let procs = &*self.a.tile_procs;
+            let owners = &*procs.owners;
+            match self.map.kind(tile) {
+                // `TerraformTile_Clear` and `TerraformTile_Trees` are each this one call.
+                TileType::MP_CLEAR | TileType::MP_TREES => {
+                    self.do_landscape_clear(cost, flags, tile);
                 }
-                MP_INDUSTRY => crate::industry::terraform_tile_industry(
-                    out.0.cast(),
-                    TileIndex(tile),
-                    crate::command_type::DoCommandFlags(flags),
-                    z,
-                    crate::slope_type::Slope(slope),
+                TileType::MP_RAILWAY => crate::rail_cmd::terraform_tile_track(
+                    owners.rail,
+                    cost.0,
+                    tile,
+                    flags,
+                    z_new,
+                    tileh_new,
+                ),
+                TileType::MP_ROAD => with_cost(self.c, |ret| {
+                    crate::road_cmd::openttd_rust_road_terraform(
+                        (self.s.road_commands)(),
+                        cost.0,
+                        ret.0,
+                        flags.0,
+                        tile.0,
+                        z_new,
+                        tileh_new.0,
+                    );
+                }),
+                TileType::MP_HOUSE => crate::town::house::terraform_tile_town(
+                    (*owners.objects).town,
+                    self.s,
+                    cost.0,
+                    tile,
+                    flags,
+                    z_new,
+                    tileh_new,
+                ),
+                TileType::MP_STATION => crate::station_cmd::terraform_tile_station(
+                    owners.station,
+                    cost.0,
+                    tile,
+                    flags,
+                    z_new,
+                    tileh_new,
+                ),
+                TileType::MP_WATER => crate::water_cmd::openttd_rust_water_terraform(
+                    owners.water,
+                    cost.0,
+                    flags.0,
+                    tile.0,
+                ),
+                TileType::MP_VOID => {
+                    crate::void_cmd::terraform_tile_void(cost, tile, flags, z_new, tileh_new);
+                }
+                TileType::MP_INDUSTRY => crate::industry::terraform_tile_industry(
+                    cost.0.cast(),
+                    tile,
+                    flags,
+                    z_new,
+                    tileh_new,
                     &crate::industry::TerraformServices {
                         shared: self.s,
                         tiles: &*owners.industry,
-                        policy: &*t.industry_policy,
-                        costs: &*t.industry_costs,
+                        policy: &*procs.industry_policy,
+                        costs: &*procs.industry_costs,
                     },
                 ),
-                MP_OBJECT => crate::objects::openttd_rust_object_terraform(
+                TileType::MP_TUNNELBRIDGE => with_cost(self.c, |ret| {
+                    crate::tunnelbridge_cmd::openttd_rust_tunnelbridge_terraform(
+                        owners.tunnel_bridge,
+                        cost.0,
+                        ret.0,
+                        tile.0,
+                        flags.0,
+                        z_new,
+                        tileh_new.0,
+                    );
+                }),
+                TileType::MP_OBJECT => crate::objects::openttd_rust_object_terraform(
                     owners.objects,
-                    out.0,
-                    tile,
-                    flags,
-                    z,
-                    slope,
+                    cost.0,
+                    tile.0,
+                    flags.0,
+                    z_new,
+                    tileh_new.0,
                 ),
-                _ => (t.terraform)(out.0, tile, flags, z, slope),
+                // Like the native table, which the map's type indexes, the map holds
+                // only defined tile types.
+                _ => std::hint::unreachable_unchecked(),
             }
         }
     }
-    fn clear_do(&self, out: Cost<'_>, tile: u32, flags: u16) {
-        crate::command::nested(self.cmd, self.s, out, tile, flags, |f| {
-            self.clear(out, tile, f)
+
+    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)`.
+    fn do_landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
+        crate::command::nested(self.cmd, self.s, out, tile.0, flags.0, |f| {
+            self.cmd_landscape_clear(out, DoCommandFlags(f), tile);
         });
     }
-    fn clear(&self, out: Cost<'_>, tile: u32, flags: u16) {
-        out.set(0);
-        let water = unsafe { &*(self.s.water_services)() };
+
+    /// `Command<CMD_TERRAFORM_LAND>::Do(flags, tile, slope, dir_up)`, returning its error
+    /// tile. A rejected tile returns the default-constructed `TileIndex`, 0.
+    fn do_terraform_land(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        tile: TileIndex,
+        slope: Slope,
+        dir_up: bool,
+    ) -> TileIndex {
+        TileIndex(crate::command::nested(
+            self.cmd,
+            self.s,
+            out,
+            tile.0,
+            flags.0,
+            |f| {
+                self.cmd_terraform_land(
+                    out,
+                    DoCommandFlags(f),
+                    &CmdTerraformLand {
+                        tile,
+                        slope,
+                        dir_up,
+                    },
+                )
+                .0
+            },
+        ))
+    }
+
+    /// Clear a piece of landscape
+    /// @param flags of operation to conduct
+    /// @param tile tile to clear
+    /// @return the cost of this operation or an error
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "CmdLandscapeClear's (int)GB(c->clear_limit, 16, 16)"
+    )]
+    fn cmd_landscape_clear(&self, cost: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
+        // CommandCost cost(EXPENSES_CONSTRUCTION);
+        cost.set(0);
         let mut do_clear = false;
-        if flags & F::FORCE_CLEAR_TILE != 0
-            && (self.s.has_water_class)(tile)
-            && (self.a.on_water)(tile)
-            && !(self.s.is_water_tile)(tile)
-            && !(self.a.coast)(tile)
+        /* Test for stuff which results in water when cleared. Then add the cost to also clear the water. */
+        if flags.test(DoCommandFlag::ForceClearTile)
+            && self.map.has_tile_water_class(tile)
+            && self.map.is_tile_on_water(tile)
+            && !self.map.is_water_tile(tile)
+            && !self.map.is_coast_tile(tile)
         {
-            let class = crate::map_func::World::new(self.s).water_class(tile);
-            if flags & F::AUTO != 0 && class == WATER_CLASS_CANAL.0 {
-                out.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST.0);
+            if flags.test(DoCommandFlag::Auto)
+                && WaterClass(self.map.water_class(tile.0)) == WaterClass::Canal
+            {
+                cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST.0);
                 return;
             }
-            if !(self.a.buoy)(tile) || (self.s.tile_owner)(tile) == (self.s.current_company)() {
+            /* Buoy tiles are special as they can be cleared by anyone, but the underlying tile shouldn't be cleared if it has a different owner. */
+            if !self.map.is_buoy_tile(tile)
+                || self.map.owner(tile) == CompanyID((self.s.current_company)())
+            {
                 do_clear = true;
-                out.add_money(crate::company::price_raw(if class == WATER_CLASS_CANAL.0 {
-                    crate::economy_type::PR_CLEAR_CANAL
-                } else {
-                    crate::economy_type::PR_CLEAR_WATER
-                }));
+                cost.add_money(
+                    if WaterClass(self.map.water_class(tile.0)) == WaterClass::Canal {
+                        crate::company::price(Price::PR_CLEAR_CANAL)
+                    } else {
+                        crate::company::price(Price::PR_CLEAR_WATER)
+                    },
+                );
             }
         }
-        let company = self.finance(flags, true);
-        if Self::clear_limit(company) < 1 {
-            out.error(STR_ERROR_CLEARING_LIMIT_REACHED.0);
+
+        let c = if flags
+            .any(DoCommandFlags::from_element(DoCommandFlag::Auto).set(DoCommandFlag::Bankrupt))
+        {
+            std::ptr::null_mut()
+        } else {
+            (self.cmd.finance.company_finances)((self.s.current_company)())
+        };
+        // SAFETY: A valid company's finances; one field-sized load.
+        if !c.is_null() && (gb(unsafe { addr_of!((*c).clear_limit).read() }, 16, 16) as i32) < 1 {
+            cost.error(STR_ERROR_CLEARING_LIMIT_REACHED.0);
             return;
         }
+
+        /* If this tile was the first tile which caused object destruction, always
+         * pass it on to the tile_type_proc. That way multiple test runs and the exec run stay consistent. */
         if self.indirectly_cleared(tile) {
-            if flags & F::NO_WATER != 0 && (self.s.has_water_class)(tile) && (self.a.on_water)(tile)
+            /* If this tile belongs to an object which was already cleared via another tile, pretend it has been
+             * already removed.
+             * However, we need to check stuff, which is not the same for all object tiles. (e.g. being on water or not) */
+
+            /* If a object is removed, it leaves either bare land or water. */
+            if flags.test(DoCommandFlag::NoWater)
+                && self.map.has_tile_water_class(tile)
+                && self.map.is_tile_on_water(tile)
             {
-                out.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
+                cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
                 return;
             }
         } else {
+            // SAFETY: The scratch result never escapes the call.
             unsafe {
-                /* SAFETY: synchronous costs never escape or outlive this call. */
-                crate::command::with_cost(self.c, |ret| {
-                    self.clear_tile(ret, tile, flags);
-                    out.add(ret);
-                })
-            };
+                with_cost(self.c, |ret| {
+                    self.clear_tile_proc(ret, tile, flags);
+                    cost.add(ret);
+                });
+            }
         }
-        // The original performs these effects even when the tile handler failed.
-        if flags & F::EXECUTE != 0 {
-            if !company.is_null() {
+
+        if flags.test(DoCommandFlag::Execute) {
+            if !c.is_null() {
+                // SAFETY: A valid company's finances; field-sized load and store.
                 unsafe {
-                    let p = addr_of_mut!((*company).clear_limit);
-                    p.write(p.read().wrapping_sub(1 << 16));
+                    let clear_limit = addr_of_mut!((*c).clear_limit);
+                    clear_limit.write(clear_limit.read().wrapping_sub(1 << 16));
                 }
             }
             if do_clear {
-                if (self.s.is_water_tile)(tile) && (self.a.canal)(tile) {
-                    let owner = (self.s.tile_owner)(tile);
-                    if (self.s.company_valid)(owner) {
-                        let infrastructure = CompanyInfrastructure::get(self.s, CompanyID(owner));
+                if self.map.is_water_tile(tile) && self.map.is_canal(tile) {
+                    let owner = self.map.owner(tile);
+                    if (self.s.company_valid)(owner.0) {
+                        // SAFETY: A valid company's live infrastructure record.
                         unsafe {
-                            CompanyInfrastructure::add_water(infrastructure, u32::MAX);
-                        };
-                        (self.cmd.infrastructure_dirty)(owner);
+                            CompanyInfrastructure::add_water(
+                                CompanyInfrastructure::get(self.s, owner),
+                                u32::MAX,
+                            );
+                        }
+                        (self.cmd.infrastructure_dirty)(owner.0);
                     }
                 }
-                crate::ground::do_clear_square_raw(tile, self.s);
+                crate::ground::do_clear_square(tile, self.s);
+                // SAFETY: The native getter supplies the immutable process-lifetime table;
+                // the map is the entry's.
                 unsafe {
                     crate::water::clear_neighbour_non_flooding_states(
-                        TileIndex(tile),
-                        self.map.size_x(),
-                        (self.s.map_max_y)() + 1,
-                        water,
+                        tile,
+                        self.map.dimensions.size_x(),
+                        self.map.size_y(),
+                        (self.s.water_services)(),
                         self.s,
                     );
                 }
             }
         }
     }
-    fn clear_area(
+
+    /// Clear a big piece of landscape
+    /// @param flags of operation to conduct
+    /// @param tile end tile of area dragging
+    /// @param `start_tile` start tile of area dragging
+    /// @param diagonal Whether to use the Orthogonal (false) or Diagonal (true) iterator.
+    /// @return the cost of this operation or an error
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "CmdClearArea's int limit holds GB(c->clear_limit, 16, 16)"
+    )]
+    fn cmd_clear_area(
         &self,
-        out: Cost<'_>,
-        last: Cost<'_>,
+        cost: Cost<'_>,
+        last_error: Cost<'_>,
         ret: Cost<'_>,
-        tile: u32,
-        start: u32,
-        diagonal: bool,
-        mut flags: u16,
+        mut flags: DoCommandFlags,
+        args: &CmdClearArea,
     ) -> i64 {
-        if start >= self.size {
-            out.error(INVALID_STRING_ID);
+        let CmdClearArea {
+            tile,
+            start_tile,
+            diagonal,
+        } = *args;
+        if start_tile.0 >= self.map_size() {
+            // CMD_ERROR
+            cost.error(INVALID_STRING_ID);
             return 0;
         }
+
         let mut money = crate::command::available_money(self.cmd);
-        out.set(0);
-        last.error(INVALID_STRING_ID);
-        let mut success = false;
-        let company = self.finance(flags, true);
-        let mut limit = Self::clear_limit(company);
-        if tile != start {
-            flags |= F::FORCE_CLEAR_TILE;
+        // CommandCost cost(EXPENSES_CONSTRUCTION);
+        cost.set(0);
+        // CommandCost last_error = CMD_ERROR;
+        last_error.error(INVALID_STRING_ID);
+        let mut had_success = false;
+
+        let c = if flags
+            .any(DoCommandFlags::from_element(DoCommandFlag::Auto).set(DoCommandFlag::Bankrupt))
+        {
+            std::ptr::null_mut()
+        } else {
+            (self.cmd.finance.company_finances)((self.s.current_company)())
+        };
+        let mut limit = if c.is_null() {
+            i32::MAX
+        } else {
+            // SAFETY: A valid company's finances; one field-sized load.
+            gb(unsafe { addr_of!((*c).clear_limit).read() }, 16, 16) as i32
+        };
+
+        if tile != start_tile {
+            flags = flags.set(DoCommandFlag::ForceClearTile);
         }
-        let extra = self.area(tile, start, diagonal, |t| {
-            self.clear_do(ret, t, flags & !F::EXECUTE);
+
+        let (map, size) = (self.map.dimensions, self.map_size());
+        let check = |ok| self.map.check(ok);
+        let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal, check);
+        while iter.tile() != TileIndex::INVALID {
+            let t = iter.tile();
+            self.do_landscape_clear(ret, flags.reset(DoCommandFlag::Execute), t);
             if !ret.ok() {
-                if success {
+                if had_success {
                     crate::witness::hit(crate::witness::LANDSCAPE_CMD_PARTIAL);
                 }
-                last.take(ret);
-                return if !company.is_null() && Self::clear_limit(company) < 1 {
-                    Some(0)
-                } else {
-                    None
-                };
-            }
-            success = true;
-            let amount = ret.money();
-            if flags & F::EXECUTE != 0 {
-                money = money.saturating_sub(amount);
-                if amount > 0 && money < 0 {
-                    return Some(amount);
+                last_error.take(ret);
+
+                /* We may not clear more tiles. */
+                // SAFETY: A valid company's finances; one field-sized load.
+                if !c.is_null() && gb(unsafe { addr_of!((*c).clear_limit).read() }, 16, 16) < 1 {
+                    break;
                 }
-                unsafe {
-                    /* SAFETY: synchronous costs never escape or outlive this call. */
-                    crate::command::with_cost(self.c, |ignored| self.clear_do(ignored, t, flags))
-                };
-                if (t == tile || t == start) && !(self.a.paused)() {
+                iter.advance(map, size, check);
+                continue;
+            }
+
+            had_success = true;
+            if flags.test(DoCommandFlag::Execute) {
+                money = money.saturating_sub(ret.money());
+                if ret.money() > 0 && money < 0 {
+                    return ret.money();
+                }
+                // SAFETY: The discarded result never escapes the call.
+                unsafe { with_cost(self.c, |done| self.do_landscape_clear(done, flags, t)) };
+
+                /* draw explosion animation...
+                 * Disable explosions when game is paused. Looks silly and blocks the view. */
+                if (t == tile || t == start_tile)
+                    && PauseModes(crate::session::pause()) == PauseModes::EMPTY
+                {
+                    /* big explosion in two corners, or small explosion for single tiles */
                     let _ = crate::effect::create_effect_vehicle_above(
-                        (self.map.tile_x(TileIndex(t)) * 16 + 8) as i32,
-                        (self.map.tile_y(TileIndex(t)) * 16 + 8) as i32,
+                        (map.tile_x(t) * TILE_SIZE + TILE_SIZE / 2).cast_signed(),
+                        (map.tile_y(t) * TILE_SIZE + TILE_SIZE / 2).cast_signed(),
                         2,
-                        if tile == start {
-                            crate::effectvehicle_func::EffectVehicleType::EV_EXPLOSION_SMALL
+                        if map.tile_x(tile) == map.tile_x(start_tile)
+                            && map.tile_y(tile) == map.tile_y(start_tile)
+                        {
+                            EffectVehicleType::EV_EXPLOSION_SMALL
                         } else {
-                            crate::effectvehicle_func::EffectVehicleType::EV_EXPLOSION_LARGE
+                            EffectVehicleType::EV_EXPLOSION_LARGE
                         },
                     );
                 }
-            } else if amount != 0 {
-                limit -= 1;
-                if limit <= 0 {
-                    return Some(0);
+            } else {
+                /* When we're at the clearing limit we better bail (unneed) testing as well. */
+                if ret.money() != 0 {
+                    limit -= 1;
+                    if limit <= 0 {
+                        break;
+                    }
                 }
             }
-            out.add_money(amount);
-            None
-        });
-        if let Some(amount) = extra
-            && amount != 0
-        {
-            return amount;
+            cost.add_money(ret.money());
+            iter.advance(map, size, check);
         }
-        if !success {
-            out.take(last);
+
+        // had_success ? cost : last_error
+        if !had_success {
+            cost.take(last_error);
         }
         0
     }
-    fn terraform_do(&self, out: Cost<'_>, tile: u32, slope: u8, up: bool, flags: u16) -> u32 {
-        crate::command::nested(self.cmd, self.s, out, tile, flags, |f| {
-            self.terraform(out, tile, slope, up, f)
-        })
-    }
-    fn terraform(&self, out: Cost<'_>, tile: u32, slope: u8, up: bool, flags: u16) -> u32 {
-        out.set(0);
-        let direction = if up { 1 } else { -1 };
-        let mut ts = TerraformerState::default();
-        for (corner, x, y) in [
-            (SLOPE_W, 1, 0),
-            (SLOPE_S, 1, 1),
-            (SLOPE_E, 0, 1),
-            (SLOPE_N, 0, 0),
-        ] {
-            let t = tile.wrapping_add(self.map.diff(x, y).cast_unsigned());
-            if slope & corner == 0 || (corner != SLOPE_N && t >= self.size) {
-                continue;
-            }
-            let result = unsafe {
-                /* SAFETY: synchronous costs never escape or outlive this call. */
-                crate::command::with_cost(self.c, |ret| {
-                    let error = self.tile_height(
-                        &mut ts,
-                        ret,
-                        t,
-                        crate::tile_map::tile_height_in(
-                            &crate::map_func::World::new(self.s),
-                            TileIndex(t),
-                        ) as i32
-                            + direction,
-                    );
-                    if ret.ok() {
-                        out.add_money(ret.money());
-                        None
-                    } else {
-                        out.take(ret);
-                        Some(error)
-                    }
-                })
-            };
-            if let Some(error) = result {
-                return error;
-            }
-        }
-        for pass in 0..2 {
-            if pass == 1 {
-                crate::witness::hit(crate::witness::LANDSCAPE_CMD_TWO_PASS);
-            }
-            for &t in &ts.dirty {
-                if (self.s.tile_type)(t) == MP_VOID {
-                    continue;
-                }
-                let heights = [
-                    ts.height(self, t),
-                    ts.height(self, t.wrapping_add(self.map.diff(1, 0).cast_unsigned())),
-                    ts.height(self, t.wrapping_add(self.map.diff(1, 1).cast_unsigned())),
-                    ts.height(self, t.wrapping_add(self.map.diff(0, 1).cast_unsigned())),
-                ];
-                let low = *heights.iter().min().unwrap();
-                let high = *heights.iter().max().unwrap();
-                let mut new_slope = if high > low + 1 {
-                    SLOPE_STEEP
-                } else {
-                    SLOPE_FLAT
-                };
-                for (height, corner) in heights
-                    .into_iter()
-                    .zip([SLOPE_N, SLOPE_W, SLOPE_S, SLOPE_E])
-                {
-                    if height > low {
-                        new_slope |= corner;
-                    }
-                }
-                if pass == 0 {
-                    if crate::map_func::World::new(self.s).bridge_above(TileIndex(t)) {
-                        let station = unsafe { &*(self.s.station_commands)() };
-                        let height = crate::bridge_map::get_bridge_height(
-                            (station.southern_bridge_end)(t),
-                            self.s,
-                        );
-                        if direction == 1 && height <= high {
-                            out.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
-                            return t;
-                        }
-                        if direction == -1 && height > low + i32::from((self.a.max_bridge_height)())
-                        {
-                            out.error(STR_ERROR_BRIDGE_TOO_HIGH_AFTER_LOWER_LAND.0);
-                            return t;
-                        }
-                    }
-                    if direction == -1 && (self.a.tunnel_in_way)(t, low) {
-                        out.error(STR_ERROR_EXCAVATION_WOULD_DAMAGE.0);
-                        return t;
-                    }
-                }
-                let indirect = self.indirectly_cleared(t);
-                let old = (self.s.clear_square_services.generating_world)();
-                if (self.a.editor)() {
-                    (unsafe { &*self.a.founding }.exchange_generating)(true);
-                }
-                let mut tile_flags = flags | F::AUTO | F::FORCE_CLEAR_TILE;
-                if pass == 0 {
-                    tile_flags = (tile_flags & !F::EXECUTE) | F::NO_MODIFY_TOWN_RATING;
-                }
-                let ok = unsafe {
-                    /* SAFETY: synchronous costs never escape or outlive this call. */
-                    crate::command::with_cost(self.c, |ret| {
-                        if indirect {
-                            crate::witness::hit(crate::witness::LANDSCAPE_CMD_INDIRECT);
-                            self.clear_do(ret, t, tile_flags);
-                        } else {
-                            self.terraform_tile(ret, t, tile_flags, low, new_slope);
-                        }
-                        ((&*self.a.founding).exchange_generating)(old);
-                        if !ret.ok() {
-                            out.take(ret);
-                            false
-                        } else {
-                            if pass == 1 {
-                                out.add_money(ret.money());
-                            }
-                            true
-                        }
-                    })
-                };
-                if !ok {
-                    return t;
-                }
-            }
-        }
-        let company = self.finance(flags, false);
-        if !company.is_null() && (Self::terraform_limit(company) as usize) < ts.heights.len() {
-            out.error(STR_ERROR_TERRAFORM_LIMIT_REACHED.0);
-            return INVALID_TILE;
-        }
-        if flags & F::EXECUTE != 0 {
-            for &t in &ts.dirty {
-                (self.s.mark_dirty)(t);
-                if let Some(&height) = ts.heights.get(&t) {
-                    (self.a.mark_dirty_height)(t, height);
-                }
-            }
-            for (&t, &height) in &ts.heights {
-                (self.a.set_height)(t, height as u32);
-            }
-            if !company.is_null() {
-                unsafe {
-                    let p = addr_of_mut!((*company).terraform_limit);
-                    p.write(
-                        p.read()
-                            .wrapping_sub((ts.heights.len() as u32).wrapping_shl(16)),
-                    );
-                }
-            }
-        }
-        if out.ok() { tile } else { INVALID_TILE }
-    }
-    fn tile_height(&self, ts: &mut TerraformerState, out: Cost<'_>, tile: u32, height: i32) -> u32 {
+
+    /// Terraform the north corner of a tile to a specific height.
+    ///
+    /// @param ts `TerraformerState`.
+    /// @param tile Tile.
+    /// @param height Aimed height.
+    /// @return Error code or cost.
+    fn terraform_tile_height(
+        &self,
+        ts: &mut TerraformerState,
+        total_cost: Cost<'_>,
+        tile: TileIndex,
+        height: i32,
+    ) -> TileIndex {
+        crate::services_assert::assert_with(|| tile.0 < self.map_size());
+
+        /* Check range of destination height */
         if height < 0 {
-            out.error(STR_ERROR_ALREADY_AT_SEA_LEVEL.0);
-            return INVALID_TILE;
+            total_cost.error(STR_ERROR_ALREADY_AT_SEA_LEVEL.0);
+            return TileIndex::INVALID;
         }
         if height > i32::from(self.s.settings().map_height_limit()) {
-            out.error(STR_ERROR_TOO_HIGH.0);
-            return INVALID_TILE;
+            total_cost.error(STR_ERROR_TOO_HIGH.0);
+            return TileIndex::INVALID;
         }
-        if height == ts.height(self, tile) {
-            out.error(INVALID_STRING_ID);
-            return INVALID_TILE;
+
+        /*
+         * Check if the terraforming has any effect.
+         * This can only be true, if multiple corners of the start-tile are terraformed (i.e. the terraforming is done by towns/industries etc.).
+         * In this case the terraforming should fail. (Don't know why.)
+         */
+        if height == terraform_get_height_of_tile(&self.map, ts, tile) {
+            // CMD_ERROR
+            total_cost.error(INVALID_STRING_ID);
+            return TileIndex::INVALID;
         }
-        let mut x = self.map.tile_x(TileIndex(tile));
-        let mut y = self.map.tile_y(TileIndex(tile));
-        if !(self.a.freeform_edges)()
-            && (x <= 1 || y <= 1 || x >= (self.s.map_max_x)() - 1 || y >= (self.s.map_max_y)() - 1)
+
+        /* Check "too close to edge of map". Only possible when freeform-edges is off. */
+        let map = self.map.dimensions;
+        let mut x = map.tile_x(tile);
+        let mut y = map.tile_y(tile);
+        if !self.s.settings().freeform_edges()
+            && ((x <= 1)
+                || (y <= 1)
+                || (x >= map.max_x() - 1)
+                || (y >= Map::max_y(self.map.size_y()) - 1))
         {
+            /*
+             * Determine a sensible error tile
+             */
             if x == 1 {
                 x = 0;
             }
             if y == 1 {
                 y = 0;
             }
-            out.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
-            return y * self.map.size_x() + x;
+            total_cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
+            return map.tile_xy(x, y);
         }
-        if self.map.tile_y(TileIndex(tile)) >= 1 {
-            ts.dirty
-                .insert(tile.wrapping_add(self.map.diff(0, -1).cast_unsigned()));
-            if self.map.tile_x(TileIndex(tile)) >= 1 {
-                ts.dirty
-                    .insert(tile.wrapping_add(self.map.diff(-1, -1).cast_unsigned()));
-            }
-        }
-        if self.map.tile_x(TileIndex(tile)) >= 1 {
-            ts.dirty
-                .insert(tile.wrapping_add(self.map.diff(-1, 0).cast_unsigned()));
-        }
-        ts.dirty.insert(tile);
-        ts.heights.insert(tile, height);
-        out.set(crate::company::price_raw(crate::economy_type::PR_TERRAFORM));
-        for dir in 0..4 {
-            let neighbour = self
-                .map
-                .add_diff_c_wrap(
-                    TileIndex(tile),
-                    crate::direction_type::DiagDirection(dir),
-                    (self.s.map_max_y)() + 1,
-                )
-                .0;
-            if neighbour == INVALID_TILE {
+
+        /* Mark incident tiles that are involved in the terraforming. */
+        terraform_add_dirty_tile_around(map, ts, tile);
+
+        /* Store the height modification */
+        terraform_set_height_of_tile(ts, tile, height);
+
+        // CommandCost total_cost(EXPENSES_CONSTRUCTION);
+        total_cost.set(0);
+
+        /* Increment cost */
+        total_cost.add_money(crate::company::price(Price::PR_TERRAFORM));
+
+        /* Recurse to neighboured corners if height difference is larger than 1 */
+        for dir in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
+            let neighbour_tile = map.add_diff_c_wrap(tile, DiagDirection(dir), self.map.size_y());
+
+            /* Not using IsValidTile as we want to also change MP_VOID tiles, which IsValidTile excludes. */
+            if neighbour_tile == TileIndex::INVALID {
                 continue;
             }
-            let r = ts.height(self, neighbour);
-            let mut difference = height - r;
-            if difference.abs() > 1 {
+
+            /* Get TileHeight of neighboured tile as of current terraform progress */
+            let r = terraform_get_height_of_tile(&self.map, ts, neighbour_tile);
+            let mut height_diff = height - r;
+
+            /* Is the height difference to the neighboured corner greater than 1? */
+            if height_diff.abs() > 1 {
                 crate::witness::hit(crate::witness::LANDSCAPE_CMD_RECURSIVE);
-                difference += if difference < 0 { 1 } else { -1 };
+                /* Terraform the neighboured corner. The resulting height difference should be 1. */
+                height_diff += if height_diff < 0 { 1 } else { -1 };
+                // SAFETY: The scratch result never escapes the call.
                 let failed = unsafe {
-                    /* SAFETY: synchronous costs never escape or outlive this call. */
-                    crate::command::with_cost(self.c, |ret| {
-                        let error = self.tile_height(ts, ret, neighbour, r + difference);
-                        if ret.ok() {
-                            out.add_money(ret.money());
-                            None
-                        } else {
-                            out.take(ret);
-                            Some(error)
+                    with_cost(self.c, |cost| {
+                        let err_tile =
+                            self.terraform_tile_height(ts, cost, neighbour_tile, r + height_diff);
+                        if !cost.ok() {
+                            total_cost.take(cost);
+                            return Some(err_tile);
                         }
+                        total_cost.add_money(cost.money());
+                        None
                     })
                 };
-                if let Some(error) = failed {
-                    return error;
+                if let Some(err_tile) = failed {
+                    return err_tile;
                 }
             }
         }
-        INVALID_TILE
+
+        TileIndex::INVALID
     }
-    fn level(
+
+    /// Terraform land
+    /// @param flags for this command type
+    /// @param tile tile to terraform
+    /// @param slope corners to terraform (`SLOPE_xxx`)
+    /// @param `dir_up` direction; eg up (true) or down (false)
+    /// @return the cost of this operation or an error
+    #[allow(
+        clippy::too_many_lines,
+        reason = "CmdTerraformLand's body, kept as the original's one function"
+    )]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "CmdTerraformLand's (uint32_t)ts.tile_to_new_height.size()"
+    )]
+    fn cmd_terraform_land(
         &self,
-        out: Cost<'_>,
-        last: Cost<'_>,
-        ret: Cost<'_>,
-        tile: u32,
-        start: u32,
-        diagonal: bool,
-        mode: u8,
-        flags: u16,
-    ) -> (i64, u32) {
-        if start >= self.size {
-            out.error(INVALID_STRING_ID);
-            return (0, INVALID_TILE);
-        }
-        let old =
-            crate::tile_map::tile_height_in(&crate::map_func::World::new(self.s), TileIndex(start));
-        let h = match mode {
-            LM_LEVEL => old,
-            LM_RAISE => old.wrapping_add(1),
-            LM_LOWER => old.wrapping_sub(1),
-            _ => {
-                out.error(INVALID_STRING_ID);
-                return (0, INVALID_TILE);
+        total_cost: Cost<'_>,
+        flags: DoCommandFlags,
+        args: &CmdTerraformLand,
+    ) -> TileIndex {
+        let CmdTerraformLand {
+            tile,
+            slope,
+            dir_up,
+        } = *args;
+        // CommandCost total_cost(EXPENSES_CONSTRUCTION);
+        total_cost.set(0);
+        let direction = if dir_up { 1 } else { -1 };
+        let mut ts = TerraformerState::default();
+        let map = self.map.dimensions;
+
+        /* Compute the costs and the terraforming result in a model of the landscape */
+        // The four corner blocks differ only in their offset and guard: each terraforms
+        // corner tile `t` to `TileHeight(t) + direction` and returns its error tile on
+        // failure.
+        let terraform_corner = |ts: &mut TerraformerState, t: TileIndex| -> Option<TileIndex> {
+            // SAFETY: The scratch result never escapes the call.
+            unsafe {
+                with_cost(self.c, |cost| {
+                    let err_tile = self.terraform_tile_height(
+                        ts,
+                        cost,
+                        t,
+                        tile_height_in(&self.map, t)
+                            .wrapping_add_signed(direction)
+                            .cast_signed(),
+                    );
+                    if !cost.ok() {
+                        total_cost.take(cost);
+                        return Some(err_tile);
+                    }
+                    total_cost.add_money(cost.money());
+                    None
+                })
             }
         };
+
+        if (slope & Slope::SLOPE_W).0 != 0 && (tile + map.diff(1, 0)).0 < self.map_size() {
+            let t = tile + map.diff(1, 0);
+            if let Some(err_tile) = terraform_corner(&mut ts, t) {
+                return err_tile;
+            }
+        }
+
+        if (slope & Slope::SLOPE_S).0 != 0 && (tile + map.diff(1, 1)).0 < self.map_size() {
+            let t = tile + map.diff(1, 1);
+            if let Some(err_tile) = terraform_corner(&mut ts, t) {
+                return err_tile;
+            }
+        }
+
+        if (slope & Slope::SLOPE_E).0 != 0 && (tile + map.diff(0, 1)).0 < self.map_size() {
+            let t = tile + map.diff(0, 1);
+            if let Some(err_tile) = terraform_corner(&mut ts, t) {
+                return err_tile;
+            }
+        }
+
+        if (slope & Slope::SLOPE_N).0 != 0 {
+            let t = tile + map.diff(0, 0);
+            if let Some(err_tile) = terraform_corner(&mut ts, t) {
+                return err_tile;
+            }
+        }
+
+        /* Check if the terraforming is valid wrt. tunnels, bridges and objects on the surface
+         * Pass == 0: Collect tileareas which are caused to be auto-cleared.
+         * Pass == 1: Collect the actual cost. */
+        for pass in 0..2 {
+            if pass == 1 {
+                crate::witness::hit(crate::witness::LANDSCAPE_CMD_TWO_PASS);
+            }
+            for &t in &ts.dirty_tiles {
+                crate::services_assert::assert_with(|| t.0 < self.map_size());
+                /* MP_VOID tiles can be terraformed but as tunnels and bridges
+                 * cannot go under / over these tiles they don't need checking. */
+                if self.map.is_tile_type(t, TileType::MP_VOID) {
+                    continue;
+                }
+
+                /* Find new heights of tile corners */
+                let z_n = terraform_get_height_of_tile(&self.map, &ts, t + map.diff(0, 0));
+                let z_w = terraform_get_height_of_tile(&self.map, &ts, t + map.diff(1, 0));
+                let z_s = terraform_get_height_of_tile(&self.map, &ts, t + map.diff(1, 1));
+                let z_e = terraform_get_height_of_tile(&self.map, &ts, t + map.diff(0, 1));
+
+                /* Find min and max height of tile */
+                let z_min = z_n.min(z_w).min(z_s).min(z_e);
+                let z_max = z_n.max(z_w).max(z_s).max(z_e);
+
+                /* Compute tile slope */
+                let mut tileh = if z_max > z_min + 1 {
+                    Slope::SLOPE_STEEP
+                } else {
+                    Slope::SLOPE_FLAT
+                };
+                if z_w > z_min {
+                    tileh |= Slope::SLOPE_W;
+                }
+                if z_s > z_min {
+                    tileh |= Slope::SLOPE_S;
+                }
+                if z_e > z_min {
+                    tileh |= Slope::SLOPE_E;
+                }
+                if z_n > z_min {
+                    tileh |= Slope::SLOPE_N;
+                }
+
+                if pass == 0 {
+                    /* Check if bridge would take damage */
+                    if self.map.bridge_above(t) {
+                        // SAFETY: The native getter supplies the process-lifetime table.
+                        let station = unsafe { &*(self.s.station_commands)() };
+                        let bridge_height = crate::bridge_map::get_bridge_height(
+                            (station.southern_bridge_end)(t.0),
+                            self.s,
+                        );
+
+                        /* Check if bridge would take damage. */
+                        if direction == 1 && bridge_height <= z_max {
+                            total_cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                            return t; // highlight the tile under the bridge
+                        }
+
+                        /* Is the bridge above not too high afterwards? */
+                        if direction == -1
+                            && bridge_height
+                                > (z_min + i32::from(self.s.settings().max_bridge_height()))
+                        {
+                            total_cost.error(STR_ERROR_BRIDGE_TOO_HIGH_AFTER_LOWER_LAND.0);
+                            return t;
+                        }
+                    }
+                    /* Check if tunnel would take damage */
+                    if direction == -1 && (self.a.tunnel_in_way)(t.0, z_min) {
+                        total_cost.error(STR_ERROR_EXCAVATION_WOULD_DAMAGE.0);
+                        return t; // highlight the tile above the tunnel
+                    }
+                }
+
+                /* Is the tile already cleared? */
+                let indirectly_cleared = self.indirectly_cleared(t);
+
+                /* Check tiletype-specific things, and add extra-cost */
+                // Backup<bool> old_generating_world(_generating_world);
+                let old_generating_world = crate::genworld::generating();
+                if crate::session::mode() == GameMode::GM_EDITOR {
+                    crate::genworld::set_generating(true); // used to create green terraformed land
+                }
+                let mut tile_flags = flags
+                    .set(DoCommandFlag::Auto)
+                    .set(DoCommandFlag::ForceClearTile);
+                if pass == 0 {
+                    tile_flags = tile_flags.reset(DoCommandFlag::Execute);
+                    tile_flags = tile_flags.set(DoCommandFlag::NoModifyTownRating);
+                }
+                // SAFETY: The scratch result never escapes the call.
+                let failed = unsafe {
+                    with_cost(self.c, |cost| {
+                        if indirectly_cleared {
+                            crate::witness::hit(crate::witness::LANDSCAPE_CMD_INDIRECT);
+                            self.do_landscape_clear(cost, tile_flags, t);
+                        } else {
+                            self.terraform_tile_proc(cost, t, tile_flags, z_min, tileh);
+                        }
+                        // old_generating_world.Restore();
+                        crate::genworld::set_generating(old_generating_world);
+                        if !cost.ok() {
+                            total_cost.take(cost);
+                            return true;
+                        }
+                        if pass == 1 {
+                            total_cost.add_money(cost.money());
+                        }
+                        false
+                    })
+                };
+                if failed {
+                    return t;
+                }
+            }
+        }
+
+        let c = (self.cmd.finance.company_finances)((self.s.current_company)());
+        // SAFETY: A valid company's finances; one field-sized load.
+        if !c.is_null()
+            && (gb(unsafe { addr_of!((*c).terraform_limit).read() }, 16, 16) as usize)
+                < ts.tile_to_new_height.len()
+        {
+            total_cost.error(STR_ERROR_TERRAFORM_LIMIT_REACHED.0);
+            return TileIndex::INVALID;
+        }
+
+        if flags.test(DoCommandFlag::Execute) {
+            /* Mark affected areas dirty. */
+            for &t in &ts.dirty_tiles {
+                (self.s.mark_dirty)(t.0);
+                let Some(&new_height) = ts.tile_to_new_height.get(&t) else {
+                    continue;
+                };
+                (self.a.mark_dirty_height)(t.0, new_height);
+            }
+
+            /* change the height */
+            for (&t, &height) in &ts.tile_to_new_height {
+                set_tile_height(&self.map, t, height.cast_unsigned());
+            }
+
+            if !c.is_null() {
+                let count = ts.tile_to_new_height.len() as u32;
+                // SAFETY: A valid company's finances; field-sized load and store.
+                unsafe {
+                    let terraform_limit = addr_of_mut!((*c).terraform_limit);
+                    terraform_limit.write(terraform_limit.read().wrapping_sub(count << 16));
+                }
+            }
+        }
+        if total_cost.ok() {
+            tile
+        } else {
+            TileIndex::INVALID
+        }
+    }
+
+    /// Levels a selected (rectangle) area of land
+    /// @param flags for this command type
+    /// @param tile end tile of area-drag
+    /// @param `start_tile` start tile of area drag
+    /// @param diagonal Whether to use the Orthogonal (false) or Diagonal (true) iterator.
+    /// @param `LevelMode` Mode of leveling `LevelMode`.
+    /// @return the cost of this operation or an error
+    #[allow(
+        clippy::too_many_lines,
+        reason = "CmdLevelLand's body, kept as the original's one function"
+    )]
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "CmdLevelLand's int limit holds GB(c->terraform_limit, 16, 16)"
+    )]
+    fn cmd_level_land(
+        &self,
+        cost: Cost<'_>,
+        last_error: Cost<'_>,
+        ret: Cost<'_>,
+        flags: DoCommandFlags,
+        args: &CmdLevelLand,
+    ) -> (i64, TileIndex) {
+        let CmdLevelLand {
+            tile,
+            start_tile,
+            diagonal,
+            lm,
+        } = *args;
+        if start_tile.0 >= self.map_size() {
+            // CMD_ERROR
+            cost.error(INVALID_STRING_ID);
+            return (0, TileIndex::INVALID);
+        }
+
+        /* remember level height */
+        let oldh = tile_height_in(&self.map, start_tile);
+
+        /* compute new height */
+        let mut h = oldh;
+        match lm {
+            LevelMode::LM_LEVEL => {}
+            LevelMode::LM_RAISE => h = h.wrapping_add(1),
+            LevelMode::LM_LOWER => h = h.wrapping_sub(1),
+            _ => {
+                // CMD_ERROR
+                cost.error(INVALID_STRING_ID);
+                return (0, TileIndex::INVALID);
+            }
+        }
+
+        /* Check range of destination height */
         if h > u32::from(self.s.settings().map_height_limit()) {
-            out.error(if old == 0 {
+            cost.error(if oldh == 0 {
                 STR_ERROR_ALREADY_AT_SEA_LEVEL.0
             } else {
                 STR_ERROR_TOO_HIGH.0
             });
-            return (0, INVALID_TILE);
+            return (0, TileIndex::INVALID);
         }
+
         let mut money = crate::command::available_money(self.cmd);
-        out.set(0);
-        last.error(if mode == LM_LEVEL {
+        // CommandCost cost(EXPENSES_CONSTRUCTION);
+        cost.set(0);
+        last_error.error(if lm == LevelMode::LM_LEVEL {
             STR_ERROR_ALREADY_LEVELLED.0
         } else {
             INVALID_STRING_ID
         });
-        let mut success = false;
-        let company = self.finance(flags, false);
-        let mut limit = Self::terraform_limit(company);
+        let mut had_success = false;
+
+        let c = (self.cmd.finance.company_finances)((self.s.current_company)());
+        let mut limit = if c.is_null() {
+            i32::MAX
+        } else {
+            // SAFETY: A valid company's finances; one field-sized load.
+            gb(unsafe { addr_of!((*c).terraform_limit).read() }, 16, 16) as i32
+        };
         if limit == 0 {
-            out.error(STR_ERROR_TERRAFORM_LIMIT_REACHED.0);
-            return (0, INVALID_TILE);
+            cost.error(STR_ERROR_TERRAFORM_LIMIT_REACHED.0);
+            return (0, TileIndex::INVALID);
         }
-        let mut error = INVALID_TILE;
-        let extra = self.area(tile, start, diagonal, |t| {
-            let mut current =
-                crate::tile_map::tile_height_in(&crate::map_func::World::new(self.s), TileIndex(t));
-            while current != h {
-                error = self.terraform_do(ret, t, SLOPE_N, current <= h, flags & !F::EXECUTE);
+
+        let mut error_tile = TileIndex::INVALID;
+        let (map, size) = (self.map.dimensions, self.map_size());
+        let check = |ok| self.map.check(ok);
+        let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal, check);
+        while iter.tile() != TileIndex::INVALID {
+            let t = iter.tile();
+            let mut curh = tile_height_in(&self.map, t);
+            while curh != h {
+                error_tile = self.do_terraform_land(
+                    ret,
+                    flags.reset(DoCommandFlag::Execute),
+                    t,
+                    Slope::SLOPE_N,
+                    curh <= h,
+                );
                 if !ret.ok() {
-                    last.take(ret);
-                    if last.message() == STR_ERROR_TERRAFORM_LIMIT_REACHED.0 {
+                    last_error.take(ret);
+
+                    /* Did we reach the limit? */
+                    if last_error.message() == STR_ERROR_TERRAFORM_LIMIT_REACHED.0 {
                         limit = 0;
                     }
                     break;
                 }
-                let amount = ret.money();
-                if flags & F::EXECUTE != 0 {
-                    money = money.saturating_sub(amount);
+
+                if flags.test(DoCommandFlag::Execute) {
+                    money = money.saturating_sub(ret.money());
                     if money < 0 {
-                        return Some((amount, true));
+                        return (ret.money(), error_tile);
                     }
+                    // SAFETY: The discarded result never escapes the call.
                     unsafe {
-                        /* SAFETY: synchronous costs never escape or outlive this call. */
-                        crate::command::with_cost(self.c, |ignored| {
-                            self.terraform_do(ignored, t, SLOPE_N, current <= h, flags);
-                        })
-                    };
+                        with_cost(self.c, |done| {
+                            self.do_terraform_land(done, flags, t, Slope::SLOPE_N, curh <= h);
+                        });
+                    }
                 } else {
+                    /* When we're at the terraform limit we better bail (unneeded) testing as well.
+                     * This will probably cause the terraforming cost to be underestimated, but only
+                     * when it's near the terraforming limit. Even then, the estimation is
+                     * completely off due to it basically counting terraforming double, so it being
+                     * cut off earlier might even give a better estimate in some cases. */
                     limit -= 1;
                     if limit <= 0 {
-                        success = true;
+                        had_success = true;
                         break;
                     }
                 }
-                out.add_money(amount);
-                current = current.wrapping_add(if current > h { u32::MAX } else { 1 });
-                success = true;
+
+                cost.add_money(ret.money());
+                curh = curh.wrapping_add_signed(if curh > h { -1 } else { 1 });
+                had_success = true;
             }
-            if limit <= 0 { Some((0, false)) } else { None }
-        });
-        if let Some((amount, true)) = extra {
-            return (amount, error);
+
+            if limit <= 0 {
+                break;
+            }
+            iter.advance(map, size, check);
         }
-        if !success {
-            out.take(last);
+
+        // CommandCost cc_ret = had_success ? cost : last_error;
+        if !had_success {
+            cost.take(last_error);
         }
-        (0, if out.ok() { tile } else { error })
-    }
-}
-#[derive(Default)]
-struct TerraformerState {
-    dirty: BTreeSet<u32>,
-    heights: BTreeMap<u32, i32>,
-}
-impl TerraformerState {
-    fn height(&self, w: &World<'_>, tile: u32) -> i32 {
-        self.heights.get(&tile).copied().unwrap_or_else(|| {
-            crate::tile_map::tile_height_in(&crate::map_func::World::new(w.s), TileIndex(tile))
-                as i32
-        })
+        (0, if cost.ok() { tile } else { error_tile })
     }
 }
 
-/// Shared `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` path for every Rust owner.
+/// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` for every Rust owner.
+#[allow(
+    unsafe_code,
+    reason = "the module's entry contract: the getter's process-lifetime table and the caller's cost slot"
+)]
 pub(crate) fn clear_command(
     commands: &CommandServices,
     out: *mut CommandCost,
     tile: TileIndex,
     flags: DoCommandFlags,
 ) {
-    // SAFETY: the getter lends immutable process-lifetime tables; the calling
-    // command owns its native result and serialized map for this invocation.
+    // SAFETY: The getter lends the immutable process-lifetime tables; the calling command
+    // owns its native result and the serialized map for this invocation.
     let world = unsafe { World::new(&*(commands.landscape_commands)()) };
-    world.clear_do(world.cost(out), tile.0, flags.0);
+    world.do_landscape_clear(world.cost(out), flags, tile);
 }
-/// Temporary raw adapter of [`clear_command`] for `objects.rs`, `road_cmd.rs`,
-/// `tunnelbridge_cmd.rs`, `water.rs` and `water_cmd.rs` until their passes.
+/// Raw adapter of [`clear_command`] for `objects.rs`, `road_cmd.rs`, `tunnelbridge_cmd.rs`,
+/// `water.rs` and `water_cmd.rs` until their passes.
 pub(crate) fn clear_command_raw(
     commands: &CommandServices,
     out: *mut CommandCost,
@@ -846,9 +1210,34 @@ pub(crate) fn clear_command_raw(
     clear_command(commands, out, TileIndex(tile), DoCommandFlags(flags));
 }
 
-/// Direct native facade for the command body; the native dispatcher owns lifecycle.
+/// `Command<CMD_TERRAFORM_LAND>::Do(flags, tile, slope, dir_up)` for every Rust owner,
+/// returning the command's error tile.
+#[allow(
+    unsafe_code,
+    reason = "the module's entry contract: the getter's process-lifetime table and the caller's cost slot"
+)]
+pub(crate) fn terraform_command(
+    commands: &CommandServices,
+    out: *mut CommandCost,
+    tile: TileIndex,
+    slope: Slope,
+    dir_up: bool,
+    flags: DoCommandFlags,
+) -> TileIndex {
+    // SAFETY: The getter lends the immutable process-lifetime tables; the calling command
+    // owns its native result and the serialized map for this invocation.
+    let world = unsafe { World::new(&*(commands.landscape_commands)()) };
+    world.do_terraform_land(world.cost(out), flags, tile, slope, dir_up)
+}
+
+// The exports below are the native command facades' shims: each takes the command's
+// parameters as base integers, with the facade's results, and builds the command's
+// argument struct. Every entry shares the module's contract.
+
+/// `CmdLandscapeClear`.
 /// # Safety
-/// Immutable tables, exclusive native result slots and serialized map remain live.
+/// The module's entry contract.
+#[allow(unsafe_code, reason = "export attribute; the module's entry contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_landscape_clear(
     a: &LandscapeServices,
@@ -856,89 +1245,193 @@ pub unsafe extern "C" fn openttd_rust_landscape_clear(
     tile: u32,
     flags: u16,
 ) {
+    // SAFETY: The module's entry contract.
     let w = unsafe { World::new(a) };
-    w.clear(w.cost(out), tile, flags);
+    w.cmd_landscape_clear(w.cost(out), DoCommandFlags(flags), TileIndex(tile));
 }
+/// `CmdClearArea`; returns the tuple's `Money`.
 /// # Safety
-/// The three distinct native costs belong to this synchronous call.
+/// The module's entry contract; the three results are distinct.
+#[allow(unsafe_code, reason = "export attribute; the module's entry contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_landscape_clear_area(
     a: &LandscapeServices,
     out: *mut CommandCost,
-    last: *mut CommandCost,
+    last_error: *mut CommandCost,
     ret: *mut CommandCost,
     tile: u32,
-    start: u32,
+    start_tile: u32,
     diagonal: bool,
     flags: u16,
 ) -> i64 {
+    // SAFETY: The module's entry contract.
     let w = unsafe { World::new(a) };
-    w.clear_area(
+    w.cmd_clear_area(
         w.cost(out),
-        w.cost(last),
+        w.cost(last_error),
         w.cost(ret),
-        tile,
-        start,
-        diagonal,
-        flags,
+        DoCommandFlags(flags),
+        &CmdClearArea {
+            tile: TileIndex(tile),
+            start_tile: TileIndex(start_tile),
+            diagonal,
+        },
     )
 }
+/// `CmdTerraformLand`; returns the tuple's `TileIndex`. Its `Money` is the constant 0,
+/// which the facade supplies.
 /// # Safety
-/// Immutable tables, exclusive native result and serialized map remain live.
+/// The module's entry contract.
+#[allow(unsafe_code, reason = "export attribute; the module's entry contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_landscape_terraform(
     a: &LandscapeServices,
     out: *mut CommandCost,
     tile: u32,
     slope: u8,
-    up: bool,
+    dir_up: bool,
     flags: u16,
 ) -> u32 {
+    // SAFETY: The module's entry contract.
     let w = unsafe { World::new(a) };
-    w.terraform(w.cost(out), tile, slope, up, flags)
+    w.cmd_terraform_land(
+        w.cost(out),
+        DoCommandFlags(flags),
+        &CmdTerraformLand {
+            tile: TileIndex(tile),
+            slope: Slope(slope),
+            dir_up,
+        },
+    )
+    .0
 }
+/// `CmdLevelLand`; returns the tuple's `TileIndex` and writes its `Money` to `extra`.
 /// # Safety
-/// The three distinct native costs belong to this synchronous call.
+/// The module's entry contract; the three results are distinct.
+#[allow(unsafe_code, reason = "export attribute; the module's entry contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_landscape_level(
     a: &LandscapeServices,
     out: *mut CommandCost,
-    last: *mut CommandCost,
+    last_error: *mut CommandCost,
     ret: *mut CommandCost,
     tile: u32,
-    start: u32,
+    start_tile: u32,
     diagonal: bool,
-    mode: u8,
+    lm: u8,
     flags: u16,
     extra: &mut i64,
 ) -> u32 {
+    // SAFETY: The module's entry contract.
     let w = unsafe { World::new(a) };
-    let (money, t) = w.level(
+    let (money, error_tile) = w.cmd_level_land(
         w.cost(out),
-        w.cost(last),
+        w.cost(last_error),
         w.cost(ret),
-        tile,
-        start,
-        diagonal,
-        mode,
-        flags,
+        DoCommandFlags(flags),
+        &CmdLevelLand {
+            tile: TileIndex(tile),
+            start_tile: TileIndex(start_tile),
+            diagonal,
+            lm: LevelMode(lm),
+        },
     );
     *extra = money;
-    t
+    error_tile.0
 }
 
-/// Shared `Command<CMD_TERRAFORM_LAND>::Do`, including its additional error tile.
-pub(crate) fn terraform_command(
-    commands: &CommandServices,
-    out: *mut CommandCost,
-    tile: u32,
-    slope: u8,
-    up: bool,
-    flags: u16,
-) -> u32 {
-    // SAFETY: the getter supplies canonical immutable tables for the native caller.
-    let world = unsafe { World::new(&*(commands.landscape_commands)()) };
-    world.terraform_do(world.cost(out), tile, slope, up, flags)
+#[cfg(test)]
+mod tests {
+    use super::{LandscapeServices, TerraformerState, World};
+    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, fixture};
+    use crate::services::CommandCost;
+    use crate::table::strings::STR_ERROR_ALREADY_AT_SEA_LEVEL;
+    use crate::tile_type::TileIndex;
+    use std::cell::{Cell, RefCell};
+
+    thread_local! {
+        static FAILED_CHECKS: Cell<u32> = const { Cell::new(0) };
+        static ERRORS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    }
+    extern "C" fn count_failed_check(condition: bool) {
+        if !condition {
+            FAILED_CHECKS.set(FAILED_CHECKS.get() + 1);
+        }
+    }
+    extern "C" fn error(_: *mut CommandCost, message: u32) {
+        ERRORS.with_borrow_mut(|errors| errors.push(message));
+    }
+    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
+        unreachable!("the test draws nothing")
+    }
+
+    /// `TerraformTileHeight` asserts `tile < Map::Size()` before its range checks of the
+    /// height (`terraform_cmd.cpp:101`). The commands never pass such a tile: with a
+    /// recording check, a tile at `Map::Size()` with a negative height reports the
+    /// assertion once and then returns at the first height check, with
+    /// `STR_ERROR_ALREADY_AT_SEA_LEVEL`, before any map read.
+    #[test]
+    #[allow(unsafe_code)]
+    fn terraform_tile_height_asserts_the_tile_before_its_height_checks() {
+        if crate::services_assert::isolate_test_check(
+            "landscape_cmd::tests::terraform_tile_height_asserts_the_tile_before_its_height_checks",
+            count_failed_check,
+        ) {
+            return;
+        }
+        // A 64x64 map; its tiles' fields are never read.
+        let base: Vec<_> = (0..4096)
+            .map(|_| BaseTileLayout {
+                kind: 0,
+                height: 0,
+                m1: 0,
+                m2: 0,
+                m3: 0,
+                m4: 0,
+                m5: 0,
+            })
+            .collect();
+        let extended: Vec<_> = (0..4096)
+            .map(|_| ExtendedTileLayout {
+                m6: 0,
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        fixture::set(
+            TileTypeAllocation {
+                base: base.as_ptr(),
+                extended: extended.as_ptr(),
+                count: 4096,
+                assertions: true,
+            },
+            6,
+        );
+        let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
+        shared.map = fixture::statics();
+        let costs = crate::services::CommandCostServices {
+            error,
+            ..crate::test_tables::COMMAND_COSTS
+        };
+        let commands = crate::test_tables::COMMANDS;
+        let landscape = LandscapeServices {
+            shared: &raw const shared,
+            costs: &raw const costs,
+            commands: &raw const commands,
+            ..crate::test_tables::LANDSCAPE
+        };
+        // SAFETY: The tables are this frame's; the cost slot is never dereferenced by the
+        // recording `error`.
+        let w = unsafe { World::new(&landscape) };
+        let mut ts = TerraformerState::default();
+        let err_tile =
+            w.terraform_tile_height(&mut ts, w.cost(std::ptr::null_mut()), TileIndex(4096), -1);
+
+        assert_eq!(err_tile, TileIndex::INVALID);
+        assert_eq!(FAILED_CHECKS.get(), 1);
+        assert_eq!(ERRORS.take(), [STR_ERROR_ALREADY_AT_SEA_LEVEL.0]);
+        assert!(ts.dirty_tiles.is_empty() && ts.tile_to_new_height.is_empty());
+    }
 }
 
 crate::abi::layouts! {
@@ -948,21 +1441,10 @@ crate::abi::layouts! {
         costs,
         commands,
         tile_procs,
-        water,
-        on_water,
-        coast,
-        buoy,
-        canal,
-        max_bridge_height,
-        freeform_edges,
-        editor,
-        founding,
         tunnel_in_way,
         mark_dirty_height,
-        set_height,
-        paused,
     };
     "OpenTTDLandscapeTileServices" ["landscape"] => crate::landscape_cmd::TileServices {
-        clear, terraform, owners, trees, industry_policy, industry_costs, industry_generation,
+        owners, trees, industry_policy, industry_costs, industry_generation,
     };
 }

@@ -3035,18 +3035,6 @@ pub(crate) unsafe fn clear_tile_track(
     w::hit(w::RAIL_CMD_ENTRIES);
     x.clear_tile_track(x.c(cost), x.c(ret), tile, flags);
 }
-/// [`clear_tile_track`] for `landscape_cmd.rs` until its pass.
-/// # Safety
-/// As [`clear_tile_track`].
-pub(crate) unsafe fn clear_tile_track_raw(
-    s: *const RailCommandServices,
-    out: *mut CommandCost,
-    a: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-) {
-    unsafe { clear_tile_track(s, out, a, TileIndex(tile), DoCommandFlags(flags)) };
-}
 /// `ChangeTileOwner_Track`; `ret` receives the discarded clear result.
 /// # Safety
 /// The tables are valid and `ret` is a live native result for the synchronous call.
@@ -3075,28 +3063,6 @@ pub(crate) unsafe fn terraform_tile_track(
     let x = unsafe { Ctx::new(s) };
     w::hit(w::RAIL_CMD_ENTRIES);
     x.terraform_tile_track(x.c(cost), tile, flags, z_new, tileh_new);
-}
-/// [`terraform_tile_track`] for `landscape_cmd.rs` until its pass.
-/// # Safety
-/// As [`terraform_tile_track`].
-pub(crate) unsafe fn terraform_tile_track_raw(
-    s: *const RailCommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    z_new: i32,
-    tileh_new: u8,
-) {
-    unsafe {
-        terraform_tile_track(
-            s,
-            out,
-            TileIndex(tile),
-            DoCommandFlags(flags),
-            z_new,
-            Slope(tileh_new),
-        );
-    }
 }
 /// `CheckBuildAbove_Track`.
 /// # Safety
