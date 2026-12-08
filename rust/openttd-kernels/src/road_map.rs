@@ -307,7 +307,8 @@ impl World<'_> {
     }
 
     /// `HasTileRoadType`: check if a tile has a road or a tram road type.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn has_tile_road_type(&self, t: TileIndex, rtt: RoadTramType) -> bool {
         self.asserted(|m| has_tile_road_type(m, t, rtt))
     }

@@ -226,5 +226,17 @@
     "retirement_condition": "Retires when the compiler inlines the reader on the road vehicle and command paths without the attribute, as an instruction count shows.",
     "before": 0,
     "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn has_tile_road_type | allow clippy::inline_always",
+    "operation": "road_map::World::has_tile_road_type",
+    "source_contract": "`inline` `HasTileRoadType` (src/road_map.h), the condition of `IsRoadOwner`'s `assert`",
+    "reason": "The original's header reader is inline. Left to the compiler, `IsRoadOwner`'s assertion closure calls it out of line from `ClosestTownFromTile` once per road tile of the road tile loop, which the generation count in PR #1121 attributes.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the compiler inlines the reader in `IsRoadOwner`'s assertion without the attribute, as an instruction count shows.",
+    "before": 0,
+    "after": 1
   }
 ]
