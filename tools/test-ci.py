@@ -61,7 +61,7 @@ PULL = {
     "created_at": "2026-11-11T00:00:00Z",
 }
 # The Full validation status ci-invalidate.yml gives a head in merge-queue mode.
-GATE_STATUS = {
+GATE_STATUS: ci.CommitStatus = {
     "context": "Full validation",
     "state": "success",
     "description": "Full runs in the merge queue",
@@ -69,9 +69,19 @@ GATE_STATUS = {
     "creator": {"login": "github-actions[bot]", "type": "Bot"},
 }
 # Its placeholder on a head that needs a Full of its own, or whose lookup failed.
-PLACEHOLDER_STATUS = dict(
-    GATE_STATUS, state="pending", description=ci.PLACEHOLDER, target_url=None
-)
+PLACEHOLDER_STATUS: ci.CommitStatus = {
+    **GATE_STATUS,
+    "state": "pending",
+    "description": ci.PLACEHOLDER,
+    "target_url": None,
+}
+
+
+class Variable(TypedDict):
+    """A repository variable as gh variable list --json name,value gives it."""
+
+    name: str
+    value: str
 
 
 def statuses_answer(*args: str) -> str | None:
@@ -4648,7 +4658,11 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(called.call_count, 1)
 
     def enqueue_after(
-        self, merge_failures: int, queued_after_failure: bool, state_failures: int
+        self,
+        merge_failures: int,
+        queued_after_failure: bool,
+        state_failures: int,
+        mergeable: str = "MERGEABLE",
     ) -> tuple[str, int]:
         """enqueue with gh's merge and queue-state calls failing as given."""
         merges = 0
@@ -4659,6 +4673,7 @@ class RetryTests(unittest.TestCase):
             nonlocal merges, states
             if args[:2] == ("pr", "merge"):
                 merges += 1
+                self.merge_calls = merges
                 if merges <= merge_failures:
                     raise gateway_error(*args)
                 return ""
@@ -4669,6 +4684,7 @@ class RetryTests(unittest.TestCase):
             pull = {
                 "mergeQueueEntry": entry if queued else None,
                 "autoMergeRequest": None,
+                "mergeable": mergeable,
             }
             return json.dumps({"data": {"repository": {"pullRequest": pull}}})
 
@@ -4684,6 +4700,11 @@ class RetryTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             return ci.enqueue(args), merges
+
+    def test_a_lost_merge_answer_on_a_conflicting_pr_is_not_retried(self) -> None:
+        with self.assertRaisesRegex(ValueError, "conflicts with rust-migration"):
+            self.enqueue_after(1, False, 0, mergeable="CONFLICTING")
+        self.assertEqual(self.merge_calls, 1)
 
     def test_enqueue_survives_a_502_on_the_merge_or_the_queue_read(self) -> None:
         # The merge took effect though its answer was lost: no second merge.
@@ -5193,6 +5214,11 @@ class QueueWaitTests(unittest.TestCase):
         code, output, _ = self.run_main([conflicting, conflicting])
         self.assertEqual(code, 1)
         self.assertIn(f"disarm it with `gh {' '.join(disarm)}`", output)
+        # The disarm took effect though its answer was lost.
+        unarmed = dict(conflicting, autoMergeRequest=None)
+        code, output, _ = self.run_main([conflicting, unarmed])
+        self.assertEqual(code, 1)
+        self.assertIn("auto-merge is disarmed", output)
         # gh refuses to disarm a PR that entered the queue since the read: the
         # wait follows it in the queue.
         code, output, _ = self.run_main([conflicting, self.QUEUED, self.MERGED])
@@ -5266,10 +5292,10 @@ class EnqueueWorld:
     # Successive reads of the head's statuses, the last repeating; the
     # repository's variables; and the error a dispatch of ci-invalidate.yml meets.
     # A read given as an error fails with it.
-    statuses: list[list[dict[str, Any]] | subprocess.CalledProcessError] = field(
+    statuses: list[list[ci.CommitStatus] | subprocess.CalledProcessError] = field(
         default_factory=lambda: [[GATE_STATUS]]
     )
-    variables: list[dict[str, str]] | subprocess.CalledProcessError = field(
+    variables: list[Variable] | subprocess.CalledProcessError = field(
         default_factory=lambda: [{"name": "CI_ON_DEMAND", "value": "true"}]
     )
     dispatch_error: subprocess.CalledProcessError | None = None
@@ -5279,6 +5305,8 @@ class EnqueueWorld:
         default_factory=lambda: [HEAD]
     )
     mergeables: list[bool | None] = field(default_factory=lambda: [True])
+    # A push to PREVIOUS lands as the head's Quick check is read.
+    push_at_quick: bool = False
 
 
 class EnqueueTests(unittest.TestCase):
@@ -5321,7 +5349,7 @@ class EnqueueTests(unittest.TestCase):
         mergeables: Iterator[bool | None],
     ) -> dict[str, Any]:
         """The PR at its next head and mergeability."""
-        sha = next(heads, world.heads[-1])
+        sha = PREVIOUS if self.pushed else next(heads, world.heads[-1])
         if isinstance(sha, subprocess.CalledProcessError):
             raise sha
         head = {**cast(dict[str, Any], PULL["head"]), "sha": sha}
@@ -5333,7 +5361,7 @@ class EnqueueTests(unittest.TestCase):
     def status_call(
         self,
         world: EnqueueWorld,
-        statuses: Iterator[list[dict[str, Any]] | subprocess.CalledProcessError],
+        statuses: Iterator[list[ci.CommitStatus] | subprocess.CalledProcessError],
         args: tuple[str, ...],
     ) -> str | None:
         """gh's answer to a status read, variable list or dispatch; None for
@@ -5407,10 +5435,13 @@ class EnqueueTests(unittest.TestCase):
         heads = iter(world.heads)
         mergeables = iter(world.mergeables)
         self.status_reads = 0
+        self.pushed = False
 
         def api(repository: str, path: str) -> dict:
             if path == "pulls/170":
                 return self.pull(world, heads, mergeables)
+            if "check-runs" in path and world.push_at_quick:
+                self.pushed = True
             # The longest key a path contains answers it: runs/9/jobs, not runs/9.
             key = max((key for key in answers if key in path), key=len)
             return cast(dict, answers[key])
@@ -6475,7 +6506,7 @@ class EnqueueTests(unittest.TestCase):
     def test_ready_marks_nothing_after_a_push_before_either_mark(self) -> None:
         # A push lands while Quick is read: no mark.
         with self.assertRaises(ci.HeadMoved):
-            self.ready(heads=[HEAD, PREVIOUS])
+            self.ready(push_at_quick=True)
         self.assertEqual(self.calls, [])
         # A push lands between returning a skipped ready PR to draft and the mark.
         mark = ("pr", "ready", "170", "--repo", "example/fork")
@@ -6484,9 +6515,31 @@ class EnqueueTests(unittest.TestCase):
             self.ready(quick=skipped, heads=[HEAD, HEAD, PREVIOUS])
         self.assertEqual(self.calls, [(*mark, "--undo")])
 
+    def test_ready_after_a_failed_read_in_the_status_wait(self) -> None:
+        mark = ("pr", "ready", "170", "--repo", "example/fork")
+        self.assertEqual(
+            self.ready(statuses=[[], self.FAILED_READ]), [self.DISPATCH, mark]
+        )
+        self.assertIn("HTTP 500: boom", self.output())
+        # The head is read again before the mark: a push meanwhile is not marked.
+        with self.assertRaises(ci.HeadMoved):
+            self.ready(statuses=[[], self.FAILED_READ], heads=[HEAD, HEAD, PREVIOUS])
+        self.assertEqual(self.calls, [self.DISPATCH])
+
+    def test_no_status_read_starts_past_the_deadline(self) -> None:
+        with (
+            patch.object(ci.time, "monotonic", side_effect=[0, 299, 300]),
+            patch.object(ci.time, "sleep"),
+            patch.object(ci, "api", return_value=PULL),
+            patch.object(ci, "gh") as gh,
+        ):
+            reason = ci.await_full_status("example/fork", 170, HEAD, "retry")
+        gh.assert_not_called()
+        self.assertIn("300 seconds after the dispatch", reason or "")
+
     def test_the_status_wait_sleeps_no_further_than_its_deadline(self) -> None:
         with (
-            patch.object(ci.time, "monotonic", side_effect=[0, 299, 310]),
+            patch.object(ci.time, "monotonic", side_effect=[0, 299, 299, 310]),
             patch.object(ci.time, "sleep") as sleep,
             patch.object(ci, "api", return_value=PULL),
             patch.object(ci, "gh", return_value=json.dumps([[]])),

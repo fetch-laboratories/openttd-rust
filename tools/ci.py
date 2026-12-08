@@ -363,6 +363,9 @@ def await_full_status(repository: str, pr: int, head: str, retry: str) -> str | 
         time.sleep(min(MERGEABLE_INTERVAL, left))
         try:
             current_head(api(repository, f"pulls/{pr}"), head)
+            # A read that starts past the deadline is not made: the wait is over.
+            if time.monotonic() >= deadline:
+                break
             status = full_status(repository, head)
         except subprocess.CalledProcessError as error:
             return f"reading PR #{pr} failed ({failure_text(error)}); {retry}"
@@ -1514,10 +1517,20 @@ def queue_conflict(repository: str, pr: int) -> QueueConflict | None:
         gh(*disarm)
         disarmed = "auto-merge is disarmed"
     except subprocess.CalledProcessError:
-        # gh refuses to disarm a PR that entered the queue since the read.
-        if not conflicting(queue_state(repository, pr)):
+        # gh refuses to disarm a PR that entered the queue since the read, and
+        # a disarm can take effect though its answer is lost.
+        pull = queue_state(repository, pr)
+        if (
+            pull["state"] != "OPEN"
+            or pull["mergeQueueEntry"]
+            or pull.get("mergeable") != "CONFLICTING"
+        ):
             return None
-        disarmed = f"disarm it with `gh {' '.join(disarm)}`"
+        disarmed = (
+            f"disarm it with `gh {' '.join(disarm)}`"
+            if pull["autoMergeRequest"]
+            else "auto-merge is disarmed"
+        )
     return QueueConflict(
         f"PR #{pr} conflicts with {PROTECTED_REF}, so GitHub will not queue it; "
         f"{disarmed}. Merge origin/{PROTECTED_REF} into its branch "
@@ -2198,6 +2211,10 @@ def enqueue(args: argparse.Namespace) -> str:
             raise
         state = queue_state(repository, args.pr)
         if not (state["mergeQueueEntry"] or state["autoMergeRequest"]):
+            if state.get("mergeable") == "CONFLICTING":
+                raise ValueError(
+                    conflict("enqueue again once Quick is green")
+                ) from error
             print("gh pr merge: transient GitHub error; trying once more", flush=True)
             gh(*merge, "--match-head-commit", head)
     state = queue_state(repository, args.pr)
