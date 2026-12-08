@@ -166,5 +166,65 @@
     "retirement_condition": "Retires if the lint stops flagging a negated condition with an else branch, or the body no longer mirrors the original's branch order.",
     "before": 0,
     "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_all_road_bits | allow clippy::inline_always",
+    "operation": "road_map::World::get_all_road_bits",
+    "source_contract": "`inline` `GetAllRoadBits` (src/road_map.h)",
+    "reason": "The original's header reader is inline. Left to the compiler, `get_all_road_bits` stays out of line under the road vehicle controller and the road commands now that road_cmd.rs calls it in place, which the instruction counts in PR #1121 attribute; the other road readers of the header force inline the same way (#1115).",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the compiler inlines the reader on the road vehicle and command paths without the attribute, as an instruction count shows.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_road_owner | allow clippy::inline_always",
+    "operation": "road_map::World::get_road_owner",
+    "source_contract": "`inline` `GetRoadOwner` (src/road_map.h)",
+    "reason": "The original's header reader is inline. Left to the compiler, `get_road_owner` stays out of line under the road vehicle controller and the road commands now that road_cmd.rs calls it in place, which the instruction counts in PR #1121 attribute; the other road readers of the header force inline the same way (#1115).",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the compiler inlines the reader on the road vehicle and command paths without the attribute, as an instruction count shows.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn has_tile_any_road_type | allow clippy::inline_always",
+    "operation": "road_map::World::has_tile_any_road_type",
+    "source_contract": "`inline` `HasTileAnyRoadType` (src/road_map.h)",
+    "reason": "The original's header reader is inline. Left to the compiler, `has_tile_any_road_type` stays out of line under the road vehicle controller and the road commands now that road_cmd.rs calls it in place, which the instruction counts in PR #1121 attribute; the other road readers of the header force inline the same way (#1115).",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the compiler inlines the reader on the road vehicle and command paths without the attribute, as an instruction count shows.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_level_crossing | allow clippy::inline_always",
+    "operation": "road_map::World::is_level_crossing",
+    "source_contract": "`inline` `IsLevelCrossing` (src/road_map.h)",
+    "reason": "The original's header reader is inline. Left to the compiler, `is_level_crossing` stays out of line under the road vehicle controller and the road commands now that road_cmd.rs calls it in place, which the instruction counts in PR #1121 attribute; the other road readers of the header force inline the same way (#1115).",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the compiler inlines the reader on the road vehicle and command paths without the attribute, as an instruction count shows.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_road_owner | allow clippy::inline_always",
+    "operation": "road_map::World::is_road_owner",
+    "source_contract": "`inline` `IsRoadOwner` (src/road_map.h)",
+    "reason": "The original's header reader is inline. Left to the compiler, `is_road_owner` stays out of line under the road vehicle controller and the road commands now that road_cmd.rs calls it in place, which the instruction counts in PR #1121 attribute; the other road readers of the header force inline the same way (#1115).",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the compiler inlines the reader on the road vehicle and command paths without the attribute, as an instruction count shows.",
+    "before": 0,
+    "after": 1
   }
 ]
