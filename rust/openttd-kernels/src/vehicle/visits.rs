@@ -359,7 +359,6 @@ impl Refresher {
     /// `LinkRefresher::HandleRefit`: handle refit orders by updating capacities and
     /// `refit_capacities`. Returns true if any vehicle was refit; false if none was.
     #[allow(
-        unsafe_code,
         clippy::cast_possible_truncation,
         reason = "the original's `uint` amount stored into the `uint16_t` RefitDesc fields"
     )]
