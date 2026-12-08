@@ -12,24 +12,47 @@ impl GoalID {
 pub struct Goal {
     _private: [u8; 0],
 }
-/// Native `GT_NONE`.
-pub const GT_NONE: u8 = 0;
-/// Native `GT_TILE`.
-pub const GT_TILE: u8 = 1;
-/// Native `GT_INDUSTRY`.
-pub const GT_INDUSTRY: u8 = 2;
-/// Native `GT_TOWN`.
-pub const GT_TOWN: u8 = 3;
-/// Native `GT_COMPANY`.
-pub const GT_COMPANY: u8 = 4;
-/// Native `GT_STORY_PAGE`.
-pub const GT_STORY_PAGE: u8 = 5;
-/// Native `GOAL_QUESTION_BUTTON_COUNT`.
-pub const GOAL_QUESTION_BUTTON_COUNT: u8 = 18;
-/// Native `GQT_QUESTION`.
-pub const GQT_QUESTION: u8 = 0;
-/// Native `GQT_END`.
-pub const GQT_END: u8 = 4;
+/// Amount of buttons available.
+pub const GOAL_QUESTION_BUTTON_COUNT: u32 = 18;
+
+/// `GoalQuestionType`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GoalQuestionType(pub u8);
+impl GoalQuestionType {
+    /// Native `GQT_QUESTION`.
+    pub const GQT_QUESTION: Self = Self(0);
+    /// Native `GQT_INFORMATION`.
+    pub const GQT_INFORMATION: Self = Self(1);
+    /// Native `GQT_WARNING`.
+    pub const GQT_WARNING: Self = Self(2);
+    /// Native `GQT_ERROR`.
+    pub const GQT_ERROR: Self = Self(3);
+    /// Native `GQT_END`.
+    pub const GQT_END: Self = Self(4);
+}
+
+/// Types of goal destinations
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GoalType(pub u8);
+impl GoalType {
+    /// Destination is not linked
+    pub const GT_NONE: Self = Self(0);
+    /// Destination is a tile
+    pub const GT_TILE: Self = Self(1);
+    /// Destination is an industry
+    pub const GT_INDUSTRY: Self = Self(2);
+    /// Destination is a town
+    pub const GT_TOWN: Self = Self(3);
+    /// Destination is a company
+    pub const GT_COMPANY: Self = Self(4);
+    /// Destination is a story page
+    pub const GT_STORY_PAGE: Self = Self(5);
+}
+
+/// Contains either tile, industry ID, town ID, company ID, or story page ID
+pub type GoalTypeID = u32;
 
 impl GoalID {
     /// Native `PoolID::Begin()`.

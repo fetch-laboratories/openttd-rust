@@ -123,7 +123,8 @@ CommandCost CmdSetGoalCompleted(DoCommandFlags flags, GoalID goal, bool complete
  */
 CommandCost CmdGoalQuestion(DoCommandFlags flags, uint16_t uniqueid, uint32_t target, bool is_client, uint32_t button_mask, GoalQuestionType type, const EncodedString &text)
 {
-	return openttd_rust_goal_question(&GetRustObjectivesServices(), flags.base(), uniqueid, target, is_client, button_mask, type, &text) ? CommandCost() : CMD_ERROR;
+	const OpenTTDCmdGoalQuestion args{.uniqueid = uniqueid, .target = target, .is_client = is_client, .button_mask = button_mask, .type = type, .text = &text};
+	return openttd_rust_goal_question(&GetRustObjectivesServices(), flags.base(), &args) ? CommandCost() : CMD_ERROR;
 }
 
 /**

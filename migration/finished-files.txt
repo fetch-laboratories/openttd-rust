@@ -109,6 +109,8 @@ rust/openttd-kernels/src/newgrf_storage/evidence_tests.rs
 rust/openttd-kernels/src/newgrf_townname.rs
 rust/openttd-kernels/src/newgrf_translation.rs
 rust/openttd-kernels/src/node_hash.rs
+rust/openttd-kernels/src/objectives.rs
+rust/openttd-kernels/src/objectives/evidence_tests.rs
 rust/openttd-kernels/src/order_func.rs
 rust/openttd-kernels/src/orders.rs
 rust/openttd-kernels/src/orders/tests.rs
@@ -134,6 +136,8 @@ rust/openttd-kernels/src/ship_control.rs
 rust/openttd-kernels/src/ship_yapf.rs
 rust/openttd-kernels/src/signal.rs
 rust/openttd-kernels/src/signal_func.rs
+rust/openttd-kernels/src/signs_cmd.rs
+rust/openttd-kernels/src/signs_cmd/evidence_tests.rs
 rust/openttd-kernels/src/slope_func.rs
 rust/openttd-kernels/src/spiral.rs
 rust/openttd-kernels/src/sprites.rs
@@ -149,6 +153,7 @@ rust/openttd-kernels/src/station_map.rs
 rust/openttd-kernels/src/station.rs
 rust/openttd-kernels/src/station_service.rs
 rust/openttd-kernels/src/station/spatial.rs
+rust/openttd-kernels/src/story_base.rs
 rust/openttd-kernels/src/string_func.rs
 rust/openttd-kernels/src/string_services.rs
 rust/openttd-kernels/src/string_validation.rs
