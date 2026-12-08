@@ -145,8 +145,8 @@
   | --- | --- | --- |
   | `HouseResolverObject` | none | `DrawNewHouseTile`, `DrawNewHouseTileInGUI`; debug row; `house-resolver-console.inc` |
   | `TownResolverObject` | none | debug row; `house-resolver-console.inc` |
-  | `IndustriesResolverObject` | `GetIndustryCallback`, `openttd_industry_resolve_location`, the production frame (#1064 part 4b) | `IndustryProductionCallback`; debug row; `industries-console.cpp` |
-  | `IndustryTileResolverObject` | `GetIndustryTileCallback`, `openttd_industry_resolve_shape`, `IndustryResolveReseed` (#1064 part 4b) | the tile's drawing; debug row |
+  | `IndustriesResolverObject` | none (#1064 part 4b) | debug row; `industries-console.cpp`, `storage-console.inc` |
+  | `IndustryTileResolverObject` | none (#1064 part 4b) | `DrawNewIndustryTile`; debug row; `industries-console.cpp`, `newgrf-loading-console.cpp` |
   | `StationResolverObject` | `RustEvaluateStationCallback`, `resolve_random` (#1062 part 2) | drawing and GUI; debug row |
   | `AirportResolverObject`, `AirportTileResolverObject` | `RustEvaluateAirportTile` (#1062 part 2) | airport and airport-tile drawing; debug rows |
   | `RoadStopResolverObject` | `resolve_callback`, `resolve_reseed` (#1062 part 3) | drawing; debug row |
@@ -155,3 +155,9 @@
 
 - Limits: a narrowed zero divisor and `INT32_MIN / -1` in `EvalAdjustT` diverge from the original's trap (#1040). #156 tracks the range assertion, which cannot fail, and the order of the house rerandomisation's tile reads, which no fixture observes.
 - PRs: see #1064.
+
+## Industry and industry-tile resolver objects (#1064 part 4b)
+
+- Rust owns: `IndustriesResolverObject` and `IndustryTileResolverObject` (`industry::resolver`), which `GetIndustryCallback`, `GetIndustryTileCallback`, `CheckIfCallBackAllowsCreation`'s and `PerformIndustryTileSlopeCheck`'s callbacks, `IndustryProductionCallback`, `DoTriggerIndustryTileRandomisation`, the animation binding's `GetSimpleIndustryCallback` and the industry callbacks of `DoCreateNewIndustry`, the special effects and production changes build on their own stacks; the two scope constructors, the root-group bodies and the file lookups, which the C++ constructors call; `IndustriesResolverObject::GetTown`, one body over two holders: a Rust-built object's own optional town scope, which `scopes.state` reaches, and a C++-built object's `std::optional<TownScopeResolver>` through `existing_town` and `make_town`.
+- C++ keeps: the two C++ classes for their remaining builders (the table above), with the scope overrides' exports, `openttd_rust_industry_resolver_town` and the two `GetScope` exports as shims; `GetIndustryCallback`, `GetIndustryTileCallback` and `IndustryProductionCallback` as facades over one export each for their C++ callers; the eight `IndustryProductionSpriteGroup` member leaves of the sprite-group table (#669); the two `StorePSA` shims, which `storage-console.inc` calls (#736).
+- Checks: the `industries` group, including the parent-scope town cases of `industries-console.cpp`; `newgrf-loading-console.cpp`'s production callback over a loaded group; `newgrf-sets-arctic`; the production corpus test over the production path; the kept C++ test of the borrowed shell.

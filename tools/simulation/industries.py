@@ -537,6 +537,7 @@ def check(
         for marker in (
             "var67 0",
             "var68 0",
+            "parent-towns true",
             "refusal true",
             "location 0 2271560481",
             "checkpoint true",

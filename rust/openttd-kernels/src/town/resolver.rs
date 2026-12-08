@@ -1002,6 +1002,30 @@ impl TownScope {
         }
     }
 }
+/// [`TEST_TABLE`] over the town tables `towns` and the shared table `shared`, which
+/// `TownScope::new` reads.
+#[cfg(test)]
+pub(crate) const fn town_scope_table(
+    towns: *const Leaves,
+    shared: *const Services,
+) -> ResolverServices {
+    ResolverServices {
+        towns,
+        shared,
+        ..TEST_TABLE
+    }
+}
+#[cfg(test)]
+impl TownScope {
+    /// The scope's town.
+    pub(crate) const fn town(&self) -> *mut TownHandle {
+        self.town
+    }
+    /// Whether the scope may not change persistent storage of the town.
+    pub(crate) const fn readonly(&self) -> bool {
+        self.readonly
+    }
+}
 /// `TownScopeResolver::TownScopeResolver`, for the C++ scope's constructor.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_town_scope_new(t: *mut TownHandle, readonly: bool) -> TownScope {

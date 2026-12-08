@@ -141,6 +141,50 @@ static bool TileIdentityCases(Industry *i, Industry *temporary, TileIndex tile, 
 	return equal;
 }
 
+/**
+ * GetIndustryCallback over a group of the parent scope, which reads the town's index into
+ * register 0x102: the town scope an industries object builds on first use, for the live
+ * industry, for no industry at a tile whose closest town is another, and for no industry
+ * and no tile, where there is no town and the group ends in its error group.
+ */
+static bool ParentTownCases(Industry *i, IndustrySpec *spec, TileIndex tile)
+{
+	Town *closest = nullptr;
+	TileIndex other = INVALID_TILE;
+	for (TileIndex t{0}; t < Map::Size(); ++t) {
+		closest = ClosestTownFromTile(t, UINT_MAX);
+		if (closest != nullptr && closest != i->town) { other = t; break; }
+	}
+	if (other == INVALID_TILE) std::abort();
+	constexpr uint32_t SENTINEL = 0x5EED5EED;
+	SpriteGroup::CanAllocateItem(3);
+	auto *zero = new CallbackResultSpriteGroup(0);
+	auto *error = new CallbackResultSpriteGroup(0x77);
+	auto *parent = Query(0x41, 0, zero);
+	parent->var_scope = VSG_SCOPE_PARENT;
+	parent->error_group = error;
+	/* The sentinel goes first, so a group that ends in its error group leaves it in place. */
+	parent->adjusts.insert(parent->adjusts.begin(), {Read(0x1A, 0, SENTINEL), Read(0x1A, 0, 0x102, DSGA_OP_STO)});
+	const SpriteGroup *saved_default = spec->grf_prop.GetSpriteGroup(StandardSpriteGroup::Default), *saved_purchase = spec->grf_prop.GetSpriteGroup(StandardSpriteGroup::Purchase);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, parent);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, parent);
+	bool equal = true;
+	std::array<int32_t, 4> regs{};
+	uint16_t result = GetIndustryCallback(CBID_INDUSTRY_REFUSE_CARGO, 0, 0, i, i->type, tile, regs);
+	equal &= result == 0 && static_cast<uint32_t>(regs[2]) == i->town->index.base();
+	fmt::print(stderr, "INDUSTRY-RESOLVER parent-town live {} {} {}\n", result, static_cast<uint32_t>(regs[2]), i->town->index.base());
+	result = GetIndustryCallback(CBID_INDUSTRY_REFUSE_CARGO, 0, 0, nullptr, i->type, other, regs);
+	equal &= result == 0 && static_cast<uint32_t>(regs[2]) == closest->index.base() && closest != i->town;
+	fmt::print(stderr, "INDUSTRY-RESOLVER parent-town tile {} {} {} {}\n", result, static_cast<uint32_t>(regs[2]), closest->index.base(), i->town->index.base());
+	result = GetIndustryCallback(CBID_INDUSTRY_REFUSE_CARGO, 0, 0, nullptr, i->type, INVALID_TILE, regs);
+	equal &= result == 0x77 && static_cast<uint32_t>(regs[2]) == SENTINEL;
+	fmt::print(stderr, "INDUSTRY-RESOLVER parent-town none {} {}\n", result, static_cast<uint32_t>(regs[2]));
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, saved_default);
+	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, saved_purchase);
+	delete parent; delete error; delete zero;
+	fmt::print(stderr, "INDUSTRY-RESOLVER parent-towns {}\n", equal);
+	return equal;
+}
 static bool CallbackCases(Industry *i, IndustrySpec *spec, GRFFile &file)
 {
 	bool equal = true;
@@ -261,6 +305,7 @@ static bool IndustriesScenario(std::span<std::string_view>)
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, filtered);
 	result = GetIndustryCallback(CBID_INDUSTRY_REFUSE_CARGO, 0, 0, i, i->type, tile, regs);
 	fmt::print(stderr, "INDUSTRY-RESOLVER var68 {} {}\n", result, regs[2]);
+	equal &= ParentTownCases(i, spec, tile);
 	spec->callback_mask.Set(IndustryCallbackMask::RefuseCargo);
 	equal &= IndustryTemporarilyRefusesCargo(i, i->accepted[0].cargo);
 	fmt::print(stderr, "INDUSTRY-RESOLVER refusal true\n");
