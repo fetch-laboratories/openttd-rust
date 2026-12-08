@@ -3198,7 +3198,8 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                     if !crate::vehicle_func::can_vehicle_use_station(v, st, airports) {
                         message = STR_NEWS_VEHICLE_HAS_INVALID_ENTRY;
                     } else if v.vehicle_type() == VehicleType::VEH_AIRCRAFT
-                        && ((s.base.engine)(v).aircraft_subtype() & crate::engine_type::AIR_FAST)
+                        && ((s.base.engine)(v).aircraft_veh_info().subtype()
+                            & crate::engine_type::AIR_FAST)
                             != 0
                         && (airports.fta_flags)(crate::newgrf_airport::station_fta(st, airports))
                             & crate::airport::FTA_SHORT_STRIP

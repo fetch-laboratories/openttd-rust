@@ -64,6 +64,17 @@ pub(crate) fn not_reached() -> ! {
     std::process::abort()
 }
 
+/// The native `std::bad_variant_access` that `std::get` throws on a variant holding
+/// another alternative. Nothing catches it, so the game terminates with that reason.
+pub(crate) fn bad_variant_access() -> ! {
+    let shared = SHARED.load(Ordering::Acquire);
+    if !shared.is_null() {
+        // SAFETY: Installed only by the startup binding's process-lifetime contract.
+        (unsafe { &*shared }.bad_variant_access)();
+    }
+    std::process::abort()
+}
+
 /// The environment variable an isolating spawn sets on its child, beside the
 /// `--exact` argument and the one test name it passes. A test binds the
 /// process-wide policy only where it is set: no other test thread exists there,

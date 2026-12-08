@@ -954,7 +954,9 @@ impl<'a> Game<'a> {
         let mut length = VEHICLE_LENGTH;
 
         let mut veh_len;
-        if e.grf_version(self.ss) >= 8 {
+        if e.get_grf(self.ss)
+            .is_some_and(|file| file.grf_version() >= 8)
+        {
             /* Use callback 36 */
             veh_len = crate::newgrf_vehicle::get_vehicle_property(
                 self.vs.newgrf(),
@@ -980,7 +982,7 @@ impl<'a> Game<'a> {
             );
         }
         if veh_len == crate::newgrf_callbacks::CALLBACK_FAILED {
-            veh_len = u16::from(e.road_shorten());
+            veh_len = u16::from(e.road_veh_info().shorten_factor());
         }
         if veh_len != 0 {
             length -= crate::math::clamp(
@@ -1038,7 +1040,7 @@ impl<'a> Game<'a> {
             crate::vehicle_effect::update_visual_effect(self.vs, self.ss, u, true);
 
             /* Update cargo aging period. */
-            let cargo_age_period = service!(self.vs.engine)(u).cargo_age();
+            let cargo_age_period = service!(self.vs.engine)(u).info().cargo_age_period();
             let period = crate::newgrf_vehicle::get_vehicle_property(
                 self.vs.newgrf(),
                 u,
@@ -1058,7 +1060,7 @@ impl<'a> Game<'a> {
         v.v.set_cached_max_speed(if max_speed != 0 {
             max_speed.wrapping_mul(4) as u16
         } else {
-            service!(self.vs.engine)(v.v).road_speed()
+            service!(self.vs.engine)(v.v).road_veh_info().max_speed()
         });
     }
 
@@ -1313,7 +1315,7 @@ impl<'a> Game<'a> {
     #[inline]
     fn start_road_veh_sound(&self, v: VehicleRef) {
         if !service!(self.vs.play_vehicle_sound)(v, VehicleSoundEvent::VSE_START) {
-            let mut s = SoundID(service!(self.vs.engine)(v).road_sound());
+            let mut s = service!(self.vs.engine)(v).road_veh_info().sfx();
             if s == SoundID::from(SoundFx::SND_19_DEPARTURE_OLD_RV_1) && (v.tick_counter() & 3) == 0
             {
                 s = SoundID::from(SoundFx::SND_1A_DEPARTURE_OLD_RV_2);
@@ -2843,10 +2845,8 @@ impl<'a> Game<'a> {
     /// `RoadVehicle::GetRunningCost`.
     #[inline]
     fn get_running_cost(&self, v: Part) -> i64 {
-        // SAFETY: The vehicle table names the immutable process-lifetime NewGRF table.
-        let capabilities = unsafe { (*(self.vs.newgrf)()).capabilities };
         let e = service!(self.vs.engine)(v.v);
-        if e.road_price() == crate::economy_type::INVALID_PRICE {
+        if e.road_veh_info().running_cost_class() == crate::economy_type::Price::INVALID_PRICE {
             return 0;
         }
 
@@ -2854,17 +2854,18 @@ impl<'a> Game<'a> {
             self.vs.newgrf(),
             v.v,
             PropertyID::PROP_ROADVEH_RUNNING_COST_FACTOR,
-            i32::from(e.road_running()),
+            i32::from(e.road_veh_info().running_cost()),
         ) as u32;
         if cost_factor == 0 {
             return 0;
         }
 
-        crate::engine_capabilities::price(
-            capabilities,
-            e.0.as_ptr(),
-            u32::from(e.road_price()),
+        let shared = self.vs.newgrf().shared;
+        crate::economy_func::get_price(
+            shared,
+            e.road_veh_info().running_cost_class(),
             cost_factor,
+            e.get_grf(shared),
             0,
         )
     }

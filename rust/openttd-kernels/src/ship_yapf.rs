@@ -118,7 +118,7 @@ fn ship_input(s: &Services, v: VehicleRef) -> Input {
     let order = v.current_order();
     let (order_type, order_destination) = (order.kind().0, order.destination().0);
     let direction = v.direction().0;
-    let svi = (crate::movement::table(s).vehicle().engine)(v);
+    let svi = (crate::movement::table(s).vehicle().engine)(v).ship_veh_info();
     let settings = s.settings();
     // SAFETY: The settings catalog holds canonical process-lifetime addresses.
     let (ship_curve45_penalty, ship_curve90_penalty) = unsafe {
@@ -133,9 +133,9 @@ fn ship_input(s: &Services, v: VehicleRef) -> Input {
         order_type,
         order_destination,
         direction,
-        max_speed: svi.ship_speed(),
-        ocean_speed_frac: svi.ship_speed_fraction(true),
-        canal_speed_frac: svi.ship_speed_fraction(false),
+        max_speed: svi.max_speed(),
+        ocean_speed_frac: svi.ocean_speed_frac(),
+        canal_speed_frac: svi.canal_speed_frac(),
         ship_curve45_penalty,
         ship_curve90_penalty,
         unit_number: v.unitnumber(s),

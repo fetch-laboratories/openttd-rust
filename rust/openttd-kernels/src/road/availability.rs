@@ -181,7 +181,11 @@ fn engine_road_types(s: &Services, company: Option<CompanyID>, introduces: bool)
         // SAFETY: The availability table points at the process-lifetime shared table.
         let shared = unsafe { &*s.shared };
         let climate = unsafe { shared.settings().climate.read() };
-        if !engine.climate(climate) {
+        if !engine
+            .info()
+            .climates()
+            .test(crate::landscape_type::LandscapeType(climate))
+        {
             continue;
         }
         if let Some(company) = company
@@ -189,7 +193,7 @@ fn engine_road_types(s: &Services, company: Option<CompanyID>, introduces: bool)
         {
             continue;
         }
-        let roadtype = RoadType(engine.roadtype());
+        let roadtype = engine.road_veh_info().roadtype();
         crate::movement::native_assert(shared, roadtype < RoadType::ROADTYPE_END);
         rts = rts.with(if introduces {
             get_road_type_info(s, roadtype).introduces_roadtypes()

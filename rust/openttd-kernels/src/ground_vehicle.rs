@@ -286,15 +286,12 @@ impl Services {
     }
     /// `v->GetEngine()->DetermineCapacity(v)`.
     fn determine_capacity(&self, v: VehicleRef) -> u32 {
-        // SAFETY: live engine and record; the capacity entry borrows neither across a call.
-        unsafe {
-            crate::engine_capabilities::openttd_rust_engine_capacity(
-                self.capabilities,
-                (self.vehicle.engine)(v).0.as_ptr(),
-                v.0.as_ptr(),
-                std::ptr::null_mut(),
-            )
-        }
+        crate::engine_capabilities::determine_capacity(
+            self.capabilities,
+            (self.vehicle.engine)(v),
+            Some(v),
+            None,
+        )
     }
     /// `RailVehInfo(this->gcache.first_engine)` or `RoadVehInfo(...)`.
     fn first_engine(&self, o: Owner) -> crate::vehicle::EngineRef {
@@ -368,7 +365,7 @@ impl GroundVehicleType for Train {
             let mut power = s.property(
                 v,
                 PropertyID::PROP_TRAIN_POWER,
-                engine.ground_power(VehicleType::VEH_TRAIN),
+                engine.rail_veh_info().power(),
             ) as u16;
             /* Halve power for multiheaded parts */
             if is_multiheaded(v.subtype()) {
@@ -396,7 +393,7 @@ impl GroundVehicleType for Train {
                 w.get_rail_type(v.tile()),
             )
         {
-            return s.first_engine(o).wagon_power();
+            return s.first_engine(o).rail_veh_info().pow_wag_power();
         }
         0
     }
@@ -415,12 +412,14 @@ impl GroundVehicleType for Train {
             weight = weight.wrapping_add(s.property(
                 v,
                 PropertyID::PROP_TRAIN_WEIGHT,
-                engine.ground_weight(VehicleType::VEH_TRAIN),
+                engine.rail_veh_info().weight(),
             ) as u16);
         }
         /* Powered wagons have extra weight added. */
         if o.train.flags().test(VehicleRailFlag::PoweredWagon) {
-            weight = weight.wrapping_add(u16::from(s.first_engine(o).wagon_weight()));
+            weight = weight.wrapping_add(u16::from(
+                s.first_engine(o).rail_veh_info().pow_wag_weight(),
+            ));
         }
         weight
     }
@@ -440,12 +439,14 @@ impl GroundVehicleType for Train {
             weight = weight.wrapping_add(s.property(
                 v,
                 PropertyID::PROP_TRAIN_WEIGHT,
-                engine.ground_weight(VehicleType::VEH_TRAIN),
+                engine.rail_veh_info().weight(),
             ) as u16);
         }
         /* Powered wagons have extra weight added. */
         if o.train.flags().test(VehicleRailFlag::PoweredWagon) {
-            weight = weight.wrapping_add(u16::from(s.first_engine(o).wagon_weight()));
+            weight = weight.wrapping_add(u16::from(
+                s.first_engine(o).rail_veh_info().pow_wag_weight(),
+            ));
         }
         weight
     }
@@ -461,13 +462,13 @@ impl GroundVehicleType for Train {
         s.property(
             v,
             PropertyID::PROP_TRAIN_TRACTIVE_EFFORT,
-            u16::from(engine.ground_te(VehicleType::VEH_TRAIN)),
+            u16::from(engine.rail_veh_info().tractive_effort()),
         ) as u8
     }
     /// Gets the air drag coefficient of this vehicle.
     #[inline]
     fn get_air_drag(s: &Services, v: VehicleRef) -> u8 {
-        (s.vehicle.engine)(v).ground_drag(VehicleType::VEH_TRAIN)
+        (s.vehicle.engine)(v).rail_veh_info().air_drag()
     }
     /// Gets the area used for calculating air drag, in m^2.
     #[inline]
@@ -582,7 +583,7 @@ impl GroundVehicleType for RoadVehicle {
                 .property(
                     v,
                     PropertyID::PROP_ROADVEH_POWER,
-                    engine.ground_power(VehicleType::VEH_ROAD),
+                    u16::from(engine.road_veh_info().power()),
                 )
                 .wrapping_mul(10) as u16;
         }
@@ -616,7 +617,7 @@ impl GroundVehicleType for RoadVehicle {
                 (s.property(
                     v,
                     PropertyID::PROP_ROADVEH_WEIGHT,
-                    engine.ground_weight(VehicleType::VEH_ROAD),
+                    u16::from(engine.road_veh_info().weight()),
                 ) / 4) as u16,
             );
         }
@@ -640,7 +641,7 @@ impl GroundVehicleType for RoadVehicle {
                 (s.property(
                     v,
                     PropertyID::PROP_ROADVEH_WEIGHT,
-                    engine.ground_weight(VehicleType::VEH_ROAD),
+                    u16::from(engine.road_veh_info().weight()),
                 ) / 4) as u16,
             );
         }
@@ -659,13 +660,13 @@ impl GroundVehicleType for RoadVehicle {
         s.property(
             v,
             PropertyID::PROP_ROADVEH_TRACTIVE_EFFORT,
-            u16::from(engine.ground_te(VehicleType::VEH_ROAD)),
+            u16::from(engine.road_veh_info().tractive_effort()),
         ) as u8
     }
     /// Gets the air drag coefficient of this vehicle.
     #[inline]
     fn get_air_drag(s: &Services, v: VehicleRef) -> u8 {
-        (s.vehicle.engine)(v).ground_drag(VehicleType::VEH_ROAD)
+        (s.vehicle.engine)(v).road_veh_info().air_drag()
     }
     /// Gets the area used for calculating air drag, in m^2.
     #[inline]

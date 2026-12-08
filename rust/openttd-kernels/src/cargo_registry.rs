@@ -91,6 +91,8 @@ pub struct Services {
     pub(crate) index: extern "C" fn(*const CargoSpec) -> u8,
     /// `CargoSpec::label`.
     pub(crate) label: extern "C" fn(*const CargoSpec) -> u32,
+    /// `CargoSpec::multiplier`.
+    pub(crate) multiplier: extern "C" fn(*const CargoSpec) -> u16,
     /// `CargoSpec::town_acceptance_effect`.
     pub(crate) town_acceptance_effect: extern "C" fn(*const CargoSpec) -> u8,
     /// `CargoSpec::town_production_effect`.
@@ -148,6 +150,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     group: crate::test_tables::unreachable1,
     index: crate::test_tables::unreachable1,
     label: crate::test_tables::unreachable1,
+    multiplier: crate::test_tables::unreachable1,
     town_acceptance_effect: crate::test_tables::unreachable1,
     town_production_effect: crate::test_tables::unreachable1,
     town_production_multiplier: crate::test_tables::unreachable1,
@@ -898,6 +901,7 @@ crate::abi::layouts! {
         group,
         index,
         label,
+        multiplier,
         town_acceptance_effect,
         town_production_effect,
         town_production_multiplier,

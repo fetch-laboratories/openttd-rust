@@ -12,6 +12,6 @@
   {
     "retires": ["ctest:Engine capability observations preserve type and zero-capacity gates"],
     "oracle": "Unchanged baseline 14ec60f248547d4d062a1160f0fc26d742319888 Engine::CanCarryCargo compiled and observed for original six type/capacity/cargo inputs: false,true,false,false,true,false. Existing production accessor test now checks the actual carrying decision too. Native RustEngineID observation stays in Engine temporary owners survive relocation and replacement.",
-    "observations": {"Ground zero-capacity gate, ship/aircraft cargo validity, canonical carrying/config reads": ["rust:lib:engine_capabilities::tests::carrying_and_config_preserve_type_and_zero_capacity_gates"]}
+    "observations": {"Ground zero-capacity gate, ship/aircraft cargo validity, default cargo reads": ["rust:lib:engine_capabilities::tests::can_carry_cargo_preserves_type_and_zero_capacity_gates"]}
   }
 ]

@@ -42,7 +42,6 @@
 
 #include "table/strings.h"
 
-#include "rust/engine_capabilities_ffi.h"
 #include "rust/vehicle_services.h"
 #include "safeguards.h"
 
@@ -206,7 +205,7 @@ void GetAircraftSpriteSize(EngineID engine, uint &width, uint &height, int &xoff
 
 Money Aircraft::GetRunningCost() const
 {
-	return openttd_rust_engine_vehicle_running_cost(&GetRustEngineCapabilitiesServices(), RustEngine(this->GetEngine()), RustVehicle(this));
+	return openttd_rust_aircraft_running_cost(&GetRustVehicleServices(), RustVehicle(this));
 }
 
 

@@ -125,8 +125,8 @@ impl CargoGRFFileProps {
 // Raw values of the typed constants for files no pass has finished; each goes with its last
 // user's pass (#734's residue).
 
-/// `CargoGRFFileProps::SG_DEFAULT`, for `engine/bindings.rs`, `newgrf_act3/loading.rs`,
-/// `newgrf_vehicle.rs`, `newgrf_station.rs` and `newgrf_roadstop.rs`.
+/// `CargoGRFFileProps::SG_DEFAULT`, for `newgrf_vehicle.rs`, `newgrf_station.rs` and
+/// `newgrf_roadstop.rs`.
 pub(crate) const SG_DEFAULT: u8 = CargoGRFFileProps::SG_DEFAULT.0;
 /// `CargoGRFFileProps::SG_PURCHASE`, for `newgrf_act3.rs`, `newgrf_vehicle.rs`,
 /// `newgrf_station.rs` and `newgrf_roadstop.rs`.

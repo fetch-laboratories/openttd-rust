@@ -111,12 +111,14 @@ pub(crate) unsafe fn cmd_build_vehicle(
         value.error(ERROR);
         return Result::default();
     }
-    let e = (r.engine)(engine);
-    (b.cost.expense_money)(out, ExpensesType::EXPENSES_NEW_VEHICLES.0, unsafe {
-        crate::engine_capabilities::openttd_rust_engine_cost(r.capabilities, e)
-    });
+    let e = crate::engine_capabilities::get(r.capabilities, EngineID(engine));
+    (b.cost.expense_money)(
+        out,
+        ExpensesType::EXPENSES_NEW_VEHICLES.0,
+        crate::engine_capabilities::get_cost(r.capabilities, e),
+    );
     /* Engines without valid cargo should not be available */
-    let default_cargo = crate::vehicle::EngineRef::of(e).default_cargo();
+    let default_cargo = e.get_default_cargo_type().0;
     if !(c.valid_cargo)(default_cargo) {
         value.error(ERROR);
         return Result::default();
@@ -125,28 +127,24 @@ pub(crate) unsafe fn cmd_build_vehicle(
     /* Check whether the number of vehicles we need to build can be built according to pool space. */
     let count = match kind {
         VehicleType::TRAIN => {
-            u32::from(crate::vehicle::EngineRef::of(e).rail_kind() == RailVehicleTypes::MULTIHEAD)
+            u32::from(e.rail_veh_info().railveh_type() == RailVehicleTypes::MULTIHEAD)
                 + 1
-                + unsafe {
-                    crate::engine_capabilities::openttd_rust_articulated_count(
-                        r.capabilities,
-                        engine,
-                        false,
-                    )
-                }
-        }
-        VehicleType::ROAD => {
-            1 + unsafe {
-                crate::engine_capabilities::openttd_rust_articulated_count(
+                + crate::engine_capabilities::count_articulated_parts(
                     r.capabilities,
-                    engine,
+                    EngineID(engine),
                     false,
                 )
-            }
+        }
+        VehicleType::ROAD => {
+            1 + crate::engine_capabilities::count_articulated_parts(
+                r.capabilities,
+                EngineID(engine),
+                false,
+            )
         }
         VehicleType::SHIP => 1,
         VehicleType::AIRCRAFT => {
-            if crate::vehicle::EngineRef::of(e).plane() {
+            if e.aircraft_veh_info().subtype() & crate::engine_type::AIR_CTOL != 0 {
                 2
             } else {
                 3
@@ -167,7 +165,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
     let unit = if flags.test(DoCommandFlag::QueryCost)
         || flags.test(DoCommandFlag::AutoReplace)
         || (kind == VehicleType::TRAIN
-            && crate::vehicle::EngineRef::of(e).rail_kind() == RailVehicleTypes::WAGON)
+            && e.rail_veh_info().railveh_type() == RailVehicleTypes::WAGON)
     {
         0
     } else {
@@ -195,7 +193,10 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 s,
                 temporary,
                 subflags,
-                rail::CmdBuildRailVehicle { tile: cmd.tile, e },
+                rail::CmdBuildRailVehicle {
+                    tile: cmd.tile,
+                    e: e.as_ptr(),
+                },
             )
         },
         VehicleType::ROAD => unsafe {
@@ -203,7 +204,10 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 s,
                 temporary,
                 subflags,
-                construct::CmdBuildRoadVehicle { tile: cmd.tile, e },
+                construct::CmdBuildRoadVehicle {
+                    tile: cmd.tile,
+                    e: e.as_ptr(),
+                },
             )
         },
         VehicleType::SHIP => unsafe {
@@ -211,7 +215,10 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 s,
                 temporary,
                 subflags,
-                crate::ship_control::CmdBuildShip { tile: cmd.tile, e },
+                crate::ship_control::CmdBuildShip {
+                    tile: cmd.tile,
+                    e: e.as_ptr(),
+                },
             )
         },
         VehicleType::AIRCRAFT => unsafe {
@@ -219,7 +226,10 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 s,
                 temporary,
                 subflags,
-                construct::CmdBuildAircraft { tile: cmd.tile, e },
+                construct::CmdBuildAircraft {
+                    tile: cmd.tile,
+                    e: e.as_ptr(),
+                },
             )
         },
         _ => {
@@ -263,22 +273,17 @@ pub(crate) unsafe fn cmd_build_vehicle(
             value.add(Cost(temporary, b.cost));
         } else if kind == VehicleType::TRAIN || kind == VehicleType::ROAD {
             /* Fill in non-refitted capacities */
-            unsafe {
-                crate::engine_capabilities::openttd_rust_articulated_capacity(
-                    r.capabilities,
-                    engine,
-                    result.capacity.cargo.as_mut_ptr(),
-                );
-            };
+            result.capacity.cargo = crate::engine_capabilities::get_capacity_of_articulated_parts(
+                r.capabilities,
+                EngineID(engine),
+            );
             result.capacity.total = result.capacity.cargo[usize::from(default_cargo)];
         } else {
-            result.capacity.total = unsafe {
-                crate::engine_capabilities::display_default_capacity(
-                    r.capabilities,
-                    e,
-                    &raw mut result.capacity.mail,
-                )
-            };
+            result.capacity.total = crate::engine_capabilities::get_display_default_capacity(
+                r.capabilities,
+                e,
+                Some(std::ptr::NonNull::from(&mut result.capacity.mail)),
+            );
             result.capacity.cargo[usize::from(default_cargo)] = result.capacity.total;
             let mail = crate::cargo_registry::get_cargo_type_by_label(
                 crate::cargo_type::CargoLabel::CT_MAIL,

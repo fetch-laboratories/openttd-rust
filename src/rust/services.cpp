@@ -278,6 +278,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.dist_local_authority = &_settings_game.economy.dist_local_authority,
 	.economy = &_settings_game.difficulty.economy,
 	.economy_type = reinterpret_cast<const uint8_t *>(&_settings_game.economy.type),
+	.extend_vehicle_life = &_settings_game.vehicle.extend_vehicle_life,
 	.extra_tree_placement = &_settings_game.construction.extra_tree_placement,
 	.feeder_payment_share = &_settings_game.economy.feeder_payment_share,
 	.freeform_edges = &_settings_game.construction.freeform_edges,
@@ -536,6 +537,13 @@ static size_t RustKdtreePartition(OpenTTDKdtreeKey *keys, size_t count) noexcept
 /** `FatalError` of a message Rust formatted. */
 static void RustFatalError(const uint8_t *message, size_t size) noexcept { FatalErrorI(std::string(reinterpret_cast<const char *>(message), size)); }
 
+/** `std::get` of an alternative the variant does not hold, which throws `std::bad_variant_access` with the standard library's own reason. Nothing catches it, so the game terminates. */
+static void RustBadVariantAccess() noexcept
+{
+	std::variant<std::monostate, int> variant;
+	static_cast<void>(std::get<int>(variant));
+}
+
 /** `&st->had_vehicle_of_type` of a resolved station, as its base byte's address. */
 static uint8_t *StationHadVehicleOfTypeField(Station *st) noexcept { return reinterpret_cast<uint8_t *>(&st->had_vehicle_of_type); }
 
@@ -712,6 +720,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.resolver_grf_file_id = RustResolverGRFFileID,
 	.resolver_grf_version = RustResolverGRFVersion,
 	.yapf_rail_dump_state = YapfRailDumpState,
+	.bad_variant_access = RustBadVariantAccess,
 	.not_reached = RustNotReached,
 	.fatal_error = RustFatalError,
 };

@@ -1466,7 +1466,7 @@ impl MovementServices {
                             v,
                             crate::newgrf_sound::VehicleSoundEvent::VSE_TUNNEL,
                         ) && crate::engine_type::EngineClass(
-                            (self.vehicle().engine)(v).train_class(),
+                            (self.vehicle().engine)(v).rail_veh_info().engclass().0,
                         ) == crate::engine_type::EngineClass::EC_STEAM
                         {
                             (self.vehicle().play_sound)(

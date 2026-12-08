@@ -799,8 +799,7 @@ pub(crate) fn get_engine_livery_scheme(
     use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
     use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
     use crate::engine_type::{
-        AIR_CTOL, AIR_FAST, AIR_HELI, EngineClass, EngineMiscFlag, EngineMiscFlags,
-        RailVehicleTypes,
+        AIR_CTOL, AIR_FAST, AIR_HELI, EngineClass, EngineMiscFlag, RailVehicleTypes,
     };
     use crate::vehicle::EngineRef;
     use crate::vehicle_type::VehicleType;
@@ -812,13 +811,14 @@ pub(crate) fn get_engine_livery_scheme(
 
     let mut cargo_type = v.map_or(CargoType::INVALID_CARGO, |v| v.cargo_type(resolver));
     let mut e = (s.capabilities().engine)(engine_type.0);
-    match EngineRef::of(e).kind() {
+    match EngineRef::of(e).r#type() {
         VehicleType::VEH_TRAIN => {
             if let Some(v) = v
                 && parent_engine_type != EngineID::INVALID
                 && (crate::newgrf_vehicle::uses_wagon_override(resolver, v)
                     || (v.is_articulated_part()
-                        && EngineRef::of(e).rail_kind() != RailVehicleTypes::RAILVEH_WAGON))
+                        && EngineRef::of(e).rail_veh_info().railveh_type()
+                            != RailVehicleTypes::RAILVEH_WAGON))
             {
                 // Wagonoverrides use the colour scheme of the front engine.
                 // Articulated parts use the colour scheme of the first part. (Not supported for articulated wagons)
@@ -828,22 +828,22 @@ pub(crate) fn get_engine_livery_scheme(
             }
 
             if !is_valid_cargo_type(cargo_type.0) {
-                cargo_type = CargoType(EngineRef::of(e).default_cargo());
+                cargo_type = EngineRef::of(e).get_default_cargo_type();
             }
             if !is_valid_cargo_type(cargo_type.0) {
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
             assert_with(|| is_valid_cargo_type(cargo_type.0));
-            if EngineRef::of(e).rail_kind() == RailVehicleTypes::RAILVEH_WAGON {
+            if EngineRef::of(e).rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
                 if (s.is_freight)(cargo_type) {
                     LiveryScheme::LS_FREIGHT_WAGON
                 } else if parent_engine_type == EngineID::INVALID {
                     LiveryScheme::LS_PASSENGER_WAGON_STEAM
                 } else {
                     let p = EngineRef::of((s.capabilities().engine)(parent_engine_type.0));
-                    let is_mu = EngineMiscFlags(p.misc()).test(EngineMiscFlag::RailIsMU);
-                    match EngineClass(p.train_class()) {
+                    let is_mu = p.info().misc_flags().test(EngineMiscFlag::RailIsMU);
+                    match p.rail_veh_info().engclass() {
                         EngineClass::EC_STEAM => LiveryScheme::LS_PASSENGER_WAGON_STEAM,
                         EngineClass::EC_DIESEL => {
                             if is_mu {
@@ -865,9 +865,12 @@ pub(crate) fn get_engine_livery_scheme(
                     }
                 }
             } else {
-                let is_mu = EngineMiscFlags(EngineRef::of(e).misc()).test(EngineMiscFlag::RailIsMU);
+                let is_mu = EngineRef::of(e)
+                    .info()
+                    .misc_flags()
+                    .test(EngineMiscFlag::RailIsMU);
 
-                match EngineClass(EngineRef::of(e).train_class()) {
+                match EngineRef::of(e).rail_veh_info().engclass() {
                     EngineClass::EC_STEAM => LiveryScheme::LS_STEAM,
                     EngineClass::EC_DIESEL => {
                         if is_mu {
@@ -900,7 +903,7 @@ pub(crate) fn get_engine_livery_scheme(
                 cargo_type = v.first().cargo_type(resolver);
             }
             if !is_valid_cargo_type(cargo_type.0) {
-                cargo_type = CargoType(EngineRef::of(e).default_cargo());
+                cargo_type = EngineRef::of(e).get_default_cargo_type();
             }
             if !is_valid_cargo_type(cargo_type.0) {
                 // The vehicle does not carry anything, let's pick some freight cargo
@@ -909,7 +912,11 @@ pub(crate) fn get_engine_livery_scheme(
             assert_with(|| is_valid_cargo_type(cargo_type.0));
 
             // Important: Use Tram Flag of front part. Luckily engine_type refers to the front part here.
-            if EngineMiscFlags(EngineRef::of(e).misc()).test(EngineMiscFlag::RoadIsTram) {
+            if EngineRef::of(e)
+                .info()
+                .misc_flags()
+                .test(EngineMiscFlag::RoadIsTram)
+            {
                 // Tram
                 if is_passengers(cargo_type) {
                     LiveryScheme::LS_PASSENGER_TRAM
@@ -928,7 +935,7 @@ pub(crate) fn get_engine_livery_scheme(
 
         VehicleType::VEH_SHIP => {
             if !is_valid_cargo_type(cargo_type.0) {
-                cargo_type = CargoType(EngineRef::of(e).default_cargo());
+                cargo_type = EngineRef::of(e).get_default_cargo_type();
             }
             if !is_valid_cargo_type(cargo_type.0) {
                 // The vehicle does not carry anything, let's pick some freight cargo
@@ -942,7 +949,7 @@ pub(crate) fn get_engine_livery_scheme(
             }
         }
 
-        VehicleType::VEH_AIRCRAFT => match EngineRef::of(e).aircraft_subtype() {
+        VehicleType::VEH_AIRCRAFT => match EngineRef::of(e).aircraft_veh_info().subtype() {
             AIR_HELI => LiveryScheme::LS_HELICOPTER,
             AIR_CTOL => LiveryScheme::LS_SMALL_PLANE,
             x if x == AIR_CTOL | AIR_FAST => LiveryScheme::LS_LARGE_PLANE,

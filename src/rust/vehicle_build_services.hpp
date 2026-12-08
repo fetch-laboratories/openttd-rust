@@ -119,7 +119,7 @@ static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noex
 		.new_aircraft = VehicleConstructNewAircraft,
 		.aircraft_place = VehicleConstructAircraftPlace,
 		.aircraft_properties = VehicleConstructAircraftProperties, .rotor = VehicleConstructRotor,
-		.mail_capacity_address = RustOpaqueVehicleInvoke<RustVehicleCargoCapacityAddress>, .road_capacity = VehicleConstructRoadCapacity,
+		.road_capacity = VehicleConstructRoadCapacity,
 		.engine_common = VehicleConstructEngineCommon,
 		.service_dates = VehicleConstructServiceDates, .build_stamp = VehicleConstructStamp,
 		.service_flags = VehicleConstructServiceFlags,
