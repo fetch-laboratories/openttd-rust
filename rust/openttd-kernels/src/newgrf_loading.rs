@@ -1457,21 +1457,21 @@ impl SavedClock {
         Self {
             date: clock::calendar_date(),
             year: clock::calendar_year(),
-            date_fract: clock::calendar_fraction(),
+            date_fract: clock::calendar_date_fract(),
             economy_date: clock::economy_date(),
             economy_year: clock::economy_year(),
-            economy_date_fract: clock::economy_fraction(),
+            economy_date_fract: clock::economy_date_fract(),
             native: unsafe { (s.clock)() },
         }
     }
     unsafe fn restore(self, s: &Services) {
         use crate::timer_game_common as clock;
-        clock::write_calendar_date(self.date);
-        clock::write_calendar_year(self.year);
-        clock::write_calendar_fraction(self.date_fract);
-        clock::write_economy_date(self.economy_date);
-        clock::write_economy_year(self.economy_year);
-        clock::write_economy_fraction(self.economy_date_fract);
+        clock::set_calendar_date(self.date);
+        clock::set_calendar_year(self.year);
+        clock::set_calendar_date_fract(self.date_fract);
+        clock::set_economy_date(self.economy_date);
+        clock::set_economy_year(self.economy_year);
+        clock::set_economy_date_fract(self.economy_date_fract);
         unsafe {
             (s.set_clock)(&raw const self.native);
         }
@@ -1573,17 +1573,19 @@ pub unsafe extern "C" fn openttd_rust_grf_load(s: &Services, load_index: u32, nu
             let year = (s.starting_year)();
             let clock = SavedClock {
                 year: crate::timer_game_calendar::CalendarYear(year),
-                date: crate::services::CalendarDate(
-                    crate::timer_game_common::calendar_ymd_to_date(year, 0, 1),
+                date: crate::timer_game_calendar::convert_ymd_to_date(
+                    crate::timer_game_calendar::CalendarYear(year),
+                    0,
+                    1,
                 ),
                 date_fract: 0,
                 economy_year: crate::timer_game_economy::EconomyYear(year),
-                economy_date: crate::services::EconomyDate(crate::timer_game_economy::ymd_to_date(
-                    year,
+                economy_date: crate::timer_game_economy::convert_ymd_to_date(
+                    s.clocks,
+                    crate::timer_game_economy::EconomyYear(year),
                     0,
                     1,
-                    (s.clocks.using_wallclock_units)(false),
-                )),
+                ),
                 economy_date_fract: 0,
                 native: Clock {
                     ticks: 0,

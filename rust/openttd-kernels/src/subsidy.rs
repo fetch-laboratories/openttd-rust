@@ -45,7 +45,7 @@ use crate::{
         SUBSIDY_CARGO_MIN_POPULATION, SUBSIDY_MAX_DISTANCE, SUBSIDY_MAX_PCT_TRANSPORTED,
         SUBSIDY_OFFER_MONTHS, SUBSIDY_PAX_MIN_POPULATION, SUBSIDY_TOWN_CARGO_RADIUS,
     },
-    timer_game_common::MONTHS_IN_YEAR,
+    timer_game_calendar::CalendarTime,
 };
 use std::{ffi::c_void, ptr};
 /// `Subsidy`'s fields, shared in place with the native pool shell.
@@ -262,13 +262,17 @@ impl Services {
         crate::witness::hit(crate::witness::SUBSIDY_CREATE);
     }
     /// Marks subsidy as awarded, creates news and AI event
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "the int months are stored into the uint16_t remaining"
+    )]
     fn award_to(&self, id: SubsidyID, company: CompanyID) {
         let state = owner(id);
         // This private callee is reached after the original IsAwarded test.
         unsafe {
             (*state).awarded = company;
         }
-        let remaining = u32::from((self.duration)()) * MONTHS_IN_YEAR;
+        let remaining = i32::from((self.duration)()) * CalendarTime::MONTHS_IN_YEAR;
         unsafe {
             (*state).remaining = remaining as u16;
         }

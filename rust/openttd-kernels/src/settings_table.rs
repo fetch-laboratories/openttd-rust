@@ -27,9 +27,7 @@ use crate::table::strings::{
 use crate::tile_map::{set_tile_height, set_tile_type, tile_height_in};
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
-use crate::timer_game_calendar::{
-    DEF_MINUTES_PER_YEAR, FROZEN_MINUTES_PER_YEAR, MAX_MINUTES_PER_YEAR,
-};
+use crate::timer_game_calendar::CalendarTime;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{AM_ORIGINAL, VEH_AIRCRAFT, VEH_ROAD, VEH_SHIP, VEH_TRAIN, VehicleID};
 use crate::window_func::{invalidate_window_classes_data, set_window_classes_dirty};
@@ -519,58 +517,55 @@ fn change_timekeeping_units(s: &Services) {
     }
     if !(s.clock.using_wallclock_units)(true) {
         #[allow(clippy::cast_possible_truncation)]
-        (s.set_minutes_per_year)(true, DEF_MINUTES_PER_YEAR as u16);
+        (s.set_minutes_per_year)(true, CalendarTime::DEF_MINUTES_PER_YEAR as u16);
     }
     invalidate_window_classes_data(WindowClass::WC_GAME_OPTIONS, 0, false);
 
     if crate::session::mode() == GameMode::EDITOR {
         hit(witness::SETTINGS_TIMEKEEPING_EDITOR);
-        let wallclock = (s.clock.using_wallclock_units)(false);
-        let (date, fraction) = if wallclock {
+        let (date, fraction) = if (s.clock.using_wallclock_units)(false) {
             (
-                crate::timer_game_economy::ymd_to_date(1, 0, 1, wallclock),
+                crate::timer_game_economy::convert_ymd_to_date(
+                    s.clock,
+                    crate::timer_game_economy::EconomyYear(1),
+                    0,
+                    1,
+                ),
                 0,
             )
         } else {
             (
-                crate::timer_game_common::calendar_date().0,
-                crate::timer_game_common::calendar_fraction(),
+                crate::timer_game_economy::EconomyDate(crate::timer_game_common::calendar_date().0),
+                crate::timer_game_common::calendar_date_fract(),
             )
         };
-        let interval = || date.wrapping_sub(crate::timer_game_common::economy_date().0);
+        let interval = || {
+            date.0
+                .wrapping_sub(crate::timer_game_common::economy_date().0)
+        };
         crate::linkgraph_schedule::openttd_rust_schedule_shift(s.schedule, interval());
         for v in vehicles(s) {
             (s.clock.vehicle_shift_dates)(v, interval());
         }
-        // `TimerGameEconomy::SetDate` asserts the fraction.
-        crate::movement::native_assert(
-            s.shared,
-            i32::from(fraction) < crate::timer_game_tick::DAY_TICKS,
-        );
-        crate::timer_game_economy::openttd_rust_economy_set_date(
-            date,
-            fraction,
-            (s.clock.using_wallclock_units)(false),
-        );
+        crate::timer_game_economy::set_date(s.clock, date, fraction);
     }
 }
 
 fn change_minutes_per_year(s: &Services, new_value: i32) {
     // The setting is never below the default except for 0, a frozen calendar.
-    #[allow(clippy::cast_possible_wrap)]
-    if new_value < DEF_MINUTES_PER_YEAR as i32 {
+    if new_value < CalendarTime::DEF_MINUTES_PER_YEAR {
         hit(witness::SETTINGS_MINUTES_CLAMPED);
         // From 0, an increase to 1 jumps to the default.
         let clamped = if new_value == 1 {
-            DEF_MINUTES_PER_YEAR
+            CalendarTime::DEF_MINUTES_PER_YEAR.cast_unsigned()
         } else {
-            FROZEN_MINUTES_PER_YEAR
+            CalendarTime::FROZEN_MINUTES_PER_YEAR.cast_unsigned()
         };
         #[allow(clippy::cast_possible_truncation)]
         (s.set_minutes_per_year)(menu(), clamped as u16);
     }
     if menu()
-        && u32::from((s.newgame_minutes_per_year)()) != DEF_MINUTES_PER_YEAR
+        && i32::from((s.newgame_minutes_per_year)()) != CalendarTime::DEF_MINUTES_PER_YEAR
         && !(s.clock.using_wallclock_units)(true)
     {
         (s.set_newgame_wallclock)();
@@ -578,17 +573,16 @@ fn change_minutes_per_year(s: &Services, new_value: i32) {
     }
 }
 
-#[allow(clippy::cast_possible_wrap)]
 fn minutes_per_year_range(s: &Services) -> Range {
     if (s.clock.using_wallclock_units)(menu()) {
         return Range {
-            min: FROZEN_MINUTES_PER_YEAR as i32,
-            max: MAX_MINUTES_PER_YEAR,
+            min: CalendarTime::FROZEN_MINUTES_PER_YEAR,
+            max: CalendarTime::MAX_MINUTES_PER_YEAR.cast_unsigned(),
         };
     }
     Range {
-        min: DEF_MINUTES_PER_YEAR as i32,
-        max: DEF_MINUTES_PER_YEAR,
+        min: CalendarTime::DEF_MINUTES_PER_YEAR,
+        max: CalendarTime::DEF_MINUTES_PER_YEAR.cast_unsigned(),
     }
 }
 

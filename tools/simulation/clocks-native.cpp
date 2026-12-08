@@ -22,18 +22,27 @@ GameMode _game_mode = GM_NORMAL;
 GameSettings _settings_game{}, _settings_newgame{};
 #ifdef WITH_RUST
 #include "rust/clock_native.hpp"
+#include "rust/linkgraph_ffi.h"
 #include "rust/pool_ffi.h"
 #include "rust/shared_services_table.h"
-static const RustPoolDescriptor no_graphs{};
-static const RustPoolDescriptor *const graph_pool = &no_graphs;
-static const OpenTTDSharedServices shared{.vehicle_next = [](uint32_t) noexcept -> OpenTTDVehicle * { return nullptr; }};
+#include "rust/vehicle_scheduler_table.h"
+#include "abi-record-setting_addresses.h"
+/* The probe has no vehicles or link graphs: both pools are empty. */
+static const RustPoolDescriptor no_items{};
+static const RustPoolDescriptor *const empty_pool = &no_items;
+static const OpenTTDLiveGraphServices graphs{.pool = &empty_pool};
+static const OpenTTDVehicleSchedulerServices scheduler{.pool = &empty_pool};
 const OpenTTDClockServices &GetRustClockServices() noexcept
 {
+	static OpenTTDSettingAddresses settings{};
+	static OpenTTDSharedServices shared{};
+	settings.minutes_per_calendar_year = &_settings_game.economy.minutes_per_calendar_year;
+	shared.settings = &settings;
 	static const OpenTTDClockServices services{
+		.graphs = &graphs,
+		.scheduler = &scheduler,
 		.shared = &shared,
-		.minutes_per_calendar_year = []() noexcept { return _settings_game.economy.minutes_per_calendar_year; },
 		.using_wallclock_units = [](bool newgame) noexcept { return (newgame ? _settings_newgame : _settings_game).economy.timekeeping_units == TKU_WALLCLOCK; },
-		.graph_pool = &graph_pool,
 	};
 	return services;
 }
@@ -140,7 +149,7 @@ static void ThreadsAndAliases()
 	Check("setdate-retains-fields", TimerGameEconomy::days_since_last_month == 123);
 #ifdef WITH_RUST
 	auto &state = GetRustClockState();
-	Check("native-canonical-addresses", &state.calendar_year == year && &state.calendar_date == date && &state.economy_fraction == &TimerGameEconomy::date_fract);
+	Check("native-canonical-addresses", &state.calendar_year == year && &state.calendar_date == date && &state.economy_date_fract == &TimerGameEconomy::date_fract);
 #else
 	Check("native-canonical-addresses", true);
 #endif

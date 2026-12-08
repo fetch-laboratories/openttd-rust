@@ -235,6 +235,31 @@ impl Clone for Graph {
     }
 }
 impl Graph {
+    /// `LinkGraph::ShiftDates`: shift all dates by given interval. This is useful if the date
+    /// has been modified with the cheat menu. `interval` is the number of days to be added or
+    /// subtracted.
+    pub(crate) fn shift_dates(&mut self, interval: crate::timer_game_economy::EconomyDate) {
+        use crate::timer_game_economy::EconomyTime;
+        let interval = interval.base();
+        let invalid = EconomyTime::INVALID_DATE.base();
+        self.last_compression = self.last_compression.wrapping_add(interval);
+        for node1 in 0..usize::from(self.size()) {
+            let source = &mut self.nodes[node1];
+            if source.last_update != invalid {
+                source.last_update = source.last_update.wrapping_add(interval);
+            }
+            for edge in &mut source.edges {
+                if edge.last_unrestricted_update != invalid {
+                    edge.last_unrestricted_update =
+                        edge.last_unrestricted_update.wrapping_add(interval);
+                }
+                if edge.last_restricted_update != invalid {
+                    edge.last_restricted_update =
+                        edge.last_restricted_update.wrapping_add(interval);
+                }
+            }
+        }
+    }
     pub(crate) fn size(&self) -> u16 {
         self.nodes.len() as u16
     }
@@ -328,24 +353,10 @@ pub unsafe extern "C" fn openttd_rust_live_graph_init(graph: *mut Graph, size: u
         Node::new(INVALID_TILE, INVALID_STATION, 0)
     });
 }
+/// `LinkGraph::ShiftDates` for C++, whose one caller is the `stations` scenario's graph probe.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_live_graph_shift(graph: *mut Graph, interval: i32) {
-    let graph = unsafe { &mut *graph };
-    graph.last_compression = graph.last_compression.wrapping_add(interval);
-    let size = usize::from(graph.size());
-    for n in graph.nodes.iter_mut().take(size) {
-        if n.last_update != INVALID_DATE {
-            n.last_update = n.last_update.wrapping_add(interval);
-        }
-        for e in &mut n.edges {
-            if e.last_unrestricted_update != INVALID_DATE {
-                e.last_unrestricted_update = e.last_unrestricted_update.wrapping_add(interval);
-            }
-            if e.last_restricted_update != INVALID_DATE {
-                e.last_restricted_update = e.last_restricted_update.wrapping_add(interval);
-            }
-        }
-    }
+    unsafe { &mut *graph }.shift_dates(crate::timer_game_economy::EconomyDate(interval));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_live_graph_compress(graph: *mut Graph) {
@@ -434,6 +445,11 @@ pub struct Services {
 /// Typed view of the single shared pool; private snapshots are never in its slots.
 pub(crate) type Pool = crate::pool::TypedPool<LinkGraphID, Graph, super::NativeGraph>;
 impl Services {
+    /// The live graph pool, read in place.
+    pub(crate) fn pool(&self) -> Pool {
+        // The binding points at the actual stable native descriptor member, not a copy.
+        unsafe { Pool::from_descriptor(*self.pool) }
+    }
     pub(crate) fn get(&self, id: LinkGraphID) -> *mut Graph {
         // The binding points at the actual stable native descriptor member, not a copy.
         unsafe { Pool::from_descriptor(*self.pool).record(id) }

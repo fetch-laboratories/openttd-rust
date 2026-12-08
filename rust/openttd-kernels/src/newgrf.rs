@@ -18,10 +18,10 @@ use crate::services::Services as Shared;
 use crate::services_assert::native_check;
 use crate::settings_type::SP_CUSTOM;
 use crate::tile_type::TILE_HEIGHT;
-use crate::timer_game_common::{
-    DAYS_TILL_ORIGINAL_BASE_YEAR, ORIGINAL_BASE_YEAR, ORIGINAL_MAX_YEAR, calendar_date,
-    calendar_date_to_ymd, calendar_fraction, calendar_year, calendar_ymd_to_date, is_leap_year,
+use crate::timer_game_calendar::{
+    CalendarDate, CalendarTime, convert_date_to_ymd, convert_ymd_to_date, is_leap_year,
 };
+use crate::timer_game_common::{calendar_date, calendar_date_fract, calendar_year};
 use crate::type_registry::{RailTypeLabels, RailTypeMap, RoadTypeLabels, RoadTypeMap};
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -410,29 +410,30 @@ pub(crate) fn get_global_variable(
     let file = || grffile.unwrap();
     let value = match param {
         // current date
-        0x00 => calendar_date()
-            .0
-            .wrapping_sub(DAYS_TILL_ORIGINAL_BASE_YEAR)
-            .max(0) as u32,
+        0x00 => std::cmp::max(
+            calendar_date() - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR,
+            CalendarDate(0),
+        )
+        .base() as u32,
 
         // current year
         0x01 => {
             (clamp(
-                calendar_year().0,
-                ORIGINAL_BASE_YEAR,
-                ORIGINAL_MAX_YEAR,
+                calendar_year().base(),
+                CalendarTime::ORIGINAL_BASE_YEAR.base(),
+                CalendarTime::ORIGINAL_MAX_YEAR.base(),
                 native_check,
-            ) - ORIGINAL_BASE_YEAR) as u32
+            ) - CalendarTime::ORIGINAL_BASE_YEAR.base()) as u32
         }
 
         // detailed date information: month of year (bit 0-7), day of month (bit 8-12), leap year (bit 15), day of year (bit 16-24)
         0x02 => {
-            let ymd = calendar_date_to_ymd(calendar_date().0);
-            let start_of_year = calendar_ymd_to_date(ymd.year, 0, 1);
+            let ymd = convert_date_to_ymd(calendar_date());
+            let start_of_year = convert_ymd_to_date(ymd.year, 0, 1);
             u32::from(ymd.month)
                 | (u32::from(ymd.day) - 1) << 8
                 | if is_leap_year(ymd.year) { 1 << 15 } else { 0 }
-                | (calendar_date().0.wrapping_sub(start_of_year) as u32) << 16
+                | ((calendar_date() - start_of_year).base() as u32) << 16
         }
 
         // current climate, 0=temp, 1=arctic, 2=trop, 3=toyland
@@ -442,7 +443,7 @@ pub(crate) fn get_global_variable(
         0x06 => u32::from(shared.settings().road_side()) << 4,
 
         // date fraction
-        0x09 => u32::from(calendar_fraction()) * 885,
+        0x09 => u32::from(calendar_date_fract()) * 885,
 
         // animation counter
         0x0A => gb((shared.tick_counter)() as u32, 0, 16),

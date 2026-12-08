@@ -52,7 +52,7 @@ pub extern "C" fn openttd_rust_snow_line_get(s: &Services) -> u8 {
         return unsafe { s.snow_line_support.height.read() };
     }
     let ymd =
-        crate::timer_game_common::calendar_date_to_ymd(crate::timer_game_common::calendar_date().0);
+        crate::timer_game_calendar::convert_date_to_ymd(crate::timer_game_common::calendar_date());
     unsafe { ptr::addr_of!((*record).table[usize::from(ymd.month)][usize::from(ymd.day)]).read() }
 }
 pub(crate) fn highest(s: &Services) -> u8 {
