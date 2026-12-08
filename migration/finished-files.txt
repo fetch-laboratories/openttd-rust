@@ -155,6 +155,10 @@ rust/openttd-kernels/src/tile_loop.rs
 rust/openttd-kernels/src/tile_map.rs
 rust/openttd-kernels/src/tile_owner.rs
 rust/openttd-kernels/src/tilearea.rs
+rust/openttd-kernels/src/timer_game_calendar.rs
+rust/openttd-kernels/src/timer_game_common.rs
+rust/openttd-kernels/src/timer_game_economy.rs
+rust/openttd-kernels/src/timer_game_tick.rs
 rust/openttd-kernels/src/town/commands.rs
 rust/openttd-kernels/src/town/founding.rs
 rust/openttd-kernels/src/town/house.rs

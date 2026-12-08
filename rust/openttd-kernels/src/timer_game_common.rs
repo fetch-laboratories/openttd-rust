@@ -183,21 +183,16 @@ const ACCUM_DAYS_FOR_MONTH: [u16; 12] = [
 const MONTH_DATE_FROM_YEAR_DAY: [u16; 366] = {
     let mut table = [0; 366];
     let mut index = 0;
-    let mut month = 0;
+    let mut month: u16 = 0;
     while month < 12 {
         let end = if month == 11 {
             366
         } else {
-            ACCUM_DAYS_FOR_MONTH[month + 1] as usize
+            ACCUM_DAYS_FOR_MONTH[month as usize + 1] as usize
         };
         let mut day = 1;
         while index < end {
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "M(a, b) takes the month, below 12, as a uint16_t"
-            )]
-            let a = month as u16;
-            table[index] = m(a, day);
+            table[index] = m(month, day);
             day += 1;
             index += 1;
         }
@@ -651,7 +646,8 @@ fn validate(registry: &Registry, period: TPeriod) -> bool {
     true
 }
 
-/// `TimerManager<T>::RegisterTimer`'s insertion, after the native registration validated it.
+/// `TimerManager<T>::RegisterTimer`: register a timer, inserting it after the native
+/// registration validated its period.
 fn register_timer(
     registry: &mut Registry,
     timer: *const NativeClockTimer,
@@ -659,18 +655,20 @@ fn register_timer(
     binding: *const Binding,
     current: TPeriod,
 ) {
+    // `#ifdef WITH_ASSERT`: `Validate(timer.period)` runs in the native registration, before
+    // this insertion.
     registry
         .entry((current, timer as usize))
         .or_insert(Subscription { period, binding });
 }
 
-/// `TimerManager<T>::UnregisterTimer`.
+/// `TimerManager<T>::UnregisterTimer`: unregister a timer.
 fn unregister_timer(registry: &mut Registry, timer: *const NativeClockTimer, period: TPeriod) {
     registry.remove(&(period, timer as usize));
 }
 
-/// `TimerManager<T>::ChangeRegisteredTimerPeriod`. `assert_valid` is the native assertion of
-/// `RegisterTimer`'s `Validate`.
+/// `TimerManager<T>::ChangeRegisteredTimerPeriod`: change the period of a registered timer.
+/// `assert_valid` is the native assertion of `RegisterTimer`'s `Validate`.
 #[allow(unsafe_code, reason = "writes the timer's live period")]
 fn change_registered_timer_period(
     registry: &mut Registry,
@@ -1123,8 +1121,7 @@ mod tests {
         }
         registry
     }
-    #[allow(unsafe_code, reason = "the callback signature")]
-    unsafe extern "C" fn never(_: *const c_void, _: *mut ConsoleException) -> u8 {
+    extern "C" fn never(_: *const c_void, _: *mut ConsoleException) -> u8 {
         unreachable!("validation calls no callback")
     }
     const fn period(trigger: Trigger, priority: u8) -> TPeriod {

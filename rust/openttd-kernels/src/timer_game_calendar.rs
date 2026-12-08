@@ -119,6 +119,11 @@ pub extern "C" fn openttd_rust_calendar_set_date(date: i32, fract: u16) {
 /// clock member is loaded and stored at the original's point; the callbacks may change either
 /// clock.
 #[allow(unsafe_code, reason = "copies the serialised timer set")]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the uint16_t sub_date_fract and threshold take int arithmetic as the original does"
+)]
 pub(crate) fn elapsed(
     services: &ClockServices,
     delta: TElapsed,
@@ -142,31 +147,16 @@ pub(crate) fn elapsed(
     // If we are using a non-default calendar progression speed, we need to check the
     // sub_date_fract before updating date_fract.
     if minutes_per_calendar_year != CalendarTime::DEF_MINUTES_PER_YEAR {
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "uint16_t += int stores the int sum into the uint16_t member"
-        )]
         let sub_date_fract = (i32::from(common::calendar_sub_date_fract()) + DAY_TICKS) as u16;
         common::set_calendar_sub_date_fract(sub_date_fract);
 
         // Check if we are ready to increment date_fract
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the int quotient initialises the uint16_t threshold"
-        )]
         let threshold =
             ((minutes_per_calendar_year * DAY_TICKS) / CalendarTime::DEF_MINUTES_PER_YEAR) as u16;
         if sub_date_fract < threshold {
             return false;
         }
 
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "std::min<uint16_t> converts the int difference and DAY_TICKS - 1 to uint16_t"
-        )]
         common::set_calendar_sub_date_fract(std::cmp::min(
             (i32::from(sub_date_fract) - i32::from(threshold)) as u16,
             (DAY_TICKS - 1) as u16,
