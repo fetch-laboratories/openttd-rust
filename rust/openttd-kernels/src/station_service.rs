@@ -1293,14 +1293,10 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                 map.check((l.graphs.node)(to, cargo.0) == dest_node.0);
                 map.check(date >= last_update);
             }
-            #[allow(
-                clippy::cast_possible_wrap,
-                reason = "TimerGameEconomy::Date's int32_t constructor takes the uint distance"
-            )]
             let timeout = EconomyDate(
                 LinkGraph::MIN_TIMEOUT_DISTANCE
                     .wrapping_add(map.dimensions.distance_manhattan(xy(from), xy(to)) >> 3)
-                    as i32,
+                    .cast_signed(),
             );
             if date - last_update > timeout {
                 let mut updated = false;

@@ -346,13 +346,12 @@ impl LinkGraph {
 
     /// `LinkGraph::Scale`: scale a value from a link graph of age `orig_age` for usage in one of
     /// age `target_age`. Make sure that the value stays > 0 if it was > 0 before.
-    #[allow(
-        clippy::cast_sign_loss,
-        reason = "Scale's int ages convert to uint against the uint value"
-    )]
     pub(crate) fn scale(val: u32, target_age: EconomyDate, orig_age: EconomyDate) -> u32 {
         if val > 0 {
-            1.max(val.wrapping_mul(target_age.base() as u32) / orig_age.base() as u32)
+            1.max(
+                val.wrapping_mul(target_age.base().cast_unsigned())
+                    / orig_age.base().cast_unsigned(),
+            )
         } else {
             0
         }
@@ -595,12 +594,11 @@ impl LinkGraph {
     }
 
     /// `LinkGraph::Monthly`: scale a value to its monthly equivalent, based on last compression.
-    #[allow(
-        clippy::cast_sign_loss,
-        reason = "Monthly's int divisor converts to uint against the uint value"
-    )]
     pub(crate) fn monthly(&self, base: u32) -> u32 {
-        base.wrapping_mul(30) / (economy_date() - self.last_compression + 1).base() as u32
+        base.wrapping_mul(30)
+            / (economy_date() - self.last_compression + 1)
+                .base()
+                .cast_unsigned()
     }
 }
 
@@ -616,8 +614,8 @@ pub extern "C" fn openttd_rust_live_graph_new_empty() -> *mut LinkGraph {
 /// `LinkGraph(CargoType cargo)`, the record behind a new shell.
 #[allow(unsafe_code, reason = "the export's unmangled name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_live_graph_new(cargo: u8) -> *mut LinkGraph {
-    Box::into_raw(Box::new(LinkGraph::new(CargoType(cargo))))
+pub extern "C" fn openttd_rust_live_graph_new(cargo: CargoType) -> *mut LinkGraph {
+    Box::into_raw(Box::new(LinkGraph::new(cargo)))
 }
 /// The shell's destructor releases its record.
 ///

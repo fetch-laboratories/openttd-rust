@@ -344,17 +344,12 @@ impl Path {
 
     /// `Path::GetCapacityRatio(int free, uint total)`: get ratio of free * 16 (so that we get
     /// fewer 0) / max(total capacity, 1) (so that we don't divide by 0).
-    #[allow(
-        clippy::cast_sign_loss,
-        clippy::cast_possible_wrap,
-        reason = "the int numerator converts to uint against the uint divisor, and the quotient \
-                  returns as int"
-    )]
     pub(crate) fn get_capacity_ratio_of(free: i32, total: u32) -> i32 {
         let free = crate::math::clamp(free, PATH_CAP_MIN_FREE, PATH_CAP_MAX_FREE, |ok| {
             assert_with(|| ok);
         });
-        ((free.wrapping_mul(PATH_CAP_MULTIPLIER)) as u32 / total.max(1)) as i32
+        // The int numerator converts to uint against the uint divisor.
+        (free.wrapping_mul(PATH_CAP_MULTIPLIER).cast_unsigned() / total.max(1)).cast_signed()
     }
 
     /// `Path::GetCapacityRatio()`: get capacity ratio of this path.
@@ -740,7 +735,7 @@ mod tests {
                         );
                     }
                 }
-                openttd_rust_linkgraph_job_delete(job);
+                drop(Box::from_raw(job));
             }
         }
     }

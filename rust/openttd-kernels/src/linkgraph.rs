@@ -17,16 +17,10 @@ use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::map_func::Map;
 use crate::services_assert::assert_with;
 use crate::station_type::StationID;
-use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_tick::DAY_TICKS;
 use job::{Job, NodeAnnotation, Path, PathRef, Paths};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-
-/// `DistanceMaxPlusManhattan` over the job's map dimensions.
-fn distance_max_plus_manhattan(job: &Job, t0: TileIndex, t1: TileIndex) -> u32 {
-    map(job).distance_max_plus_manhattan(t0, t1)
-}
 
 /// The map whose dimensions the worker observed at its entry.
 fn map(job: &Job) -> Map {
@@ -165,11 +159,6 @@ pub(crate) struct DemandCalculator {
 impl DemandCalculator {
     /// `DemandCalculator::CalcDemand`: do the actual demand calculation, called from
     /// constructor.
-    #[allow(
-        clippy::cast_possible_wrap,
-        clippy::cast_sign_loss,
-        reason = "CalcDemand's int32_t supply and divisor against its uint demands"
-    )]
     fn calc_demand<S: Tscaler>(&self, job: &mut Job, mut scaler: S) {
         /// `divisor_scale`.
         const DIVISOR_SCALE: i32 = 16;
@@ -219,19 +208,22 @@ impl DemandCalculator {
                     continue;
                 }
 
-                let supply = scaler.effective_supply(
-                    &job.nodes[usize::from(from_id.0)],
-                    &job.nodes[usize::from(to_id.0)],
-                ) as i32;
+                let supply = scaler
+                    .effective_supply(
+                        &job.nodes[usize::from(from_id.0)],
+                        &job.nodes[usize::from(to_id.0)],
+                    )
+                    .cast_signed();
                 assert_with(|| supply > 0);
 
                 let mut scaled_distance = self.base_distance;
                 if self.mod_dist > 0 {
-                    let distance = distance_max_plus_manhattan(
-                        job,
-                        job.nodes[usize::from(from_id.0)].base.xy,
-                        job.nodes[usize::from(to_id.0)].base.xy,
-                    ) as i32;
+                    let distance = map(job)
+                        .distance_max_plus_manhattan(
+                            job.nodes[usize::from(from_id.0)].base.xy,
+                            job.nodes[usize::from(to_id.0)].base.xy,
+                        )
+                        .cast_signed();
                     /* Scale distance around base_distance by (mod_dist * (100 / 1024)).
                      * mod_dist may be > 1024, so clamp result to be non-negative */
                     scaled_distance = 0.max(
@@ -258,11 +250,13 @@ impl DemandCalculator {
                     /* At first only distribute demand if
                      * effective supply / accuracy divisor >= 1
                      * Others are too small or too far away to be considered. */
-                    demand_forw = (supply.wrapping_mul(DIVISOR_SCALE) / divisor) as u32;
+                    demand_forw = (supply.wrapping_mul(DIVISOR_SCALE) / divisor).cast_unsigned();
                 } else {
                     chance = chance.wrapping_add(1);
                     if chance
-                        > (self.accuracy as u32)
+                        > self
+                            .accuracy
+                            .cast_unsigned()
                             .wrapping_mul(num_demands)
                             .wrapping_mul(num_supplies)
                     {
@@ -298,15 +292,12 @@ impl DemandCalculator {
 
     /// `DemandCalculator::DemandCalculator`: create the `DemandCalculator` and immediately do
     /// the calculation.
-    #[allow(
-        clippy::cast_possible_wrap,
-        reason = "base_distance is the int32_t of IntSqrt's uint result"
-    )]
     pub(crate) fn new(job: &mut Job) -> Self {
         let m = map(job);
         let base_distance = crate::math::int_sqrt(
             m.distance_max_plus_manhattan(m.tile_xy(0, 0), m.tile_xy(job.map_max_x, job.map_max_y)),
-        ) as i32;
+        )
+        .cast_signed();
         let settings = *job.settings();
 
         let mut this = Self {
@@ -563,12 +554,6 @@ impl MultiCommodityFlow {
     /// not necessarily by distance, but by the value `A` computes. It uses the `max_saturation`
     /// setting to artificially decrease capacities. `source_node` is the node where the
     /// algorithm starts and `paths` the container for the paths to be calculated.
-    #[allow(
-        clippy::cast_sign_loss,
-        clippy::cast_possible_wrap,
-        reason = "DAY_TICKS multiplies uint distances, and capacity - Flow() converts to the int \
-                  free capacity"
-    )]
     fn dijkstra<A: Tannotation, I: Tedge>(
         &self,
         job: &mut Job,
@@ -625,14 +610,16 @@ impl MultiCommodityFlow {
                     .wrapping_add(1);
                 /* Compute a default travel time from the distance and an average speed of 1 tile/day. */
                 let time = if edge.base.travel_time() != 0 {
-                    edge.base.travel_time().wrapping_add(DAY_TICKS as u32)
+                    edge.base
+                        .travel_time()
+                        .wrapping_add(DAY_TICKS.cast_unsigned())
                 } else {
-                    distance.wrapping_mul(DAY_TICKS as u32)
+                    distance.wrapping_mul(DAY_TICKS.cast_unsigned())
                 };
                 let distance_anno = if express { time } else { distance };
 
                 let dest = paths[usize::from(to.0)].unwrap();
-                let free_cap = capacity.wrapping_sub(edge.flow()) as i32;
+                let free_cap = capacity.wrapping_sub(edge.flow()).cast_signed();
                 if A::is_better(
                     &all_paths[dest],
                     &all_paths[source],
@@ -687,11 +674,6 @@ impl MultiCommodityFlow {
     /// `to` the node where the path ends and `path` the end of the path the flow should be
     /// pushed on. If `max_saturation` < `UINT_MAX` only push flow up to the given saturation,
     /// otherwise the path can be "overloaded".
-    #[allow(
-        clippy::cast_possible_wrap,
-        clippy::cast_sign_loss,
-        reason = "Clamp's int overload takes the uint demands and returns to the uint flow"
-    )]
     fn push_flow(
         job: &mut Job,
         node: NodeID,
@@ -702,11 +684,12 @@ impl MultiCommodityFlow {
     ) -> u32 {
         assert_with(|| job.node(node).unsatisfied_demand_to(to) > 0);
         let mut flow = crate::math::clamp(
-            (job.node(node).demand_to(to) / accuracy) as i32,
+            (job.node(node).demand_to(to) / accuracy).cast_signed(),
             1,
-            job.node(node).unsatisfied_demand_to(to) as i32,
+            job.node(node).unsatisfied_demand_to(to).cast_signed(),
             |ok| assert_with(|| ok),
-        ) as u32;
+        )
+        .cast_unsigned();
         flow = Path::add_flow(path, flow, job, max_saturation);
         job.node(node).satisfy_demand_to(to, flow);
         flow
@@ -1013,10 +996,6 @@ impl FlowMapper {
 
     /// `FlowMapper::Run`: map the paths generated by the MCF solver into flows associated with
     /// nodes.
-    #[allow(
-        clippy::cast_sign_loss,
-        reason = "ScaleToMonthly takes the runtime date's base as uint"
-    )]
     pub(crate) fn run(&self, job: &mut Job) {
         for node_id in (0..job.size().0).map(NodeID) {
             let prev = job.node(node_id).base.station;
@@ -1056,7 +1035,7 @@ impl FlowMapper {
                     - job.last_compression()
                     + 1;
                 for (_, it) in job.node(node_id).flows.iter_mut() {
-                    it.scale_to_monthly(runtime.base() as u32);
+                    it.scale_to_monthly(runtime.base().cast_unsigned());
                 }
             }
             /* Clear paths. */
