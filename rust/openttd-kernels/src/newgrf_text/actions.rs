@@ -239,7 +239,12 @@ pub(crate) unsafe fn feature_new_name(
                 let specs = s.shared().specs();
                 let string = match id >> 8 {
                     0xc4 | 0xc5 => {
-                        let spec = ((*s.stations).station_get)(file, local);
+                        let grffile = crate::newgrf::GRFFileRef::of(s.shared(), file.cast());
+                        let spec = if local as usize >= grffile.stations_size() {
+                            std::ptr::null_mut()
+                        } else {
+                            grffile.stations_get(local as usize)
+                        };
                         if spec.is_null() {
                             grf_msg!(
                                 1,

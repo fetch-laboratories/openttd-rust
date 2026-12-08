@@ -579,6 +579,26 @@ pub struct Services {
     pub grf_file_traininfo_vehicle_pitch: extern "C" fn(*const c_void) -> i32,
     /// `GRFFile::traininfo_vehicle_width` of a non-null file.
     pub grf_file_traininfo_vehicle_width: extern "C" fn(*const c_void) -> u32,
+    /// `GRFFile::roadstops[id].get()` of a non-null file, unchecked.
+    pub grf_file_roadstops_get:
+        extern "C" fn(*mut c_void, usize) -> *mut crate::station_cmd::RoadSpec,
+    /// `GRFFile::roadstops[id] = std::make_unique<RoadStopSpec>()` of a non-null file, returning the new spec.
+    pub grf_file_roadstops_make_unique:
+        extern "C" fn(*mut c_void, usize) -> *mut crate::station_cmd::RoadSpec,
+    /// `GRFFile::roadstops.resize(size)` of a non-null file.
+    pub grf_file_roadstops_resize: extern "C" fn(*mut c_void, usize),
+    /// `GRFFile::roadstops.size()` of a non-null file.
+    pub grf_file_roadstops_size: extern "C" fn(*const c_void) -> usize,
+    /// `GRFFile::stations[id].get()` of a non-null file, unchecked.
+    pub grf_file_stations_get:
+        extern "C" fn(*mut c_void, usize) -> *mut crate::station_cmd::RailSpec,
+    /// `GRFFile::stations[id] = std::make_unique<StationSpec>()` of a non-null file, returning the new spec.
+    pub grf_file_stations_make_unique:
+        extern "C" fn(*mut c_void, usize) -> *mut crate::station_cmd::RailSpec,
+    /// `GRFFile::stations.resize(size)` of a non-null file.
+    pub grf_file_stations_resize: extern "C" fn(*mut c_void, usize),
+    /// `GRFFile::stations.size()` of a non-null file.
+    pub grf_file_stations_size: extern "C" fn(*const c_void) -> usize,
     /// Canonical native `GRFFile::GetParam` shared by loaders and resolvers.
     pub grf_parameter: extern "C" fn(*const c_void, u32) -> u32,
     /// `_rust_newgrf_specs`; read through `specs`.
@@ -946,6 +966,14 @@ crate::abi::layouts! {
         grf_file_name,
         grf_file_traininfo_vehicle_pitch,
         grf_file_traininfo_vehicle_width,
+        grf_file_roadstops_get,
+        grf_file_roadstops_make_unique,
+        grf_file_roadstops_resize,
+        grf_file_roadstops_size,
+        grf_file_stations_get,
+        grf_file_stations_make_unique,
+        grf_file_stations_resize,
+        grf_file_stations_size,
         grf_parameter,
         newgrf_specs,
         resolver_grf_file,
@@ -1104,6 +1132,24 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn unexpected_width(_: *const c_void) -> u32 {
         std::process::abort()
     }
+    extern "C" fn unexpected_spec_get(
+        _: *mut c_void,
+        _: usize,
+    ) -> *mut crate::station_cmd::RailSpec {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_spec_get_road(
+        _: *mut c_void,
+        _: usize,
+    ) -> *mut crate::station_cmd::RoadSpec {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_spec_resize(_: *mut c_void, _: usize) {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_spec_size(_: *const c_void) -> usize {
+        std::process::abort()
+    }
     extern "C" fn unexpected_price_shift(_: *const c_void, _: u32) -> i32 {
         std::process::abort()
     }
@@ -1233,6 +1279,14 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_name: unexpected_file_name,
         grf_file_traininfo_vehicle_pitch: unexpected_pitch,
         grf_file_traininfo_vehicle_width: unexpected_width,
+        grf_file_roadstops_get: unexpected_spec_get_road,
+        grf_file_roadstops_make_unique: unexpected_spec_get_road,
+        grf_file_roadstops_resize: unexpected_spec_resize,
+        grf_file_roadstops_size: unexpected_spec_size,
+        grf_file_stations_get: unexpected_spec_get,
+        grf_file_stations_make_unique: unexpected_spec_get,
+        grf_file_stations_resize: unexpected_spec_resize,
+        grf_file_stations_size: unexpected_spec_size,
         grf_parameter: unexpected_parameter,
         newgrf_specs: std::ptr::null(),
         resolver_grf_file: unexpected_file,

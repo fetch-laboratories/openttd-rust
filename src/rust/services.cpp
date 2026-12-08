@@ -112,6 +112,8 @@
 #include "engine_services.h"
 #include "../debug.h"
 #include "../newgrf.h"
+#include "../newgrf_roadstop.h"
+#include "../newgrf_station.h"
 #include "../safeguards.h"
 static_assert(VE_OFFSET_START == 0);
 static_assert(VE_OFFSET_CENTRE == 8);
@@ -704,6 +706,14 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_name = RustGRFFileName,
 	.grf_file_traininfo_vehicle_pitch = RustGRFTrainPitch,
 	.grf_file_traininfo_vehicle_width = RustGRFTrainWidth,
+	.grf_file_roadstops_get = [](GRFFile *file, size_t id) noexcept { return file->roadstops[id].get(); },
+	.grf_file_roadstops_make_unique = [](GRFFile *file, size_t id) noexcept { file->roadstops[id] = std::make_unique<RoadStopSpec>(); return file->roadstops[id].get(); },
+	.grf_file_roadstops_resize = [](GRFFile *file, size_t size) noexcept { file->roadstops.resize(size); },
+	.grf_file_roadstops_size = [](const GRFFile *file) noexcept { return file->roadstops.size(); },
+	.grf_file_stations_get = [](GRFFile *file, size_t id) noexcept { return file->stations[id].get(); },
+	.grf_file_stations_make_unique = [](GRFFile *file, size_t id) noexcept { file->stations[id] = std::make_unique<StationSpec>(); return file->stations[id].get(); },
+	.grf_file_stations_resize = [](GRFFile *file, size_t size) noexcept { file->stations.resize(size); },
+	.grf_file_stations_size = [](const GRFFile *file) noexcept { return file->stations.size(); },
 	.grf_parameter = RustGRFParameter,
 	.newgrf_specs = &_rust_newgrf_specs,
 	.resolver_grf_file = RustResolverGRFFile,
