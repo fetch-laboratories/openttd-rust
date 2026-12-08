@@ -13,17 +13,44 @@ from __future__ import annotations
 import contextlib
 import json
 import queue
+import signal
 import subprocess
 import sys
 import threading
 import time
 from datetime import datetime, timezone
-from typing import IO, Any
+from types import FrameType
+from typing import IO, Any, TypedDict, cast
 
 COMMAND = ("codex", "app-server")
 TIMEOUT = 20
 REQUEST = 2
 LIMITED = 3
+
+
+class Window(TypedDict, total=False):
+    """A usage window as the app server describes it; only usedPercent is
+    always present."""
+
+    usedPercent: int
+    windowDurationMins: int | None
+    resetsAt: int | None
+
+
+class Snapshot(TypedDict, total=False):
+    """The fields of the answer's rateLimits snapshot that are printed."""
+
+    primary: Window | None
+    secondary: Window | None
+    rateLimitReachedType: str | None
+
+
+class Answer(TypedDict, total=False):
+    """The fields of account/rateLimits/read's result that are printed; the
+    account, plan and credit fields are left out on purpose."""
+
+    rateLimits: Snapshot
+    ordinaryUsageAllowed: bool | None
 
 
 def lines_of(stream: IO[str], into: queue.Queue[str | None]) -> None:
@@ -32,7 +59,7 @@ def lines_of(stream: IO[str], into: queue.Queue[str | None]) -> None:
     into.put(None)
 
 
-def read_limits(command: tuple[str, ...], timeout: float) -> dict[str, Any]:
+def read_limits(command: tuple[str, ...], timeout: float) -> Answer:
     """The app server's answer to account/rateLimits/read, or raise ValueError."""
     try:
         process = subprocess.Popen(
@@ -72,9 +99,7 @@ def read_limits(command: tuple[str, ...], timeout: float) -> dict[str, Any]:
             except json.JSONDecodeError:
                 continue
             if isinstance(message, dict) and message.get("id") == REQUEST:
-                if "error" in message:
-                    raise ValueError(f"the app server refused: {message['error']}")
-                return message.get("result") or {}
+                return answer_of(message)
         raise ValueError(f"no answer from the app server within {timeout} seconds")
     except BrokenPipeError as error:
         raise ValueError("the app server closed its input") from error
@@ -86,6 +111,18 @@ def read_limits(command: tuple[str, ...], timeout: float) -> dict[str, Any]:
         with contextlib.suppress(OSError):
             process.stdin.close()
         process.stdout.close()
+
+
+def answer_of(message: dict[str, Any]) -> Answer:
+    """The result of the reply, or raise naming only the error's code: an
+    error's message and data may carry account fields."""
+    if "error" in message:
+        error = message["error"]
+        code = error.get("code") if isinstance(error, dict) else None
+        named = f" with code {code}" if isinstance(code, int) else ""
+        raise ValueError(f"the app server refused the request{named}")
+    result = message.get("result")
+    return cast(Answer, result) if isinstance(result, dict) else Answer()
 
 
 def length(minutes: object) -> str:
@@ -100,11 +137,14 @@ def length(minutes: object) -> str:
 def reset(at: object) -> str:
     if not isinstance(at, int):
         return "reset not reported"
-    moment = datetime.fromtimestamp(at, timezone.utc)
+    try:
+        moment = datetime.fromtimestamp(at, timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return "reset not reported"
     return f"resets {moment:%Y-%m-%d %H:%M} UTC"
 
 
-def report(answer: dict[str, Any]) -> tuple[list[str], int]:
+def report(answer: Answer) -> tuple[list[str], int]:
     """The lines to print and the exit status. Permission comes from
     ordinaryUsageAllowed alone, never from a percentage or a reset time."""
     limits = answer.get("rateLimits")
@@ -112,14 +152,14 @@ def report(answer: dict[str, Any]) -> tuple[list[str], int]:
         return ["the app server's answer has no rateLimits"], 1
     lines = []
     for name in ("primary", "secondary"):
-        window = limits.get(name)
+        window = cast(Snapshot, limits).get(name)
         if isinstance(window, dict):
             used = window.get("usedPercent")
             lines.append(
                 f"{name}: {used}% used, {length(window.get('windowDurationMins'))}, "
                 f"{reset(window.get('resetsAt'))}"
             )
-    reached = limits.get("rateLimitReachedType")
+    reached = cast(Snapshot, limits).get("rateLimitReachedType")
     if reached:
         lines.append(f"limit reached: {reached}")
     allowed = answer.get("ordinaryUsageAllowed")
@@ -128,7 +168,13 @@ def report(answer: dict[str, Any]) -> tuple[list[str], int]:
     return lines, LIMITED if allowed is False or reached else 0
 
 
+def stop(signum: int, _frame: FrameType | None) -> None:
+    """End on SIGTERM through read_limits' cleanup, which ends the app server."""
+    raise SystemExit(128 + signum)
+
+
 def main() -> int:
+    signal.signal(signal.SIGTERM, stop)
     try:
         answer = read_limits(COMMAND, TIMEOUT)
     except ValueError as error:

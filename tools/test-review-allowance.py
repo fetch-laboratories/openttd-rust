@@ -5,9 +5,13 @@
 import contextlib
 import importlib.util
 import io
+import os
+import signal
+import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -39,35 +43,42 @@ ANSWER: dict[str, Any] = {
 }
 
 
-def server(answer: object | None) -> str:
-    """A stand-in app server: it reads the three lines, sends a notification,
-    then the answer to request 2, or nothing at all when `answer` is None."""
-    reply = (
-        f"print(json.dumps({{'id': 2, 'result': {answer!r}}}), flush=True)"
-        if answer is not None
-        else "time.sleep(30)"
-    )
+def server(answer: object | None, reply: object | None = None) -> str:
+    """A stand-in app server: it writes its pid to the file named by its
+    argument, reads the three lines, sends a notification, then `reply` whole,
+    or the answer to request 2, or nothing at all when both are None."""
+    if reply is not None:
+        last = f"print(json.dumps({reply!r}), flush=True)"
+    elif answer is not None:
+        last = f"print(json.dumps({{'id': 2, 'result': {answer!r}}}), flush=True)"
+    else:
+        last = "time.sleep(30)"
     return textwrap.dedent(
         f"""\
-        import json, sys, time
+        import json, os, sys, time
+        open(sys.argv[1], 'w').write(str(os.getpid()))
         for _ in range(3):
             sys.stdin.readline()
         print(json.dumps({{'id': 1, 'result': {{}}}}), flush=True)
         print('not json', flush=True)
         print(json.dumps({{'method': 'account/rateLimits/updated'}}), flush=True)
-        {reply}
+        {last}
         """
     )
 
 
 class AllowanceTests(unittest.TestCase):
-    def run_tool(self, answer: object | None) -> tuple[int, str, str]:
+    def run_tool(
+        self, answer: object | None, reply: object | None = None
+    ) -> tuple[int, str, str]:
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / "server.py"
-            script.write_text(server(answer))
+            script.write_text(server(answer, reply))
+            command = (sys.executable, str(script), str(Path(directory) / "pid"))
             out, err = io.StringIO(), io.StringIO()
             with (
-                patch.object(allowance, "COMMAND", (sys.executable, str(script))),
+                patch.object(allowance, "COMMAND", command),
+                patch.object(allowance.signal, "signal"),
                 patch.object(allowance, "TIMEOUT", 2),
                 contextlib.redirect_stdout(out),
                 contextlib.redirect_stderr(err),
@@ -140,6 +151,57 @@ class AllowanceTests(unittest.TestCase):
             lines[0], "primary: 3% used, length not reported, reset not reported"
         )
         self.assertTrue(lines[1].startswith("secondary: 7% used"))
+
+    def test_an_error_reply_prints_only_its_code(self) -> None:
+        error = {"code": -32603, "message": ACCOUNT, "data": ANSWER}
+        code, out, err = self.run_tool(None, {"id": 2, "error": error})
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(
+            err,
+            "review-allowance: the app server refused the request with code -32603\n",
+        )
+
+    def test_a_malformed_result_or_an_unrepresentable_reset_is_handled(self) -> None:
+        for result in ([1, 2], "text", None):
+            with self.subTest(result=result):
+                code, out, err = self.run_tool(None, {"id": 2, "result": result})
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("no rateLimits", err)
+        far = dict(WINDOW, resetsAt=2**63 - 1)
+        code, out, _ = self.run_tool(dict(ANSWER, rateLimits={"primary": far}))
+        self.assertEqual(code, 0)
+        self.assertIn("primary: 7% used, 7-day window, reset not reported", out)
+
+    def test_a_terminated_read_ends_the_app_server(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / "server.py"
+            script.write_text(server(None))
+            pid = Path(directory) / "pid"
+            tool = Path(__file__).with_name("review-allowance.py")
+            # The tool, with the stand-in server as its command.
+            runner = (
+                "import importlib.util, sys\n"
+                f"spec = importlib.util.spec_from_file_location('r', {str(tool)!r})\n"
+                "module = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(module)\n"
+                f"module.COMMAND = (sys.executable, {str(script)!r}, {str(pid)!r})\n"
+                "sys.exit(module.main())\n"
+            )
+            process = subprocess.Popen(
+                [sys.executable, "-c", runner],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            deadline = time.monotonic() + 10
+            while not pid.exists() or not pid.read_text():
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+            # The server has read its input and waits; the tool waits on it.
+            time.sleep(0.3)
+            process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.wait(timeout=10), 128 + signal.SIGTERM)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(pid.read_text()), 0)
 
 
 if __name__ == "__main__":
