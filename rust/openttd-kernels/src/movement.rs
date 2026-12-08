@@ -278,21 +278,27 @@ impl Context<'_> {
             _ => Foundation::FOUNDATION_NONE,
         }
     }
-    /// `GetSlopePixelZ`: the `get_slope_z_proc` of the tile at `TileVirtXY(x, y)`.
+    /// `GetSlopePixelZ`'s entry: selects the body for `ground_vehicle`. A
+    /// constant argument folds this to one direct call of that body.
     #[inline]
     pub(crate) fn get_slope_pixel_z(&self, x: i32, y: i32, ground_vehicle: bool) -> i32 {
+        if ground_vehicle {
+            self.slope_pixel_z::<true>(x, y)
+        } else {
+            self.slope_pixel_z::<false>(x, y)
+        }
+    }
+    /// `GetSlopePixelZ`: the `get_slope_z_proc` of the tile at `TileVirtXY(x, y)`.
+    /// Out of line, as the original's function is, so each `ground_vehicle`
+    /// value has one body however the crate's codegen units are divided.
+    #[inline(never)]
+    fn slope_pixel_z<const GROUND_VEHICLE: bool>(&self, x: i32, y: i32) -> i32 {
         let tile = self
             .world
             .dimensions
             .tile_virt_xy(x.cast_unsigned(), y.cast_unsigned());
         let kind = self.world.kind(tile);
-        // One named body for constant Rust callers and the dynamic native entry.
-        // Observe the live tile type before selecting the ground specialization.
-        if ground_vehicle {
-            self.get_slope_pixel_z_proc::<true>(tile, x as u32, y as u32, kind)
-        } else {
-            self.get_slope_pixel_z_proc::<false>(tile, x as u32, y as u32, kind)
-        }
+        self.get_slope_pixel_z_proc::<GROUND_VEHICLE>(tile, x as u32, y as u32, kind)
     }
     /// `_tile_type_procs[kind]->get_slope_z_proc(tile, x, y, ground_vehicle)`.
     #[inline]
