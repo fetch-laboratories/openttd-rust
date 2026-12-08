@@ -15,7 +15,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import partial
@@ -5303,6 +5303,31 @@ class EnqueueTests(unittest.TestCase):
         args = argparse.Namespace(repo="example/fork", pr=170, retry=world.retry)
         return self.within(world, lambda: ci.enqueue(args)), self.calls
 
+    def pull(self, world: EnqueueWorld, heads: Iterator[str]) -> dict[str, Any]:
+        """The PR at its next head."""
+        head = dict(PULL["head"], sha=next(heads, world.heads[-1]))
+        return dict(PULL, created_at="2026-11-11T00:00:00Z", head=head)
+
+    def status_call(
+        self,
+        world: EnqueueWorld,
+        statuses: Iterator[list[dict[str, Any]]],
+        args: tuple[str, ...],
+    ) -> str | None:
+        """gh's answer to a status read, variable list or dispatch; None for
+        any other call."""
+        if "/statuses" in args[-1]:
+            self.status_reads += 1
+            return json.dumps([next(statuses, world.statuses[-1])])
+        if args[:2] == ("variable", "list"):
+            return json.dumps(world.variables)
+        if args[:2] != ("workflow", "run"):
+            return None
+        self.calls.append(args)
+        if world.dispatch_error:
+            raise world.dispatch_error
+        return ""
+
     def within(self, world: EnqueueWorld, command: Callable[[], str]) -> str:
         """Run `command` against `world`'s recorded answers."""
         requested = world.requested
@@ -5357,23 +5382,14 @@ class EnqueueTests(unittest.TestCase):
 
         def api(repository: str, path: str) -> dict:
             if path == "pulls/170":
-                head = dict(PULL["head"], sha=next(heads, world.heads[-1]))
-                return dict(cast(dict, answers[path]), head=head)
+                return self.pull(world, heads)
             # The longest key a path contains answers it: runs/9/jobs, not runs/9.
             key = max((key for key in answers if key in path), key=len)
             return cast(dict, answers[key])
 
         def gh(*args: str) -> str:
-            if "/statuses" in args[-1]:
-                self.status_reads += 1
-                return json.dumps([next(statuses, world.statuses[-1])])
-            if args[:2] == ("variable", "list"):
-                return json.dumps(world.variables)
-            if args[:2] == ("workflow", "run"):
-                calls.append(args)
-                if world.dispatch_error:
-                    raise world.dispatch_error
-                return ""
+            if (answer := self.status_call(world, statuses, args)) is not None:
+                return answer
             if args[:2] == ("api", "--paginate"):
                 found = [v for key, v in listings.items() if key in args[-1]]
                 # A listing the world does not hold is one GitHub does not return.

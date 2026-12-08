@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import subprocess
@@ -298,6 +299,68 @@ def failure_text(error: subprocess.CalledProcessError) -> str:
     return (error.stderr or error.output or str(error)).strip()[-500:]
 
 
+def bootstrap_needed(head: str) -> str:
+    return (
+        f"{head} needs a Full of its own: a PR that changes .github/workflows/ "
+        "needs root's reviewed bootstrap Full (docs/workflow.md, Integration, step 3)"
+    )
+
+
+def settled(head: str, status: dict) -> str | None:
+    """None for a status from the gate's source; why another source's is not."""
+    return None if from_actions(status) else foreign_status(head, status)
+
+
+def dispatch_refusal(
+    repository: str, pr: int, head: str, status: dict | None
+) -> str | None:
+    """Why a dispatch could not set the status, or None when it can."""
+    try:
+        variables = json.loads(
+            gh("variable", "list", "--repo", repository, "--json", "name,value")
+        )
+        values = {item["name"]: item["value"] for item in variables}
+    except subprocess.CalledProcessError:
+        # The workflow's own `if` applies the rule.
+        values = {"CI_ON_DEMAND": "true"}
+    if values.get("CI_ON_DEMAND") != "true":
+        return (
+            f"{head} needs a {CONTEXT} status, and {INVALIDATE} does not run in a "
+            "bootstrap window: root dispatches it after the window "
+            "(docs/root-workflow.md, CI administration)"
+        )
+    # The invalidator would only write its placeholder again (#1125).
+    if placeholder(status) and values.get("CI_MERGE_QUEUE") == "true":
+        with contextlib.suppress(subprocess.CalledProcessError):
+            if changes_definitions(repository, pr):
+                return bootstrap_needed(head)
+    return None
+
+
+def await_full_status(repository: str, pr: int, head: str, retry: str) -> str | None:
+    """Poll for the status a dispatch sets, for up to STATUS_WAIT seconds."""
+    deadline = time.monotonic() + STATUS_WAIT
+    status = None
+    while time.monotonic() < deadline:
+        time.sleep(MERGEABLE_INTERVAL)
+        try:
+            current_head(api(repository, f"pulls/{pr}"), head)
+            status = full_status(repository, head)
+        except subprocess.CalledProcessError as error:
+            return f"reading PR #{pr} failed ({failure_text(error)}); {retry}"
+        if status is not None and not replaceable(status):
+            return settled(head, status)
+    if placeholder(status):
+        return (
+            f"{bootstrap_needed(head)}; otherwise {INVALIDATE}'s file lookup "
+            f"failed, so {retry}"
+        )
+    return (
+        f"no {CONTEXT} status at {head} {STATUS_WAIT} seconds after the dispatch; "
+        + retry
+    )
+
+
 def ensure_full_status(repository: str, pr: int, head: str) -> str | None:
     """None once the head has a Full validation status from GitHub Actions;
     otherwise dispatch ci-invalidate.yml when that can set one and wait for it,
@@ -308,40 +371,14 @@ def ensure_full_status(repository: str, pr: int, head: str) -> str | None:
         *("--ref", PROTECTED_REF, "-f", f"pr={pr}"),
     )
     retry = f"dispatch the status with: gh {' '.join(command)}"
-    bootstrap = (
-        f"{head} needs a Full of its own: a PR that changes .github/workflows/ "
-        "needs root's reviewed bootstrap Full (docs/workflow.md, Integration, step 3)"
-    )
     try:
         status = full_status(repository, head)
     except subprocess.CalledProcessError as error:
         return f"reading {CONTEXT} at {head} failed ({failure_text(error)}); {retry}"
-    if status is not None and not from_actions(status):
-        return foreign_status(head, status)
-    if not replaceable(status):
-        return None
-    try:
-        variables = json.loads(
-            gh("variable", "list", "--repo", repository, "--json", "name,value")
-        )
-        values = {item["name"]: item["value"] for item in variables}
-    except subprocess.CalledProcessError:
-        # The workflow's own `if` applies the rule.
-        values = {"CI_ON_DEMAND": "true"}
-    on_demand = values.get("CI_ON_DEMAND")
-    if on_demand != "true":
-        return (
-            f"{head} needs a {CONTEXT} status, and {INVALIDATE} does not run in a "
-            "bootstrap window: root dispatches it after the window "
-            "(docs/root-workflow.md, CI administration)"
-        )
-    # The invalidator would only write its placeholder again (#1125).
-    if placeholder(status) and values.get("CI_MERGE_QUEUE") == "true":
-        try:
-            if changes_definitions(repository, pr):
-                return bootstrap
-        except subprocess.CalledProcessError:
-            pass
+    if status is not None and not (from_actions(status) and replaceable(status)):
+        return settled(head, status)
+    if reason := dispatch_refusal(repository, pr, head, status):
+        return reason
     try:
         gh(*command)
     except subprocess.CalledProcessError as error:
@@ -351,19 +388,7 @@ def ensure_full_status(repository: str, pr: int, head: str) -> str | None:
         f"waiting up to {STATUS_WAIT} seconds for it",
         flush=True,
     )
-    deadline = time.monotonic() + STATUS_WAIT
-    while time.monotonic() < deadline:
-        time.sleep(MERGEABLE_INTERVAL)
-        try:
-            current_head(api(repository, f"pulls/{pr}"), head)
-            status = full_status(repository, head)
-        except subprocess.CalledProcessError as error:
-            return f"reading PR #{pr} failed ({failure_text(error)}); {retry}"
-        if not replaceable(status):
-            return None if from_actions(status) else foreign_status(head, status)
-    if placeholder(status):
-        return f"{bootstrap}; otherwise {INVALIDATE}'s file lookup failed, so {retry}"
-    return f"no {CONTEXT} status at {head} {STATUS_WAIT} seconds after the dispatch; {retry}"
+    return await_full_status(repository, pr, head, retry)
 
 
 def variable(repository: str, name: str) -> str | None:
