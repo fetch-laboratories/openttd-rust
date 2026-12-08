@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Print the Codex account's used share of each usage window, for root to read
+before it dispatches an implementer (docs/root-workflow.md, Integration).
+
+It asks `codex app-server` over stdio with the documented
+`account/rateLimits/read` request. It prints no account id, plan or credit field.
+Exit 0 with a reading, 3 when the account reports its limit reached or ordinary
+usage not allowed, and 1 when no reading came.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import queue
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from typing import IO, Any
+
+COMMAND = ("codex", "app-server")
+TIMEOUT = 20
+REQUEST = 2
+LIMITED = 3
+
+
+def lines_of(stream: IO[str], into: queue.Queue[str | None]) -> None:
+    for line in stream:
+        into.put(line)
+    into.put(None)
+
+
+def read_limits(command: tuple[str, ...], timeout: float) -> dict[str, Any]:
+    """The app server's answer to account/rateLimits/read, or raise ValueError."""
+    try:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+    except OSError as error:
+        raise ValueError(f"cannot start {' '.join(command)}: {error}") from error
+    assert process.stdin and process.stdout
+    lines: queue.Queue[str | None] = queue.Queue()
+    reader = threading.Thread(
+        target=lines_of, args=(process.stdout, lines), daemon=True
+    )
+    reader.start()
+    try:
+        info = {"name": "openttd-rust-review-allowance", "version": "1"}
+        for message in (
+            {"id": 1, "method": "initialize", "params": {"clientInfo": info}},
+            {"method": "initialized"},
+            {"id": REQUEST, "method": "account/rateLimits/read"},
+        ):
+            process.stdin.write(json.dumps(message) + "\n")
+        process.stdin.flush()
+        deadline = time.monotonic() + timeout
+        while (left := deadline - time.monotonic()) > 0:
+            try:
+                line = lines.get(timeout=left)
+            except queue.Empty:
+                break
+            if line is None:
+                raise ValueError("the app server ended without an answer")
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(message, dict) and message.get("id") == REQUEST:
+                if "error" in message:
+                    raise ValueError(f"the app server refused: {message['error']}")
+                return message.get("result") or {}
+        raise ValueError(f"no answer from the app server within {timeout} seconds")
+    except BrokenPipeError as error:
+        raise ValueError("the app server closed its input") from error
+    finally:
+        process.kill()
+        process.wait()
+        # The killed process's output ends, so the reader stops and the pipes close.
+        reader.join(timeout=5)
+        with contextlib.suppress(OSError):
+            process.stdin.close()
+        process.stdout.close()
+
+
+def length(minutes: object) -> str:
+    if not isinstance(minutes, int) or minutes <= 0:
+        return "length not reported"
+    for unit, size in (("day", 1440), ("hour", 60)):
+        if minutes % size == 0:
+            return f"{minutes // size}-{unit} window"
+    return f"{minutes}-minute window"
+
+
+def reset(at: object) -> str:
+    if not isinstance(at, int):
+        return "reset not reported"
+    moment = datetime.fromtimestamp(at, timezone.utc)
+    return f"resets {moment:%Y-%m-%d %H:%M} UTC"
+
+
+def report(answer: dict[str, Any]) -> tuple[list[str], int]:
+    """The lines to print and the exit status. Permission comes from
+    ordinaryUsageAllowed alone, never from a percentage or a reset time."""
+    limits = answer.get("rateLimits")
+    if not isinstance(limits, dict):
+        return ["the app server's answer has no rateLimits"], 1
+    lines = []
+    for name in ("primary", "secondary"):
+        window = limits.get(name)
+        if isinstance(window, dict):
+            used = window.get("usedPercent")
+            lines.append(
+                f"{name}: {used}% used, {length(window.get('windowDurationMins'))}, "
+                f"{reset(window.get('resetsAt'))}"
+            )
+    reached = limits.get("rateLimitReachedType")
+    if reached:
+        lines.append(f"limit reached: {reached}")
+    allowed = answer.get("ordinaryUsageAllowed")
+    words = {True: "yes", False: "no"}.get(allowed, "not reported")
+    lines.append(f"ordinary usage allowed: {words}")
+    return lines, LIMITED if allowed is False or reached else 0
+
+
+def main() -> int:
+    try:
+        answer = read_limits(COMMAND, TIMEOUT)
+    except ValueError as error:
+        print(f"review-allowance: {error}", file=sys.stderr)
+        return 1
+    lines, status = report(answer)
+    if status == 1:
+        print(f"review-allowance: {lines[0]}", file=sys.stderr)
+        return 1
+    print("\n".join(lines))
+    return status
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
