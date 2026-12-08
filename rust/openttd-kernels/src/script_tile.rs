@@ -408,9 +408,9 @@ pub extern "C" fn openttd_rust_script_tile_corner_height(
     let (size_x, size_y) = map.size();
     let (slope, z) =
         map.asserted(|m| crate::tile_map::get_tile_slope_z(m, TileIndex(tile), size_x, size_y));
-    let check = |condition| map.check(condition);
     i64::from(z.wrapping_add(crate::landscape::get_slope_z_in_corner(
-        slope.0, corner, check,
+        slope,
+        crate::slope_type::Corner(corner),
     )))
 }
 

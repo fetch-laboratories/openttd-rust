@@ -1988,7 +1988,8 @@ fn plant_farm_field(
     landscape: &impl Fn() -> LandscapeType,
 ) {
     if landscape() == LandscapeType::Arctic
-        && (svc.shared().tile_z)(tile.0) + 2 >= i32::from(crate::snow_line::get(svc.shared()))
+        && (svc.shared().tile_z)(tile.0) + 2
+            >= i32::from(crate::snow_line::get_snow_line(svc.shared()))
     {
         return;
     }

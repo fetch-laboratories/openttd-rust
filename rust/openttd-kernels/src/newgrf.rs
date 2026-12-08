@@ -529,7 +529,7 @@ pub(crate) fn get_global_variable(
 
         // snow line height
         0x20 => {
-            let snowline = crate::snow_line::get(shared);
+            let snowline = crate::snow_line::get_snow_line(shared);
             if shared.settings().landscape() == LandscapeType::Arctic
                 && snowline <= shared.settings().map_height_limit()
             {

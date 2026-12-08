@@ -22,6 +22,7 @@ use crate::direction_type::Direction;
 use crate::direction_type::{
     DIAGDIRDIFF_90LEFT, DIAGDIRDIFF_90RIGHT, DIAGDIRDIFF_END, DIAGDIRDIFF_REVERSE, DIAGDIRDIFF_SAME,
 };
+use crate::fileio_type::DetailedFileType;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GWM_HEIGHTMAP, GWP_LANDSCAPE, GWP_RIVER, LG_ORIGINAL,
     LG_TERRAGENESIS, Progress,
@@ -101,7 +102,6 @@ pub struct GenerationServices {
     pub increase_progress: extern "C" fn(*mut Frame, Progress) -> bool,
     pub begin_loop: extern "C" fn(*mut Frame) -> *const Loop,
     pub end_loop: extern "C" fn(*mut Frame),
-    pub tgp_settings: extern "C" fn() -> crate::tgp::Input,
     pub terrain_template: extern "C" fn(u32) -> Template,
     pub flat_height: extern "C" fn(u32) -> FlatHeight,
     pub river: extern "C" fn(u32) -> bool,
@@ -347,12 +347,13 @@ impl World<'_> {
     fn load_heightmap(
         &self,
         input: &Input,
+        dft: DetailedFileType,
         rotation: u8,
         freeform: bool,
         heightmap_height: u8,
         max_height: u8,
     ) -> bool {
-        let Some(image) = input.read(true) else {
+        let Some(image) = crate::heightmap::read_height_map(input, dft, true) else {
             w::hit(w::GENERATION_LOAD_FAILURE);
             return false;
         };
@@ -364,7 +365,8 @@ impl World<'_> {
         });
         self.greyscale(&image, rotation, freeform, heightmap_height);
         self.fix_slopes(max_height);
-        (self.a.set_freeform)(!crate::landscape::surrounded_by_water(self.s));
+        // If all map borders are water, we will draw infinite water.
+        (self.a.set_freeform)(!crate::landscape::is_map_surrounded_by_water(&self.view()));
         (self.a.shared().screen_dirty)();
         true
     }
@@ -392,6 +394,7 @@ pub(crate) unsafe fn flat_empty_world(
 pub(crate) unsafe fn load_heightmap(
     a: *const GenerationServices,
     input: *const Input,
+    dft: DetailedFileType,
     rotation: u8,
     freeform: bool,
     heightmap_height: u8,
@@ -399,6 +402,7 @@ pub(crate) unsafe fn load_heightmap(
 ) -> bool {
     unsafe { World::new(&*a) }.load_heightmap(
         unsafe { &*input },
+        dft,
         rotation,
         freeform,
         heightmap_height,
@@ -636,25 +640,21 @@ impl World<'_> {
             if !self.valid(tile) {
                 continue;
             }
-            if crate::genland::DESERT_RAINFOREST.iter().all(|&(dx, dy)| {
-                let other = self
-                    .map
-                    .add_tile_index_diff_c_wrap(
-                        TileIndex(tile),
-                        crate::map_type::TileIndexDiffC {
-                            x: dx as i16,
-                            y: dy as i16,
-                        },
-                        self.size_y,
-                    )
-                    .0;
-                other == INVALID_TILE
-                    || (crate::tile_map::tile_height_in(
-                        &crate::map_func::World::new(self.s),
-                        TileIndex(other),
-                    ) < line
-                        && (self.s.tile_type)(other) != MP_WATER)
-            }) {
+            if crate::genland::MAKE_DESERT_OR_RAINFOREST_DATA
+                .iter()
+                .all(|&diff| {
+                    let other = self
+                        .map
+                        .add_tile_index_diff_c_wrap(TileIndex(tile), diff, self.size_y)
+                        .0;
+                    other == INVALID_TILE
+                        || (crate::tile_map::tile_height_in(
+                            &crate::map_func::World::new(self.s),
+                            TileIndex(other),
+                        ) < line
+                            && (self.s.tile_type)(other) != MP_WATER)
+                })
+            {
                 (self.s.set_tropic_zone)(tile, TROPICZONE_DESERT);
                 w::hit(w::GENERATION_DESERT);
             }
@@ -672,22 +672,18 @@ impl World<'_> {
             if !self.valid(tile) {
                 continue;
             }
-            if crate::genland::DESERT_RAINFOREST.iter().all(|&(dx, dy)| {
-                let other = self
-                    .map
-                    .add_tile_index_diff_c_wrap(
-                        TileIndex(tile),
-                        crate::map_type::TileIndexDiffC {
-                            x: dx as i16,
-                            y: dy as i16,
-                        },
-                        self.size_y,
-                    )
-                    .0;
-                other == INVALID_TILE
-                    || (self.s.tile_type)(other) != MP_CLEAR
-                    || (self.s.clear_ground)(other).0 != CLEAR_DESERT
-            }) {
+            if crate::genland::MAKE_DESERT_OR_RAINFOREST_DATA
+                .iter()
+                .all(|&diff| {
+                    let other = self
+                        .map
+                        .add_tile_index_diff_c_wrap(TileIndex(tile), diff, self.size_y)
+                        .0;
+                    other == INVALID_TILE
+                        || (self.s.tile_type)(other) != MP_CLEAR
+                        || (self.s.clear_ground)(other).0 != CLEAR_DESERT
+                })
+            {
                 (self.s.set_tropic_zone)(tile, TROPICZONE_RAINFOREST);
                 w::hit(w::GENERATION_RAINFOREST);
             }
@@ -1076,8 +1072,11 @@ impl World<'_> {
             if !(self.a.set_progress)(frame, GWP_LANDSCAPE, steps + GLS_HEIGHTMAP) {
                 return false;
             }
+            // `_file_to_saveload`'s type and name, `LoadHeightmap`'s arguments.
+            let dft = DetailedFileType((input.source)(input.context));
             if !self.load_heightmap(
                 input,
+                dft,
                 g.rotation,
                 g.freeform,
                 g.heightmap_height,
@@ -1093,7 +1092,7 @@ impl World<'_> {
             if !(self.a.set_progress)(frame, GWP_LANDSCAPE, steps + GLS_TERRAGENESIS) {
                 return false;
             }
-            if !crate::tgp::run(self, frame, (self.a.tgp_settings)()) {
+            if !crate::tgp::generate_terrain_perlin(self, frame) {
                 return false;
             }
         } else {
@@ -1567,6 +1566,6 @@ crate::abi::layouts! {
     "OpenTTDGenerationLoop" ["landscape"] => crate::landscape_generation::Loop {settings,services,};
     "OpenTTDLandscapeGenerationSettings" ["landscape"] => crate::landscape_generation::Settings {max_search_nodes,climate,generator,rivers,min_river_length,route_random,terrain,sea,snow_coverage,desert_coverage,tree_placer,height_limit,rotation,heightmap_height,freeform,};
     "OpenTTDLandscapeGenerationServices" ["landscape"] => crate::landscape_generation::GenerationServices {
-        shared, clear, water, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, tgp_settings, terrain_template, flat_height, river, set_snow_line, river_debug, sea_construct, sea_destroy, sea_insert, sea_contains, sea_size, sea_first, sea_next, set_freeform, clear_bridge_middle,
+        shared, clear, water, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, terrain_template, flat_height, river, set_snow_line, river_debug, sea_construct, sea_destroy, sea_insert, sea_contains, sea_size, sea_first, sea_next, set_freeform, clear_bridge_middle,
     };
 }

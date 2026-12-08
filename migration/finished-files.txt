@@ -48,8 +48,10 @@ rust/openttd-kernels/src/fleet/tests.rs
 rust/openttd-kernels/src/fleet.rs
 rust/openttd-kernels/src/follow_track.rs
 rust/openttd-kernels/src/game_state.rs
+rust/openttd-kernels/src/genland.rs
 rust/openttd-kernels/src/ground_vehicle.rs
 rust/openttd-kernels/src/ground.rs
+rust/openttd-kernels/src/heightmap.rs
 rust/openttd-kernels/src/house_definition.rs
 rust/openttd-kernels/src/house.rs
 rust/openttd-kernels/src/industry/commands.rs
@@ -68,6 +70,7 @@ rust/openttd-kernels/src/industrytype.rs
 rust/openttd-kernels/src/integer.rs
 rust/openttd-kernels/src/json.rs
 rust/openttd-kernels/src/kdtree.rs
+rust/openttd-kernels/src/landscape.rs
 rust/openttd-kernels/src/linkgraph/refresh.rs
 rust/openttd-kernels/src/livery.rs
 rust/openttd-kernels/src/map_func.rs
@@ -139,6 +142,7 @@ rust/openttd-kernels/src/signal_func.rs
 rust/openttd-kernels/src/signs_cmd.rs
 rust/openttd-kernels/src/signs_cmd/evidence_tests.rs
 rust/openttd-kernels/src/slope_func.rs
+rust/openttd-kernels/src/snow_line.rs
 rust/openttd-kernels/src/spiral.rs
 rust/openttd-kernels/src/sprites.rs
 rust/openttd-kernels/src/squirrel.rs
@@ -160,6 +164,7 @@ rust/openttd-kernels/src/string_validation.rs
 rust/openttd-kernels/src/subsidy_base.rs
 rust/openttd-kernels/src/subsidy.rs
 rust/openttd-kernels/src/tcp_game.rs
+rust/openttd-kernels/src/tgp.rs
 rust/openttd-kernels/src/tile_cmd.rs
 rust/openttd-kernels/src/tile_loop.rs
 rust/openttd-kernels/src/tile_map.rs

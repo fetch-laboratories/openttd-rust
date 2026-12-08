@@ -1469,7 +1469,7 @@ impl Engine<'_> {
                         if crate::tile_map::tile_height_in(
                             &crate::map_func::World::new(self.services),
                             self.xy(),
-                        ) >= u32::from(crate::snow_line::get(self.services))
+                        ) >= u32::from(crate::snow_line::get_snow_line(self.services))
                             && self.received_old_act(i) == 0
                             && self.population() > 90
                         {
@@ -2888,7 +2888,7 @@ impl Engine<'_> {
             match LandscapeType((self.leaves.climate)()) {
                 LandscapeType::Temperate => HouseZone::ClimateTemperate,
                 LandscapeType::Arctic => {
-                    if maxz > i32::from(crate::snow_line::highest(self.services)) {
+                    if maxz > i32::from(crate::snow_line::highest_snow_line(self.services)) {
                         HouseZone::ClimateSubarcticAboveSnow
                     } else {
                         HouseZone::ClimateSubarcticBelowSnow

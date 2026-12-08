@@ -381,6 +381,7 @@ pub unsafe extern "C" fn openttd_test_generate_landscape_abi(
 pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
     a: *const GenerationServices,
     input: *const HeightmapInput,
+    dft: u8,
     rotation: u8,
     freeform: bool,
     heightmap_height: u8,
@@ -390,6 +391,7 @@ pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
         crate::landscape_generation::load_heightmap(
             a,
             input,
+            crate::fileio_type::DetailedFileType(dft),
             rotation,
             freeform,
             heightmap_height,
@@ -425,13 +427,15 @@ pub unsafe extern "C" fn openttd_test_town_data_target(
 /// `IsMapSurroundedByWater`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_map_surrounded_by_water_abi(s: &Services) -> u8 {
-    u8::from(crate::landscape::surrounded_by_water(s))
+    u8::from(crate::landscape::is_map_surrounded_by_water(
+        &crate::map_func::World::new(s),
+    ))
 }
 
 /// `HighestSnowLine`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_snow_line_highest(s: &Services) -> u8 {
-    crate::snow_line::highest(s)
+    crate::snow_line::highest_snow_line(s)
 }
 
 /// `CleanUpRoadBits` over a town's planned road bits.

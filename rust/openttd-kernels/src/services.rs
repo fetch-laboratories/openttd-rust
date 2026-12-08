@@ -1004,6 +1004,13 @@ extern "C" fn unexpected_station_field(_: u16) -> u32 {
 extern "C" fn unexpected_base_station(_: u16) -> *mut crate::station::BaseStation {
     unreachable!()
 }
+/// The catalog of a standalone fixture: only the snow line's fallback height, zero.
+#[cfg(test)]
+const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
+    crate::settings_type::SettingAddresses {
+        snow_line_height: &0,
+        ..crate::settings_type::SettingAddresses::NULL
+    };
 /// Standalone test table: map predicates return zero and writes do nothing.
 #[cfg(test)]
 #[must_use]
@@ -1293,7 +1300,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         local_company: unused_current_company,
         set_local_company_id: unused_set_local_company_id,
         map: crate::map_func::fixture::statics(),
-        settings: std::ptr::null(),
+        // Only the snow line's fallback height, zero as the support table's was.
+        settings: &FIXTURE_SETTINGS,
         map_max_x: word0,
         map_max_y: word0,
         mark_bridge_dirty: tile,
@@ -1322,7 +1330,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         service_at_helipad: flag0,
         set_tropic_zone: zone,
         snow_line_support: crate::snow_line::Support {
-            height: &0,
             destroy: unused_snow_line_destroy,
         },
         station_index: short,

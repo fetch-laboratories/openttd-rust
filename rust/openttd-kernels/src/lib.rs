@@ -254,17 +254,6 @@ pub use consumer::{
 pub use integer::IntegerResult;
 pub use widget_parser::Action as WidgetAction;
 
-/// Height at a coordinate within a tile, preserving `OpenTTD`'s slope rounding.
-///
-/// `u64::MAX` denotes only an unsupported base slope after half-tile handling, so the C++
-/// adapter can reach its original `NOT_REACHED`; `u32::MAX` is a valid height. Unsigned
-/// arithmetic wraps and signed results narrow as in C++; signed overflow has no equivalence guarantee.
-#[allow(unsafe_code)] // Only the exported symbol attribute; the function is safe Rust.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_partial_pixel_z(x: i32, y: i32, corners: u8) -> u64 {
-    landscape::partial_pixel_z(x, y, corners).map_or(u64::MAX, u64::from)
-}
-
 /// Parse borrowed arbitrary bytes using the original integer grammar.
 ///
 /// # Safety

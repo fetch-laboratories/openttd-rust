@@ -450,7 +450,7 @@ pub(crate) unsafe fn tile_loop_station(
                 LandscapeType::Arctic => {
                     on_snow_or_desert()
                         != (crate::tile_map::get_tile_z(m, tile, size_x, size_y).unwrap()
-                            > i32::from(crate::snow_line::get(s.shared)))
+                            > i32::from(crate::snow_line::get_snow_line(s.shared)))
                 }
                 LandscapeType::Tropic => {
                     crate::tile_map::get_tropic_zone(m, tile).unwrap()

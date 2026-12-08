@@ -1523,7 +1523,7 @@ pub unsafe extern "C" fn openttd_rust_grf_reset(s: &Services) {
         crate::newgrf_roadstop::RoadStopClass::reset(s.roadstop_classes);
         (s.reset_water_features)();
         (s.reset_faces)();
-        crate::snow_line::clear(&*(*s.global).shared);
+        crate::snow_line::clear_snow_line(&*(*s.global).shared);
         (*execution()).grfconfig = ptr::null_mut();
         (*execution()).grffile = ptr::null_mut();
         (*LABELS.get()).clear();

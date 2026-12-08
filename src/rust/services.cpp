@@ -261,6 +261,7 @@ static_assert(std::is_same_v<std::underlying_type_t<LandscapeType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<EconomyType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<ParticipateSurvey>, uint8_t>);
 static_assert(LS_DEFAULT == 0);
+static_assert(sizeof(BorderFlags) == sizeof(uint8_t));
 static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.allow_town_level_crossings = &_settings_game.economy.allow_town_level_crossings,
 	.allow_town_roads = &_settings_game.economy.allow_town_roads,
@@ -270,6 +271,8 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.construction_cost = &_settings_game.difficulty.construction_cost,
 	.construction_limits = &_settings_game.construction.limits,
 	.custom_industry_number = &_settings_game.game_creation.custom_industry_number,
+	.custom_sea_level = &_settings_game.game_creation.custom_sea_level,
+	.custom_terrain_type = &_settings_game.game_creation.custom_terrain_type,
 	.disable_elrails = &_settings_game.vehicle.disable_elrails,
 	.disasters = &_settings_game.difficulty.disasters,
 	.dist_local_authority = &_settings_game.economy.dist_local_authority,
@@ -317,6 +320,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.path_backoff_interval = &_settings_game.pf.path_backoff_interval,
 	.pause_on_newgame = &_settings_client.gui.pause_on_newgame,
 	.population_in_label = &_settings_client.gui.population_in_label,
+	.quantity_sea_lakes = &_settings_game.difficulty.quantity_sea_lakes,
 	.rail_crossing_penalty = &_settings_game.pf.yapf.rail_crossing_penalty,
 	.rail_curve45_penalty = &_settings_game.pf.yapf.rail_curve45_penalty,
 	.rail_curve90_penalty = &_settings_game.pf.yapf.rail_curve90_penalty,
@@ -361,20 +365,25 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.ship_curve90_penalty = &_settings_game.pf.yapf.ship_curve90_penalty,
 	.show_finances = &_settings_client.gui.show_finances,
 	.smoke_amount = &_settings_game.vehicle.smoke_amount,
+	.snow_line_height = &_settings_game.game_creation.snow_line_height,
 	.starting_colour = reinterpret_cast<const uint8_t *>(&_settings_client.gui.starting_colour),
 	.station_noise = &_settings_game.economy.station_noise_level,
+	.terrain_type = &_settings_game.difficulty.terrain_type,
+	.tgen_smoothness = &_settings_game.game_creation.tgen_smoothness,
 	.town_cargo_scale = &_settings_game.economy.town_cargo_scale,
 	.town_council_tolerance = &_settings_game.difficulty.town_council_tolerance,
 	.town_growth_rate = &_settings_game.economy.town_growth_rate,
 	.train_acceleration_model = &_settings_game.vehicle.train_acceleration_model,
 	.tree_placer = &_settings_game.game_creation.tree_placer,
 	.used_liveries = &_loaded_newgrf_features.used_liveries,
+	.variety = &_settings_game.game_creation.variety,
 	.vehicle_breakdowns = &_settings_game.difficulty.vehicle_breakdowns,
 	.vehicle_costs = &_settings_game.difficulty.vehicle_costs,
 	.wagon_speed_limits = &_settings_game.vehicle.wagon_speed_limits,
 	.wait_for_pbs_path = &_settings_game.pf.wait_for_pbs_path,
 	.wait_oneway_signal = &_settings_game.pf.wait_oneway_signal,
 	.wait_twoway_signal = &_settings_game.pf.wait_twoway_signal,
+	.water_borders = reinterpret_cast<const uint8_t *>(&_settings_game.game_creation.water_borders),
 };
 constinit const OpenTTDMapStatics _rust_map_statics = OpenTTDNativeTileTypeAccess::Statics();
 
@@ -610,7 +619,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.service_at_helipad = SharedServiceAtHelipad,
 	.set_tropic_zone = SharedSetTropicZone,
 
-	.snow_line_support = { .height = &_settings_game.game_creation.snow_line_height, .destroy = DestroySnowLine },
+	.snow_line_support = { .destroy = DestroySnowLine },
 	.station_index = MapSvcStationIndex,
 	.station_had_vehicle_of_type = [](uint16_t station) noexcept -> uint8_t { return *StationHadVehicleOfTypeField(Station::Get(StationID(station))); },
 	.station_add_vehicle_of_type = [](uint16_t station, uint8_t type) noexcept { *StationHadVehicleOfTypeField(Station::Get(StationID(station))) |= type; },

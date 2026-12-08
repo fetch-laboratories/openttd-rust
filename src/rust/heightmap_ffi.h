@@ -25,10 +25,9 @@ struct OpenTTDHeightmapBmp {
 	uint16_t bpp;
 };
 /* Each decode is one native call; no libpng longjmp or C++ exception leaves it.
- * source fixes the file kind and name for the read; finish releases every codec
- * resource and may run when none was acquired. */
+ * source returns _file_to_saveload's type and fixes its name as the file to read;
+ * finish releases every codec resource and may run when none was acquired. */
 struct OpenTTDHeightmapInput {
-	const OpenTTDSharedServices *shared;
 	void *context;
 	uint8_t (*source)(void *) noexcept OPENTTD_SERVICE_DEFAULT(source);
 	uint8_t (*png)(void *, OpenTTDHeightmapPng *) noexcept OPENTTD_SERVICE_DEFAULT(png);
@@ -36,6 +35,6 @@ struct OpenTTDHeightmapInput {
 	bool (*bmp_bitmap)(void *, OpenTTDHeightmapBmp *) noexcept OPENTTD_SERVICE_DEFAULT(bmp_bitmap);
 	void (*finish)(void *) noexcept OPENTTD_SERVICE_DEFAULT(finish);
 };
-extern "C" uint8_t openttd_rust_heightmap_dimensions_abi(const OpenTTDHeightmapInput *, uint32_t *, uint32_t *);
-extern "C++" inline bool openttd_rust_heightmap_dimensions(const OpenTTDHeightmapInput *a0, uint32_t *a1, uint32_t *a2) { return openttd_rust_heightmap_dimensions_abi(a0, a1, a2) != 0; }
+extern "C" uint8_t openttd_rust_heightmap_dimensions_abi(const OpenTTDHeightmapInput *, uint8_t, uint32_t *, uint32_t *);
+extern "C++" inline bool openttd_rust_heightmap_dimensions(const OpenTTDHeightmapInput *a0, uint8_t a1, uint32_t *a2, uint32_t *a3) { return openttd_rust_heightmap_dimensions_abi(a0, a1, a2, a3) != 0; }
 #endif /* RUST_HEIGHTMAP_FFI_H */
