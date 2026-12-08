@@ -560,6 +560,8 @@ impl<'a> House<'a> {
         first: bool,
     ) {
         // We can't trigger a non-existent building...
+        crate::services_assert::assert_with(|| self.is_house_tile(tile));
+
         let hid = self.get_house_type(tile);
         if !(self.h.sprite_groups)(hid) {
             return;
