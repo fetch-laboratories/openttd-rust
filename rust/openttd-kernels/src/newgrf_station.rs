@@ -934,7 +934,9 @@ pub(crate) unsafe fn resolve_real(
     let threshold = u32::from(spec.threshold);
     if cargo > threshold {
         if loading.len > 0 {
-            let set = cargo.wrapping_sub(threshold).wrapping_mul(loading.len as u32)
+            let set = cargo
+                .wrapping_sub(threshold)
+                .wrapping_mul(loading.len as u32)
                 / 4096_u32.wrapping_sub(threshold);
             return unsafe { *loading.data.add(set as usize) };
         }

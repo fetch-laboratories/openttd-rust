@@ -1132,7 +1132,14 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_scope(
     relative: u8,
     s: *const ResolverServices,
 ) -> *mut c_void {
-    tile_scope(ro, own, parent, VarSpriteGroupScope(scope), relative, unsafe { &*s })
+    tile_scope(
+        ro,
+        own,
+        parent,
+        VarSpriteGroupScope(scope),
+        relative,
+        unsafe { &*s },
+    )
 }
 /// `IndustryTileResolverObject::GetScope`.
 pub(crate) fn tile_scope(

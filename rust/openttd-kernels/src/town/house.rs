@@ -564,7 +564,8 @@ impl<'a> House<'a> {
         if !(self.h.sprite_groups)(hid) {
             return;
         }
-        let mut object = super::resolver::HouseResolverObject::random_trigger(hid, tile, town.shell);
+        let mut object =
+            super::resolver::HouseResolverObject::random_trigger(hid, tile, town.shell);
         let r = super::resolver::services();
         let mut waiting_random_triggers = super::resolver::get_house_random_triggers(r, tile);
         waiting_random_triggers.set(trigger);
@@ -584,7 +585,8 @@ impl<'a> House<'a> {
         let mut random_bits = super::resolver::get_house_random_bits(r, tile);
         let reseed = object.get_reseed_sum();
         random_bits = (u32::from(random_bits) & !reseed) as u8;
-        random_bits |= (u32::from(if first { new_random_bits } else { base_random }) & reseed) as u8;
+        random_bits |=
+            (u32::from(if first { new_random_bits } else { base_random }) & reseed) as u8;
         (self.h.set_random_bits)(tile.0, random_bits);
         // `HouseRandomTrigger::TileLoop`: random value already set.
         if trigger == HouseRandomTrigger::TileLoopNorth {

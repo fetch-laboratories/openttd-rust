@@ -2289,10 +2289,7 @@ pub unsafe extern "C" fn openttd_rust_object_random_bits(
 ///
 /// # Safety
 /// The evaluating C++ object's live state, under the serialized resolver contract.
-pub(crate) unsafe fn get_random_bits(
-    s: *const ObjectServices,
-    tile: u32,
-) -> u32 {
+pub(crate) unsafe fn get_random_bits(s: *const ObjectServices, tile: u32) -> u32 {
     unsafe { World::new::<false>(&*s).random_bits(tile) }
 }
 /// # Safety

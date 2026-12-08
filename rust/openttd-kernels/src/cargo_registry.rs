@@ -810,8 +810,7 @@ pub(crate) fn get_custom_cargo_sprite(cs: CargoSpecRef<'_>) -> SpriteID {
     let mut object = CargoResolverObject::new(cs, CallbackID::CBID_NO_CALLBACK, 0, 0);
     let ro = object.bind();
     // SAFETY: The record is this frame's, and the spec's file and groups are live.
-    let group =
-        unsafe { ResolverObject::resolve_result_sprite_group(cs.services().common(), ro) };
+    let group = unsafe { ResolverObject::resolve_result_sprite_group(cs.services().common(), ro) };
     if group.is_null() || (cs.services().num_sprites)(group) == 0 {
         return 0;
     }

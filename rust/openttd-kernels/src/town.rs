@@ -5053,7 +5053,8 @@ mod protocol_tests {
         if !table.is_null() {
             return table;
         }
-        let table = ptr::from_ref(leak(crate::newgrf_spritegroup::native_table(evaluate))).cast_mut();
+        let table =
+            ptr::from_ref(leak(crate::newgrf_spritegroup::native_table(evaluate))).cast_mut();
         COMMON.store(table, std::sync::atomic::Ordering::Release);
         table
     }
@@ -5061,10 +5062,15 @@ mod protocol_tests {
     extern "C" fn house_spec(_: u16) -> *const crate::house::HouseSpec {
         ptr::NonNull::dangling().as_ptr()
     }
-    extern "C" fn house_grffile(_: *const crate::house::HouseSpec) -> *const crate::newgrf::GRFFile {
+    extern "C" fn house_grffile(
+        _: *const crate::house::HouseSpec,
+    ) -> *const crate::newgrf::GRFFile {
         ptr::null()
     }
-    extern "C" fn house_group(_: *const crate::house::HouseSpec, _: bool) -> *const std::ffi::c_void {
+    extern "C" fn house_group(
+        _: *const crate::house::HouseSpec,
+        _: bool,
+    ) -> *const std::ffi::c_void {
         ptr::NonNull::<u8>::dangling().as_ptr().cast()
     }
     extern "C" fn animation_callback(

@@ -349,7 +349,10 @@ unsafe fn deterministic<R: Read>(
         (s.deterministic_default)(group, default);
         (s.deterministic_error)(
             group,
-            ranges.first().map_or(default.group, |r| r.result.group).cast(),
+            ranges
+                .first()
+                .map_or(default.group, |r| r.result.group)
+                .cast(),
         );
         if ranges.is_empty() {
             default = DeterministicSpriteGroupResult {

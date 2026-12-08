@@ -3425,7 +3425,9 @@ pub(crate) mod tests {
             });
             crate::newgrf_spritegroup::ResolverResult::CallbackResult(7).into()
         }
-        extern "C" fn grffile(_: *const crate::cargotype::CargoSpec) -> *const crate::newgrf::GRFFile {
+        extern "C" fn grffile(
+            _: *const crate::cargotype::CargoSpec,
+        ) -> *const crate::newgrf::GRFFile {
             std::ptr::null()
         }
         extern "C" fn group(
@@ -3526,7 +3528,8 @@ pub(crate) mod tests {
             registry.callback_mask = callback_mask;
             registry.current_payment = current_payment;
             registry.transit_periods = transit_periods;
-            registry.common = Box::leak(Box::new(crate::newgrf_spritegroup::native_table(callback)));
+            registry.common =
+                Box::leak(Box::new(crate::newgrf_spritegroup::native_table(callback)));
             registry.grffile = grffile;
             registry.group = group;
             registry.town_acceptance_effect = town_acceptance_effect;

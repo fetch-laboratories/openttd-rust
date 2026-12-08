@@ -653,11 +653,8 @@ pub(crate) unsafe fn tile_get_variable(
             (s.shared().resolver_grf_file_id)(resolver),
             s,
         ),
-        0x7a => (s.shared().specs().airport_tile().badges)(c.tile_spec).get_badge_variable_result_raw(
-            s.shared(),
-            resolver,
-            parameter,
-        ),
+        0x7a => (s.shared().specs().airport_tile().badges)(c.tile_spec)
+            .get_badge_variable_result_raw(s.shared(), resolver, parameter),
         _ => {
             debug!(grf, 1, "Unhandled airport tile variable 0x{:X}", variable);
             unsafe {
@@ -679,11 +676,7 @@ pub unsafe extern "C" fn openttd_rust_airport_random(
 ///
 /// # Safety
 /// The evaluating C++ object's live state, under the serialized resolver contract.
-pub(crate) unsafe fn scope_random(
-    state: *const State,
-    tile: bool,
-    s: *const Services,
-) -> u32 {
+pub(crate) unsafe fn scope_random(state: *const State, tile: bool, s: *const Services) -> u32 {
     let c = unsafe { *state };
     let s = unsafe { &*s };
     let station = if c.station.is_null() {

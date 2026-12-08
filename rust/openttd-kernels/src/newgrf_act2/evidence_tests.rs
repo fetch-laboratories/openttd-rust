@@ -335,7 +335,10 @@ fn partial_reads_publication_and_interner() {
             .0
     );
     assert_eq!(
-        deterministic_of(slot(201)).ranges[0].result.group.cast::<c_void>(),
+        deterministic_of(slot(201)).ranges[0]
+            .result
+            .group
+            .cast::<c_void>(),
         first_callback
     );
     assert_eq!(count(), before + 1);

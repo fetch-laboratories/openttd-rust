@@ -1827,6 +1827,7 @@ def check(
         markers = (
             "class-reset true",
             "parent-readonly-null true",
+            "tile-loop-rerandomised true",
             "construction-production-var44-var64-var65 true",
         )
         if any("HOUSE_RESOLVER " + marker not in run["log"] for marker in markers):

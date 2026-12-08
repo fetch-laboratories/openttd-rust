@@ -438,11 +438,7 @@ pub unsafe extern "C" fn openttd_rust_roadstop_random(
 ///
 /// # Safety
 /// The evaluating C++ object's live state, under the serialized resolver contract.
-pub(crate) unsafe fn scope_random(
-    c: *const State,
-    triggers: bool,
-    s: *const Services,
-) -> u32 {
+pub(crate) unsafe fn scope_random(c: *const State, triggers: bool, s: *const Services) -> u32 {
     let c = unsafe { *c };
     let s = unsafe { &*s };
     if c.station.is_null() {

@@ -44,7 +44,10 @@ extern "C" fn default_result(g: *const SpriteGroup) -> *const DeterministicSprit
     &raw const group(g).default_result
 }
 #[allow(unsafe_code, reason = "a store to the evaluator's length")]
-extern "C" fn ranges(_: *const SpriteGroup, len: *mut usize) -> *const DeterministicSpriteGroupRange {
+extern "C" fn ranges(
+    _: *const SpriteGroup,
+    len: *mut usize,
+) -> *const DeterministicSpriteGroupRange {
     // SAFETY: The evaluator passes its own length.
     unsafe { len.write(0) };
     ptr::NonNull::dangling().as_ptr()

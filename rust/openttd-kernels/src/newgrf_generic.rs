@@ -179,11 +179,7 @@ impl GenericResolverObject {
                 ),
                 ..ResolverScopes::of(ResolverClass::GENERIC, ptr::null_mut())
             };
-            ResolverObject::resolve_callback(
-                &*services().common,
-                &raw mut (*object).base,
-                regs100,
-            )
+            ResolverObject::resolve_callback(&*services().common, &raw mut (*object).base, regs100)
         }
     }
 }

@@ -46,8 +46,9 @@ impl BadgeSpan {
     ) -> u32 {
         // SAFETY: A resolver's file is live while it resolves, and the original dereferences
         // it unchecked.
-        let grffile =
-            unsafe { crate::newgrf::GRFFileRef::of(shared, (shared.resolver_grf_file)(resolver).cast()) };
+        let grffile = unsafe {
+            crate::newgrf::GRFFileRef::of(shared, (shared.resolver_grf_file)(resolver).cast())
+        };
         self.get_badge_variable_result(shared, grffile, parameter)
     }
 }

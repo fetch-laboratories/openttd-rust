@@ -137,7 +137,10 @@ impl ResolverServices {
     ///
     /// # Safety
     /// As [`Self::resolver_grffile`].
-    unsafe fn resolver_grffile_of(&self, ro: *const ResolverObject) -> crate::newgrf::GRFFileRef<'_> {
+    unsafe fn resolver_grffile_of(
+        &self,
+        ro: *const ResolverObject,
+    ) -> crate::newgrf::GRFFileRef<'_> {
         // SAFETY: The caller's contract; a resolver's file is live while it resolves.
         unsafe { crate::newgrf::GRFFileRef::of(self.shared(), (*ro).grffile) }
     }
@@ -694,7 +697,11 @@ pub(crate) unsafe fn house_get_variable(
         0x43 => (shared.terrain_type)(tile),
         // Number of this type of building on the map.
         0x44 => unsafe {
-            get_num_houses(scope.town.owner, scope.house_id, (l.house_class)(scope.house_id))
+            get_num_houses(
+                scope.town.owner,
+                scope.house_id,
+                (l.house_class)(scope.house_id),
+            )
         },
         // Whether the town is being created or just expanded.
         0x45 => u32::from(l.generating_world()),
@@ -1181,7 +1188,11 @@ impl HouseResolverObject {
     }
     /// The object of `DoTriggerHouseRandomisation`: `HouseResolverObject object(hid, tile,
     /// town, CBID_RANDOM_TRIGGER)`.
-    pub(super) fn random_trigger(house_id: HouseID, tile: TileIndex, town: *mut TownHandle) -> Self {
+    pub(super) fn random_trigger(
+        house_id: HouseID,
+        tile: TileIndex,
+        town: *mut TownHandle,
+    ) -> Self {
         Self::new(&CallbackArgs {
             callback: CallbackID::CBID_RANDOM_TRIGGER.0,
             ..CallbackArgs::new(house_id, tile, town)
@@ -1339,10 +1350,10 @@ pub unsafe extern "C" fn openttd_rust_house_animation_callback(
     unsafe {
         get_house_animation_callback(
             CallbackID(callback),
-        param1,
-        param2,
-        spec,
-        town,
+            param1,
+            param2,
+            spec,
+            town,
             TileIndex(tile),
             CargoTypes(watched),
         )
@@ -1376,7 +1387,9 @@ pub(crate) unsafe fn get_house_animation_callback(
 
 #[cfg(test)]
 mod tests {
-    use super::{ResolverServices, TEST_TABLE, TownScope, town_get_variable, town_store_psa};
+    use super::{
+        ResolverObject, ResolverServices, TEST_TABLE, TownScope, town_get_variable, town_store_psa,
+    };
     use crate::newgrf::GrfSpecFeature;
     use crate::newgrf_spritegroup::set_register;
     use crate::newgrf_storage::evidence_tests::fixture;
@@ -1417,14 +1430,9 @@ mod tests {
     }
     #[allow(unsafe_code, reason = "a load of the test's live file")]
     extern "C" fn grf_file_id(grffile: *const c_void) -> u32 {
+        FILE_READS.set(FILE_READS.get() + 1);
         // SAFETY: each file is the test's live `u32` GRFID.
         unsafe { grffile.cast::<u32>().read() }
-    }
-    #[allow(unsafe_code, reason = "a load of the test's live resolver")]
-    extern "C" fn resolver_grf_file(ro: *const c_void) -> *const c_void {
-        FILE_READS.set(FILE_READS.get() + 1);
-        // SAFETY: each resolver is the test's live file pointer.
-        unsafe { ro.cast::<*const c_void>().read() }
     }
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn record_assertion(condition: bool) {
@@ -1453,7 +1461,6 @@ mod tests {
         }
         let shared = Box::leak(Box::new(crate::services::Services {
             grf_file_id,
-            resolver_grf_file,
             ..crate::test_tables::SHARED
         }));
         let commands = Box::leak(Box::new(crate::town::commands::CommandServices {
@@ -1480,9 +1487,12 @@ mod tests {
             id: 0,
             readonly,
         };
-        // SAFETY (each call): the scope's town, the files and the resolvers are live.
+        let record = |file: &*const c_void| {
+            ResolverObject::new(file.cast(), crate::newgrf_callbacks::CallbackID(0), 0, 0)
+        };
+        // SAFETY (each call): the scope's town, the files and the records are live.
         let store = |file: &*const c_void, readonly, pos, value| unsafe {
-            town_store_psa(&s, &scope(readonly), (&raw const *file).cast(), pos, value);
+            town_store_psa(&s, &scope(readonly), &raw const *&record(file), pos, value);
         };
         let read = |file: &*const c_void| {
             let mut available = true;
@@ -1491,7 +1501,7 @@ mod tests {
                 town_get_variable(
                     &s,
                     &scope(false),
-                    (&raw const *file).cast(),
+                    &raw const *&record(file),
                     0x7C,
                     0,
                     &raw mut available,
@@ -1505,7 +1515,7 @@ mod tests {
         store(&own_file, true, 0, 7);
         assert_eq!(FILE_READS.get(), 0);
         store(&no_file, false, 0, 7);
-        assert_eq!(FILE_READS.get(), 1);
+        assert_eq!(FILE_READS.get(), 0);
         set_register(0x100, other.cast_signed());
         store(&own_file, false, 0, 7);
         assert_eq!(count(), 0);
