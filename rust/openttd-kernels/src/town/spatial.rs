@@ -105,7 +105,7 @@ pub(crate) fn closest_town_from_tile(
     let world = crate::map_func::World::new(s);
     match world.kind(tile) {
         TileType::MP_ROAD => {
-            if world.is_road_depot_tile(tile) {
+            if world.is_road_depot(tile) {
                 return calc_closest_town_from_tile(s, tile, threshold);
             }
             if !world.has_town_owned_road(tile) {

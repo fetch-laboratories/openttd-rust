@@ -65,10 +65,10 @@ unsafe fn generate(s: &Services, list: &mut List, vli: &VehicleListIdentifier) -
 }
 /// `IsDepotTile(tile) && IsTileOwner(tile, _current_company)`.
 fn depot(s: &Services, tile: TileIndex) -> bool {
-    crate::map_func::World::new(s.common.base.shared).is_depot_tile(tile)
-        && crate::tile_map::is_tile_owner(
-            s.common.base.shared,
-            TileIndex(tile.0),
+    let world = crate::map_func::World::new(s.common.base.shared);
+    world.is_depot_tile(tile)
+        && world.is_tile_owner(
+            tile,
             crate::company_type::CompanyID((s.common.base.shared.current_company)()),
         )
 }

@@ -1887,11 +1887,10 @@ impl Engine<'_> {
         let base_bridge_length = 5;
         let max_bridge_length =
             (self.population() / 1000 + base_bridge_length).min(TOWN_BRIDGE_LENGTH_CAP);
-        let world = || crate::map_func::World::new(self.services);
+        let world = crate::map_func::World::new(self.services);
         let one_way_road = |tile: TileIndex| {
-            world().is_normal_road_tile(tile)
-                && world().get_disallowed_road_directions(tile)
-                    != DisallowedRoadDirections::DRD_NONE
+            world.is_normal_road_tile(tile)
+                && world.get_disallowed_road_directions(tile) != DisallowedRoadDirections::DRD_NONE
         };
         if slope == Slope::SLOPE_FLAT {
             /* Bridges starting on flat tiles are only allowed when crossing rivers, rails or one-way roads. */
@@ -1905,8 +1904,8 @@ impl Engine<'_> {
                 bridge_tile += delta;
                 if !(self.is_valid_tile(bridge_tile)
                     && (((self.services.is_water_tile)(bridge_tile.0)
-                        && !world().is_sea(bridge_tile.0))
-                        || world().is_plain_rail_tile(bridge_tile)
+                        && !world.is_sea(bridge_tile.0))
+                        || world.is_plain_rail_tile(bridge_tile)
                         || one_way_road(bridge_tile)))
                 {
                     break;
@@ -1923,7 +1922,7 @@ impl Engine<'_> {
                 bridge_tile += delta;
                 if !(self.is_valid_tile(bridge_tile)
                     && ((self.services.is_water_tile)(bridge_tile.0)
-                        || world().is_plain_rail_tile(bridge_tile)
+                        || world.is_plain_rail_tile(bridge_tile)
                         || one_way_road(bridge_tile)))
                 {
                     break;

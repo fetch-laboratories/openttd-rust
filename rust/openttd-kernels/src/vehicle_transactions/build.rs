@@ -118,11 +118,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
     /* Elementary check for valid location. */
     let world = crate::map_func::World::new(b.shared);
     if !world.is_depot_tile(TileIndex(tile))
-        || !crate::tile_map::is_tile_owner(
-            b.shared,
-            TileIndex(tile),
-            crate::company_type::CompanyID(company),
-        )
+        || !world.is_tile_owner(TileIndex(tile), crate::company_type::CompanyID(company))
     {
         value.error(ERROR);
         return Result::default();
