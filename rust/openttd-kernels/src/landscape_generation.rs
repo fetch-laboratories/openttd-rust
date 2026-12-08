@@ -1116,8 +1116,9 @@ impl World<'_> {
             4_u32.wrapping_shl(u32::from(self.settings().amount_of_rivers())),
         );
         let num_short_rivers = wells.wrapping_sub(1_u32.max(wells / 10));
+        // Include the tile loop calls below.
         if !self.set_progress(frame, GWP_RIVER, wells + TILE_UPDATE_FREQUENCY / 64) {
-            return false; // Include the tile loop calls below.
+            return false;
         }
 
         /* Try to create long rivers. */
