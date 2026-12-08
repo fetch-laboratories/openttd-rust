@@ -620,7 +620,9 @@ pub(crate) unsafe fn tile_get_variable(
     let s = unsafe { &*s };
     (s.check)(!c.station.is_null());
     match variable {
+        // Terrain type
         0x41 => (s.shared().terrain_type)(c.tile),
+        // Current town zone of the tile in the nearest town
         0x42 => {
             let town = crate::town::spatial::closest(s.shared(), c.tile, u32::MAX);
             let owner = (s.shared().town_owner)(town);
@@ -634,7 +636,9 @@ pub(crate) unsafe fn tile_get_variable(
             TileIndex((s.commands().airport_tile)(c.station)),
             s.map(),
         ),
+        // Animation frame of tile
         0x44 => u32::from((s.frame)(c.tile)),
+        // Land info of nearby tiles
         0x60 => {
             let tile = if parameter as u8 == 0 {
                 c.tile
@@ -649,6 +653,7 @@ pub(crate) unsafe fn tile_get_variable(
                 (s.shared().resolver_grf_version)(resolver) >= 8,
             ) | (u32::from(same) << 8)
         }
+        // Animation stage of nearby tiles
         0x61 => {
             let tile = (s.shared().nearby_tile)(parameter as u8, c.tile);
             if (s.belongs)(c.station, tile) {
@@ -657,6 +662,7 @@ pub(crate) unsafe fn tile_get_variable(
                 u32::MAX
             }
         }
+        // Get airport tile ID at offset
         0x62 => id_at_offset(
             (s.shared().nearby_tile)(parameter as u8, c.tile),
             c.station,

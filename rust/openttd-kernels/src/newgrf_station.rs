@@ -779,14 +779,20 @@ pub(crate) unsafe fn get_variable(
     if st.is_null() {
         // Station does not exist, so we're in a purchase list or the land slope check callback.
         return match variable {
+            // Platforms, tracks & position
             0x40 | 0x41 | 0x46 | 0x47 | 0x49 => 0x0211_0000,
+            // Rail type (XXX Get current type from GUI?)
             0x42 => 0,
+            // Station owner
             0x43 => (native.company)((native.shared().current_company)(), ptr::null()),
+            // PBS status
             0x44 => 2,
+            // Land info of nearby tile
             0x67 if unsafe { (*state).axis } != INVALID_AXIS
                 && tile != crate::tile_type::INVALID_TILE =>
             {
                 let axis = unsafe { (*state).axis };
+                // only perform if it is required
                 let nearby = if parameter != 0 {
                     (native.nearby_station)(parameter as u8, tile, crate::services::Axis(axis))
                 } else {

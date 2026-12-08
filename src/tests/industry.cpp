@@ -493,6 +493,7 @@ TEST_CASE("NewGRF storage canonical aliases and complete transaction lifetime", 
 	CHECK(legacy.storage.data() == RustStorageData(legacy.rust_storage));
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-storage.inc"
+#include "abi-layout-spritegroup.inc"
 	legacy.storage[15] = -7;
 	std::copy(legacy.storage.begin(), legacy.storage.end(), modern.storage.begin());
 	CHECK(modern.GetValue(15) == -7);

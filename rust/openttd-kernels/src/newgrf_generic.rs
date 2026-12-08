@@ -149,11 +149,11 @@ impl GenericResolverObject {
 
     /// `GenericResolverObject::GetScope`: `generic_scope` for `VSG_SCOPE_SELF`, else
     /// `ResolverObject::GetScope`'s `default_scope`.
-    pub(crate) fn get_scope(
+    pub(crate) fn get_scope<T>(
         scope: VarSpriteGroupScope,
-        generic_scope: ScopeResolver,
-        default_scope: ScopeResolver,
-    ) -> ScopeResolver {
+        generic_scope: T,
+        default_scope: T,
+    ) -> T {
         match scope {
             VarSpriteGroupScope::VSG_SCOPE_SELF => generic_scope,
             _ => default_scope,

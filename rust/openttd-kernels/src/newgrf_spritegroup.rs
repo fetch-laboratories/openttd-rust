@@ -570,7 +570,7 @@ crate::abi::shared_records! {
         /// independent)
         pub used_random_triggers: u32,
         /// Collects bits to rerandomise while triggering triggers.
-        pub reseed: [u32; 3] => "std::array<uint32_t, 3>",
+        pub reseed: [u32; VarSpriteGroupScope::VSG_END.0 as usize] => "std::array<uint32_t, 3>",
         /// `GRFFile` the resolved `SpriteGroup` belongs to
         pub grffile: *const GRFFile => "const GRFFile *",
         /// Root `SpriteGroup` to use for resolving
@@ -1083,25 +1083,25 @@ impl ResolverObject {
             let native = (*ro).native;
             let bound = match (*scopes).resolver_class {
                 ResolverClass::GENERIC => {
-                    return crate::newgrf_generic::GenericResolverObject::get_scope(
+                    return *crate::newgrf_generic::GenericResolverObject::get_scope(
                         scope,
-                        (*scopes).self_scope,
-                        (*scopes).default_scope,
+                        &raw const (*scopes).self_scope,
+                        &raw const (*scopes).default_scope,
                     );
                 }
                 ResolverClass::HOUSE => {
-                    return crate::town::resolver::house_get_scope(
+                    return *crate::town::resolver::house_get_scope(
                         scope,
-                        (*scopes).self_scope,
-                        (*scopes).parent_scope,
-                        (*scopes).default_scope,
+                        &raw const (*scopes).self_scope,
+                        &raw const (*scopes).parent_scope,
+                        &raw const (*scopes).default_scope,
                     );
                 }
                 ResolverClass::TOWN => {
-                    return crate::town::resolver::town_get_scope(
+                    return *crate::town::resolver::town_get_scope(
                         scope,
-                        (*scopes).self_scope,
-                        (*scopes).default_scope,
+                        &raw const (*scopes).self_scope,
+                        &raw const (*scopes).default_scope,
                     );
                 }
                 ResolverClass::VEHICLE => {
