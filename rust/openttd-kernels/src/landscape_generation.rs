@@ -364,7 +364,7 @@ impl World<'_> {
         });
         self.greyscale(&image, rotation, freeform, heightmap_height);
         self.fix_slopes(max_height);
-        (self.a.set_freeform)(!crate::landscape::surrounded_by_water(self.s));
+        (self.a.set_freeform)(!crate::landscape::is_map_surrounded_by_water(&self.view()));
         (self.a.shared().screen_dirty)();
         true
     }

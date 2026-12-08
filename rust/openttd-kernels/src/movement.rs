@@ -386,8 +386,7 @@ impl Context<'_> {
             }
         }
         z.wrapping_add(
-            crate::landscape::partial_pixel_z((x & 0xF) as i32, (y & 0xF) as i32, tileh.0)
-                .unwrap_or_else(|| crate::services_assert::not_reached())
+            crate::landscape::get_partial_pixel_z((x & 0xF) as i32, (y & 0xF) as i32, tileh)
                 .cast_signed(),
         )
     }

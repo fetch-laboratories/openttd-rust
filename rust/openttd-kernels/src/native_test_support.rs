@@ -425,7 +425,9 @@ pub unsafe extern "C" fn openttd_test_town_data_target(
 /// `IsMapSurroundedByWater`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_map_surrounded_by_water_abi(s: &Services) -> u8 {
-    u8::from(crate::landscape::surrounded_by_water(s))
+    u8::from(crate::landscape::is_map_surrounded_by_water(
+        &crate::map_func::World::new(s),
+    ))
 }
 
 /// `HighestSnowLine`.
