@@ -9,6 +9,7 @@ rust/openttd-kernels/src/airport_definitions.rs
 rust/openttd-kernels/src/airport.rs
 rust/openttd-kernels/src/alternating.rs
 rust/openttd-kernels/src/auth.rs
+rust/openttd-kernels/src/autoslope.rs
 rust/openttd-kernels/src/base_consist.rs
 rust/openttd-kernels/src/base_station_base.rs
 rust/openttd-kernels/src/binaryheap.rs
@@ -133,6 +134,7 @@ rust/openttd-kernels/src/random_func.rs
 rust/openttd-kernels/src/raw_field.rs
 rust/openttd-kernels/src/road/availability.rs
 rust/openttd-kernels/src/road.rs
+rust/openttd-kernels/src/road_cmd.rs
 rust/openttd-kernels/src/road_data.rs
 rust/openttd-kernels/src/road_func.rs
 rust/openttd-kernels/src/road_map.rs

@@ -2943,7 +2943,7 @@ impl Ctx<'_> {
                 .count_ones();
             if rt != RoadType::INVALID_ROADTYPE
                 && road_type_is_road(rt)
-                && !(self.shared.road_powered)(rt.0, road_rt.0)
+                && !crate::road::has_power_on_road(self.shared, rt, road_rt)
             {
                 return cost.error(STR_ERROR_NO_SUITABLE_ROAD.0);
             }
@@ -2991,7 +2991,7 @@ impl Ctx<'_> {
                 .count_ones();
             if rt != RoadType::INVALID_ROADTYPE
                 && road_type_is_tram(rt)
-                && !(self.shared.road_powered)(rt.0, tram_rt.0)
+                && !crate::road::has_power_on_road(self.shared, rt, tram_rt)
             {
                 return cost.error(STR_ERROR_NO_SUITABLE_ROAD.0);
             }
