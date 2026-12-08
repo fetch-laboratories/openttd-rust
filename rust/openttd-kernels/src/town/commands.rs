@@ -1292,10 +1292,9 @@ unsafe fn town_post_destructor(s: &CommandServices) {
         let town = (objects.town)(o);
         // SAFETY: The member addresses of a live object.
         if unsafe { town.read() }.is_null() {
-            let location = unsafe { (objects.location)(o).read() };
             let closest = crate::town::spatial::calc_closest_town_from_tile(
                 c.shared,
-                location.tile,
+                crate::objects::location_tile(objects, o),
                 u32::MAX,
             );
             // SAFETY: As above.

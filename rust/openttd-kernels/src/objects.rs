@@ -490,7 +490,7 @@ fn object_mngr_get_id(grf_local_id: u16, grfid: u32) -> u16 {
 
 /// `o->location.tile`: one field-sized load from the object's location member.
 #[allow(unsafe_code, reason = "the address of a live object's member field")]
-fn location_tile(s: &ObjectServices, o: *mut Object) -> TileIndex {
+pub(crate) fn location_tile(s: &ObjectServices, o: *mut Object) -> TileIndex {
     // SAFETY: The module contract: the leaf returns the address of a live object's member.
     load(unsafe { ptr::addr_of!((*(s.location)(o)).tile) })
 }
@@ -2698,15 +2698,9 @@ pub(crate) unsafe fn get_variable(
 ) -> u32 {
     let c = Ctx::new(s);
     let map = c.map();
-    let ObjectScope {
-        obj,
-        spec,
-        tile,
-        view,
-    } = *scope;
     // SAFETY: The caller's contract: a resolving object's file is live.
     let grffile = || unsafe { GRFFileRef::of(c.shared, (*ro).grffile) };
-    let badges = || (c.shared.specs().object().badges)(spec);
+    let badges = || (c.shared.specs().object().badges)(scope.spec);
 
     // We get the town from the object, or we calculate the closest
     // town if we need to when there's no object.
@@ -2720,17 +2714,17 @@ pub(crate) unsafe fn get_variable(
         u32::MAX
     };
 
-    if obj.is_null() {
+    if scope.obj.is_null() {
         match variable {
             // Allow these when there's no object.
             0x41 | 0x60 | 0x61 | 0x62 | 0x64 => {}
 
             // Allow these, but find the closest town.
             0x45 | 0x46 => {
-                if !map.is_valid_tile(tile) {
+                if !map.is_valid_tile(scope.tile) {
                     return unhandled();
                 }
-                t = crate::town::spatial::closest_town_from_tile(c.shared, tile, u32::MAX);
+                t = crate::town::spatial::closest_town_from_tile(c.shared, scope.tile, u32::MAX);
             }
 
             // Construction date
@@ -2740,7 +2734,7 @@ pub(crate) unsafe fn get_variable(
             0x44 => return u32::from(c.current_company().0),
 
             // Object view
-            0x48 => return u32::from(view),
+            0x48 => return u32::from(scope.view),
 
             0x7A => {
                 return badges().get_badge_variable_result(c.shared, grffile(), parameter);
@@ -2755,33 +2749,35 @@ pub(crate) unsafe fn get_variable(
         }
 
         // If there's an invalid tile, then we don't have enough information at all.
-        if !map.is_valid_tile(tile) {
+        if !map.is_valid_tile(scope.tile) {
             return unhandled();
         }
     } else {
-        t = load((s.town)(obj)).cast_const();
+        t = load((s.town)(scope.obj)).cast_const();
     }
 
     match variable {
         // Relative position.
         0x40 => {
-            let offset = TileIndex(tile.0.wrapping_sub(location_tile(s, obj).0));
+            let offset = TileIndex(scope.tile.0.wrapping_sub(location_tile(s, scope.obj).0));
             let offset_x = map.dimensions.tile_x(offset);
             let offset_y = map.dimensions.tile_y(offset);
             offset_y << 20 | offset_x << 16 | offset_y << 8 | offset_x
         }
 
         // Tile information.
-        0x41 => u32::from(map.tile_slope(tile).0) << 8 | (c.shared.terrain_type)(tile.0),
+        0x41 => {
+            u32::from(map.tile_slope(scope.tile).0) << 8 | (c.shared.terrain_type)(scope.tile.0)
+        }
 
         // Construction date
-        0x42 => load((s.build_date)(obj)).0.cast_unsigned(),
+        0x42 => load((s.build_date)(scope.obj)).0.cast_unsigned(),
 
         // Animation counter
-        0x43 => u32::from(Ctx::get_animation_frame(tile)),
+        0x43 => u32::from(Ctx::get_animation_frame(scope.tile)),
 
         // Object founder information
-        0x44 => u32::from(map.owner(tile).0),
+        0x44 => u32::from(map.owner(scope.tile).0),
 
         // Get town zone and Manhattan distance of closest town
         0x45 => {
@@ -2789,13 +2785,13 @@ pub(crate) unsafe fn get_variable(
             // SAFETY: A live town, which the object or the closest-town search gives.
             let (zone, xy) = unsafe {
                 (
-                    crate::town::get_town_radius_group(town, tile, map.dimensions),
+                    crate::town::get_town_radius_group(town, scope.tile, map.dimensions),
                     crate::town::position(town),
                 )
             };
             u32::from(zone.0) << 16
                 | u32::from(crate::math::clamp_to_u16(i64::from(
-                    map.dimensions.distance_manhattan(tile, xy),
+                    map.dimensions.distance_manhattan(scope.tile, xy),
                 )))
         }
 
@@ -2803,26 +2799,26 @@ pub(crate) unsafe fn get_variable(
         0x46 => {
             // SAFETY: As above.
             let xy = unsafe { crate::town::position((c.shared.town_owner)(t)) };
-            map.dimensions.distance_square(tile, xy)
+            map.dimensions.distance_square(scope.tile, xy)
         }
 
         // Object colour
-        0x47 => u32::from(load((s.colour)(obj))),
+        0x47 => u32::from(load((s.colour)(scope.obj))),
 
         // Object view
-        0x48 => u32::from(load((s.view)(obj))),
+        0x48 => u32::from(load((s.view)(scope.obj))),
 
         // Get object ID at offset param
         0x60 => get_object_id_at_offset(
             c,
-            TileIndex((c.shared.nearby_tile)(parameter as u8, tile.0)),
+            TileIndex((c.shared.nearby_tile)(parameter as u8, scope.tile.0)),
             grffile().grfid(),
         ),
 
         // Get random tile bits at offset param
         0x61 => {
-            let tile = TileIndex((c.shared.nearby_tile)(parameter as u8, tile.0));
-            if map.is_tile_type(tile, TileType::MP_OBJECT) && (s.get_by_tile)(tile) == obj {
+            let tile = TileIndex((c.shared.nearby_tile)(parameter as u8, scope.tile.0));
+            if map.is_tile_type(tile, TileType::MP_OBJECT) && (s.get_by_tile)(tile) == scope.obj {
                 u32::from((s.get_object_random_bits)(tile))
             } else {
                 0
@@ -2833,19 +2829,19 @@ pub(crate) unsafe fn get_variable(
         0x62 => get_nearby_object_tile_information(
             c,
             parameter as u8,
-            tile,
-            if obj.is_null() {
+            scope.tile,
+            if scope.obj.is_null() {
                 ObjectID::INVALID
             } else {
-                load((s.index)(obj))
+                load((s.index)(scope.obj))
             },
             grffile().grf_version() >= 8,
         ),
 
         // Animation counter of nearby tile
         0x63 => {
-            let tile = TileIndex((c.shared.nearby_tile)(parameter as u8, tile.0));
-            if map.is_tile_type(tile, TileType::MP_OBJECT) && (s.get_by_tile)(tile) == obj {
+            let tile = TileIndex((c.shared.nearby_tile)(parameter as u8, scope.tile.0));
+            if map.is_tile_type(tile, TileType::MP_OBJECT) && (s.get_by_tile)(tile) == scope.obj {
                 u32::from(Ctx::get_animation_frame(tile))
             } else {
                 0
@@ -2857,8 +2853,8 @@ pub(crate) unsafe fn get_variable(
             c,
             parameter as u8,
             grffile().grfid(),
-            tile,
-            obj,
+            scope.tile,
+            scope.obj,
         ),
 
         0x7A => badges().get_badge_variable_result(c.shared, grffile(), parameter),

@@ -341,6 +341,10 @@ mod comparison_tests {
         static ENTRY: Cell<Option<(trees::LoopSettings, *const Services)>> =
             const { Cell::new(None) };
         static TICK: Cell<u64> = const { Cell::new(0) };
+        /// The callback backend's last read: the tile and the live fixture kind it observed.
+        static OBSERVED: Cell<Option<(u32, u8)>> = const { Cell::new(None) };
+        /// Whether the batch under test reads tile types in place.
+        static RAW: Cell<bool> = const { Cell::new(false) };
         /// Map log sizes withheld from the statics until the accumulator begins.
         static DEFERRED: Cell<Option<(c_uint, c_uint)>> = const { Cell::new(None) };
     }
@@ -355,11 +359,25 @@ mod comparison_tests {
         // SAFETY: The test's live allocation covers every visited tile.
         unsafe { (*TILES.get().add(tile as usize)).kind >> 4 }
     }
-    /// The callback backend's `GetTileType`: every tile is a station. `TileLoop_Object` reads
-    /// `IsTileOnWater` in place, which this backend cannot serve, so the station stub stands in
-    /// for both kinds and visits with the tile's own fixture kind.
-    extern "C" fn shared_tile_type(_: u32) -> u8 {
+    /// The callback backend's `GetTileType`: it observes the tile's live fixture kind and
+    /// dispatches every tile as a station. `TileLoop_Object` reads `IsTileOnWater` in place,
+    /// which this backend cannot serve, so the station stub stands in for both kinds and
+    /// visits with the kind this read observed.
+    extern "C" fn shared_tile_type(tile: u32) -> u8 {
+        OBSERVED.set(Some((tile, fixture_kind(tile))));
         TileType::MP_STATION.0
+    }
+    /// The kind the station stub visits `tile` with: in place, the tile's own kind; through
+    /// the callback, the kind the callback observed for this tile, or 0 when the scheduler
+    /// visited it without reading its type first, so a cached or skipped read changes the hash.
+    fn visited_kind(tile: u32) -> u8 {
+        if RAW.get() {
+            return fixture_kind(tile);
+        }
+        match OBSERVED.take() {
+            Some((read, kind)) if read == tile => kind,
+            _ => 0,
+        }
     }
     extern "C" fn station_type(_: u32) -> crate::station_type::StationType {
         crate::station_type::StationType::End
@@ -403,7 +421,7 @@ mod comparison_tests {
         }
     }
     unsafe extern "C" fn station_by_tile(tile: u32) -> *mut crate::station::BaseStation {
-        visit(tile, fixture_kind(tile));
+        visit(tile, visited_kind(tile));
         ptr::null_mut()
     }
     /// `ObjectSpec::GetByTile`, the object tile loop's first native read: the visit.
@@ -437,6 +455,8 @@ mod comparison_tests {
         );
         crate::map_func::fixture::set_log_y(log_y);
         TICK.set(tick);
+        RAW.set(raw);
+        OBSERVED.set(None);
         let mut shared = SHARED;
         shared.tile_type = shared_tile_type;
         shared.tick_counter = tick_counter;
