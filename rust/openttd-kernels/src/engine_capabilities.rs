@@ -7,7 +7,7 @@
 //! live under [`EngineRef`]'s contract. No body keeps a reference into an engine or vehicle
 //! record across a `NewGRF` callback or across the temporary vehicle's allocation and
 //! destruction.
-use crate::bitmath_func::{gb, has_bit, set_bit64};
+use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_registry::get_cargo_type_by_label;
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get, is_cargo_in_class};
@@ -512,15 +512,16 @@ pub(crate) fn is_engine_refittable(s: &Services, engine: EngineID) -> bool {
 
     /* Is there any cargo except the default cargo? */
     let default_cargo = e.get_default_cargo_type();
-    let mut default_cargo_mask = 0;
-    set_bit64(&mut default_cargo_mask, default_cargo.0);
-    is_valid_cargo_type(default_cargo.0) && ei.refit_mask().0 != default_cargo_mask
+    let mut default_cargo_mask = CargoTypes(0);
+    default_cargo_mask.set_bit(default_cargo);
+    is_valid_cargo_type(default_cargo.0) && ei.refit_mask() != default_cargo_mask
 }
 
 /// `GetNextArticulatedPart`: determines the next articulated part to attach, at position
 /// `index` in the chain of the front engine type `front_type` and the front engine `front`.
 /// `mirrored` returns whether the part shall be flipped. Returns the engine to add or
 /// `EngineID::Invalid()`.
+#[allow(unsafe_code)] // One borrow of the process-lifetime loading table.
 pub(crate) fn get_next_articulated_part(
     s: &Services,
     index: u32,
@@ -567,7 +568,6 @@ pub(crate) fn get_next_articulated_part(
     }
 
     // SAFETY: The table names the process-lifetime engine loading table.
-    #[allow(unsafe_code)] // One borrow of the process-lifetime loading table.
     let loading = unsafe { &*(s.loading)() };
     crate::engine_loading::get_new_engine_id(
         loading,
@@ -682,13 +682,13 @@ pub(crate) fn get_available_vehicle_cargo_types(
         return CargoTypes(0);
     }
 
-    let mut cargoes = e.info().refit_mask().0;
+    let mut cargoes = e.info().refit_mask();
 
     if include_initial_cargo_type {
-        set_bit64(&mut cargoes, e.get_default_cargo_type().0);
+        cargoes.set_bit(e.get_default_cargo_type());
     }
 
-    CargoTypes(cargoes)
+    cargoes
 }
 
 /// `GetCapacityOfArticulatedParts`: get the capacity of the parts of a given engine.
@@ -731,16 +731,16 @@ pub(crate) fn get_capacity_of_articulated_parts(s: &Services, engine: EngineID) 
 
 /// `GetCargoTypesOfArticulatedParts`: get the cargo mask of the parts of a given engine.
 pub(crate) fn get_cargo_types_of_articulated_parts(s: &Services, engine: EngineID) -> CargoTypes {
-    let mut cargoes = 0;
+    let mut cargoes = CargoTypes(0);
     let e = get(s, engine);
 
     let (cargo, cap) = get_vehicle_default_capacity(s, engine);
     if is_valid_cargo_type(cargo.0) && cap > 0 {
-        set_bit64(&mut cargoes, cargo.0);
+        cargoes.set_bit(cargo);
     }
 
     if !e.is_ground_vehicle() {
-        return CargoTypes(cargoes);
+        return cargoes;
     }
 
     if !e
@@ -748,7 +748,7 @@ pub(crate) fn get_cargo_types_of_articulated_parts(s: &Services, engine: EngineI
         .callback_mask()
         .test(VehicleCallbackMask::ArticEngine)
     {
-        return CargoTypes(cargoes);
+        return cargoes;
     }
 
     for i in 1..MAX_ARTICULATED_PARTS {
@@ -759,11 +759,11 @@ pub(crate) fn get_cargo_types_of_articulated_parts(s: &Services, engine: EngineI
 
         let (cargo, cap) = get_vehicle_default_capacity(s, artic_engine);
         if is_valid_cargo_type(cargo.0) && cap > 0 {
-            set_bit64(&mut cargoes, cargo.0);
+            cargoes.set_bit(cargo);
         }
     }
 
-    CargoTypes(cargoes)
+    cargoes
 }
 
 /// `IsArticulatedVehicleRefittable`: checks whether any of the articulated parts of the
@@ -812,22 +812,22 @@ pub(crate) fn get_articulated_refit_masks(
 ) -> (CargoTypes, CargoTypes) {
     let e = get(s, engine);
     let mut veh_cargoes = get_available_vehicle_cargo_types(s, engine, include_initial_cargo_type);
-    let mut union_mask = veh_cargoes.0;
-    let mut intersection_mask = if veh_cargoes.0 != 0 {
-        veh_cargoes.0
+    let mut union_mask = veh_cargoes;
+    let mut intersection_mask = if veh_cargoes == CargoTypes(0) {
+        CargoTypes::ALL_CARGOTYPES
     } else {
-        CargoTypes::ALL_CARGOTYPES.0
+        veh_cargoes
     };
 
     if !e.is_ground_vehicle() {
-        return (CargoTypes(union_mask), CargoTypes(intersection_mask));
+        return (union_mask, intersection_mask);
     }
     if !e
         .info()
         .callback_mask()
         .test(VehicleCallbackMask::ArticEngine)
     {
-        return (CargoTypes(union_mask), CargoTypes(intersection_mask));
+        return (union_mask, intersection_mask);
     }
 
     for i in 1..MAX_ARTICULATED_PARTS {
@@ -838,13 +838,13 @@ pub(crate) fn get_articulated_refit_masks(
 
         veh_cargoes =
             get_available_vehicle_cargo_types(s, artic_engine, include_initial_cargo_type);
-        union_mask |= veh_cargoes.0;
-        if veh_cargoes.0 != 0 {
-            intersection_mask &= veh_cargoes.0;
+        union_mask |= veh_cargoes;
+        if veh_cargoes != CargoTypes(0) {
+            intersection_mask &= veh_cargoes;
         }
     }
 
-    (CargoTypes(union_mask), CargoTypes(intersection_mask))
+    (union_mask, intersection_mask)
 }
 
 /// `GetUnionOfArticulatedRefitMasks`: ors the `refit_masks` of all articulated parts of the
@@ -873,14 +873,14 @@ pub(crate) fn get_cargo_types_of_articulated_vehicle(
     mut cargo_type: Option<&mut CargoType>,
 ) -> CargoTypes {
     let r = s.vehicles.newgrf();
-    let mut cargoes = 0;
+    let mut cargoes = CargoTypes(0);
     let mut first_cargo = CargoType::INVALID_CARGO;
 
     let mut part = Some(v);
     while let Some(v) = part {
         let cargo = v.cargo_type(r);
         if is_valid_cargo_type(cargo.0) && can_carry_cargo((s.vehicles.engine)(v)) {
-            set_bit64(&mut cargoes, cargo.0);
+            cargoes.set_bit(cargo);
             if !is_valid_cargo_type(first_cargo.0) {
                 first_cargo = cargo;
             }
@@ -901,7 +901,7 @@ pub(crate) fn get_cargo_types_of_articulated_vehicle(
     if let Some(cargo_type) = cargo_type {
         *cargo_type = first_cargo;
     }
-    CargoTypes(cargoes)
+    cargoes
 }
 
 /// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`, through the engine loading table.

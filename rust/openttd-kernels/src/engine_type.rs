@@ -44,10 +44,6 @@ pub const VE_OFFSET_COUNT: u8 = 4;
 /// `VE_TYPE_COUNT`.
 pub const VE_TYPE_COUNT: u8 = 2;
 
-/// `EngineMiscFlag::NoDefaultCargoMultiplier`.
-pub const NO_DEFAULT_CARGO_MULTIPLIER: u8 =
-    EngineMiscFlags::from_element(EngineMiscFlag::NoDefaultCargoMultiplier).0;
-
 /// `AIR_HELI`.
 pub const AIR_HELI: u8 = 0;
 /// `EC_DIESEL`.

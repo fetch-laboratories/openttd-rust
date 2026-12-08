@@ -1532,7 +1532,6 @@ pub struct Loading {
     pub(crate) cargo_type: extern "C" fn(VehicleRef) -> u8,
     pub(crate) unload_type: extern "C" fn(VehicleRef) -> u8,
     pub(crate) load_unload_ticks: extern "C" fn(VehicleRef) -> u16,
-    pub(crate) cargo_multiplier: extern "C" fn(VehicleRef) -> u16,
     pub(crate) passenger_cargo: extern "C" fn(VehicleRef) -> bool,
     pub(crate) station_length_penalty: extern "C" fn() -> bool,
     pub(crate) current_company: extern "C" fn() -> u8,
@@ -1798,11 +1797,17 @@ fn get_load_amount(
         }
     }
     /* Scale load amount the same as capacity */
-    if e.info().misc_flags().0 & crate::engine_type::NO_DEFAULT_CARGO_MULTIPLIER != 0 && !air_mail {
-        load_amount = ceil_div(
-            load_amount.wrapping_mul(u32::from((l.cargo_multiplier)(v))),
-            0x100,
-        );
+    if e.info()
+        .misc_flags()
+        .test(crate::engine_type::EngineMiscFlag::NoDefaultCargoMultiplier)
+        && !air_mail
+    {
+        let multiplier = crate::cargotype::cargo_spec_get(
+            crate::cargo_registry::services(),
+            CargoType((l.cargo_type)(v)),
+        )
+        .multiplier();
+        load_amount = ceil_div(load_amount.wrapping_mul(u32::from(multiplier)), 0x100);
     }
     /* Zero load amount breaks a lot of things. */
     load_amount.max(1)
@@ -1910,7 +1915,7 @@ fn handle_station_refit(
     }
     let cur_company = (l.current_company)();
     (l.set_current_company)(v.owner().0);
-    let mut refit_mask = (unsafe { &*l.vehicle }.engine)(v).info().refit_mask().0;
+    let mut refit_mask = (unsafe { &*l.vehicle }.engine)(v).info().refit_mask();
     /* Remove old capacity from consist capacity and collect refit mask. */
     // `PrepareRefitAction`.
     iterate_vehicle_parts(v_start, |part| {
@@ -1919,17 +1924,14 @@ fn handle_station_refit(
         let cargo = usize::from(observed.cargo);
         consist_capleft[cargo] =
             consist_capleft[cargo].wrapping_sub(u32::from(part.cargo_cap()).wrapping_sub(reserved));
-        refit_mask |= (unsafe { &*l.vehicle }.engine)(part).info().refit_mask().0;
+        refit_mask |= (unsafe { &*l.vehicle }.engine)(part).info().refit_mask();
         true
     });
     let is_auto_refit = new_cargo_type == CargoType::CARGO_AUTO_REFIT;
     if is_auto_refit {
         /* Get a refittable cargo type with waiting cargo for next_station or StationID::Invalid(). */
         new_cargo_type = CargoType((l.cargo_type)(v_start));
-        for cargo_type in (0..NUM_CARGO)
-            .filter(|&bit| has_bit64(refit_mask, bit))
-            .map(CargoType)
-        {
+        for cargo_type in crate::cargotype::SetCargoBitIterator::new(refit_mask) {
             let list = c.visits.links.station_cargo(st.base, cargo_type);
             // SAFETY: The goods entry's live list, null without data; the read ends at once.
             if list.is_null() || !unsafe { (*list).has_cargo_for(next_station) } {
@@ -2772,7 +2774,6 @@ crate::abi::layouts! {
         cargo_type,
         unload_type,
         load_unload_ticks,
-        cargo_multiplier,
         passenger_cargo,
         station_length_penalty,
         current_company,

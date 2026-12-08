@@ -79,13 +79,30 @@ pub unsafe extern "C" fn openttd_rust_engine_mapping_defaults(counts: *const u8)
         }
     }
 }
+/// `EngineOverrideManager::GetID`: looks up an `EngineID` of vehicle type `type` for the local
+/// id `grf_local_id` in the `NewGRF` scope `grfid`. If a `NewGRF` overrides the engines of
+/// another `NewGRF`, the "scope grfid" is the ID of the overridden `NewGRF`. If
+/// `dynamic_engines` is disabled, all `NewGRF`s share the same ID scope identified by
+/// `INVALID_GRFID`. Returns the engine ID if present, or `EngineID::Invalid()` if not.
+pub(crate) fn get_id(
+    r#type: crate::vehicle_type::VehicleType,
+    grf_local_id: u16,
+    grfid: u32,
+) -> crate::engine_type::EngineID {
+    // SAFETY: The mapping table is a process-wide static the serialized loader owns.
+    let map = unsafe { &(&*MAPPINGS.get())[usize::from(r#type.0)] };
+    let key = key(grfid, grf_local_id);
+    let it = map.partition_point(|m| m.key() < key);
+    crate::engine_type::EngineID(
+        map.get(it)
+            .filter(|m| m.key() == key)
+            .map_or(INVALID_ENGINE, |m| m.engine),
+    )
+}
+/// [`get_id`] for `EngineOverrideManager::GetID`'s C++ callers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_engine_mapping_get(kind: u8, local: u16, grfid: u32) -> u16 {
-    let map = unsafe { &(&*MAPPINGS.get())[usize::from(kind)] };
-    let index = map.partition_point(|m| m.key() < key(grfid, local));
-    map.get(index)
-        .filter(|m| m.key() == key(grfid, local))
-        .map_or(INVALID_ENGINE, |m| m.engine)
+    get_id(crate::vehicle_type::VehicleType(kind), local, grfid).0
 }
 /// `EngineOverrideManager::UseUnreservedID`: look for an unreserved `EngineID` matching the
 /// local id, and reserve it if found. `grfid` is the scope of `local`: the ID of the
@@ -339,9 +356,8 @@ pub(crate) fn get_new_engine_id(
     internal_id: u16,
 ) -> crate::engine_type::EngineID {
     let file = file.map_or(std::ptr::null(), |file| file.as_ptr().cast());
-    crate::engine_type::EngineID(unsafe {
-        openttd_rust_engine_mapping_get(r#type.0, internal_id, scope(s, file, (s.dynamic)()))
-    })
+    // If not using dynamic_engines, all newgrfs share their ID range.
+    get_id(r#type, internal_id, scope(s, file, (s.dynamic)()))
 }
 /// [`get_new_engine_id`] for `GetNewEngineID`'s C++ callers.
 #[unsafe(no_mangle)]
@@ -937,7 +953,7 @@ pub(crate) unsafe fn openttd_rust_engine_finalise(s: &Services) {
                             unsafe { &*s.shared },
                             crate::vehicle::EngineRef::of(e.shell),
                             unsafe { ((*s.resolver).rail_badge)(crate::services::RailType(rt)) },
-                            crate::newgrf::GSF_TRAINS,
+                            crate::newgrf::GrfSpecFeature::GSF_TRAINS,
                         );
                     }
                 }
@@ -948,7 +964,7 @@ pub(crate) unsafe fn openttd_rust_engine_finalise(s: &Services) {
                     &*s.shared,
                     crate::vehicle::EngineRef::of(e.shell),
                     ((*s.resolver).road_badge)(crate::services::RoadType(rt)),
-                    crate::newgrf::GSF_ROADVEHICLES,
+                    crate::newgrf::GrfSpecFeature::GSF_ROADVEHICLES,
                 );
             },
             _ => (),

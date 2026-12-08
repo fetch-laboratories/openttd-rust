@@ -68,11 +68,6 @@ impl GrfPropsRef {
         read_field!(self.0, grffile).cast()
     }
 
-    /// `GRFFilePropsBase::HasGrfFile`: test if this entity was introduced by `NewGRF`.
-    pub(crate) fn has_grf_file(self) -> bool {
-        !self.grffile().is_null()
-    }
-
     /// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with
     /// grf props.
     pub(crate) fn set_grf_file(self, shared: &Services, grffile: *const GRFFile) {
@@ -101,21 +96,27 @@ impl GrfPropsRef {
     /// `VariableGRFFileProps::SetSpriteGroup`: set the sprite group at the specified index.
     pub(crate) fn set_sprite_group(self, index: CargoType, spritegroup: *const SpriteGroup) {
         // SAFETY: The record is live and nothing else borrows its vector during the call.
-        let destination = unsafe { &mut (*self.0).spritegroups };
-        let mut spritegroups = std::mem::take(destination).into_vec();
-        let it = spritegroups.partition_point(|entry| entry.cargo < index.0);
-        if it == spritegroups.len() || spritegroups[it].cargo != index.0 {
-            spritegroups.insert(
-                it,
-                CargoBinding {
-                    cargo: index.0,
-                    group: spritegroup.cast(),
-                },
-            );
-        } else {
-            spritegroups[it].group = spritegroup.cast();
-        }
-        *destination = NativeVec::from_vec(spritegroups);
+        unsafe { &mut (*self.0).spritegroups }.edit(|spritegroups| {
+            let it = spritegroups.partition_point(|entry| entry.cargo < index.0);
+            if it == spritegroups.len() || spritegroups[it].cargo != index.0 {
+                spritegroups.insert(
+                    it,
+                    CargoBinding {
+                        cargo: index.0,
+                        group: spritegroup.cast(),
+                    },
+                );
+            } else {
+                spritegroups[it].group = spritegroup.cast();
+            }
+        });
+    }
+}
+
+impl GrfPropsRef {
+    /// `GRFFilePropsBase::HasGrfFile`: test if this entity was introduced by `NewGRF`.
+    pub(crate) fn has_grf_file(self) -> bool {
+        !self.grffile().is_null()
     }
 }
 
@@ -192,12 +193,12 @@ pub(crate) fn append_copyable_badge_list(
     shared: &Services,
     e: EngineRef,
     src: crate::newgrf_specs::BadgeSpan,
-    feature: u8,
+    feature: crate::newgrf::GrfSpecFeature,
 ) {
     let dst = e.badges();
     // The leaf writes at most every badge of both lists.
     let mut result = vec![0; dst.len + src.len];
-    let count = (shared.copyable_badges)(dst, src, feature, result.as_mut_ptr());
+    let count = (shared.copyable_badges)(dst, src, feature.0, result.as_mut_ptr());
     result.truncate(count);
     // SAFETY: The record is live and the leaf has returned, so nothing borrows the vector.
     unsafe {

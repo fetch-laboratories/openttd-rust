@@ -63,7 +63,6 @@ struct OpenTTDVehicleConstructServices {
 	void (*aircraft_place)(void *, void *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_place);
 	void (*aircraft_properties)(void *, void *, uint8_t, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_properties);
 	void (*rotor)(void *, void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(rotor);
-	uint16_t *(*mail_capacity_address)(void *) noexcept OPENTTD_SERVICE_DEFAULT(mail_capacity_address);
 	void (*road_capacity)(void *, void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(road_capacity);
 	void (*engine_common)(void *, uint16_t, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(engine_common);
 	void (*service_dates)(void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(service_dates);

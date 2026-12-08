@@ -35,17 +35,6 @@ impl EngineRef {
         Self(unsafe { NonNull::new_unchecked(record.cast_mut()) })
     }
 
-    /// The handle of a record the original tests for null (`Engine::GetIfValid`), or
-    /// `None` for a null record.
-    pub(crate) fn new(record: *const Lifecycle) -> Option<Self> {
-        NonNull::new(record.cast_mut()).map(Self)
-    }
-
-    /// The record itself, for a service or export that takes it.
-    pub(crate) fn as_ptr(self) -> *const Lifecycle {
-        self.0.as_ptr()
-    }
-
     /// `Engine::type`: vehicle type, ie `VEH_ROAD`, `VEH_TRAIN`, etc.
     pub(crate) fn r#type(self) -> VehicleType {
         read_field!(self.0.as_ptr(), r#type)
@@ -117,6 +106,30 @@ impl EngineRef {
         unsafe { &(*self.0.as_ptr()).bindings.badges }.badge_view()
     }
 
+    /// `Engine::GetGRF`: the `NewGRF` the engine is tied to, the GRF providing the Action 3;
+    /// `None` where it is null.
+    pub(crate) fn get_grf(
+        self,
+        shared: &crate::services::Services,
+    ) -> Option<crate::newgrf::GRFFileRef<'_>> {
+        // SAFETY: A non-null `grf_prop.grffile` is a live file: engines are rebuilt before
+        // the loader frees the files they name.
+        unsafe { crate::newgrf::GRFFileRef::new(shared, self.grf_prop().grffile()) }
+    }
+}
+
+impl EngineRef {
+    /// The handle of a record the original tests for null (`Engine::GetIfValid`), or
+    /// `None` for a null record.
+    pub(crate) fn new(record: *const Lifecycle) -> Option<Self> {
+        NonNull::new(record.cast_mut()).map(Self)
+    }
+
+    /// The record itself, for a service or export that takes it.
+    pub(crate) fn as_ptr(self) -> *const Lifecycle {
+        self.0.as_ptr()
+    }
+
     /// `Engine::GetDefaultCargoType`: determines the default cargo type of an engine.
     ///
     /// Usually a valid cargo is returned, even though the vehicle has zero capacity, and can
@@ -132,17 +145,6 @@ impl EngineRef {
     /// `Engine::IsGroundVehicle`: true iff the engine is a train or a road vehicle.
     pub(crate) fn is_ground_vehicle(self) -> bool {
         self.r#type() == VehicleType::TRAIN || self.r#type() == VehicleType::ROAD
-    }
-
-    /// `Engine::GetGRF`: the `NewGRF` the engine is tied to, the GRF providing the Action 3;
-    /// `None` where it is null.
-    pub(crate) fn get_grf(
-        self,
-        shared: &crate::services::Services,
-    ) -> Option<crate::newgrf::GRFFileRef<'_>> {
-        // SAFETY: A non-null `grf_prop.grffile` is a live file: engines are rebuilt before
-        // the loader frees the files they name.
-        unsafe { crate::newgrf::GRFFileRef::new(shared, self.grf_prop().grffile()) }
     }
 }
 
@@ -499,6 +501,7 @@ mod tests {
     /// `bad_variant_access` leaf, as the original's `std::get` throws
     /// `std::bad_variant_access`, and returns no view of the road payload.
     #[test]
+    #[allow(unsafe_code)] // The binder's map contract.
     fn a_view_of_another_vehicle_type_ends_through_bad_variant_access() {
         const NAME: &str =
             "engine::access::tests::a_view_of_another_vehicle_type_ends_through_bad_variant_access";
@@ -518,7 +521,6 @@ mod tests {
                 ..crate::test_tables::SHARED
             }));
         // SAFETY: The fixture's map statics live for the child process.
-        #[allow(unsafe_code)] // The binder's map contract.
         unsafe {
             crate::services_assert::bind_test_policy(no_check, shared);
         }

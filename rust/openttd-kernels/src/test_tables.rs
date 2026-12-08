@@ -2013,7 +2013,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         cargo_type: unreachable1,
         unload_type: unreachable1,
         load_unload_ticks: unreachable1,
-        cargo_multiplier: unreachable1,
         passenger_cargo: unreachable1,
         station_length_penalty: unreachable0,
         current_company: unreachable0,

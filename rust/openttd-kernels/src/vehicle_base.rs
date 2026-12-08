@@ -1449,6 +1449,12 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn set_cargo_cap(self, value: u16) {
         write_field!(self.0.as_ptr(), cargo_cap, value);
     }
+    /// `&Vehicle::cargo_cap`, the live field a caller passes as an output that callbacks may
+    /// read between its writes.
+    pub(crate) fn cargo_cap_address(self) -> *mut u16 {
+        // SAFETY: The record is live (the type's contract); this takes the field's address.
+        unsafe { std::ptr::addr_of_mut!((*self.0.as_ptr()).cargo_cap) }
+    }
     pub(crate) fn refit_cap(self) -> u16 {
         read_field!(self.0.as_ptr(), refit_cap)
     }

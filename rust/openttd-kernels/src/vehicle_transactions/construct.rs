@@ -31,7 +31,6 @@ pub struct Services {
     pub aircraft_place: extern "C" fn(*mut (), *mut (), u32),
     pub aircraft_properties: extern "C" fn(*mut (), *mut (), u8, u16, u8),
     pub rotor: extern "C" fn(*mut (), *mut (), *mut ()),
-    pub mail_capacity_address: extern "C" fn(*mut ()) -> *mut u16,
     pub road_capacity: extern "C" fn(*mut (), *mut (), u16),
     pub engine_common: extern "C" fn(*mut (), u16, u16, u16),
     pub service_dates: extern "C" fn(*mut (), u16),
@@ -295,9 +294,11 @@ pub(crate) unsafe fn cmd_build_aircraft(
             .as_ptr(),
     );
     // Source passes the live mail shell field, so callbacks see each optional write immediately.
-    // SAFETY: The shadow's live `cargo_cap` field, written only through the `Cell` meanwhile.
+    // SAFETY: The shadow's live, initialised `cargo_cap` field, written only through the
+    // `Cell` meanwhile.
     let mail_capacity = unsafe {
-        (k.mail_capacity_address)(u)
+        super::vehicle_ref(u, r.common.vehicles)
+            .cargo_cap_address()
             .cast::<std::cell::Cell<u16>>()
             .as_ref()
     };
@@ -353,7 +354,7 @@ crate::abi::layouts! {
     "OpenTTDVehicleConstructServices" ["probe"] => Services {
         articulated, new_road, road_front, station,
         hangar_tile, new_aircraft, aircraft_place, aircraft_properties,
-        rotor, mail_capacity_address, road_capacity, engine_common, service_dates,
+        rotor, road_capacity, engine_common, service_dates,
         build_stamp, service_flags,
     };
 }

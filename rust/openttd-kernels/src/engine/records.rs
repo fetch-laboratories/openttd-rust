@@ -5,6 +5,7 @@
 use crate::cargo_type::{CargoLabel, CargoType};
 use crate::engine_type::{EngineID, RailVehicleTypes};
 use crate::newgrf::CargoLabelChoice;
+use crate::rail_type::{RailType, RailTypes};
 use crate::table::strings::{
     STR_VEHICLE_NAME_AIRCRAFT_SAMPSON_U52, STR_VEHICLE_NAME_ROAD_VEHICLE_MPS_REGAL_BUS,
     STR_VEHICLE_NAME_SHIP_MPS_OIL_TANKER, STR_VEHICLE_NAME_TRAIN_ENGINE_RAIL_KIRBY_PAUL_TANK_STEAM,
@@ -130,8 +131,8 @@ impl Default for RailVehicleInfo {
             image_index: 0,
             railveh_type: crate::vehicle::RailVehicleTypes::WAGON.0,
             cost_factor: 0,
-            railtypes: 1 << crate::rail_type::RAILTYPE_RAIL,
-            intended_railtypes: 1 << crate::rail_type::RAILTYPE_RAIL,
+            railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,
+            intended_railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,
             ai_passenger_only: 0,
             max_speed: 0,
             power: 0,
@@ -373,12 +374,12 @@ pub unsafe extern "C" fn openttd_rust_engine_construct(
 }
 
 #[cfg(test)]
-#[allow(unsafe_code)] // The test reads the union payload the constructor installed.
 mod tests {
     use super::*;
     use std::fmt::Write;
 
     #[test]
+    #[allow(unsafe_code)] // The test reads the union payload the constructor installed.
     fn out_of_range_prototypes_match_original() {
         // Frozen Engine(type, UINT16_MAX) observations from unchanged 15.3,
         // 14ec60f248547d4d062a1160f0fc26d742319888, GNU/Linux x86_64.

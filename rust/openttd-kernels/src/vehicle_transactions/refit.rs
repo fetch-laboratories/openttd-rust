@@ -329,7 +329,7 @@ unsafe fn refit_vehicle(
         }
         /* If the vehicle is not refittable, or does not allow automatic refitting,
          * count its capacity nevertheless if the cargo matches */
-        let refittable = e.info().refit_mask().0 & (1_u64 << cargo) != 0
+        let refittable = e.info().refit_mask().has_bit(CargoType(cargo))
             && (!automatic
                 || e.info()
                     .misc_flags()
