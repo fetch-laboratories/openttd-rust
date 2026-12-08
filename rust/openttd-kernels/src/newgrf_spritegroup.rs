@@ -1577,29 +1577,27 @@ unsafe fn eval_adjust_t<T: AdjustSize>(
     let unsigned = T::unsigned;
     let signed = T::signed;
     let last_value = unsigned(last_value);
-    // SAFETY: The caller's contract.
-    let a = unsafe { *adjust };
-
-    value >>= a.shift_num;
-    value &= a.and_mask;
+    // SAFETY (each field load): the caller's contract.
+    value >>= unsafe { (*adjust).shift_num };
+    value &= unsafe { (*adjust).and_mask };
 
     // A narrowed zero divisor and `INT32_MIN / -1` are undefined in the original, which
     // traps on x86-64; here the first panics and the second wraps (#1040).
-    match a.r#type {
+    match unsafe { (*adjust).r#type } {
         DeterministicSpriteGroupAdjustType::DSGA_TYPE_DIV => {
             value = signed(value)
-                .wrapping_add(signed(a.add_val))
-                .wrapping_div(signed(a.divmod_val)) as u32;
+                .wrapping_add(signed(unsafe { (*adjust).add_val }))
+                .wrapping_div(signed(unsafe { (*adjust).divmod_val })) as u32;
         }
         DeterministicSpriteGroupAdjustType::DSGA_TYPE_MOD => {
             value = signed(value)
-                .wrapping_add(signed(a.add_val))
-                .wrapping_rem(signed(a.divmod_val)) as u32;
+                .wrapping_add(signed(unsafe { (*adjust).add_val }))
+                .wrapping_rem(signed(unsafe { (*adjust).divmod_val })) as u32;
         }
         _ => {}
     }
 
-    let result = match a.operation {
+    let result = match unsafe { (*adjust).operation } {
         Op::DSGA_OP_ADD => last_value.wrapping_add(value),
         Op::DSGA_OP_SUB => last_value.wrapping_sub(value),
         Op::DSGA_OP_SMIN => signed(last_value).min(signed(value)) as u32,
