@@ -1293,7 +1293,11 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         local_company: unused_current_company,
         set_local_company_id: unused_set_local_company_id,
         map: crate::map_func::fixture::statics(),
-        settings: std::ptr::null(),
+        // Only the snow line's fallback height, zero as the support table's was.
+        settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
+            snow_line_height: &0,
+            ..crate::settings_type::SettingAddresses::NULL
+        })),
         map_max_x: word0,
         map_max_y: word0,
         mark_bridge_dirty: tile,

@@ -7,9 +7,12 @@
 
 //! OTTD Perlin Noise Landscape Generator, aka `TerraGenesis` Perlin (`tgp.cpp`).
 //!
-//! `_height_map` is a process-wide static, serialised by the game-state mutex. Each stage
-//! borrows it for its own length; no borrow is alive across `IncreaseGeneratingWorldProgress`,
-//! where a cancellation runs the abort callback `free_height_map`, which borrows it too.
+//! `_height_map` is a process-wide static, serialised by the game-state mutex. Only
+//! `generate_terrain_perlin` and `free_height_map` borrow it, and the stages take the
+//! borrow they are passed. `generate_terrain_perlin` ends each of its borrows before
+//! `IncreaseGeneratingWorldProgress`, where a cancellation runs the abort callback
+//! `free_height_map`, and before its own call of that function; no other code reaches the
+//! static.
 
 // Quickie guide to Perlin Noise
 // Perlin noise is a predictable pseudo random number sequence. By generating
@@ -195,15 +198,6 @@ static HEIGHT_MAP: GameState<HeightMap> = GameState::new(HeightMap {
     size_y: 0,
 });
 
-/// `_height_map`, borrowed for one stage. The caller holds no other borrow of it, and ends
-/// this one before the next call that can run `free_height_map`:
-/// `IncreaseGeneratingWorldProgress`.
-#[allow(unsafe_code)]
-fn height_map<'a>() -> &'a mut HeightMap {
-    // SAFETY: The module's contract and the caller's.
-    unsafe { &mut *HEIGHT_MAP.get() }
-}
-
 /// `I2H`: conversion from int to Height.
 #[allow(
     clippy::cast_possible_truncation,
@@ -368,9 +362,7 @@ fn is_valid_xy(hm: &HeightMap, x: i32, y: i32) -> bool {
     clippy::cast_sign_loss,
     reason = "AllocHeightMap stores the uint Map::SizeX() and Map::SizeY() in int members and static_cast<size_t>s them"
 )]
-fn alloc_height_map(s: &Services) {
-    // The stage's borrow; no progress call runs here.
-    let hm = height_map();
+fn alloc_height_map(hm: &mut HeightMap, s: &Services) {
     assert_with(|| hm.h.is_empty());
 
     hm.size_x = s.map().size_x() as i32;
@@ -385,10 +377,11 @@ fn alloc_height_map(s: &Services) {
 /// `FreeHeightMap`: free height map. It is the abort callback of generation's progress, so
 /// it runs inside a cancelled `IncreaseGeneratingWorldProgress` too, and keeps the vector's
 /// capacity as `std::vector::clear` does.
-pub(crate) extern "C" fn free_height_map() {
-    // No stage's borrow spans progress, the one call that runs this callback besides
-    // `generate_terrain_perlin`'s end.
-    height_map().h.clear();
+#[allow(unsafe_code)]
+extern "C" fn free_height_map() {
+    // SAFETY: The module's contract: this runs from a cancelled progress call or at the end
+    // of `generate_terrain_perlin`, where none of its borrows is alive.
+    unsafe { &mut *HEIGHT_MAP.get() }.h.clear();
 }
 
 /// `RandomHeight`: generates new random height in given amplitude (generated numbers will
@@ -416,9 +409,7 @@ fn random_height(s: &Services, r_max: Amplitude) -> Height {
     clippy::cast_sign_loss,
     reason = "HeightMapGenerate's (int)std::min(Map::LogX(), Map::LogY()), its non-negative int coordinates as uint and (h00 + h02) / 2 stored as Height"
 )]
-fn height_map_generate(s: &Services) {
-    // The stage's borrow; no progress call runs here.
-    let hm = height_map();
+fn height_map_generate(hm: &mut HeightMap, s: &Services) {
     // Trying to apply noise to uninitialized height map
     assert_with(|| !hm.h.is_empty());
 
@@ -549,9 +540,7 @@ fn height_map_make_histogram(hm: &HeightMap, h_min: Height, h_max: Height, hist_
     clippy::cast_possible_truncation,
     reason = "HeightMapSineTransform's (Height)(double)"
 )]
-fn height_map_sine_transform(s: &Services, h_min: Height, h_max: Height) {
-    // The stage's borrow; no progress call runs here.
-    let hm = height_map();
+fn height_map_sine_transform(hm: &mut HeightMap, s: &Services, h_min: Height, h_max: Height) {
     // No write, call or random draw in the loop can change the setting, so one load serves
     // every height.
     let landscape = s.settings().landscape();
@@ -656,7 +645,7 @@ struct ControlPoint {
     clippy::cast_precision_loss,
     reason = "HeightMapCurves' (Height), (int), (uint) and (float) casts, its int coordinates promoted to uint and float, and its float results stored as Height"
 )]
-fn height_map_curves(s: &Services, level: u32) {
+fn height_map_curves(hm: &mut HeightMap, s: &Services, level: u32) {
     let mh = (i32::from(tgp_get_max_height(s)) - i32::from(i2h(1))) as Height; // height levels above sea level only
 
     // Scaled curve maps; value is in height_ts.
@@ -681,9 +670,6 @@ fn height_map_curves(s: &Services, level: u32) {
     let curve_maps: [&[ControlPoint]; 4] = [&curve_map_1, &curve_map_2, &curve_map_3, &curve_map_4];
 
     let mut ht: [Height; 4] = [0; 4];
-
-    // The stage's borrow; no progress call runs here.
-    let hm = height_map();
 
     // Set up a grid to choose curve maps based on location; attempt to get a somewhat square grid
     let factor = (hm.size_x as f32 / hm.size_y as f32).sqrt();
@@ -801,10 +787,7 @@ fn height_map_curves(s: &Services, level: u32) {
     clippy::cast_sign_loss,
     reason = "HeightMapAdjustWaterLevel's std::vector<int>(h_max - h_min + 1), hist[h_water_level] at the non-negative offset from h_min and its (Height) of an int"
 )]
-fn height_map_adjust_water_level(water_percent: i64, h_max_new: Height) {
-    // The stage's borrow; no progress call runs here.
-    let hm = height_map();
-
+fn height_map_adjust_water_level(hm: &mut HeightMap, water_percent: i64, h_max_new: Height) {
     let (h_min, h_max, _h_avg) = height_map_get_min_max_avg(hm);
 
     // Allocate histogram buffer and clear its cells
@@ -868,7 +851,7 @@ fn height_map_adjust_water_level(water_percent: i64, h_max_new: Height) {
     clippy::cast_sign_loss,
     reason = "HeightMapCoastLines' non-negative int coordinates passed to HeightMap::height as uint"
 )]
-fn height_map_coast_lines(s: &Services, water_borders: BorderFlags) {
+fn height_map_coast_lines(hm: &mut HeightMap, s: &Services, water_borders: BorderFlags) {
     let settings = s.settings();
     let smallest_size = i32::from(settings.map_x().min(settings.map_y()));
     let margin = 4;
@@ -878,9 +861,6 @@ fn height_map_coast_lines(s: &Services, water_borders: BorderFlags) {
         perlin_coast_noise_2d(f64::from(x), f64::from(y), p, prime, seed)
     };
     let base = f64::from(smallest_size * smallest_size / 64);
-
-    // The stage's borrow; no progress call runs here.
-    let hm = height_map();
 
     // Lower to sea level
     for y in 0..=hm.size_y {
@@ -1017,9 +997,7 @@ fn height_map_smooth_coast_in_direction(
 
 /// `HeightMapSmoothCoasts`: smooth coasts by modulating height of tiles close to map edges
 /// with cosine of distance from edge.
-fn height_map_smooth_coasts(water_borders: BorderFlags) {
-    // The stage's borrow; no progress call runs here.
-    let hm = height_map();
+fn height_map_smooth_coasts(hm: &mut HeightMap, water_borders: BorderFlags) {
     // First Smooth NW and SE coasts (y close to 0 and y close to size_y)
     for x in 0..hm.size_x {
         if water_borders.test(BorderFlag::NorthWest) {
@@ -1048,9 +1026,7 @@ fn height_map_smooth_coasts(water_borders: BorderFlags) {
     clippy::cast_sign_loss,
     reason = "HeightMapSmoothSlopes' non-negative int coordinates passed to HeightMap::height as uint"
 )]
-fn height_map_smooth_slopes(dh_max: Height) {
-    // The stage's borrow; no progress call runs here.
-    let hm = height_map();
+fn height_map_smooth_slopes(hm: &mut HeightMap, dh_max: Height) {
     for y in 0..=hm.size_y {
         for x in 0..=hm.size_x {
             let h_max = (*hm.height((if x > 0 { x - 1 } else { x }) as u32, y as u32))
@@ -1082,7 +1058,7 @@ fn height_map_smooth_slopes(dh_max: Height) {
     clippy::cast_possible_truncation,
     reason = "HeightMapNormalize's Height roughness = 7 + 3 * tgen_smoothness and GB(Random(), 0, 4) stored in the uint8_t BorderFlags"
 )]
-fn height_map_normalize(s: &Services) {
+fn height_map_normalize(hm: &mut HeightMap, s: &Services) {
     let settings = s.settings();
     // The original's `!=` with its arms in the other order.
     let water_percent: i64 = if u32::from(settings.quantity_sea_lakes())
@@ -1095,7 +1071,7 @@ fn height_map_normalize(s: &Services) {
     let h_max_new = tgp_get_max_height(s);
     let roughness = (7 + 3 * i32::from(settings.tgen_smoothness())) as Height;
 
-    height_map_adjust_water_level(water_percent, h_max_new);
+    height_map_adjust_water_level(hm, water_percent, h_max_new);
 
     let mut water_borders = if settings.freeform_edges() {
         settings.water_borders()
@@ -1106,16 +1082,16 @@ fn height_map_normalize(s: &Services) {
         water_borders = BorderFlags(crate::bitmath_func::gb(s.random(), 0, 4) as u8);
     }
 
-    height_map_coast_lines(s, water_borders);
-    height_map_smooth_slopes(roughness);
+    height_map_coast_lines(hm, s, water_borders);
+    height_map_smooth_slopes(hm, roughness);
 
-    height_map_smooth_coasts(water_borders);
-    height_map_smooth_slopes(roughness);
+    height_map_smooth_coasts(hm, water_borders);
+    height_map_smooth_slopes(hm, roughness);
 
-    height_map_sine_transform(s, i2h(1), h_max_new);
+    height_map_sine_transform(hm, s, i2h(1), h_max_new);
 
     if settings.variety() > 0 {
-        height_map_curves(s, u32::from(settings.variety()));
+        height_map_curves(hm, s, u32::from(settings.variety()));
     }
 }
 
@@ -1225,19 +1201,28 @@ fn tgen_set_tile_height(
     clippy::cast_sign_loss,
     reason = "GenerateTerrainPerlin's non-negative int coordinates passed to TileXY and HeightMap::height as uint"
 )]
+#[allow(unsafe_code)]
 pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> bool {
     let s = world.s;
-    alloc_height_map(s);
-    crate::genworld::set_abort_callback(Some(free_height_map));
+    {
+        // SAFETY: The module's contract; this borrow ends before the progress call.
+        let hm = unsafe { &mut *HEIGHT_MAP.get() };
+        alloc_height_map(hm, s);
+        crate::genworld::set_abort_callback(Some(free_height_map));
 
-    height_map_generate(s);
+        height_map_generate(hm, s);
+    }
 
     if !(world.a.increase_progress)(frame, GWP_LANDSCAPE) {
         crate::witness::hit(crate::witness::GENERATION_TGP_ABORT);
         return false;
     }
 
-    height_map_normalize(s);
+    {
+        // SAFETY: As above; this borrow ends before the progress call.
+        let hm = unsafe { &mut *HEIGHT_MAP.get() };
+        height_map_normalize(hm, s);
+    }
 
     if !(world.a.increase_progress)(frame, GWP_LANDSCAPE) {
         crate::witness::hit(crate::witness::GENERATION_TGP_ABORT);
@@ -1255,8 +1240,9 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
     // No progress call runs inside this loop, so one map view and one borrow of the height
     // map span it.
     let view = crate::map_func::World::new(s);
-    // As the stages'; `MakeClear` and the map writes leave `_height_map` alone.
-    let hm = height_map();
+    // SAFETY: As above; `MakeClear` and the map writes leave `_height_map` alone, and the
+    // borrow ends before `free_height_map`.
+    let hm = unsafe { &mut *HEIGHT_MAP.get() };
     for y in 0..hm.size_y {
         for x in 0..hm.size_x {
             let height = crate::math::clamp(
@@ -1302,36 +1288,38 @@ mod tests {
         };
         crate::map_func::fixture::set_dimensions(6, 7);
 
-        super::alloc_height_map(&s);
+        let mut hm = super::HeightMap {
+            h: Vec::new(),
+            dim_x: 0,
+            size_x: 0,
+            size_y: 0,
+        };
+        super::alloc_height_map(&mut hm, &s);
         assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);
-        let hm = super::height_map();
         assert_eq!(
             (hm.size_x, hm.size_y, hm.dim_x, hm.h.len()),
             (64, 128, 65, 65 * 129)
         );
 
         // The map is not empty: the assertion fails, and the vector is resized as it was.
-        super::alloc_height_map(&s);
+        super::alloc_height_map(&mut hm, &s);
         assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 1);
+        assert_eq!(hm.h.len(), 65 * 129);
 
-        let hm = super::height_map();
         *hm.height(3, 2) = 9;
         *hm.height(0, 0) = -4;
         let mut hist = [0_i32; 16];
         // Every height lies in -4..=11.
-        super::height_map_make_histogram(hm, -4, 11, &mut hist);
+        super::height_map_make_histogram(&hm, -4, 11, &mut hist);
         assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 1);
         assert_eq!((hist[0], hist[4], hist[13]), (1, 65 * 129 - 2, 1));
 
         // The height 9 is above the bounds -4..=8: `h <= h_max` fails once, and the count
         // lands where the original's would.
         let mut hist = [0_i32; 16];
-        super::height_map_make_histogram(hm, -4, 8, &mut hist);
+        super::height_map_make_histogram(&hm, -4, 8, &mut hist);
         assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 2);
         assert_eq!(hist[13], 1);
-
-        super::free_height_map();
-        assert_eq!(super::height_map().h.len(), 0);
     }
 
     /// `HeightMapMakeHistogram` asserts `h >= h_min` (`tgp.cpp:452`) before it counts the

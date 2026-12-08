@@ -212,12 +212,24 @@
   "after": 1,
   "before": 0,
   "kind": "suppression",
-  "operation": "tgp::height_map",
-  "reason": "Plan #1109 decision 5: one borrow of the process-wide `GameState<HeightMap>` per stage, ended before each progress call that can run `FreeHeightMap`; replaces `static mut OWNER` and its four unsafe items.",
+  "operation": "tgp::free_height_map",
+  "reason": "Plan #1109 decision 5: the abort callback clears `_height_map` from a cancelled progress call or at `GenerateTerrainPerlin`'s end, where no borrow of it is alive.",
   "retirement_condition": "Stays while `_height_map` is a process-wide static, as in the original; retires if the generator's state moves into a context the caller owns.",
   "retiring_owner": "#734 closure",
-  "site": "rust/openttd-kernels/src/tgp.rs | fn height_map | allow unsafe_code",
-  "source_contract": "`_height_map` (src/tgp.cpp)",
+  "site": "rust/openttd-kernels/src/tgp.rs | fn free_height_map | allow unsafe_code",
+  "source_contract": "`FreeHeightMap` (src/tgp.cpp)",
+  "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "tgp::generate_terrain_perlin",
+  "reason": "Plan #1109 decision 5: the one owner of `_height_map`'s borrows, a `GameState<HeightMap>`; each of its three borrows ends before the progress call or `FreeHeightMap` that can clear the map, and the stages take the borrow they are passed. Replaces `static mut OWNER` and its four unsafe items.",
+  "retirement_condition": "Stays while `_height_map` is a process-wide static, as in the original; retires if the generator's state moves into a context the caller owns.",
+  "retiring_owner": "#734 closure",
+  "site": "rust/openttd-kernels/src/tgp.rs | fn generate_terrain_perlin | allow unsafe_code",
+  "source_contract": "`GenerateTerrainPerlin` (src/tgp.cpp)",
   "tool": "rust"
  },
  {

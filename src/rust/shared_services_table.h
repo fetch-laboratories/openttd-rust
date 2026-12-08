@@ -3,6 +3,7 @@
 #ifndef RUST_SHARED_SERVICES_TABLE_H
 #define RUST_SHARED_SERVICES_TABLE_H
 #include "services_ffi.h"
+#include "abi-record-setting_addresses.h"
 #include "../strings_type.h"
 
 struct OpenTTDSettingAddresses;
@@ -287,11 +288,15 @@ Result OpenTTDFixtureMapService(Args...) noexcept
 }
 inline OpenTTDSharedServices OpenTTDFixtureSharedServices(void *context, uint32_t (*random)(void *) noexcept) noexcept
 {
+	/* The snow line's fallback height, zero as the support table's was. */
+	static const uint8_t snow_line_height = 0;
+	static const OpenTTDSettingAddresses settings{.snow_line_height = &snow_line_height};
 	return {
 		.clear_square_services = {},
 		.context = context,
 		.current_company = []() noexcept -> uint8_t { return UINT8_MAX; },
 		.industry_gfx = OpenTTDAbortService<uint16_t (*)(uint32_t) noexcept>::Call,
+		.settings = &settings,
 		.next_company = [](uint8_t) noexcept -> uint8_t { return UINT8_MAX; },
 		.random = random,
 		.recession = OpenTTDFixtureMapService<bool>,
