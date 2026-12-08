@@ -306,15 +306,15 @@ unsafe fn read_heightmap_bmp_image_data(map: &mut [u8], bmp: &Bmp) {
                 let c = bmp.palette.wrapping_add(i as usize);
                 // SAFETY: `BmpReadHeader` sized the palette to `palette_size` `Colour`s, read
                 // here one channel at a time.
-                let (r, g, b) = unsafe {
+                let (red, green, blue) = unsafe {
                     (
                         std::ptr::addr_of!((*c).r).read(),
                         std::ptr::addr_of!((*c).g).read(),
                         std::ptr::addr_of!((*c).b).read(),
                     )
                 };
-                all_gray &= r == g && r == b;
-                gray_palette[i as usize] = rgb_to_greyscale(r, g, b);
+                all_gray &= red == green && red == blue;
+                gray_palette[i as usize] = rgb_to_greyscale(red, green, blue);
                 i += 1;
             }
 
