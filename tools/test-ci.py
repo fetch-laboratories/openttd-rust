@@ -5286,7 +5286,7 @@ class EnqueueWorld:
     # The jobs of run 8, or the error GitHub answers for them, and the annotation
     # of each job that has one, by job ID.
     jobs: list[ci_log.Job] | subprocess.CalledProcessError = field(default_factory=list)
-    annotations: dict[int, str] = field(default_factory=dict)
+    annotations: dict[int, str | ci.Annotation] = field(default_factory=dict)
     retry: str | None = None
     entry: dict[str, object] | None = None
     armed: dict[str, object] | None = None
@@ -5424,7 +5424,9 @@ class EnqueueTests(unittest.TestCase):
             "/annotations": [],
         }
         for job, message in world.annotations.items():
-            answers[f"check-runs/{job}/annotations"] = [{"message": message}]
+            answers[f"check-runs/{job}/annotations"] = [
+                message if isinstance(message, dict) else {"message": message}
+            ]
         listings: dict[str, object] = {
             "event=workflow_dispatch": [
                 {"workflow_runs": page}
@@ -5803,6 +5805,7 @@ class EnqueueTests(unittest.TestCase):
         ]
         windows = job(83, "Windows (x64) / CI", "failure")
         linux = job(87, "Check linux annotations", "failure")
+        clang = job(88, "Linux (Clang) / CI", "success")
         capacity = "The job was not acquired by Runner of type hosted even after multiple attempts"
         usual: dict[str, object] = {
             "dispatched": [self.REQUESTED, platform],
@@ -5822,6 +5825,25 @@ class EnqueueTests(unittest.TestCase):
                 },
             ),
             ("no macOS job started", {"jobs": [unstarted, *downstream]}),
+            (
+                "another platform's annotation check ended after the cancellation",
+                {"jobs": [unstarted, debug, clang, linux, *downstream]},
+            ),
+            # As in cadence run 48141638513: the job that ran carries the runner
+            # image's notes at `.github`, which the annotation checks pass over.
+            (
+                "the macOS job that ran has only runner image notes",
+                {
+                    "annotations": {
+                        81: capacity,
+                        84: {
+                            "message": "Node.js 20 is deprecated.",
+                            "path": ".github",
+                            "annotation_level": "warning",
+                        },
+                    }
+                },
+            ),
         ):
             with self.subTest(label):
                 reported, _ = self.enqueue(**{**usual, "entry": entry, **options})
@@ -5848,9 +5870,15 @@ class EnqueueTests(unittest.TestCase):
                 {"jobs": [unstarted, debug, windows, *downstream]},
                 "runs/8",
             ),
+            # Every annotation check reads the whole run, so the cancellation
+            # fails each one that ends after it (cadence 44406217846); a check
+            # fails for another reason only with another job's annotation.
             (
-                "another platform's annotations failed too",
-                {"jobs": [unstarted, debug, linux, *downstream]},
+                "another platform's build warned",
+                {
+                    "jobs": [unstarted, debug, clang, linux, *downstream],
+                    "annotations": {81: capacity, 88: "unused variable"},
+                },
                 "runs/8",
             ),
             # The macOS job that ran has an annotation of its own, so the checks
@@ -5873,6 +5901,131 @@ class EnqueueTests(unittest.TestCase):
             with self.subTest(label):
                 with self.assertRaisesRegex(ValueError, message):
                     self.enqueue(**{**usual, **options})
+
+    def test_cadence_names_a_macos_job_no_runner_took_and_nothing_else(self) -> None:
+        """`cadence` reads the newest direct dispatch on rust-migration: macOS jobs
+        no hosted runner took, with only the jobs that fail with them, are
+        `unbuilt`, which ci-macos-catchup.yml reruns (#1134); any other failure
+        is `red`."""
+        capacity = "The job was not acquired by Runner of type hosted even after multiple attempts"
+        image_note: ci.Annotation = {
+            "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.",
+            "path": ".github",
+            "annotation_level": "notice",
+        }
+
+        def job(
+            job_id: int, name: str, conclusion: str, ran: bool = True
+        ) -> ci_log.Job:
+            return {
+                "id": job_id,
+                "run_id": 9,
+                "name": name,
+                "status": "completed",
+                "conclusion": conclusion,
+                "html_url": f"https://github.com/example/fork/actions/runs/9/job/{job_id}",
+                "runner_id": 7 if ran else 0,
+                "steps": [{"name": "Build", "number": 1, "conclusion": conclusion}]
+                if ran
+                else [],
+            }
+
+        debug = job(1, "Mac OS (arm64 - Debug) / CI", "cancelled", ran=False)
+        release = job(2, "Mac OS (arm64 - Release) / CI", "success")
+        downstream = [
+            job(3, "Check macos annotations", "failure"),
+            job(4, "Check Annotations", "failure"),
+            job(5, "complete", "skipped"),
+        ]
+        notes: dict[int, list[ci.Annotation]] = {
+            1: [
+                {"message": capacity, "path": ".github", "annotation_level": "failure"}
+            ],
+            2: [image_note],
+        }
+
+        def read(
+            run: dict[str, object],
+            jobs: list[ci_log.Job],
+            noted: Mapping[int, list[ci.Annotation]] = notes,
+        ) -> tuple[ci.Cadence, list[str]]:
+            paths: list[str] = []
+
+            def api(repository: str, path: str) -> dict[str, object]:
+                paths.append(path)
+                return {"workflow_runs": [run] if run else []}
+
+            with (
+                patch.object(ci, "api", api),
+                patch.object(ci, "run_jobs", lambda *_: jobs),
+                patch.object(ci, "annotations", lambda _, j: noted.get(j["id"], [])),
+            ):
+                return ci.newest_cadence("example/fork"), paths
+
+        run: dict[str, object] = {
+            "id": 9,
+            "status": "completed",
+            "conclusion": "failure",
+            "html_url": "https://github.com/example/fork/actions/runs/9",
+            "run_attempt": 3,
+        }
+        found, paths = read(run, [debug, release, *downstream])
+        self.assertEqual(
+            (found.state, found.run, found.attempt, found.jobs),
+            ("unbuilt", 9, 3, ["Mac OS (arm64 - Debug) / CI"]),
+        )
+        self.assertEqual(
+            found.url, "https://github.com/example/fork/actions/runs/9/attempts/3"
+        )
+        self.assertIn("event=workflow_dispatch&branch=rust-migration", paths[0])
+        self.assertTrue(paths[0].startswith("actions/workflows/ci-build.yml/runs"))
+        windows_check = job(7, "Check windows annotations", "failure")
+        self.assertEqual(
+            read(run, [debug, release, windows_check, *downstream])[0].state, "unbuilt"
+        )
+        both = [debug, dict(release, conclusion="cancelled", runner_id=0, steps=[])]
+        self.assertEqual(read(run, both, {**notes, 2: notes[1]})[0].state, "unbuilt")
+        for label, jobs, noted in (
+            (
+                "macOS failed",
+                [debug, dict(release, conclusion="failure"), *downstream],
+                notes,
+            ),
+            (
+                "Windows failed",
+                [debug, release, job(6, "Windows (x64) / CI", "failure"), *downstream],
+                notes,
+            ),
+            (
+                "the Release job warned",
+                [debug, release, *downstream],
+                {
+                    **notes,
+                    2: [
+                        {
+                            "message": "unused variable",
+                            "path": "src/a.cpp",
+                            "annotation_level": "warning",
+                        }
+                    ],
+                },
+            ),
+            (
+                "cancelled by hand",
+                [debug, release, *downstream],
+                {**notes, 1: [{"message": "The run was canceled by @someone."}]},
+            ),
+        ):
+            with self.subTest(label):
+                self.assertEqual(
+                    read(run, cast(list[ci_log.Job], jobs), noted)[0].state, "red"
+                )
+        self.assertEqual(read(dict(run, conclusion="success"), [])[0].state, "passed")
+        self.assertEqual(
+            read(dict(run, status="in_progress", conclusion=None), [])[0].state,
+            "running",
+        )
+        self.assertEqual(read({}, [])[0].state, "none")
 
     def test_a_failed_jobs_read_keeps_the_runs_it_read(self) -> None:
         """`state` shows the PR's runs while its enqueue checks say blocked."""

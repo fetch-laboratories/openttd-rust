@@ -20,6 +20,7 @@ from urllib.parse import quote, urlsplit
 
 import ci_log
 import cleanup_contract
+from annotation_check import ANNOTATION_CHECK
 import preflight_stamp
 import review_report
 import review_report_comment
@@ -1819,24 +1820,35 @@ MACOS_JOB = "Mac OS"
 # GitHub's failure annotation on a job no hosted runner ever took; a cancel by
 # hand also leaves no runner and no step, but says who cancelled.
 UNACQUIRED = "was not acquired by Runner of type hosted"
-# The jobs of a platform run that fail because a macOS job did not run: that
-# job's annotation fails both annotation checks, and completion needs macOS.
-MACOS_DOWNSTREAM = (
-    "platform / Check macos annotations",
-    "platform / Check Annotations",
-    "platform / complete",
-)
+# Completion needs macOS, so it fails when a macOS job did not run. A `platform`
+# request names it `platform / complete`; the cadence, a direct dispatch, does not.
+COMPLETION = "complete"
+# The platform cadence: a direct dispatch of this workflow on PROTECTED_REF.
+CADENCE_WORKFLOW = "ci-build.yml"
 
 
 class Annotation(TypedDict):
-    """A check-run annotation, with the field these tools read."""
+    """A check-run annotation, with the fields these tools read."""
 
     message: str | None
+    path: NotRequired[str]
+    annotation_level: NotRequired[str]
 
 
 def annotations(repository: str, job: ci_log.Job) -> list[Annotation]:
     return cast(
         list[Annotation], api(repository, f"check-runs/{job['id']}/annotations")
+    )
+
+
+def counted(note: Annotation) -> bool:
+    """An annotation the annotation checks fail on: all but a runner image's
+    warning or notice at `.github`, which tools/annotation_check.py passes over.
+    Every macOS job now carries one (a Node.js deprecation warning, a capacity
+    notice), so counting them would fail every run in which one job ran."""
+    return not (
+        note.get("path") == ".github"
+        and note.get("annotation_level") in ("warning", "notice")
     )
 
 
@@ -1855,30 +1867,106 @@ def capacity_cancelled(repository: str, job: ci_log.Job) -> bool:
     )
 
 
+def capacity_only(repository: str, jobs: list[ci_log.Job]) -> list[ci_log.Job]:
+    """The macOS jobs no hosted runner took, when they are why the run failed.
+    Each annotation check reads the whole run, so the cancellation's failure
+    annotation fails every check that ends after it (cadence 44406217846 failed
+    `Check windows annotations` so), and completion fails with macOS. The run
+    failed for the cancellation alone when its other failed jobs are those, and
+    no other job that ran has a counted annotation. Otherwise none."""
+    macos = [job for job in jobs if MACOS_JOB in job["name"]]
+    unstarted = [job for job in macos if capacity_cancelled(repository, job)]
+
+    def follows(job: ci_log.Job) -> bool:
+        name = job["name"].removeprefix("platform / ")
+        return name == COMPLETION or bool(ANNOTATION_CHECK.search(name))
+
+    others = [job for job in jobs if job not in unstarted and not follows(job)]
+    only = (
+        bool(unstarted)
+        and all(job["conclusion"] not in JOB_FAILED for job in others)
+        and not any(
+            counted(note)
+            for job in others
+            if job.get("steps")
+            for note in annotations(repository, job)
+        )
+    )
+    return unstarted if only else []
+
+
 def untested_for_capacity(repository: str, tested: TestedRun) -> bool:
     """Whether a `platform` run failed only because GitHub had no macOS runner.
-
-    Its failed jobs are macOS jobs no hosted runner took and the jobs that fail
-    with them, and every macOS job that did run passed with no annotation, so
-    the annotation checks failed for the cancellation alone. No macOS job runs
-    on a paid runner (ADR 0009), so such a run tested nothing the gate reads,
-    and the gate reads the run before it (root-workflow.md, CI administration)."""
+    No macOS job runs on a paid runner (ADR 0009), so such a run tested nothing
+    the gate reads, and the gate reads the run before it (root-workflow.md, CI
+    administration)."""
     run = tested.run
     if tested.profile != "platform" or run["conclusion"] not in REMOVED:
         return False
-    jobs = run_jobs(repository, run["id"])
-    macos = [job for job in jobs if MACOS_JOB in job["name"]]
-    unstarted = [job for job in macos if capacity_cancelled(repository, job)]
-    ran = [job for job in macos if job not in unstarted]
-    failed = [job for job in jobs if job["conclusion"] in JOB_FAILED]
-    return (
-        bool(unstarted)
-        and all(job in unstarted or job["name"] in MACOS_DOWNSTREAM for job in failed)
-        and all(
-            job["conclusion"] == "success" and not annotations(repository, job)
-            for job in ran
-        )
+    return bool(capacity_only(repository, run_jobs(repository, run["id"])))
+
+
+@dataclass
+class Cadence:
+    """The newest platform cadence's latest attempt, as `cadence` reports it.
+    `state` is running, passed, unbuilt (only macOS jobs no runner took failed:
+    no merge stop) or red (a merge stop for root to judge)."""
+
+    state: str
+    run: int | None
+    attempt: int | None
+    url: str | None
+    jobs: list[str]
+
+
+def newest_cadence(repository: str) -> Cadence:
+    page = api(
+        repository,
+        f"actions/workflows/{CADENCE_WORKFLOW}/runs"
+        f"?event=workflow_dispatch&branch={PROTECTED_REF}&per_page=1",
     )
+    if not page["workflow_runs"]:
+        return Cadence("none", None, None, None, [])
+    run = cast(ci_log.Run, page["workflow_runs"][0])
+    attempt = run.get("run_attempt", 1)
+
+    def cadence(state: str, jobs: list[ci_log.Job]) -> Cadence:
+        names = [job["name"] for job in jobs]
+        url = f"{run['html_url']}/attempts/{attempt}"
+        return Cadence(state, run["id"], attempt, url, names)
+
+    if run["status"] != "completed":
+        return cadence("running", [])
+    if run["conclusion"] == "success":
+        return cadence("passed", [])
+    jobs = run_jobs(repository, run["id"], attempt)
+    if unstarted := capacity_only(repository, jobs):
+        return cadence("unbuilt", unstarted)
+    return cadence("red", [job for job in jobs if job["conclusion"] in JOB_FAILED])
+
+
+CADENCE_LINES = {
+    "none": "No platform cadence run found",
+    "running": "running: {url}",
+    "passed": "passed: {url}",
+    "unbuilt": "unbuilt: {url}: no hosted runner took {jobs}. No merge stop; "
+    "ci-macos-catchup.yml reruns them at its next tick, outside GitHub's "
+    "10:00-21:00 UTC macOS shortage (#1134)",
+    "red": "red: {url}: failed jobs {jobs}. A red cadence stops merges until "
+    "root judges it",
+}
+
+
+def cadence_command(args: argparse.Namespace) -> None:
+    """Print the newest cadence's state; exit 1 on red, unless --json, which the
+    catch-up workflow reads and which fails only when the read fails."""
+    found = newest_cadence(repository_of(args.repo))
+    if args.json:
+        print(json.dumps(asdict(found)))
+        return
+    print(CADENCE_LINES[found.state].format(url=found.url, jobs=", ".join(found.jobs)))
+    if found.state == "red":
+        raise SystemExit(1)
 
 
 def read_pr_runs(repository: str, pr: int, opened: str, head: str) -> PrRuns:
@@ -2750,6 +2838,7 @@ HANDLERS = {
     "failures": failures,
     "request": request_command,
     "wait": lambda args: wait_command(args),
+    "cadence": cadence_command,
 }
 # The commands whose failure prints the failed jobs' log summary.
 WAITS = ("wait", "request", "queue-wait", "ready")
@@ -2835,6 +2924,18 @@ def request_parser(commands: argparse._SubParsersAction) -> None:
         help="request native for a PR that has had its one green native run, to "
         "diagnose this failed Full of the PR (a merge-group, requested or "
         "bootstrap run); logged",
+    )
+
+
+def cadence_parser(commands: argparse._SubParsersAction) -> None:
+    read = commands.add_parser(
+        "cadence",
+        help="print the newest platform cadence's latest attempt: running, passed, "
+        "unbuilt (macOS got no hosted runner; no merge stop) or red (exit 1)",
+    )
+    read.add_argument("--repo")
+    read.add_argument(
+        "--json", action="store_true", help="print it as JSON and exit 0 on red"
     )
 
 
@@ -2924,6 +3025,7 @@ def main() -> int:
     review_start.register(commands)
     request_parser(commands)
     pr_parsers(commands)
+    cadence_parser(commands)
     args = parser.parse_args()
     try:
         dispatch(args)
