@@ -1235,15 +1235,6 @@ impl Engine<'_> {
     fn has_tile_water_ground(&self, tile: TileIndex) -> bool {
         crate::map_func::World::new(self.services).has_tile_water_ground(tile)
     }
-    fn is_bridge_above(&self, tile: TileIndex) -> bool {
-        crate::map_func::World::new(self.services).is_bridge_above(tile)
-    }
-    fn get_tunnel_bridge_transport_type(&self, tile: TileIndex) -> TransportType {
-        crate::map_func::World::new(self.services).get_tunnel_bridge_transport_type(tile)
-    }
-    fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        crate::map_func::World::new(self.services).get_tunnel_bridge_direction(tile)
-    }
     /// `GetRoadTypeInfo(rt)->flags`.
     fn road_type_flags(&self, rt: RoadType) -> RoadTypeFlags {
         RoadTypeFlags((self.leaves.road_flags)(rt.0))
@@ -1682,7 +1673,7 @@ impl Engine<'_> {
             return false;
         }
         /* Prevent towns from building roads under bridges along the bridge. Looks silly. */
-        if self.is_bridge_above(tile)
+        if crate::map_func::World::new(self.services).is_bridge_above(tile)
             && crate::map_func::World::new(self.services).get_bridge_axis(tile)
                 == diag_dir_to_axis(dir, self.check())
         {
@@ -1896,9 +1887,12 @@ impl Engine<'_> {
         match self.get_tile_type(next_tile) {
             /* If the next tile is a bridge or tunnel, allow if it's continuing in the same direction. */
             TileType::MP_TUNNELBRIDGE => {
-                return self.get_tunnel_bridge_transport_type(next_tile)
+                return crate::map_func::World::new(self.services)
+                    .get_tunnel_bridge_transport_type(next_tile)
                     == TransportType::TRANSPORT_ROAD
-                    && self.get_tunnel_bridge_direction(next_tile) == road_dir;
+                    && crate::map_func::World::new(self.services)
+                        .get_tunnel_bridge_direction(next_tile)
+                        == road_dir;
             }
             /* If the next tile is a station, allow if it's a road station facing the proper direction. Otherwise return false. */
             TileType::MP_STATION => {
@@ -2034,7 +2028,9 @@ impl Engine<'_> {
                 /* Only consider road bridges. */
                 /* If the bridge is facing the same direction as the proposed bridge, we've found a redundant bridge. */
                 if crate::map_func::World::new(self.services).is_bridge_tile(at)
-                    && self.get_tunnel_bridge_transport_type(at) == TransportType::TRANSPORT_ROAD
+                    && crate::map_func::World::new(self.services)
+                        .get_tunnel_bridge_transport_type(at)
+                        == TransportType::TRANSPORT_ROAD
                     && self.get_tile_slope(at)
                         & inclined_slope(reverse_diag_dir(bridge_dir, self.check()), || {
                             self.not_reached()
@@ -2194,7 +2190,8 @@ impl Engine<'_> {
                 TileType::MP_ROAD => target_rb != RoadBits::ROAD_NONE,
                 TileType::MP_STATION => (self.services.is_drive_through_stop)(target_tile.0),
                 TileType::MP_TUNNELBRIDGE => {
-                    self.get_tunnel_bridge_transport_type(target_tile)
+                    crate::map_func::World::new(self.services)
+                        .get_tunnel_bridge_transport_type(target_tile)
                         == TransportType::TRANSPORT_ROAD
                 }
                 TileType::MP_HOUSE | TileType::MP_INDUSTRY | TileType::MP_OBJECT => false,
@@ -2339,7 +2336,8 @@ impl Engine<'_> {
             /* Reached a tunnel/bridge? Then continue at the other side of it, unless
              * it is the starting tile. Half the time, we stay on this side then.*/
             if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
-                if self.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_ROAD
+                if crate::map_func::World::new(self.services).get_tunnel_bridge_transport_type(tile)
+                    == TransportType::TRANSPORT_ROAD
                     && (target_dir != DiagDirection::DIAGDIR_END || chance16(self.services, 1, 2))
                 {
                     *tile_ptr = crate::map_func::World::new(self.services)
@@ -2531,7 +2529,10 @@ impl Engine<'_> {
             }
             if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 /* Only build in the direction away from the tunnel or bridge. */
-                target_dir = reverse_diag_dir(self.get_tunnel_bridge_direction(tile), self.check());
+                target_dir = reverse_diag_dir(
+                    crate::map_func::World::new(self.services).get_tunnel_bridge_direction(tile),
+                    self.check(),
+                );
             } else {
                 /* Select a random bit from the blockmask, walk a step
                  * and continue the search from there. */
@@ -2703,7 +2704,7 @@ impl Engine<'_> {
             return false;
         }
         /* building under a bridge? */
-        if self.is_bridge_above(tile) {
+        if crate::map_func::World::new(self.services).is_bridge_above(tile) {
             return false;
         }
         /* can we clear the land? */

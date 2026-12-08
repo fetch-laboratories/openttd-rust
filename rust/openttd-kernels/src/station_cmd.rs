@@ -739,10 +739,6 @@ impl<'a> Ctx<'a> {
             out.error(STR_ERROR_FLAT_LAND_REQUIRED.0);
         }
     }
-    /// `GetBridgeHeight`.
-    fn bridge_height(&self, tile: TileIndex) -> i32 {
-        crate::map_func::World::new(self.shared).get_bridge_height(tile)
-    }
     /// `IsStationBridgeAboveOk`: test if a bridge can be built above a station.
     fn is_station_bridge_above_ok(&self, context: StationBridgeCheck<'_>) {
         let StationBridgeCheck {
@@ -806,7 +802,7 @@ impl<'a> Ctx<'a> {
             bridgeable_info: (self.s.default_bridge_info)(station_type.0),
             station_type,
             layout,
-            bridge_height: self.bridge_height(rampsouth),
+            bridge_height: crate::map_func::World::new(self.shared).get_bridge_height(rampsouth),
             disallowed_msg: STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
         });
     }
@@ -1915,7 +1911,7 @@ impl Ctx<'_> {
             bridgeable_info,
             station_type,
             layout,
-            bridge_height: self.bridge_height(rampsouth),
+            bridge_height: crate::map_func::World::new(self.shared).get_bridge_height(rampsouth),
             disallowed_msg: STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
         });
     }
@@ -2872,7 +2868,7 @@ impl Ctx<'_> {
             bridgeable_info,
             station_type,
             layout,
-            bridge_height: self.bridge_height(rampsouth),
+            bridge_height: crate::map_func::World::new(self.shared).get_bridge_height(rampsouth),
             disallowed_msg: STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
         });
     }

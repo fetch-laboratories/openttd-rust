@@ -900,10 +900,6 @@ impl<'a> Game<'a> {
     fn is_tile_type(&self, tile: TileIndex, kind: TileType) -> bool {
         self.world().is_tile_type(tile, kind)
     }
-    /// `GetTunnelBridgeDirection(tile)`.
-    fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        self.world().get_tunnel_bridge_direction(tile)
-    }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and
     /// classify `v->roadtype` before computing the row index and the frame.
@@ -1122,7 +1118,7 @@ impl<'a> Game<'a> {
 
         if self.is_tile_type(v.v.tile(), TileType::MP_TUNNELBRIDGE)
             && dir_to_diag_dir(v.v.direction(), self.check())
-                == self.get_tunnel_bridge_direction(v.v.tile())
+                == self.world().get_tunnel_bridge_direction(v.v.tile())
         {
             return false;
         }
@@ -2009,7 +2005,7 @@ impl<'a> Game<'a> {
             let mut diag_dir = DiagDirection::INVALID_DIAGDIR;
 
             if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
-                diag_dir = self.get_tunnel_bridge_direction(tile);
+                diag_dir = self.world().get_tunnel_bridge_direction(tile);
             } else if self.world().is_road_depot_tile(tile) {
                 diag_dir =
                     reverse_diag_dir(self.world().get_road_depot_direction(tile), self.check());
