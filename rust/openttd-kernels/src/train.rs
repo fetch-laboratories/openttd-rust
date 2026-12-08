@@ -680,7 +680,7 @@ impl<'a> Game<'a> {
     }
     /// `GetTunnelBridgeDirection(tile)`.
     fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        DiagDirection(self.world().tunnel_bridge_dir(tile.0))
+        self.world().get_tunnel_bridge_direction(tile)
     }
     /// `GetOtherTunnelBridgeEnd(tile)`.
     fn get_other_tunnel_bridge_end(&self, tile: TileIndex) -> TileIndex {
@@ -4396,34 +4396,6 @@ pub unsafe extern "C" fn openttd_rust_train_update_crossing(
         TileIndex(tile),
         sound != 0,
         force_bar != 0,
-    );
-}
-/// `MarkDirtyAdjacentLevelCrossingTiles`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_adjacent_crossing_dirty(
-    tile: u32,
-    road_axis: u8,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services)
-        .mark_dirty_adjacent_level_crossing_tiles(TileIndex(tile), Axis(road_axis));
-}
-/// `UpdateAdjacentLevelCrossingTilesOnLevelCrossingRemoval`.
-/// # Safety
-/// As [`openttd_rust_train_consist_changed`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_crossing_removed(
-    tile: u32,
-    road_axis: u8,
-    leaves: *const Leaves,
-    services: *const Services,
-) {
-    entry_game!(leaves, services).update_adjacent_level_crossing_tiles_on_level_crossing_removal(
-        TileIndex(tile),
-        Axis(road_axis),
     );
 }
 /// `TrainController`.

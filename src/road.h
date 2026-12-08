@@ -239,17 +239,6 @@ inline Money RoadBuildCost(RoadType roadtype)
 	return openttd_rust_road_build_cost(&GetRustSharedServices(), roadtype);
 }
 
-/**
- * Test if road disallows level crossings
- * @param roadtype The roadtype we are testing
- * @return True iff the roadtype disallows level crossings
- */
-inline bool RoadNoLevelCrossing(RoadType roadtype)
-{
-	assert(roadtype < ROADTYPE_END);
-	return GetRoadTypeInfo(roadtype)->flags.Test(RoadTypeFlag::NoLevelCrossing);
-}
-
 RoadType GetRoadTypeByLabel(RoadTypeLabel label, bool allow_alternate_labels = true);
 
 bool HasAnyRoadTypesAvail(CompanyID company, RoadTramType rtt);

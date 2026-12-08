@@ -809,10 +809,6 @@ impl<'a> Pbs<'a> {
 /// Temporary raw adapters for callers in files no pass has finished; each
 /// delegates to the typed routine named after the original.
 impl Pbs<'_> {
-    /// [`Self::get_reserved_trackbits`] for `rail_cmd.rs` and `road_cmd.rs`.
-    pub(crate) fn get_reserved_trackbits_raw(self, tile: u32) -> u8 {
-        self.get_reserved_trackbits(TileIndex(tile)).0
-    }
     /// [`Self::get_train_for_reservation`] for `rail_cmd.rs` and
     /// `tunnelbridge_cmd.rs`.
     pub(crate) fn get_train_for_reservation_raw(self, tile: u32, track: u8) -> Handle {

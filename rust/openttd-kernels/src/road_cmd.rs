@@ -5,111 +5,131 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Road command policy. Map and pool storage stay native; calls keep only copied identities,
-//! and costs are stack-owned opaque native objects.
-#![allow(
-    unsafe_code,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    clippy::if_not_else,
-    clippy::fn_params_excessive_bools
-)]
-use crate::command_type::DoCommandFlag;
+//! The road commands of `road_cmd.cpp`, with the road clear, owner, terraform and
+//! build-above tile procs. Map writers without a Rust port, pools, company counters and
+//! every `CommandCost` stay native. Nested commands run here under `command::nested` and
+//! may reenter this module. No entry draws `Random`.
+//!
+//! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
+//! game-state mutex; Rust holds no reference to native state across a call, and every
+//! `CommandCost` pointer is a distinct live native object for the synchronous call.
+#![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
+use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit};
+use crate::command_func::cmd_error;
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::CompanyID;
-use crate::company_type::{
-    INVALID_OWNER, MAX_COMPANIES, OWNER_DEITY, OWNER_NONE, OWNER_TOWN, OWNER_WATER,
+use crate::company_type::{CompanyID, Owner};
+use crate::container_func::include;
+use crate::depot_func::can_build_depot_by_tileh;
+use crate::direction_func::{
+    axis_to_diag_dir, diag_dir_to_axis, is_valid_axis, is_valid_diag_direction, other_axis,
+    reverse_diag_dir,
 };
-use crate::direction_type::DiagDirection;
-use crate::economy_type::LEVELCROSSING_TRACKBIT_FACTOR;
-use crate::rail_cmd::{CrossingRoad, RailCommandServices};
+use crate::direction_type::{Axis, DiagDirection};
+use crate::economy_type::{
+    LEVELCROSSING_TRACKBIT_FACTOR, Price, ROAD_DEPOT_TRACKBIT_FACTOR, ROAD_STOP_TRACKBIT_FACTOR,
+};
+use crate::house::HouseZone;
+use crate::landscape_cmd::clear_command;
+use crate::map_func::{Map, World};
+use crate::movement::get_road_foundation;
+use crate::openttd::GameMode;
+use crate::rail::rail_no_level_crossings;
+use crate::rail_cmd::{CmdRemoveSingleRail, CrossingRoad, RailCommandServices};
+use crate::rail_map::RailTileType;
+use crate::rail_yapf::yapf_notify_track_layout_change;
+use crate::road::{
+    get_road_tram_type, has_power_on_road, other_road_tram_type, road_build_cost, road_clear_cost,
+    road_convert_cost, road_no_level_crossing, val_param_road_type,
+};
+use crate::road_func::{
+    axis_to_road_bits, complement_road_bits, diag_dir_to_road_bits, is_straight_road,
+    is_valid_road_bits, mirror_road_bits,
+};
+use crate::road_map::{
+    RoadTileType, get_any_road_bits, is_valid_disallowed_road_directions, set_road_type,
+};
+use crate::road_type::{DisallowedRoadDirections, ROADTRAMTYPES, RoadBits, RoadTramType, RoadType};
 use crate::services::{
-    CommandCost, CommandCostServices, CommandServices, Foundation, Map, RailMapServices, Services,
-    Slope, TownHandle,
+    CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services, TownHandle,
+    TransportType,
 };
 use crate::slope_func::{
-    get_slope_max_z_raw, is_slope_with_one_corner_raised_raw, is_steep_slope_raw,
+    get_highest_slope_corner, get_slope_max_z, is_slope_with_one_corner_raised, is_steep_slope,
+    slope_with_one_corner_raised,
 };
-use crate::slope_type::VALID_LEVEL_CROSSING_SLOPES;
-use crate::strings_type::INVALID_STRING_ID;
-use crate::tile_type::TileIndex;
-use crate::tile_type::{MP_RAILWAY, MP_ROAD, MP_STATION, MP_TUNNELBRIDGE};
-use crate::tunnelbridge::TUNNELBRIDGE_TRACKBIT_FACTOR;
+use crate::slope_type::{Foundation, Slope, VALID_LEVEL_CROSSING_SLOPES};
+use crate::table::strings::{
+    STR_ERROR_ALREADY_BUILT, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED,
+    STR_ERROR_CROSSING_DISALLOWED_RAIL, STR_ERROR_CROSSING_DISALLOWED_ROAD,
+    STR_ERROR_FLAT_LAND_REQUIRED, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
+    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
+    STR_ERROR_MUST_REMOVE_ROAD_FIRST, STR_ERROR_NO_SUITABLE_ROAD, STR_ERROR_NO_SUITABLE_TRAMWAY,
+    STR_ERROR_ONEWAY_ROADS_CAN_T_HAVE_JUNCTION, STR_ERROR_OWNED_BY,
+    STR_ERROR_ROAD_WORKS_IN_PROGRESS, STR_ERROR_THERE_IS_NO_ROAD, STR_ERROR_THERE_IS_NO_TRAMWAY,
+};
+use crate::tile_type::{TileIndex, TileType};
+use crate::tilearea::{DiagonalTileArea, OrthogonalTileArea, TileIterator};
+use crate::town::{RatedTown, RatingChange, TownRatingCheckType};
+use crate::town_type::{
+    RATING_ROAD_DOWN_STEP_EDGE, RATING_ROAD_DOWN_STEP_INNER, RATING_ROAD_MINIMUM, TownID,
+};
+use crate::track_func::axis_to_track;
+use crate::track_type::TrackBits;
+use crate::tunnelbridge::{TUNNELBRIDGE_TRACKBIT_FACTOR, get_tunnel_bridge_length};
+use crate::vehicle::VehicleRef;
+use crate::vehicle_func::vehicles_on_tile;
+use crate::vehicle_type::VehicleType;
+use crate::window_func::invalidate_window_data;
+use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
-/// Opaque caller-owned native affected-road-vehicle list.
-#[repr(C)]
-pub struct ConvertFrame {
-    _private: [u8; 0],
-}
-/// Caller-owned native stack results and lazy conversion cursor. Never dereferenced.
-#[repr(C)]
-pub struct CommandScratch {
-    _private: [u8; 0],
-}
+
 /// Caller-owned native slot that holds a context only once a road vehicle builds.
 #[repr(C)]
 pub struct CommandSlot {
     _private: [u8; 0],
 }
-/// Borrowed native stack context supplied by the outer command/controller frame.
+
+/// Borrowed native stack context supplied by the outer command or controller frame: the
+/// road command table and the two results of one `CmdBuildRoad` call.
 #[repr(C)]
 pub struct CommandContext {
     pub services: *const RoadCommandServices,
-    pub scratch: *mut CommandScratch,
     pub cost: *mut CommandCost,
     pub ret: *mut CommandCost,
 }
+#[allow(
+    unsafe_code,
+    reason = "the context's native table and stack results, live for the synchronous call"
+)]
 impl CommandContext {
-    /// # Safety
-    /// All context pointers denote live exclusive caller-owned stack storage.
-    pub(crate) unsafe fn build(&self, flags: u16, tile: u32, bits: u8, rt: u8, town: u16) -> bool {
-        // SAFETY: immutable native table and exclusive stack slots outlive the call.
-        let s = unsafe { &*self.services };
-        unsafe {
-            (s.do_build)(
-                self.services,
-                self.scratch,
-                self.cost,
-                self.ret,
-                flags,
-                tile,
-                bits,
-                rt,
-                0,
-                town,
-            );
-            self.succeeded()
-        }
-    }
-    /// `Command<CMD_BUILD_ROAD>::Do` through the Rust owner, into this context's native
-    /// stack results.
+    /// `Command<CMD_BUILD_ROAD>::Do(flags, tile, pieces, rt, toggle_drd, town_id)` into this
+    /// context's native stack results.
     ///
     /// # Safety
     /// All context pointers denote live exclusive caller-owned stack storage.
     pub(crate) unsafe fn do_build(
         &self,
-        flags: crate::command_type::DoCommandFlags,
+        flags: DoCommandFlags,
         tile: TileIndex,
-        rb: crate::road_type::RoadBits,
-        rt: crate::road_type::RoadType,
-        drd: crate::road_type::DisallowedRoadDirections,
-        town_id: crate::town_type::TownID,
+        pieces: RoadBits,
+        rt: RoadType,
+        toggle_drd: DisallowedRoadDirections,
+        town_id: TownID,
     ) {
         // SAFETY: immutable native tables and exclusive stack slots outlive the call.
-        let c = unsafe { Ctx::new(self.services) };
-        c.do_build(
-            self.scratch,
-            c.c(self.cost),
-            c.c(self.ret),
-            flags.0,
-            tile.0,
-            rb.0,
-            rt.0,
-            drd.0,
-            town_id.0,
+        let x = unsafe { Ctx::new(&*self.services) };
+        x.build_road_into(
+            x.c(self.cost),
+            x.c(self.ret),
+            flags,
+            CmdBuildRoad {
+                tile,
+                pieces,
+                rt,
+                toggle_drd,
+                town_id,
+            },
         );
     }
     /// `CommandCost::Succeeded` of the cost `do_build` returned.
@@ -122,2479 +142,3125 @@ impl CommandContext {
         (costs.success)(self.cost)
     }
 }
-/// Only the native stack objects needed by a nested conversion.
-#[repr(C)]
-pub struct ConversionScratch {
-    pub frame: *mut ConvertFrame,
-    pub error: *mut CommandCost,
-    pub ret: *mut CommandCost,
-}
-/// Only the three original predicates reached by the nearest-town map scan.
-#[repr(C)]
-pub struct NearestTownTile {
-    pub road: bool,
-    pub depot: bool,
-    pub town_owned: bool,
-}
-/// Fields read together only in the deity town-boundary branch.
+
+/// Fields read together only in the deity town-boundary branch of `tunnelbridge_cmd.rs`.
 #[repr(C)]
 pub struct TownEdge {
     pub tile: u32,
     pub radius: u32,
 }
-/// Fields needed to advance the original ascending effect iterator.
-#[repr(C)]
-pub struct WorksEffect {
-    pub id: u32,
-    pub tile: u32,
-}
-/// Native immutable table; pointer callbacks require live stack costs/frames.
+
+/// Immutable native service table: the native callees of the road commands that have no
+/// Rust port.
 #[repr(C)]
 pub struct RoadCommandServices {
+    /// The ground vehicle table, for `CargoChanged` and `delete v`.
     pub physics: &'static crate::ground_vehicle::Services,
-    /// Native `rail_commands` service.
-    /// Direct Rust owner entry; production binds `openttd_rust_road_do_build`.
-    pub do_build: unsafe extern "C" fn(
-        *const RoadCommandServices,
-        *mut CommandScratch,
-        *mut CommandCost,
-        *mut CommandCost,
-        u16,
-        u32,
-        u8,
-        u8,
-        u8,
-        u16,
-    ),
+    /// The rail command table, shared with the road commands.
     pub rail_commands: *const RailCommandServices,
-    /// Native `town` service.
+    /// The town table.
     pub town: *const crate::town::Leaves,
-    /// Native `authority` service.
+    /// The local authority table.
     pub authority: *const crate::town::AuthorityServices,
-    /// Native `town_valid` service.
-    pub nearest_tile: extern "C" fn(u32) -> NearestTownTile,
+    /// `Town::IsValidID`.
     pub town_valid: extern "C" fn(u16) -> bool,
-    /// Native `town_edge` service.
+    /// `town->xy` and the town edge radius, for `tunnelbridge_cmd.rs`.
     pub town_edge: extern "C" fn(*const TownHandle) -> TownEdge,
-    /// Native `set_town` service.
+    /// `SetTownIndex`.
     pub set_town: extern "C" fn(u32, u16),
-    /// Native `extra_dynamite` service.
+    /// `_settings_game.construction.extra_dynamite`.
     pub extra_dynamite: extern "C" fn() -> bool,
-    /// Native `depot_slope` service.
-    pub depot_slope: extern "C" fn(u8, u8) -> bool,
-    /// Native `make_depot` service.
+    /// `MakeRoadDepot(tile, owner, depot, dir, rt)`.
     pub make_depot: extern "C" fn(u32, u8, u16, u8, u8),
-    /// Native `depot_exit` service.
+    /// `SetRoadDepotExitDirection`.
     pub depot_exit: extern "C" fn(u32, u8),
-    /// Next effect in native pool order; `u32::MAX` denotes end.
-    pub next_effect: extern "C" fn(u32) -> WorksEffect,
-    /// Delete the source-valid effect shell and its owner.
-    pub delete_effect: extern "C" fn(u32),
-    /// One extra native result for nested build or low-money remove test.
-    pub scratch_cost: unsafe extern "C" fn(*mut CommandScratch) -> *mut CommandCost,
-    /// Lazily construct the nested conversion stack objects, resetting prior use.
-    pub conversion_scratch: unsafe extern "C" fn(*mut CommandScratch) -> ConversionScratch,
-    /// Native insertion into the command-local affected vehicle container.
-    pub include_vehicle: unsafe extern "C" fn(*mut ConvertFrame, crate::vehicle::VehicleRef),
-    /// Native `cargo_changed` service.
-    pub affected_count: unsafe extern "C" fn(*mut ConvertFrame) -> usize,
-    pub affected_at: unsafe extern "C" fn(*mut ConvertFrame, usize) -> crate::vehicle::VehicleRef,
 }
-use crate::road_type::INVALID_ROADTYPE as INVALID;
-use crate::road_type::RoadTramType;
-use crate::services::Cost;
-const INVALID_TOWN: u16 = u16::MAX;
-const RATING_ROAD_DOWN_STEP_EDGE: i32 = -18;
-const RATING_ROAD_DOWN_STEP_INNER: i32 = -50;
-const RATING_ROAD_MINIMUM: i32 = -100;
-const ROAD_DEPOT_TRACKBIT_FACTOR: u32 = 2;
-use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
-use crate::table::strings::{
-    STR_ERROR_ALREADY_BUILT, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED,
-    STR_ERROR_CROSSING_DISALLOWED_RAIL, STR_ERROR_CROSSING_DISALLOWED_ROAD,
-    STR_ERROR_FLAT_LAND_REQUIRED, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
-    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
-    STR_ERROR_MUST_REMOVE_ROAD_FIRST, STR_ERROR_NO_SUITABLE_ROAD, STR_ERROR_NO_SUITABLE_TRAMWAY,
-    STR_ERROR_ONEWAY_ROADS_CAN_T_HAVE_JUNCTION, STR_ERROR_OWNED_BY,
-    STR_ERROR_ROAD_WORKS_IN_PROGRESS, STR_ERROR_THERE_IS_NO_ROAD, STR_ERROR_THERE_IS_NO_TRAMWAY,
-};
-pub(crate) const INVALID_SLOPES: [[u8; 15]; 2] = [
-    [0, 12, 9, 8, 3, 0, 1, 0, 6, 4, 0, 0, 2, 0, 0],
-    [0, 0, 0, 5, 0, 15, 10, 15, 0, 10, 15, 15, 5, 15, 15],
+
+/// `_invalid_tileh_slopes_road`: invalid `RoadBits` on slopes.
+pub(crate) const INVALID_TILEH_SLOPES_ROAD: [[RoadBits; 15]; 2] = [
+    /* The inverse of the mixable RoadBits on a leveled slope */
+    [
+        RoadBits::ROAD_NONE,                                 // SLOPE_FLAT
+        RoadBits(RoadBits::ROAD_NE.0 | RoadBits::ROAD_SE.0), // SLOPE_W
+        RoadBits(RoadBits::ROAD_NE.0 | RoadBits::ROAD_NW.0), // SLOPE_S
+        RoadBits::ROAD_NE,                                   // SLOPE_SW
+        RoadBits(RoadBits::ROAD_NW.0 | RoadBits::ROAD_SW.0), // SLOPE_E
+        RoadBits::ROAD_NONE,                                 // SLOPE_EW
+        RoadBits::ROAD_NW,                                   // SLOPE_SE
+        RoadBits::ROAD_NONE,                                 // SLOPE_WSE
+        RoadBits(RoadBits::ROAD_SE.0 | RoadBits::ROAD_SW.0), // SLOPE_N
+        RoadBits::ROAD_SE,                                   // SLOPE_NW
+        RoadBits::ROAD_NONE,                                 // SLOPE_NS
+        RoadBits::ROAD_NONE,                                 // SLOPE_ENW
+        RoadBits::ROAD_SW,                                   // SLOPE_NE
+        RoadBits::ROAD_NONE,                                 // SLOPE_SEN
+        RoadBits::ROAD_NONE,                                 // SLOPE_NWS
+    ],
+    /* The inverse of the allowed straight roads on a slope
+     * (with and without a foundation). */
+    [
+        RoadBits::ROAD_NONE, // SLOPE_FLAT
+        RoadBits::ROAD_NONE, // SLOPE_W    Foundation
+        RoadBits::ROAD_NONE, // SLOPE_S    Foundation
+        RoadBits::ROAD_Y,    // SLOPE_SW
+        RoadBits::ROAD_NONE, // SLOPE_E    Foundation
+        RoadBits::ROAD_ALL,  // SLOPE_EW
+        RoadBits::ROAD_X,    // SLOPE_SE
+        RoadBits::ROAD_ALL,  // SLOPE_WSE
+        RoadBits::ROAD_NONE, // SLOPE_N    Foundation
+        RoadBits::ROAD_X,    // SLOPE_NW
+        RoadBits::ROAD_ALL,  // SLOPE_NS
+        RoadBits::ROAD_ALL,  // SLOPE_ENW
+        RoadBits::ROAD_Y,    // SLOPE_NE
+        RoadBits::ROAD_ALL,  // SLOPE_SEN
+        RoadBits::ROAD_ALL,  // SLOPE_NW
+    ],
 ];
-fn mirror(bits: u8) -> u8 {
-    ((bits << 2) | (bits >> 2)) & 15
+
+/// `CmdBuildRoad`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdBuildRoad {
+    /// Tile where to build road.
+    pub tile: TileIndex,
+    /// Road pieces to build (`RoadBits`).
+    pub pieces: RoadBits,
+    /// Road type.
+    pub rt: RoadType,
+    /// Disallowed directions to toggle.
+    pub toggle_drd: DisallowedRoadDirections,
+    /// The town that is building the road (`TownID::Invalid()` if not applicable).
+    pub town_id: TownID,
 }
-fn straight(bits: u8) -> bool {
-    bits == 10 || bits == 5
+
+/// `CmdBuildLongRoad`'s parameters.
+#[derive(Clone, Copy)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "CmdBuildLongRoad's three bool parameters"
+)]
+struct CmdBuildLongRoad {
+    /// End tile of drag.
+    end_tile: TileIndex,
+    /// Start tile of drag.
+    start_tile: TileIndex,
+    /// Road type.
+    rt: RoadType,
+    /// Direction.
+    axis: Axis,
+    /// Set road direction.
+    drd: DisallowedRoadDirections,
+    /// Start tile starts in the 2nd half of tile (p2 & 1). Only used if `is_ai` is set or if
+    /// we are building a single tile.
+    start_half: bool,
+    /// End tile starts in the 2nd half of tile (p2 & 2). Only used if `is_ai` is set or if
+    /// we are building a single tile.
+    end_half: bool,
+    /// Defines two different behaviors for this command:
+    /// - false = Build up to an obstacle. Do not build the first and last roadbits unless
+    ///   they can be connected to something, or if we are building a single tile
+    /// - true = Fail if an obstacle is found. Always take into account `start_half` and
+    ///   `end_half`. This behavior is used for scripts
+    is_ai: bool,
 }
-fn axis_bits(axis: u8) -> u8 {
-    if axis == 0 { 10 } else { 5 }
+
+/// `CmdRemoveLongRoad`'s parameters.
+#[derive(Clone, Copy)]
+struct CmdRemoveLongRoad {
+    /// End tile of drag.
+    end_tile: TileIndex,
+    /// Start tile of drag.
+    start_tile: TileIndex,
+    /// Road type.
+    rt: RoadType,
+    /// Direction.
+    axis: Axis,
+    /// Start tile starts in the 2nd half of tile.
+    start_half: bool,
+    /// End tile starts in the 2nd half of tile (p2 & 2).
+    end_half: bool,
 }
-fn dir_bit(dir: u8) -> u8 {
-    8 >> dir
+
+/// `CmdBuildRoadDepot`'s parameters.
+#[derive(Clone, Copy)]
+struct CmdBuildRoadDepot {
+    /// Tile where to build the depot.
+    tile: TileIndex,
+    /// Road type.
+    rt: RoadType,
+    /// Entrance direction.
+    dir: DiagDirection,
 }
-fn simple_slope(slope: u8) -> u8 {
-    if !is_steep_slope_raw(slope) {
-        return slope;
+
+/// `CmdConvertRoad`'s parameters.
+#[derive(Clone, Copy)]
+struct CmdConvertRoad {
+    /// End tile of road conversion drag.
+    tile: TileIndex,
+    /// Start tile of drag.
+    area_start: TileIndex,
+    /// New roadtype to convert to.
+    to_type: RoadType,
+    /// Build diagonally or not.
+    diagonal: bool,
+}
+
+/// `CheckAllowRemoveRoad`'s parameters, less its command flags.
+#[derive(Clone, Copy)]
+pub(crate) struct CheckAllowRemoveRoad {
+    /// The tile to remove the road from.
+    pub tile: TileIndex,
+    /// The roadbits that are going to be removed.
+    pub remove: RoadBits,
+    /// The actual owner of the roadbits of the tile.
+    pub owner: Owner,
+    /// The road type to remove the bits from.
+    pub rtt: RoadTramType,
+    /// Shall the town rating checked/affected.
+    pub town_check: bool,
+}
+
+/// `RemoveRoad`'s parameters, less its command flags.
+#[derive(Clone, Copy)]
+pub(crate) struct RemoveRoad {
+    /// Tile where to remove road from.
+    pub tile: TileIndex,
+    /// Roadbits to remove.
+    pub pieces: RoadBits,
+    /// Roadtype to remove.
+    pub rtt: RoadTramType,
+    /// Should we check if the town allows removal?
+    pub town_check: bool,
+}
+
+/// `Company::Get(id)`, resolved at its first access in the entry.
+struct CompanyRef {
+    id: CompanyID,
+    infrastructure: std::cell::Cell<*mut CompanyInfrastructure>,
+}
+impl CompanyRef {
+    fn new(id: CompanyID) -> Self {
+        Self {
+            id,
+            infrastructure: std::cell::Cell::new(std::ptr::null_mut()),
+        }
     }
-    // Steep W/S/E/N have every corner except the opposite corner raised.
-    match slope & 15 {
-        11 => 1,
-        7 => 2,
-        14 => 4,
-        13 => 8,
-        _ => unreachable!(),
-    }
 }
-fn price(index: usize) -> i64 {
-    crate::company::price_raw(index)
+
+/// A town's owner, resolved at its first access in the entry.
+type TownOwner = std::cell::OnceCell<*mut crate::town::State>;
+
+/// `CanConvertUnownedRoadType`: checks the tile and returns whether the current player is
+/// allowed to convert the roadtype to another roadtype without taking ownership.
+fn can_convert_unowned_road_type(owner: Owner, rtt: RoadTramType) -> bool {
+    owner == Owner::NONE || (owner == Owner::TOWN && rtt == RoadTramType::RTT_ROAD)
 }
-/// Original `CanConvertUnownedRoadType` permission helper.
-fn can_convert_unowned_road_type(owner: u8, rtt: u8) -> bool {
-    owner == OWNER_NONE || (owner == OWNER_TOWN && rtt == 0)
-}
+
+/// One synchronous road command entry: its tables and map descriptor.
 struct Ctx<'a> {
     s: &'a RoadCommandServices,
     r: &'a RailCommandServices,
     shared: &'a Services,
     rail: &'a RailMapServices,
-    ground: &'a crate::ground::RailServices,
-    costs: &'a CommandCostServices,
-    commands: &'a CommandServices,
+    cost: &'a CommandCostServices,
+    command: &'a CommandServices,
     town: &'a crate::town::Leaves,
     authority: &'a crate::town::AuthorityServices,
-    map: Map,
+    train: &'a crate::train::Leaves,
+    world: World<'a>,
 }
+
+/// The entry's tables, and the operations whose native contracts hold for the synchronous
+/// entry: company counters, scratch results, the town owner and the nested rail command.
+#[allow(
+    unsafe_code,
+    reason = "the native tables, company infrastructure, town owners and scratch results of the synchronous entry"
+)]
 impl<'a> Ctx<'a> {
-    /// # Safety
-    /// Native immutable process-lifetime tables and nested tables are valid.
-    unsafe fn new(s: *const RoadCommandServices) -> Self {
-        w::hit(w::ROAD_COMMANDS_ENTRIES);
-        // SAFETY: caller supplies immutable process-lifetime tables.
-        let s = unsafe { &*s };
+    /// The entry's context over the road command table and the tables it names.
+    fn new(s: &'a RoadCommandServices) -> Self {
+        // SAFETY: native immutable process-lifetime tables.
         let r = unsafe { &*s.rail_commands };
         let shared = unsafe { &*r.shared };
-        let rail = unsafe { &*r.rail };
         Self {
             s,
             r,
             shared,
-            rail,
-            ground: unsafe { &*rail.ground },
-            costs: unsafe { &*r.cost },
-            commands: unsafe { &*r.command },
+            rail: unsafe { &*r.rail },
+            cost: unsafe { &*r.cost },
+            command: unsafe { &*r.command },
             town: unsafe { &*s.town },
             authority: unsafe { &*s.authority },
-            map: shared.map(),
+            train: unsafe { &*r.train },
+            world: World::new(shared),
         }
     }
-    fn command(&self, cost: Cost<'_>, flags: u16, tile: u32, body: impl FnMut(u16) -> i64) -> i64 {
-        crate::command::nested(self.commands, self.shared, cost, tile, flags, body)
+    /// A native `CommandCost` local to the call of `body`.
+    fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
+        // SAFETY: the result lives only for the synchronous body.
+        unsafe { crate::command::with_cost(self.cost, body) }
     }
-
-    fn owned_by_town(&self, error: Cost<'_>, tile: u32) {
-        // SAFETY: The context's canonical command table owns the company service.
-        let company = unsafe { &*(self.commands.company)() };
-        error.make_error(STR_ERROR_OWNED_BY.0);
-        if (company.shared.local_company)() == (company.finance.current_company)() {
-            (error.1.encode_owned_by)(error.0, crate::company_type::Owner::TOWN, TileIndex(tile));
-        }
+    /// `c->infrastructure.road[rt] += delta` of the live company `c`.
+    fn add_road_infrastructure(&self, c: &CompanyRef, rt: RoadType, delta: u32) {
+        // SAFETY: the company is live and serialized; the road type indexes its array.
+        unsafe { CompanyInfrastructure::add_road(self.company_get(c), rt, delta) };
     }
-
-    fn do_build(
+    /// `c->infrastructure.rail[rt] += delta` of the live company `c`.
+    fn add_rail_infrastructure(&self, c: &CompanyRef, rt: crate::rail_type::RailType, delta: u32) {
+        // SAFETY: the company is live and serialized; the rail type indexes its array.
+        unsafe { CompanyInfrastructure::add_rail(self.company_get(c), rt, delta) };
+    }
+    /// The vehicle resolver table, for `Vehicle::index`.
+    fn vehicle_resolver(&self) -> &crate::newgrf_vehicle::Services {
+        // SAFETY: the vehicle table lends the immutable process-lifetime resolver table.
+        unsafe { &*(self.s.physics.vehicle.newgrf)() }
+    }
+    /// The company table.
+    fn company(&self) -> &crate::company::Services {
+        // SAFETY: the command table lends the immutable process-lifetime company table.
+        unsafe { &*(self.command.company)() }
+    }
+    /// `CheckforTownRating(flags, t, type)` into `out`; `owner` holds `t`'s owner once it
+    /// resolves.
+    fn check_for_town_rating(
         &self,
-        nested: *mut CommandScratch,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        flags: u16,
-        tile: u32,
-        bits: u8,
-        rt: u8,
-        drd: u8,
-        town: u16,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        t: *const TownHandle,
+        kind: TownRatingCheckType,
+        owner: &TownOwner,
     ) {
-        self.command(cost, flags, tile, |f| {
-            self.build(nested, cost, ret, f, tile, bits, rt, drd, town);
-            0
-        });
-    }
-    fn do_convert(
-        &self,
-        nested: *mut CommandScratch,
-        cost: Cost<'_>,
-        flags: u16,
-        end: u32,
-        start: u32,
-        rt: u8,
-        diagonal: bool,
-    ) {
-        self.command(cost, flags, end, |f| {
-            // SAFETY: native caller owns the stack frame. Reset for each actual
-            // proc call, just as the native test and execute have separate locals.
-            let scratch = unsafe { (self.s.conversion_scratch)(nested) };
-            self.convert(
-                scratch.frame,
-                cost,
-                self.c(scratch.error),
-                self.c(scratch.ret),
-                f,
-                end,
-                start,
-                rt,
-                diagonal,
-            );
-            0
-        });
-    }
-    fn c(&self, p: *mut CommandCost) -> Cost<'a> {
-        Cost(p, self.costs)
-    }
-    fn size(&self) -> u32 {
-        self.map
-            .size_x()
-            .wrapping_mul((self.shared.map_max_y)().wrapping_add(1))
-    }
-    fn tile_type(&self, tile: u32) -> u8 {
-        (self.shared.tile_type)(tile)
-    }
-    fn kind(&self, tile: u32) -> u8 {
-        crate::map_func::World::new(self.shared).get_road_tile_type_raw(tile)
-    }
-    fn rt(&self, tile: u32, rtt: u8) -> u8 {
-        if rtt == 0 {
-            (self.shared.road_type)(tile)
-        } else {
-            (self.shared.tram_type)(tile).0
-        }
-    }
-    fn owner(&self, tile: u32, rtt: u8) -> u8 {
-        if rtt == 0 {
-            crate::map_func::World::new(self.shared).get_road_owner_raw(tile, false)
-        } else {
-            crate::map_func::World::new(self.shared).get_road_owner_raw(tile, true)
-        }
-    }
-    fn bits(&self, tile: u32, rtt: u8) -> u8 {
-        crate::map_func::World::new(self.shared).get_road_bits_raw(tile, rtt != 0)
-    }
-    fn any_bits(&self, tile: u32, rtt: u8) -> u8 {
-        (self.shared.road_bits)(tile, rtt, false)
-    }
-    fn may_have(&self, tile: u32) -> bool {
-        let present = (self.shared.may_have_road)(tile);
-        if !present {
-            w::hit(w::ROAD_COMMANDS_NON_ROAD);
-        }
-        present
-    }
-    fn no_road(c: Cost<'_>, rtt: RoadTramType) {
-        c.error(if rtt == RoadTramType::RTT_TRAM {
-            STR_ERROR_THERE_IS_NO_TRAMWAY.0
-        } else {
-            STR_ERROR_THERE_IS_NO_ROAD.0
-        });
-    }
-    fn clear(&self, c: Cost<'_>, flags: u16, tile: u32) {
-        crate::landscape_cmd::clear_command_raw(self.commands, c.0, tile, flags);
-    }
-    unsafe fn collect_vehicles(&self, frame: *mut ConvertFrame, tile: u32) {
-        crate::vehicle_func::vehicles_on_tile_raw(self.map, tile, |v| {
-            if v.vehicle_type_raw() == crate::vehicle::VehicleType::ROAD.0 {
-                unsafe {
-                    (self.s.include_vehicle)(frame, v.first());
-                }
-            }
-        });
-    }
-    fn infrastructure(&self, rt: u8, owner: u8, count: i32) {
-        // SAFETY: canonical immutable table; this entry holds no world borrow.
+        // SAFETY: `t` is a live native town or null; the tables and `out` are live.
         unsafe {
-            update_company_road_infrastructure(self.s, rt, owner, count);
-        }
-    }
-
-    fn update_town(&self, tile: u32) {
-        let town = crate::town::spatial::calc_closest(self.shared, tile, u32::MAX);
-        let id = if town.is_null() {
-            INVALID_TOWN
-        } else {
-            (self.authority.town_index)(town)
-        };
-        (self.s.set_town)(tile, id);
-    }
-    fn rating(&self, c: Cost<'_>, town: *const TownHandle, flags: u16, kind: u8) {
-        // SAFETY: live native town identity (or null), immutable tables and stack cost.
-        unsafe {
-            crate::town::check_for_town_rating(
-                &*self.s.authority,
-                &*self.r.shared,
-                &*self.r.cost,
-                c.0,
-                crate::command_type::DoCommandFlags(flags),
-                town,
-                crate::town::TownRatingCheckType(kind),
+            crate::town::check_for_town_rating_resolving(
+                self.authority,
+                self.shared,
+                self.cost,
+                out.0,
+                flags,
+                crate::town::ResolvingTown { town: t, owner },
+                kind,
             );
         }
     }
-    fn allow_remove(
+    /// `ChangeTownRating(t, add, max, flags)` of the live town `t`, whose owner resolves at
+    /// its first access in the entry.
+    fn change_town_rating(
         &self,
-        c: Cost<'_>,
-        tile: u32,
-        remove: u8,
-        owner: u8,
-        rtt: u8,
-        flags: u16,
-        town_check: bool,
+        t: *const TownHandle,
+        owner: &TownOwner,
+        add: i32,
+        max: i32,
+        flags: DoCommandFlags,
     ) {
-        c.zero();
-        if (self.town.environment.editor)() || remove == 0 {
-            return;
-        }
-        let company = (self.shared.current_company)();
-        if company == OWNER_WATER || (rtt == 0 && !(self.shared.company_valid)(company)) {
-            return;
-        }
-        if owner != OWNER_TOWN {
-            if owner != OWNER_NONE {
-                c.ownership(self.commands, owner, 0);
-            }
-            return;
-        }
-        if !town_check || (self.authority.bulldozer)() {
-            return;
-        }
-        let town = crate::town::spatial::closest(self.shared, tile, u32::MAX);
-        if town.is_null() {
-            return;
-        }
-        w::hit(w::ROAD_COMMANDS_TOWN_REMOVE);
-        self.rating(c, town, flags, 0);
-        if !c.ok() {
-            return;
-        }
-        let present = self.any_bits(tile, rtt);
-        let mut neighbours = 0;
-        for dir in 0..4 {
-            if present & dir_bit(dir) != 0
-                && self.any_bits(
-                    self.map
-                        .tile_add_by_diag_dir(
-                            TileIndex(tile),
-                            DiagDirection(dir),
-                            crate::map_func::native_check,
-                        )
-                        .0,
-                    rtt,
-                ) & dir_bit(dir ^ 2)
-                    != 0
-            {
-                neighbours |= dir_bit(dir);
-            }
-        }
-        let mut decrease = RATING_ROAD_DOWN_STEP_EDGE;
-        if neighbours & neighbours.wrapping_sub(1) != 0 && neighbours & remove != 0 {
-            if !(self.s.extra_dynamite)() {
-                (self.costs.error_param)(
-                    c.0,
-                    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.0,
-                    u64::from((self.authority.town_index)(town)),
-                );
-                return;
-            }
-            decrease = RATING_ROAD_DOWN_STEP_INNER;
-        }
-        // SAFETY: owner access resolves here and ends before the reentrant dirty-window service.
+        // SAFETY: the owner's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
-                &*self.s.town,
-                &*self.r.shared,
-                crate::town::RatedTown {
-                    state: (self.shared.town_owner)(town),
-                    id: crate::town_type::TownId((self.authority.town_index)(town)),
-                    shell: town,
+                self.town,
+                self.shared,
+                RatedTown {
+                    state: *owner.get_or_init(|| (self.shared.town_owner)(t)),
+                    id: self.town_index(t),
+                    shell: t,
                 },
-                crate::town::RatingChange {
-                    company: CompanyID(company),
-                    add: decrease,
-                    maximum: RATING_ROAD_MINIMUM,
-                    flags: crate::command_type::DoCommandFlags(flags),
+                RatingChange {
+                    company: self.current_company(),
+                    add,
+                    maximum: max,
+                    flags,
                     bulldozer: (self.authority.bulldozer)(),
                 },
             );
         }
     }
-    fn remove(
-        &self,
-        cost: Cost<'_>,
-        ret: Cost<'_>,
-        tile: u32,
-        flags: u16,
-        mut pieces: u8,
-        rtt: u8,
-        town_check: bool,
-    ) {
-        debug_assert!(pieces != 0);
-        w::hit(w::ROAD_COMMANDS_REMOVE);
-        let rt = if self.may_have(tile) {
-            self.rt(tile, rtt)
-        } else {
-            INVALID
+    /// `DistanceSquare(tile, town->xy) > town->cache.squared_town_zone_radius[to_underlying(HouseZone::TownEdge)]`
+    /// of the live town `town`, whose owner resolves here.
+    fn is_beyond_town_edge(&self, tile: TileIndex, town: *const TownHandle) -> bool {
+        let owner = (self.shared.town_owner)(town);
+        // SAFETY: the live town's owner; the two field reads end here.
+        let (xy, radius) = unsafe {
+            (
+                crate::town::position(owner),
+                crate::town::squared_town_zone_radius(owner, HouseZone::TownEdge),
+            )
         };
-        if rt == INVALID {
-            Self::no_road(cost, RoadTramType(rtt != 0));
+        self.map().distance_square(tile, xy) > radius
+    }
+    /// `Command<CMD_REMOVE_SINGLE_RAIL>::Do(flags, ...)` into `out`.
+    fn remove_single_rail_command(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        args: CmdRemoveSingleRail,
+    ) {
+        // SAFETY: the rail command table is live for the synchronous call.
+        unsafe { crate::rail_cmd::remove_single_rail_command(self.r, out, flags, args) };
+    }
+}
+
+/// Shared readers and the native callees, each in the original's vocabulary.
+impl<'a> Ctx<'a> {
+    /// The native assertion of the shared header helpers.
+    fn check(&self) -> impl Fn(bool) + Copy + '_ {
+        move |ok| self.world.check(ok)
+    }
+    fn map(&self) -> Map {
+        self.world.dimensions
+    }
+    fn c(&self, cost: *mut CommandCost) -> Cost<'a> {
+        Cost(cost, self.cost)
+    }
+    /// `Company::Get(c)`, resolved at its first access.
+    fn company_get(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
+        if c.infrastructure.get().is_null() {
+            c.infrastructure
+                .set(CompanyInfrastructure::get(self.shared, c.id));
+        }
+        c.infrastructure.get()
+    }
+    /// `_current_company`.
+    fn current_company(&self) -> CompanyID {
+        CompanyID((self.shared.current_company)())
+    }
+    /// `Company::IsValidID(c)`.
+    fn company_is_valid_id(&self, c: CompanyID) -> bool {
+        (self.shared.company_valid)(c.0)
+    }
+    /// `Map::Size()`.
+    fn map_size(&self) -> u32 {
+        self.shared.map_size()
+    }
+    /// `MayHaveRoad`.
+    fn may_have_road(&self, tile: TileIndex) -> bool {
+        let present = self.world.may_have_road(tile);
+        if !present {
+            w::hit(w::ROAD_COMMANDS_NON_ROAD);
+        }
+        present
+    }
+    /// `GetTunnelBridgeTransportType`.
+    fn get_tunnel_bridge_transport_type(&self, tile: TileIndex) -> TransportType {
+        self.world
+            .asserted(|m| crate::tunnelbridge_map::get_tunnel_bridge_transport_type(m, tile))
+    }
+    /// `GetTunnelBridgeDirection`.
+    fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
+        self.world.get_tunnel_bridge_direction(tile)
+    }
+    /// `GetOtherTunnelBridgeEnd`.
+    fn get_other_tunnel_bridge_end(&self, tile: TileIndex) -> TileIndex {
+        TileIndex((self.rail.other_tunnel_bridge_end)(tile.0))
+    }
+    /// `GetTunnelBridgeLength`.
+    fn get_tunnel_bridge_length(&self, begin: TileIndex, end: TileIndex) -> u32 {
+        get_tunnel_bridge_length(self.map(), begin.0, end.0)
+    }
+    /// `IsBridge`.
+    fn is_bridge(&self, tile: TileIndex) -> bool {
+        self.world.bridge(tile)
+    }
+    /// `MarkBridgeDirty`.
+    fn mark_bridge_dirty(&self, tile: TileIndex) {
+        (self.shared.mark_bridge_dirty)(tile.0);
+    }
+    /// `MarkTileDirtyByTile`.
+    fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
+        (self.shared.mark_dirty)(tile.0);
+    }
+    /// `SetTileOwner`.
+    fn set_tile_owner(&self, tile: TileIndex, owner: Owner) {
+        (self.shared.set_tile_owner)(tile.0, owner.0);
+    }
+    /// `SetRoadType`.
+    fn set_road_type(&self, tile: TileIndex, rtt: RoadTramType, rt: RoadType) {
+        set_road_type(self.shared, tile, rtt, rt);
+    }
+    /// `SetRoadOwner`.
+    fn set_road_owner(&self, tile: TileIndex, rtt: RoadTramType, owner: Owner) {
+        (self.shared.set_road_owner)(tile.0, u8::from(rtt.0), owner.0);
+    }
+    /// `SetRoadBits`.
+    fn set_road_bits(&self, tile: TileIndex, r: RoadBits, rtt: RoadTramType) {
+        (self.shared.set_road_bits)(tile.0, r.0, u8::from(rtt.0));
+    }
+    /// `SetDisallowedRoadDirections`.
+    fn set_disallowed_road_directions(&self, tile: TileIndex, drd: DisallowedRoadDirections) {
+        (self.shared.set_road_directions)(tile.0, drd.0);
+    }
+    /// `SetTownIndex`.
+    fn set_town_index(&self, tile: TileIndex, index: TownID) {
+        (self.s.set_town)(tile.0, index.0);
+    }
+    /// `town->index`.
+    fn town_index(&self, town: *const TownHandle) -> TownID {
+        TownID((self.authority.town_index)(town))
+    }
+    /// `DirtyCompanyInfrastructureWindows`.
+    fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
+        (self.command.infrastructure_dirty)(company.0);
+    }
+    /// `CheckOwnership(owner, tile)` into `out`.
+    fn check_ownership(&self, out: Cost<'_>, owner: Owner, tile: TileIndex) {
+        crate::company::check_ownership(self.company(), out, owner, tile);
+    }
+    /// `CheckTileOwnership(tile)` into `out`.
+    fn check_tile_ownership(&self, out: Cost<'_>, tile: TileIndex) {
+        crate::company::check_tile_ownership(self.company(), out, tile);
+    }
+    /// `EnsureNoVehicleOnGround(tile)` into `out`.
+    fn ensure_no_vehicle_on_ground(&self, out: Cost<'_>, tile: TileIndex) {
+        self.command.no_vehicle(out.0, tile);
+    }
+    /// `TunnelBridgeIsFree(tile, endtile)` into `out`.
+    fn tunnel_bridge_is_free(&self, out: Cost<'_>, tile: TileIndex, endtile: TileIndex) {
+        self.command.wormhole_free(out.0, tile, endtile, None);
+    }
+    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` into `out`.
+    fn landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
+        clear_command(self.command, out.0, tile, flags);
+    }
+    /// `CommandCost((rtt == RTT_TRAM) ? STR_ERROR_THERE_IS_NO_TRAMWAY : STR_ERROR_THERE_IS_NO_ROAD)`.
+    fn no_road(out: Cost<'_>, rtt: RoadTramType) {
+        out.error(if rtt == RoadTramType::RTT_TRAM {
+            STR_ERROR_THERE_IS_NO_TRAMWAY.0
+        } else {
+            STR_ERROR_THERE_IS_NO_ROAD.0
+        });
+    }
+    /// A nested `Command<...>::Do(flags, tile, ...)` running `body` with the nested
+    /// command's flags.
+    fn nested<T: Default>(
+        &self,
+        out: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+        mut body: impl FnMut(DoCommandFlags) -> T,
+    ) -> T {
+        crate::command::nested(self.command, self.shared, out, tile.0, flags.0, |flags| {
+            // Each run of a nested body is a command entry, as the native dispatch's was.
+            w::hit(w::ROAD_COMMANDS_ENTRIES);
+            body(DoCommandFlags(flags))
+        })
+    }
+    /// `Command<CMD_BUILD_ROAD>::Do(flags, ...)` into `out`, with `ret` as the command's
+    /// scratch result.
+    fn build_road_into(
+        &self,
+        out: Cost<'_>,
+        ret: Cost<'_>,
+        flags: DoCommandFlags,
+        args: CmdBuildRoad,
+    ) {
+        self.nested(out, args.tile, flags, |flags| {
+            self.cmd_build_road(out, ret, flags, args);
+        });
+    }
+    /// `Command<CMD_REMOVE_LONG_ROAD>::Do(flags, ...)` into `out`.
+    fn remove_long_road_command(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        args: CmdRemoveLongRoad,
+    ) {
+        self.with_cost(|last_error| {
+            self.with_cost(|ret| {
+                self.with_cost(|scratch| {
+                    self.nested(out, args.end_tile, flags, |flags| {
+                        self.cmd_remove_long_road(out, last_error, ret, scratch, flags, args)
+                    });
+                });
+            });
+        });
+    }
+    /// `Command<CMD_CONVERT_ROAD>::Do(flags, ...)` into `out`.
+    fn convert_road_command(&self, out: Cost<'_>, flags: DoCommandFlags, args: CmdConvertRoad) {
+        self.with_cost(|error| {
+            self.with_cost(|ret| {
+                self.nested(out, args.tile, flags, |flags| {
+                    self.cmd_convert_road(out, error, ret, flags, args);
+                });
+            });
+        });
+    }
+
+    /// `UpdateCompanyRoadInfrastructure`: update road infrastructure counts for a company.
+    fn update_company_road_infrastructure(&self, rt: RoadType, o: Owner, count: i32) {
+        if rt == RoadType::INVALID_ROADTYPE {
             return;
         }
-        match self.tile_type(tile) {
-            MP_ROAD => cost.no_vehicle(self.commands, tile),
-            MP_STATION => {
-                if !crate::map_func::World::new(self.shared).drive_through_stop_tile(tile) {
-                    cost.error(INVALID_STRING_ID);
-                    return;
-                }
-                cost.no_vehicle(self.commands, tile);
+
+        if !self.company_is_valid_id(o) {
+            return;
+        }
+        let c = CompanyRef::new(o);
+
+        self.add_road_infrastructure(&c, rt, count.cast_unsigned());
+        self.dirty_company_infrastructure_windows(c.id);
+    }
+
+    /// `CheckAllowRemoveRoad`: is it allowed to remove the given road bits from the given
+    /// tile? Writes a succeeded command when it is allowed to remove the road bits, a failed
+    /// command otherwise.
+    fn check_allow_remove_road(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        args: CheckAllowRemoveRoad,
+    ) {
+        let CheckAllowRemoveRoad {
+            tile,
+            remove,
+            owner,
+            rtt,
+            town_check,
+        } = args;
+        if crate::session::mode() == GameMode::GM_EDITOR || remove == RoadBits::ROAD_NONE {
+            return out.zero();
+        }
+
+        /* Water can always flood and towns can always remove "normal" road pieces.
+         * Towns are not be allowed to remove non "normal" road pieces, like tram
+         * tracks as that would result in trams that cannot turn. */
+        if self.current_company() == Owner::WATER
+            || (rtt == RoadTramType::RTT_ROAD && !self.company_is_valid_id(self.current_company()))
+        {
+            return out.zero();
+        }
+
+        /* Only do the special processing if the road is owned
+         * by a town */
+        if owner != Owner::TOWN {
+            if owner == Owner::NONE {
+                return out.zero();
             }
-            MP_TUNNELBRIDGE => {
-                if crate::map_func::World::new(self.shared).tunnel_bridge_transport(tile) != 1 {
-                    cost.error(INVALID_STRING_ID);
-                    return;
-                }
-                cost.wormhole_free(
-                    self.commands,
-                    tile,
-                    (self.rail.other_tunnel_bridge_end)(tile),
+            return self.check_ownership(out, owner, TileIndex(0));
+        }
+
+        if !town_check {
+            return out.zero();
+        }
+
+        if (self.authority.bulldozer)() {
+            return out.zero();
+        }
+
+        let t = crate::town::spatial::closest_town_from_tile(self.shared, tile, u32::MAX);
+        if t.is_null() {
+            return out.zero();
+        }
+        w::hit(w::ROAD_COMMANDS_TOWN_REMOVE);
+
+        /* check if you're allowed to remove the street owned by a town
+         * removal allowance depends on difficulty setting */
+        let owner = TownOwner::new();
+        self.check_for_town_rating(out, flags, t, TownRatingCheckType::RoadRemove, &owner);
+        if !out.ok() {
+            return;
+        }
+
+        /* Get a bitmask of which neighbouring roads has a tile */
+        let mut n = RoadBits::ROAD_NONE;
+        let present = get_any_road_bits(self.shared, tile, rtt, false);
+        let map = self.map();
+        if (present & RoadBits::ROAD_NE) != RoadBits::ROAD_NONE
+            && (get_any_road_bits(self.shared, map.tile_add_xy(tile, -1, 0), rtt, false)
+                & RoadBits::ROAD_SW)
+                != RoadBits::ROAD_NONE
+        {
+            n |= RoadBits::ROAD_NE;
+        }
+        if (present & RoadBits::ROAD_SE) != RoadBits::ROAD_NONE
+            && (get_any_road_bits(self.shared, map.tile_add_xy(tile, 0, 1), rtt, false)
+                & RoadBits::ROAD_NW)
+                != RoadBits::ROAD_NONE
+        {
+            n |= RoadBits::ROAD_SE;
+        }
+        if (present & RoadBits::ROAD_SW) != RoadBits::ROAD_NONE
+            && (get_any_road_bits(self.shared, map.tile_add_xy(tile, 1, 0), rtt, false)
+                & RoadBits::ROAD_NE)
+                != RoadBits::ROAD_NONE
+        {
+            n |= RoadBits::ROAD_SW;
+        }
+        if (present & RoadBits::ROAD_NW) != RoadBits::ROAD_NONE
+            && (get_any_road_bits(self.shared, map.tile_add_xy(tile, 0, -1), rtt, false)
+                & RoadBits::ROAD_SE)
+                != RoadBits::ROAD_NONE
+        {
+            n |= RoadBits::ROAD_NW;
+        }
+
+        let mut rating_decrease = RATING_ROAD_DOWN_STEP_EDGE;
+        /* If 0 or 1 bits are set in n, or if no bits that match the bits to remove,
+         * then allow it */
+        if RoadBits(kill_first_bit(n.0)) != RoadBits::ROAD_NONE
+            && (n & remove) != RoadBits::ROAD_NONE
+        {
+            /* you can remove all kind of roads with extra dynamite */
+            if !(self.s.extra_dynamite)() {
+                return (self.cost.error_param)(
+                    out.0,
+                    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.0,
+                    u64::from(self.town_index(t).0),
                 );
             }
-            _ => {
-                cost.error(INVALID_STRING_ID);
-                return;
-            }
+            rating_decrease = RATING_ROAD_DOWN_STEP_INNER;
         }
-        if !cost.ok() {
-            return;
-        }
-        self.allow_remove(
-            cost,
+        self.change_town_rating(t, &owner, rating_decrease, RATING_ROAD_MINIMUM, flags);
+
+        out.zero();
+    }
+
+    /// `RemoveRoad`: delete a piece of road.
+    fn remove_road(&self, cost: Cost<'_>, flags: DoCommandFlags, args: RemoveRoad) {
+        let RemoveRoad {
             tile,
-            pieces,
-            self.owner(tile, rtt),
+            mut pieces,
             rtt,
-            flags,
             town_check,
+        } = args;
+        self.world.assert_with(|| pieces != RoadBits::ROAD_NONE);
+        w::hit(w::ROAD_COMMANDS_REMOVE);
+
+        let existing_rt = if self.may_have_road(tile) {
+            self.world.get_road_type(tile, rtt)
+        } else {
+            RoadType::INVALID_ROADTYPE
+        };
+        /* The tile doesn't have the given road type */
+        if existing_rt == RoadType::INVALID_ROADTYPE {
+            return Self::no_road(cost, rtt);
+        }
+
+        match self.world.kind(tile) {
+            TileType::MP_ROAD => {
+                self.ensure_no_vehicle_on_ground(cost, tile);
+                if !cost.ok() {
+                    return;
+                }
+            }
+
+            TileType::MP_STATION => {
+                if !self.world.is_drive_through_stop_tile(tile) {
+                    return cmd_error(cost);
+                }
+
+                self.ensure_no_vehicle_on_ground(cost, tile);
+                if !cost.ok() {
+                    return;
+                }
+            }
+
+            TileType::MP_TUNNELBRIDGE => {
+                if self.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_ROAD {
+                    return cmd_error(cost);
+                }
+                self.tunnel_bridge_is_free(cost, tile, self.get_other_tunnel_bridge_end(tile));
+                if !cost.ok() {
+                    return;
+                }
+            }
+
+            _ => return cmd_error(cost),
+        }
+
+        self.check_allow_remove_road(
+            cost,
+            flags,
+            CheckAllowRemoveRoad {
+                tile,
+                remove: pieces,
+                owner: self.world.get_road_owner(tile, rtt),
+                rtt,
+                town_check,
+            },
         );
         if !cost.ok() {
             return;
         }
-        if self.tile_type(tile) != MP_ROAD {
-            if self.rt(tile, rtt ^ 1) == INVALID {
-                self.clear(cost, flags, tile);
-                return;
+
+        if !self.world.is_tile_type(tile, TileType::MP_ROAD) {
+            /* If it's the last roadtype, just clear the whole tile */
+            if self.world.get_road_type(tile, other_road_tram_type(rtt))
+                == RoadType::INVALID_ROADTYPE
+            {
+                return self.landscape_clear(cost, flags, tile);
             }
+
             cost.set(0);
-            if self.tile_type(tile) == MP_TUNNELBRIDGE {
+            if self.world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 w::hit(w::ROAD_COMMANDS_REMOVE_WORMHOLE);
-                if axis_bits((self.shared.tunnel_bridge_direction)(tile) & 1) & pieces == 0 {
-                    Self::no_road(cost, RoadTramType(rtt != 0));
-                    return;
+                /* Removing any roadbit in the bridge axis removes the roadtype (that's the behaviour remove-long-roads needs) */
+                if (axis_to_road_bits(
+                    diag_dir_to_axis(self.get_tunnel_bridge_direction(tile), self.check()),
+                    self.check(),
+                ) & pieces)
+                    == RoadBits::ROAD_NONE
+                {
+                    return Self::no_road(cost, rtt);
                 }
-                let end = (self.rail.other_tunnel_bridge_end)(tile);
-                let len = self.length(tile, end).wrapping_add(2);
+
+                let other_end = self.get_other_tunnel_bridge_end(tile);
+                /* Pay for *every* tile of the bridge or tunnel */
+                let len = self
+                    .get_tunnel_bridge_length(other_end, tile)
+                    .wrapping_add(2);
                 cost.add_money(
-                    crate::road::road_clear_cost(self.shared, crate::road_type::RoadType(rt))
+                    road_clear_cost(self.shared, existing_rt)
                         .saturating_mul(i64::from(len.wrapping_mul(2))),
                 );
-                if flags & DoCommandFlag::EXECUTE != 0 {
-                    self.infrastructure(
-                        rt,
-                        self.owner(tile, rtt),
+                if flags.test(DoCommandFlag::Execute) {
+                    /* A full diagonal road tile has two road bits. */
+                    self.update_company_road_infrastructure(
+                        existing_rt,
+                        self.world.get_road_owner(tile, rtt),
                         len.wrapping_mul(2)
                             .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
-                            .wrapping_neg() as i32,
+                            .cast_signed()
+                            .wrapping_neg(),
                     );
-                    (self.shared.set_road_type)(end, rtt, INVALID);
-                    (self.shared.set_road_type)(tile, rtt, INVALID);
-                    let other_owner = self.owner(tile, rtt ^ 1);
-                    let owner = (self.shared.tile_owner)(tile);
-                    if owner != other_owner && owner != OWNER_TOWN {
-                        (self.shared.set_tile_owner)(tile, other_owner);
-                        (self.shared.set_tile_owner)(end, other_owner);
+
+                    self.set_road_type(other_end, rtt, RoadType::INVALID_ROADTYPE);
+                    self.set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
+
+                    /* If the owner of the bridge sells all its road, also move the ownership
+                     * to the owner of the other roadtype, unless the bridge owner is a town. */
+                    let other_owner = self.world.get_road_owner(tile, other_road_tram_type(rtt));
+                    if !self.world.is_tile_owner(tile, other_owner)
+                        && !self.world.is_tile_owner(tile, Owner::TOWN)
+                    {
+                        self.set_tile_owner(tile, other_owner);
+                        self.set_tile_owner(other_end, other_owner);
                     }
-                    self.dirty_wormhole(tile, end);
+
+                    /* Mark tiles dirty that have been repaved */
+                    if self.is_bridge(tile) {
+                        self.mark_bridge_dirty(tile);
+                    } else {
+                        self.mark_tile_dirty_by_tile(tile);
+                        self.mark_tile_dirty_by_tile(other_end);
+                    }
                 }
             } else {
                 w::hit(w::ROAD_COMMANDS_REMOVE_STOP);
-                cost.add_money(
-                    crate::road::road_clear_cost(self.shared, crate::road_type::RoadType(rt))
-                        .saturating_mul(2),
-                );
-                if flags & DoCommandFlag::EXECUTE != 0 {
-                    self.infrastructure(rt, self.owner(tile, rtt), -2);
-                    (self.shared.set_road_type)(tile, rtt, INVALID);
-                    (self.shared.mark_dirty)(tile);
+                self.world
+                    .assert_with(|| self.world.is_drive_through_stop_tile(tile));
+                cost.add_money(road_clear_cost(self.shared, existing_rt).saturating_mul(2));
+                if flags.test(DoCommandFlag::Execute) {
+                    /* A full diagonal road tile has two road bits. */
+                    self.update_company_road_infrastructure(
+                        existing_rt,
+                        self.world.get_road_owner(tile, rtt),
+                        -2,
+                    );
+                    self.set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
+                    self.mark_tile_dirty_by_tile(tile);
                 }
             }
             return;
         }
-        match self.kind(tile) {
-            0 => {
-                let slope = simple_slope(
-                    crate::map_func::World::new(self.shared)
-                        .tile_slope(TileIndex(tile))
-                        .0,
-                );
-                let mut present = self.bits(tile, rtt);
-                let other = self.bits(tile, rtt ^ 1);
-                let foundation = crate::movement::road_foundation(slope, present, |ok| {
-                    crate::movement::native_assert(self.shared, ok);
-                });
-                if crate::map_func::World::new(self.shared).has_road_works_raw(tile)
-                    && (self.shared.current_company)() != OWNER_WATER
-                {
-                    cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS.0);
-                    return;
+
+        match self.world.get_road_tile_type(tile) {
+            RoadTileType::Normal => {
+                let mut tileh = self.world.tile_slope(tile);
+
+                /* Steep slopes behave the same as slopes with one corner raised. */
+                if is_steep_slope(tileh) {
+                    tileh = slope_with_one_corner_raised(
+                        get_highest_slope_corner(tileh, || crate::services_assert::not_reached()),
+                        self.check(),
+                    );
                 }
-                if (straight(other) && other & INVALID_SLOPES[0][usize::from(slope & 15)] != 0)
-                    || (slope != 0 && !(self.shared.build_on_slopes)())
-                {
-                    pieces |= mirror(pieces);
+
+                let mut present = self.world.get_road_bits(tile, rtt);
+                let other = self.world.get_road_bits(tile, other_road_tram_type(rtt));
+                let f = get_road_foundation(tileh, present, self.check());
+
+                if self.world.has_road_works(tile) && self.current_company() != Owner::WATER {
+                    return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS.0);
                 }
+
+                /* Autocomplete to a straight road
+                 * @li if the bits of the other roadtypes result in another foundation
+                 * @li if build on slopes is disabled */
+                if (is_straight_road(other, self.check())
+                    && (other
+                        & INVALID_TILEH_SLOPES_ROAD[0]
+                            [usize::from(tileh.0 & Slope::SLOPE_ELEVATED.0)])
+                        != RoadBits::ROAD_NONE)
+                    || (tileh != Slope::SLOPE_FLAT && !(self.shared.build_on_slopes)())
+                {
+                    pieces |= mirror_road_bits(pieces, self.check());
+                }
+
+                /* limit the bits to delete to the existing bits. */
                 pieces &= present;
-                if pieces == 0 {
-                    Self::no_road(cost, RoadTramType(rtt != 0));
-                    return;
+                if pieces == RoadBits::ROAD_NONE {
+                    return Self::no_road(cost, rtt);
                 }
+
+                /* Now set present what it will be after the remove */
                 present ^= pieces;
-                if slope != 0
-                    && present != 0
-                    && present & INVALID_SLOPES[0][usize::from(slope & 15)] == present
+
+                /* Check for invalid RoadBit combinations on slopes */
+                if tileh != Slope::SLOPE_FLAT
+                    && present != RoadBits::ROAD_NONE
+                    && (present
+                        & INVALID_TILEH_SLOPES_ROAD[0]
+                            [usize::from(tileh.0 & Slope::SLOPE_ELEVATED.0)])
+                        == present
                 {
-                    cost.error(INVALID_STRING_ID);
-                    return;
+                    return cmd_error(cost);
                 }
-                if flags & DoCommandFlag::EXECUTE != 0 {
-                    if crate::map_func::World::new(self.shared).has_road_works_raw(tile) {
-                        debug_assert_eq!((self.shared.current_company)(), OWNER_WATER);
+
+                if flags.test(DoCommandFlag::Execute) {
+                    if self.world.has_road_works(tile) {
+                        /* flooding tile with road works, don't forget to remove the effect vehicle too */
+                        self.world
+                            .assert_with(|| self.current_company() == Owner::WATER);
                         w::hit(w::ROAD_COMMANDS_FLOOD_WORKS);
-                        let mut from = 0;
-                        loop {
-                            let effect = (self.s.next_effect)(from);
-                            if effect.id == u32::MAX {
-                                break;
-                            }
-                            from = effect.id.wrapping_add(1);
-                            if effect.tile == tile {
-                                (self.s.delete_effect)(effect.id);
-                            }
-                        }
+                        self.delete_effect_vehicles_on(tile);
                     }
-                    self.infrastructure(rt, self.owner(tile, rtt), -(pieces.count_ones() as i32));
-                    if present == 0 {
-                        if self.rt(tile, rtt ^ 1) == INVALID {
-                            crate::ground::do_clear_square_raw(tile, self.shared);
+
+                    self.update_company_road_infrastructure(
+                        existing_rt,
+                        self.world.get_road_owner(tile, rtt),
+                        pieces.0.count_ones().cast_signed().wrapping_neg(),
+                    );
+
+                    if present == RoadBits::ROAD_NONE {
+                        /* No other road type, just clear tile. */
+                        if self.world.get_road_type(tile, other_road_tram_type(rtt))
+                            == RoadType::INVALID_ROADTYPE
+                        {
+                            /* Includes MarkTileDirtyByTile() */
+                            crate::ground::do_clear_square(tile, self.shared);
                         } else {
-                            if rtt == 0 && self.owner(tile, rtt) == OWNER_TOWN {
-                                self.update_town(tile);
+                            if rtt == RoadTramType::RTT_ROAD
+                                && self.world.is_road_owner(tile, rtt, Owner::TOWN)
+                            {
+                                /* Update nearest-town index */
+                                let town = crate::town::spatial::calc_closest_town_from_tile(
+                                    self.shared,
+                                    tile,
+                                    u32::MAX,
+                                );
+                                self.set_town_index(
+                                    tile,
+                                    if town.is_null() {
+                                        TownID::INVALID
+                                    } else {
+                                        self.town_index(town)
+                                    },
+                                );
                             }
-                            if rtt == 0 {
-                                (self.shared.set_road_directions)(tile, 0);
+                            if rtt == RoadTramType::RTT_ROAD {
+                                self.set_disallowed_road_directions(
+                                    tile,
+                                    DisallowedRoadDirections::DRD_NONE,
+                                );
                             }
-                            (self.shared.set_road_bits)(tile, 0, rtt);
-                            (self.shared.set_road_type)(tile, rtt, INVALID);
-                            (self.shared.mark_dirty)(tile);
+                            self.set_road_bits(tile, RoadBits::ROAD_NONE, rtt);
+                            self.set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
+                            self.mark_tile_dirty_by_tile(tile);
                         }
                     } else {
-                        if rtt == 0 {
-                            (self.shared.set_road_directions)(tile, 0);
+                        /* When bits are removed, you *always* end up with something that
+                         * is not a complete straight road tile. However, trams do not have
+                         * onewayness, so they cannot remove it either. */
+                        if rtt == RoadTramType::RTT_ROAD {
+                            self.set_disallowed_road_directions(
+                                tile,
+                                DisallowedRoadDirections::DRD_NONE,
+                            );
                         }
-                        (self.shared.set_road_bits)(tile, present, rtt);
-                        (self.shared.mark_dirty)(tile);
+                        self.set_road_bits(tile, present, rtt);
+                        self.mark_tile_dirty_by_tile(tile);
                     }
                 }
+
                 cost.set(
-                    crate::road::road_clear_cost(self.shared, crate::road_type::RoadType(rt))
-                        .saturating_mul(i64::from(pieces.count_ones())),
+                    road_clear_cost(self.shared, existing_rt)
+                        .saturating_mul(i64::from(pieces.0.count_ones())),
                 );
-                if foundation == 0
-                    && crate::movement::road_foundation(slope, present, |ok| {
-                        crate::movement::native_assert(self.shared, ok);
-                    }) != 0
+                /* If we build a foundation we have to pay for it. */
+                if f == Foundation::FOUNDATION_NONE
+                    && get_road_foundation(tileh, present, self.check())
+                        != Foundation::FOUNDATION_NONE
                 {
-                    cost.add_money(price(57));
+                    cost.add_money(crate::company::price(Price::PR_BUILD_FOUNDATION));
                 }
             }
-            1 => {
+
+            RoadTileType::Crossing => {
                 w::hit(w::ROAD_COMMANDS_REMOVE_CROSSING);
-                if pieces & ((self.shared.crossing_road_bits)(tile).0 ^ 15) != 0 {
-                    cost.error(INVALID_STRING_ID);
-                    return;
+                if (pieces
+                    & complement_road_bits(self.world.get_crossing_road_bits(tile), self.check()))
+                    != RoadBits::ROAD_NONE
+                {
+                    return cmd_error(cost);
                 }
-                if flags & DoCommandFlag::EXECUTE != 0 {
-                    (self.r.crossing_removed)(
+
+                if flags.test(DoCommandFlag::Execute) {
+                    crate::train::update_adjacent_level_crossing_tiles_on_level_crossing_removal(
+                        self.train,
+                        self.shared,
                         tile,
-                        crate::services::Axis(
-                            crate::map_func::World::new(self.shared)
-                                .get_crossing_road_axis_raw(tile),
-                        )
-                        .0,
+                        self.world.get_crossing_road_axis(tile),
                     );
+
                     /* A full diagonal road tile has two road bits. */
-                    self.infrastructure(rt, self.owner(tile, rtt), -2);
-                    let track = crate::map_func::World::new(self.shared)
-                        .get_crossing_rail_track(TileIndex(tile))
-                        .0;
-                    if self.rt(tile, rtt ^ 1) == INVALID {
-                        let tracks = crate::services::TrackBits(
-                            crate::map_func::World::new(self.shared)
-                                .get_crossing_rail_bits_raw(tile),
-                        )
-                        .0;
-                        let reserved = (self.shared.crossing_reserved)(tile);
+                    self.update_company_road_infrastructure(
+                        existing_rt,
+                        self.world.get_road_owner(tile, rtt),
+                        -2,
+                    );
+
+                    let railtrack = self.world.get_crossing_rail_track(tile);
+                    if self.world.get_road_type(tile, other_road_tram_type(rtt))
+                        == RoadType::INVALID_ROADTYPE
+                    {
+                        let tracks = self.world.get_crossing_rail_bits(tile);
+                        let reserved = (self.shared.crossing_reserved)(tile.0);
                         (self.rail.make_rail_normal)(
-                            tile,
-                            (self.shared.tile_owner)(tile),
-                            tracks,
-                            crate::services::RailType(
-                                crate::map_func::World::new(self.shared).get_rail_type_raw(tile),
-                            )
-                            .0,
+                            tile.0,
+                            self.world.owner(tile).0,
+                            tracks.0,
+                            self.world.get_rail_type(tile).0,
                         );
                         if reserved {
-                            (self.rail.set_track_reservation)(tile, tracks);
+                            (self.rail.set_track_reservation)(tile.0, tracks.0);
                         }
+
                         /* Update rail count for level crossings. The plain track should still be accounted
                          * for, so only subtract the difference to the level crossing cost. */
-                        let owner = (self.shared.tile_owner)(tile);
-                        if (self.shared.company_valid)(owner) {
-                            unsafe {
-                                CompanyInfrastructure::add_rail(
-                                    CompanyInfrastructure::get(self.shared, CompanyID(owner)),
-                                    crate::rail_type::RailType(
-                                        crate::services::RailType(
-                                            crate::map_func::World::new(self.shared)
-                                                .get_rail_type_raw(tile),
-                                        )
-                                        .0,
-                                    ),
-                                    (LEVELCROSSING_TRACKBIT_FACTOR - 1).wrapping_neg(),
-                                );
-                            };
-                            (self.commands.infrastructure_dirty)(owner);
+                        let owner = self.world.owner(tile);
+                        if self.company_is_valid_id(owner) {
+                            let c = CompanyRef::new(owner);
+                            self.add_rail_infrastructure(
+                                &c,
+                                self.world.get_rail_type(tile),
+                                (LEVELCROSSING_TRACKBIT_FACTOR - 1).wrapping_neg(),
+                            );
+                            self.dirty_company_infrastructure_windows(c.id);
                         }
                     } else {
-                        (self.shared.set_road_type)(tile, rtt, INVALID);
+                        self.set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
                     }
-                    (self.shared.mark_dirty)(tile);
-                    (self.r.layout_changed)(tile, track);
+                    self.mark_tile_dirty_by_tile(tile);
+                    yapf_notify_track_layout_change(tile, railtrack);
                 }
-                cost.set(
-                    crate::road::road_clear_cost(self.shared, crate::road_type::RoadType(rt))
-                        .saturating_mul(2),
-                );
+                cost.set(road_clear_cost(self.shared, existing_rt).saturating_mul(2));
             }
-            _ => cost.error(INVALID_STRING_ID),
+
+            _ => cmd_error(cost),
         }
-        // ret is a separate native slot reserved by callers for nested command paths.
-        let _ = ret;
     }
-    fn slope(&self, cost: Cost<'_>, mut slope: u8, pieces: &mut u8, existing: u8, other: u8) {
-        *pieces &= !existing;
-        if *pieces == 0 {
-            cost.error(INVALID_STRING_ID);
-            return;
+
+    /// The flooding branch of `RemoveRoad`: delete each effect vehicle on `tile`, in
+    /// `EffectVehicle::Iterate()` order. The iterator keeps the current index through the
+    /// deletion and only then looks up the next live entry from it.
+    fn delete_effect_vehicles_on(&self, tile: TileIndex) {
+        let resolver = self.vehicle_resolver();
+        let mut from = 0_u32;
+        while let Some(v) = (self.shared.vehicle_next)(from) {
+            let index = v.index(resolver).0;
+            if v.vehicle_type() == VehicleType::VEH_EFFECT
+                && self
+                    .map()
+                    .tile_virt_xy(v.x_pos().cast_unsigned(), v.y_pos().cast_unsigned())
+                    == tile
+            {
+                (self.s.physics.vehicle.destroy)(v);
+            }
+            from = index.wrapping_add(1);
         }
-        cost.zero();
-        if slope == 0 {
-            return;
+    }
+
+    /// `CheckRoadSlope`: calculate the costs for roads on slopes into `out`. Aside modify the
+    /// `RoadBits` to fit on the slopes.
+    ///
+    /// The `RoadBits` in `pieces` are modified too!
+    fn check_road_slope(
+        &self,
+        out: Cost<'_>,
+        mut tileh: Slope,
+        pieces: &mut RoadBits,
+        existing: RoadBits,
+        other: RoadBits,
+    ) {
+        /* Remove already build pieces */
+        *pieces &= !existing;
+
+        /* If we can't build anything stop here */
+        if *pieces == RoadBits::ROAD_NONE {
+            return cmd_error(out);
+        }
+
+        /* All RoadBit combos are valid on flat land */
+        if tileh == Slope::SLOPE_FLAT {
+            return out.zero();
         }
         w::hit(w::ROAD_COMMANDS_SLOPE);
-        slope = simple_slope(slope);
-        let mut type_bits = existing | *pieces;
-        if (self.shared.build_on_slopes)()
-            && INVALID_SLOPES[0][usize::from(slope)] & (other | type_bits) == 0
-        {
-            if other | existing == 0 {
-                cost.set(price(57));
-            }
-            return;
+
+        /* Steep slopes behave the same as slopes with one corner raised. */
+        if is_steep_slope(tileh) {
+            tileh = slope_with_one_corner_raised(
+                get_highest_slope_corner(tileh, || crate::services_assert::not_reached()),
+                self.check(),
+            );
         }
-        *pieces |= mirror(*pieces);
-        type_bits = existing | *pieces;
-        if straight(type_bits)
-            && (other == type_bits || other == 0)
-            && INVALID_SLOPES[1][usize::from(slope)] & (other | type_bits) == 0
+
+        /* Save the merge of all bits of the current type */
+        let mut type_bits = existing | *pieces;
+
+        /* Roads on slopes */
+        if (self.shared.build_on_slopes)()
+            && (INVALID_TILEH_SLOPES_ROAD[0][usize::from(tileh.0)] & (other | type_bits))
+                == RoadBits::ROAD_NONE
         {
-            if is_slope_with_one_corner_raised_raw(slope) {
+            /* If we add leveling we've got to pay for it */
+            if (other | existing) == RoadBits::ROAD_NONE {
+                return out.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
+            }
+
+            return out.zero();
+        }
+
+        /* Autocomplete uphill roads */
+        *pieces |= mirror_road_bits(*pieces, self.check());
+        type_bits = existing | *pieces;
+
+        /* Uphill roads */
+        if is_straight_road(type_bits, self.check())
+            && (other == type_bits || other == RoadBits::ROAD_NONE)
+            && (INVALID_TILEH_SLOPES_ROAD[1][usize::from(tileh.0)] & (other | type_bits))
+                == RoadBits::ROAD_NONE
+        {
+            /* Slopes with foundation ? */
+            if is_slope_with_one_corner_raised(tileh) {
+                /* Prevent build on slopes if it isn't allowed */
                 if (self.shared.build_on_slopes)() {
-                    if other | existing == 0 {
-                        cost.set(price(57));
+                    /* If we add foundation we've got to pay for it */
+                    if (other | existing) == RoadBits::ROAD_NONE {
+                        return out.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
                     }
-                    return;
+
+                    return out.zero();
                 }
             } else {
-                if existing.is_power_of_two()
-                    && crate::movement::road_foundation(slope, existing, |ok| {
-                        crate::movement::native_assert(self.shared, ok);
-                    }) == 0
+                if has_exactly_one_bit(existing.0)
+                    && get_road_foundation(tileh, existing, self.check())
+                        == Foundation::FOUNDATION_NONE
                 {
-                    cost.set(price(57));
+                    return out.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
                 }
-                return;
+                return out.zero();
             }
         }
-        cost.error(INVALID_STRING_ID);
+        cmd_error(out);
     }
-    fn length(&self, tile: u32, end: u32) -> u32 {
-        let a = (self.map.tile_x(TileIndex(tile)) + self.map.tile_y(TileIndex(tile))) as i32;
-        let b = (self.map.tile_x(TileIndex(end)) + self.map.tile_y(TileIndex(end))) as i32;
-        a.abs_diff(b).wrapping_sub(1)
-    }
-    fn dirty_wormhole(&self, tile: u32, end: u32) {
-        if (self.shared.is_bridge)(tile) {
-            (self.shared.mark_bridge_dirty)(tile);
-        } else {
-            (self.shared.mark_dirty)(tile);
-            (self.shared.mark_dirty)(end);
-        }
-    }
-    fn build(
+
+    /// `CmdBuildRoad`: build a piece of road.
+    fn cmd_build_road(
         &self,
-        nested: *mut CommandScratch,
         cost: Cost<'_>,
         ret: Cost<'_>,
-        flags: u16,
-        tile: u32,
-        mut pieces: u8,
-        mut rt: u8,
-        toggle: u8,
-        mut town_id: u16,
+        flags: DoCommandFlags,
+        args: CmdBuildRoad,
     ) {
+        let CmdBuildRoad {
+            tile,
+            mut pieces,
+            mut rt,
+            toggle_drd,
+            mut town_id,
+        } = args;
         w::hit(w::ROAD_COMMANDS_BUILD);
-        let mut company = (self.shared.current_company)();
+        let mut company = self.current_company();
         cost.set(0);
-        let mut existing = 0;
-        let mut other = 0;
-        if ((self.shared.company_valid)(company) && town_id != INVALID_TOWN)
-            || (company == OWNER_TOWN && !(self.s.town_valid)(town_id))
-            || (company == OWNER_DEITY && town_id != INVALID_TOWN)
+
+        let mut existing = RoadBits::ROAD_NONE;
+        let mut other_bits = RoadBits::ROAD_NONE;
+
+        /* Road pieces are max 4 bitset values (NE, NW, SE, SW) and town can only be non-zero
+         * if a non-company is building the road */
+        if (self.company_is_valid_id(company) && town_id != TownID::INVALID)
+            || (company == Owner::TOWN && !(self.s.town_valid)(town_id.0))
+            || (company == Owner::DEITY && town_id != TownID::INVALID)
         {
-            cost.error(INVALID_STRING_ID);
-            return;
+            return cmd_error(cost);
         }
-        if company != OWNER_TOWN {
-            let town = crate::town::spatial::calc_closest(self.shared, tile, u32::MAX);
+        if company != Owner::TOWN {
+            let town =
+                crate::town::spatial::calc_closest_town_from_tile(self.shared, tile, u32::MAX);
             town_id = if town.is_null() {
-                INVALID_TOWN
+                TownID::INVALID
             } else {
-                (self.authority.town_index)(town)
+                self.town_index(town)
             };
-            if company == OWNER_DEITY {
-                company = OWNER_TOWN;
-                if town.is_null() {
-                    company = OWNER_NONE;
-                } else {
-                    let edge = (self.s.town_edge)(town);
-                    if self
-                        .map
-                        .distance_square(TileIndex(tile), TileIndex(edge.tile))
-                        > edge.radius
-                    {
-                        company = OWNER_NONE;
-                    }
+
+            if company == Owner::DEITY {
+                company = Owner::TOWN;
+
+                /* If we are not within a town, we are not owned by the town */
+                if town.is_null() || self.is_beyond_town_edge(tile, town) {
+                    company = Owner::NONE;
                 }
             }
         }
-        if pieces == 0
-            || pieces & !15 != 0
-            || toggle >= 4
-            || !crate::road::val_param_road_type_raw(self.shared, rt)
+
+        /* do not allow building 'zero' road bits, code wouldn't handle it */
+        if pieces == RoadBits::ROAD_NONE
+            || !is_valid_road_bits(pieces)
+            || !is_valid_disallowed_road_directions(toggle_drd)
         {
-            cost.error(INVALID_STRING_ID);
-            return;
+            return cmd_error(cost);
         }
-        let slope = crate::map_func::World::new(self.shared).tile_slope(TileIndex(tile));
-        let rtt = u8::from(crate::road::get_road_tram_type_raw(rt).0);
-        let mut clear = false;
-        match self.tile_type(tile) {
-            MP_ROAD => match self.kind(tile) {
-                0 => {
-                    if crate::map_func::World::new(self.shared).has_road_works_raw(tile) {
-                        cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS.0);
-                        return;
-                    }
-                    other = self.bits(tile, rtt ^ 1);
-                    if self.rt(tile, rtt) != INVALID {
-                        existing = self.bits(tile, rtt);
-                        if rtt == 0
-                            && (crate::map_func::World::new(self.shared)
-                                .get_disallowed_road_directions_raw(tile)
-                                != 0
-                                || toggle != 0)
-                            && !straight(existing | pieces)
+        if !val_param_road_type(self.shared, rt) {
+            return cmd_error(cost);
+        }
+
+        let tileh = self.world.tile_slope(tile);
+        let rtt = get_road_tram_type(rt);
+
+        let mut need_to_clear = false;
+        'do_clear: {
+            match self.world.kind(tile) {
+                TileType::MP_ROAD => match self.world.get_road_tile_type(tile) {
+                    RoadTileType::Normal => {
+                        if self.world.has_road_works(tile) {
+                            return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS.0);
+                        }
+
+                        other_bits = self.world.get_road_bits(tile, other_road_tram_type(rtt));
+                        if !self.world.has_tile_road_type(tile, rtt) {
+                            break 'do_clear;
+                        }
+
+                        existing = self.world.get_road_bits(tile, rtt);
+                        let crossing = !is_straight_road(existing | pieces, self.check());
+                        if rtt == RoadTramType::RTT_ROAD
+                            && (self.world.get_disallowed_road_directions(tile)
+                                != DisallowedRoadDirections::DRD_NONE
+                                || toggle_drd != DisallowedRoadDirections::DRD_NONE)
+                            && crossing
                         {
-                            cost.error(STR_ERROR_ONEWAY_ROADS_CAN_T_HAVE_JUNCTION.0);
-                            return;
+                            /* Junctions cannot be one-way */
+                            return cost.error(STR_ERROR_ONEWAY_ROADS_CAN_T_HAVE_JUNCTION.0);
                         }
-                        if existing & pieces == pieces {
-                            if toggle != 0 && rtt == 0 {
+                        if (existing & pieces) == pieces {
+                            /* We only want to set the (dis)allowed road directions */
+                            if toggle_drd != DisallowedRoadDirections::DRD_NONE
+                                && rtt == RoadTramType::RTT_ROAD
+                            {
                                 w::hit(w::ROAD_COMMANDS_ONEWAY);
-                                let owner = self.owner(tile, rtt);
-                                if owner != OWNER_NONE {
-                                    ret.ownership(self.commands, owner, tile);
+                                let owner = self.world.get_road_owner(tile, rtt);
+                                if owner != Owner::NONE {
+                                    self.check_ownership(ret, owner, tile);
                                     if !ret.ok() {
-                                        cost.take(ret);
-                                        return;
+                                        return cost.take(ret);
                                     }
                                 }
-                                let old = crate::map_func::World::new(self.shared)
-                                    .get_disallowed_road_directions_raw(tile);
-                                let new = old ^ toggle;
-                                if old.count_ones() <= new.count_ones() {
-                                    ret.no_vehicle(self.commands, tile);
+
+                                let dis_existing = self.world.get_disallowed_road_directions(tile);
+                                let dis_new = dis_existing ^ toggle_drd;
+
+                                /* We allow removing disallowed directions to break up
+                                 * deadlocks, but adding them can break articulated
+                                 * vehicles. As such, only when less is disallowed,
+                                 * i.e. bits are removed, we skip the vehicle check. */
+                                if dis_existing.0.count_ones() <= dis_new.0.count_ones() {
+                                    self.ensure_no_vehicle_on_ground(ret, tile);
                                     if !ret.ok() {
-                                        cost.take(ret);
-                                        return;
+                                        return cost.take(ret);
                                     }
                                 }
-                                if flags & DoCommandFlag::EXECUTE != 0 && straight(existing) {
-                                    (self.shared.set_road_directions)(tile, new);
-                                    (self.shared.mark_dirty)(tile);
+
+                                /* Ignore half built tiles */
+                                if flags.test(DoCommandFlag::Execute)
+                                    && is_straight_road(existing, self.check())
+                                {
+                                    self.set_disallowed_road_directions(tile, dis_new);
+                                    self.mark_tile_dirty_by_tile(tile);
                                 }
-                                cost.zero();
-                                return;
+                                return cost.zero();
                             }
-                            cost.error(STR_ERROR_ALREADY_BUILT.0);
-                            return;
+                            return cost.error(STR_ERROR_ALREADY_BUILT.0);
                         }
-                        if rtt == 1 && existing.is_power_of_two() {
-                            let owner = self.owner(tile, rtt);
-                            if (self.shared.company_valid)(owner) {
-                                ret.ownership(self.commands, owner, 0);
+                        /* Disallow breaking end-of-line of someone else
+                         * so trams can still reverse on this tile. */
+                        if rtt == RoadTramType::RTT_TRAM && has_exactly_one_bit(existing.0) {
+                            let owner = self.world.get_road_owner(tile, rtt);
+                            if self.company_is_valid_id(owner) {
+                                self.check_ownership(ret, owner, TileIndex(0));
                                 if !ret.ok() {
-                                    cost.take(ret);
-                                    return;
+                                    return cost.take(ret);
                                 }
                             }
                         }
                     }
-                }
-                1 => {
-                    if (self.r.road_no_crossing)(rt) {
-                        cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
-                        return;
-                    }
-                    other = (self.shared.crossing_road_bits)(tile).0;
-                    if pieces & (other ^ 15) != 0 {
-                        clear = true;
-                    } else {
-                        pieces = other;
-                        if self.rt(tile, rtt) != INVALID {
-                            cost.error(STR_ERROR_ALREADY_BUILT.0);
-                            return;
+
+                    RoadTileType::Crossing => {
+                        if road_no_level_crossing(self.shared, rt) {
+                            return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
+                        }
+
+                        other_bits = self.world.get_crossing_road_bits(tile);
+                        if (pieces & complement_road_bits(other_bits, self.check()))
+                            != RoadBits::ROAD_NONE
+                        {
+                            need_to_clear = true;
+                            break 'do_clear;
+                        }
+                        pieces = other_bits; // we need to pay for both roadbits
+
+                        if self.world.has_tile_road_type(tile, rtt) {
+                            return cost.error(STR_ERROR_ALREADY_BUILT.0);
                         }
                     }
-                }
-                2 => {
-                    if self.any_bits(tile, rtt) & pieces == pieces {
-                        cost.error(STR_ERROR_ALREADY_BUILT.0);
-                        return;
+
+                    RoadTileType::Depot => {
+                        if (get_any_road_bits(self.shared, tile, rtt, false) & pieces) == pieces {
+                            return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                        }
+                        need_to_clear = true;
                     }
-                    clear = true;
-                }
-                _ => unreachable!(),
-            },
-            MP_RAILWAY => {
-                if is_steep_slope_raw(slope.0)
-                    || !crate::bitmath_func::has_bit(VALID_LEVEL_CROSSING_SLOPES, slope.0)
-                {
-                    cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
-                    return;
-                }
-                if !(self.r.crossing_with_competitor)()
-                    && company != OWNER_TOWN
-                    && company != OWNER_DEITY
-                {
-                    ret.tile_ownership(self.commands, tile);
-                    if !ret.ok() {
-                        cost.take(ret);
-                        return;
+
+                    _ => crate::services_assert::not_reached(),
+                },
+
+                TileType::MP_RAILWAY => {
+                    if is_steep_slope(tileh) {
+                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
                     }
-                }
-                if crate::services::RailTileType(
-                    crate::map_func::World::new(self.shared).get_rail_tile_type_raw(tile),
-                )
-                .0 != 0
-                {
-                    clear = true;
-                } else {
-                    if (self.r.road_no_crossing)(rt) {
-                        cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
-                        return;
+
+                    /* Level crossings may only be built on these slopes */
+                    if !has_bit(VALID_LEVEL_CROSSING_SLOPES, tileh.0) {
+                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
                     }
-                    if crate::rail::rail_no_level_crossings(
-                        self.shared,
-                        crate::services::RailType(
-                            crate::map_func::World::new(self.shared).get_rail_type_raw(tile),
-                        ),
-                    ) {
-                        cost.error(STR_ERROR_CROSSING_DISALLOWED_RAIL.0);
-                        return;
+
+                    if !(self.r.crossing_with_competitor)()
+                        && company != Owner::TOWN
+                        && company != Owner::DEITY
+                    {
+                        self.check_tile_ownership(ret, tile);
+                        if !ret.ok() {
+                            return cost.take(ret);
+                        }
                     }
-                    let tracks = (self.ground.tracks)(tile).0;
-                    let axis = match tracks {
-                        1 if pieces & 0b1010 == 0 => 1,
-                        2 if pieces & 5 == 0 => 0,
+
+                    if self.world.get_rail_tile_type(tile) != RailTileType::Normal {
+                        need_to_clear = true;
+                        break 'do_clear;
+                    }
+
+                    if road_no_level_crossing(self.shared, rt) {
+                        return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
+                    }
+
+                    if rail_no_level_crossings(self.shared, self.world.get_rail_type(tile)) {
+                        return cost.error(STR_ERROR_CROSSING_DISALLOWED_RAIL.0);
+                    }
+
+                    let roaddir = match self.world.get_track_bits(tile) {
+                        TrackBits::TRACK_BIT_X => {
+                            if (pieces & RoadBits::ROAD_X) != RoadBits::ROAD_NONE {
+                                need_to_clear = true;
+                                break 'do_clear;
+                            }
+                            Axis::AXIS_Y
+                        }
+
+                        TrackBits::TRACK_BIT_Y => {
+                            if (pieces & RoadBits::ROAD_Y) != RoadBits::ROAD_NONE {
+                                need_to_clear = true;
+                                break 'do_clear;
+                            }
+                            Axis::AXIS_X
+                        }
+
                         _ => {
-                            clear = true;
-                            0
+                            need_to_clear = true;
+                            break 'do_clear;
                         }
                     };
-                    if !clear {
-                        ret.no_vehicle(self.commands, tile);
-                        if !ret.ok() {
-                            cost.take(ret);
-                            return;
-                        }
-                        w::hit(w::ROAD_COMMANDS_BUILD_CROSSING);
-                        if flags & DoCommandFlag::EXECUTE != 0 {
-                            let track = axis ^ 1;
-                            (self.r.layout_changed)(tile, track);
-                            /* Update company infrastructure counts. A level crossing has two road bits. */
-                            self.infrastructure(rt, company, 2);
-                            /* Update rail count for level crossings. The plain track is already
-                             * counted, so only add the difference to the level crossing cost. */
-                            let owner = (self.shared.tile_owner)(tile);
-                            if (self.shared.company_valid)(owner) {
-                                unsafe {
-                                    CompanyInfrastructure::add_rail(
-                                        CompanyInfrastructure::get(self.shared, CompanyID(owner)),
-                                        crate::rail_type::RailType(
-                                            crate::services::RailType(
-                                                crate::map_func::World::new(self.shared)
-                                                    .get_rail_type_raw(tile),
-                                            )
-                                            .0,
-                                        ),
-                                        LEVELCROSSING_TRACKBIT_FACTOR - 1,
-                                    );
-                                };
-                                (self.commands.infrastructure_dirty)(owner);
-                            }
-                            let reserved = crate::pbs::Pbs::acquire(self.shared)
-                                .get_reserved_trackbits_raw(tile)
-                                & (1 << track)
-                                != 0;
-                            (self.r.make_crossing)(
-                                tile,
-                                company,
-                                company,
-                                (self.shared.tile_owner)(tile),
-                                axis,
-                                crate::services::RailType(
-                                    crate::map_func::World::new(self.shared)
-                                        .get_rail_type_raw(tile),
-                                )
-                                .0,
-                                if rtt == 0 { rt } else { INVALID },
-                                if rtt == 1 { rt } else { INVALID },
-                                town_id,
-                            );
-                            (self.shared.set_crossing_reserved)(tile, reserved);
-                            (self.shared.update_level_crossing)(tile, false);
-                            (self.r.mark_crossings)(
-                                tile,
-                                crate::services::Axis(
-                                    crate::map_func::World::new(self.shared)
-                                        .get_crossing_road_axis_raw(tile),
-                                )
-                                .0,
-                            );
-                            (self.shared.mark_dirty)(tile);
-                        }
-                        cost.set(
-                            crate::road::road_build_cost(
-                                self.shared,
-                                crate::road_type::RoadType(rt),
-                            )
-                            .saturating_mul(2),
-                        );
-                        return;
-                    }
-                }
-            }
-            MP_STATION => {
-                if self.any_bits(tile, rtt) & pieces == pieces {
-                    cost.error(STR_ERROR_ALREADY_BUILT.0);
-                    return;
-                }
-                if !crate::map_func::World::new(self.shared).drive_through_stop_tile(tile) {
-                    clear = true;
-                } else {
-                    let bits = axis_bits(
-                        crate::map_func::World::new(self.shared).drive_through_axis(tile),
-                    );
-                    if pieces & !bits != 0 {
-                        clear = true;
-                    } else {
-                        pieces = bits;
-                        if self.rt(tile, rtt) != INVALID {
-                            cost.error(STR_ERROR_ALREADY_BUILT.0);
-                            return;
-                        }
-                    }
-                }
-            }
-            MP_TUNNELBRIDGE => {
-                if crate::map_func::World::new(self.shared).tunnel_bridge_transport(tile) != 1
-                    || mirror(dir_bit((self.shared.tunnel_bridge_direction)(tile))) != pieces
-                {
-                    clear = true;
-                } else {
-                    if self.rt(tile, rtt) != INVALID {
-                        cost.error(STR_ERROR_ALREADY_BUILT.0);
-                        return;
-                    }
-                    ret.wormhole_free(
-                        self.commands,
-                        tile,
-                        (self.rail.other_tunnel_bridge_end)(tile),
-                    );
+
+                    self.ensure_no_vehicle_on_ground(ret, tile);
                     if !ret.ok() {
-                        cost.take(ret);
-                        return;
+                        return cost.take(ret);
+                    }
+                    w::hit(w::ROAD_COMMANDS_BUILD_CROSSING);
+
+                    if flags.test(DoCommandFlag::Execute) {
+                        let railtrack =
+                            axis_to_track(other_axis(roaddir, self.check()), self.check());
+                        yapf_notify_track_layout_change(tile, railtrack);
+                        /* Update company infrastructure counts. A level crossing has two road bits. */
+                        self.update_company_road_infrastructure(rt, company, 2);
+
+                        /* Update rail count for level crossings. The plain track is already
+                         * counted, so only add the difference to the level crossing cost. */
+                        let owner = self.world.owner(tile);
+                        if self.company_is_valid_id(owner) {
+                            let c = CompanyRef::new(owner);
+                            self.add_rail_infrastructure(
+                                &c,
+                                self.world.get_rail_type(tile),
+                                LEVELCROSSING_TRACKBIT_FACTOR - 1,
+                            );
+                            self.dirty_company_infrastructure_windows(c.id);
+                        }
+
+                        /* Always add road to the roadtypes (can't draw without it) */
+                        let reserved = has_bit((self.rail.rail_reservation)(tile.0).0, railtrack.0);
+                        (self.r.make_crossing)(
+                            tile.0,
+                            company.0,
+                            company.0,
+                            self.world.owner(tile).0,
+                            roaddir.0,
+                            self.world.get_rail_type(tile).0,
+                            if rtt == RoadTramType::RTT_ROAD {
+                                rt.0
+                            } else {
+                                RoadType::INVALID_ROADTYPE.0
+                            },
+                            if rtt == RoadTramType::RTT_TRAM {
+                                rt.0
+                            } else {
+                                RoadType::INVALID_ROADTYPE.0
+                            },
+                            town_id.0,
+                        );
+                        (self.shared.set_crossing_reserved)(tile.0, reserved);
+                        crate::train::update_level_crossing(
+                            self.train,
+                            self.shared,
+                            tile,
+                            false,
+                            false,
+                        );
+                        crate::train::mark_dirty_adjacent_level_crossing_tiles(
+                            self.train,
+                            self.shared,
+                            tile,
+                            self.world.get_crossing_road_axis(tile),
+                        );
+                        self.mark_tile_dirty_by_tile(tile);
+                    }
+                    return cost.set(road_build_cost(self.shared, rt).saturating_mul(2));
+                }
+
+                TileType::MP_STATION => {
+                    if (get_any_road_bits(self.shared, tile, rtt, false) & pieces) == pieces {
+                        return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                    }
+                    if !self.world.is_drive_through_stop_tile(tile) {
+                        need_to_clear = true;
+                        break 'do_clear;
+                    }
+
+                    let curbits = axis_to_road_bits(
+                        self.world.get_drive_through_stop_axis(tile),
+                        self.check(),
+                    );
+                    if (pieces & !curbits) != RoadBits::ROAD_NONE {
+                        need_to_clear = true;
+                        break 'do_clear;
+                    }
+                    pieces = curbits; // we need to pay for both roadbits
+
+                    if self.world.has_tile_road_type(tile, rtt) {
+                        return cost.error(STR_ERROR_ALREADY_BUILT.0);
                     }
                 }
-            }
-            _ => clear = true,
-        }
-        if clear {
-            w::hit(w::ROAD_COMMANDS_BUILD_CLEAR);
-            self.clear(ret, flags, tile);
-            if !ret.ok() {
-                cost.take(ret);
-                return;
-            }
-            cost.add_money(ret.money());
-        }
-        if other != pieces {
-            self.slope(ret, slope.0, &mut pieces, existing, other);
-            if !ret.ok() || (ret.money() != 0 && !(self.shared.build_on_slopes)()) {
-                cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
-                return;
-            }
-            cost.add_money(ret.money());
-        }
-        if !clear {
-            if self.tile_type(tile) == MP_ROAD {
-                pieces &= existing ^ 15;
-                if crate::map_func::World::new(self.shared).is_normal_road_tile_raw(tile) {
-                    let slope =
-                        crate::map_func::World::new(self.shared).tile_slope(TileIndex(tile));
-                    let new = crate::movement::road_foundation(slope.0, pieces | existing, |ok| {
-                        crate::movement::native_assert(self.shared, ok);
-                    });
-                    let bits = self.bits(tile, rtt ^ 1);
-                    if bits != 0
-                        && crate::movement::road_foundation(slope.0, bits, |ok| {
-                            crate::movement::native_assert(self.shared, ok);
-                        }) != new
+
+                TileType::MP_TUNNELBRIDGE => {
+                    if self.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_ROAD
                     {
-                        cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
-                        return;
+                        need_to_clear = true;
+                        break 'do_clear;
+                    }
+                    /* Only allow building the outer roadbit, so building long roads stops at existing bridges */
+                    if mirror_road_bits(
+                        diag_dir_to_road_bits(self.get_tunnel_bridge_direction(tile), self.check()),
+                        self.check(),
+                    ) != pieces
+                    {
+                        need_to_clear = true;
+                        break 'do_clear;
+                    }
+                    if self.world.has_tile_road_type(tile, rtt) {
+                        return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                    }
+                    /* Don't allow adding roadtype to the bridge/tunnel when vehicles are already driving on it */
+                    self.tunnel_bridge_is_free(ret, tile, self.get_other_tunnel_bridge_end(tile));
+                    if !ret.ok() {
+                        return cost.take(ret);
+                    }
+                }
+
+                _ => need_to_clear = true,
+            }
+        }
+
+        if need_to_clear {
+            w::hit(w::ROAD_COMMANDS_BUILD_CLEAR);
+            self.landscape_clear(ret, flags, tile);
+            if !ret.ok() {
+                return cost.take(ret);
+            }
+            cost.add_money(ret.money());
+        }
+
+        if other_bits != pieces {
+            /* Check the foundation/slopes when adding road/tram bits */
+            self.check_road_slope(ret, tileh, &mut pieces, existing, other_bits);
+            /* Return an error if we need to build a foundation (ret != 0) but the
+             * current setting is turned off */
+            if !ret.ok() || (ret.money() != 0 && !(self.shared.build_on_slopes)()) {
+                return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+            }
+            cost.add_money(ret.money());
+        }
+
+        if !need_to_clear {
+            if self.world.is_tile_type(tile, TileType::MP_ROAD) {
+                /* Don't put the pieces that already exist */
+                pieces &= complement_road_bits(existing, self.check());
+
+                /* Check if new road bits will have the same foundation as other existing road types */
+                if self.world.is_normal_road(tile) {
+                    let slope = self.world.tile_slope(tile);
+                    let found_new = get_road_foundation(slope, pieces | existing, self.check());
+
+                    let bits = self.world.get_road_bits(tile, other_road_tram_type(rtt));
+                    /* do not check if there are not road bits of given type */
+                    if bits != RoadBits::ROAD_NONE
+                        && get_road_foundation(slope, bits, self.check()) != found_new
+                    {
+                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
                     }
                 }
             }
-            ret.no_vehicle(self.commands, tile);
+
+            self.ensure_no_vehicle_on_ground(ret, tile);
             if !ret.ok() {
-                cost.take(ret);
-                return;
+                return cost.take(ret);
             }
-            if self.tile_type(tile) == MP_ROAD
-                && crate::map_func::World::new(self.shared).is_normal_road_tile_raw(tile)
-            {
-                let old = self.rt(tile, rtt);
-                if old != INVALID && old != rt {
-                    if (self.shared.road_powered)(rt, old) {
-                        rt = old;
-                    } else if (self.shared.road_powered)(old, rt) {
-                        self.do_convert(nested, ret, flags, tile, tile, rt, false);
+
+            if self.world.is_normal_road_tile(tile) {
+                /* If the road types don't match, try to convert only if vehicles of
+                 * the new road type are not powered on the present road type and vehicles of
+                 * the present road type are powered on the new road type. */
+                let existing_rt = self.world.get_road_type(tile, rtt);
+                if existing_rt != RoadType::INVALID_ROADTYPE && existing_rt != rt {
+                    if has_power_on_road(self.shared, rt, existing_rt) {
+                        rt = existing_rt;
+                    } else if has_power_on_road(self.shared, existing_rt, rt) {
+                        self.convert_road_command(
+                            ret,
+                            flags,
+                            CmdConvertRoad {
+                                tile,
+                                area_start: tile,
+                                to_type: rt,
+                                diagonal: false,
+                            },
+                        );
                         if !ret.ok() {
-                            cost.take(ret);
-                            return;
+                            return cost.take(ret);
                         }
                         cost.add_money(ret.money());
                     } else {
-                        cost.error(INVALID_STRING_ID);
-                        return;
+                        return cmd_error(cost);
                     }
                 }
             }
         }
-        let mut num = if !clear && self.tile_type(tile) == MP_TUNNELBRIDGE {
-            self.length(tile, (self.rail.other_tunnel_bridge_end)(tile))
-                .wrapping_add(2)
-                .wrapping_mul(2)
-        } else {
-            pieces.count_ones()
-        };
-        cost.add_money(
-            crate::road::road_build_cost(self.shared, crate::road_type::RoadType(rt))
-                .saturating_mul(i64::from(num)),
-        );
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            match self.tile_type(tile) {
-                MP_ROAD => {
-                    let kind = self.kind(tile);
-                    if existing == 0 || kind == 1 {
-                        (self.shared.set_road_type)(tile, rtt, rt);
-                        (self.shared.set_road_owner)(tile, rtt, company);
-                        if rtt == 0 {
-                            (self.s.set_town)(tile, town_id);
+
+        let mut num_pieces =
+            if !need_to_clear && self.world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
+                /* There are 2 pieces on *every* tile of the bridge or tunnel */
+                self.get_tunnel_bridge_length(self.get_other_tunnel_bridge_end(tile), tile)
+                    .wrapping_add(2)
+                    .wrapping_mul(2)
+            } else {
+                /* Count pieces */
+                pieces.0.count_ones()
+            };
+
+        cost.add_money(road_build_cost(self.shared, rt).saturating_mul(i64::from(num_pieces)));
+
+        if flags.test(DoCommandFlag::Execute) {
+            match self.world.kind(tile) {
+                TileType::MP_ROAD => {
+                    let rttype = self.world.get_road_tile_type(tile);
+                    if existing == RoadBits::ROAD_NONE || rttype == RoadTileType::Crossing {
+                        self.set_road_type(tile, rtt, rt);
+                        self.set_road_owner(tile, rtt, company);
+                        if rtt == RoadTramType::RTT_ROAD {
+                            self.set_town_index(tile, town_id);
                         }
                     }
-                    if kind != 1 {
-                        (self.shared.set_road_bits)(tile, existing | pieces, rtt);
+                    if rttype != RoadTileType::Crossing {
+                        self.set_road_bits(tile, existing | pieces, rtt);
                     }
                 }
-                MP_TUNNELBRIDGE => {
+
+                TileType::MP_TUNNELBRIDGE => {
                     w::hit(w::ROAD_COMMANDS_BUILD_WORMHOLE);
-                    let end = (self.rail.other_tunnel_bridge_end)(tile);
-                    (self.shared.set_road_type)(end, rtt, rt);
-                    (self.shared.set_road_type)(tile, rtt, rt);
-                    (self.shared.set_road_owner)(end, rtt, company);
-                    (self.shared.set_road_owner)(tile, rtt, company);
-                    if (self.shared.is_bridge)(tile) {
-                        (self.shared.mark_bridge_dirty)(tile);
+                    let other_end = self.get_other_tunnel_bridge_end(tile);
+
+                    self.set_road_type(other_end, rtt, rt);
+                    self.set_road_type(tile, rtt, rt);
+                    self.set_road_owner(other_end, rtt, company);
+                    self.set_road_owner(tile, rtt, company);
+
+                    /* Mark tiles dirty that have been repaved */
+                    if self.is_bridge(tile) {
+                        self.mark_bridge_dirty(tile);
                     } else {
-                        (self.shared.mark_dirty)(end);
-                        (self.shared.mark_dirty)(tile);
+                        self.mark_tile_dirty_by_tile(other_end);
+                        self.mark_tile_dirty_by_tile(tile);
                     }
                 }
-                MP_STATION => {
+
+                TileType::MP_STATION => {
                     w::hit(w::ROAD_COMMANDS_BUILD_STOP);
-                    debug_assert!(
-                        crate::map_func::World::new(self.shared).drive_through_stop_tile(tile)
-                    );
-                    (self.shared.set_road_type)(tile, rtt, rt);
-                    (self.shared.set_road_owner)(tile, rtt, company);
+                    self.world
+                        .assert_with(|| self.world.is_drive_through_stop_tile(tile));
+                    self.set_road_type(tile, rtt, rt);
+                    self.set_road_owner(tile, rtt, company);
                 }
+
                 _ => (self.r.make_road)(
-                    tile,
+                    tile.0,
                     CrossingRoad {
-                        bits: crate::road_type::RoadBits(pieces),
-                        road_type: crate::road_type::RoadType(if rtt == 0 { rt } else { INVALID }),
-                        tram_type: crate::road_type::RoadType(if rtt == 1 { rt } else { INVALID }),
-                        town: town_id,
-                        road_owner: company,
-                        tram_owner: company,
+                        bits: pieces,
+                        road_type: if rtt == RoadTramType::RTT_ROAD {
+                            rt
+                        } else {
+                            RoadType::INVALID_ROADTYPE
+                        },
+                        tram_type: if rtt == RoadTramType::RTT_TRAM {
+                            rt
+                        } else {
+                            RoadType::INVALID_ROADTYPE
+                        },
+                        town: town_id.0,
+                        road_owner: company.0,
+                        tram_owner: company.0,
                     },
                 ),
             }
-            if self.tile_type(tile) == MP_TUNNELBRIDGE {
-                num = num.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR);
+
+            /* Update company infrastructure count. */
+            if self.world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
+                num_pieces = num_pieces.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR);
             }
-            self.infrastructure(rt, self.owner(tile, rtt), num as i32);
-            if rtt == 0
-                && self.tile_type(tile) == MP_ROAD
-                && crate::map_func::World::new(self.shared).is_normal_road_tile_raw(tile)
-            {
+            self.update_company_road_infrastructure(
+                rt,
+                self.world.get_road_owner(tile, rtt),
+                num_pieces.cast_signed(),
+            );
+
+            if rtt == RoadTramType::RTT_ROAD && self.world.is_normal_road_tile(tile) {
                 existing |= pieces;
-                (self.shared.set_road_directions)(
+                self.set_disallowed_road_directions(
                     tile,
-                    if straight(existing) {
-                        crate::map_func::World::new(self.shared)
-                            .get_disallowed_road_directions_raw(tile)
-                            ^ toggle
+                    if is_straight_road(existing, self.check()) {
+                        self.world.get_disallowed_road_directions(tile) ^ toggle_drd
                     } else {
-                        0
+                        DisallowedRoadDirections::DRD_NONE
                     },
                 );
             }
-            (self.shared.mark_dirty)(tile);
+
+            self.mark_tile_dirty_by_tile(tile);
         }
     }
-    fn connect(&self, tile: u32, rt: u8, dir: u8) -> bool {
-        let tile = (TileIndex(tile)
-            + self
-                .map
-                .tile_offs_by_diag_dir(DiagDirection(dir), crate::map_func::native_check))
-        .0;
-        if !(self.shared.tile_valid)(tile) || !self.may_have(tile) {
+
+    /// `CanConnectToRoad`: checks whether a road or tram connection can be found when
+    /// building a new road or tram: true if the next tile at `dir` direction is suitable for
+    /// being connected directly by a second roadbit at the end of the road being built.
+    fn can_connect_to_road(&self, mut tile: TileIndex, rt: RoadType, dir: DiagDirection) -> bool {
+        tile += self.map().tile_offs_by_diag_dir(dir, self.check());
+        if !self.world.is_valid_tile(tile) || !self.may_have_road(tile) {
             return false;
         }
-        let rtt = u8::from(crate::road::get_road_tram_type_raw(rt).0);
-        let old = self.rt(tile, rtt);
-        if old == INVALID
-            || (!(self.shared.road_powered)(old, rt) && !(self.shared.road_powered)(rt, old))
+
+        let rtt = get_road_tram_type(rt);
+        let existing = self.world.get_road_type(tile, rtt);
+        if existing == RoadType::INVALID_ROADTYPE {
+            return false;
+        }
+        if !has_power_on_road(self.shared, existing, rt)
+            && !has_power_on_road(self.shared, rt, existing)
         {
             return false;
         }
-        (self.shared.road_bits)(tile, rtt, false) & dir_bit(dir ^ 2) != 0
+
+        let bits = get_any_road_bits(self.shared, tile, rtt, false);
+        (bits & diag_dir_to_road_bits(reverse_diag_dir(dir, self.check()), self.check()))
+            != RoadBits::ROAD_NONE
     }
-    fn valid_drag(&self, start: u32, end: u32, rt: u8, axis: u8) -> bool {
-        start < self.size()
-            && crate::road::val_param_road_type_raw(self.shared, rt)
-            && axis < 2
-            && (if axis == 0 {
-                self.map.tile_y(TileIndex(start)) == self.map.tile_y(TileIndex(end))
-            } else {
-                self.map.tile_x(TileIndex(start)) == self.map.tile_x(TileIndex(end))
-            })
-    }
-    fn build_long(
+
+    /// `CmdBuildLongRoad`: build a long piece of road.
+    #[allow(
+        clippy::if_not_else,
+        reason = "CmdBuildLongRoad's if (ret.Failed()) branch order"
+    )]
+    fn cmd_build_long_road(
         &self,
-        nested: *mut CommandScratch,
         cost: Cost<'_>,
-        last: Cost<'_>,
+        last_error: Cost<'_>,
         ret: Cost<'_>,
-        flags: u16,
-        end: u32,
-        start: u32,
-        rt: u8,
-        axis: u8,
-        mut drd: u8,
-        mut start_half: bool,
-        mut end_half: bool,
-        ai: bool,
+        flags: DoCommandFlags,
+        args: CmdBuildLongRoad,
     ) {
+        let CmdBuildLongRoad {
+            end_tile,
+            start_tile,
+            rt,
+            axis,
+            mut drd,
+            mut start_half,
+            mut end_half,
+            is_ai,
+        } = args;
         w::hit(w::ROAD_COMMANDS_BUILD_LONG);
-        if !self.valid_drag(start, end, rt, axis) || drd >= 4 {
-            cost.error(INVALID_STRING_ID);
-            return;
+        if start_tile.0 >= self.map_size() {
+            return cmd_error(cost);
         }
-        let mut dir = if axis == 0 { 2 } else { 1 };
-        if start > end || (start == end && start_half) {
-            dir ^= 2;
+
+        if !val_param_road_type(self.shared, rt)
+            || !is_valid_axis(axis)
+            || !is_valid_disallowed_road_directions(drd)
+        {
+            return cmd_error(cost);
+        }
+
+        /* Only drag in X or Y direction dictated by the direction variable */
+        let map = self.map();
+        if axis == Axis::AXIS_X && map.tile_y(start_tile) != map.tile_y(end_tile) {
+            return cmd_error(cost); // x-axis
+        }
+        if axis == Axis::AXIS_Y && map.tile_x(start_tile) != map.tile_x(end_tile) {
+            return cmd_error(cost); // y-axis
+        }
+
+        let mut dir = axis_to_diag_dir(axis, self.check());
+
+        /* Swap direction, also the half-tile drag vars. */
+        if start_tile > end_tile || (start_tile == end_tile && start_half) {
+            dir = reverse_diag_dir(dir, self.check());
             start_half = !start_half;
             end_half = !end_half;
-            if drd == 1 || drd == 2 {
-                drd ^= 3;
+            if drd == DisallowedRoadDirections::DRD_NORTHBOUND
+                || drd == DisallowedRoadDirections::DRD_SOUTHBOUND
+            {
+                drd ^= DisallowedRoadDirections::DRD_BOTH;
             }
         }
-        if (drd == 1 || drd == 2) && (axis == 1) == (start == end && start_half == end_half) {
-            drd ^= 3;
+
+        /* On the X-axis, we have to swap the initial bits, so they
+         * will be interpreted correctly in the GTTS. Furthermore
+         * when you just 'click' on one tile to build them. */
+        if (drd == DisallowedRoadDirections::DRD_NORTHBOUND
+            || drd == DisallowedRoadDirections::DRD_SOUTHBOUND)
+            && (axis == Axis::AXIS_Y) == (start_tile == end_tile && start_half == end_half)
+        {
+            drd ^= DisallowedRoadDirections::DRD_BOTH;
         }
+
         cost.set(0);
-        last.error(INVALID_STRING_ID);
-        let mut tile = start;
-        let (mut bridge, mut tunnel, mut success) = (false, false, false);
-        // SAFETY: the native extra result is distinct and retains its address
-        // through this synchronous drag, including nested conversion/reentry.
-        let build_ret = self.c(unsafe { (self.s.scratch_cost)(nested) });
-        loop {
-            let mut bits = axis_bits(axis);
-            if !ai && start != end {
-                if tile == end && !self.connect(tile, rt, dir) {
-                    bits = dir_bit(dir ^ 2);
-                } else if tile == start && !self.connect(tile, rt, dir ^ 2) {
-                    bits = dir_bit(dir);
-                }
-            } else {
-                if tile == end && !end_half {
-                    bits &= dir_bit(dir ^ 2);
-                }
-                if tile == start && start_half {
-                    bits &= dir_bit(dir);
-                }
-            }
-            self.do_build(
-                nested,
-                ret,
-                build_ret,
-                flags,
-                tile,
-                bits,
-                rt,
-                drd,
-                INVALID_TOWN,
-            );
-            if !ai && ret.message() == STR_ERROR_ALREADY_BUILT.0 {
-                success = true;
-            }
-            if !ret.ok() {
-                last.take(ret);
-                if last.message() != STR_ERROR_ALREADY_BUILT.0 {
-                    if ai {
-                        cost.take(last);
-                        return;
-                    }
-                    if success {
-                        w::hit(w::ROAD_COMMANDS_DRAG_OBSTACLE);
-                        break;
-                    }
-                }
-            } else {
-                success = true;
-                if self.tile_type(tile) == MP_TUNNELBRIDGE {
-                    if (self.shared.is_bridge)(tile) {
-                        if !bridge || (self.shared.tunnel_bridge_direction)(tile) == dir {
-                            cost.add_money(ret.money());
-                        }
-                        bridge = true;
-                    } else {
-                        if !tunnel || (self.shared.tunnel_bridge_direction)(tile) == dir {
-                            cost.add_money(ret.money());
-                        }
-                        tunnel = true;
+        cmd_error(last_error);
+        let mut tile = start_tile;
+        let mut had_bridge = false;
+        let mut had_tunnel = false;
+        let mut had_success = false;
+
+        self.with_cost(|build_ret| {
+            /* Start tile is the first tile clicked by the user. */
+            loop {
+                let mut bits = axis_to_road_bits(axis, self.check());
+
+                /* Determine which road parts should be built. */
+                if !is_ai && start_tile != end_tile {
+                    /* Only build the first and last roadbit if they can connect to something. */
+                    if tile == end_tile && !self.can_connect_to_road(tile, rt, dir) {
+                        bits = diag_dir_to_road_bits(
+                            reverse_diag_dir(dir, self.check()),
+                            self.check(),
+                        );
+                    } else if tile == start_tile
+                        && !self.can_connect_to_road(tile, rt, reverse_diag_dir(dir, self.check()))
+                    {
+                        bits = diag_dir_to_road_bits(dir, self.check());
                     }
                 } else {
-                    cost.add_money(ret.money());
+                    /* Road parts only have to be built at the start tile or at the end tile. */
+                    if tile == end_tile && !end_half {
+                        bits &= diag_dir_to_road_bits(
+                            reverse_diag_dir(dir, self.check()),
+                            self.check(),
+                        );
+                    }
+                    if tile == start_tile && start_half {
+                        bits &= diag_dir_to_road_bits(dir, self.check());
+                    }
                 }
+
+                self.build_road_into(
+                    ret,
+                    build_ret,
+                    flags,
+                    CmdBuildRoad {
+                        tile,
+                        pieces: bits,
+                        rt,
+                        toggle_drd: drd,
+                        town_id: TownID::INVALID,
+                    },
+                );
+                if !is_ai && ret.message() == STR_ERROR_ALREADY_BUILT.0 {
+                    had_success = true;
+                }
+                if !ret.ok() {
+                    last_error.take(ret);
+                    if last_error.message() != STR_ERROR_ALREADY_BUILT.0 {
+                        if is_ai {
+                            return cost.take(last_error);
+                        }
+                        if had_success {
+                            w::hit(w::ROAD_COMMANDS_DRAG_OBSTACLE);
+                            break; // Keep going if we haven't constructed any road yet, skipping the start of the drag
+                        }
+                    }
+                } else {
+                    had_success = true;
+                    /* Only pay for the upgrade on one side of the bridges and tunnels */
+                    if self.world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
+                        if self.is_bridge(tile) {
+                            if !had_bridge || self.get_tunnel_bridge_direction(tile) == dir {
+                                cost.add_money(ret.money());
+                            }
+                            had_bridge = true;
+                        } else {
+                            // IsTunnel(tile)
+                            if !had_tunnel || self.get_tunnel_bridge_direction(tile) == dir {
+                                cost.add_money(ret.money());
+                            }
+                            had_tunnel = true;
+                        }
+                    } else {
+                        cost.add_money(ret.money());
+                    }
+                }
+
+                if tile == end_tile {
+                    break;
+                }
+
+                tile += self.map().tile_offs_by_diag_dir(dir, self.check());
             }
-            if tile == end {
-                break;
+
+            if !had_success {
+                cost.take(last_error);
             }
-            tile = (TileIndex(tile)
-                + self
-                    .map
-                    .tile_offs_by_diag_dir(DiagDirection(dir), crate::map_func::native_check))
-            .0;
-        }
-        if !success {
-            cost.take(last);
-        }
+        });
     }
-    fn remove_long(
+
+    /// `CmdRemoveLongRoad`: remove a long piece of road. Returns the tuple's `Money`.
+    fn cmd_remove_long_road(
         &self,
-        nested: *mut CommandScratch,
         cost: Cost<'_>,
-        last: Cost<'_>,
+        last_error: Cost<'_>,
         ret: Cost<'_>,
         scratch: Cost<'_>,
-        flags: u16,
-        mut end: u32,
-        mut start: u32,
-        rt: u8,
-        axis: u8,
-        mut start_half: bool,
-        mut end_half: bool,
+        flags: DoCommandFlags,
+        args: CmdRemoveLongRoad,
     ) -> i64 {
+        let CmdRemoveLongRoad {
+            mut end_tile,
+            mut start_tile,
+            rt,
+            axis,
+            mut start_half,
+            mut end_half,
+        } = args;
         w::hit(w::ROAD_COMMANDS_REMOVE_LONG);
         cost.set(0);
-        if !self.valid_drag(start, end, rt, axis) {
-            cost.error(INVALID_STRING_ID);
+
+        if start_tile.0 >= self.map_size() {
+            cmd_error(cost);
             return 0;
         }
-        if start > end || (start == end && start_half) {
-            core::mem::swap(&mut start, &mut end);
-            core::mem::swap(&mut start_half, &mut end_half);
+        if !val_param_road_type(self.shared, rt) || !is_valid_axis(axis) {
+            cmd_error(cost);
+            return 0;
         }
-        let available = crate::command::available_money(self.commands);
-        let mut spent = 0_i64;
-        let mut tile = start;
-        last.error(INVALID_STRING_ID);
-        let mut success = false;
+
+        /* Only drag in X or Y direction dictated by the direction variable */
+        let map = self.map();
+        if axis == Axis::AXIS_X && map.tile_y(start_tile) != map.tile_y(end_tile) {
+            cmd_error(cost); // x-axis
+            return 0;
+        }
+        if axis == Axis::AXIS_Y && map.tile_x(start_tile) != map.tile_x(end_tile) {
+            cmd_error(cost); // y-axis
+            return 0;
+        }
+
+        /* Swap start and ending tile, also the half-tile drag vars. */
+        if start_tile > end_tile || (start_tile == end_tile && start_half) {
+            std::mem::swap(&mut start_tile, &mut end_tile);
+            std::mem::swap(&mut start_half, &mut end_half);
+        }
+
+        let money_available = crate::command::available_money(self.command);
+        let mut money_spent = 0_i64;
+        let mut tile = start_tile;
+        cmd_error(last_error);
+        let mut had_success = false;
+        /* Start tile is the small number. */
         loop {
-            let mut bits = axis_bits(axis);
-            if tile == end && !end_half {
-                bits &= 1 | 8;
+            let mut bits = axis_to_road_bits(axis, self.check());
+
+            if tile == end_tile && !end_half {
+                bits &= RoadBits::ROAD_NW | RoadBits::ROAD_NE;
             }
-            if tile == start && start_half {
-                bits &= 4 | 2;
+            if tile == start_tile && start_half {
+                bits &= RoadBits::ROAD_SE | RoadBits::ROAD_SW;
             }
-            if bits != 0 {
-                let rtt = u8::from(crate::road::get_road_tram_type_raw(rt).0);
-                self.remove(
+
+            /* try to remove the halves. */
+            if bits != RoadBits::ROAD_NONE {
+                let rtt = get_road_tram_type(rt);
+                let test_flags = flags.reset(DoCommandFlag::Execute);
+                self.remove_road(
                     ret,
-                    scratch,
-                    tile,
-                    flags & !DoCommandFlag::EXECUTE,
-                    bits,
-                    rtt,
-                    true,
+                    test_flags,
+                    RemoveRoad {
+                        tile,
+                        pieces: bits,
+                        rtt,
+                        town_check: true,
+                    },
                 );
                 if ret.ok() {
-                    if flags & DoCommandFlag::EXECUTE != 0 {
-                        spent = spent.saturating_add(ret.money());
-                        if spent > 0 && spent > available {
+                    if flags.test(DoCommandFlag::Execute) {
+                        money_spent = money_spent.saturating_add(ret.money());
+                        if money_spent > 0 && money_spent > money_available {
                             w::hit(w::ROAD_COMMANDS_REMOVE_MONEY);
-                            // Parent cost retains its partial executed result. The
-                            // other three costs can be reused: we return immediately.
-                            // SAFETY: native extra slot is distinct from parent slots.
-                            let nested_ret = self.c(unsafe { (self.s.scratch_cost)(nested) });
-                            self.command(ret, flags & !DoCommandFlag::EXECUTE, end, |f| {
-                                self.remove_long(
-                                    nested, ret, last, nested_ret, scratch, f, end, start, rt,
-                                    axis, start_half, end_half,
-                                )
-                            });
+                            self.remove_long_road_command(
+                                ret,
+                                test_flags,
+                                CmdRemoveLongRoad {
+                                    end_tile,
+                                    start_tile,
+                                    rt,
+                                    axis,
+                                    start_half,
+                                    end_half,
+                                },
+                            );
                             return ret.money();
                         }
-                        self.remove(scratch, last, tile, flags, bits, rtt, false);
+                        self.remove_road(
+                            scratch,
+                            flags,
+                            RemoveRoad {
+                                tile,
+                                pieces: bits,
+                                rtt,
+                                town_check: false,
+                            },
+                        );
                     }
                     cost.add_money(ret.money());
-                    success = true;
-                } else if last.message() != STR_ERROR_OWNED_BY.0
-                    && last.message() != STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.0
-                {
-                    last.take(ret);
+                    had_success = true;
+                } else {
+                    /* Some errors are more equal than others. */
+                    let message = last_error.message();
+                    if message != STR_ERROR_OWNED_BY.0
+                        && message != STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.0
+                    {
+                        last_error.take(ret);
+                    }
                 }
             }
-            if tile == end {
+
+            if tile == end_tile {
                 break;
             }
-            tile = tile.wrapping_add(if axis == 0 { 1 } else { self.map.size_x() });
+
+            tile += map.offs_by_axis(axis, self.check());
         }
-        if !success {
-            cost.take(last);
+
+        if !had_success {
+            cost.take(last_error);
         }
         0
     }
-    fn build_depot(&self, cost: Cost<'_>, ret: Cost<'_>, flags: u16, tile: u32, rt: u8, dir: u8) {
+
+    /// `CmdBuildRoadDepot`: build a road depot.
+    ///
+    /// @todo When checking for the tile slope,
+    /// distinguish between "Flat land required" and "land sloped in wrong direction"
+    fn cmd_build_road_depot(
+        &self,
+        cost: Cost<'_>,
+        ret: Cost<'_>,
+        flags: DoCommandFlags,
+        args: CmdBuildRoadDepot,
+    ) {
+        let CmdBuildRoadDepot { tile, rt, dir } = args;
         w::hit(w::ROAD_COMMANDS_DEPOT_BUILD);
-        if !crate::road::val_param_road_type_raw(self.shared, rt) || dir >= 4 {
-            cost.error(INVALID_STRING_ID);
-            return;
+        if !val_param_road_type(self.shared, rt) || !is_valid_diag_direction(dir) {
+            return cmd_error(cost);
         }
+
         cost.set(0);
-        let slope = crate::map_func::World::new(self.shared).tile_slope(TileIndex(tile));
-        if slope != crate::slope_type::Slope::SLOPE_FLAT {
-            if !(self.shared.build_on_slopes)() || !(self.s.depot_slope)(dir, slope.0) {
-                cost.error(STR_ERROR_FLAT_LAND_REQUIRED.0);
-                return;
+
+        let tileh = self.world.tile_slope(tile);
+        if tileh != Slope::SLOPE_FLAT {
+            if !(self.shared.build_on_slopes)() || !can_build_depot_by_tileh(dir, tileh) {
+                return cost.error(STR_ERROR_FLAT_LAND_REQUIRED.0);
             }
-            cost.add_money(price(57));
+            cost.add_money(crate::company::price(Price::PR_BUILD_FOUNDATION));
         }
-        let mut rotate = false;
-        if self.tile_type(tile) == MP_ROAD
-            && (self.shared.is_road_depot)(tile)
-            && rt
-                == if self.rt(tile, 1) != INVALID {
-                    self.rt(tile, 1)
-                } else {
-                    self.rt(tile, 0)
-                }
+
+        /* Allow the user to rotate the depot instead of having to destroy it and build it again */
+        let mut rotate_existing_depot = false;
+        if self.world.is_road_depot_tile(tile)
+            && (if self.world.has_road_type_tram(tile) {
+                rt == self.world.get_road_type_tram(tile)
+            } else {
+                rt == self.world.get_road_type_road(tile)
+            })
         {
-            ret.tile_ownership(self.commands, tile);
+            self.check_tile_ownership(ret, tile);
             if !ret.ok() {
-                cost.take(ret);
-                return;
+                return cost.take(ret);
             }
-            if dir == crate::map_func::World::new(self.shared).get_road_depot_direction_raw(tile) {
-                cost.zero();
-                return;
+
+            if dir == self.world.get_road_depot_direction(tile) {
+                return cost.zero();
             }
-            ret.no_vehicle(self.commands, tile);
+
+            self.ensure_no_vehicle_on_ground(ret, tile);
             if !ret.ok() {
-                cost.take(ret);
-                return;
+                return cost.take(ret);
             }
-            rotate = true;
+
+            rotate_existing_depot = true;
         }
-        if !rotate {
-            self.clear(ret, flags, tile);
+
+        if !rotate_existing_depot {
+            self.landscape_clear(ret, flags, tile);
             cost.add(ret);
             if !cost.ok() {
                 return;
             }
-            if crate::map_func::World::new(self.shared).bridge_above(TileIndex(tile)) {
-                cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
-                return;
+
+            if self.world.bridge_above(tile) {
+                return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
             }
+
             if !(self.r.depot_available)() {
-                cost.error(INVALID_STRING_ID);
-                return;
+                return cmd_error(cost);
             }
         }
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            if rotate {
+
+        if flags.test(DoCommandFlag::Execute) {
+            if rotate_existing_depot {
                 w::hit(w::ROAD_COMMANDS_DEPOT_ROTATE);
-                (self.s.depot_exit)(tile, dir);
+                (self.s.depot_exit)(tile.0, dir.0);
             } else {
-                let depot = (self.r.new_depot)(tile);
-                (self.s.make_depot)(tile, (self.shared.current_company)(), depot, dir, rt);
-                (self.r.depot_name)(depot);
-                self.infrastructure(
+                let dep = (self.r.new_depot)(tile.0);
+                (self.s.make_depot)(tile.0, self.current_company().0, dep, dir.0, rt.0);
+                (self.r.depot_name)(dep);
+
+                /* A road depot has two road bits. */
+                self.update_company_road_infrastructure(
                     rt,
-                    (self.shared.current_company)(),
-                    ROAD_DEPOT_TRACKBIT_FACTOR as i32,
+                    self.current_company(),
+                    ROAD_DEPOT_TRACKBIT_FACTOR.cast_signed(),
                 );
             }
-            (self.shared.mark_dirty)(tile);
+
+            self.mark_tile_dirty_by_tile(tile);
         }
-        cost.add_money(price(6));
+
+        cost.add_money(crate::company::price(Price::PR_BUILD_DEPOT_ROAD));
     }
-    fn remove_depot(&self, cost: Cost<'_>, flags: u16, tile: u32) {
+
+    /// `RemoveRoadDepot`.
+    fn remove_road_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         w::hit(w::ROAD_COMMANDS_DEPOT_REMOVE);
-        if (self.shared.current_company)() != OWNER_WATER {
-            cost.tile_ownership(self.commands, tile);
+        if self.current_company() != Owner::WATER {
+            self.check_tile_ownership(cost, tile);
             if !cost.ok() {
                 return;
             }
         }
-        cost.no_vehicle(self.commands, tile);
+
+        self.ensure_no_vehicle_on_ground(cost, tile);
         if !cost.ok() {
             return;
         }
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            let owner = (self.shared.tile_owner)(tile);
-            if (self.shared.company_valid)(owner) {
+
+        if flags.test(DoCommandFlag::Execute) {
+            let owner = self.world.owner(tile);
+            if self.company_is_valid_id(owner) {
+                let c = CompanyRef::new(owner);
                 /* A road depot has two road bits. */
-                let mut rt = self.rt(tile, 0);
-                if rt == INVALID {
-                    rt = self.rt(tile, 1);
+                let mut rt = self.world.get_road_type_road(tile);
+                if rt == RoadType::INVALID_ROADTYPE {
+                    rt = self.world.get_road_type_tram(tile);
                 }
-                // The original skips INVALID_ROADTYPE only for the public update helper;
-                // a depot is guaranteed to have one valid type here.
-                unsafe {
-                    CompanyInfrastructure::add_road(
-                        CompanyInfrastructure::get(self.shared, CompanyID(owner)),
-                        crate::road_type::RoadType(rt),
-                        ROAD_DEPOT_TRACKBIT_FACTOR.wrapping_neg(),
-                    );
-                };
-                (self.commands.infrastructure_dirty)(owner);
+                self.add_road_infrastructure(&c, rt, ROAD_DEPOT_TRACKBIT_FACTOR.wrapping_neg());
+                self.dirty_company_infrastructure_windows(c.id);
             }
-            (self.r.delete_depot)(tile);
-            crate::ground::do_clear_square_raw(tile, self.shared);
+
+            (self.r.delete_depot)(tile.0);
+            crate::ground::do_clear_square(tile, self.shared);
         }
-        cost.set(price(31));
+
+        cost.set(crate::company::price(Price::PR_CLEAR_DEPOT_ROAD));
     }
-    fn clear_tile(&self, cost: Cost<'_>, ret: Cost<'_>, scratch: Cost<'_>, flags: u16, tile: u32) {
+
+    /// `ClearTile_Road`.
+    fn clear_tile_road(
+        &self,
+        cost: Cost<'_>,
+        ret: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
         w::hit(w::ROAD_COMMANDS_CLEAR);
-        match self.kind(tile) {
-            0 => {
-                let bits = self.bits(tile, 0) | self.bits(tile, 1);
-                if (bits.is_power_of_two() && self.bits(tile, 1) == 0)
-                    || flags & DoCommandFlag::AUTO == 0
+        match self.world.get_road_tile_type(tile) {
+            RoadTileType::Normal => {
+                let b = self.world.get_all_road_bits(tile);
+
+                /* Clear the road if only one piece is on the tile OR we are not using the DoCommandFlag::Auto flag */
+                if (has_exactly_one_bit(b.0)
+                    && self.world.get_road_bits(tile, RoadTramType::RTT_TRAM)
+                        == RoadBits::ROAD_NONE)
+                    || !flags.test(DoCommandFlag::Auto)
                 {
                     cost.set(0);
-                    for rtt in [0, 1] {
-                        if !self.may_have(tile) || self.rt(tile, rtt) == INVALID {
+                    for rtt in ROADTRAMTYPES {
+                        if !self.may_have_road(tile)
+                            || self.world.get_road_type(tile, rtt) == RoadType::INVALID_ROADTYPE
+                        {
                             continue;
                         }
-                        self.remove(ret, scratch, tile, flags, self.bits(tile, rtt), rtt, true);
+
+                        self.remove_road(
+                            ret,
+                            flags,
+                            RemoveRoad {
+                                tile,
+                                pieces: self.world.get_road_bits(tile, rtt),
+                                rtt,
+                                town_check: true,
+                            },
+                        );
                         if !ret.ok() {
-                            cost.take(ret);
-                            return;
+                            return cost.take(ret);
                         }
                         cost.add_money(ret.money());
                     }
-                } else {
-                    cost.error(STR_ERROR_MUST_REMOVE_ROAD_FIRST.0);
-                }
-            }
-            1 => {
-                cost.set(0);
-                if flags & DoCommandFlag::AUTO != 0 {
-                    cost.error(STR_ERROR_MUST_REMOVE_ROAD_FIRST.0);
                     return;
                 }
-                for rtt in [1, 0] {
-                    if !self.may_have(tile) || self.rt(tile, rtt) == INVALID {
+                cost.error(STR_ERROR_MUST_REMOVE_ROAD_FIRST.0);
+            }
+
+            RoadTileType::Crossing => {
+                cost.set(0);
+
+                if flags.test(DoCommandFlag::Auto) {
+                    return cost.error(STR_ERROR_MUST_REMOVE_ROAD_FIRST.0);
+                }
+
+                /* Must iterate over the roadtypes in a reverse manner because
+                 * tram tracks must be removed before the road bits. */
+                for rtt in [RoadTramType::RTT_TRAM, RoadTramType::RTT_ROAD] {
+                    if !self.may_have_road(tile)
+                        || self.world.get_road_type(tile, rtt) == RoadType::INVALID_ROADTYPE
+                    {
                         continue;
                     }
-                    self.remove(
+
+                    self.remove_road(
                         ret,
-                        scratch,
-                        tile,
                         flags,
-                        (self.shared.crossing_road_bits)(tile).0,
-                        rtt,
-                        true,
+                        RemoveRoad {
+                            tile,
+                            pieces: self.world.get_crossing_road_bits(tile),
+                            rtt,
+                            town_check: true,
+                        },
                     );
                     if !ret.ok() {
-                        cost.take(ret);
-                        return;
+                        return cost.take(ret);
                     }
                     cost.add_money(ret.money());
                 }
-                if flags & DoCommandFlag::EXECUTE != 0 {
-                    self.clear(ret, flags, tile);
+
+                if flags.test(DoCommandFlag::Execute) {
+                    self.landscape_clear(ret, flags, tile);
                 }
             }
+
             _ => {
-                if flags & DoCommandFlag::AUTO != 0 {
-                    cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
-                    return;
+                if flags.test(DoCommandFlag::Auto) {
+                    return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
                 }
-                self.remove_depot(cost, flags, tile);
+                self.remove_road_depot(cost, tile, flags);
             }
         }
     }
-    fn nearest_towns(&self, invalidate: bool) {
-        for tile in 0..self.size() {
-            let read = (self.s.nearest_tile)(tile);
-            if read.road && !read.depot && !read.town_owned {
-                if invalidate {
-                    (self.s.set_town)(tile, INVALID_TOWN);
-                } else {
-                    self.update_town(tile);
+
+    /// `UpdateNearestTownForRoadTiles`: updates cached nearest town for all road tiles.
+    /// `invalidate`: are we just invalidating cached data?
+    /// Pre: `invalidate == true` implies `_generating_world == true`.
+    fn update_nearest_town_for_road_tiles(&self, invalidate: bool) {
+        self.world
+            .assert_with(|| !invalidate || self.town.generating_world());
+
+        for t in Map::iterate(self.map_size()) {
+            if self.world.is_tile_type(t, TileType::MP_ROAD)
+                && !self.world.is_road_depot(t)
+                && !self.world.has_town_owned_road(t)
+            {
+                let mut tid = TownID::INVALID;
+                if !invalidate {
+                    let town =
+                        crate::town::spatial::calc_closest_town_from_tile(self.shared, t, u32::MAX);
+                    if !town.is_null() {
+                        tid = self.town_index(town);
+                    }
                 }
+                self.set_town_index(t, tid);
             }
         }
     }
-    fn change_owner(&self, ret: Cost<'_>, scratch: Cost<'_>, tile: u32, old: u8, new: u8) {
-        // Resolve at the first original access; the raw pointer retains no Rust borrow.
-        let mut new_infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
-        // Resolve at the first original access; the raw pointer retains no Rust borrow.
-        let mut old_infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
+
+    /// `ChangeTileOwner_Road`; `ret` receives the discarded command results.
+    fn change_tile_owner_road(
+        &self,
+        ret: Cost<'_>,
+        tile: TileIndex,
+        old_owner: Owner,
+        new_owner: Owner,
+    ) {
         w::hit(w::ROAD_COMMANDS_OWNER);
-        if (self.shared.is_road_depot)(tile) {
-            if (self.shared.tile_owner)(tile) == old {
-                if new == INVALID_OWNER {
-                    self.clear(ret, DoCommandFlag::EXECUTE | DoCommandFlag::BANKRUPT, tile);
+        let old_company = CompanyRef::new(old_owner);
+        let new_company = CompanyRef::new(new_owner);
+        if self.world.is_road_depot(tile) {
+            if self.world.owner(tile) == old_owner {
+                if new_owner == Owner::INVALID {
+                    self.landscape_clear(
+                        ret,
+                        DoCommandFlags::from_element(DoCommandFlag::Execute)
+                            .with(DoCommandFlags::from_element(DoCommandFlag::Bankrupt)),
+                        tile,
+                    );
                 } else {
                     /* A road depot has two road bits. No need to dirty windows here, we'll redraw the whole screen anyway. */
-                    let mut rt = self.rt(tile, 0);
-                    if rt == INVALID {
-                        rt = self.rt(tile, 1);
+                    let mut rt = self.world.get_road_type_road(tile);
+                    if rt == RoadType::INVALID_ROADTYPE {
+                        rt = self.world.get_road_type_tram(tile);
                     }
-                    unsafe {
-                        CompanyInfrastructure::add_road(
-                            {
-                                if old_infrastructure_ptr.is_null() {
-                                    old_infrastructure_ptr =
-                                        CompanyInfrastructure::get(self.shared, CompanyID(old));
-                                }
-                                old_infrastructure_ptr
-                            },
-                            crate::road_type::RoadType(rt),
-                            ROAD_DEPOT_TRACKBIT_FACTOR.wrapping_neg(),
-                        );
-                    };
-                    unsafe {
-                        CompanyInfrastructure::add_road(
-                            {
-                                if new_infrastructure_ptr.is_null() {
-                                    new_infrastructure_ptr =
-                                        CompanyInfrastructure::get(self.shared, CompanyID(new));
-                                }
-                                new_infrastructure_ptr
-                            },
-                            crate::road_type::RoadType(rt),
-                            ROAD_DEPOT_TRACKBIT_FACTOR,
-                        );
-                    };
-                    (self.shared.set_tile_owner)(tile, new);
-                    for rtt in [0, 1] {
-                        if self.owner(tile, rtt) == old {
-                            (self.shared.set_road_owner)(tile, rtt, new);
+                    self.add_road_infrastructure(&old_company, rt, 2_u32.wrapping_neg());
+                    self.add_road_infrastructure(&new_company, rt, 2);
+
+                    self.set_tile_owner(tile, new_owner);
+                    for rtt in ROADTRAMTYPES {
+                        if self.world.get_road_owner(tile, rtt) == old_owner {
+                            self.set_road_owner(tile, rtt, new_owner);
                         }
                     }
                 }
             }
             return;
         }
-        for rtt in [0, 1] {
-            if self.owner(tile, rtt) == old {
-                let rt = self.rt(tile, rtt);
-                if rt != INVALID {
+
+        for rtt in ROADTRAMTYPES {
+            /* Update all roadtypes, no matter if they are present */
+            if self.world.get_road_owner(tile, rtt) == old_owner {
+                let rt = self.world.get_road_type(tile, rtt);
+                if rt != RoadType::INVALID_ROADTYPE {
                     /* A level crossing has two road bits. No need to dirty windows here, we'll redraw the whole screen anyway. */
-                    let num = if crate::map_func::World::new(self.shared)
-                        .is_level_crossing_tile_raw(tile)
-                    {
+                    let num_bits = if self.world.is_level_crossing(tile) {
                         2
                     } else {
-                        self.bits(tile, rtt).count_ones()
+                        self.world.get_road_bits(tile, rtt).0.count_ones()
                     };
-                    unsafe {
-                        CompanyInfrastructure::add_road(
-                            {
-                                if old_infrastructure_ptr.is_null() {
-                                    old_infrastructure_ptr =
-                                        CompanyInfrastructure::get(self.shared, CompanyID(old));
-                                }
-                                old_infrastructure_ptr
-                            },
-                            crate::road_type::RoadType(rt),
-                            num.wrapping_neg(),
-                        );
-                    };
-                    if new != INVALID_OWNER {
-                        unsafe {
-                            CompanyInfrastructure::add_road(
-                                {
-                                    if new_infrastructure_ptr.is_null() {
-                                        new_infrastructure_ptr =
-                                            CompanyInfrastructure::get(self.shared, CompanyID(new));
-                                    }
-                                    new_infrastructure_ptr
-                                },
-                                crate::road_type::RoadType(rt),
-                                num,
-                            );
-                        };
+                    self.add_road_infrastructure(&old_company, rt, num_bits.wrapping_neg());
+                    if new_owner != Owner::INVALID {
+                        self.add_road_infrastructure(&new_company, rt, num_bits);
                     }
                 }
-                (self.shared.set_road_owner)(
+
+                self.set_road_owner(
                     tile,
                     rtt,
-                    if new == INVALID_OWNER {
-                        OWNER_NONE
+                    if new_owner == Owner::INVALID {
+                        Owner::NONE
                     } else {
-                        new
+                        new_owner
                     },
                 );
             }
         }
-        if crate::map_func::World::new(self.shared).is_level_crossing_tile_raw(tile)
-            && (self.shared.tile_owner)(tile) == old
-        {
-            if new == INVALID_OWNER {
-                let track = crate::map_func::World::new(self.shared)
-                    .get_crossing_rail_track(TileIndex(tile))
-                    .0;
-                self.command(
+
+        if self.world.is_level_crossing(tile) && self.world.owner(tile) == old_owner {
+            if new_owner == Owner::INVALID {
+                self.remove_single_rail_command(
                     ret,
-                    DoCommandFlag::EXECUTE | DoCommandFlag::BANKRUPT,
-                    tile,
-                    |flags| {
-                        // SAFETY: the outer owner-change frame owns both native results.
-                        unsafe {
-                            crate::rail_cmd::openttd_rust_rail_remove_single(
-                                self.s.rail_commands,
-                                ret.0,
-                                scratch.0,
-                                flags,
-                                tile,
-                                track,
-                            );
-                        }
-                        0
+                    DoCommandFlags::from_element(DoCommandFlag::Execute)
+                        .with(DoCommandFlags::from_element(DoCommandFlag::Bankrupt)),
+                    CmdRemoveSingleRail {
+                        tile,
+                        track: self.world.get_crossing_rail_track(tile),
                     },
                 );
             } else {
                 /* Update infrastructure counts. No need to dirty windows here, we'll redraw the whole screen anyway. */
-                let rt = crate::services::RailType(
-                    crate::map_func::World::new(self.shared).get_rail_type_raw(tile),
-                )
-                .0;
-                unsafe {
-                    CompanyInfrastructure::add_rail(
-                        {
-                            if old_infrastructure_ptr.is_null() {
-                                old_infrastructure_ptr =
-                                    CompanyInfrastructure::get(self.shared, CompanyID(old));
-                            }
-                            old_infrastructure_ptr
-                        },
-                        crate::rail_type::RailType(rt),
-                        LEVELCROSSING_TRACKBIT_FACTOR.wrapping_neg(),
-                    );
-                };
-                unsafe {
-                    CompanyInfrastructure::add_rail(
-                        {
-                            if new_infrastructure_ptr.is_null() {
-                                new_infrastructure_ptr =
-                                    CompanyInfrastructure::get(self.shared, CompanyID(new));
-                            }
-                            new_infrastructure_ptr
-                        },
-                        crate::rail_type::RailType(rt),
-                        LEVELCROSSING_TRACKBIT_FACTOR,
-                    );
-                };
-                (self.shared.set_tile_owner)(tile, new);
+                self.add_rail_infrastructure(
+                    &old_company,
+                    self.world.get_rail_type(tile),
+                    LEVELCROSSING_TRACKBIT_FACTOR.wrapping_neg(),
+                );
+                self.add_rail_infrastructure(
+                    &new_company,
+                    self.world.get_rail_type(tile),
+                    LEVELCROSSING_TRACKBIT_FACTOR,
+                );
+
+                self.set_tile_owner(tile, new_owner);
             }
         }
     }
-    fn terraform(
+
+    /// `TerraformTile_Road`; `scratch` receives `CheckRoadSlope`'s result.
+    fn terraform_tile_road(
         &self,
         cost: Cost<'_>,
         scratch: Cost<'_>,
-        flags: u16,
-        tile: u32,
-        mut z: i32,
-        mut slope: u8,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+        mut z_new: i32,
+        mut tileh_new: Slope,
     ) {
         w::hit(w::ROAD_COMMANDS_TERRAFORM);
         if (self.shared.build_on_slopes)() && (self.shared.autoslope)() {
-            let valid = match self.kind(tile) {
-                1 => {
-                    !is_steep_slope_raw(slope)
-                        && (self.shared.tile_max_z)(tile) == z + get_slope_max_z_raw(slope)
-                        && crate::bitmath_func::has_bit(VALID_LEVEL_CROSSING_SLOPES, slope)
-                }
-                2 => (self.r.entrance_edge)(
-                    tile,
-                    z,
-                    slope,
-                    crate::map_func::World::new(self.shared).get_road_depot_direction_raw(tile),
-                ),
-                0 => {
-                    let bits = self.bits(tile, 0) | self.bits(tile, 1);
-                    let mut copy = bits;
-                    self.slope(scratch, slope, &mut copy, 0, 0);
-                    if scratch.ok() && bits == copy {
-                        let mut old_slope =
-                            crate::map_func::World::new(self.shared).tile_slope(TileIndex(tile));
-                        let mut old_z = (self.shared.tile_z)(tile);
-                        let old = (self.shared.apply_foundation)(
-                            Foundation(crate::movement::road_foundation(old_slope.0, bits, |ok| {
-                                crate::movement::native_assert(self.shared, ok);
-                            })),
-                            Slope(old_slope.0),
-                        );
-                        old_z += old.z;
-                        old_slope = crate::slope_type::Slope(old.slope.0);
-                        let new = (self.shared.apply_foundation)(
-                            Foundation(crate::movement::road_foundation(slope, bits, |ok| {
-                                crate::movement::native_assert(self.shared, ok);
-                            })),
-                            Slope(slope),
-                        );
-                        z += new.z;
-                        slope = new.slope.0;
-                        old_z == z && old_slope == crate::slope_type::Slope(slope)
-                    } else {
-                        false
+            match self.world.get_road_tile_type(tile) {
+                RoadTileType::Crossing => {
+                    if !is_steep_slope(tileh_new)
+                        && self.world.tile_max_z(tile)
+                            == z_new.wrapping_add(get_slope_max_z(tileh_new))
+                        && has_bit(VALID_LEVEL_CROSSING_SLOPES, tileh_new.0)
+                    {
+                        w::hit(w::ROAD_COMMANDS_AUTOSLOPE);
+                        return cost.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
                     }
                 }
-                _ => unreachable!(),
-            };
-            if valid {
-                w::hit(w::ROAD_COMMANDS_AUTOSLOPE);
-                cost.set(price(57));
-                return;
+
+                RoadTileType::Depot => {
+                    if crate::autoslope::autoslope_check_for_entrance_edge(
+                        &self.world,
+                        tile,
+                        z_new,
+                        tileh_new,
+                        self.world.get_road_depot_direction(tile),
+                    ) {
+                        w::hit(w::ROAD_COMMANDS_AUTOSLOPE);
+                        return cost.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
+                    }
+                }
+
+                RoadTileType::Normal => {
+                    let bits = self.world.get_all_road_bits(tile);
+                    let mut bits_copy = bits;
+                    /* Check if the slope-road_bits combination is valid at all, i.e. it is safe to call GetRoadFoundation(). */
+                    self.check_road_slope(
+                        scratch,
+                        tileh_new,
+                        &mut bits_copy,
+                        RoadBits::ROAD_NONE,
+                        RoadBits::ROAD_NONE,
+                    );
+                    if scratch.ok() {
+                        /* CheckRoadSlope() sometimes changes the road_bits, if it does not agree with them. */
+                        if bits == bits_copy {
+                            let (mut tileh_old, mut z_old) = self.world.tile_slope_z(tile);
+
+                            /* Get the slope on top of the foundation */
+                            let old = (self.shared.apply_foundation)(
+                                get_road_foundation(tileh_old, bits, self.check()),
+                                tileh_old,
+                            );
+                            z_old = z_old.wrapping_add(old.z);
+                            tileh_old = old.slope;
+                            let new = (self.shared.apply_foundation)(
+                                get_road_foundation(tileh_new, bits, self.check()),
+                                tileh_new,
+                            );
+                            z_new = z_new.wrapping_add(new.z);
+                            tileh_new = new.slope;
+
+                            /* The surface slope must not be changed */
+                            if z_old == z_new && tileh_old == tileh_new {
+                                w::hit(w::ROAD_COMMANDS_AUTOSLOPE);
+                                return cost.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
+                            }
+                        }
+                    }
+                }
+
+                _ => crate::services_assert::not_reached(),
             }
         }
-        self.clear(cost, flags, tile);
+
+        self.landscape_clear(cost, flags, tile);
     }
-    fn convert_owner(&self, tile: u32, num: u32, owner: u8, from: u8, to: u8) {
-        let company = (self.shared.current_company)();
-        if u32::from(company) >= u32::from(MAX_COMPANIES)
-            || (u32::from(owner) >= u32::from(MAX_COMPANIES) && owner != OWNER_NONE)
-        {
+
+    /// `ConvertRoadTypeOwner`: convert the ownership of the `RoadType` of the tile if
+    /// applicable.
+    fn convert_road_type_owner(
+        &self,
+        tile: TileIndex,
+        num_pieces: u32,
+        owner: Owner,
+        from_type: RoadType,
+        to_type: RoadType,
+    ) {
+        /* Scenario editor, maybe? Don't touch the owners when converting roadtypes... */
+        if self.current_company() >= CompanyID::MAX_COMPANIES {
             return;
         }
-        if owner == OWNER_NONE {
-            (self.shared.set_road_owner)(
-                tile,
-                u8::from(crate::road::get_road_tram_type_raw(to).0),
-                company,
+
+        /* We can't get a company from invalid owners but we can get ownership of roads without an owner */
+        if owner >= CompanyID::MAX_COMPANIES && owner != Owner::NONE {
+            return;
+        }
+
+        if owner == Owner::NONE {
+            self.set_road_owner(tile, get_road_tram_type(to_type), self.current_company());
+            self.update_company_road_infrastructure(
+                to_type,
+                self.current_company(),
+                num_pieces.cast_signed(),
             );
-            self.infrastructure(to, company, num as i32);
         } else {
-            let infrastructure = CompanyInfrastructure::get(self.shared, CompanyID(owner));
-            unsafe {
-                CompanyInfrastructure::add_road(
-                    infrastructure,
-                    crate::road_type::RoadType(from),
-                    num.wrapping_neg(),
-                );
-            };
-            unsafe {
-                CompanyInfrastructure::add_road(
-                    infrastructure,
-                    crate::road_type::RoadType(to),
-                    num,
-                );
-            };
-            (self.commands.infrastructure_dirty)(owner);
+            let c = CompanyRef::new(owner);
+            self.add_road_infrastructure(&c, from_type, num_pieces.wrapping_neg());
+            self.add_road_infrastructure(&c, to_type, num_pieces);
+            self.dirty_company_infrastructure_windows(c.id);
         }
     }
-    fn convert(
+
+    /// `error.MakeError(STR_ERROR_OWNED_BY)` with the town's owned-by parameters for the
+    /// local company, as `CmdConvertRoad` writes it.
+    fn owned_by_town(&self, error: Cost<'_>, tile: TileIndex) {
+        error.make_error(STR_ERROR_OWNED_BY.0);
+        if crate::command::is_local_company(self.command) {
+            (self.cost.encode_owned_by)(error.0, Owner::TOWN, tile);
+        }
+    }
+
+    /// `include(affected_rvs, RoadVehicle::From(v)->First())` of each road vehicle on `tile`.
+    fn include_road_vehicles_on(&self, affected_rvs: &mut Vec<VehicleRef>, tile: TileIndex) {
+        vehicles_on_tile(self.map(), tile, |v| {
+            if v.vehicle_type() == VehicleType::VEH_ROAD {
+                include(affected_rvs, &v.first());
+            }
+        });
+    }
+
+    /// `CmdConvertRoad`: convert one road subtype to another. Not meant to convert from road
+    /// to tram.
+    #[allow(
+        clippy::if_not_else,
+        reason = "CmdConvertRoad's if (tt != MP_TUNNELBRIDGE) branch order"
+    )]
+    fn cmd_convert_road(
         &self,
-        frame: *mut ConvertFrame,
         cost: Cost<'_>,
         error: Cost<'_>,
         ret: Cost<'_>,
-        flags: u16,
-        end: u32,
-        start: u32,
-        to: u8,
-        diagonal: bool,
+        flags: DoCommandFlags,
+        args: CmdConvertRoad,
     ) {
+        let CmdConvertRoad {
+            tile: area_end,
+            area_start,
+            to_type,
+            diagonal,
+        } = args;
         w::hit(w::ROAD_COMMANDS_CONVERT);
-        if !crate::road::val_param_road_type_raw(self.shared, to) || start >= self.size() {
-            cost.error(INVALID_STRING_ID);
-            return;
+
+        if !val_param_road_type(self.shared, to_type) {
+            return cmd_error(cost);
         }
-        let rtt = u8::from(crate::road::get_road_tram_type_raw(to).0);
+        if area_start.0 >= self.map_size() {
+            return cmd_error(cost);
+        }
+
+        let mut affected_rvs: Vec<VehicleRef> = Vec::new();
+        let rtt = get_road_tram_type(to_type);
+
         cost.set(0);
-        error.error(if rtt == 1 {
+        // by default, there is no road to convert.
+        error.error(if rtt == RoadTramType::RTT_TRAM {
             STR_ERROR_NO_SUITABLE_TRAMWAY.0
         } else {
             STR_ERROR_NO_SUITABLE_ROAD.0
         });
-        let mut found = false;
-        let check = |ok| crate::movement::native_assert(self.shared, ok);
-        let mut iter = crate::tilearea::TileIterator::create(
-            self.map,
-            self.size(),
-            TileIndex(start),
-            TileIndex(end),
+        let mut found_convertible_road = false; // whether we actually did convert any road/tram (see bug #7633)
+
+        let size = self.map_size();
+        let mut iter = TileIterator::create(
+            self.map(),
+            size,
+            area_start,
+            area_end,
             diagonal,
-            check,
+            self.check(),
         );
         loop {
-            let tile = iter.tile().0;
-            if tile == u32::MAX {
+            let tile = iter.tile();
+            if tile == TileIndex::INVALID {
                 break;
             }
-            // Advance at the bottom even when this tile fails, preserving the native iterator order.
-            self.convert_tile(
-                frame, cost, error, ret, flags, tile, start, end, to, rtt, diagonal, &mut found,
-            );
-            iter.advance(self.map, self.size(), check);
-        }
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            unsafe {
-                let count = (self.s.affected_count)(frame);
-                for i in 0..count {
-                    let v = (self.s.affected_at)(frame, i);
-                    crate::ground_vehicle::cargo_changed(self.s.physics, v);
+            'next: {
+                /* Is road present on tile? */
+                if !self.may_have_road(tile) {
+                    break 'next;
+                }
+
+                /* Converting to the same subtype? */
+                let from_type = self.world.get_road_type(tile, rtt);
+                if from_type == RoadType::INVALID_ROADTYPE || from_type == to_type {
+                    break 'next;
+                }
+
+                /* Check if there is any infrastructure on tile */
+                let tt = self.world.kind(tile);
+                match tt {
+                    TileType::MP_STATION => {
+                        if !self
+                            .world
+                            .asserted(|m| crate::station_map::is_any_road_stop(m, tile))
+                        {
+                            break 'next;
+                        }
+                    }
+                    TileType::MP_ROAD => {
+                        if self.world.is_level_crossing(tile)
+                            && road_no_level_crossing(self.shared, to_type)
+                        {
+                            error.make_error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
+                            break 'next;
+                        }
+                    }
+                    TileType::MP_TUNNELBRIDGE => {
+                        if self.get_tunnel_bridge_transport_type(tile)
+                            != TransportType::TRANSPORT_ROAD
+                        {
+                            break 'next;
+                        }
+                    }
+                    _ => break 'next,
+                }
+
+                /* Trying to convert other's road */
+                let owner = self.world.get_road_owner(tile, rtt);
+                if !can_convert_unowned_road_type(owner, rtt) {
+                    self.check_ownership(ret, owner, tile);
+                    if !ret.ok() {
+                        error.take(ret);
+                        break 'next;
+                    }
+                }
+
+                /* Base the ability to replace town roads and bridges on the town's
+                 * acceptance of destructive actions. */
+                if owner == Owner::TOWN {
+                    let t = crate::town::spatial::closest_town_from_tile(
+                        self.shared,
+                        tile,
+                        u32::from(crate::town::authority_distance(self.shared)),
+                    );
+                    self.check_for_town_rating(
+                        ret,
+                        DoCommandFlags::EMPTY,
+                        t,
+                        if tt == TileType::MP_TUNNELBRIDGE {
+                            TownRatingCheckType::TunnelBridgeRemove
+                        } else {
+                            TownRatingCheckType::RoadRemove
+                        },
+                        &TownOwner::new(),
+                    );
+                    if !ret.ok() {
+                        error.take(ret);
+                        break 'next;
+                    }
+                }
+
+                /* Vehicle on the tile when not converting normal <-> powered
+                 * Tunnels and bridges have special check later */
+                if tt != TileType::MP_TUNNELBRIDGE {
+                    if !has_power_on_road(self.shared, from_type, to_type) {
+                        self.ensure_no_vehicle_on_ground(ret, tile);
+                        if !ret.ok() {
+                            error.take(ret);
+                            break 'next;
+                        }
+
+                        if rtt == RoadTramType::RTT_ROAD && owner == Owner::TOWN {
+                            self.owned_by_town(error, tile);
+                            break 'next;
+                        }
+                    }
+
+                    let mut num_pieces = get_any_road_bits(self.shared, tile, rtt, false)
+                        .0
+                        .count_ones();
+                    if tt == TileType::MP_STATION && self.world.is_bay_road_stop_tile(tile) {
+                        num_pieces = num_pieces.wrapping_mul(ROAD_STOP_TRACKBIT_FACTOR);
+                    } else if tt == TileType::MP_ROAD && self.world.is_road_depot(tile) {
+                        num_pieces = num_pieces.wrapping_mul(ROAD_DEPOT_TRACKBIT_FACTOR);
+                    }
+
+                    found_convertible_road = true;
+                    cost.add_money(
+                        road_convert_cost(self.shared, from_type, to_type)
+                            .saturating_mul(i64::from(num_pieces)),
+                    );
+
+                    if flags.test(DoCommandFlag::Execute) {
+                        // we can safely convert, too
+                        w::hit(w::ROAD_COMMANDS_CONVERT_TILE);
+                        /* Call ConvertRoadTypeOwner() to update the company infrastructure counters. */
+                        if owner == self.current_company() {
+                            self.convert_road_type_owner(
+                                tile, num_pieces, owner, from_type, to_type,
+                            );
+                        }
+
+                        /* Perform the conversion */
+                        self.set_road_type(tile, rtt, to_type);
+                        self.mark_tile_dirty_by_tile(tile);
+
+                        /* update power of train on this tile */
+                        self.include_road_vehicles_on(&mut affected_rvs, tile);
+
+                        if self.world.is_road_depot_tile(tile) {
+                            /* Update build vehicle window related to this depot */
+                            invalidate_window_data(
+                                WindowClass::WC_VEHICLE_DEPOT,
+                                WindowNumber::from(tile),
+                                0,
+                                false,
+                            );
+                            invalidate_window_data(
+                                WindowClass::WC_BUILD_VEHICLE,
+                                WindowNumber::from(tile),
+                                0,
+                                false,
+                            );
+                        }
+                    }
+                } else {
+                    let endtile = self.get_other_tunnel_bridge_end(tile);
+
+                    /* If both ends of tunnel/bridge are in the range, do not try to convert twice -
+                     * it would cause assert because of different test and exec runs */
+                    if endtile < tile {
+                        if diagonal {
+                            if DiagonalTileArea::from_corners(
+                                self.map(),
+                                size,
+                                area_start,
+                                area_end,
+                                self.check(),
+                            )
+                            .contains(endtile, self.map())
+                            {
+                                break 'next;
+                            }
+                        } else if OrthogonalTileArea::from_corners(
+                            self.map(),
+                            size,
+                            area_start,
+                            area_end,
+                            self.check(),
+                        )
+                        .contains(endtile, self.map(), self.check())
+                        {
+                            break 'next;
+                        }
+                    }
+
+                    /* When not converting rail <-> el. rail, any vehicle cannot be in tunnel/bridge */
+                    if !has_power_on_road(self.shared, from_type, to_type) {
+                        self.tunnel_bridge_is_free(ret, tile, endtile);
+                        if !ret.ok() {
+                            error.take(ret);
+                            break 'next;
+                        }
+
+                        if rtt == RoadTramType::RTT_ROAD && owner == Owner::TOWN {
+                            self.owned_by_town(error, tile);
+                            break 'next;
+                        }
+                    }
+
+                    /* There are 2 pieces on *every* tile of the bridge or tunnel */
+                    let num_pieces = self
+                        .get_tunnel_bridge_length(tile, endtile)
+                        .wrapping_add(2)
+                        .wrapping_mul(2);
+                    found_convertible_road = true;
+                    cost.add_money(
+                        road_convert_cost(self.shared, from_type, to_type)
+                            .saturating_mul(i64::from(num_pieces)),
+                    );
+
+                    if flags.test(DoCommandFlag::Execute) {
+                        w::hit(w::ROAD_COMMANDS_CONVERT_WORMHOLE);
+                        /* Update the company infrastructure counters. */
+                        if owner == self.current_company() {
+                            /* Each piece should be counted TUNNELBRIDGE_TRACKBIT_FACTOR times
+                             * for the infrastructure counters (cause of #8297). */
+                            self.convert_road_type_owner(
+                                tile,
+                                num_pieces.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
+                                owner,
+                                from_type,
+                                to_type,
+                            );
+                            crate::tunnelbridge::set_tunnel_bridge_owner(
+                                tile,
+                                endtile,
+                                self.current_company(),
+                                self.shared,
+                            );
+                        }
+
+                        /* Perform the conversion */
+                        self.set_road_type(tile, rtt, to_type);
+                        self.set_road_type(endtile, rtt, to_type);
+
+                        self.include_road_vehicles_on(&mut affected_rvs, tile);
+                        self.include_road_vehicles_on(&mut affected_rvs, endtile);
+
+                        if self.is_bridge(tile) {
+                            self.mark_bridge_dirty(tile);
+                        } else {
+                            self.mark_tile_dirty_by_tile(tile);
+                            self.mark_tile_dirty_by_tile(endtile);
+                        }
+                    }
                 }
             }
+            iter.advance(self.map(), size, self.check());
         }
-        if !found {
+
+        if flags.test(DoCommandFlag::Execute) {
+            /* Roadtype changed, update roadvehicles as when entering different track */
+            for v in affected_rvs {
+                crate::ground_vehicle::cargo_changed(self.s.physics, v);
+            }
+        }
+
+        if !found_convertible_road {
             cost.take(error);
         }
     }
-    fn convert_tile(
-        &self,
-        frame: *mut ConvertFrame,
-        cost: Cost<'_>,
-        error: Cost<'_>,
-        ret: Cost<'_>,
-        flags: u16,
-        tile: u32,
-        start: u32,
-        end: u32,
-        to: u8,
-        rtt: u8,
-        diagonal: bool,
-        found: &mut bool,
-    ) {
-        if !self.may_have(tile) {
-            return;
+
+    /// `CheckBuildAbove_Road`.
+    fn check_build_above_road(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+        if !self.world.is_road_depot(tile) {
+            return cost.zero();
         }
-        let from = self.rt(tile, rtt);
-        if from == INVALID || from == to {
-            return;
-        }
-        let tt = self.tile_type(tile);
-        match tt {
-            MP_STATION => {
-                if !crate::map_func::World::new(self.shared).any_road_stop_tile(tile) {
-                    return;
-                }
-            }
-            MP_ROAD => {
-                if crate::map_func::World::new(self.shared).is_level_crossing_tile_raw(tile)
-                    && (self.r.road_no_crossing)(to)
-                {
-                    error.make_error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
-                    return;
-                }
-            }
-            MP_TUNNELBRIDGE => {
-                if crate::map_func::World::new(self.shared).tunnel_bridge_transport(tile) != 1 {
-                    return;
-                }
-            }
-            _ => return,
-        }
-        let owner = self.owner(tile, rtt);
-        if !can_convert_unowned_road_type(owner, rtt) {
-            ret.ownership(self.commands, owner, tile);
-            if !ret.ok() {
-                error.take(ret);
-                return;
-            }
-        }
-        if owner == OWNER_TOWN {
-            let town = crate::town::spatial::closest(
-                self.shared,
-                tile,
-                u32::from(crate::town::authority_distance(self.shared)),
-            );
-            self.rating(ret, town, 0, u8::from(tt == MP_TUNNELBRIDGE));
-            if !ret.ok() {
-                error.take(ret);
-                return;
-            }
-        }
-        if tt != MP_TUNNELBRIDGE {
-            if !(self.shared.road_powered)(from, to) {
-                ret.no_vehicle(self.commands, tile);
-                if !ret.ok() {
-                    error.take(ret);
-                    return;
-                }
-                if rtt == 0 && owner == OWNER_TOWN {
-                    self.owned_by_town(error, tile);
-                    return;
-                }
-            }
-            let mut num = self.any_bits(tile, rtt).count_ones();
-            if tt == MP_STATION && crate::map_func::World::new(self.shared).bay_stop(tile) {
-                num = num.wrapping_mul(ROAD_STOP_TRACKBIT_FACTOR);
-            } else if tt == MP_ROAD && (self.shared.is_road_depot)(tile) {
-                num = num.wrapping_mul(ROAD_DEPOT_TRACKBIT_FACTOR);
-            }
-            *found = true;
-            cost.add_money(
-                crate::road::road_convert_cost(
-                    self.shared,
-                    crate::road_type::RoadType(from),
-                    crate::road_type::RoadType(to),
-                )
-                .saturating_mul(i64::from(num)),
-            );
-            if flags & DoCommandFlag::EXECUTE != 0 {
-                w::hit(w::ROAD_COMMANDS_CONVERT_TILE);
-                if owner == (self.shared.current_company)() {
-                    self.convert_owner(tile, num, owner, from, to);
-                }
-                (self.shared.set_road_type)(tile, rtt, to);
-                (self.shared.mark_dirty)(tile);
-                unsafe {
-                    self.collect_vehicles(frame, tile);
-                }
-                if self.tile_type(tile) == MP_ROAD && (self.shared.is_road_depot)(tile) {
-                    (self.r.depot_windows)(tile);
-                }
-            }
-        } else {
-            let other = (self.rail.other_tunnel_bridge_end)(tile);
-            if other < tile {
-                let check = |ok| crate::movement::native_assert(self.shared, ok);
-                let (area_start, area_end) = (TileIndex(start), TileIndex(end));
-                if diagonal {
-                    if crate::tilearea::DiagonalTileArea::from_corners(
-                        self.map,
-                        self.size(),
-                        area_start,
-                        area_end,
-                        check,
-                    )
-                    .contains(TileIndex(other), self.map)
-                    {
-                        return;
-                    }
-                } else if crate::tilearea::OrthogonalTileArea::from_corners(
-                    self.map,
-                    self.size(),
-                    area_start,
-                    area_end,
-                    check,
-                )
-                .contains(TileIndex(other), self.map, check)
-                {
-                    return;
-                }
-            }
-            if !(self.shared.road_powered)(from, to) {
-                ret.wormhole_free(self.commands, tile, other);
-                if !ret.ok() {
-                    error.take(ret);
-                    return;
-                }
-                if rtt == 0 && owner == OWNER_TOWN {
-                    self.owned_by_town(error, tile);
-                    return;
-                }
-            }
-            let num = self.length(tile, other).wrapping_add(2).wrapping_mul(2);
-            *found = true;
-            cost.add_money(
-                crate::road::road_convert_cost(
-                    self.shared,
-                    crate::road_type::RoadType(from),
-                    crate::road_type::RoadType(to),
-                )
-                .saturating_mul(i64::from(num)),
-            );
-            if flags & DoCommandFlag::EXECUTE != 0 {
-                w::hit(w::ROAD_COMMANDS_CONVERT_WORMHOLE);
-                if owner == (self.shared.current_company)() {
-                    self.convert_owner(
-                        tile,
-                        num.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
-                        owner,
-                        from,
-                        to,
-                    );
-                    crate::tunnelbridge::set_tunnel_bridge_owner(
-                        TileIndex(tile),
-                        TileIndex(other),
-                        crate::company_type::CompanyID((self.shared.current_company)()),
-                        self.shared,
-                    );
-                }
-                (self.shared.set_road_type)(tile, rtt, to);
-                (self.shared.set_road_type)(other, rtt, to);
-                unsafe {
-                    self.collect_vehicles(frame, tile);
-                    self.collect_vehicles(frame, other);
-                }
-                self.dirty_wormhole(tile, other);
-            }
-        }
-    }
-    fn build_above(&self, cost: Cost<'_>, flags: u16, tile: u32) {
-        cost.zero();
-        if (self.shared.is_road_depot)(tile) {
-            w::hit(w::ROAD_COMMANDS_BUILD_ABOVE);
-            self.clear(cost, flags, tile);
-        }
+        w::hit(w::ROAD_COMMANDS_BUILD_ABOVE);
+        self.landscape_clear(cost, flags, tile);
     }
 }
 
-/// The `Ctx` of an entry's `services` table.
-macro_rules! entry_ctx {
-    ($services:expr) => {
-        // SAFETY: The entry's contract keeps its immutable tables valid until it returns.
-        unsafe { Ctx::new($services) }
-    };
-}
-
-/// Original road `allow_remove` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
-pub unsafe extern "C" fn openttd_rust_road_allow_remove(
-    services: *const RoadCommandServices,
-    out: *mut CommandCost,
-    tile: u32,
-    bits: u8,
-    owner: u8,
-    rtt: u8,
-    flags: u16,
-    town_check: bool,
+/// `UpdateCompanyRoadInfrastructure`: update road infrastructure counts for a company.
+pub(crate) fn update_company_road_infrastructure(
+    s: &RoadCommandServices,
+    rt: RoadType,
+    o: Owner,
+    count: i32,
 ) {
-    let c = entry_ctx!(services);
-    c.allow_remove(c.c(out), tile, bits, owner, rtt, flags, town_check);
+    Ctx::new(s).update_company_road_infrastructure(rt, o, count);
+}
+/// `CheckAllowRemoveRoad` into `out`.
+pub(crate) fn check_allow_remove_road(
+    s: &RoadCommandServices,
+    out: *mut CommandCost,
+    flags: DoCommandFlags,
+    args: CheckAllowRemoveRoad,
+) {
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.check_allow_remove_road(x.c(out), flags, args);
+}
+/// `RemoveRoad` into `cost`.
+pub(crate) fn remove_road(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
+    flags: DoCommandFlags,
+    args: RemoveRoad,
+) {
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.remove_road(x.c(cost), flags, args);
+}
+/// `ClearTile_Road` into `cost`; `ret` is its scratch result.
+pub(crate) fn clear_tile_road(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
+    ret: *mut CommandCost,
+    tile: TileIndex,
+    flags: DoCommandFlags,
+) {
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.clear_tile_road(x.c(cost), x.c(ret), tile, flags);
+}
+/// `UpdateNearestTownForRoadTiles`.
+pub(crate) fn update_nearest_town_for_road_tiles(s: &RoadCommandServices, invalidate: bool) {
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.update_nearest_town_for_road_tiles(invalidate);
+}
+/// `ChangeTileOwner_Road`; `ret` receives the discarded command results.
+pub(crate) fn change_tile_owner_road(
+    s: &RoadCommandServices,
+    ret: *mut CommandCost,
+    tile: TileIndex,
+    old_owner: Owner,
+    new_owner: Owner,
+) {
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.change_tile_owner_road(x.c(ret), tile, old_owner, new_owner);
+}
+/// `TerraformTile_Road` into `cost`; `scratch` is its scratch result.
+pub(crate) fn terraform_tile_road(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
+    scratch: *mut CommandCost,
+    tile: TileIndex,
+    flags: DoCommandFlags,
+    z_new: i32,
+    tileh_new: Slope,
+) {
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.terraform_tile_road(x.c(cost), x.c(scratch), tile, flags, z_new, tileh_new);
+}
+/// `CheckBuildAbove_Road` into `cost`.
+pub(crate) fn check_build_above_road(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
+    tile: TileIndex,
+    flags: DoCommandFlags,
+) {
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.check_build_above_road(x.c(cost), tile, flags);
 }
 
-/// Original road `build` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
+// The exports below are the native facades' shims: each takes the command's parameters as
+// base integers, with the facade's scratch results, and builds the command's argument
+// struct. Every entry shares the module's contract.
+
+/// `CmdBuildRoad`.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_build(
-    services: *const RoadCommandServices,
-    nested: *mut CommandScratch,
-    out: *mut CommandCost,
+pub extern "C" fn openttd_rust_road_build(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
     ret: *mut CommandCost,
     flags: u16,
     tile: u32,
-    bits: u8,
+    pieces: u8,
     rt: u8,
-    drd: u8,
-    town: u16,
+    toggle_drd: u8,
+    town_id: u16,
 ) {
-    let c = entry_ctx!(services);
-    c.build(nested, c.c(out), c.c(ret), flags, tile, bits, rt, drd, town);
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.cmd_build_road(
+        x.c(cost),
+        x.c(ret),
+        DoCommandFlags(flags),
+        CmdBuildRoad {
+            tile: TileIndex(tile),
+            pieces: RoadBits(pieces),
+            rt: RoadType(rt),
+            toggle_drd: DisallowedRoadDirections(toggle_drd),
+            town_id: TownID(town_id),
+        },
+    );
 }
 
-/// Shared ordinary road-build command for native callers, including town growth.
-/// # Safety
-/// Same caller-owned distinct native slots and synchronous lifetime as `road_build`.
+/// `Command<CMD_BUILD_ROAD>::Do(flags, tile, pieces, rt, toggle_drd, town_id)`, for the road
+/// simulation console.
+#[allow(unsafe_code, reason = "the native fixture's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_do_build(
-    services: *const RoadCommandServices,
-    nested: *mut CommandScratch,
-    out: *mut CommandCost,
+pub extern "C" fn openttd_rust_road_do_build(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
     ret: *mut CommandCost,
     flags: u16,
     tile: u32,
-    bits: u8,
+    pieces: u8,
     rt: u8,
-    drd: u8,
-    town: u16,
+    toggle_drd: u8,
+    town_id: u16,
 ) {
-    // SAFETY: native caller supplies the immutable tables and live stack slots.
-    let c = unsafe { Ctx::new(services) };
-    c.do_build(nested, c.c(out), c.c(ret), flags, tile, bits, rt, drd, town);
+    let x = Ctx::new(s);
+    x.build_road_into(
+        x.c(cost),
+        x.c(ret),
+        DoCommandFlags(flags),
+        CmdBuildRoad {
+            tile: TileIndex(tile),
+            pieces: RoadBits(pieces),
+            rt: RoadType(rt),
+            toggle_drd: DisallowedRoadDirections(toggle_drd),
+            town_id: TownID(town_id),
+        },
+    );
 }
 
-/// Original road `build_long` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
+/// `CmdBuildLongRoad`.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_build_long(
-    services: *const RoadCommandServices,
-    nested: *mut CommandScratch,
-    out: *mut CommandCost,
-    last: *mut CommandCost,
+pub extern "C" fn openttd_rust_road_build_long(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
+    last_error: *mut CommandCost,
     ret: *mut CommandCost,
     flags: u16,
-    end: u32,
-    start: u32,
+    end_tile: u32,
+    start_tile: u32,
     rt: u8,
     axis: u8,
     drd: u8,
     start_half: bool,
     end_half: bool,
-    ai: bool,
+    is_ai: bool,
 ) {
-    let c = entry_ctx!(services);
-    c.build_long(
-        nested,
-        c.c(out),
-        c.c(last),
-        c.c(ret),
-        flags,
-        end,
-        start,
-        rt,
-        axis,
-        drd,
-        start_half,
-        end_half,
-        ai,
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.cmd_build_long_road(
+        x.c(cost),
+        x.c(last_error),
+        x.c(ret),
+        DoCommandFlags(flags),
+        CmdBuildLongRoad {
+            end_tile: TileIndex(end_tile),
+            start_tile: TileIndex(start_tile),
+            rt: RoadType(rt),
+            axis: Axis(axis),
+            drd: DisallowedRoadDirections(drd),
+            start_half,
+            end_half,
+            is_ai,
+        },
     );
 }
 
-/// Original road `remove_long` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
+/// `CmdRemoveLongRoad`; returns the tuple's `Money`.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_remove_long(
-    services: *const RoadCommandServices,
-    nested: *mut CommandScratch,
-    out: *mut CommandCost,
-    last: *mut CommandCost,
+pub extern "C" fn openttd_rust_road_remove_long(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
+    last_error: *mut CommandCost,
     ret: *mut CommandCost,
     scratch: *mut CommandCost,
     flags: u16,
-    end: u32,
-    start: u32,
+    end_tile: u32,
+    start_tile: u32,
     rt: u8,
     axis: u8,
     start_half: bool,
     end_half: bool,
 ) -> i64 {
-    let c = entry_ctx!(services);
-    c.remove_long(
-        nested,
-        c.c(out),
-        c.c(last),
-        c.c(ret),
-        c.c(scratch),
-        flags,
-        end,
-        start,
-        rt,
-        axis,
-        start_half,
-        end_half,
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.cmd_remove_long_road(
+        x.c(cost),
+        x.c(last_error),
+        x.c(ret),
+        x.c(scratch),
+        DoCommandFlags(flags),
+        CmdRemoveLongRoad {
+            end_tile: TileIndex(end_tile),
+            start_tile: TileIndex(start_tile),
+            rt: RoadType(rt),
+            axis: Axis(axis),
+            start_half,
+            end_half,
+        },
     )
 }
 
-/// Original road `build_depot` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
+/// `CmdBuildRoadDepot`.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_build_depot(
-    services: *const RoadCommandServices,
-    out: *mut CommandCost,
+pub extern "C" fn openttd_rust_road_build_depot(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
     ret: *mut CommandCost,
     flags: u16,
     tile: u32,
     rt: u8,
     dir: u8,
 ) {
-    let c = entry_ctx!(services);
-    c.build_depot(c.c(out), c.c(ret), flags, tile, rt, dir);
-}
-
-/// Original road `clear` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_clear(
-    services: *const RoadCommandServices,
-    out: *mut CommandCost,
-    ret: *mut CommandCost,
-    scratch: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-) {
-    let c = entry_ctx!(services);
-    c.clear_tile(c.c(out), c.c(ret), c.c(scratch), flags, tile);
-}
-
-/// Original road `nearest_towns` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_nearest_towns(
-    services: *const RoadCommandServices,
-    invalidate: bool,
-) {
-    let c = entry_ctx!(services);
-    c.nearest_towns(invalidate);
-}
-
-/// Original road `change_owner` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
-pub(crate) unsafe fn openttd_rust_road_change_owner(
-    services: *const RoadCommandServices,
-    ret: *mut CommandCost,
-    scratch: *mut CommandCost,
-    tile: u32,
-    old: u8,
-    new: u8,
-) {
-    let c = entry_ctx!(services);
-    c.change_owner(c.c(ret), c.c(scratch), tile, old, new);
-}
-
-/// Original road `terraform` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_terraform(
-    services: *const RoadCommandServices,
-    out: *mut CommandCost,
-    scratch: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    z: i32,
-    slope: u8,
-) {
-    let c = entry_ctx!(services);
-    c.terraform(c.c(out), c.c(scratch), flags, tile, z, slope);
-}
-
-/// Original road `convert` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_convert(
-    services: *const RoadCommandServices,
-    frame: *mut ConvertFrame,
-    out: *mut CommandCost,
-    error: *mut CommandCost,
-    ret: *mut CommandCost,
-    flags: u16,
-    end: u32,
-    start: u32,
-    rt: u8,
-    diagonal: bool,
-) {
-    let c = entry_ctx!(services);
-    c.convert(
-        frame,
-        c.c(out),
-        c.c(error),
-        c.c(ret),
-        flags,
-        end,
-        start,
-        rt,
-        diagonal,
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.cmd_build_road_depot(
+        x.c(cost),
+        x.c(ret),
+        DoCommandFlags(flags),
+        CmdBuildRoadDepot {
+            tile: TileIndex(tile),
+            rt: RoadType(rt),
+            dir: DiagDirection(dir),
+        },
     );
 }
 
-/// Original road `build_above` entry.
-/// # Safety
-/// Immutable tables and live native cost/frame slots outlive this synchronous
-/// invocation. Slots are distinct; no native borrow survives reentrant calls.
+/// `ClearTile_Road`.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_build_above(
-    services: *const RoadCommandServices,
-    out: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-) {
-    let c = entry_ctx!(services);
-    c.build_above(c.c(out), flags, tile);
-}
-
-/// Original `RemoveRoad` entry.
-/// # Safety
-/// Immutable tables and distinct live cost slots outlive this synchronous call.
-pub unsafe extern "C" fn openttd_rust_road_remove(
-    services: *const RoadCommandServices,
-    out: *mut CommandCost,
+pub extern "C" fn openttd_rust_road_clear(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
     ret: *mut CommandCost,
     flags: u16,
     tile: u32,
-    pieces: u8,
-    rtt: u8,
-    town_check: bool,
 ) {
-    // SAFETY: caller supplies valid tables and source-valid map inputs.
-    let c = unsafe { Ctx::new(services) };
-    c.remove(c.c(out), c.c(ret), tile, flags, pieces, rtt, town_check);
+    clear_tile_road(s, cost, ret, TileIndex(tile), DoCommandFlags(flags));
 }
 
-pub(crate) unsafe fn update_company_road_infrastructure(
-    s: *const RoadCommandServices,
-    rt: u8,
-    owner: u8,
-    count: i32,
+/// `UpdateNearestTownForRoadTiles`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_road_nearest_towns(s: &RoadCommandServices, invalidate: bool) {
+    update_nearest_town_for_road_tiles(s, invalidate);
+}
+
+/// `TerraformTile_Road`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_road_terraform(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
+    scratch: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+    z_new: i32,
+    tileh_new: u8,
 ) {
-    // SAFETY: only immutable tables are borrowed; no map/pool borrow survives calls.
-    let s = unsafe { &*s };
-    let rail = unsafe { &*s.rail_commands };
-    let shared = unsafe { &*rail.shared };
-    if rt == INVALID || !(shared.company_valid)(owner) {
-        return;
-    }
-    unsafe {
-        CompanyInfrastructure::add_road(
-            CompanyInfrastructure::get(shared, CompanyID(owner)),
-            crate::road_type::RoadType(rt),
-            count as u32,
-        );
-    };
-    let commands = unsafe { &*rail.command };
-    (commands.infrastructure_dirty)(owner);
+    terraform_tile_road(
+        s,
+        cost,
+        scratch,
+        TileIndex(tile),
+        DoCommandFlags(flags),
+        z_new,
+        Slope(tileh_new),
+    );
+}
+
+/// `CmdConvertRoad`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_road_convert(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
+    error: *mut CommandCost,
+    ret: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+    area_start: u32,
+    to_type: u8,
+    diagonal: bool,
+) {
+    let x = Ctx::new(s);
+    w::hit(w::ROAD_COMMANDS_ENTRIES);
+    x.cmd_convert_road(
+        x.c(cost),
+        x.c(error),
+        x.c(ret),
+        DoCommandFlags(flags),
+        CmdConvertRoad {
+            tile: TileIndex(tile),
+            area_start: TileIndex(area_start),
+            to_type: RoadType(to_type),
+            diagonal,
+        },
+    );
+}
+
+/// `CheckBuildAbove_Road`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_road_build_above(
+    s: &RoadCommandServices,
+    cost: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+) {
+    check_build_above_road(s, cost, TileIndex(tile), DoCommandFlags(flags));
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDRoadNearestTownTile" ["probe"] => NearestTownTile { road, depot, town_owned, };
     "OpenTTDRoadCommandContext" ["probe"] => CommandContext {
         services,
-        scratch,
         cost,
         ret,
     };
     "OpenTTDRoadCommandServices" ["probe"] => RoadCommandServices {
-        do_build,
+        physics,
         rail_commands,
         town,
         authority,
-        nearest_tile,
         town_valid,
         town_edge,
         set_town,
         extra_dynamite,
-        depot_slope,
         make_depot,
         depot_exit,
-        next_effect,
-        delete_effect,
-        scratch_cost,
-        conversion_scratch,
-        include_vehicle,
-        physics,
-        affected_count,
-        affected_at,
-    };
-    "OpenTTDRoadConversionScratch" ["probe"] => ConversionScratch {
-        frame,
-        error,
-        ret,
     };
     "OpenTTDRoadTownEdge" ["probe"] => TownEdge {
         tile,
         radius,
     };
-    "OpenTTDRoadWorksEffect" ["probe"] => WorksEffect {
-        id,
-        tile,
-    };
 }
 
 /// `RoadVehiclesAreBuilt`: whether `RoadVehicle::Iterate()` is nonempty, given the vehicle
 /// pool's types in pool order.
-pub(crate) fn road_vehicles_are_built(mut kinds: impl Iterator<Item = u8>) -> bool {
-    kinds.any(|kind| kind == crate::vehicle_type::VEH_ROAD)
+pub(crate) fn road_vehicles_are_built(mut kinds: impl Iterator<Item = VehicleType>) -> bool {
+    kinds.any(|kind| kind == VehicleType::VEH_ROAD)
 }

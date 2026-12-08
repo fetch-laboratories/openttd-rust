@@ -90,45 +90,19 @@ pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
     unreachable!("unexpected 9-argument service call")
 }
 
-/// Every 10-argument entry; any call is a test error.
-pub(crate) extern "C" fn unreachable10<A, B, C, D, E, F, G, H, I, J, R>(
-    _: A,
-    _: B,
-    _: C,
-    _: D,
-    _: E,
-    _: F,
-    _: G,
-    _: H,
-    _: I,
-    _: J,
-) -> R {
-    unreachable!("unexpected 10-argument service call")
-}
-
 /// `crate::road_cmd::RoadCommandServices` with every entry unreachable.
 pub(crate) const ROAD_COMMANDS: crate::road_cmd::RoadCommandServices =
     crate::road_cmd::RoadCommandServices {
         physics: &GROUND_VEHICLE,
-        do_build: unreachable10,
         rail_commands: ptr::null(),
         town: ptr::null(),
         authority: ptr::null(),
-        nearest_tile: unreachable1,
         town_valid: unreachable1,
         town_edge: unreachable1,
         set_town: unreachable2,
         extra_dynamite: unreachable0,
-        depot_slope: unreachable2,
         make_depot: unreachable5,
         depot_exit: unreachable2,
-        next_effect: unreachable1,
-        delete_effect: unreachable1,
-        scratch_cost: unreachable1,
-        conversion_scratch: unreachable1,
-        include_vehicle: unreachable2,
-        affected_count: unreachable1,
-        affected_at: unreachable2,
     };
 
 /// `crate::ground_vehicle::Services` with every entry unreachable.
@@ -236,7 +210,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     company_valid: unreachable1,
     context: ptr::null_mut(),
     cost_animation: unreachable4,
-    crossing_road_bits: unreachable1,
     current_company: unreachable0,
     depot_index: unreachable1,
     disaster_sound: unreachable0,
@@ -249,7 +222,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     is_bridge: unreachable1,
     is_drive_through_stop: unreachable1,
     is_plain_rail: unreachable1,
-    is_road_depot: unreachable1,
     is_water_tile: unreachable1,
     local_company: unreachable0,
     set_local_company_id: unreachable1,
@@ -386,19 +358,14 @@ pub(crate) const RAIL_COMMANDS: crate::rail_cmd::RailCommandServices =
         command: ptr::null(),
         signal: ptr::null(),
         train: ptr::null(),
-        road_no_crossing: unreachable1,
         crossing_with_competitor: unreachable0,
-        entrance_edge: unreachable4,
         layout_changed: unreachable2,
-        mark_crossings: unreachable2,
-        crossing_removed: unreachable2,
         make_crossing: unreachable9,
         make_road: unreachable2,
         depot_available: unreachable0,
         new_depot: unreachable1,
         depot_name: unreachable1,
         delete_depot: unreachable1,
-        depot_windows: unreachable1,
     };
 
 /// `crate::services::CommandCostServices` with every entry unreachable.

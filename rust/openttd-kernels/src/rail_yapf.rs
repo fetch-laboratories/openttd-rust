@@ -2780,10 +2780,9 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
 
     if v.track() == TrackBits::TRACK_BIT_WORMHOLE {
         /* front in tunnel / on bridge */
-        let dir_into_wormhole = World::new(s).tunnel_bridge_dir(tile.0);
+        let dir_into_wormhole = World::new(s).get_tunnel_bridge_direction(tile);
 
-        if trackdir_to_exitdir(td, |ok| crate::movement::native_assert(s, ok)).0
-            == dir_into_wormhole
+        if trackdir_to_exitdir(td, |ok| crate::movement::native_assert(s, ok)) == dir_into_wormhole
         {
             // SAFETY: The PBS table names the process-lifetime rail map table.
             tile = TileIndex((unsafe { &*pbs.0.rail }.other_tunnel_bridge_end)(tile.0));
@@ -2804,9 +2803,9 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
 
     if last_veh.track() == TrackBits::TRACK_BIT_WORMHOLE {
         /* back in tunnel / on bridge */
-        let dir_into_wormhole = World::new(s).tunnel_bridge_dir(tile_rev.0);
+        let dir_into_wormhole = World::new(s).get_tunnel_bridge_direction(tile_rev);
 
-        if trackdir_to_exitdir(td_rev, |ok| crate::movement::native_assert(s, ok)).0
+        if trackdir_to_exitdir(td_rev, |ok| crate::movement::native_assert(s, ok))
             == dir_into_wormhole
         {
             // SAFETY: The PBS table names the process-lifetime rail map table.

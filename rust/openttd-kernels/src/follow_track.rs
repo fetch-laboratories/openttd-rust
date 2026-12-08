@@ -353,7 +353,7 @@ impl CFollowTrackT {
 
         /* extra handling for tunnels and bridges in our direction */
         if w.kind(self.old_tile) == TileType::MP_TUNNELBRIDGE {
-            let enterdir = DiagDirection(w.tunnel_bridge_dir(self.old_tile.0));
+            let enterdir = w.get_tunnel_bridge_direction(self.old_tile);
             if enterdir == self.exitdir {
                 /* we are entering the tunnel / bridge */
                 if w.tunnel(self.old_tile) {
@@ -537,7 +537,7 @@ impl CFollowTrackT {
         if w.kind(self.new_tile) == TileType::MP_TUNNELBRIDGE {
             if w.tunnel(self.new_tile) {
                 if !self.is_tunnel {
-                    let tunnel_enterdir = DiagDirection(w.tunnel_bridge_dir(self.new_tile.0));
+                    let tunnel_enterdir = w.get_tunnel_bridge_direction(self.new_tile);
                     if tunnel_enterdir != self.exitdir {
                         self.err = ErrorCode::EC_NO_WAY;
                         return false;
@@ -546,7 +546,7 @@ impl CFollowTrackT {
             } else {
                 // IsBridge(new_tile)
                 if !self.is_bridge {
-                    let ramp_enderdir = DiagDirection(w.tunnel_bridge_dir(self.new_tile.0));
+                    let ramp_enderdir = w.get_tunnel_bridge_direction(self.new_tile);
                     if ramp_enderdir != self.exitdir {
                         self.err = ErrorCode::EC_NO_WAY;
                         return false;
