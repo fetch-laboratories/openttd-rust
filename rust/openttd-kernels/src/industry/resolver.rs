@@ -1078,18 +1078,18 @@ impl ResolverContext {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industries_scope_new(
     out: *mut ResolverContext,
-    tile: u32,
+    tile: TileIndex,
     industry: *mut ShellHandle,
-    kind: u8,
+    kind: IndustryType,
     random_bits: u32,
     s: *const ResolverServices,
 ) {
     // SAFETY: The caller's contract.
     unsafe {
         out.write(ResolverContext::industries(
-            TileIndex(tile),
+            tile,
             industry,
-            IndustryType(kind),
+            kind,
             random_bits,
             &*s,
         ));
@@ -1237,15 +1237,15 @@ crate::abi::shared_records! {
     #[derive(Clone, Copy)]
     "OpenTTDIndustriesResolverArgs" ["industry_resolver"] => pub struct IndustriesResolverArgs {
         /// %Tile owned by the industry.
-        pub tile: u32,
+        pub tile: TileIndex,
         /// %Industry being resolved.
         pub indus: *mut ShellHandle => "Industry *",
         /// Type of the industry.
-        pub r#type: u8,
+        pub r#type: IndustryType,
         /// Random bits of the new industry.
         pub random_bits: u32,
         /// Callback ID.
-        pub callback: u16,
+        pub callback: CallbackID => "CallbackID",
         /// First parameter (var 10) of the callback.
         pub callback_param1: u32,
         /// Second parameter (var 18) of the callback.
@@ -1255,13 +1255,13 @@ crate::abi::shared_records! {
     #[derive(Clone, Copy)]
     "OpenTTDIndustryTileResolverArgs" ["industry_resolver"] => pub struct IndustryTileResolverArgs {
         /// Graphics of the industry.
-        pub gfx: u16,
+        pub gfx: IndustryGfx,
         /// %Tile of the industry.
-        pub tile: u32,
+        pub tile: TileIndex,
         /// %Industry owning the tile.
         pub indus: *mut ShellHandle => "Industry *",
         /// Callback ID.
-        pub callback: u16,
+        pub callback: CallbackID => "CallbackID",
         /// First parameter (var 10) of the callback.
         pub callback_param1: u32,
         /// Second parameter (var 18) of the callback.
@@ -1273,11 +1273,11 @@ impl IndustriesResolverArgs {
     /// parameters.
     pub(crate) const fn new(tile: TileIndex, indus: *mut ShellHandle, kind: IndustryType) -> Self {
         Self {
-            tile: tile.0,
+            tile,
             indus,
-            r#type: kind.0,
+            r#type: kind,
             random_bits: 0,
-            callback: CallbackID::CBID_NO_CALLBACK.0,
+            callback: CallbackID::CBID_NO_CALLBACK,
             callback_param1: 0,
             callback_param2: 0,
         }
@@ -1287,10 +1287,10 @@ impl IndustryTileResolverArgs {
     /// The constructor's arguments with its defaults: no callback and no parameters.
     pub(crate) const fn new(gfx: IndustryGfx, tile: TileIndex, indus: *mut ShellHandle) -> Self {
         Self {
-            gfx: gfx.0,
-            tile: tile.0,
+            gfx,
+            tile,
             indus,
-            callback: CallbackID::CBID_NO_CALLBACK.0,
+            callback: CallbackID::CBID_NO_CALLBACK,
             callback_param1: 0,
             callback_param2: 0,
         }
@@ -1323,16 +1323,16 @@ impl<'a> IndustriesResolverObject<'a> {
     /// `IndustriesResolverObject::IndustriesResolverObject`: constructor of the industries
     /// resolver.
     pub(crate) fn new(s: &'a ResolverServices, args: &IndustriesResolverArgs) -> Self {
-        let kind = IndustryType(args.r#type);
+        let kind = args.r#type;
         let mut object = Self {
             base: ResolverObject::new(
                 get_grffile(kind),
-                CallbackID(args.callback),
+                args.callback,
                 args.callback_param1,
                 args.callback_param2,
             ),
             industries_scope: ResolverContext::industries(
-                TileIndex(args.tile),
+                args.tile,
                 args.indus,
                 kind,
                 args.random_bits,
@@ -1396,9 +1396,10 @@ pub(crate) trait TownHolder {
 }
 /// The optional of a Rust-built object.
 pub(crate) struct RustTownHolder(*mut Option<TownScope>);
-impl RustTownHolder {
+impl TownHolder for RustTownHolder {
+    type Scope = ScopeResolver;
     /// The value over the held scope.
-    fn value(&self) -> Option<ScopeResolver> {
+    fn existing(&mut self) -> Option<ScopeResolver> {
         // SAFETY: The object outlives its evaluation, and no other access to the member is
         // live.
         unsafe { (*self.0).as_ref() }.map(|town| {
@@ -1410,16 +1411,10 @@ impl RustTownHolder {
             )
         })
     }
-}
-impl TownHolder for RustTownHolder {
-    type Scope = ScopeResolver;
-    fn existing(&mut self) -> Option<ScopeResolver> {
-        self.value()
-    }
     fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> ScopeResolver {
-        // SAFETY: As `value`.
+        // SAFETY: As `existing`.
         unsafe { *self.0 = Some(TownScope::new(t, readonly)) };
-        self.value()
+        self.existing()
             .unwrap_or_else(|| crate::services_assert::not_reached())
     }
 }
@@ -1595,11 +1590,10 @@ impl<'a> IndustryTileResolverObject<'a> {
     /// `IndustryTileResolverObject::IndustryTileResolverObject`: constructor of the industry
     /// tiles scope resolver.
     pub(crate) fn new(s: &'a ResolverServices, args: &IndustryTileResolverArgs) -> Self {
-        let gfx = IndustryGfx(args.gfx);
-        let tile = TileIndex(args.tile);
+        let (gfx, tile) = (args.gfx, args.tile);
         let base = SpecializedResolverObject::new(ResolverObject::new(
             get_ind_tile_grffile(gfx),
-            CallbackID(args.callback),
+            args.callback,
             args.callback_param1,
             args.callback_param2,
         ));
@@ -1718,7 +1712,7 @@ pub(crate) fn get_industry_tile_callback(
     regs100: RegisterSpan,
 ) -> u16 {
     let map = crate::map_func::World::new(s.shared());
-    let (industry, tile) = (args.indus, TileIndex(args.tile));
+    let (industry, tile) = (args.indus, args.tile);
     crate::services_assert::assert_with(|| !industry.is_null() && map.is_valid_tile(tile));
     crate::services_assert::assert_with(|| {
         s.industry_id(industry) == IndustryID::INVALID
@@ -1755,7 +1749,7 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_animation_callback(
     param2: u32,
     spec: *const crate::industrytype::IndustryTileSpec,
     ind: *mut ShellHandle,
-    tile: u32,
+    tile: TileIndex,
     _: i32,
 ) -> u16 {
     // SAFETY: The caller's contract: both addresses are in the one spec table.
@@ -1771,10 +1765,10 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_animation_callback(
     get_industry_tile_callback(
         s,
         &IndustryTileResolverArgs {
-            callback,
+            callback: CallbackID(callback),
             callback_param1: param1,
             callback_param2: param2,
-            ..IndustryTileResolverArgs::new(gfx, TileIndex(tile), ind)
+            ..IndustryTileResolverArgs::new(gfx, tile, ind)
         },
         RegisterSpan::EMPTY,
     )
@@ -1794,7 +1788,7 @@ pub(crate) fn get_industry_probability_callback(
         let res = get_industry_callback(
             s,
             &IndustriesResolverArgs {
-                callback: CallbackID::CBID_INDUSTRY_PROBABILITY.0,
+                callback: CallbackID::CBID_INDUSTRY_PROBABILITY,
                 callback_param2: u32::from(creation_type.0),
                 ..IndustriesResolverArgs::new(TileIndex::INVALID, ptr::null_mut(), kind)
             },
@@ -1871,7 +1865,7 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
         let res = get_industry_callback(
             s,
             &IndustriesResolverArgs {
-                callback: CallbackID::CBID_INDUSTRY_REFUSE_CARGO.0,
+                callback: CallbackID::CBID_INDUSTRY_REFUSE_CARGO,
                 callback_param2: u32::from(parameter),
                 ..IndustriesResolverArgs::new(tile, industry.cast(), kind)
             },

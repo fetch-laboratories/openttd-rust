@@ -846,7 +846,7 @@ unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandl
         r,
         &super::resolver::IndustriesResolverArgs {
             random_bits: call.seed,
-            callback: CallbackID::CBID_INDUSTRY_LOCATION.0,
+            callback: CallbackID::CBID_INDUSTRY_LOCATION,
             callback_param2: u32::from(candidate.creation_type.0),
             ..super::resolver::IndustriesResolverArgs::new(candidate.tile, shell, candidate.kind)
         },
@@ -894,7 +894,7 @@ unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) 
     callback_res.callback = super::resolver::get_industry_tile_callback(
         e.s.resolver(),
         &super::resolver::IndustryTileResolverArgs {
-            callback: CallbackID::CBID_INDTILE_SHAPE_CHECK.0,
+            callback: CallbackID::CBID_INDTILE_SHAPE_CHECK,
             callback_param2: parameter,
             ..super::resolver::IndustryTileResolverArgs::new(call.gfx, call.ind_tile, shell)
         },

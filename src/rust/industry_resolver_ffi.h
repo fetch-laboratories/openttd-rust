@@ -17,6 +17,7 @@ struct IndustrySpec;
 struct IndustryTileSpec;
 struct SpriteGroup;
 struct OpenTTDSpriteGroupServices;
+enum CallbackID : uint16_t;
 /* The arguments of the two resolver objects' constructors, defined once in Rust
  * (`industry/resolver.rs`). */
 #include "abi-record-industry_resolver.h"

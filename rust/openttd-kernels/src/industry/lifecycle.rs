@@ -245,7 +245,7 @@ unsafe fn do_trigger_industry_tile_randomisation(
     let mut object = super::resolver::IndustryTileResolverObject::new(
         s.resolver(),
         &super::resolver::IndustryTileResolverArgs {
-            callback: CallbackID::CBID_RANDOM_TRIGGER.0,
+            callback: CallbackID::CBID_RANDOM_TRIGGER,
             ..super::resolver::IndustryTileResolverArgs::new(
                 IndustryGfx(spec.gfx),
                 tile,

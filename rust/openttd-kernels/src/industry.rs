@@ -835,7 +835,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
             resolver::get_industry_callback(
                 svc.resolver(),
                 &resolver::IndustriesResolverArgs {
-                    callback: CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT.0,
+                    callback: CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT,
                     callback_param1: random,
                     callback_param2: parameter,
                     ..resolver::IndustriesResolverArgs::new(
@@ -1139,9 +1139,9 @@ fn change_industry_production(
             svc.resolver(),
             &resolver::IndustriesResolverArgs {
                 callback: if monthly {
-                    CallbackID::CBID_INDUSTRY_MONTHLYPROD_CHANGE.0
+                    CallbackID::CBID_INDUSTRY_MONTHLYPROD_CHANGE
                 } else {
-                    CallbackID::CBID_INDUSTRY_PRODUCTION_CHANGE.0
+                    CallbackID::CBID_INDUSTRY_PRODUCTION_CHANGE
                 },
                 callback_param2: random,
                 ..resolver::IndustriesResolverArgs::new(
