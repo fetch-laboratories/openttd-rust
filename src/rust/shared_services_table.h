@@ -21,6 +21,8 @@ struct OpenTTDRoadTypeMap { RoadType *data; size_t size; };
 enum GrfSpecFeature : uint8_t;
 enum class StationType : uint8_t;
 struct BaseStation;
+struct Livery;
+struct OpenTTDCommandCost;
 struct RoadStopSpec;
 struct StationSpec;
 struct OpenTTDStationService;
@@ -192,6 +194,8 @@ struct OpenTTDSharedServices {
 	const OpenTTDRoadStopServices *(*road_stops)() noexcept OPENTTD_SERVICE_DEFAULT(road_stops);
 	uint32_t (*nearby_tile)(uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(nearby_tile);
 	uint32_t (*nearby_tile_information)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(nearby_tile_information);
+	uint32_t (*get_company_info)(uint8_t, const Livery *) noexcept OPENTTD_SERVICE_DEFAULT(get_company_info);
+	void (*get_error_message_from_location_callback_result)(OpenTTDCommandCost *, uint16_t, const int32_t *, size_t, const GRFFile *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(get_error_message_from_location_callback_result);
 	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);
 	void (*screen_dirty)() noexcept OPENTTD_SERVICE_DEFAULT(screen_dirty);
 	const uint8_t *(*string_data)(const void *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(string_data);

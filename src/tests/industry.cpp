@@ -512,17 +512,18 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 		CHECK(openttd_rust_industry_metadata(owner)->width == 0);
 		active_owner = nullptr; active_shell = nullptr;
 	};
-	transaction.location_error = [](CommandCost *out, const OpenTTDIndustryLocationResult *callback, const OpenTTDIndustrySpecHandle *spec) noexcept {
-		CHECK(reinterpret_cast<const IndustrySpec *>(spec) == GetIndustrySpec(7));
-		CHECK(callback->registers[0] == 123); CHECK(static_cast<uint32_t>(callback->registers[1]) == 0x12345678); CHECK(callback->registers[2] == 2);
-		CHECK(callback->registers[3] == 456); CHECK(callback->registers[4] == 2); CHECK(callback->registers[5] == 2);
-		trace.push_back(4); *out = CommandCost(EXPENSES_OTHER, Money(789));
-	};
-	transaction.shape_error = [](CommandCost *out, const OpenTTDIndustryLocationResult *callback, const IndustryTileSpec *spec) noexcept {
-		CHECK(spec == GetIndustryTileSpec(8));
-		CHECK(callback->registers[0] == 0x302); CHECK(static_cast<uint32_t>(callback->registers[1]) == RelativePosition());
-		CHECK(callback->registers[3] == 456); CHECK(callback->registers[4] == 2);
-		trace.push_back(4); *out = CommandCost(EXPENSES_OTHER, Money(789));
+	/* Both checks reach the one shared binding: the location check with its spec's file, the shape check with its tile spec's. */
+	shared.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t, const int32_t *callback, size_t count, const GRFFile *grffile, StringID default_error) noexcept {
+		CHECK(count == 16); CHECK(default_error == STR_ERROR_SITE_UNSUITABLE);
+		if (grffile == &tile_file) {
+			CHECK(callback[0] == 0x302); CHECK(static_cast<uint32_t>(callback[1]) == RelativePosition());
+			CHECK(callback[3] == 456); CHECK(callback[4] == 2);
+		} else {
+			CHECK(grffile == GetIndustrySpec(7)->grf_prop.grffile);
+			CHECK(callback[0] == 123); CHECK(static_cast<uint32_t>(callback[1]) == 0x12345678); CHECK(callback[2] == 2);
+			CHECK(callback[3] == 456); CHECK(callback[4] == 2); CHECK(callback[5] == 2);
+		}
+		trace.push_back(4); *reinterpret_cast<CommandCost *>(out) = CommandCost(EXPENSES_OTHER, Money(789));
 	};
 	shared.grf_file_version = [](const GRFFile *file) noexcept -> uint8_t { CHECK(file == &tile_file); trace.push_back(6); return version; };
 	costs.zero = [](CommandCost *out) noexcept { *out = CommandCost(); };

@@ -59,11 +59,6 @@ pub struct Allocation {
     pub id: u16,
 }
 #[repr(C)]
-pub struct LocationResult {
-    pub callback: u16,
-    pub registers: [i32; 16],
-}
-#[repr(C)]
 pub struct TransactionServices {
     pub population: unsafe extern "C" fn(*const TownHandle) -> u32,
     pub town_position: unsafe extern "C" fn(*const TownHandle) -> u32,
@@ -76,10 +71,6 @@ pub struct TransactionServices {
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, *mut ShellHandle),
     ),
-    pub location_error:
-        unsafe extern "C" fn(*mut IndustryCost, *const LocationResult, *const SpecHandle),
-    pub shape_error:
-        unsafe extern "C" fn(*mut IndustryCost, *const LocationResult, *const super::TileSpec),
     pub ignore_restrictions: unsafe extern "C" fn() -> bool,
     pub can_allocate: unsafe extern "C" fn() -> bool,
     pub allocate: unsafe extern "C" fn(u32) -> Allocation,
@@ -851,17 +842,23 @@ unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandl
             ..super::resolver::IndustriesResolverArgs::new(candidate.tile, shell, candidate.kind)
         },
     );
-    let mut result = LocationResult {
-        callback: 0,
-        registers: [0; 16],
-    };
-    result.callback = object.resolve_callback(RegisterSpan::from(&mut result.registers[..]));
+    let mut regs100 = [0_i32; 16];
+    let result = object.resolve_callback(RegisterSpan::from(&mut regs100[..]));
     // Unlike the "normal" cases, not having a valid result means we allow the building of
     // the industry, as that's how it's done in TTDP.
-    if result.callback == CALLBACK_FAILED {
+    if result == CALLBACK_FAILED {
         e.success();
     } else {
-        unsafe { (e.x.location_error)(e.out, &raw const result, call.indspec) };
+        let shared = e.s.shared();
+        (shared.get_error_message_from_location_callback_result)(
+            e.out.cast(),
+            result,
+            regs100.as_ptr(),
+            regs100.len(),
+            // SAFETY: The candidate's spec lives for the process.
+            unsafe { (*call.indspec).grf_prop.grffile }.cast(),
+            STR_ERROR_SITE_UNSUITABLE,
+        );
     }
 }
 struct ShapeCall<'a, 'b> {
@@ -887,20 +884,17 @@ unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) 
         (*owner).metadata.founder = candidate.founder.0;
     }
     let parameter = (u32::from(candidate.creation_type.0) << 8) | candidate.layout_index as u32;
-    let mut callback_res = LocationResult {
-        callback: 0,
-        registers: [0; 16],
-    };
-    callback_res.callback = super::resolver::get_industry_tile_callback(
+    let mut regs100 = [0_i32; 16];
+    let callback_res = super::resolver::get_industry_tile_callback(
         e.s.resolver(),
         &super::resolver::IndustryTileResolverArgs {
             callback: CallbackID::CBID_INDTILE_SHAPE_CHECK,
             callback_param2: parameter,
             ..super::resolver::IndustryTileResolverArgs::new(call.gfx, call.ind_tile, shell)
         },
-        RegisterSpan::from(&mut callback_res.registers[..]),
+        RegisterSpan::from(&mut regs100[..]),
     );
-    if callback_res.callback == CALLBACK_FAILED {
+    if callback_res == CALLBACK_FAILED {
         if is_slope_refused(
             e.tile_slope(call.ind_tile),
             Slope(unsafe { (*call.its).slopes_refused }),
@@ -915,13 +909,22 @@ unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) 
     .grf_version()
         < 7
     {
-        if callback_res.callback != 0 {
+        if callback_res != 0 {
             e.success();
         } else {
             e.fail(STR_ERROR_SITE_UNSUITABLE);
         }
     } else {
-        unsafe { (e.x.shape_error)(e.out, &raw const callback_res, call.its) };
+        let shared = e.s.shared();
+        (shared.get_error_message_from_location_callback_result)(
+            e.out.cast(),
+            callback_res,
+            regs100.as_ptr(),
+            regs100.len(),
+            // SAFETY: The tile's spec lives for the process.
+            unsafe { (*call.its).grf_prop.grffile }.cast(),
+            STR_ERROR_SITE_UNSUITABLE,
+        );
     }
 }
 /// `IsSlopeRefused`.
