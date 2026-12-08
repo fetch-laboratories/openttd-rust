@@ -487,3 +487,49 @@ impl AircraftVehicleInfoRef {
         read_field!(self.0, max_range)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::records::{RoadVehicleInfo, VehicleInfo};
+
+    extern "C" fn no_check(_: bool) {}
+
+    /// `VehInfo<RailVehicleInfo>()` of a road engine ends the game through the shared
+    /// `bad_variant_access` leaf, as the original's `std::get` throws
+    /// `std::bad_variant_access`, and returns no view of the road payload.
+    #[test]
+    fn a_view_of_another_vehicle_type_ends_through_bad_variant_access() {
+        const NAME: &str =
+            "engine::access::tests::a_view_of_another_vehicle_type_ends_through_bad_variant_access";
+        const CODE: i32 = 74;
+        const MARKER: &str = "openttd-rust test: bad_variant_access";
+        extern "C" fn exit_bad_variant_access() {
+            eprintln!("{MARKER}");
+            std::process::exit(CODE);
+        }
+        if crate::services_assert::isolate_test_ends(NAME, CODE, MARKER) {
+            return;
+        }
+        let shared: &'static crate::services::Services =
+            Box::leak(Box::new(crate::services::Services {
+                bad_variant_access: exit_bad_variant_access,
+                map: crate::map_func::fixture::statics(),
+                ..crate::test_tables::SHARED
+            }));
+        // SAFETY: The fixture's map statics live for the child process.
+        #[allow(unsafe_code)] // The binder's map contract.
+        unsafe {
+            crate::services_assert::bind_test_policy(no_check, shared);
+        }
+        let mut record = Lifecycle::default();
+        record.r#type = VehicleType::ROAD;
+        record.vehicle_info_type = VehicleType::ROAD;
+        record.vehicle_info = VehicleInfo {
+            road: RoadVehicleInfo::default(),
+        };
+        let e = EngineRef::of(&raw const record);
+        let _ = e.rail_veh_info();
+        panic!("a view of another vehicle type returned");
+    }
+}

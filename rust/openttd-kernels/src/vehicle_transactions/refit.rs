@@ -8,7 +8,6 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_func::get_price;
 use crate::economy_type::{ExpensesType, Price};
 use crate::engine_type::EngineID;
-use crate::engine_type::OpenTTDEngine;
 use crate::engine_type::RailVehicleTypes;
 use crate::game_state::GameState;
 use crate::services::CommandCost;
@@ -54,7 +53,6 @@ pub struct Services {
     pub aircraft: &'static crate::aircraft::Leaves,
     pub ship: &'static crate::ship_control::Leaves,
     pub road_ground: &'static crate::vehicle::GroundServices,
-    pub engine: extern "C" fn(u16) -> *const OpenTTDEngine,
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
     pub cargo_kind: extern "C" fn(*mut OpenTTDVehicle) -> CargoKind,
     pub set_cargo_kind: extern "C" fn(*mut OpenTTDVehicle, u8, u8),
@@ -729,6 +727,6 @@ crate::abi::layouts! {
         cargo, subtype,
     };
     "OpenTTDVehicleRefitServices" ["probe"] => Services {
-        common, selection, cargo, train, road, aircraft, ship, road_ground, engine, capabilities, cargo_kind, set_cargo_kind, invalidate_chain, aircraft_handle,
+        common, selection, cargo, train, road, aircraft, ship, road_ground, capabilities, cargo_kind, set_cargo_kind, invalidate_chain, aircraft_handle,
     };
 }

@@ -84,7 +84,7 @@ pub struct VehicleServices {
     pub can_allocate: extern "C" fn(usize) -> bool,
     /// `delete v`; the handle and its owner are dead afterwards.
     pub destroy: extern "C" fn(VehicleRef),
-    /// Only the current engine, for callers that do not consume its GRF version.
+    /// `v->GetEngine()`.
     pub engine: extern "C" fn(VehicleRef) -> EngineRef,
     pub first_sprite: extern "C" fn(VehicleRef) -> u32,
     pub length_changed: extern "C" fn(VehicleRef),

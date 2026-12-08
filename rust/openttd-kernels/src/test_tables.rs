@@ -2106,7 +2106,6 @@ pub(crate) const REFIT: crate::vehicle_transactions::refit::Services =
         aircraft: &AIRCRAFT_LEAVES,
         ship: &SHIP_LEAVES,
         road_ground: &ROAD_GROUND,
-        engine: unreachable1,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
         cargo_kind: unreachable1,
         set_cargo_kind: unreachable3,

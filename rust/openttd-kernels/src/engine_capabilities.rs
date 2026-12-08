@@ -8,6 +8,7 @@
 //! record across a `NewGRF` callback or across the temporary vehicle's allocation and
 //! destruction.
 use crate::bitmath_func::{gb, has_bit, set_bit64};
+use crate::cargo_registry::get_cargo_type_by_label;
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get, is_cargo_in_class};
 use crate::economy_func::get_price;
@@ -67,6 +68,11 @@ pub(crate) fn index(s: &Services, e: EngineRef) -> EngineID {
 }
 
 /// `GetEngineProperty(index, property, orig_value, v)`, the unsigned form.
+#[expect(
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "`GetEngineProperty`'s `int` parameter and result, from and into `uint`"
+)]
 fn engine_property(
     s: &Services,
     index: EngineID,
@@ -74,20 +80,14 @@ fn engine_property(
     orig_value: u32,
     v: Option<VehicleRef>,
 ) -> u32 {
-    #[expect(
-        clippy::cast_possible_wrap,
-        clippy::cast_sign_loss,
-        reason = "`GetEngineProperty`'s `int` parameter and result, from and into `uint`"
-    )]
-    let value = get_engine_property(
+    get_engine_property(
         s.vehicles.newgrf(),
         index,
         property,
         orig_value as i32,
         v,
         false,
-    ) as u32;
-    value
+    ) as u32
 }
 
 /// `Engine::GetGRFID`: retrieve the GRF ID of the `NewGRF` the engine is tied to. This is the
@@ -135,6 +135,10 @@ pub(crate) fn can_carry_cargo(e: EngineRef) -> bool {
 /// secondary cargo (mail) capacity of aircraft. It is a `Cell` because a caller passes the
 /// live vehicle field that the callbacks between its two writes may read.
 #[allow(clippy::too_many_lines)] // The complete `Engine::DetermineCapacity` body.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`GetEngineProperty`'s `int` result stored in `uint16_t *mail_capacity`"
+)]
 pub(crate) fn determine_capacity(
     s: &Services,
     e: EngineRef,
@@ -166,10 +170,6 @@ pub(crate) fn determine_capacity(
         && e.r#type() == VehicleType::AIRCRAFT
         && is_cargo_in_class(cargo_type, passengers)
     {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "`GetEngineProperty`'s `int` result stored in `uint16_t *mail_capacity`"
-        )]
         let value = engine_property(
             s,
             index(s, e),
@@ -303,11 +303,6 @@ pub(crate) fn determine_capacity(
     }
 
     capacity
-}
-
-/// `GetCargoTypeByLabel`.
-fn get_cargo_type_by_label(label: CargoLabel) -> CargoType {
-    crate::cargo_registry::get_cargo_type_by_label(label)
 }
 
 /// `CargoSpec::Get(cargo)->multiplier`.
@@ -474,22 +469,19 @@ pub(crate) fn get_life_length_in_days(s: &Services, e: EngineRef) -> CalendarDat
 }
 
 /// `Engine::GetRange`: get the range of an aircraft type, in tiles, or 0 if unlimited range.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`GetRange` returns `GetEngineProperty`'s `int` as `uint16_t`"
+)]
 pub(crate) fn get_range(s: &Services, e: EngineRef) -> u16 {
     match e.r#type() {
-        VehicleType::AIRCRAFT => {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "`GetRange` returns `GetEngineProperty`'s `int` as `uint16_t`"
-            )]
-            let range = engine_property(
-                s,
-                index(s, e),
-                PropertyID::PROP_AIRCRAFT_RANGE,
-                u32::from(e.aircraft_veh_info().max_range()),
-                None,
-            ) as u16;
-            range
-        }
+        VehicleType::AIRCRAFT => engine_property(
+            s,
+            index(s, e),
+            PropertyID::PROP_AIRCRAFT_RANGE,
+            u32::from(e.aircraft_veh_info().max_range()),
+            None,
+        ) as u16,
 
         _ => not_reached(),
     }
@@ -595,13 +587,12 @@ fn grf_of(s: &Services, e: EngineRef) -> crate::newgrf::GRFFileRef<'static> {
 }
 
 /// `GB(callback, start, count)` of the `uint16_t` callback result.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`GB` of a `uint16_t`, stored back in the `uint16_t` callback"
+)]
 fn gb_u16(value: u16, start: u8, count: u8) -> u16 {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "`GB` of a `uint16_t`, stored back in the `uint16_t` callback"
-    )]
-    let value = gb(u32::from(value), start, count) as u16;
-    value
+    gb(u32::from(value), start, count) as u16
 }
 
 /// `IsArticulatedEngine`: does a `NewGRF` report that this should be an articulated vehicle?
@@ -659,6 +650,10 @@ pub(crate) fn count_articulated_parts(
 
 /// `GetVehicleDefaultCapacity`: returns the default (non-refitted) cargo and capacity of a
 /// specific `EngineID`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the `uint` capacity in the `std::pair<CargoType, uint16_t>` result"
+)]
 fn get_vehicle_default_capacity(s: &Services, engine: EngineID) -> (CargoType, u16) {
     let e = get(s, engine);
     let cargo = if can_carry_cargo(e) {
@@ -666,10 +661,6 @@ fn get_vehicle_default_capacity(s: &Services, engine: EngineID) -> (CargoType, u
     } else {
         CargoType::INVALID_CARGO
     };
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the `uint` capacity in the `std::pair<CargoType, uint16_t>` result"
-    )]
     let capacity = if is_valid_cargo_type(cargo.0) {
         get_display_default_capacity(s, e, None) as u16
     } else {
@@ -926,23 +917,18 @@ pub(crate) fn error_unknown_callback_result(
     (loading.unknown_refit)(grfid, cbid.0, cb_res);
 }
 
-/// The handle of the engine a C++ member function's `this` names.
-fn this(e: *const OpenTTDEngine) -> EngineRef {
-    EngineRef::of(e)
-}
-
 /// [`get_grfid`] for `Engine::GetGRFID`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_grfid(s: &Services, e: *const OpenTTDEngine) -> u32 {
-    get_grfid(s, this(e))
+    get_grfid(s, EngineRef::of(e))
 }
 
 /// [`can_carry_cargo`] for `Engine::CanCarryCargo`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_can_carry_abi(_s: &Services, e: *const OpenTTDEngine) -> u8 {
-    u8::from(can_carry_cargo(this(e)))
+    u8::from(can_carry_cargo(EngineRef::of(e)))
 }
 
 /// [`determine_capacity`] for `Engine::DetermineCapacity`; a null `v` is the purchase list,
@@ -963,7 +949,7 @@ pub unsafe extern "C" fn openttd_rust_engine_capacity(
     let mail_capacity = unsafe { mail_capacity.cast::<Cell<u16>>().as_ref() };
     determine_capacity(
         s,
-        this(e),
+        EngineRef::of(e),
         std::ptr::NonNull::new(v).map(VehicleRef),
         mail_capacity,
     )
@@ -980,28 +966,28 @@ pub extern "C" fn openttd_rust_engine_refittable_abi(s: &Services, engine: u16) 
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_running_cost(s: &Services, e: *const OpenTTDEngine) -> i64 {
-    get_running_cost(s, this(e))
+    get_running_cost(s, EngineRef::of(e))
 }
 
 /// [`get_cost`] for `Engine::GetCost`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_cost(s: &Services, e: *const OpenTTDEngine) -> i64 {
-    get_cost(s, this(e))
+    get_cost(s, EngineRef::of(e))
 }
 
 /// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_life_days(s: &Services, e: *const OpenTTDEngine) -> i32 {
-    get_life_length_in_days(s, this(e)).0
+    get_life_length_in_days(s, EngineRef::of(e)).0
 }
 
 /// [`get_range`] for `Engine::GetRange`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_range(s: &Services, e: *const OpenTTDEngine) -> u16 {
-    get_range(s, this(e))
+    get_range(s, EngineRef::of(e))
 }
 
 /// [`is_articulated_engine`] for `IsArticulatedEngine`.

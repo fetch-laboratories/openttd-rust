@@ -29,7 +29,6 @@ struct OpenTTDVehicleRefitServices {
 	const OpenTTDAircraftLeaves *aircraft;
 	const OpenTTDShipLeaves *ship;
 	const OpenTTDGroundServices *road_ground;
-	const OpenTTDEngine *(*engine)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(engine);
 	const OpenTTDEngineCapabilitiesServices *capabilities;
 	OpenTTDRefitCargoKind (*cargo_kind)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_kind);
 	void (*set_cargo_kind)(OpenTTDVehicle *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_cargo_kind);

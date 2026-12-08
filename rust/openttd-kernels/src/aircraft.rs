@@ -3298,13 +3298,13 @@ macro_rules! with_world {
 /// # Safety
 /// `leaves` is the live immutable table and `v` a live aircraft.
 /// `Aircraft::GetRunningCost`: the aircraft's yearly running cost.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "`GetVehicleProperty`'s `int` result stored in `uint cost_factor`"
+)]
 pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
     let r = vs.newgrf();
     let e = (vs.engine)(v);
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "`GetVehicleProperty`'s `int` result stored in `uint cost_factor`"
-    )]
     let cost_factor = crate::newgrf_vehicle::get_vehicle_property(
         r,
         v,

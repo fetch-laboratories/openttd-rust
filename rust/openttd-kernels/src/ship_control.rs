@@ -1513,13 +1513,13 @@ pub unsafe extern "C" fn openttd_rust_ship_tick_abi(
     u8::from(scheduler_tick(v, unsafe { &*leaves }, unsafe { &*shared }))
 }
 /// `Ship::GetRunningCost`: the ship's yearly running cost.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "`GetVehicleProperty`'s `int` result stored in `uint cost_factor`"
+)]
 pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
     let r = vs.newgrf();
     let e = (vs.engine)(v);
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "`GetVehicleProperty`'s `int` result stored in `uint cost_factor`"
-    )]
     let cost_factor = get_vehicle_property(
         r,
         v,
