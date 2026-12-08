@@ -58,6 +58,11 @@ thread_local! {
 /// One leaf or window call a command made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Call {
+    /// The `owner` member leaf: a read or a write of `si->owner`.
+    OwnerAccess,
+    /// `GetSlopePixelZ`'s `IsObjectType(tile, OBJECT_OWNED_LAND)` on the object tile, with
+    /// the stand-in's state while the height is being calculated.
+    Height(Record),
     NewSign(Owner, i32, i32, i32),
     SetName(Record),
     UpdateVirtCoord(Record),
@@ -152,6 +157,7 @@ extern "C" fn set_name(si: *mut Sign, text: ByteSpan) {
     record(Call::SetName(state()));
 }
 extern "C" fn owner(si: *mut Sign) -> *mut Owner {
+    record(Call::OwnerAccess);
     member(si, std::mem::offset_of!(Record, owner))
 }
 extern "C" fn x(si: *mut Sign) -> *mut i32 {
@@ -179,6 +185,36 @@ extern "C" fn no_error(_: *mut CommandCost, _: u32) {
     unreachable!("the commands succeed")
 }
 
+/// `IsObjectType(tile, OBJECT_OWNED_LAND)`, which `GetSlopePixelZ` asks of the object tile:
+/// owned land, whose height is its slope's.
+extern "C" fn owned_land(tile: u32) -> bool {
+    assert_eq!(tile, TILE.0);
+    record(Call::Height(state()));
+    true
+}
+const RAIL_GROUND: crate::ground::RailServices = crate::ground::RailServices {
+    tracks: crate::test_tables::unreachable1,
+    ground: crate::test_tables::unreachable1,
+    set_ground: crate::test_tables::unreachable2,
+    owned_land,
+};
+const RAIL_MAP: crate::services::RailMapServices = crate::services::RailMapServices {
+    ground: &RAIL_GROUND,
+    ..crate::test_tables::RAIL_MAP
+};
+const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
+    rail_map: &RAIL_MAP,
+    ..crate::test_tables::COMMANDS
+};
+const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
+    crate::station_cmd::CommandServicesTable {
+        command: &COMMANDS,
+        ..crate::test_tables::STATION_COMMANDS
+    };
+extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
+    &STATION_COMMANDS
+}
+
 /// A shared table whose movement table reaches it back, over the map `install_map`
 /// installs, with `_current_company` 3 and a byte-counting `Utf8StringLength`.
 #[allow(
@@ -189,6 +225,7 @@ fn shared() -> &'static crate::services::Services {
     let shared = Box::into_raw(Box::new(crate::services::Services {
         current_company: company_three,
         utf8_length,
+        station_commands,
         ..crate::services::fixture(std::ptr::null_mut(), random)
     }));
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -203,11 +240,17 @@ fn shared() -> &'static crate::services::Services {
     }
 }
 
-/// A flat 4 by 4 map of clear tiles at height 2, so `GetSlopePixelZ` is 16 everywhere.
+/// A flat 4 by 4 map at height 2, so `GetSlopePixelZ` is 16 everywhere: clear tiles and, at
+/// [`TILE`], an object, whose height calculation asks the `owned_land` leaf.
 fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
-    let base: Vec<_> = (0..16)
-        .map(|_| BaseTileLayout {
-            kind: crate::tile_type::TileType::MP_CLEAR.0 << 4,
+    use crate::tile_type::TileType;
+    let base: Vec<_> = (0..16_u32)
+        .map(|index| BaseTileLayout {
+            kind: if index == TILE.0 {
+                TileType::MP_OBJECT.0 << 4
+            } else {
+                TileType::MP_CLEAR.0 << 4
+            },
             height: 2,
             m2: 0,
             m1: 0,
@@ -303,10 +346,13 @@ fn placed(owner: Owner) -> Record {
     }
 }
 
-/// `CmdPlaceSign`: the sign is made with the deity as owner in the editor, else the current
-/// company, then `UpdateVirtCoord`, then the sign list is invalidated with data 0.
+/// `CmdPlaceSign`: the height is calculated, the sign is made with the deity as owner in the
+/// editor, else the current company, then `UpdateVirtCoord`, then the sign list is
+/// invalidated with data 0.
 fn check_place(s: &Services, editor: bool) {
     let actor = if editor { Owner::DEITY } else { COMPANY };
+    let before = placed(OTHER);
+    RECORD.set(before);
     let cmd = CmdPlaceSign {
         tile: TILE,
         text: text("Alpha"),
@@ -315,6 +361,7 @@ fn check_place(s: &Services, editor: bool) {
     assert_eq!(
         take(),
         [
+            Call::Height(before),
             Call::NewSign(actor, 16, 16, 16),
             Call::UpdateVirtCoord(placed(actor)),
             sign_list(0),
@@ -323,7 +370,8 @@ fn check_place(s: &Services, editor: bool) {
     );
 }
 
-/// `CmdRenameSign` with a name: the name, then the owner outside the editor only, then
+/// `CmdRenameSign` with a name: `CompanyCanEditSign`'s owner read, the name, then the owner
+/// store outside the editor only (the editor accesses the member for nothing else), then
 /// `UpdateVirtCoord`, then the sign list is invalidated with data 1.
 fn check_rename(s: &Services, editor: bool) {
     RECORD.set(placed(OTHER));
@@ -336,19 +384,21 @@ fn check_rename(s: &Services, editor: bool) {
         name: *b"Beta",
         ..placed(OTHER)
     };
-    let owner = if editor { OTHER } else { COMPANY };
-    assert_eq!(
-        take(),
-        [
-            Call::SetName(renamed),
-            Call::UpdateVirtCoord(Record { owner, ..renamed }),
-            sign_list(1),
-        ],
-        "rename, editor {editor}"
-    );
+    let mut expected = vec![Call::OwnerAccess, Call::SetName(renamed)];
+    let owner = if editor {
+        OTHER
+    } else {
+        expected.push(Call::OwnerAccess);
+        COMPANY
+    };
+    expected.extend([
+        Call::UpdateVirtCoord(Record { owner, ..renamed }),
+        sign_list(1),
+    ]);
+    assert_eq!(take(), expected, "rename, editor {editor}");
 }
 
-/// `CmdRenameSign` with an empty name: `MarkDirty`, the viewport index removal only while
+/// `CmdRenameSign` with an empty name: `CompanyCanEditSign`'s owner read, `MarkDirty`, the viewport index removal only while
 /// `kdtree_valid` is set, the deletion, then the sign list is invalidated with data 0.
 fn check_delete(s: &Services, editor: bool) {
     for valid in [true, false] {
@@ -361,7 +411,7 @@ fn check_delete(s: &Services, editor: bool) {
             text: text(""),
         };
         cmd_rename_sign(s, out(), execute(), cmd);
-        let mut expected = vec![Call::MarkDirty(state())];
+        let mut expected = vec![Call::OwnerAccess, Call::MarkDirty(state())];
         if valid {
             expected.push(Call::KdtreeRemove(SignID(7)));
         }
@@ -370,8 +420,9 @@ fn check_delete(s: &Services, editor: bool) {
     }
 }
 
-/// `CmdMoveSign`: the position and height, and the owner outside the editor only, are
-/// stored before `UpdateVirtCoord`; no window is invalidated.
+/// `CmdMoveSign`: `CompanyCanEditSign`'s owner read; `x` and `y` are stored before the height
+/// is calculated; then `z`, and the owner outside the editor only, are stored before
+/// `UpdateVirtCoord`; no window is invalidated.
 fn check_move(s: &Services, editor: bool) {
     let before = Record {
         owner: OTHER,
@@ -387,18 +438,28 @@ fn check_move(s: &Services, editor: bool) {
         tile: TILE,
     };
     cmd_move_sign(s, out(), execute(), cmd);
-    let owner = if editor { OTHER } else { COMPANY };
-    assert_eq!(
-        take(),
-        [Call::UpdateVirtCoord(Record {
-            owner,
+    let mut expected = vec![
+        Call::OwnerAccess,
+        Call::Height(Record {
             x: 16,
             y: 16,
-            z: 16,
             ..before
-        })],
-        "move, editor {editor}"
-    );
+        }),
+    ];
+    let owner = if editor {
+        OTHER
+    } else {
+        expected.push(Call::OwnerAccess);
+        COMPANY
+    };
+    expected.push(Call::UpdateVirtCoord(Record {
+        owner,
+        x: 16,
+        y: 16,
+        z: 16,
+        ..before
+    }));
+    assert_eq!(take(), expected, "move, editor {editor}");
 }
 
 #[test]

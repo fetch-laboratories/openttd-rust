@@ -243,10 +243,8 @@ pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, 
 
         store((s.x)(si), x);
         store((s.y)(si), y);
-        store(
-            (s.z)(si),
-            crate::movement::get_slope_pixel_z(s.shared, x, y, false),
-        );
+        let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
+        store((s.z)(si), z);
         if crate::session::mode() != GameMode::GM_EDITOR {
             store((s.owner)(si), current_company(s));
         }

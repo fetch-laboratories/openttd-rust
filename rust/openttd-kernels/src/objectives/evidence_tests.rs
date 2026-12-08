@@ -3,7 +3,6 @@
 //! Expectations below come from the unchanged original, never from candidate output.
 
 use super::is_valid_goal_destination;
-use crate::command_type::DoCommandFlags;
 use crate::company_type::CompanyID;
 use crate::goal_type::{GoalQuestionType, GoalType};
 
@@ -65,7 +64,8 @@ fn goal_question_matrix_matches_original_without_side_effects() {
                 r#type: GoalQuestionType(kind),
                 text: (&raw const token).cast(),
             };
-            let result = u8::from(super::cmd_goal_question(&services, DoCommandFlags(0), cmd));
+            // The facade's route: the record by address through the export shim.
+            let result = super::openttd_rust_goal_question_abi(&services, 0, &raw const cmd);
             actual.push((format!("kind={kind},buttons={buttons}"), result.to_string()));
         }
     }
