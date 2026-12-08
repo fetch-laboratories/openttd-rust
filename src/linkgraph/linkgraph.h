@@ -61,8 +61,8 @@ public:
 		StationID Station() const { return StationID(this->Record().station); }
 		void UpdateSupply(uint supply) { openttd_rust_live_node_update_supply(this->owner, this->id, supply); }
 		void UpdateLocation(TileIndex xy) { openttd_rust_live_node_location(this->owner, this->id, xy.base()); }
-		void UpdateEdge(NodeID to, uint capacity, uint usage, uint32_t time, EdgeUpdateModes modes) { assert(capacity > 0); assert(usage <= capacity); openttd_rust_live_node_update_edge(this->owner, this->id, to, capacity, usage, time, modes.base(), GetRustLiveGraphServices().assertions); }
-		void AddEdge(NodeID to, uint capacity, uint usage, uint32_t time, EdgeUpdateModes modes) { assert(!this->HasEdgeTo(to)); openttd_rust_live_node_add_edge(this->owner, this->id, to, capacity, usage, time, modes.base()); }
+		void UpdateEdge(NodeID to, uint capacity, uint usage, uint32_t time, EdgeUpdateModes modes) { openttd_rust_live_node_update_edge(this->owner, this->id, to, capacity, usage, time, modes.base()); }
+		void AddEdge(NodeID to, uint capacity, uint usage, uint32_t time, EdgeUpdateModes modes) { openttd_rust_live_node_add_edge(this->owner, this->id, to, capacity, usage, time, modes.base()); }
 		bool HasEdgeTo(NodeID to) const { const auto &edges = this->Record().edges; auto it = std::ranges::lower_bound(edges, to, {}, &OpenTTDLiveEdge::dest_node); return it != edges.end() && it->dest_node == to; }
 		const OpenTTDLiveEdge &operator[](NodeID to) const { const auto &edges = this->Record().edges; auto it = std::ranges::lower_bound(edges, to, {}, &OpenTTDLiveEdge::dest_node); assert(it != edges.end() && it->dest_node == to); return *it; }
 		std::span<const OpenTTDLiveEdge> Edges() const { return this->Record().edges; }
@@ -97,7 +97,7 @@ public:
 	LinkGraph(const LinkGraph &) = delete;
 	~LinkGraph() { _link_graph_pool.RetireRecord(this->index.base(), this, this->owner); openttd_rust_live_graph_delete(this->owner); }
 	LinkGraph &operator=(const LinkGraph &) = delete;
-	void Init(uint size) { assert(this->Size() == 0); openttd_rust_live_graph_init(this->owner, size); }
+	void Init(uint size) { openttd_rust_live_graph_init(this->owner, size); }
 	void ShiftDates(TimerGameEconomy::Date interval) { openttd_rust_live_graph_shift(this->owner, interval.base()); }
 	void Compress() { openttd_rust_live_graph_compress(this->owner); }
 	void Merge(LinkGraph *other) { openttd_rust_live_graph_merge(this->owner, other->owner, &GetRustLiveGraphServices()); }
@@ -148,8 +148,8 @@ public:
 		return openttd_rust_live_graph_monthly(this->owner, base);
 	}
 
-	NodeID AddNode(const ::Station *st) { return openttd_rust_live_graph_add_station(this->owner, GetRustLiveGraphServices().station_id(st), &GetRustLiveGraphServices()); }
-	void RemoveNode(NodeID id) { assert(id < this->Size()); openttd_rust_live_graph_remove(this->owner, id, &GetRustLiveGraphServices()); }
+	NodeID AddNode(const ::Station *st) { return openttd_rust_live_graph_add_station(this->owner, st, &GetRustLiveGraphServices()); }
+	void RemoveNode(NodeID id) { openttd_rust_live_graph_remove(this->owner, id, &GetRustLiveGraphServices()); }
 
 protected:
 	friend SaveLoadTable GetLinkGraphDesc();

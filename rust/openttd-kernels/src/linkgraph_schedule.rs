@@ -5,8 +5,8 @@ use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
 use crate::{
     linkgraph::{
-        job::JobRecord as Job,
-        live::{self, Graph},
+        job::LinkGraphJob as Job,
+        live::{self, LinkGraph as Graph},
     },
     timer_game_economy::EconomyTime,
     witness,
@@ -111,9 +111,14 @@ extern "C" fn openttd_rust_schedule_run(s: &Services, job: *mut Job) {
     // The source observes cargo classes and map dimensions at worker entry.
     let cargo = unsafe { (*(*job).graph).cargo };
     let resolver = unsafe { ((*s.vehicle).newgrf)() };
-    let classes = unsafe { ((*resolver).cargo_classes)(cargo) };
+    let classes = unsafe { ((*resolver).cargo_classes)(cargo.0) };
     unsafe {
-        crate::linkgraph::job::run(job, classes, (s.shared.map_max_x)(), (s.shared.map_max_y)());
+        crate::linkgraph::job::run(
+            job,
+            crate::cargotype::CargoClasses(classes),
+            (s.shared.map_max_x)(),
+            (s.shared.map_max_y)(),
+        );
     }
 }
 fn spawn_next(s: &Services) {
@@ -121,7 +126,7 @@ fn spawn_next(s: &Services) {
         return;
     };
     let first = next;
-    while unsafe { (&*next).size() } < 2 {
+    while unsafe { (&*next).size().0 } < 2 {
         next = access(|q| {
             q.schedule.rotate_left(1);
             q.schedule[0]
@@ -144,7 +149,7 @@ fn spawn_next(s: &Services) {
 }
 fn unfinished() -> bool {
     access(|q| q.running.front().copied()).is_some_and(|next| unsafe {
-        (*next).join_date <= crate::timer_game_common::economy_date().0
+        (*next).join_date <= crate::timer_game_common::economy_date()
             && !(*next).completed.load(Ordering::Acquire)
     })
 }
@@ -152,7 +157,7 @@ fn join_next(s: &Services) {
     let Some(next) = access(|q| q.running.front().copied()) else {
         return;
     };
-    if unsafe { (*next).join_date } > crate::timer_game_common::economy_date().0 {
+    if unsafe { (*next).join_date } > crate::timer_game_common::economy_date() {
         return;
     }
     access(|q| q.running.pop_front());
@@ -213,7 +218,7 @@ pub(crate) extern "C" fn openttd_rust_schedule_shift(s: &Services, interval: i32
         from = index + 1;
         let job = unsafe { jobs.record(crate::linkgraph_type::LinkGraphJobID(index as u16)) };
         unsafe {
-            (*job).join_date = (*job).join_date.wrapping_add(interval);
+            (*job).join_date += crate::timer_game_economy::EconomyDate(interval);
         }
     }
 }

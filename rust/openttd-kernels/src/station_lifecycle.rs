@@ -11,6 +11,7 @@ use crate::industry_map::{get_industry_by_tile, get_industry_type};
 use crate::industry_type::{IndustryType, NUM_INDUSTRYTYPES};
 use crate::industrytype::{IndustryLifeType, IndustryLifeTypes};
 use crate::landscape_type::LandscapeType;
+use crate::linkgraph_type::NodeID;
 use crate::map_func::TileTypeAccess;
 use crate::math::is_inside_mm;
 use crate::road_map::Roadside;
@@ -550,19 +551,18 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         }
         let owner = graph;
         let mut node = 0;
-        while node < unsafe { &*owner }.size() {
+        while node < unsafe { &*owner }.size().0 {
             let other_id = unsafe { &*owner }.nodes[usize::from(node)].station;
-            let other = (w.get)(other_id);
+            let other = (w.get)(other_id.0);
             let goods = (links.goods_entry)(other, cargo);
             let flows = (storage.flow_map)(goods);
             if !flows.is_null() {
                 unsafe { &mut *flows }.erase(id);
-                let destination = (graphs.node)(st, cargo);
+                let destination = NodeID((graphs.node)(st, cargo));
                 let edge_live = unsafe { &*owner }.nodes[usize::from(node)]
                     .edge(destination)
                     .is_some_and(|e| {
-                        e.last_update()
-                            != crate::timer_game_economy::EconomyTime::INVALID_DATE.base()
+                        e.last_update() != crate::timer_game_economy::EconomyTime::INVALID_DATE
                     });
                 if edge_live {
                     unsafe {
@@ -571,7 +571,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
                             other,
                             CargoType(cargo),
                             id,
-                            StationID(other_id),
+                            other_id,
                             w,
                             &*c.links,
                         );
@@ -581,13 +581,13 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
             node += 1;
         }
         unsafe {
-            crate::linkgraph::live::openttd_rust_live_graph_remove(
+            crate::linkgraph::live::LinkGraph::remove_node(
                 graph,
-                (graphs.node)(st, cargo),
+                NodeID((graphs.node)(st, cargo)),
                 graphs,
             );
         }
-        if unsafe { &*owner }.size() == 0 {
+        if unsafe { &*owner }.size() == NodeID(0) {
             crate::linkgraph_schedule::dequeue(graph);
             (graphs.delete_graph)(graph);
         }

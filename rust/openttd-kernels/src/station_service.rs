@@ -22,7 +22,8 @@ use crate::cargo_type::{CargoArray, CargoType, CargoTypes, NUM_CARGO};
 use crate::cargopacket::MoveToAction;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, OWNER_END, Owner};
-use crate::linkgraph::live;
+use crate::linkgraph::live::{self, LinkGraph};
+use crate::linkgraph_type::NodeID;
 use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlag, NewsReference, NewsStyle, NewsType};
@@ -43,7 +44,7 @@ use crate::table::strings::{
     STR_NULL,
 };
 use crate::tile_type::TILE_SIZE;
-use crate::timer_game_economy::EconomyTime;
+use crate::timer_game_economy::{EconomyDate, EconomyTime};
 use crate::timer_game_tick::{
     STATION_ACCEPTANCE_TICKS, STATION_LINKGRAPH_TICKS, STATION_RATING_TICKS,
 };
@@ -497,7 +498,7 @@ unsafe fn cp(state: *mut Service, cargo: CargoType) -> *mut CargoFields {
     }
 }
 /// `ge->status`.
-unsafe fn goods_status(ge: *const CargoFields) -> GoodsStates {
+pub(crate) unsafe fn goods_status(ge: *const CargoFields) -> GoodsStates {
     GoodsStates(unsafe { (&raw const (*ge).status).read() })
 }
 /// `ge->status = status`.
@@ -670,7 +671,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
         status.set_to(GoodsState::Acceptance, amt >= 8);
         unsafe { set_goods_status(ge, status) };
         unsafe {
-            live::station_demand(st, cargo.0, amt / 8, w.graphs);
+            live::station_demand(st, cargo, amt / 8, w.graphs);
         }
     }
     /* Only show a message in case the acceptance was actually changed. */
@@ -1005,7 +1006,7 @@ unsafe fn update_station_waiting(
     }
     (w.append_packet)(st, cargo.0, amount, source);
     unsafe {
-        live::station_supply(st, cargo.0, amount, w.graphs, visits.schedule);
+        live::station_supply(st, cargo, amount, w.graphs, visits.schedule);
     }
     if !goods_entry::has_rating(unsafe { goods_status(ge) }) {
         (w.station_list_invalidation)(st, 0);
@@ -1269,7 +1270,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
     let map = crate::map_func::World::new(unsafe { &*w.shared });
     for cargo in (0..NUM_CARGO).map(CargoType) {
         let auto_distributed = (l.automatic_distribution)(cargo.0);
-        let lg = live::station_graph(from, cargo.0, l.graphs);
+        let lg = live::station_graph(from, cargo, l.graphs);
         if lg.is_null() {
             continue;
         }
@@ -1281,21 +1282,27 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                 let g = unsafe { &*lg };
                 let e = &g.nodes[usize::from(node)].edges[index];
                 (
-                    g.nodes[usize::from(e.dest_node)].station,
+                    g.nodes[usize::from(e.dest_node.0)].station,
                     e.dest_node,
                     e.last_update(),
                 )
             };
-            let to = (map.shared.base_station)(destination);
-            let date = crate::timer_game_common::economy_date().0;
+            let to = (map.shared.base_station)(destination.0);
+            let date = crate::timer_game_common::economy_date();
             if map.types.assertions() {
-                map.check((l.graphs.node)(to, cargo.0) == dest_node);
+                map.check((l.graphs.node)(to, cargo.0) == dest_node.0);
                 map.check(date >= last_update);
             }
-            let timeout = live::MIN_TIMEOUT_DISTANCE
-                .wrapping_add(map.dimensions.distance_manhattan(xy(from), xy(to)) >> 3)
-                as i32;
-            if date.wrapping_sub(last_update) > timeout {
+            #[allow(
+                clippy::cast_possible_wrap,
+                reason = "TimerGameEconomy::Date's int32_t constructor takes the uint distance"
+            )]
+            let timeout = EconomyDate(
+                LinkGraph::MIN_TIMEOUT_DISTANCE
+                    .wrapping_add(map.dimensions.distance_manhattan(xy(from), xy(to)) >> 3)
+                    as i32,
+            );
+            if date - last_update > timeout {
                 let mut updated = false;
                 if auto_distributed {
                     /* Have all vehicles refresh their next hops before deciding to
@@ -1349,9 +1356,8 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                         let v = vehicles[iter];
                         /* Do not refresh links of vehicles that have been stopped in depot for a long time. */
                         if !crate::vehicle_base::is_stopped_in_depot(v, physics)
-                            || date.wrapping_sub(
-                                v.date_of_last_service(unsafe { &*l.vehicle_resolver }).0,
-                            ) <= live::STALE_LINK_DEPOT_TIMEOUT
+                            || date - v.date_of_last_service(unsafe { &*l.vehicle_resolver })
+                                <= LinkGraph::STALE_LINK_DEPOT_TIMEOUT
                         {
                             refresh_links(v, false, false, visits); // Don't allow merging. Otherwise lg might get deleted.
                         }
@@ -1398,9 +1404,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
             } else {
                 let unrestricted =
                     unsafe { &*lg }.nodes[usize::from(node)].edges[index].last_unrestricted_update;
-                if unrestricted != EconomyTime::INVALID_DATE.base()
-                    && date.wrapping_sub(unrestricted) > timeout
-                {
+                if unrestricted != EconomyTime::INVALID_DATE && date - unrestricted > timeout {
                     crate::witness::hit(crate::witness::STATION_STALE_RESTRICT);
                     unsafe { &mut *lg }.nodes[usize::from(node)].edges[index].restrict();
                     let to_index = StationID((l.graphs.station_id)(to));
@@ -1422,9 +1426,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                 } else {
                     let restricted = unsafe { &*lg }.nodes[usize::from(node)].edges[index]
                         .last_restricted_update;
-                    if restricted != EconomyTime::INVALID_DATE.base()
-                        && date.wrapping_sub(restricted) > timeout
-                    {
+                    if restricted != EconomyTime::INVALID_DATE && date - restricted > timeout {
                         crate::witness::hit(crate::witness::STATION_STALE_RELEASE);
                         unsafe { &mut *lg }.nodes[usize::from(node)].edges[index].release();
                     }
@@ -1433,14 +1435,14 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
         }
         /* Remove dead edges. */
         for r in to_remove {
-            unsafe { &mut *lg }.nodes[usize::from(node)].remove_edge(r);
+            unsafe { &mut *lg }.nodes[usize::from(node)].remove_edge(NodeID(r));
         }
-        let date = crate::timer_game_common::economy_date().0;
+        let date = crate::timer_game_common::economy_date();
         if map.types.assertions() {
-            map.check(date >= unsafe { &*lg }.last_compression);
+            map.check(date >= unsafe { &*lg }.last_compression());
         }
-        if date.wrapping_sub(unsafe { &*lg }.last_compression) > live::COMPRESSION_INTERVAL {
-            unsafe { &mut *lg }.compress(date);
+        if date - unsafe { &*lg }.last_compression() > LinkGraph::COMPRESSION_INTERVAL {
+            unsafe { &mut *lg }.compress();
         }
     }
 }

@@ -98,6 +98,20 @@ impl EdgeUpdateMode {
     pub const Unrestricted: Self = Self(3);
 }
 
+/// `DistributionType`, retaining every underlying `u8` value.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DistributionType(pub u8);
+impl DistributionType {
+    /// Manual distribution. No link graph calculations are run.
+    pub const DT_MANUAL: Self = Self(0);
+    /// Asymmetric distribution. Usually cargo will only travel in one direction.
+    pub const DT_ASYMMETRIC: Self = Self(1);
+    /// Symmetric distribution. The same amount of cargo travels in each direction between each
+    /// pair of nodes.
+    pub const DT_SYMMETRIC: Self = Self(2);
+}
+
 /// Native `NodeID`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

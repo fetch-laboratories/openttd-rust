@@ -923,18 +923,17 @@ impl Ctx<'_> {
             return;
         }
         for cargo in 0..NUM_CARGO {
-            let lg = crate::linkgraph::live::station_graph(st, cargo, self.links().graphs);
+            let lg = crate::linkgraph::live::station_graph(
+                st,
+                crate::cargo_type::CargoType(cargo),
+                self.links().graphs,
+            );
             if lg.is_null() {
                 continue;
             }
             let node = (self.links().graphs.node)(st, cargo);
-            unsafe {
-                crate::linkgraph::live::openttd_rust_live_node_location(
-                    lg,
-                    node,
-                    base_station_base::xy(st).0,
-                );
-            }
+            // SAFETY: The station's live graph; no call lies inside this borrow.
+            unsafe { &mut *lg }.nodes[usize::from(node)].update_location(base_station_base::xy(st));
         }
     }
     /// `DeleteStationIfEmpty`: this is called right after a station was deleted.

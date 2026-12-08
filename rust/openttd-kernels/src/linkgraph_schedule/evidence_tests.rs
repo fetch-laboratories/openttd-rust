@@ -22,13 +22,15 @@ use crate::framerate_type::PerformanceElement;
 use crate::framerate_type::testing::{self as framerate, Effect};
 use crate::industrytype::NativeVec;
 use crate::linkgraph::{
-    NativeGraph,
-    job::{NativeJob, SnapshotSettings},
+    job::NativeJob,
+    live::{LinkGraph, NativeGraph},
 };
+use crate::linkgraph_type::DistributionType;
 use crate::linkgraph_type::LinkGraphID;
 use crate::openttd::PauseMode;
 use crate::pool::{PoolDescriptor, PoolSlot};
 use crate::services::{CommandCost, CommandCostStorage, CommandServices};
+use crate::settings_type::LinkGraphSettings;
 use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
 use crate::timer_game_economy::EconomyDate;
 use std::ffi::c_void;
@@ -132,15 +134,15 @@ fn shells<T>(pool: *mut PoolDescriptor) -> Vec<*mut T> {
 /// `LinkGraph(id, count, label)`: a canonical record of `count` nodes dated 90, last
 /// compressed on 100, published in the graph pool.
 fn new_graph(index: u16, count: u16, tag: u16) -> *mut GraphShell {
-    let owner = live::openttd_rust_live_graph_new(0);
+    let owner = Box::into_raw(Box::new(LinkGraph::new(crate::cargo_type::CargoType(0))));
     let shell = Box::into_raw(Box::new(GraphShell { index, tag, owner }));
     // SAFETY: `owner` is the fresh, uniquely owned record.
     unsafe {
         (*owner).shell = shell.cast::<NativeGraph>();
-        (*owner).last_compression = 100;
-        live::openttd_rust_live_graph_init(owner, count.into());
+        (*owner).last_compression = EconomyDate(100);
+        (*owner).init(count.into());
         for node in &mut *(*owner).nodes {
-            node.last_update = 90;
+            node.last_update = EconomyDate(90);
         }
     }
     set_slot(
@@ -168,7 +170,7 @@ fn delete_graph(shell: *mut GraphShell) {
         );
     }
     // SAFETY: The shell's own record, no longer queued.
-    unsafe { live::openttd_rust_live_graph_delete(shell.owner) };
+    drop(unsafe { Box::from_raw(shell.owner) });
 }
 /// `LinkGraphJob(graph)`: the lowest free job slot, a record never due.
 fn new_job(graph: *const GraphShell) -> *mut JobShell {
@@ -178,26 +180,24 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
     while !slot(jobs(), index).shell.is_null() {
         index += 1;
     }
-    let settings = SnapshotSettings {
+    let settings = LinkGraphSettings {
         recalc_time: 0,
         recalc_interval: 0,
-        distribution_pax: 0,
-        distribution_mail: 0,
-        distribution_armoured: 0,
-        distribution_default: 0,
+        distribution_pax: DistributionType(0),
+        distribution_mail: DistributionType(0),
+        distribution_armoured: DistributionType(0),
+        distribution_default: DistributionType(0),
         accuracy: 0,
         demand_size: 0,
         demand_distance: 0,
         short_path_saturation: 0,
     };
     // SAFETY: `owner` is the graph's live record.
-    let record = unsafe {
-        crate::linkgraph::job::openttd_rust_linkgraph_job_new(
-            owner,
-            LinkGraphID(graph_index),
-            &raw const settings,
-        )
-    };
+    let record = Box::into_raw(Box::new(crate::linkgraph::job::LinkGraphJob::new(
+        unsafe { &*owner },
+        LinkGraphID(graph_index),
+        settings,
+    )));
     let shell = Box::into_raw(Box::new(JobShell {
         index,
         graph: graph_index,
@@ -206,7 +206,7 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
     // SAFETY: The fresh, uniquely owned record.
     unsafe {
         (*record).shell = shell.cast::<NativeJob>();
-        (*record).join_date = i32::MAX;
+        (*record).join_date = EconomyDate(i32::MAX);
     }
     set_slot(
         jobs(),
@@ -233,7 +233,7 @@ fn delete_job(shell: *mut JobShell) {
         },
     );
     // SAFETY: The shell's own record, removed from the running queue by its caller.
-    unsafe { crate::linkgraph::job::openttd_rust_linkgraph_job_delete(shell.record) };
+    drop(unsafe { Box::from_raw(shell.record) });
     if with(|f| f.recycle) {
         recycle();
     }
@@ -251,7 +251,7 @@ fn recycle() {
 }
 fn set_due(job: *mut JobShell, due: bool) {
     // SAFETY: A live fixture job and its record.
-    unsafe { (*(*job).record).join_date = if due { 0 } else { i32::MAX } };
+    unsafe { (*(*job).record).join_date = EconomyDate(if due { 0 } else { i32::MAX }) };
 }
 fn set_completed(job: *mut JobShell, completed: bool) {
     // SAFETY: A live fixture job and its record.
@@ -629,8 +629,8 @@ fn observe_dates() {
             let owner = (*graph).owner;
             (
                 (*graph).tag,
-                (*owner).last_compression,
-                (*owner).nodes.as_slice()[0].last_update,
+                (*owner).last_compression.base(),
+                (*owner).nodes.as_slice()[0].last_update.base(),
             )
         };
         observe([30, tag.into(), compressed]);
@@ -642,7 +642,7 @@ fn observe_dates() {
             let record = (*job).record;
             (
                 (*job).index,
-                (*record).join_date,
+                (*record).join_date.base(),
                 (*record).aborted.load(Ordering::Acquire),
             )
         };

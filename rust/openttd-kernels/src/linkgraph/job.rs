@@ -1,249 +1,733 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Job-private snapshots and results. The worker touches only its record and snapshot;
-//! acquire/release atomics synchronize cancellation and the completion hint. The native
-//! thread is joined before publication or destruction. No owner borrow spans callbacks.
-#![allow(unsafe_code, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-use super::{Settings, live::Graph};
-use crate::cargotype::{CC_EXPRESS, CC_MAIL, PASSENGERS};
-use crate::{
-    cargo_flow::FlowStatMap, industrytype::NativeVec, linkgraph_type::LinkGraphID,
-    timer_game_common::INVALID_DATE,
-};
+//! `linkgraphjob.h` and `linkgraphjob.cpp`: declaration and definition of link graph job classes
+//! used for cargo distribution.
+//!
+//! Safety contract: a job record is live from its constructor to its release by the native
+//! shell, which joins the worker first. Between spawn and join the worker borrows only the job's
+//! private graph snapshot, which nothing writes, and its own annotations; it reaches the record's
+//! other members through the raw pointer, one field at a time, and its atomic flags synchronize
+//! cancellation and the completion hint with the game thread.
+
+use super::live::LinkGraph;
+use crate::cargo_flow::FlowStatMap;
+use crate::cargotype::CargoClasses;
+use crate::industrytype::NativeVec;
+use crate::linkgraph_type::{LinkGraphID, NodeID};
+use crate::services_assert::assert_with;
+use crate::settings_type::LinkGraphSettings;
+use crate::timer_game_common::economy_date;
+use crate::timer_game_economy::{EconomyDate, EconomyTime};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Opaque native job shell, retaining the platform thread handle.
+/// Opaque native job shell, which holds the platform thread handle.
 #[repr(C)]
 pub struct NativeJob {
     _private: [u8; 0],
 }
 
-/// Typed job view; its records are live only from binding through post-join retirement.
+/// Typed view of the job pool; its records are live from binding through post-join retirement.
 pub(crate) type Pool =
-    crate::pool::TypedPool<crate::linkgraph_type::LinkGraphJobID, JobRecord, NativeJob>;
+    crate::pool::TypedPool<crate::linkgraph_type::LinkGraphJobID, LinkGraphJob, NativeJob>;
 
 crate::abi::shared_records! {
     fn abi_record;
-    #[derive(Clone, Copy)]
-    "OpenTTDLinkGraphJobSettings" ["station_service"] => pub struct SnapshotSettings {
-        pub recalc_time: u16,
-        pub recalc_interval: u16,
-        pub distribution_pax: u8,
-        pub distribution_mail: u8,
-        pub distribution_armoured: u8,
-        pub distribution_default: u8,
-        pub accuracy: u8,
-        pub demand_size: u8,
-        pub demand_distance: u8,
-        pub short_path_saturation: u8,
-    }
+    /// A node's planned flows, as the job publishes them for the game thread.
     "OpenTTDLinkGraphJobNode" ["station_service"] => pub struct JobNode {
+        /// `NodeAnnotation::flows`: planned flows to other nodes.
         pub flows: *mut FlowStatMap => "OpenTTDCargoFlowMap *",
     }
-    "OpenTTDLinkGraphJobRecord" ["station_service"] => pub struct JobRecord {
-        /// Stable native thread-shell identity through join and publication.
+    /// Class for calculation jobs to be run on link graphs.
+    "OpenTTDLinkGraphJobRecord" ["station_service"] => pub struct LinkGraphJob {
+        /// The native shell, which holds the thread and the pool identity.
         pub shell: *mut NativeJob => "LinkGraphJob *",
-        pub graph: *mut Graph,
-        pub settings: SnapshotSettings,
+        /// Link graph to by analyzed. Is copied when job is started and mustn't be modified
+        /// later.
+        pub graph: *mut LinkGraph,
+        /// Copy of `_settings_game.linkgraph` at spawn time.
+        pub settings: LinkGraphSettings,
+        /// The index of the link graph the job copied.
         pub graph_index: LinkGraphID,
-        pub join_date: i32,
+        /// Date when the job is to be joined.
+        pub join_date: EconomyDate => "int32_t",
+        /// Each node's planned flows, published after the last handler.
         pub nodes: NativeVec<JobNode> => "RustVector<OpenTTDLinkGraphJobNode>",
+        /// Each edge's planned flow, in node and edge order, published after the last handler.
         pub edge_flows: NativeVec<u32> => "RustVector<uint32_t>",
+        /// Is the job still running. This is accessed by multiple threads and reads may be
+        /// stale.
         pub completed: AtomicBool => "std::atomic<bool>",
+        /// Has the job been aborted. This is accessed by multiple threads and reads may be stale.
         pub aborted: AtomicBool => "std::atomic<bool>",
     }
 }
-impl SnapshotSettings {
-    /// `LinkGraphSettings::GetDistributionType`, with source class precedence.
-    fn distribution(self, classes: u16) -> u8 {
-        use crate::cargotype::{CC_ARMOURED, CC_MAIL, PASSENGERS, is_cargo_in_class_raw};
-        if is_cargo_in_class_raw(classes, PASSENGERS) {
-            self.distribution_pax
-        } else if is_cargo_in_class_raw(classes, CC_MAIL) {
-            self.distribution_mail
-        } else if is_cargo_in_class_raw(classes, CC_ARMOURED) {
-            self.distribution_armoured
-        } else {
-            self.distribution_default
-        }
-    }
-}
+
 impl Drop for JobNode {
+    #[allow(unsafe_code, reason = "frees the map the node owns")]
     fn drop(&mut self) {
-        // SAFETY: each node owns one private map, retired after the worker join.
+        // SAFETY: Each node owns one map, released after the worker join.
         drop(unsafe { Box::from_raw(self.flows) });
     }
 }
-impl Drop for JobRecord {
+
+impl Drop for LinkGraphJob {
+    #[allow(unsafe_code, reason = "frees the graph snapshot the job owns")]
     fn drop(&mut self) {
-        // Source nodes/flows are destroyed before their immutable graph snapshot.
+        // The nodes' flows go before the graph snapshot they were computed from.
         drop(std::mem::take(&mut self.nodes));
         drop(std::mem::take(&mut self.edge_flows));
-        // SAFETY: constructor transferred this independent snapshot to the job.
+        // SAFETY: The constructor gave the job this snapshot, which nothing else owns.
         drop(unsafe { Box::from_raw(self.graph) });
     }
 }
-/// The constructor observes settings under the game-state mutex. `graph` is null
-/// for indexed save loading, whose fields are populated before starting workers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_linkgraph_job_new(
-    graph: *const Graph,
-    graph_index: LinkGraphID,
-    settings: *const SnapshotSettings,
-) -> *mut JobRecord {
-    let settings = unsafe { *settings };
-    let loading = graph.is_null();
-    let graph = if loading {
-        super::live::openttd_rust_live_graph_new_empty()
-    } else {
-        Box::into_raw(Box::new(unsafe { &*graph }.clone()))
-    };
-    let join_date = if loading {
-        INVALID_DATE
-    } else {
-        crate::timer_game_common::economy_date().0.wrapping_add(
-            i32::from(settings.recalc_time)
-                / crate::timer_game_economy::EconomyTime::SECONDS_PER_DAY,
+
+impl LinkGraphJob {
+    /// `LinkGraphJob()`: bare constructor, only for save/load. `link_graph`, `join_date` and
+    /// actually settings have to be brutally const-casted in order to populate them.
+    pub(crate) fn new_empty(settings: LinkGraphSettings) -> Self {
+        Self::with(
+            LinkGraph::new_empty(),
+            LinkGraphID::INVALID,
+            settings,
+            EconomyTime::INVALID_DATE,
         )
-    };
-    Box::into_raw(Box::new(JobRecord {
-        shell: std::ptr::null_mut(),
-        graph,
-        settings,
-        graph_index,
-        join_date,
-        nodes: NativeVec::new(),
-        edge_flows: NativeVec::new(),
-        completed: AtomicBool::new(false),
-        aborted: AtomicBool::new(false),
-    }))
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_linkgraph_job_delete(job: *mut JobRecord) {
-    drop(unsafe { Box::from_raw(job) });
-}
-/// Called at the source worker entry, including the synchronous start-failure fallback.
-pub(crate) unsafe fn run(job: *mut JobRecord, cargo_classes: u16, map_max_x: u32, map_max_y: u32) {
-    if unsafe { (*job).aborted.load(Ordering::Acquire) } {
-        return;
     }
-    let graph = unsafe { (*job).graph };
-    let settings = unsafe { (*job).settings };
-    let runtime = unsafe { (*job).join_date }
-        .wrapping_sub(
-            i32::from(settings.recalc_time)
-                / crate::timer_game_calendar::CalendarTime::SECONDS_PER_DAY,
-        )
-        .wrapping_sub(unsafe { (*graph).last_compression })
-        .wrapping_add(1);
-    let input = Settings {
-        accuracy: u32::from(settings.accuracy),
-        demand_distance: u32::from(settings.demand_distance),
-        demand_size: u32::from(settings.demand_size),
-        saturation: u32::from(settings.short_path_saturation),
-        distribution: u32::from(settings.distribution(cargo_classes)),
-        express: u32::from(cargo_classes & (PASSENGERS | CC_MAIL | CC_EXPRESS) != 0),
-        map_max_x,
-        map_max_y,
-        runtime: runtime as u32,
-    };
-    let result = unsafe {
-        super::live::run(graph, &input, || {
-            // Borrow only the atomic subobject while worker-owned results are mutable.
-            (&*std::ptr::addr_of!((*job).aborted)).load(Ordering::Acquire)
-        })
-    };
-    if unsafe { (*job).aborted.load(Ordering::Acquire) } {
-        return;
+
+    /// `LinkGraphJob(const LinkGraph &orig)`: create a link graph job from a link graph. The link
+    /// graph will be copied so that the calculations don't interfere with the normal operations
+    /// on the original. The job is immediately started.
+    pub(crate) fn new(orig: &LinkGraph, index: LinkGraphID, settings: LinkGraphSettings) -> Self {
+        /* Copying the link graph here also copies its index member.
+         * This is on purpose. */
+        let join_date =
+            economy_date() + i32::from(settings.recalc_time) / EconomyTime::SECONDS_PER_DAY;
+        Self::with(orig.clone(), index, settings, join_date)
     }
-    let mut nodes = result
-        .flows
-        .into_iter()
-        .map(|flows| JobNode {
-            flows: Box::into_raw(Box::new(flows)),
-        })
-        .collect::<Vec<_>>();
-    unsafe {
-        (*job).nodes = NativeVec::from_vec(std::mem::take(&mut nodes));
-        (*job).edge_flows = NativeVec::from_vec(result.edge_flows);
-        if !(*job).aborted.load(Ordering::Acquire) {
-            (*job).completed.store(true, Ordering::Release);
+
+    fn with(
+        link_graph: LinkGraph,
+        graph_index: LinkGraphID,
+        settings: LinkGraphSettings,
+        join_date: EconomyDate,
+    ) -> Self {
+        Self {
+            shell: std::ptr::null_mut(),
+            graph: Box::into_raw(Box::new(link_graph)),
+            settings,
+            graph_index,
+            join_date,
+            nodes: NativeVec::new(),
+            edge_flows: NativeVec::new(),
+            completed: AtomicBool::new(false),
+            aborted: AtomicBool::new(false),
         }
     }
 }
-crate::abi::layouts! {
-    fn abi_layout;
-    "LinkGraphSettings" ["station_service"] => SnapshotSettings {
-        recalc_time, recalc_interval, distribution_pax, distribution_mail,
-        distribution_armoured, distribution_default, accuracy, demand_size,
-        demand_distance, short_path_saturation,
+
+/// `LinkGraphJob()` and `LinkGraphJob(const LinkGraph &orig)` for the native shell: a null
+/// `graph` selects the bare constructor. `settings` is `_settings_game.linkgraph`.
+///
+/// # Safety
+/// `graph` is null or a live graph; `settings` is readable.
+#[allow(unsafe_code, reason = "reads the graph and settings the shell passes")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_linkgraph_job_new(
+    graph: *const LinkGraph,
+    graph_index: u16,
+    settings: *const LinkGraphSettings,
+) -> *mut LinkGraphJob {
+    // SAFETY: This function's contract.
+    let settings = unsafe { *settings };
+    let job = if graph.is_null() {
+        LinkGraphJob::new_empty(settings)
+    } else {
+        // SAFETY: This function's contract.
+        LinkGraphJob::new(unsafe { &*graph }, LinkGraphID(graph_index), settings)
     };
+    Box::into_raw(Box::new(job))
+}
+
+/// The native shell's destructor releases its record after the join.
+///
+/// # Safety
+/// `job` came from the constructor export and its worker has been joined.
+#[allow(unsafe_code, reason = "releases the shell's record")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_linkgraph_job_delete(job: *mut LinkGraphJob) {
+    // SAFETY: This function's contract.
+    drop(unsafe { Box::from_raw(job) });
+}
+
+/// `LinkGraphJob::DemandAnnotation`: demand between two nodes.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DemandAnnotation {
+    /// Transport demand between the nodes.
+    pub(crate) demand: u32,
+    /// Demand over this edge that hasn't been satisfied yet.
+    pub(crate) unsatisfied_demand: u32,
+}
+
+/// `LinkGraphJob::EdgeAnnotation`: annotation for a link graph edge.
+pub(crate) struct EdgeAnnotation<'g> {
+    /// Reference to the edge that is annotated.
+    pub(crate) base: &'g super::live::BaseEdge,
+    /// Planned flow over this edge.
+    flow: u32,
+}
+
+impl<'g> EdgeAnnotation<'g> {
+    fn new(base: &'g super::live::BaseEdge) -> Self {
+        Self { base, flow: 0 }
+    }
+
+    /// `EdgeAnnotation::Flow`: get the total flow on the edge.
+    pub(crate) fn flow(&self) -> u32 {
+        self.flow
+    }
+
+    /// `EdgeAnnotation::AddFlow`: add some flow.
+    pub(crate) fn add_flow(&mut self, flow: u32) {
+        self.flow = self.flow.wrapping_add(flow);
+    }
+
+    /// `EdgeAnnotation::RemoveFlow`: remove some flow.
+    pub(crate) fn remove_flow(&mut self, flow: u32) {
+        assert_with(|| flow <= self.flow);
+        self.flow = self.flow.wrapping_sub(flow);
+    }
+}
+
+/// `LinkGraphJob::NodeAnnotation`: annotation for a link graph node.
+pub(crate) struct NodeAnnotation<'g> {
+    /// Reference to the node that is annotated.
+    pub(crate) base: &'g super::live::BaseNode,
+    /// Amount of supply that hasn't been distributed yet.
+    pub(crate) undelivered_supply: u32,
+    /// Paths through this node, sorted so that those with flow == 0 are in the back.
+    pub(crate) paths: VecDeque<PathRef>,
+    /// Planned flows to other nodes.
+    pub(crate) flows: FlowStatMap,
+    /// Annotations for all edges originating at this node.
+    pub(crate) edges: Vec<EdgeAnnotation<'g>>,
+    /// Annotations for the demand to all other nodes.
+    demands: Vec<DemandAnnotation>,
+}
+
+impl<'g> NodeAnnotation<'g> {
+    fn new(node: &'g super::live::BaseNode, size: usize) -> Self {
+        let mut edges = Vec::with_capacity(node.edges.len());
+        for e in &node.edges {
+            edges.push(EdgeAnnotation::new(e));
+        }
+        Self {
+            base: node,
+            undelivered_supply: node.supply,
+            paths: VecDeque::new(),
+            flows: FlowStatMap::default(),
+            edges,
+            demands: vec![DemandAnnotation::default(); size],
+        }
+    }
+
+    /// `NodeAnnotation::operator[]`: the position of the edge starting at this node and ending
+    /// at `to`.
+    pub(crate) fn edge_position(&self, to: NodeID) -> usize {
+        let it = self
+            .edges
+            .iter()
+            .position(|e| e.base.dest_node == to)
+            .unwrap_or(self.edges.len());
+        assert_with(|| it != self.edges.len());
+        it
+    }
+
+    /// `NodeAnnotation::operator[]`: retrieve an edge starting at this node.
+    pub(crate) fn edge(&self, to: NodeID) -> &EdgeAnnotation<'g> {
+        &self.edges[self.edge_position(to)]
+    }
+
+    /// `NodeAnnotation::DemandTo`: get the transport demand between end the points of the edge.
+    pub(crate) fn demand_to(&self, to: NodeID) -> u32 {
+        self.demands[usize::from(to.0)].demand
+    }
+
+    /// `NodeAnnotation::UnsatisfiedDemandTo`: get the transport demand that hasn't been
+    /// satisfied by flows, yet.
+    pub(crate) fn unsatisfied_demand_to(&self, to: NodeID) -> u32 {
+        self.demands[usize::from(to.0)].unsatisfied_demand
+    }
+
+    /// `NodeAnnotation::SatisfyDemandTo`: satisfy some demand.
+    pub(crate) fn satisfy_demand_to(&mut self, to: NodeID, demand: u32) {
+        let annotation = &mut self.demands[usize::from(to.0)];
+        assert_with(|| demand <= annotation.unsatisfied_demand);
+        annotation.unsatisfied_demand = annotation.unsatisfied_demand.wrapping_sub(demand);
+    }
+
+    /// `NodeAnnotation::DeliverSupply`: deliver some supply, adding demand to the respective
+    /// edge.
+    pub(crate) fn deliver_supply(&mut self, to: NodeID, amount: u32) {
+        self.undelivered_supply = self.undelivered_supply.wrapping_sub(amount);
+        let annotation = &mut self.demands[usize::from(to.0)];
+        annotation.demand = annotation.demand.wrapping_add(amount);
+        annotation.unsatisfied_demand = annotation.unsatisfied_demand.wrapping_add(amount);
+    }
+}
+
+/// A `Path *`: the position of a path in the job's [`Paths`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct PathRef(usize);
+
+/// A leg of a path in the link graph. Paths can form trees by being "forked".
+#[derive(Clone, Copy)]
+pub(crate) struct Path {
+    /// Sum(distance of all legs up to this one).
+    pub(crate) distance: u32,
+    /// This capacity is min(capacity) fom all edges.
+    pub(crate) capacity: u32,
+    /// This capacity is min(edge.capacity - edge.flow) for the current run of Dijkstra.
+    pub(crate) free_capacity: i32,
+    /// Flow the current run of the mcf solver assigns.
+    flow: u32,
+    /// Link graph node this leg passes.
+    node: NodeID,
+    /// Link graph node this path originates from.
+    origin: NodeID,
+    /// Number of child legs that have been forked from this path.
+    num_children: u32,
+    /// Parent leg of this one.
+    parent: Option<PathRef>,
+}
+
+/*
+ * Some boundaries to clamp against in order to avoid integer overflows.
+ */
+const PATH_CAP_MULTIPLIER: i32 = 16;
+const PATH_CAP_MIN_FREE: i32 = (i32::MIN + 1) / PATH_CAP_MULTIPLIER;
+const PATH_CAP_MAX_FREE: i32 = (i32::MAX - 1) / PATH_CAP_MULTIPLIER;
+
+impl Path {
+    /// `Path::Path`: create a leg of a path in the link graph. `n` is the ID of the link graph
+    /// node this path passes; if `source` is true, this is the first leg of the path.
+    pub(crate) fn new(n: NodeID, source: bool) -> Self {
+        Self {
+            distance: if source { 0 } else { u32::MAX },
+            capacity: if source { u32::MAX } else { 0 },
+            free_capacity: if source { i32::MAX } else { i32::MIN },
+            flow: 0,
+            node: n,
+            origin: if source { n } else { NodeID::INVALID_NODE },
+            num_children: 0,
+            parent: None,
+        }
+    }
+
+    /// `Path::GetNode`: get the node this leg passes.
+    pub(crate) fn get_node(&self) -> NodeID {
+        self.node
+    }
+
+    /// `Path::GetOrigin`: get the overall origin of the path.
+    pub(crate) fn get_origin(&self) -> NodeID {
+        self.origin
+    }
+
+    /// `Path::GetParent`: get the parent leg of this one.
+    pub(crate) fn get_parent(&self) -> Option<PathRef> {
+        self.parent
+    }
+
+    /// `Path::GetFreeCapacity`: get the free capacity of the path.
+    pub(crate) fn get_free_capacity(&self) -> i32 {
+        self.free_capacity
+    }
+
+    /// `Path::GetCapacityRatio(int free, uint total)`: get ratio of free * 16 (so that we get
+    /// fewer 0) / max(total capacity, 1) (so that we don't divide by 0).
+    #[allow(
+        clippy::cast_sign_loss,
+        clippy::cast_possible_wrap,
+        reason = "the int numerator converts to uint against the uint divisor, and the quotient \
+                  returns as int"
+    )]
+    pub(crate) fn get_capacity_ratio_of(free: i32, total: u32) -> i32 {
+        let free = crate::math::clamp(free, PATH_CAP_MIN_FREE, PATH_CAP_MAX_FREE, |ok| {
+            assert_with(|| ok);
+        });
+        ((free.wrapping_mul(PATH_CAP_MULTIPLIER)) as u32 / total.max(1)) as i32
+    }
+
+    /// `Path::GetCapacityRatio()`: get capacity ratio of this path.
+    pub(crate) fn get_capacity_ratio(&self) -> i32 {
+        Self::get_capacity_ratio_of(self.free_capacity, self.capacity)
+    }
+
+    /// `Path::ReduceFlow`: reduce the flow on this leg only by the specified amount.
+    pub(crate) fn reduce_flow(&mut self, f: u32) {
+        self.flow = self.flow.wrapping_sub(f);
+    }
+
+    /// `Path::AddFlow(uint f)`: increase the flow on this leg only by the specified amount.
+    pub(crate) fn add_flow_here(&mut self, f: u32) {
+        self.flow = self.flow.wrapping_add(f);
+    }
+
+    /// `Path::GetFlow`: get the flow on this leg.
+    pub(crate) fn get_flow(&self) -> u32 {
+        self.flow
+    }
+
+    /// `Path::GetNumChildren`: get the number of "forked off" child legs of this one.
+    pub(crate) fn get_num_children(&self) -> u32 {
+        self.num_children
+    }
+}
+
+/// The paths of a job's run, which the original allocates one by one. A [`PathRef`] names one
+/// as a `Path *` does. Only annotations and node IDs order paths, so no position is observable.
+pub(crate) struct Paths {
+    entries: Vec<Path>,
+    free: Vec<PathRef>,
+}
+
+impl Paths {
+    /// `Path::invalid_path`: static instance of an invalid path, created with the paths.
+    pub(crate) const INVALID_PATH: PathRef = PathRef(0);
+
+    fn new() -> Self {
+        Self {
+            entries: vec![Path::new(NodeID::INVALID_NODE, true)],
+            free: Vec::new(),
+        }
+    }
+
+    /// `new Path(...)`.
+    pub(crate) fn alloc(&mut self, path: Path) -> PathRef {
+        if let Some(id) = self.free.pop() {
+            self.entries[id.0] = path;
+            id
+        } else {
+            self.entries.push(path);
+            PathRef(self.entries.len() - 1)
+        }
+    }
+
+    /// `delete path`.
+    pub(crate) fn delete(&mut self, id: PathRef) {
+        self.free.push(id);
+    }
+
+    /// `Path::Detach`: detach this path from its parent.
+    pub(crate) fn detach(&mut self, this: PathRef) {
+        if let Some(parent) = self[this].parent {
+            self[parent].num_children -= 1;
+            self[this].parent = None;
+        }
+    }
+
+    /// `Path::Fork`: add this path as a new child to the given base path, thus making this path
+    /// a "fork" of the base path. `cap` is the maximum capacity of the new leg, `free_cap` its
+    /// remaining free capacity and `dist` its distance.
+    pub(crate) fn fork(
+        &mut self,
+        this: PathRef,
+        base: PathRef,
+        cap: u32,
+        free_cap: i32,
+        dist: u32,
+    ) {
+        let b = self[base];
+        let path = &mut self[this];
+        path.capacity = b.capacity.min(cap);
+        path.free_capacity = b.free_capacity.min(free_cap);
+        path.distance = b.distance.wrapping_add(dist);
+        assert_with(|| path.distance > 0);
+        if path.parent != Some(base) {
+            self.detach(this);
+            self[this].parent = Some(base);
+            self[base].num_children += 1;
+        }
+        self[this].origin = b.origin;
+    }
+}
+
+impl std::ops::Index<PathRef> for Paths {
+    type Output = Path;
+    fn index(&self, id: PathRef) -> &Path {
+        &self.entries[id.0]
+    }
+}
+
+impl std::ops::IndexMut<PathRef> for Paths {
+    fn index_mut(&mut self, id: PathRef) -> &mut Path {
+        &mut self.entries[id.0]
+    }
+}
+
+/// `LinkGraphJob &job` as the handlers receive it on the worker: the immutable graph snapshot
+/// and settings, the annotations and paths the worker owns for the run, and the record's
+/// abort flag. What the original reads of the live game is observed at worker entry.
+pub(crate) struct Job<'g> {
+    /// Link graph to by analyzed.
+    link_graph: &'g LinkGraph,
+    /// Copy of `_settings_game.linkgraph` at spawn time.
+    settings: LinkGraphSettings,
+    /// Date when the job is to be joined, loaded once at worker entry.
+    join_date: EconomyDate,
+    /// The classes of the job's cargo, observed at worker entry.
+    pub(crate) cargo_classes: CargoClasses,
+    /// The map's dimensions, observed at worker entry.
+    pub(crate) map_max_x: u32,
+    /// As above.
+    pub(crate) map_max_y: u32,
+    /// Extra node data necessary for link graph calculation.
+    pub(crate) nodes: Vec<NodeAnnotation<'g>>,
+    /// The paths the handlers allocate.
+    pub(crate) paths: Paths,
+    /// `job_aborted`.
+    aborted: &'g AtomicBool,
+}
+
+impl<'g> Job<'g> {
+    /// `LinkGraphJob::Init`: initialize the link graph job: resize nodes and edges and populate
+    /// them. This is done after the constructor so that we can do it in the calculation thread
+    /// without delaying the main game.
+    pub(crate) fn init(&mut self) {
+        let size = usize::from(self.size().0);
+        self.nodes.reserve(size);
+        for i in 0..size {
+            self.nodes.push(NodeAnnotation::new(
+                &self.link_graph.nodes[i],
+                usize::from(self.link_graph.size().0),
+            ));
+        }
+    }
+
+    /// `LinkGraphJob::IsJobAborted`: check if job has been aborted.
+    /// This is allowed to spuriously return false incorrectly, but is not allowed to
+    /// incorrectly return true.
+    pub(crate) fn is_job_aborted(&self) -> bool {
+        self.aborted.load(Ordering::Acquire)
+    }
+
+    /// `LinkGraphJob::JoinDate`: get the date when the job should be finished.
+    pub(crate) fn join_date(&self) -> EconomyDate {
+        self.join_date
+    }
+
+    /// `LinkGraphJob::Settings`: get the link graph settings for this component.
+    pub(crate) fn settings(&self) -> &LinkGraphSettings {
+        &self.settings
+    }
+
+    /// `LinkGraphJob::Size`: get the size of the underlying link graph.
+    pub(crate) fn size(&self) -> NodeID {
+        self.link_graph.size()
+    }
+
+    /// `LinkGraphJob::LastCompression`: get the date when the underlying link graph was last
+    /// compressed.
+    pub(crate) fn last_compression(&self) -> EconomyDate {
+        self.link_graph.last_compression()
+    }
+
+    /// `LinkGraphJob::operator[]`: get a node abstraction with the specified id.
+    pub(crate) fn node(&mut self, num: NodeID) -> &mut NodeAnnotation<'g> {
+        &mut self.nodes[usize::from(num.0)]
+    }
+}
+
+impl Path {
+    /// `Path::AddFlow(uint new_flow, LinkGraphJob &job, uint max_saturation)`: push some flow
+    /// along a path and register the path in the nodes it passes if successful. Returns the
+    /// amount of flow actually pushed.
+    pub(crate) fn add_flow(
+        this: PathRef,
+        mut new_flow: u32,
+        job: &mut Job,
+        max_saturation: u32,
+    ) -> u32 {
+        let path = job.paths[this];
+        if let Some(parent) = path.parent {
+            let parent_node = job.paths[parent].node;
+            let edge = job.node(parent_node).edge_position(path.node);
+            if max_saturation != u32::MAX {
+                let e = &job.node(parent_node).edges[edge];
+                let usable_cap = e.base.capacity.wrapping_mul(max_saturation) / 100;
+                if usable_cap > e.flow() {
+                    new_flow = new_flow.min(usable_cap - e.flow());
+                } else {
+                    return 0;
+                }
+            }
+            new_flow = Self::add_flow(parent, new_flow, job, max_saturation);
+            if job.paths[this].flow == 0 && new_flow > 0 {
+                job.node(parent_node).paths.push_front(this);
+            }
+            job.node(parent_node).edges[edge].add_flow(new_flow);
+        }
+        job.paths[this].add_flow_here(new_flow);
+        new_flow
+    }
+}
+
+/// `LinkGraphSchedule::Run`: run all handlers for the given job, then mark it completed. The
+/// worker observes the cargo's classes and the map's dimensions at its entry and passes them;
+/// it reads neither the live cargo table nor the map while the game runs beside it.
+///
+/// # Safety
+/// `job` is a live job whose worker this is, between spawn and join.
+#[allow(unsafe_code, reason = "the module's contract over the worker's job")]
+pub(crate) unsafe fn run(
+    job: *mut LinkGraphJob,
+    cargo_classes: CargoClasses,
+    map_max_x: u32,
+    map_max_y: u32,
+) {
+    // SAFETY: The module's contract: the snapshot, the settings and the atomic flag stay
+    // unchanged and live until the join, and the worker borrows nothing else of the record.
+    let (link_graph, settings, aborted) = unsafe {
+        (
+            &*(&raw const (*job).graph).read(),
+            (&raw const (*job).settings).read(),
+            &(*job).aborted,
+        )
+    };
+    // FlowMapper reads `JoinDate()` for each node; the worker loads it once here. The date
+    // cheat's `ShiftDates` can write it while a job runs, and the original's result then
+    // depends on thread timing (#1101's part 3 settles the member's form).
+    // SAFETY: One field-sized load.
+    let join_date = unsafe { (&raw const (*job).join_date).read() };
+    let mut job_view = Job {
+        link_graph,
+        settings,
+        join_date,
+        cargo_classes,
+        map_max_x,
+        map_max_y,
+        nodes: Vec::new(),
+        paths: Paths::new(),
+        aborted,
+    };
+    let handlers: [fn(&mut Job); 6] = [
+        |job| job.init(),
+        |job| {
+            super::DemandCalculator::new(job);
+        },
+        |job| {
+            super::MCF1stPass::new(job);
+        },
+        |job| super::FlowMapper::new(false).run(job),
+        |job| {
+            super::MCF2ndPass::new(job);
+        },
+        |job| super::FlowMapper::new(true).run(job),
+    ];
+    for handler in handlers {
+        if job_view.is_job_aborted() {
+            return;
+        }
+        handler(&mut job_view);
+    }
+
+    // The worker publishes the flows the game thread reads after the join.
+    let mut edge_flows = Vec::new();
+    let mut nodes = Vec::with_capacity(job_view.nodes.len());
+    for node in job_view.nodes {
+        edge_flows.extend(node.edges.iter().map(EdgeAnnotation::flow));
+        nodes.push(JobNode {
+            flows: Box::into_raw(Box::new(node.flows)),
+        });
+    }
+    // SAFETY: The module's contract: the game thread reads these members only after the join.
+    unsafe {
+        (&raw mut (*job).nodes).write(NativeVec::from_vec(nodes));
+        (&raw mut (*job).edge_flows).write(NativeVec::from_vec(edge_flows));
+    }
+
+    /*
+     * Readers of this variable in another thread may see an out of date value.
+     * However this is OK as this will only happen just as a job is completing,
+     * and the real synchronisation is provided by the thread join operation.
+     * In the worst case the main thread will be paused for longer than
+     * strictly necessary before joining.
+     * This is just a hint variable to avoid performing the join excessively
+     * early and blocking the main thread.
+     */
+    // SAFETY: The atomic member.
+    unsafe { &(*job).completed }.store(true, Ordering::Release);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{linkgraph::live, linkgraph_type::EdgeUpdateModes, station_type::StationID};
+    use crate::cargotype::CargoClass;
+    use crate::linkgraph_type::{DistributionType, EdgeUpdateModes};
+    use crate::station_type::StationID;
+    use crate::tile_type::TileIndex;
 
     #[test]
+    #[allow(unsafe_code, reason = "builds and runs a job record as the shell does")]
     fn worker_uses_private_inputs_and_prestart_abort_publishes_no_result() {
         // The two-station expectation is the pinned computation ABI fixture's
         // 10 units from station 12 to station 24, over one 20-unit link.
         for abort in [false, true] {
-            let graph = live::openttd_rust_live_graph_new_empty();
-            let mut settings = SnapshotSettings {
+            let mut graph = LinkGraph::new_empty();
+            let mut settings = LinkGraphSettings {
                 recalc_time: 60,
                 recalc_interval: 4,
-                distribution_pax: 1,
-                distribution_mail: 1,
-                distribution_armoured: 1,
-                distribution_default: 1,
+                distribution_pax: DistributionType::DT_ASYMMETRIC,
+                distribution_mail: DistributionType::DT_ASYMMETRIC,
+                distribution_armoured: DistributionType::DT_ASYMMETRIC,
+                distribution_default: DistributionType::DT_ASYMMETRIC,
                 accuracy: 2,
                 demand_size: 100,
                 demand_distance: 100,
                 short_path_saturation: 80,
             };
+            graph.cargo = crate::cargo_type::CargoType(0);
+            graph.init(2);
+            graph.nodes[0].supply = 10;
+            graph.nodes[0].station = StationID(12);
+            graph.nodes[0].xy = TileIndex(129);
+            graph.nodes[1].demand = 1;
+            graph.nodes[1].station = StationID(24);
+            graph.nodes[1].xy = TileIndex(132);
+            graph.nodes[0].add_edge(NodeID(1), 20, 0, 0, EdgeUpdateModes::UNRESTRICTED);
+            let job = Box::into_raw(Box::new(LinkGraphJob::new(
+                &graph,
+                LinkGraphID(42),
+                settings,
+            )));
             unsafe {
-                (*graph).cargo = 0;
-                live::openttd_rust_live_graph_init(graph, 2);
-                let nodes = &mut (*graph).nodes;
-                nodes[0].supply = 10;
-                nodes[0].station = 12;
-                nodes[0].xy = 129;
-                nodes[1].demand = 1;
-                nodes[1].station = 24;
-                nodes[1].xy = 132;
-                live::openttd_rust_live_node_add_edge(
-                    graph,
-                    0,
-                    1,
-                    20,
-                    0,
-                    0,
-                    EdgeUpdateModes::UNRESTRICTED,
-                );
-            }
-            let job = unsafe {
-                openttd_rust_linkgraph_job_new(graph, LinkGraphID(42), &raw const settings)
-            };
-            unsafe {
-                (*job).join_date = 59;
+                (*job).join_date = EconomyDate(59);
                 (*job).aborted.store(abort, Ordering::Release);
-                // Live graph growth/destruction and later settings changes cannot
-                // invalidate a worker's graph, edge or settings snapshot.
-                (&mut (*graph).nodes)[0].supply = 999;
-                live::openttd_rust_live_graph_init(graph, 200);
-                live::openttd_rust_live_graph_delete(graph);
             }
-            settings.distribution_pax = 0;
+            // Live graph growth/destruction and later settings changes cannot invalidate a
+            // worker's graph, edge or settings snapshot.
+            graph.nodes[0].supply = 999;
+            graph.nodes.resize_with(200, || {
+                super::super::live::BaseNode::new(TileIndex(0), StationID(0), 0)
+            });
+            drop(graph);
+            settings.distribution_pax = DistributionType::DT_MANUAL;
             let address = job as usize;
             std::thread::spawn(move || unsafe {
-                run(address as *mut JobRecord, PASSENGERS, 127, 127);
+                run(
+                    address as *mut LinkGraphJob,
+                    CargoClasses::from_element(CargoClass::Passengers),
+                    127,
+                    127,
+                );
             })
             .join()
             .unwrap();
             unsafe {
-                assert_eq!((*job).settings.distribution_pax, 1);
-                assert_eq!(settings.distribution_pax, 0);
+                assert_eq!(
+                    (*job).settings.distribution_pax,
+                    DistributionType::DT_ASYMMETRIC
+                );
+                assert_eq!(settings.distribution_pax, DistributionType::DT_MANUAL);
                 assert_eq!((*job).completed.load(Ordering::Acquire), !abort);
                 assert_eq!((*job).nodes.len(), if abort { 0 } else { 2 });
                 if !abort {

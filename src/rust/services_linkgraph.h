@@ -14,10 +14,14 @@
 #include "../debug.h"
 #include "../linkgraph/linkgraphjob.h"
 #include "station_service_ffi.h"
+#include "linkgraph_table.h"
 
 inline uint16_t RustLinkGraphIndex(const OpenTTDLiveGraph *record) noexcept { return record->shell->index.base(); }
 inline OpenTTDLiveGraph *RustLinkGraphGet(uint16_t id) noexcept { return LinkGraph::Get(LinkGraphID(id))->RustState(); }
 inline uint16_t RustStationLinkGraphIndex(OpenTTDBaseStation *st, uint8_t cargo) noexcept { return Station::From(st)->goods[cargo].link_graph.base(); }
+inline void RustStationSetLinkGraph(OpenTTDBaseStation *st, uint8_t cargo, uint16_t id) noexcept { Station::From(st)->goods[cargo].link_graph = LinkGraphID(id); }
+inline uint16_t RustStationLinkGraphNode(OpenTTDBaseStation *st, uint8_t cargo) noexcept { return Station::From(st)->goods[cargo].node; }
+inline void RustStationSetLinkGraphNode(OpenTTDBaseStation *st, uint8_t cargo, uint16_t node) noexcept { Station::From(st)->goods[cargo].node = node; }
 inline bool RustLinkGraphAvailable() noexcept { return LinkGraph::CanAllocateItem(); }
 inline OpenTTDLiveGraph *RustLinkGraphAllocate(uint8_t cargo) noexcept
 {

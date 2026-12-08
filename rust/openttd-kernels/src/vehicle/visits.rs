@@ -22,10 +22,10 @@ use crate::base_station_base;
 use crate::cargo_type::CargoType;
 use crate::cargopacket::MoveToAction;
 use crate::debug::debug;
-use crate::linkgraph::live;
+use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph::refresh::{RefreshFlag, RefreshFlags};
 use crate::linkgraph_schedule::{self, Services as ScheduleServices};
-use crate::linkgraph_type::{EdgeUpdateModes, INVALID_LINK_GRAPH, LinkGraphID};
+use crate::linkgraph_type::{EdgeUpdateModes, INVALID_LINK_GRAPH, LinkGraphID, NodeID};
 use crate::news_func::add_vehicle_advice_news_item;
 use crate::news_type::AdviceType;
 use crate::order_type::{
@@ -163,7 +163,7 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
                 lg = (l.graphs.allocate)(cargo);
                 linkgraph_schedule::queue(s.schedule, lg);
                 // SAFETY: The newly allocated live graph; no borrow spans the station write.
-                unsafe { live::join(lg, (l.graphs.station_id)(st2), l.graphs) };
+                unsafe { live::join(lg, st2, l.graphs) };
             } else {
                 witness::hit(witness::VISITS_GRAPH_FAILURE);
                 debug!(misc, 0, "Can't allocate link graph");
@@ -173,13 +173,13 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
         }
         if !lg.is_null() {
             // SAFETY: As above.
-            unsafe { live::join(lg, (l.graphs.station_id)(st), l.graphs) };
+            unsafe { live::join(lg, st, l.graphs) };
         }
     } else if second_id == INVALID_LINK_GRAPH {
         lg = l.graphs.get(LinkGraphID(first_id));
         witness::hit(witness::VISITS_GRAPH_JOIN);
         // SAFETY: The station's live graph.
-        unsafe { live::join(lg, (l.graphs.station_id)(st2), l.graphs) };
+        unsafe { live::join(lg, st2, l.graphs) };
     } else {
         lg = l.graphs.get(LinkGraphID(first_id));
         if first_id != second_id {
@@ -189,13 +189,13 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
                 witness::hit(witness::VISITS_GRAPH_MERGE_SECOND);
                 linkgraph_schedule::dequeue(lg);
                 // SAFETY: As above.
-                unsafe { live::merge(lg2, lg, l.graphs) }; // Updates GoodsEntries of lg
+                unsafe { LinkGraph::merge(lg2, lg, l.graphs) }; // Updates GoodsEntries of lg
                 lg = lg2;
             } else {
                 witness::hit(witness::VISITS_GRAPH_MERGE_FIRST);
                 linkgraph_schedule::dequeue(lg2);
                 // SAFETY: As above.
-                unsafe { live::merge(lg, lg2, l.graphs) }; // Updates GoodsEntries of lg2
+                unsafe { LinkGraph::merge(lg, lg2, l.graphs) }; // Updates GoodsEntries of lg2
             }
         }
     }
@@ -206,13 +206,11 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
         // SAFETY: The live graph; the edge update calls nothing that reaches it.
         unsafe {
             (&mut *lg).nodes[usize::from(from)].update_edge(
-                to,
+                NodeID(to),
                 a.capacity,
                 a.usage,
                 a.time,
                 a.modes,
-                crate::timer_game_common::economy_date().0,
-                l.graphs.assertions,
             );
         }
     }
