@@ -1645,8 +1645,8 @@ def read_pr_runs(repository: str, pr: int, opened: str, head: str) -> PrRuns:
 def failed_steps(repository: str, run: ci_log.Run) -> str:
     """A completed failed run's jobs, each with its failed step, and the rerun
     command, appended to the one-line refusal; empty where the jobs cannot be
-    read. The jobs are the attempt the run was read at, and the command says when
-    a later attempt is what it reruns. A job that failed before any build or test
+    read. The jobs are the attempt the run was read at; when a later attempt has
+    started since, it gives no rerun command but asks for a fresh read. A job that failed before any build or test
     is rerun once (docs/workflow.md#checks)."""
     if run["status"] != "completed":
         return ""
@@ -1664,8 +1664,22 @@ def failed_steps(repository: str, run: ci_log.Run) -> str:
     ]
     if not failed:
         return ""
+    if attempt is not None:
+        try:
+            latest = api(repository, f"actions/runs/{run['id']}").get(
+                "run_attempt", attempt
+            )
+        except subprocess.CalledProcessError:
+            latest = attempt
+        if latest != attempt:
+            names = ", ".join(job["name"] for job in failed)
+            return (
+                f"; attempt {attempt}'s failed jobs: {names}; attempt {latest} has "
+                "started since, so read the run again and judge that attempt "
+                "(docs/workflow.md#checks) before any rerun"
+            )
     return (
-        f"; {rerun_hint(repository, run['id'], failed, attempt)}; rerun them once "
+        f"; {rerun_hint(repository, run['id'], failed)}; rerun them once "
         "only when each failed before any build or test (docs/workflow.md#checks)"
     )
 

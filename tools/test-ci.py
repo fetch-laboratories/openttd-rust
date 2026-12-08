@@ -5480,7 +5480,7 @@ class EnqueueTests(unittest.TestCase):
 
     def test_failed_steps_read_the_attempt_the_run_was_read_at(self) -> None:
         """A rerun between the two reads: the jobs are attempt 1's, as the run
-        snapshot is, and the command says it reruns attempt 2's (#1100 review)."""
+        snapshot is, and no rerun is advised on them (#1100 review)."""
         run = self.at(HEAD, 8, "2026-11-12T03:00:00Z", conclusion="failure")
         run["run_attempt"] = 1
         job: ci_log.Job = {
@@ -5499,7 +5499,15 @@ class EnqueueTests(unittest.TestCase):
             message = ci.failed_steps("example/fork", run)
         jobs.assert_called_once_with("example/fork", 8, 1)
         self.assertIn("native / simulation (1) at step 'Run scenarios'", message)
-        self.assertIn("(it reruns attempt 2's failed jobs, not attempt 1's)", message)
+        self.assertIn("attempt 2 has started since", message)
+        self.assertNotIn("gh run rerun", message)
+        # Read at its latest attempt, the run gets the rerun command.
+        with (
+            patch.object(ci, "run_jobs", return_value=[job]),
+            patch.object(ci, "api", return_value={"run_attempt": 1}),
+        ):
+            message = ci.failed_steps("example/fork", run)
+        self.assertIn("gh run rerun 8 --failed --repo example/fork", message)
 
     def test_a_run_outside_the_pr_commits_is_no_run(self) -> None:
         # A rebase or force-push drops the commits earlier runs tested.
@@ -7447,7 +7455,8 @@ class AnnotationCheckTests(unittest.TestCase):
 
         def read(path: str) -> str:
             if path == f"repos/{self.REPO}/actions/runs/7":
-                return json.dumps({"check_suite_id": 9})
+                suite: annotation_check.WorkflowRun = {"check_suite_id": 9}
+                return json.dumps(suite)
             listing, query = path.split("?")
             self.assertEqual(query, "per_page=100&page=1")
             if listing == f"repos/{self.REPO}/check-suites/9/check-runs":
