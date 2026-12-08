@@ -146,13 +146,13 @@ impl SettingAddresses {
         // game-state mutex.
         crate::vehicle_type::AccelerationModel(unsafe { self.roadveh_acceleration_model.read() })
     }
-    /// `_settings_client.sound.ambient`; one field-sized load.
-    /// `_settings_game.economy.minutes_per_calendar_year`.
+    /// `_settings_game.economy.minutes_per_calendar_year`; one field-sized load.
     pub(crate) fn minutes_per_calendar_year(&self) -> u16 {
         // SAFETY: The catalog names the canonical setting for the process.
         unsafe { self.minutes_per_calendar_year.read() }
     }
 
+    /// `_settings_client.sound.ambient`; one field-sized load.
     pub(crate) fn ambient(&self) -> bool {
         // SAFETY: The catalog addresses the process-wide setting, serialized by the
         // game-state mutex.

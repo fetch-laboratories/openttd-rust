@@ -271,9 +271,8 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
         branch!(C, VEHICLE_MAINT_MINUTES);
         let interval = i32::from(svc!(C, VehicleRef::get_service_interval, v, r));
         if svc!(C, VehicleRef::date_of_last_service, v, r)
-            .0
-            .wrapping_add(interval * EconomyTime::DAYS_IN_ECONOMY_MONTH)
-            >= economy_date().0
+            + interval * EconomyTime::DAYS_IN_ECONOMY_MONTH
+            >= economy_date()
         {
             return false;
         }

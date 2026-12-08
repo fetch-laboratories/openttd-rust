@@ -62,7 +62,6 @@ use crate::slope_func::{
 };
 use crate::slope_type::Slope;
 use crate::tile_type::{TROPICZONE_DESERT, TileIndex, TileType};
-use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{
     RATING_GROWTH_MAXIMUM, RATING_GROWTH_UP_STEP, RATING_MAXIMUM, RATING_MINIMUM,
@@ -823,7 +822,7 @@ fn take_house_candidate(mut random: u32) -> (HouseID, u32) {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct RoadChoice {
-    pub introduction_date: i32,
+    pub introduction_date: crate::timer_game_calendar::CalendarDate,
     pub max_speed: u16,
     pub town_build: bool,
 }
@@ -1537,9 +1536,8 @@ impl Engine<'_> {
                 continue;
             }
             /* Not yet introduced at this date. */
-            let date = rti.introduction_date;
-            if (0..CalendarTime::MAX_DATE.base()).contains(&date)
-                && date > crate::timer_game_common::calendar_date().0
+            if crate::timer_game_calendar::is_introduction_date(rti.introduction_date)
+                && rti.introduction_date > crate::timer_game_common::calendar_date()
             {
                 continue;
             }
@@ -4460,7 +4458,7 @@ mod tunnel_tests {
     extern "C" fn road_info(id: u8) -> RoadChoice {
         trace([24, u32::from(id), 0, 0, 0, 0, 0]);
         RoadChoice {
-            introduction_date: 0,
+            introduction_date: crate::timer_game_calendar::CalendarDate(0),
             max_speed: 50,
             town_build: true,
         }
@@ -4858,7 +4856,7 @@ mod protocol_tests {
     }
     extern "C" fn road_info(_: u8) -> RoadChoice {
         RoadChoice {
-            introduction_date: 0,
+            introduction_date: crate::timer_game_calendar::CalendarDate(0),
             max_speed: 0,
             town_build: false,
         }

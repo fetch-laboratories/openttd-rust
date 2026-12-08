@@ -451,8 +451,7 @@ impl Services {
         unsafe { Pool::from_descriptor(*self.pool) }
     }
     pub(crate) fn get(&self, id: LinkGraphID) -> *mut Graph {
-        // The binding points at the actual stable native descriptor member, not a copy.
-        unsafe { Pool::from_descriptor(*self.pool).record(id) }
+        unsafe { self.pool().record(id) }
     }
 }
 #[unsafe(no_mangle)]

@@ -14,8 +14,7 @@ use crate::raw_field::read_field;
 use crate::road::{RoadTypeFlags, RoadTypeInfo};
 use crate::road_type::{RoadType, RoadTypeLabel, RoadTypes};
 use crate::services::Services as Shared;
-use crate::timer_game_calendar::CalendarDate;
-use crate::timer_game_calendar::CalendarTime;
+use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::calendar_date;
 
 /// The availability table.
@@ -80,8 +79,8 @@ impl Services {
 )]
 pub(crate) fn company_available(e: EngineRef, company: CompanyID) -> bool {
     CompanyMask(read_field!(e.state, company_avail)).test(company)
-        || calendar_date().0
-            >= read_field!(e.state, intro_date).wrapping_add(CalendarTime::DAYS_IN_YEAR)
+        || calendar_date()
+            >= CalendarDate(read_field!(e.state, intro_date)) + CalendarTime::DAYS_IN_YEAR
 }
 
 crate::abi::layouts! {

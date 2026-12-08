@@ -2934,10 +2934,9 @@ pub(crate) fn add_inflation(check_year: bool) -> bool {
     // because it only causes problems that can't be solved nicely and the
     // inflation doesn't add anything after that either; it even makes playing
     // it impossible due to the diverging cost and income rates.
-    let year = crate::timer_game_common::calendar_year().0;
+    let year = crate::timer_game_common::calendar_year();
     if check_year
-        && !(CalendarTime::ORIGINAL_BASE_YEAR.base()..CalendarTime::ORIGINAL_MAX_YEAR.base())
-            .contains(&year)
+        && (year < CalendarTime::ORIGINAL_BASE_YEAR || year >= CalendarTime::ORIGINAL_MAX_YEAR)
     {
         return true;
     }
@@ -3260,10 +3259,11 @@ pub(crate) fn startup_economy(s: &Services, industry_builder: *mut crate::indust
 
     if unsafe { settings.inflation.read() } {
         // Apply inflation that happened before our game start year.
-        let months = (crate::timer_game_common::calendar_year()
-            .0
-            .min(CalendarTime::ORIGINAL_MAX_YEAR.base())
-            - CalendarTime::ORIGINAL_BASE_YEAR.base())
+        let months = (std::cmp::min(
+            crate::timer_game_common::calendar_year(),
+            CalendarTime::ORIGINAL_MAX_YEAR,
+        ) - CalendarTime::ORIGINAL_BASE_YEAR)
+            .base()
             * 12;
         for _ in 0..months {
             add_inflation(false);

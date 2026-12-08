@@ -60,7 +60,7 @@ use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::timer_game_economy::EconomyDate;
 use crate::timer_game_economy::{EconomyTime, EconomyYear};
-use crate::timer_game_tick::{DAY_TICKS, INVALID_TICKS, TICKS_PER_SECOND};
+use crate::timer_game_tick::{DAY_TICKS, INVALID_TICKS, TICKS_PER_SECOND, TickCounter, Ticks};
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_gui::{VehicleInvalidateWindowData, get_window_class_for_vehicle_type};
@@ -5185,11 +5185,10 @@ pub(crate) fn cmd_order_refit(
     clippy::cast_sign_loss,
     reason = "the original's conversion to `TickCounter`"
 )]
-pub(crate) fn get_start_tick_from_date(start_date: EconomyDate, s: &Leaves) -> u64 {
+pub(crate) fn get_start_tick_from_date(start_date: EconomyDate, s: &Leaves) -> TickCounter {
     /* Calculate the offset in ticks from the current date. */
-    let mut tick_offset = start_date
-        .0
-        .wrapping_sub(crate::timer_game_common::economy_date().0)
+    let mut tick_offset: Ticks = (start_date - crate::timer_game_common::economy_date())
+        .base()
         .wrapping_mul(DAY_TICKS);
 
     /* Compensate for the current date_fract. */
@@ -5198,7 +5197,7 @@ pub(crate) fn get_start_tick_from_date(start_date: EconomyDate, s: &Leaves) -> u
 
     /* Return the current tick plus the offset. */
     // `TickCounter + Ticks`: the `int32_t` offset converts to `uint64_t`.
-    (s.shared().tick_counter)().wrapping_add(tick_offset as u64)
+    (s.shared().tick_counter)().wrapping_add(tick_offset as TickCounter)
 }
 
 /// `GetDateFromStartTick`: get a date from a given start tick of timetable. `start_tick` is
@@ -5208,21 +5207,17 @@ pub(crate) fn get_start_tick_from_date(start_date: EconomyDate, s: &Leaves) -> u
     clippy::cast_possible_truncation,
     reason = "the original's `Ticks` result"
 )]
-pub(crate) fn get_date_from_start_tick(start_tick: u64, s: &Leaves) -> EconomyDate {
+pub(crate) fn get_date_from_start_tick(start_tick: TickCounter, s: &Leaves) -> EconomyDate {
     /* Calculate the offset in ticks from the current counter tick. */
     // `TickCounter - TickCounter` narrowed to `Ticks`.
-    let mut tick_offset = start_tick.wrapping_sub((s.shared().tick_counter)()) as i32;
+    let mut tick_offset = start_tick.wrapping_sub((s.shared().tick_counter)()) as Ticks;
 
     /* Compensate for the current date_fract. */
     tick_offset =
         tick_offset.wrapping_add(i32::from(crate::timer_game_common::economy_date_fract()));
 
     /* Return the current date plus the offset in days. */
-    EconomyDate(
-        crate::timer_game_common::economy_date()
-            .0
-            .wrapping_add(tick_offset / DAY_TICKS),
-    )
+    crate::timer_game_common::economy_date() + tick_offset / DAY_TICKS
 }
 
 /// `GetStartTickFromDate`, for the C++ callers.
@@ -5720,25 +5715,25 @@ pub(crate) fn cmd_set_timetable_start(
 
     let total_duration = list.get_timetable_total_duration();
 
-    let start_date = get_date_from_start_tick(start_tick, s).0;
-    let date = crate::timer_game_common::economy_date().0;
+    let start_date = get_date_from_start_tick(start_tick, s);
 
     /* Don't let a timetable start at an invalid date. */
-    if !(0..=EconomyTime::MAX_DATE.base()).contains(&start_date) {
+    if start_date.base() < 0 || start_date > EconomyTime::MAX_DATE {
         return crate::command_func::cmd_error(cost);
     }
 
     /* Don't let a timetable start more than 15 years into the future... */
-    if start_date.wrapping_sub(date)
+    if start_date - crate::timer_game_common::economy_date()
         > crate::timer_game_economy::date_at_start_of_year(EconomyYear(
             crate::timetable::MAX_TIMETABLE_START_YEARS,
         ))
-        .base()
     {
         return crate::command_func::cmd_error(cost);
     }
     /* ...or 1 year in the past. */
-    if date.wrapping_sub(start_date) > EconomyTime::DAYS_IN_LEAP_YEAR {
+    if (crate::timer_game_common::economy_date() - start_date).base()
+        > EconomyTime::DAYS_IN_LEAP_YEAR
+    {
         return crate::command_func::cmd_error(cost);
     }
 
@@ -5748,9 +5743,7 @@ pub(crate) fn cmd_set_timetable_start(
     }
 
     /* Don't allow invalid start dates for other vehicles in the shared order group. */
-    if timetable_all
-        && start_date.wrapping_add(total_duration / DAY_TICKS) > EconomyTime::MAX_DATE.base()
-    {
+    if timetable_all && start_date + total_duration / DAY_TICKS > EconomyTime::MAX_DATE {
         return crate::command_func::cmd_error(cost);
     }
 
