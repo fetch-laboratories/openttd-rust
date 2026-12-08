@@ -1,6 +1,7 @@
 """Clock ownership: semantic DATE state and unchanged-original subscription probes."""
 
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import core
@@ -35,12 +36,15 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
-def native_probes(folder: Path, env: dict[str, str]) -> None:
-    """Native aliases, registration threads and exceptions do not appear in saves."""
+def build_native_probes(
+    folder: Path, env: dict[str, str]
+) -> Iterator[tuple[str, bool, Path]]:
+    """Compile each native clock probe in turn, yielding its label, assertions
+    and folder before compiling the next, so the scenario runs each as it is
+    built. Preflight's compile check builds them all and runs none (#1104)."""
     import probe
 
     out = probe.output("clock-native", folder)
-    expected: bytes | None = None
     for assertions in (False, True):
         for label, source in probe.LABELS:
             target = out / f"{label}-{assertions}"
@@ -101,21 +105,36 @@ def native_probes(folder: Path, env: dict[str, str]) -> None:
                 target / "build.log",
                 env,
             )
-            output = probe.execute([target / "probe"], target / "run", env=env)
-            if expected is None:
-                expected = output
-            probe.same(expected, output, label, target)
-            duplicate = subprocess.run(
-                [target / "probe", "duplicate"],
-                env=env,
-                capture_output=True,
-                check=False,
+            yield label, assertions, target
+
+
+def probes(build: Path, folder: Path, env: dict[str, str]) -> None:
+    """Build every probe this family compiles while a scenario runs; run none."""
+    for _built in build_native_probes(folder, env):
+        pass
+
+
+def native_probes(folder: Path, env: dict[str, str]) -> None:
+    """Native aliases, registration threads and exceptions do not appear in saves."""
+    import probe
+
+    expected: bytes | None = None
+    for label, assertions, target in build_native_probes(folder, env):
+        output = probe.execute([target / "probe"], target / "run", env=env)
+        if expected is None:
+            expected = output
+        probe.same(expected, output, label, target)
+        duplicate = subprocess.run(
+            [target / "probe", "duplicate"],
+            env=env,
+            capture_output=True,
+            check=False,
+        )
+        (target / "duplicate.log").write_bytes(duplicate.stdout + duplicate.stderr)
+        if (duplicate.returncode != 0) != assertions:
+            raise RuntimeError(
+                f"{label}: native duplicate-priority assertion policy differs"
             )
-            (target / "duplicate.log").write_bytes(duplicate.stdout + duplicate.stderr)
-            if (duplicate.returncode != 0) != assertions:
-                raise RuntimeError(
-                    f"{label}: native duplicate-priority assertion policy differs"
-                )
     if expected is None or b"CLOCK exception-snapshot-cleanup true" not in expected:
         raise RuntimeError("clock native comparison did not run")
 

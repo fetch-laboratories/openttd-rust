@@ -1367,7 +1367,10 @@ class CompileCheckTests(unittest.TestCase):
         # failed on CI against the reference's headers.
         check = tool("compile-check")
         modules = [SimpleNamespace(__name__=f"simulation.{n}") for n in ("a", "b")]
-        with patch("simulation.registry.adapter_modules", return_value=modules):
+        with (
+            patch("simulation.registry.adapter_modules", return_value=modules),
+            patch("simulation.registry.probe_modules", return_value=[]),
+        ):
             listed = check.jobs(False, check.ROLES)
         self.assertEqual(
             [name for name, _ in listed],
@@ -1375,7 +1378,10 @@ class CompileCheckTests(unittest.TestCase):
             + ["adapter b candidate", "adapter b reference"],
         )
         self.assertEqual(listed[1][1][-2:], ["--role", "reference"])
-        with patch("simulation.registry.adapter_modules", return_value=modules[:1]):
+        with (
+            patch("simulation.registry.adapter_modules", return_value=modules[:1]),
+            patch("simulation.registry.probe_modules", return_value=[]),
+        ):
             compiled = check.jobs(False, check.ROLES, link_reference=False)
         names = [name for name, _ in compiled]
         self.assertEqual(
@@ -1407,6 +1413,286 @@ class CompileCheckTests(unittest.TestCase):
         self.assertEqual(sorted(seen), sorted(name for name, _ in listed))
         for env in seen.values():
             self.assertNotIn("PROBE_COMPILE_ONLY", env)
+
+    def test_each_family_with_scenario_probes_builds_them_linked(self) -> None:
+        # #1104: aircraft's range probe compiled only inside its scenario, so
+        # #1035, #1087 and #1102 failed on CI after a passing preflight.
+        check = tool("compile-check")
+        family = SimpleNamespace(__name__="simulation.p")
+        with (
+            patch("simulation.registry.adapter_modules", return_value=[]),
+            patch("simulation.registry.probe_modules", return_value=[family]),
+        ):
+            listed = check.jobs(False, check.ROLES)
+            fresh = check.jobs(False, check.ROLES, fresh_candidate=True)
+        self.assertEqual(listed, [("probes p", listed[0][1])])
+        self.assertEqual(listed[0][1][-2:], ["--probes", "p"])
+        names = [name for name, _ in fresh]
+        self.assertEqual(names, ["probes p", "probes p, compile only"])
+        self.assertEqual([check.adapter_job(name) for name in names], [True, False])
+
+    def test_a_scenario_probe_that_does_not_compile_fails_the_check(self) -> None:
+        # #1102: a removed forward declaration broke aircraft-range.cpp's
+        # compile; the family's probes() is the compile its scenario runs.
+        check = tool("compile-check")
+        import probe
+
+        for body, code in (("int main() {}\n", 0), ("Town *t;\n", check.FAILED)):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as d:
+                root = Path(d).resolve()
+                (root / "probe.cpp").write_text(body)
+
+                def probes(
+                    build: Path, folder: Path, env: dict[str, str], root: Path = root
+                ) -> None:
+                    command = ["c++", str(root / "probe.cpp"), "-o", folder / "p"]
+                    probe.compile(command, folder / "build.log", env)
+
+                family = SimpleNamespace(__name__="simulation.fixture", probes=probes)
+                with (
+                    patch("simulation.registry.probe_modules", return_value=[family]),
+                    patch.object(check, "OUT", root / "out"),
+                    patch.object(
+                        check.migration, "candidate_lock", return_value=nullcontext()
+                    ),
+                    patch.object(sys, "addaudithook"),
+                    patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                ):
+                    self.assertEqual(check.child(None, None, probes="fixture"), code)
+                # The compiler's error reaches the job's log.
+                self.assertEqual("Town" in stderr.getvalue(), bool(code))
+                # A built probe is deleted unrun; a failed one keeps its log.
+                folder = root / "out/probes/linked/fixture"
+                self.assertFalse((folder / "p").exists())
+                self.assertEqual((folder / "build.log").exists(), bool(code))
+
+    def test_a_compile_only_probe_reads_the_fresh_abi_and_logs_its_error(
+        self,
+    ) -> None:
+        # Review of #1116: environment() put the build's generated ABI back
+        # before the fresh one, and a compile-only failure exits through
+        # SystemExit, not CalledProcessError. `abi.h` declares Town only in the
+        # build's copy; the probe reaches it through CPATH alone.
+        child = (
+            "import importlib.util, sys\n"
+            "from contextlib import nullcontext\n"
+            "from pathlib import Path\n"
+            "from types import SimpleNamespace\n"
+            "import probe, simulation.registry as registry\n"
+            "root, script = Path(sys.argv[1]), sys.argv[2]\n"
+            "spec = importlib.util.spec_from_file_location('check', script)\n"
+            "g = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(g)\n"
+            "g.BUILD, g.OUT = root / 'build-rust', root / 'out'\n"
+            "g.migration.CANDIDATE_BUILD = g.BUILD\n"
+            "g.migration.candidate_lock = lambda *a, **k: nullcontext()\n"
+            "def probes(build, folder, env):\n"
+            "    command = ['c++', root / 'probe.cpp', '-o', folder / 'p']\n"
+            "    probe.compile(command, folder / 'build.log', env)\n"
+            "family = SimpleNamespace(__name__='simulation.fixture', probes=probes)\n"
+            "registry.probe_modules = lambda: [family]\n"
+            "sys.exit(g.child(None, None, probes='fixture'))\n"
+        )
+        check = tool("compile-check")
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            stale, fresh = root / "build-rust/generated-abi", root / "fresh"
+            # The change deleted abi.h: only the build's stale copy remains.
+            stale.mkdir(parents=True)
+            fresh.mkdir()
+            (stale / "abi.h").write_text("struct Town;\n")
+            (root / "probe.cpp").write_text(
+                '#include "abi.h"\nTown *t;\nint main() {}\n'
+            )
+            base = {k: v for k, v in os.environ.items() if k != "PROBE_COMPILE_ONLY"}
+            for compile_only, code in (("", 0), (str(fresh), check.FAILED)):
+                env = {**base, "CPATH": compile_only or str(stale)}
+                if compile_only:
+                    env["PROBE_COMPILE_ONLY"] = compile_only
+                with self.subTest(compile_only=bool(compile_only)):
+                    result = subprocess.run(
+                        [sys.executable, "-c", child, str(root), str(check.__file__)],
+                        cwd=REPO / "tools",
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual("abi.h" in result.stderr, bool(code))
+
+    def test_each_probe_family_builds_what_its_scenario_compiles(self) -> None:
+        # Review of #1116: the compile check's child for each family must
+        # request exactly the compiles its scenario makes, recorded at
+        # probe.compile, the one compiler boundary both use.
+        check = tool("compile-check")
+        import probe
+        from simulation import aircraft, clocks, registry
+
+        import migration
+
+        build = REPO / "build-rust"
+        scenarios = {
+            "aircraft": lambda f, env: aircraft.finite_range_probe(f, build, env),
+            "clocks": clocks.native_probes,
+        }
+        families = {m.__name__.rsplit(".", 1)[-1]: m for m in registry.probe_modules()}
+        self.assertEqual(sorted(families), sorted(scenarios))
+
+        # Each compile and each first run of a built probe, in order.
+        events: list[str] = []
+
+        def ran(argv: list[object], **kwargs: object) -> CompletedProcess[object]:
+            # The duplicate-priority run aborts only under assertions.
+            duplicate = argv[1:] == ["duplicate"]
+            code = int(duplicate and "-True" in str(argv[0]))
+            if not duplicate:
+                events.append("run")
+            out = "" if kwargs.get("text") else b""
+            return CompletedProcess([str(a) for a in argv], code, out, out)
+
+        with tempfile.TemporaryDirectory() as d:
+            reference = Path(d) / "reference/src"
+            (reference / "timer").mkdir(parents=True)
+            (reference / "aircraft_cmd.cpp").write_text(
+                "static void AircraftHandleDestTooFar(){}\nbool Aircraft::Tick()"
+            )
+            for clock, start in (
+                ("common", "#define M("),
+                ("calendar", "TimerGameCalendar::Year TimerGame"),
+                ("economy", "TimerGameEconomy::Year TimerGame"),
+            ):
+                (reference / f"timer/timer_game_{clock}.cpp").write_text(start)
+            recorded: dict[tuple[str, str], list[list[str]]] = {}
+            for name in scenarios:
+                for entry in ("probes", "scenario"):
+                    folder = Path(d) / name / entry
+                    if entry == "probes":
+                        folder = Path(d) / "out/probes/linked" / name
+                    else:
+                        folder.mkdir(parents=True)
+                    calls = recorded.setdefault((name, entry), [])
+
+                    def compiled(
+                        command: list[object],
+                        _log: object,
+                        _env: object = None,
+                        folder: Path = folder,
+                        calls: list[list[str]] = calls,
+                    ) -> None:
+                        events.append("compile")
+                        calls.append(
+                            [str(a).replace(str(folder), "<out>") for a in command]
+                        )
+
+                    with (
+                        patch.object(probe, "compile", side_effect=compiled),
+                        patch.object(probe, "output", side_effect=lambda _n, f: f),
+                        patch.object(probe, "compiler", return_value="c++"),
+                        patch.object(probe, "target_flags", return_value=[]),
+                        patch.object(probe, "rust", return_value=["-DWITH_RUST"]),
+                        patch.object(
+                            probe,
+                            "LABELS",
+                            (("reference", reference.parent), ("candidate", REPO)),
+                        ),
+                        patch.object(
+                            probe,
+                            "execute",
+                            side_effect=lambda *_a, **_k: (
+                                events.append("run")
+                                or b"CLOCK exception-snapshot-cleanup true"
+                            ),
+                        ),
+                        patch.object(probe, "same"),
+                        patch.object(migration, "REFERENCE", reference.parent),
+                        patch.object(
+                            migration, "rust_archive", return_value=Path("/rust.a")
+                        ),
+                        patch.object(subprocess, "run", side_effect=ran),
+                        patch.object(check, "BUILD", build),
+                        patch.object(check, "OUT", Path(d) / "out"),
+                        patch.object(
+                            check.migration,
+                            "candidate_lock",
+                            return_value=nullcontext(),
+                        ),
+                        patch.object(sys, "addaudithook"),
+                        patch.dict(os.environ, {"PROBE_COMPILE_ONLY": ""}),
+                    ):
+                        os.environ.pop("PROBE_COMPILE_ONLY")
+                        events.clear()
+                        if entry == "probes":
+                            self.assertEqual(check.child(None, None, probes=name), 0)
+                            # Preflight runs nothing it builds.
+                            self.assertNotIn("run", events)
+                        else:
+                            scenarios[name](folder, {})
+                            # The scenario runs each probe as soon as it is
+                            # built, so a later failed compile keeps the
+                            # evidence of the runs before it.
+                            self.assertEqual(
+                                events, ["compile", "run"] * (len(events) // 2)
+                            )
+                with self.subTest(family=name):
+                    self.assertTrue(recorded[name, "scenario"])
+                    self.assertEqual(
+                        recorded[name, "probes"], recorded[name, "scenario"]
+                    )
+
+    def test_every_harness_source_a_scenario_compiles_is_built_by_the_check(
+        self,
+    ) -> None:
+        # #1104: the check builds a family's C++ through its adapter() or
+        # probes(). A harness source compiled anywhere else in a scenario
+        # family is compiled first on CI, as aircraft-range.cpp was.
+        import ast
+
+        from simulation import registry
+
+        harness = {
+            path.name
+            for folder in ("tools/simulation", "tools/migration")
+            for path in (REPO / folder).glob("*.cpp")
+        }
+
+        def named(node: ast.AST) -> set[str]:
+            return {
+                Path(n.value).name
+                for n in ast.walk(node)
+                if isinstance(n, ast.Constant)
+                and isinstance(n.value, str)
+                and Path(n.value).name in harness
+            }
+
+        unbuilt = []
+        for module in registry.scenario_modules():
+            tree = ast.parse(Path(str(module.__file__)).read_text())
+            constants = {
+                target.id: named(node.value)
+                for node in tree.body
+                if isinstance(node, ast.Assign)
+                for target in node.targets
+                if isinstance(target, ast.Name)
+            }
+            functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+            names = {
+                name: {n.id for n in ast.walk(f) if isinstance(n, ast.Name)}
+                for name, f in functions.items()
+            }
+            reached: set[str] = set()
+            pending = [name for name in ("adapter", "probes") if name in functions]
+            while pending:
+                name = pending.pop()
+                if name not in reached:
+                    reached.add(name)
+                    pending += sorted(names[name] & functions.keys())
+            for name, function in functions.items():
+                sources = named(function).union(
+                    *(constants.get(n, set()) for n in names[name])
+                )
+                if sources and name not in reached:
+                    unbuilt.append(f"{module.__name__}.{name}: {sorted(sources)}")
+        self.assertEqual(unbuilt, [])
 
     def fixture_build(self, root: Path, defined: bool) -> Path:
         """A one-object game whose ninja link line the adapter reads, and a
@@ -1549,6 +1835,7 @@ class CompileCheckTests(unittest.TestCase):
             environ = {k: v for k, v in os.environ.items() if k != "PROBE_COMPILE_ONLY"}
             with (
                 patch("simulation.registry.adapter_modules", return_value=[module]),
+                patch("simulation.registry.probe_modules", return_value=[]),
                 patch.object(check, "BUILD", build),
                 patch.object(check, "OUT", root / "out"),
                 patch.object(check.migration, "REFERENCE_BUILD", root / "none"),

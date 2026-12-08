@@ -94,6 +94,13 @@ def adapter_modules() -> list[ModuleType]:
     return [module for module in scenario_modules() if hasattr(module, "adapter")]
 
 
+def probe_modules() -> list[ModuleType]:
+    """Families that compile a probe while a scenario runs, each through its
+    ``probes(build, folder, env)``, which builds them all and runs none; preflight's
+    compile check calls it (#1104)."""
+    return [module for module in scenario_modules() if hasattr(module, "probes")]
+
+
 Hook = Literal["install", "prepare", "game_args", "game_environment", "check"]
 
 # Hooks that also act on other families' scenarios. Each runs for every

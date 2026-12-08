@@ -402,10 +402,13 @@ def check(
     core.findings(result)[f"{mode}_{role}_aircraft"] = witnesses
 
 
-def finite_range_probe(
+def build_range_probe(
     folder: Path, candidate_build: Path, env: dict[str, str]
-) -> dict[str, Any]:
-    """No supplied NewGRF gives finite aircraft range: check unchanged bodies."""
+) -> tuple[list[str], Path, str]:
+    """Compile the range probe without running it: its command, binary and the
+    reference bodies it embeds. Preflight's compile check builds it too (#1104)."""
+    import probe
+
     import migration
 
     source = (migration.REFERENCE / "src/aircraft_cmd.cpp").read_text()
@@ -415,7 +418,7 @@ def finite_range_probe(
     archive = migration.rust_archive(
         candidate_build, target_dir=candidate_build / "cargo-native-test-support"
     )
-    probe = folder / "aircraft-range"
+    binary = folder / "aircraft-range"
     command = [
         "c++",
         "-std=c++20",
@@ -433,19 +436,30 @@ def finite_range_probe(
         "-lpthread",
         "-lm",
         "-o",
-        str(probe),
+        str(binary),
     ]
-    compiled = subprocess.run(command, env=env, text=True, capture_output=True)
-    (folder / "range-build.log").write_text(compiled.stdout + compiled.stderr)
-    compiled.check_returncode()
+    probe.compile(command, folder / "range-build.log", env)
+    return command, binary, source[begin:end]
+
+
+def probes(build: Path, folder: Path, env: dict[str, str]) -> None:
+    """Build every probe this family compiles while a scenario runs; run none."""
+    build_range_probe(folder, build, env)
+
+
+def finite_range_probe(
+    folder: Path, candidate_build: Path, env: dict[str, str]
+) -> dict[str, Any]:
+    """No supplied NewGRF gives finite aircraft range: check unchanged bodies."""
+    command, binary, bodies = build_range_probe(folder, candidate_build, env)
     checked = subprocess.run(
-        [str(probe)], env=env, text=True, capture_output=True, check=True
+        [str(binary)], env=env, text=True, capture_output=True, check=True
     )
     (folder / "range-check.log").write_text(checked.stdout + checked.stderr)
     return {
         "command": command,
         "output": checked.stdout.strip(),
-        "reference_sha256": hashlib.sha256(source[begin:end].encode()).hexdigest(),
+        "reference_sha256": hashlib.sha256(bodies.encode()).hexdigest(),
     }
 
 
