@@ -6,6 +6,29 @@
   "tool": "rust"
  },
  {
+  "added": {
+   "abi-record-object.h": 38,
+   "abi-record-object_scope.h": 7
+  },
+  "counter": "generated_records",
+  "existing_alternatives": "Positional export lists, which argument-structs rules out for the commands (#735), and hand-written C++ declarations checked by layout rows, which storage ports does not allow for a record Rust defines.",
+  "kind": "growth",
+  "reason": "Plan #1108 `objects.rs` decisions 4 and 5: the two command argument records and their cost-slot records, the resolver's argument record, and `ObjectScopeResolver`'s members, defined once in Rust with generated declarations; the carriers, query table and their hand-written declarations go.",
+  "retirement_condition": "Retires when the object command facades, `GetObjectCallback` and the C++ `ObjectResolverObject` move to Rust.",
+  "retiring_owner": "#734"
+ },
+ {
+  "added": {
+   "tools/simulation/objects-console.cpp": 5
+  },
+  "counter": "tools_cpp",
+  "existing_alternatives": "The existing parent-scope checks build the resolver in C++, so they hold the C++ holder of the town scope; only a GetObjectCallback call reaches the Rust-built object's own town scope.",
+  "kind": "growth",
+  "reason": "Plan #1108 `objects.rs` Evidence, harness extension (1): three GetObjectCallback calls over the parent program, writable, read-only and townless, with their marker; the native groups read the scope through the record, since GetObjectCallback's object is Rust-built.",
+  "retirement_condition": "Retires with the objects fixture when its scenarios move to a Rust-side observation.",
+  "retiring_owner": "#736"
+ },
+ {
   "after": 1,
   "before": 0,
   "kind": "suppression",
