@@ -589,8 +589,8 @@ pub struct Services {
     pub newgrf_specs: *const crate::newgrf_specs::Specs,
     /// `ResolverObject::grffile`.
     pub resolver_grf_file: extern "C" fn(*const c_void) -> *const c_void,
-    /// `GetBadgeVariableResult` for the resolver's file and a badge list.
-    pub resolver_badges: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
+    /// `GetBadgeVariableResult` for a non-null file and a badge list.
+    pub get_badge_variable_result: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
     /// `GRFFile::grfid` of the resolver's non-null file.
     pub resolver_grf_file_id: extern "C" fn(*const c_void) -> u32,
     /// `GRFFile::grf_version` of the resolver's non-null file.
@@ -955,7 +955,7 @@ crate::abi::layouts! {
         grf_parameter,
         newgrf_specs,
         resolver_grf_file,
-        resolver_badges,
+        get_badge_variable_result,
         resolver_grf_file_id,
         resolver_grf_version,
         yapf_rail_dump_state,
@@ -1242,7 +1242,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_parameter: unexpected_parameter,
         newgrf_specs: std::ptr::null(),
         resolver_grf_file: unexpected_file,
-        resolver_badges: unexpected_badges,
+        get_badge_variable_result: unexpected_badges,
         resolver_grf_file_id: unexpected_file_id,
         resolver_grf_version: unexpected_version,
         nearby_tile: unexpected_nearby,

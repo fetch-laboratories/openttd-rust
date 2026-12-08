@@ -130,10 +130,6 @@ pub struct Services {
     group_cargo: extern "C" fn(*const RailSpec, usize) -> u8,
     group: extern "C" fn(*const RailSpec, u8) -> *const c_void,
     spec: extern "C" fn(*const RailSpec) -> Spec,
-    loading_count: extern "C" fn(*const c_void) -> usize,
-    loaded_count: extern "C" fn(*const c_void) -> usize,
-    loading: extern "C" fn(*const c_void, usize) -> *const c_void,
-    loaded: extern "C" fn(*const c_void, usize) -> *const c_void,
     axis: extern "C" fn(u32) -> crate::services::Axis,
     tile_random: extern "C" fn(u32) -> u8,
     station_random: extern "C" fn(*mut BaseStation) -> u16,
@@ -191,10 +187,6 @@ impl Services {
             group_cargo: unused!((*const RailSpec, usize) -> u8),
             group: unused!((*const RailSpec, u8) -> *const c_void),
             spec: unused!((*const RailSpec) -> Spec),
-            loading_count: unused!((*const c_void) -> usize),
-            loaded_count: unused!((*const c_void) -> usize),
-            loading: unused!((*const c_void, usize) -> *const c_void),
-            loaded: unused!((*const c_void, usize) -> *const c_void),
             axis: unused!((u32) -> crate::services::Axis),
             tile_random: unused!((u32) -> u8),
             station_random: unused!((*mut BaseStation) -> u16),
@@ -556,9 +548,30 @@ pub unsafe extern "C" fn openttd_rust_station_scope(
     scope: u8,
     relative: u8,
 ) -> *mut c_void {
+    unsafe {
+        get_scope(
+            state,
+            resolver,
+            station_scope,
+            crate::newgrf_spritegroup::VarSpriteGroupScope(scope),
+            relative,
+        )
+    }
+}
+/// `StationResolverObject::GetScope`.
+///
+/// # Safety
+/// `state` is the evaluating object's live state and `resolver` its C++ object.
+pub(crate) unsafe fn get_scope(
+    state: *mut State,
+    resolver: *mut c_void,
+    station_scope: *mut c_void,
+    scope: crate::newgrf_spritegroup::VarSpriteGroupScope,
+    relative: u8,
+) -> *mut c_void {
     match scope {
-        crate::newgrf_spritegroup::VSG_SCOPE_SELF => return station_scope,
-        crate::newgrf_spritegroup::VSG_SCOPE_PARENT => {
+        crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_SELF => return station_scope,
+        crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_PARENT => {
             let town = unsafe { openttd_rust_station_town_scope(state, resolver) };
             if !town.is_null() {
                 return town;
@@ -566,7 +579,7 @@ pub unsafe extern "C" fn openttd_rust_station_scope(
         }
         _ => {}
     }
-    (services().default_scope)(resolver, scope, relative)
+    (services().default_scope)(resolver, scope.0, relative)
 }
 fn unhandled(variable: u8, available: *mut bool) -> u32 {
     debug!(grf, 1, "Unhandled station variable 0x{:X}", variable);
@@ -745,20 +758,41 @@ pub unsafe extern "C" fn openttd_rust_station_variable(
     parameter: u32,
     available: *mut bool,
 ) -> u32 {
+    unsafe { get_variable(state, resolver, file, variable, parameter, available) }
+}
+/// `StationScopeResolver::GetVariable`.
+///
+/// # Safety
+/// `state` is the evaluating object's live state and `available` is writable.
+pub(crate) unsafe fn get_variable(
+    state: *mut State,
+    resolver: *const c_void,
+    file: *const c_void,
+    variable: u8,
+    parameter: u32,
+    available: *mut bool,
+) -> u32 {
     let native = services();
     let st = unsafe { (*state).station };
     let tile = unsafe { (*state).tile };
     let spec = unsafe { (*state).spec };
     if st.is_null() {
+        // Station does not exist, so we're in a purchase list or the land slope check callback.
         return match variable {
+            // Platforms, tracks & position
             0x40 | 0x41 | 0x46 | 0x47 | 0x49 => 0x0211_0000,
+            // Rail type (XXX Get current type from GUI?)
             0x42 => 0,
+            // Station owner
             0x43 => (native.company)((native.shared().current_company)(), ptr::null()),
+            // PBS status
             0x44 => 2,
+            // Land info of nearby tile
             0x67 if unsafe { (*state).axis } != INVALID_AXIS
                 && tile != crate::tile_type::INVALID_TILE =>
             {
                 let axis = unsafe { (*state).axis };
+                // only perform if it is required
                 let nearby = if parameter != 0 {
                     (native.nearby_station)(parameter as u8, tile, crate::services::Axis(axis))
                 } else {
@@ -766,7 +800,7 @@ pub unsafe extern "C" fn openttd_rust_station_variable(
                 };
                 land_info(native, file, nearby, axis)
             }
-            0x7a => (native.shared().specs().station().badges)(spec).get_badge_variable_result(
+            0x7a => (native.shared().specs().station().badges)(spec).get_badge_variable_result_raw(
                 native.shared(),
                 resolver,
                 parameter,
@@ -868,7 +902,7 @@ pub unsafe extern "C" fn openttd_rust_station_variable(
             }
             value
         }
-        0x7a => (native.shared().specs().station().badges)(spec).get_badge_variable_result(
+        0x7a => (native.shared().specs().station().badges)(spec).get_badge_variable_result_raw(
             native.shared(),
             resolver,
             parameter,
@@ -881,13 +915,21 @@ pub unsafe extern "C" fn openttd_rust_station_variable(
         _ => unsafe { station_base_variable(st, file, variable, parameter as u8, available) },
     }
 }
-pub(crate) unsafe fn resolve_real(state: *const State, group: *const c_void) -> *const c_void {
+/// `StationResolverObject::ResolveReal`.
+///
+/// # Safety
+/// `state` is the evaluating object's live state and `group` a live `RealSpriteGroup`.
+pub(crate) unsafe fn resolve_real(
+    common: &crate::newgrf_spritegroup::Services,
+    state: *const State,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
+) -> *const crate::newgrf_spritegroup::SpriteGroup {
     let native = services();
     let st = unsafe { (*state).station };
-    let loading = (native.loading_count)(group);
+    let loading = crate::newgrf_spritegroup::loading(common, group);
     if st.is_null() || !(native.world().is_station)(st) {
-        return if loading > 0 {
-            (native.loading)(group, 0)
+        return if loading.len > 0 {
+            unsafe { *loading.data }
         } else {
             ptr::null()
         };
@@ -906,30 +948,35 @@ pub(crate) unsafe fn resolve_real(state: *const State, group: *const c_void) -> 
     cargo = cargo.min(0xfff);
     let threshold = u32::from(spec.threshold);
     if cargo > threshold {
-        if loading > 0 {
-            return (native.loading)(
-                group,
-                (cargo.wrapping_sub(threshold).wrapping_mul(loading as u32)
-                    / (4096_u32.wrapping_sub(threshold))) as usize,
-            );
+        if loading.len > 0 {
+            let set = cargo
+                .wrapping_sub(threshold)
+                .wrapping_mul(loading.len as u32)
+                / 4096_u32.wrapping_sub(threshold);
+            return unsafe { *loading.data.add(set as usize) };
         }
     } else {
-        let loaded = (native.loaded_count)(group);
-        if loaded > 0 {
-            return (native.loaded)(
-                group,
-                (cargo.wrapping_mul(loaded as u32) / threshold.wrapping_add(1)) as usize,
-            );
+        let loaded = crate::newgrf_spritegroup::loaded(common, group);
+        if loaded.len > 0 {
+            let set = cargo.wrapping_mul(loaded.len as u32) / threshold.wrapping_add(1);
+            return unsafe { *loaded.data.add(set as usize) };
         }
     }
-    if loading > 0 {
-        (native.loading)(group, 0)
+    if loading.len > 0 {
+        unsafe { *loading.data }
     } else {
         ptr::null()
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_random_bits(state: *const State) -> u32 {
+    unsafe { get_random_bits(state) }
+}
+/// `StationScopeResolver::GetRandomBits`.
+///
+/// # Safety
+/// `state` is the evaluating object's live state.
+pub(crate) unsafe fn get_random_bits(state: *const State) -> u32 {
     let native = services();
     let st = unsafe { (*state).station };
     let tile = unsafe { (*state).tile };
@@ -945,6 +992,13 @@ pub unsafe extern "C" fn openttd_rust_station_random_bits(state: *const State) -
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_random_triggers(state: *const State) -> u32 {
+    unsafe { get_random_triggers(state) }
+}
+/// `StationScopeResolver::GetRandomTriggers`.
+///
+/// # Safety
+/// As [`get_random_bits`].
+pub(crate) unsafe fn get_random_triggers(state: *const State) -> u32 {
     let st = unsafe { (*state).station };
     if st.is_null() {
         0
@@ -1133,8 +1187,7 @@ crate::abi::layouts! {
  "OpenTTDStationResolverSpec" ["station_service"] => Spec { threshold, divide };
  "OpenTTDStationSlopeResult" ["station_service"] => SlopeResult { callback, registers };
  "OpenTTDStationResolverServices" ["station_service"] => Services {
- shared, cargo, cargo_owner, group_count, group_cargo, group, spec, loading_count, loaded_count,
- loading, loaded, axis, tile_random, station_random, waiting, set_waiting, set_random,
+ shared, cargo, cargo_owner, group_count, group_cargo, group, spec, axis, tile_random, station_random, waiting, set_waiting, set_random,
  cached_cargo, spec_cargo, resolve_random, resolve_callback, company, nearby_station, build_date, airport_ttd_type, identity, town_scope, default_scope, slope_error
  };
 }

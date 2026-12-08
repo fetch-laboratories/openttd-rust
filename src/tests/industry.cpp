@@ -21,6 +21,7 @@
 #include "../rust/movement_ffi.h"
 #include "../newgrf.h"
 #include "../newgrf_spritegroup.h"
+#include "../rust/newgrf_spritegroup_table.h"
 #include "../rust/newgrf_global_ffi.h"
 #include "../rust/shared_services_table.h"
 #include "../object_base.h"
@@ -127,7 +128,7 @@ static uint32_t IndustryMappingCount(uint8_t local, bool &available)
 	const auto saved = openttd_rust_storage_temp_get(0x100);
 	openttd_rust_storage_temp_store(0x100, 0x475475);
 	/* Var 67 counts the current industry but excludes it from the closest-distance search. */
-	const auto result = openttd_rust_industry_variable(&context, &resolver, 0x67, local, &available, builder.get(), &GetIndustryResolverServices());
+	const auto result = openttd_rust_industry_variable(&context, resolver.CommonState(), 0x67, local, &available, builder.get(), &GetIndustryResolverServices());
 	openttd_rust_storage_temp_store(0x100, saved);
 	return result;
 }
@@ -492,6 +493,7 @@ TEST_CASE("NewGRF storage canonical aliases and complete transaction lifetime", 
 	CHECK(legacy.storage.data() == RustStorageData(legacy.rust_storage));
 	ABI_LAYOUT_CHECK;
 #include "abi-layout-storage.inc"
+#include "abi-layout-spritegroup.inc"
 	legacy.storage[15] = -7;
 	std::copy(legacy.storage.begin(), legacy.storage.end(), modern.storage.begin());
 	CHECK(modern.GetValue(15) == -7);

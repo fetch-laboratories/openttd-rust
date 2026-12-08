@@ -5096,10 +5096,38 @@ mod protocol_tests {
 
     /// The callback reenters the town owner through the direct resolver entry; the original
     /// fixture's mutation and success are preserved.
-    extern "C" fn evaluate(_: *const resolver::CallbackArgs, _: *mut i32, _: usize) -> u16 {
+    /// Every house group: marks the owner and answers no callback result.
+    extern "C" fn evaluate(
+        _: *const crate::newgrf_spritegroup::SpriteGroup,
+        _: *mut crate::newgrf_spritegroup::ResolverObject,
+    ) -> crate::newgrf_spritegroup::ResultValue {
         // SAFETY: The fixture's live owner; no other borrow spans this callback.
         unsafe { (*owner()).growth.flags = 0x88 };
-        u16::MAX
+        crate::newgrf_spritegroup::ResolverResult::Monostate.into()
+    }
+    /// The sprite-group table of the fixture's house groups.
+    extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
+        static COMMON: std::sync::atomic::AtomicPtr<crate::newgrf_spritegroup::Services> =
+            std::sync::atomic::AtomicPtr::new(ptr::null_mut());
+        let table = COMMON.load(std::sync::atomic::Ordering::Acquire);
+        if !table.is_null() {
+            return table;
+        }
+        let table =
+            ptr::from_ref(leak(crate::newgrf_spritegroup::native_table(evaluate))).cast_mut();
+        COMMON.store(table, std::sync::atomic::Ordering::Release);
+        table
+    }
+    extern "C" fn house_grffile(
+        _: *const crate::house::HouseSpec,
+    ) -> *const crate::newgrf::GRFFile {
+        ptr::null()
+    }
+    extern "C" fn house_group(
+        _: *const crate::house::HouseSpec,
+        _: bool,
+    ) -> *const std::ffi::c_void {
+        ptr::NonNull::<u8>::dangling().as_ptr().cast()
     }
     extern "C" fn animation_callback(
         _: u16,
@@ -5427,14 +5455,23 @@ mod protocol_tests {
     /// The fixture's resolver and animation tables, installed like the native scopes; returns the
     /// previous tables.
     fn install_callbacks(
-        services: *const Services,
+        services: *mut Services,
+        leaves: *const Leaves,
     ) -> (
         *const resolver::ResolverServices,
         *const crate::animated_tile::Services,
     ) {
         let mut callbacks = resolver::TEST_TABLE;
         callbacks.shared = services;
-        callbacks.evaluate = evaluate;
+        callbacks.towns = leaves;
+        callbacks.common = common;
+        if !services.is_null() {
+            // SAFETY: The test's own services; no table reads them during this write.
+            unsafe {
+                (*services).newgrf_specs =
+                    crate::newgrf_specs::house_test_specs(house_grffile, house_group);
+            }
+        }
         let mut binding = HOUSE_ANIMATION;
         binding.callback = animation_callback;
         let mut animation = ANIMATION;
@@ -5502,7 +5539,7 @@ mod protocol_tests {
         assert_eq!(installed(), seeds);
         let during = std::cell::Cell::new((ptr::null(), ptr::null()));
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let (r, a) = install_callbacks(ptr::null());
+            let (r, a) = install_callbacks(ptr::null_mut(), ptr::null());
             let _restore = RestoreCallbacks(r, a);
             during.set(installed());
             std::panic::panic_any(AFTER_INSTALL);
@@ -5784,6 +5821,7 @@ mod protocol_tests {
 
     #[test]
     fn protocol_matches_fixture_checks() {
+        let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
         // Commands the protocol reaches run nested, without the top-level money steps.
         crate::command::openttd_rust_command_enter();
@@ -5812,7 +5850,7 @@ mod protocol_tests {
         install_water(regions);
         let services = fixture_services();
         let leaves = fixture_leaves(services);
-        let (resolver, animation) = install_callbacks(services);
+        let (resolver, animation) = install_callbacks(services, leaves);
         let restore = RestoreCallbacks(resolver, animation);
         let road = fixture_road();
         let expand = |modes: u8| {

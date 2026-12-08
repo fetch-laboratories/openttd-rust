@@ -66,9 +66,9 @@ struct OpenTTDAction2Services {
 	const SpriteGroup * (*layout_new)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(layout_new);
 	const SpriteGroup * (*production_new)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(production_new);
 	OpenTTDAdjustStorage (*adjust_begin)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(adjust_begin);
-	void (*deterministic_default)(const SpriteGroup *, OpenTTDGroupResult) noexcept OPENTTD_SERVICE_DEFAULT(deterministic_default);
+	void (*deterministic_default)(const SpriteGroup *, DeterministicSpriteGroupResult) noexcept OPENTTD_SERVICE_DEFAULT(deterministic_default);
 	void (*deterministic_error)(const SpriteGroup *, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(deterministic_error);
-	void (*range_append)(const SpriteGroup *, OpenTTDGroupRange) noexcept OPENTTD_SERVICE_DEFAULT(range_append);
+	void (*range_append)(const SpriteGroup *, DeterministicSpriteGroupRange) noexcept OPENTTD_SERVICE_DEFAULT(range_append);
 	OpenTTDRandomStorage (*random_storage)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(random_storage);
 	void (*random_reserve)(const SpriteGroup *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(random_reserve);
 	void (*random_append)(const SpriteGroup *, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(random_append);

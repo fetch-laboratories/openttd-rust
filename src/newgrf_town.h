@@ -43,7 +43,8 @@ struct TownResolverObject : public ResolverObject {
 
 	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override
 	{
-		return openttd_rust_town_scope(this, &this->town_scope, scope, relative);
+		(void)relative;
+		return openttd_rust_town_scope(&this->town_scope, &this->default_scope, scope);
 	}
 };
 
