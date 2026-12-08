@@ -436,6 +436,8 @@ static DeterministicSpriteGroup *Stores(VarSpriteGroupScope scope, std::initiali
 TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 {
 	using namespace IndustryTemporaryFixture;
+	/* The tile scope's variables read the game's map through the evaluator's resolver table. */
+	Map::Allocate(64, 64);
 	auto shared = GetRustSharedServices();
 	/* The location and shape checks build their resolvers on the Rust stack, over the real
 	 * resolver table and this test's shared table. */
@@ -494,8 +496,9 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	};
 	transaction.shape_error = [](CommandCost *out, const OpenTTDIndustryLocationResult *callback, const IndustryTileSpec *spec) noexcept {
 		CHECK(spec == GetIndustryTileSpec(8));
-		/* Tile 456 is (8, 7) and tile 123 is (59, 1) on the 64-wide slope map. */
-		const uint8_t x = static_cast<uint8_t>(8 - 59), y = 6;
+		/* GetRelativePosition of tile 456 from the shell's tile 123, in the game's map coordinates. */
+		const TileIndex tile{456}, base{123};
+		const uint8_t x = static_cast<uint8_t>(TileX(tile) - TileX(base)), y = static_cast<uint8_t>(TileY(tile) - TileY(base));
 		CHECK(callback->registers[0] == 0x302); CHECK(static_cast<uint32_t>(callback->registers[1]) == ((y & 0xFU) << 20 | (x & 0xFU) << 16 | uint32_t{y} << 8 | x));
 		CHECK(callback->registers[3] == 456); CHECK(callback->registers[4] == 2);
 		trace.push_back(4); *out = CommandCost(EXPENSES_OTHER, Money(789));
@@ -534,6 +537,7 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 		shared.map = &map.statics;
 	}
 	CHECK(Industry::GetNumItems() == pool_count);
+	tile_backup.Restore(); spec_backup.Restore();
 	delete shape; delete parent; delete location; delete observe;
 }
 
