@@ -13,6 +13,7 @@
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
 //! game-state mutex; Rust holds no reference to native state across a call, and every
 //! `CommandCost` pointer is a distinct live native object for the synchronous call.
+#![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
@@ -1796,6 +1797,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CmdBuildLongRoad`: build a long piece of road.
+    #[allow(
+        clippy::if_not_else,
+        reason = "CmdBuildLongRoad's if (ret.Failed()) branch order"
+    )]
     fn cmd_build_long_road(
         &self,
         cost: Cost<'_>,
@@ -2571,6 +2576,10 @@ impl<'a> Ctx<'a> {
 
     /// `CmdConvertRoad`: convert one road subtype to another. Not meant to convert from road
     /// to tram.
+    #[allow(
+        clippy::if_not_else,
+        reason = "CmdConvertRoad's if (tt != MP_TUNNELBRIDGE) branch order"
+    )]
     fn cmd_convert_road(
         &self,
         cost: Cost<'_>,
