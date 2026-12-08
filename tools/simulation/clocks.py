@@ -1,5 +1,6 @@
 """Clock ownership: semantic DATE state and unchanged-original subscription probes."""
 
+import signal
 import subprocess
 from pathlib import Path
 
@@ -44,9 +45,10 @@ def policy_cases(
             [target / "probe", case], env=env, capture_output=True, check=False
         )
         (target / f"{case}.log").write_bytes(run.stdout + run.stderr)
-        # A native assertion stops the probe; without assertions each case returns 0,
-        # and 2 is a SetDate that did not store its fraction.
-        if (run.returncode != 0) != assertions or run.returncode == 2:
+        # A native assertion reports its expression and aborts; without assertions
+        # each case returns 0, and 2 is a SetDate that did not store its fraction.
+        asserted = run.returncode == -signal.SIGABRT and b"Assertion" in run.stderr
+        if not (asserted if assertions else run.returncode == 0):
             raise RuntimeError(f"{label}: native {case} assertion policy differs")
 
 
