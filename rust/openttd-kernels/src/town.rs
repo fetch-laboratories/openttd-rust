@@ -4986,7 +4986,8 @@ mod protocol_tests {
     /// clear (a placement's tests apart, which clear no square) and apply its result.
     extern "C" fn landscape_add(cost: *mut CommandCost, other: *mut CommandCost) {
         with(|w| {
-            if w.placing && !CLEARED_SQUARE.take() {
+            let cleared_square = CLEARED_SQUARE.take();
+            if w.placing && !cleared_square {
                 w.landscape_clears += 1;
             } else {
                 w.clears += 1;
