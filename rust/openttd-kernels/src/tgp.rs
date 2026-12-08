@@ -1283,7 +1283,17 @@ mod tests {
             map: crate::map_func::fixture::statics(),
             ..crate::test_tables::SHARED
         };
-        crate::map_func::fixture::set_dimensions(6, 7);
+        // A 64 by 128 map: `Map::SizeX()` from its width, `Map::SizeY()` from its size.
+        crate::map_func::fixture::set(
+            crate::map_func::TileTypeAllocation {
+                base: std::ptr::null(),
+                extended: std::ptr::null(),
+                count: 64 * 128,
+                assertions: true,
+            },
+            6,
+        );
+        crate::map_func::fixture::set_log_y(7);
 
         let mut hm = super::HeightMap {
             h: Vec::new(),
