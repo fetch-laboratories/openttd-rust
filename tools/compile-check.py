@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile every comparison probe, and build every runtime adapter; run nothing (#923).
+"""Compile every comparison probe, and build every runtime adapter and scenario probe; run nothing (#923).
 
     python3 tools/compile-check.py --base origin/rust-migration
 
@@ -16,8 +16,11 @@ against both games' built objects, the candidate's `build-rust` and the
 reference build, with no debug info, then deleted (#1072). Against the pinned
 reference, whose objects never change, an adapter links only when a harness
 source under tools/simulation/ changed, and is otherwise compiled for syntax.
-When the fresh ABI headers differ from the build's, each candidate adapter
-also compiles for syntax against the fresh ones. An adapter's missing input
+Each probe a scenario compiles while it runs, such as aircraft's range probe,
+is built the same way through its family's `probes()`, against the candidate,
+and deleted unrun (#1104). When the fresh ABI headers differ from the build's,
+each candidate adapter and scenario probe also compiles for syntax against the
+fresh ones. An adapter's missing input
 fails the check; only a comparison's is a named skip. A console that only the candidate's
 headers declare, or that calls a definition the change removed, fails here as
 it would on CI. A link reads the build as it is, so the check names any changed
@@ -157,13 +160,48 @@ def build_adapter(adapter: str, role: str) -> None:
     shutil.rmtree(folder, ignore_errors=True)
 
 
-def child(comparison: str | None, adapter: str | None, role: str = "candidate") -> int:
-    """One comparison's compiles, or one adapter's build, with every other program refused."""
+def build_probes(family: str) -> None:
+    """One family's scenario probes compiled and linked against the candidate,
+    as its scenario compiles them on CI, and deleted unrun (#1104)."""
+    from simulation import registry
+
+    (module,) = [
+        m for m in registry.probe_modules() if m.__name__.rsplit(".", 1)[-1] == family
+    ]
+    mode = "compile-only" if os.environ.get("PROBE_COMPILE_ONLY") else "linked"
+    folder = OUT / "probes" / mode / family
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    try:
+        # The environment check() chose for this job: a compile-only job's CPATH
+        # names the fresh ABI headers, which environment() would put the
+        # build's before again.
+        with migration.candidate_lock(BUILD, shared=True):
+            module.probes(BUILD, folder, dict(os.environ))
+    except (subprocess.CalledProcessError, SystemExit):
+        # A failed compile, linked or compile only (probe.COMPILE_FAILED), keeps
+        # its compiler's output in a log in the probe's folder.
+        for log in sorted(folder.rglob("*.log")):
+            print(f"{log}:\n{log.read_text(errors='replace')}", file=sys.stderr)
+        raise
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def child(
+    comparison: str | None,
+    adapter: str | None,
+    role: str = "candidate",
+    probes: str | None = None,
+) -> int:
+    """One comparison's compiles, one adapter's build or one family's scenario
+    probes, with every other program refused."""
     guard()
     try:
         if comparison:
             sys.argv = [comparison]
             runpy.run_path(comparison, run_name="__main__")
+        elif probes:
+            build_probes(probes)
         else:
             build_adapter(str(adapter), role)
     except subprocess.CalledProcessError as error:
@@ -172,7 +210,7 @@ def child(comparison: str | None, adapter: str | None, role: str = "candidate") 
     except FileNotFoundError as error:
         print(f"compile-only: stopped at {error.filename}", file=sys.stderr)
         # Only a comparison reads inputs a full run generates; an adapter's
-        # inputs all come from a build, as on CI.
+        # or scenario probe's inputs all come from a build, as on CI.
         return MISSING if comparison else FAILED
     return 0
 
@@ -183,13 +221,23 @@ def jobs(
     link_reference: bool = True,
     fresh_candidate: bool = False,
 ) -> list[tuple[str, list[str]]]:
-    """Comparison compiles when ``probes``, then each adapter's build per role:
-    the reference's compiled only, unless ``link_reference``, and the
-    candidate's also compiled against the fresh ABI when ``fresh_candidate``."""
+    """Each family's scenario probes, against the candidate; comparison compiles
+    when ``probes``; then each adapter's build per role: the reference's compiled
+    only, unless ``link_reference``, and the candidate's, like the probes, also
+    compiled against the fresh ABI when ``fresh_candidate``."""
     from simulation import registry
 
     python = sys.executable
-    listed = [
+    listed = []
+    # Scenario probes first: clocks' four compiles run in turn, about 30 s, so
+    # queued last they would end the pool alone.
+    for module in registry.probe_modules():
+        name = module.__name__.rsplit(".", 1)[-1]
+        command = [python, __file__, "--probes", name]
+        listed.append((f"probes {name}", command))
+        if fresh_candidate:
+            listed.append((f"probes {name}{COMPILE_ONLY}", command))
+    listed += [
         (path.stem, [python, __file__, "--comparison", str(path)])
         for path in (comparisons() if probes else [])
     ]
@@ -205,8 +253,9 @@ def jobs(
 
 
 def adapter_job(name: str) -> bool:
-    """An adapter build that links, so runs with the build's own environment."""
-    return name.startswith("adapter ") and not name.endswith(COMPILE_ONLY)
+    """An adapter or scenario probe build that links, so runs with the build's
+    own environment."""
+    return name.startswith(("adapter ", "probes ")) and not name.endswith(COMPILE_ONLY)
 
 
 def newer_than_build(paths: list[str]) -> list[str]:
@@ -355,7 +404,7 @@ def checked(base: str) -> int:
     linked["ADAPTER_BUILD_CHECK"] = "1"
     env["CPATH"] = env.get("CPATH", "").replace(stale, str(fresh))
     env["PROBE_COMPILE_ONLY"] = str(fresh)
-    for folder in ("logs", "clang", "adapters"):
+    for folder in ("logs", "clang", "adapters", "probes"):
         shutil.rmtree(OUT / folder, ignore_errors=True)
         (OUT / folder).mkdir()
     started = time.monotonic()
@@ -411,12 +460,13 @@ def main() -> int:
     parser.add_argument("--base", default="origin/rust-migration")
     parser.add_argument("--adapter", help=argparse.SUPPRESS)
     parser.add_argument("--comparison", help=argparse.SUPPRESS)
+    parser.add_argument("--probes", help=argparse.SUPPRESS)
     parser.add_argument(
         "--role", choices=ROLES, default="candidate", help=argparse.SUPPRESS
     )
     args = parser.parse_args()
-    if args.adapter or args.comparison:
-        return child(args.comparison, args.adapter, args.role)
+    if args.adapter or args.comparison or args.probes:
+        return child(args.comparison, args.adapter, args.role, args.probes)
     return check(args.base)
 
 

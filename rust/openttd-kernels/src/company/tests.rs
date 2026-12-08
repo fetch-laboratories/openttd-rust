@@ -430,18 +430,33 @@ mod financial_command_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod road_price_tests {
     use crate::economy_type::Price;
-    use crate::road_cost::{build_cost, clear_cost, convert_cost};
-    use crate::road_type::{ROADTYPE_ROAD, ROADTYPE_TRAM};
+    use crate::road::{RoadTypeInfo, road_build_cost, road_clear_cost, road_convert_cost};
+    use crate::road_type::RoadType;
+    use std::cell::Cell;
 
     const PR_BUILD_ROAD: Price = Price::PR_BUILD_ROAD;
     const PR_CLEAR_ROAD: Price = Price::PR_CLEAR_ROAD;
 
-    extern "C" fn cost_multiplier(road_type: u8) -> u16 {
-        match road_type {
-            ROADTYPE_ROAD => 3,
-            ROADTYPE_TRAM => u16::MAX,
-            _ => unreachable!(),
+    /// One stand-in `RoadTypeInfo` per road type; `road_info` returns its address.
+    static INFOS: [u8; 2] = [0, 1];
+    thread_local! {
+        static TYPES: Cell<*const crate::type_availability::Services> =
+            const { Cell::new(std::ptr::null()) };
+    }
+    extern "C" fn road_info(rt: RoadType) -> *const RoadTypeInfo {
+        (&raw const INFOS[usize::from(rt.0)]).cast()
+    }
+    extern "C" fn cost_multiplier(rti: *const RoadTypeInfo) -> u16 {
+        if rti == road_info(RoadType::ROADTYPE_ROAD) {
+            3
+        } else if rti == road_info(RoadType::ROADTYPE_TRAM) {
+            u16::MAX
+        } else {
+            unreachable!()
         }
+    }
+    extern "C" fn type_availability() -> *const crate::type_availability::Services {
+        TYPES.with(Cell::get)
     }
     use crate::company::price;
     use crate::company::testing::set_price;
@@ -458,30 +473,54 @@ mod road_price_tests {
             (
                 price(PR_BUILD_ROAD),
                 price(PR_CLEAR_ROAD),
-                road_mask.replace(1 << ROADTYPE_ROAD),
-                tram_mask.replace(1 << ROADTYPE_TRAM),
+                road_mask.replace(1 << RoadType::ROADTYPE_ROAD.0),
+                tram_mask.replace(1 << RoadType::ROADTYPE_TRAM.0),
             )
         };
-        let mut s = crate::test_tables::SHARED;
-        s.road_cost_multiplier = cost_multiplier;
+        TYPES.with(|t| {
+            t.set(Box::leak(Box::new(crate::type_availability::Services {
+                road_cost_multiplier: cost_multiplier,
+                road_info,
+                ..crate::test_tables::TYPE_AVAILABILITY
+            })));
+        });
+        let s = crate::services::Services {
+            type_availability,
+            ..crate::test_tables::SHARED
+        };
         set_price(PR_BUILD_ROAD, 7);
         set_price(PR_CLEAR_ROAD, -27);
-        assert_eq!(build_cost(&s, ROADTYPE_ROAD), 2);
-        assert_eq!(clear_cost(&s, ROADTYPE_ROAD), -27);
-        assert_eq!(convert_cost(&s, ROADTYPE_ROAD, ROADTYPE_ROAD), 0);
+        assert_eq!(road_build_cost(&s, RoadType::ROADTYPE_ROAD), 2);
+        assert_eq!(road_clear_cost(&s, RoadType::ROADTYPE_ROAD), -27);
+        assert_eq!(
+            road_convert_cost(&s, RoadType::ROADTYPE_ROAD, RoadType::ROADTYPE_ROAD),
+            0
+        );
         // Neither road nor tram: the source clear policy still earns removal value.
         // SAFETY: As above.
         unsafe { road_mask.write(0) };
-        assert_eq!(clear_cost(&s, ROADTYPE_ROAD), -28);
+        assert_eq!(road_clear_cost(&s, RoadType::ROADTYPE_ROAD), -28);
         set_price(PR_BUILD_ROAD, -7);
-        assert_eq!(build_cost(&s, ROADTYPE_ROAD), -3);
-        assert_eq!(clear_cost(&s, ROADTYPE_ROAD), -25);
+        assert_eq!(road_build_cost(&s, RoadType::ROADTYPE_ROAD), -3);
+        assert_eq!(road_clear_cost(&s, RoadType::ROADTYPE_ROAD), -25);
         set_price(PR_BUILD_ROAD, i64::MAX);
-        assert_eq!(build_cost(&s, ROADTYPE_TRAM), 1_152_921_504_606_846_975);
-        assert_eq!(clear_cost(&s, ROADTYPE_TRAM), -864_691_128_455_135_258);
+        assert_eq!(
+            road_build_cost(&s, RoadType::ROADTYPE_TRAM),
+            1_152_921_504_606_846_975
+        );
+        assert_eq!(
+            road_clear_cost(&s, RoadType::ROADTYPE_TRAM),
+            -864_691_128_455_135_258
+        );
         set_price(PR_BUILD_ROAD, i64::MIN);
-        assert_eq!(build_cost(&s, ROADTYPE_TRAM), -1_152_921_504_606_846_976);
-        assert_eq!(clear_cost(&s, ROADTYPE_TRAM), 864_691_128_455_135_205);
+        assert_eq!(
+            road_build_cost(&s, RoadType::ROADTYPE_TRAM),
+            -1_152_921_504_606_846_976
+        );
+        assert_eq!(
+            road_clear_cost(&s, RoadType::ROADTYPE_TRAM),
+            864_691_128_455_135_205
+        );
         set_price(PR_BUILD_ROAD, saved.0);
         set_price(PR_CLEAR_ROAD, saved.1);
         // SAFETY: As above.

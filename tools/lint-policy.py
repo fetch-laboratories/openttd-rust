@@ -26,6 +26,7 @@ from cleanup_contract import (
     context,
     default_event,
     pending_fails,
+    retire,
     review_state,
     rule_name,
     run,
@@ -471,6 +472,15 @@ def suppression_errors(
     return errors, ready
 
 
+def retire_records(base_ref: str) -> int:
+    """--retire-records: the tools batch's deletion of merged records files."""
+    retired = retire(base_ref)
+    for path in retired:
+        print(f"retired the merged records in {path}")
+    print(f"retired {len(retired)} merged cleanup records files")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-ref", default="origin/rust-migration")
@@ -478,6 +488,12 @@ def main() -> int:
         "--write",
         action="store_true",
         help="record each ready carry in this branch's cleanup records file",
+    )
+    parser.add_argument(
+        "--retire-records",
+        action="store_true",
+        help="delete the cleanup records files unchanged since the merge base, "
+        "merged PRs' files; the tools batch runs it",
     )
     parser.add_argument(
         "--event",
@@ -502,6 +518,8 @@ def main() -> int:
         # Each blob is read once; a failed read raises, exiting 1, never 3.
         old, new = (git("show", f"{revision}:{path}") for revision in (accepted, head))
         return 0 if same_code(path, old, new, scope) else ITEM_DIFFERS
+    if args.retire_records:
+        return retire_records(args.base_ref)
     args.base_ref = merge_base(args.base_ref, run=git, announce=True)
     # Quick runs lint policy on every change, so every record file is validated
     # here even when no gate needs its records.
@@ -539,7 +557,7 @@ def main() -> int:
     )
     found, ready = check()
     if args.write and ready:
-        write(args.base_ref, ready)
+        write(ready)
         found, _ = check()
     elif ready:
         print("record the ready carries: python3 tools/lint-policy.py --write")

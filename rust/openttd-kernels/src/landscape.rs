@@ -5,189 +5,267 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-use crate::slope_func::{get_slope_max_pixel_z_raw, is_halftile_slope_raw};
+//! Slope heights, the map's water borders and the tile-loop frequency of `landscape.cpp`
+//! and `landscape.h`.
+
+use crate::services_assert::{assert_with, native_check};
+use crate::slope_func::{
+    get_halftile_slope_corner, get_slope_max_pixel_z, is_halftile_slope, remove_halftile_slope,
+    slope_with_one_corner_raised, steep_slope,
+};
+use crate::slope_type::{Corner, Foundation, Slope};
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE};
 
-/// `GetSlopeZInCorner` (`landscape.cpp`); `check` is the native assertion.
-pub(crate) fn get_slope_z_in_corner(tileh: u8, corner: u8, check: impl Fn(bool) + Copy) -> i32 {
-    use crate::slope_func::{slope_with_one_corner_raised_raw, steep_slope_raw};
-    check(!is_halftile_slope_raw(tileh));
-    i32::from(tileh & slope_with_one_corner_raised_raw(corner, check) != 0)
-        + i32::from(tileh == steep_slope_raw(corner, check))
+/// `GetSlopeZInCorner`: determine the Z height of a corner relative to `TileZ`.
+///
+/// The slope must not be a halftile slope.
+pub(crate) fn get_slope_z_in_corner(tileh: Slope, corner: Corner) -> i32 {
+    assert_with(|| !is_halftile_slope(tileh));
+    i32::from((tileh & slope_with_one_corner_raised(corner, native_check)) != Slope::SLOPE_FLAT)
+        + i32::from(tileh == steep_slope(corner, native_check))
 }
 
-/// Original ordered `IsMapSurroundedByWater` scan, including duplicate corners.
-pub(crate) fn scan_water_edges(
-    width: u32,
-    height: u32,
-    mut slope: impl FnMut(u32, u32) -> (u8, i32),
-) -> bool {
-    let mut check = |x, y| {
-        let (slope, h) = slope(x, y);
-        slope == crate::slope_func::SLOPE_FLAT && h == 0
-    };
-    if !check(0, 0) || !check(0, height) || !check(width, 0) || !check(width, height) {
-        return false;
-    }
-    for x in 0..=width {
-        if !check(x, 0) || !check(x, height) {
-            return false;
+/// `GetPartialPixelZ`'s body, which returns `None` where either of the original's
+/// `default: NOT_REACHED()` arms is taken. Unsigned and signed C++ operations keep their
+/// types: `TILE_SIZE` and `TILE_HEIGHT` are unsigned, so an expression that names one wraps
+/// unsigned and shifts logically, and the others shift the signed value before the
+/// conversion to the `uint` result. Signed additions wrap, adding no panic path.
+// Casts implement the original's unsigned promotions and its conversion to `uint`.
+#[allow(clippy::too_many_lines)] // The original's switch over 20 slopes, kept together.
+#[allow(
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "GetPartialPixelZ's (int)TILE_SIZE, its int operands promoted to uint and its int results returned as uint"
+)]
+#[inline]
+fn partial_pixel_z(x: i32, y: i32, corners: Slope) -> Option<u32> {
+    if is_halftile_slope(corners) {
+        /* A foundation is placed on half the tile at a specific corner. This means that,
+         * depending on the corner, that one half of the tile is at the maximum height. */
+        match get_halftile_slope_corner(corners) {
+            Corner::CORNER_W => {
+                if x > y {
+                    return Some(get_slope_max_pixel_z(corners) as u32);
+                }
+            }
+            Corner::CORNER_S => {
+                if x.wrapping_add(y) >= TILE_SIZE as i32 {
+                    return Some(get_slope_max_pixel_z(corners) as u32);
+                }
+            }
+            Corner::CORNER_E => {
+                if x <= y {
+                    return Some(get_slope_max_pixel_z(corners) as u32);
+                }
+            }
+            Corner::CORNER_N => {
+                if x.wrapping_add(y) < TILE_SIZE as i32 {
+                    return Some(get_slope_max_pixel_z(corners) as u32);
+                }
+            }
+            _ => return None,
         }
     }
-    for y in 1..height {
-        if !check(0, y) || !check(width, y) {
-            return false;
+
+    let (ux, uy) = (x as u32, y as u32);
+    Some(match remove_halftile_slope(corners) {
+        Slope::SLOPE_FLAT => 0,
+
+        /* One corner is up.*/
+        Slope::SLOPE_N => {
+            if x.wrapping_add(y) <= TILE_SIZE as i32 {
+                TILE_SIZE.wrapping_sub(ux).wrapping_sub(uy) >> 1
+            } else {
+                0
+            }
         }
-    }
-    true
-}
-pub(crate) fn surrounded_by_water(s: &crate::services::Services) -> bool {
-    let w = crate::map_func::World::new(s);
-    scan_water_edges(w.dimensions.size_x(), w.size_y(), |x, y| {
-        let (slope, z) = w.tile_pixel_slope_outside_map(x.cast_signed(), y.cast_signed());
-        (slope.0, z)
+        Slope::SLOPE_E => {
+            if y >= x {
+                (1_i32.wrapping_add(y).wrapping_sub(x) >> 1) as u32
+            } else {
+                0
+            }
+        }
+        Slope::SLOPE_S => {
+            if x.wrapping_add(y) >= TILE_SIZE as i32 {
+                (1_i32.wrapping_add(x).wrapping_add(y) as u32).wrapping_sub(TILE_SIZE) >> 1
+            } else {
+                0
+            }
+        }
+        Slope::SLOPE_W => {
+            if x >= y {
+                (x.wrapping_sub(y) >> 1) as u32
+            } else {
+                0
+            }
+        }
+
+        /* Two corners next to each other are up. */
+        Slope::SLOPE_NE => TILE_SIZE.wrapping_sub(ux) >> 1,
+        Slope::SLOPE_SE => (y.wrapping_add(1) >> 1) as u32,
+        Slope::SLOPE_SW => (x.wrapping_add(1) >> 1) as u32,
+        Slope::SLOPE_NW => TILE_SIZE.wrapping_sub(uy) >> 1,
+
+        /* Three corners are up on the same level. */
+        Slope::SLOPE_ENW => {
+            if x.wrapping_add(y) >= TILE_SIZE as i32 {
+                TILE_HEIGHT.wrapping_sub(
+                    (1_i32.wrapping_add(x).wrapping_add(y) as u32).wrapping_sub(TILE_SIZE) >> 1,
+                )
+            } else {
+                TILE_HEIGHT
+            }
+        }
+        Slope::SLOPE_SEN => {
+            if y < x {
+                TILE_HEIGHT.wrapping_sub((x.wrapping_sub(y) >> 1) as u32)
+            } else {
+                TILE_HEIGHT
+            }
+        }
+        Slope::SLOPE_WSE => {
+            if x.wrapping_add(y) <= TILE_SIZE as i32 {
+                TILE_HEIGHT.wrapping_sub(TILE_SIZE.wrapping_sub(ux).wrapping_sub(uy) >> 1)
+            } else {
+                TILE_HEIGHT
+            }
+        }
+        Slope::SLOPE_NWS => {
+            if x < y {
+                TILE_HEIGHT.wrapping_sub((1_i32.wrapping_add(y).wrapping_sub(x) >> 1) as u32)
+            } else {
+                TILE_HEIGHT
+            }
+        }
+
+        /* Two corners at opposite sides are up. */
+        Slope::SLOPE_NS => {
+            if x.wrapping_add(y) < TILE_SIZE as i32 {
+                TILE_SIZE.wrapping_sub(ux).wrapping_sub(uy) >> 1
+            } else {
+                (1_i32.wrapping_add(x).wrapping_add(y) as u32).wrapping_sub(TILE_SIZE) >> 1
+            }
+        }
+        Slope::SLOPE_EW => {
+            if x >= y {
+                (x.wrapping_sub(y) >> 1) as u32
+            } else {
+                (1_i32.wrapping_add(y).wrapping_sub(x) >> 1) as u32
+            }
+        }
+
+        /* Very special cases. */
+        Slope::SLOPE_ELEVATED => TILE_HEIGHT,
+
+        /* Steep slopes. The top is at 2 * TILE_HEIGHT. */
+        Slope::SLOPE_STEEP_N => {
+            TILE_SIZE
+                .wrapping_sub(ux)
+                .wrapping_add(TILE_SIZE)
+                .wrapping_sub(uy)
+                >> 1
+        }
+        Slope::SLOPE_STEEP_E => TILE_SIZE.wrapping_add(1).wrapping_add(uy).wrapping_sub(ux) >> 1,
+        Slope::SLOPE_STEEP_S => (1_i32.wrapping_add(x).wrapping_add(y) >> 1) as u32,
+        Slope::SLOPE_STEEP_W => TILE_SIZE.wrapping_add(ux).wrapping_sub(uy) >> 1,
+
+        _ => return None,
     })
 }
 
-/// `landscape.h::ApplyPixelFoundationToSlope`, using the canonical native
-/// `ApplyFoundationToSlope` leaf and preserving unsigned pixel multiplication.
+/// `GetPartialPixelZ`: determines height at given coordinate of a slope.
+///
+/// At the northern corner (0, 0) the result is always a multiple of `TILE_HEIGHT`.
+/// When the height is a fractional Z, then the height is rounded down. For example,
+/// when at the height is 0 at x = 0 and the height is 8 at x = 16 (actually x = 0
+/// of the next tile), then height is 0 at x = 1, 1 at x = 2, and 7 at x = 15.
+/// `x` and `y` are coordinates from 0 to 15; `corners` is the slope to examine.
+#[inline]
+pub(crate) fn get_partial_pixel_z(x: i32, y: i32, corners: Slope) -> u32 {
+    partial_pixel_z(x, y, corners).unwrap_or_else(|| crate::services_assert::not_reached())
+}
+
+/// Export of `GetPartialPixelZ` for the C++ facade, which takes the original's
+/// `NOT_REACHED()` itself: `u64::MAX` stands for either default arm, and every other value
+/// is the `uint` height, `u32::MAX` included.
+#[allow(unsafe_code)] // Only the exported symbol attribute; the function is safe Rust.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_get_partial_pixel_z(x: i32, y: i32, corners: u8) -> u64 {
+    partial_pixel_z(x, y, Slope(corners)).map_or(u64::MAX, u64::from)
+}
+
+/// `IsMapSurroundedByWater`'s scan over the map edge, `check_tile` and all, given the size
+/// of the map and the slope and height of each corner it reads; the corners are read again
+/// by the edge loops, as the original reads them.
+fn scan_water_edges(
+    size_x: u32,
+    size_y: u32,
+    mut slope: impl FnMut(u32, u32) -> (Slope, i32),
+) -> bool {
+    let mut check_tile = |x, y| {
+        let (slope, h) = slope(x, y);
+        (slope == Slope::SLOPE_FLAT) && (h == 0)
+    };
+
+    /* Check the map corners. */
+    if !check_tile(0, 0) {
+        return false;
+    }
+    if !check_tile(0, size_y) {
+        return false;
+    }
+    if !check_tile(size_x, 0) {
+        return false;
+    }
+    if !check_tile(size_x, size_y) {
+        return false;
+    }
+
+    /* Check the map edges.*/
+    for x in 0..=size_x {
+        if !check_tile(x, 0) {
+            return false;
+        }
+        if !check_tile(x, size_y) {
+            return false;
+        }
+    }
+    for y in 1..size_y {
+        if !check_tile(0, y) {
+            return false;
+        }
+        if !check_tile(size_x, y) {
+            return false;
+        }
+    }
+
+    true
+}
+
+/// `IsMapSurroundedByWater`: check if all tiles on the map edge should be considered
+/// water borders: true if the edge of the map is flat and height 0, allowing for infinite
+/// water borders.
+pub(crate) fn is_map_surrounded_by_water(w: &crate::map_func::World<'_>) -> bool {
+    scan_water_edges(w.dimensions.size_x(), w.size_y(), |x, y| {
+        w.tile_pixel_slope_outside_map(x.cast_signed(), y.cast_signed())
+    })
+}
+
+/// `ApplyPixelFoundationToSlope` (`landscape.h`): applies a foundation to a slope.
+///
+/// Foundation and slope must be valid combined. `slope` is the slope to modify. Returns
+/// the increment to the tile Z coordinate. `ApplyFoundationToSlope` is the native
+/// `apply_foundation` leaf; the multiplication by `TILE_HEIGHT` is unsigned.
 #[inline]
 pub(crate) fn apply_pixel_foundation_to_slope(
     services: &crate::services::Services,
-    foundation: crate::services::Foundation,
-    slope: &mut crate::services::Slope,
+    foundation: Foundation,
+    slope: &mut Slope,
 ) -> u32 {
     let applied = (services.apply_foundation)(foundation, *slope);
     *slope = applied.slope;
     applied.z.cast_unsigned().wrapping_mul(TILE_HEIGHT)
-}
-
-/// Preserve C++'s unsigned `TILE_SIZE`/`TILE_HEIGHT` promotions and logical shifts.
-/// Signed expressions use wrapping operations to avoid adding a panic path;
-/// equivalence covers inputs whose executed signed C++ operations are defined.
-// Casts implement the original unsigned promotions and return conversion;
-// keeping its slope table together makes the arithmetic directly comparable.
-#[allow(
-    clippy::cast_sign_loss,
-    clippy::cast_possible_wrap,
-    clippy::too_many_lines
-)]
-#[inline]
-pub(super) fn partial_pixel_z(x: i32, y: i32, corners: u8) -> Option<u32> {
-    let sum = x.wrapping_add(y);
-    if is_halftile_slope_raw(corners) {
-        let leveled = match (corners >> 6) & 3 {
-            0 => x > y,
-            1 => sum >= TILE_SIZE as i32,
-            2 => x <= y,
-            3 => sum < TILE_SIZE as i32,
-            _ => unreachable!(), // A two-bit value is always 0..=3.
-        };
-        if leveled {
-            return Some(get_slope_max_pixel_z_raw(corners).cast_unsigned());
-        }
-    }
-
-    // Clear all half-tile bits even when SLOPE_HALFTILE was unset, after its return.
-    let north = || TILE_SIZE.wrapping_sub(x as u32).wrapping_sub(y as u32) >> 1;
-    let south = || (1_i32.wrapping_add(x).wrapping_add(y) as u32).wrapping_sub(TILE_SIZE) >> 1;
-    let east = || (1_i32.wrapping_add(y).wrapping_sub(x) >> 1) as u32;
-    let west = || (x.wrapping_sub(y) >> 1) as u32;
-    Some(match corners & 0x1f {
-        0x00 => 0,
-        0x08 => {
-            if sum <= TILE_SIZE as i32 {
-                north()
-            } else {
-                0
-            }
-        }
-        0x04 => {
-            if y >= x {
-                east()
-            } else {
-                0
-            }
-        }
-        0x02 => {
-            if sum >= TILE_SIZE as i32 {
-                south()
-            } else {
-                0
-            }
-        }
-        0x01 => {
-            if x >= y {
-                west()
-            } else {
-                0
-            }
-        }
-        0x0c => TILE_SIZE.wrapping_sub(x as u32) >> 1,
-        0x06 => (y.wrapping_add(1) >> 1) as u32,
-        0x03 => (x.wrapping_add(1) >> 1) as u32,
-        0x09 => TILE_SIZE.wrapping_sub(y as u32) >> 1,
-        0x0d => {
-            if sum >= TILE_SIZE as i32 {
-                TILE_HEIGHT.wrapping_sub(south())
-            } else {
-                TILE_HEIGHT
-            }
-        }
-        0x0e => {
-            if y < x {
-                TILE_HEIGHT.wrapping_sub(west())
-            } else {
-                TILE_HEIGHT
-            }
-        }
-        0x07 => {
-            if sum <= TILE_SIZE as i32 {
-                TILE_HEIGHT.wrapping_sub(north())
-            } else {
-                TILE_HEIGHT
-            }
-        }
-        0x0b => {
-            if x < y {
-                TILE_HEIGHT.wrapping_sub(east())
-            } else {
-                TILE_HEIGHT
-            }
-        }
-        0x0a => {
-            if sum < TILE_SIZE as i32 {
-                north()
-            } else {
-                south()
-            }
-        }
-        0x05 => {
-            if x >= y {
-                west()
-            } else {
-                east()
-            }
-        }
-        0x0f => TILE_HEIGHT,
-        0x1d => {
-            TILE_SIZE
-                .wrapping_sub(x as u32)
-                .wrapping_add(TILE_SIZE)
-                .wrapping_sub(y as u32)
-                >> 1
-        }
-        0x1e => {
-            TILE_SIZE
-                .wrapping_add(1)
-                .wrapping_add(y as u32)
-                .wrapping_sub(x as u32)
-                >> 1
-        }
-        0x17 => (1_i32.wrapping_add(x).wrapping_add(y) >> 1) as u32,
-        0x1b => TILE_SIZE.wrapping_add(x as u32).wrapping_sub(y as u32) >> 1,
-        _ => return None,
-    })
 }
 
 /// `TILE_UPDATE_FREQUENCY_LOG`: the logarithm of how many ticks it takes between tile
@@ -219,17 +297,86 @@ mod water_edges_tests {
             (2, 2),
         ];
         for failure in 0..=expected.len() {
-            for bad in [(1, 0), (0, 8)] {
+            for bad in [
+                (crate::slope_type::Slope::SLOPE_W, 0),
+                (crate::slope_type::Slope::SLOPE_FLAT, 8),
+            ] {
                 let mut observed = Vec::new();
                 let success = super::scan_water_edges(2, 3, |x, y| {
                     let index = observed.len();
                     observed.push((x, y));
-                    if index == failure { bad } else { (0, 0) }
+                    if index == failure {
+                        bad
+                    } else {
+                        (crate::slope_type::Slope::SLOPE_FLAT, 0)
+                    }
                 });
                 assert_eq!(success, failure == expected.len());
                 assert_eq!(observed, expected[..(failure + 1).min(expected.len())]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod slope_z_in_corner_tests {
+    use crate::slope_type::{Corner, Slope};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static FAILED_CHECKS: AtomicU32 = AtomicU32::new(0);
+    extern "C" fn count_failed_check(condition: bool) {
+        if !condition {
+            FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// `GetSlopeZInCorner` is `(tileh & SlopeWithOneCornerRaised(corner)) != 0` plus
+    /// `tileh == SteepSlope(corner)`: here the corner's bit and its steep slope, written
+    /// out per corner from `slope_type.h`, for every slope without a halftile bit.
+    #[test]
+    fn every_continuous_slope_and_corner_matches_the_original() {
+        // CORNER_W, CORNER_S, CORNER_E and CORNER_N.
+        const CORNER_BIT: [u8; 4] = [0x01, 0x02, 0x04, 0x08];
+        // SLOPE_STEEP_W, SLOPE_STEEP_S, SLOPE_STEEP_E and SLOPE_STEEP_N.
+        const STEEP: [u8; 4] = [0x1b, 0x17, 0x1e, 0x1d];
+        for tileh in 0..0x20_u8 {
+            for corner in 0..4_u8 {
+                let index = usize::from(corner);
+                let expected =
+                    i32::from(tileh & CORNER_BIT[index] != 0) + i32::from(tileh == STEEP[index]);
+                assert_eq!(
+                    super::get_slope_z_in_corner(Slope(tileh), Corner(corner)),
+                    expected,
+                    "slope {tileh:#04x} corner {corner}"
+                );
+            }
+        }
+    }
+
+    /// The precondition: the slope must not be a halftile slope (`landscape.cpp:341`).
+    /// Neither scenarios nor the rail autoslope callers reach it.
+    #[test]
+    fn a_halftile_slope_fails_the_original_assertion() {
+        if crate::services_assert::isolate_test_check(
+            "landscape::slope_z_in_corner_tests::a_halftile_slope_fails_the_original_assertion",
+            count_failed_check,
+        ) {
+            return;
+        }
+        assert_eq!(
+            super::get_slope_z_in_corner(Slope::SLOPE_N, Corner::CORNER_N),
+            1
+        );
+        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);
+        // SLOPE_HALFTILE_N on SLOPE_N: the assertion fails once, and the value follows.
+        assert_eq!(
+            super::get_slope_z_in_corner(
+                Slope(Slope::SLOPE_HALFTILE_N.0 | Slope::SLOPE_N.0),
+                Corner::CORNER_N
+            ),
+            1
+        );
+        assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 1);
     }
 }
 
@@ -311,7 +458,7 @@ mod partial_pixel_z_tests {
                     .iter()
                     .filter(|&&y| defined(x, y, corners))
                     // The production export; u64::MAX reaches the adapter's NOT_REACHED.
-                    .map(|&y| crate::openttd_rust_get_partial_pixel_z(x, y, corners))
+                    .map(|&y| super::openttd_rust_get_partial_pixel_z(x, y, corners))
                     .collect();
                 if !row.is_empty() {
                     rows.push((format!("corners {corners:#04x} x {x}"), row, stride));

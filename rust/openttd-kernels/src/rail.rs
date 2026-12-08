@@ -317,7 +317,7 @@ impl World<'_> {
         match self.kind(tile) {
             TileType::MP_RAILWAY => return self.get_rail_type(tile),
             /* rail/road crossing */
-            TileType::MP_ROAD if self.level_crossing(tile.0) => return self.get_rail_type(tile),
+            TileType::MP_ROAD if self.is_level_crossing(tile) => return self.get_rail_type(tile),
             TileType::MP_STATION if self.has_station_rail(tile) => {
                 return self.get_rail_type(tile);
             }

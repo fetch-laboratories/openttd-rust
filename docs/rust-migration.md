@@ -74,7 +74,7 @@ sudo apt-get install build-essential cmake ninja-build python3 pkg-config \
 
 #### Cleanup records
 
-A change's carries and exception proposals go in `migration/cleanup-records/<branch with / as ->.json`, a JSON list of records, not in the PR body. The checks name any malformed field.
+A change's carries and exception proposals go in `migration/cleanup-records/<branch with / as ->.json`, a JSON list of records, not in the PR body. The checks name any malformed field. A merged PR's file is inert at every later base; `--write` touches only the branch's own file, so a file pass leaves every other file in place, and each interval's tools batch deletes the merged ones with `python3 tools/lint-policy.py --retire-records`.
 
 - **Carry**: a rename or move that keeps a lint row or suppression site. `{"kind":"carry","tool":"clippy"|"ruff"|"rust"|"python","from":"<base key>","to":"<head key>"}`; it needs no review. The tools print ready carries.
 - **Lint exception** (`kind: lint`) or **suppression** (`kind: suppression`): add only the exact item or site row, and give `tool`, `site`, `operation`, `source_contract`, `reason`, `retiring_owner`, `retirement_condition`, and `before` and `after` (lint: the item's magnitude lists; suppression: occurrence counts). Module-wide attributes, lint groups, new `noqa` and weaker configuration are not accepted.
@@ -109,7 +109,7 @@ All output lives on the SSD in ordinary folders, and each worktree's `.local` is
 
 ## Simulation comparison
 
-`python3 tools/migration.py simulate` builds both games and runs `tools/simulate.py`. `simulate --list` (with any selectors) prints the scenario names and builds nothing; it takes a run's options and refusals. Scenario comparisons run on CI, not on this host; run one locally only by name, to diagnose a failure ([ADR 0020](adr/0020-scenario-comparisons-on-ci.md)).
+`python3 tools/migration.py simulate` builds both games and runs `tools/simulate.py`. `simulate --list` (with any selectors) prints the scenario names and builds nothing; it takes a run's options and refusals. Scenario comparisons run on CI, not on this host; run one locally only by name, to diagnose a failure ([ADR 0020](adr/0020-scenario-comparisons-on-ci.md)). So an ordinary `simulate` that names no scenario, or an empty one, refuses before any build unless it passes the driver's `--all`; `--list`, `--instructions`, `--threaded`, `--multiplayer` and the fixture preparations run no whole set and need none. `--all` with a scenario name, or outside ordinary `simulate`, refuses.
 
 - Add scenarios and their prepare and check hooks to the component's module in `tools/simulation/`; `tools/simulation/registry.py` assembles them, and a hook for other modules' scenarios goes in its `SHARED_HOOKS`.
 - `MASKS` (`tools/simulation/savegame.py`) masks the random save ID, build revision, NewGRF version and the original's uninitialized `round_trip_time`; a port touching the last needs its own check. Record a known port divergence in `KNOWN_FAILURES` by first divergence and an open issue, not as a new mask.

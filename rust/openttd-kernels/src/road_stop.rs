@@ -129,7 +129,10 @@ fn accessible(s: &Services, mut stop: *mut Stop, v: VehicleRef) -> *mut Stop {
     while !stop.is_null() {
         let tile = TileIndex((stops.tile)(stop));
         // The vehicle cannot go to this roadstop (different roadtype)
-        if !crate::road_map::has_tile_any_road_type(&world, tile.0, (movement.road_compatible)(v)) {
+        if !world.has_tile_any_road_type(
+            tile,
+            crate::road_type::RoadTypes((movement.road_compatible)(v)),
+        ) {
             stop = (stops.next)(stop);
             continue;
         }

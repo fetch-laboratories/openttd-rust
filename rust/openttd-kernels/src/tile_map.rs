@@ -462,6 +462,8 @@ pub(crate) fn set_tile_type(
 #[cfg(test)]
 mod tests {
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::road_type::RoadTramType;
+    use crate::tile_type::TileIndex;
     use std::cell::Cell;
 
     thread_local! {
@@ -534,49 +536,63 @@ mod tests {
     const ROAD_CASES: &[Case] = &[
         (
             "GetRoadTileType",
-            |w, t| [w.road_tile_type(t).0.into(), 0],
+            |w, t| [w.get_road_tile_type(TileIndex(t)).0.into(), 0],
             [[0, 0], [1, 0]],
             [1, 1, 2],
         ),
         (
             "IsNormalRoad",
-            |w, t| [w.is_normal_road(t).into(), 0],
+            |w, t| [w.is_normal_road(TileIndex(t)).into(), 0],
             [[1, 0], [0, 0]],
             [1, 1, 2],
         ),
         (
             "IsNormalRoadTile",
-            |w, t| [w.is_normal_road_tile(t).into(), 0],
+            |w, t| [w.is_normal_road_tile(TileIndex(t)).into(), 0],
             [[0, 0]; 2],
             [0, 0, 1],
         ),
         (
             "GetDisallowedRoadDirections",
-            |w, t| [w.disallowed_road_directions(t).into(), 0],
+            |w, t| [w.get_disallowed_road_directions(TileIndex(t)).0.into(), 0],
             [[2, 0]; 2],
             [1, 2, 3],
         ),
         (
             "GetRoadBits road",
-            |w, t| [w.road_bits(t, false).into(), 0],
+            |w, t| {
+                [
+                    w.get_road_bits(TileIndex(t), RoadTramType::RTT_ROAD)
+                        .0
+                        .into(),
+                    0,
+                ]
+            },
             [[11, 0]; 2],
             [1, 2, 3],
         ),
         (
             "GetRoadBits tram",
-            |w, t| [w.road_bits(t, true).into(), 0],
+            |w, t| {
+                [
+                    w.get_road_bits(TileIndex(t), RoadTramType::RTT_TRAM)
+                        .0
+                        .into(),
+                    0,
+                ]
+            },
             [[14, 0]; 2],
             [1, 2, 3],
         ),
         (
             "GetRoadTypeRoad",
-            |w, t| [w.road_type(t, false).into(), 0],
+            |w, t| [w.get_road_type_road(TileIndex(t)).0.into(), 0],
             [[45, 0]; 2],
             [1, 1, 2],
         ),
         (
             "GetRoadTypeTram",
-            |w, t| [w.road_type(t, true).into(), 0],
+            |w, t| [w.get_road_type_tram(TileIndex(t)).0.into(), 0],
             [[37, 0]; 2],
             [1, 1, 2],
         ),
@@ -584,13 +600,13 @@ mod tests {
         // where the native build asserts; the direction bits are read either way.
         (
             "GetRoadDepotDirection",
-            |w, t| [w.road_depot_dir(t).into(), 0],
+            |w, t| [w.get_road_depot_direction(TileIndex(t)).0.into(), 0],
             [[3, 0]; 2],
             [2, 2, 3],
         ),
         (
             "HasRoadWorks",
-            |w, t| [w.has_road_works(t).into(), 0],
+            |w, t| [w.has_road_works(TileIndex(t)).into(), 0],
             [[1, 0]; 2],
             [0; 3],
         ),

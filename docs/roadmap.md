@@ -277,30 +277,33 @@ Provisional, for steering 42 to judge:
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Each has its own issue, whose body holds its plan once a planner has written it. Root's status comment on #3 holds the queue's state between commits to this section.
 
-Two slots ([ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)). Each slot works one chain, and a pass planned on an open PR's head is dispatched when that PR merges. Residue that passes left in files they did not finish is on #734, one comment for each pass since [merges 66 to 75](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6976329602), [steering 40's list](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-7187322409) and [steering 41's list](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-7213328774); two small porting points from #1000 wait on `residue/1000-porting-points` ([record](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
+[ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)'s two slots are the standing limit. For root's session from 2026-12-08 06:10Z the user lifted it ("there is no worker limit. number of workers is dictated by system load", "for this session. not permanent"): root reads the host's load before each dispatch, and each workset below runs as a chain of its own. A pass planned on an open PR's head is dispatched when that PR merges. Residue that passes left in files they did not finish is on #734, one comment for each pass since [merges 66 to 75](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6976329602), [steering 40's list](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-7187322409) and [steering 41's list](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-7213328774); two small porting points from #1000 wait on `residue/1000-porting-points` ([record](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
 
-In flight at merge 120 (`4f3f8f1620`), paused at wind-down, one chain a slot:
+In flight at merge 123 (`4a92d7dd42`, #1102, which finished #1064's third part):
 
-- **NewGRF chain:** **#1102** (#1064's third part: `newgrf_bytereader.rs`, `newgrf_storage.rs`, `newgrf_specs.rs`, `newgrf_translation.rs`), ready at `0bb80ebbfc` with `Quick` and `native` (`45935847797`) green — enqueue on resume.
-- **Orders chain:** **#1060's third part** (`fleet/transactions.rs` with `fleet/pending.rs`; closes #1060), mid-port checkpoint `2b4d5eed8a` on `t3/fleet-transactions-pending-port` (takes `TransferCargo`'s final consist update left by #1089).
+- **Orders chain:** **#1060's third part** (`fleet/transactions.rs` with `fleet/pending.rs`; closes #1060), resumed from checkpoint `2b4d5eed8a` on `t3/fleet-transactions-pending-port`.
+- **Clocks chain:** **#1101's first part** (the four clock files).
+- **Tools batch for merges 120 to 131:** **#1100**, planned, with [root's answers](https://github.com/fetch-laboratories/openttd-rust/issues/1100#issuecomment-7508220989): root runs the platform cadence directly after it merges, since no run before merge reaches its macOS Clippy line.
 
-Planned and waiting on a merge:
+Being planned, each dispatched when its plan is settled:
 
-1. **#1101, workset 21 — part 1** (the four clock files, planned with [root's split ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1101#issuecomment-7208053608)) follows #1060's third part on the orders chain's slot. Part 2 (the linkgraph files) carries and closes #1032.
-2. **#1064's fourth part, first PR (4a: `newgrf_spritegroup.rs` with the resolver frames)** follows #1102 on the NewGRF slot, once [Plan Review 2](https://github.com/fetch-laboratories/openttd-rust/issues/1064#issuecomment-7209311621)'s six verified blockers are applied and re-checked at #1102's landed base.
+1. **#1064's fourth part, first PR (4a: `newgrf_spritegroup.rs` with the resolver frames)** on the NewGRF chain: its planner applies [Plan Review 2](https://github.com/fetch-laboratories/openttd-rust/issues/1064#issuecomment-7209311621)'s six verified blockers at merge 123.
+2. **#1107, workset 11 (Road/depot).** Worksets 12 and 19 call it and follow it.
+3. **#1108, workset 18 (Objects/other owners).** It references `newgrf_animation_base.rs` and three other unfinished files of workset 16 at 35 sites; its plan says which part holds them.
+4. **#1109, workset 14 (Generation)**, opened ahead of its fan-in rank because the session's slots would otherwise wait; its plan says what each early part would rewrite twice.
 
-Waiting on a merge, not yet planned:
+Waiting on a merge or a PR head, not yet planned:
 
-3. **#1064's part 4b** (the seven industry and industry-tile carriers, ~2,000 lines, planned at 4a's head) goes directly after part 4a and before #1062's parts 2 to 4 ([steering 41's placement](https://github.com/fetch-laboratories/openttd-rust/issues/1064#issuecomment-7213332719)).
-4. **#1062's parts 2 to 4** (workset 16, NewGRF domains; `newgrf_vehicle.rs`, 2,128 lines, has its own pass): follow #1064's part 4b and move the 26 `GRFFile` member slots of three finished definition files to the handle ([root's second answers](https://github.com/fetch-laboratories/openttd-rust/issues/1062#issuecomment-7154092829)). #1064's parts 5 to 7 follow them.
-
-Tools batch for merges 120 to 131: **#1100** (six ranked items, [cleanup work order](#cleanup-work-order)), no plan yet; plan and dispatch within the interval.
+5. **#1064's part 4b** (the seven industry and industry-tile carriers, ~2,000 lines, planned at 4a's head) goes directly after part 4a and before #1062's parts 2 to 4 ([steering 41's placement](https://github.com/fetch-laboratories/openttd-rust/issues/1064#issuecomment-7213332719)).
+6. **#1062's parts 2 to 4** (workset 16, NewGRF domains; `newgrf_vehicle.rs`, 2,128 lines, has its own pass): follow #1064's part 4b and move the 26 `GRFFile` member slots of three finished definition files to the handle ([root's second answers](https://github.com/fetch-laboratories/openttd-rust/issues/1062#issuecomment-7154092829)). #1064's parts 5 to 7 follow them.
+7. **#1101's part 2** (the linkgraph files; carries and closes #1032), planned at part 1's head once its draft PR is open. Part 4 (the command files) waits on #1060's third part.
+8. **Workset 17 (Engines):** its issue opens once #1060's third part, which edits `engine_capabilities.rs` and `engine.rs`, has a PR head to plan on.
 
 Root plans the next entry when a dispatch leaves a chain without one ([team](team.md#ready-queue-and-pipelining)).
 
 The train passes take their sites of #999 (order destination reads at the original's observation point). #998 is the work order for one host-buildable crate below `openttd-kernels`, which removes the copies of three kernels ports that `openttd-strgen` keeps under [root's ruling](https://github.com/fetch-laboratories/openttd-rust/pull/995#issuecomment-6975789181); no second build-time consumer has appeared and it removes no fork C++, so it stays behind the passes, selected no later than strgen's port in phase 4. #997 (the native assertion service reports neither the Rust site nor its predicate) is on #892's checklist and rides the closure residue sweep.
 
-Full phase-3 planning remains untriggered: most of the files still to pass are in no entry.
+Full phase-3 planning remains untriggered: worksets 12, 17, 19 and F and the 58 files in no workset have no entry yet.
 
 ## Resume checkpoint
 

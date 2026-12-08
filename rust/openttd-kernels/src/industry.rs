@@ -1988,7 +1988,8 @@ fn plant_farm_field(
     landscape: &impl Fn() -> LandscapeType,
 ) {
     if landscape() == LandscapeType::Arctic
-        && (svc.shared().tile_z)(tile.0) + 2 >= i32::from(crate::snow_line::get(svc.shared()))
+        && (svc.shared().tile_z)(tile.0) + 2
+            >= i32::from(crate::snow_line::get_snow_line(svc.shared()))
     {
         return;
     }
@@ -3355,7 +3356,8 @@ mod production_policy_tests {
             town_id,
             founder_info: unreachable1,
             callback_id: unreachable1,
-            storage_owner: unreachable1,
+            psa: unreachable1,
+            set_psa: unreachable2,
             unhandled: unreachable4,
             base_scope: unreachable3,
             existing_town: unreachable1,

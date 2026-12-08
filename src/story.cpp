@@ -140,7 +140,8 @@ std::tuple<CommandCost, StoryPageID> CmdCreateStoryPage(DoCommandFlags flags, Co
 std::tuple<CommandCost, StoryPageElementID> CmdCreateStoryPageElement(DoCommandFlags flags, TileIndex tile, StoryPageID page_id, StoryPageElementType type, uint32_t reference, const EncodedString &text)
 {
 	uint16_t result;
-	bool success = openttd_rust_create_story_page_element(&GetRustObjectivesServices(), flags.base(), tile.base(), page_id.base(), type, reference, &text, &result);
+	const OpenTTDCmdCreateStoryPageElement args{.tile = tile.base(), .page_id = page_id.base(), .type = type, .reference = reference, .text = &text};
+	bool success = openttd_rust_create_story_page_element(&GetRustObjectivesServices(), flags.base(), &args, &result);
 	return { success ? CommandCost() : CMD_ERROR, StoryPageElementID(result) };
 }
 

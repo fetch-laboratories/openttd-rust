@@ -307,6 +307,28 @@ class DeepTests(unittest.TestCase):
         self.assertEqual(result["name"], "simulate-sanitized")
         self.assertTrue((self.drop / "simulate-sanitized/report.json").exists())
 
+    def test_whole_set_members_pass_all_only_without_selectors(self) -> None:
+        """A bare simulate refuses without `--all` (#1100), so the soak and
+        sanitized members pass it when no selector narrows them; the threaded,
+        TSan and multiplayer members run fixed sets and never carry it."""
+        whole = {"simulate-soak", "simulate-sanitized"}
+        root = Path("/checkout")
+        for member in deep.DEEP_SET:
+            for selectors in ([], ["CASE"]):
+                with self.subTest(member.name, selectors=selectors):
+                    command = member.command(root, 4, selectors)
+                    expected = member.name in whole and not selectors
+                    self.assertEqual("--all" in command, expected)
+                    self.assertEqual(
+                        command[len(command) - len(selectors) :], selectors
+                    )
+                    parser, args, simulate_args = migration.arguments(command[2:])
+                    with (
+                        patch.object(migration, "SANITIZE", False),
+                        patch.object(migration, "TSAN", False),
+                    ):
+                        migration.check_options(parser, args, simulate_args)
+
     def test_invalid_member_or_other_action_is_rejected_before_execution(self) -> None:
         self.fixture_members()
         for arguments in (

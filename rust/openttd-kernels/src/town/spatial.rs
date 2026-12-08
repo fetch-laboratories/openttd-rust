@@ -105,10 +105,10 @@ pub(crate) fn closest_town_from_tile(
     let world = crate::map_func::World::new(s);
     match world.kind(tile) {
         TileType::MP_ROAD => {
-            if world.road_depot(tile) {
+            if world.is_road_depot(tile) {
                 return calc_closest_town_from_tile(s, tile, threshold);
             }
-            if !crate::road_map::has_town_owned_road(&world, tile.0) {
+            if !world.has_town_owned_road(tile) {
                 let tid = TownId((s.town_index)(tile.0));
                 if tid == TownId::INVALID {
                     // In the case we are generating "many random towns", this value may be

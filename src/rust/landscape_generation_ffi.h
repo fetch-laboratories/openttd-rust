@@ -5,7 +5,6 @@
 #include "ground_ffi.h"
 #include "landscape_loop_ffi.h"
 #include "landscape_command_ffi.h"
-#include "tgp_ffi.h"
 #include "heightmap_ffi.h"
 #include "../genworld.h"
 struct OpenTTDGenerationFrame;
@@ -29,13 +28,11 @@ struct OpenTTDLandscapeGenerationServices {
 	bool (*increase_progress)(OpenTTDGenerationFrame *, GenWorldProgress) noexcept OPENTTD_SERVICE_DEFAULT(increase_progress);
 	const OpenTTDGenerationLoop *(*begin_loop)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(begin_loop);
 	void (*end_loop)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(end_loop);
-	OpenTTDTGPSettings (*tgp_settings)() noexcept OPENTTD_SERVICE_DEFAULT(tgp_settings);
 	OpenTTDTerrainTemplate (*terrain_template)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(terrain_template);
 	OpenTTDFlatTileHeight (*flat_height)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(flat_height);
 	bool (*river)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(river);
 	void (*set_snow_line)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_snow_line);
 	void (*river_debug)(bool, uint32_t, uint32_t, uint32_t, int32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(river_debug);
-	void (*assert_condition)(bool) noexcept OPENTTD_SERVICE_DEFAULT(assert_condition);
 	void (*sea_construct)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(sea_construct);
 	void (*sea_destroy)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(sea_destroy);
 	void (*sea_insert)(OpenTTDGenerationFrame *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(sea_insert);

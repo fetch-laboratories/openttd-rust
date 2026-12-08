@@ -16,7 +16,6 @@ pub use crate::map_func::Map;
 pub use crate::rail_map::RailGroundType;
 pub use crate::rail_map::RailTileType;
 pub use crate::rail_type::RailType;
-pub use crate::road_map::RoadTileType as RoadTileKind;
 pub use crate::road_map::Roadside;
 pub use crate::road_type::RoadBits;
 pub use crate::road_type::RoadTramType;
@@ -323,8 +322,6 @@ pub struct Services {
     pub forbid_90_deg: extern "C" fn() -> bool,
     /// `FreeTrainTrackReservation(v)`.
     pub free_train_reservation: unsafe extern "C" fn(*const Train),
-    /// Original native `has_road_type` map observation.
-    pub has_road_type: extern "C" fn(u32) -> bool,
     /// Original native `has_water_ground` map observation.
     pub has_water_ground: extern "C" fn(u32) -> bool,
     /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
@@ -374,10 +371,6 @@ pub struct Services {
     pub random: extern "C" fn(*mut c_void) -> u32,
     /// Original `GetAnyRoadBits`, parameterized by `RoadTramType`.
     pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
-    /// Only the road type's construction price multiplier.
-    pub road_cost_multiplier: extern "C" fn(u8) -> u16,
-    /// Original native `road_depot_direction` map observation.
-    pub road_depot_direction: extern "C" fn(u32) -> u8,
     /// Original native `road_type` map observation.
     pub road_type: extern "C" fn(u32) -> u8,
     /// Canonical native `HasCrossingReservation`.
@@ -439,8 +432,6 @@ pub struct Services {
     pub station_serve_neutral: extern "C" fn() -> bool,
     /// Canonical shared `station_type` service.
     pub station_type: extern "C" fn(u32) -> StationType,
-    /// Persistent storage backup release on leaving command or test mode.
-    pub storage_discard: extern "C" fn(*mut std::ffi::c_void),
     /// Canonical shared `tile_animation_add` service.
 
     /// Canonical shared `tile_animation_delete` service.
@@ -839,7 +830,6 @@ crate::abi::layouts! {
         drive_through_axis,
         forbid_90_deg,
         free_train_reservation,
-        has_road_type,
         has_water_ground,
         industry_gfx,
         is_bay_stop,
@@ -864,8 +854,6 @@ crate::abi::layouts! {
         powered_roadtypes,
         random,
         road_bits,
-        road_cost_multiplier,
-        road_depot_direction,
         road_type,
         crossing_reserved,
         set_crossing_reserved,
@@ -896,7 +884,6 @@ crate::abi::layouts! {
         station_gfx,
         station_serve_neutral,
         station_type,
-        storage_discard,
 
         tile_animation_set_frame,
         town_next_id,
@@ -1007,6 +994,13 @@ extern "C" fn unexpected_station_field(_: u16) -> u32 {
 extern "C" fn unexpected_base_station(_: u16) -> *mut crate::station::BaseStation {
     unreachable!()
 }
+/// The catalog of a standalone fixture: only the snow line's fallback height, zero.
+#[cfg(test)]
+const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
+    crate::settings_type::SettingAddresses {
+        snow_line_height: &0,
+        ..crate::settings_type::SettingAddresses::NULL
+    };
 /// Standalone test table: map predicates return zero and writes do nothing.
 #[cfg(test)]
 #[must_use]
@@ -1284,7 +1278,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         drive_through_axis: byte,
         forbid_90_deg: flag0,
         free_train_reservation: train,
-        has_road_type: flag,
         has_water_ground: flag,
         industry_gfx: unused_industry_gfx,
         is_bay_stop: flag,
@@ -1296,7 +1289,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         local_company: unused_current_company,
         set_local_company_id: unused_set_local_company_id,
         map: crate::map_func::fixture::statics(),
-        settings: std::ptr::null(),
+        // Only the snow line's fallback height, zero as the support table's was.
+        settings: &FIXTURE_SETTINGS,
         map_max_x: word0,
         map_max_y: word0,
         mark_bridge_dirty: tile,
@@ -1309,8 +1303,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         powered_roadtypes: unexpected_powered,
         random,
         road_bits: bits,
-        road_cost_multiplier: unused_road_cost_multiplier,
-        road_depot_direction: byte,
         road_type: byte,
         crossing_reserved: flag,
         set_crossing_reserved: set_reserved,
@@ -1325,7 +1317,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         service_at_helipad: flag0,
         set_tropic_zone: zone,
         snow_line_support: crate::snow_line::Support {
-            height: &0,
             destroy: unused_snow_line_destroy,
         },
         station_index: short,
@@ -1344,7 +1335,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         station_gfx: byte,
         station_serve_neutral: flag0,
         station_type: fixture_station_type,
-        storage_discard: fixture_storage_discard,
 
         tile_animation_set_frame: zone,
         town_next_id: word,
@@ -1595,8 +1585,6 @@ extern "C" fn fixture_road_stops() -> *const crate::road_stop::RoadStopServices 
     panic!("unused road stop table")
 }
 #[cfg(test)]
-extern "C" fn fixture_storage_discard(_: *mut std::ffi::c_void) {}
-#[cfg(test)]
 extern "C" fn fixture_station_type(_: u32) -> StationType {
     panic!("unused station type")
 }
@@ -1631,10 +1619,6 @@ extern "C" fn fixture_station_catchment() -> *const crate::station::CatchmentSer
 }
 
 #[cfg(test)]
-extern "C" fn unused_road_cost_multiplier(_: u8) -> u16 {
-    panic!("unused road cost multiplier")
-}
-
 #[cfg(test)]
 extern "C" fn fixture_road_commands() -> *const crate::road_cmd::RoadCommandServices {
     panic!("unused road commands")

@@ -16,8 +16,8 @@ fn original_movement_and_stop_tables() {
             let x = u8::from_str_radix(&row[start..start + 2], 16).unwrap();
             let y = u8::from_str_radix(&row[start + 2..start + 4], 16).unwrap();
             assert_eq!(
-                crate::road_data::entry(tram, state, frame),
-                (x, y),
+                super::Game::road_drive_entry(crate::road_type::RoadTramType(tram), state, frame),
+                super::RoadDriveEntry { x, y },
                 "tram={tram}, state={state}, frame={frame}"
             );
         }
@@ -125,10 +125,14 @@ mod controller {
         tile: 0,
         crash_reason: CrashReason(0),
         victims: 0,
+        button: 0,
         station: 55,
         subsidy: 0,
         industry: 0,
         town: 0,
+        unique_id: 0,
+        page: 0,
+        element: 0,
         company: 0,
         other_company: 0,
         value: 0,
@@ -450,10 +454,14 @@ mod controller {
             tile: TILE.0,
             crash_reason: CrashReason(1),
             victims,
+            button: 0,
             station: 0,
             subsidy: 0,
             industry: 0,
             town: 0,
+            unique_id: 0,
+            page: 0,
+            element: 0,
             company: owner,
             other_company: 0,
             value: 0,

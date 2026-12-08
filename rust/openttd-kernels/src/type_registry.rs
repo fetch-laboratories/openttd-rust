@@ -833,7 +833,7 @@ pub(crate) fn convert_rail_types(shared: &Shared, map: &RailMapServices, count: 
 
             // Each guard's tile type has no other arm, so a failed guard reaches `_`, as the
             // original's `break` does.
-            TileType::MP_ROAD if w.level_crossing(t.0) => convert(t, w.get_rail_type(t)),
+            TileType::MP_ROAD if w.is_level_crossing(t) => convert(t, w.get_rail_type(t)),
 
             TileType::MP_STATION if w.has_station_rail(t) => convert(t, w.get_rail_type(t)),
 
@@ -1132,7 +1132,7 @@ pub(crate) fn convert_road_types(shared: &Shared, count: u32) {
     // tile type past the end of a short saved list ends the game instead.
     let w = World::new(shared);
     let convert = |t: TileIndex| {
-        let rt = w.asserted(|m| crate::road_map::get_road_type_road(m, t.0));
+        let rt = w.get_road_type_road(t);
         if rt != RoadType::INVALID_ROADTYPE {
             crate::road_map::set_road_type_road(
                 shared,
@@ -1140,7 +1140,7 @@ pub(crate) fn convert_road_types(shared: &Shared, count: u32) {
                 roadtype_conversion_map[usize::from(rt.0)],
             );
         }
-        let rt = w.asserted(|m| crate::road_map::get_road_type_tram(m, t.0));
+        let rt = w.get_road_type_tram(t);
         if rt != RoadType::INVALID_ROADTYPE {
             crate::road_map::set_road_type_tram(
                 shared,

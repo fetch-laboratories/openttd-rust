@@ -12,7 +12,7 @@ The worksets of the complete-file passes ([#734](https://github.com/fetch-labora
 - **08 Vehicle movement**: `aircraft.rs`, `airport.rs`, `airport_definitions.rs`, `base_consist.rs`, `disaster.rs`, `disaster_vehicle.rs`, `effect.rs`, `effectvehicle_func.rs`, `ground.rs`, `ground_vehicle.rs`, `road/availability.rs`, `road.rs`, `roadveh.rs`, `ship_control.rs`, `train.rs`, `train_reservation.rs`, `train_state.rs`, `vehicle_effect.rs`
 - **09 Pathfinding/signals**: `follow_track.rs`, `movement.rs`, `node_hash.rs`, `pathfinder_func.rs`, `pbs.rs`, `rail_yapf.rs`, `road_yapf.rs`, `ship_yapf.rs`, `signal.rs`, `signal_func.rs`, `water_regions.rs`, `yapf_node.rs`
 - **10 Rail**: `rail.rs`, `rail_cmd.rs`, `rail_map.rs`, `track_func.rs`
-- **11 Road/depot**: `depot_cmd.rs`, `depot_map.rs`, `road_cleanup.rs`, `road_cmd.rs`, `road_cost.rs`, `road_data.rs`, `road_func.rs`, `road_map.rs`
+- **11 Road/depot**: `depot_cmd.rs`, `depot_map.rs`, `road_cmd.rs`, `road_data.rs`, `road_func.rs`, `road_map.rs`
 - **12 Water/bridge**: `bridge.rs`, `bridge_map.rs`, `tunnel_map.rs`, `tunnelbridge.rs`, `tunnelbridge_cmd.rs`, `tunnelbridge_map.rs`, `water.rs`, `water_cmd.rs`, `water_map.rs`
 - **13 Map/terrain**: `clear_map.rs`, `direction_func.rs`, `map_func.rs`, `slope_func.rs`, `spiral.rs`, `tile_cmd.rs`, `tile_loop.rs`, `tile_map.rs`, `tile_owner.rs`, `tilearea.rs`, `tree_map.rs`, `trees.rs`, `void_map.rs`
 - **14 Generation**: `genland.rs`, `genworld.rs`, `heightmap.rs`, `landscape.rs`, `landscape_cmd.rs`, `landscape_generation.rs`, `snow_line.rs`, `tgp.rs`

@@ -34,6 +34,15 @@ pub fn is_halftile_slope(s: Slope) -> bool {
 pub const fn remove_halftile_slope(s: Slope) -> Slope {
     Slope(s.0 & !Slope::SLOPE_HALFTILE_MASK.0)
 }
+/// `GetHalftileSlopeCorner`: returns the leveled halftile of a halftile slope.
+///
+/// The slope must be a halftile slope.
+#[must_use]
+#[inline]
+pub fn get_halftile_slope_corner(s: Slope) -> Corner {
+    crate::services_assert::assert_with(|| is_halftile_slope(s));
+    Corner((s.0 >> 6) & 3)
+}
 /// `ComplementSlope`: return the complement of a slope.
 ///
 /// This method returns the complement of a slope. The complement of a
@@ -230,11 +239,6 @@ pub fn is_slope_with_three_corners_raised_raw(s: u8) -> bool {
 pub fn get_slope_max_z_raw(s: u8) -> i32 {
     get_slope_max_z(Slope(s))
 }
-/// Raw adapter: `GetSlopeMaxPixelZ`.
-#[must_use]
-pub fn get_slope_max_pixel_z_raw(s: u8) -> i32 {
-    get_slope_max_pixel_z(Slope(s))
-}
 /// Raw adapter: `IsInclinedSlope`.
 #[must_use]
 pub fn is_inclined_slope_raw(s: u8) -> bool {
@@ -268,10 +272,6 @@ pub fn get_highest_slope_corner_raw(s: u8, not_reached: impl FnOnce()) -> u8 {
 #[must_use]
 pub const fn is_valid_corner_raw(c: u8) -> bool {
     is_valid_corner(Corner(c))
-}
-/// Raw adapter: `SteepSlope`.
-pub fn steep_slope_raw(c: u8, check: impl Fn(bool)) -> u8 {
-    steep_slope(Corner(c), check).0
 }
 /// Raw adapter: `SlopeWithOneCornerRaised`.
 pub fn slope_with_one_corner_raised_raw(c: u8, check: impl Fn(bool)) -> u8 {

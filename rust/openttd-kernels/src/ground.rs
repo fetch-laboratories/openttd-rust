@@ -27,8 +27,8 @@ use crate::house::HouseZone;
 use crate::industry_type::IndustryID;
 use crate::map_func::World;
 use crate::services::{
-    Foundation, FoundationSlope, LandscapeType, RailGroundType, RoadBits, RoadType, Roadside,
-    Services, Slope, TrackBits, WaterClass,
+    Foundation, FoundationSlope, LandscapeType, RailGroundType, RoadBits, RoadTramType, RoadType,
+    Roadside, Services, Slope, TrackBits, WaterClass,
 };
 use crate::slope_func::{is_slope_with_three_corners_raised, is_steep_slope};
 use crate::tile_type::{TileIndex, TileType, TropicZone};
@@ -314,7 +314,7 @@ impl<'a> TileLoop<'a> {
         (self.s().mark_dirty)(tile.0);
     }
     fn get_snow_line(&self) -> i32 {
-        i32::from(crate::snow_line::get(self.s()))
+        i32::from(crate::snow_line::get_snow_line(self.s()))
     }
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
         self.world
@@ -797,7 +797,7 @@ fn adjust_road_ground_type(c: &TileLoop<'_>, tile: TileIndex, grp: HouseZone) {
     } else {
         TOWN_ROAD_TYPES[usize::from(grp.0)]
     };
-    let mut cur_rs = w.asserted(|m| crate::road_map::get_roadside(m, tile.0));
+    let mut cur_rs = w.get_roadside(tile);
 
     /* We have our desired type, do nothing */
     if cur_rs == new_rs[0] {
@@ -830,12 +830,8 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
 
     if c.mod_road_rebuild() {
         /* Generate a nicer town surface */
-        let old_rb = RoadBits((s.road_bits)(
-            tile.0,
-            u8::from(crate::road_type::RTT_ROAD.0),
-            false,
-        ));
-        let new_rb = crate::road_cleanup::clean_up_road_bits(s, tile.0, old_rb);
+        let old_rb = crate::road_map::get_any_road_bits(s, tile, RoadTramType::RTT_ROAD, false);
+        let new_rb = crate::road::clean_up_road_bits(s, tile, old_rb);
 
         if old_rb != new_rb {
             let flags = DoCommandFlags::from_element(DoCommandFlag::Execute)
@@ -866,10 +862,10 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
     }
 
     /* Possibly change road type */
-    if w.road_owner(tile.0, false) == crate::company_type::OWNER_TOWN {
+    if w.get_road_owner(tile, RoadTramType::RTT_ROAD) == crate::company_type::Owner::TOWN {
         // SAFETY: the immutable town table is live; road selection borrows no owner.
         let rt = unsafe { crate::town::get_town_road_type(leaves.town, s) };
-        if rt != w.asserted(|m| crate::road_map::get_road_type_road(m, tile.0)) {
+        if rt != w.get_road_type_road(tile) {
             crate::road_map::set_road_type_road(s, tile, rt);
         }
     }
@@ -917,7 +913,7 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
     }
 
     let t = crate::town::spatial::closest_town_from_tile(s, tile, u32::MAX);
-    if !w.has_road_works(tile.0) {
+    if !w.has_road_works(tile) {
         let mut grp = HouseZone::TownEdge;
 
         if !t.is_null() {
@@ -933,8 +929,10 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
                         .distance_manhattan(crate::town::position(town), tile)
                         < 8
                         || grp != HouseZone::TownEdge)
-                    && w.asserted(|m| crate::road_map::is_normal_road(m, tile.0))
-                    && !crate::bitmath_func::has_at_most_one_bit(u64::from(w.all_road_bits(tile.0)))
+                    && w.is_normal_road(tile)
+                    && !crate::bitmath_func::has_at_most_one_bit(u64::from(
+                        w.get_all_road_bits(tile).0,
+                    ))
                     && crate::movement::get_foundation_slope(s, tile).0 == Slope::SLOPE_FLAT
                     && crate::vehicle::occupancy::ensure_no_vehicle_on_ground(w, tile).is_none()
                     && crate::random_func::chance16(s, 1, 40)

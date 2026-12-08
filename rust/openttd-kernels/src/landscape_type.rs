@@ -63,3 +63,52 @@ impl LandscapeTypes {
 }
 
 crate::base_bitset_type::impl_bitset_ops!(LandscapeTypes);
+
+/// Native `BorderFlag : uint8_t`, retaining every underlying `u8` value.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BorderFlag(pub u8);
+
+#[allow(
+    non_upper_case_globals,
+    reason = "BorderFlag's enumerators (landscape_type.h)"
+)]
+impl BorderFlag {
+    /// Border on North East.
+    pub const NorthEast: Self = Self(0);
+    /// Border on South East.
+    pub const SouthEast: Self = Self(1);
+    /// Border on South West.
+    pub const SouthWest: Self = Self(2);
+    /// Border on North West.
+    pub const NorthWest: Self = Self(3);
+    /// Randomise borders.
+    pub const Random: Self = Self(4);
+}
+
+/// Native `BorderFlags`, `EnumBitSet<BorderFlag, uint8_t>`, retaining every underlying `u8`
+/// value.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BorderFlags(pub u8);
+
+impl BorderFlags {
+    /// The set holding one element, as `EnumBitSet`'s converting constructor builds it.
+    #[must_use]
+    pub const fn from_element(element: BorderFlag) -> Self {
+        Self(crate::base_bitset_type::set_u8(0, element.0))
+    }
+    /// Native `BaseBitSet::Test`.
+    #[must_use]
+    pub const fn test(self, element: BorderFlag) -> bool {
+        crate::base_bitset_type::test(self.0 as u64, element.0)
+    }
+}
+
+/// `BORDERFLAGS_ALL`: border on all sides.
+pub const BORDERFLAGS_ALL: BorderFlags = BorderFlags(
+    BorderFlags::from_element(BorderFlag::NorthEast).0
+        | BorderFlags::from_element(BorderFlag::SouthEast).0
+        | BorderFlags::from_element(BorderFlag::SouthWest).0
+        | BorderFlags::from_element(BorderFlag::NorthWest).0,
+);

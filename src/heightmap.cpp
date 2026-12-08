@@ -42,8 +42,8 @@
  */
 bool GetHeightmapDimensions(DetailedFileType dft, std::string_view filename, uint *x, uint *y)
 {
-	RustHeightmapInput input(dft, filename);
-	return openttd_rust_heightmap_dimensions(&input.view, x, y);
+	RustHeightmapInput input(filename);
+	return openttd_rust_heightmap_dimensions(&input.view, dft, x, y);
 }
 
 /**
@@ -57,12 +57,8 @@ static_assert(HM_COUNTER_CLOCKWISE == 0 && HM_CLOCKWISE == 1);
 static_assert(DFT_HEIGHTMAP_BMP == 2 && DFT_HEIGHTMAP_PNG == 3 && MAX_MAP_SIZE == 4096);
 static uint8_t HeightmapSource(void *ctx) noexcept
 {
-	auto &input = *static_cast<RustHeightmapInput *>(ctx);
-	if (input.saveload) {
-		input.type = _file_to_saveload.ftype.detailed;
-		input.filename = _file_to_saveload.name;
-	}
-	return input.type;
+	static_cast<RustHeightmapInput *>(ctx)->filename = _file_to_saveload.name;
+	return _file_to_saveload.ftype.detailed;
 }
 #ifdef WITH_PNG
 /* The setjmp frame covers every libpng call that can fail; getters after png_read_png cannot. */
@@ -127,8 +123,7 @@ static bool HeightmapBmpBitmap(void *ctx, OpenTTDHeightmapBmp *out) noexcept
 static void HeightmapFinish(void *ctx) noexcept { static_cast<RustHeightmapInput *>(ctx)->codec.reset(); }
 #include "rust/presentation_services.h"
 #include "rust/services_assert.h"
-RustHeightmapInput::RustHeightmapInput(DetailedFileType type, std::string_view filename) : saveload(false), type(type), filename(filename), view{
-	.shared = &GetRustSharedServices(),
+RustHeightmapInput::RustHeightmapInput(std::string_view filename) : filename(filename), view{
 	.context = this,
 	.source = HeightmapSource,
 	.png = HeightmapPng,
@@ -136,7 +131,7 @@ RustHeightmapInput::RustHeightmapInput(DetailedFileType type, std::string_view f
 	.bmp_bitmap = HeightmapBmpBitmap,
 	.finish = HeightmapFinish,
 } {}
-RustHeightmapInput::RustHeightmapInput() : RustHeightmapInput(DFT_HEIGHTMAP_BMP, {}) { this->saveload = true; }
+RustHeightmapInput::RustHeightmapInput() : RustHeightmapInput(std::string_view{}) {}
 
 
 /**
