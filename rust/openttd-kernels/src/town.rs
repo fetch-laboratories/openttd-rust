@@ -5032,25 +5032,16 @@ mod protocol_tests {
         unsafe { *flag(cost) = false };
     }
     /// The landscape command's scratch result, which `CmdLandscapeClear` constructs for its
-    /// tile procedure.
+    /// tile procedure; `ClearTile_Clear`'s first operation is the next cost write, to it.
     unsafe extern "C" fn landscape_construct(storage: *mut CommandCostStorage) -> *mut CommandCost {
+        NEXT_IS_HANDLER_RESULT.set(true);
         // SAFETY: As `construct`.
-        let cost = unsafe { construct(storage) };
-        HANDLER_RESULT.set(cost);
-        cost
-    }
-    /// The end of that scratch result's life: the fixture forgets it.
-    unsafe extern "C" fn landscape_destroy(cost: *mut CommandCost) {
-        if HANDLER_RESULT.get() == cost {
-            HANDLER_RESULT.set(ptr::null_mut());
-        }
-        // SAFETY: As `destroy`.
-        unsafe { destroy(cost) };
+        unsafe { construct(storage) }
     }
     /// `CommandCost(EXPENSES_CONSTRUCTION)`: the command's own cost succeeds; the tile
     /// procedure's result, `ClearTile_Clear`'s, takes the fixture's outcome.
     extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
-        let ok = cost != HANDLER_RESULT.get() || with(|w| !w.clear_fails);
+        let ok = !NEXT_IS_HANDLER_RESULT.take() || with(|w| !w.clear_fails);
         // SAFETY: A live fixture cost.
         unsafe { *flag(cost) = ok };
     }
@@ -5245,8 +5236,8 @@ mod protocol_tests {
         static SHARED_TABLE: Cell<*const Services> = const { Cell::new(ptr::null()) };
         /// Whether the clear being recorded executed `DoClearSquare`.
         static CLEARED_SQUARE: Cell<bool> = const { Cell::new(false) };
-        /// The landscape command's live scratch result, until its destruction.
-        static HANDLER_RESULT: Cell<*mut CommandCost> = const { Cell::new(ptr::null_mut()) };
+        /// Whether the next cost write is to the landscape command's new scratch result.
+        static NEXT_IS_HANDLER_RESULT: Cell<bool> = const { Cell::new(false) };
         static CATCHMENT_TABLE: Cell<*const crate::station::CatchmentServices> =
             const { Cell::new(ptr::null()) };
         static WATER_TABLE: Cell<*const crate::water::WaterServices> = const { Cell::new(ptr::null()) };
@@ -5419,7 +5410,6 @@ mod protocol_tests {
         landscape.shared = leak(landscape_world);
         landscape.costs = leak(crate::services::CommandCostServices {
             construct: landscape_construct,
-            destroy: landscape_destroy,
             expense_money: landscape_expense_money,
             add: landscape_add,
             ..*costs
