@@ -366,7 +366,7 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
                 if ret.ok() {
                     (b.cost.amount)(cost, ret.money());
                 }
-            })
+            });
         };
     }
 }

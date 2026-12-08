@@ -53,8 +53,8 @@ fn groups() -> &'static GroupServices {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static TABLE: &'static GroupServices = Box::leak(Box::new(GroupServices {
-            renew_state,
             renew_delete,
+            renew_state,
             ..*table()
         }));
     }
@@ -83,11 +83,7 @@ extern "C" fn resolve(id: u16) -> crate::engine::EngineRef {
         kind: if e.is_null() {
             VehicleType::VEH_INVALID
         } else {
-            // SAFETY: The fixture's live engine record.
-            #[allow(unsafe_code, reason = "the fixture's engine record, read in place")]
-            unsafe {
-                (*e).r#type
-            }
+            crate::vehicle::EngineRef::of(e).kind()
         },
     }
 }
@@ -105,7 +101,7 @@ fn engine_shared() -> &'static crate::services::Services {
     }
     TABLE.with(|t| *t)
 }
-extern "C" fn engines() -> *const crate::engine::Services {
+fn engine_table() -> &'static crate::engine::Services {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static TABLE: &'static crate::engine::Services =
@@ -115,7 +111,10 @@ extern "C" fn engines() -> *const crate::engine::Services {
                 ..crate::test_tables::ENGINE
             }));
     }
-    TABLE.with(|t| ptr::from_ref(*t))
+    TABLE.with(|t| *t)
+}
+extern "C" fn engines() -> *const crate::engine::Services {
+    engine_table()
 }
 extern "C" fn company_table() -> *const crate::company::Services {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -142,7 +141,6 @@ extern "C" fn company_table() -> *const crate::company::Services {
 }
 
 // The engine pool.
-#[allow(unsafe_code, reason = "the fixture's engine records, built in place")]
 fn engine_record(id: u16) -> *const crate::engine::Lifecycle {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
@@ -330,11 +328,8 @@ fn cmd_set_auto_replace_guards_and_windows() {
     assert!(RENEWALS.get().is_null());
     assert_eq!(take(), []);
     // The rejection is the plane and helicopter's, not the buildability's.
-    #[allow(unsafe_code, reason = "the fixture's process-lifetime engine table")]
-    // SAFETY: The fixture's leaked engine table.
-    let engine_table = unsafe { &*engines() };
     assert!(crate::engine::is_engine_buildable(
-        engine_table,
+        engine_table(),
         EngineID(2),
         VehicleType::VEH_AIRCRAFT,
         CompanyID(0)

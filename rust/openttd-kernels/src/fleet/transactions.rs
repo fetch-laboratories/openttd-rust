@@ -674,7 +674,7 @@ fn build_replacement_vehicle(
                     );
                 });
                 cost.add(ret);
-            })
+            });
         };
         crate::services_assert::assert_with(|| cost.ok()); // This should be ensured by GetNewCargoTypeForReplace()
     }
@@ -714,7 +714,7 @@ fn build_replacement_vehicle(
                             );
                         },
                     );
-                })
+                });
             };
         }
     }
@@ -846,7 +846,7 @@ fn copy_head_specific_things(
                     },
                 );
                 cost.add(ret);
-            })
+            });
         };
     }
 
@@ -877,7 +877,7 @@ fn copy_head_specific_things(
                     },
                 );
                 cost.add(ret);
-            })
+            });
         };
     }
 
@@ -890,7 +890,7 @@ fn copy_head_specific_things(
             with_cost(base.cost, |ret| {
                 do_cmd_start_stop_vehicle(w, ret, new_head, true);
                 cost.add(ret);
-            })
+            });
         };
 
         /* Stop the vehicle again, but do not care about evil newgrfs allowing starting but not stopping :p */
@@ -900,7 +900,7 @@ fn copy_head_specific_things(
                 with_cost(base.cost, |ret| {
                     do_cmd_start_stop_vehicle(w, ret, new_head, false);
                     cost.add(ret);
-                })
+                });
             };
         }
     }
@@ -969,7 +969,7 @@ fn replace_free_unit(
                         DoCommandFlags::from_element(DoCommandFlag::Execute),
                         false,
                     );
-                })
+                });
             };
 
             /* Take over cargo
@@ -994,7 +994,7 @@ fn replace_free_unit(
             with_cost(base.cost, |ret| {
                 sell_vehicle(w, ret, flags, old_v);
                 cost.add(ret);
-            })
+            });
         };
 
         /* If we are not in DoCommandFlag::Execute undo everything */
@@ -1008,7 +1008,7 @@ fn replace_free_unit(
                         DoCommandFlags::from_element(DoCommandFlag::Execute),
                         new_v,
                     );
-                })
+                });
             };
         }
     }
@@ -1117,7 +1117,7 @@ fn replace_chain(
                     with_cost(base.cost, |ret| {
                         cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
                         cost.add(ret);
-                    })
+                    });
                 };
             }
 
@@ -1151,7 +1151,7 @@ fn replace_chain(
                                     execute_autoreplace,
                                     false,
                                 );
-                            })
+                            });
                         };
                     }
 
@@ -1163,7 +1163,7 @@ fn replace_chain(
                         with_cost(base.cost, |ret| {
                             cmd_move_vehicle(w, ret, append, Some(new_head), execute, false);
                             cost.add(ret);
-                        })
+                        });
                     };
                     if !cost.ok() {
                         break;
@@ -1254,7 +1254,7 @@ fn replace_chain(
                         with_cost(base.cost, |ret| {
                             sell_vehicle(w, ret, execute, wagon);
                             crate::services_assert::assert_with(|| ret.ok());
-                        })
+                        });
                     };
                     it.new_veh = None;
 
@@ -1271,7 +1271,7 @@ fn replace_chain(
                     with_cost(base.cost, |ret| {
                         copy_head_specific_things(w, ret, old_head, new_head, flags);
                         cost.add(ret);
-                    })
+                    });
                 };
             }
 
@@ -1309,7 +1309,7 @@ fn replace_chain(
                         with_cost(base.cost, |ret| {
                             sell_vehicle(w, ret, flags.set(DoCommandFlag::AutoReplace), w_old);
                             cost.add(ret);
-                        })
+                        });
                     };
                 }
 
@@ -1331,7 +1331,7 @@ fn replace_chain(
                     unsafe {
                         with_cost(base.cost, |ret| {
                             cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
-                        })
+                        });
                     };
                 }
 
@@ -1350,7 +1350,7 @@ fn replace_chain(
                                 false,
                             );
                             crate::services_assert::assert_with(|| ret.ok());
-                        })
+                        });
                     };
                 }
             }
@@ -1389,7 +1389,7 @@ fn replace_chain(
                 with_cost(base.cost, |ret| {
                     copy_head_specific_things(w, ret, old_head, new_head, flags);
                     cost.add(ret);
-                })
+                });
             };
 
             if cost.ok() {
@@ -1413,7 +1413,7 @@ fn replace_chain(
                     with_cost(base.cost, |ret| {
                         sell_vehicle(w, ret, flags, old_head);
                         cost.add(ret);
-                    })
+                    });
                 };
             }
 
@@ -1529,7 +1529,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
                 with_cost(base.cost, |ret| {
                     do_cmd_start_stop_vehicle(w, ret, v, true);
                     cost.add(ret);
-                })
+                });
             };
         }
         if !cost.ok() {
@@ -1567,7 +1567,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
                     );
                 }
                 cost.add(ret);
-            })
+            });
         };
         // SAFETY: As the save's.
         unsafe {
@@ -1584,7 +1584,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
                         replace_chain(w, ret, &mut v, flags, wagon_removal, &mut nothing_to_do);
                     }
                     crate::services_assert::assert_with(|| ret.ok() && ret.money() == cost.money());
-                })
+                });
             };
         }
 
@@ -1595,7 +1595,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
                 with_cost(base.cost, |ret| {
                     do_cmd_start_stop_vehicle(w, ret, v, false);
                     cost.add(ret);
-                })
+                });
             };
         }
     }
@@ -1659,7 +1659,17 @@ pub(crate) fn cmd_set_auto_replace(
         return cmd_error(cost);
     }
 
-    if new_engine_type != EngineID::INVALID {
+    if new_engine_type == EngineID::INVALID {
+        // `RemoveEngineReplacementForCompany(c, ...)`.
+        remove_engine_replacement(
+            groups,
+            cost,
+            (identity.renewal_head)(c),
+            old_engine_type,
+            id_g,
+            flags,
+        );
+    } else {
         if !engine_is_valid_id(capabilities, new_engine_type) {
             return cmd_error(cost);
         }
@@ -1678,16 +1688,6 @@ pub(crate) fn cmd_set_auto_replace(
                 group: id_g,
                 replace_when_old: when_old,
             },
-            flags,
-        );
-    } else {
-        // `RemoveEngineReplacementForCompany(c, ...)`.
-        remove_engine_replacement(
-            groups,
-            cost,
-            (identity.renewal_head)(c),
-            old_engine_type,
-            id_g,
             flags,
         );
     }

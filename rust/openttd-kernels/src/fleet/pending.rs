@@ -234,7 +234,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
                     &headline,
                     id,
                 );
-            })
+            });
         };
     };
     // SAFETY: The caller's serialized access; `visit` holds no map borrow.
