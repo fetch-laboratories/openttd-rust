@@ -402,7 +402,7 @@ def execute_invalidator(
         evaluate(
             step["env"]["PR"],
             interpolate=True,
-            inputs=event.get("inputs", {}),
+            inputs=dict(event.get("inputs", {})),
             github={"event_name": trigger["event_name"], "event": event},
         ),
     )
