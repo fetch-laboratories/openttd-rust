@@ -430,8 +430,16 @@ pub(crate) fn cmd_create_goal(
     (true, GoalID::INVALID)
 }
 
+/// Arguments of `CmdRemoveGoal`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdRemoveGoal {
+    /// `GoalID` to remove.
+    pub goal: GoalID,
+}
+
 /// `CmdRemoveGoal`: remove a goal.
-pub(crate) fn cmd_remove_goal(s: &Services, flags: DoCommandFlags, goal: GoalID) -> bool {
+pub(crate) fn cmd_remove_goal(s: &Services, flags: DoCommandFlags, cmd: CmdRemoveGoal) -> bool {
+    let CmdRemoveGoal { goal } = cmd;
     if current_company(s) != Owner::DEITY {
         return false;
     }
@@ -1073,13 +1081,21 @@ pub(crate) fn cmd_set_story_page_date(
     true
 }
 
+/// Arguments of `CmdShowStoryPage`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdShowStoryPage {
+    /// `StoryPageID` to show.
+    pub page_id: StoryPageID,
+}
+
 /// `CmdShowStoryPage`: display a story page for all clients that are allowed to view the
 /// story page.
 pub(crate) fn cmd_show_story_page(
     s: &Services,
     flags: DoCommandFlags,
-    page_id: StoryPageID,
+    cmd: CmdShowStoryPage,
 ) -> bool {
+    let CmdShowStoryPage { page_id } = cmd;
     if current_company(s) != Owner::DEITY {
         return false;
     }
@@ -1111,12 +1127,20 @@ pub(crate) fn delete_elements(s: &Services, page: StoryPageID) {
     });
 }
 
+/// Arguments of `CmdRemoveStoryPage`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdRemoveStoryPage {
+    /// `StoryPageID` to remove.
+    pub page_id: StoryPageID,
+}
+
 /// `CmdRemoveStoryPage`: remove a story page and associated story page elements.
 pub(crate) fn cmd_remove_story_page(
     s: &Services,
     flags: DoCommandFlags,
-    page_id: StoryPageID,
+    cmd: CmdRemoveStoryPage,
 ) -> bool {
+    let CmdRemoveStoryPage { page_id } = cmd;
     if current_company(s) != Owner::DEITY {
         return false;
     }
@@ -1139,12 +1163,20 @@ pub(crate) fn cmd_remove_story_page(
     true
 }
 
+/// Arguments of `CmdRemoveStoryPageElement`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdRemoveStoryPageElement {
+    /// `StoryPageElementID` to remove.
+    pub page_element_id: StoryPageElementID,
+}
+
 /// `CmdRemoveStoryPageElement`: remove a story page element.
 pub(crate) fn cmd_remove_story_page_element(
     s: &Services,
     flags: DoCommandFlags,
-    page_element_id: StoryPageElementID,
+    cmd: CmdRemoveStoryPageElement,
 ) -> bool {
+    let CmdRemoveStoryPageElement { page_element_id } = cmd;
     if current_company(s) != Owner::DEITY {
         return false;
     }
@@ -1445,12 +1477,20 @@ pub(crate) fn cmd_update_league_table_element_score(
     true
 }
 
+/// Arguments of `CmdRemoveLeagueTableElement`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdRemoveLeagueTableElement {
+    /// Id of the element to update
+    pub element: LeagueTableElementID,
+}
+
 /// `CmdRemoveLeagueTableElement`: remove a league table element.
 pub(crate) fn cmd_remove_league_table_element(
     s: &Services,
     flags: DoCommandFlags,
-    element: LeagueTableElementID,
+    cmd: CmdRemoveLeagueTableElement,
 ) -> bool {
+    let CmdRemoveLeagueTableElement { element } = cmd;
     if current_company(s) != Owner::DEITY {
         return false;
     }
@@ -1505,7 +1545,11 @@ pub extern "C" fn openttd_rust_create_goal_abi(
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_remove_goal_abi(s: &Services, flags: u16, goal: GoalID) -> u8 {
-    u8::from(cmd_remove_goal(s, DoCommandFlags(flags), goal))
+    u8::from(cmd_remove_goal(
+        s,
+        DoCommandFlags(flags),
+        CmdRemoveGoal { goal },
+    ))
 }
 
 /// `CmdSetGoalDestination`.
@@ -1678,7 +1722,11 @@ pub extern "C" fn openttd_rust_show_story_page_abi(
     flags: u16,
     page_id: StoryPageID,
 ) -> u8 {
-    u8::from(cmd_show_story_page(s, DoCommandFlags(flags), page_id))
+    u8::from(cmd_show_story_page(
+        s,
+        DoCommandFlags(flags),
+        CmdShowStoryPage { page_id },
+    ))
 }
 
 /// `CmdRemoveStoryPage`.
@@ -1689,7 +1737,11 @@ pub extern "C" fn openttd_rust_remove_story_page_abi(
     flags: u16,
     page_id: StoryPageID,
 ) -> u8 {
-    u8::from(cmd_remove_story_page(s, DoCommandFlags(flags), page_id))
+    u8::from(cmd_remove_story_page(
+        s,
+        DoCommandFlags(flags),
+        CmdRemoveStoryPage { page_id },
+    ))
 }
 
 /// `CmdRemoveStoryPageElement`.
@@ -1703,7 +1755,7 @@ pub extern "C" fn openttd_rust_remove_story_page_element_abi(
     u8::from(cmd_remove_story_page_element(
         s,
         DoCommandFlags(flags),
-        page_element_id,
+        CmdRemoveStoryPageElement { page_element_id },
     ))
 }
 
@@ -1833,7 +1885,7 @@ pub extern "C" fn openttd_rust_remove_league_table_element_abi(
     u8::from(cmd_remove_league_table_element(
         s,
         DoCommandFlags(flags),
-        element,
+        CmdRemoveLeagueTableElement { element },
     ))
 }
 
