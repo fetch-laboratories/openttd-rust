@@ -1075,21 +1075,7 @@ impl ResolverObject {
             let scopes = &raw const (*ro).scopes;
             let native = (*ro).native;
             let bound = match (*scopes).resolver_class {
-                ResolverClass::OBJECT => {
-                    let object_scope = &*(*scopes).self_scope.data.object;
-                    return crate::objects::object_get_scope(
-                        scope,
-                        (*scopes).self_scope,
-                        || {
-                            crate::objects::evaluating_town(&*s.object, ro, object_scope, |town| {
-                                let mut value = ScopeResolver::base(ptr::null_mut());
-                                (s.scope_binding)(town.cast(), &raw mut value);
-                                value
-                            })
-                        },
-                        (*scopes).default_scope,
-                    );
-                }
+                ResolverClass::OBJECT => return Self::object_scope(s, ro, scope),
                 ResolverClass::GENERIC => {
                     return *crate::newgrf_generic::GenericResolverObject::get_scope(
                         scope,
@@ -1173,6 +1159,35 @@ impl ResolverObject {
             let mut value = ScopeResolver::base(ptr::null_mut());
             (s.scope_binding)(bound.cast(), &raw mut value);
             value
+        }
+    }
+
+    /// `ObjectResolverObject::GetScope` of the evaluating object `ro`.
+    ///
+    /// # Safety
+    /// The module's contract.
+    #[allow(unsafe_code, reason = "the module's contract")]
+    unsafe fn object_scope(
+        s: &Services,
+        ro: *mut Self,
+        scope: VarSpriteGroupScope,
+    ) -> ScopeResolver {
+        // SAFETY: The module's contract.
+        unsafe {
+            let scopes = &raw const (*ro).scopes;
+            let object_scope = &*(*scopes).self_scope.data.object;
+            crate::objects::object_get_scope(
+                scope,
+                (*scopes).self_scope,
+                || {
+                    crate::objects::evaluating_town(&*s.object, ro, object_scope, |town| {
+                        let mut value = ScopeResolver::base(ptr::null_mut());
+                        (s.scope_binding)(town.cast(), &raw mut value);
+                        value
+                    })
+                },
+                (*scopes).default_scope,
+            )
         }
     }
 

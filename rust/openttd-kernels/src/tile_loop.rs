@@ -604,7 +604,8 @@ mod comparison_tests {
         // SAFETY: Serialized test access to the scheduler's cursor.
         let saved = unsafe { *openttd_rust_tile_loop_cursor() };
         // `TileLoop_Object` reads `IsTileOnWater` in place, which only the raw backend serves.
-        for raw in [true] {
+        {
+            let raw = true;
             let cases = (6..=12)
                 .flat_map(|log_x| (6..=12).flat_map(move |log_y| map_cases(log_x, log_y, raw)));
             assert_eq!(oracle::check(&oracle, "loop", cases), 1470);
@@ -612,7 +613,8 @@ mod comparison_tests {
         // The first callback mutates the next LFSR tile; nested entries mutate the same live
         // allocation. Each backend starts from a fresh map.
         // `TileLoop_Object` reads `IsTileOnWater` in place, which only the raw backend serves.
-        for raw in [true] {
+        {
+            let raw = true;
             let mut tiles: Vec<_> = (0..4096_u32)
                 .map(|tile| BaseTileLayout {
                     kind: NATIVE_TYPES[(tile % 4) as usize] << 4,

@@ -664,7 +664,7 @@ pub(crate) fn build_object(
     // If nothing owns the object, the colour will be random. Otherwise
     // get the colour from the company's livery settings.
     if owner == Owner::NONE {
-        store((s.colour)(o), c.shared.random() as u8);
+        store((s.colour)(o), c.shared.random().to_le_bytes()[0]);
     } else {
         let company = c.company_get(owner).company;
         store(
@@ -695,10 +695,7 @@ pub(crate) fn build_object(
                     res,
                 );
             }
-            store(
-                (s.colour)(o),
-                crate::bitmath_func::gb(u32::from(res), 0, 8) as u8,
-            );
+            store((s.colour)(o), res.to_le_bytes()[0]);
         }
     }
 
@@ -739,7 +736,7 @@ pub(crate) fn build_object(
         }
         let remove = map.is_docking_tile(t);
         let index = load((s.index)(o));
-        (s.make_object)(t, owner, index, wc, c.shared.random() as u8);
+        (s.make_object)(t, owner, index, wc, c.shared.random().to_le_bytes()[0]);
         if remove {
             // SAFETY: The station table is live.
             unsafe { crate::station_cmd::remove_docking_tile((c.shared.station_commands)(), t) };
@@ -1075,15 +1072,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 if !allow_water {
                     return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
                 }
-                if !map.is_water_tile(t) {
-                    // Normal water tiles don't have to be cleared. For all other tile types clear
-                    // the tile but leave the water.
-                    let reset = flags
-                        .reset(DoCommandFlag::NoWater)
-                        .reset(DoCommandFlag::Execute);
-                    landscape_clear(c, tmp, reset, t);
-                    cost.add(tmp);
-                } else {
+                if map.is_water_tile(t) {
                     // Can't build on water owned by another company.
                     let o = map.owner(t);
                     if o != Owner::NONE && o != Owner::WATER {
@@ -1108,6 +1097,14 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
 
                     // However, the tile has to be clear of vehicles.
                     tmp.no_vehicle(c.commands(), t.0);
+                    cost.add(tmp);
+                } else {
+                    // Normal water tiles don't have to be cleared. For all other tile types clear
+                    // the tile but leave the water.
+                    let reset = flags
+                        .reset(DoCommandFlag::NoWater)
+                        .reset(DoCommandFlag::Execute);
+                    landscape_clear(c, tmp, reset, t);
                     cost.add(tmp);
                 }
             } else {
@@ -1567,25 +1564,25 @@ fn clear_tile_object(
             if !c.magic_bulldozer() && load((s.flags)(spec)).test(ObjectFlag::CannotRemove) {
                 return cost.error(crate::strings_type::INVALID_STRING_ID);
             }
-        } else if {
+        } else {
             ret.tile_ownership(c.commands(), tile.0);
-            !ret.ok()
-        } {
-            // We don't own it!.
-            return cost.take(ret);
-        } else if load((s.flags)(spec)).test(ObjectFlag::CannotRemove)
-            && !load((s.flags)(spec)).test(ObjectFlag::Autoremove)
-        {
-            // In the game editor or with cheats we can remove, otherwise we can't.
-            if !c.magic_bulldozer() {
-                if r#type == ObjectType::OBJECT_HQ {
-                    return cost.error(STR_ERROR_COMPANY_HEADQUARTERS_IN.0);
+            if !ret.ok() {
+                // We don't own it!.
+                return cost.take(ret);
+            } else if load((s.flags)(spec)).test(ObjectFlag::CannotRemove)
+                && !load((s.flags)(spec)).test(ObjectFlag::Autoremove)
+            {
+                // In the game editor or with cheats we can remove, otherwise we can't.
+                if !c.magic_bulldozer() {
+                    if r#type == ObjectType::OBJECT_HQ {
+                        return cost.error(STR_ERROR_COMPANY_HEADQUARTERS_IN.0);
+                    }
+                    return cost.error(crate::strings_type::INVALID_STRING_ID);
                 }
-                return cost.error(crate::strings_type::INVALID_STRING_ID);
-            }
 
-            // Removing with the cheat costs more in TTDPatch / the specs.
-            cost.set(cost.money().saturating_mul(25));
+                // Removing with the cheat costs more in TTDPatch / the specs.
+                cost.set(cost.money().saturating_mul(25));
+            }
         }
     } else if load((s.flags)(spec))
         .any(ObjectFlags::from_element(ObjectFlag::BuiltOnWater).set(ObjectFlag::NotOnLand))
@@ -1623,13 +1620,11 @@ fn clear_tile_object(
             cost.set(crate::company::calculate_company_value(c.company(), company, true) / 100);
         }
 
-        ObjectType::OBJECT_STATUE => {
-            if flags.test(DoCommandFlag::Execute) {
-                let town = load((s.town)(o));
-                let statues = c.statues(town);
-                store(statues, *load(statues).reset(map.owner(tile)));
-                c.dirty_town_authority(town);
-            }
+        ObjectType::OBJECT_STATUE if flags.test(DoCommandFlag::Execute) => {
+            let town = load((s.town)(o));
+            let statues = c.statues(town);
+            store(statues, *load(statues).reset(map.owner(tile)));
+            c.dirty_town_authority(town);
         }
 
         _ => {}
@@ -1908,32 +1903,32 @@ fn object_type_in_spiral(c: Ctx<'_>, tile: TileIndex, r#type: ObjectType) -> boo
 )]
 fn try_build_light_house(c: Ctx<'_>) -> bool {
     let map = c.map();
-    let maxx = map.dimensions.max_x();
-    let maxy = Map::max_y(map.size_y());
+    let max_x = map.dimensions.max_x();
+    let max_y = Map::max_y(map.size_y());
     let r = c.shared.random();
 
     // Scatter the lighthouses more evenly around the perimeter
     let mut perimeter =
-        (crate::bitmath_func::gb(r, 16, 16) % (2 * (maxx + maxy))).wrapping_sub(maxy) as i32;
+        (crate::bitmath_func::gb(r, 16, 16) % (2 * (max_x + max_y))).wrapping_sub(max_y) as i32;
     let mut dir = crate::direction_type::DiagDirection::DIAGDIR_NE;
     while perimeter > 0 {
         perimeter -= if crate::direction_func::diag_dir_to_axis(dir, crate::map_func::native_check)
             == crate::direction_type::Axis::AXIS_X
         {
-            maxx
+            max_x
         } else {
-            maxy
+            max_y
         } as i32;
         dir = crate::direction_type::DiagDirection(dir.0 + 1);
     }
 
     let mut tile = match dir {
-        crate::direction_type::DiagDirection::DIAGDIR_SE => map.dimensions.tile_xy(r % maxx, 1),
-        crate::direction_type::DiagDirection::DIAGDIR_SW => map.dimensions.tile_xy(1, r % maxy),
+        crate::direction_type::DiagDirection::DIAGDIR_SE => map.dimensions.tile_xy(r % max_x, 1),
+        crate::direction_type::DiagDirection::DIAGDIR_SW => map.dimensions.tile_xy(1, r % max_y),
         crate::direction_type::DiagDirection::DIAGDIR_NW => {
-            map.dimensions.tile_xy(r % maxx, maxy - 1)
+            map.dimensions.tile_xy(r % max_x, max_y - 1)
         }
-        _ => map.dimensions.tile_xy(maxx - 1, r % maxy),
+        _ => map.dimensions.tile_xy(max_x - 1, r % max_y),
     };
 
     // Only build lighthouses at tiles where the border is sea.
@@ -1963,10 +1958,9 @@ fn try_build_light_house(c: Ctx<'_>) -> bool {
             crate::witness::hit(crate::witness::OBJECT_LIGHTHOUSE);
             return true;
         }
-        tile = tile
-            + map
-                .dimensions
-                .tile_offs_by_diag_dir(dir, crate::map_func::native_check);
+        tile += map
+            .dimensions
+            .tile_offs_by_diag_dir(dir, crate::map_func::native_check);
         if !map.is_valid_tile(tile) {
             return false;
         }
@@ -2029,8 +2023,8 @@ pub(crate) unsafe fn generate_objects(
     };
     let s = c.s;
     let map = c.map();
-    let maxx = map.dimensions.max_x();
-    let maxy = Map::max_y(map.size_y());
+    let max_x = map.dimensions.max_x();
+    let max_y = Map::max_y(map.size_y());
 
     // Set a guestimate on how much we progress
     if !(s.progress_set)(frame, (s.specs_count)() as u32) {
@@ -2040,19 +2034,19 @@ pub(crate) unsafe fn generate_objects(
     // Determine number of water tiles at map border needed for freeform_edges
     let mut num_water_tiles = 0_u32;
     if c.shared.settings().freeform_edges() {
-        for x in 0..maxx {
+        for x in 0..max_x {
             if map.is_tile_type(map.dimensions.tile_xy(x, 1), TileType::MP_WATER) {
                 num_water_tiles += 1;
             }
-            if map.is_tile_type(map.dimensions.tile_xy(x, maxy - 1), TileType::MP_WATER) {
+            if map.is_tile_type(map.dimensions.tile_xy(x, max_y - 1), TileType::MP_WATER) {
                 num_water_tiles += 1;
             }
         }
-        for y in 1..maxy - 1 {
+        for y in 1..max_y - 1 {
             if map.is_tile_type(map.dimensions.tile_xy(1, y), TileType::MP_WATER) {
                 num_water_tiles += 1;
             }
-            if map.is_tile_type(map.dimensions.tile_xy(maxx - 1, y), TileType::MP_WATER) {
+            if map.is_tile_type(map.dimensions.tile_xy(max_x - 1, y), TileType::MP_WATER) {
                 num_water_tiles += 1;
             }
         }
@@ -2079,7 +2073,7 @@ pub(crate) unsafe fn generate_objects(
             amount = (map.dimensions.scale_by_size_1d(
                 map.size_y(),
                 u32::from(amount).wrapping_mul(num_water_tiles),
-            ) / (2 * maxy + 2 * maxx - 6)) as u16;
+            ) / (2 * max_y + 2 * max_x - 6)) as u16;
         } else if flags.test(ObjectFlag::ScaleByWater) {
             amount = map
                 .dimensions
@@ -2613,20 +2607,19 @@ fn get_count_and_distance_of_closest_instance(
     current: *const Object,
 ) -> u32 {
     // Get the GRFID of the definition to look for in register 100h
-    let mut grf_id = crate::newgrf_spritegroup::get_register(0x100).cast_unsigned();
+    let mut register_grfid = crate::newgrf_spritegroup::get_register(0x100).cast_unsigned();
 
     // Determine what will be the object type to look for
-    let idx = match grf_id {
+    let idx = if register_grfid == 0 {
         // this is a default object type
-        0 => u16::from(local_id),
-        _ => {
-            if grf_id == u32::MAX {
-                // current grf
-                grf_id = grfid;
-            }
-            // use the grfid specified in register 100h
-            object_mngr_get_id(u16::from(local_id), grf_id)
+        u16::from(local_id)
+    } else {
+        if register_grfid == u32::MAX {
+            // current grf
+            register_grfid = grfid;
         }
+        // use the grfid specified in register 100h
+        object_mngr_get_id(u16::from(local_id), register_grfid)
     };
 
     // If the object type is invalid, there is none and the closest is far away.

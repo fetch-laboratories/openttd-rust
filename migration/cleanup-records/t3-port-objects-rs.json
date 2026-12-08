@@ -44,6 +44,18 @@
   "after": 1,
   "before": 0,
   "kind": "suppression",
+  "operation": "newgrf_spritegroup::ResolverObject::object_scope",
+  "reason": "Plan #1108 `objects.rs` decision 5: the object arm of `ResolverObject::GetScope`, reading the record's bound scopes under the module's contract as the other arms do, scoped to the one item.",
+  "retirement_condition": "Retires when the C++ ResolverObject classes leave and no C++ reads the record.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/newgrf_spritegroup.rs | impl ResolverObject > fn object_scope | allow unsafe_code",
+  "source_contract": "`ObjectResolverObject::GetScope` (src/newgrf_object.h)",
+  "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
   "operation": "objects::build_object",
   "reason": "Plan #1108 `objects.rs` decisions 2 and 4: the calls of the unfinished water and station callees, which are `unsafe fn`, and the company infrastructure record, under the module's lifetime contract, scoped to the item instead of the module.",
   "retirement_condition": "Retires when the callees and records it reaches are ported or move to Rust-owned storage.",

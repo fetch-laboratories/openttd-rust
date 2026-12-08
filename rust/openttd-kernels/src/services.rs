@@ -564,7 +564,7 @@ pub struct Services {
     pub grf_cargo_map: extern "C" fn(*const c_void, u8) -> u8,
     /// `ConvertBooleanCallback` for a non-null file.
     pub grf_boolean_callback: extern "C" fn(*const c_void, u16, u16) -> bool,
-    /// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`: record that a NewGRF returned an
+    /// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`: record that a `NewGRF` returned an
     /// unknown/invalid callback result.
     pub error_unknown_callback_result: extern "C" fn(u32, crate::newgrf_callbacks::CallbackID, u16),
     /// Loaded GRF file at an index, or null past the end.
