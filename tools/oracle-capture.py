@@ -211,7 +211,11 @@ def sea_set(lines: Sequence[str]) -> list[str]:
     return [
         *section("insert", s["insert"]),
         *section("cutoff", s["cutoff"]),
-        *(row for name, tiles in orders.items() for row in section(f"order-{name}", tiles)),
+        *(
+            row
+            for name, tiles in orders.items()
+            for row in section(f"order-{name}", tiles)
+        ),
     ]
 
 
