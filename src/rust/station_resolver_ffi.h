@@ -8,12 +8,14 @@
 #include "../cargo_type.h"
 #include "../direction_type.h"
 #include "../tile_type.h"
+struct AirportSpec; struct Livery; enum TTDPAirportType : uint8_t;
 struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct SpriteGroup; struct Town;
 struct OpenTTDResolverObject; struct OpenTTDSpriteGroupServices;
 /* The scope record, defined once in Rust (`newgrf_station.rs`); the C++ StationScopeResolver
  * embeds it. Calls hold the game-state mutex. */
 #include "abi-record-station_resolver.h"
 struct OpenTTDStationResolverServices {
+	TTDPAirportType (*airport_ttd_type)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_ttd_type);
 	int32_t (*build_date)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(build_date);
 	uint64_t (*cached_cargo_triggers)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(cached_cargo_triggers);
 	const OpenTTDCargoStorageServices *cargo;
@@ -21,20 +23,21 @@ struct OpenTTDStationResolverServices {
 	uint16_t (*cargo_threshold)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_threshold);
 	uint64_t (*cargo_triggers)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_triggers);
 	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
+	uint32_t (*company)(uint8_t, const Livery *) noexcept OPENTTD_SERVICE_DEFAULT(company);
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	uint8_t (*flags)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(flags);
 	const SpriteGroup *(*get_sprite_group)(const StationSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sprite_group);
-	uint8_t (*get_station_tile_random_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_station_tile_random_bits);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
-	uint16_t (*random_bits)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
-	void (*set_random_bits)(BaseStation *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_random_bits);
-	void (*set_waiting_random_triggers)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_waiting_random_triggers);
+	void (*set_random)(BaseStation *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_random);
+	void (*set_waiting)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_waiting);
 	const OpenTTDSharedServices *shared;
 	uint32_t (*speclist_grfid)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_grfid);
 	uint16_t (*speclist_localidx)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_localidx);
 	uint8_t (*spritegroups_cargo)(const StationSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(spritegroups_cargo);
 	size_t (*spritegroups_size)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spritegroups_size);
-	uint8_t (*waiting_random_triggers)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(waiting_random_triggers);
+	uint16_t (*station_random)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_random);
+	uint8_t (*tile_random)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_random);
+	uint8_t (*waiting)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(waiting);
 };
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept;
 extern "C" {

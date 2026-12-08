@@ -511,9 +511,6 @@ pub struct Services {
     pub nearby_tile: extern "C" fn(u8, u32) -> u32,
     /// `GetNearbyTileInformation`.
     pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
-    /// `GetCompanyInfo(owner, l)`: company information like in vehicle var 43 or station var
-    /// 43, for `owner` and its livery `l`, or its default livery where `l` is null.
-    pub get_company_info: extern "C" fn(u8, *const c_void) -> u32,
     /// `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile,
     /// default_error)`: the error message of a shape, location or slope check callback
     /// result, written to `out`, with the text parameter stack as an address and length.
@@ -951,7 +948,6 @@ crate::abi::layouts! {
         road_stops,
         nearby_tile,
         nearby_tile_information,
-        get_company_info,
         get_error_message_from_location_callback_result,
         network_client_info,
         screen_dirty,
@@ -1166,9 +1162,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn unexpected_spec_size(_: *const c_void) -> usize {
         std::process::abort()
     }
-    extern "C" fn unexpected_company_info(_: u8, _: *const c_void) -> u32 {
-        std::process::abort()
-    }
     extern "C" fn unexpected_location_error(
         _: *mut CommandCost,
         _: u16,
@@ -1324,7 +1317,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         resolver_grf_version: unexpected_version,
         nearby_tile: unexpected_nearby,
         nearby_tile_information: unexpected_information,
-        get_company_info: unexpected_company_info,
         get_error_message_from_location_callback_result: unexpected_location_error,
         network_client_info: unexpected_client_info,
         screen_dirty: unexpected_path,

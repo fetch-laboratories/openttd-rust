@@ -68,6 +68,10 @@ impl TriggerArea {
 
 /// `GetRailTileArea`: get the tile area of a rail station with trigger area type. `st` is the
 /// rail station or rail waypoint, `tile` the origin tile and `ta` the trigger area type.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "TileArea(start, w, h) keeps the original's implicit uint to uint16_t conversion"
+)]
 pub(crate) fn get_rail_tile_area(
     shared: &Shared,
     st: *const BaseStation,
@@ -100,10 +104,6 @@ pub(crate) fn get_rail_tile_area(
             }
 
             let map = world.dimensions;
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "TileArea(start, w, h) keeps the original's implicit uint to uint16_t conversion"
-            )]
             TileArea {
                 tile: start,
                 w: map
@@ -406,6 +406,10 @@ impl CachedVariable {
 /// The station table, which C++ fills.
 #[repr(C)]
 pub struct Services {
+    /// `AirportSpec::ttd_airport_type`.
+    airport_ttd_type: extern "C" fn(
+        *const crate::station_cmd::AirportSpec,
+    ) -> crate::newgrf_airport::TtdpAirportType,
     /// `BaseStation::build_date`.
     build_date: extern "C" fn(*mut BaseStation) -> i32,
     /// `BaseStation::cached_cargo_triggers`.
@@ -421,22 +425,22 @@ pub struct Services {
     pub(crate) cargo_triggers: extern "C" fn(*const RailSpec) -> u64,
     /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
     common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
+    /// `GetCompanyInfo(owner, l)`: company information like in vehicle var 43 or station var
+    /// 43, for `owner` and its livery `l`, or its default livery where `l` is null.
+    company: extern "C" fn(u8, *const c_void) -> u32,
     /// `StationResolverObject::town_scope` of a C++ object: its scope, or null.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `StationSpec::flags`.
     flags: extern "C" fn(*const RailSpec) -> u8,
     /// `StationSpec::grf_prop.GetSpriteGroup(cargo)`.
     get_sprite_group: extern "C" fn(*const RailSpec, u8) -> *const SpriteGroup,
-    /// `GetStationTileRandomBits`.
-    get_station_tile_random_bits: extern "C" fn(u32) -> u8,
     /// `StationResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
-    /// `BaseStation::random_bits`.
-    random_bits: extern "C" fn(*mut BaseStation) -> u16,
-    /// Store `BaseStation::random_bits`.
-    set_random_bits: extern "C" fn(*mut BaseStation, u16),
-    /// Store `BaseStation::waiting_random_triggers`.
-    set_waiting_random_triggers: extern "C" fn(*mut BaseStation, u8),
+    /// Store `BaseStation::random_bits`. The name is the slot's while the road-stop table
+    /// binds the same leaf (#734).
+    set_random: extern "C" fn(*mut BaseStation, u16),
+    /// Store `BaseStation::waiting_random_triggers`, named as `set_random`.
+    set_waiting: extern "C" fn(*mut BaseStation, u8),
     /// The shared table.
     shared: *const Shared,
     /// `BaseStation::speclist[index].grfid`.
@@ -447,8 +451,12 @@ pub struct Services {
     spritegroups_cargo: extern "C" fn(*const RailSpec, usize) -> u8,
     /// `StationSpec::grf_prop.spritegroups.size()`.
     spritegroups_size: extern "C" fn(*const RailSpec) -> usize,
-    /// `BaseStation::waiting_random_triggers`.
-    waiting_random_triggers: extern "C" fn(*mut BaseStation) -> u8,
+    /// `BaseStation::random_bits`, named as `set_random`.
+    station_random: extern "C" fn(*mut BaseStation) -> u16,
+    /// `GetStationTileRandomBits`, named as `set_random`.
+    tile_random: extern "C" fn(u32) -> u8,
+    /// `BaseStation::waiting_random_triggers`, named as `set_random`.
+    waiting: extern "C" fn(*mut BaseStation) -> u8,
 }
 
 #[cfg(test)]
@@ -464,6 +472,7 @@ impl Services {
     ) -> Self {
         use crate::test_tables::{unreachable0, unreachable1, unreachable2, unreachable3};
         Self {
+            airport_ttd_type: unreachable1,
             build_date: unreachable1,
             cached_cargo_triggers: unreachable1,
             cargo,
@@ -471,20 +480,21 @@ impl Services {
             cargo_threshold: unreachable1,
             cargo_triggers: unreachable1,
             common: unreachable0,
+            company: unreachable2,
             existing_town: unreachable1,
             flags: unreachable1,
             get_sprite_group: unreachable2,
-            get_station_tile_random_bits: unreachable1,
             make_town: unreachable3,
-            random_bits: unreachable1,
-            set_random_bits: unreachable2,
-            set_waiting_random_triggers: unreachable2,
+            set_random: unreachable2,
+            set_waiting: unreachable2,
             shared: ptr::null(),
             speclist_grfid: unreachable2,
             speclist_localidx: unreachable2,
             spritegroups_cargo: unreachable2,
             spritegroups_size: unreachable1,
-            waiting_random_triggers: unreachable1,
+            station_random: unreachable1,
+            tile_random: unreachable1,
+            waiting: unreachable1,
         }
     }
 }
@@ -629,11 +639,11 @@ pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 
     (if st.is_null() {
         0
     } else {
-        u32::from((s.random_bits)(st))
+        u32::from((s.station_random)(st))
     }) | if tile == TileIndex::INVALID {
         0
     } else {
-        u32::from((s.get_station_tile_random_bits)(tile.0)) << 16
+        u32::from((s.tile_random)(tile.0)) << 16
     }
 }
 
@@ -661,7 +671,7 @@ pub(crate) unsafe fn get_random_triggers(scope: *const StationScopeResolver) -> 
     if st.is_null() {
         0
     } else {
-        u32::from((services().waiting_random_triggers)(st))
+        u32::from((services().waiting)(st))
     }
 }
 
@@ -733,7 +743,7 @@ pub(crate) unsafe fn get_variable(
             // Rail type (XXX Get current type from GUI?)
             0x42 => return 0,
             // Station owner
-            0x43 => return (shared.get_company_info)((shared.current_company)(), ptr::null()),
+            0x43 => return (s.company)((shared.current_company)(), ptr::null()),
             // PBS status
             0x44 => return 2,
             // Land info of nearby tile
@@ -802,7 +812,7 @@ pub(crate) unsafe fn get_variable(
                 )) << 8)
         }
         // Station owner
-        0x43 => (shared.get_company_info)((stations(shared).station_owner)(st), ptr::null()),
+        0x43 => (s.company)((stations(shared).station_owner)(st), ptr::null()),
         // PBS status
         0x44 => {
             if world.has_station_reservation(this_tile) {
@@ -1100,10 +1110,7 @@ unsafe fn station_get_newgrf_variable(
             return if (c.airport_tile)(st) != TileIndex::INVALID.0 {
                 // SAFETY: The command table's airport table lives for the process.
                 let airports = unsafe { &*c.airport_runtime };
-                u32::from(
-                    (airports.ttd_airport_type)(crate::newgrf_airport::station_spec(st, airports))
-                        .0,
-                )
+                u32::from((s.airport_ttd_type)(crate::newgrf_airport::station_spec(st, airports)).0)
             } else {
                 u32::from(crate::newgrf_airport::ATP_TTDP_LARGE)
             };
@@ -1426,6 +1433,10 @@ impl StationResolverObject {
     /// `station_scope` is the evaluating object's live scope, and `group` a live
     /// `RealSpriteGroup`.
     #[allow(unsafe_code, reason = "the module's contract")]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "static_cast<uint>(group.loading.size()) and static_cast<uint>(group.loaded.size()) keep the original's conversions"
+    )]
     pub(crate) unsafe fn resolve_real(
         common: &crate::newgrf_spritegroup::Services,
         station_scope: *const StationScopeResolver,
@@ -1479,10 +1490,6 @@ impl StationResolverObject {
         if cargo > cargo_threshold {
             let loading = loading(common, group);
             if loading.len != 0 {
-                #[allow(
-                    clippy::cast_possible_truncation,
-                    reason = "static_cast<uint>(group.loading.size()) keeps the original's conversion"
-                )]
                 let set = (cargo.wrapping_sub(cargo_threshold)).wrapping_mul(loading.len as u32)
                     / 4096_u32.wrapping_sub(cargo_threshold);
                 // SAFETY: `set` is below the vector's length.
@@ -1491,10 +1498,6 @@ impl StationResolverObject {
         } else {
             let loaded = loaded(common, group);
             if loaded.len != 0 {
-                #[allow(
-                    clippy::cast_possible_truncation,
-                    reason = "static_cast<uint>(group.loaded.size()) keeps the original's conversion"
-                )]
                 let set = cargo.wrapping_mul(loaded.len as u32) / cargo_threshold.wrapping_add(1);
                 // SAFETY: `set` is below the vector's length.
                 return unsafe { *loaded.data.add(set as usize) };
@@ -1909,9 +1912,9 @@ pub(crate) fn trigger_station_randomisation(
     }
 
     /* Store triggers now for var 5F */
-    (s.set_waiting_random_triggers)(
+    (s.set_waiting)(
         st,
-        (s.waiting_random_triggers)(st) | StationRandomTriggers::from_element(trigger).0,
+        (s.waiting)(st) | StationRandomTriggers::from_element(trigger).0,
     );
     let mut used_random_triggers = StationRandomTriggers::EMPTY;
 
@@ -1937,10 +1940,7 @@ pub(crate) fn trigger_station_randomisation(
             {
                 let mut object =
                     StationResolverObject::new(ss, st, tile, CallbackID::CBID_RANDOM_TRIGGER, 0, 0);
-                object.set_waiting_random_triggers(StationRandomTriggers((s
-                    .waiting_random_triggers)(
-                    st
-                )));
+                object.set_waiting_random_triggers(StationRandomTriggers((s.waiting)(st)));
 
                 object.resolve_rerandomisation();
 
@@ -1952,7 +1952,7 @@ pub(crate) fn trigger_station_randomisation(
                     reseed >>= 16;
 
                     /* Set individual tile random bits */
-                    let mut random_bits = (s.get_station_tile_random_bits)(tile.0);
+                    let mut random_bits = (s.tile_random)(tile.0);
                     random_bits &= !reseed as u8;
                     random_bits |= (shared.random() & reseed) as u8;
                     (commands(shared).set_random_bits)(tile.0, random_bits);
@@ -1964,14 +1964,11 @@ pub(crate) fn trigger_station_randomisation(
     }
 
     /* Update whole station random bits */
-    (s.set_waiting_random_triggers)(
-        st,
-        (s.waiting_random_triggers)(st) & !used_random_triggers.0,
-    );
+    (s.set_waiting)(st, (s.waiting)(st) & !used_random_triggers.0);
     if (whole_reseed & 0xFFFF) != 0 {
-        (s.set_random_bits)(st, (s.random_bits)(st) & !whole_reseed as u16);
+        (s.set_random)(st, (s.station_random)(st) & !whole_reseed as u16);
         let random = shared.random() & whole_reseed;
-        (s.set_random_bits)(st, (s.random_bits)(st) | random as u16);
+        (s.set_random)(st, (s.station_random)(st) | random as u16);
     }
 }
 
@@ -1998,6 +1995,7 @@ pub extern "C" fn openttd_rust_station_randomisation(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationResolverServices" ["station_service"] => Services {
+        airport_ttd_type,
         build_date,
         cached_cargo_triggers,
         cargo,
@@ -2005,20 +2003,21 @@ crate::abi::layouts! {
         cargo_threshold,
         cargo_triggers,
         common,
+        company,
         existing_town,
         flags,
         get_sprite_group,
-        get_station_tile_random_bits,
         make_town,
-        random_bits,
-        set_random_bits,
-        set_waiting_random_triggers,
+        set_random,
+        set_waiting,
         shared,
         speclist_grfid,
         speclist_localidx,
         spritegroups_cargo,
         spritegroups_size,
-        waiting_random_triggers,
+        station_random,
+        tile_random,
+        waiting,
     };
 }
 

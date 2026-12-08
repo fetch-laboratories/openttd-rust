@@ -125,7 +125,9 @@ unsafe fn init(c: *mut State, s: &Services) {
     } else if unsafe { (s.is_station)(st) } {
         for i in 0..unsafe { (s.group_count)(spec) } {
             let candidate = unsafe { (s.group_cargo)(spec, i) };
-            if candidate < NUM_CARGO && crate::newgrf_station::cargo_count(st, CargoType(candidate)) > 0 {
+            if candidate < NUM_CARGO
+                && crate::newgrf_station::cargo_count(st, CargoType(candidate)) > 0
+            {
                 cargo = candidate;
                 break;
             }

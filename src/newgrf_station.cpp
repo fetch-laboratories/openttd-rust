@@ -50,6 +50,7 @@ const OpenTTDCargoStorageServices *CargoStorageServices();
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
+		.airport_ttd_type = RustAirportTTDType,
 		.build_date = RustStationBuildDate<BaseStation>,
 		.cached_cargo_triggers = RustStationCachedCargoTriggers,
 		.cargo = CargoStorageServices(),
@@ -57,21 +58,23 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 		.cargo_threshold = [](const StationSpec *s) noexcept { return s->cargo_threshold; },
 		.cargo_triggers = RustStationCargoTriggers,
 		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
+		.company = RustCompanyInfo,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.flags = [](const StationSpec *s) noexcept { return s->flags.base(); },
-		.get_sprite_group = RustSpecCargoSpriteGroup<StationSpec>,
-		.get_station_tile_random_bits = RustStationTileRandomBits,
+		.get_sprite_group = [](const StationSpec *s, uint8_t c) noexcept { return s->grf_prop.GetSpriteGroup(c); },
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
-		.random_bits = RustStationRandomBits<BaseStation>,
-		.set_random_bits = RustStationSetRandomBits,
-		.set_waiting_random_triggers = RustStationSetWaitingTriggers,
+		.set_random = RustStationSetRandomBits,
+		.set_waiting = RustStationSetWaitingTriggers,
 		.shared = &GetRustSharedServices(),
 		.speclist_grfid = RustStationSlotGRFID,
 		.speclist_localidx = RustStationSlotLocalID,
-		.spritegroups_cargo = RustSpecCargoGroupCargo<StationSpec>,
-		.spritegroups_size = RustSpecCargoGroupCount<StationSpec>,
-		.waiting_random_triggers = RustStationWaitingTriggers<BaseStation>,
+		.spritegroups_cargo = [](const StationSpec *s, size_t i) noexcept { return s->grf_prop.spritegroups[i].first; },
+		.spritegroups_size = [](const StationSpec *s) noexcept { return s->grf_prop.spritegroups.size(); },
+		.station_random = RustStationRandomBits<BaseStation>,
+		.tile_random = RustStationTileRandomBits,
+		.waiting = RustStationWaitingTriggers<BaseStation>,
 	};
+
 	return services;
 }
 

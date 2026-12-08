@@ -309,7 +309,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     road_stops: unreachable0,
     nearby_tile: unreachable2,
     nearby_tile_information: unreachable2,
-    get_company_info: unreachable2,
     get_error_message_from_location_callback_result: unreachable6,
     network_client_info: unreachable1,
     screen_dirty: unreachable0,
