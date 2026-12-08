@@ -5,8 +5,8 @@
 //! The registry `_gcl` is written only by `NewGRF` loading (`ResetGenericCallbacks` and Action
 //! 3's `AddGenericCallback`), which runs outside every callback evaluation, so its files and
 //! sprite groups stay live while one is resolved. No borrow of the registry is held across a
-//! callback. The native resolver frame (`callback_frame`) reads the `GenericResolverObject`
-//! on the evaluating Rust stack through a pointer, for that synchronous call only.
+//! callback. A `GenericResolverObject` lives on its caller's stack and is reached through a
+//! pointer while it resolves (`newgrf_spritegroup.rs`'s contract).
 use crate::bitmath_func::gb;
 use crate::cargo_type::CargoType;
 use crate::cargotype::cargo_spec_get;
@@ -18,7 +18,10 @@ use crate::map_func::World;
 use crate::math::clamp;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
-use crate::newgrf_spritegroup::VarSpriteGroupScope;
+use crate::newgrf_spritegroup::{
+    RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass, ScopeData,
+    ScopeResolver, VarSpriteGroupScope,
+};
 use crate::random_func::chance16r;
 use crate::services::Services as Shared;
 use crate::services_assert::native_check;
@@ -37,8 +40,6 @@ pub const IT_AI_TOWN: IndustryType = IndustryType(0xFF);
 pub struct AIConstructionEvent(pub u8);
 
 /// `GenericScopeResolver`: scope resolver for generic objects and properties.
-#[repr(C)]
-#[derive(Clone, Copy)]
 pub struct GenericScopeResolver {
     cargo_type: CargoType,
     default_selection: u8,
@@ -74,31 +75,46 @@ impl GenericScopeResolver {
         }
     }
 
-    /// `GenericScopeResolver::GetVariable`, for the scope of `ro`.
-    #[allow(unsafe_code, reason = "the AI callback's live answering file")]
-    fn get_variable(&self, ro: &GenericResolverObject, variable: u8, available: &mut bool) -> u32 {
-        if self.ai_callback {
+    /// The feature of the callback, which `GenericResolverObject::GetFeature` returns.
+    pub(crate) const fn feature(&self) -> GrfSpecFeature {
+        self.feature
+    }
+
+    /// `GenericScopeResolver::GetVariable`, for the scope `scope` of the resolver `ro`.
+    ///
+    /// # Safety
+    /// `scope` and `ro` are the live scope and record of the evaluating object.
+    #[allow(unsafe_code, reason = "the evaluating object's scope and file")]
+    pub(crate) unsafe fn get_variable(
+        scope: *const Self,
+        ro: *const ResolverObject,
+        variable: u8,
+        available: &mut bool,
+    ) -> u32 {
+        // SAFETY: The caller's contract; nothing writes the scope while it resolves.
+        let this = unsafe { &*scope };
+        if this.ai_callback {
             match variable {
                 0x40 => {
                     // SAFETY: An AI callback's resolver has the answering file of its
                     // attempt, live for the evaluation (the module's contract).
-                    let grffile = unsafe { GRFFileRef::of(services().shared(), ro.grffile) };
-                    return u32::from(grffile.cargo_map(self.cargo_type));
+                    let grffile = unsafe { GRFFileRef::of(services().shared(), (*ro).grffile) };
+                    return u32::from(grffile.cargo_map(this.cargo_type));
                 }
 
-                0x80 => return u32::from(self.cargo_type.0),
+                0x80 => return u32::from(this.cargo_type.0),
                 0x81 => {
                     return u32::from(
-                        cargo_spec_get(crate::cargo_registry::services(), self.cargo_type).bitnum(),
+                        cargo_spec_get(crate::cargo_registry::services(), this.cargo_type).bitnum(),
                     );
                 }
-                0x82 => return u32::from(self.default_selection),
-                0x83 => return u32::from(self.src_industry.0),
-                0x84 => return u32::from(self.dst_industry.0),
-                0x85 => return u32::from(self.distance),
-                0x86 => return u32::from(self.event.0),
-                0x87 => return u32::from(self.count),
-                0x88 => return u32::from(self.station_size),
+                0x82 => return u32::from(this.default_selection),
+                0x83 => return u32::from(this.src_industry.0),
+                0x84 => return u32::from(this.dst_industry.0),
+                0x85 => return u32::from(this.distance),
+                0x86 => return u32::from(this.event.0),
+                0x87 => return u32::from(this.count),
+                0x88 => return u32::from(this.station_size),
 
                 _ => (),
             }
@@ -114,39 +130,60 @@ impl GenericScopeResolver {
     }
 }
 
-/// `GenericResolverObject`: resolver object for generic objects/properties, with the members
-/// of `ResolverObject` its native frame (`callback_frame`) copies.
-#[repr(C)]
+/// `GenericResolverObject`: resolver object for generic objects/properties.
 pub struct GenericResolverObject {
+    /// The base resolver.
+    base: ResolverObject,
+    /// The generic scope.
     generic_scope: GenericScopeResolver,
-    callback: CallbackID,
-    callback_param1: u32,
-    grffile: *const GRFFile,
-    root_spritegroup: *const c_void,
 }
 
 impl GenericResolverObject {
     /// Generic resolver; `ai_callback`: callback comes from the AI, `callback`: callback ID.
     const fn new(ai_callback: bool, callback: CallbackID) -> Self {
         Self {
+            base: ResolverObject::new(ptr::null(), callback, 0, 0),
             generic_scope: GenericScopeResolver::new(ai_callback),
-            callback,
-            callback_param1: 0,
-            grffile: ptr::null(),
-            root_spritegroup: ptr::null(),
         }
     }
 
-    /// `GenericResolverObject::GetScope`: the generic scope for `VSG_SCOPE_SELF`, else
-    /// `ResolverObject::GetScope`'s default scope.
+    /// `GenericResolverObject::GetScope`: `generic_scope` for `VSG_SCOPE_SELF`, else
+    /// `ResolverObject::GetScope`'s `default_scope`.
     pub(crate) fn get_scope(
-        generic_scope: *mut c_void,
-        default_scope: *mut c_void,
         scope: VarSpriteGroupScope,
-    ) -> *mut c_void {
+        generic_scope: ScopeResolver,
+        default_scope: ScopeResolver,
+    ) -> ScopeResolver {
         match scope {
             VarSpriteGroupScope::VSG_SCOPE_SELF => generic_scope,
             _ => default_scope,
+        }
+    }
+
+    /// `ResolverObject::ResolveCallback` of `object`, which binds its scopes from where the
+    /// object is now.
+    ///
+    /// # Safety
+    /// `object` is live and reached only through this pointer until the call returns, and its
+    /// file and root group are live.
+    #[allow(unsafe_code, reason = "the caller's live object")]
+    unsafe fn resolve_callback(object: *mut Self, regs100: RegisterSpan) -> u16 {
+        // SAFETY: The caller's contract.
+        unsafe {
+            (*object).base.scopes = ResolverScopes {
+                self_scope: ScopeResolver::new(
+                    ScopeClass::GENERIC,
+                    ScopeData {
+                        generic: &raw const (*object).generic_scope,
+                    },
+                ),
+                ..ResolverScopes::of(ResolverClass::GENERIC, ptr::null_mut())
+            };
+            ResolverObject::resolve_callback(
+                &*services().common,
+                &raw mut (*object).base,
+                regs100,
+            )
         }
     }
 }
@@ -161,9 +198,6 @@ pub struct Result {
 /// The generic callback table.
 #[repr(C)]
 pub struct Services {
-    /// Builds the native `GenericResolverObject` frame for the object and calls
-    /// `openttd_rust_generic_evaluate` with it (#1064 replaces it with the resolver frames).
-    callback_frame: extern "C" fn(*const GenericResolverObject, *mut i32, usize) -> u16,
     /// The common sprite-group table.
     common: *const crate::newgrf_spritegroup::Services,
     /// The global-variable table.
@@ -277,13 +311,16 @@ pub extern "C" fn openttd_rust_generic_add(
 /// `object` is the pre-populated resolver object, `param1_grfv7` and `param1_grfv8` the
 /// `callback_param1` for GRFs up to version 7 and from version 8 on, and `regs100` receives
 /// the additional result values from registers 100+.
+///
+/// # Safety
+/// `object` is the caller's live object, reached only through this pointer during the call.
 #[allow(unsafe_code, reason = "registry reads between the loader's writes")]
-fn get_generic_callback_result(
+unsafe fn get_generic_callback_result(
     feature: GrfSpecFeature,
-    object: &mut GenericResolverObject,
+    object: *mut GenericResolverObject,
     param1_grfv7: u32,
     param1_grfv8: u32,
-    regs100: &mut [i32],
+    regs100: RegisterSpan,
 ) -> (Option<GRFFileRef<'static>>, u16) {
     crate::services_assert::assert_with(|| feature < GrfSpecFeature::GSF_END);
     let s = services();
@@ -297,19 +334,18 @@ fn get_generic_callback_result(
         let it = unsafe { (&*GCL.get())[usize::from(feature.0)][index] };
         // SAFETY: Registered files are live until the loader's next reset.
         let file = unsafe { GRFFileRef::of(s.shared(), it.file) };
-        object.grffile = it.file;
-        object.root_spritegroup = it.group;
-        // Set callback param based on GRF version.
-        object.callback_param1 = if file.grf_version() >= 8 {
-            param1_grfv8
-        } else {
-            param1_grfv7
+        // SAFETY: The caller's contract.
+        let result = unsafe {
+            (*object).base.grffile = it.file;
+            (*object).base.root_spritegroup = it.group.cast();
+            // Set callback param based on GRF version.
+            (*object).base.callback_param1 = if file.grf_version() >= 8 {
+                param1_grfv8
+            } else {
+                param1_grfv7
+            };
+            GenericResolverObject::resolve_callback(object, regs100)
         };
-        let result = (s.callback_frame)(
-            ptr::from_mut(object).cast_const(),
-            regs100.as_mut_ptr(),
-            regs100.len(),
-        );
         if result == CALLBACK_FAILED {
             continue;
         }
@@ -319,76 +355,6 @@ fn get_generic_callback_result(
 
     // No callback returned a valid result, so we've failed.
     (None, CALLBACK_FAILED)
-}
-
-/// `GenericScopeResolver::GetVariable` for the native scope's override.
-///
-/// # Safety
-/// `object` is the evaluating resolver object and `available` is writable.
-#[allow(unsafe_code, reason = "export over the evaluating stack object")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_generic_variable(
-    object: *const GenericResolverObject,
-    variable: u8,
-    available: *mut bool,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    unsafe { generic_scope_variable(object, variable, &mut *available) }
-}
-
-/// `GenericScopeResolver::GetVariable` for the common resolver's dispatch.
-///
-/// # Safety
-/// As [`openttd_rust_generic_variable`].
-#[allow(unsafe_code, reason = "the evaluating stack object")]
-pub(crate) unsafe fn generic_scope_variable(
-    object: *const GenericResolverObject,
-    variable: u8,
-    available: &mut bool,
-) -> u32 {
-    // SAFETY: The caller's contract.
-    let ro = unsafe { &*object };
-    ro.generic_scope.get_variable(ro, variable, available)
-}
-
-/// `GenericResolverObject::GetScope` for the native resolver's override.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_generic_scope(
-    generic_scope: *mut c_void,
-    default_scope: *mut c_void,
-    scope: u8,
-) -> *mut c_void {
-    GenericResolverObject::get_scope(generic_scope, default_scope, VarSpriteGroupScope(scope))
-}
-
-/// `ResolverObject::ResolveCallback` of the native frame `callback_frame` built for `object`.
-///
-/// # Safety
-/// `object` is the evaluating resolver object, `resolver` and `state` its live native frame,
-/// and `regs` holds `count` writable registers.
-#[allow(unsafe_code, reason = "export over the native frame")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_generic_evaluate(
-    object: *const GenericResolverObject,
-    resolver: *mut c_void,
-    state: *mut crate::newgrf_spritegroup::State,
-    regs: *mut i32,
-    count: usize,
-) -> u16 {
-    // SAFETY: The caller's contract; only the two handles are copied before evaluation.
-    unsafe {
-        let (root_spritegroup, grffile) = ((*object).root_spritegroup, (*object).grffile);
-        crate::newgrf_spritegroup::resolve_callback(
-            &*services().common,
-            root_spritegroup,
-            resolver,
-            state,
-            grffile.cast(),
-            regs,
-            count,
-        )
-    }
 }
 
 /// The arguments of `GetAiPurchaseCallbackResult`, in its order.
@@ -463,7 +429,10 @@ pub(crate) unsafe fn get_ai_purchase_callback_result(
     object.generic_scope.station_size = args.station_size;
     object.generic_scope.feature = args.feature;
 
-    let mut callback = get_generic_callback_result(args.feature, &mut object, 0, 0, &mut []);
+    // SAFETY: The object is this frame's local.
+    let mut callback = unsafe {
+        get_generic_callback_result(args.feature, &raw mut object, 0, 0, RegisterSpan::EMPTY)
+    };
     if callback.1 != CALLBACK_FAILED {
         let file = callback.0.unwrap();
         if file.grf_version() < 8 {
@@ -516,6 +485,7 @@ pub extern "C" fn openttd_rust_generic_ai(
 /// `AmbientSoundEffectCallback`: 'execute' the ambient sound effect callback for the tile the
 /// sound effect should be generated for.
 #[inline(never)]
+#[allow(unsafe_code, reason = "the frame's own resolver object")]
 #[allow(
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
@@ -563,13 +533,16 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
         | (shared.terrain_type)(tile.0);
 
     // Run callback.
-    let callback = get_generic_callback_result(
-        GrfSpecFeature::GSF_SOUNDFX,
-        &mut object,
-        param1_v7,
-        param1_v8,
-        &mut [],
-    );
+    // SAFETY: The object is this frame's local.
+    let callback = unsafe {
+        get_generic_callback_result(
+            GrfSpecFeature::GSF_SOUNDFX,
+            &raw mut object,
+            param1_v7,
+            param1_v8,
+            RegisterSpan::EMPTY,
+        )
+    };
 
     if let (Some(file), result) = callback {
         (s.play_tile_sound)(file.as_ptr(), result, tile.0);
@@ -592,8 +565,6 @@ pub(crate) fn ambient_sound_effect(enabled: bool, tile: TileIndex) {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGenericScope" ["probe"] => GenericScopeResolver { cargo_type, default_selection, src_industry, dst_industry, distance, event, count, station_size, feature, ai_callback };
-    "OpenTTDGenericInvocation" ["probe"] => GenericResolverObject { generic_scope, callback, callback_param1, grffile, root_spritegroup };
     "OpenTTDGenericResult" ["probe"] => Result { file, result };
-    "OpenTTDGenericServices" ["probe"] => Services { callback_frame, common, global, play_tile_sound, shared };
+    "OpenTTDGenericServices" ["probe"] => Services { common, global, play_tile_sound, shared };
 }

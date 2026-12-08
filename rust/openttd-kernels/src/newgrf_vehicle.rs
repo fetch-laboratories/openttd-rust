@@ -123,8 +123,6 @@ pub struct Services {
     order: unsafe extern "C" fn(V) -> OrderState,
     pub(crate) cargo_owner:
         unsafe extern "C" fn(V) -> *const crate::cargo_storage::VehicleCargoList,
-    real_count: unsafe extern "C" fn(Group, bool) -> u32,
-    real_at: unsafe extern "C" fn(Group, bool, u32) -> Group,
     engine_by_id: unsafe extern "C" fn(u16) -> *const OpenTTDEngine,
     cargo_info: unsafe extern "C" fn(u8) -> CargoInfo,
     pub(crate) build_year: unsafe extern "C" fn(V) -> i32,
@@ -396,8 +394,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     resolve_random: crate::test_tables::unreachable3,
     order: crate::test_tables::unreachable1,
     cargo_owner: crate::test_tables::unreachable1,
-    real_count: crate::test_tables::unreachable2,
-    real_at: crate::test_tables::unreachable3,
     engine_by_id: crate::test_tables::unreachable1,
     cargo_info: crate::test_tables::unreachable1,
     build_year: crate::test_tables::unreachable1,
@@ -790,6 +786,13 @@ pub unsafe extern "C" fn openttd_rust_vehicle_scope_random(
     scope: *const Scope,
     triggers: bool,
 ) -> u32 {
+    unsafe { scope_random(s, scope, triggers) }
+}
+/// `VehicleScopeResolver::GetRandomBits`, or `GetRandomTriggers` for `triggers`.
+///
+/// # Safety
+/// `scope` is the evaluating object's live scope.
+pub(crate) unsafe fn scope_random(s: &Services, scope: *const Scope, triggers: bool) -> u32 {
     unsafe {
         let v = (*scope).v;
         if v.is_null() {
@@ -804,12 +807,20 @@ pub unsafe extern "C" fn openttd_rust_vehicle_scope_random(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
-    _s: &Services,
+    s: &Services,
     state: *mut State,
     _ro: *const c_void,
     scope: u8,
     relative: u8,
 ) -> u8 {
+    unsafe { get_scope(s, state, scope, relative) }
+}
+/// `VehicleResolverObject::GetScope`: the scope it returns, after it updates the relative
+/// scope.
+///
+/// # Safety
+/// `state` is the evaluating object's live state.
+pub(crate) unsafe fn get_scope(_s: &Services, state: *mut State, scope: u8, relative: u8) -> u8 {
     unsafe {
         if scope != 2 {
             return scope;
@@ -848,30 +859,47 @@ pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
         scope
     }
 }
-pub(crate) unsafe fn resolve_real(s: &Services, state: *const State, group: Group) -> Group {
+/// `VehicleResolverObject::ResolveReal`.
+///
+/// # Safety
+/// `state` is the evaluating object's live state and `group` a live `RealSpriteGroup`.
+pub(crate) unsafe fn resolve_real(
+    s: &Services,
+    common: &crate::newgrf_spritegroup::Services,
+    state: *const State,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
+) -> *const crate::newgrf_spritegroup::SpriteGroup {
+    use crate::newgrf_spritegroup::{loaded, loading};
     unsafe {
         let v = (*state).self_scope.v;
         if v.is_null() {
-            if (s.real_count)(group, false) != 0 {
-                return (s.real_at)(group, false, 0);
+            let loading = loading(common, group);
+            if loading.len != 0 {
+                return *loading.data;
             }
-            if (s.real_count)(group, true) != 0 {
-                return (s.real_at)(group, true, 0);
+            let loaded = loaded(common, group);
+            if loaded.len != 0 {
+                return *loaded.data;
             }
             return null();
         }
         let order = (s.order)(crate::vehicle::VehicleRef::of(v).first().0.as_ptr());
         let not_loading = order.unload == crate::order_type::OUFB_NO_UNLOAD
             && order.load == crate::order_type::OLFB_NO_LOAD;
-        let motion = !order.loading || not_loading;
-        let total = (s.real_count)(group, motion);
-        if total == 0 {
+        let in_motion = !order.loading || not_loading;
+        let groups = if in_motion {
+            loaded(common, group)
+        } else {
+            loading(common, group)
+        };
+        let totalsets = groups.len as u32;
+        if totalsets == 0 {
             return null();
         }
         let cargo = (*(s.cargo_owner)(v)).stored_count();
-        let set = cargo.wrapping_mul(total)
+        let set = cargo.wrapping_mul(totalsets)
             / u32::from(crate::vehicle::VehicleRef::of(v).cargo_cap().max(1));
-        (s.real_at)(group, motion, set.min(total - 1))
+        *groups.data.add(set.min(totalsets - 1) as usize)
     }
 }
 /// `VehicleResolverObject::WO_NONE`: no wagon override.
@@ -1626,7 +1654,7 @@ unsafe fn variable(
             0x64 => {
                 if kind() != 0 {
                     return crate::engine::bindings::badges((s.vehicle.engine)(h).0.as_ptr())
-                        .get_badge_variable_result(s.shared, ro, parameter);
+                        .get_badge_variable_result_raw(s.shared, ro, parameter);
                 }
                 if u64::from(parameter) >= (s.badge_count)(grf) as u64 {
                     return u32::MAX;
@@ -1650,18 +1678,18 @@ unsafe fn variable(
             0x65 => match kind() {
                 0 => {
                     return (s.rail_badge)(((&*(s.ground)()).rail_type)((h).tile_raw()))
-                        .get_badge_variable_result(s.shared, ro, parameter);
+                        .get_badge_variable_result_raw(s.shared, ro, parameter);
                 }
                 1 => {
                     let rtt = crate::road::get_road_tram_type((s.roadtype)(v));
                     return (s.road_badge)((s.tile_roadtype)((h).tile_raw(), rtt))
-                        .get_badge_variable_result(s.shared, ro, parameter);
+                        .get_badge_variable_result_raw(s.shared, ro, parameter);
                 }
                 _ => return u32::MAX,
             },
             0x7a => {
                 return crate::engine::bindings::badges((s.vehicle.engine)(h).0.as_ptr())
-                    .get_badge_variable_result(s.shared, ro, parameter);
+                    .get_badge_variable_result_raw(s.shared, ro, parameter);
             }
             0xfe | 0xff => {
                 let mut flags = 0u32;
@@ -1926,6 +1954,40 @@ pub unsafe extern "C" fn openttd_rust_vehicle_scope_variable(
     available: *mut bool,
 ) -> u32 {
     unsafe {
+        get_variable(
+            s,
+            scope,
+            VariableObject { ro, grf, callback },
+            variable,
+            parameter,
+            available,
+        )
+    }
+}
+/// What `VehicleScopeResolver::GetVariable` reads of its resolver object.
+#[derive(Clone, Copy)]
+pub(crate) struct VariableObject {
+    /// The C++ `VehicleResolverObject`.
+    pub(crate) ro: *const c_void,
+    /// Its `grffile`.
+    pub(crate) grf: *const c_void,
+    /// Its `callback`.
+    pub(crate) callback: u16,
+}
+/// `VehicleScopeResolver::GetVariable`.
+///
+/// # Safety
+/// `scope` is the evaluating object's live scope and `available` is writable.
+pub(crate) unsafe fn get_variable(
+    s: &Services,
+    scope: *const Scope,
+    object: VariableObject,
+    variable: u8,
+    parameter: u32,
+    available: *mut bool,
+) -> u32 {
+    let VariableObject { ro, grf, callback } = object;
+    unsafe {
         let v = (*scope).v;
         if !v.is_null() {
             return self::variable(
@@ -1961,7 +2023,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_scope_variable(
             0x49 => crate::timer_game_common::calendar_year().0 as u32,
             0x4b => crate::timer_game_common::calendar_date().0 as u32,
             0x7a => crate::engine::bindings::badges((s.engine_by_id)((*scope).self_type))
-                .get_badge_variable_result(s.shared, ro, parameter),
+                .get_badge_variable_result_raw(s.shared, ro, parameter),
             0x92 => service_date(crate::timer_game_common::calendar_date().0),
             0x93 => service_date(crate::timer_game_common::calendar_date().0) >> 8,
             0xc4 => old_year(crate::timer_game_common::calendar_year().0),
@@ -2075,8 +2137,6 @@ crate::abi::layouts! {
         resolve_random,
         order,
         cargo_owner,
-        real_count,
-        real_at,
         engine_by_id,
         cargo_info,
         build_year,

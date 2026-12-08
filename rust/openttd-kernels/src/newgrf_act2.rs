@@ -39,9 +39,12 @@ use crate::newgrf_commons::{
 use crate::newgrf_layout::{DrawTileSeqStruct, NewGRFSpriteLayout, PalSpriteID};
 use crate::newgrf_loading::{self as loading, Services as LoadingServices};
 use crate::newgrf_spritegroup::{
-    DSG_SIZE_BYTE, DSG_SIZE_DWORD, DSG_SIZE_WORD, DSGA_OP_ADD, DSGA_TYPE_NONE, GroupResult, Handle,
-    RSG_CMP_ALL, RSG_CMP_ANY, Range, VSG_SCOPE_PARENT, VSG_SCOPE_RELATIVE, VSG_SCOPE_SELF,
+    DSG_SIZE_BYTE, DSG_SIZE_DWORD, DSG_SIZE_WORD, DSGA_OP_ADD, DSGA_TYPE_NONE,
+    DeterministicSpriteGroupRange, DeterministicSpriteGroupResult, RSG_CMP_ALL, RSG_CMP_ANY,
+    VSG_SCOPE_PARENT, VSG_SCOPE_RELATIVE, VSG_SCOPE_SELF,
 };
+/// A sprite group, opaque to the loader.
+type Handle = *const c_void;
 use crate::sprites::{
     PAL_NONE, PALETTE_MODIFIER_COLOUR, PALETTE_MODIFIER_TRANSPARENT, SPR_IMG_QUERY,
     SPRITE_MODIFIER_CUSTOM_SPRITE, SPRITE_MODIFIER_OPAQUE, SPRITE_WIDTH,
@@ -127,9 +130,9 @@ pub struct Services {
     layout_new: unsafe extern "C" fn(u32) -> Handle,
     production_new: unsafe extern "C" fn(u32) -> Handle,
     adjust_begin: unsafe extern "C" fn(Handle) -> AdjustStorage,
-    deterministic_default: unsafe extern "C" fn(Handle, GroupResult),
+    deterministic_default: unsafe extern "C" fn(Handle, DeterministicSpriteGroupResult),
     deterministic_error: unsafe extern "C" fn(Handle, Handle),
-    range_append: unsafe extern "C" fn(Handle, Range),
+    range_append: unsafe extern "C" fn(Handle, DeterministicSpriteGroupRange),
     random_storage: unsafe extern "C" fn(Handle) -> RandomStorage,
     random_reserve: unsafe extern "C" fn(Handle, usize),
     random_append: unsafe extern "C" fn(Handle, Handle),
@@ -255,10 +258,10 @@ unsafe fn create_group(
         (s.result_new)(start, count as u8)
     }
 }
-fn result(group: Handle) -> GroupResult {
-    GroupResult {
-        group,
+fn result(group: Handle) -> DeterministicSpriteGroupResult {
+    DeterministicSpriteGroupResult {
         calculated_result: false,
+        group: group.cast(),
     }
 }
 unsafe fn read_result(
@@ -267,11 +270,11 @@ unsafe fn read_result(
     setid: u8,
     kind: u8,
     id: u16,
-) -> GroupResult {
+) -> DeterministicSpriteGroupResult {
     if id == GROUPID_CALCULATED_RESULT {
-        GroupResult {
-            group: ptr::null(),
+        DeterministicSpriteGroupResult {
             calculated_result: true,
+            group: ptr::null(),
         }
     } else {
         result(unsafe { group_ref(s, l, setid, kind, id) })
@@ -336,7 +339,7 @@ unsafe fn deterministic<R: Read>(
             let r = read_result(s, l, setid, kind, b.read_word()?);
             let low = b.read_var_size(varsize)?;
             let high = b.read_var_size(varsize)?;
-            ranges.push(Range {
+            ranges.push(DeterministicSpriteGroupRange {
                 result: r,
                 low,
                 high,
@@ -346,12 +349,12 @@ unsafe fn deterministic<R: Read>(
         (s.deterministic_default)(group, default);
         (s.deterministic_error)(
             group,
-            ranges.first().map_or(default.group, |r| r.result.group),
+            ranges.first().map_or(default.group, |r| r.result.group).cast(),
         );
         if ranges.is_empty() {
-            default = GroupResult {
-                group: ptr::null(),
+            default = DeterministicSpriteGroupResult {
                 calculated_result: true,
+                group: ptr::null(),
             };
             (s.deterministic_default)(group, default);
         }
@@ -388,7 +391,7 @@ unsafe fn deterministic<R: Read>(
                 };
                 (s.range_append)(
                     group,
-                    Range {
+                    DeterministicSpriteGroupRange {
                         result: value,
                         low,
                         high,

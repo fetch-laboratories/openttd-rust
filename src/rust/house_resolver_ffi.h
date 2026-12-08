@@ -9,9 +9,9 @@
 #include "house_ffi.h"
 #include "newgrf_storage_ffi.h"
 struct OpenTTDTownCommandServices;
-struct ResolverObject;
+struct OpenTTDResolverObject;
+struct OpenTTDSpriteGroupServices;
 struct ScopeResolver;
-struct SpriteGroup;
 struct HouseSpec;
 struct GRFFile;
 struct Station;
@@ -23,24 +23,24 @@ struct OpenTTDTownScope {
 };
 struct OpenTTDHouseScope {
 	OpenTTDTownScope town;
-	uint64_t watched;
+	uint64_t watched_cargo_triggers;
 	uint32_t tile;
 	int32_t view;
-	uint16_t house;
-	uint16_t initial_random;
-	bool prospective;
+	uint16_t house_id;
+	uint8_t initial_random_bits;
+	bool not_yet_constructed;
 };
 struct OpenTTDHouseSearchSpec { uint32_t grfid; uint16_t local, house_class; bool has_file; };
 struct OpenTTDHouseFileIdentity { uint32_t grfid; bool has_file; };
 struct OpenTTDHouseNearbySpec { const GRFFile *file; uint16_t local, house_class; };
 struct OpenTTDHouseCallbackArgs {
 	Town *town;
-	uint64_t watched;
+	uint64_t watched_cargo_triggers;
 	uint32_t param1, param2, tile;
 	int32_t view;
-	uint16_t house, callback;
-	uint8_t initial_random;
-	bool prospective;
+	uint16_t house_id, callback;
+	uint8_t initial_random_bits;
+	bool not_yet_constructed;
 };
 struct OpenTTDHouseResolverServices {
 	const OpenTTDTownLeaves *towns;
@@ -56,27 +56,28 @@ struct OpenTTDHouseResolverServices {
 	OpenTTDHouseNearbySpec (*nearby_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(nearby_spec);
 	OpenTTDHouseFileIdentity (*file_identity)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(file_identity);
 	OpenTTDBadgeSpan (*badges)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(badges);
-	const SpriteGroup *(*root)(uint16_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(root);
 	uint16_t (*spec_house)(const HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spec_house);
-	uint16_t (*local_id)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(local_id);
-	ScopeResolver *(*base_scope)(ResolverObject *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(base_scope);
-	uint16_t (*evaluate)(const OpenTTDHouseCallbackArgs *, int32_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(evaluate);
-	OpenTTDHouseReseed (*reseed)(uint16_t, uint32_t, Town *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(reseed);
+	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
+	const HouseSpec *(*get)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(get);
 };
 const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept;
 extern "C" {
 const OpenTTDHouseResolverServices *openttd_rust_house_resolver_exchange(const OpenTTDHouseResolverServices *);
 uint16_t openttd_rust_house_animation_callback(uint16_t, uint32_t, uint32_t, const HouseSpec *, Town *, uint32_t, uint64_t) noexcept;
 uint16_t openttd_rust_house_callback(const OpenTTDHouseCallbackArgs *, int32_t *, size_t);
-const SpriteGroup *openttd_rust_house_root(const OpenTTDHouseScope *);
+const GRFFile *openttd_rust_house_spec_grf(uint16_t);
+OpenTTDHouseScope openttd_rust_house_scope_new(uint16_t, uint32_t, Town *, bool, uint8_t, uint64_t, int32_t);
+OpenTTDTownScope openttd_rust_town_scope_new(Town *, bool);
+void openttd_rust_house_resolver_object(OpenTTDResolverObject *, uint16_t, uint32_t, bool);
 uint32_t openttd_rust_house_debug_id(const OpenTTDHouseScope *);
-ScopeResolver *openttd_rust_house_scope(ResolverObject *, ScopeResolver *, ScopeResolver *, uint8_t, uint8_t);
-ScopeResolver *openttd_rust_town_scope(ResolverObject *, ScopeResolver *, uint8_t, uint8_t);
+ScopeResolver *openttd_rust_house_scope(ScopeResolver *, ScopeResolver *, ScopeResolver *, uint8_t);
+ScopeResolver *openttd_rust_town_scope(ScopeResolver *, ScopeResolver *, uint8_t);
 void openttd_rust_house_classes_reset();
 uint16_t openttd_rust_house_class_allocate(uint8_t, uint32_t);
-uint32_t openttd_rust_house_variable(const OpenTTDHouseResolverServices *, const OpenTTDHouseScope *, const ResolverObject *, uint8_t, uint32_t, bool *);
-uint32_t openttd_rust_house_random(const OpenTTDHouseResolverServices *, const OpenTTDHouseScope *, bool);
-uint32_t openttd_rust_town_variable(const OpenTTDHouseResolverServices *, const OpenTTDTownScope *, const ResolverObject *, uint8_t, uint32_t, bool *);
-void openttd_rust_town_scope_store(const OpenTTDHouseResolverServices *, const OpenTTDTownScope *, const ResolverObject *, uint32_t, int32_t);
+uint32_t openttd_rust_house_variable(const OpenTTDHouseResolverServices *, const OpenTTDHouseScope *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
+uint32_t openttd_rust_house_random_bits(const OpenTTDHouseResolverServices *, const OpenTTDHouseScope *);
+uint32_t openttd_rust_house_random_triggers(const OpenTTDHouseResolverServices *, const OpenTTDHouseScope *);
+uint32_t openttd_rust_town_variable(const OpenTTDHouseResolverServices *, const OpenTTDTownScope *, const OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
+void openttd_rust_town_scope_store(const OpenTTDHouseResolverServices *, const OpenTTDTownScope *, const OpenTTDResolverObject *, uint32_t, int32_t);
 }
 #endif

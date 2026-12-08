@@ -506,7 +506,7 @@ impl<'a> World<'a> {
                     0x48 => return u32::from(view),
                     0x7a => {
                         return (self.shared.specs().object().badges)(spec)
-                            .get_badge_variable_result(self.shared, ro.cast(), parameter);
+                            .get_badge_variable_result_raw(self.shared, ro.cast(), parameter);
                     }
                     _ => return Self::unhandled(variable, available),
                 }
@@ -571,7 +571,7 @@ impl<'a> World<'a> {
                     tile,
                     obj,
                 ),
-                0x7a => (self.shared.specs().object().badges)(spec).get_badge_variable_result(
+                0x7a => (self.shared.specs().object().badges)(spec).get_badge_variable_result_raw(
                     self.shared,
                     ro.cast(),
                     parameter,
@@ -2043,6 +2043,19 @@ pub unsafe extern "C" fn openttd_rust_object_scope(
     scope: u8,
     relative: u8,
 ) -> *mut std::ffi::c_void {
+    unsafe { get_scope(context, ro, own, scope, relative) }
+}
+/// `ObjectResolverObject::GetScope`.
+///
+/// # Safety
+/// The evaluating C++ object's live state, under the serialized resolver contract.
+pub(crate) unsafe fn get_scope(
+    context: *mut ObjectScope,
+    ro: *mut Resolver,
+    own: *mut std::ffi::c_void,
+    scope: u8,
+    relative: u8,
+) -> *mut std::ffi::c_void {
     use crate::newgrf_spritegroup::{VSG_SCOPE_PARENT, VSG_SCOPE_SELF};
     if scope == VSG_SCOPE_SELF {
         return own;
@@ -2205,6 +2218,52 @@ pub unsafe extern "C" fn openttd_rust_object_variable(
     available: *mut bool,
 ) -> u32 {
     unsafe {
+        get_variable(
+            s,
+            ro,
+            VariableScope {
+                obj,
+                spec,
+                tile,
+                view,
+            },
+            variable,
+            parameter,
+            available,
+        )
+    }
+}
+/// What `ObjectScopeResolver::GetVariable` reads of its scope.
+#[derive(Clone, Copy)]
+pub(crate) struct VariableScope {
+    /// The object, or null.
+    pub(crate) obj: *mut Object,
+    /// The object's spec.
+    pub(crate) spec: *const Spec,
+    /// The tile.
+    pub(crate) tile: u32,
+    /// The view.
+    pub(crate) view: u8,
+}
+/// `ObjectScopeResolver::GetVariable`.
+///
+/// # Safety
+/// As [`openttd_rust_object_variable`].
+pub(crate) unsafe fn get_variable(
+    s: *const ObjectServices,
+    ro: *const Resolver,
+    scope: VariableScope,
+    variable: u8,
+    parameter: u32,
+    available: *mut bool,
+) -> u32 {
+    let VariableScope {
+        obj,
+        spec,
+        tile,
+        view,
+    } = scope;
+    unsafe {
         World::new::<true>(&*s).variable(
             ro,
             obj,
@@ -2221,6 +2280,16 @@ pub unsafe extern "C" fn openttd_rust_object_variable(
 /// Same serialized live-table contract as `openttd_rust_object_variable`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_object_random_bits(
+    s: *const ObjectServices,
+    tile: u32,
+) -> u32 {
+    unsafe { get_random_bits(s, tile) }
+}
+/// `ObjectScopeResolver::GetRandomBits`.
+///
+/// # Safety
+/// The evaluating C++ object's live state, under the serialized resolver contract.
+pub(crate) unsafe fn get_random_bits(
     s: *const ObjectServices,
     tile: u32,
 ) -> u32 {

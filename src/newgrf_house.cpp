@@ -32,18 +32,6 @@
 
 #include "safeguards.h"
 
-static uint16_t EvaluateHouseCallback(const OpenTTDHouseCallbackArgs *args, int32_t *regs, size_t count) noexcept
-{
-	HouseResolverObject object(args->house, TileIndex{args->tile}, args->town, static_cast<CallbackID>(args->callback), args->param1, args->param2, args->prospective, args->initial_random, args->watched, args->view);
-	return object.ResolveCallback({regs, count});
-}
-static OpenTTDHouseReseed EvaluateHouseReseed(uint16_t house, uint32_t tile, Town *town, uint8_t waiting) noexcept
-{
-	HouseResolverObject object(house, TileIndex{tile}, town, CBID_RANDOM_TRIGGER);
-	object.SetWaitingRandomTriggers(HouseRandomTriggers{waiting});
-	object.ResolveRerandomisation();
-	return {object.GetReseedSum(), object.GetUsedRandomTriggers().base()};
-}
 static OpenTTDHouseSearchSpec HouseSearchSpec(uint16_t house) noexcept
 {
 	const auto *s = RustHouseSpec(house);
@@ -72,28 +60,14 @@ const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 		.nearby_spec = HouseNearbySpec,
 		.file_identity = [](uint16_t house) noexcept -> OpenTTDHouseFileIdentity { const auto *spec = RustHouseSpec(house); return {.grfid = RustSpecGRFID(spec), .has_file = RustSpecHasGRFFile(spec)}; },
 		.badges = RustHouseBadgeView,
-		.root = RustHouseSpriteGroup,
 		.spec_house = [](const HouseSpec *spec) noexcept -> uint16_t { return spec - HouseSpec::Get(0); },
-		.local_id = RustHouseLocalID,
-		.base_scope = RustResolverBaseScope,
-		.evaluate = EvaluateHouseCallback,
-		.reseed = EvaluateHouseReseed,
+		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
+		.get = RustHouseSpec,
 	};
 	return services;
 }
 
 HouseOverrideManager _house_mngr(NEW_HOUSE_OFFSET, NUM_HOUSES, INVALID_HOUSE_ID);
-
-/**
- * Retrieve the grf file associated with a house.
- * @param house_id House to query.
- * @return The associated GRF file (may be \c nullptr).
- */
-static const GRFFile *GetHouseSpecGrf(HouseID house_id)
-{
-	const HouseSpec *hs = RustHouseSpec(house_id);
-	return (hs != nullptr) ? RustSpecGRFFile(hs) : nullptr;
-}
 
 extern const HouseSpec _original_house_specs[NEW_HOUSE_OFFSET];
 std::vector<HouseSpec> _house_specs;
@@ -147,21 +121,18 @@ HouseSpec *HouseSpec::Get(size_t house_id)
  */
 HouseScopeResolver::HouseScopeResolver(ResolverObject &ro, HouseID house_id, TileIndex tile, Town *town,
 		bool not_yet_constructed, uint8_t initial_random_bits, CargoTypes watched_cargo_triggers, int view)
-	: ScopeResolver(ro), context{{town, town == nullptr ? nullptr : town->growth_owner.get(), town == nullptr ? uint16_t{} : town->index.base(), not_yet_constructed}, watched_cargo_triggers, tile.base(), view, house_id, initial_random_bits, not_yet_constructed}
+	: ScopeResolver(ro), context(openttd_rust_house_scope_new(house_id, tile.base(), town, not_yet_constructed, initial_random_bits, watched_cargo_triggers, view))
 {
 }
 
 HouseResolverObject::HouseResolverObject(HouseID house_id, TileIndex tile, Town *town,
 		CallbackID callback, uint32_t param1, uint32_t param2,
 		bool not_yet_constructed, uint8_t initial_random_bits, CargoTypes watched_cargo_triggers, int view)
-	: SpecializedResolverObject<HouseRandomTriggers>(GetHouseSpecGrf(house_id), callback, param1, param2),
+	: SpecializedResolverObject<HouseRandomTriggers>(openttd_rust_house_spec_grf(house_id), callback, param1, param2),
 	house_scope(*this, house_id, tile, town, not_yet_constructed, initial_random_bits, watched_cargo_triggers, view),
 	town_scope(*this, town, not_yet_constructed) // Don't access StorePSA if house is not yet constructed.
 {
-	/* Tile must be valid and a house tile, unless not yet constructed in which case it may also be INVALID_TILE. */
-	assert((IsValidTile(tile) && (not_yet_constructed || IsTileType(tile, MP_HOUSE))) || (not_yet_constructed && tile == INVALID_TILE));
-
-	this->root_spritegroup = openttd_rust_house_root(&this->house_scope.context);
+	openttd_rust_house_resolver_object(this->CommonState(), house_id, tile.base(), not_yet_constructed);
 }
 
 GrfSpecFeature HouseResolverObject::GetFeature() const
@@ -186,11 +157,11 @@ std::span<const uint> GetBuildingHouseIDCounts()
 }
 
 
-uint32_t HouseScopeResolver::GetRandomBits() const { return openttd_rust_house_random(&GetHouseResolverServices(), &this->context, false); }
-uint32_t HouseScopeResolver::GetRandomTriggers() const { return openttd_rust_house_random(&GetHouseResolverServices(), &this->context, true); }
+uint32_t HouseScopeResolver::GetRandomBits() const { return openttd_rust_house_random_bits(&GetHouseResolverServices(), &this->context); }
+uint32_t HouseScopeResolver::GetRandomTriggers() const { return openttd_rust_house_random_triggers(&GetHouseResolverServices(), &this->context); }
 uint32_t HouseScopeResolver::GetVariable(uint8_t variable, uint32_t parameter, bool &available) const
 {
-	return openttd_rust_house_variable(&GetHouseResolverServices(), &this->context, &this->ro, variable, parameter, &available);
+	return openttd_rust_house_variable(&GetHouseResolverServices(), &this->context, this->ro.CommonState(), variable, parameter, &available);
 }
 
 uint16_t GetHouseCallback(CallbackID callback, uint32_t param1, uint32_t param2, HouseID house_id, Town *town, TileIndex tile, std::span<int32_t> regs100,

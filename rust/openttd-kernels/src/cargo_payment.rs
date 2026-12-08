@@ -142,7 +142,7 @@ pub(crate) fn get_transported_goods_income(
             0,
             var18,
             cs,
-            &mut [],
+            crate::newgrf_spritegroup::RegisterSpan::EMPTY,
         );
         if callback != CALLBACK_FAILED {
             let mut result = gb(u32::from(callback), 0, 14) as i32;
@@ -859,17 +859,27 @@ mod income_tests {
         TRANSIT_PERIODS.set([periods1, periods2]);
         TRANSIT_PERIODS.with(Cell::as_ptr)
     }
-    extern "C" fn callback_frame(
-        _: *const CargoSpec,
-        _: u16,
-        _: u32,
-        callback_param2: u32,
-        _: *mut i32,
-        _: usize,
-    ) -> u16 {
+    /// The profit callback's group, answering `CALLBACK`.
+    #[allow(unsafe_code, reason = "a load from the evaluating record")]
+    extern "C" fn callback(
+        _: *const crate::newgrf_spritegroup::SpriteGroup,
+        ro: *mut crate::newgrf_spritegroup::ResolverObject,
+    ) -> crate::newgrf_spritegroup::ResultValue {
         CALLS.set(CALLS.get() + 1);
-        ARGUMENT.set(callback_param2);
-        CALLBACK.get()
+        // SAFETY: The evaluator passes its live record.
+        ARGUMENT.set(unsafe { (*ro).callback_param2 });
+        let result = CALLBACK.get();
+        if result == CALLBACK_FAILED {
+            crate::newgrf_spritegroup::ResolverResult::Monostate.into()
+        } else {
+            crate::newgrf_spritegroup::ResolverResult::CallbackResult(result).into()
+        }
+    }
+    extern "C" fn grffile(_: *const CargoSpec) -> *const crate::newgrf::GRFFile {
+        std::ptr::null()
+    }
+    extern "C" fn group(_: *const CargoSpec) -> *const crate::newgrf_spritegroup::SpriteGroup {
+        std::ptr::NonNull::dangling().as_ptr()
     }
 
     /// Split a case index of nested loops into its digits, innermost loop first.
@@ -1076,7 +1086,9 @@ mod income_tests {
         registry.callback_mask = callback_mask;
         registry.current_payment = current_payment;
         registry.transit_periods = transit_periods;
-        registry.callback_frame = callback_frame;
+        registry.common = Box::leak(Box::new(crate::newgrf_spritegroup::native_table(callback)));
+        registry.grffile = grffile;
+        registry.group = group;
         let mut s = CARGO;
         s.registry = &raw const registry;
         let sections = oracle::parse(ORACLE);

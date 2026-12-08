@@ -387,10 +387,6 @@ static OpenTTDHouseLift RustHouseLift(uint32_t tile) noexcept
 {
 	return {.position = GetLiftPosition(TileIndex{tile}), .destination = GetLiftDestination(TileIndex{tile}), .has_destination = RustHouseLiftHasDestination(tile)};
 }
-static OpenTTDHouseRandom RustHouseRandom(uint32_t tile) noexcept
-{
-	return {.bits = RustHouseRandomBits(tile), .triggers = RustHouseRandomTriggers(tile)};
-}
 static OpenTTDHouseConstruction RustHouseConstruction(uint32_t tile) noexcept
 {
 	return {.house = RustHouseType(tile), .tick = GetHouseConstructionTick(TileIndex{tile}), .completed = RustHouseCompleted(tile)};
@@ -448,7 +444,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.completed = RustHouseCompleted,
 		.is_protected = [](uint32_t tile) noexcept { return IsHouseProtected(TileIndex{tile}); },
 		.lift = RustHouseLift,
-		.random = RustHouseRandom,
 		.construction = RustHouseConstruction,
 		.cache = RustHouseCache,
 		.age = RustHouseAgeObservation,

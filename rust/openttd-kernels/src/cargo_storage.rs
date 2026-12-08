@@ -3409,14 +3409,12 @@ pub(crate) mod tests {
             unsafe_code,
             reason = "the fixture builds, reads or frees raw lists, packets and records"
         )]
-        extern "C" fn callback_frame(
-            _: *const crate::cargotype::CargoSpec,
-            _: u16,
-            _: u32,
-            var18: u32,
-            _: *mut i32,
-            _: usize,
-        ) -> u16 {
+        /// The profit callback's group, answering 7.
+        extern "C" fn callback(
+            _: *const crate::newgrf_spritegroup::SpriteGroup,
+            ro: *mut crate::newgrf_spritegroup::ResolverObject,
+        ) -> crate::newgrf_spritegroup::ResultValue {
+            let var18 = unsafe { (*ro).callback_param2 };
             // Reentry observes the list before Stage's action count commit, and after final
             // delivery's metadata removal, as the native payment getters did.
             let total = unsafe { (*LIST.get()).fields.count };
@@ -3425,7 +3423,15 @@ pub(crate) mod tests {
                     .borrow_mut()
                     .push((DELIVERY.get(), (var18 >> 16) & 0xFF, total));
             });
-            7
+            crate::newgrf_spritegroup::ResolverResult::CallbackResult(7).into()
+        }
+        extern "C" fn grffile(_: *const crate::cargotype::CargoSpec) -> *const crate::newgrf::GRFFile {
+            std::ptr::null()
+        }
+        extern "C" fn group(
+            _: *const crate::cargotype::CargoSpec,
+        ) -> *const crate::newgrf_spritegroup::SpriteGroup {
+            std::ptr::NonNull::dangling().as_ptr()
         }
         extern "C" fn town_acceptance_effect(_: *const crate::cargotype::CargoSpec) -> u8 {
             0
@@ -3520,7 +3526,9 @@ pub(crate) mod tests {
             registry.callback_mask = callback_mask;
             registry.current_payment = current_payment;
             registry.transit_periods = transit_periods;
-            registry.callback_frame = callback_frame;
+            registry.common = Box::leak(Box::new(crate::newgrf_spritegroup::native_table(callback)));
+            registry.grffile = grffile;
+            registry.group = group;
             registry.town_acceptance_effect = town_acceptance_effect;
             let registry: &'static _ = Box::leak(Box::new(registry));
             let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {

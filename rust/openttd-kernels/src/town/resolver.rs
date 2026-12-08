@@ -7,7 +7,11 @@ use crate::game_state::GameState;
 use crate::history_type::{LAST_MONTH, THIS_MONTH};
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf::GrfSpecFeature;
-use crate::newgrf_spritegroup::get_register;
+use crate::newgrf_spritegroup::{
+    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
+    ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
+    get_register,
+};
 use crate::newgrf_storage::{self, PersistentStorageRef};
 use crate::services::{Map, Services, TownHandle};
 use crate::tile_type::{INVALID_TILE, TileIndex, TileType};
@@ -18,9 +22,10 @@ use crate::cargotype::TownAcceptanceEffect;
 use crate::house::HouseZone;
 use crate::house_type::{HouseClassID, HouseID, HouseRandomTriggers};
 use crate::newgrf_callbacks::CallbackID;
-use crate::newgrf_spritegroup::{VSG_SCOPE_PARENT, VSG_SCOPE_SELF};
 
-use crate::house::{HOUSE_NO_CLASS, INVALID_HOUSE_ID, NEW_HOUSE_OFFSET, TOWN_HOUSE_COMPLETED};
+use crate::house::{
+    HOUSE_NO_CLASS, HouseSpec, INVALID_HOUSE_ID, NEW_HOUSE_OFFSET, TOWN_HOUSE_COMPLETED,
+};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -30,16 +35,24 @@ pub struct TownScope {
     id: u16,
     readonly: bool,
 }
+/// `HouseScopeResolver`: scope resolver for houses.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HouseScope {
+    /// %Town containing the house.
     town: TownScope,
-    watched: u64,
+    /// Cargo types that triggered the watched cargo callback.
+    watched_cargo_triggers: u64,
+    /// %Tile containing the house.
     tile: u32,
+    /// The house's 'view'.
     view: i32,
-    house: u16,
-    initial_random: u16,
-    prospective: bool,
+    /// Type of house being queried.
+    house_id: u16,
+    /// Random bits during construction checks.
+    initial_random_bits: u8,
+    /// True for construction check.
+    not_yet_constructed: bool,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -64,7 +77,7 @@ pub struct NearbySpec {
 }
 #[repr(C)]
 pub struct ResolverServices {
-    towns: *const Leaves,
+    pub(crate) towns: *const Leaves,
     pub(crate) shared: *const Services,
     storage: *const newgrf_storage::Services,
     /// The town command table, which holds the town's `psa_list`.
@@ -78,12 +91,11 @@ pub struct ResolverServices {
     nearby_spec: extern "C" fn(u16) -> NearbySpec,
     file_identity: extern "C" fn(u16) -> FileIdentity,
     badges: extern "C" fn(u16) -> crate::newgrf_specs::BadgeSpan,
-    root: extern "C" fn(u16, bool) -> *const c_void,
     spec_house: extern "C" fn(*const c_void) -> u16,
-    local_id: extern "C" fn(u16) -> u16,
-    base_scope: extern "C" fn(*mut c_void, u8, u8) -> *mut c_void,
-    pub(crate) evaluate: extern "C" fn(*const CallbackArgs, *mut i32, usize) -> u16,
-    reseed: extern "C" fn(u16, u32, *mut TownHandle, u8) -> house::HouseReseed,
+    /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
+    pub(crate) common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
+    /// `HouseSpec::Get`.
+    pub(crate) get: extern "C" fn(u16) -> *const HouseSpec,
 }
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
@@ -101,12 +113,9 @@ pub(crate) const TEST_TABLE: ResolverServices = ResolverServices {
     nearby_spec: crate::test_tables::unreachable1,
     file_identity: crate::test_tables::unreachable1,
     badges: crate::test_tables::unreachable1,
-    root: crate::test_tables::unreachable2,
     spec_house: crate::test_tables::unreachable1,
-    local_id: crate::test_tables::unreachable1,
-    base_scope: crate::test_tables::unreachable3,
-    evaluate: crate::test_tables::unreachable3,
-    reseed: crate::test_tables::unreachable4,
+    common: crate::test_tables::unreachable0,
+    get: crate::test_tables::unreachable1,
 };
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &Services {
@@ -114,14 +123,27 @@ impl ResolverServices {
         unsafe { &*self.shared }
     }
     /// `ro.grffile`, or `None` where the resolver has no file.
-    fn resolver_grffile(&self, ro: *const c_void) -> Option<crate::newgrf::GRFFileRef<'_>> {
-        // SAFETY: A resolver's file is live while it resolves.
-        unsafe {
-            crate::newgrf::GRFFileRef::new(
-                self.shared(),
-                (self.shared().resolver_grf_file)(ro).cast(),
-            )
-        }
+    ///
+    /// # Safety
+    /// `ro` is the live record being resolved.
+    unsafe fn resolver_grffile(
+        &self,
+        ro: *const ResolverObject,
+    ) -> Option<crate::newgrf::GRFFileRef<'_>> {
+        // SAFETY: The caller's contract; a resolver's file is live while it resolves.
+        unsafe { crate::newgrf::GRFFileRef::new(self.shared(), (*ro).grffile) }
+    }
+    /// `*ro.grffile`, which the original dereferences unchecked.
+    ///
+    /// # Safety
+    /// As [`Self::resolver_grffile`].
+    unsafe fn resolver_grffile_of(&self, ro: *const ResolverObject) -> crate::newgrf::GRFFileRef<'_> {
+        // SAFETY: The caller's contract; a resolver's file is live while it resolves.
+        unsafe { crate::newgrf::GRFFileRef::of(self.shared(), (*ro).grffile) }
+    }
+    /// The house spec table.
+    fn house_specs(&self) -> &crate::newgrf_specs::SpecServices<HouseSpec, u8> {
+        self.shared().specs().house()
     }
     /// The storage of `t->psa_list` whose `grfid` is `grfid`: the list's size is read
     /// once, as the original's range-for reads it, and for each element the element
@@ -262,7 +284,7 @@ unsafe fn town_history_helper(
 pub unsafe extern "C" fn openttd_rust_town_variable(
     s: &ResolverServices,
     scope: *const TownScope,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     variable: u8,
     parameter: u32,
     available: *mut bool,
@@ -273,7 +295,7 @@ pub unsafe extern "C" fn openttd_rust_town_variable(
 pub(crate) unsafe fn town_get_variable(
     s: &ResolverServices,
     scope: *const TownScope,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     variable: u8,
     parameter: u32,
     available: *mut bool,
@@ -288,7 +310,7 @@ pub(crate) unsafe fn town_get_variable(
         /* Check the persistent storage for the GrfID stored in register 100h. */
         let mut grfid = get_register(0x100) as u32;
         if grfid == 0xFFFF_FFFF {
-            let Some(grffile) = s.resolver_grffile(ro) else {
+            let Some(grffile) = (unsafe { s.resolver_grffile(ro) }) else {
                 return 0;
             };
             grfid = grffile.grfid();
@@ -407,16 +429,17 @@ pub(crate) unsafe fn town_get_variable(
 pub unsafe extern "C" fn openttd_rust_town_scope_store(
     s: &ResolverServices,
     scope: *const TownScope,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     pos: u32,
     value: i32,
 ) {
     unsafe { town_store_psa(s, scope, ro, pos, value) }
 }
+/// `TownScopeResolver::StorePSA`: store a value in town persistent storage.
 pub(crate) unsafe fn town_store_psa(
     s: &ResolverServices,
     scope: *const TownScope,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     pos: u32,
     value: i32,
 ) {
@@ -427,7 +450,7 @@ pub(crate) unsafe fn town_store_psa(
 
     crate::services_assert::assert_with(|| !scope.town.is_null());
     /* We can't store anything if the caller has no #GRFFile. */
-    let Some(grffile) = s.resolver_grffile(ro) else {
+    let Some(grffile) = (unsafe { s.resolver_grffile(ro) }) else {
         return;
     };
 
@@ -460,37 +483,66 @@ pub(crate) unsafe fn town_store_psa(
     // SAFETY: the town command table lives for the process.
     (unsafe { &*s.commands }.psa_list_push)(scope.town, psa.shell());
 }
-/// # Safety
-/// As `house_random_bits`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_random(
-    s: &ResolverServices,
-    scope: *const HouseScope,
-    triggers: bool,
-) -> u32 {
-    unsafe { house_random_bits(s, scope, triggers) }
+/// `GetHouseRandomTriggers`.
+pub(super) fn get_house_random_triggers(s: &ResolverServices, t: TileIndex) -> HouseRandomTriggers {
+    HouseRandomTriggers((s.random_triggers)(t.0))
 }
-/// `HouseScopeResolver::GetRandomBits` and `GetRandomTriggers`.
-pub(crate) unsafe fn house_random_bits(
+/// `GetHouseRandomBits`.
+pub(super) fn get_house_random_bits(s: &ResolverServices, t: TileIndex) -> u8 {
+    (s.random_bits)(t.0)
+}
+/// `HouseScopeResolver::GetRandomBits`.
+///
+/// # Safety
+/// `scope` is the evaluating object's live scope.
+pub(crate) unsafe fn house_get_random_bits(s: &ResolverServices, scope: *const HouseScope) -> u32 {
+    let scope = unsafe { *scope };
+    // Note: Towns build houses over houses. So during construction checks 'tile' may be a
+    // valid but unrelated house.
+    if scope.not_yet_constructed {
+        u32::from(scope.initial_random_bits)
+    } else {
+        u32::from(get_house_random_bits(s, TileIndex(scope.tile)))
+    }
+}
+/// `HouseScopeResolver::GetRandomTriggers`.
+///
+/// # Safety
+/// As [`house_get_random_bits`].
+pub(crate) unsafe fn house_get_random_triggers(
     s: &ResolverServices,
     scope: *const HouseScope,
-    triggers: bool,
 ) -> u32 {
     let scope = unsafe { *scope };
     // Note: Towns build houses over houses. So during construction checks 'tile' may be a
     // valid but unrelated house.
-    if scope.prospective {
-        return if triggers {
-            0
-        } else {
-            u32::from(scope.initial_random)
-        };
-    }
-    u32::from(if triggers {
-        (s.random_triggers)(scope.tile)
+    if scope.not_yet_constructed {
+        0
     } else {
-        (s.random_bits)(scope.tile)
-    })
+        u32::from(get_house_random_triggers(s, TileIndex(scope.tile)).0)
+    }
+}
+/// `HouseScopeResolver::GetRandomBits`, for the C++ scope's override.
+///
+/// # Safety
+/// As [`house_get_random_bits`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_house_random_bits(
+    s: &ResolverServices,
+    scope: *const HouseScope,
+) -> u32 {
+    unsafe { house_get_random_bits(s, scope) }
+}
+/// `HouseScopeResolver::GetRandomTriggers`, for the C++ scope's override.
+///
+/// # Safety
+/// As [`house_get_random_bits`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_house_random_triggers(
+    s: &ResolverServices,
+    scope: *const HouseScope,
+) -> u32 {
+    unsafe { house_get_random_triggers(s, scope) }
 }
 /// Activate a search around a central tile, looking for houses that fit the requested
 /// characteristics (`GetDistanceFromNearbyHouse`). `parameter` bits 0..5 are the radius
@@ -564,7 +616,7 @@ unsafe fn get_distance_from_nearby_house(
 pub unsafe extern "C" fn openttd_rust_house_variable(
     s: &ResolverServices,
     scope: *const HouseScope,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     variable: u8,
     parameter: u32,
     available: *mut bool,
@@ -576,7 +628,7 @@ pub unsafe extern "C" fn openttd_rust_house_variable(
 pub(crate) unsafe fn house_get_variable(
     s: &ResolverServices,
     scope: *const HouseScope,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     variable: u8,
     parameter: u32,
     available: *mut bool,
@@ -593,7 +645,11 @@ pub(crate) unsafe fn house_get_variable(
             0x45 => u32::from(l.generating_world()),
             // Class and ID of nearby house.
             0x66 => u32::MAX,
-            0x7A => (s.badges)(scope.house).get_badge_variable_result(s.shared(), ro, parameter),
+            0x7A => (s.badges)(scope.house_id).get_badge_variable_result(
+                s.shared(),
+                unsafe { s.resolver_grffile_of(ro) },
+                parameter,
+            ),
             _ => {
                 debug!(grf, 1, "Unhandled house variable 0x{:X}", variable);
                 unsafe { *available = false };
@@ -638,7 +694,7 @@ pub(crate) unsafe fn house_get_variable(
         0x43 => (shared.terrain_type)(tile),
         // Number of this type of building on the map.
         0x44 => unsafe {
-            get_num_houses(scope.town.owner, scope.house, (l.house_class)(scope.house))
+            get_num_houses(scope.town.owner, scope.house_id, (l.house_class)(scope.house_id))
         },
         // Whether the town is being created or just expanded.
         0x45 => u32::from(l.generating_world()),
@@ -671,7 +727,7 @@ pub(crate) unsafe fn house_get_variable(
         }
         // Building counts for new houses with id = parameter.
         0x61 => {
-            let spec = (s.file_identity)(scope.house);
+            let spec = (s.file_identity)(scope.house_id);
             if !spec.has_file {
                 return 0;
             }
@@ -688,11 +744,7 @@ pub(crate) unsafe fn house_get_variable(
         0x62 => (shared.nearby_tile_information)(
             (shared.nearby_tile)(parameter as u8, tile),
             // SAFETY: A resolver's file is live while it resolves.
-            unsafe {
-                crate::newgrf::GRFFileRef::of(shared, (s.shared().resolver_grf_file)(ro).cast())
-            }
-            .grf_version()
-                >= 8,
+            unsafe { s.resolver_grffile_of(ro) }.grf_version() >= 8,
         ),
         // Current animation frame of nearby house tiles.
         0x63 => {
@@ -714,7 +766,7 @@ pub(crate) unsafe fn house_get_variable(
                 s,
                 parameter as u8,
                 TileIndex(scope.tile),
-                scope.house,
+                scope.house_id,
                 map(),
             )
         },
@@ -726,7 +778,8 @@ pub(crate) unsafe fn house_get_variable(
             }
             let nearby_house_id = (unsafe { &*l.houses }.house_type)(testtile);
             let hs = (s.nearby_spec)(nearby_house_id);
-            let grffile: *const crate::newgrf::GRFFile = (s.shared().resolver_grf_file)(ro).cast();
+            // SAFETY: The evaluating record.
+            let grffile = unsafe { (*ro).grffile };
             let same_file = if hs.file == grffile.cast() { 1 } else { 2 };
             // Information about the grf local classid if the house has a class.
             let houseclass = if hs.house_class == HOUSE_NO_CLASS {
@@ -760,7 +813,11 @@ pub(crate) unsafe fn house_get_variable(
                 unsafe { (*crate::override_manager::house_mngr()).get_grfid(house) }
             }
         }
-        0x7A => (s.badges)(scope.house).get_badge_variable_result(s.shared(), ro, parameter),
+        0x7A => (s.badges)(scope.house_id).get_badge_variable_result(
+            s.shared(),
+            unsafe { s.resolver_grffile_of(ro) },
+            parameter,
+        ),
         _ => {
             debug!(grf, 1, "Unhandled house variable 0x{:X}", variable);
             unsafe { *available = false };
@@ -771,16 +828,14 @@ pub(crate) unsafe fn house_get_variable(
 unsafe fn acceptance_history(
     s: &ResolverServices,
     scope: HouseScope,
-    ro: *const c_void,
+    ro: *const ResolverObject,
     parameter: u32,
     map: Map,
 ) -> u32 {
     let cargo = crate::cargo_registry::get_cargo_translation(
         parameter as u8,
         // SAFETY: A resolver's file is live while it resolves.
-        unsafe {
-            crate::newgrf::GRFFileRef::of(s.shared(), (s.shared().resolver_grf_file)(ro).cast())
-        },
+        unsafe { s.resolver_grffile_of(ro) },
         false,
     );
     if !is_valid_cargo_type(cargo.0) {
@@ -816,7 +871,7 @@ unsafe fn acceptance_history(
         });
     }
     // Cargo triggered CB 148?
-    if scope.watched & (1_u64 << cargo.0) != 0 {
+    if scope.watched_cargo_triggers & (1_u64 << cargo.0) != 0 {
         crate::bitmath_func::set_bit(&mut result, 4);
     }
     result
@@ -824,16 +879,16 @@ unsafe fn acceptance_history(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDHouseCallbackArgs" ["probe"] => CallbackArgs { town, watched, param1, param2, tile, view, house, callback, initial_random, prospective };
+    "OpenTTDHouseCallbackArgs" ["probe"] => CallbackArgs { town, watched_cargo_triggers, param1, param2, tile, view, house_id, callback, initial_random_bits, not_yet_constructed };
     "OpenTTDTownScope" ["probe"] => TownScope { town, owner, id, readonly };
-    "OpenTTDHouseScope" ["probe"] => HouseScope { town, watched, tile, view, house, initial_random, prospective };
+    "OpenTTDHouseScope" ["probe"] => HouseScope { town, watched_cargo_triggers, tile, view, house_id, initial_random_bits, not_yet_constructed };
     "OpenTTDHouseSearchSpec" ["probe"] => SearchSpec { grfid, local, house_class, has_file };
     "OpenTTDHouseFileIdentity" ["probe"] => FileIdentity { grfid, has_file };
     "OpenTTDHouseNearbySpec" ["probe"] => NearbySpec { file, local, house_class };
     "OpenTTDHouseResolverServices" ["probe"] => ResolverServices {
         towns, shared, storage, commands, larger_towns, stage, age, random_bits,
         random_triggers, search_spec, nearby_spec, file_identity,
-        badges, root, spec_house, local_id, base_scope, evaluate, reseed, };
+        badges, spec_house, common, get, };
 }
 
 /// Immutable process-lifetime native leaves, installed on house-class reset
@@ -845,34 +900,317 @@ pub unsafe extern "C" fn openttd_rust_house_resolver_exchange(
 ) -> *const ResolverServices {
     REGISTRY.exchange(s)
 }
-fn services<'a>() -> &'a ResolverServices {
+pub(super) fn services<'a>() -> &'a ResolverServices {
     // SAFETY: ResetHouses installs before use. Table is immutable and process-live.
     unsafe { REGISTRY.table() }
 }
+/// The arguments of `HouseResolverObject`'s constructor and of `GetHouseCallback`, under the
+/// constructor's parameter names.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct CallbackArgs {
+    /// %Town containing the house.
     town: *mut TownHandle,
-    watched: u64,
+    /// Cargo types that triggered the watched cargo callback.
+    watched_cargo_triggers: u64,
+    /// First parameter (var 10) of the callback.
     param1: u32,
+    /// Second parameter (var 18) of the callback.
     param2: u32,
+    /// %Tile containing the house.
     tile: u32,
+    /// The house's 'view'.
     view: i32,
-    house: u16,
+    /// House to query.
+    house_id: u16,
+    /// Callback ID.
     callback: u16,
-    initial_random: u8,
-    prospective: bool,
+    /// Random bits during construction checks.
+    initial_random_bits: u8,
+    /// House is still under construction.
+    not_yet_constructed: bool,
 }
+impl CallbackArgs {
+    /// The constructor's arguments with its defaults: no callback, no parameters, a
+    /// constructed house, no random bits, no watched cargo and view 0.
+    const fn new(house_id: HouseID, tile: TileIndex, town: *mut TownHandle) -> Self {
+        Self {
+            town,
+            watched_cargo_triggers: 0,
+            param1: 0,
+            param2: 0,
+            tile: tile.0,
+            view: 0,
+            house_id,
+            callback: CallbackID::CBID_NO_CALLBACK.0,
+            initial_random_bits: 0,
+            not_yet_constructed: false,
+        }
+    }
+}
+impl RandomTriggersBase for HouseRandomTriggers {
+    fn base(self) -> u32 {
+        u32::from(self.0)
+    }
+    fn from_base(value: u32) -> Self {
+        Self(value as u8)
+    }
+}
+/// `GetHouseSpecGrf`: retrieve the grf file associated with a house, which may be null.
+fn get_house_spec_grf(house_id: HouseID) -> *const crate::newgrf::GRFFile {
+    let s = services();
+    let hs = (s.get)(house_id);
+    if hs.is_null() {
+        std::ptr::null()
+    } else {
+        (s.house_specs().grffile)(hs)
+    }
+}
+/// `GetHouseSpecGrf`, for the C++ `HouseResolverObject`'s base initialiser.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_house_spec_grf(house_id: u16) -> *const crate::newgrf::GRFFile {
+    get_house_spec_grf(house_id)
+}
+impl TownScope {
+    /// `TownScopeResolver::TownScopeResolver`: resolver of a town scope; `t` is the %Town of
+    /// the scope and `readonly` whether the scope may not change persistent storage of the
+    /// town.
+    pub(crate) fn new(t: *mut TownHandle, readonly: bool) -> Self {
+        let s = services();
+        Self {
+            town: t,
+            owner: if t.is_null() {
+                std::ptr::null_mut()
+            } else {
+                (s.shared().town_owner)(t)
+            },
+            // SAFETY: The town tables live for the process.
+            id: if t.is_null() {
+                0
+            } else {
+                (unsafe { &*(*(*s.towns).houses).authority }.town_index)(t)
+            },
+            readonly,
+        }
+    }
+}
+/// `TownScopeResolver::TownScopeResolver`, for the C++ scope's constructor.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_town_scope_new(t: *mut TownHandle, readonly: bool) -> TownScope {
+    TownScope::new(t, readonly)
+}
+impl HouseScope {
+    /// `HouseScopeResolver::HouseScopeResolver`: constructor of a house scope resolver.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the original constructor's seven parameters"
+    )]
+    pub(crate) fn new(
+        house_id: HouseID,
+        tile: TileIndex,
+        town: *mut TownHandle,
+        not_yet_constructed: bool,
+        initial_random_bits: u8,
+        watched_cargo_triggers: CargoTypes,
+        view: i32,
+    ) -> Self {
+        Self {
+            town: TownScope::new(town, not_yet_constructed),
+            watched_cargo_triggers: watched_cargo_triggers.0,
+            tile: tile.0,
+            view,
+            house_id,
+            initial_random_bits,
+            not_yet_constructed,
+        }
+    }
+}
+/// `HouseScopeResolver::HouseScopeResolver`, for the C++ scope's constructor.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_house_scope_new(
+    house_id: u16,
+    tile: u32,
+    town: *mut TownHandle,
+    not_yet_constructed: bool,
+    initial_random_bits: u8,
+    watched_cargo_triggers: u64,
+    view: i32,
+) -> HouseScope {
+    HouseScope::new(
+        house_id,
+        TileIndex(tile),
+        town,
+        not_yet_constructed,
+        initial_random_bits,
+        CargoTypes(watched_cargo_triggers),
+        view,
+    )
+}
+/// The body of `HouseResolverObject`'s constructor: the tile assertion, then the root group
+/// of `ro`.
+///
+/// # Safety
+/// `ro` is the object's live record.
+unsafe fn house_resolver_object_body(
+    ro: *mut ResolverObject,
+    house_id: HouseID,
+    tile: TileIndex,
+    not_yet_constructed: bool,
+) {
+    let s = services();
+    let map = crate::map_func::World::new(s.shared());
+    // Tile must be valid and a house tile, unless not yet constructed in which case it may also
+    // be INVALID_TILE.
+    crate::services_assert::assert_with(|| {
+        (map.is_valid_tile(tile)
+            && (not_yet_constructed || map.is_tile_type(tile, TileType::MP_HOUSE)))
+            || (not_yet_constructed && tile == TileIndex::INVALID)
+    });
+
+    let spec = (s.get)(house_id);
+    let group = (s.house_specs().standard().get_sprite_group)(spec, !not_yet_constructed);
+    // SAFETY: The caller's contract.
+    unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
+}
+/// The body of `HouseResolverObject`'s constructor, for the C++ object.
+///
+/// # Safety
+/// As [`house_resolver_object_body`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_house_resolver_object(
+    ro: *mut ResolverObject,
+    house_id: u16,
+    tile: u32,
+    not_yet_constructed: bool,
+) {
+    unsafe { house_resolver_object_body(ro, house_id, TileIndex(tile), not_yet_constructed) };
+}
+/// `HouseResolverObject`: resolver object to be used for houses (feature 07 spritegroups).
+pub(crate) struct HouseResolverObject {
+    /// The base resolver.
+    base: SpecializedResolverObject<HouseRandomTriggers>,
+    /// The house scope.
+    house_scope: HouseScope,
+    /// The town scope.
+    town_scope: TownScope,
+}
+impl HouseResolverObject {
+    /// `HouseResolverObject::HouseResolverObject`: construct a resolver for a house.
+    pub(crate) fn new(args: &CallbackArgs) -> Self {
+        let tile = TileIndex(args.tile);
+        let mut object = Self {
+            base: SpecializedResolverObject::new(ResolverObject::new(
+                get_house_spec_grf(args.house_id),
+                CallbackID(args.callback),
+                args.param1,
+                args.param2,
+            )),
+            house_scope: HouseScope::new(
+                args.house_id,
+                tile,
+                args.town,
+                args.not_yet_constructed,
+                args.initial_random_bits,
+                CargoTypes(args.watched_cargo_triggers),
+                args.view,
+            ),
+            // Don't access StorePSA if house is not yet constructed.
+            town_scope: TownScope::new(args.town, args.not_yet_constructed),
+        };
+        // SAFETY: The object's own record.
+        unsafe {
+            house_resolver_object_body(
+                &raw mut object.base.base,
+                args.house_id,
+                tile,
+                args.not_yet_constructed,
+            );
+        }
+        object
+    }
+    /// The record, with the house's scopes bound where the object is now.
+    fn bind(&mut self) -> *mut ResolverObject {
+        self.base.base.scopes = ResolverScopes {
+            self_scope: ScopeResolver::new(
+                ScopeClass::HOUSE,
+                ScopeData {
+                    house: &raw const self.house_scope,
+                },
+            ),
+            parent_scope: ScopeResolver::new(
+                ScopeClass::TOWN,
+                ScopeData {
+                    town: &raw const self.town_scope,
+                },
+            ),
+            ..ResolverScopes::of(ResolverClass::HOUSE, std::ptr::null_mut())
+        };
+        &raw mut self.base.base
+    }
+    /// `ResolverObject::ResolveCallback`.
+    fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
+        let common = (services().common)();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
+        // span is the caller's.
+        unsafe { ResolverObject::resolve_callback(&*common, ro, regs100) }
+    }
+    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
+    pub(super) fn set_waiting_random_triggers(&mut self, triggers: HouseRandomTriggers) {
+        // SAFETY: The object's own record.
+        unsafe {
+            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
+        }
+    }
+    /// `ResolverObject::ResolveRerandomisation`.
+    pub(super) fn resolve_rerandomisation(&mut self) {
+        let common = (services().common)();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, and its spec's file and groups are live.
+        unsafe { ResolverObject::resolve_rerandomisation(&*common, ro) };
+    }
+    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
+    pub(super) fn get_used_random_triggers(&self) -> HouseRandomTriggers {
+        // SAFETY: The object's own record.
+        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
+    }
+    /// `ResolverObject::GetReseedSum`.
+    pub(super) fn get_reseed_sum(&self) -> u32 {
+        // SAFETY: The object's own record.
+        unsafe { ResolverObject::get_reseed_sum(&raw const self.base.base) }
+    }
+    /// The object of `DoTriggerHouseRandomisation`: `HouseResolverObject object(hid, tile,
+    /// town, CBID_RANDOM_TRIGGER)`.
+    pub(super) fn random_trigger(house_id: HouseID, tile: TileIndex, town: *mut TownHandle) -> Self {
+        Self::new(&CallbackArgs {
+            callback: CallbackID::CBID_RANDOM_TRIGGER.0,
+            ..CallbackArgs::new(house_id, tile, town)
+        })
+    }
+}
+/// `GetHouseCallback`, with `regs100`.
+fn get_house_callback_args(args: &CallbackArgs, regs100: RegisterSpan) -> u16 {
+    let mut object = HouseResolverObject::new(args);
+    object.resolve_callback(regs100)
+}
+/// `GetHouseCallback`, for the C++ facade.
+///
+/// # Safety
+/// `args` is live, and `registers` holds `count` writable values or is null with `count`
+/// zero.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_house_callback(
     args: *const CallbackArgs,
     registers: *mut i32,
     count: usize,
 ) -> u16 {
-    // Native leaf constructs only the stack virtual facade and enters common
-    // Action2. No Rust owner/context reference spans its evaluation or reentry.
-    (services().evaluate)(args, registers, count)
+    // SAFETY: The caller's contract.
+    get_house_callback_args(unsafe { &*args }, RegisterSpan::from_raw(registers, count))
 }
 /// `GetHouseCallback`: direct owner entry for lifecycle, production, acceptance and animation.
+///
+/// # Safety
+/// `town` is a live town, or null for a house not yet constructed.
 pub(super) unsafe fn get_house_callback(
     callback: CallbackID,
     param1: u32,
@@ -882,31 +1220,22 @@ pub(super) unsafe fn get_house_callback(
     tile: TileIndex,
     not_yet_constructed: bool,
 ) -> u16 {
-    let args = CallbackArgs {
-        town,
-        watched: 0,
-        param1,
-        param2,
-        tile: tile.0,
-        view: 0,
-        house: house_id,
-        callback: callback.0,
-        initial_random: 0,
-        prospective: not_yet_constructed,
-    };
-    unsafe { openttd_rust_house_callback(&raw const args, std::ptr::null_mut(), 0) }
-}
-/// Native random reseeding of a house tile and its waiting triggers.
-pub(super) unsafe fn reseed_house_tile(
-    house: HouseID,
-    tile: TileIndex,
-    town: *mut TownHandle,
-    waiting: HouseRandomTriggers,
-) -> house::HouseReseed {
-    (services().reseed)(house, tile.0, town, waiting.0)
+    get_house_callback_args(
+        &CallbackArgs {
+            param1,
+            param2,
+            callback: callback.0,
+            not_yet_constructed,
+            ..CallbackArgs::new(house_id, tile, town)
+        },
+        RegisterSpan::EMPTY,
+    )
 }
 /// `GetHouseCallback(CBID_HOUSE_ALLOW_CONSTRUCTION, ...)` with `Convert8bitBooleanCallback`
 /// (`TryBuildTownHouse`): whether the house may be built here.
+///
+/// # Safety
+/// `town` is a live town.
 pub(super) unsafe fn allow_construction(
     l: &Leaves,
     town: crate::town_type::TownID,
@@ -914,20 +1243,16 @@ pub(super) unsafe fn allow_construction(
     house: HouseID,
     random_bits: u8,
 ) -> bool {
-    let town = (unsafe { &*services().shared }.town_by_id)(u32::from(town.0));
-    let args = CallbackArgs {
-        town,
-        watched: 0,
-        param1: 0,
-        param2: 0,
-        tile: tile.0,
-        view: 0,
-        house,
-        callback: CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION.0,
-        initial_random: random_bits,
-        prospective: true,
-    };
-    let result = unsafe { openttd_rust_house_callback(&raw const args, std::ptr::null_mut(), 0) };
+    let town = (services().shared().town_by_id)(u32::from(town.0));
+    let result = get_house_callback_args(
+        &CallbackArgs {
+            callback: CallbackID::CBID_HOUSE_ALLOW_CONSTRUCTION.0,
+            initial_random_bits: random_bits,
+            not_yet_constructed: true,
+            ..CallbackArgs::new(house, tile, town)
+        },
+        RegisterSpan::EMPTY,
+    );
     result == crate::newgrf_callbacks::CALLBACK_FAILED
         || (unsafe { &*l.houses }.convert_8bit)(
             house,
@@ -935,59 +1260,68 @@ pub(super) unsafe fn allow_construction(
             result,
         )
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_root(scope: *const HouseScope) -> *const c_void {
-    let scope = unsafe { *scope };
-    (services().root)(scope.house, !scope.prospective)
+/// `HouseResolverObject::GetDebugID`: the house's local ID.
+///
+/// # Safety
+/// `scope` is the object's live house scope.
+pub(crate) unsafe fn house_get_debug_id(s: &ResolverServices, scope: *const HouseScope) -> u32 {
+    // SAFETY: The caller's contract.
+    let house_id = unsafe { (*scope).house_id };
+    u32::from((s.house_specs().local_id)((s.get)(house_id)))
 }
+/// `HouseResolverObject::GetDebugID`, for the C++ object's override.
+///
+/// # Safety
+/// As [`house_get_debug_id`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_house_debug_id(scope: *const HouseScope) -> u32 {
-    let house = unsafe { (*scope).house };
-    u32::from((services().local_id)(house))
+    unsafe { house_get_debug_id(services(), scope) }
 }
+/// `HouseResolverObject::GetScope`'s choice: `house_scope` for `VSG_SCOPE_SELF`, `town_scope`
+/// for `VSG_SCOPE_PARENT`, else `ResolverObject::GetScope`'s `default_scope`.
+pub(crate) fn house_get_scope<T>(
+    scope: VarSpriteGroupScope,
+    house_scope: T,
+    town_scope: T,
+    default_scope: T,
+) -> T {
+    match scope {
+        VarSpriteGroupScope::VSG_SCOPE_SELF => house_scope,
+        VarSpriteGroupScope::VSG_SCOPE_PARENT => town_scope,
+        _ => default_scope,
+    }
+}
+/// `HouseResolverObject::GetScope`, for the C++ object's override.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_house_scope(
-    ro: *mut c_void,
-    house: *mut c_void,
-    town: *mut c_void,
+    house_scope: *mut c_void,
+    town_scope: *mut c_void,
+    default_scope: *mut c_void,
     scope: u8,
-    relative: u8,
 ) -> *mut c_void {
-    house_get_scope(ro, house, town, scope, relative)
+    house_get_scope(
+        VarSpriteGroupScope(scope),
+        house_scope,
+        town_scope,
+        default_scope,
+    )
 }
-pub(crate) fn house_get_scope(
-    ro: *mut c_void,
-    house: *mut c_void,
-    town: *mut c_void,
-    scope: u8,
-    relative: u8,
-) -> *mut c_void {
+/// `TownResolverObject::GetScope`'s choice: `town_scope` for `VSG_SCOPE_SELF`, else
+/// `ResolverObject::GetScope`'s `default_scope`.
+pub(crate) fn town_get_scope<T>(scope: VarSpriteGroupScope, town_scope: T, default_scope: T) -> T {
     match scope {
-        VSG_SCOPE_SELF => house,
-        VSG_SCOPE_PARENT => town,
-        _ => (services().base_scope)(ro, scope, relative),
+        VarSpriteGroupScope::VSG_SCOPE_SELF => town_scope,
+        _ => default_scope,
     }
 }
+/// `TownResolverObject::GetScope`, for the C++ object's override.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_town_scope(
-    ro: *mut c_void,
-    town: *mut c_void,
+    town_scope: *mut c_void,
+    default_scope: *mut c_void,
     scope: u8,
-    relative: u8,
 ) -> *mut c_void {
-    town_get_scope(ro, town, scope, relative)
-}
-pub(crate) fn town_get_scope(
-    ro: *mut c_void,
-    town: *mut c_void,
-    scope: u8,
-    relative: u8,
-) -> *mut c_void {
-    if scope == VSG_SCOPE_SELF {
-        town
-    } else {
-        (services().base_scope)(ro, scope, relative)
-    }
+    town_get_scope(VarSpriteGroupScope(scope), town_scope, default_scope)
 }
 
 /// # Safety
@@ -1005,16 +1339,19 @@ pub unsafe extern "C" fn openttd_rust_house_animation_callback(
     unsafe {
         get_house_animation_callback(
             CallbackID(callback),
-            param1,
-            param2,
-            spec,
-            town,
+        param1,
+        param2,
+        spec,
+        town,
             TileIndex(tile),
             CargoTypes(watched),
         )
     }
 }
 /// Original `GetSimpleHouseCallback`, as `HouseAnimationBase` calls it.
+///
+/// # Safety
+/// `town` is a live town.
 pub(crate) unsafe fn get_house_animation_callback(
     callback: CallbackID,
     param1: u32,
@@ -1025,19 +1362,16 @@ pub(crate) unsafe fn get_house_animation_callback(
     watched: CargoTypes,
 ) -> u16 {
     let house = (services().spec_house)(spec);
-    let args = CallbackArgs {
-        town,
-        watched: watched.0,
-        param1,
-        param2,
-        tile: tile.0,
-        view: 0,
-        house,
-        callback: callback.0,
-        initial_random: 0,
-        prospective: false,
-    };
-    unsafe { openttd_rust_house_callback(&raw const args, std::ptr::null_mut(), 0) }
+    get_house_callback_args(
+        &CallbackArgs {
+            watched_cargo_triggers: watched.0,
+            param1,
+            param2,
+            callback: callback.0,
+            ..CallbackArgs::new(house, tile, town)
+        },
+        RegisterSpan::EMPTY,
+    )
 }
 
 #[cfg(test)]

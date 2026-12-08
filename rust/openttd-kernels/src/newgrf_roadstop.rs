@@ -187,7 +187,7 @@ unsafe fn town_scope(c: *mut State, ro: *mut c_void, s: &Services) -> *mut c_voi
     }
     unsafe { (*c).town_scope }
 }
-unsafe fn variable(
+pub(crate) unsafe fn variable(
     c: State,
     ro: *mut c_void,
     file: *const c_void,
@@ -367,7 +367,7 @@ unsafe fn variable(
             return res;
         }
         0x7a => {
-            return (s.shared().specs().road_stop().badges)(c.spec).get_badge_variable_result(
+            return (s.shared().specs().road_stop().badges)(c.spec).get_badge_variable_result_raw(
                 s.shared(),
                 ro,
                 parameter,
@@ -432,6 +432,17 @@ pub unsafe extern "C" fn openttd_rust_roadstop_random(
     triggers: bool,
     s: *const Services,
 ) -> u32 {
+    unsafe { scope_random(c, triggers, s) }
+}
+/// `RoadStopScopeResolver::GetRandomBits`, or `GetRandomTriggers` for `triggers`.
+///
+/// # Safety
+/// The evaluating C++ object's live state, under the serialized resolver contract.
+pub(crate) unsafe fn scope_random(
+    c: *const State,
+    triggers: bool,
+    s: *const Services,
+) -> u32 {
     let c = unsafe { *c };
     let s = unsafe { &*s };
     if c.station.is_null() {
@@ -456,6 +467,20 @@ pub unsafe extern "C" fn openttd_rust_roadstop_town(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_roadstop_scope(
+    c: *mut State,
+    ro: *mut c_void,
+    own: *mut c_void,
+    scope: u8,
+    relative: u8,
+    s: *const Services,
+) -> *mut c_void {
+    unsafe { get_scope(c, ro, own, scope, relative, s) }
+}
+/// `RoadStopResolverObject::GetScope`.
+///
+/// # Safety
+/// The evaluating C++ object's live state, under the serialized resolver contract.
+pub(crate) unsafe fn get_scope(
     c: *mut State,
     ro: *mut c_void,
     own: *mut c_void,

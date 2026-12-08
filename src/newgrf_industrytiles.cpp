@@ -34,13 +34,11 @@
 
 /* virtual */ uint32_t IndustryTileScopeResolver::GetRandomBits() const
 {
-	RustIndustryTileRandomCheck(&this->context);
 	return openttd_rust_industry_tile_random(&this->context, &GetIndustryResolverServices());
 }
 
 /* virtual */ uint32_t IndustryTileScopeResolver::GetRandomTriggers() const
 {
-	RustIndustryTileRandomCheck(&this->context);
 	return openttd_rust_industry_tile_triggers(&this->context, &GetIndustryResolverServices());
 }
 

@@ -18,9 +18,11 @@ use crate::cargotype::{
 use crate::game_state::GameState;
 use crate::gfx_type::SpriteID;
 use crate::landscape_type::{LandscapeType, NUM_LANDSCAPE};
-use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
+use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_callbacks::CallbackID;
-use crate::newgrf_spritegroup::{self, State};
+use crate::newgrf_spritegroup::{
+    self, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, SpriteGroup,
+};
 use crate::services_assert::assert_with;
 use crate::table::strings::{
     STR_NEWGRF_INVALID_CARGO, STR_NEWGRF_INVALID_CARGO_ABBREV, STR_NEWGRF_INVALID_CARGO_QUANTITY,
@@ -56,12 +58,12 @@ impl Labels {
 }
 
 /// The cargo registry table: the `CargoSpec` members Rust reads and writes, the C++ bodies
-/// over the default cargo table, the sorted-list spans GUI code reads, and the resolver
-/// frame of `CargoResolverObject`.
+/// over the default cargo table, the sorted-list spans GUI code reads, and the members of a
+/// `ResultSpriteGroup`.
 #[repr(C)]
 pub struct Services {
     /// The common sprite-group table.
-    common: *const newgrf_spritegroup::Services,
+    pub(crate) common: *const newgrf_spritegroup::Services,
     /// The shared table.
     shared: *const crate::services::Services,
 
@@ -81,6 +83,10 @@ pub struct Services {
     pub(crate) classes: extern "C" fn(*const CargoSpec) -> u16,
     /// `CargoSpec::current_payment`.
     pub(crate) current_payment: extern "C" fn(*const CargoSpec) -> i64,
+    /// `CargoSpec::grffile`.
+    pub(crate) grffile: extern "C" fn(*const CargoSpec) -> *const GRFFile,
+    /// `CargoSpec::group`.
+    pub(crate) group: extern "C" fn(*const CargoSpec) -> *const SpriteGroup,
     /// `CargoSpec::Index`.
     pub(crate) index: extern "C" fn(*const CargoSpec) -> u8,
     /// `CargoSpec::label`.
@@ -118,17 +124,10 @@ pub struct Services {
     /// `std::sort(..., &CargoSpecClassSorter)`, whose names are compared by `GetString`.
     sort: extern "C" fn(*mut *const CargoSpec, usize),
 
-    /// Builds `CargoResolverObject object(cs, callback, callback_param1, callback_param2)`
-    /// and calls `openttd_rust_cargo_evaluate_callback` with it.
-    pub(crate) callback_frame:
-        extern "C" fn(*const CargoSpec, u16, u32, u32, *mut i32, usize) -> u16,
     /// `ResultSpriteGroup::num_sprites`.
-    num_sprites: extern "C" fn(Handle) -> u8,
+    num_sprites: extern "C" fn(*const SpriteGroup) -> u8,
     /// `ResultSpriteGroup::sprite`.
-    sprite: extern "C" fn(Handle) -> u32,
-    /// Builds `CargoResolverObject object(cs)` and calls `openttd_rust_cargo_evaluate_sprite`
-    /// with it.
-    sprite_frame: extern "C" fn(*const CargoSpec) -> u32,
+    sprite: extern "C" fn(*const SpriteGroup) -> u32,
 }
 
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
@@ -145,6 +144,8 @@ pub(crate) const TEST_TABLE: Services = Services {
     callback_mask: crate::test_tables::unreachable1,
     classes: crate::test_tables::unreachable1,
     current_payment: crate::test_tables::unreachable1,
+    grffile: crate::test_tables::unreachable1,
+    group: crate::test_tables::unreachable1,
     index: crate::test_tables::unreachable1,
     label: crate::test_tables::unreachable1,
     town_acceptance_effect: crate::test_tables::unreachable1,
@@ -165,10 +166,8 @@ pub(crate) const TEST_TABLE: Services = Services {
     set_town_production_cargoes: crate::test_tables::unreachable3,
     sort: crate::test_tables::unreachable2,
 
-    callback_frame: crate::test_tables::unreachable6,
     num_sprites: crate::test_tables::unreachable1,
     sprite: crate::test_tables::unreachable1,
-    sprite_frame: crate::test_tables::unreachable1,
 };
 
 /// The globals of `cargotype.cpp` that C++ reads in place, under their names. They are reached
@@ -762,11 +761,62 @@ pub extern "C" fn openttd_rust_cargo_fallback(file: Handle, id: u32, last: u32, 
     maybe_install_fallback_cargo_label(grf_file(file), id, last, CargoLabel(label));
 }
 
+/// `CargoResolverObject`: resolver of cargo.
+struct CargoResolverObject<'a> {
+    /// The base resolver.
+    base: ResolverObject,
+    /// The cargo.
+    cargospec: CargoSpecRef<'a>,
+}
+
+impl<'a> CargoResolverObject<'a> {
+    /// Constructor of the cargo resolver: `cs` is the cargo being resolved, `callback` the
+    /// callback ID, `callback_param1` the first parameter (var 10) of the callback and
+    /// `callback_param2` the second parameter (var 18) of the callback.
+    fn new(
+        cs: CargoSpecRef<'a>,
+        callback: CallbackID,
+        callback_param1: u32,
+        callback_param2: u32,
+    ) -> Self {
+        let mut base =
+            ResolverObject::new(cs.grffile(), callback, callback_param1, callback_param2);
+        base.root_spritegroup = cs.group();
+        Self {
+            base,
+            cargospec: cs,
+        }
+    }
+
+    /// The base record, with the scopes of a cargo object bound.
+    fn bind(&mut self) -> *mut ResolverObject {
+        self.base.scopes = ResolverScopes::of(
+            ResolverClass::CARGO,
+            self.cargospec.as_ptr().cast_mut().cast(),
+        );
+        &raw mut self.base
+    }
+}
+
+/// `CargoResolverObject::GetDebugID`: the label of the record's spec `cargospec`.
+pub(crate) fn get_debug_id(cargospec: *const CargoSpec) -> u32 {
+    CargoSpecRef::of(services(), cargospec).label().0
+}
+
 /// `GetCustomCargoSprite`: get the custom sprite for the given cargo type, or 0 if not
-/// available. The frame builds `CargoResolverObject object(cs)` and resolves in
-/// [`openttd_rust_cargo_evaluate_sprite`].
+/// available.
+#[allow(unsafe_code, reason = "the frame's own record")]
 pub(crate) fn get_custom_cargo_sprite(cs: CargoSpecRef<'_>) -> SpriteID {
-    (cs.services().sprite_frame)(cs.as_ptr())
+    let mut object = CargoResolverObject::new(cs, CallbackID::CBID_NO_CALLBACK, 0, 0);
+    let ro = object.bind();
+    // SAFETY: The record is this frame's, and the spec's file and groups are live.
+    let group =
+        unsafe { ResolverObject::resolve_result_sprite_group(cs.services().common(), ro) };
+    if group.is_null() || (cs.services().num_sprites)(group) == 0 {
+        return 0;
+    }
+
+    (cs.services().sprite)(group)
 }
 
 #[allow(unsafe_code, reason = "export")]
@@ -775,29 +825,25 @@ pub extern "C" fn openttd_rust_cargo_custom_sprite(spec: *const CargoSpec) -> u3
     get_custom_cargo_sprite(CargoSpecRef::of(services(), spec))
 }
 
-/// `GetCargoCallback`. The frame builds
-/// `CargoResolverObject object(cs, callback, param1, param2)` and resolves in
-/// [`openttd_rust_cargo_evaluate_callback`].
+/// `GetCargoCallback`.
+#[allow(unsafe_code, reason = "the frame's own record and the caller's span")]
 pub(crate) fn get_cargo_callback(
     callback: CallbackID,
     param1: u32,
     param2: u32,
     cs: CargoSpecRef<'_>,
-    regs100: &mut [i32],
+    regs100: RegisterSpan,
 ) -> u16 {
-    (cs.services().callback_frame)(
-        cs.as_ptr(),
-        callback.0,
-        param1,
-        param2,
-        regs100.as_mut_ptr(),
-        regs100.len(),
-    )
+    let mut object = CargoResolverObject::new(cs, callback, param1, param2);
+    let ro = object.bind();
+    // SAFETY: The record is this frame's, the spec's file and groups are live, and the span
+    // is the caller's.
+    unsafe { ResolverObject::resolve_callback(cs.services().common(), ro, regs100) }
 }
 
 /// # Safety
-/// `regs` holds `count` writable values.
-#[allow(unsafe_code, reason = "export and the caller's register span")]
+/// `regs` holds `count` writable values, or is null with `count` zero.
+#[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_cargo_callback(
     callback: u16,
@@ -807,85 +853,13 @@ pub unsafe extern "C" fn openttd_rust_cargo_callback(
     regs: *mut i32,
     count: usize,
 ) -> u16 {
-    let regs100 = if count == 0 {
-        &mut []
-    } else {
-        // SAFETY: The caller's span holds `count` writable values.
-        unsafe { std::slice::from_raw_parts_mut(regs, count) }
-    };
     get_cargo_callback(
         CallbackID(callback),
         param1,
         param2,
         CargoSpecRef::of(services(), spec),
-        regs100,
+        RegisterSpan::from_raw(regs, count),
     )
-}
-
-/// `object.ResolveCallback(regs100)` in `GetCargoCallback`'s live frame.
-///
-/// # Safety
-/// The resolver frame and its state are live, and `regs` holds `count` writable values.
-#[allow(unsafe_code, reason = "export and the live resolver frame")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cargo_evaluate_callback(
-    root: Handle,
-    resolver: *mut c_void,
-    state: *mut State,
-    file: Handle,
-    regs: *mut i32,
-    count: usize,
-) -> u16 {
-    // SAFETY: The caller's live frame and register span.
-    unsafe {
-        newgrf_spritegroup::resolve_callback(
-            services().common(),
-            root,
-            resolver,
-            state,
-            file,
-            regs,
-            count,
-        )
-    }
-}
-
-/// The rest of `GetCustomCargoSprite` in its live frame, from
-/// `object.Resolve<ResultSpriteGroup>()`.
-///
-/// # Safety
-/// The resolver frame and its state are live.
-#[allow(unsafe_code, reason = "export and the live resolver frame")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cargo_evaluate_sprite(
-    root: Handle,
-    resolver: *mut c_void,
-    state: *mut State,
-    file: Handle,
-) -> u32 {
-    let s = services();
-    // SAFETY: The caller's live frame.
-    let result = unsafe { newgrf_spritegroup::do_resolve(s.common(), root, resolver, state, file) };
-    // ResolverResult alternative 2 is const ResultSpriteGroup*; another is a null group.
-    if result.kind != 2 || result.group.is_null() || (s.num_sprites)(result.group) == 0 {
-        return 0;
-    }
-
-    (s.sprite)(result.group)
-}
-
-/// `CargoResolverObject::GetFeature`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_feature() -> u8 {
-    GrfSpecFeature::GSF_CARGOES.0
-}
-
-/// `CargoResolverObject::GetDebugID`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_debug_id(cargospec: *const CargoSpec) -> u32 {
-    CargoSpecRef::of(services(), cargospec).label().0
 }
 
 /// `FindFirstCargoWithTownAcceptanceEffect`: determines the first cargo with a certain town
@@ -921,6 +895,8 @@ crate::abi::layouts! {
         callback_mask,
         classes,
         current_payment,
+        grffile,
+        group,
         index,
         label,
         town_acceptance_effect,
@@ -941,10 +917,8 @@ crate::abi::layouts! {
         set_town_production_cargoes,
         sort,
 
-        callback_frame,
         num_sprites,
         sprite,
-        sprite_frame,
     };
 }
 

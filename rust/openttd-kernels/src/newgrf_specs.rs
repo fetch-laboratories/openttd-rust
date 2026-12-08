@@ -24,15 +24,31 @@ crate::abi::shared_records! {
     }
 }
 impl BadgeSpan {
-    /// `GetBadgeVariableResult(*ro.grffile, badges, parameter)`, which reads the
-    /// resolver's file.
+    /// `GetBadgeVariableResult(grffile, badges, parameter)`.
     pub(crate) fn get_badge_variable_result(
+        self,
+        shared: &crate::services::Services,
+        grffile: crate::newgrf::GRFFileRef<'_>,
+        parameter: u32,
+    ) -> u32 {
+        (shared.get_badge_variable_result)(grffile.as_ptr().cast(), self.data, self.len, parameter)
+    }
+
+    /// [`Self::get_badge_variable_result`] of `*ro.grffile`, for the resolvers of
+    /// `newgrf_vehicle.rs`, `objects.rs`, `newgrf_station.rs`, `newgrf_airport.rs` and
+    /// `newgrf_roadstop.rs`, which no pass has finished.
+    #[allow(unsafe_code, reason = "the evaluating resolver's live file")]
+    pub(crate) fn get_badge_variable_result_raw(
         self,
         shared: &crate::services::Services,
         resolver: *const c_void,
         parameter: u32,
     ) -> u32 {
-        (shared.resolver_badges)(resolver, self.data, self.len, parameter)
+        // SAFETY: A resolver's file is live while it resolves, and the original dereferences
+        // it unchecked.
+        let grffile =
+            unsafe { crate::newgrf::GRFFileRef::of(shared, (shared.resolver_grf_file)(resolver).cast()) };
+        self.get_badge_variable_result(shared, grffile, parameter)
     }
 }
 
@@ -161,6 +177,43 @@ spec_tables! {
     object: ObjectSpec, u16;
     road_stop: RoadSpec, u16;
     station: RailSpec, u16;
+}
+
+/// Test-only spec tables whose house table answers `grffile` and `get_sprite_group` and
+/// whose other members are unreachable; the other spec types have no table.
+#[cfg(test)]
+pub(crate) fn house_test_specs(
+    grffile: extern "C" fn(*const HouseSpec) -> *const crate::newgrf::GRFFile,
+    get_sprite_group: extern "C" fn(*const HouseSpec, bool) -> *const c_void,
+) -> &'static Specs {
+    use crate::test_tables::{unreachable1, unreachable2, unreachable3};
+    let standard = Box::leak(Box::new(StandardServices {
+        has_sprite_groups: unreachable1,
+        set_sprite_group: unreachable3,
+        get_sprite_group,
+    }));
+    let house = Box::leak(Box::new(SpecServices {
+        animation: std::ptr::null(),
+        badge_list: unreachable1,
+        badges: unreachable1,
+        grffile,
+        grfid: unreachable1,
+        has_grf_file: unreachable1,
+        local_id: unreachable1,
+        name: unreachable1,
+        set_grf_file: unreachable2,
+        set_local_id: unreachable2,
+        standard,
+        substitute: std::ptr::null(),
+    }));
+    Box::leak(Box::new(Specs {
+        airport: std::ptr::null(),
+        airport_tile: std::ptr::null(),
+        house,
+        object: std::ptr::null(),
+        road_stop: std::ptr::null(),
+        station: std::ptr::null(),
+    }))
 }
 
 crate::abi::layouts! {

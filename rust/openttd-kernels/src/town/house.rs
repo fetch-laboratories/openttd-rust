@@ -24,7 +24,7 @@ use crate::house::{
     BuildingFlag, BuildingFlags, HOUSE_NUM_ACCEPTS, HouseExtraFlag, HouseExtraFlags,
     NEW_HOUSE_OFFSET,
 };
-use crate::house_type::{HouseID, HouseRandomTrigger, HouseRandomTriggers};
+use crate::house_type::{HouseID, HouseRandomTrigger};
 use crate::landscape_type::LandscapeType;
 use crate::map_type::TileIndexDiff;
 use crate::newgrf::GrfSpecFeature;
@@ -88,12 +88,6 @@ pub struct HouseLift {
     pub position: u8,
     pub destination: u8,
     pub has_destination: bool,
-}
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HouseRandom {
-    pub bits: u8,
-    pub triggers: u8,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -164,12 +158,6 @@ pub struct HouseAcceptance {
     pub accepts: [u8; HOUSE_NUM_ACCEPTS as usize],
     pub amounts: [u8; HOUSE_NUM_ACCEPTS as usize],
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HouseReseed {
-    pub reseed: u32,
-    pub used: u8,
-}
 /// Typed native house services; shared tables are referenced, not copied.
 #[repr(C)]
 pub struct HouseServices {
@@ -182,7 +170,6 @@ pub struct HouseServices {
     pub completed: extern "C" fn(u32) -> bool,
     pub protected: extern "C" fn(u32) -> bool,
     pub lift: extern "C" fn(u32) -> HouseLift,
-    pub random: extern "C" fn(u32) -> HouseRandom,
     pub construction: extern "C" fn(u32) -> HouseConstruction,
     pub cache: extern "C" fn(u32) -> HouseCache,
     pub age: extern "C" fn(u32) -> HouseAge,
@@ -577,24 +564,27 @@ impl<'a> House<'a> {
         if !(self.h.sprite_groups)(hid) {
             return;
         }
-        let rec = (self.h.random)(tile.0);
-        let mut waiting_random_triggers = HouseRandomTriggers(rec.triggers);
+        let mut object = super::resolver::HouseResolverObject::random_trigger(hid, tile, town.shell);
+        let r = super::resolver::services();
+        let mut waiting_random_triggers = super::resolver::get_house_random_triggers(r, tile);
         waiting_random_triggers.set(trigger);
         // Store now for var 5F.
         (self.h.set_random_triggers)(tile.0, waiting_random_triggers.0);
-        // SAFETY: The entry resolved the live town; no owner borrow spans resolution.
-        let reseed = unsafe {
-            super::resolver::reseed_house_tile(hid, tile, town.shell, waiting_random_triggers)
-        };
+        object.set_waiting_random_triggers(waiting_random_triggers);
+
+        object.resolve_rerandomisation();
+
         // Store remaining triggers.
-        waiting_random_triggers.reset(HouseRandomTriggers(reseed.used));
+        waiting_random_triggers.reset(object.get_used_random_triggers());
         (self.h.set_random_triggers)(tile.0, waiting_random_triggers.0);
+
         // Rerandomise bits. Scopes other than SELF are invalid for houses. For
         // bug-to-bug-compatibility with TTDP we ignore the scope.
         let new_random_bits = self.s.random() as u8;
-        let mut random_bits = (u32::from(rec.bits) & !reseed.reseed) as u8;
-        random_bits |=
-            (u32::from(if first { new_random_bits } else { base_random }) & reseed.reseed) as u8;
+        let mut random_bits = super::resolver::get_house_random_bits(r, tile);
+        let reseed = object.get_reseed_sum();
+        random_bits = (u32::from(random_bits) & !reseed) as u8;
+        random_bits |= (u32::from(if first { new_random_bits } else { base_random }) & reseed) as u8;
         (self.h.set_random_bits)(tile.0, random_bits);
         // `HouseRandomTrigger::TileLoop`: random value already set.
         if trigger == HouseRandomTrigger::TileLoopNorth {
@@ -1818,10 +1808,6 @@ crate::abi::layouts! {
         destination,
         has_destination,
     };
-    "OpenTTDHouseRandom" ["probe"] => HouseRandom {
-        bits,
-        triggers,
-    };
     "OpenTTDHouseConstruction" ["probe"] => HouseConstruction {
         house,
         tick,
@@ -1869,10 +1855,6 @@ crate::abi::layouts! {
         accepts,
         amounts,
     };
-    "OpenTTDHouseReseed" ["probe"] => HouseReseed {
-        reseed,
-        used,
-    };
     "OpenTTDHouseServices" ["probe"] => HouseServices {
         cost,
         commands,
@@ -1883,7 +1865,6 @@ crate::abi::layouts! {
         completed,
         protected => is_protected,
         lift,
-        random,
         construction,
         cache,
         age,

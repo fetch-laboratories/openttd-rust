@@ -60,8 +60,6 @@ const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept
 		.resolve_callback = VehicleResolverCallback, .resolve_random = VehicleResolverRandom,
 		.order = [](OpenTTDVehicle *v) noexcept -> OpenTTDVehicleLoadingOrder { const Vehicle *u = VehicleOf(v); return {to_underlying(RustVehicleOrderUnloadType(u)), to_underlying(RustVehicleOrderLoadType(u)), RustVehicleOrderType(u) == OT_LOADING}; },
 		.cargo_owner = RustVehicleRead<OpenTTDCargoList *, RustVehicleCargoOwner>,
-		.real_count = [](const RealSpriteGroup *group, bool motion) noexcept { return static_cast<uint32_t>(motion ? RustRealLoadedCount(group) : RustRealLoadingCount(group)); },
-		.real_at = [](const RealSpriteGroup *group, bool motion, uint32_t index) noexcept { return motion ? RustRealLoaded(group, index) : RustRealLoading(group, index); },
 		.engine_by_id = RustEngineByID,
 		.cargo_info = [](uint8_t cargo) noexcept -> OpenTTDVehicleCargoInfo { const CargoSpec *cs = RustCargoSpec(cargo); return {RustCargoSpecClasses(cs), cs->weight}; },
 		.build_year = [](OpenTTDVehicle * v) noexcept -> int32_t { return RustVehicleBuildYear(VehicleOf(v)).base(); },

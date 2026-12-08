@@ -399,6 +399,21 @@ pub unsafe extern "C" fn openttd_rust_airport_scope(
     relative: u8,
     s: *const Services,
 ) -> *mut c_void {
+    unsafe { get_scope(state, resolver, own, parent, scope, relative, s) }
+}
+/// `AirportResolverObject::GetScope` and `AirportTileResolverObject::GetScope`.
+///
+/// # Safety
+/// The evaluating C++ object's live state, under the serialized resolver contract.
+pub(crate) unsafe fn get_scope(
+    state: *mut State,
+    resolver: *mut c_void,
+    own: *mut c_void,
+    parent: *mut c_void,
+    scope: u8,
+    relative: u8,
+    s: *const Services,
+) -> *mut c_void {
     if scope == VSG_SCOPE_SELF {
         return own;
     }
@@ -478,12 +493,27 @@ pub unsafe extern "C" fn openttd_rust_airport_variable(
     available: *mut bool,
     s: *const Services,
 ) -> u32 {
+    unsafe { get_variable(state, resolver, file, variable, parameter, available, s) }
+}
+/// `AirportScopeResolver::GetVariable`.
+///
+/// # Safety
+/// The evaluating C++ object's live state, under the serialized resolver contract.
+pub(crate) unsafe fn get_variable(
+    state: *const State,
+    resolver: *const c_void,
+    file: *const c_void,
+    variable: u8,
+    parameter: u32,
+    available: *mut bool,
+    s: *const Services,
+) -> u32 {
     let c = unsafe { *state };
     let s = unsafe { &*s };
     match variable {
         0x40 => return u32::from(c.layout),
         0x7a => {
-            return (s.shared().specs().airport().badges)(c.spec).get_badge_variable_result(
+            return (s.shared().specs().airport().badges)(c.spec).get_badge_variable_result_raw(
                 s.shared(),
                 resolver,
                 parameter,
@@ -563,6 +593,20 @@ pub unsafe extern "C" fn openttd_rust_airport_tile_variable(
     available: *mut bool,
     s: *const Services,
 ) -> u32 {
+    unsafe { tile_get_variable(state, resolver, variable, parameter, available, s) }
+}
+/// `AirportTileScopeResolver::GetVariable`.
+///
+/// # Safety
+/// The evaluating C++ object's live state, under the serialized resolver contract.
+pub(crate) unsafe fn tile_get_variable(
+    state: *const State,
+    resolver: *const c_void,
+    variable: u8,
+    parameter: u32,
+    available: *mut bool,
+    s: *const Services,
+) -> u32 {
     let c = unsafe { *state };
     let s = unsafe { &*s };
     (s.check)(!c.station.is_null());
@@ -609,7 +653,7 @@ pub unsafe extern "C" fn openttd_rust_airport_tile_variable(
             (s.shared().resolver_grf_file_id)(resolver),
             s,
         ),
-        0x7a => (s.shared().specs().airport_tile().badges)(c.tile_spec).get_badge_variable_result(
+        0x7a => (s.shared().specs().airport_tile().badges)(c.tile_spec).get_badge_variable_result_raw(
             s.shared(),
             resolver,
             parameter,
@@ -625,6 +669,17 @@ pub unsafe extern "C" fn openttd_rust_airport_tile_variable(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_random(
+    state: *const State,
+    tile: bool,
+    s: *const Services,
+) -> u32 {
+    unsafe { scope_random(state, tile, s) }
+}
+/// `AirportScopeResolver::GetRandomBits`, or `AirportTileScopeResolver::GetRandomBits` for `tile`.
+///
+/// # Safety
+/// The evaluating C++ object's live state, under the serialized resolver contract.
+pub(crate) unsafe fn scope_random(
     state: *const State,
     tile: bool,
     s: *const Services,

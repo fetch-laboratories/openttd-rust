@@ -23,10 +23,6 @@ struct OpenTTDStationResolverServices {
 	uint8_t (*group_cargo)(const StationSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(group_cargo);
 	const SpriteGroup *(*group)(const StationSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(group);
 	OpenTTDStationResolverSpec (*spec)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spec);
-	size_t (*loading_count)(const RealSpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(loading_count);
-	size_t (*loaded_count)(const RealSpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(loaded_count);
-	const SpriteGroup *(*loading)(const RealSpriteGroup *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(loading);
-	const SpriteGroup *(*loaded)(const RealSpriteGroup *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(loaded);
 	Axis (*axis)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(axis);
 	uint8_t (*tile_random)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_random);
 	uint16_t (*station_random)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_random);

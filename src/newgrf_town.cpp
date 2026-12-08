@@ -16,18 +16,18 @@
 #include "safeguards.h"
 
 TownScopeResolver::TownScopeResolver(ResolverObject &ro, Town *t, bool readonly)
-	: ScopeResolver(ro), context{t, t == nullptr ? nullptr : t->growth_owner.get(), t == nullptr ? uint16_t{} : t->index.base(), readonly}
+	: ScopeResolver(ro), context(openttd_rust_town_scope_new(t, readonly))
 {
 }
 
 uint32_t TownScopeResolver::GetVariable(uint8_t variable, uint32_t parameter, bool &available) const
 {
-	return openttd_rust_town_variable(&GetHouseResolverServices(), &this->context, &this->ro, variable, parameter, &available);
+	return openttd_rust_town_variable(&GetHouseResolverServices(), &this->context, this->ro.CommonState(), variable, parameter, &available);
 }
 
 /* virtual */ void TownScopeResolver::StorePSA(uint pos, int32_t value)
 {
-	openttd_rust_town_scope_store(&GetHouseResolverServices(), &this->context, &this->ro, pos, value);
+	openttd_rust_town_scope_store(&GetHouseResolverServices(), &this->context, this->ro.CommonState(), pos, value);
 }
 
 /**

@@ -49,7 +49,8 @@ struct HouseResolverObject : public SpecializedResolverObject<HouseRandomTrigger
 
 	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override
 	{
-		return openttd_rust_house_scope(this, &this->house_scope, &this->town_scope, scope, relative);
+		(void)relative;
+		return openttd_rust_house_scope(&this->house_scope, &this->town_scope, &this->default_scope, scope);
 	}
 
 	GrfSpecFeature GetFeature() const override;
