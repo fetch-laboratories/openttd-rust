@@ -669,10 +669,6 @@ mod bodies {
         extern "C" fn play_sound(v: VehicleRef, sound: u16) {
             call(Call::Sound(v.0.as_ptr().cast(), sound));
         }
-        extern "C" fn other_end(tile: u32) -> u32 {
-            assert_eq!(tile, TUNNEL.0);
-            OTHER_END.0
-        }
         extern "C" fn wormhole_bits(_: u32) -> TrackBits {
             TrackBits::TRACK_BIT_NONE
         }
@@ -695,7 +691,6 @@ mod bodies {
                 &Services {
                     disaster_sound: yes,
                     map_max_y,
-                    other_tunnel_end: other_end,
                     pbs_services,
                     station_commands,
                     station_catchment,

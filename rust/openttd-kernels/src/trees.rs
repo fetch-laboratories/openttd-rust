@@ -1817,9 +1817,6 @@ mod tests {
     extern "C" fn company_finances(_: u8) -> *mut crate::company::Finances {
         COMPANY.get()
     }
-    extern "C" fn no_flag(_: u32) -> bool {
-        false
-    }
     extern "C" fn not_generating() -> bool {
         false
     }
@@ -1904,7 +1901,6 @@ mod tests {
             town_by_id,
             town_owner,
             clear_square_services: crate::services::ClearSquareServices {
-                docking: no_flag,
                 generating_world: not_generating,
             },
             ..fixture

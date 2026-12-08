@@ -867,7 +867,7 @@ impl<'a> World<'a> {
             }
             if company != OWNER_WATER {
                 if flags & DoCommandFlag::NO_WATER != 0
-                    && crate::map_func::World::new(self.shared).is_tile_on_water(TileIndex(tile))
+                    && ((*(*self.s.industry).tiles).on_water)(tile)
                 {
                     out.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
                     return;
@@ -1553,7 +1553,7 @@ impl World<'_> {
                     );
                 }
             }
-            let water = crate::map_func::World::new(self.shared).is_tile_on_water(TileIndex(tile));
+            let water = ((*(*self.s.industry).tiles).on_water)(tile);
             if water {
                 self.water_loop(tile, call);
             }

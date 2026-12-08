@@ -31,8 +31,6 @@ struct OpenTTDTunnelBridgeServices {
 	uint16_t (*price)(BridgeType type) noexcept OPENTTD_SERVICE_DEFAULT(price);
 	uint16_t (*max_tunnel_length)() noexcept OPENTTD_SERVICE_DEFAULT(max_tunnel_length);
 	bool (*crossing_tunnels)() noexcept OPENTTD_SERVICE_DEFAULT(crossing_tunnels);
-	uint32_t (*other_bridge_end)(uint32_t t) noexcept OPENTTD_SERVICE_DEFAULT(other_bridge_end);
-	uint32_t (*northern_bridge_end)(uint32_t t) noexcept OPENTTD_SERVICE_DEFAULT(northern_bridge_end);
 	BridgeType (*bridge_type)(uint32_t t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_type);
 	bool (*is_tunnel)(uint32_t t) noexcept OPENTTD_SERVICE_DEFAULT(is_tunnel);
 	bool (*tunnel_in_way)(uint32_t t, int32_t z, DiagDirection d) noexcept OPENTTD_SERVICE_DEFAULT(tunnel_in_way);

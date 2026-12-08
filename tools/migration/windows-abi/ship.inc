@@ -85,7 +85,6 @@ static void ShipBoundary()
 	ship_probe.services.map = &ship_map.statics;
 	ship_probe.services.tile_type = [](uint32_t t) noexcept -> uint8_t { return t < SHIP_MAP_SIZE ? ship_map.base[t].type >> 4 : MP_VOID; };
 	/* No fixture tile is a lock. */
-	ship_probe.services.water_middle_lock = [](uint32_t) noexcept { return false; };
 	static const OpenTTDWaterGroundServices ship_water = [] { OpenTTDWaterGroundServices w{}; w.water_regions = []() noexcept { return ship_probe.regions; }; return w; }();
 	ship_probe.services.water_services = []() noexcept -> const OpenTTDWaterGroundServices * { return &ship_water; };
 	ship_probe.movement.shared = &ship_probe.services; ship_probe.movement.vehicle = &ship_vehicle;

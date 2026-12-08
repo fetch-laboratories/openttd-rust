@@ -517,3 +517,113 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod plain_water_tests {
+    use super::{DepotPart, LockPart, WaterClass, WaterTileType};
+    use crate::direction_type::{Axis, DiagDirection};
+    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::tile_type::{TileIndex, TileType};
+
+    extern "C" fn no_failed_check(condition: bool) {
+        assert!(condition, "no native assertion fails on these tiles");
+    }
+
+    /// A 4x4 map whose tiles 0 to 9 are written as the tile makers of `water_map.h` write
+    /// them, owned by company 0 or `OWNER_WATER` (0x11): clear land, `MakeSea`, `MakeCanal`,
+    /// `MakeRiver`, `MakeShore`, `MakeShipDepot` with both parts on `AXIS_X`, and
+    /// `MakeLockTile` with its lower, middle and upper parts facing `DIAGDIR_NE`.
+    fn map() -> World<'static> {
+        let water =
+            |m1: u8, kind: WaterTileType, m5: u8| (TileType::MP_WATER, m1, m5 | kind.0 << 4);
+        let class = |owner: u8, wc: WaterClass| owner | wc.0 << 5;
+        let tiles = [
+            (TileType::MP_CLEAR, 0, 0),
+            water(class(0x11, WaterClass::Sea), WaterTileType::Clear, 0),
+            water(class(0, WaterClass::Canal), WaterTileType::Clear, 0),
+            water(class(0x11, WaterClass::River), WaterTileType::Clear, 0),
+            water(class(0x11, WaterClass::Sea), WaterTileType::Coast, 0),
+            water(
+                class(0, WaterClass::Sea),
+                WaterTileType::Depot,
+                DepotPart::North.0 | Axis::AXIS_X.0 << 1,
+            ),
+            water(
+                class(0, WaterClass::Sea),
+                WaterTileType::Depot,
+                DepotPart::South.0 | Axis::AXIS_X.0 << 1,
+            ),
+            water(
+                class(0, WaterClass::Sea),
+                WaterTileType::Lock,
+                LockPart::Lower.0 << 2 | DiagDirection::DIAGDIR_NE.0,
+            ),
+            water(
+                class(0, WaterClass::Sea),
+                WaterTileType::Lock,
+                LockPart::Middle.0 << 2 | DiagDirection::DIAGDIR_NE.0,
+            ),
+            water(
+                class(0, WaterClass::Sea),
+                WaterTileType::Lock,
+                LockPart::Upper.0 << 2 | DiagDirection::DIAGDIR_NE.0,
+            ),
+        ];
+        let base: Box<[BaseTileLayout]> = (0..16)
+            .map(|t| {
+                let (kind, m1, m5) = tiles.get(t).copied().unwrap_or((TileType::MP_CLEAR, 0, 0));
+                BaseTileLayout {
+                    kind: kind.0 << 4,
+                    height: 0,
+                    m2: 0,
+                    m1,
+                    m3: 0,
+                    m4: 0,
+                    m5,
+                }
+            })
+            .collect();
+        let extended: Box<[ExtendedTileLayout]> = (0..16)
+            .map(|_| ExtendedTileLayout {
+                m6: 0,
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        crate::map_func::fixture::set(
+            TileTypeAllocation {
+                base: Box::into_raw(base).cast::<BaseTileLayout>(),
+                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
+                count: 16,
+                assertions: true,
+            },
+            2,
+        );
+        World::new(Box::leak(Box::new(crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            movement: Box::leak(Box::new(crate::movement::MovementServices {
+                native_assert: no_failed_check,
+                ..crate::test_tables::MOVEMENT
+            })),
+            ..crate::test_tables::SHARED
+        })))
+    }
+
+    /// `IsWaterTile` is true for sea, canal and river, and false for clear land, shore, both
+    /// ship depot parts and the three lock parts. `GetLockPart` reads each lock's part.
+    #[test]
+    fn is_water_tile_is_plain_water_only() {
+        let w = map();
+        let plain: Vec<bool> = (0..10).map(|t| w.is_water_tile(TileIndex(t))).collect();
+        assert_eq!(
+            plain,
+            [
+                false, true, true, true, false, false, false, false, false, false
+            ]
+        );
+        assert_eq!(
+            [7, 8, 9].map(|t| w.get_lock_part(TileIndex(t))),
+            [LockPart::Lower, LockPart::Middle, LockPart::Upper]
+        );
+    }
+}

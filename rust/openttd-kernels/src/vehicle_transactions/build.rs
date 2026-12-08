@@ -34,7 +34,6 @@ pub struct Services {
     pub free_unit: extern "C" fn(VehicleType) -> u16,
     pub construct: &'static construct::Services,
     pub rail: &'static rail::Services,
-    pub ship_tile: extern "C" fn(u32) -> u32,
     pub new_ship: extern "C" fn() -> *mut (),
     pub set_purchase: extern "C" fn(*mut (), u16, i64),
     pub is_engine: extern "C" fn(*mut ()) -> bool,
@@ -396,7 +395,7 @@ crate::abi::layouts! {
     "OpenTTDVehicleBuildResult" ["probe"] => Result { id, capacity, };
     "OpenTTDVehicleBuildServices" ["probe"] => Services {
         refit, mass, random,
-        free_unit, construct, rail, ship_tile, new_ship, set_purchase,
+        free_unit, construct, rail, new_ship, set_purchase,
         is_engine, presentation, use_unit,
     };
 }

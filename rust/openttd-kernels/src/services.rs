@@ -237,8 +237,6 @@ pub struct ClearSquareServices {
 
     /// Original animated-tile erasure, including immediate erasure mode.
 
-    /// Original docking marker before map replacement.
-    pub docking: extern "C" fn(u32) -> bool,
     /// Original generation setting at map replacement.
     pub generating_world: extern "C" fn() -> bool,
 }
@@ -287,8 +285,6 @@ pub struct Services {
     pub autoslope: extern "C" fn() -> bool,
     /// Original native `bay_stop_direction` map observation.
     pub bay_stop_direction: extern "C" fn(u32) -> u8,
-    /// Original native `bridge_axis` map observation.
-    pub bridge_axis: extern "C" fn(u32) -> u8,
     /// Bridge specification speed at this bridge tile.
     pub bridge_speed: extern "C" fn(u32) -> u16,
     /// `construction.build_on_slopes`.
@@ -320,21 +316,15 @@ pub struct Services {
     pub forbid_90_deg: extern "C" fn() -> bool,
     /// `FreeTrainTrackReservation(v)`.
     pub free_train_reservation: unsafe extern "C" fn(*const Train),
-    /// Original native `has_water_ground` map observation.
-    pub has_water_ground: extern "C" fn(u32) -> bool,
     /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
     /// industry tile overrides, which have no Rust port (#565).
     pub industry_gfx: extern "C" fn(u32) -> u16,
     /// Original native `is_bay_stop` map observation.
     pub is_bay_stop: extern "C" fn(u32) -> bool,
-    /// Original native `is_bridge` map observation.
-    pub is_bridge: extern "C" fn(u32) -> bool,
     /// Original native `is_drive_through_stop` map observation.
     pub is_drive_through_stop: extern "C" fn(u32) -> bool,
     /// Original native `is_plain_rail` map observation.
     pub is_plain_rail: extern "C" fn(u32) -> bool,
-    /// `IsWaterTile`: water category and clear subtype (sea, canal or river).
-    pub is_water_tile: extern "C" fn(u32) -> bool,
     /// `_local_company`, read at the original's observation point.
     pub local_company: extern "C" fn() -> u8,
     /// `_local_company = company`.
@@ -355,8 +345,6 @@ pub struct Services {
     pub next_company: extern "C" fn(u8) -> u8,
     /// Shared live no jetcrash observation.
     pub no_jetcrash: extern "C" fn() -> bool,
-    /// Original native `other_tunnel_end` map observation.
-    pub other_tunnel_end: extern "C" fn(u32) -> u32,
     /// Shared live plane crashes observation.
     pub plane_crashes: extern "C" fn() -> u8,
     /// Shared live plane speed observation.
@@ -444,8 +432,6 @@ pub struct Services {
     pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
     /// Canonical shared `vehicle_next` service.
     pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
-    /// Whether a water tile is the middle of a lock.
-    pub water_middle_lock: extern "C" fn(u32) -> bool,
     /// Original native `tile_max_z` map observation.
     pub tile_max_z: extern "C" fn(u32) -> i32,
     /// `GetTileOwner`.
@@ -470,10 +456,6 @@ pub struct Services {
     pub tropic_zone: extern "C" fn(u32) -> u8,
     /// `TryPathReserve(v, mark_as_stuck, first_tile_okay)`.
     pub try_path_reserve: unsafe extern "C" fn(*mut Train, bool, bool) -> bool,
-    /// `GetTunnelBridgeDirection`.
-    pub tunnel_bridge_direction: extern "C" fn(u32) -> u8,
-    /// Original native `tunnel_transport` map observation.
-    pub tunnel_transport: extern "C" fn(u32) -> u8,
     /// Original `UpdateLevelCrossing`; callers retain their original sound argument.
     pub update_level_crossing: extern "C" fn(u32, bool),
     /// Whether the economy is in recession.
@@ -486,9 +468,6 @@ pub struct Services {
     pub apply_foundation: extern "C" fn(Foundation, Slope) -> FoundationSlope,
     /// `GetClearGround`.
     pub clear_ground: extern "C" fn(u32) -> ClearGroundType,
-    /// `GetFoundationSlope`, returning both the foundation slope and its z.
-    /// Original `HasTileWaterClass` predicate.
-    pub has_water_class: extern "C" fn(u32) -> bool,
     /// `MakeShore`.
     pub make_shore: extern "C" fn(u32),
     /// `MakeSnow(tile, density)`.
@@ -726,7 +705,6 @@ crate::abi::layouts! {
     "OpenTTDRailMapServices" ["probe"] => RailMapServices {
         ground,
         set_signal_state,
-        other_tunnel_bridge_end,
         invalid_rail_type,
         set_rail_type,
         set_track_bits,
@@ -743,7 +721,6 @@ crate::abi::layouts! {
         set_depot_exit,
         make_rail_normal,
         make_rail_depot,
-        wormhole_reserved,
     };
     "OpenTTDCommandServices" ["probe"] => crate::services::CommandServices {
         command_flags, command_type, command_valid,
@@ -790,7 +767,6 @@ crate::abi::layouts! {
     "OpenTTDClearSquareServices" ["probe"] => ClearSquareServices {
 
 
-        docking,
         generating_world,
     };
     "OpenTTDSharedServices" ["probe"] => crate::services::Services {
@@ -811,7 +787,6 @@ crate::abi::layouts! {
         set_tile_owner,
         autoslope,
         bay_stop_direction,
-        bridge_axis,
         bridge_speed,
         build_on_slopes,
         cargo_name,
@@ -827,13 +802,10 @@ crate::abi::layouts! {
         drive_through_axis,
         forbid_90_deg,
         free_train_reservation,
-        has_water_ground,
         industry_gfx,
         is_bay_stop,
-        is_bridge,
         is_drive_through_stop,
         is_plain_rail,
-        is_water_tile,
         local_company,
         set_local_company_id,
         map,
@@ -844,7 +816,6 @@ crate::abi::layouts! {
         mark_dirty,
         next_company,
         no_jetcrash,
-        other_tunnel_end,
         plane_crashes,
         plane_speed,
         powered_roadtypes,
@@ -887,7 +858,6 @@ crate::abi::layouts! {
         town_owner_by_id,
         utf8_length,
         vehicle_next,
-        water_middle_lock,
         tile_max_z,
         tile_owner,
         tile_slope,
@@ -900,15 +870,12 @@ crate::abi::layouts! {
         tram_type,
         tropic_zone,
         try_path_reserve,
-        tunnel_bridge_direction,
-        tunnel_transport,
         update_level_crossing,
         recession,
         tick_counter,
         town_count,
         apply_foundation,
         clear_ground,
-        has_water_class,
         make_shore,
         make_snow,
         play_sound,
@@ -1256,12 +1223,10 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_tile_owner: zone,
         autoslope: flag0,
         bay_stop_direction: byte,
-        bridge_axis: byte,
         bridge_speed: short,
         build_on_slopes: flag0,
         cargo_name: unused_cargo_name,
         clear_square_services: ClearSquareServices {
-            docking: flag,
             generating_world: flag0,
         },
         company_human: unused_company_valid,
@@ -1275,13 +1240,10 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         drive_through_axis: byte,
         forbid_90_deg: flag0,
         free_train_reservation: train,
-        has_water_ground: flag,
         industry_gfx: unused_industry_gfx,
         is_bay_stop: flag,
-        is_bridge: flag,
         is_drive_through_stop: flag,
         is_plain_rail: flag,
-        is_water_tile: flag,
         local_company: unused_current_company,
         set_local_company_id: unused_set_local_company_id,
         map: crate::map_func::fixture::statics(),
@@ -1293,7 +1255,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         mark_dirty: tile,
         next_company: unused_next_company,
         no_jetcrash: flag0,
-        other_tunnel_end: word,
         plane_crashes: zero_byte,
         plane_speed: zero_byte,
         powered_roadtypes: unexpected_powered,
@@ -1338,7 +1299,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         town_owner_by_id: unused_town_owner_by_id,
         utf8_length: unused_utf8_length,
         vehicle_next: unused_vehicle_next,
-        water_middle_lock: flag,
         tile_max_z: height,
         tile_owner: byte,
         tile_slope: byte,
@@ -1351,15 +1311,12 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         tram_type: fixture_tram_type,
         tropic_zone: byte,
         try_path_reserve: train_path,
-        tunnel_bridge_direction: byte,
-        tunnel_transport: byte,
         update_level_crossing: fixture_crossing_update,
         recession: flag0,
         tick_counter: tick0,
         town_count: count0,
         apply_foundation,
         clear_ground,
-        has_water_class: flag,
         make_shore: tile,
         make_snow,
         play_sound,
@@ -1455,8 +1412,6 @@ pub struct RailMapServices {
     pub ground: *const crate::ground::RailServices,
     /// Native `set_signal_state` map operation at the original observation point.
     pub set_signal_state: extern "C" fn(u32, u8, u8) -> (),
-    /// Native `other_tunnel_bridge_end` map operation at the original observation point.
-    pub other_tunnel_bridge_end: extern "C" fn(u32) -> u32,
     /// Native `INVALID_RAILTYPE`.
     pub invalid_rail_type: extern "C" fn() -> RailType,
     /// Native `SetRailType`.
@@ -1489,8 +1444,6 @@ pub struct RailMapServices {
     pub make_rail_normal: extern "C" fn(u32, u8, u8, u8),
     /// Native `MakeRailDepot(tile, owner, depot, dir, railtype)`.
     pub make_rail_depot: extern "C" fn(u32, u8, u16, u8, u8),
-    /// Native `HasTunnelBridgeReservation`.
-    pub wormhole_reserved: extern "C" fn(u32) -> bool,
 }
 
 /// A live native `CommandCost` borrowed for the synchronous entry.

@@ -4583,9 +4583,6 @@ mod tunnel_tests {
         assert!(road_tram == 0 && straight);
         at(id).roads as u8
     }
-    extern "C" fn tunnel_transport(id: u32) -> u8 {
-        at(id).transport as u8
-    }
     extern "C" fn facing(id: u32) -> u8 {
         at(id).facing as u8
     }
@@ -4667,6 +4664,10 @@ mod tunnel_tests {
                     };
                     fields.m5 = road_tile_type.0 << 6 | tile.facing as u8;
                 }
+                if tile.kind == MP_TUNNELBRIDGE {
+                    // A tunnel portal, as `MakeRoadTunnel` writes its m5.
+                    fields.m5 = (tile.transport as u8) << 2 | tile.facing as u8;
+                }
                 written.push(index);
             }
             crate::map_func::fixture::set(
@@ -4709,8 +4710,6 @@ mod tunnel_tests {
         services.tile_slope = tile_slope;
         services.tile_z = tile_z;
         services.road_bits = road_bits;
-        services.tunnel_transport = tunnel_transport;
-        services.tunnel_bridge_direction = facing;
         services.is_drive_through_stop = drive_through;
         services.drive_through_axis = facing;
         services.is_bay_stop = bay;
@@ -5409,9 +5408,7 @@ mod protocol_tests {
         services.movement = leak(movement);
         services.tile_max_z = sea_level;
         services.tile_z = sea_level;
-        services.has_water_ground = no_tile;
         services.mark_dirty = untouched;
-        services.clear_square_services.docking = no_tile;
         services.clear_square_services.generating_world = no;
         services.water_services = water_services;
         services.station_catchment = station_catchment;
