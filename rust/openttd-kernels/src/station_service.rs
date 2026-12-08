@@ -43,7 +43,7 @@ use crate::table::strings::{
     STR_NULL,
 };
 use crate::tile_type::TILE_SIZE;
-use crate::timer_game_common::INVALID_DATE;
+use crate::timer_game_economy::EconomyTime;
 use crate::timer_game_tick::{
     STATION_ACCEPTANCE_TICKS, STATION_LINKGRAPH_TICKS, STATION_RATING_TICKS,
 };
@@ -1185,7 +1185,6 @@ pub struct Links {
     pub(crate) order_destination: extern "C" fn(*mut NativeOrderList, usize) -> OrderDestination,
     pub(crate) order_vehicle: extern "C" fn(*mut NativeOrderList) -> Option<VehicleRef>,
     pub(crate) next_shared: extern "C" fn(VehicleRef) -> Option<VehicleRef>,
-    pub(crate) stopped_in_depot: extern "C" fn(VehicleRef) -> bool,
     pub(crate) cargo_type: extern "C" fn(VehicleRef) -> u8,
     pub(crate) goods_entry:
         extern "C" fn(*mut BaseStation, u8) -> *const crate::station_base::GoodsEntry,
@@ -1338,11 +1337,18 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                         }
                         vehicles.push(unsafe { (l.order_vehicle)(list).unwrap_unchecked() });
                     }
+                    // The ground vehicle table, through the vehicle resolver's scheduler.
+                    let physics = unsafe { &*l.vehicle_resolver }
+                        .vehicle
+                        .orders()
+                        .scheduler()
+                        .train()
+                        .physics;
                     let mut iter = 0;
                     while iter < vehicles.len() {
                         let v = vehicles[iter];
                         /* Do not refresh links of vehicles that have been stopped in depot for a long time. */
-                        if !(l.stopped_in_depot)(v)
+                        if !crate::vehicle_base::is_stopped_in_depot(v, physics)
                             || date.wrapping_sub(
                                 v.date_of_last_service(unsafe { &*l.vehicle_resolver }).0,
                             ) <= live::STALE_LINK_DEPOT_TIMEOUT
@@ -1392,7 +1398,9 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
             } else {
                 let unrestricted =
                     unsafe { &*lg }.nodes[usize::from(node)].edges[index].last_unrestricted_update;
-                if unrestricted != INVALID_DATE && date.wrapping_sub(unrestricted) > timeout {
+                if unrestricted != EconomyTime::INVALID_DATE.base()
+                    && date.wrapping_sub(unrestricted) > timeout
+                {
                     crate::witness::hit(crate::witness::STATION_STALE_RESTRICT);
                     unsafe { &mut *lg }.nodes[usize::from(node)].edges[index].restrict();
                     let to_index = StationID((l.graphs.station_id)(to));
@@ -1414,7 +1422,9 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                 } else {
                     let restricted = unsafe { &*lg }.nodes[usize::from(node)].edges[index]
                         .last_restricted_update;
-                    if restricted != INVALID_DATE && date.wrapping_sub(restricted) > timeout {
+                    if restricted != EconomyTime::INVALID_DATE.base()
+                        && date.wrapping_sub(restricted) > timeout
+                    {
                         crate::witness::hit(crate::witness::STATION_STALE_RELEASE);
                         unsafe { &mut *lg }.nodes[usize::from(node)].edges[index].release();
                     }
@@ -2742,7 +2752,6 @@ crate::abi::layouts! {
         order_destination,
         order_vehicle,
         next_shared,
-        stopped_in_depot,
         cargo_type,
         goods_entry, get_or_create_data_cargo, station_resolver, vehicle_resolver,
     };

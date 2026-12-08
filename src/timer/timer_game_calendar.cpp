@@ -42,7 +42,6 @@ TimerGameCalendar::Date TimerGameCalendar::ConvertYMDToDate(Year year, Month mon
 }
 void TimerGameCalendar::SetDate(Date date, DateFract fract)
 {
-	assert(fract < Ticks::DAY_TICKS);
 	openttd_rust_calendar_set_date(date.base(), fract);
 }
 template <>

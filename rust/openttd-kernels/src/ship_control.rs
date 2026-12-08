@@ -585,7 +585,10 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Servic
 
     // SAFETY: The live ship and its engine; the cost callbacks retain no reference.
     let cost = unsafe { t.vs.running_cost(v.v) }.saturating_mul(i64::from(v.v.running_ticks()))
-        / i64::from(crate::timer_game_common::DAYS_IN_YEAR * crate::timer_game_tick::DAY_TICKS);
+        / i64::from(
+            crate::timer_game_calendar::CalendarTime::DAYS_IN_YEAR
+                * crate::timer_game_tick::DAY_TICKS,
+        );
 
     v.v.set_profit_this_year(t.vs, v.v.profit_this_year(t.vs).saturating_sub(cost));
     v.v.set_running_ticks(0);

@@ -77,7 +77,7 @@ static void RunScheduledMonthlyConsole()
 	IConsolePrint(CC_DEFAULT, "Executing scheduled script file '{}'...", filename);
 	IConsoleCmdExec(fmt::format("exec {}", filename));
 }
-static bool RelayScheduledMonthlyConsole(const void *, void *exception) noexcept
+static uint8_t RelayScheduledMonthlyConsole(const void *, void *exception) noexcept
 {
 	return RustClockRelayScheduledConsole(RunScheduledMonthlyConsole, exception);
 }

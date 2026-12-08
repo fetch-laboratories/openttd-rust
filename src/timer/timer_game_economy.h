@@ -35,7 +35,7 @@ public:
 	inline static Year &year = GetRustClockState().economy_year; ///< Current year, starting at 0.
 	inline static Month &month = GetRustClockState().economy_month; ///< Current month (0..11).
 	inline static Date &date = GetRustClockState().economy_date; ///< Current date in days (day counter).
-	inline static DateFract &date_fract = GetRustClockState().economy_fraction; ///< Fractional part of the day.
+	inline static DateFract &date_fract = GetRustClockState().economy_date_fract; ///< Fractional part of the day.
 
 	inline static uint &days_since_last_month = GetRustClockState().days_since_last_month; ///< Number of days that have elapsed since the last month.
 

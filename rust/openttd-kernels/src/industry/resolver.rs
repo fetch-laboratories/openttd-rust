@@ -27,7 +27,8 @@ use crate::newgrf_spritegroup::{
 };
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
-use crate::timer_game_common::{DAYS_TILL_ORIGINAL_BASE_YEAR, ORIGINAL_BASE_YEAR};
+use crate::timer_game_calendar::{CalendarDate, CalendarTime};
+use crate::timer_game_economy::{EconomyDate, EconomyTime, EconomyYear};
 use crate::town::resolver::TownScope;
 use crate::town_type::TownID;
 use crate::witness;
@@ -768,15 +769,17 @@ pub(crate) fn industries_get_variable(
         0xA6 => u32::from(unsafe { (*indspec).grf_prop.local_id }),
         0xA7 => u32::from(unsafe { (*i).metadata.founder }),
         0xA8 => u32::from(unsafe { (*i).metadata.random_colour }),
-        0xA9 => unsafe { (*i).fields.last_prod_year }
-            .wrapping_sub(ORIGINAL_BASE_YEAR)
+        0xA9 => (EconomyYear(unsafe { (*i).fields.last_prod_year })
+            - EconomyTime::ORIGINAL_BASE_YEAR)
+            .base()
             .clamp(0, i32::from(u8::MAX)) as u32,
         0xAA => u32::from(unsafe { (*i).fields.counter }),
         0xAB => gb(u32::from(unsafe { (*i).fields.counter }), 8, 8),
         0xAC => u32::from(unsafe { (*i).fields.was_cargo_delivered }),
         // Date when built since 1920 (in days)
-        0xB0 => unsafe { (*i).metadata.construction_date }
-            .wrapping_sub(DAYS_TILL_ORIGINAL_BASE_YEAR)
+        0xB0 => (CalendarDate(unsafe { (*i).metadata.construction_date })
+            - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR)
+            .base()
             .clamp(0, i32::from(u16::MAX)) as u32,
         // Construction type
         0xB3 => u32::from(unsafe { (*i).metadata.construction_type }),
@@ -786,7 +789,8 @@ pub(crate) fn industries_get_variable(
             accepted.iter().map(|a| a.last_accepted).max()
         }
         .map_or(0, |date| {
-            date.wrapping_sub(DAYS_TILL_ORIGINAL_BASE_YEAR)
+            (EconomyDate(date) - EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR)
+                .base()
                 .clamp(0, i32::from(u16::MAX)) as u32
         }),
         _ => unhandled_variable(variable, available, false, false, callback, s),

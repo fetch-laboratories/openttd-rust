@@ -130,7 +130,6 @@ pub struct Services {
     pub tile_loop_begin: extern "C" fn(*mut Frame) -> *const crate::landscape_generation::Loop,
     pub tile_loop_end: extern "C" fn(*mut Frame),
     pub vehicle_tables: extern "C" fn(*mut Frame, bool) -> crate::vehicle::scheduler::Tables,
-    pub vehicle_cost: extern "C" fn(*mut Frame) -> *mut std::ffi::c_void,
     pub vehicle_end: extern "C" fn(*mut Frame),
     pub town: *const crate::town::Leaves,
     pub trees: *const crate::trees::TreeServices,
@@ -671,10 +670,7 @@ impl<'a> Session<'a> {
             if calendar {
                 crate::vehicle::scheduler::calendar_day(&raw const tables);
             } else {
-                crate::vehicle::scheduler::ticks(
-                    &raw const tables,
-                    (s.vehicle_cost)(self.frame).cast(),
-                );
+                crate::vehicle::scheduler::ticks(&raw const tables);
             }
         }
         if !calendar {
@@ -779,7 +775,7 @@ impl<'a> Session<'a> {
             (s.news)();
         } else {
             if crate::debug::level(|l| l.desync) > 2
-                && crate::timer_game_common::economy_fraction() == 0
+                && crate::timer_game_common::economy_date_fract() == 0
                 && crate::timer_game_common::economy_date().0 & 0x1f == 0
             {
                 complete((s.desync_save)(self.frame))?;
@@ -792,13 +788,13 @@ impl<'a> Session<'a> {
             );
             crate::animated_tile::run();
             let exception = (s.console_exception)(self.frame);
-            let advanced = unsafe { crate::timer_game_calendar::elapsed(&*s.clock, exception) };
+            let advanced = unsafe { crate::timer_game_calendar::elapsed(&*s.clock, 1, exception) };
             self.checked()?;
             if advanced {
                 self.vehicles(true);
             }
             unsafe {
-                crate::timer_game_economy::elapsed(&*s.clock, exception);
+                crate::timer_game_economy::elapsed(&*s.clock, 1, exception);
             }
             self.checked()?;
             complete((s.tick_timer)(self.frame))?;
@@ -1112,7 +1108,6 @@ crate::abi::layouts! {
         tile_loop_begin,
         tile_loop_end,
         vehicle_tables,
-        vehicle_cost,
         vehicle_end,
         town,
         trees,

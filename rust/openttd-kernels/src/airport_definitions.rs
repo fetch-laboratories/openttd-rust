@@ -307,7 +307,7 @@ unsafe fn airport_change_info(
                     (s.airport_max_year)(
                         r#as,
                         if max_year == 0xFFFF {
-                            crate::timer_game_common::MAX_YEAR
+                            crate::timer_game_calendar::CalendarTime::MAX_YEAR.base()
                         } else {
                             i32::from(max_year)
                         },

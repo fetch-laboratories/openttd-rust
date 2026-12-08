@@ -404,7 +404,7 @@ impl Handle {
         self.vehicle().cached_veh_length()
     }
     /// `GroundVehicleCache::cached_total_length`.
-    fn cached_total_length(self) -> u16 {
+    pub(crate) fn cached_total_length(self) -> u16 {
         read_field!(self.vehicle().ground_cache(), cached_total_length)
     }
     /// `Train::IsInDepot`.
@@ -4153,7 +4153,8 @@ impl Game<'_> {
                     .get_running_cost(this)
                     .saturating_mul(i64::from(this.vehicle().running_ticks()))
                     / i64::from(
-                        crate::timer_game_common::DAYS_IN_YEAR * crate::timer_game_tick::DAY_TICKS,
+                        crate::timer_game_calendar::CalendarTime::DAYS_IN_YEAR
+                            * crate::timer_game_tick::DAY_TICKS,
                     );
 
                 (self.vs.write_profit)(

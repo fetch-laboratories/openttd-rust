@@ -122,6 +122,7 @@ mod controller {
     const FIRST_VEHICLE: ScriptEvent = ScriptEvent {
         r#type: ScriptEventType::ET_STATION_FIRST_VEHICLE,
         vehicle: VEHICLE_ID,
+        other_vehicle: 0,
         tile: 0,
         crash_reason: CrashReason(0),
         victims: 0,
@@ -451,6 +452,7 @@ mod controller {
         let crashed = ScriptEvent {
             r#type: ScriptEventType::ET_VEHICLE_CRASHED,
             vehicle: VEHICLE_ID,
+            other_vehicle: 0,
             tile: TILE.0,
             crash_reason: CrashReason(1),
             victims,
@@ -1316,7 +1318,7 @@ mod controller {
             transaction: transactions,
             ..crate::test_tables::MAINTENANCE
         }));
-        crate::timer_game_common::write_economy_date(crate::timer_game_economy::EconomyDate(1));
+        crate::timer_game_common::set_economy_date(crate::timer_game_economy::EconomyDate(1));
         movement.vehicle = f.leaves.vehicle;
         /* IsChainInDepot reads the map through the ground services' shared table. */
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {

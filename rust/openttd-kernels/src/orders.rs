@@ -57,9 +57,10 @@ use crate::table::strings::{
     STR_NEWS_VEHICLE_HAS_VOID_ORDER,
 };
 use crate::tile_type::TileIndex;
-use crate::timer_game_common::DAYS_IN_LEAP_YEAR;
+use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::timer_game_economy::EconomyDate;
-use crate::timer_game_tick::{DAY_TICKS, INVALID_TICKS, TICKS_PER_SECOND};
+use crate::timer_game_economy::{EconomyTime, EconomyYear};
+use crate::timer_game_tick::{DAY_TICKS, INVALID_TICKS, TICKS_PER_SECOND, TickCounter, Ticks};
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_gui::{VehicleInvalidateWindowData, get_window_class_for_vehicle_type};
@@ -3426,7 +3427,7 @@ pub(crate) fn process_conditional_order(
         }
         OrderConditionVariable::Age => order_condition_compare(
             occ,
-            crate::timer_game_common::date_to_year(v.age(s.newgrf()).0),
+            crate::timer_game_calendar::date_to_year(v.age(s.newgrf())).base(),
             value,
         ),
         OrderConditionVariable::RequiresService => order_condition_compare(
@@ -3437,14 +3438,13 @@ pub(crate) fn process_conditional_order(
         OrderConditionVariable::Unconditionally => true,
         OrderConditionVariable::RemainingLifetime => order_condition_compare(
             occ,
-            crate::timer_game_common::date_to_year(
-                v.max_age(s.newgrf())
-                    .0
-                    .wrapping_sub(v.age(s.newgrf()).0)
-                    .wrapping_add(DAYS_IN_LEAP_YEAR)
-                    .wrapping_sub(1),
+            std::cmp::max(
+                crate::timer_game_calendar::date_to_year(
+                    v.max_age(s.newgrf()) - v.age(s.newgrf()) + CalendarTime::DAYS_IN_LEAP_YEAR - 1,
+                ),
+                CalendarYear(0),
             )
-            .max(0),
+            .base(),
             value,
         ),
         _ => not_reached(),
@@ -3505,7 +3505,7 @@ pub(crate) fn update_order_dest(
                 // `v->index % Ticks::DAY_TICKS` compares with the `uint16_t` fraction in `uint`.
                 let spread = v.index(s.newgrf()).0 % (DAY_TICKS as u32);
                 if !(v.dest_tile() == TileIndex(0)
-                    && u32::from(crate::timer_game_common::economy_fraction()) != spread)
+                    && u32::from(crate::timer_game_common::economy_date_fract()) != spread)
                 {
                     /* We need to search for the nearest depot (hangar). */
                     let c = s.scheduler();
@@ -3650,7 +3650,7 @@ fn get_order_station_location(v: VehicleRef, station: StationID, s: &Leaves) -> 
 #[allow(unsafe_code)]
 fn reverse_train_direction(v: VehicleRef, s: &Leaves) {
     // SAFETY: The maintenance table names the process-lifetime transaction table.
-    let build = (unsafe { &*s.maintenance().transaction }.build_services)();
+    let build = (unsafe { &*s.maintenance().transaction }.build)();
     let c = s.scheduler();
     let veh_id = v.index(s.newgrf());
     crate::command::command_do(
@@ -5183,19 +5183,19 @@ pub(crate) fn cmd_order_refit(
     clippy::cast_sign_loss,
     reason = "the original's conversion to `TickCounter`"
 )]
-pub(crate) fn get_start_tick_from_date(start_date: EconomyDate, s: &Leaves) -> u64 {
+pub(crate) fn get_start_tick_from_date(start_date: EconomyDate, s: &Leaves) -> TickCounter {
     /* Calculate the offset in ticks from the current date. */
-    let mut tick_offset = start_date
-        .0
-        .wrapping_sub(crate::timer_game_common::economy_date().0)
+    let mut tick_offset: Ticks = (start_date - crate::timer_game_common::economy_date())
+        .base()
         .wrapping_mul(DAY_TICKS);
 
     /* Compensate for the current date_fract. */
-    tick_offset = tick_offset.wrapping_sub(i32::from(crate::timer_game_common::economy_fraction()));
+    tick_offset =
+        tick_offset.wrapping_sub(i32::from(crate::timer_game_common::economy_date_fract()));
 
     /* Return the current tick plus the offset. */
     // `TickCounter + Ticks`: the `int32_t` offset converts to `uint64_t`.
-    (s.shared().tick_counter)().wrapping_add(tick_offset as u64)
+    (s.shared().tick_counter)().wrapping_add(tick_offset as TickCounter)
 }
 
 /// `GetDateFromStartTick`: get a date from a given start tick of timetable. `start_tick` is
@@ -5205,20 +5205,17 @@ pub(crate) fn get_start_tick_from_date(start_date: EconomyDate, s: &Leaves) -> u
     clippy::cast_possible_truncation,
     reason = "the original's `Ticks` result"
 )]
-pub(crate) fn get_date_from_start_tick(start_tick: u64, s: &Leaves) -> EconomyDate {
+pub(crate) fn get_date_from_start_tick(start_tick: TickCounter, s: &Leaves) -> EconomyDate {
     /* Calculate the offset in ticks from the current counter tick. */
     // `TickCounter - TickCounter` narrowed to `Ticks`.
-    let mut tick_offset = start_tick.wrapping_sub((s.shared().tick_counter)()) as i32;
+    let mut tick_offset = start_tick.wrapping_sub((s.shared().tick_counter)()) as Ticks;
 
     /* Compensate for the current date_fract. */
-    tick_offset = tick_offset.wrapping_add(i32::from(crate::timer_game_common::economy_fraction()));
+    tick_offset =
+        tick_offset.wrapping_add(i32::from(crate::timer_game_common::economy_date_fract()));
 
     /* Return the current date plus the offset in days. */
-    EconomyDate(
-        crate::timer_game_common::economy_date()
-            .0
-            .wrapping_add(tick_offset / DAY_TICKS),
-    )
+    crate::timer_game_common::economy_date() + tick_offset / DAY_TICKS
 }
 
 /// `GetStartTickFromDate`, for the C++ callers.
@@ -5716,24 +5713,25 @@ pub(crate) fn cmd_set_timetable_start(
 
     let total_duration = list.get_timetable_total_duration();
 
-    let start_date = get_date_from_start_tick(start_tick, s).0;
-    let date = crate::timer_game_common::economy_date().0;
+    let start_date = get_date_from_start_tick(start_tick, s);
 
     /* Don't let a timetable start at an invalid date. */
-    if !(0..=crate::timer_game_common::MAX_DATE).contains(&start_date) {
+    if start_date < EconomyDate(0) || start_date > EconomyTime::MAX_DATE {
         return crate::command_func::cmd_error(cost);
     }
 
     /* Don't let a timetable start more than 15 years into the future... */
-    if start_date.wrapping_sub(date)
-        > crate::timer_game_common::date_at_start_of_year(
+    if start_date - crate::timer_game_common::economy_date()
+        > crate::timer_game_economy::date_at_start_of_year(EconomyYear(
             crate::timetable::MAX_TIMETABLE_START_YEARS,
-        )
+        ))
     {
         return crate::command_func::cmd_error(cost);
     }
     /* ...or 1 year in the past. */
-    if date.wrapping_sub(start_date) > DAYS_IN_LEAP_YEAR {
+    if crate::timer_game_common::economy_date() - start_date
+        > EconomyDate(EconomyTime::DAYS_IN_LEAP_YEAR)
+    {
         return crate::command_func::cmd_error(cost);
     }
 
@@ -5743,9 +5741,7 @@ pub(crate) fn cmd_set_timetable_start(
     }
 
     /* Don't allow invalid start dates for other vehicles in the shared order group. */
-    if timetable_all
-        && start_date.wrapping_add(total_duration / DAY_TICKS) > crate::timer_game_common::MAX_DATE
-    {
+    if timetable_all && start_date + total_duration / DAY_TICKS > EconomyTime::MAX_DATE {
         return crate::command_func::cmd_error(cost);
     }
 

@@ -38,7 +38,8 @@ template <typename Clock> static bool FixtureClockElapsed()
 		return current.tables;
 	};
 	if constexpr (std::is_same_v<Clock, TimerGameEconomy>) {
-		fixture.clock.minutes_per_calendar_year = []() noexcept -> uint16_t { return 0; };
+		/* The session fixture's settings catalog freezes the calendar. */
+		fixture.clock.shared = &fixture.shared;
 	}
 	const auto saved_mode = _game_mode;
 	const auto saved_pause = _pause_mode;

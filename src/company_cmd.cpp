@@ -209,15 +209,6 @@ Money GetAvailableMoney(CompanyID company)
 
 
 /**
- * Subtract money from the #_current_company, if the company is valid.
- * @param cost Money to pay.
- */
-void SubtractMoneyFromCompany(const CommandCost &cost)
-{
-	openttd_rust_command_subtract_money(&GetRustCommandServices(), &GetRustCommandCostServices(), reinterpret_cast<const OpenTTDCommandCost *>(&cost));
-}
-
-/**
  * Subtract money from a company, including the money fraction.
  * @param company Company paying the bill.
  * @param cst     Cost of a command.

@@ -804,7 +804,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
             u32::from((*state).counter)
                 % crate::economy_func::scale_by_inverse_cargo_scale(
                     svc.shared().settings(),
-                    INDUSTRY_PRODUCE_TICKS,
+                    INDUSTRY_PRODUCE_TICKS.cast_unsigned(),
                     false,
                 )
                 == 0
@@ -817,7 +817,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
     // production is just scaled by the cargo scale percentage. This keeps a slow trickle of
     // production to avoid confusion at low scale factors when the industry seems to be
     // doing nothing for a long period of time.
-    if unsafe { u32::from((*state).counter) % INDUSTRY_PRODUCE_TICKS != 0 } {
+    if unsafe { i32::from((*state).counter) % INDUSTRY_PRODUCE_TICKS != 0 } {
         return;
     }
     // Handle non-callback cargo production.
@@ -862,7 +862,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
         } else if parameter == 0 {
             crate::random_func::chance16(svc.shared(), 1, 8)
         } else {
-            unsafe { u32::from((*state).counter) % INDUSTRY_CUT_TREE_TICKS == 0 }
+            unsafe { i32::from((*state).counter) % INDUSTRY_CUT_TREE_TICKS == 0 }
         };
         if act {
             if parameter == 0 {

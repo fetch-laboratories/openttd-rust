@@ -24,7 +24,7 @@ struct SessionFixture {
 	OpenTTDConstructionLimits limits{};
 	OpenTTDSettingAddresses settings{};
 	uint8_t climate = 0, extra_tree_placement = 0, max_competitors = 0, max_companies = 15;
-	uint16_t competitor_interval = 0;
+	uint16_t competitor_interval = 0, minutes_per_calendar_year = CalendarTime::FROZEN_MINUTES_PER_YEAR;
 	uint16_t recalc_interval = 4, industry_cargo_scale = 100;
 	bool ambient = false;
 	OpenTTDSharedServices shared{};
@@ -35,7 +35,6 @@ struct SessionFixture {
 	OpenTTDGenerationLoop loop{};
 	OpenTTDVehicleServices vehicles{};
 	OpenTTDVehicleSchedulerServices scheduler{};
-	OpenTTDFleetPendingServices pending{};
 	OpenTTDFleetTransactionServices transaction{};
 	OpenTTDCommandServices commands{};
 	OpenTTDFleetGroupServices group{};
@@ -92,6 +91,7 @@ struct SessionFixture {
 		settings.industry_cargo_scale = &industry_cargo_scale;
 		settings.recalc_interval = &recalc_interval;
 		settings.extra_tree_placement = &extra_tree_placement;
+		settings.minutes_per_calendar_year = &minutes_per_calendar_year;
 		shared.settings = &settings;
 		shared.map = &map.statics;
 		shared.tile_type = [](uint32_t) noexcept -> uint8_t { return 5; };
@@ -113,7 +113,6 @@ struct SessionFixture {
 		shared.for_each_station = [](void *, void (*)(void *, const OpenTTDStation *, OpenTTDStationService *, uint16_t)) noexcept {};
 		tables = {};
 		tables.scheduler = &scheduler;
-		tables.pending = &pending;
 		tables.transaction = &transaction;
 		tables.group = &group;
 		towns.environment.editor = []() noexcept { return true; };
@@ -129,7 +128,6 @@ struct SessionFixture {
 		industries.next_tick = [](uint32_t) noexcept { return OpenTTDIndustryEntry{}; };
 		world.industry = &industries;
 		clock.shared = &shared;
-		clock.minutes_per_calendar_year = []() noexcept -> uint16_t { return 0; };
 		clock.using_wallclock_units = [](bool) noexcept { return true; };
 		services.clock = &clock;
 		services.check_caches = Nothing;
@@ -151,7 +149,6 @@ struct SessionFixture {
 		services.tile_loop_begin = [](OpenTTDSessionFrame *) noexcept -> const OpenTTDGenerationLoop * { active->in_loop = true; return &active->loop; };
 		services.tile_loop_end = FrameNothing;
 		services.vehicle_tables = [](OpenTTDSessionFrame *, bool) noexcept { return active->tables; };
-		services.vehicle_cost = [](OpenTTDSessionFrame *) noexcept -> OpenTTDCommandCost * { return nullptr; };
 		services.vehicle_end = FrameNothing;
 		services.road_begin = [](OpenTTDSessionFrame *) noexcept -> const OpenTTDRoadCommandContext * { return nullptr; };
 		services.road_end = FrameNothing;

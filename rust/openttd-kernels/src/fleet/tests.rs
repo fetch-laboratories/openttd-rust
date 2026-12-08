@@ -38,9 +38,9 @@ thread_local! {
     /// `Group::CanAllocateItem()`.
     static CAN_ALLOCATE: Cell<bool> = const { Cell::new(true) };
     /// `_current_company`.
-    static CURRENT: Cell<u8> = const { Cell::new(0) };
+    pub(super) static CURRENT: Cell<u8> = const { Cell::new(0) };
     /// The company's renewal list head.
-    static RENEWALS: Cell<*mut ()> = const { Cell::new(ptr::null_mut()) };
+    pub(super) static RENEWALS: Cell<*mut ()> = const { Cell::new(ptr::null_mut()) };
     /// The vehicle pool's descriptor, which the scheduler table names.
     static VEHICLE_POOL: Cell<*mut crate::pool::PoolDescriptor> = const { Cell::new(ptr::null_mut()) };
     /// The group the last guard row's `CmdAddVehicleGroup` returned.
@@ -49,10 +49,10 @@ thread_local! {
     static LIVERIES: RefCell<[Livery; 1]> = RefCell::new([Livery::default()]);
 }
 
-fn call(entry: impl Into<String>) {
+pub(super) fn call(entry: impl Into<String>) {
     CALLS.with_borrow_mut(|c| c.push(entry.into()));
 }
-fn calls() -> Vec<String> {
+pub(super) fn calls() -> Vec<String> {
     CALLS.with_borrow_mut(std::mem::take)
 }
 
@@ -153,10 +153,10 @@ extern "C" fn no_keep_length(_: *const OpenTTDCompany) -> bool {
 extern "C" fn no_company(_: u32) -> *mut OpenTTDCompany {
     ptr::null_mut()
 }
-extern "C" fn group_all(_: *mut OpenTTDCompany, r#type: VehicleType) -> *mut () {
+pub(super) extern "C" fn group_all(_: *mut OpenTTDCompany, r#type: VehicleType) -> *mut () {
     COMPANY_STATS.with_borrow(|s| s[usize::from(r#type.0)])
 }
-extern "C" fn group_default(_: *mut OpenTTDCompany, r#type: VehicleType) -> *mut () {
+pub(super) extern "C" fn group_default(_: *mut OpenTTDCompany, r#type: VehicleType) -> *mut () {
     COMPANY_STATS.with_borrow(|s| s[5 + usize::from(r#type.0)])
 }
 extern "C" fn use_free_group(_: *mut OpenTTDCompany) -> u16 {
@@ -166,7 +166,7 @@ extern "C" fn use_free_group(_: *mut OpenTTDCompany) -> u16 {
 extern "C" fn release_free_group(_: *mut OpenTTDCompany, number: u16) {
     call(format!("release free group {number}"));
 }
-const IDENTITY: crate::company_identity::Services = crate::company_identity::Services {
+pub(super) const IDENTITY: crate::company_identity::Services = crate::company_identity::Services {
     company: company_of,
     index: company_index,
     livery: company_livery,
@@ -214,15 +214,16 @@ extern "C" fn cost_success(p: *const CommandCost) -> bool {
 extern "C" fn cost_money(_: *const CommandCost) -> i64 {
     0
 }
-static COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {
-    construct: cost_construct,
-    destroy: cost_destroy,
-    zero: cost_zero,
-    error: cost_error,
-    success: cost_success,
-    money: cost_money,
-    ..crate::test_tables::COMMAND_COSTS
-};
+pub(super) static COSTS: crate::services::CommandCostServices =
+    crate::services::CommandCostServices {
+        construct: cost_construct,
+        destroy: cost_destroy,
+        zero: cost_zero,
+        error: cost_error,
+        success: cost_success,
+        money: cost_money,
+        ..crate::test_tables::COMMAND_COSTS
+    };
 
 // The shared and command tables.
 extern "C" fn current_company() -> u8 {
@@ -231,7 +232,7 @@ extern "C" fn current_company() -> u8 {
 extern "C" fn finances(_: u8) -> *mut crate::company::Finances {
     ptr::null_mut()
 }
-const FINANCES: FinanceServices = FinanceServices {
+pub(super) const FINANCES: FinanceServices = FinanceServices {
     current_company,
     company_finances: finances,
     ..FINANCE
@@ -261,7 +262,7 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
         };
     &TABLE
 }
-const SHARED_TABLE: crate::services::Services = crate::services::Services {
+pub(super) const SHARED_TABLE: crate::services::Services = crate::services::Services {
     current_company,
     utf8_length,
     screen_dirty,
@@ -365,7 +366,7 @@ fn add_vehicle(index: usize, kind: VehicleType, owner: CompanyID, primary: bool)
 }
 
 /// The group table over the fixture pool.
-fn table() -> &'static GroupServices {
+pub(super) fn table() -> &'static GroupServices {
     Box::leak(Box::new(GroupServices {
         selection,
         shared: &SHARED_TABLE,
@@ -411,10 +412,10 @@ fn add_group(owner: Owner, vt: VehicleType, parent: GroupID) -> GroupID {
 
 /// The fixture world: a fresh pool with, for company 0, the road group 0 and its child 1;
 /// the road group 2 of company 1; and the train group 3 of company 0.
-struct World;
+pub(super) struct World;
 impl World {
     #[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         POOL.with_borrow_mut(Vec::clear);
         COMPANY_STATS.set((0..10).map(|_| openttd_rust_fleet_stats_create()).collect());
         CAN_ALLOCATE.set(true);
@@ -517,19 +518,19 @@ fn snapshot() -> Vec<String> {
 }
 
 /// Run `command` on a fresh recording cost; its error message, or `None` for success.
-fn run(command: impl FnOnce(Cost<'_>)) -> Option<u32> {
+pub(super) fn run(command: impl FnOnce(Cost<'_>)) -> Option<u32> {
     let mut cost = Recorded(None);
     command(Cost(ptr::from_mut(&mut cost).cast(), &COSTS));
     cost.0
 }
 
-fn execute() -> DoCommandFlags {
+pub(super) fn execute() -> DoCommandFlags {
     DoCommandFlags::from_element(DoCommandFlag::Execute)
 }
 
 /// `VehicleListIdentifier(VL_GROUP_LIST, ROAD, 0).ToWindowNumber()`: `type << 23 | vtype
 /// << 26` for company 0.
-const ROAD_GROUP_LIST: WindowNumber = WindowNumber((4 << 23) | (1 << 26));
+pub(super) const ROAD_GROUP_LIST: WindowNumber = WindowNumber((4 << 23) | (1 << 26));
 
 /// Evidence 1: `CmdCreateGroup`, `CmdAlterGroup` in both modes, `CmdSetGroupFlag` and
 /// `CmdDeleteGroup` with `DoCommandFlag::Execute` make the original's window calls, each with
@@ -1150,19 +1151,11 @@ fn group_command_guards() {
 
 /// A fixture vehicle record of `kind` with `subtype`, owned by company 0 and in no group.
 #[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
-fn vehicle(kind: VehicleType, subtype: u8) -> VehicleRef {
+pub(super) fn vehicle(kind: VehicleType, subtype: u8) -> VehicleRef {
     let record = crate::vehicle_base::openttd_rust_vehicle_record_new(ptr::null_mut(), kind);
     // Its orders part, alone in its shared order chain.
     let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
-        current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-            r#type: crate::order_type::OrderType::OT_NOTHING.0,
-            flags: 0,
-            dest: 0,
-            refit_cargo: crate::cargo_type::CARGO_NO_REFIT,
-            wait_time: 0,
-            travel_time: 0,
-            max_speed: u16::MAX,
-        }),
+        current_order: std::mem::MaybeUninit::new(crate::orders::Order::default()),
         orders: ptr::null_mut(),
         next_shared: ptr::null_mut(),
         previous_shared: ptr::null_mut(),
