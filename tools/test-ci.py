@@ -4494,6 +4494,9 @@ def gateway_error(*args: str) -> subprocess.CalledProcessError:
 class RetryTests(unittest.TestCase):
     """Reads survive a gateway error; nothing that writes is repeated (#1013)."""
 
+    # The merge calls the last enqueue_after made.
+    merge_calls = 0
+
     def run_gh(
         self, failures: int, *args: str
     ) -> tuple[str | None, list[tuple[str, ...]], Exception | None]:
@@ -5358,6 +5361,10 @@ class EnqueueTests(unittest.TestCase):
             PULL, created_at="2026-11-11T00:00:00Z", head=head, mergeable=mergeable
         )
 
+    def push_at(self, world: EnqueueWorld, path: str) -> None:
+        """Land the world's push when the head's Quick check is read."""
+        self.pushed = self.pushed or (world.push_at_quick and "check-runs" in path)
+
     def status_call(
         self,
         world: EnqueueWorld,
@@ -5440,8 +5447,7 @@ class EnqueueTests(unittest.TestCase):
         def api(repository: str, path: str) -> dict:
             if path == "pulls/170":
                 return self.pull(world, heads, mergeables)
-            if "check-runs" in path and world.push_at_quick:
-                self.pushed = True
+            self.push_at(world, path)
             # The longest key a path contains answers it: runs/9/jobs, not runs/9.
             key = max((key for key in answers if key in path), key=len)
             return cast(dict, answers[key])
