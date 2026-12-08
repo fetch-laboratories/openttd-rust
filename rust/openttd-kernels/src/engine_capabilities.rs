@@ -469,7 +469,7 @@ pub(crate) fn get_life_length_in_days(s: &Services, e: EngineRef) -> CalendarDat
             .lifelength()
             .0
             .wrapping_add(i32::from(extend_vehicle_life))
-            .wrapping_mul(crate::timer_game_common::DAYS_IN_LEAP_YEAR),
+            .wrapping_mul(crate::timer_game_calendar::CalendarTime::DAYS_IN_LEAP_YEAR),
     )
 }
 

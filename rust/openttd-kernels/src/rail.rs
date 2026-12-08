@@ -13,7 +13,7 @@ use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::services::Services as Shared;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarDate;
-use crate::timer_game_common::MAX_DATE;
+use crate::timer_game_calendar::CalendarTime;
 use crate::transport_type::TransportType;
 use crate::type_availability::{Services, company_available, services};
 use crate::type_registry::railtypes_hidden_mask;
@@ -493,7 +493,7 @@ pub(crate) fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
     }
 
     if introduces {
-        return add_date_introduced_rail_types(s, rts, CalendarDate(MAX_DATE));
+        return add_date_introduced_rail_types(s, rts, CalendarTime::MAX_DATE);
     }
     rts
 }
@@ -819,7 +819,7 @@ mod tests {
                 2,
                 Info {
                     label: l,
-                    date: MAX_DATE,
+                    date: CalendarTime::MAX_DATE.base(),
                     introduces: set(&[6]).0,
                     ..Info::default()
                 },

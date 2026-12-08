@@ -286,7 +286,7 @@ impl super::Lifecycle {
                 mixed: false,
             };
             /* Set cargo aging period to the default value. */
-            this.info.cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS;
+            this.info.cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS as u16;
             /* Not a variant */
             this.info.variant_id = EngineID::INVALID;
             return;

@@ -8,7 +8,7 @@ use crate::{
         job::JobRecord as Job,
         live::{self, Graph},
     },
-    timer_game_common::SECONDS_PER_DAY,
+    timer_game_economy::EconomyTime,
     witness,
 };
 use std::{collections::VecDeque, mem::MaybeUninit, sync::atomic::Ordering};
@@ -202,7 +202,7 @@ pub(crate) extern "C" fn openttd_rust_schedule_shift(s: &Services, interval: i32
         from = index + 1;
         let graph = unsafe { graphs.record(crate::linkgraph_type::LinkGraphID(index as u16)) };
         // Pure record mutation: no callback can grow/reset the pool in this interval.
-        unsafe { live::openttd_rust_live_graph_shift(graph, interval) };
+        unsafe { &mut *graph }.shift_dates(crate::timer_game_economy::EconomyDate(interval));
     }
     from = 0;
     loop {
@@ -223,10 +223,11 @@ pub(crate) fn tick(
     shared: &crate::services::Services,
     company: &crate::company::Services,
 ) {
-    if crate::timer_game_common::economy_fraction() != SPAWN_JOIN_TICK {
+    if crate::timer_game_common::economy_date_fract() != SPAWN_JOIN_TICK {
         return;
     }
-    let interval = i32::from(unsafe { shared.settings().recalc_interval.read() }) / SECONDS_PER_DAY;
+    let interval = i32::from(unsafe { shared.settings().recalc_interval.read() })
+        / EconomyTime::SECONDS_PER_DAY;
     let offset = crate::timer_game_common::economy_date().0 % interval;
     if offset == 0 {
         spawn_next(s);
@@ -260,11 +261,11 @@ pub(crate) fn pause(
             post_pause(s, false);
         }
     } else if unpaused {
-        if crate::timer_game_common::economy_fraction() != SPAWN_JOIN_TICK - 2 {
+        if crate::timer_game_common::economy_date_fract() != SPAWN_JOIN_TICK - 2 {
             return;
         }
-        let interval =
-            i32::from(unsafe { shared.settings().recalc_interval.read() }) / SECONDS_PER_DAY;
+        let interval = i32::from(unsafe { shared.settings().recalc_interval.read() })
+            / EconomyTime::SECONDS_PER_DAY;
         if crate::timer_game_common::economy_date().0 % interval == interval / 2 && unfinished() {
             post_pause(s, true);
             witness::hit(witness::SCHEDULE_PAUSE);

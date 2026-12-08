@@ -24,7 +24,7 @@ pub(crate) mod records;
 use crate::industrytype::NativeVec;
 use crate::raw_field::{read_field, write_field};
 use crate::services::ByteSpan;
-use crate::timer_game_common::{DAYS_IN_LEAP_YEAR, DAYS_IN_YEAR};
+use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 crate::abi::shared_records! {
     fn abi_record;
     /// Canonical lifecycle and name, stable through temporary shell relocation.
@@ -326,11 +326,12 @@ unsafe fn start_one(s: &Services, e: EngineRef, aging: Ymd, seed: u32) {
         );
     unsafe { call!(rng, set_seed, intro_seed) };
     let r = call!(shared, random, shared.context);
-    let cutoff = crate::timer_game_common::calendar_ymd_to_date(
-        settings.starting_year.wrapping_add(2),
+    let cutoff = crate::timer_game_calendar::convert_ymd_to_date(
+        CalendarYear(settings.starting_year.wrapping_add(2)),
         0,
         1,
-    );
+    )
+    .base();
     let base_intro = read_field!(e.state, info.base_intro);
     let intro = if base_intro <= cutoff {
         base_intro
@@ -339,13 +340,16 @@ unsafe fn start_one(s: &Services, e: EngineRef, aging: Ymd, seed: u32) {
     };
     write_field!(e.state, intro_date, intro);
     if intro <= settings.date {
-        let ymd = crate::timer_game_common::calendar_date_to_ymd(intro);
+        let ymd = crate::timer_game_calendar::convert_date_to_ymd(
+            crate::timer_game_calendar::CalendarDate(intro),
+        );
         let aging_months = aging
             .year
             .wrapping_mul(12)
             .wrapping_add(i32::from(aging.month));
         let intro_months = ymd
             .year
+            .base()
             .wrapping_mul(12)
             .wrapping_add(i32::from(ymd.month))
             .wrapping_add(i32::from(ymd.day > 1));
@@ -435,9 +439,15 @@ fn set_year_engine_aging_stops(s: &Services) {
             continue;
         }
         let date = read_field!(e.state, info.base_intro).wrapping_add(
-            read_field!(e.state, info.lifelength).wrapping_mul(DAYS_IN_LEAP_YEAR) / 2,
+            read_field!(e.state, info.lifelength).wrapping_mul(CalendarTime::DAYS_IN_LEAP_YEAR) / 2,
         );
-        year = year.max(crate::timer_game_common::calendar_date_to_ymd(date).year);
+        year = year.max(
+            crate::timer_game_calendar::convert_date_to_ymd(
+                crate::timer_game_calendar::CalendarDate(date),
+            )
+            .year
+            .base(),
+        );
     }
     unsafe {
         AGING_STOPS = year;
@@ -453,9 +463,17 @@ pub unsafe extern "C" fn openttd_rust_engine_start_all(s: *const Services) {
 pub(crate) unsafe fn startup_engines(s: &Services) {
     crate::witness::hit(crate::witness::ENGINE_ENTRIES);
     let date = crate::timer_game_common::calendar_date().0.min(
-        crate::timer_game_common::calendar_ymd_to_date(unsafe { AGING_STOPS }, 0, 1),
+        crate::timer_game_calendar::convert_ymd_to_date(CalendarYear(unsafe { AGING_STOPS }), 0, 1)
+            .base(),
     );
-    let aging = crate::timer_game_common::calendar_date_to_ymd(date);
+    let aging = crate::timer_game_calendar::convert_date_to_ymd(
+        crate::timer_game_calendar::CalendarDate(date),
+    );
+    let aging = Ymd {
+        year: aging.year.base(),
+        month: aging.month,
+        day: aging.day,
+    };
     let shared = unsafe { &*s.shared };
     let seed = call!(shared, random, shared.context);
     let mut from = 0;
@@ -869,7 +887,7 @@ pub(crate) unsafe fn calendar_engines_monthly_loop(s: &Services) {
             continue;
         }
         if read_field!(e.state, flags) & AVAILABLE == 0
-            && date >= read_field!(e.state, intro_date).wrapping_add(DAYS_IN_YEAR)
+            && date >= read_field!(e.state, intro_date).wrapping_add(CalendarTime::DAYS_IN_YEAR)
         {
             unsafe {
                 available(s, e, date);

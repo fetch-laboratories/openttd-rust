@@ -9,7 +9,7 @@ template <typename T> class IntervalTimer;
 template <typename T> class TimeoutTimer;
 template <typename T> inline constexpr bool IsRustGameClock = std::is_same_v<T, TimerGameCalendar> || std::is_same_v<T, TimerGameEconomy>;
 struct RustClockCallback {
-	bool (*invoke)(const void *, void *) noexcept;
+	uint8_t (*invoke)(const void *, void *) noexcept;
 	const void *context;
 };
 struct RustClockBinding {

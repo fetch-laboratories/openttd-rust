@@ -432,7 +432,7 @@ mod comparison_tests {
     }
 
     fn set_month(month: u32) {
-        crate::timer_game_common::write_economy_month(u8::try_from(month).unwrap());
+        crate::timer_game_common::set_economy_month(u8::try_from(month).unwrap());
     }
 
     /// One test: every part sets the process-wide economy month its queries read.

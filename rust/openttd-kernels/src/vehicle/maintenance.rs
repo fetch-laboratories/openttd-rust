@@ -39,11 +39,9 @@ use crate::table::strings::{
     STR_NEWS_VEHICLE_IS_GETTING_OLD, STR_NEWS_VEHICLE_IS_GETTING_VERY_OLD,
     STR_NEWS_VEHICLE_IS_GETTING_VERY_OLD_AND,
 };
-use crate::timer_game_calendar::CalendarDate;
-use crate::timer_game_common::{
-    DAYS_IN_LEAP_YEAR, MAX_DATE, calendar_date, date_at_start_of_year, economy_date,
-};
-use crate::timer_game_economy::{DAYS_IN_ECONOMY_MONTH, EconomyDate};
+use crate::timer_game_calendar::{CalendarTime, CalendarYear, date_at_start_of_year};
+use crate::timer_game_common::{calendar_date, economy_date};
+use crate::timer_game_economy::EconomyTime;
 use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_func::VEHICLE_PROFIT_MIN_AGE;
 use crate::window_func::set_window_dirty;
@@ -273,9 +271,8 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
         branch!(C, VEHICLE_MAINT_MINUTES);
         let interval = i32::from(svc!(C, VehicleRef::get_service_interval, v, r));
         if svc!(C, VehicleRef::date_of_last_service, v, r)
-            .0
-            .wrapping_add(interval * DAYS_IN_ECONOMY_MONTH)
-            >= economy_date().0
+            + interval * EconomyTime::DAYS_IN_ECONOMY_MONTH
+            >= economy_date()
         {
             return false;
         }
@@ -661,8 +658,8 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
 fn economy_age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     let m = Services::of(base);
     let economy_age = svc!(C, VehicleRef::economy_age, v, m);
-    if economy_age.0 < MAX_DATE {
-        let economy_age = EconomyDate(economy_age.0 + 1);
+    if economy_age < EconomyTime::MAX_DATE {
+        let economy_age = economy_age + 1;
         svc!(C, VehicleRef::set_economy_age, v, m, economy_age);
         if v.is_primary_vehicle() && economy_age.0 == VEHICLE_PROFIT_MIN_AGE.0 + 1 {
             fleet::vehicle_reached_min_age(m.group(), v);
@@ -678,8 +675,8 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     let m = Services::of(base);
     let r = resolver::<C>(base);
     let mut calendar_age = svc!(C, VehicleRef::age, v, r);
-    if calendar_age.0 < MAX_DATE {
-        calendar_age = CalendarDate(calendar_age.0 + 1);
+    if calendar_age < CalendarTime::MAX_DATE {
+        calendar_age = calendar_age + 1;
         svc!(C, VehicleRef::set_age, v, m, calendar_age);
     } else {
         branch!(C, VEHICLE_MAINT_MAX_AGE);
@@ -692,11 +689,9 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
         return;
     }
 
-    let age = calendar_age
-        .0
-        .wrapping_sub(svc!(C, VehicleRef::max_age, v, r).0);
+    let age = calendar_age - svc!(C, VehicleRef::max_age, v, r);
     for i in 0..=4 {
-        if age == date_at_start_of_year(i) {
+        if age == date_at_start_of_year(CalendarYear(i)) {
             let decay = svc!(C, VehicleRef::reliability_spd_dec, v, r);
             svc!(
                 C,
@@ -744,11 +739,13 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
         return;
     }
 
-    let str = if age == date_at_start_of_year(-1) {
+    let str = if age == date_at_start_of_year(CalendarYear(-1)) {
         STR_NEWS_VEHICLE_IS_GETTING_OLD
-    } else if age == date_at_start_of_year(0) {
+    } else if age == date_at_start_of_year(CalendarYear(0)) {
         STR_NEWS_VEHICLE_IS_GETTING_VERY_OLD
-    } else if age > date_at_start_of_year(0) && age % DAYS_IN_LEAP_YEAR == 0 {
+    } else if age > date_at_start_of_year(CalendarYear(0))
+        && age.base() % CalendarTime::DAYS_IN_LEAP_YEAR == 0
+    {
         STR_NEWS_VEHICLE_IS_GETTING_VERY_OLD_AND
     } else {
         return;
@@ -1475,8 +1472,7 @@ mod tests {
             engine.company_avail = 1;
             // A `NewGRF` engine, so `GetPrice` reads its price shift; the stand-in file
             // reaches only the recording `grf_price_shift`.
-            static STAND_IN_FILE: u8 = 0;
-            engine.bindings.grf_prop.grffile = (&raw const STAND_IN_FILE).cast();
+            engine.bindings.grf_prop.grffile = std::ptr::from_ref(Box::leak(Box::new(0_u8))).cast();
             let engine = Box::into_raw(engine);
             ENGINE.set(engine);
             let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
@@ -1569,15 +1565,15 @@ mod tests {
     fn ages_saturate_and_value_decays() {
         let f = Fixture::new();
         crate::window_func::testing::take();
-        set(|n| n.age = MAX_DATE - 1);
+        set(|n| n.age = CalendarTime::MAX_DATE.base() - 1);
         for _ in 0..2 {
             age_vehicle(f.v(), f.base);
-            assert_eq!(native().age, MAX_DATE);
+            assert_eq!(native().age, CalendarTime::MAX_DATE.base());
         }
-        set(|n| n.economy_age = MAX_DATE - 1);
+        set(|n| n.economy_age = EconomyTime::MAX_DATE.base() - 1);
         for _ in 0..2 {
             economy_age_vehicle(f.v(), f.base);
-            assert_eq!(native().economy_age, MAX_DATE);
+            assert_eq!(native().economy_age, EconomyTime::MAX_DATE.base());
         }
         crate::window_func::testing::take();
         for (before, after) in [(65535, 65280), (-257, -255)] {
@@ -1713,7 +1709,7 @@ mod tests {
     /// `NEW` at 25,600 and the owner company 7 with a million and the rule `OLD` to `NEW`.
     fn due_for_replacement() -> Fixture {
         let f = Fixture::new();
-        crate::timer_game_common::write_economy_date(EconomyDate(100));
+        crate::timer_game_common::set_economy_date(crate::timer_game_economy::EconomyDate(100));
         set(|n| n.service_interval = 1);
         settings(|s| {
             store(s.no_servicing_if_no_breakdowns, true);

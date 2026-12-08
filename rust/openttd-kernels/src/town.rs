@@ -62,7 +62,6 @@ use crate::slope_func::{
 };
 use crate::slope_type::Slope;
 use crate::tile_type::{TROPICZONE_DESERT, TileIndex, TileType};
-use crate::timer_game_common::MAX_DATE;
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{
     RATING_GROWTH_MAXIMUM, RATING_GROWTH_UP_STEP, RATING_MAXIMUM, RATING_MINIMUM,
@@ -434,7 +433,7 @@ pub extern "C" fn openttd_rust_town_generating_exchange_abi(generating: bool) ->
 /// `TownTicksToGameTicks`: convert original town tick counters, including tick
 /// zero, to game ticks.
 fn town_ticks_to_game_ticks(ticks: u16) -> u16 {
-    ((u32::from(ticks.min(MAX_TOWN_GROWTH_TICKS)) + 1) * u32::from(TOWN_GROWTH_TICKS) - 1) as u16
+    ((i32::from(ticks.min(MAX_TOWN_GROWTH_TICKS)) + 1) * TOWN_GROWTH_TICKS - 1) as u16
 }
 
 /// `UpdateTownRadius`: update the cached town zone radii of a town, based on the
@@ -823,7 +822,7 @@ fn take_house_candidate(mut random: u32) -> (HouseID, u32) {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct RoadChoice {
-    pub introduction_date: i32,
+    pub introduction_date: crate::timer_game_calendar::CalendarDate,
     pub max_speed: u16,
     pub town_build: bool,
 }
@@ -1533,8 +1532,9 @@ impl Engine<'_> {
                 continue;
             }
             /* Not yet introduced at this date. */
-            let date = rti.introduction_date;
-            if (0..MAX_DATE).contains(&date) && date > crate::timer_game_common::calendar_date().0 {
+            if crate::timer_game_calendar::is_introduction_date(rti.introduction_date)
+                && rti.introduction_date > crate::timer_game_common::calendar_date()
+            {
                 continue;
             }
             let speed = if rti.max_speed == 0 {
@@ -3060,7 +3060,7 @@ impl Engine<'_> {
                 self.growth_rate()
             } else {
                 /* If growth failed wait a bit before retrying */
-                self.growth_rate().min(TOWN_GROWTH_TICKS - 1)
+                self.growth_rate().min((TOWN_GROWTH_TICKS - 1) as u16)
             });
         }
         self.set_grow_counter(i as u16);
@@ -3147,7 +3147,7 @@ impl Engine<'_> {
          */
         let grow_counter = i32::from(self.grow_counter());
         let growth_rate = i32::from(self.growth_rate());
-        let ticks = i32::from(TOWN_GROWTH_TICKS);
+        let ticks = TOWN_GROWTH_TICKS;
         self.set_grow_counter(
             (grow_counter.min(2 * ticks - (growth_rate - grow_counter) % ticks)) as u16,
         );
@@ -4457,7 +4457,7 @@ mod tunnel_tests {
     extern "C" fn road_info(id: u8) -> RoadChoice {
         trace([24, u32::from(id), 0, 0, 0, 0, 0]);
         RoadChoice {
-            introduction_date: 0,
+            introduction_date: crate::timer_game_calendar::CalendarDate(0),
             max_speed: 50,
             town_build: true,
         }
@@ -4807,10 +4807,8 @@ mod tunnel_tests {
         let saved_mask = unsafe { mask.replace(1) };
         let saved_date = crate::timer_game_common::calendar_date();
         let saved_year = crate::timer_game_common::calendar_year();
-        crate::timer_game_common::write_calendar_date(crate::services::CalendarDate(0));
-        crate::timer_game_common::write_calendar_year(crate::timer_game_calendar::CalendarYear(
-            1950,
-        ));
+        crate::timer_game_common::set_calendar_date(crate::services::CalendarDate(0));
+        crate::timer_game_common::set_calendar_year(crate::timer_game_calendar::CalendarYear(1950));
         let oracle = oracle::parse(ORACLE);
         let actual: Vec<_> = cases()
             .into_iter()
@@ -4818,8 +4816,8 @@ mod tunnel_tests {
             .collect();
         // SAFETY: Same serialized registry scalar.
         unsafe { mask.write(saved_mask) };
-        crate::timer_game_common::write_calendar_date(saved_date);
-        crate::timer_game_common::write_calendar_year(saved_year);
+        crate::timer_game_common::set_calendar_date(saved_date);
+        crate::timer_game_common::set_calendar_year(saved_year);
         assert_eq!(oracle::check(&oracle, "tunnel", actual), 1508);
     }
 }
@@ -4918,7 +4916,7 @@ mod protocol_tests {
     }
     extern "C" fn road_info(_: u8) -> RoadChoice {
         RoadChoice {
-            introduction_date: 0,
+            introduction_date: crate::timer_game_calendar::CalendarDate(0),
             max_speed: 0,
             town_build: false,
         }
@@ -5830,10 +5828,8 @@ mod protocol_tests {
         let saved_mask = unsafe { mask.replace(0) };
         let saved_year = crate::timer_game_common::calendar_year();
         let saved_date = crate::timer_game_common::calendar_date();
-        crate::timer_game_common::write_calendar_year(crate::timer_game_calendar::CalendarYear(
-            1950,
-        ));
-        crate::timer_game_common::write_calendar_date(crate::services::CalendarDate(0));
+        crate::timer_game_common::set_calendar_year(crate::timer_game_calendar::CalendarYear(1950));
+        crate::timer_game_common::set_calendar_date(crate::services::CalendarDate(0));
         // Preserve the process-wide game counters around the isolated fixture.
         // SAFETY: Serialized by the lock; no view of the counters is live.
         let saved_counts = unsafe {
@@ -5877,8 +5873,8 @@ mod protocol_tests {
             mask.write(saved_mask);
             drop(Box::from_raw(regions));
         }
-        crate::timer_game_common::write_calendar_year(saved_year);
-        crate::timer_game_common::write_calendar_date(saved_date);
+        crate::timer_game_common::set_calendar_year(saved_year);
+        crate::timer_game_common::set_calendar_date(saved_date);
         crate::command::openttd_rust_command_leave();
         OWNER.set(ptr::null_mut());
         // SAFETY: Created by `fixture_owner`; no table or index refers to it any more.

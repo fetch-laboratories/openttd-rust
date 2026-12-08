@@ -62,7 +62,7 @@ TEST_CASE("Animated tiles - ordered queue and partial native load publication")
 	SessionFixture fixture;
 	fixture.animate = true;
 	auto clock = GetRustClockServices();
-	clock.minutes_per_calendar_year = []() noexcept -> uint16_t { return 0; };
+	clock.shared = &fixture.shared; // The fixture's settings catalog freezes the calendar.
 	fixture.services.clock = &clock;
 	fixture.services.check_caches = SessionFixture::Nothing;
 	fixture.services.company_begin = SessionFixture::FrameNothing;

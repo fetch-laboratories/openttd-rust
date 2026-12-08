@@ -11,9 +11,9 @@ struct OpenTTDClockState {
 	TimerGame<Economy>::Year economy_year;
 	TimerGame<Economy>::Date economy_date;
 	uint32_t days_since_last_month;
-	uint16_t calendar_fraction;
-	uint16_t calendar_subfraction;
-	uint16_t economy_fraction;
+	uint16_t calendar_date_fract;
+	uint16_t calendar_sub_date_fract;
+	uint16_t economy_date_fract;
 	uint8_t calendar_month;
 	uint8_t economy_month;
 };

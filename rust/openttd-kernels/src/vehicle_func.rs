@@ -16,7 +16,9 @@ use crate::vehicle_type::VehicleType;
 
 /// `VEHICLE_PROFIT_MIN_AGE`: only vehicles older than this have a meaningful profit.
 pub const VEHICLE_PROFIT_MIN_AGE: crate::timer_game_economy::EconomyDate =
-    crate::timer_game_economy::EconomyDate(crate::timer_game_common::DAYS_IN_YEAR * 2);
+    crate::timer_game_economy::EconomyDate(
+        crate::timer_game_calendar::CalendarTime::DAYS_IN_YEAR * 2,
+    );
 
 /// Special values for `Vehicle::spritenum` and `(Aircraft|Rail|Road|Ship)VehicleInfo::image_index`.
 /// The unscoped native enum uses an integer; stored sprite indices are bytes.
