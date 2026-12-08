@@ -180,8 +180,6 @@ std::optional<std::string> BuildCargoAcceptanceString(const CargoArray &acceptan
 	return std::nullopt;
 }
 
-extern uint16_t CargoCallbackFrame(const CargoSpec *, uint16_t, uint32_t, uint32_t, int32_t *, size_t) noexcept;
-extern uint32_t CargoSpriteFrame(const CargoSpec *) noexcept;
 const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
 {
 	static_assert(sizeof(CargoLabel) == sizeof(uint32_t) && alignof(CargoLabel) == alignof(uint32_t));
@@ -210,6 +208,8 @@ const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
 		.callback_mask = [](const CargoSpec *cs) noexcept { return cs->callback_mask.base(); },
 		.classes = RustCargoSpecClasses,
 		.current_payment = [](const CargoSpec *cs) noexcept { return cs->current_payment.base(); },
+		.grffile = [](const CargoSpec *cs) noexcept { return cs->grffile; },
+		.group = [](const CargoSpec *cs) noexcept { return cs->group; },
 		.index = RustCargoSpecIndex,
 		.label = RustCargoSpecLabel,
 		.town_acceptance_effect = [](const CargoSpec *cs) noexcept -> uint8_t { return cs->town_acceptance_effect; },
@@ -230,10 +230,8 @@ const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
 		.set_town_production_cargoes = [](uint8_t tpe, const CargoSpec **data, size_t count) noexcept { CargoSpec::town_production_cargoes[tpe] = {data, count}; },
 		.sort = [](const CargoSpec **data, size_t count) noexcept { std::sort(data, data + count, &CargoSpecClassSorter); },
 
-		.callback_frame = CargoCallbackFrame,
 		.num_sprites = [](const SpriteGroup *group) noexcept { return static_cast<const ResultSpriteGroup *>(group)->num_sprites; },
 		.sprite = [](const SpriteGroup *group) noexcept { return static_cast<const ResultSpriteGroup *>(group)->sprite; },
-		.sprite_frame = CargoSpriteFrame,
 	};
 	return services;
 }

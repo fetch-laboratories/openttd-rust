@@ -16,8 +16,8 @@ fn original_movement_and_stop_tables() {
             let x = u8::from_str_radix(&row[start..start + 2], 16).unwrap();
             let y = u8::from_str_radix(&row[start + 2..start + 4], 16).unwrap();
             assert_eq!(
-                crate::road_data::entry(tram, state, frame),
-                (x, y),
+                super::Game::road_drive_entry(crate::road_type::RoadTramType(tram), state, frame),
+                super::RoadDriveEntry { x, y },
                 "tram={tram}, state={state}, frame={frame}"
             );
         }
@@ -122,6 +122,7 @@ mod controller {
     const FIRST_VEHICLE: ScriptEvent = ScriptEvent {
         r#type: ScriptEventType::ET_STATION_FIRST_VEHICLE,
         vehicle: VEHICLE_ID,
+        other_vehicle: 0,
         tile: 0,
         crash_reason: CrashReason(0),
         victims: 0,
@@ -451,6 +452,7 @@ mod controller {
         let crashed = ScriptEvent {
             r#type: ScriptEventType::ET_VEHICLE_CRASHED,
             vehicle: VEHICLE_ID,
+            other_vehicle: 0,
             tile: TILE.0,
             crash_reason: CrashReason(1),
             victims,

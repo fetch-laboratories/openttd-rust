@@ -12,21 +12,9 @@
 #include "newgrf_cargo.h"
 #include "newgrf_spritegroup.h"
 
-#include "rust/cargo_resolver.h"
-#include "rust/newgrf_spritegroup_ffi.h"
+#include "rust/cargo_registry_ffi.h"
 
 #include "safeguards.h"
-
-uint16_t CargoCallbackFrame(const CargoSpec *cs, uint16_t callback, uint32_t callback_param1, uint32_t callback_param2, int32_t *regs, size_t count) noexcept
-{
-	CargoResolverObject object(cs, static_cast<CallbackID>(callback), callback_param1, callback_param2);
-	return openttd_rust_cargo_evaluate_callback(object.root_spritegroup, &object, object.CommonState(), object.grffile, regs, count);
-}
-uint32_t CargoSpriteFrame(const CargoSpec *cs) noexcept
-{
-	CargoResolverObject object(cs);
-	return openttd_rust_cargo_evaluate_sprite(object.root_spritegroup, &object, object.CommonState(), object.grffile);
-}
 
 /**
  * Get the custom sprite for the given cargo type.

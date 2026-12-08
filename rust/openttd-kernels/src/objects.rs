@@ -506,7 +506,7 @@ impl<'a> World<'a> {
                     0x48 => return u32::from(view),
                     0x7a => {
                         return (self.shared.specs().object().badges)(spec)
-                            .get_badge_variable_result(self.shared, ro.cast(), parameter);
+                            .get_badge_variable_result_raw(self.shared, ro.cast(), parameter);
                     }
                     _ => return Self::unhandled(variable, available),
                 }
@@ -571,7 +571,7 @@ impl<'a> World<'a> {
                     tile,
                     obj,
                 ),
-                0x7a => (self.shared.specs().object().badges)(spec).get_badge_variable_result(
+                0x7a => (self.shared.specs().object().badges)(spec).get_badge_variable_result_raw(
                     self.shared,
                     ro.cast(),
                     parameter,
@@ -2043,17 +2043,37 @@ pub unsafe extern "C" fn openttd_rust_object_scope(
     scope: u8,
     relative: u8,
 ) -> *mut std::ffi::c_void {
-    use crate::newgrf_spritegroup::{VSG_SCOPE_PARENT, VSG_SCOPE_SELF};
-    if scope == VSG_SCOPE_SELF {
+    unsafe {
+        get_scope(
+            context,
+            ro,
+            own,
+            crate::newgrf_spritegroup::VarSpriteGroupScope(scope),
+            relative,
+        )
+    }
+}
+/// `ObjectResolverObject::GetScope`.
+///
+/// # Safety
+/// The evaluating C++ object's live state, under the serialized resolver contract.
+pub(crate) unsafe fn get_scope(
+    context: *mut ObjectScope,
+    ro: *mut Resolver,
+    own: *mut std::ffi::c_void,
+    scope: crate::newgrf_spritegroup::VarSpriteGroupScope,
+    relative: u8,
+) -> *mut std::ffi::c_void {
+    if scope == crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_SELF {
         return own;
     }
-    if scope == VSG_SCOPE_PARENT {
+    if scope == crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_PARENT {
         let town = unsafe { object_town(context, ro) };
         if !town.is_null() {
             return town;
         }
     }
-    unsafe { (resolver_services(invocation_services()).base_scope)(ro, scope, relative) }
+    unsafe { (resolver_services(invocation_services()).base_scope)(ro, scope.0, relative) }
 }
 /// Direct object owner entry. Native evaluation constructs only its stack
 /// virtual facade for the directly called common Action2 owner.
@@ -2205,11 +2225,57 @@ pub unsafe extern "C" fn openttd_rust_object_variable(
     available: *mut bool,
 ) -> u32 {
     unsafe {
+        get_variable(
+            s,
+            ro,
+            VariableScope {
+                obj,
+                spec,
+                tile: crate::tile_type::TileIndex(tile),
+                view,
+            },
+            variable,
+            parameter,
+            available,
+        )
+    }
+}
+/// What `ObjectScopeResolver::GetVariable` reads of its scope.
+#[derive(Clone, Copy)]
+pub(crate) struct VariableScope {
+    /// The object, or null.
+    pub(crate) obj: *mut Object,
+    /// The object's spec.
+    pub(crate) spec: *const Spec,
+    /// The tile.
+    pub(crate) tile: crate::tile_type::TileIndex,
+    /// The view.
+    pub(crate) view: u8,
+}
+/// `ObjectScopeResolver::GetVariable`.
+///
+/// # Safety
+/// As [`openttd_rust_object_variable`].
+pub(crate) unsafe fn get_variable(
+    s: *const ObjectServices,
+    ro: *const Resolver,
+    scope: VariableScope,
+    variable: u8,
+    parameter: u32,
+    available: *mut bool,
+) -> u32 {
+    let VariableScope {
+        obj,
+        spec,
+        tile,
+        view,
+    } = scope;
+    unsafe {
         World::new::<true>(&*s).variable(
             ro,
             obj,
             spec,
-            tile,
+            tile.0,
             view,
             variable,
             parameter,
@@ -2224,7 +2290,17 @@ pub unsafe extern "C" fn openttd_rust_object_random_bits(
     s: *const ObjectServices,
     tile: u32,
 ) -> u32 {
-    unsafe { World::new::<false>(&*s).random_bits(tile) }
+    unsafe { get_random_bits(s, crate::tile_type::TileIndex(tile)) }
+}
+/// `ObjectScopeResolver::GetRandomBits`.
+///
+/// # Safety
+/// The evaluating C++ object's live state, under the serialized resolver contract.
+pub(crate) unsafe fn get_random_bits(
+    s: *const ObjectServices,
+    tile: crate::tile_type::TileIndex,
+) -> u32 {
+    unsafe { World::new::<false>(&*s).random_bits(tile.0) }
 }
 /// # Safety
 /// Same serialized live-table/object/spec contract as the variable entry.

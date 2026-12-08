@@ -20,12 +20,10 @@ inline uint64_t RustRoadCompatibleTypes(const Vehicle *v) noexcept { return Road
 inline uint16_t RustRoadTypeMaxSpeed(RoadType type) noexcept { return GetRoadTypeInfo(type)->max_speed; }
 inline RoadType RustRoadVehicleType(const RoadVehicle *v) noexcept { return v->roadtype; }
 inline RoadTramType RustRoadTramType(RoadType type) noexcept { return GetRoadTramType(type); }
-inline uint16_t RustRoadCostMultiplier(uint8_t type) noexcept { return GetRoadTypeInfo(static_cast<RoadType>(type))->cost_multiplier; }
 inline void RustSetRoadType(TileIndex tile, RoadTramType kind, RoadType type) noexcept { SetRoadType(tile, kind, type); }
 inline bool RustCrossingReserved(uint32_t tile) noexcept { return HasCrossingReservation(TileIndex{tile}); }
 inline void RustSetCrossingReserved(uint32_t tile, bool reserved) noexcept { SetCrossingReservation(TileIndex{tile}, reserved); }
 inline void RustSetTownIndex(uint32_t tile, uint16_t town) noexcept { SetTownIndex(TileIndex{tile}, TownID(town)); }
-inline bool RustHasTileRoadType(uint32_t tile, RoadTramType kind) noexcept { return HasTileRoadType(TileIndex{tile}, kind); }
 inline uint64_t RustRoadTypePoweredRoadTypes(RoadType type) noexcept { return GetRoadTypeInfo(type)->powered_roadtypes.base(); }
 
 #endif /* RUST_SERVICES_ROAD_H */

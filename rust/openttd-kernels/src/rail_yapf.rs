@@ -1155,7 +1155,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             cost = cost.wrapping_add(YAPF_TILE_LENGTH);
             if self.world.kind(tile) == TileType::MP_ROAD {
                 /* Increase the cost for level crossings */
-                if self.world.level_crossing(tile.0) {
+                if self.world.is_level_crossing(tile) {
                     cost = cost.wrapping_add(self.penalty(|s| s.rail_crossing_penalty));
                 }
             }
@@ -3229,7 +3229,6 @@ mod tests {
             unreserve_track: unreachable2,
             show_reservation: unreachable0,
             station: unreachable1,
-            is_crossing: unreachable1,
             read_train_on_res: unreachable1,
             write_train_on_res: unreachable2,
             assertions: true,
@@ -3319,7 +3318,7 @@ mod tests {
         f.tile(
             200,
             TileType::MP_ROAD,
-            crate::road_map::ROAD_TILE_CROSSING << 6,
+            crate::road_map::RoadTileType::Crossing.0 << 6,
         );
         assert_eq!(
             pf.one_tile_cost(TileIndex(200), x_ne),

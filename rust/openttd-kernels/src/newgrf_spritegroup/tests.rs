@@ -1,0 +1,156 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! `DeterministicSpriteGroup::Resolve` over one stand-in group whose members the table's leaves
+//! read.
+use super::{
+    DeterministicSpriteGroupAdjust, DeterministicSpriteGroupAdjustOperation,
+    DeterministicSpriteGroupAdjustType, DeterministicSpriteGroupRange,
+    DeterministicSpriteGroupResult, DeterministicSpriteGroupSize, ResolverObject, ResolverResult,
+    Services, SpriteGroup, SpriteGroupKind,
+};
+use crate::newgrf_callbacks::CallbackID;
+use std::ptr;
+
+/// The members of one deterministic group with one adjust and no range.
+struct Group {
+    size: DeterministicSpriteGroupSize,
+    adjust: DeterministicSpriteGroupAdjust,
+    default_result: DeterministicSpriteGroupResult,
+}
+
+#[allow(unsafe_code, reason = "a load of the test's live group")]
+fn group<'a>(g: *const SpriteGroup) -> &'a Group {
+    // SAFETY: Each group the tests pass is a live `Group`.
+    unsafe { &*g.cast::<Group>() }
+}
+extern "C" fn kind(_: *const SpriteGroup) -> u8 {
+    SpriteGroupKind::DETERMINISTIC.0
+}
+extern "C" fn var_scope(_: *const SpriteGroup) -> u8 {
+    0
+}
+extern "C" fn size(g: *const SpriteGroup) -> u8 {
+    group(g).size.0
+}
+#[allow(unsafe_code, reason = "a store to the evaluator's length")]
+extern "C" fn adjusts(
+    g: *const SpriteGroup,
+    len: *mut usize,
+) -> *const DeterministicSpriteGroupAdjust {
+    // SAFETY: The evaluator passes its own length.
+    unsafe { len.write(1) };
+    &raw const group(g).adjust
+}
+extern "C" fn default_result(g: *const SpriteGroup) -> *const DeterministicSpriteGroupResult {
+    &raw const group(g).default_result
+}
+#[allow(unsafe_code, reason = "a store to the evaluator's length")]
+extern "C" fn ranges(
+    _: *const SpriteGroup,
+    len: *mut usize,
+) -> *const DeterministicSpriteGroupRange {
+    // SAFETY: The evaluator passes its own length.
+    unsafe { len.write(0) };
+    ptr::NonNull::dangling().as_ptr()
+}
+
+/// The table of a group whose scope is the base class's: only the leaves of a deterministic
+/// group, and no profiler.
+const TABLE: Services = Services {
+    adjusts,
+    default_result,
+    deterministic_var_scope: var_scope,
+    kind,
+    ranges,
+    size,
+    ..super::TEST_TABLE
+};
+
+/// A group of `size` whose one adjust adds `callback_param1` (variable 0x10), halved by a
+/// division, to the last value, and whose default result is the calculated value.
+fn halving_group(size: DeterministicSpriteGroupSize) -> Group {
+    Group {
+        size,
+        adjust: DeterministicSpriteGroupAdjust {
+            operation: DeterministicSpriteGroupAdjustOperation::DSGA_OP_ADD,
+            r#type: DeterministicSpriteGroupAdjustType::DSGA_TYPE_DIV,
+            variable: 0x10,
+            parameter: 0,
+            shift_num: 0,
+            and_mask: 0xFFFF_FFFF,
+            add_val: 0,
+            divmod_val: 2,
+            subroutine: ptr::null(),
+        },
+        default_result: DeterministicSpriteGroupResult {
+            calculated_result: true,
+            group: ptr::null(),
+        },
+    }
+}
+
+/// Resolve `group` as the root of a record with no file whose `callback_param1` is `param1`.
+#[allow(unsafe_code, reason = "resolves a live stack record")]
+fn resolve(group: &Group, param1: u32) -> (ResolverResult, u32) {
+    let mut ro = ResolverObject::new(ptr::null(), CallbackID(0x123), param1, 0);
+    ro.root_spritegroup = ptr::from_ref(group).cast();
+    // SAFETY: The record, its base scopes and its group are live for the call.
+    let result = unsafe { ResolverObject::do_resolve(&TABLE, &raw mut ro) };
+    (result, ro.last_value)
+}
+
+/// A word group evaluates `EvalAdjustT<uint16_t, int16_t>`: `0x18005` narrows to the `int16_t`
+/// `-32763`, which divides to `-16381`, `0xFFFFC003` as `uint32_t`; the addition to the last
+/// value `0` is truncated to `0xC003`, the group's last value, and the calculated result is
+/// its low 15 bits, `0x4003`.
+#[test]
+fn word_group_narrows_its_operands_and_result() {
+    let _temp_store = super::temp_store_lock();
+    let group = halving_group(DeterministicSpriteGroupSize::DSG_SIZE_WORD);
+    assert_eq!(
+        resolve(&group, 0x0001_8005),
+        (ResolverResult::CallbackResult(0x4003), 0xC003)
+    );
+}
+
+/// `DeterministicSpriteGroup::Resolve`'s `default: NOT_REACHED()` over a size outside the
+/// three: a size of 3 ends at the native unreachable path, in a child whose bound
+/// `NOT_REACHED` writes a marker and exits.
+#[test]
+#[allow(unsafe_code, reason = "binds the child's policy")]
+fn invalid_size_is_not_reached() {
+    const NAME: &str = "newgrf_spritegroup::tests::invalid_size_is_not_reached";
+    const EXIT: i32 = 88;
+    const MARKER: &str = "newgrf_spritegroup test: DeterministicSpriteGroup reached NOT_REACHED";
+    extern "C" fn not_reached() {
+        eprintln!("{MARKER}");
+        std::process::exit(EXIT);
+    }
+    extern "C" fn abort_on_failure(condition: bool) {
+        if !condition {
+            std::process::abort();
+        }
+    }
+    if crate::services_assert::isolate_test_ends(NAME, EXIT, MARKER) {
+        return;
+    }
+    // `assert_with` reads only `assertions` of the bound map statics.
+    let map = Box::leak(Box::new(crate::map_func::MapStatics {
+        base: ptr::null(),
+        extended: ptr::null(),
+        size: ptr::null(),
+        log_x: ptr::null(),
+        log_y: ptr::null(),
+        assertions: true,
+    }));
+    let shared = Box::leak(Box::new(crate::services::Services {
+        map,
+        not_reached,
+        ..crate::test_tables::SHARED
+    }));
+    // SAFETY: The leaked map statics live through the child's last assertion.
+    unsafe { crate::services_assert::bind_test_policy(abort_on_failure, shared) };
+    let group = halving_group(DeterministicSpriteGroupSize(3));
+    let _ = resolve(&group, 0x0001_8005);
+    // Reaching this line would mean the unreachable path returned.
+    std::process::exit(0);
+}

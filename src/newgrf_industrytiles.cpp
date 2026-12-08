@@ -29,18 +29,16 @@
 
 /* virtual */ uint32_t IndustryTileScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
-	return openttd_rust_industry_tile_variable(&this->context, &this->ro, variable, parameter, &available, &GetIndustryResolverServices());
+	return openttd_rust_industry_tile_variable(&this->context, this->ro.CommonState(), variable, parameter, &available, &GetIndustryResolverServices());
 }
 
 /* virtual */ uint32_t IndustryTileScopeResolver::GetRandomBits() const
 {
-	RustIndustryTileRandomCheck(&this->context);
 	return openttd_rust_industry_tile_random(&this->context, &GetIndustryResolverServices());
 }
 
 /* virtual */ uint32_t IndustryTileScopeResolver::GetRandomTriggers() const
 {
-	RustIndustryTileRandomCheck(&this->context);
 	return openttd_rust_industry_tile_triggers(&this->context, &GetIndustryResolverServices());
 }
 

@@ -275,8 +275,6 @@ pub struct Services {
     pub rail_maintenance_cost: extern "C" fn(crate::rail_type::RailType, u32, u32) -> i64,
     /// `c->freegroups.ReleaseID(number)`.
     pub release_free_group: extern "C" fn(*mut OpenTTDCompany, u16),
-    /// `RoadMaintenanceCost(roadtype, num, total_num)`.
-    pub road_maintenance_cost: extern "C" fn(crate::road_type::RoadType, u32, u32) -> i64,
     /// `ScriptObject::GetRandomizer(OWNER_NONE).Next(max)`.
     pub script_random_next: extern "C" fn(u32) -> u32,
     /// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, c->index, ...)` of the parsed
@@ -2586,7 +2584,9 @@ pub(crate) fn change_ownership_of_company_items(
                             break;
                         }
                     }
-                } else if world.level_crossing_tile(tile) && world.is_tile_owner(index, new_owner) {
+                } else if world.is_level_crossing_tile(index)
+                    && world.is_tile_owner(index, new_owner)
+                {
                     crate::train::update_level_crossing(leaves, s.shared, index, true, false);
                 }
             }
@@ -2843,7 +2843,8 @@ fn companies_gen_statistics(s: &Services) {
                 let road = read_field!(infrastructure, road[usize::from(rt)]);
                 if road != 0 {
                     let rt = crate::road_type::RoadType(rt);
-                    cost = cost.saturating_add((s.road_maintenance_cost)(
+                    cost = cost.saturating_add(crate::road_func::road_maintenance_cost(
+                        s.shared,
                         rt,
                         road,
                         if crate::road::road_type_is_road(rt) {
@@ -3910,7 +3911,6 @@ crate::abi::layouts! {
         price_base_start_price,
         rail_maintenance_cost,
         release_free_group,
-        road_maintenance_cost,
         script_random_next,
         send_company_manager_face,
         set_avail_railtypes,

@@ -82,6 +82,16 @@ impl<'a> CargoSpecRef<'a> {
         self.cs.cast_mut()
     }
 
+    /// `CargoSpec::grffile`: `NewGRF` where `group` belongs to.
+    pub(crate) fn grffile(self) -> *const GRFFile {
+        (self.s.grffile)(self.cs)
+    }
+
+    /// `CargoSpec::group`.
+    pub(crate) fn group(self) -> *const crate::newgrf_spritegroup::SpriteGroup {
+        (self.s.group)(self.cs)
+    }
+
     /// `CargoSpec::label`: unique label of the cargo type.
     pub(crate) fn label(self) -> CargoLabel {
         CargoLabel((self.s.label)(self.cs))

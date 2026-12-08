@@ -78,16 +78,7 @@ rebound | RustOpaqueVehicleInvoke | src/rust/vehicle_articulated_services.hpp | 
 rebound | RustOpaqueVehicleInvoke | src/rust/vehicle_build_services.hpp | mail_capacity_address
 rebound | RustOtherTunnelBridgeEnd | src/rust/services.cpp | other_tunnel_bridge_end
 rebound | RustOtherTunnelBridgeEnd | src/rust/services.cpp | other_tunnel_end
-rebound | RustRealLoaded | src/newgrf_station.cpp | loaded
-rebound | RustRealLoaded | src/rust/newgrf_spritegroup_services.cpp | loaded
-rebound | RustRealLoadedCount | src/newgrf_station.cpp | loaded_count
-rebound | RustRealLoadedCount | src/rust/newgrf_spritegroup_services.cpp | loaded_count
-rebound | RustRealLoading | src/newgrf_station.cpp | loading
-rebound | RustRealLoading | src/rust/newgrf_spritegroup_services.cpp | loading
-rebound | RustRealLoadingCount | src/newgrf_station.cpp | loading_count
-rebound | RustRealLoadingCount | src/rust/newgrf_spritegroup_services.cpp | loading_count
 rebound | RustResolverBaseScope | src/newgrf_airport.cpp | base_scope
-rebound | RustResolverBaseScope | src/newgrf_house.cpp | base_scope
 rebound | RustResolverBaseScope | src/newgrf_industries.cpp | base_scope
 rebound | RustResolverBaseScope | src/newgrf_object.cpp | base_scope
 rebound | RustResolverBaseScope | src/newgrf_roadstop.cpp | base_scope

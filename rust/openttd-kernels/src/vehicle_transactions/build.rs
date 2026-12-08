@@ -31,7 +31,6 @@ pub struct Services {
     pub refit: &'static refit::Services,
     pub mass: &'static mass::Services,
     pub random: &'static RandomServices,
-    pub depot_kind: extern "C" fn(u32) -> VehicleType,
     pub free_unit: extern "C" fn(VehicleType) -> u16,
     pub construct: &'static construct::Services,
     pub rail: &'static rail::Services,
@@ -56,40 +55,6 @@ pub(crate) struct CmdBuildVehicle {
     pub(crate) cargo: CargoType,
     /// User.
     pub(crate) client_id: ClientID,
-}
-/// Raw adapter: `CmdBuildVehicle` over base values, for `fleet/transactions.rs`
-/// until its pass.
-///
-/// # Safety
-/// As `cmd_build_vehicle`.
-pub(crate) unsafe fn build(
-    s: &'static Services,
-    out: *mut CommandCost,
-    temporary: *mut CommandCost,
-    refit_temporary: *mut CommandCost,
-    flags: u16,
-    tile: u32,
-    engine: u16,
-    use_free: bool,
-    cargo: u8,
-    client: u32,
-) -> Result {
-    unsafe {
-        cmd_build_vehicle(
-            s,
-            out,
-            temporary,
-            refit_temporary,
-            DoCommandFlags(flags),
-            CmdBuildVehicle {
-                tile: TileIndex(tile),
-                eid: EngineID(engine),
-                use_free_vehicles: use_free,
-                cargo: CargoType(cargo),
-                client_id: ClientID(client),
-            },
-        )
-    }
 }
 /// `CmdBuildVehicle`: build a vehicle. Returns the new vehicle ID and the
 /// refitted capacity, mail capacity (aircraft) and cargo capacities; the cost
@@ -117,19 +82,23 @@ pub(crate) unsafe fn cmd_build_vehicle(
     let value = Cost(out, b.cost);
     let company = (b.shared.current_company)();
     /* Elementary check for valid location. */
-    if !crate::depot_map::is_depot_tile(&crate::map_func::World::new(b.shared), TileIndex(tile))
-        || !crate::tile_map::is_tile_owner(
-            b.shared,
-            TileIndex(tile),
-            crate::company_type::CompanyID(company),
-        )
+    let world = crate::map_func::World::new(b.shared);
+    if !world.is_depot_tile(TileIndex(tile))
+        || !world.is_tile_owner(TileIndex(tile), crate::company_type::CompanyID(company))
     {
         value.error(ERROR);
         return Result::default();
     }
-    let kind = (s.depot_kind)(tile);
+    let kind = world.get_depot_vehicle_type(TileIndex(tile));
     /* Validate the engine type. */
-    if !unsafe { (c.transactions.engine_buildable)(engine, kind.0, company) } {
+    // SAFETY: The command table names the process-lifetime company and engine tables.
+    let engines = unsafe { &*((*(b.commands.company)()).engines)() };
+    if !crate::engine::is_engine_buildable(
+        engines,
+        crate::engine_type::EngineID(engine),
+        kind,
+        crate::company_type::CompanyID(company),
+    ) {
         value.error(
             STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE
                 .0
@@ -421,7 +390,7 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleBuildResult" ["probe"] => Result { id, capacity, };
     "OpenTTDVehicleBuildServices" ["probe"] => Services {
-        refit, mass, random, depot_kind,
+        refit, mass, random,
         free_unit, construct, rail, ship_tile, new_ship, set_purchase,
         is_engine, presentation, use_unit,
     };

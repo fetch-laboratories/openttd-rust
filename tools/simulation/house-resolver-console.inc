@@ -3,11 +3,46 @@
  * from external-GRF-free saves. Every transient spec/group is restored. */
 #ifdef WITH_RUST
 #include "tests/station_spatial_fixture.hpp"
+#include "session-fixture.hpp"
+#include "rust/landscape_generation_frame.hpp"
+#else
+#include "landscape.h"
+extern TileIndex _cur_tileloop_tile;
 #endif
 #include "newgrf_house.h"
 #include "newgrf_town.h"
 #include "station_map.h"
 extern void RebuildTownCaches();
+/* One scheduler batch from `tile` with every tile but the house's four `parts` void in
+ * both games: TileLoopNorth recurses to the other three parts, where the original asserts a
+ * house tile. Void tiles flood no neighbour above sea level and draw no random bits. */
+static void HouseResolverTileLoop(TileIndex tile, const std::array<TileIndex, 4> &parts)
+{
+	std::vector<uint8_t> types;
+	for (const TileIndex at : Map::Iterate()) {
+		Tile one(at); types.push_back(one.type());
+		if (std::ranges::find(parts, at) == parts.end()) one.type() = MP_VOID << 4;
+	}
+	AutoRestoreBackup<decltype(TimerGameTick::counter)> tick(TimerGameTick::counter, 1);
+#ifdef WITH_RUST
+	auto &cursor = *openttd_rust_tile_loop_cursor();
+	const auto saved_cursor = cursor;
+	cursor = tile.base();
+	RustGenerationLoop loop;
+	SessionFixture fixture;
+	fixture.shared.map = &_rust_map_statics;
+	fixture.loop = loop.view;
+	if (!fixture.Run(_game_mode)) std::abort();
+#else
+	auto &cursor = _cur_tileloop_tile;
+	const auto saved_cursor = cursor;
+	cursor = tile;
+	RunTileLoop();
+#endif
+	cursor = saved_cursor;
+	uint i = 0;
+	for (const TileIndex at : Map::Iterate()) Tile(at).type() = types[i++];
+}
 static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID>> &sites)
 {
 	auto require = [](bool condition) { if (!condition) std::abort(); };
@@ -95,6 +130,23 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	HouseResolverObject rerandom(first, tile, town, CBID_RANDOM_TRIGGER);
 	rerandom.SetWaitingRandomTriggers(HouseRandomTriggers{1}); rerandom.ResolveRerandomisation();
 	fmt::print(stderr, "HOUSE_RESOLVER random {} {} true\n", rerandom.GetReseedSum(), rerandom.GetUsedRandomTriggers().base());
+	/* The production rerandomisation: TileLoop_Town's NewHouseTileLoop triggers TileLoop, which
+	 * the group (triggers 1, RSG_CMP_ANY) consumes and reseeds bit 0 for, then TileLoopNorth,
+	 * which it leaves waiting. The rebuild countdown is held off. */
+	{
+		AutoRestoreBackup<uint16_t> rebuild(town->time_until_rebuild, UINT16_MAX);
+		const uint8_t old_time = GetHouseProcessingTime(tile);
+		const uint8_t old_bits = GetHouseRandomBits(tile);
+		const HouseRandomTriggers old_triggers = GetHouseRandomTriggers(tile);
+		SetHouseProcessingTime(tile, 0); SetHouseRandomTriggers(tile, {}); SetHouseRandomBits(tile, 0xFE);
+		HouseResolverTileLoop(tile, parts);
+		const uint8_t bits = GetHouseRandomBits(tile);
+		const HouseRandomTriggers triggers = GetHouseRandomTriggers(tile);
+		require(GetHouseType(tile) == first && triggers.base() == 2 && (bits & 0xFE) == 0xFE);
+		fmt::print(stderr, "HOUSE_RESOLVER tile-loop {} {}\n", bits, triggers.base());
+		SetHouseProcessingTime(tile, old_time); SetHouseRandomBits(tile, old_bits); SetHouseRandomTriggers(tile, old_triggers);
+		fmt::print(stderr, "HOUSE_RESOLVER tile-loop-rerandomised true\n");
+	}
 	/* No other house shares this file: all four parts of the origin must be
 	 * excluded, even when queried from the south-east part. */
 	for (size_t i = 0; i < parts.size(); ++i) {

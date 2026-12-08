@@ -16,7 +16,6 @@ pub use crate::map_func::Map;
 pub use crate::rail_map::RailGroundType;
 pub use crate::rail_map::RailTileType;
 pub use crate::rail_type::RailType;
-pub use crate::road_map::RoadTileType as RoadTileKind;
 pub use crate::road_map::Roadside;
 pub use crate::road_type::RoadBits;
 pub use crate::road_type::RoadTramType;
@@ -323,8 +322,6 @@ pub struct Services {
     pub forbid_90_deg: extern "C" fn() -> bool,
     /// `FreeTrainTrackReservation(v)`.
     pub free_train_reservation: unsafe extern "C" fn(*const Train),
-    /// Original native `has_road_type` map observation.
-    pub has_road_type: extern "C" fn(u32) -> bool,
     /// Original native `has_water_ground` map observation.
     pub has_water_ground: extern "C" fn(u32) -> bool,
     /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
@@ -374,10 +371,6 @@ pub struct Services {
     pub random: extern "C" fn(*mut c_void) -> u32,
     /// Original `GetAnyRoadBits`, parameterized by `RoadTramType`.
     pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
-    /// Only the road type's construction price multiplier.
-    pub road_cost_multiplier: extern "C" fn(u8) -> u16,
-    /// Original native `road_depot_direction` map observation.
-    pub road_depot_direction: extern "C" fn(u32) -> u8,
     /// Original native `road_type` map observation.
     pub road_type: extern "C" fn(u32) -> u8,
     /// Canonical native `HasCrossingReservation`.
@@ -596,8 +589,8 @@ pub struct Services {
     pub newgrf_specs: *const crate::newgrf_specs::Specs,
     /// `ResolverObject::grffile`.
     pub resolver_grf_file: extern "C" fn(*const c_void) -> *const c_void,
-    /// `GetBadgeVariableResult` for the resolver's file and a badge list.
-    pub resolver_badges: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
+    /// `GetBadgeVariableResult` for a non-null file and a badge list.
+    pub get_badge_variable_result: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
     /// `GRFFile::grfid` of the resolver's non-null file.
     pub resolver_grf_file_id: extern "C" fn(*const c_void) -> u32,
     /// `GRFFile::grf_version` of the resolver's non-null file.
@@ -837,7 +830,6 @@ crate::abi::layouts! {
         drive_through_axis,
         forbid_90_deg,
         free_train_reservation,
-        has_road_type,
         has_water_ground,
         industry_gfx,
         is_bay_stop,
@@ -862,8 +854,6 @@ crate::abi::layouts! {
         powered_roadtypes,
         random,
         road_bits,
-        road_cost_multiplier,
-        road_depot_direction,
         road_type,
         crossing_reserved,
         set_crossing_reserved,
@@ -965,7 +955,7 @@ crate::abi::layouts! {
         grf_parameter,
         newgrf_specs,
         resolver_grf_file,
-        resolver_badges,
+        get_badge_variable_result,
         resolver_grf_file_id,
         resolver_grf_version,
         yapf_rail_dump_state,
@@ -1252,7 +1242,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_parameter: unexpected_parameter,
         newgrf_specs: std::ptr::null(),
         resolver_grf_file: unexpected_file,
-        resolver_badges: unexpected_badges,
+        get_badge_variable_result: unexpected_badges,
         resolver_grf_file_id: unexpected_file_id,
         resolver_grf_version: unexpected_version,
         nearby_tile: unexpected_nearby,
@@ -1288,7 +1278,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         drive_through_axis: byte,
         forbid_90_deg: flag0,
         free_train_reservation: train,
-        has_road_type: flag,
         has_water_ground: flag,
         industry_gfx: unused_industry_gfx,
         is_bay_stop: flag,
@@ -1314,8 +1303,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         powered_roadtypes: unexpected_powered,
         random,
         road_bits: bits,
-        road_cost_multiplier: unused_road_cost_multiplier,
-        road_depot_direction: byte,
         road_type: byte,
         crossing_reserved: flag,
         set_crossing_reserved: set_reserved,
@@ -1538,6 +1525,10 @@ impl Cost<'_> {
     pub(crate) fn set(self, money: i64) {
         (self.1.expense_money)(self.0, crate::economy_type::EXPENSES_CONSTRUCTION, money);
     }
+    /// `CommandCost(expense, money)`.
+    pub(crate) fn expense_money(self, expense: crate::economy_type::ExpensesType, money: i64) {
+        (self.1.expense_money)(self.0, expense.0, money);
+    }
     pub(crate) fn add_money(self, money: i64) {
         (self.1.amount)(self.0, money);
     }
@@ -1632,10 +1623,6 @@ extern "C" fn fixture_station_catchment() -> *const crate::station::CatchmentSer
 }
 
 #[cfg(test)]
-extern "C" fn unused_road_cost_multiplier(_: u8) -> u16 {
-    panic!("unused road cost multiplier")
-}
-
 #[cfg(test)]
 extern "C" fn fixture_road_commands() -> *const crate::road_cmd::RoadCommandServices {
     panic!("unused road commands")

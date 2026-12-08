@@ -52,7 +52,7 @@ public:
 protected:
 	explicit SpriteGroup(Kind kind = Kind::Native) : kind(kind) {}
 	virtual ResolverResult Resolve(ResolverObject &object) const = 0;
-	friend OpenTTDResolverResult RustNativeSpriteGroup(const SpriteGroup *, ResolverObject *) noexcept;
+	friend ResolverResult RustNativeSpriteGroup(const SpriteGroup *, ResolverObject &);
 
 public:
 	virtual ~SpriteGroup() = default;
@@ -293,7 +293,18 @@ struct ScopeResolver {
  */
 struct ResolverObject {
 private:
-	OpenTTDResolverState common_state;
+	OpenTTDResolverObject record; ///< The Rust record of an object C++ builds.
+	OpenTTDResolverObject *active; ///< The record this object is a face of; set once by the constructor.
+
+protected:
+	/**
+	 * Constructor of a view of a record a Rust caller built, which leaves the record unchanged.
+	 * @param record The Rust record.
+	 */
+	explicit ResolverObject(OpenTTDResolverObject &record)
+		: active(&record), default_scope(*this), callback(this->active->callback), callback_param1(this->active->callback_param1), callback_param2(this->active->callback_param2), last_value(this->active->last_value), waiting_random_triggers(this->active->waiting_random_triggers), used_random_triggers(this->active->used_random_triggers), reseed(this->active->reseed), grffile(this->active->grffile), root_spritegroup(this->active->root_spritegroup)
+	{
+	}
 
 public:
 	/**
@@ -304,16 +315,15 @@ public:
 	 * @param callback_param2 Second parameter (var 18) of the callback (only used when \a callback is also set).
 	 */
 	ResolverObject(const GRFFile *grffile, CallbackID callback = CBID_NO_CALLBACK, uint32_t callback_param1 = 0, uint32_t callback_param2 = 0)
-		: default_scope(*this), callback(common_state.callback), callback_param1(common_state.callback_param1), callback_param2(common_state.callback_param2), last_value(common_state.last_value), waiting_random_triggers(common_state.waiting_random_triggers), used_random_triggers(common_state.used_random_triggers), reseed(common_state.reseed), grffile(grffile), root_spritegroup(nullptr)
+		: active(&this->record), default_scope(*this), callback(this->active->callback), callback_param1(this->active->callback_param1), callback_param2(this->active->callback_param2), last_value(this->active->last_value), waiting_random_triggers(this->active->waiting_random_triggers), used_random_triggers(this->active->used_random_triggers), reseed(this->active->reseed), grffile(this->active->grffile), root_spritegroup(this->active->root_spritegroup)
 	{
-		openttd_rust_resolver_init(&this->common_state, callback, callback_param1, callback_param2);
+		openttd_rust_resolver_init(this->active, this, grffile, callback, callback_param1, callback_param2);
 	}
 
 	virtual ~ResolverObject() = default;
 
-	ResolverResult DoResolve()
-	;
-	OpenTTDResolverState *CommonState() { return &this->common_state; }
+	ResolverResult DoResolve();
+	OpenTTDResolverObject *CommonState() const { return this->active; }
 
 	ScopeResolver default_scope; ///< Default implementation of the grf scope.
 
@@ -346,8 +356,8 @@ protected:
 public:
 	std::array<uint32_t, VSG_END> &reseed;
 
-	const GRFFile *grffile = nullptr; ///< GRFFile the resolved SpriteGroup belongs to
-	const SpriteGroup *root_spritegroup = nullptr; ///< Root SpriteGroup to use for resolving
+	const GRFFile *&grffile; ///< GRFFile the resolved SpriteGroup belongs to
+	const SpriteGroup *&root_spritegroup; ///< Root SpriteGroup to use for resolving
 
 	/**
 	 * Resolve SpriteGroup.
@@ -384,7 +394,7 @@ public:
 	 */
 	inline CallbackResult ResolveCallback(std::span<int32_t> regs100)
 	{
-		return openttd_rust_resolver_callback(&GetRustSpriteGroupServices(), this->root_spritegroup, this, &this->common_state, this->grffile, regs100.data(), regs100.size());
+		return openttd_rust_resolver_callback(&GetRustSpriteGroupServices(), this->active, regs100.data(), regs100.size());
 	}
 
 
@@ -398,7 +408,7 @@ public:
 	 */
 	uint32_t GetReseedSum() const
 	{
-		return openttd_rust_resolver_reseed_sum(&this->common_state);
+		return openttd_rust_resolver_reseed_sum(this->active);
 	}
 
 	/**

@@ -404,7 +404,7 @@ impl Handle {
         self.vehicle().cached_veh_length()
     }
     /// `GroundVehicleCache::cached_total_length`.
-    fn cached_total_length(self) -> u16 {
+    pub(crate) fn cached_total_length(self) -> u16 {
         read_field!(self.vehicle().ground_cache(), cached_total_length)
     }
     /// `Train::IsInDepot`.
@@ -652,15 +652,15 @@ impl<'a> Game<'a> {
     }
     /// `IsLevelCrossingTile(tile)`.
     fn is_level_crossing_tile(&self, tile: TileIndex) -> bool {
-        self.world().level_crossing_tile(tile.0)
+        self.world().is_level_crossing_tile(tile)
     }
     /// `IsCrossingBarred(tile)`.
     fn is_crossing_barred(&self, tile: TileIndex) -> bool {
-        self.world().crossing_barred(tile.0)
+        self.world().is_crossing_barred(tile)
     }
     /// `GetCrossingRoadAxis(tile)`.
     fn get_crossing_road_axis(&self, tile: TileIndex) -> Axis {
-        Axis(self.world().crossing_road_axis(tile.0))
+        self.world().get_crossing_road_axis(tile)
     }
     /// `IsRailStationTile(tile)`.
     fn is_rail_station_tile(&self, tile: TileIndex) -> bool {
@@ -1487,10 +1487,7 @@ impl Game<'_> {
     fn train_approaching_crossing(&self, tile: TileIndex) -> bool {
         crate::services_assert::assert_with(|| self.is_level_crossing_tile(tile));
 
-        let mut dir = axis_to_diag_dir(
-            crate::road_map::get_crossing_rail_axis(self.world(), tile),
-            self.check(),
-        );
+        let mut dir = axis_to_diag_dir(self.world().get_crossing_rail_axis(tile), self.check());
         let mut tile_from = tile + self.tile_offs_by_diag_dir(dir);
 
         if crate::vehicle_func::has_vehicle_on_tile(self.map(), tile_from, |v| {

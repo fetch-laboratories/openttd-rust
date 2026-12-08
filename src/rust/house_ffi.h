@@ -21,7 +21,6 @@ struct OpenTTDCommandServices;
 /** Narrow observations, acquired only at the phase that uses these fields. */
 struct OpenTTDHouseLoopTile { uint8_t age; bool completed, lift_has_destination; };
 struct OpenTTDHouseLift { uint8_t position, destination; bool has_destination; };
-struct OpenTTDHouseRandom { uint8_t bits, triggers; };
 struct OpenTTDHouseConstruction { uint16_t house; uint8_t tick; bool completed; };
 struct OpenTTDHouseCache { uint16_t house, town; bool completed; };
 struct OpenTTDHouseAge { uint8_t age; bool completed; };
@@ -32,7 +31,6 @@ struct OpenTTDHouseNewSpec { uint16_t callbacks; uint8_t flags, processing_time;
 struct OpenTTDHouseProduction { uint16_t callbacks; uint8_t population, mail; };
 struct OpenTTDHouseRemoval { uint8_t factor; uint16_t rating; };
 struct OpenTTDHouseAcceptance { uint8_t accepts[16], amounts[16]; };
-struct OpenTTDHouseReseed { uint32_t reseed; uint8_t used; };
 /* Synchronous noexcept services; callbacks and commands may reenter Rust,
  * which holds no owner or map reference across any of them. */
 struct OpenTTDHouseServices {
@@ -45,7 +43,6 @@ struct OpenTTDHouseServices {
 	bool (*completed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(completed);
 	bool (*is_protected)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(is_protected);
 	OpenTTDHouseLift (*lift)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(lift);
-	OpenTTDHouseRandom (*random)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(random);
 	OpenTTDHouseConstruction (*construction)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(construction);
 	OpenTTDHouseCache (*cache)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(cache);
 	OpenTTDHouseAge (*age)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(age);

@@ -11,8 +11,6 @@
 struct CargoSpec;
 struct GRFFile;
 struct SpriteGroup;
-struct ResolverObject;
-struct OpenTTDResolverState;
 struct OpenTTDSpriteGroupServices;
 struct OpenTTDCargoRegistryServices {
 	const OpenTTDSpriteGroupServices *common;
@@ -26,6 +24,8 @@ struct OpenTTDCargoRegistryServices {
 	uint8_t (*callback_mask)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(callback_mask);
 	uint16_t (*classes)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(classes);
 	int64_t (*current_payment)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(current_payment);
+	const GRFFile *(*grffile)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(grffile);
+	const SpriteGroup *(*group)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(group);
 	uint8_t (*index)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(index);
 	uint32_t (*label)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(label);
 	uint8_t (*town_acceptance_effect)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(town_acceptance_effect);
@@ -46,10 +46,8 @@ struct OpenTTDCargoRegistryServices {
 	void (*set_town_production_cargoes)(uint8_t, const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(set_town_production_cargoes);
 	void (*sort)(const CargoSpec **, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sort);
 
-	uint16_t (*callback_frame)(const CargoSpec *, uint16_t, uint32_t, uint32_t, int32_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(callback_frame);
 	uint8_t (*num_sprites)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(num_sprites);
 	uint32_t (*sprite)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(sprite);
-	uint32_t (*sprite_frame)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(sprite_frame);
 };
 const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept;
 extern "C" {
@@ -69,9 +67,5 @@ void openttd_rust_cargo_build_inverse(const GRFFile *);
 void openttd_rust_cargo_fallback(const GRFFile *, uint32_t, uint32_t, uint32_t);
 uint32_t openttd_rust_cargo_custom_sprite(const CargoSpec *);
 uint16_t openttd_rust_cargo_callback(uint16_t, uint32_t, uint32_t, const CargoSpec *, int32_t *, size_t);
-uint16_t openttd_rust_cargo_evaluate_callback(const SpriteGroup *, ResolverObject *, OpenTTDResolverState *, const GRFFile *, int32_t *, size_t);
-uint32_t openttd_rust_cargo_evaluate_sprite(const SpriteGroup *, ResolverObject *, OpenTTDResolverState *, const GRFFile *);
-uint8_t openttd_rust_cargo_feature();
-uint32_t openttd_rust_cargo_debug_id(const CargoSpec *);
 }
 #endif

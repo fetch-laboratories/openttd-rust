@@ -5,10 +5,22 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Original road/tram movement and stop-frame data.
-// Retain source marker OR expressions, including diagonal zero.
-#![allow(clippy::identity_op)]
-pub static _ROADVEH_DRIVE_DATA_0: &[(u8, u8)] = &[
+//! Data about how a road vehicle must drive on a tile (`table/roadveh_movement.h`).
+//!
+//! Each table is a `RoadDriveEntry` list as the original writes it. The empty lists in
+//! `_ROAD_TRAM_DRIVE_DATA` stand for its `nullptr` entries: the controller indexes neither.
+use crate::direction_type::DiagDirection;
+use crate::road::RoadDriveEntry;
+use crate::roadveh::{RDE_NEXT_TILE, RDE_TURNED};
+
+/// A `RoadDriveEntry` list from the original's `{x, y}` rows.
+macro_rules! rows {
+    ($(($x:expr, $y:expr)),* $(,)?) => {
+        &[$(RoadDriveEntry { x: $x, y: $y }),*]
+    };
+}
+
+pub static _ROADVEH_DRIVE_DATA_0: &[RoadDriveEntry] = rows![
     (15, 5),
     (14, 5),
     (13, 5),
@@ -25,9 +37,9 @@ pub static _ROADVEH_DRIVE_DATA_0: &[(u8, u8)] = &[
     (2, 5),
     (1, 5),
     (0, 5),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_1: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_1: &[RoadDriveEntry] = rows![
     (5, 0),
     (5, 1),
     (5, 2),
@@ -44,9 +56,9 @@ pub static _ROADVEH_DRIVE_DATA_1: &[(u8, u8)] = &[
     (5, 13),
     (5, 14),
     (5, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_2: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_2: &[RoadDriveEntry] = rows![
     (5, 0),
     (5, 1),
     (5, 2),
@@ -55,9 +67,9 @@ pub static _ROADVEH_DRIVE_DATA_2: &[(u8, u8)] = &[
     (2, 5),
     (1, 5),
     (0, 5),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_3: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_3: &[RoadDriveEntry] = rows![
     (15, 5),
     (14, 5),
     (13, 5),
@@ -74,9 +86,9 @@ pub static _ROADVEH_DRIVE_DATA_3: &[(u8, u8)] = &[
     (5, 13),
     (5, 14),
     (5, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_4: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_4: &[RoadDriveEntry] = rows![
     (5, 0),
     (5, 1),
     (5, 2),
@@ -93,9 +105,9 @@ pub static _ROADVEH_DRIVE_DATA_4: &[(u8, u8)] = &[
     (13, 9),
     (14, 9),
     (15, 9),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_5: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_5: &[RoadDriveEntry] = rows![
     (0, 9),
     (1, 9),
     (2, 9),
@@ -105,11 +117,23 @@ pub static _ROADVEH_DRIVE_DATA_5: &[(u8, u8)] = &[
     (5, 13),
     (5, 14),
     (5, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_6: &[(u8, u8)] = &[(0, 6), (0, 7), (0, 8), (0, 9), (64 | 2, 0)];
-pub static _ROADVEH_DRIVE_DATA_7: &[(u8, u8)] = &[(6, 15), (7, 15), (8, 15), (9, 15), (64 | 3, 0)];
-pub static _ROADVEH_DRIVE_DATA_8: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_6: &[RoadDriveEntry] = rows![
+    (0, 6),
+    (0, 7),
+    (0, 8),
+    (0, 9),
+    (RDE_TURNED | DiagDirection::DIAGDIR_SW.0, 0)
+];
+pub static _ROADVEH_DRIVE_DATA_7: &[RoadDriveEntry] = rows![
+    (6, 15),
+    (7, 15),
+    (8, 15),
+    (9, 15),
+    (RDE_TURNED | DiagDirection::DIAGDIR_NW.0, 0)
+];
+pub static _ROADVEH_DRIVE_DATA_8: &[RoadDriveEntry] = rows![
     (0, 9),
     (1, 9),
     (2, 9),
@@ -126,9 +150,9 @@ pub static _ROADVEH_DRIVE_DATA_8: &[(u8, u8)] = &[
     (13, 9),
     (14, 9),
     (15, 9),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_9: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_9: &[RoadDriveEntry] = rows![
     (9, 15),
     (9, 14),
     (9, 13),
@@ -145,9 +169,9 @@ pub static _ROADVEH_DRIVE_DATA_9: &[(u8, u8)] = &[
     (9, 2),
     (9, 1),
     (9, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_10: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_10: &[RoadDriveEntry] = rows![
     (0, 9),
     (1, 9),
     (2, 9),
@@ -163,9 +187,9 @@ pub static _ROADVEH_DRIVE_DATA_10: &[(u8, u8)] = &[
     (9, 2),
     (9, 1),
     (9, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_11: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_11: &[RoadDriveEntry] = rows![
     (9, 15),
     (9, 14),
     (9, 13),
@@ -175,9 +199,9 @@ pub static _ROADVEH_DRIVE_DATA_11: &[(u8, u8)] = &[
     (13, 9),
     (14, 9),
     (15, 9),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_12: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_12: &[RoadDriveEntry] = rows![
     (15, 5),
     (14, 5),
     (13, 5),
@@ -186,9 +210,9 @@ pub static _ROADVEH_DRIVE_DATA_12: &[(u8, u8)] = &[
     (10, 2),
     (9, 1),
     (9, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_13: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_13: &[RoadDriveEntry] = rows![
     (9, 15),
     (9, 14),
     (9, 13),
@@ -204,11 +228,23 @@ pub static _ROADVEH_DRIVE_DATA_13: &[(u8, u8)] = &[
     (2, 5),
     (1, 5),
     (0, 5),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_14: &[(u8, u8)] = &[(15, 8), (15, 7), (15, 6), (15, 5), (64 | 0, 0)];
-pub static _ROADVEH_DRIVE_DATA_15: &[(u8, u8)] = &[(8, 0), (7, 0), (6, 0), (5, 0), (64 | 1, 0)];
-pub static _ROADVEH_DRIVE_DATA_16: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_14: &[RoadDriveEntry] = rows![
+    (15, 8),
+    (15, 7),
+    (15, 6),
+    (15, 5),
+    (RDE_TURNED | DiagDirection::DIAGDIR_NE.0, 0)
+];
+pub static _ROADVEH_DRIVE_DATA_15: &[RoadDriveEntry] = rows![
+    (8, 0),
+    (7, 0),
+    (6, 0),
+    (5, 0),
+    (RDE_TURNED | DiagDirection::DIAGDIR_SE.0, 0)
+];
+pub static _ROADVEH_DRIVE_DATA_16: &[RoadDriveEntry] = rows![
     (15, 9),
     (14, 9),
     (13, 9),
@@ -225,9 +261,9 @@ pub static _ROADVEH_DRIVE_DATA_16: &[(u8, u8)] = &[
     (2, 9),
     (1, 9),
     (0, 9),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_17: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_17: &[RoadDriveEntry] = rows![
     (9, 0),
     (9, 1),
     (9, 2),
@@ -244,9 +280,9 @@ pub static _ROADVEH_DRIVE_DATA_17: &[(u8, u8)] = &[
     (9, 13),
     (9, 14),
     (9, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_18: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_18: &[RoadDriveEntry] = rows![
     (9, 0),
     (9, 1),
     (9, 2),
@@ -262,9 +298,9 @@ pub static _ROADVEH_DRIVE_DATA_18: &[(u8, u8)] = &[
     (2, 9),
     (1, 9),
     (0, 9),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_19: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_19: &[RoadDriveEntry] = rows![
     (15, 9),
     (14, 9),
     (13, 9),
@@ -274,9 +310,9 @@ pub static _ROADVEH_DRIVE_DATA_19: &[(u8, u8)] = &[
     (9, 13),
     (9, 14),
     (9, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_20: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_20: &[RoadDriveEntry] = rows![
     (9, 0),
     (9, 1),
     (10, 2),
@@ -285,9 +321,9 @@ pub static _ROADVEH_DRIVE_DATA_20: &[(u8, u8)] = &[
     (13, 5),
     (14, 5),
     (15, 5),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_21: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_21: &[RoadDriveEntry] = rows![
     (0, 5),
     (1, 5),
     (2, 5),
@@ -303,11 +339,23 @@ pub static _ROADVEH_DRIVE_DATA_21: &[(u8, u8)] = &[
     (9, 13),
     (9, 14),
     (9, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_22: &[(u8, u8)] = &[(0, 8), (0, 7), (0, 6), (0, 5), (64 | 2, 0)];
-pub static _ROADVEH_DRIVE_DATA_23: &[(u8, u8)] = &[(8, 15), (7, 15), (6, 15), (5, 15), (64 | 3, 0)];
-pub static _ROADVEH_DRIVE_DATA_24: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_22: &[RoadDriveEntry] = rows![
+    (0, 8),
+    (0, 7),
+    (0, 6),
+    (0, 5),
+    (RDE_TURNED | DiagDirection::DIAGDIR_SW.0, 0)
+];
+pub static _ROADVEH_DRIVE_DATA_23: &[RoadDriveEntry] = rows![
+    (8, 15),
+    (7, 15),
+    (6, 15),
+    (5, 15),
+    (RDE_TURNED | DiagDirection::DIAGDIR_NW.0, 0)
+];
+pub static _ROADVEH_DRIVE_DATA_24: &[RoadDriveEntry] = rows![
     (0, 5),
     (1, 5),
     (2, 5),
@@ -324,9 +372,9 @@ pub static _ROADVEH_DRIVE_DATA_24: &[(u8, u8)] = &[
     (13, 5),
     (14, 5),
     (15, 5),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_25: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_25: &[RoadDriveEntry] = rows![
     (5, 15),
     (5, 14),
     (5, 13),
@@ -343,9 +391,9 @@ pub static _ROADVEH_DRIVE_DATA_25: &[(u8, u8)] = &[
     (5, 2),
     (5, 1),
     (5, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_26: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_26: &[RoadDriveEntry] = rows![
     (0, 5),
     (1, 5),
     (2, 5),
@@ -354,9 +402,9 @@ pub static _ROADVEH_DRIVE_DATA_26: &[(u8, u8)] = &[
     (5, 2),
     (5, 1),
     (5, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_27: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_27: &[RoadDriveEntry] = rows![
     (5, 15),
     (5, 14),
     (5, 13),
@@ -373,9 +421,9 @@ pub static _ROADVEH_DRIVE_DATA_27: &[(u8, u8)] = &[
     (13, 5),
     (14, 5),
     (15, 5),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_28: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_28: &[RoadDriveEntry] = rows![
     (15, 9),
     (14, 9),
     (13, 9),
@@ -392,9 +440,9 @@ pub static _ROADVEH_DRIVE_DATA_28: &[(u8, u8)] = &[
     (5, 2),
     (5, 1),
     (5, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_29: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_29: &[RoadDriveEntry] = rows![
     (5, 15),
     (5, 14),
     (5, 13),
@@ -404,11 +452,23 @@ pub static _ROADVEH_DRIVE_DATA_29: &[(u8, u8)] = &[
     (2, 9),
     (1, 9),
     (0, 9),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _ROADVEH_DRIVE_DATA_30: &[(u8, u8)] = &[(15, 6), (15, 7), (15, 8), (15, 9), (64 | 0, 0)];
-pub static _ROADVEH_DRIVE_DATA_31: &[(u8, u8)] = &[(6, 0), (7, 0), (8, 0), (9, 0), (64 | 1, 0)];
-pub static _RV_STATION_LEFT_SW_FAR: &[(u8, u8)] = &[
+pub static _ROADVEH_DRIVE_DATA_30: &[RoadDriveEntry] = rows![
+    (15, 6),
+    (15, 7),
+    (15, 8),
+    (15, 9),
+    (RDE_TURNED | DiagDirection::DIAGDIR_NE.0, 0)
+];
+pub static _ROADVEH_DRIVE_DATA_31: &[RoadDriveEntry] = rows![
+    (6, 0),
+    (7, 0),
+    (8, 0),
+    (9, 0),
+    (RDE_TURNED | DiagDirection::DIAGDIR_SE.0, 0)
+];
+pub static _RV_STATION_LEFT_SW_FAR: &[RoadDriveEntry] = rows![
     (15, 5),
     (14, 5),
     (13, 6),
@@ -446,9 +506,9 @@ pub static _RV_STATION_LEFT_SW_FAR: &[(u8, u8)] = &[
     (13, 10),
     (14, 9),
     (15, 9),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _RV_STATION_LEFT_NW_FAR: &[(u8, u8)] = &[
+pub static _RV_STATION_LEFT_NW_FAR: &[RoadDriveEntry] = rows![
     (5, 0),
     (5, 1),
     (6, 2),
@@ -486,9 +546,9 @@ pub static _RV_STATION_LEFT_NW_FAR: &[(u8, u8)] = &[
     (10, 2),
     (9, 1),
     (9, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _RV_STATION_LEFT_SW_NEAR: &[(u8, u8)] = &[
+pub static _RV_STATION_LEFT_SW_NEAR: &[RoadDriveEntry] = rows![
     (15, 5),
     (14, 5),
     (13, 6),
@@ -518,9 +578,9 @@ pub static _RV_STATION_LEFT_SW_NEAR: &[(u8, u8)] = &[
     (13, 10),
     (14, 9),
     (15, 9),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _RV_STATION_LEFT_NW_NEAR: &[(u8, u8)] = &[
+pub static _RV_STATION_LEFT_NW_NEAR: &[RoadDriveEntry] = rows![
     (5, 0),
     (5, 1),
     (6, 2),
@@ -550,9 +610,9 @@ pub static _RV_STATION_LEFT_NW_NEAR: &[(u8, u8)] = &[
     (10, 2),
     (9, 1),
     (9, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _RV_STATION_LEFT_NE_FAR: &[(u8, u8)] = &[
+pub static _RV_STATION_LEFT_NE_FAR: &[RoadDriveEntry] = rows![
     (0, 9),
     (1, 9),
     (2, 8),
@@ -588,9 +648,9 @@ pub static _RV_STATION_LEFT_NE_FAR: &[(u8, u8)] = &[
     (2, 4),
     (1, 5),
     (0, 5),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _RV_STATION_LEFT_SE_FAR: &[(u8, u8)] = &[
+pub static _RV_STATION_LEFT_SE_FAR: &[RoadDriveEntry] = rows![
     (9, 15),
     (9, 14),
     (8, 13),
@@ -626,9 +686,9 @@ pub static _RV_STATION_LEFT_SE_FAR: &[(u8, u8)] = &[
     (4, 13),
     (5, 14),
     (5, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _RV_STATION_LEFT_NE_NEAR: &[(u8, u8)] = &[
+pub static _RV_STATION_LEFT_NE_NEAR: &[RoadDriveEntry] = rows![
     (0, 9),
     (1, 9),
     (2, 8),
@@ -656,9 +716,9 @@ pub static _RV_STATION_LEFT_NE_NEAR: &[(u8, u8)] = &[
     (2, 4),
     (1, 5),
     (0, 5),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _RV_STATION_LEFT_SE_NEAR: &[(u8, u8)] = &[
+pub static _RV_STATION_LEFT_SE_NEAR: &[RoadDriveEntry] = rows![
     (9, 15),
     (9, 14),
     (8, 13),
@@ -686,9 +746,9 @@ pub static _RV_STATION_LEFT_SE_NEAR: &[(u8, u8)] = &[
     (4, 13),
     (5, 14),
     (5, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _RV_STATION_RIGHT_SW_FAR: &[(u8, u8)] = &[
+pub static _RV_STATION_RIGHT_SW_FAR: &[RoadDriveEntry] = rows![
     (15, 9),
     (14, 9),
     (13, 10),
@@ -726,9 +786,9 @@ pub static _RV_STATION_RIGHT_SW_FAR: &[(u8, u8)] = &[
     (13, 6),
     (14, 5),
     (15, 5),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _RV_STATION_RIGHT_NW_FAR: &[(u8, u8)] = &[
+pub static _RV_STATION_RIGHT_NW_FAR: &[RoadDriveEntry] = rows![
     (9, 0),
     (9, 1),
     (10, 2),
@@ -766,9 +826,9 @@ pub static _RV_STATION_RIGHT_NW_FAR: &[(u8, u8)] = &[
     (6, 2),
     (5, 1),
     (5, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _RV_STATION_RIGHT_SW_NEAR: &[(u8, u8)] = &[
+pub static _RV_STATION_RIGHT_SW_NEAR: &[RoadDriveEntry] = rows![
     (15, 9),
     (14, 9),
     (13, 10),
@@ -798,9 +858,9 @@ pub static _RV_STATION_RIGHT_SW_NEAR: &[(u8, u8)] = &[
     (13, 6),
     (14, 5),
     (15, 5),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _RV_STATION_RIGHT_NW_NEAR: &[(u8, u8)] = &[
+pub static _RV_STATION_RIGHT_NW_NEAR: &[RoadDriveEntry] = rows![
     (9, 0),
     (9, 1),
     (10, 2),
@@ -830,9 +890,9 @@ pub static _RV_STATION_RIGHT_NW_NEAR: &[(u8, u8)] = &[
     (6, 2),
     (5, 1),
     (5, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _RV_STATION_RIGHT_NE_FAR: &[(u8, u8)] = &[
+pub static _RV_STATION_RIGHT_NE_FAR: &[RoadDriveEntry] = rows![
     (0, 5),
     (1, 5),
     (2, 4),
@@ -868,9 +928,9 @@ pub static _RV_STATION_RIGHT_NE_FAR: &[(u8, u8)] = &[
     (2, 8),
     (1, 9),
     (0, 9),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _RV_STATION_RIGHT_SE_FAR: &[(u8, u8)] = &[
+pub static _RV_STATION_RIGHT_SE_FAR: &[RoadDriveEntry] = rows![
     (5, 15),
     (5, 14),
     (4, 13),
@@ -906,9 +966,9 @@ pub static _RV_STATION_RIGHT_SE_FAR: &[(u8, u8)] = &[
     (8, 13),
     (9, 14),
     (9, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _RV_STATION_RIGHT_NE_NEAR: &[(u8, u8)] = &[
+pub static _RV_STATION_RIGHT_NE_NEAR: &[RoadDriveEntry] = rows![
     (0, 5),
     (1, 5),
     (2, 4),
@@ -936,9 +996,9 @@ pub static _RV_STATION_RIGHT_NE_NEAR: &[(u8, u8)] = &[
     (2, 8),
     (1, 9),
     (0, 9),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _RV_STATION_RIGHT_SE_NEAR: &[(u8, u8)] = &[
+pub static _RV_STATION_RIGHT_SE_NEAR: &[RoadDriveEntry] = rows![
     (5, 15),
     (5, 14),
     (4, 13),
@@ -966,14 +1026,15 @@ pub static _RV_STATION_RIGHT_SE_NEAR: &[(u8, u8)] = &[
     (8, 13),
     (9, 14),
     (9, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
+/** Table of road stop stop frames, when to stop at a road stop. */
 pub static _ROAD_STOP_STOP_FRAME: &[u8] = &[
     /* Duplicated left and right because of "entered stop" bit */
     20, 20, 16, 16, 20, 20, 16, 16, 19, 19, 15, 15, 19, 19, 15, 15, 16, 16, 12, 12, 16, 16, 12, 12,
     15, 15, 11, 11, 15, 15, 11, 11,
 ];
-pub static _ROADVEH_TRAM_TURN_NE_0: &[(u8, u8)] = &[
+pub static _ROADVEH_TRAM_TURN_NE_0: &[RoadDriveEntry] = rows![
     (15, 5),
     (14, 5),
     (13, 5),
@@ -994,7 +1055,7 @@ pub static _ROADVEH_TRAM_TURN_NE_0: &[(u8, u8)] = &[
     (0, 7),
     (0, 8),
     (0, 9),
-    (64 | 2, 0),
+    (RDE_TURNED | DiagDirection::DIAGDIR_SW.0, 0),
     (1, 9),
     (2, 9),
     (3, 9),
@@ -1010,9 +1071,9 @@ pub static _ROADVEH_TRAM_TURN_NE_0: &[(u8, u8)] = &[
     (13, 9),
     (14, 9),
     (15, 9),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _ROADVEH_TRAM_TURN_NE_1: &[(u8, u8)] = &[
+pub static _ROADVEH_TRAM_TURN_NE_1: &[RoadDriveEntry] = rows![
     (15, 9),
     (14, 9),
     (13, 9),
@@ -1033,7 +1094,7 @@ pub static _ROADVEH_TRAM_TURN_NE_1: &[(u8, u8)] = &[
     (0, 7),
     (0, 6),
     (0, 5),
-    (64 | 2, 0),
+    (RDE_TURNED | DiagDirection::DIAGDIR_SW.0, 0),
     (1, 5),
     (2, 5),
     (3, 5),
@@ -1049,9 +1110,9 @@ pub static _ROADVEH_TRAM_TURN_NE_1: &[(u8, u8)] = &[
     (13, 5),
     (14, 5),
     (15, 5),
-    (128 | 2, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SW.0, 0),
 ];
-pub static _ROADVEH_TRAM_TURN_SE_0: &[(u8, u8)] = &[
+pub static _ROADVEH_TRAM_TURN_SE_0: &[RoadDriveEntry] = rows![
     (5, 0),
     (5, 1),
     (5, 2),
@@ -1072,7 +1133,7 @@ pub static _ROADVEH_TRAM_TURN_SE_0: &[(u8, u8)] = &[
     (7, 15),
     (8, 15),
     (9, 15),
-    (64 | 3, 0),
+    (RDE_TURNED | DiagDirection::DIAGDIR_NW.0, 0),
     (9, 14),
     (9, 13),
     (9, 12),
@@ -1088,9 +1149,9 @@ pub static _ROADVEH_TRAM_TURN_SE_0: &[(u8, u8)] = &[
     (9, 2),
     (9, 1),
     (9, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _ROADVEH_TRAM_TURN_SE_1: &[(u8, u8)] = &[
+pub static _ROADVEH_TRAM_TURN_SE_1: &[RoadDriveEntry] = rows![
     (9, 0),
     (9, 1),
     (9, 2),
@@ -1111,7 +1172,7 @@ pub static _ROADVEH_TRAM_TURN_SE_1: &[(u8, u8)] = &[
     (7, 15),
     (6, 15),
     (5, 15),
-    (64 | 3, 0),
+    (RDE_TURNED | DiagDirection::DIAGDIR_NW.0, 0),
     (5, 14),
     (5, 13),
     (5, 12),
@@ -1127,9 +1188,9 @@ pub static _ROADVEH_TRAM_TURN_SE_1: &[(u8, u8)] = &[
     (5, 2),
     (5, 1),
     (5, 0),
-    (128 | 3, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NW.0, 0),
 ];
-pub static _ROADVEH_TRAM_TURN_SW_0: &[(u8, u8)] = &[
+pub static _ROADVEH_TRAM_TURN_SW_0: &[RoadDriveEntry] = rows![
     (0, 9),
     (1, 9),
     (2, 9),
@@ -1150,7 +1211,7 @@ pub static _ROADVEH_TRAM_TURN_SW_0: &[(u8, u8)] = &[
     (15, 7),
     (15, 6),
     (15, 5),
-    (64 | 0, 0),
+    (RDE_TURNED | DiagDirection::DIAGDIR_NE.0, 0),
     (14, 5),
     (13, 5),
     (12, 5),
@@ -1166,9 +1227,9 @@ pub static _ROADVEH_TRAM_TURN_SW_0: &[(u8, u8)] = &[
     (2, 5),
     (1, 5),
     (0, 5),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _ROADVEH_TRAM_TURN_SW_1: &[(u8, u8)] = &[
+pub static _ROADVEH_TRAM_TURN_SW_1: &[RoadDriveEntry] = rows![
     (0, 5),
     (1, 5),
     (2, 5),
@@ -1189,7 +1250,7 @@ pub static _ROADVEH_TRAM_TURN_SW_1: &[(u8, u8)] = &[
     (15, 7),
     (15, 8),
     (15, 9),
-    (64 | 0, 0),
+    (RDE_TURNED | DiagDirection::DIAGDIR_NE.0, 0),
     (14, 9),
     (13, 9),
     (12, 9),
@@ -1205,9 +1266,9 @@ pub static _ROADVEH_TRAM_TURN_SW_1: &[(u8, u8)] = &[
     (2, 9),
     (1, 9),
     (0, 9),
-    (128 | 0, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_NE.0, 0),
 ];
-pub static _ROADVEH_TRAM_TURN_NW_0: &[(u8, u8)] = &[
+pub static _ROADVEH_TRAM_TURN_NW_0: &[RoadDriveEntry] = rows![
     (9, 15),
     (9, 14),
     (9, 13),
@@ -1228,7 +1289,7 @@ pub static _ROADVEH_TRAM_TURN_NW_0: &[(u8, u8)] = &[
     (7, 0),
     (6, 0),
     (5, 0),
-    (64 | 1, 0),
+    (RDE_TURNED | DiagDirection::DIAGDIR_SE.0, 0),
     (5, 1),
     (5, 2),
     (5, 3),
@@ -1244,9 +1305,9 @@ pub static _ROADVEH_TRAM_TURN_NW_0: &[(u8, u8)] = &[
     (5, 13),
     (5, 14),
     (5, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _ROADVEH_TRAM_TURN_NW_1: &[(u8, u8)] = &[
+pub static _ROADVEH_TRAM_TURN_NW_1: &[RoadDriveEntry] = rows![
     (5, 15),
     (5, 14),
     (5, 13),
@@ -1267,7 +1328,7 @@ pub static _ROADVEH_TRAM_TURN_NW_1: &[(u8, u8)] = &[
     (7, 0),
     (8, 0),
     (9, 0),
-    (64 | 1, 0),
+    (RDE_TURNED | DiagDirection::DIAGDIR_SE.0, 0),
     (9, 1),
     (9, 2),
     (9, 3),
@@ -1283,9 +1344,9 @@ pub static _ROADVEH_TRAM_TURN_NW_1: &[(u8, u8)] = &[
     (9, 13),
     (9, 14),
     (9, 15),
-    (128 | 1, 0),
+    (RDE_NEXT_TILE | DiagDirection::DIAGDIR_SE.0, 0),
 ];
-pub static _ROAD_ROAD_DRIVE_DATA: &[&[(u8, u8)]] = &[
+pub static _ROAD_ROAD_DRIVE_DATA: &[&[RoadDriveEntry]] = &[
     _ROADVEH_DRIVE_DATA_0,
     _ROADVEH_DRIVE_DATA_1,
     _ROADVEH_DRIVE_DATA_2,
@@ -1351,7 +1412,7 @@ pub static _ROAD_ROAD_DRIVE_DATA: &[&[(u8, u8)]] = &[
     _RV_STATION_RIGHT_NE_NEAR,
     _RV_STATION_RIGHT_SE_NEAR,
 ];
-pub static _ROAD_TRAM_DRIVE_DATA: &[&[(u8, u8)]] = &[
+pub static _ROAD_TRAM_DRIVE_DATA: &[&[RoadDriveEntry]] = &[
     _ROADVEH_DRIVE_DATA_0,
     _ROADVEH_DRIVE_DATA_1,
     _ROADVEH_DRIVE_DATA_2,
@@ -1418,10 +1479,6 @@ pub static _ROAD_TRAM_DRIVE_DATA: &[&[(u8, u8)]] = &[
     &[],
     &[],
 ];
-pub fn entry(tram: bool, state: usize, frame: usize) -> (u8, u8) {
-    if tram {
-        _ROAD_TRAM_DRIVE_DATA[state][frame]
-    } else {
-        _ROAD_ROAD_DRIVE_DATA[state][frame]
-    }
-}
+/// `_road_drive_data`: the road and tram movement tables, indexed by `RoadTramType`.
+pub static _ROAD_DRIVE_DATA: [&[&[RoadDriveEntry]]; 2] =
+    [_ROAD_ROAD_DRIVE_DATA, _ROAD_TRAM_DRIVE_DATA];

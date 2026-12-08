@@ -208,7 +208,7 @@ impl<'a> Commands<'a> {
         let world = self
             .world
             .get_or_init(|| crate::map_func::World::new(self.shared));
-        crate::road_map::has_town_owned_road(world, tile.0)
+        world.has_town_owned_road(tile)
     }
     fn size_y(&self) -> u32 {
         self.world
