@@ -954,6 +954,25 @@ pub(crate) unsafe fn check_for_town_rating(
     town: *const crate::services::TownHandle,
     kind: TownRatingCheckType,
 ) {
+    // SAFETY: As this function's contract.
+    unsafe {
+        check_for_town_rating_resolving(a, s, c, result, flags, town, kind, &OnceCell::new());
+    }
+}
+/// [`check_for_town_rating`], resolving `town`'s owner into `owner` at its first access, for
+/// a caller that resolves the town once per entry and uses it again afterwards.
+/// # Safety
+/// As [`check_for_town_rating`].
+pub(crate) unsafe fn check_for_town_rating_resolving(
+    a: &AuthorityServices,
+    s: &Services,
+    c: &crate::services::CommandCostServices,
+    result: *mut crate::services::CommandCost,
+    flags: DoCommandFlags,
+    town: *const crate::services::TownHandle,
+    kind: TownRatingCheckType,
+    owner: &OnceCell<*mut State>,
+) {
     /* minimum rating needed to be allowed to remove stuff */
     const NEEDED_RATING: [[i32; TownRatingCheckType::End.0 as usize]; 4] = [
         /* RoadRemove, TunnelBridgeRemove */
@@ -990,7 +1009,7 @@ pub(crate) unsafe fn check_for_town_rating(
      * difficulty setting. Minimum town rating selected by difficulty level
      */
     let needed = NEEDED_RATING[usize::from(council_tolerance(s))][usize::from(kind.0)];
-    let owner = (s.town_owner)(town);
+    let owner = *owner.get_or_init(|| (s.town_owner)(town));
     // SAFETY: Live owner, valid company; scratch/native rating access ends here.
     let rating = unsafe { get_rating(owner, town, CompanyID(company)) };
     if rating < needed {

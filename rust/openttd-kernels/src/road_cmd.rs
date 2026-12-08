@@ -346,6 +346,9 @@ impl CompanyRef {
     }
 }
 
+/// A town's owner, resolved at its first access in the entry.
+type TownOwner = std::cell::OnceCell<*mut crate::town::State>;
+
 /// `CanConvertUnownedRoadType`: checks the tile and returns whether the current player is
 /// allowed to convert the roadtype to another roadtype without taking ownership.
 fn can_convert_unowned_road_type(owner: Owner, rtt: RoadTramType) -> bool {
@@ -416,17 +419,19 @@ impl<'a> Ctx<'a> {
         // SAFETY: the command table lends the immutable process-lifetime company table.
         unsafe { &*(self.command.company)() }
     }
-    /// `CheckforTownRating(flags, t, type)` into `out`.
+    /// `CheckforTownRating(flags, t, type)` into `out`; `owner` holds `t`'s owner once it
+    /// resolves.
     fn check_for_town_rating(
         &self,
         out: Cost<'_>,
         flags: DoCommandFlags,
         t: *const TownHandle,
         kind: TownRatingCheckType,
+        owner: &TownOwner,
     ) {
         // SAFETY: `t` is a live native town or null; the tables and `out` are live.
         unsafe {
-            crate::town::check_for_town_rating(
+            crate::town::check_for_town_rating_resolving(
                 self.authority,
                 self.shared,
                 self.cost,
@@ -434,18 +439,27 @@ impl<'a> Ctx<'a> {
                 flags,
                 t,
                 kind,
+                owner,
             );
         }
     }
-    /// `ChangeTownRating(t, add, max, flags)` of the live town `t`.
-    fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
-        // SAFETY: the owner resolves here and its access ends before the dirty-window service.
+    /// `ChangeTownRating(t, add, max, flags)` of the live town `t`, whose owner resolves at
+    /// its first access in the entry.
+    fn change_town_rating(
+        &self,
+        t: *const TownHandle,
+        owner: &TownOwner,
+        add: i32,
+        max: i32,
+        flags: DoCommandFlags,
+    ) {
+        // SAFETY: the owner's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
                 self.town,
                 self.shared,
                 RatedTown {
-                    state: (self.shared.town_owner)(t),
+                    state: *owner.get_or_init(|| (self.shared.town_owner)(t)),
                     id: self.town_index(t),
                     shell: t,
                 },
@@ -738,7 +752,8 @@ impl<'a> Ctx<'a> {
 
         /* check if you're allowed to remove the street owned by a town
          * removal allowance depends on difficulty setting */
-        self.check_for_town_rating(out, flags, t, TownRatingCheckType::RoadRemove);
+        let owner = TownOwner::new();
+        self.check_for_town_rating(out, flags, t, TownRatingCheckType::RoadRemove, &owner);
         if !out.ok() {
             return;
         }
@@ -792,7 +807,7 @@ impl<'a> Ctx<'a> {
             }
             rating_decrease = RATING_ROAD_DOWN_STEP_INNER;
         }
-        self.change_town_rating(t, rating_decrease, RATING_ROAD_MINIMUM, flags);
+        self.change_town_rating(t, &owner, rating_decrease, RATING_ROAD_MINIMUM, flags);
 
         out.zero();
     }
@@ -2694,6 +2709,7 @@ impl<'a> Ctx<'a> {
                         } else {
                             TownRatingCheckType::RoadRemove
                         },
+                        &TownOwner::new(),
                     );
                     if !ret.ok() {
                         error.take(ret);
