@@ -33,6 +33,7 @@ Full is the merge gate; its builds are set by [ADR 0018](adr/0018-builds-before-
 
 - No job builds or tests 32-bit Windows ([ADR 0007](adr/0007-no-32-bit-windows.md)). `Rust tests (32-bit)` runs the workspace tests for `i686-unknown-linux-gnu`; it builds no game.
 - The cadence dispatch is `gh workflow run ci-build.yml --ref rust-migration`.
+- The annotation checks run `tools/annotation_check.py` from the workflow's own commit. It counts every annotation in the run except `.github` warnings and notices, skips the annotation checks' own jobs, and tries a failed GitHub read again; `--run RUN` reads any run from a checkout.
 - `Full validation` is published only after every selected job succeeds.
 - Keep a warm-cache Full within about 15 minutes, because every merge waits on it: add parallel jobs or shards, not steps on one job's critical path.
 - A draft PR runs no Quick until it is marked ready or a profile is requested.

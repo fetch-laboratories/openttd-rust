@@ -2,6 +2,7 @@
 """Exercise request identity and the actual privileged full-result publisher."""
 
 import argparse
+import contextlib
 import hashlib
 import io
 import itertools
@@ -10,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -23,6 +25,7 @@ from unittest import mock
 from unittest.mock import patch
 from urllib.parse import unquote
 
+import annotation_check
 import apt_archives
 import ci
 import ci_log
@@ -7301,6 +7304,176 @@ class ReportTests(unittest.TestCase):
         self.assertIn("did not answer", out)
         self.assertIn("#issuecomment-2000", out)
         self.assertEqual([w[0] for w in github.writes], ["POST"])
+
+
+class AnnotationCheckTests(unittest.TestCase):
+    """tools/annotation_check.py, which replaces OpenTTD/actions/annotation-check
+    in ci-build.yml: the action's rule, retried reads, every page, and annotation
+    checks skipped (#1100)."""
+
+    REPO = "example/fork"
+
+    @staticmethod
+    def check(name: str, number: int, annotations: int) -> dict[str, Any]:
+        return {"name": name, "id": number, "output": {"annotations_count": annotations}}
+
+    @staticmethod
+    def annotation(path: str, level: str) -> dict[str, Any]:
+        return {"path": path, "start_line": 1, "annotation_level": level, "message": "m"}
+
+    def counted(
+        self, checks: list[dict[str, Any]], annotations: Mapping[int, list[Any]]
+    ) -> tuple[int, str]:
+        """The script's exit and output over a fake suite, one page per listing."""
+
+        def read(path: str) -> Any:
+            if path == f"repos/{self.REPO}/actions/runs/7":
+                return {"check_suite_id": 9}
+            listing, query = path.split("?")
+            self.assertEqual(query, "per_page=100&page=1")
+            if listing == f"repos/{self.REPO}/check-suites/9/check-runs":
+                return {"check_runs": checks}
+            return annotations[int(listing.split("/")[-2])]
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = annotation_check.main(["--run", "7", "--repo", self.REPO], read)
+        return code, out.getvalue()
+
+    def test_counts_as_the_action_did(self) -> None:
+        checks = [self.check("platform / Linux / CI", 1, 3), self.check("plan", 2, 0)]
+        code, out = self.counted(
+            checks,
+            {
+                1: [
+                    self.annotation(".github", "warning"),
+                    self.annotation(".github", "notice"),
+                    self.annotation(".github", "failure"),
+                    self.annotation("src/x.cpp", "warning"),
+                ]
+            },
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(out.count("(ignored)"), 2)
+        self.assertIn("::error::2 annotation(s) found", out)
+        code, out = self.counted(checks, {1: [self.annotation(".github", "warning")]})
+        self.assertEqual((code, out.splitlines()[-1]), (0, "No annotations found"))
+
+    def test_skips_annotation_checks_whose_failure_tells_the_next_nothing(self) -> None:
+        """Run 45903829551: one check's API error left a failure annotation that the
+        later checks counted. Every annotation check is skipped, and named."""
+        names = [
+            "platform / Check emscripten annotations",
+            "Check linux annotations",
+            "platform / Check Annotations",
+        ]
+        checks = [self.check(name, n, 1) for n, name in enumerate(names)]
+        code, out = self.counted(checks, {})
+        self.assertEqual(code, 0)
+        for name in names:
+            self.assertIn(f"{name}: skipped, an annotation check", out)
+        for name in ("platform / Linux (Clang) / CI", "Check out annotations here"):
+            self.assertIsNone(annotation_check.ANNOTATION_CHECK.search(name))
+
+    def test_only_the_annotation_jobs_run_the_script_and_bear_its_names(self) -> None:
+        running = set()
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            for key, body in workflow(path.name)["jobs"].items():
+                runs = any(
+                    "annotation_check.py" in step.get("run", "")
+                    for step in body.get("steps", [])
+                )
+                name = body.get("name", "")
+                named = bool(annotation_check.ANNOTATION_CHECK.search(name))
+                with self.subTest(path.name, job=key):
+                    self.assertEqual(runs, named)
+                if not runs:
+                    continue
+                running.add((path.name, key))
+                checkout, run = body["steps"][-2:]
+                self.assertEqual(checkout["with"]["ref"], "${{ github.workflow_sha }}")
+                self.assertEqual(
+                    checkout["with"]["sparse-checkout"], "tools/annotation_check.py"
+                )
+                self.assertEqual(run["env"], {"GH_TOKEN": "${{ github.token }}"})
+                self.assertEqual(run["run"], "python3 -I tools/annotation_check.py")
+        jobs = ("emscripten", "linux", "macos", "windows")
+        self.assertEqual(
+            running,
+            {("ci-build.yml", name) for name in ("check_annotations",)}
+            | {("ci-build.yml", f"annotations_{job}") for job in jobs},
+        )
+
+    def test_reads_every_page(self) -> None:
+        asked = []
+
+        def read(path: str) -> Any:
+            asked.append(path)
+            page = int(path.rsplit("=", 1)[1])
+            return {"items": [page] * (annotation_check.PAGE if page < 3 else 1)}
+
+        items = annotation_check.pages(read, "listing", "items")
+        self.assertEqual(len(items), 2 * annotation_check.PAGE + 1)
+        self.assertEqual(asked[-1], "listing?per_page=100&page=3")
+
+    @staticmethod
+    def outcomes(*errors: str) -> list[Any]:
+        """Each `gh api` call's outcome in turn: an error's stderr, or "" for a body."""
+        return [
+            subprocess.CalledProcessError(1, ["gh"], "", error)
+            if error
+            else subprocess.CompletedProcess(["gh"], 0, '{"ok": true}', "")
+            for error in errors
+        ]
+
+    def test_tries_a_failed_read_again_and_fails_after_the_last(self) -> None:
+        attempts = annotation_check.ATTEMPTS
+        server = "gh: Server Error (HTTP 500)"
+        for outcomes, read, calls in (
+            ([server, ""], True, 2),
+            (["HTTP 502: Bad Gateway (https://api.github.com/x)", ""], True, 2),
+            (["error connecting to api.github.com", ""], True, 2),
+            ([server] * attempts, False, attempts),
+            (["gh: Not Found (HTTP 404)", ""], False, 1),
+        ):
+            with (
+                self.subTest(outcomes),
+                patch.object(
+                    annotation_check.subprocess,
+                    "run",
+                    side_effect=self.outcomes(*outcomes),
+                ) as run,
+                patch.object(annotation_check.time, "sleep") as sleep,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                if read:
+                    self.assertEqual(annotation_check.gh_api("x"), {"ok": True})
+                else:
+                    with self.assertRaisesRegex(annotation_check.ReadError, "HTTP"):
+                        annotation_check.gh_api("x")
+                self.assertEqual(run.call_count, calls)
+                self.assertEqual(sleep.call_count, calls - 1)
+
+    def test_an_unreadable_suite_fails_the_check(self) -> None:
+        def read(path: str) -> Any:
+            raise annotation_check.ReadError(f"could not read {path}: HTTP 500")
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = annotation_check.main(["--run", "7", "--repo", self.REPO], read)
+        self.assertEqual(code, 1)
+        self.assertIn("::error::could not read", out.getvalue())
+
+    def test_runs_alone_from_any_directory(self) -> None:
+        """The job checks out only the script, so it imports nothing from tools/."""
+        with tempfile.TemporaryDirectory() as directory:
+            done = subprocess.run(
+                [sys.executable, "-I", str(ROOT / "tools/annotation_check.py"), "--help"],
+                cwd=directory,
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 @dataclass
