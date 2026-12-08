@@ -2917,16 +2917,16 @@ impl Ctx<'_> {
     /// existing normal road tile.
     fn check_build_over_road(
         &self,
+        world: &crate::map_func::World<'_>,
         cost: Cost<'_>,
         ret: Cost<'_>,
         cur_tile: TileIndex,
         rt: RoadType,
     ) {
-        let road_world = crate::map_func::World::new(self.shared);
         /* There is a road, check if we can build road+tram stop over it. */
-        let road_rt = road_world.get_road_type(cur_tile, RoadTramType::RTT_ROAD);
+        let road_rt = world.get_road_type(cur_tile, RoadTramType::RTT_ROAD);
         if road_rt != RoadType::INVALID_ROADTYPE {
-            let road_owner = road_world.get_road_owner(cur_tile, RoadTramType::RTT_ROAD);
+            let road_owner = world.get_road_owner(cur_tile, RoadTramType::RTT_ROAD);
             if road_owner == CompanyID::TOWN {
                 if !(self.s.stop_on_town_road)() {
                     return cost.error(STR_ERROR_DRIVE_THROUGH_ON_TOWN_ROAD.0);
@@ -2939,7 +2939,7 @@ impl Ctx<'_> {
                     return cost.take(ret);
                 }
             }
-            let num_pieces = road_world
+            let num_pieces = world
                 .get_road_bits(cur_tile, RoadTramType::RTT_ROAD)
                 .0
                 .count_ones();
@@ -2949,8 +2949,7 @@ impl Ctx<'_> {
             {
                 return cost.error(STR_ERROR_NO_SUITABLE_ROAD.0);
             }
-            if crate::map_func::World::new(self.shared).get_disallowed_road_directions(cur_tile)
-                != DisallowedRoadDirections::DRD_NONE
+            if world.get_disallowed_road_directions(cur_tile) != DisallowedRoadDirections::DRD_NONE
                 && road_owner != CompanyID::TOWN
                 && road_owner != CompanyID::NONE
             {
@@ -2969,14 +2968,14 @@ impl Ctx<'_> {
             cost.add_money(crate::road::road_build_cost(self.shared, rt).saturating_mul(2));
         }
         /* There is a tram, check if we can build road+tram stop over it. */
-        let tram_rt = road_world.get_road_type(cur_tile, RoadTramType::RTT_TRAM);
+        let tram_rt = world.get_road_type(cur_tile, RoadTramType::RTT_TRAM);
         if tram_rt != RoadType::INVALID_ROADTYPE {
-            let tram_owner = road_world.get_road_owner(cur_tile, RoadTramType::RTT_TRAM);
+            let tram_owner = world.get_road_owner(cur_tile, RoadTramType::RTT_TRAM);
             if (self.shared.company_valid)(tram_owner.0)
                 && (!(self.s.stop_on_competitor_road)()
                     /* Disallow breaking end-of-line of someone else
                      * so trams can still reverse on this tile. */
-                    || road_world
+                    || world
                         .get_road_bits(cur_tile, RoadTramType::RTT_TRAM)
                         .0
                         .is_power_of_two())
@@ -2988,7 +2987,7 @@ impl Ctx<'_> {
                     return cost.take(ret);
                 }
             }
-            let num_pieces = road_world
+            let num_pieces = world
                 .get_road_bits(cur_tile, RoadTramType::RTT_TRAM)
                 .0
                 .count_ones();
@@ -3102,7 +3101,7 @@ impl Ctx<'_> {
             });
         }
         if build_over_road {
-            self.check_build_over_road(cost, ret, cur_tile, rt);
+            self.check_build_over_road(&world, cost, ret, cur_tile, rt);
         } else if rt == RoadType::INVALID_ROADTYPE {
             cost.error(STR_ERROR_THERE_IS_NO_ROAD.0);
         } else {
@@ -3182,26 +3181,26 @@ impl Ctx<'_> {
     /// tile clearing: `INVALID_ROADTYPE` and `_current_company` where absent.
     fn existing_road_types_and_owners(
         &self,
+        world: &crate::map_func::World<'_>,
         cur_tile: TileIndex,
     ) -> (RoadType, RoadType, CompanyID, CompanyID) {
-        let road_world = crate::map_func::World::new(self.shared);
-        let road_rt = if road_world.may_have_road(cur_tile) {
-            road_world.get_road_type(cur_tile, RoadTramType::RTT_ROAD)
+        let road_rt = if world.may_have_road(cur_tile) {
+            world.get_road_type(cur_tile, RoadTramType::RTT_ROAD)
         } else {
             RoadType::INVALID_ROADTYPE
         };
-        let tram_rt = if road_world.may_have_road(cur_tile) {
-            road_world.get_road_type(cur_tile, RoadTramType::RTT_TRAM)
+        let tram_rt = if world.may_have_road(cur_tile) {
+            world.get_road_type(cur_tile, RoadTramType::RTT_TRAM)
         } else {
             RoadType::INVALID_ROADTYPE
         };
         let road_owner = if road_rt != RoadType::INVALID_ROADTYPE {
-            road_world.get_road_owner(cur_tile, RoadTramType::RTT_ROAD)
+            world.get_road_owner(cur_tile, RoadTramType::RTT_ROAD)
         } else {
             CompanyID((self.shared.current_company)())
         };
         let tram_owner = if tram_rt != RoadType::INVALID_ROADTYPE {
-            road_world.get_road_owner(cur_tile, RoadTramType::RTT_TRAM)
+            world.get_road_owner(cur_tile, RoadTramType::RTT_TRAM)
         } else {
             CompanyID((self.shared.current_company)())
         };
@@ -3232,17 +3231,17 @@ impl Ctx<'_> {
     /// remove the old bits first.
     fn remove_normal_road_infrastructure(
         &self,
+        world: &crate::map_func::World<'_>,
         cur_tile: TileIndex,
         road_rt: RoadType,
         road_owner: CompanyID,
         tram_rt: RoadType,
         tram_owner: CompanyID,
     ) {
-        let road_world = crate::map_func::World::new(self.shared);
         self.update_company_road_infrastructure(
             road_rt,
             road_owner,
-            -(road_world
+            -(world
                 .get_road_bits(cur_tile, RoadTramType::RTT_ROAD)
                 .0
                 .count_ones() as i32),
@@ -3250,7 +3249,7 @@ impl Ctx<'_> {
         self.update_company_road_infrastructure(
             tram_rt,
             tram_owner,
-            -(road_world
+            -(world
                 .get_road_bits(cur_tile, RoadTramType::RTT_TRAM)
                 .0
                 .count_ones() as i32),
@@ -3483,11 +3482,12 @@ impl Ctx<'_> {
                 self.s.roadstop_resolver,
             );
         }
+        let world = crate::map_func::World::new(self.shared);
         /* Check every tile in the area. */
         for cur_tile in roadstop_area.tiles(self.map()) {
             /* Get existing road types and owners before any tile clearing */
             let (mut road_rt, mut tram_rt, road_owner, tram_owner) =
-                self.existing_road_types_and_owners(cur_tile);
+                self.existing_road_types_and_owners(&world, cur_tile);
             if TileType((self.shared.tile_type)(cur_tile.0)) == TileType::MP_STATION
                 && matches!(
                     StationType((self.shared.station_type)(cur_tile.0).0),
@@ -3522,9 +3522,9 @@ impl Ctx<'_> {
             if is_drive_through {
                 /* Update company infrastructure counts. If the current tile is a normal road tile, remove the old
                  * bits first. */
-                if crate::map_func::World::new(self.shared).is_normal_road_tile(cur_tile) {
+                if world.is_normal_road_tile(cur_tile) {
                     self.remove_normal_road_infrastructure(
-                        cur_tile, road_rt, road_owner, tram_rt, tram_owner,
+                        &world, cur_tile, road_rt, road_owner, tram_rt, tram_owner,
                     );
                 }
                 if road_rt == RoadType::INVALID_ROADTYPE && road_type_is_road(rt) {
@@ -3614,7 +3614,6 @@ impl Ctx<'_> {
         flags: DoCommandFlags,
         replacement_spec_index: i32,
     ) {
-        let road_world = crate::map_func::World::new(self.shared);
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
         let world = crate::map_func::World::new(self.shared);
         let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
@@ -3694,10 +3693,10 @@ impl Ctx<'_> {
             }
             /* Update company infrastructure counts. */
             for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {
-                let rt = road_world.get_road_type(tile, rtt);
+                let rt = world.get_road_type(tile, rtt);
                 self.update_company_road_infrastructure(
                     rt,
-                    road_world.get_road_owner(tile, rtt),
+                    world.get_road_owner(tile, rtt),
                     -(ROAD_STOP_TRACKBIT_FACTOR as i32),
                 );
             }
@@ -3878,7 +3877,6 @@ impl Ctx<'_> {
         // `road_type[RTT_ROAD]`, `road_type[RTT_TRAM]` and the owner pair.
         const RTT_ROAD: usize = RoadTramType::RTT_ROAD.0 as usize;
         const RTT_TRAM: usize = RoadTramType::RTT_TRAM.0 as usize;
-        let road_world = crate::map_func::World::new(self.shared);
         let RoadStopRemoval {
             cost,
             ret,
@@ -3909,11 +3907,11 @@ impl Ctx<'_> {
             if world.drive_through_stop_tile(cur_tile.0) {
                 for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {
                     let i = usize::from(rtt.0);
-                    road_type[i] = road_world.get_road_type(cur_tile, rtt);
+                    road_type[i] = world.get_road_type(cur_tile, rtt);
                     if road_type[i] == RoadType::INVALID_ROADTYPE {
                         continue;
                     }
-                    road_owner[i] = road_world.get_road_owner(cur_tile, rtt);
+                    road_owner[i] = world.get_road_owner(cur_tile, rtt);
                     /* If we don't want to preserve our roads then restore only roads of others. */
                     if remove_road && road_owner[i] == CompanyID((self.shared.current_company)()) {
                         road_type[i] = RoadType::INVALID_ROADTYPE;
@@ -5768,7 +5766,6 @@ impl Ctx<'_> {
     }
     /// `ChangeTileOwner_Station`.
     fn change_tile_owner_station(&self, context: StationOwnerChange<'_>) {
-        let road_world = crate::map_func::World::new(self.shared);
         // Resolve at the first original access; the raw pointer retains no Rust borrow.
         let mut new_infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
         // Resolve at the first original access; the raw pointer retains no Rust borrow.
@@ -5787,8 +5784,8 @@ impl Ctx<'_> {
         if world.any_road_stop_tile(tile.0) {
             for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {
                 /* Update all roadtypes, no matter if they are present */
-                if road_world.get_road_owner(tile, rtt) == old_owner {
-                    let rt = road_world.get_road_type(tile, rtt);
+                if world.get_road_owner(tile, rtt) == old_owner {
+                    let rt = world.get_road_type(tile, rtt);
                     if rt != RoadType::INVALID_ROADTYPE {
                         /* A drive-through road-stop has always two road bits. No need to dirty windows here, we'll redraw the whole screen anyway. */
                         unsafe {
