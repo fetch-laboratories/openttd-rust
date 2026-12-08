@@ -58,11 +58,12 @@ jobs:
           const latest = combined.statuses.find(status => status.context === 'Full validation');
           // A head keeps the Full validation status it has: a delayed run, a ready_for_review
           // Quick run or a dispatch never overwrites a request's pending status or result. The
-          // exception is publish's moved-head failure, which says nothing about this commit.
-          // A head that returns to an earlier commit so keeps that commit's status, as it would
-          // had it never moved.
-          if (latest && !(latest.state === 'failure' &&
-              latest.description === 'PR head changed; request validation again')) return;
+          // exceptions say nothing about this commit: publish's moved-head failure, and this job's
+          // own placeholder, which a failed lookup may have left. A head that returns to an
+          // earlier commit so keeps that commit's status, as it would had it never moved.
+          const placeholder = 'Request full CI for this PR head before merge';
+          if (latest && !(latest.state === 'failure' && latest.description === 'PR head changed; request validation again') &&
+              !(latest.state === 'pending' && latest.description === placeholder)) return;
           // Same non-Markdown inventory rule as the post-merge cache refresh in ci-policy.yml.
           // Docs-only files, which no build, test or check reads: AGENTS.md, GitHub's PR and issue
           // forms, the Codex host's settings, and docs/ except scripts and what a build reads there:
@@ -152,13 +153,14 @@ jobs:
           }
           if (carry) {
             core.info(`Non-Markdown tree matches ${carry.tree} from ${carry.before}; carry its Full validation`);
-            await github.rest.repos.createCommitStatus({
-              ...context.repo, sha: head, context: 'Full validation', state: 'success', target_url: carry.run,
-              description: `Carried from ${carry.before.slice(0, 10)}: non-Markdown tree unchanged`
-            });
+            // The marker first: a failed second write leaves no success that a retry would keep.
             await github.rest.repos.createCommitStatus({
               ...context.repo, sha: head, context: 'Validated tree', state: 'success',
               target_url: carry.run, description: carry.tree
+            });
+            await github.rest.repos.createCommitStatus({
+              ...context.repo, sha: head, context: 'Full validation', state: 'success', target_url: carry.run,
+              description: `Carried from ${carry.before.slice(0, 10)}: non-Markdown tree unchanged`
             });
             return;
           }
@@ -171,6 +173,5 @@ jobs:
             return;
           }
           await github.rest.repos.createCommitStatus({
-            ...context.repo, sha: head, context: 'Full validation', state: 'pending',
-            description: 'Request full CI for this PR head before merge'
+            ...context.repo, sha: head, context: 'Full validation', state: 'pending', description: placeholder
           });

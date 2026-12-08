@@ -52,7 +52,7 @@ RUN = "https://github.com/example/fork/actions/runs/123"
 ACTIONS = {"login": "github-actions[bot]", "type": "Bot"}
 PULL = {
     "state": "open",
-    "head": {"sha": HEAD},
+    "head": {"sha": HEAD, "ref": "t3/branch"},
     "base": {"sha": BASE, "ref": "rust-migration"},
     "labels": [],
     "mergeable": True,
@@ -260,7 +260,7 @@ def execute_script(
     return cast(
         dict[str, Any],
         node(f"""
-const statuses = [], failures = [], outputs = {{}}, delays = [], cancels = [], trees = {json.dumps(trees or {})};
+const statuses = [], failures = [], outputs = {{}}, delays = [], cancels = [], calls = [], trees = {json.dumps(trees or {})};
 const commits = {json.dumps(commits or {})}, progress = {json.dumps(progress or {})};
 let now = 0;
 Date.now = () => (now += {tick});
@@ -278,9 +278,10 @@ const github = {{paginate: async (method, args) => {{
   const listed = {json.dumps(listed)};
   if (!(args.ref in listed)) throw new Error('Unexpected status ref');
   return listed[args.ref];
-}}, rest: {{pulls: {{get: async () => ({{data: {json.dumps(pull)}}}), listFiles: () => {{}}}},
+}}, rest: {{pulls: {{get: async args => (calls.push(['pull', args.pull_number]), {{data: {json.dumps(pull)}}}),
+  listFiles: () => {{}}}},
   git: {{getTree: async args => ({{data: {{sha: args.tree_sha, ...trees[args.tree_sha]}}}})}},
-  actions: {{listWorkflowRuns: {runs}, cancelWorkflowRun: async args => cancels.push(args.run_id),
+  actions: {{listWorkflowRuns: async args => (calls.push(['runs', args]), ({runs})(args)), cancelWorkflowRun: async args => cancels.push(args.run_id),
     getWorkflowRun: async args => ({{data: progress[args.run_id].shift()}})}},
   repos: {{
   getCommit: async args => ({{data: commits[args.ref] ?? {json.dumps(tested)}}}),
@@ -292,8 +293,8 @@ const github = {{paginate: async (method, args) => {{
   createCommitStatus: async value => statuses.push(value)
 }}}}}};
 Object.assign(process.env, {json.dumps(env or {})});
-(async () => {{{script}}})().then(() => console.log(JSON.stringify({{statuses, failures, outputs, delays, cancels}})))
-  .catch(error => console.log(JSON.stringify({{error: error.message, statuses, delays}})));
+(async () => {{{script}}})().then(() => console.log(JSON.stringify({{statuses, failures, outputs, delays, cancels, calls}})))
+  .catch(error => console.log(JSON.stringify({{error: error.message, statuses, delays, calls}})));
 """),
     )
 
@@ -329,20 +330,42 @@ def pending(url: str = RUN, creator: object = ACTIONS) -> dict[str, object]:
     return {"context": ci.CONTEXT, "target_url": url, "creator": creator}
 
 
-def quick_push(pr: object = 170, **fields: object) -> dict[str, Any]:
+class PullNumber(TypedDict):
+    number: int
+
+
+class QuickPush(TypedDict):
+    """The fields of a workflow_run payload the invalidator reads."""
+
+    event: str
+    head_sha: str
+    pull_requests: list[PullNumber]
+
+
+class DispatchInputs(TypedDict):
+    pr: str
+
+
+class Trigger(TypedDict):
+    """An event that starts the invalidator: GitHub's event name and its payload."""
+
+    event_name: str
+    payload: dict[str, QuickPush | DispatchInputs]
+
+
+def quick_push(
+    pr: int | None = 170, head_sha: str = HEAD, event: str = "pull_request"
+) -> Trigger:
     """The workflow_run event of a Quick run for a PR push: `pr` None lists no PR."""
-    run = {
-        "event": "pull_request",
-        "head_sha": HEAD,
-        "pull_requests": [] if pr is None else [{"number": pr}],
-        **fields,
-    }
-    return {"event_name": "workflow_run", "payload": {"workflow_run": run}}
+    pulls = [] if pr is None else [PullNumber(number=pr)]
+    run = QuickPush(event=event, head_sha=head_sha, pull_requests=pulls)
+    return Trigger(event_name="workflow_run", payload={"workflow_run": run})
 
 
-def dispatched(pr: str = "170") -> dict[str, Any]:
+def dispatched(pr: str = "170") -> Trigger:
     """A workflow_dispatch of the invalidator for PR `pr`."""
-    return {"event_name": "workflow_dispatch", "payload": {"inputs": {"pr": pr}}}
+    inputs = DispatchInputs(pr=pr)
+    return Trigger(event_name="workflow_dispatch", payload={"inputs": inputs})
 
 
 TRIGGERS = {"workflow_run": quick_push(), "workflow_dispatch": dispatched()}
@@ -358,34 +381,54 @@ EARLIER_HEAD = quick_runs((41, PREVIOUS), (42, HEAD))
 
 
 def execute_invalidator(
-    pull: object,
+    pull: Mapping[str, Any],
     latest: object = None,
     *,
-    trigger: Mapping[str, Any] | None = None,
+    trigger: Trigger | None = None,
     env: Mapping[str, str] | None = None,
     **carry: object,
 ) -> list[dict[str, Any]]:
     """Run the invalidator on `trigger` (by default PR 170's Quick run at HEAD).
 
     The step's own PR binding is evaluated against the event, so a broken
-    expression fails here rather than only in GitHub.
+    expression fails here rather than only in GitHub. The PR the script reads
+    and its Quick run listing are checked against the event and `pull`.
     """
-    trigger = dict(trigger or quick_push())
+    trigger = trigger or quick_push()
     event = trigger["payload"]
     (step,) = job("ci-invalidate.yml", "invalidate")["steps"]
-    number = evaluate(
-        step["env"]["PR"],
-        interpolate=True,
-        inputs=event.get("inputs", {}),
-        github={"event_name": trigger["event_name"], "event": event},
+    number = cast(
+        str,
+        evaluate(
+            step["env"]["PR"],
+            interpolate=True,
+            inputs=event.get("inputs", {}),
+            github={"event_name": trigger["event_name"], "event": event},
+        ),
     )
-    return execute_script(
+    result = execute_script(
         "ci-invalidate.yml",
         "invalidate",
         pull,
-        env={**(env or {}), "PR": cast(str, number)},
+        env={**(env or {}), "PR": number},
         **split_world({"latest": latest, **trigger, **carry}),
-    )["statuses"]
+    )
+    calls = result["calls"]
+    read = [value for kind, value in calls if kind == "pull"]
+    if read != ([int(number)] if re.fullmatch(r"[1-9][0-9]*", number) else []):
+        raise AssertionError(f"PR {number} read as {read}")
+    listing = {
+        "owner": "example",
+        "repo": "fork",
+        "workflow_id": "ci-quick.yml",
+        "event": "pull_request",
+        "branch": pull["head"]["ref"],
+        "per_page": 100,
+    }
+    for kind, value in calls:
+        if kind == "runs" and value != listing:
+            raise AssertionError(f"Quick runs listed with {value}")
+    return result["statuses"]
 
 
 QUEUE_REF = f"refs/heads/gh-readonly-queue/rust-migration/pr-170-{BASE}"
@@ -761,7 +804,7 @@ class GateTests(unittest.TestCase):
             with self.subTest(outcome):
                 failed = execute_publisher(needs(outcome), PULL)
                 self.assertEqual(failed["statuses"][0]["state"], "failure")
-        moved = dict(PULL, head={"sha": "c" * 40})
+        moved = dict(PULL, head={"sha": "c" * 40, "ref": "t3/branch"})
         self.assertEqual(
             execute_publisher(needs("success"), moved)["statuses"][0]["state"],
             "failure",
@@ -963,7 +1006,7 @@ class GateTests(unittest.TestCase):
                 )
 
     def test_invalidation_only_marks_current_unvalidated_head_pending(self) -> None:
-        moved = dict(PULL, head={"sha": "c" * 40})
+        moved = dict(PULL, head={"sha": "c" * 40, "ref": "t3/branch"})
         status = {"context": ci.CONTEXT}
         unmarked = [(HEAD, "pending", ci.CONTEXT)]
         cases: list[tuple[str, dict[str, Any], object, list[tuple[str, str, str]]]] = []
@@ -981,7 +1024,7 @@ class GateTests(unittest.TestCase):
                         [],
                     )
                     for state, description in (
-                        ("pending", "Requested"),
+                        ("pending", "Full validation requested for PR #170"),
                         ("success", "Passed"),
                         (
                             "failure",
@@ -1022,6 +1065,9 @@ class GateTests(unittest.TestCase):
                 None,
                 [("c" * 40, "pending", ci.CONTEXT)],
             ),
+            # The PR comes from the event, whichever it names.
+            ("run for PR 171", {"trigger": quick_push(171)}, None, unmarked),
+            ("dispatch for PR 171", {"trigger": dispatched("171")}, None, unmarked),
             ("run naming no PR", {"trigger": quick_push(None)}, None, []),
             ("dispatch of no number", {"trigger": dispatched("170x")}, None, []),
             ("dispatch of zero", {"trigger": dispatched("0")}, None, []),
@@ -1033,36 +1079,60 @@ class GateTests(unittest.TestCase):
                 observed = [(s["sha"], s["state"], s["context"]) for s in statuses]
                 self.assertEqual(observed, expected)
 
-    def test_a_moved_head_failure_is_no_status_of_its_commit(self) -> None:
-        # The text the invalidator matches is the one publish writes.
-        moved = "PR head changed; request validation again"
-        self.assertIn(f"'{moved}'", script_for("ci-request.yml", "publish"))
-        self.assertIn(f"'{moved}'", script_for("ci-invalidate.yml", "invalidate"))
-        failure = {"context": ci.CONTEXT, "state": "failure", "description": moved}
+    def test_statuses_that_say_nothing_of_the_head_are_replaced(self) -> None:
+        # Publish's failure when the PR's head moved during its run.
+        moved = dict(PULL, head={"sha": "c" * 40, "ref": "t3/branch"})
+        (failure,) = execute_publisher(good_needs(), moved)["statuses"]
+        self.assertEqual(failure["sha"], HEAD)
+        # The invalidator's own placeholder after a failed file lookup.
+        (placeholder,) = execute_invalidator(
+            PULL, env={"CI_MERGE_QUEUE": "true"}, files=None
+        )
+        self.assertEqual(placeholder["state"], "pending")
         code = [{"filename": "src/game.cpp"}]
-        for event_name, trigger in TRIGGERS.items():
-            for mode, expected in (
-                ("", ("pending", "Request full CI for this PR head before merge")),
-                ("true", ("success", ci.QUEUED)),
-            ):
-                with self.subTest(event_name, mode=mode):
-                    statuses = execute_invalidator(
-                        PULL,
-                        failure,
-                        trigger=trigger,
-                        env={"CI_MERGE_QUEUE": mode},
-                        files=code,
-                    )
-                    observed = [(s["state"], s["description"]) for s in statuses]
-                    self.assertEqual(observed, [expected])
-        # A failure of the run itself stays.
-        other = dict(failure, description="PR head changed")
-        self.assertEqual(execute_invalidator(PULL, other), [])
+        changed = [*code, {"filename": ".github/workflows/ci-request.yml"}]
+        pending = ("pending", "Request full CI for this PR head before merge")
+        for latest in (failure, placeholder):
+            for event_name, trigger in TRIGGERS.items():
+                for mode, files, expected in (
+                    ("", code, pending),
+                    ("true", code, ("success", ci.QUEUED)),
+                    # A workflow change, or a lookup that fails again, stays pending.
+                    ("true", changed, pending),
+                    ("true", None, pending),
+                ):
+                    with self.subTest(
+                        latest["description"], event=event_name, mode=mode, files=files
+                    ):
+                        statuses = execute_invalidator(
+                            PULL,
+                            latest,
+                            trigger=trigger,
+                            env={"CI_MERGE_QUEUE": mode},
+                            files=files,
+                        )
+                        observed = [(s["state"], s["description"]) for s in statuses]
+                        self.assertEqual(observed, [expected])
+        # A failure of the run itself, and a request's pending status, stay.
+        needs = good_needs()
+        needs["native"]["result"] = "failure"
+        (failed,) = execute_publisher(needs, PULL)["statuses"]
+        requested = execute_script(
+            "ci-request.yml",
+            "plan",
+            dict(PULL, number=170),
+            env={"PR": "170", "HEAD": HEAD, "PROFILE": "full"},
+        )["statuses"][0]
+        for latest in (failed, requested, dict(failure, description="PR head changed")):
+            with self.subTest("kept", description=latest["description"]):
+                self.assertEqual(execute_invalidator(PULL, latest), [])
 
     def test_unchanged_non_markdown_tree_carries_the_previous_head_result(self) -> None:
+        # The marker comes first: should the second write fail, the head has no
+        # Full validation status yet, so the next run or dispatch carries again.
         carried = [
-            (HEAD, "success", ci.CONTEXT, RUN, None),
             (HEAD, "success", "Validated tree", RUN, BASE),
+            (HEAD, "success", ci.CONTEXT, RUN, None),
         ]
         pending = [(HEAD, "pending", ci.CONTEXT, None, None)]
         good = {"runs": EARLIER_HEAD, "previous": validation(tree=BASE)}
@@ -1878,7 +1948,7 @@ class MergeQueueTests(unittest.TestCase):
             "trees": {BASE: INVENTORY, TREE: tree(CODE)},
         }
         changed = [*code, {"filename": ".github/workflows/ci-request.yml"}]
-        carried = [ci.CONTEXT, "Validated tree"]
+        carried = ["Validated tree", ci.CONTEXT]
         for label, mode, files, expected in (
             ("code", "true", code, carried),
             ("workflow", "true", changed, [ci.CONTEXT]),
