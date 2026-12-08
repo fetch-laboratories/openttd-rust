@@ -1004,7 +1004,6 @@ extern "C" fn unexpected_station_field(_: u16) -> u32 {
 extern "C" fn unexpected_base_station(_: u16) -> *mut crate::station::BaseStation {
     unreachable!()
 }
-/// Standalone test table: map predicates return zero and writes do nothing.
 /// The catalog of a standalone fixture: only the snow line's fallback height, zero.
 #[cfg(test)]
 const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
@@ -1012,6 +1011,7 @@ const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
         snow_line_height: &0,
         ..crate::settings_type::SettingAddresses::NULL
     };
+/// Standalone test table: map predicates return zero and writes do nothing.
 #[cfg(test)]
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
