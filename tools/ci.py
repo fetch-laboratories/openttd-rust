@@ -39,8 +39,8 @@ PLACEHOLDER = "Request full CI for this PR head before merge"
 # A request's failure when the head moved during its run; the invalidator also
 # replaces it.
 MOVED = "PR head changed; request validation again"
-# ci-invalidate.yml, dispatched for a head that started no Quick run, sets the
-# status in 8 to 13 seconds (seven dispatches by hand on 2026-12-08).
+# The workflow that sets a head's Full validation status, and how long ready and
+# enqueue wait for the status after dispatching it.
 INVALIDATE = "ci-invalidate.yml"
 STATUS_WAIT = 300
 # A wait runs as a background job; a native run takes up to an hour.
@@ -234,10 +234,27 @@ def pushed_head(repository: str, pr: int, pull: dict, expected: str) -> dict:
     return pull
 
 
-def full_status(repository: str, head: str) -> dict | None:
+class Creator(TypedDict, total=False):
+    """The fields of a status's creator that the gate's source test reads."""
+
+    login: str
+    type: str
+
+
+class CommitStatus(TypedDict):
+    """A commit status as the statuses listing gives it, with the fields read here."""
+
+    context: str
+    state: str
+    description: str | None
+    target_url: str | None
+    creator: NotRequired[Creator | None]
+
+
+def full_status(repository: str, head: str) -> CommitStatus | None:
     """The head's newest Full validation status, with its creator."""
     # Combined statuses omit creators; only the gate's GitHub Actions source qualifies.
-    pages = json.loads(
+    pages: list[list[CommitStatus]] = json.loads(
         gh(
             "api",
             "--paginate",
@@ -250,7 +267,7 @@ def full_status(repository: str, head: str) -> dict | None:
     )
 
 
-def from_actions(status: dict) -> bool:
+def from_actions(status: CommitStatus) -> bool:
     """Whether a status comes from GitHub Actions, the source branch protection
     requires for Full validation."""
     creator = status.get("creator") or {}
@@ -268,7 +285,7 @@ def passed_run(repository: str, head: str) -> str | None:
     return None
 
 
-def placeholder(status: dict | None) -> bool:
+def placeholder(status: CommitStatus | None) -> bool:
     return (
         status is not None
         and status["state"] == "pending"
@@ -276,9 +293,10 @@ def placeholder(status: dict | None) -> bool:
     )
 
 
-def replaceable(status: dict | None) -> bool:
-    """A status ci-invalidate.yml replaces: none, its own placeholder, or a
-    request's moved-head failure, which says nothing of this head."""
+def replaceable(status: CommitStatus | None) -> bool:
+    """A status ci-invalidate.yml replaces, whoever wrote it: none, its own
+    placeholder, or a request's moved-head failure, which says nothing of this
+    head."""
     return (
         status is None
         or placeholder(status)
@@ -286,7 +304,7 @@ def replaceable(status: dict | None) -> bool:
     )
 
 
-def foreign_status(head: str, status: dict) -> str:
+def foreign_status(head: str, status: CommitStatus) -> str:
     login = (status.get("creator") or {}).get("login") or "an unknown creator"
     return (
         f"{CONTEXT} at {head} was set by {login}, but the required status must "
@@ -306,13 +324,13 @@ def bootstrap_needed(head: str) -> str:
     )
 
 
-def settled(head: str, status: dict) -> str | None:
+def settled(head: str, status: CommitStatus) -> str | None:
     """None for a status from the gate's source; why another source's is not."""
     return None if from_actions(status) else foreign_status(head, status)
 
 
 def dispatch_refusal(
-    repository: str, pr: int, head: str, status: dict | None
+    repository: str, pr: int, head: str, status: CommitStatus | None
 ) -> str | None:
     """Why a dispatch could not set the status, or None when it can."""
     try:
@@ -329,7 +347,7 @@ def dispatch_refusal(
             "bootstrap window: root dispatches it after the window "
             "(docs/root-workflow.md, CI administration)"
         )
-    # The invalidator would only write its placeholder again (#1125).
+    # The invalidator would only write its placeholder again.
     if placeholder(status) and values.get("CI_MERGE_QUEUE") == "true":
         with contextlib.suppress(subprocess.CalledProcessError):
             if changes_definitions(repository, pr):
@@ -341,8 +359,8 @@ def await_full_status(repository: str, pr: int, head: str, retry: str) -> str | 
     """Poll for the status a dispatch sets, for up to STATUS_WAIT seconds."""
     deadline = time.monotonic() + STATUS_WAIT
     status = None
-    while time.monotonic() < deadline:
-        time.sleep(MERGEABLE_INTERVAL)
+    while (left := deadline - time.monotonic()) > 0:
+        time.sleep(min(MERGEABLE_INTERVAL, left))
         try:
             current_head(api(repository, f"pulls/{pr}"), head)
             status = full_status(repository, head)
@@ -375,7 +393,7 @@ def ensure_full_status(repository: str, pr: int, head: str) -> str | None:
         status = full_status(repository, head)
     except subprocess.CalledProcessError as error:
         return f"reading {CONTEXT} at {head} failed ({failure_text(error)}); {retry}"
-    if status is not None and not (from_actions(status) and replaceable(status)):
+    if status is not None and not replaceable(status):
         return settled(head, status)
     if reason := dispatch_refusal(repository, pr, head, status):
         return reason
@@ -480,6 +498,13 @@ def require_attribution(pr: int, body: str | None) -> None:
         )
 
 
+def still_at(repository: str, pr: int, head: str) -> dict:
+    """The PR, read again; raise HeadMoved if a push has moved it off `head`."""
+    pull = api(repository, f"pulls/{pr}")
+    current_head(pull, head)
+    return pull
+
+
 def ready(args: argparse.Namespace) -> str:
     repository = repository_of(args.repo)
     pull = api(repository, f"pulls/{args.pr}")
@@ -491,14 +516,15 @@ def ready(args: argparse.Namespace) -> str:
     # race it. A missing status does not make the mark wrong: enqueue checks again.
     if reason := ensure_full_status(repository, args.pr, head):
         print(f"PR #{args.pr}: {reason}", flush=True)
-    # A push during the wait must not be marked on the old head's stamp.
-    pull = api(repository, f"pulls/{args.pr}")
-    current_head(pull, head)
     quick = latest_quick(repository, head)
+    # A push during the reads must not be marked on the old head's stamp: each
+    # mark follows a read of the head.
+    pull = still_at(repository, args.pr, head)
     if not pull.get("draft") and quick and quick["conclusion"] == "skipped":
         # Quick skipped a draft; a push landing with the ready mark left only
         # that skip at this head. Marking ready again starts it.
         gh("pr", "ready", str(args.pr), "--repo", repository, "--undo")
+        still_at(repository, args.pr, head)
         gh("pr", "ready", str(args.pr), "--repo", repository)
         print(
             f"PR #{args.pr} at {head} had only a skipped {QUICK}; returned it to "
@@ -1468,15 +1494,29 @@ def removal(repository: str, pr: int, state: str) -> QueueRemoved:
     return QueueRemoved("\n".join(lines), repository, run["id"])
 
 
-def queue_conflict(repository: str, pr: int) -> QueueConflict:
+def conflicting(pull: QueueState) -> bool:
+    """An open PR armed for auto-merge, out of the queue, that conflicts."""
+    return bool(
+        pull["state"] == "OPEN"
+        and not pull["mergeQueueEntry"]
+        and pull["autoMergeRequest"]
+        and pull.get("mergeable") == "CONFLICTING"
+    )
+
+
+def queue_conflict(repository: str, pr: int) -> QueueConflict | None:
     """Disarm auto-merge on a conflicting PR and say what comes next. Auto-merge
     stays armed across a push, so GitHub would queue the new head without
-    enqueue's gates read at it."""
+    enqueue's gates read at it. None when the PR no longer conflicts out of
+    the queue."""
     disarm = ("pr", "merge", str(pr), "--repo", repository, "--disable-auto")
     try:
         gh(*disarm)
         disarmed = "auto-merge is disarmed"
     except subprocess.CalledProcessError:
+        # gh refuses to disarm a PR that entered the queue since the read.
+        if not conflicting(queue_state(repository, pr)):
+            return None
         disarmed = f"disarm it with `gh {' '.join(disarm)}`"
     return QueueConflict(
         f"PR #{pr} conflicts with {PROTECTED_REF}, so GitHub will not queue it; "
@@ -1497,13 +1537,8 @@ def queue_wait(repository: str, pr: int, timeout: int, interval: int) -> str:
             return commit["oid"]
         # CONFLICTING is GitHub's computed answer, so one read is enough. A PR
         # with a queue entry is left to GitHub, which removes it (exit 3).
-        if (
-            pull["state"] == "OPEN"
-            and not pull["mergeQueueEntry"]
-            and pull["autoMergeRequest"]
-            and pull.get("mergeable") == "CONFLICTING"
-        ):
-            raise queue_conflict(repository, pr)
+        if conflicting(pull) and (error := queue_conflict(repository, pr)):
+            raise error
         # A merging PR reads for a moment as open and out of the queue before it
         # reads as merged, so a removal counts once a second read confirms it.
         state = queue_position(pull)
@@ -2151,6 +2186,9 @@ def enqueue(args: argparse.Namespace) -> str:
     # queues the PR. This writes, so it stays out of enqueue_checks.
     if reason := ensure_full_status(repository, args.pr, head):
         raise ValueError(f"{reason}; then run ci.py enqueue {args.pr} again")
+    # The base can move during the reads and the wait; --match-head-commit sees
+    # only the head.
+    pull_checks(args.pr, still_at(repository, args.pr, head))
     merge = ("pr", "merge", str(args.pr), "--repo", repository, "--merge")
     try:
         gh(*merge, "--match-head-commit", head)

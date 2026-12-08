@@ -4970,7 +4970,7 @@ class RunWaitTests(unittest.TestCase):
         self.assertIn("PR head changed", output)
 
     def test_a_conflicting_pr_with_no_quick_run_ends_the_wait_at_once(self) -> None:
-        """GitHub starts no Quick run for a push to a conflicting PR (#1125)."""
+        """GitHub starts no Quick run for a push to a conflicting PR."""
         with patch.dict(PULL, mergeable=False):
             status, output, _ = self.quick(["wait", "170", "--quick"], [None])
         self.assertEqual(status, 1)
@@ -5190,9 +5190,15 @@ class QueueWaitTests(unittest.TestCase):
         self.assertIn("run enqueue again", output)
         # A disarm that fails says how to do it by hand.
         self.disarm_fails = True
-        code, output, _ = self.run_main([conflicting])
+        code, output, _ = self.run_main([conflicting, conflicting])
         self.assertEqual(code, 1)
         self.assertIn(f"disarm it with `gh {' '.join(disarm)}`", output)
+        # gh refuses to disarm a PR that entered the queue since the read: the
+        # wait follows it in the queue.
+        code, output, _ = self.run_main([conflicting, self.QUEUED, self.MERGED])
+        self.assertEqual(code, 0)
+        self.assertIn(f"PR #170 merged: {MERGE}", output)
+        self.disarm_fails = False
         # A queued PR that conflicts is GitHub's to remove: it waits on.
         queued = dict(self.QUEUED, mergeable="CONFLICTING")
         code, _, calls = self.run_main([queued, self.MERGED])
@@ -5259,15 +5265,20 @@ class EnqueueWorld:
     comments: list[dict[str, str]] = field(default_factory=list)
     # Successive reads of the head's statuses, the last repeating; the
     # repository's variables; and the error a dispatch of ci-invalidate.yml meets.
-    statuses: list[list[dict[str, Any]]] = field(
+    # A read given as an error fails with it.
+    statuses: list[list[dict[str, Any]] | subprocess.CalledProcessError] = field(
         default_factory=lambda: [[GATE_STATUS]]
     )
-    variables: list[dict[str, str]] = field(
+    variables: list[dict[str, str]] | subprocess.CalledProcessError = field(
         default_factory=lambda: [{"name": "CI_ON_DEMAND", "value": "true"}]
     )
     dispatch_error: subprocess.CalledProcessError | None = None
-    # Successive heads the PR reads with, the last repeating.
-    heads: list[str] = field(default_factory=lambda: [HEAD])
+    # Successive heads and mergeabilities the PR reads with, the last repeating;
+    # a head given as an error fails that read.
+    heads: list[str | subprocess.CalledProcessError] = field(
+        default_factory=lambda: [HEAD]
+    )
+    mergeables: list[bool | None] = field(default_factory=lambda: [True])
 
 
 class EnqueueTests(unittest.TestCase):
@@ -5303,26 +5314,39 @@ class EnqueueTests(unittest.TestCase):
         args = argparse.Namespace(repo="example/fork", pr=170, retry=world.retry)
         return self.within(world, lambda: ci.enqueue(args)), self.calls
 
-    def pull(self, world: EnqueueWorld, heads: Iterator[str]) -> dict[str, Any]:
-        """The PR at its next head."""
-        head = {
-            **cast(dict[str, Any], PULL["head"]),
-            "sha": next(heads, world.heads[-1]),
-        }
-        return dict(PULL, created_at="2026-11-11T00:00:00Z", head=head)
+    def pull(
+        self,
+        world: EnqueueWorld,
+        heads: Iterator[str | subprocess.CalledProcessError],
+        mergeables: Iterator[bool | None],
+    ) -> dict[str, Any]:
+        """The PR at its next head and mergeability."""
+        sha = next(heads, world.heads[-1])
+        if isinstance(sha, subprocess.CalledProcessError):
+            raise sha
+        head = {**cast(dict[str, Any], PULL["head"]), "sha": sha}
+        mergeable = next(mergeables, world.mergeables[-1])
+        return dict(
+            PULL, created_at="2026-11-11T00:00:00Z", head=head, mergeable=mergeable
+        )
 
     def status_call(
         self,
         world: EnqueueWorld,
-        statuses: Iterator[list[dict[str, Any]]],
+        statuses: Iterator[list[dict[str, Any]] | subprocess.CalledProcessError],
         args: tuple[str, ...],
     ) -> str | None:
         """gh's answer to a status read, variable list or dispatch; None for
         any other call."""
         if "/statuses" in args[-1]:
             self.status_reads += 1
-            return json.dumps([next(statuses, world.statuses[-1])])
+            read = next(statuses, world.statuses[-1])
+            if isinstance(read, subprocess.CalledProcessError):
+                raise read
+            return json.dumps([read])
         if args[:2] == ("variable", "list"):
+            if isinstance(world.variables, subprocess.CalledProcessError):
+                raise world.variables
             return json.dumps(world.variables)
         if args[:2] != ("workflow", "run"):
             return None
@@ -5381,11 +5405,12 @@ class EnqueueTests(unittest.TestCase):
         self.calls = calls
         statuses = iter(world.statuses)
         heads = iter(world.heads)
+        mergeables = iter(world.mergeables)
         self.status_reads = 0
 
         def api(repository: str, path: str) -> dict:
             if path == "pulls/170":
-                return self.pull(world, heads)
+                return self.pull(world, heads, mergeables)
             # The longest key a path contains answers it: runs/9/jobs, not runs/9.
             key = max((key for key in answers if key in path), key=len)
             return cast(dict, answers[key])
@@ -6296,15 +6321,12 @@ class EnqueueTests(unittest.TestCase):
     )  # fmt: skip
 
     def test_enqueue_refuses_a_conflicting_pr_before_any_write(self) -> None:
-        with (
-            patch.dict(PULL, mergeable=False),
-            self.assertRaisesRegex(
-                ValueError,
-                r"conflicts with rust-migration: merge origin/rust-migration .*"
-                "enqueue again once Quick is green",
-            ),
+        with self.assertRaisesRegex(
+            ValueError,
+            r"conflicts with rust-migration: merge origin/rust-migration .*"
+            "enqueue again once Quick is green",
         ):
-            self.enqueue()
+            self.enqueue(mergeables=[False])
         self.assertEqual(self.calls, [])
 
     def test_enqueue_dispatches_a_missing_full_validation_status(self) -> None:
@@ -6404,6 +6426,77 @@ class EnqueueTests(unittest.TestCase):
         with self.assertRaisesRegex(ci.HeadMoved, "PR head changed"):
             self.ready(statuses=[[]], heads=[HEAD, PREVIOUS])
         self.assertEqual(self.calls, [self.DISPATCH])
+
+    FAILED_READ = subprocess.CalledProcessError(1, "gh", "", "HTTP 500: boom")
+
+    def test_enqueue_queues_nothing_once_the_pr_turns_conflicting(self) -> None:
+        """The base moves during the status wait and the PR conflicts."""
+        with self.assertRaisesRegex(ValueError, "conflicts with rust-migration"):
+            self.enqueue(statuses=[[], [GATE_STATUS]], mergeables=[True, True, False])
+        self.assertEqual((len(self.dispatches()), self.merges()), (1, []))
+
+    def test_a_foreign_replaceable_status_is_dispatched_over(self) -> None:
+        someone = {"login": "someone", "type": "User"}
+        armed = {"enabledAt": "date"}
+        moved = dict(GATE_STATUS, state="failure", description=ci.MOVED)
+        for status in (PLACEHOLDER_STATUS, moved):
+            foreign = dict(status, creator=someone)
+            with self.subTest(status["description"]):
+                self.enqueue(statuses=[[foreign], [GATE_STATUS]], armed=armed)
+                self.assertEqual((len(self.dispatches()), len(self.merges())), (1, 1))
+
+    def test_failed_reads_around_the_dispatch(self) -> None:
+        armed = {"enabledAt": "date"}
+        command = "gh " + " ".join(self.DISPATCH)
+        # A failed variable read leaves the rule to the workflow: it dispatches.
+        self.enqueue(
+            statuses=[[], [GATE_STATUS]], variables=self.FAILED_READ, armed=armed
+        )
+        self.assertEqual((len(self.dispatches()), len(self.merges())), (1, 1))
+        for label, options in (
+            ("status read", {"statuses": [self.FAILED_READ]}),
+            (
+                "pull read after the dispatch",
+                {"statuses": [[]], "heads": [HEAD, self.FAILED_READ]},
+            ),
+            ("status read after the dispatch", {"statuses": [[], self.FAILED_READ]}),
+        ):
+            with self.subTest(label):
+                with self.assertRaises(ValueError) as refused:
+                    self.enqueue(**options)
+                self.assertIn("HTTP 500: boom", str(refused.exception))
+                self.assertIn(command, str(refused.exception))
+                self.assertEqual(self.merges(), [])
+        # ready marks the head it read, whatever the status read said.
+        mark = ("pr", "ready", "170", "--repo", "example/fork")
+        self.assertEqual(self.ready(statuses=[self.FAILED_READ]), [mark])
+        self.assertIn("HTTP 500: boom", self.output())
+
+    def test_ready_marks_nothing_after_a_push_before_either_mark(self) -> None:
+        # A push lands while Quick is read: no mark.
+        with self.assertRaises(ci.HeadMoved):
+            self.ready(heads=[HEAD, PREVIOUS])
+        self.assertEqual(self.calls, [])
+        # A push lands between returning a skipped ready PR to draft and the mark.
+        mark = ("pr", "ready", "170", "--repo", "example/fork")
+        skipped = dict(self.QUICK, conclusion="skipped")
+        with self.assertRaises(ci.HeadMoved):
+            self.ready(quick=skipped, heads=[HEAD, HEAD, PREVIOUS])
+        self.assertEqual(self.calls, [(*mark, "--undo")])
+
+    def test_the_status_wait_sleeps_no_further_than_its_deadline(self) -> None:
+        with (
+            patch.object(ci.time, "monotonic", side_effect=[0, 299, 310]),
+            patch.object(ci.time, "sleep") as sleep,
+            patch.object(ci, "api", return_value=PULL),
+            patch.object(ci, "gh", return_value=json.dumps([[]])),
+        ):
+            reason = ci.await_full_status("example/fork", 170, HEAD, "retry")
+        self.assertEqual([c.args for c in sleep.call_args_list], [(1,)])
+        self.assertEqual(
+            reason,
+            f"no Full validation status at {HEAD} 300 seconds after the dispatch; retry",
+        )
 
     def test_enqueue_names_every_missing_acceptance(self) -> None:
         growth = {"kind": "growth", "counter": "tools_cpp", "added": {"t.cpp": 3}}
