@@ -971,7 +971,9 @@ pub(crate) unsafe fn check_for_town_rating(
         );
     }
 }
-/// A town shell and its owner, resolved at the owner's first access in the entry.
+/// A town shell and its owner, resolved at the owner's first access in the entry. The cell
+/// starts empty in each entry and only ever holds the owner of `town`, which stays live for
+/// the entry; it stores the raw pointer and keeps no borrow of the town's state.
 #[derive(Clone, Copy)]
 pub(crate) struct ResolvingTown<'a> {
     pub town: *const crate::services::TownHandle,
@@ -1446,6 +1448,7 @@ impl Engine<'_> {
         mut func: impl FnMut(&crate::station::CatchmentServices, *mut crate::station::BaseStation),
     ) {
         let xy = self.xy();
+        // SAFETY: The bound town's live owner, as `Engine` holds it for the entry.
         let radius = unsafe { squared_town_zone_radius(self.owner, HouseZone::TownEdge) };
         /* Ideally the search radius should be close to the actual town zone 0 radius.
          * The true radius is not stored or calculated anywhere, only the squared radius. */
