@@ -125,7 +125,7 @@
  },
  {
   "added": {
-   "src/tests/industry.cpp": 45
+   "src/tests/industry.cpp": 48
   },
   "counter": "tests_cpp",
   "existing_alternatives": "The test holds the C++ temporary shell's lifetime (ADR 0023); no Rust test can build that shell.",
