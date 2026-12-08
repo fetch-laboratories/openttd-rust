@@ -230,7 +230,8 @@ impl World<'_> {
 
     /// `IsRoadDepot`: return whether a tile is a road depot. Requires
     /// `IsTileType(t, MP_ROAD)`.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn is_road_depot(&self, t: TileIndex) -> bool {
         self.get_road_tile_type(t) == RoadTileType::Depot
     }

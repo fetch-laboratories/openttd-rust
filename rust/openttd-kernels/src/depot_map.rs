@@ -22,6 +22,18 @@ impl World<'_> {
 
             TransportType::TRANSPORT_ROAD => self.is_road_depot_tile(tile),
 
+            _ => self.is_depot_type_tile_water_air(tile, r#type),
+        }
+    }
+
+    /// `IsDepotTypeTile`'s water and air arms and its `NOT_REACHED` default, which the rail and
+    /// road followers never take. They stay out of line so that the followers' inlined
+    /// `IsDepotTypeTile` is no larger than its rail and road arms: inlined, the four arms cost
+    /// `play-grok-159-001-manual` about a billion instructions in the road follower.
+    #[cold]
+    #[inline(never)]
+    fn is_depot_type_tile_water_air(&self, tile: TileIndex, r#type: TransportType) -> bool {
+        match r#type {
             TransportType::TRANSPORT_WATER => self.is_ship_depot_tile(tile),
 
             TransportType::TRANSPORT_AIR => {

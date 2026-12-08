@@ -76,5 +76,17 @@
     "tool": "rust",
     "from": "rust/openttd-kernels/src/depot_map.rs | impl crate::map_func::World<'_> > fn depot | allow clippy::inline_always",
     "to": "rust/openttd-kernels/src/depot_map.rs | impl World<'_> > fn is_depot_type_tile | allow clippy::inline_always"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_road_depot | allow clippy::inline_always",
+    "operation": "road_map::World::is_road_depot",
+    "source_contract": "`IsRoadDepot` (src/road_map.h), `[[debug_inline]] inline static`",
+    "reason": "The original forces this header reader inline. Left to the compiler it stays out of line under the road followers and costs play-grok-159-001-manual about 0.75 billion instructions against the base; the other road readers of the header keep the inline(always) they had at the base.",
+    "retiring_owner": "#275",
+    "retirement_condition": "Retires when the speed work (#275) shows the reader inlines without the attribute on the measured scenarios.",
+    "before": 0,
+    "after": 1
   }
 ]
