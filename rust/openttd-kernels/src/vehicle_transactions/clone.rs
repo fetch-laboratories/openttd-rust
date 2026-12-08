@@ -232,14 +232,13 @@ unsafe fn cmd_clone_vehicle(
              * 'new' vehicles whereas they would immediately be joined with a primary
              * engine. This caused the vehicle to be not build as 'the limit' had been
              * reached, resulting in partially build vehicles and such. */
-            let build_flags = if flags.test(DoCommandFlag::Execute)
-                && !{ crate::fleet::record(b.groups, v).is_primary_vehicle() }
+            let build_flags = if flags.test(DoCommandFlag::Execute) && !source.is_primary_vehicle()
             {
                 flags.with(DoCommandFlags::from_element(DoCommandFlag::AutoReplace))
             } else {
                 flags
             };
-            let engine = crate::fleet::record(b.groups, v).engine_type();
+            let engine = source.engine_type();
             let built = crate::command::nested(
                 b.commands,
                 b.shared,

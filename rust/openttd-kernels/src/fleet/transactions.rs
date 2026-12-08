@@ -145,8 +145,9 @@ impl Services {
 /// A `CommandCost` temporary: constructed before `body` and destroyed after it.
 ///
 /// # Safety
-/// `body` keeps neither the temporary nor its address past its return, as
-/// [`crate::command::with_cost`] requires.
+/// As [`crate::command::with_cost`]: `body` neither retains nor returns the cost or its
+/// pointer, rebuilds no `Cost` from that pointer outside the callback, destroys it nor sends
+/// it elsewhere; a native callback it calls uses the pointer only until it returns.
 #[allow(unsafe_code, reason = "the native result lives on this stack frame")]
 pub(crate) unsafe fn with_cost<T>(
     cost: &CommandCostServices,
@@ -596,7 +597,7 @@ fn build_replacement_vehicle(
 
     /* Build the new vehicle */
     let tile = old_veh.tile();
-    // SAFETY: The bodies keep neither temporary nor its address past their return; the
+    // SAFETY: The bodies use each temporary only within its call, as `with_cost` requires; the
     // build body takes the module's tables and three distinct live results.
     let result = unsafe {
         with_cost(base.cost, |temporary| {
@@ -645,7 +646,7 @@ fn build_replacement_vehicle(
         let subtype = (w.get_best_fitting_sub_type)(old_veh, new_veh, refit_cargo);
 
         let veh_id = new_veh.index(newgrf);
-        // SAFETY: The bodies keep neither temporary nor its address past their return; the
+        // SAFETY: The bodies use each temporary only within its call, as `with_cost` requires; the
         // refit body takes the module's tables and two distinct live results.
         unsafe {
             with_cost(base.cost, |ret| {
@@ -692,7 +693,8 @@ fn build_replacement_vehicle(
         {
             let veh_id = new_veh.index(newgrf);
             let scheduler = groups.vehicles.orders().scheduler();
-            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+            // synchronous command bodies, as `with_cost` requires.
             unsafe {
                 with_cost(base.cost, |ret| {
                     command(
@@ -824,7 +826,8 @@ fn copy_head_specific_things(
     if cost.ok() && old_head != new_head {
         let veh_dst = new_head.index(newgrf);
         let veh_src = old_head.index(newgrf);
-        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+        // synchronous command bodies, as `with_cost` requires.
         unsafe {
             with_cost(base.cost, |ret| {
                 command(
@@ -854,7 +857,8 @@ fn copy_head_specific_things(
     if cost.ok() && old_head != new_head {
         let group_id = old_head.group_id(groups);
         let veh_id = new_head.index(newgrf);
-        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+        // synchronous command bodies, as `with_cost` requires.
         unsafe {
             with_cost(base.cost, |ret| {
                 command(
@@ -885,7 +889,8 @@ fn copy_head_specific_things(
     if cost.ok() {
         /* Start the vehicle, might be denied by certain things */
         crate::services_assert::assert_with(|| new_head.vehstatus().test(VehState::Stopped));
-        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+        // synchronous command bodies, as `with_cost` requires.
         unsafe {
             with_cost(base.cost, |ret| {
                 do_cmd_start_stop_vehicle(w, ret, new_head, true);
@@ -895,7 +900,8 @@ fn copy_head_specific_things(
 
         /* Stop the vehicle again, but do not care about evil newgrfs allowing starting but not stopping :p */
         if cost.ok() {
-            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+            // synchronous command bodies, as `with_cost` requires.
             unsafe {
                 with_cost(base.cost, |ret| {
                     do_cmd_start_stop_vehicle(w, ret, new_head, false);
@@ -941,7 +947,8 @@ fn replace_free_unit(
     cost.expense_money(ExpensesType::EXPENSES_NEW_VEHICLES, 0);
 
     /* Build and refit replacement vehicle */
-    // SAFETY: The body keeps neither the temporary nor its address past its return.
+    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+    // synchronous command bodies, as `with_cost` requires.
     let new_v = unsafe {
         with_cost(base.cost, |ret| {
             let new_v = build_replacement_vehicle(w, ret, old_v, false, flags);
@@ -958,7 +965,8 @@ fn replace_free_unit(
 
         if flags.test(DoCommandFlag::Execute) {
             /* Move the new vehicle behind the old */
-            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+            // synchronous command bodies, as `with_cost` requires.
             unsafe {
                 with_cost(base.cost, |ret| {
                     cmd_move_vehicle(
@@ -989,7 +997,8 @@ fn replace_free_unit(
         }
 
         /* Sell the old vehicle */
-        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+        // synchronous command bodies, as `with_cost` requires.
         unsafe {
             with_cost(base.cost, |ret| {
                 sell_vehicle(w, ret, flags, old_v);
@@ -999,7 +1008,8 @@ fn replace_free_unit(
 
         /* If we are not in DoCommandFlag::Execute undo everything */
         if !flags.test(DoCommandFlag::Execute) {
-            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+            // synchronous command bodies, as `with_cost` requires.
             unsafe {
                 with_cost(base.cost, |ret| {
                     sell_vehicle(
@@ -1085,7 +1095,8 @@ fn replace_chain(
             });
             let index = replacements.len() - 1;
 
-            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+            // synchronous command bodies, as `with_cost` requires.
             let failed = unsafe {
                 with_cost(base.cost, |ret| {
                     let replacement = &mut replacements[index];
@@ -1112,7 +1123,8 @@ fn replace_chain(
             /* Separate the head, so we can start constructing the new chain */
             let second = train_from(old_head).next_unit();
             if let Some(second) = second {
-                // SAFETY: The body keeps neither the temporary nor its address past its return.
+                // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                // synchronous command bodies, as `with_cost` requires.
                 unsafe {
                     with_cost(base.cost, |ret| {
                         cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
@@ -1140,7 +1152,8 @@ fn replace_chain(
                         /* Move the old engine to a separate row with DoCommandFlag::AutoReplace. Else
                          * moving the wagon in front may fail later due to unitnumber limit.
                          * (We have to attach wagons without DoCommandFlag::AutoReplace.) */
-                        // SAFETY: The body keeps neither the temporary nor its address past its return.
+                        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                        // synchronous command bodies, as `with_cost` requires.
                         unsafe {
                             with_cost(base.cost, |ret| {
                                 cmd_move_vehicle(
@@ -1158,7 +1171,8 @@ fn replace_chain(
                     if last_engine.is_none() {
                         last_engine = Some(append);
                     }
-                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                    // synchronous command bodies, as `with_cost` requires.
                     unsafe {
                         with_cost(base.cost, |ret| {
                             cmd_move_vehicle(w, ret, append, Some(new_head), execute, false);
@@ -1189,7 +1203,8 @@ fn replace_chain(
 
                     if is_wagon(w, append.engine_type()) {
                         /* Insert wagon after 'last_engine' */
-                        // SAFETY: The body keeps neither the temporary nor its address past its return.
+                        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                        // synchronous command bodies, as `with_cost` requires.
                         let stop = unsafe {
                             with_cost(base.cost, |res| {
                                 cmd_move_vehicle(w, res, append, last_engine, execute, false);
@@ -1249,7 +1264,8 @@ fn replace_chain(
                     crate::services_assert::assert_with(|| is_wagon(w, wagon.engine_type()));
 
                     /* Sell wagon */
-                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                    // synchronous command bodies, as `with_cost` requires.
                     unsafe {
                         with_cost(base.cost, |ret| {
                             sell_vehicle(w, ret, execute, wagon);
@@ -1266,7 +1282,8 @@ fn replace_chain(
 
             /* The new vehicle chain is constructed, now take over orders and everything... */
             if cost.ok() {
-                // SAFETY: The body keeps neither the temporary nor its address past its return.
+                // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                // synchronous command bodies, as `with_cost` requires.
                 unsafe {
                     with_cost(base.cost, |ret| {
                         copy_head_specific_things(w, ret, old_head, new_head, flags);
@@ -1304,7 +1321,8 @@ fn replace_chain(
                     /* Sell the vehicle.
                      * Note: This might temporarily construct new trains, so use DoCommandFlag::AutoReplace to prevent
                      *       it from failing due to engine limits. */
-                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                    // synchronous command bodies, as `with_cost` requires.
                     unsafe {
                         with_cost(base.cost, |ret| {
                             sell_vehicle(w, ret, flags.set(DoCommandFlag::AutoReplace), w_old);
@@ -1327,7 +1345,8 @@ fn replace_chain(
                 /* Separate the head, so we can reattach the old vehicles */
                 let second = train_from(old_head).next_unit();
                 if let Some(second) = second {
-                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                    // synchronous command bodies, as `with_cost` requires.
                     unsafe {
                         with_cost(base.cost, |ret| {
                             cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
@@ -1338,7 +1357,8 @@ fn replace_chain(
                 crate::services_assert::assert_with(|| train_from(old_head).next_unit().is_none());
 
                 for it in replacements.iter().rev() {
-                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                    // synchronous command bodies, as `with_cost` requires.
                     unsafe {
                         with_cost(base.cost, |ret| {
                             cmd_move_vehicle(
@@ -1360,7 +1380,8 @@ fn replace_chain(
         if !flags.test(DoCommandFlag::Execute) {
             for it in replacements.iter_mut().rev() {
                 if let Some(new_veh) = it.new_veh {
-                    // SAFETY: The body keeps neither the temporary nor its address past its return.
+                    // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                    // synchronous command bodies, as `with_cost` requires.
                     unsafe { with_cost(base.cost, |ret| sell_vehicle(w, ret, execute, new_veh)) };
                     it.new_veh = None;
                 }
@@ -1368,7 +1389,8 @@ fn replace_chain(
         }
     } else {
         /* Build and refit replacement vehicle */
-        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+        // synchronous command bodies, as `with_cost` requires.
         let new_head = unsafe {
             with_cost(base.cost, |ret| {
                 let new_head = build_replacement_vehicle(w, ret, old_head, true, flags);
@@ -1384,7 +1406,8 @@ fn replace_chain(
             *nothing_to_do = false;
 
             /* The new vehicle is constructed, now take over orders and everything... */
-            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+            // synchronous command bodies, as `with_cost` requires.
             unsafe {
                 with_cost(base.cost, |ret| {
                     copy_head_specific_things(w, ret, old_head, new_head, flags);
@@ -1408,7 +1431,8 @@ fn replace_chain(
                 }
 
                 /* Sell the old vehicle */
-                // SAFETY: The body keeps neither the temporary nor its address past its return.
+                // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                // synchronous command bodies, as `with_cost` requires.
                 unsafe {
                     with_cost(base.cost, |ret| {
                         sell_vehicle(w, ret, flags, old_head);
@@ -1419,7 +1443,8 @@ fn replace_chain(
 
             /* If we are not in DoCommandFlag::Execute undo everything */
             if !flags.test(DoCommandFlag::Execute) {
-                // SAFETY: The body keeps neither the temporary nor its address past its return.
+                // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+                // synchronous command bodies, as `with_cost` requires.
                 unsafe { with_cost(base.cost, |ret| sell_vehicle(w, ret, execute, new_head)) };
             }
         }
@@ -1493,7 +1518,8 @@ pub(crate) fn cmd_autoreplace_vehicle(
     let mut unit = Some(v);
     let mut any_replacements = false;
     while let Some(u) = unit {
-        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+        // synchronous command bodies, as `with_cost` requires.
         let e = unsafe {
             with_cost(base.cost, |ret| {
                 let e = get_new_engine_type(w, ret, u, c, false);
@@ -1524,7 +1550,8 @@ pub(crate) fn cmd_autoreplace_vehicle(
 
         /* Stop the vehicle */
         if !was_stopped {
-            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+            // synchronous command bodies, as `with_cost` requires.
             unsafe {
                 with_cost(base.cost, |ret| {
                     do_cmd_start_stop_vehicle(w, ret, v, true);
@@ -1545,7 +1572,8 @@ pub(crate) fn cmd_autoreplace_vehicle(
          * to prevent desyncs and to replay newgrf callbacks during DoCommandFlag::Execute */
         // SAFETY: The random table saves both streams without a draw.
         let saved_seeds = unsafe { (b.random.save)() };
-        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+        // synchronous command bodies, as `with_cost` requires.
         unsafe {
             with_cost(base.cost, |ret| {
                 if free_wagon {
@@ -1575,7 +1603,8 @@ pub(crate) fn cmd_autoreplace_vehicle(
         }
 
         if cost.ok() && flags.test(DoCommandFlag::Execute) {
-            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+            // synchronous command bodies, as `with_cost` requires.
             unsafe {
                 with_cost(base.cost, |ret| {
                     if free_wagon {
@@ -1590,7 +1619,8 @@ pub(crate) fn cmd_autoreplace_vehicle(
 
         /* Restart the vehicle */
         if !was_stopped {
-            // SAFETY: The body keeps neither the temporary nor its address past its return.
+            // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+            // synchronous command bodies, as `with_cost` requires.
             unsafe {
                 with_cost(base.cost, |ret| {
                     do_cmd_start_stop_vehicle(w, ret, v, false);

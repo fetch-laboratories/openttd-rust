@@ -893,6 +893,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_needs_renew_abi(
 ) -> u8 {
     u8::from(needs_autorenewing_counted(
         v,
+        // SAFETY: The caller's live vehicle table, as the export requires.
         unsafe { &*base },
         company,
         use_renew_setting,

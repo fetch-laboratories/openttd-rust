@@ -168,7 +168,8 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
             ExpensesType::EXPENSES_NEW_VEHICLES,
         );
         // `v->index` is the map's key: the pool stores each vehicle at its index.
-        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+        // synchronous command bodies, as `with_cost` requires.
         unsafe {
             crate::fleet::transactions::with_cost(base.cost, |res| {
                 crate::fleet::transactions::command(

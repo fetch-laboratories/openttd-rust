@@ -352,7 +352,8 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
             continue;
         }
         let veh_id = v.index(b.groups.vehicles.newgrf());
-        // SAFETY: The body keeps neither the temporary nor its address past its return.
+        // SAFETY: The body uses the temporary only within its call and hands its pointer only to
+        // synchronous command bodies, as `with_cost` requires.
         unsafe {
             crate::fleet::transactions::with_cost(b.cost, |ret| {
                 crate::fleet::transactions::command(b, ret, TileIndex(0), flags, |flags| {

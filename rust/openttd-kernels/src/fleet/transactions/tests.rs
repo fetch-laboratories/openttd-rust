@@ -352,13 +352,16 @@ fn cmd_set_auto_replace_guards_and_windows() {
             .into_iter()
             .filter(|c| c == "renewal_head" || c == "renew_delete" || c.starts_with("invalidate"))
             .collect::<Vec<_>>();
-        (result, RENEWALS.get() == rule, effects, take())
+        // The list head after the command: null once the only rule is removed, else the rule.
+        let head = RENEWALS.get();
+        (result, head == rule, head.is_null(), effects, take())
     };
     assert_eq!(
         remove(execute()),
         (
             None,
             false,
+            true,
             vec![
                 "renewal_head".to_owned(),
                 "renew_delete".to_owned(),
@@ -376,6 +379,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         (
             None,
             false,
+            true,
             vec!["renewal_head".to_owned(), "renew_delete".to_owned()],
             vec![group_list]
         )
@@ -383,7 +387,13 @@ fn cmd_set_auto_replace_guards_and_windows() {
     LOCAL.set(0);
     assert_eq!(
         remove(DoCommandFlags(0)),
-        (None, true, vec!["renewal_head".to_owned()], Vec::new())
+        (
+            None,
+            true,
+            false,
+            vec!["renewal_head".to_owned()],
+            Vec::new()
+        )
     );
     RENEWALS.set(ptr::null_mut());
 }
