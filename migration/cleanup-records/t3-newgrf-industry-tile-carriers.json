@@ -156,5 +156,17 @@
   "site": "rust/openttd-kernels/src/industry/resolver.rs | mod tests > fn rust_built_town_scope_is_built_once_and_reused | allow unsafe_code",
   "source_contract": "`IndustriesResolverObject::GetTown` (src/newgrf_industries.cpp)",
   "tool": "rust"
+ },
+ {
+  "after": 1,
+  "before": 0,
+  "kind": "suppression",
+  "operation": "industry::production_policy_tests::borrow_corpus_spec",
+  "reason": "Porting review finding 10 on #1122: the corpus test gives the borrowed spec of the process-wide `_industry_specs` a stand-in file and distinct default and purchase groups, so a live industry is seen to resolve the default group; the caller restores the saved spec.",
+  "retirement_condition": "Retires with the test when the industry spec tables and the sprite-group pool are Rust-owned and a test builds them without raw access.",
+  "retiring_owner": "#669",
+  "site": "rust/openttd-kernels/src/industry.rs | mod production_policy_tests > fn borrow_corpus_spec | allow unsafe_code",
+  "source_contract": "`IndustryProductionCallback` (src/newgrf_industries.cpp)",
+  "tool": "rust"
  }
 ]
