@@ -14,7 +14,8 @@ use crate::vehicle_type::VehicleType;
 
 impl World<'_> {
     /// `IsDepotTypeTile`: check if a tile is a depot and it is a depot of the given type.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn is_depot_type_tile(&self, tile: TileIndex, r#type: TransportType) -> bool {
         match r#type {
             TransportType::TRANSPORT_RAIL => self.is_rail_depot_tile(tile),

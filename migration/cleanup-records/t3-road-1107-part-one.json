@@ -10,5 +10,71 @@
     "retirement_condition": "Retires when the depot pool moves to Rust (#638) and CmdRenameDepot's native entry no longer crosses the boundary.",
     "before": 0,
     "after": 1
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn road_tile_type | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_road_tile_type | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn level_crossing_tile | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_level_crossing_tile | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn is_normal_road | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_normal_road | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn is_normal_road_tile | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_normal_road_tile | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn disallowed_road_directions | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_disallowed_road_directions | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn has_road_works | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn has_road_works | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn road_bits | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_road_bits | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn road_depot | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn is_road_depot_tile | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn road_depot_dir | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_road_depot_direction | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/road_map.rs | impl crate::map_func::World<'_> > fn road_type | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/road_map.rs | impl World<'_> > fn get_road_type | allow clippy::inline_always"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/depot_map.rs | impl crate::map_func::World<'_> > fn depot | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/depot_map.rs | impl World<'_> > fn is_depot_type_tile | allow clippy::inline_always"
   }
 ]
