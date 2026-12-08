@@ -513,77 +513,40 @@ mod tests {
 
 #[cfg(test)]
 mod plain_water_tests {
-    use super::{DepotPart, LockPart, WaterClass, WaterTileType};
-    use crate::company_type::{CompanyID, Owner};
-    use crate::direction_type::{Axis, DiagDirection};
+    use super::LockPart;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
-    use crate::tile_type::{TileIndex, TileType};
+    use crate::tile_type::TileIndex;
 
     extern "C" fn no_failed_check(condition: bool) {
         assert!(condition, "no native assertion fails on these tiles");
     }
 
-    /// A 4x4 map whose tiles 0 to 9 are written as the tile makers of `water_map.h` write
-    /// them, owned by company 0 or `OWNER_WATER` (0x11): clear land, `MakeSea`, `MakeCanal`,
-    /// `MakeRiver`, `MakeShore`, `MakeShipDepot` with both parts on `AXIS_X`, and
-    /// `MakeLockTile` with its lower, middle and upper parts facing `DIAGDIR_NE`.
+    /// A 4x4 map whose tiles 0 to 9 hold the type, m1 and m5 bytes the pinned
+    /// `water_map.h` tile makers write: clear land (`MP_CLEAR`, 0x00); `MakeSea` and
+    /// `MakeRiver` (owner `OWNER_WATER` 0x11, water class in m1 bits 5..6, m5 0);
+    /// `MakeCanal` for company 0; `MakeShore` (`WaterTileType::Coast` in m5 bits 4..7);
+    /// `MakeShipDepot` north and south parts on `AXIS_X` (m5 0x30 | part); and
+    /// `MakeLockTile` lower, middle and upper parts facing `DIAGDIR_NE`
+    /// (m5 0x20 | part << 2). Every water tile's type byte is `MP_WATER << 4`, 0x60.
     fn map() -> World<'static> {
-        let water =
-            |m1: u8, kind: WaterTileType, m5: u8| (TileType::MP_WATER, m1, m5 | kind.0 << 4);
-        let class = |o: Owner, wc: WaterClass| o.0 | wc.0 << 5;
-        let tiles = [
-            (TileType::MP_CLEAR, 0, 0),
-            water(
-                class(Owner::WATER, WaterClass::Sea),
-                WaterTileType::Clear,
-                0,
-            ),
-            water(
-                class(CompanyID(0), WaterClass::Canal),
-                WaterTileType::Clear,
-                0,
-            ),
-            water(
-                class(Owner::WATER, WaterClass::River),
-                WaterTileType::Clear,
-                0,
-            ),
-            water(
-                class(Owner::WATER, WaterClass::Sea),
-                WaterTileType::Coast,
-                0,
-            ),
-            water(
-                class(CompanyID(0), WaterClass::Sea),
-                WaterTileType::Depot,
-                DepotPart::North.0 | Axis::AXIS_X.0 << 1,
-            ),
-            water(
-                class(CompanyID(0), WaterClass::Sea),
-                WaterTileType::Depot,
-                DepotPart::South.0 | Axis::AXIS_X.0 << 1,
-            ),
-            water(
-                class(CompanyID(0), WaterClass::Sea),
-                WaterTileType::Lock,
-                LockPart::Lower.0 << 2 | DiagDirection::DIAGDIR_NE.0,
-            ),
-            water(
-                class(CompanyID(0), WaterClass::Sea),
-                WaterTileType::Lock,
-                LockPart::Middle.0 << 2 | DiagDirection::DIAGDIR_NE.0,
-            ),
-            water(
-                class(CompanyID(0), WaterClass::Sea),
-                WaterTileType::Lock,
-                LockPart::Upper.0 << 2 | DiagDirection::DIAGDIR_NE.0,
-            ),
+        // (type byte, m1, m5)
+        let tiles: [(u8, u8, u8); 10] = [
+            (0x00, 0x00, 0x00), // SetTileType(tile, MP_CLEAR)
+            (0x60, 0x11, 0x00), // MakeSea
+            (0x60, 0x20, 0x00), // MakeCanal(tile, Owner(0), 0)
+            (0x60, 0x51, 0x00), // MakeRiver
+            (0x60, 0x11, 0x10), // MakeShore
+            (0x60, 0x00, 0x30), // MakeShipDepot(.., DepotPart::North, AXIS_X, WaterClass::Sea)
+            (0x60, 0x00, 0x31), // MakeShipDepot(.., DepotPart::South, AXIS_X, WaterClass::Sea)
+            (0x60, 0x00, 0x24), // MakeLockTile(.., LockPart::Lower, DIAGDIR_NE, WaterClass::Sea)
+            (0x60, 0x00, 0x20), // MakeLockTile(.., LockPart::Middle, DIAGDIR_NE, WaterClass::Sea)
+            (0x60, 0x00, 0x28), // MakeLockTile(.., LockPart::Upper, DIAGDIR_NE, WaterClass::Sea)
         ];
         let base: Box<[BaseTileLayout]> = (0..16)
             .map(|t| {
-                let (kind, m1, m5) = tiles.get(t).copied().unwrap_or((TileType::MP_CLEAR, 0, 0));
+                let (kind, m1, m5) = tiles.get(t).copied().unwrap_or((0, 0, 0));
                 BaseTileLayout {
-                    kind: kind.0 << 4,
+                    kind,
                     height: 0,
                     m2: 0,
                     m1,

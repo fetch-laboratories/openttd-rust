@@ -161,9 +161,9 @@ pub unsafe extern "C" fn openttd_rust_bridge_height(s: *const Services, t: u32) 
 
 #[cfg(test)]
 mod tests {
-    use crate::direction_type::{Axis, DiagDirection};
+    use crate::direction_type::Axis;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
-    use crate::tile_type::{TileIndex, TileType};
+    use crate::tile_type::TileIndex;
     use std::cell::RefCell;
 
     thread_local! {
@@ -197,7 +197,7 @@ mod tests {
     fn map() -> World<'static> {
         let mut base: Box<[BaseTileLayout]> = (0..64)
             .map(|_| BaseTileLayout {
-                kind: TileType::MP_CLEAR.0 << 4,
+                kind: 0x00,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -206,23 +206,26 @@ mod tests {
                 m5: 0,
             })
             .collect();
-        let mut ramp = |t: TileIndex, dir: DiagDirection| {
-            // Bridge bit 7, transport 0 (rail) in bits 2..3, direction in bits 0..1.
-            base[t.0 as usize].kind = TileType::MP_TUNNELBRIDGE.0 << 4;
-            base[t.0 as usize].m5 = 1 << 7 | dir.0;
-        };
-        ramp(xy(1, 2), DiagDirection::DIAGDIR_SW);
-        ramp(xy(3, 2), DiagDirection::DIAGDIR_NW);
-        ramp(xy(5, 2), DiagDirection::DIAGDIR_NE);
-        ramp(xy(6, 1), DiagDirection::DIAGDIR_SE);
-        ramp(xy(6, 3), DiagDirection::DIAGDIR_NE);
-        ramp(xy(6, 5), DiagDirection::DIAGDIR_NW);
-        // `SetBridgeMiddle` sets bit 2 + axis of the tile's type byte.
+        // `MakeRailBridgeRamp`'s type byte (`MP_TUNNELBRIDGE << 4`, 0x90) and m5
+        // (`1 << 7 | TRANSPORT_RAIL << 2 | d`): 0x80 | direction, with NE 0, SE 1, SW 2, NW 3.
+        for (t, m5) in [
+            (xy(1, 2), 0x82),
+            (xy(3, 2), 0x83),
+            (xy(5, 2), 0x80),
+            (xy(6, 1), 0x81),
+            (xy(6, 3), 0x80),
+            (xy(6, 5), 0x83),
+        ] {
+            base[t.0 as usize].kind = 0x90;
+            base[t.0 as usize].m5 = m5;
+        }
+        // `SetBridgeMiddle` sets bit 2 + axis of the type byte: 0x04 for `AXIS_X`, 0x08 for
+        // `AXIS_Y`.
         for x in 2..=4 {
-            base[xy(x, 2).0 as usize].kind |= 1 << (2 + Axis::AXIS_X.0);
+            base[xy(x, 2).0 as usize].kind |= 0x04;
         }
         for y in 2..=4 {
-            base[xy(6, y).0 as usize].kind |= 1 << (2 + Axis::AXIS_Y.0);
+            base[xy(6, y).0 as usize].kind |= 0x08;
         }
         let extended: Box<[ExtendedTileLayout]> = (0..64)
             .map(|_| ExtendedTileLayout {
