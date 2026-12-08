@@ -1318,7 +1318,7 @@ mod controller {
             transaction: transactions,
             ..crate::test_tables::MAINTENANCE
         }));
-        crate::timer_game_common::write_economy_date(crate::timer_game_economy::EconomyDate(1));
+        crate::timer_game_common::set_economy_date(crate::timer_game_economy::EconomyDate(1));
         movement.vehicle = f.leaves.vehicle;
         /* IsChainInDepot reads the map through the ground services' shared table. */
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {

@@ -222,7 +222,7 @@ fn run_vehicle_calendar_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
     let pool = s.pool();
     // Run the calendar day proc for every DAY_TICKS vehicle starting at
     // TimerGameCalendar::date_fract.
-    let mut i = usize::from(timer_game_common::calendar_fraction());
+    let mut i = usize::from(timer_game_common::calendar_date_fract());
     // SAFETY, for the pool reads: the live descriptor, read afresh at each step.
     while i < unsafe { pool.pool_size() } {
         let id = vehicle_base::pool_id(i);
@@ -254,7 +254,7 @@ fn run_economy_vehicle_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
     let vs = s.vehicle();
     // Run the economy day proc for every DAY_TICKS vehicle starting at
     // TimerGameEconomy::date_fract.
-    let mut i = usize::from(timer_game_common::economy_fraction());
+    let mut i = usize::from(timer_game_common::economy_date_fract());
     // SAFETY, for the pool reads: the live descriptor, read afresh at each step.
     while i < unsafe { pool.pool_size() } {
         let id = vehicle_base::pool_id(i);
@@ -1916,8 +1916,8 @@ mod tests {
         /// Run the day procedures in normal play, starting at day fraction `fraction`.
         fn in_normal_play(fraction: u16) {
             session::set_mode(GameMode::GM_NORMAL);
-            timer_game_common::write_economy_fraction(fraction);
-            timer_game_common::write_calendar_fraction(fraction);
+            timer_game_common::set_economy_date_fract(fraction);
+            timer_game_common::set_calendar_date_fract(fraction);
             ENGINE.set(crate::engine::openttd_rust_engine_new().cast());
         }
 
