@@ -448,5 +448,28 @@
     "kind": "carry",
     "to": "rust/openttd-kernels/src/engine/records.rs | mod tests | allow unsafe_code",
     "tool": "rust"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | openttd_rust_aircraft_running_cost": 1,
+      "rust/expanded.rs | openttd_rust_ship_running_cost": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "The deleted single export took the engine and dispatched on its type, an opcode dispatch the plan removes; no existing export runs either body.",
+    "kind": "growth",
+    "reason": "Plan #1120 part 1 decision 4: `Ship::GetRunningCost` and `Aircraft::GetRunningCost` are two original bodies, each ported in its module; the C++ members, which the vehicle GUI still calls, call their own body's export in place of the deleted shared `openttd_rust_engine_vehicle_running_cost`, which dispatched on the engine type. Net +1.",
+    "retirement_condition": "Both exports retire when the vehicle details GUI and script readers that call the C++ `GetRunningCost` members are ported (phases 3 and 5).",
+    "retiring_owner": "#734"
+  },
+  {
+    "added": {
+      "abi-record-setting_addresses.h": 1
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The settings catalog is the one typed address table for game settings Rust reads; the deleted service was a one-call reader.",
+    "kind": "growth",
+    "reason": "Plan #1120 part 1 decision 5: `_settings_game.vehicle.extend_vehicle_life` joins the settings catalog's addresses, read in place by `Engine::GetLifeLengthInDays`, in place of the one-call `life_extension` service and its C++ reader `RustVehicleLifeExtension`, which this pass deletes.",
+    "retirement_condition": "The field stays while the settings live in C++; it retires with the settings storage port.",
+    "retiring_owner": "#734"
   }
 ]
