@@ -46,7 +46,7 @@ Implementers queue nothing until root lifts the stop. A confirmed regression als
   1. unsets `CI_ON_DEMAND`;
   2. runs `python3 tools/ci.py request PR --profile full --bootstrap`;
   3. sets the variable back to `true` as soon as that run's `plan` job has succeeded;
-  4. reruns any "Invalidate previous validation" run skipped for a PR push inside that window.
+  4. dispatches the status for each PR pushed inside that window: `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N`.
 
   Record both variable changes in the PR. Root decides whether the result lets the PR queue. The implementer queues it when the run passes and pushes nothing in between.
 - A macOS job that GitHub cancelled because no hosted runner took it (no runner, no steps, and the annotation `was not acquired by Runner of type hosted`) is not a red result and stops no merges. Rerun the run's failed jobs on the free runner, `gh run rerun RUN --failed`, at most twice, waiting out each rerun as a background job. If the last is cancelled the same way, report that macOS did not run and let the next cadence cover it. For a PR's `platform` request, say so in the status comment and queue: `enqueue` passes over a `platform` run whose only failed jobs are macOS jobs no runner took, the two annotation checks and the completion job that fail with them, while every macOS job that did run passed with no annotation, and reads the run before it. No macOS job runs on a paid runner ([ADR 0009](adr/0009-paid-runner-assignment.md)).
