@@ -442,5 +442,27 @@
   "site": "rust/openttd-kernels/src/timer_game_economy.rs | fn openttd_rust_economy_ymd_to_date | allow unsafe_code",
   "source_contract": "`TimerGameEconomy::ConvertYMDToDate` (src/timer/timer_game_economy.cpp)",
   "tool": "rust"
+ },
+ {
+  "added": {
+   "abi-record-setting_addresses.h": 1
+  },
+  "counter": "generated_records",
+  "existing_alternatives": "The removed one-call clock slot, a design fault in a finished file.",
+  "kind": "growth",
+  "reason": "Plan #1101 decision 5: `minutes_per_calendar_year` joins the shared settings catalog, so the calendar's Elapsed reads the setting through the one shared binding; the one-call `ClockServices::minutes_per_calendar_year` slot and `RustMinutesPerCalendarYear` are deleted.",
+  "retirement_condition": "Retires when the settings records are stored in Rust and the catalog of addresses goes.",
+  "retiring_owner": "#734"
+ },
+ {
+  "added": {
+   "tools/simulation/clocks-native.cpp": 5
+  },
+  "counter": "tools_cpp",
+  "existing_alternatives": "Keeping the deleted one-call slot and the C++ vehicle iterator wrapper for the probe, which the plan rejects as design faults.",
+  "kind": "growth",
+  "reason": "Plan #1101 decisions 5 and 6: the standalone clock probe's clock table now names a settings catalog for the calendar setting and empty vehicle and link graph pools for the year wrap, in place of the deleted minutes slot, `vehicle_next` and graph pool address; its observations are unchanged.",
+  "retirement_condition": "Retires with the native clock probe, when the timer shells and registrations move to Rust.",
+  "retiring_owner": "#734"
  }
 ]

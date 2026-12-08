@@ -4,8 +4,8 @@
 
 ## Calendar and economy clocks (#527)
 
-- Rust owns: ten clock fields, subscriptions, Gregorian/wallclock conversion, advancement and daily/monthly/yearly dispatch.
-- C++ keeps: timer shells, vehicle, presentation and network services and scheduled-console exception frame.
+- Rust owns: the ten clock members under the original's names, `TimerGame<T>` and `TimerGameConst<T>` for both clocks with typed dates and years, the timer sets with registration, validation and period change, Gregorian and wallclock conversion, `SetDate`, advancement, daily-to-yearly dispatch, the max-year shift of vehicle and link-graph dates, and the bodies of the twelve owner timers (#1101).
+- C++ keeps: timer shells and their registration, `UsingWallclockUnits`' settings read, `Vehicle::ShiftDates`, presentation and network services and the scheduled-console exception frame.
 - Limits: Gaps remain in historical save versions, full external-AI memory-limit failures or GUI/network scheduling.
 - PRs: #539.
 
