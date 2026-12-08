@@ -3,10 +3,13 @@
 use super::{BUILDING_COUNTS, Leaves, State, house};
 use crate::cargo_type::{CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::debug::debug;
+use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::history_type::{LAST_MONTH, THIS_MONTH};
+use crate::map_func::World;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf::GrfSpecFeature;
+use crate::newgrf_commons::get_nearby_tile;
 use crate::newgrf_spritegroup::{
     RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
     ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
@@ -746,13 +749,27 @@ pub(crate) unsafe fn house_get_variable(
         }
         // Land info for nearby tiles.
         0x62 => (shared.nearby_tile_information)(
-            (shared.nearby_tile)(parameter as u8, tile),
+            get_nearby_tile(
+                &World::new(shared),
+                parameter as u8,
+                TileIndex(tile),
+                true,
+                Axis::INVALID_AXIS,
+            )
+            .0,
             // SAFETY: A resolver's file is live while it resolves.
             unsafe { s.resolver_grffile_of(ro) }.grf_version() >= 8,
         ),
         // Current animation frame of nearby house tiles.
         0x63 => {
-            let tile = (shared.nearby_tile)(parameter as u8, tile);
+            let tile = get_nearby_tile(
+                &World::new(shared),
+                parameter as u8,
+                TileIndex(tile),
+                true,
+                Axis::INVALID_AXIS,
+            )
+            .0;
             if is_house(tile) {
                 u32::from(crate::animated_tile_map::animation_frame(
                     crate::animated_tile::services(),
@@ -776,7 +793,14 @@ pub(crate) unsafe fn house_get_variable(
         },
         // Class and ID of nearby house tile.
         0x66 => {
-            let testtile = (shared.nearby_tile)(parameter as u8, tile);
+            let testtile = get_nearby_tile(
+                &World::new(shared),
+                parameter as u8,
+                TileIndex(tile),
+                true,
+                Axis::INVALID_AXIS,
+            )
+            .0;
             if !is_house(testtile) {
                 return u32::MAX;
             }
@@ -804,7 +828,14 @@ pub(crate) unsafe fn house_get_variable(
         }
         // GRFID of nearby house tile.
         0x67 => {
-            let testtile = (shared.nearby_tile)(parameter as u8, tile);
+            let testtile = get_nearby_tile(
+                &World::new(shared),
+                parameter as u8,
+                TileIndex(tile),
+                true,
+                Axis::INVALID_AXIS,
+            )
+            .0;
             if !is_house(testtile) {
                 return u32::MAX;
             }

@@ -1854,7 +1854,6 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
         tile: ptr::null(),
         get: unreachable1,
         clean_gfx: unreachable1,
-        nearby: unreachable3,
         water_distance: unreachable2,
         town_tile: unreachable1,
         town_id: unreachable1,
