@@ -10,6 +10,7 @@
 #define RUST_COMMAND_COST_FFI_H
 #include "service_defaults.hpp"
 #include <cstdint>
+#include "byte_span_ffi.h"
 enum ExpensesType : uint8_t;
 
 /* Opaque live native CommandCost. Only native operations construct, inspect or
@@ -36,6 +37,7 @@ struct OpenTTDCommandCostServices {
 	void (*make_error)(OpenTTDCommandCost *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(make_error);
 	void (*encode_owned_by)(OpenTTDCommandCost *, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(encode_owned_by);
 	void (*error_owner)(OpenTTDCommandCost *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(error_owner);
+	void (*set_encoded_message)(OpenTTDCommandCost *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(set_encoded_message);
 };
 const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept;
 /* Native test support: CommandCost(message) through the production cost writer. */

@@ -46,7 +46,8 @@ use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::{self, Integer};
 use crate::table::strings::{
     STR_COMPANY_NAME, STR_ERROR_CURRENCY_REQUIRED, STR_ERROR_INSUFFICIENT_FUNDS,
-    STR_ERROR_LOAN_ALREADY_REPAID, STR_ERROR_MAXIMUM_PERMITTED_LOAN, STR_ERROR_OWNED_BY,
+    STR_ERROR_LOAN_ALREADY_REPAID, STR_ERROR_MAXIMUM_PERMITTED_LOAN,
+    STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, STR_ERROR_OWNED_BY,
     STR_ERROR_TOO_MANY_VEHICLES_IN_GAME, STR_NEWS_BEGIN_OF_RECESSION,
     STR_NEWS_COMPANY_BANKRUPT_DESCRIPTION, STR_NEWS_COMPANY_BANKRUPT_TITLE,
     STR_NEWS_COMPANY_IN_TROUBLE_DESCRIPTION, STR_NEWS_COMPANY_IN_TROUBLE_TITLE,
@@ -618,9 +619,7 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
         );
     }
 
-    assert_with(|| {
-        crate::command::is_local_company_of(s.shared.local_company, s.shared.current_company)
-    });
+    assert_with(|| is_local_company(s.shared));
 
     // `_current_company = _local_company = new_company`.
     (s.shared.set_local_company_id)(new_company.0);
@@ -747,6 +746,88 @@ pub(crate) fn subtract_money_from_company(
     }
 }
 
+/// `SubtractMoneyFromCompany(const CommandCost &)`: subtract money from the
+/// `_current_company`, if the company is valid. `cost` is the money to pay.
+#[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
+pub(crate) fn subtract_money_from_company_cost(
+    shared: &crate::services::Services,
+    f: &FinanceServices,
+    cost: Cost<'_>,
+) {
+    let company = CompanyID((shared.current_company)());
+    let c = (f.company_finances)(company.0);
+    if !c.is_null() {
+        // `SubtractMoneyFromAnyCompany(Company *, const CommandCost &)`.
+        let money = cost.money();
+        if money == 0 {
+            return;
+        }
+        // SAFETY: The pool returned the live record of `company`.
+        unsafe {
+            subtract_money_from_any_company(f, c, company, money, (cost.1.expense)(cost.0));
+        }
+    }
+}
+
+/// `GetAvailableMoneyForCommand`: this functions returns the money which can be used to
+/// execute a command. This is either the money of the current company, or `INT64_MAX` if
+/// infinite money is enabled or there is no such a company "at the moment" like the server
+/// itself. Returns the available money of the current company or `INT64_MAX`.
+pub(crate) fn get_available_money_for_command(
+    shared: &crate::services::Services,
+    f: &FinanceServices,
+) -> i64 {
+    get_available_money(shared, f, CompanyID((shared.current_company)()))
+}
+
+/// `CheckCompanyHasMoney`: verify whether the company can pay the bill. `cost` is the money to
+/// pay, and is changed to an error if the company does not have enough money. Returns `true`
+/// if the company has enough money or infinite money is enabled, else `false`.
+#[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "the `Money` string parameter is taken as `uint64_t`"
+)]
+pub(crate) fn check_company_has_money(
+    shared: &crate::services::Services,
+    f: &FinanceServices,
+    cost: Cost<'_>,
+) -> bool {
+    if cost.money() <= 0 {
+        return true;
+    }
+    // SAFETY: The catalog's address of a live setting.
+    if unsafe { shared.settings().infinite_money.read() } {
+        return true;
+    }
+
+    let c = (f.company_finances)((shared.current_company)());
+    if !c.is_null() && cost.money() > read_field!(c, money) {
+        cost.make_error(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0);
+        if is_local_company(shared) {
+            let message = get_encoded_string(
+                STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
+                &[Integer(cost.money() as u64)],
+            );
+            let message = message.as_bytes();
+            (cost.1.set_encoded_message)(
+                cost.0,
+                ByteSpan {
+                    data: message.as_ptr(),
+                    size: message.len(),
+                },
+            );
+        }
+        return false;
+    }
+    true
+}
+
+/// `IsLocalCompany`: is the current company the local company?
+pub(crate) fn is_local_company(shared: &crate::services::Services) -> bool {
+    CompanyID((shared.local_company)()) == CompanyID((shared.current_company)())
+}
+
 /// `SubtractMoneyFromCompanyFract`: subtract money from a company, including the money
 /// fraction. `company` is the company paying the bill, `cost` and `expenses_type` the cost of
 /// a command.
@@ -857,7 +938,7 @@ pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: T
     }
 
     out.error(STR_ERROR_OWNED_BY.0);
-    if crate::command::is_local_company_of(s.shared.local_company, s.shared.current_company) {
+    if is_local_company(s.shared) {
         (out.1.encode_owned_by)(out.0, owner, tile);
         if owner != Owner::TOWN {
             (out.1.error_owner)(out.0, owner);
@@ -2498,17 +2579,19 @@ pub(crate) fn change_ownership_of_company_items(
                     // command; its result is dropped as the original drops it.
                     unsafe {
                         crate::command::with_cost(s.cost, |result| {
-                            crate::command::nested(
+                            crate::command::command_do(
                                 transactions.commands,
-                                s.shared,
                                 result,
-                                0,
-                                DoCommandFlag::EXECUTE | DoCommandFlag::BANKRUPT,
+                                crate::tile_type::TileIndex(0),
+                                crate::command_type::DoCommandFlags::from_element(
+                                    DoCommandFlag::Execute,
+                                )
+                                .set(DoCommandFlag::Bankrupt),
                                 |flags| {
                                     crate::vehicle_transactions::cmd_change_service_int(
                                         transactions,
                                         result.0,
-                                        DoCommandFlags(flags),
+                                        flags,
                                         crate::vehicle_transactions::CmdChangeServiceInt {
                                             veh_id: v.index(r),
                                             serv_int: interval as u16,

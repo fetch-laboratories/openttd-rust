@@ -500,8 +500,21 @@ extern "C" fn no_finances(_: u8) -> *mut crate::company::Finances {
 }
 /// `_settings_game.construction.command_pause_level`: the strictest level, which still
 /// admits a server setting command such as `CMD_PAUSE`.
-extern "C" fn pause_level() -> u8 {
-    crate::command_type::CommandPauseLevel::NoActions.0
+static PAUSE_LEVEL: u8 = crate::command_type::CommandPauseLevel::NoActions.0;
+/// `CMD_PAUSE`'s traits (`misc_cmd.h`): `{Server, NoEst}`, `ServerSetting`.
+extern "C" fn pause_flags(cmd: u8) -> u16 {
+    use crate::command_type::{CommandFlag, CommandFlags};
+    assert_eq!(cmd, crate::command_type::Commands::CMD_PAUSE.0);
+    CommandFlags::from_element(CommandFlag::Server)
+        .with(CommandFlags::from_element(CommandFlag::NoEst))
+        .0
+}
+extern "C" fn pause_type(cmd: u8) -> u8 {
+    assert_eq!(cmd, crate::command_type::Commands::CMD_PAUSE.0);
+    crate::command_type::CommandType::ServerSetting.0
+}
+extern "C" fn command_valid(cmd: u8) -> bool {
+    cmd < crate::command_type::Commands::CMD_END.0
 }
 #[allow(
     unsafe_code,
@@ -685,11 +698,13 @@ fn install_with(not_reached: extern "C" fn()) -> &'static Services {
     // `_settings_game.linkgraph.recalc_interval`: two days.
     let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses {
         recalc_interval: &4,
+        command_pause_level: &raw const PAUSE_LEVEL,
         ..crate::settings_type::SettingAddresses::NULL
     }));
     let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
         settings,
         command_post,
+        current_company,
         map: crate::map_func::fixture::statics(),
         not_reached,
         ..crate::test_tables::SHARED
@@ -746,17 +761,18 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         ..crate::test_tables::SIGNALS
     }));
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
+        command_flags: pause_flags,
+        command_type: pause_type,
+        command_valid,
         finance,
         shared,
         cost: costs,
         signals,
         shift_pressed: no,
-        pause_level,
         ..crate::test_tables::COMMANDS
     }));
     let post: &'static _ = Box::leak(Box::new(crate::command_post::Services {
         command,
-        desync_logging: no,
         session,
         ..crate::test_tables::COMMAND_POST
     }));

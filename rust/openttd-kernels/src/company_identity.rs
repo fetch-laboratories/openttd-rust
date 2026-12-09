@@ -111,6 +111,8 @@ pub struct Services {
     pub reset_colourmap: extern "C" fn() -> (),
     /// `Company::colour = value`.
     pub set_colour: extern "C" fn(*mut OpenTTDCompany, Colours) -> (),
+    /// `Company::last_build_coordinate = tile`.
+    pub set_last_build_coordinate: extern "C" fn(*mut OpenTTDCompany, TileIndex) -> (),
     /// `Company::name = text`.
     pub set_name: extern "C" fn(*mut OpenTTDCompany, ByteSpan) -> (),
     /// `Company::name_1 = value`.
@@ -750,17 +752,16 @@ pub(crate) fn cmd_rename_president(
             // SAFETY: The nested result lives on this stack for the synchronous command.
             unsafe {
                 crate::command::with_cost(s.commands.cost, |result| {
-                    crate::command::nested(
+                    crate::command::command_do(
                         s.commands,
-                        s.shared,
                         result,
-                        0,
-                        DoCommandFlag::EXECUTE,
+                        crate::tile_type::TileIndex(0),
+                        crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
                         |flags| {
                             cmd_rename_company(
                                 s,
                                 result,
-                                DoCommandFlags(flags),
+                                flags,
                                 CmdRenameCompany { text: &transport },
                             );
                         },
@@ -1126,6 +1127,7 @@ crate::abi::layouts! {
         renewal_head,
         reset_colourmap,
         set_colour,
+        set_last_build_coordinate,
         set_name,
         set_name_1,
         set_name_2,

@@ -2443,8 +2443,8 @@ impl Ctx<'_> {
         flags: DoCommandFlags,
         mut body: impl FnMut(DoCommandFlags),
     ) {
-        crate::command::nested(self.command, self.shared, out, tile.0, flags.0, |flags| {
-            body(DoCommandFlags(flags));
+        crate::command::command_do(self.command, out, tile, flags, |flags| {
+            body(flags);
         });
     }
     /// `PR_CLEAR_WAYPOINT_RAIL` or `PR_CLEAR_STATION_RAIL`.

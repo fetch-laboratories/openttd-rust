@@ -379,13 +379,12 @@ fn run(s: &Services, command: impl Fn(Cost<'_>, DoCommandFlags)) -> FixtureCost 
     // SAFETY: The result lives on this stack for the synchronous command.
     unsafe {
         crate::command::with_cost(s.commands.cost, |out| {
-            crate::command::nested(
+            crate::command::command_do(
                 s.commands,
-                s.shared,
                 out,
-                0,
-                DoCommandFlag::EXECUTE,
-                |flags| command(out, DoCommandFlags(flags)),
+                crate::tile_type::TileIndex(0),
+                crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
+                |flags| command(out, flags),
             );
             *fixture_cost(out.0)
         })

@@ -452,10 +452,10 @@ impl<'a> Ctx<'a> {
         flags: DoCommandFlags,
         mut body: impl FnMut(DoCommandFlags),
     ) {
-        crate::command::nested(self.command, self.shared, out, tile.0, flags.0, |flags| {
+        crate::command::command_do(self.command, out, tile, flags, |flags| {
             // Each run of a nested body is a command entry, as the native dispatch's was.
             w::hit(w::RAIL_CMD_ENTRIES);
-            body(DoCommandFlags(flags));
+            body(flags);
         });
     }
     /// `Command<CMD_BUILD_SINGLE_RAIL>::Do(flags, ...)` into `out`.

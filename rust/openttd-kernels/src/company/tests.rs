@@ -2798,9 +2798,6 @@ mod evidence_tests {
     extern "C" fn holds(condition: bool) {
         assert!(condition);
     }
-    extern "C" fn local_is_18() -> u8 {
-        18
-    }
     extern "C" fn count() -> usize {
         (0..COUNT).filter(|&id| !finances_of(id).is_null()).count()
     }
@@ -2825,15 +2822,36 @@ mod evidence_tests {
         };
         &TABLE
     }
-    extern "C" fn no_desync_logging() -> bool {
-        false
+    /// `CMD_COMPANY_CTRL`'s traits (`company_cmd.h`): `{Spectator, ClientID, NoEst}`,
+    /// `ServerSetting`.
+    extern "C" fn control_flags(cmd: u8) -> u16 {
+        use crate::command_type::{CommandFlag, CommandFlags};
+        assert_eq!(cmd, crate::command_type::Commands::CMD_COMPANY_CTRL.0);
+        CommandFlags::from_element(CommandFlag::Spectator)
+            .with(CommandFlags::from_element(CommandFlag::ClientID))
+            .with(CommandFlags::from_element(CommandFlag::NoEst))
+            .0
     }
-    extern "C" fn control_begin(
-        _: *mut crate::command_post::ControlStorage,
-    ) -> *const crate::tile_owner::Context {
-        leak(ownership())
+    extern "C" fn control_type(cmd: u8) -> u8 {
+        assert_eq!(cmd, crate::command_type::Commands::CMD_COMPANY_CTRL.0);
+        crate::command_type::CommandType::ServerSetting.0
     }
-    extern "C" fn control_end(_: *mut crate::command_post::ControlStorage) {}
+    extern "C" fn control_valid(cmd: u8) -> bool {
+        cmd < crate::command_type::Commands::CMD_END.0
+    }
+    /// The owner scratch's tables: no tile changes owner in the fixture's world.
+    extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
+        const TILES: crate::landscape_cmd::TileServices = crate::test_tables::LANDSCAPE_TILES;
+        const TABLE: crate::landscape_cmd::LandscapeServices =
+            crate::landscape_cmd::LandscapeServices {
+                tile_procs: &TILES,
+                ..crate::test_tables::LANDSCAPE
+            };
+        &TABLE
+    }
+    extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
+        &crate::test_tables::ROAD_COMMANDS
+    }
     thread_local! {
         static POST: Cell<*const crate::command_post::Services> = const { Cell::new(std::ptr::null()) };
         static COMMAND: Cell<*const crate::services::CommandServices> = const { Cell::new(std::ptr::null()) };
@@ -2852,14 +2870,13 @@ mod evidence_tests {
     }
 
     /// The services of the offline economy month: the company table over the world, whose
-    /// shared table posts through a command table that runs `CmdCompanyCtrl` over a copy of
-    /// it. As the native fixture's post table did, that copy's local company is 18, the
-    /// current company the command's completion switches to.
+    /// shared table posts through a command table that runs `CmdCompanyCtrl` over it.
     fn month_services() -> &'static Services {
         static FINITE: bool = false;
         let base = services();
         let shared = leak(crate::services::Services {
             command_post,
+            road_commands,
             settings: leak(crate::settings_type::SettingAddresses {
                 infinite_money: &raw const FINITE,
                 infrastructure_maintenance: &raw const FINITE,
@@ -2876,14 +2893,12 @@ mod evidence_tests {
             company_admin_remove: admin_remove,
             ..base
         });
-        POST_COMPANY.set(leak(Services {
-            shared: leak(crate::services::Services {
-                local_company: local_is_18,
-                ..*shared
-            }),
-            ..*s
-        }));
+        POST_COMPANY.set(s);
         COMMAND.set(leak(crate::services::CommandServices {
+            command_flags: control_flags,
+            command_type: control_type,
+            command_valid: control_valid,
+            landscape_commands,
             finance: s.finance,
             company: post_company,
             shared,
@@ -2897,9 +2912,6 @@ mod evidence_tests {
         }));
         POST.set(leak(crate::command_post::Services {
             command,
-            control_begin,
-            control_end,
-            desync_logging: no_desync_logging,
             ..crate::test_tables::COMMAND_POST
         }));
         s
@@ -2937,8 +2949,8 @@ mod evidence_tests {
     /// Evidence 2: offline, one economy month deletes both companies bankrupt for a tenth
     /// month inside the one callback, in ID order, each through `Command::Post` and
     /// `CmdCompanyCtrl` with `CRR_BANKRUPT` and no admin update after it, and the current
-    /// company is 18 again afterwards. A local company is kept, asked of everyone, with its
-    /// admin update instead.
+    /// company is the local company, 18, again afterwards. A local company is kept, asked of
+    /// everyone, with its admin update instead.
     #[test]
     fn offline_bankrupt_deletion_executes_in_id_order() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
@@ -2948,6 +2960,7 @@ mod evidence_tests {
         write_field!(finances_of(0), money, 1_000_000);
         bankrupt(1);
         bankrupt(2);
+        LOCAL.set(18);
         CURRENT.set(18);
         economy_month(s);
         let bankrupt_reason = crate::company_type::CompanyRemoveReason::CRR_BANKRUPT.0;
@@ -3251,5 +3264,125 @@ mod evidence_tests {
         });
         SHELLS.with_borrow_mut(Vec::clear);
         drop(world);
+    }
+}
+
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+mod cash_error_tests {
+    use crate::company::{Finances, check_company_has_money};
+    use crate::control_codes::{SCC_ENCODED_INTERNAL, SCC_ENCODED_NUMERIC, SCC_RECORD_SEPARATOR};
+    use crate::services::{ByteSpan, CommandCost, Cost};
+    use crate::table::strings::STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY;
+    use std::cell::{Cell, RefCell};
+
+    /// The fixture's `CommandCost`: success and money.
+    struct Result {
+        ok: bool,
+        money: i64,
+    }
+    thread_local! {
+        static LOCAL: Cell<u8> = const { Cell::new(0) };
+        static OWNER: Cell<*mut Finances> = const { Cell::new(std::ptr::null_mut()) };
+        static ERRORS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+        static MESSAGES: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+    }
+    #[allow(unsafe_code, reason = "a load of the fixture's own result")]
+    extern "C" fn money(cost: *const CommandCost) -> i64 {
+        // SAFETY: Every fixture cost is a live `Result` of the test.
+        unsafe { (&raw const (*cost.cast::<Result>()).money).read() }
+    }
+    #[allow(unsafe_code, reason = "a store to the fixture's own result")]
+    unsafe extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
+        ERRORS.with_borrow_mut(|e| e.push(message));
+        // SAFETY: Every fixture cost is a live `Result` of the test.
+        unsafe { (&raw mut (*cost.cast::<Result>()).ok).write(false) };
+    }
+    #[allow(unsafe_code, reason = "the encoded bytes, live for the call")]
+    extern "C" fn set_encoded_message(_: *mut CommandCost, message: ByteSpan) {
+        // SAFETY: The caller's live encoded bytes.
+        let bytes = unsafe { message.bytes() }.to_vec();
+        MESSAGES.with_borrow_mut(|m| m.push(bytes));
+    }
+    extern "C" fn current_company() -> u8 {
+        0
+    }
+    extern "C" fn local_company() -> u8 {
+        LOCAL.get()
+    }
+    extern "C" fn company_finances(id: u8) -> *mut Finances {
+        if id == 0 {
+            OWNER.get()
+        } else {
+            std::ptr::null_mut()
+        }
+    }
+    fn utf8(codepoint: u32) -> Vec<u8> {
+        let mut buffer = [0; 4];
+        char::from_u32(codepoint)
+            .unwrap()
+            .encode_utf8(&mut buffer)
+            .as_bytes()
+            .to_vec()
+    }
+
+    /// `CheckCompanyHasMoney` on a cost of 21 for company 0, which holds 20: the cash error,
+    /// and for the local company its encoded message, `GetEncodedString(..,
+    /// cost.GetCost())`, written out from `GetEncodedStringWithArgs`: `SCC_ENCODED_INTERNAL`,
+    /// the string ID in lowercase hexadecimal, a record separator, `SCC_ENCODED_NUMERIC` and
+    /// the cost in hexadecimal. Another local company gets no message.
+    #[test]
+    #[allow(unsafe_code, reason = "the zeroed finance record")]
+    fn cash_error_encodes_only_for_the_local_company() {
+        static FINITE: bool = false;
+        let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
+            current_company,
+            local_company,
+            settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
+                infinite_money: &raw const FINITE,
+                ..crate::settings_type::SettingAddresses::NULL
+            })),
+            ..crate::test_tables::SHARED
+        }));
+        let finance = crate::company::FinanceServices {
+            company_finances,
+            ..crate::test_tables::FINANCE
+        };
+        let costs = crate::services::CommandCostServices {
+            money,
+            make_error,
+            set_encoded_message,
+            ..crate::test_tables::COMMAND_COSTS
+        };
+        // SAFETY: Plain integer record.
+        let mut owner: Box<Finances> = Box::new(unsafe { std::mem::zeroed() });
+        owner.money = 20;
+        OWNER.set(&raw mut *owner);
+        let mut expected = utf8(SCC_ENCODED_INTERNAL);
+        expected.extend(format!("{:x}", STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0).bytes());
+        expected.extend(utf8(SCC_RECORD_SEPARATOR));
+        expected.extend(utf8(SCC_ENCODED_NUMERIC));
+        expected.extend(b"15");
+        for (local, messages) in [(0, vec![expected]), (1, vec![])] {
+            LOCAL.set(local);
+            ERRORS.with_borrow_mut(Vec::clear);
+            MESSAGES.with_borrow_mut(Vec::clear);
+            let mut result = Result {
+                ok: true,
+                money: 21,
+            };
+            let cost = Cost(std::ptr::from_mut(&mut result).cast(), &costs);
+            assert!(!check_company_has_money(shared, &finance, cost));
+            assert!(!result.ok);
+            assert_eq!(
+                ERRORS.with_borrow(Clone::clone),
+                [STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0]
+            );
+            assert_eq!(
+                MESSAGES.with_borrow(Clone::clone),
+                messages,
+                "local {local}"
+            );
+        }
+        OWNER.set(std::ptr::null_mut());
     }
 }

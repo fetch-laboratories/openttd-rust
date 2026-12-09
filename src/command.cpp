@@ -63,8 +63,6 @@
 
 #include "rust/command_services_ffi.h"
 #include "rust/command_post_ffi.h"
-#include "rust/company_adapter.h"
-#include "rust/tile_owner_services.h"
 #include "rust/session_ffi.h"
 #include "network/core/tcp_game.h"
 
@@ -140,30 +138,34 @@ std::string_view GetCommandName(Commands cmd)
 	return _command_proc_table[cmd].name;
 }
 
+/**
+ * The type of a command, read from the master command table.
+ * @param cmd The integer value of the command
+ * @return The type of this command
+ */
 uint8_t GetCommandType(Commands cmd) noexcept
 {
-	assert(IsValidCommand(cmd));
 	return to_underlying(_command_proc_table[cmd].type);
 }
 
-/** Helper to make a desync log for a command. */
+/** Helper to make a desync log for a command; the line is Rust's. */
 void CommandHelperBase::LogCommandExecution(Commands cmd, StringID err_message, std::span<const uint8_t> args, bool failed)
 {
-	Debug(desync, 1, "{}: {:08x}; {:02x}; {:02x}; {:08x}; {:08x}; {} ({})", failed ? "cmdf" : "cmd", (uint32_t)TimerGameEconomy::date.base(), TimerGameEconomy::date_fract, _current_company, cmd, err_message, FormatArrayAsHex(args), GetCommandName(cmd));
+	openttd_rust_command_log_execution(&GetRustCommandServices(), cmd, err_message, {args.data(), args.size()}, failed);
 }
 
-/** Whether a desync log line would be printed. */
-bool CommandHelperBase::DesyncLogging()
-{
-	return _debug_desync_level >= 1;
-}
-
-/** `Backup<CompanyID>` destruction: unrestored only while a procedure's exception unwinds `Execute`. */
+/**
+ * Check whether the backup of \c _current_company was restored on destruction.
+ * Missing restoration is 'normal' when exceptions are thrown.
+ */
 CommandExecutionScope::~CommandExecutionScope() noexcept
 {
-	if (openttd_rust_command_backup_held() != 0) {
+	/* Check whether restoration was done */
+	if (this->execution.cur_company.valid != 0) {
+		/* We cannot assert here, as missing restoration is 'normal' when exceptions are thrown.
+		 * Exceptions are especially used to abort world generation. */
 		Debug(misc, 0, "{}:{}: Backed-up value was not restored!", this->location.file_name(), this->location.line());
-		openttd_rust_command_restore(&GetRustCommandServices());
+		openttd_rust_command_restore(&GetRustCommandServices(), &this->execution);
 	}
 }
 
@@ -197,40 +199,13 @@ CommandCost CommandCostWithParam(StringID str, uint64_t value)
 	return error;
 }
 
-static OpenTTDCommandData TakeCommandArguments(CommandData &&data) noexcept
-{
-	return std::exchange(static_cast<OpenTTDCommandData &>(data), {});
-}
-
-static_assert(sizeof(RustTileOwnerContext) <= sizeof(OpenTTDCommandControlStorage));
-static_assert(alignof(RustTileOwnerContext) <= alignof(OpenTTDCommandControlStorage));
 static_assert(CMD_PAUSE == 71 && CMD_SET_COMPANY_COLOUR == 54 && CMD_COMPANY_CTRL == 90);
 static_assert(CCA_NEW == 0 && CCA_DELETE == 2 && CRR_NONE == 0 && CRR_BANKRUPT == 2);
 const OpenTTDCommandPostServices &GetRustCommandPostServices() noexcept
 {
 	static const OpenTTDCommandPostServices services{
 		.command = GetRustCommandServices,
-		.control_begin = [](OpenTTDCommandControlStorage *storage) noexcept -> const OpenTTDTileOwnerContext * { return &(new (storage) RustTileOwnerContext())->view; },
-		.control_end = [](OpenTTDCommandControlStorage *storage) noexcept { reinterpret_cast<RustTileOwnerContext *>(storage)->~RustTileOwnerContext(); },
-		.desync_logging = []() noexcept { return CommandHelperBase::DesyncLogging(); },
-		.log = [](uint8_t cmd, OpenTTDByteSpan args, bool failed) noexcept { CommandHelperBase::LogCommandExecution(static_cast<Commands>(cmd), 0, std::span(args.data, args.size), failed); },
 		.network = GetRustNetworkCommandServices,
-		.pack_clear_order_backup = [](uint32_t tile, uint32_t user_id) noexcept {
-			CommandTraits<CMD_CLEAR_ORDER_BACKUP>::Args args{TileIndex{tile}, static_cast<ClientID>(user_id)};
-			return TakeCommandArguments(EndianBufferWriter<CommandData>::FromValue<decltype(args), CommandData>(args));
-		},
-		.pack_colour = [](bool primary, uint8_t colour) noexcept {
-			CommandTraits<CMD_SET_COMPANY_COLOUR>::Args args{LS_DEFAULT, primary, static_cast<Colours>(colour)};
-			return TakeCommandArguments(EndianBufferWriter<CommandData>::FromValue<decltype(args), CommandData>(args));
-		},
-		.pack_control = [](uint8_t action, uint8_t target, uint8_t reason, uint32_t client) noexcept {
-			CommandTraits<CMD_COMPANY_CTRL>::Args args{static_cast<CompanyCtrlAction>(action), CompanyID(target), static_cast<CompanyRemoveReason>(reason), static_cast<ClientID>(client)};
-			return TakeCommandArguments(EndianBufferWriter<CommandData>::FromValue<decltype(args), CommandData>(args));
-		},
-		.pack_pause = [](PauseMode mode, bool pause) noexcept {
-			CommandTraits<CMD_PAUSE>::Args args{mode, pause};
-			return TakeCommandArguments(EndianBufferWriter<CommandData>::FromValue<decltype(args), CommandData>(args));
-		},
 		.session = GetRustSessionServices,
 	};
 	return services;

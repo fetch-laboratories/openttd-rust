@@ -31,17 +31,16 @@ unsafe fn sell(s: &Services, out: *mut CommandCost, flags: DoCommandFlags, v: *m
             .index(b.groups.vehicles.newgrf())
             .0
     };
-    crate::command::nested(
+    crate::command::command_do(
         b.commands,
-        b.shared,
         Cost(out, b.cost),
-        0,
-        flags.0,
+        crate::tile_type::TileIndex(0),
+        flags,
         |flags| unsafe {
             super::cmd_sell_vehicle(
                 c,
                 out,
-                DoCommandFlags(flags),
+                flags,
                 super::CmdSellVehicle {
                     v_id: VehicleID(id),
                     sell_chain: true,
@@ -63,19 +62,18 @@ unsafe fn copy_group(
     let b = s.build.refit.common.base;
     let group_id = crate::fleet::record(b.groups, old).group_id(b.groups);
     let veh_id = crate::fleet::record(b.groups, new).index(b.groups.vehicles.newgrf());
-    crate::command::nested(
+    crate::command::command_do(
         b.commands,
-        b.shared,
         Cost(out, b.cost),
-        0,
-        flags.0,
+        crate::tile_type::TileIndex(0),
+        flags,
         |flags| {
             let cost = Cost(out, b.cost);
             cost.zero();
             crate::fleet::cmd_add_vehicle_group(
                 b.groups,
                 cost,
-                DoCommandFlags(flags),
+                flags,
                 crate::fleet::CmdAddVehicleGroup {
                     group_id,
                     veh_id,
@@ -97,12 +95,11 @@ unsafe fn orders(
 ) {
     let c = s.build.refit.common;
     let b = c.base;
-    crate::command::nested(
+    crate::command::command_do(
         b.commands,
-        b.shared,
         Cost(out, b.cost),
-        0,
-        flags.0,
+        crate::tile_type::TileIndex(0),
+        flags,
         |flags| {
             let base = c.orders.base;
             // SAFETY: `new` and `old` are live vehicle shells.
@@ -115,7 +112,7 @@ unsafe fn orders(
             crate::orders::cmd_clone_order(
                 c.orders,
                 Cost(out, b.cost),
-                DoCommandFlags(flags),
+                flags,
                 crate::orders::CmdCloneOrder {
                     action: if share {
                         CloneOptions::CO_SHARE
@@ -239,19 +236,18 @@ unsafe fn cmd_clone_vehicle(
                 flags
             };
             let engine = source.engine_type();
-            let built = crate::command::nested(
+            let built = crate::command::command_do(
                 b.commands,
-                b.shared,
                 Cost(part, b.cost),
-                tile.0,
-                build_flags.0,
+                tile,
+                build_flags,
                 |build_flags| unsafe {
                     build::cmd_build_vehicle(
                         s.build,
                         part,
                         temporary,
                         refit_temporary,
-                        DoCommandFlags(build_flags),
+                        build_flags,
                         build::CmdBuildVehicle {
                             tile,
                             eid: engine,
@@ -389,18 +385,17 @@ unsafe fn cmd_clone_vehicle(
                 {
                     let id = clone.index(b.groups.vehicles.newgrf()).0;
                     let cargo = source.cargo_type(b.groups.vehicles.newgrf()).0;
-                    crate::command::nested(
+                    crate::command::command_do(
                         b.commands,
-                        b.shared,
                         Cost(part, b.cost),
-                        0,
-                        flags.0,
+                        crate::tile_type::TileIndex(0),
+                        flags,
                         |flags| unsafe {
                             refit::cmd_refit_vehicle(
                                 r,
                                 part,
                                 temporary,
-                                DoCommandFlags(flags),
+                                flags,
                                 refit::CmdRefitVehicle {
                                     veh_id: VehicleID(id),
                                     new_cargo_type: CargoType(cargo),
@@ -491,7 +486,11 @@ unsafe fn cmd_clone_vehicle(
         }
         /* Since we can't estimate the cost of cloning a vehicle accurately we must
          * check whether the company has enough money manually. */
-        if !unsafe { crate::command::check_money(b.commands, b.cost, out) } {
+        if !crate::company::check_company_has_money(
+            b.commands.shared,
+            b.commands.finance,
+            Cost(out, b.cost),
+        ) {
             /* The vehicle has already been bought, so now it must be sold again. */
             unsafe { sell(s, temporary, flags, front) };
             return invalid;

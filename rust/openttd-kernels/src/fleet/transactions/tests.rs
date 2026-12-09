@@ -180,13 +180,15 @@ fn capabilities_table() -> &'static crate::engine_capabilities::Services {
 }
 
 /// The transaction table over the fixture's tables.
+#[allow(unsafe_code, reason = "the fixture's process-lifetime company table")]
 fn services() -> Services {
     let commands: &'static crate::services::CommandServices =
         Box::leak(Box::new(crate::services::CommandServices {
             company: company_table,
             finance: &FINANCES,
             cost: &COSTS,
-            shared: &SHARED_TABLE,
+            // SAFETY: The company table lives for the process.
+            shared: unsafe { &*company_table() }.shared,
             ..crate::test_tables::COMMANDS
         }));
     Services {

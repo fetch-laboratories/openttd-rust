@@ -710,9 +710,10 @@ pub(crate) unsafe fn cmd_found_town(
     ));
     // Create the town.
     if execute {
-        if observed!((f.cost.money)(result))
-            > crate::command::available_money(unsafe { &*f.s.command })
-        {
+        if observed!((f.cost.money)(result)) > {
+            let command = unsafe { &*f.s.command };
+            crate::company::get_available_money_for_command(command.shared, command.finance)
+        } {
             w::hit(w::TOWN_MONEY);
             observed!((f.s.money_deficit)(frame, result));
             observed!((f.cost.expense_money)(result, EXPENSES_OTHER, 0));

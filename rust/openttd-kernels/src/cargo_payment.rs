@@ -503,7 +503,7 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     );
 
     if unsafe { (*p).fields.route_profit } != 0
-        && crate::command::is_local_company_of(shared.local_company, shared.current_company)
+        && crate::company::is_local_company(shared)
         && !(vehicles.play_vehicle_sound)(front, crate::newgrf_sound::VSE_LOAD_UNLOAD)
     {
         (vehicles.play_sound)(front, crate::sound_type::SND_14_CASHTILL);

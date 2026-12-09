@@ -27,6 +27,9 @@ rust/openttd-kernels/src/cargomonitor.rs
 rust/openttd-kernels/src/cargopacket.rs
 rust/openttd-kernels/src/cargotype.rs
 rust/openttd-kernels/src/clear_map.rs
+rust/openttd-kernels/src/command_func.rs
+rust/openttd-kernels/src/command_post.rs
+rust/openttd-kernels/src/command.rs
 rust/openttd-kernels/src/company_identity.rs
 rust/openttd-kernels/src/company_identity/tests.rs
 rust/openttd-kernels/src/company_manager_face.rs

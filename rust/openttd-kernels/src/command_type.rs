@@ -8,50 +8,24 @@
 //! `command_type.h` command identifiers, flags, types and pause levels.
 //! `services.cpp` asserts every value.
 
-/// `Commands::CMD_COMPANY_CTRL`.
-pub const CMD_COMPANY_CTRL: u8 = Commands::CMD_COMPANY_CTRL.0;
 /// `Commands::CMD_COMPANY_ALLOW_LIST_CTRL`.
 pub const CMD_COMPANY_ALLOW_LIST_CTRL: u8 = Commands::CMD_COMPANY_ALLOW_LIST_CTRL.0;
 /// `Commands::CMD_RENAME_PRESIDENT`.
 pub const CMD_RENAME_PRESIDENT: u8 = Commands::CMD_RENAME_PRESIDENT.0;
-/// `Commands::CMD_PAUSE`.
-pub const CMD_PAUSE: u8 = Commands::CMD_PAUSE.0;
-/// `Commands::CMD_SET_COMPANY_COLOUR`.
-pub const CMD_SET_COMPANY_COLOUR: u8 = Commands::CMD_SET_COMPANY_COLOUR.0;
-/// `CommandType::CompanySetting`.
-pub const COMMAND_TYPE_COMPANY_SETTING: u8 = CommandType::CompanySetting.0;
 /// `Commands::CMD_END`.
 pub const CMD_END: u8 = Commands::CMD_END.0;
 
 /// Primitive mask adapters retained for existing consumers.
 impl CommandFlag {
-    /// `CommandFlag::Server`.
-    pub const SERVER: u16 = CommandFlags::from_element(Self::Server).0;
-    /// `CommandFlag::Spectator`.
-    pub const SPECTATOR: u16 = CommandFlags::from_element(Self::Spectator).0;
     /// `CommandFlag::Offline`.
     pub const OFFLINE: u16 = CommandFlags::from_element(Self::Offline).0;
     /// `CommandFlag::Auto`.
     pub const AUTO: u16 = CommandFlags::from_element(Self::Auto).0;
-    /// `CommandFlag::AllTiles`.
-    pub const ALL_TILES: u16 = CommandFlags::from_element(Self::AllTiles).0;
     /// `CommandFlag::NoWater`.
     pub const NO_WATER: u16 = CommandFlags::from_element(Self::NoWater).0;
-    /// `CommandFlag::ClientID`.
-    pub const CLIENT_ID: u16 = CommandFlags::from_element(Self::ClientID).0;
     /// `CommandFlag::NoTest`.
     pub const NO_TEST: u16 = CommandFlags::from_element(Self::NoTest).0;
-    /// `CommandFlag::Deity`.
-    pub const DEITY: u16 = CommandFlags::from_element(Self::Deity).0;
-    /// `CommandFlag::NoEst`.
-    pub const NO_EST: u16 = CommandFlags::from_element(Self::NoEst).0;
 }
-
-/// `CommandType::ServerSetting`.
-pub const COMMAND_TYPE_SERVER_SETTING: u8 = CommandType::ServerSetting.0;
-
-/// `IsCommandAllowedWhilePaused` lookup: `CommandPauseLevel` per `CommandType`.
-pub const COMMAND_TYPE_PAUSE_LEVEL: [u8; 9] = [3, 2, 2, 1, 1, 1, 0, 0, 0];
 
 /// Primitive mask adapters retained for existing consumers.
 impl DoCommandFlag {
@@ -246,6 +220,11 @@ impl CommandFlags {
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
+    }
+    /// Native `BaseBitSet::Any(other)`: whether any element of `other` is set.
+    #[must_use]
+    pub const fn any(self, other: Self) -> bool {
+        self.0 & other.0 != 0
     }
 }
 
