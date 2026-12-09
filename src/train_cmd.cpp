@@ -554,15 +554,6 @@ void Train::PlayLeaveStationSound(bool force) const
  * @return True if it stays in the depot, false otherwise.
  */
 
-/**
- * Free the reserved path in front of a vehicle.
- * @param v %Train owning the reserved path.
- */
-void FreeTrainTrackReservation(const Train *v)
-{
-	openttd_rust_train_reservation_free(TrainHandle(v), &GetTrainServices(), &GetRustSharedServices());
-}
-
 
 /**
  * Perform pathfinding for a train.
@@ -596,19 +587,6 @@ void FreeTrainTrackReservation(const Train *v)
  */
 
 /** This class will save the current order of a vehicle and restore it on destruction. */
-
-/**
- * Try to reserve a path to a safe position.
- *
- * @param v The vehicle
- * @param mark_as_stuck Should the train be marked as stuck on a failed reservation?
- * @param first_tile_okay True if no path should be reserved if the current tile is a safe position.
- * @return True if a path could be reserved.
- */
-bool TryPathReserve(Train *v, bool mark_as_stuck, bool first_tile_okay)
-{
-	return openttd_rust_train_reservation_try_path(TrainHandle(v), static_cast<uint8_t>(mark_as_stuck), static_cast<uint8_t>(first_tile_okay), &GetTrainServices(), &GetRustSharedServices()) != 0;
-}
 
 
 /**

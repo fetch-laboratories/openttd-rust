@@ -81,27 +81,4 @@ impl World<'_> {
             TrackBits::TRACK_BIT_NONE
         }
     }
-
-    /// Raw adapter: `GetTunnelBridgeDirection` over a tile index.
-    #[inline]
-    pub(crate) fn get_tunnel_bridge_direction_raw(&self, t: u32) -> u8 {
-        self.get_tunnel_bridge_direction(TileIndex(t)).0
-    }
-
-    /// Raw adapter: `GetOtherTunnelBridgeEnd` over a tile index.
-    pub(crate) fn get_other_tunnel_bridge_end_raw(&self, t: u32) -> u32 {
-        self.get_other_tunnel_bridge_end(TileIndex(t)).0
-    }
-
-    /// Raw adapter: `HasTunnelBridgeReservation` over a tile index.
-    #[inline]
-    pub(crate) fn has_tunnel_bridge_reservation_raw(&self, t: u32) -> bool {
-        self.has_tunnel_bridge_reservation(TileIndex(t))
-    }
-
-    /// Raw adapter: `GetTunnelBridgeTransportType` over a tile index.
-    #[inline]
-    pub(crate) fn get_tunnel_bridge_transport_type_raw(&self, t: u32) -> u8 {
-        self.get_tunnel_bridge_transport_type(TileIndex(t)).0
-    }
 }

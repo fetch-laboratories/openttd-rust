@@ -9,3 +9,32 @@
 
 /// Bridge spec number.
 pub type BridgeType = u32;
+
+/// This enum is related to the definition of bridge pieces, which is used to determine the
+/// proper sprite table to use while drawing a given bridge part.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BridgePieces(pub u8);
+
+#[allow(
+    dead_code,
+    reason = "bridge_type.h's whole enum; Rust reads the two head pieces only"
+)]
+impl BridgePieces {
+    /// `BRIDGE_PIECE_NORTH`.
+    pub const BRIDGE_PIECE_NORTH: Self = Self(0);
+    /// `BRIDGE_PIECE_SOUTH`.
+    pub const BRIDGE_PIECE_SOUTH: Self = Self(1);
+    /// `BRIDGE_PIECE_INNER_NORTH`.
+    pub const BRIDGE_PIECE_INNER_NORTH: Self = Self(2);
+    /// `BRIDGE_PIECE_INNER_SOUTH`.
+    pub const BRIDGE_PIECE_INNER_SOUTH: Self = Self(3);
+    /// `BRIDGE_PIECE_MIDDLE_ODD`.
+    pub const BRIDGE_PIECE_MIDDLE_ODD: Self = Self(4);
+    /// `BRIDGE_PIECE_MIDDLE_EVEN`.
+    pub const BRIDGE_PIECE_MIDDLE_EVEN: Self = Self(5);
+    /// `BRIDGE_PIECE_HEAD`.
+    pub const BRIDGE_PIECE_HEAD: Self = Self(6);
+    /// `NUM_BRIDGE_PIECES`.
+    pub const NUM_BRIDGE_PIECES: Self = Self(7);
+}

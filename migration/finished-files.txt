@@ -58,6 +58,8 @@ rust/openttd-kernels/src/engine/bindings.rs
 rust/openttd-kernels/src/engine/records.rs
 rust/openttd-kernels/src/engine_capabilities.rs
 rust/openttd-kernels/src/engine_loading.rs
+rust/openttd-kernels/src/engine_loading/properties.rs
+rust/openttd-kernels/src/engine_loading/properties/tests.rs
 rust/openttd-kernels/src/engine_loading/tests.rs
 rust/openttd-kernels/src/engine_loading/tests/mappings.rs
 rust/openttd-kernels/src/error_func.rs
@@ -241,6 +243,7 @@ rust/openttd-kernels/src/tree_map.rs
 rust/openttd-kernels/src/trees.rs
 rust/openttd-kernels/src/tunnel_map.rs
 rust/openttd-kernels/src/tunnelbridge.rs
+rust/openttd-kernels/src/tunnelbridge_cmd.rs
 rust/openttd-kernels/src/tunnelbridge_map.rs
 rust/openttd-kernels/src/type_availability.rs
 rust/openttd-kernels/src/type_definitions.rs

@@ -7,9 +7,50 @@
 
 //! Header file for things common for tunnels and bridges (`tunnelbridge.h`).
 use crate::company_type::Owner;
-use crate::map_func::Map;
+use crate::direction_type::DiagDirection;
+use crate::map_func::{Map, World};
 use crate::services::Services;
 use crate::tile_type::TileIndex;
+
+/// `MarkBridgeDirty(begin, end, direction, bridge_height)`: mark bridge tiles dirty. The
+/// bridge does not need to exist, everything is passed via parameters. `begin` is the start
+/// tile, `end` the end tile, `direction` the direction from `begin` to `end` and
+/// `bridge_height` the bridge height level.
+pub(crate) fn mark_bridge_dirty_between(
+    s: &Services,
+    begin: TileIndex,
+    end: TileIndex,
+    direction: DiagDirection,
+    bridge_height: u32,
+) {
+    let world = World::new(s);
+    let delta = world
+        .dimensions
+        .tile_offs_by_diag_dir(direction, |ok| world.check(ok));
+    let mut t = begin;
+    while t != end {
+        (s.mark_dirty_height)(
+            t.0,
+            bridge_height
+                .wrapping_sub(crate::tile_map::tile_height_in(&world, t))
+                .cast_signed(),
+        );
+        t += delta;
+    }
+    (s.mark_dirty)(end.0);
+}
+
+/// `MarkBridgeDirty(tile)`: mark the bridge tiles dirty, from the bridge head `tile`.
+pub(crate) fn mark_bridge_dirty(s: &Services, tile: TileIndex) {
+    let world = World::new(s);
+    mark_bridge_dirty_between(
+        s,
+        tile,
+        world.get_other_tunnel_bridge_end(tile),
+        world.get_tunnel_bridge_direction(tile),
+        world.get_bridge_height(tile).cast_unsigned(),
+    );
+}
 
 /// `GetTunnelBridgeLength`: calculates the length of a tunnel or a bridge (without end tiles).
 #[must_use]

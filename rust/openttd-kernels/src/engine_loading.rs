@@ -1,9 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Engine definition while `NewGRF`s load: `engine.cpp`'s `EngineOverrideManager` and
 //! `SetupEngines`, `newgrf.cpp`'s `_grf_id_overrides`, `GetNewEngine`, `GetNewEngineID`,
-//! `TranslateRefitMask`, `_gted`, `CalculateRefitMasks` and `FinaliseEngineArray` with the
-//! engine statements of `ResetNewGRFData`, `AfterLoadGRFs` and `FinaliseBadges`, and
-//! `newgrf_engine.cpp`'s vehicle list order changes.
+//! `TranslateRefitMask`, `ConvertTTDBasePrice`, `_gted`, `CalculateRefitMasks` and
+//! `FinaliseEngineArray` with the engine statements of `ResetNewGRFData`, `AfterLoadGRFs` and
+//! `FinaliseBadges`, `newgrf_act0.cpp`'s `CommonVehicleChangeInfo`,
+//! `newgrf_internal_vehicle.h`'s `IsValidNewGRFImageIndex`, and `newgrf_engine.cpp`'s vehicle
+//! list order changes. The vehicle handlers of Action 0 are in [`properties`].
 //!
 //! The four statics, [`MAPPINGS`], [`GRF_ID_OVERRIDES`], [`GTED`] and
 //! [`LIST_ORDER_CHANGES`], are the original's process-wide statics. The game-state mutex
@@ -24,6 +26,8 @@ use crate::cargo_type::{CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{CargoClass, CargoClasses};
 use crate::container_func::slide;
 use crate::debug::{Bytes, grf_msg};
+use crate::economy_type::Price;
+use crate::engine::access::EngineInfoRef;
 use crate::engine_capabilities::{get, index, iterate, iterate_type};
 use crate::engine_type::{
     EngineDisplayFlag, EngineDisplayFlags, EngineID, EngineMiscFlag, RailVehicleTypes,
@@ -32,13 +36,19 @@ use crate::game_state::GameState;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::livery::LiveryScheme;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature, INVALID_GRFID, get_active_cargo_label};
+use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
+use crate::newgrf_internal::ChangeInfoResult;
+use crate::newgrf_properties::PropertyID;
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
 use crate::services_assert::{assert_with, not_reached};
+use crate::sound_type::SoundID;
 use crate::table::strings::STR_NEWGRF_INVALID_ENGINE;
+use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::vehicle::{EngineRef, OpenTTDEngine, VehicleType};
+use crate::vehicle_func::CustomVehicleSpriteNum;
 use crate::window_type::WindowClass;
 use std::collections::BTreeMap;
 pub(crate) mod properties;
@@ -71,10 +81,20 @@ pub struct Services {
     construct_at: extern "C" fn(u8, u16, u16),
     /// `GetFileByGRFID`: `_grf_files` is C++.
     pub(crate) get_file_by_grfid: extern "C" fn(u32) -> *mut GRFFile,
+    /// `GetNewGRFSoundID` (`newgrf_sound.cpp`): the file's sounds are C++.
+    get_new_grf_sound_id: extern "C" fn(*const GRFFile, u16) -> u16,
     /// `Engine::GetNumItems()`.
     get_num_items: extern "C" fn() -> usize,
     /// `Engine::GetPoolSize()`.
     get_pool_size: extern "C" fn() -> usize,
+    /// `IsValidImageIndex<VEH_AIRCRAFT>` (`aircraft_cmd.cpp`), over `_aircraft_sprite`.
+    pub(crate) is_valid_image_index_aircraft: extern "C" fn(u8) -> bool,
+    /// `IsValidImageIndex<VEH_ROAD>` (`roadveh_cmd.cpp`), over `_roadveh_images`.
+    pub(crate) is_valid_image_index_road: extern "C" fn(u8) -> bool,
+    /// `IsValidImageIndex<VEH_SHIP>` (`ship_cmd.cpp`), over `_ship_sprites`.
+    pub(crate) is_valid_image_index_ship: extern "C" fn(u8) -> bool,
+    /// `IsValidImageIndex<VEH_TRAIN>` (`train_cmd.cpp`), over `_engine_sprite_base`.
+    pub(crate) is_valid_image_index_train: extern "C" fn(u8) -> bool,
     /// `std::ranges::sort(ordering, EnginePreSort)` of `CommitVehicleListOrderChanges`. The
     /// order of engines that compare equal is the standard library's, and two engines can
     /// share type, GRF ID and local ID, so the sort stays the C++ library's.
@@ -96,6 +116,15 @@ impl Services {
     fn resolver(&self) -> &crate::newgrf_vehicle::Services {
         // SAFETY: The table names the process-lifetime resolver table (the module's contract).
         unsafe { &*self.resolver }
+    }
+
+    /// `GetNewGRFSoundID`: resolve `NewGRF` sound ID. `file` is the `NewGRF` to get sound
+    /// from, `sound_id` the GRF-specific sound ID (GRF-local for IDs above
+    /// `ORIGINAL_SAMPLE_COUNT`). Returns the translated (global) sound ID, or
+    /// `INVALID_SOUND`. The body stays C++ (`newgrf_sound.cpp`), where `PlayVehicleSound`
+    /// and `PlayTileSound` call it too.
+    pub(crate) fn get_new_grf_sound_id(&self, file: GRFFileRef<'_>, sound_id: SoundID) -> SoundID {
+        SoundID((self.get_new_grf_sound_id)(file.as_ptr(), sound_id.0))
     }
 
     /// `_engine_counts[type]`.
@@ -120,8 +149,13 @@ pub(crate) const TEST_TABLE: Services = Services {
     construct: crate::test_tables::unreachable2,
     construct_at: crate::test_tables::unreachable3,
     get_file_by_grfid: crate::test_tables::unreachable1,
+    get_new_grf_sound_id: crate::test_tables::unreachable2,
     get_num_items: crate::test_tables::unreachable0,
     get_pool_size: crate::test_tables::unreachable0,
+    is_valid_image_index_aircraft: crate::test_tables::unreachable1,
+    is_valid_image_index_road: crate::test_tables::unreachable1,
+    is_valid_image_index_ship: crate::test_tables::unreachable1,
+    is_valid_image_index_train: crate::test_tables::unreachable1,
     order_sort: crate::test_tables::unreachable2,
     reload_newgrf_data: crate::test_tables::unreachable0,
 };
@@ -323,13 +357,18 @@ pub extern "C" fn openttd_rust_engine_mappings(r#type: u8) -> MappingView {
     }
 }
 
-/// `EngineOverrideManager::ClearMapping()`, for save/load.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_mapping_clear() {
+/// `EngineOverrideManager::ClearMapping()`.
+pub(crate) fn clear_mapping() {
     for r#type in (VehicleType::VEH_BEGIN.0..VehicleType::VEH_COMPANY_END.0).map(VehicleType) {
         *mappings(r#type) = Vec::new();
     }
+}
+
+/// [`clear_mapping`] for save/load.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_mapping_clear() {
+    clear_mapping();
 }
 
 /// [`reset_to_default_mapping`] for `EngineOverrideManager::ResetToDefaultMapping`'s C++
@@ -660,6 +699,98 @@ pub(crate) fn translate_refit_mask(refit_mask: u32, grffile: GRFFileRef<'_>) -> 
         }
     }
     result
+}
+
+/* newgrf_internal_vehicle.h */
+
+/// `IsValidNewGRFImageIndex<T>`: helper to check whether an image index is valid for a
+/// particular `NewGRF` vehicle, where `is_valid_image_index` is `IsValidImageIndex<T>` of the
+/// type of vehicle. Returns true iff the image index is valid, or `CUSTOM_VEHICLE_SPRITENUM`
+/// (use new graphics).
+pub(crate) fn is_valid_newgrf_image_index(
+    image_index: u8,
+    is_valid_image_index: extern "C" fn(u8) -> bool,
+) -> bool {
+    u32::from(image_index) == CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0
+        || is_valid_image_index(image_index)
+}
+
+/// `CommonVehicleChangeInfo`: define properties common to all vehicles. `ei` is the engine
+/// info, `prop` the property to change and `buf` the property value.
+pub(crate) fn common_vehicle_change_info(
+    ei: EngineInfoRef,
+    prop: i32,
+    buf: &mut ByteReaderRef<'_>,
+) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
+    match prop {
+        // Introduction date
+        0x00 => ei.set_base_intro(
+            CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR + i32::from(buf.read_word()?),
+        ),
+
+        // Decay speed
+        0x02 => ei.set_decay_speed(buf.read_byte()?),
+
+        // Vehicle life
+        0x03 => ei.set_lifelength(CalendarYear(i32::from(buf.read_byte()?))),
+
+        // Model life
+        0x04 => ei.set_base_life(CalendarYear(i32::from(buf.read_byte()?))),
+
+        // Climates available
+        0x06 => ei.set_climates(LandscapeTypes(buf.read_byte()?)),
+
+        // 0x07 Loading speed
+        p if p == i32::from(PropertyID::PROP_VEHICLE_LOAD_AMOUNT.0) => {
+            // Amount of cargo loaded during a vehicle's "loading tick"
+            ei.set_load_amount(buf.read_byte()?);
+        }
+
+        _ => return Ok(ChangeInfoResult::CIR_UNKNOWN),
+    }
+
+    Ok(ChangeInfoResult::CIR_SUCCESS)
+}
+
+/// `ConvertTTDBasePrice`: converts TTD(P) Base Price pointers into the enum used by OTTD.
+/// See <http://wiki.ttdpatch.net/tiki-index.php?page=BaseCosts>. `base_pointer` is the
+/// TTD(P) Base Price Pointer and `error_location` the function name for grf error messages.
+/// If `base_pointer` is valid, `index` is called to assign the matching price; else it is
+/// left unchanged.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "`(Price)((base_pointer - start) / size)` of `ConvertTTDBasePrice`, below `PR_END`"
+)]
+pub(crate) fn convert_ttd_base_price(
+    base_pointer: u32,
+    error_location: &str,
+    index: impl FnOnce(Price),
+) {
+    /// Position of first base price
+    const START: u32 = 0x4B34;
+    /// Size of each base price record
+    const SIZE: u32 = 6;
+
+    // Special value for 'none'
+    if base_pointer == 0 {
+        index(Price::INVALID_PRICE);
+        return;
+    }
+
+    if base_pointer < START
+        || !(base_pointer - START).is_multiple_of(SIZE)
+        || (base_pointer - START) / SIZE >= u32::from(Price::PR_END.0)
+    {
+        grf_msg!(
+            1,
+            "{}: Unsupported running cost base 0x{:04X}, ignoring",
+            error_location,
+            base_pointer
+        );
+        return;
+    }
+
+    index(Price(((base_pointer - START) / SIZE) as u8));
 }
 
 /* _gted (newgrf.cpp) */
@@ -1598,8 +1729,13 @@ crate::abi::layouts! {
         construct,
         construct_at,
         get_file_by_grfid,
+        get_new_grf_sound_id,
         get_num_items,
         get_pool_size,
+        is_valid_image_index_aircraft,
+        is_valid_image_index_road,
+        is_valid_image_index_ship,
+        is_valid_image_index_train,
         order_sort,
         reload_newgrf_data,
     };

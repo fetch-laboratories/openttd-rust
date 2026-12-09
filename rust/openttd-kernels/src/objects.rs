@@ -225,6 +225,11 @@ pub(crate) fn cleared_object_first_tile(index: usize) -> TileIndex {
     with_state(|s| s.cleared_object_areas[index].first_tile)
 }
 
+/// `_cleared_object_areas.size()`.
+pub(crate) fn cleared_object_areas_len() -> usize {
+    with_state(|s| s.cleared_object_areas.len())
+}
+
 /// `coa->first_tile = first_tile` of the entry at `index`, which `find_cleared_object` or
 /// `emplace_cleared_object` returned.
 pub(crate) fn set_cleared_object_first_tile(index: usize, first_tile: TileIndex) {

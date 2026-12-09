@@ -46,14 +46,6 @@ pub const VE_TYPE_COUNT: u8 = 2;
 
 /// `AIR_HELI`.
 pub const AIR_HELI: u8 = 0;
-/// `EC_DIESEL`.
-pub const EC_DIESEL: u8 = EngineClass::EC_DIESEL.0;
-/// `EC_ELECTRIC`.
-pub const EC_ELECTRIC: u8 = EngineClass::EC_ELECTRIC.0;
-/// `EC_MAGLEV`.
-pub const EC_MAGLEV: u8 = EngineClass::EC_MAGLEV.0;
-/// `EngineMiscFlag::Uses2CC`.
-pub const USES_2CC: u8 = EngineMiscFlags::from_element(EngineMiscFlag::Uses2CC).0;
 
 /// Canonical engine record; native shell identity is kept only for remaining native consumers.
 pub use crate::engine::Lifecycle as OpenTTDEngine;

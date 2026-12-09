@@ -11,8 +11,9 @@ use std::ptr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 mod mappings;
 
-/// The lock every test of this module holds while it uses the loader's statics.
-fn lock() -> MutexGuard<'static, ()> {
+/// The lock every test of this module and of `properties`' holds while it uses the loader's
+/// statics.
+pub(super) fn lock() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -61,7 +62,6 @@ fn loading_state_and_order_queue_cross_serialized_threads() {
         assert_eq!((*gted(one)).cargo_allowed, CargoClasses::EMPTY);
         assert_eq!((*gted(one)).railtypelabels, [] as [RailTypeLabel; 0]);
         assert!((*gted(one)).defaultcargo_grf.is_null());
-        properties::partial_read_tests();
         (*LIST_ORDER_CHANGES.get()).clear();
     }
     clear_gted();
@@ -89,7 +89,7 @@ extern "C" fn engine_next(from: u32) -> *const Lifecycle {
     engine_by_id(u16::try_from(from).unwrap_or(u16::MAX))
 }
 /// The stand-in `NewGRF` file of every fixture engine, which only [`file_name`] reads.
-static FILE: u8 = 0;
+pub(super) static FILE: u8 = 0;
 extern "C" fn file_name(file: *const std::ffi::c_void) -> crate::services::ByteSpan {
     assert_eq!(file, (&raw const FILE).cast());
     crate::services::ByteSpan {
@@ -101,17 +101,21 @@ extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
 }
 
-/// The settings `FinaliseEngineArray` reads and the liveries it sets, each a cell the
-/// catalog points at.
-struct Settings {
+/// The settings `FinaliseEngineArray` reads, the liveries it sets and the handlers'
+/// `has_2CC`, each a cell the catalog points at.
+pub(super) struct Settings {
     climate: Cell<u8>,
     dynamic_engines: Cell<bool>,
+    pub(super) has_2cc: Cell<bool>,
     used_liveries: Cell<u64>,
 }
 
 /// The loading table over the pool `engines` in the temperate climate without dynamic
-/// engines, and the original's mappings for `train_count` default trains.
-fn fixture(engines: Vec<Lifecycle>, train_count: u8) -> (&'static Services, &'static Settings) {
+/// engines, and the original's mappings for `counts` default engines of each vehicle type.
+pub(super) fn fixture(
+    engines: Vec<Lifecycle>,
+    counts: [u8; 4],
+) -> (&'static Services, &'static Settings) {
     ENGINES.with(|e| {
         *e.borrow_mut() = engines
             .into_iter()
@@ -121,11 +125,13 @@ fn fixture(engines: Vec<Lifecycle>, train_count: u8) -> (&'static Services, &'st
     let values: &'static Settings = Box::leak(Box::new(Settings {
         climate: Cell::new(LandscapeType::Temperate.0),
         dynamic_engines: Cell::new(false),
+        has_2cc: Cell::new(false),
         used_liveries: Cell::new(0),
     }));
     let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
         climate: values.climate.as_ptr(),
         dynamic_engines: values.dynamic_engines.as_ptr(),
+        has_2cc: values.has_2cc.as_ptr(),
         used_liveries: values.used_liveries.as_ptr(),
         ..crate::settings_type::SettingAddresses::NULL
     }));
@@ -151,7 +157,7 @@ fn fixture(engines: Vec<Lifecycle>, train_count: u8) -> (&'static Services, &'st
         shared,
         ..crate::test_tables::COMPANY_IDENTITY
     }));
-    let counts: &'static [u8; 4] = Box::leak(Box::new([train_count, 0, 0, 0]));
+    let counts: &'static [u8; 4] = Box::leak(Box::new(counts));
     let s: &'static Services = Box::leak(Box::new(Services {
         capabilities,
         identity,
@@ -191,7 +197,7 @@ fn train(
 }
 
 /// The fixture engine `id`.
-fn engine(id: u16) -> EngineRef {
+pub(super) fn engine(id: u16) -> EngineRef {
     EngineRef::of(engine_by_id(id))
 }
 
@@ -221,7 +227,7 @@ fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engin
             engine_only(EngineID(3)),
             engine_only(EngineID(2)),
         ],
-        4,
+        [4, 0, 0, 0],
     );
     finalise_engine_array(s);
     let both = EngineDisplayFlags::from_element(EngineDisplayFlag::HasVariants)
@@ -233,7 +239,7 @@ fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engin
     assert_eq!(engine(2).info().variant_id(), EngineID::INVALID);
     assert_eq!(engine(3).display_flags(), EngineDisplayFlags::EMPTY);
     assert_eq!(engine(3).info().variant_id(), EngineID(2));
-    openttd_rust_engine_mapping_clear();
+    clear_mapping();
 }
 
 /// `FinaliseEngineArray` sets exactly the liveries of one engine's scheme: an engine's own,
@@ -295,9 +301,9 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
             0,
         ),
     ] {
-        let (s, values) = fixture(vec![record], 1);
+        let (s, values) = fixture(vec![record], [1, 0, 0, 0]);
         finalise_engine_array(s);
         assert_eq!(values.used_liveries.get(), expected);
     }
-    openttd_rust_engine_mapping_clear();
+    clear_mapping();
 }

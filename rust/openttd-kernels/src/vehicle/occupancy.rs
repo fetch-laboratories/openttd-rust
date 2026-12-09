@@ -541,11 +541,6 @@ impl CommandServices {
             tunnel_bridge_is_free(self.shared.map(), tile, endtile, ignore),
         );
     }
-    /// [`Self::wormhole_free`] with no ignored vehicle, for callers in files no pass has
-    /// finished.
-    pub(crate) fn wormhole_free_raw(&self, out: *mut CommandCost, tile: u32, endtile: u32) {
-        self.wormhole_free(out, TileIndex(tile), TileIndex(endtile), None);
-    }
 }
 
 /// The hash's operations and the three checks over real records on a fixture map. Every test

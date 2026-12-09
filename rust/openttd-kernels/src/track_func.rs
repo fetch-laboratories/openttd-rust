@@ -791,10 +791,6 @@ pub fn vehicle_exit_dir(
 /* Raw adapters with integer signatures for callers in files no pass has finished. Each
  * wraps its arguments, calls the typed helper above and unwraps its result. */
 
-/// Raw adapter: `DiagDirToDiagTrack`.
-pub fn diag_dir_to_diag_track_raw(direction: u8, check: impl Fn(bool) + Copy) -> u8 {
-    diag_dir_to_diag_track(DiagDirection(direction), check).0
-}
 /// Raw adapter: `TrackToTrackBits`.
 pub fn track_to_track_bits_raw(track: u8, check: impl Fn(bool) + Copy) -> u8 {
     track_to_track_bits(Track(track), check).0

@@ -274,6 +274,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.competitor_interval = &_settings_game.difficulty.competitors_interval,
 	.construction_cost = &_settings_game.difficulty.construction_cost,
 	.construction_limits = &_settings_game.construction.limits,
+	.crossing_tunnels = &_cheats.crossing_tunnels.value,
 	.custom_industry_number = &_settings_game.game_creation.custom_industry_number,
 	.custom_sea_level = &_settings_game.game_creation.custom_sea_level,
 	.custom_terrain_type = &_settings_game.game_creation.custom_terrain_type,
@@ -290,6 +291,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.freeform_edges = &_settings_game.construction.freeform_edges,
 	.generation_seed = &_settings_game.game_creation.generation_seed,
 	.give_money = &_settings_game.economy.give_money,
+	.has_2cc = &_loaded_newgrf_features.has_2CC,
 	.height_limit = &_settings_game.construction.map_height_limit,
 	.heightmap_height = &_settings_game.game_creation.heightmap_height,
 	.heightmap_rotation = &_settings_game.game_creation.heightmap_rotation,
@@ -316,6 +318,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.max_ships = &_settings_game.vehicle.max_ships,
 	.max_train_length = &_settings_game.vehicle.max_train_length,
 	.max_trains = &_settings_game.vehicle.max_trains,
+	.max_tunnel_length = &_settings_game.construction.max_tunnel_length,
 	.maximum_go_to_depot_penalty = &_settings_game.pf.yapf.maximum_go_to_depot_penalty,
 	.min_river_length = &_settings_game.game_creation.min_river_length,
 	.minutes_per_calendar_year = &_settings_game.economy.minutes_per_calendar_year,
@@ -422,8 +425,6 @@ TreeGround OpenTTDTreeGround(uint32_t tile) noexcept { return RustTreeGround(Til
 static uint8_t SharedTropicZone(uint32_t tile) noexcept { return GetTropicZone(TileIndex{tile}); }
 static int32_t SharedTileZ(uint32_t tile) noexcept { return RustTileZ(TileIndex{tile}); }
 static uint8_t SharedTileSlope(uint32_t tile) noexcept { return GetTileSlope(TileIndex{tile}); }
-static void SharedFreeTrainReservation(const Train *v) noexcept { FreeTrainTrackReservation(v); }
-static bool SharedTryPathReserve(Train *v, bool mark_as_stuck, bool first_tile_okay) noexcept { return TryPathReserve(v, mark_as_stuck, first_tile_okay); }
 static bool Shared_may_have_road(uint32_t tile) noexcept { return MayHaveRoad(TileIndex{tile}); }
 static void Shared_set_road_bits(uint32_t tile, uint8_t bits, uint8_t rtt) noexcept { SetRoadBits(TileIndex{tile}, static_cast<RoadBits>(bits), static_cast<RoadTramType>(rtt)); }
 static void Shared_set_road_type(uint32_t tile, uint8_t rtt, uint8_t rt) noexcept { RustSetRoadType(TileIndex{tile}, static_cast<RoadTramType>(rtt), static_cast<RoadType>(rt)); }
@@ -489,6 +490,10 @@ static_assert(to_underlying(CommandFlag::Server) == 0 && to_underlying(CommandFl
 static_assert(to_underlying(CommandType::ServerSetting) == 7 && to_underlying(CommandType::End) == 9);
 static_assert(to_underlying(CommandPauseLevel::NoActions) == 0 && to_underlying(CommandPauseLevel::NoConstruction) == 1 && to_underlying(CommandPauseLevel::NoLandscaping) == 2 && to_underlying(CommandPauseLevel::AllActions) == 3);
 static_assert(AIR_HELICOPTER == 0 && AIR_AIRCRAFT == 2 && AIR_CTOL == 1 && HANGAR == 1);
+static_assert(AIR_HELI == 0 && EC_DIESEL == 1 && EC_ELECTRIC == 2 && EC_MAGLEV == 4);
+static_assert(RAILVEH_SINGLEHEAD == 0 && RAILVEH_MULTIHEAD == 1 && RAILVEH_WAGON == 2);
+static_assert(RAILTYPE_LABEL_RAIL == 0x5241494c && RAILTYPE_LABEL_ELECTRIC == 0x454c524c && RAILTYPE_LABEL_MONO == 0x4d4f4e4f && RAILTYPE_LABEL_MAGLEV == 0x4d474c56);
+static_assert(to_underlying(EngineMiscFlag::Uses2CC) == 1);
 static_assert(OT_NOTHING == 0 && OT_GOTO_STATION == 1 && OT_GOTO_DEPOT == 2 && OT_LOADING == 3 && OT_LEAVESTATION == 4 && OT_DUMMY == 5 && OT_GOTO_WAYPOINT == 6 && OT_CONDITIONAL == 7 && OT_IMPLICIT == 8 && CO_SHARE == 0 && CO_COPY == 1 && CO_UNSHARE == 2);
 static_assert(INVALID_VEH_ORDER_ID == 0xFF && to_underlying(OrderLoadType::NoLoad) == 4 && to_underlying(OrderUnloadType::Unload) == 1 && to_underlying(OrderUnloadType::Transfer) == 2 && to_underlying(OrderUnloadType::NoUnload) == 4);
 static_assert(to_underlying(StationType::Truck) == 2 && to_underlying(StationType::Bus) == 3);
@@ -510,7 +515,6 @@ static uint8_t Shared_road_type(uint32_t tile) noexcept { return GetRoadTypeRoad
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 static void SharedUpdateLevelCrossing(uint32_t tile, bool sound) noexcept { UpdateLevelCrossing(TileIndex{tile}, sound); }
-static void SharedMarkBridgeDirty(uint32_t tile) noexcept { MarkBridgeDirty(TileIndex{tile}); }
 static Trackdir SharedTrainTrackdir(const Train *v) noexcept { return v->GetVehicleTrackdir(); }
 static RoadType SharedTramType(uint32_t tile) noexcept { return GetRoadTypeTram(TileIndex{tile}); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
@@ -588,7 +592,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.disaster_sound = SharedDisasterSound,
 	.drive_through_axis = Shared_drive_through_axis,
 	.forbid_90_deg = RustForbid90Deg,
-	.free_train_reservation = SharedFreeTrainReservation,
 	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
 	.is_bay_stop = Shared_is_bay_stop,
 	.is_drive_through_stop = Shared_is_drive_through_stop,
@@ -598,8 +601,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.settings = &_rust_setting_addresses,
 	.map_max_x = SharedMapMaxX,
 	.map_max_y = SharedMapMaxY,
-	.mark_bridge_dirty = SharedMarkBridgeDirty,
 	.mark_dirty = RustMarkTileDirty,
+	.mark_dirty_height = RustMarkTileDirtyHeight,
 	.next_company = SharedNextCompany,
 	.no_jetcrash = SharedNoJetcrash,
 	.plane_crashes = SharedPlaneCrashes,
@@ -656,7 +659,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.train_trackdir = SharedTrainTrackdir,
 	.tram_type = SharedTramType,
 	.tropic_zone = SharedTropicZone,
-	.try_path_reserve = SharedTryPathReserve,
 	.update_level_crossing = SharedUpdateLevelCrossing,
 	.recession = SharedRecession,
 	.tick_counter = openttd_orders_tick_counter,

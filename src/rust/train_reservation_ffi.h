@@ -17,7 +17,6 @@ extern "C" {
  * and Rust panics terminate. Bool results are 0 or 1. */
 void openttd_rust_train_reservation_check_next(OpenTTDTrainHandle, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 void openttd_rust_train_reservation_free(OpenTTDTrainHandle, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
-uint8_t openttd_rust_train_reservation_try_path(OpenTTDTrainHandle, uint8_t, uint8_t, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 uint32_t openttd_rust_train_reservation_station_location(OpenTTDTrainHandle, uint16_t, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 void openttd_rust_train_reservation_reserve_under(OpenTTDTrainHandle, const OpenTTDTrainServices *, const OpenTTDSharedServices *);
 }

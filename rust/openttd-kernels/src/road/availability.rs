@@ -94,10 +94,6 @@ pub fn has_any_road_types_avail(s: &Services, company: CompanyID, rtt: RoadTramT
     let avail = (s.avail_roadtypes)((s.identity().company)(company)).reset(roadtypes_hidden_mask());
     avail.any(get_mask_for_road_tram_type(rtt))
 }
-/// Base-integer form of `val_param_road_type` for callers in files no pass has finished.
-pub fn val_param_road_type_raw(shared: &Shared, roadtype: u8) -> bool {
-    val_param_road_type(shared, RoadType(roadtype))
-}
 /// `ValParamRoadType`: validate functions for rail building; true if the current company may
 /// build the road.
 pub fn val_param_road_type(shared: &Shared, roadtype: RoadType) -> bool {
