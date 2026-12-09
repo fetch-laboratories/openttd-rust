@@ -42,14 +42,14 @@ const OpenTTDTypeAvailabilityServices &GetRustTypeAvailabilityServices() noexcep
 const OpenTTDEngineServices &EngineServices() noexcept
 {
 	static const OpenTTDEngineServices services{
-		.shared = &GetRustSharedServices(),
-		.rng = &GetRustRandomServices(),
-		.types = &GetRustTypeAvailabilityServices(),
+		.add_remove_engine_from_autoreplace_and_build_windows = [](VehicleType type) noexcept { AddRemoveEngineFromAutoreplaceAndBuildWindows(type); },
 		.capabilities = &GetRustEngineCapabilitiesServices(),
 		.company = &GetRustCompanyServices(),
-		.add_remove_engine_from_autoreplace_and_build_windows = [](VehicleType type) noexcept { AddRemoveEngineFromAutoreplaceAndBuildWindows(type); },
-		.show_engine_preview_window = [](uint16_t engine) noexcept { ShowEnginePreviewWindow(EngineID{engine}); },
 		.get_engine_category_name = [](uint16_t engine) noexcept { return GetEngineCategoryName(EngineID{engine}); },
+		.rng = &GetRustRandomServices(),
+		.shared = &GetRustSharedServices(),
+		.show_engine_preview_window = [](uint16_t engine) noexcept { ShowEnginePreviewWindow(EngineID{engine}); },
+		.types = &GetRustTypeAvailabilityServices(),
 	};
 	return services;
 }

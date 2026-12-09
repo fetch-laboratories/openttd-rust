@@ -17,9 +17,9 @@ const OpenTTDEngineCapabilitiesServices &GetRustEngineCapabilitiesServices() noe
 		.engine = RustEngineByID,
 		.engine_if_valid = RustEngineByIDIfValid,
 		.id = RustEngineID,
-		.next = EngineNext,
 		.loading = []() noexcept { return &GetRustEngineLoadingServices(); },
 		.new_temporary = EngineTemporaryNew,
+		.next = EngineNext,
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

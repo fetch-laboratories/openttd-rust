@@ -38,14 +38,14 @@ pub struct Services {
     pub(crate) engine_if_valid: extern "C" fn(u16) -> *const OpenTTDEngine,
     /// `PoolItem::index` of an engine.
     pub(crate) id: extern "C" fn(*const OpenTTDEngine) -> u16,
-    /// The first engine at or after an index, as `Engine::Iterate` advances; null past the
-    /// end.
-    pub(crate) next: extern "C" fn(u32) -> *const OpenTTDEngine,
     /// The engine loading table, for `GetNewEngineID` and `ErrorUnknownCallbackResult`.
     pub(crate) loading: extern "C" fn() -> *const crate::engine_loading::Services,
     /// `std::make_unique<Vehicle>()` of `CountArticulatedParts`, which the vehicle pool
     /// allocates in C++.
     new_temporary: extern "C" fn() -> *mut OpenTTDVehicle,
+    /// The first engine at or after an index, as `Engine::Iterate` advances; null past the
+    /// end.
+    pub(crate) next: extern "C" fn(u32) -> *const OpenTTDEngine,
     /// The shared table.
     pub(crate) shared: &'static crate::services::Services,
 }
@@ -1112,7 +1112,7 @@ pub unsafe extern "C" fn openttd_rust_articulated_live_cargoes(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDEngineCapabilitiesServices" ["probe"] => Services {
-        vehicles, engine, engine_if_valid, id, next, loading, new_temporary, shared,
+        vehicles, engine, engine_if_valid, id, loading, new_temporary, next, shared,
     };
 }
 
@@ -1124,9 +1124,9 @@ pub(crate) const TEST_TABLE: crate::engine_capabilities::Services =
         engine: crate::test_tables::unreachable1,
         engine_if_valid: crate::test_tables::unreachable1,
         id: crate::test_tables::unreachable1,
-        next: crate::test_tables::unreachable1,
         loading: crate::test_tables::unreachable0,
         new_temporary: crate::test_tables::unreachable0,
+        next: crate::test_tables::unreachable1,
         shared: &crate::test_tables::SHARED,
     };
 /// `TEST_TABLE` over another engine loading table and another shared table, for tests outside

@@ -170,22 +170,22 @@ pub unsafe extern "C" fn openttd_rust_engine_destroy(state: *mut Lifecycle) {
 /// The tables and the unported GUI callees the engine bodies use.
 #[repr(C)]
 pub struct Services {
-    /// The shared table. Only [`Services::shared`] dereferences it.
-    pub shared: *const crate::services::Services,
-    /// The shared random table: `SaveRandomSeeds`, `SetRandomSeed` and `RestoreRandomSeeds`.
-    pub rng: &'static RandomServices,
-    /// The rail and road type availability table.
-    pub types: &'static crate::type_availability::Services,
+    /// `AddRemoveEngineFromAutoreplaceAndBuildWindows(type)` (`autoreplace_gui.cpp`).
+    pub add_remove_engine_from_autoreplace_and_build_windows: extern "C" fn(VehicleType),
     /// The engine table: the engine pool's lookups and its walk.
     pub capabilities: &'static crate::engine_capabilities::Services,
     /// The company table: the company pool, its members and the command result table.
     pub company: &'static crate::company::Services,
-    /// `AddRemoveEngineFromAutoreplaceAndBuildWindows(type)` (`autoreplace_gui.cpp`).
-    pub add_remove_engine_from_autoreplace_and_build_windows: extern "C" fn(VehicleType),
-    /// `ShowEnginePreviewWindow(engine)` (`engine_gui.cpp`).
-    pub show_engine_preview_window: extern "C" fn(EngineID),
     /// `GetEngineCategoryName(engine)` (`engine_gui.cpp`).
     pub get_engine_category_name: extern "C" fn(EngineID) -> StringID,
+    /// The shared random table: `SaveRandomSeeds`, `SetRandomSeed` and `RestoreRandomSeeds`.
+    pub rng: &'static RandomServices,
+    /// The shared table. Only [`Services::shared`] dereferences it.
+    pub shared: *const crate::services::Services,
+    /// `ShowEnginePreviewWindow(engine)` (`engine_gui.cpp`).
+    pub show_engine_preview_window: extern "C" fn(EngineID),
+    /// The rail and road type availability table.
+    pub types: &'static crate::type_availability::Services,
 }
 
 impl Services {
@@ -1491,13 +1491,13 @@ pub extern "C" fn openttd_rust_engine_check(s: &Services) {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDEngineServices" ["engine"] => Services {
-        shared,
-        rng,
-        types,
+        add_remove_engine_from_autoreplace_and_build_windows,
         capabilities,
         company,
-        add_remove_engine_from_autoreplace_and_build_windows,
-        show_engine_preview_window,
         get_engine_category_name,
+        rng,
+        shared,
+        show_engine_preview_window,
+        types,
     };
 }

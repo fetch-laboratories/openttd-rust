@@ -24,14 +24,14 @@ struct OpenTTDCommandCost;
  * noexcept; script events only enqueue, no VM executes. No owner borrow survives any
  * callback. */
 struct OpenTTDEngineServices {
-	const OpenTTDSharedServices *shared;
-	const OpenTTDRandomServices *rng;
-	const OpenTTDTypeAvailabilityServices *types;
+	void (*add_remove_engine_from_autoreplace_and_build_windows)(VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(add_remove_engine_from_autoreplace_and_build_windows);
 	const OpenTTDEngineCapabilitiesServices *capabilities;
 	const OpenTTDCompanyServices *company;
-	void (*add_remove_engine_from_autoreplace_and_build_windows)(VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(add_remove_engine_from_autoreplace_and_build_windows);
-	void (*show_engine_preview_window)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(show_engine_preview_window);
 	uint32_t (*get_engine_category_name)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(get_engine_category_name);
+	const OpenTTDRandomServices *rng;
+	const OpenTTDSharedServices *shared;
+	void (*show_engine_preview_window)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(show_engine_preview_window);
+	const OpenTTDTypeAvailabilityServices *types;
 };
 const OpenTTDEngineServices &EngineServices() noexcept;
 extern "C" {

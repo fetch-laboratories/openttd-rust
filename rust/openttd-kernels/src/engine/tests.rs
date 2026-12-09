@@ -277,13 +277,13 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         ..crate::test_tables::COMPANY
     }));
     let s = Box::leak(Box::new(Services {
-        shared,
-        types,
+        add_remove_engine_from_autoreplace_and_build_windows: add_remove,
         capabilities,
         company,
-        add_remove_engine_from_autoreplace_and_build_windows: add_remove,
-        show_engine_preview_window: show_preview,
         get_engine_category_name: category_name,
+        shared,
+        show_engine_preview_window: show_preview,
+        types,
         ..crate::test_tables::ENGINE
     }));
     (s, values)

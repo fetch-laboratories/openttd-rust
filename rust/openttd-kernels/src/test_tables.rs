@@ -2089,14 +2089,14 @@ pub(crate) const RANDOM: crate::services::RandomServices = crate::services::Rand
 
 /// `crate::engine::Services` with every entry unreachable.
 pub(crate) const ENGINE: crate::engine::Services = crate::engine::Services {
-    shared: ptr::null(),
-    rng: &RANDOM,
-    types: &TYPE_AVAILABILITY,
+    add_remove_engine_from_autoreplace_and_build_windows: unreachable1,
     capabilities: &crate::engine_capabilities::TEST_TABLE,
     company: &COMPANY,
-    add_remove_engine_from_autoreplace_and_build_windows: unreachable1,
-    show_engine_preview_window: unreachable1,
     get_engine_category_name: unreachable1,
+    rng: &RANDOM,
+    shared: ptr::null(),
+    show_engine_preview_window: unreachable1,
+    types: &TYPE_AVAILABILITY,
 };
 
 /// `crate::type_availability::Services` with every entry unreachable.
