@@ -53,17 +53,6 @@ SQInteger ScriptList::VMControl::Drive()
 				this->input.flag = value;
 				break;
 			}
-			case LC_GET_PAIR: {
-				/* LoadObject ignores both getters' results; a non-integer side, which its
-				 * type test lets through beside an integer, leaves its local uninitialised
-				 * as the original does. */
-				SQInteger key, value;
-				sq_getinteger(this->vm, -2, &key);
-				sq_getinteger(this->vm, -1, &value);
-				this->input.a = key;
-				this->input.b = value;
-				break;
-			}
 			case LC_PUSH: sq_push(this->vm, action.a); break;
 			case LC_ROOT: sq_pushroottable(this->vm); break;
 			case LC_PUSH_INT: sq_pushinteger(this->vm, action.a); break;

@@ -59,9 +59,8 @@ const LIMIT: u32 = 21;
 const ERROR: u32 = 22;
 const THROW_RESULT: u32 = 23;
 const ITEM: u32 = 24;
-const GET_PAIR: u32 = 25;
-const THROW_ERROR: u32 = 26;
-const INDEX: u32 = 27;
+const THROW_ERROR: u32 = 25;
+const INDEX: u32 = 26;
 
 /// The VM leaves of the direct bodies, filled by `script_list.cpp`. Its layout is
 /// registered in the parent module.
@@ -520,7 +519,7 @@ fn load_object(control: &mut Control, list: &mut List, input: Input) -> Action {
         15 => {
             // The original's `&&` reads the value's type only for a non-integer key.
             if input.kind == SQObjectType::OT_INTEGER {
-                return at(control, 17, action(GET_PAIR, 0));
+                return at(control, 17, action(GET_INT, -2));
             }
             at(control, 16, action(TYPE, -1))
         }
@@ -528,11 +527,12 @@ fn load_object(control: &mut Control, list: &mut List, input: Input) -> Action {
             if input.kind != SQObjectType::OT_INTEGER {
                 return action(RETURN, 0);
             }
-            at(control, 17, action(GET_PAIR, 0))
+            at(control, 17, action(GET_INT, -2))
         }
         17 => {
-            list.add_item(input.a, input.b);
-            at(control, 13, action(POP, 2))
+            // `key`; the getter's result is ignored, as the original ignores it.
+            control.item = input.a;
+            at(control, 21, action(GET_INT, -1))
         }
         18 => at(control, 19, action(NEXT, -2)),
         19 => {
@@ -544,6 +544,11 @@ fn load_object(control: &mut Control, list: &mut List, input: Input) -> Action {
         20 => {
             list.sort(sorter_type(control.value), control.order == SQTrue);
             action(RETURN, 1)
+        }
+        21 => {
+            // `value`; the getter's result is ignored, as the original ignores it.
+            list.add_item(control.item, input.a);
+            at(control, 13, action(POP, 2))
         }
         _ => services_assert::not_reached(),
     }

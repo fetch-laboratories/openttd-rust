@@ -59,7 +59,7 @@ enum OpenTTDListControlActionKind {
 	LC_ROOT, LC_PUSH_INT, LC_PUSH_BOOL, LC_PUSH_NULL, LC_PUSH_STRING,
 	LC_NEW_ARRAY, LC_NEW_TABLE, LC_APPEND, LC_RAW_SET, LC_NEXT,
 	LC_POP, LC_POP_TOP, LC_CALL, LC_CHARGE, LC_DISABLE, LC_LIMIT,
-	LC_ERROR, LC_THROW_RESULT, LC_ITEM, LC_GET_PAIR, LC_THROW_ERROR, LC_INDEX,
+	LC_ERROR, LC_THROW_RESULT, LC_ITEM, LC_THROW_ERROR, LC_INDEX,
 };
 typedef void (OPENTTD_RUST_CALL *OpenTTDListControlStep)(struct OpenTTDListControl *, struct OpenTTDScriptList *, const struct OpenTTDListControlInput *, struct OpenTTDListControlAction *);
 void OPENTTD_RUST_CALL openttd_rust_list_valuate_step(struct OpenTTDListControl *, struct OpenTTDScriptList *, const struct OpenTTDListControlInput *, struct OpenTTDListControlAction *);
