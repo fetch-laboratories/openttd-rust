@@ -434,6 +434,5 @@ unsafe extern "C" fn openttd_rust_schedule_import(input: &Queues) {
     });
     witness::hit(witness::SCHEDULE_IMPORT);
 }
-#[allow(unsafe_code)] // The fixture builds and reads its native shells, records and pools in place.
 #[cfg(test)]
 mod evidence_tests;

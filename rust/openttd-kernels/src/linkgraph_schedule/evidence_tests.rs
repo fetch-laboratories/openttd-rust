@@ -58,8 +58,6 @@ struct Fixture {
     trace: Vec<[i32; 3]>,
     graphs: *mut PoolDescriptor,
     jobs: *mut PoolDescriptor,
-    /// The job pool's owner, whose descriptor is `jobs`.
-    job_pool: *mut PoolCore,
     /// Whether a job's destruction recycles graph ID 1, as the fixture's `Recycle` does.
     recycle: bool,
     /// The fixture's static `replacement` graph, emplaced by each recycle.
@@ -78,7 +76,6 @@ static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     trace: Vec::new(),
     graphs: null_mut(),
     jobs: null_mut(),
-    job_pool: null_mut(),
     recycle: false,
     replacement: null_mut(),
     services: std::ptr::null(),
@@ -90,6 +87,10 @@ static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     networking: false,
 });
 /// No production entry is called while the fixture is borrowed.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn with<R>(f: impl FnOnce(&mut Fixture) -> R) -> R {
     // SAFETY: Serialized by the test lock; the borrow ends with `f`.
     f(unsafe { &mut *FIXTURE.get() })
@@ -127,26 +128,30 @@ fn new_pool() -> *mut PoolDescriptor {
 }
 /// The job pool's leaves: the fixture publishes its jobs in the slots itself, so the scheduler
 /// reaches the owner only for its allocation check, which calls none of them.
-unsafe extern "C" fn unused_allocate(_: *mut c_void, _: usize) -> *mut c_void {
+extern "C" fn unused_allocate(_: *mut c_void, _: usize) -> *mut c_void {
     unreachable!("the fixture publishes its jobs itself")
 }
-unsafe extern "C" fn unused_deallocate(_: *mut c_void, _: *mut c_void, _: usize) {
+extern "C" fn unused_deallocate(_: *mut c_void, _: *mut c_void, _: usize) {
     unreachable!("the fixture deletes its jobs itself")
 }
-unsafe extern "C" fn unused_set_index(_: *mut c_void, _: *mut c_void, _: usize) {
+extern "C" fn unused_set_index(_: *mut c_void, _: *mut c_void, _: usize) {
     unreachable!("the fixture publishes its jobs itself")
 }
-unsafe extern "C" fn unused_destroy(_: *mut c_void, _: *mut c_void) {
+extern "C" fn unused_destroy(_: *mut c_void, _: *mut c_void) {
     unreachable!("the fixture deletes its jobs itself")
 }
-unsafe extern "C" fn unused_post_destructor(_: *mut c_void, _: usize) {
+extern "C" fn unused_post_destructor(_: *mut c_void, _: usize) {
     unreachable!("the fixture deletes its jobs itself")
 }
-unsafe extern "C" fn unused_assertion(_: *mut c_void, _: bool) {
+extern "C" fn unused_assertion(_: *mut c_void, _: bool) {
     unreachable!("the allocation check asserts nothing")
 }
 /// The job pool, `LinkGraphJobPool` with the fixture's `SLOTS` items, as a Rust pool owner, so
 /// that the production allocation check runs on it.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn new_job_pool() -> *mut PoolCore {
     let core = Box::into_raw(PoolCore::new(
         PoolConfig {
@@ -176,9 +181,17 @@ fn new_job_pool() -> *mut PoolCore {
 }
 // SAFETY (the slot helpers): `pool` is a live fixture pool and `index` below `SLOTS`; each
 // copies one slot in or out, so no borrow outlives the call.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn slot(pool: *mut PoolDescriptor, index: u16) -> PoolSlot {
     unsafe { *(*pool).slots.as_mut_ptr().add(usize::from(index)) }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn set_slot(pool: *mut PoolDescriptor, index: u16, value: PoolSlot) {
     unsafe { *(*pool).slots.as_mut_ptr().add(usize::from(index)) = value };
 }
@@ -191,6 +204,10 @@ fn shells<T>(pool: *mut PoolDescriptor) -> Vec<*mut T> {
 
 /// `LinkGraph(id, count, label)`: a canonical record of `count` nodes dated 90, last
 /// compressed on 100, published in the graph pool.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn new_graph(index: u16, count: u16, tag: u16) -> *mut GraphShell {
     let owner = Box::into_raw(Box::new(LinkGraph::new(crate::cargo_type::CargoType(0))));
     let shell = Box::into_raw(Box::new(GraphShell { index, tag, owner }));
@@ -214,6 +231,10 @@ fn new_graph(index: u16, count: u16, tag: u16) -> *mut GraphShell {
     shell
 }
 /// `~LinkGraph`: a shell recycled out of its slot leaves the slot to its replacement.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn delete_graph(shell: *mut GraphShell) {
     // SAFETY: `shell` came from `new_graph` and is deleted once.
     let shell = unsafe { Box::from_raw(shell) };
@@ -231,6 +252,10 @@ fn delete_graph(shell: *mut GraphShell) {
     drop(unsafe { Box::from_raw(shell.owner) });
 }
 /// `LinkGraphJob(graph)`: the lowest free job slot, a record never due.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn new_job(graph: *const GraphShell) -> *mut JobShell {
     // SAFETY: A live fixture graph shell.
     let (graph_index, owner, tag) = unsafe { ((*graph).index, (*graph).owner, (*graph).tag) };
@@ -278,6 +303,10 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
     shell
 }
 /// `~LinkGraphJob`, which may recycle graph ID 1.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn delete_job(shell: *mut JobShell) {
     // SAFETY: `shell` came from `new_job` and is deleted once.
     let shell = unsafe { Box::from_raw(shell) };
@@ -307,6 +336,10 @@ fn recycle() {
     queue(replacement);
     queue(replacement);
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn set_due(job: *mut JobShell, due: bool) {
     // SAFETY: A live fixture job and its record.
     unsafe {
@@ -315,6 +348,10 @@ fn set_due(job: *mut JobShell, due: bool) {
             .store(if due { 0 } else { i32::MAX }, Ordering::Relaxed);
     }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn set_completed(job: *mut JobShell, completed: bool) {
     // SAFETY: A live fixture job and its record.
     unsafe {
@@ -325,6 +362,10 @@ fn set_completed(job: *mut JobShell, completed: bool) {
 }
 
 /// `lg->index`, the fixture graph shell's pool index.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 extern "C" fn graph_index(graph: *const Graph) -> u16 {
     // SAFETY: Production passes a live record whose shell is a fixture graph.
     unsafe { (*(*graph).shell.cast::<GraphShell>()).index }
@@ -339,16 +380,28 @@ fn linkgraph_framerate(effect: Effect) {
         _ => {}
     }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 extern "C" fn destroy_job(job: *mut Job) {
     // SAFETY: Production passes a live record whose shell is a fixture job.
     delete_job(unsafe { (*job).shell.cast::<JobShell>() });
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 extern "C" fn new_job_record(graph: *const Graph) -> *mut Job {
     // SAFETY: Production passes a live record whose shell is a fixture graph.
     let shell = new_job(unsafe { (*graph).shell.cast::<GraphShell>() });
     // SAFETY: The fresh fixture job.
     unsafe { (*shell).record }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 extern "C" fn start_thread(job: *mut Job) -> bool {
     // SAFETY: Production passes a live record whose shell is a fixture job.
     let index = unsafe { (*(*job).shell.cast::<JobShell>()).index };
@@ -365,17 +418,29 @@ struct Cost {
     money: i64,
 }
 const SUCCESS: Cost = Cost { ok: true, money: 0 };
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn cost(cost: *const CommandCost) -> Cost {
     // SAFETY: Every cost the chain passes was made by `construct`.
     unsafe { cost.cast::<Cost>().read() }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn set_cost(target: *mut CommandCost, value: Cost) {
     // SAFETY: As in `cost`.
     unsafe { target.cast::<Cost>().write(value) };
 }
-unsafe extern "C" fn construct(_: *mut CommandCostStorage) -> *mut CommandCost {
+extern "C" fn construct(_: *mut CommandCostStorage) -> *mut CommandCost {
     Box::into_raw(Box::new(SUCCESS)).cast()
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 unsafe extern "C" fn destroy(target: *mut CommandCost) {
     // SAFETY: Made by `construct` and destroyed once.
     drop(unsafe { Box::from_raw(target.cast::<Cost>()) });
@@ -438,14 +503,26 @@ extern "C" fn no_finances(_: u8) -> *mut crate::company::Finances {
 extern "C" fn pause_level() -> u8 {
     crate::command_type::CommandPauseLevel::NoActions.0
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 extern "C" fn command_post() -> &'static crate::command_post::Services {
     // SAFETY: Installed by the test for its whole run.
     unsafe { &*with(|f| f.post) }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 extern "C" fn command() -> &'static CommandServices {
     // SAFETY: As above.
     unsafe { &*with(|f| f.command) }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 extern "C" fn session() -> &'static crate::session::Services {
     // SAFETY: As above.
     unsafe { &*with(|f| f.session) }
@@ -463,10 +540,18 @@ extern "C" fn pause_change(_: u8, mode: PauseMode) {
 }
 extern "C" fn nothing() {}
 
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn services() -> &'static Services {
     // SAFETY: Installed by the test for its whole run.
     unsafe { &*with(|f| f.services) }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn import(schedule: &[*mut GraphShell], running: &[*mut JobShell]) {
     // SAFETY: Live fixture shells.
     let graphs: Vec<*mut Graph> = schedule.iter().map(|&g| unsafe { (*g).owner }).collect();
@@ -483,6 +568,10 @@ fn import(schedule: &[*mut GraphShell], running: &[*mut JobShell]) {
 }
 /// The fixture's `Capture`: both queue lengths, then each queued graph's tag and each
 /// running job with its graph.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn capture() {
     let mut queues = std::mem::MaybeUninit::<Queues>::uninit();
     // SAFETY: Writable output, copied below before any scheduler call.
@@ -513,11 +602,19 @@ fn capture() {
         observe([22, shell.index.into(), shell.graph.into()]);
     }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn queue(graph: *mut GraphShell) {
     // SAFETY: A live fixture graph.
     super::queue(services(), unsafe { (*graph).owner });
 }
 /// `OnTick_LinkGraph` at `date` and `fract`; `client` sets `_networking` without a server.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn tick(date: i32, fract: u16, client: bool) {
     set_economy_date(EconomyDate(date));
     set_economy_date_fract(fract);
@@ -530,6 +627,10 @@ fn tick(date: i32, fract: u16, client: bool) {
 /// The session's state loop on day 1, fraction 19, in a modal editor frame under pause
 /// `bits` (1 link graph, 2 normal): the frame runs the scheduler's pause control and returns
 /// for the modal window. `load` runs the after-load control on an unpaused game instead.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn pause(bits: u8, load: bool) {
     set_economy_date(EconomyDate(1));
     set_economy_date_fract(19);
@@ -543,7 +644,7 @@ fn pause(bits: u8, load: bool) {
     crate::session::set_pause(modes.0);
     if load {
         crate::session::set_pause(0);
-        openttd_rust_schedule_after_load();
+        after_load_link_graph_pause_control();
         if PauseModes(crate::session::pause()).test(PauseMode::LinkGraph) {
             observe([8, 1, 0]);
         }
@@ -576,6 +677,10 @@ fn install() -> &'static Services {
     install_with(crate::test_tables::SHARED.not_reached)
 }
 /// [`install`], with `not_reached` as the shared table's `NOT_REACHED()`.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn install_with(not_reached: extern "C" fn()) -> &'static Services {
     // `_settings_game.linkgraph.recalc_interval`: two days.
     let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses {
@@ -610,7 +715,6 @@ fn install_with(not_reached: extern "C" fn()) -> &'static Services {
         f.trace.clear();
         f.graphs = graph_pool;
         f.jobs = jobs;
-        f.job_pool = job_pool;
         f.services = schedule;
     });
     install_session(shared, schedule);
@@ -686,6 +790,10 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
 }
 /// After the fixture's `ShiftDates` and `Clear`: each pooled graph's compression and first
 /// node dates, then each pooled job's join date and abort flag.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn observe_dates() {
     for graph in shells::<GraphShell>(graphs()) {
         // SAFETY: Live fixture graphs and their records; copied before recording.
@@ -715,6 +823,10 @@ fn observe_dates() {
     }
 }
 /// The fixture's `Run`, step for step; returns its trace and the shells to delete.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     import(&[], &[]);
     pause(0, false);
@@ -883,6 +995,10 @@ const ENDED_MARKER: &str = "openttd-rust test: scheduler fatal path reached";
 const ENDED: i32 = 86;
 
 /// Both queue lengths, as the LGRS export reads them.
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn queue_lengths() -> (usize, usize) {
     let mut queues = std::mem::MaybeUninit::<Queues>::uninit();
     // SAFETY: Writable output; only the lengths are read.
@@ -942,6 +1058,10 @@ fn queue_asserts_the_graph_is_its_pool_slot() {
 /// graph whose initialized slot holds it, at the live extent, ends on that assertion alone,
 /// since the slot read would satisfy the outer identity assertion.
 #[test]
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn queue_lookup_asserts_the_pool_extent() {
     extern "C" fn check(condition: bool) {
         if !condition {
@@ -1007,6 +1127,10 @@ fn spawn_next_asserts_the_graph_is_its_pool_slot() {
 /// `SpawnNext` reaches `NOT_REACHED()` when `LinkGraphJob::CanAllocateItem()` is false: the
 /// graph has left the schedule, and no job was made.
 #[test]
+#[allow(
+    unsafe_code,
+    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+)]
 fn spawn_next_without_a_free_job_is_not_reached() {
     extern "C" fn not_reached() {
         if with(|f| f.trace.iter().any(|entry| entry[0] == 2)) {
