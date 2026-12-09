@@ -601,6 +601,30 @@ static void RoadResolverQueries(BaseStation *st, TileIndex tile, bool waypoint)
 	spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, nullptr); StationNeed(root() == 1, __LINE__);
 	spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
 	fmt::print(stderr, "STCMD resolver-roots {} ordered purchase default\n", waypoint);
+	/* GetTown of the object GetRoadStopCallback builds: a parent-scope group stores town variable 0x80
+	 * in register 0x100, for the live station and for no station at its tile. The station's town is
+	 * set apart from the tile's closest town for the two calls, so the two registers differ. */
+	SpriteGroup::CanAllocateItem(1);
+	auto *parent = new DeterministicSpriteGroup(); parent->size = DSG_SIZE_DWORD; parent->var_scope = VSG_SCOPE_PARENT; parent->default_result.group = f.one;
+	parent->adjusts.push_back({.operation = DSGA_OP_RST, .type = DSGA_TYPE_NONE, .variable = 0x80, .and_mask = UINT32_MAX});
+	parent->adjusts.push_back({.operation = DSGA_OP_STO, .type = DSGA_TYPE_NONE, .variable = 0x1A, .and_mask = 0x100});
+	spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_PURCHASE, parent); spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, parent);
+	Town *own = st->town, *other = nullptr;
+	for (Town *t : Town::Iterate()) if (other == nullptr && t != ClosestTownFromTile(tile, UINT_MAX)) other = t;
+	StationNeed(other != nullptr, __LINE__);
+	st->town = other;
+	std::array<int32_t, 2> parent_registers{};
+	for (BaseStation *owner : {st, static_cast<BaseStation *>(nullptr)}) {
+		std::array<int32_t, 1> reg{0x5A5A5A5A};
+		uint16_t result = GetRoadStopCallback(CBID_STATION_AVAILABILITY, 0, 0, spec, owner, tile, ROADTYPE_ROAD, GetStationType(tile), GetStationGfx(tile), reg);
+		parent_registers[owner == nullptr] = reg[0];
+		fmt::print(stderr, "STCMD resolver-parent-town {} {} {} {}\n", waypoint, owner != nullptr, result, reg[0]);
+	}
+	StationNeed(parent_registers[0] != parent_registers[1], __LINE__);
+	st->town = own;
+	spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_PURCHASE, f.purchase); spec->grf_prop.SetSpriteGroup(CargoGRFFileProps::SG_DEFAULT_NA, f.empty);
+	delete parent;
+	fmt::print(stderr, "STCMD resolver-parent-towns {} station tile\n", waypoint);
 }
 static void RoadResolverRandom(BaseStation *st, TileIndex tile, bool waypoint)
 {
@@ -2154,6 +2178,7 @@ def check_commands(
             if reload
             else [
                 f"STCMD resolver-roots {kind} ordered purchase default",
+                f"STCMD resolver-parent-towns {kind} station tile",
                 f"STCMD resolver-gating {kind} cached cargo all-empty",
                 f"STCMD resolver-lifecycle {kind} test execute reuse full partial clear shrink",
             ]

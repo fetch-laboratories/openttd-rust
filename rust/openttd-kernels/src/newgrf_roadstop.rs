@@ -1039,33 +1039,6 @@ pub unsafe extern "C" fn openttd_rust_roadstop_callback(
     )
 }
 
-/// `GetAnimRoadStopCallback`: wrapper for animation control, see `GetRoadStopCallback`.
-fn get_anim_road_stop_callback(
-    callback: CallbackID,
-    param1: u32,
-    param2: u32,
-    roadstopspec: *const RoadSpec,
-    st: *mut BaseStation,
-    tile: TileIndex,
-    _: i32,
-) -> u16 {
-    let world = World::new(services().shared());
-    get_road_stop_callback(
-        &RoadStopCallbackArgs {
-            callback,
-            param1,
-            param2,
-            roadstopspec,
-            st,
-            tile,
-            roadtype: RoadType::INVALID_ROADTYPE,
-            r#type: world.asserted(|m| crate::station_map::get_station_type(m, tile)),
-            view: world.get_station_gfx(tile).0,
-        },
-        RegisterSpan::EMPTY,
-    )
-}
-
 /// `RoadStopAnimationFrameAnimationHelper`: the frame is the road stop's in its station.
 pub(crate) struct RoadStopAnimationFrameAnimationHelper;
 
@@ -1096,6 +1069,7 @@ impl crate::newgrf_animation_base::AnimationBase for RoadStopAnimationBase {
     const CBM_ANIMATION_SPEED: RoadStopCallbackMask = RoadStopCallbackMask::AnimationSpeed;
     const CBM_ANIMATION_NEXT_FRAME: RoadStopCallbackMask = RoadStopCallbackMask::AnimationNextFrame;
 
+    /// `GetAnimRoadStopCallback`: wrapper for animation control, see `GetRoadStopCallback`.
     fn get_callback(
         callback: CallbackID,
         param1: u32,
@@ -1103,9 +1077,23 @@ impl crate::newgrf_animation_base::AnimationBase for RoadStopAnimationBase {
         roadstopspec: *const RoadSpec,
         st: *mut BaseStation,
         tile: TileIndex,
-        extra_data: i32,
+        _: i32,
     ) -> u16 {
-        get_anim_road_stop_callback(callback, param1, param2, roadstopspec, st, tile, extra_data)
+        let world = World::new(services().shared());
+        get_road_stop_callback(
+            &RoadStopCallbackArgs {
+                callback,
+                param1,
+                param2,
+                roadstopspec,
+                st,
+                tile,
+                roadtype: RoadType::INVALID_ROADTYPE,
+                r#type: world.asserted(|m| crate::station_map::get_station_type(m, tile)),
+                view: world.get_station_gfx(tile).0,
+            },
+            RegisterSpan::EMPTY,
+        )
     }
     fn animation_speed(spec: *const RoadSpec) -> u8 {
         (specs().road_stop().animated().speed)(spec)
