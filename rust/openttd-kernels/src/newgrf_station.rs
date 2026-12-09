@@ -1602,6 +1602,8 @@ unsafe fn station_resolver_object_body(
     let mut ctype = CargoGRFFileProps::SG_DEFAULT_NA;
     // SAFETY: The caller's contract.
     let (st, statspec) = unsafe { ((*station_scope).st, (*station_scope).statspec) };
+    // `statspec->grf_prop`, whose address every lookup below reads.
+    let grf_prop = (s.grf_prop)(statspec);
 
     if st.is_null() {
         /* No station, so we are in a purchase list */
@@ -1609,7 +1611,6 @@ unsafe fn station_resolver_object_body(
     } else if (stations(s.shared()).is_station)(st) {
         // `const Station *st = Station::From(this->station_scope.st);`
         /* Pick the first cargo that we have waiting */
-        let grf_prop = (s.grf_prop)(statspec);
         for i in 0..(s.spritegroups_size)(grf_prop) {
             let cargo = (s.spritegroups_cargo)(grf_prop, i);
             if cargo < NUM_CARGO && cargo_count(st, CargoType(cargo)) > 0 {
@@ -1621,10 +1622,10 @@ unsafe fn station_resolver_object_body(
 
     // SAFETY: The caller's contract; field-sized stores to the records.
     unsafe {
-        (*ro).root_spritegroup = (s.get_sprite_group)((s.grf_prop)(statspec), ctype.0);
+        (*ro).root_spritegroup = (s.get_sprite_group)(grf_prop, ctype.0);
         if (*ro).root_spritegroup.is_null() {
             ctype = CargoGRFFileProps::SG_DEFAULT;
-            (*ro).root_spritegroup = (s.get_sprite_group)((s.grf_prop)(statspec), ctype.0);
+            (*ro).root_spritegroup = (s.get_sprite_group)(grf_prop, ctype.0);
         }
 
         /* Remember the cargo type we've picked */

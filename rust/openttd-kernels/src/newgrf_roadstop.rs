@@ -809,6 +809,8 @@ unsafe fn road_stop_resolver_object_body(
     let mut ctype = CargoGRFFileProps::SG_DEFAULT_NA;
     // SAFETY: The caller's contract.
     let (st, roadstopspec) = unsafe { ((*roadstop_scope).st, (*roadstop_scope).roadstopspec) };
+    // `roadstopspec->grf_prop`, whose address every lookup below reads.
+    let grf_prop = (s.grf_prop)(roadstopspec);
 
     if st.is_null() {
         /* No station, so we are in a purchase list */
@@ -816,15 +818,13 @@ unsafe fn road_stop_resolver_object_body(
     } else if (stations(s.shared()).is_station)(st) {
         // `const Station *station = Station::From(st);`
         /* Pick the first cargo that we have waiting */
-        let grf_prop = (s.grf_prop)(roadstopspec);
         for i in 0..(station.spritegroups_size)(grf_prop) {
             let cargo = (station.spritegroups_cargo)(grf_prop, i);
             if cargo < NUM_CARGO && crate::newgrf_station::cargo_count(st, CargoType(cargo)) > 0 {
                 ctype = CargoType(cargo);
                 // SAFETY: The caller's contract; a field-sized store to the record.
                 unsafe {
-                    (*ro).root_spritegroup =
-                        (station.get_sprite_group)((s.grf_prop)(roadstopspec), cargo);
+                    (*ro).root_spritegroup = (station.get_sprite_group)(grf_prop, cargo);
                 }
                 break;
             }
@@ -833,11 +833,10 @@ unsafe fn road_stop_resolver_object_body(
 
     // SAFETY: The caller's contract; field-sized stores to the records.
     unsafe {
-        (*ro).root_spritegroup = (station.get_sprite_group)((s.grf_prop)(roadstopspec), ctype.0);
+        (*ro).root_spritegroup = (station.get_sprite_group)(grf_prop, ctype.0);
         if (*ro).root_spritegroup.is_null() {
             ctype = CargoGRFFileProps::SG_DEFAULT;
-            (*ro).root_spritegroup =
-                (station.get_sprite_group)((s.grf_prop)(roadstopspec), ctype.0);
+            (*ro).root_spritegroup = (station.get_sprite_group)(grf_prop, ctype.0);
         }
 
         /* Remember the cargo type we've picked */
