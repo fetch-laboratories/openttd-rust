@@ -229,6 +229,7 @@ rust/openttd-kernels/src/tree_map.rs
 rust/openttd-kernels/src/trees.rs
 rust/openttd-kernels/src/tunnel_map.rs
 rust/openttd-kernels/src/tunnelbridge.rs
+rust/openttd-kernels/src/tunnelbridge_cmd.rs
 rust/openttd-kernels/src/tunnelbridge_map.rs
 rust/openttd-kernels/src/type_availability.rs
 rust/openttd-kernels/src/type_definitions.rs
