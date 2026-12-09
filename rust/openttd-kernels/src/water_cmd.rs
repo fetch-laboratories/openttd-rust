@@ -1051,16 +1051,6 @@ impl<'a> Ctx<'a> {
         w::hit(w::WATER_CMD_OWNER);
     }
 
-    /// `TerraformTile_Water`.
-    fn terraform_tile_water(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
-        /* Canals can't be terraformed */
-        if self.world.is_water_tile(tile) && self.world.is_canal(tile) {
-            return cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST.0);
-        }
-
-        self.landscape_clear(cost, flags, tile);
-    }
-
     /// `CheckBuildAbove_Water`.
     fn check_build_above_water(
         &self,
@@ -1130,7 +1120,13 @@ pub(crate) fn terraform_tile_water(
     flags: DoCommandFlags,
 ) {
     let x = Ctx::new(s);
-    x.terraform_tile_water(x.c(cost), tile, flags);
+    let cost = x.c(cost);
+    /* Canals can't be terraformed */
+    if x.world.is_water_tile(tile) && x.world.is_canal(tile) {
+        return cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST.0);
+    }
+
+    x.landscape_clear(cost, flags, tile);
 }
 /// `CheckBuildAbove_Water` into `cost`.
 pub(crate) fn check_build_above_water(
