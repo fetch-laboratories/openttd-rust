@@ -37,7 +37,9 @@ pub(crate) struct SaveOrLoadResult(pub u8);
 impl SaveOrLoadResult {
     /// Completed successfully.
     pub(crate) const SL_OK: Self = Self(0);
-    /// Error that was caught before internal structures were modified.
+    /// Error that was caught before internal structures were modified. Only tests name it:
+    /// the native load leaves return it.
+    #[cfg(test)]
     pub(crate) const SL_ERROR: Self = Self(1);
     /// Error that was caught in the middle of updating game state, need to clear it. (can
     /// only happen during load)
