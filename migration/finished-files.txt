@@ -134,6 +134,7 @@ rust/openttd-kernels/src/newgrf_engine.rs
 rust/openttd-kernels/src/newgrf_generic.rs
 rust/openttd-kernels/src/newgrf_internal.rs
 rust/openttd-kernels/src/newgrf_layout.rs
+rust/openttd-kernels/src/newgrf_loading.rs
 rust/openttd-kernels/src/newgrf_properties.rs
 rust/openttd-kernels/src/newgrf_sound.rs
 rust/openttd-kernels/src/newgrf_specs.rs
@@ -183,6 +184,7 @@ rust/openttd-kernels/src/signs_cmd/evidence_tests.rs
 rust/openttd-kernels/src/slope_func.rs
 rust/openttd-kernels/src/snow_line.rs
 rust/openttd-kernels/src/spiral.rs
+rust/openttd-kernels/src/sprite_file_type.rs
 rust/openttd-kernels/src/sprites.rs
 rust/openttd-kernels/src/squirrel.rs
 rust/openttd-kernels/src/station_association.rs
