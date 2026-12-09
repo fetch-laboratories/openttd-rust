@@ -45,10 +45,10 @@ impl EdgeUpdateModes {
     pub const RESTRICTED: Self = Self::from_element(EdgeUpdateMode::Restricted);
     /// `EdgeUpdateMode::Unrestricted`.
     pub const UNRESTRICTED: Self = Self::from_element(EdgeUpdateMode::Unrestricted);
-    /// `EnumBitSet::Test`, for one named update mode.
+    /// `EnumBitSet::Test`: whether the set holds the update mode `element`.
     #[must_use]
-    pub const fn test(self, mode: Self) -> bool {
-        self.0 & mode.0 != 0
+    pub const fn test(self, element: EdgeUpdateMode) -> bool {
+        self.0 & Self::from_element(element).0 != 0
     }
     /// Set union, `{a, b}`.
     #[must_use]
@@ -96,6 +96,20 @@ impl EdgeUpdateMode {
     pub const Restricted: Self = Self(2);
     /// Use unrestricted link.
     pub const Unrestricted: Self = Self(3);
+}
+
+/// `DistributionType`, retaining every underlying `u8` value.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DistributionType(pub u8);
+impl DistributionType {
+    /// Manual distribution. No link graph calculations are run.
+    pub const DT_MANUAL: Self = Self(0);
+    /// Asymmetric distribution. Usually cargo will only travel in one direction.
+    pub const DT_ASYMMETRIC: Self = Self(1);
+    /// Symmetric distribution. The same amount of cargo travels in each direction between each
+    /// pair of nodes.
+    pub const DT_SYMMETRIC: Self = Self(2);
 }
 
 /// Native `NodeID`, retaining every underlying `u16` value.

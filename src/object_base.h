@@ -45,7 +45,6 @@ struct Object : ObjectPool::PoolItem<&_object_pool> {
 	 */
 	static inline void IncTypeCount(ObjectType type)
 	{
-		assert(type < NUM_OBJECTS);
 		openttd_rust_object_count_increment(type);
 	}
 
@@ -56,7 +55,6 @@ struct Object : ObjectPool::PoolItem<&_object_pool> {
 	 */
 	static inline void DecTypeCount(ObjectType type)
 	{
-		assert(type < NUM_OBJECTS);
 		openttd_rust_object_count_decrement(type);
 	}
 
@@ -67,7 +65,6 @@ struct Object : ObjectPool::PoolItem<&_object_pool> {
 	 */
 	static inline uint16_t GetTypeCount(ObjectType type)
 	{
-		assert(type < NUM_OBJECTS);
 		return openttd_rust_object_count(type);
 	}
 

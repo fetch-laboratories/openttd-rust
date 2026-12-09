@@ -693,6 +693,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_price_shift = RustGRFPriceShift,
 	.grf_cargo_map = RustGRFCargoMap,
 	.grf_boolean_callback = OpenTTDConvertBooleanCallback,
+	.error_unknown_callback_result = RustUnknownCallbackResult,
 	.grf_file_at_or_null = RustGRFFileAtOrNull,
 	.grf_file_id = RustGRFFileID,
 	.grf_file_name = RustGRFFileName,
@@ -818,40 +819,22 @@ bool CheckAbi_services()
 		GetRustSharedServices().newgrf_specs == &_rust_newgrf_specs && NewGRFSpecsComplete();
 }
 
-static OpenTTDLiveStationInput LiveGraphStation(uint16_t station, uint8_t cargo) noexcept
-{
-	Station *st = Station::Get(StationID(station));
-	return {RustStationLocation(st), st->goods[cargo].status.Test(GoodsEntry::State::Acceptance)};
-}
-static void LiveGraphAttach(uint16_t station, uint8_t cargo, uint16_t graph, uint16_t node) noexcept
-{
-	GoodsEntry &ge = Station::Get(StationID(station))->goods[cargo];
-	ge.link_graph = LinkGraphID(graph);
-	ge.node = node;
-}
-static void LiveGraphSetNode(uint16_t station, uint8_t cargo, uint16_t node) noexcept { Station::Get(StationID(station))->goods[cargo].node = node; }
 static void LiveGraphDelete(OpenTTDLiveGraph *graph) noexcept { delete graph->shell; }
 
-static uint16_t LiveGraphStationNode(OpenTTDBaseStation *station, uint8_t cargo) noexcept { return static_cast<Station *>(station)->goods[cargo].node; }
 const OpenTTDLiveGraphServices &GetRustLiveGraphServices() noexcept
 {
 	static const OpenTTDLiveGraphServices services{
-#if !defined(NDEBUG) || defined(WITH_ASSERT)
-		.assertions = true,
-#else
-		.assertions = false,
-#endif
 		.pool = &_link_graph_pool.descriptor,
 		.station_id = RustBaseStationID<const BaseStation>,
 		.index = RustLinkGraphIndex,
-		.station = LiveGraphStation,
-		.attach = LiveGraphAttach,
-		.set_node = LiveGraphSetNode,
 		.delete_graph = LiveGraphDelete,
 		.graph_id = RustStationLinkGraphIndex,
-		.node = LiveGraphStationNode,
+		.node = RustStationLinkGraphNode,
+		.set_link_graph = RustStationSetLinkGraph,
+		.set_node = RustStationSetLinkGraphNode,
 		.available = RustLinkGraphAvailable,
 		.allocate = RustLinkGraphAllocate,
+		.shared = &GetRustSharedServices(),
 	};
 	return services;
 }

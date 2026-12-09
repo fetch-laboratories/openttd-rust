@@ -2797,7 +2797,6 @@ crate::abi::layouts! {
         industry,
         industry_index,
         toffee_offset,
-        on_water,
         transport,
         build_oilrig,
         pixel_max_z,

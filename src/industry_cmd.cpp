@@ -827,7 +827,6 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 		.industry = [](uint32_t tile) noexcept -> OpenTTDIndustryTileOwner { Industry *i = RustIndustryByTile(tile); return {i, i == nullptr ? nullptr : RustIndustryCanonicalOwner(i)}; },
 		.industry_index = RustIndustryTileIndex,
 		.toffee_offset = [](uint8_t frame) noexcept -> uint8_t { return _industry_anim_offs_toffee[frame]; },
-		.on_water = RustOnWater,
 		.transport = [](uint32_t tile) noexcept -> bool { return TransportIndustryGoods(TileIndex(tile)); },
 		.build_oilrig = [](uint32_t tile) noexcept { BuildOilRig(TileIndex(tile)); },
 		.pixel_max_z = OpenTTDTileMaxPixelZ,

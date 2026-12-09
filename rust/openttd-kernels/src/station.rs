@@ -1096,29 +1096,6 @@ pub(crate) unsafe fn move_goods_to_station(
         )
     }
 }
-/// Raw adapter for `objects.rs`, outside this pass; delegates to `move_goods_to_station`.
-/// # Safety
-/// As `move_goods_to_station`.
-pub(crate) unsafe fn move_goods_to_station_raw(
-    cargo: u8,
-    amount: u32,
-    source: crate::source_type::Source,
-    all_stations: *const StationList,
-    exclusivity: u8,
-    c: &Ctx<'_>,
-) -> u32 {
-    unsafe {
-        move_goods_to_station(
-            CargoType(cargo),
-            amount,
-            source,
-            all_stations,
-            CompanyID(exclusivity),
-            c,
-        )
-    }
-}
-
 /// Native list view: the ordered members at the time of the call.
 #[repr(C)]
 pub struct ListView<T> {

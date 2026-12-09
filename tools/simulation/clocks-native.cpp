@@ -23,7 +23,7 @@ GameMode _game_mode = GM_NORMAL;
 GameSettings _settings_game{}, _settings_newgame{};
 #ifdef WITH_RUST
 #include "rust/clock_native.hpp"
-#include "rust/linkgraph_ffi.h"
+#include "rust/linkgraph_table.h"
 #include "rust/pool_ffi.h"
 #include "rust/services_assert.h"
 #include "rust/shared_services_table.h"

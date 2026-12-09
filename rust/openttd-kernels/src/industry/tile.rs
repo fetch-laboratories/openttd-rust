@@ -70,7 +70,6 @@ pub struct TileServices {
     pub industry: unsafe extern "C" fn(u32) -> TileIndustry,
     pub industry_index: unsafe extern "C" fn(u32) -> u16,
     pub toffee_offset: unsafe extern "C" fn(u8) -> u8,
-    pub on_water: unsafe extern "C" fn(u32) -> bool,
     pub transport: unsafe extern "C" fn(u32) -> bool,
     pub build_oilrig: unsafe extern "C" fn(u32),
     pub pixel_max_z: unsafe extern "C" fn(u32) -> i32,

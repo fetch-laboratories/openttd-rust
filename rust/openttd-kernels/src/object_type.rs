@@ -1,7 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Consumed native header constants, asserted in services.cpp.
-/// Native `OBJECT_STATUE`.
-pub const OBJECT_STATUE: u16 = ObjectType::OBJECT_STATUE.0;
+/// The value of a `NewGRF`'s size property when the object is 1x1 tiles: low nibble for X,
+/// high nibble for Y.
+pub const OBJECT_SIZE_1X1: u8 = 0x11;
 
 /// Native `ObjectID`, retaining every underlying `u32` value.
 #[repr(transparent)]
@@ -30,15 +31,6 @@ impl ObjectAnimationTrigger {
     pub const TileLoop: Self = Self(1);
     /// Triggered every 256 ticks (for all tiles at the same time).
     pub const TileLoopNorth: Self = Self(2);
-}
-
-impl ObjectAnimationTrigger {
-    /// Compatibility spelling of `Built`.
-    pub const BUILT: Self = Self::Built;
-    /// Compatibility spelling of `TileLoop`.
-    pub const TILE_LOOP: Self = Self::TileLoop;
-    /// Compatibility spelling of `TileLoopNorth`.
-    pub const TILE_LOOP_NORTH: Self = Self::TileLoopNorth;
 }
 
 /// Native `ObjectAnimationTriggers`, retaining every underlying `u16` value.
