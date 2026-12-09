@@ -161,8 +161,8 @@ fn unsafe_unpause_query_passes_the_two_warning_strings() {
     assert_eq!(
         OBSERVATIONS.lock().unwrap().query,
         (
-            encoded(u32::from(STR_NEWGRF_UNPAUSE_WARNING_TITLE.0)),
-            encoded(u32::from(STR_NEWGRF_UNPAUSE_WARNING.0)),
+            encoded(STR_NEWGRF_UNPAUSE_WARNING_TITLE.0),
+            encoded(STR_NEWGRF_UNPAUSE_WARNING.0),
         )
     );
 }

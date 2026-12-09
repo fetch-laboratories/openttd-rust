@@ -353,6 +353,10 @@ impl Services {
 }
 
 /// The three globals of `openttd.h`, which C++ aliases in place (`OpenTTDSessionState`).
+#[allow(
+    clippy::struct_field_names,
+    reason = "`_game_mode`, `_switch_mode` and `_pause_mode` (openttd.h)"
+)]
 #[repr(C)]
 pub struct State {
     /// `_game_mode`.
@@ -642,6 +646,10 @@ impl<'a> Session<'a> {
 
     /// `LoadIntroGame`: load the introduction game. `load_newgrfs` is whether to load the
     /// `NewGRF`s or not.
+    #[allow(
+        clippy::if_not_else,
+        reason = "`if (SaveOrLoad(...) != SL_OK)` (openttd.cpp LoadIntroGame)"
+    )]
     pub(crate) fn load_intro_game(&self, load_newgrfs: bool) -> Outcome {
         let s = self.s;
         set_game_mode(GameMode::GM_MENU);
@@ -944,6 +952,10 @@ impl<'a> Session<'a> {
     }
     /// `SwitchToMode` from its `if (_is_network_server)`, where a network reboot or
     /// disconnect resumes it, to its `AI::KillAll()`.
+    #[allow(
+        clippy::if_not_else,
+        reason = "`if (new_mode != SM_MENU)` (openttd.cpp SwitchToMode)"
+    )]
     pub(crate) fn switch_to_mode_server(&self, new_mode: SwitchMode, work: Actions) -> Outcome {
         let s = self.s;
         if new_mode != SwitchMode::SM_SAVE_GAME {
@@ -983,6 +995,10 @@ impl<'a> Session<'a> {
         reason = "one original body, SwitchToMode's switch"
     )]
     #[allow(unsafe_code, reason = "the serialized asked_once static")]
+    #[allow(
+        clippy::if_not_else,
+        reason = "`if (!SafeLoad(...))` and `!= SL_OK` (openttd.cpp SwitchToMode)"
+    )]
     pub(crate) fn switch_to_mode_game(&self, new_mode: SwitchMode) -> Outcome {
         let s = self.s;
         /* Make sure all AI controllers are gone at quitting game */
