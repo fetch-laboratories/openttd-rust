@@ -1403,9 +1403,12 @@ class InstructionSpeedTests(unittest.TestCase):
                 "-Cdebuginfo=2",
                 "-Cstrip=debuginfo",
             ):
+                # A `migration.py env` shell exports the driver's target folder;
+                # the archive must land where this test reads it (#1138).
                 env = dict(
                     migration.environment(),
                     CARGO_PROFILE_RELEASE_DEBUG="line-tables-only",
+                    CARGO_TARGET_DIR=str(root / "target"),
                     RUSTFLAGS=flags,
                 )
                 subprocess.run(
