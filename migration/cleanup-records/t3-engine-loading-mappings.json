@@ -410,18 +410,6 @@
   {
     "kind": "suppression",
     "tool": "rust",
-    "site": "rust/openttd-kernels/src/engine_loading.rs | impl Services > fn landscape | allow unsafe_code",
-    "operation": "engine_loading::landscape",
-    "source_contract": "`_settings_game.game_creation.landscape`, read in place through the settings catalog",
-    "reason": "Plan #1120 part 3a: engine_loading.rs has no file-level unsafe_code allow; the item reaches the original's process-wide static, a C++ table or a live record under the module's stated contract, scoped to the item.",
-    "retiring_owner": "#734",
-    "retirement_condition": "Retires when the engine pool and NewGRF loader storage ports (#637/#497, #1064) give the state a safe owner.",
-    "before": 0,
-    "after": 1
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
     "site": "rust/openttd-kernels/src/engine_loading.rs | impl Services > fn resolver | allow unsafe_code",
     "operation": "engine_loading::resolver",
     "source_contract": "the process-lifetime vehicle resolver table the loading table names",

@@ -22,7 +22,7 @@ struct OpenTTDEngineLoadingServices {
 	void (*clean_pool)() noexcept OPENTTD_SERVICE_DEFAULT(clean_pool);
 	const OpenTTDEngine *(*construct)(VehicleType, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(construct);
 	void (*construct_at)(VehicleType, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(construct_at);
-	const GRFFile *(*get_file_by_grfid)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_file_by_grfid);
+	GRFFile *(*get_file_by_grfid)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_file_by_grfid);
 	size_t (*get_num_items)() noexcept OPENTTD_SERVICE_DEFAULT(get_num_items);
 	size_t (*get_pool_size)() noexcept OPENTTD_SERVICE_DEFAULT(get_pool_size);
 	void (*order_sort)(uint16_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(order_sort);
@@ -31,7 +31,7 @@ struct OpenTTDEngineLoadingServices {
 const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept;
 void RustVehicleOrderSort(uint16_t *, size_t) noexcept;
 extern "C" {
-uint32_t openttd_rust_engine_file_badge(const OpenTTDEngineLoadingServices *, const GRFFile *, BadgeID);
+uint32_t openttd_rust_engine_file_badge(const OpenTTDEngineLoadingServices *, const GRFFile *, uint32_t);
 uint8_t openttd_rust_engine_reset_config_abi(const OpenTTDEngineLoadingServices *);
 extern "C++" inline bool openttd_rust_engine_reset_config(const OpenTTDEngineLoadingServices *a0) { return openttd_rust_engine_reset_config_abi(a0) != 0; }
 void openttd_rust_engine_set_override(uint32_t, uint32_t);

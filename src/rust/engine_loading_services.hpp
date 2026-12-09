@@ -20,7 +20,7 @@ const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept
 		.clean_pool = []() noexcept { _engine_pool.CleanPool(); },
 		.construct = [](VehicleType type, uint16_t internal_id) noexcept { return RustEngine(new Engine(type, internal_id)); },
 		.construct_at = [](VehicleType type, uint16_t internal_id, uint16_t index) noexcept { new (EngineID{index}) Engine(type, internal_id); },
-		.get_file_by_grfid = [](uint32_t grfid) noexcept -> const GRFFile * { return GetFileByGRFID(grfid); },
+		.get_file_by_grfid = [](uint32_t grfid) noexcept { return GetFileByGRFID(grfid); },
 		.get_num_items = []() noexcept -> size_t { return Engine::GetNumItems(); },
 		.get_pool_size = []() noexcept -> size_t { return Engine::GetPoolSize(); },
 		.order_sort = RustVehicleOrderSort,

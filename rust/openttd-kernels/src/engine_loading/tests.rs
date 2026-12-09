@@ -257,10 +257,7 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
             bits(&[
                 LiveryScheme::LS_DIESEL,
                 LiveryScheme::LS_FREIGHT_WAGON,
-                LiveryScheme(
-                    LiveryScheme::LS_PASSENGER_WAGON_STEAM.0 + LiveryScheme::LS_DIESEL.0
-                        - LiveryScheme::LS_STEAM.0,
-                ),
+                LiveryScheme::LS_PASSENGER_WAGON_DIESEL,
             ]),
         ),
         (

@@ -10,7 +10,7 @@
     clippy::too_many_lines
 )]
 use super::{GRFTempEngineData, Services, alter_vehicle_list_order, get_new_engine, gted};
-use crate::cargo_registry::openttd_rust_cargo_translate;
+use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::{CT_INVALID, CargoType, CargoTypes, INVALID_CARGO, is_valid_cargo_type};
 use crate::cargotype::CargoClasses;
 use crate::engine_type::{EngineID, RailVehicleTypes};
@@ -20,6 +20,13 @@ use crate::vehicle_type::{VEH_AIRCRAFT, VEH_ROAD, VEH_SHIP, VEH_TRAIN};
 type E = *const OpenTTDEngine;
 /// The `NewGRF` file being loaded, `_cur_gps.grffile`.
 type File = *const std::ffi::c_void;
+/// `_cur_gps.grffile` as a file handle.
+///
+/// # Safety
+/// The loading table is bound, and `file` is the loader's live current file.
+unsafe fn grf_file(s: &Properties, file: File) -> crate::newgrf::GRFFileRef<'_> {
+    unsafe { crate::newgrf::GRFFileRef::of((*s.loading).shared(), file.cast()) }
+}
 /// `&_gted[id]`.
 fn temp(id: u16) -> *mut GRFTempEngineData {
     gted(EngineID(id))
@@ -190,7 +197,7 @@ fn misc(s: &Properties, e: E, value: u8) {
     (s.uses_2cc)(value & crate::engine_type::USES_2CC != 0);
 }
 unsafe fn default_cargo(
-    _s: &Properties,
+    s: &Properties,
     e: E,
     id: u16,
     file: File,
@@ -204,7 +211,9 @@ unsafe fn default_cargo(
     let cargo = if value == 255 {
         INVALID_CARGO
     } else {
-        let cargo = openttd_rust_cargo_translate(value, file, false);
+        // SAFETY: The loading table names the shared table, and `file` is the loader's live
+        // current file.
+        let cargo = get_cargo_translation(value, unsafe { grf_file(s, file) }, false).0;
         if cargo == INVALID_CARGO {
             grf_msg!(
                 2,
@@ -256,6 +265,7 @@ unsafe fn disallowed(id: u16, value: u16) {
     }
 }
 unsafe fn cargo_list(
+    s: &Properties,
     id: u16,
     file: File,
     include: bool,
@@ -274,7 +284,9 @@ unsafe fn cargo_list(
         }
     }
     for _ in 0..count {
-        let cargo = openttd_rust_cargo_translate(r.read_byte()?, file, false);
+        let value = r.read_byte()?;
+        // SAFETY: As in `default_cargo`.
+        let cargo = get_cargo_translation(value, unsafe { grf_file(s, file) }, false).0;
         if is_valid_cargo_type(cargo) {
             unsafe {
                 if include {
@@ -483,7 +495,7 @@ unsafe fn train(
             write_field!(e.cast_mut(), info.cargo_age_period, r.read_word()?);
         }
         0x2c | 0x2d => unsafe {
-            cargo_list(id, file, prop == 0x2c, r)?;
+            cargo_list(s, id, file, prop == 0x2c, r)?;
         },
         p if p == i32::from(PROP_TRAIN_CURVE_SPEED_MOD) => {
             write_field!(
@@ -610,7 +622,7 @@ unsafe fn road(
             write_field!(OpenTTDEngine::road(e), shorten_factor, r.read_byte()?);
         }
         0x24 | 0x25 => unsafe {
-            cargo_list(id, file, prop == 0x24, r)?;
+            cargo_list(s, id, file, prop == 0x24, r)?;
         },
         0x26 => write_field!(
             e.cast_mut(),
@@ -693,7 +705,7 @@ unsafe fn ship(
             write_field!(e.cast_mut(), info.cargo_age_period, r.read_word()?);
         }
         0x1e | 0x1f => unsafe {
-            cargo_list(id, file, prop == 0x1e, r)?;
+            cargo_list(s, id, file, prop == 0x1e, r)?;
         },
         0x20 => write_field!(
             e.cast_mut(),
@@ -796,7 +808,7 @@ unsafe fn aircraft(
             write_field!(e.cast_mut(), info.cargo_age_period, r.read_word()?);
         }
         0x1d | 0x1e => unsafe {
-            cargo_list(id, file, prop == 0x1d, r)?;
+            cargo_list(s, id, file, prop == 0x1d, r)?;
         },
         p if p == i32::from(PROP_AIRCRAFT_RANGE) => {
             write_field!(OpenTTDEngine::aircraft(e), max_range, r.read_word()?);
@@ -937,7 +949,7 @@ pub(super) unsafe fn partial_read_tests() {
                 let mut cursor =
                     crate::newgrf_bytereader::ByteReader::new(bytes.as_ptr(), bytes.len());
                 let mut reader = ByteReaderRef::new((&raw mut cursor).cast(), &reads);
-                assert!(cargo_list(1, file, include, &mut reader).is_err());
+                assert!(cargo_list(&services, 1, file, include, &mut reader).is_err());
                 assert_eq!(
                     (*temp(1)).ctt_include_mask.0,
                     if include && !bytes.is_empty() { 0 } else { 17 }

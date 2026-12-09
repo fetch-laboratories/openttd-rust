@@ -34,7 +34,7 @@ fn reservation_replacement_and_serialized_threads_match_original() {
         ..TEST_TABLE
     });
     for kind in VehicleType::VEH_BEGIN.0..VehicleType::VEH_COMPANY_END.0 {
-        let get = |local, grf| openttd_rust_engine_mapping_get(kind, local, grf);
+        let get = |local, grf| get_id(VehicleType(kind), local, grf).0;
         let reserve = |static_access| use_unreserved_id(VehicleType(kind), 1, 17, static_access).0;
         let size = mapping_snapshot(kind).len();
         let first = get(0, INVALID_GRFID);
@@ -45,8 +45,8 @@ fn reservation_replacement_and_serialized_threads_match_original() {
         writeln!(observed, "reserve {reserved} {unreserved} {}", get(1, 17)).unwrap();
         // The parent does not access the mappings until it joins this thread.
         let visible = std::thread::spawn(move || {
-            let value = openttd_rust_engine_mapping_get(kind, 1, 17);
-            openttd_rust_engine_mapping_set(kind, 1, 17, 99, 500);
+            let value = get_id(VehicleType(kind), 1, 17).0;
+            set_id(VehicleType(kind), 1, 17, 99, EngineID(500));
             value
         })
         .join()
@@ -54,7 +54,7 @@ fn reservation_replacement_and_serialized_threads_match_original() {
         writeln!(observed, "thread {visible}").unwrap();
         record_entry(&mut observed, "replace", mapping_snapshot(kind)[0]);
         // The game thread has joined and no view into the registry remains.
-        openttd_rust_engine_mapping_set(kind, 300, 12, 44, 501);
+        set_id(VehicleType(kind), 300, 12, 44, EngineID(501));
         let map = mapping_snapshot(kind);
         let sorted = map
             .windows(2)

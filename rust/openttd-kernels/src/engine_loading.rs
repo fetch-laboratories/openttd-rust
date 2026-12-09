@@ -13,7 +13,9 @@
 //! element of `_gted`, valid until the next resize or clear, which only the loader's
 //! serialized steps perform; a caller reads and writes through it at its original
 //! statement and holds no reference. The tables this module reads name process-lifetime
-//! tables, and the engines it visits are live engines of the pool.
+//! tables, and the engines it visits are live engines of the pool. A `NewGRF` file passed to
+//! [`get_new_engine_id`] is live and, when `dynamic_engines` is enabled, present, as the
+//! original dereferences it untested there.
 use crate::cargo_registry::{
     cargo_mask, get_cargo_translation, get_cargo_type_by_label, is_default_cargo,
     standard_cargo_mask,
@@ -68,7 +70,7 @@ pub struct Services {
     /// `new (index) Engine(type, internal_id)`.
     construct_at: extern "C" fn(u8, u16, u16),
     /// `GetFileByGRFID`: `_grf_files` is C++.
-    pub(crate) get_file_by_grfid: extern "C" fn(u32) -> *const GRFFile,
+    pub(crate) get_file_by_grfid: extern "C" fn(u32) -> *mut GRFFile,
     /// `Engine::GetNumItems()`.
     get_num_items: extern "C" fn() -> usize,
     /// `Engine::GetPoolSize()`.
@@ -102,14 +104,6 @@ impl Services {
         // SAFETY: `_engine_counts` has an element for each company-buildable vehicle type,
         // which every caller passes.
         unsafe { self.engine_counts.add(usize::from(r#type.0)).read() }
-    }
-
-    /// `_settings_game.game_creation.landscape`; one field-sized load.
-    #[allow(unsafe_code, reason = "a field-sized load of the settings catalog")]
-    fn landscape(&self) -> LandscapeType {
-        // SAFETY: The catalog names the process-wide settings, which the serialized loader
-        // reads in place.
-        LandscapeType(unsafe { self.shared().settings().climate.read() })
     }
 }
 
@@ -462,7 +456,7 @@ pub(crate) fn get_current_grf_override<'a>(
     let found = find_grf_id_override(file.grfid())?;
     let grffile = (s.get_file_by_grfid)(found);
     // SAFETY: `GetFileByGRFID` returns a live file or null.
-    unsafe { GRFFileRef::new(s.shared(), grffile) }
+    unsafe { GRFFileRef::new(s.shared(), grffile.cast_const()) }
 }
 
 /// `GetNewEngine`: returns the engine associated to a certain `internal_id`, resp.
@@ -620,7 +614,8 @@ pub(crate) fn get_new_engine_id(
     let mut scope_grfid = INVALID_GRFID; // If not using dynamic_engines, all newgrfs share their ID range
     if s.shared().settings().dynamic_engines() {
         // The original dereferences `file` untested here.
-        // SAFETY: A file a caller holds is live.
+        // SAFETY: The module's contract: under `dynamic_engines` every caller passes a live
+        // file (an engine with a variant or an articulated callback was defined by one).
         let file = unsafe {
             GRFFileRef::of(
                 s.shared(),
@@ -639,7 +634,8 @@ pub(crate) fn get_new_engine_id(
 /// [`get_new_engine_id`] for `GetNewEngineID`'s C++ callers.
 ///
 /// # Safety
-/// A non-null `file` is the caller's live `NewGRF` file.
+/// A non-null `file` is the caller's live `NewGRF` file, and `file` is non-null whenever
+/// `dynamic_engines` is enabled, as the original's untested dereference requires.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_engine_new_id(
@@ -657,7 +653,7 @@ pub unsafe extern "C" fn openttd_rust_engine_new_id(
 /// been mapped to `CargoTypes`; `grffile` is the file whose cargo translation applies.
 pub(crate) fn translate_refit_mask(refit_mask: u32, grffile: GRFFileRef<'_>) -> CargoTypes {
     let mut result = CargoTypes(0);
-    for bit in (0_u8..32).filter(|&bit| refit_mask & (1 << bit) != 0) {
+    for bit in crate::bitmath_func::SetBitIterator::new(u64::from(refit_mask)) {
         let cargo = get_cargo_translation(bit, grffile, true);
         if is_valid_cargo_type(cargo.0) {
             result.set_bit(cargo);
@@ -669,6 +665,7 @@ pub(crate) fn translate_refit_mask(refit_mask: u32, grffile: GRFFileRef<'_>) -> 
 /* _gted (newgrf.cpp) */
 
 /// `GRFTempEngineData::Refittability`: summary state of refittability properties.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Refittability(u8);
 
@@ -772,7 +769,7 @@ fn fill_rail_type_labels(s: &Services, e: EngineRef) {
     // SAFETY: The module's contract; each borrow ends with its statement.
     unsafe { (*g).railtypelabels.clear() };
     let railtypes = e.rail_veh_info().railtypes();
-    for rt in (0..64).map(RailType).filter(|&rt| railtypes.test(rt)) {
+    for rt in crate::bitmath_func::SetBitIterator::new(railtypes.0).map(RailType) {
         let label = crate::rail::get_rail_type_info(s.shared(), rt).label();
         // SAFETY: As above.
         unsafe { (*g).railtypelabels.push(label) };
@@ -977,7 +974,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                         },
                         _ => {
                             // Cargo ships
-                            if s.landscape() == LandscapeType::Toyland {
+                            if s.shared().settings().landscape() == LandscapeType::Toyland {
                                 // No tanker in toyland :(
                                 unsafe {
                                     (*g).cargo_allowed = classes(&[
@@ -1028,7 +1025,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                     // Train wagons and road vehicles are classified by their default cargo type
                     let label = get_active_cargo_label(ei.cargo_label());
                     for drm in &DEFAULT_REFIT_MASKS {
-                        if !drm.climate.test(s.landscape()) {
+                        if !drm.climate.test(s.shared().settings().landscape()) {
                             continue;
                         }
                         if drm.cargo_label != label {
@@ -1117,7 +1114,8 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                             ei.set_refit_mask(refit_mask);
                         }
 
-                        _ => (shared.error_unknown_callback_result)(
+                        _ => crate::engine_capabilities::error_unknown_callback_result(
+                            s.capabilities,
                             file.grfid(),
                             CallbackID::CBID_VEHICLE_CUSTOM_REFIT,
                             callback,
@@ -1156,10 +1154,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                 // Use first refittable cargo from cargo translation table
                 let mut best_local_slot = u8::MAX;
                 let refit_mask = ei.refit_mask();
-                for cargo_type in (0..CargoType::NUM_CARGO.0)
-                    .map(CargoType)
-                    .filter(|&cargo_type| refit_mask.has_bit(cargo_type))
-                {
+                for cargo_type in crate::cargotype::SetCargoBitIterator::new(refit_mask) {
                     let local_slot = file.cargo_map(cargo_type);
                     if local_slot < best_local_slot {
                         best_local_slot = local_slot;
@@ -1249,14 +1244,14 @@ pub(crate) fn finalise_engine_array(s: &Services) {
             ));
         }
 
-        if !e.info().climates().test(s.landscape()) {
+        if !e.info().climates().test(s.shared().settings().landscape()) {
             continue;
         }
 
         match e.r#type() {
             VehicleType::VEH_TRAIN => {
                 let railtypes = e.rail_veh_info().railtypes();
-                for rt in (0..64).map(RailType).filter(|&rt| railtypes.test(rt)) {
+                for rt in crate::bitmath_func::SetBitIterator::new(railtypes.0).map(RailType) {
                     crate::engine::bindings::append_copyable_badge_list(
                         shared,
                         e,
@@ -1345,7 +1340,16 @@ pub(crate) fn finalise_engine_array(s: &Services) {
                 "FinaliseEngineArray: Variant of engine {:x} in '{}' loops back on itself",
                 e.grf_prop().local_id(),
                 // SAFETY: As above.
-                Bytes(unsafe { GRFFileRef::of(shared, e.grf_prop().grffile()) }.filename())
+                Bytes(
+                    unsafe {
+                        GRFFileRef::of(
+                            shared,
+                            e.get_grf(shared)
+                                .map_or(std::ptr::null(), GRFFileRef::as_ptr),
+                        )
+                    }
+                    .filename()
+                )
             );
             break;
         }
