@@ -25,14 +25,13 @@ static OBSERVATIONS: Mutex<Observations> = Mutex::new(Observations {
 extern "C" fn networking() -> bool {
     OBSERVATIONS.lock().unwrap().networking
 }
+/// A copy of the bytes `span` borrows for the call.
+#[allow(unsafe_code, reason = "the borrowed span of the call")]
+fn bytes(span: ByteSpan) -> Vec<u8> {
+    // SAFETY: `cmd_pause` passes the live bytes of its two encoded strings.
+    unsafe { std::slice::from_raw_parts(span.data, span.size).to_vec() }
+}
 extern "C" fn query(caption: ByteSpan, message: ByteSpan) {
-    let bytes = |span: ByteSpan| {
-        // SAFETY: `cmd_pause` passes the live bytes of its two encoded strings.
-        #[allow(unsafe_code, reason = "the borrowed span of the call")]
-        unsafe {
-            std::slice::from_raw_parts(span.data, span.size).to_vec()
-        }
-    };
     let mut observations = OBSERVATIONS.lock().unwrap();
     observations.events.push_str("query,");
     observations.query = (bytes(caption), bytes(message));
