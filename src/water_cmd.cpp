@@ -110,11 +110,14 @@ static_assert(RIVER_OFFSET_DESERT_DISTANCE == 5 && to_underlying(LockPart::End) 
 const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
 {
 	static const OpenTTDWaterCommandServices services{
-		.shared = &GetRustSharedServices(), .cost = &GetRustCommandCostServices(), .command = &GetRustCommandServices(), .water = &GetRustWaterGroundServices(),
-		.rail = &GetRustRailCommandServices(),
-		.restoration = GetRustWaterRestorationServices(),
+		.command = &GetRustCommandServices(),
+		.cost = &GetRustCommandCostServices(),
 		.make_depot = [](uint32_t t, uint8_t o, uint16_t id, DepotPart part, Axis axis, WaterClass wc) noexcept { MakeShipDepot(TileIndex{t}, Owner{o}, DepotID{id}, part, axis, wc); },
 		.make_lock = [](uint32_t t, uint8_t o, DiagDirection d, WaterClass wc_lower, WaterClass wc_upper, WaterClass wc_middle) noexcept { MakeLock(TileIndex{t}, Owner{o}, d, wc_lower, wc_upper, wc_middle); },
+		.rail = &GetRustRailCommandServices(),
+		.restoration = GetRustWaterRestorationServices(),
+		.shared = &GetRustSharedServices(),
+		.water = &GetRustWaterGroundServices(),
 	};
 	return services;
 }

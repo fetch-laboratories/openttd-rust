@@ -52,22 +52,22 @@ use crate::witness as w;
 /// Immutable native service table: the water command callees that have no Rust port.
 #[repr(C)]
 pub struct WaterCommandServices {
-    /// The shared table.
-    pub shared: *const Services,
-    /// The command result table.
-    pub cost: *const CommandCostServices,
     /// The command table.
     pub command: *const CommandServices,
-    /// The water table, for `MakeWaterKeepingClass` and the dirty and non-flooding marks.
-    pub water: *const WaterServices,
-    /// The rail command table, for the depot pool.
-    pub rail: *const RailCommandServices,
-    /// The restored water classes' map writers.
-    pub restoration: RestorationServices,
+    /// The command result table.
+    pub cost: *const CommandCostServices,
     /// `MakeShipDepot(t, o, did, part, a, original_water_class)`.
     pub make_depot: extern "C" fn(u32, u8, u16, DepotPart, Axis, WaterClass),
     /// `MakeLock(t, o, d, wc_lower, wc_upper, wc_middle)`.
     pub make_lock: extern "C" fn(u32, u8, DiagDirection, WaterClass, WaterClass, WaterClass),
+    /// The rail command table, for the depot pool.
+    pub rail: *const RailCommandServices,
+    /// The restored water classes' map writers.
+    pub restoration: RestorationServices,
+    /// The shared table.
+    pub shared: *const Services,
+    /// The water table, for `MakeWaterKeepingClass` and the dirty and non-flooding marks.
+    pub water: *const WaterServices,
 }
 
 /// `CmdBuildShipDepot`'s parameters.
@@ -1237,13 +1237,13 @@ pub extern "C" fn openttd_rust_water_build_above(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWaterCommandServices" ["common"] => WaterCommandServices {
-        shared,
-        cost,
         command,
-        water,
-        rail,
-        restoration,
+        cost,
         make_depot,
         make_lock,
+        rail,
+        restoration,
+        shared,
+        water,
     };
 }

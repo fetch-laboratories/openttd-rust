@@ -18,14 +18,14 @@ enum Axis : uint8_t;
  * ordinary play calls no throwing script VM/save service. Environmental errors
  * terminate, and Rust panics abort. The area is native stack storage, no heap. */
 struct OpenTTDWaterCommandServices {
-	const OpenTTDSharedServices *shared;
-	const OpenTTDCommandCostServices *cost;
 	const OpenTTDCommandServices *command;
-	const OpenTTDWaterGroundServices *water;
-	const OpenTTDRailCommandServices *rail;
-	OpenTTDWaterRestorationServices restoration;
+	const OpenTTDCommandCostServices *cost;
 	void (*make_depot)(uint32_t, uint8_t, uint16_t, DepotPart, Axis, WaterClass) noexcept OPENTTD_SERVICE_DEFAULT(make_depot);
 	void (*make_lock)(uint32_t, uint8_t, DiagDirection, WaterClass, WaterClass, WaterClass) noexcept OPENTTD_SERVICE_DEFAULT(make_lock);
+	const OpenTTDRailCommandServices *rail;
+	OpenTTDWaterRestorationServices restoration;
+	const OpenTTDSharedServices *shared;
+	const OpenTTDWaterGroundServices *water;
 };
 const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept;
 extern "C" {
