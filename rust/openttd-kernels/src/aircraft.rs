@@ -406,12 +406,6 @@ impl Leaves {
         // SAFETY: The caller's live station; the leaf reads one field.
         TileIndex(unsafe { (self.airport_tile)(st) })
     }
-    /// `st->airport`, the airport tile area of a live station.
-    pub(crate) fn airport(&self, st: *const Station) -> crate::tilearea::TileArea {
-        // SAFETY: As `airport_tile`.
-        let (w, h) = unsafe { ((self.airport_width)(st), (self.airport_height)(st)) };
-        crate::tilearea::TileArea::new(self.airport_tile(st), u16::from(w), u16::from(h))
-    }
     /// `AirportFTAClass::delta_z` of a live airport state machine.
     pub(crate) fn airport_delta_z(&self, apc: *const c_void) -> u8 {
         // SAFETY: The caller's live airport state machine; the leaf reads one field.

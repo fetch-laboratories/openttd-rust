@@ -157,6 +157,14 @@ impl WaterServices {
             })
         }
     }
+    /// `st->airport`, the airport tile area of the live station `st`
+    /// (`Station::GetTileArea(StationType::Airport)`).
+    fn airport_area(s: &Services, st: *mut crate::station::Station) -> crate::tilearea::TileArea {
+        // SAFETY: the getter lends the process-lifetime station table; the leaf reads the
+        // live station's area.
+        let commands = unsafe { &*(s.station_commands)() };
+        (commands.tile_area)(st.cast(), crate::station_type::StationType::Airport.0)
+    }
     /// `CheckPossibleDocking(tile)`.
     fn check_possible_docking(s: &Services, tile: TileIndex) {
         // SAFETY: the getter lends the process-lifetime station table; docking runs
@@ -541,11 +549,8 @@ impl<'a> Flood<'a> {
             let runtime = crate::newgrf_airport::runtime();
             let st = crate::station_map::station_get_by_tile(tile, runtime);
             let index = runtime.station_index(st.cast());
-            for airport_tile in self
-                .water
-                .aircraft()
-                .airport(st)
-                .tiles(self.world.dimensions)
+            for airport_tile in
+                WaterServices::airport_area(self.shared(), st).tiles(self.world.dimensions)
             {
                 if crate::station_base::tile_belongs_to_airport(self.shared(), index, airport_tile)
                 {
