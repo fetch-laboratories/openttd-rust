@@ -8,13 +8,25 @@ fills or calls it includes. A core header is any header under `src/` outside
 as the compiler resolves it: a quoted name first against the including file's directory,
 then each name against SEARCH_PATH. Names that resolve nowhere (system headers, other
 generated headers) are not followed. The check needs no build.
+
+It also refuses a service table, a `struct OpenTTD...Services` or `OpenTTD...Leaves`
+in a header under `src/rust/`, whose members a change leaves out of name order (#1145).
+A blank or comment-only line ends a group; members sort within a group. Against the
+merge base with --base-ref, a table is refused when it is new and unsorted, when an
+out-of-order pair has a member that is new to it or that moved past the other, when a
+line newly holds two members, or when it is unsorted and laid out in a Rust file the
+change adds to `migration/finished-files.txt`.
 """
 
 import argparse
 import re
+import subprocess
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from itertools import pairwise
 from pathlib import Path, PurePosixPath
+
+import vcs
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATED = PurePosixPath("generated-abi")
@@ -24,6 +36,16 @@ SEARCH_PATH = (PurePosixPath("src"), PurePosixPath("src/rust"), GENERATED)
 TABLE_RECORDS = frozenset({"abi-record-setting_addresses.h"})
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*([<"])([^>"\n]+)[>"]', re.M)
 HEADER_SUFFIXES = (".h", ".hpp")
+SERVICE_TABLE = re.compile(
+    r"^struct (OpenTTD\w*(?:Services|Leaves)) \{\n(.*?)^\};", re.M | re.S
+)
+# A function pointer member's name, past a calling-convention macro.
+POINTER_NAME = re.compile(r"\(\s*(?:\w+\s+)?\*\s*(\w+)\s*\)")
+TRAILING_COMMENT = re.compile(r"\s*(?://|/\*).*$")
+LAYOUT = re.compile(r'"(OpenTTD\w*(?:Services|Leaves))"\s*\[')
+FINISHED = "migration/finished-files.txt"
+# A table's groups, each a list of its lines' member names.
+Groups = list[list[tuple[str, ...]]]
 # Translation phases 2 and 3: a comment becomes one space. Header names after `#include`,
 # raw strings and other literals are kept whole, so "//" or "/*" inside one is not taken
 # for a comment.
@@ -122,6 +144,109 @@ def violations(files: Mapping[PurePosixPath, str]) -> list[str]:
     return hits
 
 
+def members(line: str) -> tuple[str, ...]:
+    """The names a member line declares; none for a blank or comment line."""
+    code = TRAILING_COMMENT.sub("", line.strip())
+    names = []
+    for statement in filter(None, (part.strip() for part in code.split(";"))):
+        pointer = POINTER_NAME.search(statement)
+        if pointer:
+            names.append(pointer.group(1))
+            continue
+        for declarator in statement.split(","):
+            declarator = re.sub(r"\[.*|=.*", "", declarator)
+            names += re.findall(r"\w+", declarator)[-1:]
+    return tuple(names)
+
+
+def service_tables(
+    files: Mapping[PurePosixPath, str],
+) -> dict[str, tuple[PurePosixPath, Groups]]:
+    """Each service table by name: its header and its members in groups."""
+    found: dict[str, tuple[PurePosixPath, Groups]] = {}
+    for path in sorted(files):
+        if path.parts[:2] != ("src", "rust") or path.suffix not in HEADER_SUFFIXES:
+            continue
+        for match in SERVICE_TABLE.finditer(files[path]):
+            groups: Groups = [[]]
+            for line in match.group(2).split("\n"):
+                names = members(line)
+                if names:
+                    groups[-1].append(names)
+                elif groups[-1]:
+                    groups.append([])
+            found[match.group(1)] = path, [group for group in groups if group]
+    return found
+
+
+def out_of_order(groups: Groups) -> list[tuple[str, str]]:
+    """Adjacent members of one group whose second sorts before its first."""
+    pairs = []
+    for group in groups:
+        names = [name for line in group for name in line]
+        pairs += [(a, b) for a, b in pairwise(names) if b < a]
+    return pairs
+
+
+def shared_lines(groups: Groups) -> list[tuple[str, ...]]:
+    return [line for group in groups for line in group if len(line) > 1]
+
+
+def table_faults(groups: Groups, base: Groups | None, absolute: bool) -> list[str]:
+    """The pairs and lines that leave a table less sorted than its base."""
+    pairs, lines = out_of_order(groups), shared_lines(groups)
+    if base is not None and not absolute:
+        order = {
+            name: index
+            for index, name in enumerate(n for g in base for line in g for n in line)
+        }
+        pairs = [
+            (a, b)
+            for a, b in pairs
+            if a not in order or b not in order or order[a] > order[b]
+        ]
+        together = [set(line) for line in shared_lines(base)]
+        lines = [
+            line for line in lines if not any(set(line) <= old for old in together)
+        ]
+    return [f"{b} sorts before {a}" for a, b in pairs] + [
+        f"one line holds {', '.join(line)}" for line in lines
+    ]
+
+
+def laid_out(rust: Iterable[str]) -> set[str]:
+    """The service tables a Rust file's `layouts!` entries name."""
+    return {name for text in rust for name in LAYOUT.findall(text)}
+
+
+def unsorted(
+    head: Mapping[PurePosixPath, str],
+    base: Mapping[PurePosixPath, str],
+    finishing: Mapping[PurePosixPath, str],
+) -> list[str]:
+    """One line per service table the change leaves less sorted than its base.
+
+    head and base map headers to their text; finishing maps each Rust file the
+    change adds to the finished list to its text at the head."""
+    before = {name: groups for name, (_, groups) in service_tables(base).items()}
+    finished = {
+        name: path for path, text in finishing.items() for name in laid_out([text])
+    }
+    hits = []
+    for name, (header, groups) in service_tables(head).items():
+        absolute = name not in before or name in finished
+        for fault in table_faults(groups, before.get(name), absolute):
+            reason = (
+                f"laid out in {finished[name]}, which this change finishes"
+                if name in finished
+                else "new table"
+                if name not in before
+                else "new or moved member"
+            )
+            hits.append(f"{header}: {name}: {fault} ({reason})")
+    return hits
+
+
 def tree(root: Path) -> dict[PurePosixPath, str]:
     return {
         PurePosixPath(path.relative_to(root).as_posix()): path.read_text(
@@ -132,15 +257,77 @@ def tree(root: Path) -> dict[PurePosixPath, str]:
     }
 
 
+def git(root: Path, *arguments: str) -> str:
+    return vcs.git(*arguments, cwd=root, errors="replace")
+
+
+def listed(text: str) -> set[str]:
+    return {
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+
+
+def revision_headers(root: Path, revision: str) -> dict[PurePosixPath, str]:
+    """The headers under `src/rust/` at a revision, read in one Git call."""
+    names = [
+        name
+        for name in git(
+            root, "ls-tree", "-r", "--name-only", revision, "src/rust"
+        ).splitlines()
+        if name.endswith(HEADER_SUFFIXES)
+    ]
+    output = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=root,
+        input="".join(f"{revision}:{name}\n" for name in names).encode(),
+        capture_output=True,
+        check=True,
+    ).stdout
+    files: dict[PurePosixPath, str] = {}
+    for name in names:
+        header, output = output.split(b"\n", 1)
+        size = int(header.split()[2])
+        files[PurePosixPath(name)] = output[:size].decode(errors="replace")
+        output = output[size + 1 :]
+    return files
+
+
+def sort_hits(root: Path, base_ref: str) -> list[str]:
+    """The sort check against the merge base of base_ref and HEAD."""
+    base = vcs.merge_base(base_ref, run=lambda *a: git(root, *a), announce=True)
+    try:
+        base_finished = listed(git(root, "show", f"{base}:{FINISHED}"))
+    except subprocess.CalledProcessError:
+        base_finished = set()
+    head_finished = listed((root / FINISHED).read_text())
+    finishing = {
+        PurePosixPath(name): (root / name).read_text(errors="replace")
+        for name in sorted(head_finished - base_finished)
+        if (root / name).is_file()
+    }
+    return unsorted(tree(root), revision_headers(root, base), finishing)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument(
+        "--base-ref",
+        default="origin/rust-migration",
+        help="compare service tables' order with the merge base of this and HEAD",
+    )
     args = parser.parse_args()
     hits = violations(tree(args.root))
     for hit in hits:
         print(f"core header reaches a table header: {hit}")
     print(f"Table headers reached from core headers: {len(hits)}")
-    return int(bool(hits))
+    order = sort_hits(args.root, args.base_ref)
+    for hit in order:
+        print(f"service table left unsorted: {hit}")
+    print(f"Service tables left less sorted: {len(order)}")
+    return int(bool(hits or order))
 
 
 if __name__ == "__main__":
