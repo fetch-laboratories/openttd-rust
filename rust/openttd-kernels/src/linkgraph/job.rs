@@ -189,7 +189,7 @@ impl LinkGraphJob {
     #[allow(unsafe_code, reason = "reads the job's private graph snapshot")]
     pub(crate) fn cargo(job: *const Self) -> crate::cargo_type::CargoType {
         // SAFETY: The module's contract: the snapshot is live and nothing writes it.
-        unsafe { (*(&raw const (*job).graph).read()).cargo }
+        unsafe { (*(&raw const (*job).graph).read()).cargo() }
     }
 
     /// `LinkGraphJob::LinkGraphIndex`: get the ID of the underlying link graph.
