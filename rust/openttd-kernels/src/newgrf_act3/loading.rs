@@ -229,11 +229,11 @@ unsafe fn map_binding(
         }
         match feature {
             GSF_HOUSES => {
-                let owner = &*s.houses;
-                let spec = if usize::from(local) >= (owner.local_count)(file) {
+                let grffile = crate::newgrf::GRFFileRef::of(s.shared(), file.cast());
+                let spec = if usize::from(local) >= grffile.housespec_size() {
                     std::ptr::null_mut()
                 } else {
-                    (owner.local)(file, usize::from(local)).cast_mut().cast()
+                    grffile.housespec_get(usize::from(local))
                 };
                 bind_standard(specs.house(), spec, local, cargo, group);
             }

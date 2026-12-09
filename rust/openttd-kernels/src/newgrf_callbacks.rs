@@ -611,6 +611,13 @@ macro_rules! callback_mask_set {
         }
 
         crate::base_bitset_type::impl_bitset_ops!($set);
+
+        impl base_bitset_type::BaseBitSet for $set {
+            type Element = $element;
+            fn test(self, value: $element) -> bool {
+                <$set>::test(self, value)
+            }
+        }
     };
 }
 
@@ -698,7 +705,7 @@ impl IndustryCallbackMasks {
 
 /// `CallbackID::CBID_VEHICLE_32DAY_CALLBACK`, for `newgrf_vehicle.rs`.
 pub const CBID_VEHICLE_32DAY_CALLBACK: CallbackID = CallbackID::CBID_VEHICLE_32DAY_CALLBACK;
-/// `CallbackID::CBID_INDTILE_ANIMATION_TRIGGER`, for `animated_tile.rs`, `industry/evidence_tests.rs`.
+/// `CallbackID::CBID_INDTILE_ANIMATION_TRIGGER`, for `animated_tile.rs`.
 pub const CBID_INDTILE_ANIMATION_TRIGGER: CallbackID = CallbackID::CBID_INDTILE_ANIMATION_TRIGGER;
 /// `CallbackID::CBID_STATION_ANIMATION_TRIGGER`, for `animated_tile.rs`.
 pub const CBID_STATION_ANIMATION_TRIGGER: CallbackID = CallbackID::CBID_STATION_ANIMATION_TRIGGER;
@@ -706,30 +713,6 @@ pub const CBID_STATION_ANIMATION_TRIGGER: CallbackID = CallbackID::CBID_STATION_
 pub const CBID_AIRPTILE_ANIMATION_TRIGGER: CallbackID = CallbackID::CBID_AIRPTILE_ANIMATION_TRIGGER;
 /// `CallbackID::CBID_OBJECT_ANIMATION_TRIGGER`, for `animated_tile.rs`.
 pub const CBID_OBJECT_ANIMATION_TRIGGER: CallbackID = CallbackID::CBID_OBJECT_ANIMATION_TRIGGER;
-/// `CallbackID::CBID_HOUSE_ANIMATION_NEXT_FRAME`, for `newgrf_animation_base.rs`.
-pub const CBID_HOUSE_ANIMATION_NEXT_FRAME: CallbackID = CallbackID::CBID_HOUSE_ANIMATION_NEXT_FRAME;
-/// `CallbackID::CBID_HOUSE_ANIMATION_SPEED`, for `newgrf_animation_base.rs`.
-pub const CBID_HOUSE_ANIMATION_SPEED: CallbackID = CallbackID::CBID_HOUSE_ANIMATION_SPEED;
-/// `CallbackID::CBID_INDTILE_ANIMATION_NEXT_FRAME`, for `newgrf_animation_base.rs`.
-pub const CBID_INDTILE_ANIMATION_NEXT_FRAME: CallbackID =
-    CallbackID::CBID_INDTILE_ANIMATION_NEXT_FRAME;
-/// `CallbackID::CBID_INDTILE_ANIMATION_SPEED`, for `newgrf_animation_base.rs`.
-pub const CBID_INDTILE_ANIMATION_SPEED: CallbackID = CallbackID::CBID_INDTILE_ANIMATION_SPEED;
-/// `CallbackID::CBID_STATION_ANIMATION_NEXT_FRAME`, for `newgrf_animation_base.rs`.
-pub const CBID_STATION_ANIMATION_NEXT_FRAME: CallbackID =
-    CallbackID::CBID_STATION_ANIMATION_NEXT_FRAME;
-/// `CallbackID::CBID_STATION_ANIMATION_SPEED`, for `newgrf_animation_base.rs`.
-pub const CBID_STATION_ANIMATION_SPEED: CallbackID = CallbackID::CBID_STATION_ANIMATION_SPEED;
-/// `CallbackID::CBID_AIRPTILE_ANIMATION_NEXT_FRAME`, for `newgrf_animation_base.rs`.
-pub const CBID_AIRPTILE_ANIMATION_NEXT_FRAME: CallbackID =
-    CallbackID::CBID_AIRPTILE_ANIMATION_NEXT_FRAME;
-/// `CallbackID::CBID_AIRPTILE_ANIMATION_SPEED`, for `newgrf_animation_base.rs`.
-pub const CBID_AIRPTILE_ANIMATION_SPEED: CallbackID = CallbackID::CBID_AIRPTILE_ANIMATION_SPEED;
-/// `CallbackID::CBID_OBJECT_ANIMATION_NEXT_FRAME`, for `newgrf_animation_base.rs`.
-pub const CBID_OBJECT_ANIMATION_NEXT_FRAME: CallbackID =
-    CallbackID::CBID_OBJECT_ANIMATION_NEXT_FRAME;
-/// `CallbackID::CBID_OBJECT_ANIMATION_SPEED`, for `newgrf_animation_base.rs`.
-pub const CBID_OBJECT_ANIMATION_SPEED: CallbackID = CallbackID::CBID_OBJECT_ANIMATION_SPEED;
 /// `CallbackID::CBID_VEHICLE_MODIFY_PROPERTY`, for `newgrf_vehicle.rs`.
 pub const CBID_VEHICLE_MODIFY_PROPERTY: CallbackID = CallbackID::CBID_VEHICLE_MODIFY_PROPERTY;
 /// `CallbackID::CBID_VEHICLE_BUILD_PROBABILITY`, for `newgrf_vehicle.rs`.

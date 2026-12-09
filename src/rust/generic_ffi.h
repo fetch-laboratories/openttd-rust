@@ -15,7 +15,6 @@ struct OpenTTDGenericResult { const GRFFile *file; uint16_t result; };
 struct OpenTTDGenericServices {
 	const OpenTTDSpriteGroupServices *common;
 	const OpenTTDGlobalVariableServices *global;
-	void (*play_tile_sound)(const GRFFile *, uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(play_tile_sound);
 	const OpenTTDSharedServices *shared;
 };
 const OpenTTDGenericServices &GetRustGenericServices() noexcept;

@@ -32,7 +32,6 @@ uint32_t openttd_rust_object_random_bits(const OpenTTDObjectScope *);
 uint32_t openttd_rust_object_variable(const OpenTTDResolverObject *, const OpenTTDObjectScope *, uint8_t, uint32_t, bool *);
 ScopeResolver *openttd_rust_object_scope(const OpenTTDObjectScope *, ResolverObject *, ScopeResolver *, ScopeResolver *, uint8_t);
 uint16_t openttd_rust_object_callback(const OpenTTDObjectResolverArgs *, int32_t *, size_t);
-uint16_t openttd_rust_object_animation_callback(uint16_t, uint32_t, uint32_t, const ObjectSpec *, Object *, uint32_t, int32_t) noexcept;
 uint8_t openttd_rust_object_enabled_abi(const OpenTTDObjectServices *, const ObjectSpec *);
 extern "C++" inline bool openttd_rust_object_enabled(const OpenTTDObjectServices *a0, const ObjectSpec *a1) { return openttd_rust_object_enabled_abi(a0, a1) != 0; }
 uint8_t openttd_rust_object_ever_available_abi(const OpenTTDObjectServices *, const ObjectSpec *);

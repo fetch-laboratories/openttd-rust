@@ -10,24 +10,24 @@
 //! entries. Each stub records its call as `kind:a:b:c` in call order, with the kinds the
 //! oracle header lists, and a draw as its kind alone: the draws are the fixture's linear
 //! congruential generator, so a draw's value follows from the seed and the draw count.
-//! The resolver, animation callback, cargo translation and map leaves stand in for the
-//! native ones exactly as the probe's did; the tests prove the Rust decisions, the order
+//! The resolver, cargo translation and map leaves stand in for the native ones as the probe's
+//! did, and the probe's animation callback is recorded at the resolver; the tests prove the Rust decisions, the order
 //! of their leaf calls and draws, and the values they write.
 use super::lifecycle::{AnimationSpec, LifecycleServices, RandomisationSpec};
 use super::*;
+use crate::animated_tile::{Binding, Entry};
 use crate::animated_tile_map::AnimatedTileState;
 use crate::cargo_type::{CargoArray, CargoTypes};
 use crate::industry_type::{IndustryAnimationTrigger, IndustryGfx, IndustryRandomTrigger};
 use crate::industrytype::get_industry_tile_spec;
-use crate::newgrf_animation_base::{Binding, Entry, Info};
 use crate::newgrf_animation_type::AnimationStatus;
-use crate::newgrf_callbacks::{CALLBACK_FAILED, CBID_INDTILE_ANIMATION_TRIGGER, CallbackID};
+use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_commons::StandardSpriteGroup;
 use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
 use crate::oracle;
 use crate::test_tables::{
     ANIMATION, CATCHMENT, INDUSTRIES, INDUSTRY_CONSTRUCTION, INDUSTRY_LIFECYCLE, INDUSTRY_RESOLVER,
-    INDUSTRY_TILES, SHARED, unreachable1, unreachable3,
+    INDUSTRY_TILES, SHARED,
 };
 use crate::tile_type::MP_INDUSTRY;
 use std::fmt::Write as _;
@@ -86,16 +86,24 @@ fn record(entry: [u32; 4]) {
 
 /// The native `Industry` shell the probe's stubs passed through.
 static SHELL: u8 = 0;
-/// The tile specs the animation callback receives, one per tile.
-static SPECS: [u8; 7] = [0; 7];
-/// The builtin path's spec, which the custom animation entry returns.
-static BUILTIN_SPEC: u8 = 0;
+/// The builtin path's spec, which the custom animation entry returns: no callbacks, no
+/// frames and no animation, with an animation speed of 1, which the entry's odd tick stops at
+/// the speed gate. `tables` leaks it.
+static BUILTIN_SPEC: AtomicPtr<TileSpec> = AtomicPtr::new(ptr::null_mut());
 
 fn shell() -> *mut c_void {
     (&raw const SHELL).cast_mut().cast()
 }
+/// The tile spec the animation trigger passes for `tile`: the spec of the gfx the fixture's
+/// gfx leaf answers for it, which the trigger callback's resolver reads back from its address.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the fixture's gfx is its tile index"
+)]
 fn spec_token(tile: u32) -> *const c_void {
-    (&raw const SPECS[tile as usize]).cast()
+    get_industry_tile_spec(IndustryGfx(tile as u16))
+        .cast_const()
+        .cast()
 }
 
 extern "C" fn random(_: *mut c_void) -> u32 {
@@ -159,40 +167,20 @@ unsafe extern "C" fn animation_spec(tile: u32) -> AnimationSpec {
     }
 }
 
-/// `AnimateNewIndustryTile`: recorded, and its spec reports no animation.
+/// `AnimateNewIndustryTile`: recorded, and its spec stops `AnimateTile` at the speed gate: the
+/// entry sets an odd tick for the call, and the builtin cases set theirs before the next.
 extern "C" fn animation_entry(tile: u32) -> Entry<TileSpec, ShellHandle> {
     record([12, tile, 0, 0]);
+    with(|w| w.tick = 1);
     Entry {
-        spec: (&raw const BUILTIN_SPEC).cast(),
+        spec: BUILTIN_SPEC.load(Ordering::SeqCst),
         object: ptr::null_mut(),
     }
 }
-extern "C" fn animation_info(spec: *const TileSpec) -> Info {
-    assert_eq!(spec.cast(), &raw const BUILTIN_SPEC, "builtin spec");
-    Info {
-        speed: 0,
-        frames: 0,
-        looping: false,
-        speed_callback: false,
-        next_callback: false,
-        random: false,
-        enabled: false,
-    }
-}
-/// The animation trigger callback: recorded, and it fails as no `NewGRF` answers it.
-extern "C" fn animation_callback(
-    callback: u16,
-    random: u32,
-    parameter: u32,
-    spec: *const TileSpec,
-    industry: *mut ShellHandle,
-    tile: u32,
-    extra: i32,
-) -> u16 {
-    assert!(callback == CBID_INDTILE_ANIMATION_TRIGGER.0 && extra == 0);
-    assert!(spec.cast() == spec_token(tile) && industry.cast() == shell());
-    record([5, tile, random, parameter]);
-    CALLBACK_FAILED
+/// The builtin spec has no random bits flag.
+extern "C" fn random_animation(spec: *const TileSpec) -> bool {
+    assert_eq!(spec, BUILTIN_SPEC.load(Ordering::SeqCst), "builtin spec");
+    false
 }
 extern "C" fn animation_state(tile: u32) -> AnimatedTileState {
     assert_eq!(tile, 2);
@@ -259,9 +247,10 @@ extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut Industry {
 extern "C" fn industry_town(_: *mut ShellHandle) -> *const crate::services::TownHandle {
     ptr::null()
 }
-/// The root group of every tile spec the fixture uses: any non-null address, since every
-/// group of its sprite-group table is a native one answered by `resolver_group`.
-static ROOT: u8 = 0;
+/// The root groups of the tile specs the fixture uses, one per gfx: any distinct non-null
+/// addresses, since every group of its sprite-group table is a native one answered by
+/// `resolver_group`, which tells the specs apart by them.
+static ROOTS: [u8; 7] = [0; 7];
 /// The probe's resolver, as the root group of a Rust-built industry tile object: for the
 /// rerandomisation, reseed masks from the case mask and a live tile write before the
 /// caller reads the bits back; for a tile callback, the case's results and the acceptance
@@ -271,7 +260,10 @@ static ROOT: u8 = 0;
     clippy::cast_possible_truncation,
     reason = "the record being resolved; the used triggers are the waiting byte's masked bits"
 )]
-unsafe extern "C" fn resolver_group(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
+unsafe extern "C" fn resolver_group(
+    group: *const SpriteGroup,
+    ro: *mut ResolverObject,
+) -> ResultValue {
     // SAFETY: The record being resolved, whose self scope is the tile's.
     let (tile, industry, callback, waiting) = unsafe {
         let scope = (*ro).scopes.self_scope.data.industry;
@@ -287,6 +279,15 @@ unsafe extern "C" fn resolver_group(_: *const SpriteGroup, ro: *mut ResolverObje
         shell(),
         "the resolver receives the industry shell"
     );
+    if callback == CallbackID::CBID_INDTILE_ANIMATION_TRIGGER {
+        // The animation trigger callback: recorded, and it fails as no `NewGRF` answers it.
+        // SAFETY: The record being resolved.
+        let (random, parameter) = unsafe { ((*ro).callback_param1, (*ro).callback_param2) };
+        // The callback resolves the root of the spec the trigger passed, `spec_token(tile)`.
+        assert_eq!(group.cast(), root(tile as u16), "the tile's own spec");
+        record([5, tile, random, parameter]);
+        return ResolverResult::Monostate.into();
+    }
     if callback == CallbackID::CBID_RANDOM_TRIGGER {
         let (triggers, mask) = with(|w| (w.tiles[tile as usize].triggers, w.mask));
         record([4, tile, waiting, triggers.into()]);
@@ -322,6 +323,10 @@ unsafe extern "C" fn resolver_group(_: *const SpriteGroup, ro: *mut ResolverObje
 }
 const RESOLVER_TABLE: crate::newgrf_spritegroup::Services =
     crate::newgrf_spritegroup::native_table(resolver_group);
+/// The root group of tile spec `gfx`, distinct for each spec `install_roots` binds.
+fn root(gfx: u16) -> *const c_void {
+    (&raw const ROOTS[usize::from(gfx)]).cast()
+}
 extern "C" fn resolver_table() -> *const crate::newgrf_spritegroup::Services {
     &RESOLVER_TABLE
 }
@@ -342,12 +347,7 @@ fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const c_void> {
     gfx.map(|gfx| {
         let spec = get_industry_tile_spec(IndustryGfx(gfx));
         // SAFETY: Serialized by the lock; restored by `restore_roots`.
-        unsafe {
-            std::mem::replace(
-                &mut (*spec).grf_prop.spritegroups[default],
-                (&raw const ROOT).cast(),
-            )
-        }
+        unsafe { std::mem::replace(&mut (*spec).grf_prop.spritegroups[default], root(gfx)) }
     })
     .collect()
 }
@@ -449,13 +449,20 @@ fn tables() -> Tables {
     tiles.industry = tile_industry;
     tiles.resolver = resolver;
     let tiles = leak(tiles);
-    let binding: &'static Binding<TileSpec, ShellHandle, i32> = leak(Binding {
+    BUILTIN_SPEC.store(
+        ptr::from_ref(leak(TileSpec {
+            animation: crate::industrytype::AnimationInfo {
+                speed: 1,
+                ..crate::industrytype::EMPTY_TILE.animation
+            },
+            ..crate::industrytype::EMPTY_TILE
+        }))
+        .cast_mut(),
+        Ordering::SeqCst,
+    );
+    let binding: &'static Binding<TileSpec, ShellHandle> = leak(Binding {
         entry: animation_entry,
-        info: animation_info,
-        callback: animation_callback,
-        sound: unreachable3,
-        version8: unreachable1,
-        speed_error: unreachable3,
+        random_animation,
     });
     let mut animation = ANIMATION;
     animation.shared = shared;

@@ -80,6 +80,15 @@ pub const fn set_u32(data: u32, value: u8) -> u32 {
     set(data as u64, value) as u32
 }
 
+/// The `BaseBitSet` operations a caller generic over several sets uses; each set also has
+/// them as inherent methods.
+pub trait BaseBitSet: Copy {
+    /// `Tvalue_type`, the element type.
+    type Element: Copy;
+    /// `BaseBitSet::Test`: whether the element is set.
+    fn test(self, value: Self::Element) -> bool;
+}
+
 /// Bitwise operators shared by native bit-mask enums and unmasked `EnumBitSet`s.
 /// Each wrapper keeps its original storage width, including unnamed high bits.
 macro_rules! impl_bitset_ops {

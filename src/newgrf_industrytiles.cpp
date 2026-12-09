@@ -18,8 +18,9 @@
 #include "command_func.h"
 #include "water.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_binding.hpp"
+#include "rust/animation_ffi.h"
 #include "rust/services_industry.h"
+#include "rust/services_newgrf.h"
 
 #include "table/strings.h"
 
@@ -124,12 +125,13 @@ bool DrawNewIndustryTile(TileInfo *ti, Industry *i, IndustryGfx gfx, const Indus
 	return true;
 }
 
-/** Helper class for animation control. */
+/** The entry and random-animation reads of AnimateNewIndustryTile. */
 const OpenTTDIndustryAnimation &GetIndustryAnimationBinding() noexcept
 {
-	static const auto binding = MakeRustAnimationBindingDirect<IndustryTileSpec, Industry, int>(
-		[](uint32_t t) noexcept -> OpenTTDIndustryAnimationEntry { const auto *s = GetIndustryTileSpec(GetIndustryGfx(TileIndex{t})); if (s == nullptr) return {nullptr, nullptr}; return {s, RustIndustryByTile(t)}; },
-		openttd_rust_industry_tile_animation_info, openttd_rust_industry_tile_animation_callback);
+	static const OpenTTDIndustryAnimation binding{
+		.entry = [](uint32_t t) noexcept -> OpenTTDIndustryAnimationEntry { const auto *s = GetIndustryTileSpec(GetIndustryGfx(TileIndex{t})); if (s == nullptr) return {nullptr, nullptr}; return {s, RustIndustryByTile(t)}; },
+		.random_animation = [](const IndustryTileSpec *s) noexcept { return s->special_flags.Test(IndustryTileSpecialFlag::NextFrameRandomBits); },
+	};
 	return binding;
 }
 

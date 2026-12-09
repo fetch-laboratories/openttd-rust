@@ -24,7 +24,7 @@
 #include "tile_cmd.h"
 #include "viewport_func.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_binding.hpp"
+#include "rust/animation_ffi.h"
 #include "rust/services_station.h"
 #include "newgrf_sound.h"
 
@@ -153,13 +153,13 @@ std::optional<SpriteLayoutProcessor> GetRoadStopLayout(TileInfo *ti, const RoadS
 }
 
 
-/** Helper class for animation control. */
+/** The entry and random-animation reads of AnimateRoadStopTile. */
 const OpenTTDRoadStopAnimation &GetRoadStopAnimationBinding() noexcept
 {
-	static const auto binding = MakeRustAnimationBindingDirect<RoadStopSpec, BaseStation, int>(
-		[](uint32_t tile) noexcept { OpenTTDRoadStopAnimationEntry entry; openttd_rust_roadstop_animation_entry(tile, &entry); return entry; },
-		[](const RoadStopSpec *s) noexcept -> OpenTTDAnimationInfo { return {s->animation.speed, s->animation.frames, s->animation.status == AnimationStatus::Looping, s->callback_mask.Test(RoadStopCallbackMask::AnimationSpeed), s->callback_mask.Test(RoadStopCallbackMask::AnimationNextFrame), s->flags.Test(RoadStopSpecFlag::Cb141RandomBits), true}; },
-		openttd_rust_roadstop_animation_callback);
+	static const OpenTTDRoadStopAnimation binding{
+		.entry = [](uint32_t tile) noexcept { OpenTTDRoadStopAnimationEntry entry; openttd_rust_roadstop_animation_entry(tile, &entry); return entry; },
+		.random_animation = [](const RoadStopSpec *s) noexcept { return s->flags.Test(RoadStopSpecFlag::Cb141RandomBits); },
+	};
 	return binding;
 }
 
