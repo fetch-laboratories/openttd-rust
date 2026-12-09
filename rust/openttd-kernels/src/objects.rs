@@ -580,7 +580,8 @@ pub(crate) fn is_ever_available(s: &ObjectServices, spec: *const ObjectSpec) -> 
     is_enabled(s, spec)
         && load((s.climate)(spec)).test(shared.settings().landscape())
         && !load((s.flags)(spec)).test(
-            if crate::session::mode() != GameMode::GM_EDITOR && !crate::genworld::generating() {
+            if crate::session::game_mode() != GameMode::GM_EDITOR && !crate::genworld::generating()
+            {
                 ObjectFlag::OnlyInScenedit
             } else {
                 ObjectFlag::OnlyInGame
@@ -1040,27 +1041,27 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         return cost.error(crate::strings_type::INVALID_STRING_ID);
     }
     let spec = (s.spec_get)(r#type);
-    if crate::session::mode() == GameMode::GM_NORMAL
+    if crate::session::game_mode() == GameMode::GM_NORMAL
         && !is_available(s, spec)
         && !crate::genworld::generating()
     {
         return cost.error(crate::strings_type::INVALID_STRING_ID);
     }
-    if (crate::session::mode() == GameMode::GM_EDITOR || crate::genworld::generating())
+    if (crate::session::game_mode() == GameMode::GM_EDITOR || crate::genworld::generating())
         && !was_ever_available(s, spec)
     {
         return cost.error(crate::strings_type::INVALID_STRING_ID);
     }
 
     if load((s.flags)(spec)).test(ObjectFlag::OnlyInScenedit)
-        && ((!crate::genworld::generating() && crate::session::mode() != GameMode::GM_EDITOR)
+        && ((!crate::genworld::generating() && crate::session::game_mode() != GameMode::GM_EDITOR)
             || c.current_company() != Owner::NONE)
     {
         return cost.error(crate::strings_type::INVALID_STRING_ID);
     }
     if load((s.flags)(spec)).test(ObjectFlag::OnlyInGame)
         && (crate::genworld::generating()
-            || crate::session::mode() != GameMode::GM_NORMAL
+            || crate::session::game_mode() != GameMode::GM_NORMAL
             || c.current_company() > CompanyID::MAX_COMPANIES)
     {
         return cost.error(crate::strings_type::INVALID_STRING_ID);
@@ -1571,7 +1572,7 @@ fn clear_tile_object(
             } else {
                 STR_ERROR_OBJECT_IN_THE_WAY.0
             });
-        } else if crate::session::mode() == GameMode::GM_EDITOR {
+        } else if crate::session::game_mode() == GameMode::GM_EDITOR {
             // No further limitations for the editor.
         } else if map.owner(tile) == Owner::NONE {
             // Owned by nobody and unremovable, so we can only remove it with brute force!

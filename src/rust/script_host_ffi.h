@@ -11,16 +11,10 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "call_ffi.h"
-#include "service_defaults.hpp"
 #include "abi-record-script.h"
 struct OpenTTDCommandCost;
-struct OpenTTDCommandServices;
+struct OpenTTDScriptHostServices;
 class ScriptEvent;
-struct OpenTTDScriptHostServices {
-	const OpenTTDCommandServices *command;
-	void (*release_event)(ScriptEvent *) noexcept OPENTTD_SERVICE_DEFAULT(release_event);
-	uint32_t (*string_to_error)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(string_to_error);
-};
 /** `OpenTTDScriptHost::mode` and `async_mode`; see `script_host.rs`. */
 enum OpenTTDScriptMode : uint8_t {
 	SCRIPT_MODE_NONE = 0,
@@ -36,14 +30,7 @@ enum class OpenTTDScriptStep : uint8_t {
 	Resume,
 	PopResume,
 };
-/** `ScriptObject::DoCommandPrep` decisions; see `script_host.rs` `Prep`. */
-struct OpenTTDScriptPrep {
-	bool rejected;
-	bool estimate_only;
-	bool asynchronous;
-	bool networking;
-};
-/** `ScriptObject::DoCommandProcessResult` decision; see `script_host.rs` `Outcome`. */
+/** `OpenTTDScriptProcessed::outcome`; see `script_host.rs` `Outcome`. */
 enum class OpenTTDScriptOutcome : uint8_t {
 	Failed,
 	Done,
@@ -51,28 +38,24 @@ enum class OpenTTDScriptOutcome : uint8_t {
 	ChargedCallback,
 	Suspend,
 };
-struct OpenTTDScriptProcessed {
-	OpenTTDScriptOutcome outcome;
-	int32_t suspend;
-};
 const OpenTTDScriptHostServices &GetRustScriptHostServices() noexcept;
 /* Serialized by the game-state mutex. VM calls, callbacks and throws run on the native
  * caller's frame between these steps; no Rust borrow spans one. Predicates return 0 or 1. */
 extern "C" {
 OpenTTDScriptContext *OPENTTD_RUST_CALL openttd_rust_script_context();
 OpenTTDScriptHost *OPENTTD_RUST_CALL openttd_rust_script_host_new(ScriptInstance *);
-void OPENTTD_RUST_CALL openttd_rust_script_host_free(OpenTTDScriptHost *, const OpenTTDScriptHostServices *);
+void OPENTTD_RUST_CALL openttd_rust_script_host_free(OpenTTDScriptHost *);
 OpenTTDScriptStep OPENTTD_RUST_CALL openttd_rust_script_loop(OpenTTDScriptHost *, const OpenTTDScriptHostServices *);
 OpenTTDScriptStep OPENTTD_RUST_CALL openttd_rust_script_callback_done(OpenTTDScriptHost *);
 void OPENTTD_RUST_CALL openttd_rust_script_suspend(OpenTTDScriptHost *, int32_t, ScriptCallback *);
-void OPENTTD_RUST_CALL openttd_rust_script_continue(OpenTTDScriptHost *, const OpenTTDScriptHostServices *);
+void OPENTTD_RUST_CALL openttd_rust_script_continue(OpenTTDScriptHost *);
 void OPENTTD_RUST_CALL openttd_rust_script_set_company(OpenTTDScriptHost *, const OpenTTDScriptHostServices *, uint8_t);
 void OPENTTD_RUST_CALL openttd_rust_script_set_callback_value(OpenTTDScriptHost *, int32_t, int32_t);
 void OPENTTD_RUST_CALL openttd_rust_script_set_last_command(OpenTTDScriptHost *, const uint8_t *, size_t, uint8_t);
-void OPENTTD_RUST_CALL openttd_rust_script_set_result(OpenTTDScriptHost *, const uint8_t *, size_t);
-OpenTTDScriptPrep OPENTTD_RUST_CALL openttd_rust_script_command_prep(OpenTTDScriptHost *, const OpenTTDScriptHostServices *);
-OpenTTDScriptProcessed OPENTTD_RUST_CALL openttd_rust_script_command_result(OpenTTDScriptHost *, const OpenTTDScriptHostServices *, const OpenTTDCommandCost *, bool, bool);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_command_done(OpenTTDScriptHost *, const OpenTTDScriptHostServices *, const OpenTTDCommandCost *, const uint8_t *, size_t, const uint8_t *, size_t, uint8_t);
+void OPENTTD_RUST_CALL openttd_rust_script_set_result(const uint8_t *, size_t);
+void OPENTTD_RUST_CALL openttd_rust_script_command_prep(const OpenTTDScriptHostServices *, OpenTTDScriptPrep *);
+void OPENTTD_RUST_CALL openttd_rust_script_command_result(const OpenTTDScriptHostServices *, const OpenTTDCommandCost *, bool, bool, OpenTTDScriptProcessed *);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_command_done(const OpenTTDScriptHostServices *, const OpenTTDCommandCost *, const OpenTTDScriptCommandCallback *);
 void OPENTTD_RUST_CALL openttd_rust_script_event_push(OpenTTDScriptHost *, ScriptEvent *);
 ScriptEvent *OPENTTD_RUST_CALL openttd_rust_script_event_pop(OpenTTDScriptHost *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_event_waiting(OpenTTDScriptHost *);

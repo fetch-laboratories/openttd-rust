@@ -15,7 +15,7 @@ use crate::network_internal::{get_network_error_msg, network_text_message};
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecvStatus};
-use crate::openttd::{PauseMode, PauseModes};
+use crate::openttd::PauseMode;
 use crate::packet::{self, State as PacketState};
 use crate::raw_field::write_field;
 use crate::strings_func::get_string;
@@ -209,7 +209,7 @@ pub(crate) fn reset_lag(socket: *mut socket::GameSocket) {
 /// cases nothing happens to the pause state.
 /// `pause` is whether we'd like to pause and `pm` the mode which we would like to pause with.
 fn check_pause_helper(session: &crate::session::Services, pause: bool, pm: PauseMode) {
-    if pause == PauseModes(crate::session::pause()).test(pm) {
+    if pause == crate::session::pause_mode().test(pm) {
         return;
     }
 
@@ -243,7 +243,7 @@ fn network_count_active_clients(f: &FrameServices) -> u32 {
 /// pause or unpause the game as appropriate.
 pub(crate) fn check_min_active_clients(session: &crate::session::Services, f: &FrameServices) {
     let s = f.connection;
-    let pause_mode = PauseModes(crate::session::pause());
+    let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::Error)
         || !(unsafe { &*(session.world)() }.dedicated)()
         || ((s.min_active_clients)() == 0 && !pause_mode.test(PauseMode::ActiveClients))
@@ -274,7 +274,7 @@ fn network_has_joining_client(f: &FrameServices) -> bool {
 /// `CheckPauseOnJoin`: check whether we should pause on join.
 pub(crate) fn check_pause_on_join(session: &crate::session::Services, f: &FrameServices) {
     let s = f.connection;
-    let pause_mode = PauseModes(crate::session::pause());
+    let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::Error)
         || (!(s.pause_on_join)() && !pause_mode.test(PauseMode::Join))
     {

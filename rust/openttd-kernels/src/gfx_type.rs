@@ -14,9 +14,6 @@ pub const COLOUR_BLUE: u8 = Colours::COLOUR_BLUE.0;
 pub const COLOUR_ORANGE: u8 = Colours::COLOUR_ORANGE.0;
 pub const COLOUR_GREEN: u8 = Colours::COLOUR_GREEN.0;
 
-/// End of the native Colours enumeration, also the random-colour setting.
-pub(crate) const COLOUR_END: u8 = Colours::COLOUR_END.0;
-
 /// Native `gfx_type.h::Colours`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

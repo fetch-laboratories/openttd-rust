@@ -107,11 +107,6 @@ pub(crate) fn get_tile_slope_z(
 ) -> Option<(Slope, i32)> {
     Some(get_tile_slope_given_height(corners(m, t, x, y)?))
 }
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn get_tile_slope(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Option<Slope> {
-    Some(get_tile_slope_z(m, t, x, y)?.0)
-}
 /// `IsTileFlat` without the height output: each corner is read only while the
 /// earlier ones match, as the original returns at the first difference.
 #[inline]

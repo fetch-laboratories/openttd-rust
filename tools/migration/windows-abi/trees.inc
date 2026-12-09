@@ -40,7 +40,7 @@ static void Trees()
 {
 	OpenTTDSharedServices shared = OpenTTDFixtureSharedServices(nullptr, TreeRandom);
 	shared.mark_dirty = [](uint32_t) noexcept {};
-	shared.current_company = []() noexcept -> uint8_t { return 0; };
+	shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
 	shared.company_valid = [](uint8_t) noexcept { return false; };
 	static const OpenTTDMovementServices movement{};
 	shared.movement = &movement;

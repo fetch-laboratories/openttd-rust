@@ -59,7 +59,4 @@ static const int INDUSTRY_NUM_OUTPUTS = 16; ///< Number of cargo types an indust
 static const int INDUSTRY_ORIGINAL_NUM_INPUTS = 3; ///< Original number of accepted cargo types.
 static const int INDUSTRY_ORIGINAL_NUM_OUTPUTS = 2; ///< Original number of produced cargo types.
 
-
-void CheckIndustries();
-
 #endif /* INDUSTRY_TYPE_H */

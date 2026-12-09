@@ -103,7 +103,7 @@ struct SessionFixture {
 		station_tiles.shared = &shared;
 		station_tiles.roadstop = &roadstops;
 		tiles.station = &station_tiles;
-		group.shared = &shared; shared.current_company = []() noexcept -> uint8_t { return 0; };
+		group.shared = &shared; shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
 		finance.set_current_company = [](uint8_t) noexcept {}; commands.finance = &finance; transaction.commands = &commands;
 		shared.tick_counter = []() noexcept -> uint64_t { return 1; };
 		loop = {{.tick_counter = 0, .size_x = 64, .climate = 0, .extra = 0, .ambient = false, .ambient_callback = false}, &tiles};
@@ -150,7 +150,7 @@ struct SessionFixture {
 		services.state_frame_end = [](OpenTTDSessionFrame *, OpenTTDSessionFrame *) noexcept { return true; };
 		services.tile_loop_begin = [](OpenTTDSessionFrame *) noexcept -> const OpenTTDGenerationLoop * { active->in_loop = true; return &active->loop; };
 		services.tile_loop_end = FrameNothing;
-		services.vehicle_tables = [](OpenTTDSessionFrame *, bool) noexcept { return active->tables; };
+		services.vehicle_calendar_tables = []() noexcept { return active->tables; }; services.vehicle_tick_begin = [](OpenTTDSessionFrame *) noexcept { return active->tables; };
 		services.vehicle_end = FrameNothing;
 		services.road_begin = [](OpenTTDSessionFrame *) noexcept -> const OpenTTDRoadCommandContext * { return nullptr; };
 		services.road_end = FrameNothing;
@@ -162,7 +162,6 @@ struct SessionFixture {
 		services.industry_builder = builder;
 		services.window_tick = Nothing;
 		services.news = Nothing;
-		services.assert_local_company = Nothing;
 		world.landscape = &storage;
 		storage.shared = &shared;
 	}

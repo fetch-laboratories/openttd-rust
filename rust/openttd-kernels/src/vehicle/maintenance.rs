@@ -482,7 +482,7 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
         || v.vehstatus().test(VehState::Stopped)
         || settings.vehicle_breakdowns() < 1
         || v.cur_speed() < 5
-        || crate::session::mode() == GameMode::GM_MENU
+        || crate::session::game_mode() == GameMode::GM_MENU
     {
         return;
     }

@@ -314,15 +314,3 @@ pub(crate) fn check_industries(
         }
     }
 }
-/// `CheckIndustries`.
-///
-/// # Safety
-/// The live builder and tables remain live for this invocation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_check(
-    builder: *mut super::Builder,
-    s: *const Services,
-    g: *const GenerationServices,
-) {
-    check_industries(builder, unsafe { &*s }, unsafe { &*g });
-}

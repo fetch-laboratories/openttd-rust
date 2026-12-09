@@ -15,7 +15,6 @@ use crate::game_state::GameState;
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
 use crate::network_type::{NetworkErrorCode, NetworkRecvStatus};
-use crate::openttd::PauseModes;
 use crate::services::ByteSpan;
 use crate::strings_type::StringID;
 use crate::tcp_game::PacketGameType;
@@ -301,7 +300,7 @@ pub(crate) unsafe fn sync_command_queue(outgoing: *mut CommandQueue) {
 /// `NetworkExecuteLocalCommandQueue`: execute all commands on the local command queue that ought
 /// to be executed this frame.
 pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s: &Services) {
-    (session.assert_local_company)();
+    crate::services_assert::assert_with(|| crate::company::is_local_company(session.shared()));
 
     let company = s.company;
     let queue = if (company.network_server)() {
@@ -402,7 +401,7 @@ unsafe fn distribute_queue(
         while index < (*queue).size {
             let cp = (*queue).data.add(index);
             /* Do not distribute commands when paused and the command is not allowed while paused. */
-            if PauseModes(crate::session::pause()).any()
+            if crate::session::pause_mode().any()
                 && !crate::command::is_command_allowed_while_paused(
                     commands(s),
                     Commands((*cp).cmd),

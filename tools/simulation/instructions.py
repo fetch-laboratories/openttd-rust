@@ -17,10 +17,29 @@ if TYPE_CHECKING:
     from .models import Plan
 
 ENTRIES = ("StateGameLoop()", "_GenerateWorld()")
+# The Rust entry of `StateGameLoop`, which the native facade's export and Rust's own
+# `GameLoop` both call.
 CANDIDATE_ENTRIES = (
-    "openttd_rust_session_state_loop_abi",
+    "openttd_kernels::session::state_game_loop",
     "openttd_kernels::genworld::generate",
 )
+# Candidates built before #1101's fifth part enter the state loop only through its
+# export; a frozen runtime or `--candidate` executable may be one of them.
+LEGACY_STATE_LOOP = "openttd_rust_session_state_loop_abi"
+# Both Rust symbol manglings spell the free function's path with these lengths.
+STATE_LOOP_SYMBOL = b"7session15state_game_loop"
+
+
+def candidate_entries(binary: Path | None) -> tuple[str, ...]:
+    """The candidate's entries, with the state loop named as `binary` defines it: the
+    export only where the binary has it and lacks the Rust entry."""
+    # An adapter's executable is linked after its plan, and is current by then.
+    data = binary.read_bytes() if binary is not None and binary.is_file() else b""
+    if STATE_LOOP_SYMBOL not in data and LEGACY_STATE_LOOP.encode() in data:
+        return (LEGACY_STATE_LOOP, *CANDIDATE_ENTRIES[1:])
+    return CANDIDATE_ENTRIES
+
+
 # Drawing workloads count C++ drawing, which both builds still share (#566).
 DRAW_ENTRY = "ViewportDoDraw(Viewport const&, int, int, int, int)"
 
@@ -229,8 +248,10 @@ def record_build(build: Path, source: Path, role: str, env: Mapping[str, str]) -
     )
 
 
-def flags(scenario: "Scenario", reference: bool = True) -> list[str]:
-    entries = ENTRIES if reference else CANDIDATE_ENTRIES
+def flags(
+    scenario: "Scenario", reference: bool = True, binary: Path | None = None
+) -> list[str]:
+    entries = ENTRIES if reference else candidate_entries(binary)
     entries = entries if scenario["kind"] == "generate" else entries[:1]
     entries = (DRAW_ENTRY,) if scenario.get("draw") else entries
     return [
@@ -362,7 +383,9 @@ def prepare(
     if cached is not None and (type(cached) is not int or cached <= 0):
         raise ValueError("invalid cached reference Ir")
     if cached is None:
-        command = profiled(scenario, command, valgrind, folder, reference)
+        command = profiled(
+            scenario, command, valgrind, folder, None if reference else binary
+        )
     return command, dict(identity=measurement, cached=cached, cache=cache)
 
 
@@ -469,14 +492,17 @@ def profiled(
     command: list[str],
     valgrind: Path,
     folder: Path,
-    reference: bool,
+    candidate: Path | None,
 ) -> list[str]:
-    """A game's command under Callgrind with the stocktake's options."""
+    """A game's command under Callgrind with the stocktake's options. `candidate` is the
+    candidate executable whose state-loop symbol the window names, or None for the
+    reference."""
+    reference = candidate is None
     outputs = [
         f"--callgrind-out-file={folder / 'callgrind.out'}",
         f"--log-file={folder / 'callgrind.log'}",
     ]
-    return [str(valgrind), *flags(scenario, reference), *outputs, *command]
+    return [str(valgrind), *flags(scenario, reference, candidate), *outputs, *command]
 
 
 def prepare_role(
@@ -500,7 +526,7 @@ def prepare_role(
         return
     valgrind = select_valgrind(plan["env"])
     if not reference:
-        plan["command"] = profiled(scenario, command, valgrind, folder, reference)
+        plan["command"] = profiled(scenario, command, valgrind, folder, binary)
 
 
 def record(

@@ -3,11 +3,14 @@
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../rust/session_ffi.h"
+#include "../command_type.h"
 #include "../core/backup_type.hpp"
 #include "../rust/session_native.hpp"
 #include "../rust/framerate_ffi.h"
 #include <thread>
 static uint session_queries;
+/** The flags of an executed command, as CmdPause passes their base. */
+static const uint16_t session_execute = DoCommandFlags{DoCommandFlag::Execute}.base();
 TEST_CASE("Session pause - native aliases and serialized commands")
 {
 	AutoRestoreBackup<GameMode> mode(_game_mode, _game_mode);
@@ -25,14 +28,13 @@ TEST_CASE("Session pause - native aliases and serialized commands")
 	}); second.join();
 	auto services = GetRustSessionServices();
 	session_queries = 0;
-	services.pause_query = []() noexcept { session_queries++; };
+	services.pause_query = [](OpenTTDByteSpan, OpenTTDByteSpan) noexcept { session_queries++; };
 	services.pause_change = [](uint8_t, PauseMode) noexcept {};
-	services.pause_dirty = []() noexcept {};
 	_pause_mode = PauseMode::Normal;
-	std::thread command([&] { CHECK(openttd_rust_session_pause(&services, PauseMode::GameScript, true, true)); }); command.join();
+	std::thread command([&] { CHECK(openttd_rust_session_pause(&services, session_execute, PauseMode::GameScript, true)); }); command.join();
 	CHECK(_pause_mode.base() == 0x21);
 	_pause_mode = PauseMode::Error;
-	CHECK(openttd_rust_session_pause(&services, PauseMode::Normal, false, true));
+	CHECK(openttd_rust_session_pause(&services, session_execute, PauseMode::Normal, false));
 	CHECK(_pause_mode == PauseMode::Error); CHECK(session_queries == 1);
 }
 static const OpenTTDSessionServices *session_reentry;
@@ -41,14 +43,13 @@ TEST_CASE("Session pause - native callback sees live state and can reenter")
 {
 	AutoRestoreBackup<PauseModes> paused(_pause_mode, {});
 	auto services = GetRustSessionServices(); session_reentry = &services; session_nested = false;
-	services.pause_dirty = []() noexcept {};
 	services.pause_change = [](uint8_t previous, PauseMode mode) noexcept {
 		if (session_nested) { CHECK(previous == 1); CHECK(mode == PauseMode::GameScript); return; }
 		CHECK(previous == 0); CHECK(_pause_mode == PauseMode::Normal);
 		session_nested = true;
-		CHECK(openttd_rust_session_pause(session_reentry, PauseMode::GameScript, true, true));
+		CHECK(openttd_rust_session_pause(session_reentry, session_execute, PauseMode::GameScript, true));
 	};
-	CHECK(openttd_rust_session_pause(&services, PauseMode::Normal, true, true));
+	CHECK(openttd_rust_session_pause(&services, session_execute, PauseMode::Normal, true));
 	CHECK(_pause_mode.base() == 0x21); CHECK(session_nested);
 	session_reentry = nullptr;
 }
@@ -66,6 +67,8 @@ TEST_CASE("Session load - original restoration and callback partial effects")
 	world = *services.world();
 	world.dedicated = []() noexcept { return session_dedicated; };
 	services.world = []() noexcept -> const OpenTTDWorldServices * { return &world; };
+	/* The current file is a savegame load, as SafeLoad asserts. */
+	services.load_arguments = [](OpenTTDSessionLoad *) noexcept { return OpenTTDSessionLoadArguments{SLO_LOAD, DFT_GAME_FILE, false}; };
 	services.load = [](OpenTTDSessionFrame *, OpenTTDSessionLoad *) noexcept {
 		CHECK(_game_mode == GM_EDITOR);
 		_game_mode = GM_BOOTSTRAP; _switch_mode = SM_EDITOR; _pause_mode = PauseMode::LinkGraph;

@@ -548,10 +548,9 @@ extern "C" fn pause_change(_: u8, mode: PauseMode) {
         PauseMode::LinkGraph,
         "the scheduler posts only link graph pauses"
     );
-    let paused = PauseModes(crate::session::pause()).test(PauseMode::LinkGraph);
+    let paused = crate::session::pause_mode().test(PauseMode::LinkGraph);
     observe([7, paused.into(), 0]);
 }
-extern "C" fn nothing() {}
 
 #[allow(
     unsafe_code,
@@ -654,19 +653,17 @@ fn pause(bits: u8, load: bool) {
     if bits & 2 != 0 {
         modes.set(PauseMode::Normal);
     }
-    crate::session::set_pause(modes.0);
+    crate::session::set_pause_mode(modes);
     if load {
-        crate::session::set_pause(0);
+        crate::session::set_pause_mode(crate::openttd::PauseModes::default());
         after_load_link_graph_pause_control();
-        if PauseModes(crate::session::pause()).test(PauseMode::LinkGraph) {
+        if crate::session::pause_mode().test(PauseMode::LinkGraph) {
             observe([8, 1, 0]);
         }
     } else {
         framerate::take();
-        // SAFETY: The test's session table and its leaves outlive the frame.
-        let completed =
-            unsafe { crate::session::openttd_rust_session_state_loop_abi(session(), null_mut()) };
-        assert_eq!(completed, 1, "the modal frame completes");
+        let completed = crate::session::state_game_loop(session(), null_mut());
+        assert!(completed, "the modal frame completes");
         // `StateGameLoop`'s paused measurements (`openttd.cpp:1218-1224`).
         assert_eq!(
             framerate::take(),
@@ -794,7 +791,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         state_frame_end: frame_end,
         scripts_enabled: no,
         pause_change,
-        pause_dirty: nothing,
         ..crate::test_tables::SESSION
     }));
     with(|f| {
@@ -971,10 +967,12 @@ fn schedule_trace_matches_original() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let _unpublish = Unpublish;
+    // `CmdPause`'s window calls go to the recorder.
+    crate::window_func::testing::take();
     let saved = (
         crate::timer_game_common::economy_date(),
         crate::timer_game_common::economy_date_fract(),
-        crate::session::pause(),
+        crate::session::pause_mode(),
     );
     let schedule = install();
     framerate::take();
@@ -992,7 +990,8 @@ fn schedule_trace_matches_original() {
     with(|f| f.trace.clear());
     set_economy_date(saved.0);
     set_economy_date_fract(saved.1);
-    crate::session::set_pause(saved.2);
+    crate::session::set_pause_mode(saved.2);
+    crate::window_func::testing::take();
 
     let oracle = crate::oracle::parse(include_str!("schedule-oracle.txt"));
     let compared = crate::oracle::check(

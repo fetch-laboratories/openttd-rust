@@ -8,6 +8,9 @@
 /** @file script_instance.cpp Implementation of ScriptInstance. */
 
 #include "../stdafx.h"
+
+#include <queue>
+
 #include "../debug.h"
 #include "../saveload/saveload.h"
 
@@ -32,6 +35,7 @@
 #include "../misc/endian_buffer.hpp"
 #include "../rust/command_cost_services.h"
 #include "../rust/command_services_ffi.h"
+#include "../rust/script_host_table.h"
 #include "../rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDScriptHostServices.hpp"
 
@@ -41,14 +45,13 @@ const OpenTTDScriptHostServices &GetRustScriptHostServices() noexcept
 {
 	static const OpenTTDScriptHostServices services{
 		.command = &GetRustCommandServices(),
-		.release_event = [](ScriptEvent *event) noexcept { if (event != nullptr) event->Release(); },
 		.string_to_error = [](uint32_t message) noexcept { return ScriptError::StringToError(StringID{message}); },
 	};
 	return services;
 }
 
-/* script_host.rs mirrors these error values. */
-static_assert(ScriptError::ERR_NONE == 0 && ScriptError::ERR_PRECONDITION_INVALID_COMPANY == 4);
+/* script_error.rs mirrors these error values. */
+static_assert(ScriptError::ERR_NONE == 0 && ScriptError::ERR_PRECONDITION_FAILED == 2 && ScriptError::ERR_PRECONDITION_INVALID_COMPANY == 4);
 
 bool CheckAbi_script_instance() { return AbiServicesComplete(GetRustScriptHostServices()); }
 
@@ -61,6 +64,23 @@ static void PrintFunc(bool error_msg, std::string_view message)
 {
 	/* Convert to OpenTTD internal capable string */
 	ScriptController::Print(error_msg, std::string{message});
+}
+
+void ScriptInstance::HostDeleter::operator()(OpenTTDScriptHost *host) const
+{
+	/* ScriptStorage::~ScriptStorage is defaulted: its ScriptEventQueue releases the events
+	 * still queued in the order the platform's std::queue destructor destroys them, before
+	 * the members declared ahead of it (the command data and callback values). Move the
+	 * events into such a queue, which adds a reference to each, release the reference the
+	 * Rust queue held, let the queue go out of scope, then free the owner. */
+	{
+		std::queue<ScriptObjectRef<ScriptEvent>> event_queue;
+		while (ScriptEvent *event = openttd_rust_script_event_pop(host)) {
+			event_queue.emplace(event);
+			event->Release();
+		}
+	}
+	openttd_rust_script_host_free(host);
 }
 
 ScriptInstance::ScriptInstance(std::string_view api_name)
@@ -180,7 +200,7 @@ ScriptInstance::~ScriptInstance()
 
 void ScriptInstance::Continue()
 {
-	openttd_rust_script_continue(this->host.get(), &GetRustScriptHostServices());
+	openttd_rust_script_continue(this->host.get());
 }
 
 void ScriptInstance::Died()
@@ -817,7 +837,14 @@ bool ScriptInstance::DoCommandCallback(const CommandCost &result, const CommandD
 	ScriptObject::ActiveInstance active(*this);
 
 	Debug(script, 6, "CheckLastCommand company={:02d} cmd={} data={}", this->host->root_company, cmd, FormatArrayAsHex(data));
-	if (openttd_rust_script_command_done(this->host.get(), &GetRustScriptHostServices(), RustCommandCost(&result), data.data(), data.size(), result_data.data(), result_data.size(), cmd) == 0) {
+	const OpenTTDScriptCommandCallback args{
+		.data = data.data(),
+		.data_size = data.size(),
+		.result_data = result_data.data(),
+		.result_data_size = result_data.size(),
+		.cmd = cmd,
+	};
+	if (openttd_rust_script_command_done(&GetRustScriptHostServices(), RustCommandCost(&result), &args) == 0) {
 		Debug(script, 1, "DoCommandCallback terminating a script, last command does not match expected command");
 		return false;
 	}

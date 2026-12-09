@@ -461,14 +461,6 @@ bool IsEngineRefittable(EngineID engine)
 	return openttd_rust_engine_refittable(&GetRustEngineCapabilitiesServices(), engine.base());
 }
 
-/**
- * Check for engines that have an appropriate availability.
- */
-void CheckEngines()
-{
-	openttd_rust_engine_check(&EngineServices());
-}
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDEngineServices.hpp"
 #include "abi-visit-OpenTTDEngineLoadingServices.hpp"
