@@ -89,23 +89,11 @@ SQInteger ScriptList::VMControl::Drive()
 	}
 }
 
-void ScriptList::VMControl::Item()
-{
-	this->input.flag = 1;
-	this->Drive();
-}
+void ScriptList::VMControl::Item() { this->input.flag = 1; this->Drive(); }
 
-void ScriptList::VMControl::Index(SQInteger index)
-{
-	this->input.a = index;
-	this->Drive();
-}
+void ScriptList::VMControl::Index(SQInteger index) { this->input.a = index; this->Drive(); }
 
-void ScriptList::VMControl::Finish()
-{
-	this->input.flag = 0;
-	this->Drive();
-}
+void ScriptList::VMControl::Finish() { this->input.flag = 0; this->Drive(); }
 
 /** The Squirrel calls of the Rust `_get` and `_nexti`. */
 static const OpenTTDScriptListServices _script_list_services{
@@ -120,15 +108,9 @@ static const OpenTTDScriptListServices _script_list_services{
 	.pushnull = [](HSQUIRRELVM vm) noexcept { sq_pushnull(vm); },
 };
 
-bool ScriptList::SaveObject(HSQUIRRELVM vm)
-{
-	return VMControl(vm, this, openttd_rust_list_save_object_step).Drive() != 0;
-}
+bool ScriptList::SaveObject(HSQUIRRELVM vm) { return VMControl(vm, this, openttd_rust_list_save_object_step).Drive() != 0; }
 
-bool ScriptList::LoadObject(HSQUIRRELVM vm)
-{
-	return VMControl(vm, this, openttd_rust_list_load_object_step).Drive() != 0;
-}
+bool ScriptList::LoadObject(HSQUIRRELVM vm) { return VMControl(vm, this, openttd_rust_list_load_object_step).Drive() != 0; }
 
 ScriptObject *ScriptList::CloneObject()
 {
@@ -137,10 +119,7 @@ ScriptObject *ScriptList::CloneObject()
 	return clone;
 }
 
-void ScriptList::CopyList(const ScriptList *list)
-{
-	openttd_rust_list_copy_list(this->owner.get(), list->owner.get());
-}
+void ScriptList::CopyList(const ScriptList *list) { openttd_rust_list_copy_list(this->owner.get(), list->owner.get()); }
 
 ScriptList::ScriptList() : owner(openttd_rust_list_new(), openttd_rust_list_destroy) {}
 
@@ -148,162 +127,66 @@ ScriptList::~ScriptList()
 {
 }
 
-bool ScriptList::HasItem(SQInteger item)
-{
-	return openttd_rust_list_has_item(this->owner.get(), item) != 0;
-}
+bool ScriptList::HasItem(SQInteger item) { return openttd_rust_list_has_item(this->owner.get(), item) != 0; }
 
-void ScriptList::Clear()
-{
-	openttd_rust_list_clear(this->owner.get());
-}
+void ScriptList::Clear() { openttd_rust_list_clear(this->owner.get()); }
 
-void ScriptList::AddItem(SQInteger item, SQInteger value)
-{
-	openttd_rust_list_add_item(this->owner.get(), item, value);
-}
+void ScriptList::AddItem(SQInteger item, SQInteger value) { openttd_rust_list_add_item(this->owner.get(), item, value); }
 
-void ScriptList::RemoveItem(SQInteger item)
-{
-	openttd_rust_list_remove_item(this->owner.get(), item);
-}
+void ScriptList::RemoveItem(SQInteger item) { openttd_rust_list_remove_item(this->owner.get(), item); }
 
-SQInteger ScriptList::Begin()
-{
-	return openttd_rust_list_begin(this->owner.get());
-}
+SQInteger ScriptList::Begin() { return openttd_rust_list_begin(this->owner.get()); }
 
-SQInteger ScriptList::Next()
-{
-	return openttd_rust_list_next(this->owner.get());
-}
+SQInteger ScriptList::Next() { return openttd_rust_list_next(this->owner.get()); }
 
-bool ScriptList::IsEmpty()
-{
-	return openttd_rust_list_is_empty(this->owner.get()) != 0;
-}
+bool ScriptList::IsEmpty() { return openttd_rust_list_is_empty(this->owner.get()) != 0; }
 
-bool ScriptList::IsEnd()
-{
-	return openttd_rust_list_is_end(this->owner.get()) != 0;
-}
+bool ScriptList::IsEnd() { return openttd_rust_list_is_end(this->owner.get()) != 0; }
 
-SQInteger ScriptList::Count()
-{
-	return openttd_rust_list_count(this->owner.get());
-}
+SQInteger ScriptList::Count() { return openttd_rust_list_count(this->owner.get()); }
 
-SQInteger ScriptList::GetValue(SQInteger item)
-{
-	return openttd_rust_list_get_value(this->owner.get(), item);
-}
+SQInteger ScriptList::GetValue(SQInteger item) { return openttd_rust_list_get_value(this->owner.get(), item); }
 
-bool ScriptList::SetValue(SQInteger item, SQInteger value)
-{
-	return openttd_rust_list_set_value(this->owner.get(), item, value) != 0;
-}
+bool ScriptList::SetValue(SQInteger item, SQInteger value) { return openttd_rust_list_set_value(this->owner.get(), item, value) != 0; }
 
-void ScriptList::Sort(SorterType sorter, bool ascending)
-{
-	openttd_rust_list_sort(this->owner.get(), sorter, ascending);
-}
+void ScriptList::Sort(SorterType sorter, bool ascending) { openttd_rust_list_sort(this->owner.get(), sorter, ascending); }
 
-void ScriptList::AddList(ScriptList *list)
-{
-	openttd_rust_list_add_list(this->owner.get(), list->owner.get());
-}
+void ScriptList::AddList(ScriptList *list) { openttd_rust_list_add_list(this->owner.get(), list->owner.get()); }
 
-void ScriptList::SwapList(ScriptList *list)
-{
-	openttd_rust_list_swap_list(this->owner.get(), list->owner.get());
-}
+void ScriptList::SwapList(ScriptList *list) { openttd_rust_list_swap_list(this->owner.get(), list->owner.get()); }
 
-void ScriptList::RemoveAboveValue(SQInteger value)
-{
-	openttd_rust_list_remove_above_value(this->owner.get(), value);
-}
+void ScriptList::RemoveAboveValue(SQInteger value) { openttd_rust_list_remove_above_value(this->owner.get(), value); }
 
-void ScriptList::RemoveBelowValue(SQInteger value)
-{
-	openttd_rust_list_remove_below_value(this->owner.get(), value);
-}
+void ScriptList::RemoveBelowValue(SQInteger value) { openttd_rust_list_remove_below_value(this->owner.get(), value); }
 
-void ScriptList::RemoveBetweenValue(SQInteger start, SQInteger end)
-{
-	openttd_rust_list_remove_between_value(this->owner.get(), start, end);
-}
+void ScriptList::RemoveBetweenValue(SQInteger start, SQInteger end) { openttd_rust_list_remove_between_value(this->owner.get(), start, end); }
 
-void ScriptList::RemoveValue(SQInteger value)
-{
-	openttd_rust_list_remove_value(this->owner.get(), value);
-}
+void ScriptList::RemoveValue(SQInteger value) { openttd_rust_list_remove_value(this->owner.get(), value); }
 
-void ScriptList::RemoveTop(SQInteger count)
-{
-	openttd_rust_list_remove_top(this->owner.get(), count);
-}
+void ScriptList::RemoveTop(SQInteger count) { openttd_rust_list_remove_top(this->owner.get(), count); }
 
-void ScriptList::RemoveBottom(SQInteger count)
-{
-	openttd_rust_list_remove_bottom(this->owner.get(), count);
-}
+void ScriptList::RemoveBottom(SQInteger count) { openttd_rust_list_remove_bottom(this->owner.get(), count); }
 
-void ScriptList::RemoveList(ScriptList *list)
-{
-	openttd_rust_list_remove_list(this->owner.get(), list->owner.get());
-}
+void ScriptList::RemoveList(ScriptList *list) { openttd_rust_list_remove_list(this->owner.get(), list->owner.get()); }
 
-void ScriptList::KeepAboveValue(SQInteger value)
-{
-	openttd_rust_list_keep_above_value(this->owner.get(), value);
-}
+void ScriptList::KeepAboveValue(SQInteger value) { openttd_rust_list_keep_above_value(this->owner.get(), value); }
 
-void ScriptList::KeepBelowValue(SQInteger value)
-{
-	openttd_rust_list_keep_below_value(this->owner.get(), value);
-}
+void ScriptList::KeepBelowValue(SQInteger value) { openttd_rust_list_keep_below_value(this->owner.get(), value); }
 
-void ScriptList::KeepBetweenValue(SQInteger start, SQInteger end)
-{
-	openttd_rust_list_keep_between_value(this->owner.get(), start, end);
-}
+void ScriptList::KeepBetweenValue(SQInteger start, SQInteger end) { openttd_rust_list_keep_between_value(this->owner.get(), start, end); }
 
-void ScriptList::KeepValue(SQInteger value)
-{
-	openttd_rust_list_keep_value(this->owner.get(), value);
-}
+void ScriptList::KeepValue(SQInteger value) { openttd_rust_list_keep_value(this->owner.get(), value); }
 
-void ScriptList::KeepTop(SQInteger count)
-{
-	openttd_rust_list_keep_top(this->owner.get(), count);
-}
+void ScriptList::KeepTop(SQInteger count) { openttd_rust_list_keep_top(this->owner.get(), count); }
 
-void ScriptList::KeepBottom(SQInteger count)
-{
-	openttd_rust_list_keep_bottom(this->owner.get(), count);
-}
+void ScriptList::KeepBottom(SQInteger count) { openttd_rust_list_keep_bottom(this->owner.get(), count); }
 
-void ScriptList::KeepList(ScriptList *list)
-{
-	openttd_rust_list_keep_list(this->owner.get(), list->owner.get());
-}
+void ScriptList::KeepList(ScriptList *list) { openttd_rust_list_keep_list(this->owner.get(), list->owner.get()); }
 
-SQInteger ScriptList::_get(HSQUIRRELVM vm)
-{
-	return openttd_rust_list__get(&_script_list_services, vm, this->owner.get());
-}
+SQInteger ScriptList::_get(HSQUIRRELVM vm) { return openttd_rust_list__get(&_script_list_services, vm, this->owner.get()); }
 
-SQInteger ScriptList::_set(HSQUIRRELVM vm)
-{
-	return VMControl(vm, this, openttd_rust_list__set_step).Drive();
-}
+SQInteger ScriptList::_set(HSQUIRRELVM vm) { return VMControl(vm, this, openttd_rust_list__set_step).Drive(); }
 
-SQInteger ScriptList::_nexti(HSQUIRRELVM vm)
-{
-	return openttd_rust_list__nexti(&_script_list_services, vm, this->owner.get());
-}
+SQInteger ScriptList::_nexti(HSQUIRRELVM vm) { return openttd_rust_list__nexti(&_script_list_services, vm, this->owner.get()); }
 
-SQInteger ScriptList::Valuate(HSQUIRRELVM vm)
-{
-	return VMControl(vm, this, openttd_rust_list_valuate_step).Drive();
-}
+SQInteger ScriptList::Valuate(HSQUIRRELVM vm) { return VMControl(vm, this, openttd_rust_list_valuate_step).Drive(); }
