@@ -1342,20 +1342,6 @@ pub(crate) fn get_airport_tile_callback(
     object.resolve_callback(regs100)
 }
 
-/// `GetSimpleAirportTileCallback`: simple wrapper for `GetAirportTileCallback` to keep the
-/// animation unified.
-fn get_simple_airport_tile_callback(
-    callback: CallbackID,
-    param1: u32,
-    param2: u32,
-    ats: *const AirportTileSpec,
-    st: *mut Station,
-    tile: TileIndex,
-    _: i32,
-) -> u16 {
-    get_airport_tile_callback(callback, param1, param2, ats, st, tile, RegisterSpan::EMPTY)
-}
-
 /// Helper class for animation control.
 pub(crate) struct AirportTileAnimationBase;
 
@@ -1373,6 +1359,8 @@ impl crate::newgrf_animation_base::AnimationBase for AirportTileAnimationBase {
     const CBM_ANIMATION_NEXT_FRAME: AirportTileCallbackMask =
         AirportTileCallbackMask::AnimationNextFrame;
 
+    /// `GetSimpleAirportTileCallback`: simple wrapper for `GetAirportTileCallback` to keep the
+    /// animation unified.
     fn get_callback(
         callback: CallbackID,
         param1: u32,
@@ -1380,9 +1368,9 @@ impl crate::newgrf_animation_base::AnimationBase for AirportTileAnimationBase {
         ats: *const AirportTileSpec,
         st: *mut Station,
         tile: TileIndex,
-        extra_data: i32,
+        _: i32,
     ) -> u16 {
-        get_simple_airport_tile_callback(callback, param1, param2, ats, st, tile, extra_data)
+        get_airport_tile_callback(callback, param1, param2, ats, st, tile, RegisterSpan::EMPTY)
     }
     fn animation_speed(spec: *const AirportTileSpec) -> u8 {
         (runtime().shared().specs().airport_tile().animated().speed)(spec)

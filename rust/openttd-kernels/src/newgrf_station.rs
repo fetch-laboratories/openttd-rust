@@ -1824,26 +1824,6 @@ pub unsafe extern "C" fn openttd_rust_station_callback(
     )
 }
 
-/// `GetAnimStationCallback`: wrapper for animation control, see `GetStationCallback`.
-fn get_anim_station_callback(
-    callback: CallbackID,
-    param1: u32,
-    param2: u32,
-    statspec: *const RailSpec,
-    st: *mut BaseStation,
-    tile: TileIndex,
-) -> u16 {
-    get_station_callback(
-        callback,
-        param1,
-        param2,
-        statspec,
-        st,
-        tile,
-        RegisterSpan::EMPTY,
-    )
-}
-
 /// Helper class for animation control.
 pub(crate) struct StationAnimationBase;
 
@@ -1860,6 +1840,7 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
     const CBM_ANIMATION_SPEED: StationCallbackMask = StationCallbackMask::AnimationSpeed;
     const CBM_ANIMATION_NEXT_FRAME: StationCallbackMask = StationCallbackMask::AnimationNextFrame;
 
+    /// `GetAnimStationCallback`: wrapper for animation control, see `GetStationCallback`.
     fn get_callback(
         callback: CallbackID,
         param1: u32,
@@ -1869,7 +1850,15 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
         tile: TileIndex,
         _: i32,
     ) -> u16 {
-        get_anim_station_callback(callback, param1, param2, statspec, st, tile)
+        get_station_callback(
+            callback,
+            param1,
+            param2,
+            statspec,
+            st,
+            tile,
+            RegisterSpan::EMPTY,
+        )
     }
     fn animation_speed(spec: *const RailSpec) -> u8 {
         (services().shared().specs().station().animated().speed)(spec)

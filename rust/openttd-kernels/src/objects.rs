@@ -3105,28 +3105,6 @@ pub unsafe extern "C" fn openttd_rust_object_callback(
     get_object_callback(unsafe { &*args }, RegisterSpan::from_raw(registers, count))
 }
 
-/// `StubGetObjectCallback`: a stub to get the object callback for the animation, with the
-/// animation's extra data, which it does not use.
-fn stub_get_object_callback(
-    callback: CallbackID,
-    param1: u32,
-    param2: u32,
-    spec: *const ObjectSpec,
-    o: *mut Object,
-    tile: TileIndex,
-    _: i32,
-) -> u16 {
-    get_object_callback(
-        &ObjectResolverArgs {
-            callback,
-            param1,
-            param2,
-            ..ObjectResolverArgs::new(spec, o, tile)
-        },
-        RegisterSpan::EMPTY,
-    )
-}
-
 /// Helper class for animation control.
 pub(crate) struct ObjectAnimationBase;
 
@@ -3143,6 +3121,8 @@ impl crate::newgrf_animation_base::AnimationBase for ObjectAnimationBase {
     const CBM_ANIMATION_SPEED: ObjectCallbackMask = ObjectCallbackMask::AnimationSpeed;
     const CBM_ANIMATION_NEXT_FRAME: ObjectCallbackMask = ObjectCallbackMask::AnimationNextFrame;
 
+    /// `StubGetObjectCallback`: a stub to get the object callback for the animation, which
+    /// does not use the extra data.
     fn get_callback(
         callback: CallbackID,
         param1: u32,
@@ -3150,9 +3130,17 @@ impl crate::newgrf_animation_base::AnimationBase for ObjectAnimationBase {
         spec: *const ObjectSpec,
         o: *mut Object,
         tile: TileIndex,
-        extra_data: i32,
+        _: i32,
     ) -> u16 {
-        stub_get_object_callback(callback, param1, param2, spec, o, tile, extra_data)
+        get_object_callback(
+            &ObjectResolverArgs {
+                callback,
+                param1,
+                param2,
+                ..ObjectResolverArgs::new(spec, o, tile)
+            },
+            RegisterSpan::EMPTY,
+        )
     }
     fn animation_speed(spec: *const ObjectSpec) -> u8 {
         (table(services().shared).specs().object().animated().speed)(spec)
