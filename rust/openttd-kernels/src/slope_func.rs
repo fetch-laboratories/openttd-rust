@@ -224,10 +224,6 @@ pub const fn is_special_rail_foundation(f: Foundation) -> bool {
 pub fn is_steep_slope_raw(s: u8) -> bool {
     is_steep_slope(Slope(s))
 }
-/// Raw adapter: `ComplementSlope`.
-pub fn complement_slope_raw(s: u8, check: impl Fn(bool)) -> u8 {
-    complement_slope(Slope(s), check).0
-}
 /// Raw adapter: `GetInclinedSlopeDirection`.
 #[must_use]
 pub fn get_inclined_slope_direction_raw(s: u8) -> u8 {

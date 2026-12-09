@@ -597,11 +597,6 @@ impl World<'_> {
     pub(crate) fn get_present_road_types_raw(&self, t: u32) -> u64 {
         self.get_present_road_types(TileIndex(t)).0
     }
-    /// Raw adapter: `GetRoadOwner`.
-    #[inline]
-    pub(crate) fn get_road_owner_raw(&self, t: u32, tram: bool) -> u8 {
-        self.get_road_owner(TileIndex(t), RoadTramType(tram)).0
-    }
     /// Raw adapter: `GetDisallowedRoadDirections`.
     #[inline]
     pub(crate) fn get_disallowed_road_directions_raw(&self, t: u32) -> u8 {
