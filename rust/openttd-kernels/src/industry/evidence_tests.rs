@@ -247,9 +247,10 @@ extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut Industry {
 extern "C" fn industry_town(_: *mut ShellHandle) -> *const crate::services::TownHandle {
     ptr::null()
 }
-/// The root group of every tile spec the fixture uses: any non-null address, since every
-/// group of its sprite-group table is a native one answered by `resolver_group`.
-static ROOT: u8 = 0;
+/// The root groups of the tile specs the fixture uses, one per gfx: any distinct non-null
+/// addresses, since every group of its sprite-group table is a native one answered by
+/// `resolver_group`, which tells the specs apart by them.
+static ROOTS: [u8; 7] = [0; 7];
 /// The probe's resolver, as the root group of a Rust-built industry tile object: for the
 /// rerandomisation, reseed masks from the case mask and a live tile write before the
 /// caller reads the bits back; for a tile callback, the case's results and the acceptance
@@ -259,7 +260,10 @@ static ROOT: u8 = 0;
     clippy::cast_possible_truncation,
     reason = "the record being resolved; the used triggers are the waiting byte's masked bits"
 )]
-unsafe extern "C" fn resolver_group(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
+unsafe extern "C" fn resolver_group(
+    group: *const SpriteGroup,
+    ro: *mut ResolverObject,
+) -> ResultValue {
     // SAFETY: The record being resolved, whose self scope is the tile's.
     let (tile, industry, callback, waiting) = unsafe {
         let scope = (*ro).scopes.self_scope.data.industry;
@@ -279,6 +283,8 @@ unsafe extern "C" fn resolver_group(_: *const SpriteGroup, ro: *mut ResolverObje
         // The animation trigger callback: recorded, and it fails as no `NewGRF` answers it.
         // SAFETY: The record being resolved.
         let (random, parameter) = unsafe { ((*ro).callback_param1, (*ro).callback_param2) };
+        // The callback resolves the root of the spec the trigger passed, `spec_token(tile)`.
+        assert_eq!(group.cast(), root(tile as u16), "the tile's own spec");
         record([5, tile, random, parameter]);
         return ResolverResult::Monostate.into();
     }
@@ -317,6 +323,10 @@ unsafe extern "C" fn resolver_group(_: *const SpriteGroup, ro: *mut ResolverObje
 }
 const RESOLVER_TABLE: crate::newgrf_spritegroup::Services =
     crate::newgrf_spritegroup::native_table(resolver_group);
+/// The root group of tile spec `gfx`, distinct for each spec `install_roots` binds.
+fn root(gfx: u16) -> *const c_void {
+    (&raw const ROOTS[usize::from(gfx)]).cast()
+}
 extern "C" fn resolver_table() -> *const crate::newgrf_spritegroup::Services {
     &RESOLVER_TABLE
 }
@@ -337,12 +347,7 @@ fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const c_void> {
     gfx.map(|gfx| {
         let spec = get_industry_tile_spec(IndustryGfx(gfx));
         // SAFETY: Serialized by the lock; restored by `restore_roots`.
-        unsafe {
-            std::mem::replace(
-                &mut (*spec).grf_prop.spritegroups[default],
-                (&raw const ROOT).cast(),
-            )
-        }
+        unsafe { std::mem::replace(&mut (*spec).grf_prop.spritegroups[default], root(gfx)) }
     })
     .collect()
 }
