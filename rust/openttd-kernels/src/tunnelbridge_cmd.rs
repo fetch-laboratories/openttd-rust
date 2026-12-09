@@ -1436,15 +1436,18 @@ impl<'a> Ctx<'a> {
             w::hit(w::TB_TUNNEL_TERRAFORM);
             /* Mark the tile as already cleared for the terraform command.
              * Do this for all tiles (like trees), not only objects.
-             * Hide the tile from the terraforming command. */
+             * Then hide the tile from the terraforming command. */
             let coa = crate::objects::hide_for_tunnel(self.map(), end_tile);
 
             /* CMD_TERRAFORM_LAND may append further items to _cleared_object_areas,
              * however it will never erase or re-order existing items.
-             * _cleared_object_areas is a value-type self-resizing vector, therefore appending
-             * items may result in a backing-store re-allocation; the index of the entry into
-             * the _cleared_object_areas vector remains valid, and can be used safely after the
-             * CMD_TERRAFORM_LAND operation. */
+             * _cleared_object_areas is a value-type self-resizing vector, therefore appending items
+             * may result in a backing-store re-allocation, which would invalidate a pointer to
+             * the entry. The index of the entry into the _cleared_object_areas vector remains
+             * valid, and can be used safely after the CMD_TERRAFORM_LAND operation.
+             * The entry is held by its index alone, so no dangling pointer to it is left
+             * which could inadvertently be dereferenced.
+             */
             self.world
                 .assert_with(|| coa.index < crate::objects::cleared_object_areas_len());
             let coa_index = coa.index;
