@@ -1,0 +1,100 @@
+[
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-probe.inc": 4,
+      "generated/abi-visit-OpenTTDAirportSpecServices.hpp": 1,
+      "generated/abi-visit-OpenTTDAirportSpecSubstitute.hpp": 1,
+      "generated/abi-visit-OpenTTDAirportTileSpecAnimated.hpp": 8,
+      "generated/abi-visit-OpenTTDAirportTileSpecServices.hpp": 1,
+      "generated/abi-visit-OpenTTDAirportTileSpecSubstitute.hpp": 1,
+      "generated/abi-visit-OpenTTDHouseSpecAnimated.hpp": 8,
+      "generated/abi-visit-OpenTTDHouseSpecServices.hpp": 1,
+      "generated/abi-visit-OpenTTDHouseSpecSubstitute.hpp": 1,
+      "generated/abi-visit-OpenTTDObjectSpecAnimated.hpp": 8,
+      "generated/abi-visit-OpenTTDObjectSpecServices.hpp": 1,
+      "generated/abi-visit-OpenTTDRoadStopSpecAnimated.hpp": 8,
+      "generated/abi-visit-OpenTTDRoadStopSpecServices.hpp": 1,
+      "generated/abi-visit-OpenTTDSharedServices.hpp": 7,
+      "generated/abi-visit-OpenTTDStationSpecAnimated.hpp": 8,
+      "generated/abi-visit-OpenTTDStationSpecServices.hpp": 1
+    },
+    "reason": "#1062 part 3a: decisions 2, 3 and 7: the spec services' `animated` capability (`AnimatedServices`, four readers, for the five native spec types with `callback_mask` and `animation.frames`), which `AnimationBase` reads in place of the per-feature `info` lambdas; the substitute capability's `set_subst_id`, which replaces `set_identity` and the airport definitions' two substitute setters; and seven shared bindings, the six `GRFFile::housespec` accessors that replace the house definition table's five `GRFFile` slots, and `play_tile_sound`, which replaces the generic table's slot and the per-spec `RustSpecPlayTileSound`. The generated visitor and probe lines count the new callback fields.",
+    "existing_alternatives": "`AnimationServices` exists only for specs with `animation.triggers`, which `HouseSpec`'s `AnimationInfo<void>` lacks; the deleted alternatives are `OpenTTDAnimationInfo` with its six `info` readers, the binding's `sound`, `version8` and `speed_error`, the house table's `local_count`, `resize_local`, `local`, `clear_local`, `copy_substitute`, `set_identity` and `callbacks`, the object table's `callback_mask`, the generic table's `play_tile_sound` and the airport definitions' two substitute setters.",
+    "retiring_owner": "#669 (the `GRFFile` bindings and `play_tile_sound`); the spec storage ports of houses, stations, road stops, airport tiles and objects (the spec capabilities)",
+    "retirement_condition": "The `GRFFile` bindings and `play_tile_sound` retire when `GRFFile` and `PlayTileSound` move to Rust (#669); each spec type's capability rows retire when its spec record is stored in Rust."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/industry/resolver.rs | impl crate::newgrf_animation_base::AnimationBase for IndustryAnimationBase | allow unsafe_code",
+    "operation": "industry::resolver::IndustryAnimationBase",
+    "source_contract": "`IndustryAnimationBase` (src/newgrf_industrytiles.cpp), whose spec reads are `IndustryTileSpec`'s members",
+    "reason": "#1062 part 3a: Reads the Rust-stored `IndustryTileSpec` record through the template's spec pointer and the animation table's industry resolver table, under the animation module's contract; replaces `openttd_rust_industry_tile_animation_callback` and `openttd_rust_industry_tile_animation_info`.",
+    "retiring_owner": "#1108",
+    "retirement_condition": "Retires when the animated-tile entry passes the industry tile spec as a reference, with #1108's typed readers of `AnimateNewIndustryTile`."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_animation_base.rs | trait AnimationBase > fn animate_tile | allow unsafe_code",
+    "operation": "newgrf_animation_base::AnimationBase::animate_tile",
+    "source_contract": "`AnimationBase::AnimateTile` (src/newgrf_animation_base.h): `spec->grf_prop.grffile->grf_version`",
+    "reason": "#1062 part 3a: `GRFFileRef::of` over the spec's live file, which the original dereferences unchecked once the speed callback answered.",
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when `GRFFile` is stored in Rust and the spec's file is a reference (#669)."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/town/resolver.rs | impl crate::newgrf_animation_base::AnimationBase for HouseAnimationBase > fn get_callback | allow unsafe_code",
+    "operation": "town::resolver::HouseAnimationBase::get_callback",
+    "source_contract": "`GetSimpleHouseCallback` (src/newgrf_house.cpp)",
+    "reason": "#1062 part 3a: Calls the `unsafe fn get_simple_house_callback` with the live town and spec the animation module's contract guarantees; replaces `openttd_rust_house_animation_callback`.",
+    "retiring_owner": "#1108",
+    "retirement_condition": "Retires when the town shell and house spec pass as references, with the town storage port or #1108's typed readers."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_animation_base.rs | mod tests > fn animate_tile_with_a_spec_returns_at_the_closed_speed_gate | allow unsafe_code",
+    "operation": "newgrf_animation_base::tests",
+    "source_contract": "The test's own leaked animated-tile table",
+    "reason": "#1062 part 3a: Installs and restores the animated-tile registry around the call, under the test lock.",
+    "retiring_owner": "#1108",
+    "retirement_condition": "Retires when the animated-tile registry takes a safe installation."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/town.rs | mod protocol_tests > fn make_house | allow unsafe_code",
+    "operation": "town::protocol_tests::make_house",
+    "source_contract": "`MakeHouseTile` (src/town_map.h): the tile becomes `MP_HOUSE`",
+    "reason": "#1062 part 3a: The fixture writes the house tile type into its own installed map, so the house resolver's tile assertion holds as it does after the original's `MakeHouseTile`.",
+    "retiring_owner": "#1108",
+    "retirement_condition": "Retires with the fixture when the town map writes are Rust-owned and the fixture uses the production `make_house`."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/town.rs | mod protocol_tests > fn unmake_houses | allow unsafe_code",
+    "operation": "town::protocol_tests::unmake_houses",
+    "source_contract": "The fixture's own installed map",
+    "reason": "#1062 part 3a: Restores the tile types `make_house` wrote, so each check starts on the map its expected values were written for.",
+    "retiring_owner": "#1108",
+    "retirement_condition": "Retires with `make_house`'s stand-in."
+  }
+]
