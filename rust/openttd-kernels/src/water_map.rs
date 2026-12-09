@@ -172,7 +172,7 @@ fn has_tile_water_class_from_fields(fields: &TileFields<'_>) -> bool {
 /// `GetWaterClass`: get the water class at a tile.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-pub(crate) fn get_water_class(m: &TileTypeAccess, t: TileIndex) -> Option<WaterClass> {
+fn get_water_class(m: &TileTypeAccess, t: TileIndex) -> Option<WaterClass> {
     if m.assertions() {
         let probe = m.without_native_assert();
         if let Some(fields) = probe.require_range(t) {
@@ -195,12 +195,12 @@ fn is_sea(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
 }
 
 /// `IsCanal`: is it a canal tile?
-pub(crate) fn is_canal(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+fn is_canal(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
     Some(is_water(m, t)? && get_water_class(m, t)? == WaterClass::Canal)
 }
 
 /// `IsRiver`: is it a river water tile?
-pub(crate) fn is_river(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+fn is_river(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
     Some(is_water(m, t)? && get_water_class(m, t)? == WaterClass::River)
 }
 
