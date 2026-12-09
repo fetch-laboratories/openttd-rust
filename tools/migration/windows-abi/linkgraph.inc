@@ -24,12 +24,9 @@ static void LinkGraphJob()
 		.snow_line_support = {},
 	};
 	static const OpenTTDScheduleServices services{
-		.destroy_job = nullptr,
 		.graphs = nullptr,
 		.job_pool = nullptr,
-		.new_job = nullptr,
 		.shared = &shared,
-		.start_thread = nullptr,
 		.vehicle = &vehicle,
 	};
 	auto *graph = openttd_rust_live_graph_new(0);
