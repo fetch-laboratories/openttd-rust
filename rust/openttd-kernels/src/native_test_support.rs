@@ -368,7 +368,14 @@ pub unsafe extern "C" fn openttd_test_generate_landscape_abi(
     input: *const HeightmapInput,
     mode: u8,
 ) -> u8 {
-    u8::from(unsafe { crate::landscape_generation::generate_landscape(a, frame, input, mode) })
+    u8::from(unsafe {
+        crate::landscape_generation::generate_landscape(
+            a,
+            frame,
+            input,
+            crate::genworld::Mode(mode),
+        )
+    })
 }
 
 /// `LoadHeightmap`, which has no production caller beside `GenerateLandscape`.

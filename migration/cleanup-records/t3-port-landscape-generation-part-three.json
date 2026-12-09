@@ -249,17 +249,5 @@
     "site": "rust/openttd-kernels/src/landscape_generation.rs | impl<'a> World<'a> > fn terraform_land | allow unsafe_code",
     "source_contract": "`Command<CMD_TERRAFORM_LAND>::Do` (src/command_func.h)",
     "tool": "rust"
-  },
-  {
-    "after": 1,
-    "before": 0,
-    "kind": "suppression",
-    "operation": "landscape_generation::sea_search_past_its_limit_goes_on_inserting_during_its_unwind",
-    "reason": "Plan #1109 part 3 Evidence 2: the test builds a 512 by 512 map fixture and hands its raw storage to the map statics for one call.",
-    "retirement_condition": "Retires with the test when the map storage is Rust-owned (#565).",
-    "retiring_owner": "#565",
-    "site": "rust/openttd-kernels/src/landscape_generation.rs | mod tests > fn sea_search_past_its_limit_goes_on_inserting_during_its_unwind | allow unsafe_code",
-    "source_contract": "`CountConnectedSeaTiles` (src/landscape.cpp)",
-    "tool": "rust"
   }
 ]

@@ -18,11 +18,12 @@ use crate::landscape_generation::{World, river_flows_down};
 use crate::node_hash::NodeMap;
 use crate::services_assert::{assert_with, native_check, not_reached};
 use crate::tile_type::TileIndex;
+use crate::track_type::Trackdir;
 use crate::witness as w;
+use crate::yapf_node::CYapfNodeKeyTrackDir;
 
-/// `YapfRiverBuilderNode`: river builder pathfinder node. Its key is the tile, as every
-/// river node's trackdir is `INVALID_TRACKDIR`.
-type YapfRiverBuilderNode = crate::yapf_node::Node<TileIndex>;
+/// `YapfRiverBuilderNode`: river builder pathfinder node.
+type YapfRiverBuilderNode = crate::yapf_node::Node<CYapfNodeKeyTrackDir>;
 
 /// `RiverBuilderNodeList`: the node storage, the hash tables of open and closed nodes, and
 /// the open nodes' priority queue. Each search builds its own, as the original's `pf` is a
@@ -33,9 +34,9 @@ struct NodeList {
     /// Storage of the nodes.
     items: Vec<YapfRiverBuilderNode>,
     /// Hash table of pointers to open nodes.
-    open_nodes: NodeMap<TileIndex, usize>,
+    open_nodes: NodeMap<CYapfNodeKeyTrackDir, usize>,
     /// Hash table of pointers to closed nodes.
-    closed_nodes: NodeMap<TileIndex, usize>,
+    closed_nodes: NodeMap<CYapfNodeKeyTrackDir, usize>,
     /// Priority queue of pointers to open nodes.
     open_queue: BinaryHeap,
 }
@@ -70,7 +71,7 @@ impl NodeList {
     /// `InsertOpenNode`: insert given item as open node (into `open_nodes` and
     /// `open_queue`).
     fn insert_open_node(&mut self, item: usize) {
-        let key = self.items[item].get_tile();
+        let key = self.items[item].key;
         assert_with(|| !self.closed_nodes.contains_key(&key));
         // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
         assert_with(|| !self.open_nodes.contains_key(&key));
@@ -84,11 +85,11 @@ impl NodeList {
         self.open_queue.first()
     }
     /// `FindOpenNode`: return the open node specified by a key or `None` if not found.
-    fn find_open_node(&self, key: TileIndex) -> Option<usize> {
+    fn find_open_node(&self, key: CYapfNodeKeyTrackDir) -> Option<usize> {
         self.open_nodes.get(&key).copied()
     }
     /// `PopOpenNode`: remove and return the open node specified by a key.
-    fn pop_open_node(&mut self, key: TileIndex) -> usize {
+    fn pop_open_node(&mut self, key: CYapfNodeKeyTrackDir) -> usize {
         let item = self.open_nodes.remove(&key);
         // `HashTable::Pop`'s `assert(item != nullptr)`.
         assert_with(|| item.is_some());
@@ -100,14 +101,14 @@ impl NodeList {
     }
     /// `InsertClosedNode`: close node.
     fn insert_closed_node(&mut self, item: usize) {
-        let key = self.items[item].get_tile();
+        let key = self.items[item].key;
         assert_with(|| !self.open_nodes.contains_key(&key));
         // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
         assert_with(|| !self.closed_nodes.contains_key(&key));
         self.closed_nodes.insert(key, item);
     }
     /// `FindClosedNode`: return the closed node specified by a key or `None` if not found.
-    fn find_closed_node(&self, key: TileIndex) -> Option<usize> {
+    fn find_closed_node(&self, key: CYapfNodeKeyTrackDir) -> Option<usize> {
         self.closed_nodes.get(&key).copied()
     }
 }
@@ -151,7 +152,10 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
             end_tile,
         };
 
-        let node = YapfRiverBuilderNode::set(None, start_tile);
+        let node = YapfRiverBuilderNode::set(
+            None,
+            CYapfNodeKeyTrackDir::set(start_tile, Trackdir::INVALID_TRACKDIR),
+        );
         pf.add_startup_node(node);
         pf
     }
@@ -212,7 +216,10 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
                     .dimensions
                     .tile_offs_by_diag_dir(DiagDirection(d), native_check);
             if self.view.is_valid_tile(t) && river_flows_down(&self.view, old_tile, t) {
-                let node = YapfRiverBuilderNode::set(Some(old_node), t);
+                let node = YapfRiverBuilderNode::set(
+                    Some(old_node),
+                    CYapfNodeKeyTrackDir::set(t, Trackdir::INVALID_TRACKDIR),
+                );
                 self.add_new_node(node);
             }
         }
@@ -250,7 +257,7 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
                 break;
             }
 
-            let key = self.nodes.items[best_open_node].get_tile();
+            let key = self.nodes.items[best_open_node].key;
             self.nodes.pop_open_node(key);
             self.nodes.insert_closed_node(best_open_node);
         }
@@ -295,7 +302,7 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
 
         Self::pf_node_cache_fetch(&mut n);
         /* insert the new node only if it is not there */
-        if self.nodes.find_open_node(n.get_tile()).is_none() {
+        if self.nodes.find_open_node(n.key).is_none() {
             let item = self.nodes.items.len();
             self.nodes.items.push(n);
             self.nodes.insert_open_node(item);
@@ -331,13 +338,13 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
             });
 
         /* check new node against open list */
-        if let Some(open_node) = self.nodes.find_open_node(n.get_tile()) {
+        if let Some(open_node) = self.nodes.find_open_node(n.key) {
             /* another node exists with the same key in the open list
              * is it better than new one? */
             if n.estimate < self.nodes.items[open_node].estimate {
                 w::hit(w::GENERATION_YAPF_OPEN_UPDATE);
                 /* update the old node by value from new one */
-                self.nodes.pop_open_node(n.get_tile());
+                self.nodes.pop_open_node(n.key);
                 self.nodes.items[open_node] = n;
                 /* add the updated old node back to open list */
                 self.nodes.insert_open_node(open_node);
@@ -349,7 +356,7 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
         }
 
         /* check new node against closed list */
-        if let Some(closed_node) = self.nodes.find_closed_node(n.get_tile()) {
+        if let Some(closed_node) = self.nodes.find_closed_node(n.key) {
             /* another node exists with the same key in the closed list
              * is it better than new one? */
             let node_est = n.estimate;

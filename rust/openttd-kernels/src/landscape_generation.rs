@@ -17,7 +17,7 @@ use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, Direction};
 use crate::fileio_type::DetailedFileType;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GWM_HEIGHTMAP, GWP_LANDSCAPE, GWP_RIVER, LG_TERRAGENESIS,
-    Progress,
+    Mode, Progress,
 };
 use crate::ground::ClearServices;
 use crate::heightmap::{HeightmapRotation, Input, MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS};
@@ -294,7 +294,7 @@ impl World<'_> {
             let xw = x * size_y;
             let yw = y * map.size_x();
             let bias = (map.size_x() + size_y) * 16;
-            let size = map.size_x() * size_y;
+            let size = view.types.count();
 
             match flag & 3 {
                 0 => {
@@ -434,12 +434,12 @@ impl World<'_> {
     /// `CreateDesertOrRainForest`; false when a progress call aborted generation.
     fn create_desert_or_rain_forest(&self, frame: *mut Frame, desert_tropic_line: u32) -> bool {
         let mut view = self.view();
-        // `Map::Size() / 4` and each `Map::Iterate()`'s range are read where each loop
+        // `Map::Size() / 4` and each `Map::Iterate()`'s end are read where each loop
         // starts; the neighbours' wraps read the dimensions again after each progress call.
         let (mut map, mut size_y) = (view.dimensions, view.size_y());
-        let update_freq = map.size_x() * size_y / 4;
+        let update_freq = view.types.count() / 4;
 
-        for tile in Map::iterate(map.size_x() * size_y) {
+        for tile in Map::iterate(view.types.count()) {
             if (tile.0 % update_freq) == 0 {
                 if !self.increase_progress(frame, GWP_LANDSCAPE) {
                     return false;
@@ -477,7 +477,7 @@ impl World<'_> {
 
         let mut view = self.view();
         (map, size_y) = (view.dimensions, view.size_y());
-        for tile in Map::iterate(map.size_x() * size_y) {
+        for tile in Map::iterate(view.types.count()) {
             if (tile.0 % update_freq) == 0 {
                 if !self.increase_progress(frame, GWP_LANDSCAPE) {
                     return false;
@@ -1222,7 +1222,7 @@ impl World<'_> {
         let map = view.dimensions;
         let size_y = view.size_y();
         /* Build a histogram of the map height. */
-        for tile in Map::iterate(map.size_x() * size_y) {
+        for tile in Map::iterate(view.types.count()) {
             let h = tile_height_in(&view, tile);
             histogram[h as usize] += 1;
 
@@ -1244,7 +1244,7 @@ impl World<'_> {
         }
 
         /* The amount of land we have is the map size minus the first (sea) layer. */
-        let land_tiles = (map.size_x() * size_y).wrapping_sub(histogram[0].cast_unsigned());
+        let land_tiles = (view.types.count()).wrapping_sub(histogram[0].cast_unsigned());
         let mut best_score = land_tiles.cast_signed();
 
         /* Our goal is the coverage amount of the land-mass. */
@@ -1339,7 +1339,7 @@ impl World<'_> {
         clippy::too_many_lines,
         reason = "the original's body, with its comments"
     )]
-    fn generate_landscape(&self, frame: *mut Frame, input: &Input, mode: u8) -> bool {
+    fn generate_landscape(&self, frame: *mut Frame, input: &Input, mode: Mode) -> bool {
         /* Number of steps of landscape generation */
         /// Loading a heightmap
         const GLS_HEIGHTMAP: u32 = 3;
@@ -1742,7 +1742,7 @@ impl World<'_> {
         let water = unsafe { &*self.a.water };
         let view = self.view();
         let map = view.dimensions;
-        for tile in Map::iterate(map.size_x() * view.size_y()) {
+        for tile in Map::iterate(view.types.count()) {
             let (slope, z) = view.tile_slope_z(tile);
             if view.is_tile_type(tile, TileType::MP_CLEAR) && z == 0 {
                 /* Make both water for tiles at level 0
@@ -1788,10 +1788,16 @@ impl World<'_> {
 /// count past what an iterated set can reach: a search that passes its limit goes on
 /// inserting during its unwind, at most three tiles for each of the 1,025 calls on the
 /// stack, so under 4,101 tiles and 5,087 buckets; the policy has no list that ends there.
+///
+/// An empty set allocates nothing, as the original's does: its one bucket
+/// (`_M_single_bucket`) is implicit until the first insert rehashes.
 struct SeaSet {
-    /// The nodes; `nodes[BEFORE_BEGIN]` is `_M_before_begin`.
+    /// The nodes, in insertion order.
     nodes: Vec<SeaNode>,
-    /// `_M_buckets`: each the node before the bucket's first, or `NONE`.
+    /// `_M_before_begin._M_nxt`: the first node, or `NONE`.
+    before_begin: usize,
+    /// `_M_buckets`: each the node before the bucket's first (`BEFORE_BEGIN` for
+    /// `_M_before_begin`), or `NONE`; empty for `_M_single_bucket`.
     buckets: Vec<usize>,
     /// `_Prime_rehash_policy::_M_next_resize`.
     next_resize: usize,
@@ -1802,38 +1808,60 @@ struct SeaNode {
     /// `_M_nxt`.
     next: usize,
 }
-/// `_M_before_begin`'s index.
-const BEFORE_BEGIN: usize = 0;
+/// `&_M_before_begin` in a bucket.
+const BEFORE_BEGIN: usize = usize::MAX - 1;
 /// A null node.
 const NONE: usize = usize::MAX;
 impl SeaSet {
     /// An empty set: `_M_single_bucket`, and no resize threshold.
     fn new() -> Self {
         Self {
-            nodes: vec![SeaNode {
-                tile: TileIndex::INVALID,
-                next: NONE,
-            }],
-            buckets: vec![NONE],
+            nodes: Vec::new(),
+            before_begin: NONE,
+            buckets: Vec::new(),
             next_resize: 0,
         }
     }
     /// `size()`.
     fn size(&self) -> usize {
-        self.nodes.len() - 1
+        self.nodes.len()
+    }
+    /// `_M_bucket_count`.
+    fn bucket_count(&self) -> usize {
+        self.buckets.len().max(1)
+    }
+    /// `_M_buckets[bkt]`.
+    fn bucket(&self, bkt: usize) -> usize {
+        self.buckets.get(bkt).copied().unwrap_or(NONE)
+    }
+    /// `p->_M_nxt`.
+    fn next(&self, p: usize) -> usize {
+        if p == BEFORE_BEGIN {
+            self.before_begin
+        } else {
+            self.nodes[p].next
+        }
+    }
+    /// `p->_M_nxt = next`.
+    fn set_next(&mut self, p: usize, next: usize) {
+        if p == BEFORE_BEGIN {
+            self.before_begin = next;
+        } else {
+            self.nodes[p].next = next;
+        }
     }
     /// `_M_bucket_index`: the identity hash modulo the bucket count.
     fn bucket_index(&self, tile: TileIndex) -> usize {
-        tile.0 as usize % self.buckets.len()
+        tile.0 as usize % self.bucket_count()
     }
     /// `contains(tile)`: `_M_find_before_node`'s walk of the tile's bucket.
     fn contains(&self, tile: TileIndex) -> bool {
         let bkt = self.bucket_index(tile);
-        let prev = self.buckets[bkt];
+        let prev = self.bucket(bkt);
         if prev == NONE {
             return false;
         }
-        let mut p = self.nodes[prev].next;
+        let mut p = self.next(prev);
         loop {
             if self.nodes[p].tile == tile {
                 return true;
@@ -1900,7 +1928,7 @@ impl SeaSet {
         let mut bkt = self.bucket_index(tile);
 
         // `_M_need_rehash(_M_bucket_count, _M_element_count, 1)`.
-        let n_bkt = self.buckets.len();
+        let n_bkt = self.bucket_count();
         let n_elt = self.size();
         if n_elt + 1 > self.next_resize {
             /* If _M_next_resize is 0 it means that we have nothing allocated so
@@ -1928,23 +1956,23 @@ impl SeaSet {
 
                 // `_M_rehash_aux`: relink every node in list order.
                 let mut new_buckets = vec![NONE; bkt_count];
-                let mut p = self.nodes[BEFORE_BEGIN].next;
-                self.nodes[BEFORE_BEGIN].next = NONE;
+                let mut p = self.before_begin;
+                self.before_begin = NONE;
                 let mut bbegin_bkt = 0;
                 while p != NONE {
                     let next = self.nodes[p].next;
                     let bkt = self.nodes[p].tile.0 as usize % bkt_count;
                     if new_buckets[bkt] == NONE {
-                        self.nodes[p].next = self.nodes[BEFORE_BEGIN].next;
-                        self.nodes[BEFORE_BEGIN].next = p;
+                        self.nodes[p].next = self.before_begin;
+                        self.before_begin = p;
                         new_buckets[bkt] = BEFORE_BEGIN;
                         if self.nodes[p].next != NONE {
                             new_buckets[bbegin_bkt] = p;
                         }
                         bbegin_bkt = bkt;
                     } else {
-                        self.nodes[p].next = self.nodes[new_buckets[bkt]].next;
-                        self.nodes[new_buckets[bkt]].next = p;
+                        self.nodes[p].next = self.next(new_buckets[bkt]);
+                        self.set_next(new_buckets[bkt], p);
                     }
                     p = next;
                 }
@@ -1958,12 +1986,12 @@ impl SeaSet {
         // `_M_insert_bucket_begin`: always insert at the beginning of the bucket.
         let node = self.nodes.len();
         self.nodes.push(SeaNode { tile, next: NONE });
-        if self.buckets[bkt] == NONE {
+        if self.bucket(bkt) == NONE {
             /* The bucket is empty, the new node is inserted at the
              * beginning of the singly-linked list and the bucket will
              * contain _M_before_begin pointer. */
-            self.nodes[node].next = self.nodes[BEFORE_BEGIN].next;
-            self.nodes[BEFORE_BEGIN].next = node;
+            self.nodes[node].next = self.before_begin;
+            self.before_begin = node;
             if self.nodes[node].next != NONE {
                 /* We must update former begin bucket that is pointing to
                  * _M_before_begin. */
@@ -1974,16 +2002,15 @@ impl SeaSet {
         } else {
             /* Bucket is not empty, we just need to insert the new node
              * after the bucket before begin. */
-            self.nodes[node].next = self.nodes[self.buckets[bkt]].next;
-            self.nodes[self.buckets[bkt]].next = node;
+            self.nodes[node].next = self.next(self.buckets[bkt]);
+            self.set_next(self.buckets[bkt], node);
         }
     }
     /// The set's tiles, from `begin()` to `end()`.
     fn iter(&self) -> impl Iterator<Item = TileIndex> + '_ {
-        std::iter::successors(
-            Some(self.nodes[BEFORE_BEGIN].next).filter(|&p| p != NONE),
-            |&p| Some(self.nodes[p].next).filter(|&next| next != NONE),
-        )
+        std::iter::successors(Some(self.before_begin).filter(|&p| p != NONE), |&p| {
+            Some(self.nodes[p].next).filter(|&next| next != NONE)
+        })
         .map(|p| self.nodes[p].tile)
     }
 }
@@ -2006,7 +2033,7 @@ pub(crate) unsafe fn generate_landscape(
     a: *const GenerationServices,
     frame: *mut Frame,
     input: *const Input,
-    mode: u8,
+    mode: Mode,
 ) -> bool {
     // SAFETY: The module's entry contract.
     unsafe { World::new(&*a) }.generate_landscape(frame, unsafe { &*input }, mode)
@@ -2099,7 +2126,6 @@ mod tests {
     /// 1,271 tiles in the original's order. `generate-original-settings-2`'s `sea_cutoff`
     /// compares only the map, which does not show the set.
     #[test]
-    #[allow(unsafe_code, reason = "a map fixture the test owns for the call")]
     fn sea_search_past_its_limit_goes_on_inserting_during_its_unwind() {
         use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
         use crate::tile_type::{MP_CLEAR, MP_WATER};

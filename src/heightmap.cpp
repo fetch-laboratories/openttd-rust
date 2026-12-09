@@ -59,7 +59,7 @@ static_assert(DFT_HEIGHTMAP_BMP == 2 && DFT_HEIGHTMAP_PNG == 3 && MAX_MAP_SIZE =
  * only ReadHeightMap's switch on the file type lies between the two. */
 std::string_view RustHeightmapInput::Filename() const
 {
-	return this->filename.value_or(std::string_view{_file_to_saveload.name});
+	return this->filename.has_value() ? *this->filename : std::string_view{_file_to_saveload.name};
 }
 #ifdef WITH_PNG
 /* The setjmp frame covers every libpng call that can fail; getters after png_read_png cannot. */
@@ -107,9 +107,11 @@ static uint8_t HeightmapBmpHeader(void *ctx, OpenTTDHeightmapBmp *out) noexcept
 {
 	auto &input = *static_cast<RustHeightmapInput *>(ctx);
 	auto &codec = input.codec.emplace();
-	codec.file = FioFOpenFile(input.Filename(), "rb", HEIGHTMAP_DIR);
+	/* ReadHeightmapBMP's one filename, for both opens. */
+	std::string_view filename = input.Filename();
+	codec.file = FioFOpenFile(filename, "rb", HEIGHTMAP_DIR);
 	if (!codec.file.has_value()) return OPENTTD_HEIGHTMAP_NOT_FOUND;
-	codec.bmp_file.emplace(input.Filename(), HEIGHTMAP_DIR);
+	codec.bmp_file.emplace(filename, HEIGHTMAP_DIR);
 	if (!BmpReadHeader(*codec.bmp_file, codec.bmp_info, codec.bmp_data)) return OPENTTD_HEIGHTMAP_FAILED;
 	HeightmapBmpResult(codec, out);
 	return OPENTTD_HEIGHTMAP_OK;

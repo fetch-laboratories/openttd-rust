@@ -19,12 +19,15 @@ pub struct Progress(pub u8);
 pub const GWP_LANDSCAPE: Progress = Progress(1);
 /// `GWP_RIVER`.
 pub const GWP_RIVER: Progress = Progress(2);
-/// `GWM_HEIGHTMAP`.
-pub const GWM_HEIGHTMAP: u8 = 3;
-/// `LG_ORIGINAL`.
-pub const LG_ORIGINAL: u8 = 0;
-/// `LG_TERRAGENESIS`.
-pub const LG_TERRAGENESIS: u8 = 1;
+/// Native `LandscapeGenerator : uint8_t`. Order of these enums has to be the same as in
+/// `lang/english.txt`. Otherwise you will get inconsistent behaviour.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LandscapeGenerator(pub u8);
+/// The original landscape generator
+pub const LG_ORIGINAL: LandscapeGenerator = LandscapeGenerator(0);
+/// `TerraGenesis` Perlin landscape generator
+pub const LG_TERRAGENESIS: LandscapeGenerator = LandscapeGenerator(1);
 /// `CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY`: value for custom terrain type in difficulty
 /// settings.
 pub const CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY: u32 = 5;
@@ -51,6 +54,8 @@ pub struct Mode(pub u8);
 pub const GWM_EMPTY: Mode = Mode(1);
 pub const GWM_NEWGAME: Mode = Mode(0);
 pub const GWM_RANDOM: Mode = Mode(2);
+/// Generate a newgame from a heightmap
+pub const GWM_HEIGHTMAP: Mode = Mode(3);
 pub const MAP_HEIGHT_LIMIT_AUTO_MINIMUM: u32 = 30;
 pub const MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM: u32 = 15;
 pub const GENERATE_NEW_SEED: u32 = u32::MAX;
@@ -293,9 +298,9 @@ pub(crate) unsafe fn setup(
         let mode = read_field!(INFO.get(), mode);
         let height = if mode == GWM_EMPTY && crate::session::mode() != GameMode::MENU {
             u32::from(unsafe { settings.se_flat_world_height.read() })
-        } else if mode.0 == GWM_HEIGHTMAP {
+        } else if mode == GWM_HEIGHTMAP {
             u32::from(unsafe { settings.heightmap_height.read() })
-        } else if unsafe { settings.land_generator.read() } == LG_TERRAGENESIS {
+        } else if LandscapeGenerator(unsafe { settings.land_generator.read() }) == LG_TERRAGENESIS {
             crate::tgp::get_estimation_tgp_map_height(unsafe { &*(*s.landscape).shared })
         } else {
             0
@@ -438,7 +443,7 @@ impl World<'_> {
     fn landscape(&self) -> Result<bool, Failure> {
         let s = self.s;
         let call = (s.landscape_begin)(self.frame);
-        let mode = read_field!(INFO.get(), mode).0;
+        let mode = read_field!(INFO.get(), mode);
         let generated = unsafe {
             landscape_generation::generate_landscape(s.landscape, call.frame, call.decoder, mode)
         };

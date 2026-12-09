@@ -358,9 +358,9 @@ impl SettingAddresses {
         crate::heightmap::HeightmapRotation(unsafe { self.heightmap_rotation.read() })
     }
     /// `_settings_game.game_creation.land_generator`; one field-sized load.
-    pub(crate) fn land_generator(&self) -> u8 {
+    pub(crate) fn land_generator(&self) -> crate::genworld::LandscapeGenerator {
         // SAFETY: As `road_side`.
-        unsafe { self.land_generator.read() }
+        crate::genworld::LandscapeGenerator(unsafe { self.land_generator.read() })
     }
     /// `_settings_game.pf.yapf.max_search_nodes`; one field-sized load.
     pub(crate) fn max_search_nodes(&self) -> u32 {
