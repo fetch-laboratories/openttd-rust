@@ -200,8 +200,8 @@
     "operation": "newgrf_roadstop::services",
     "source_contract": "The installed road stop table, under the module contract",
     "reason": "#1062 part 3b: Reads the installed process-lifetime table.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires with the table, when the road stop spec list, tile data and cached triggers move to Rust (#634)."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the road stop table has no C++ members left: the station's speclist, tile data and cached triggers (#634) and the road stop spec members and the shared table's own C++ bindings (#669's NewGRF line)."
   },
   {
     "kind": "suppression",
@@ -212,8 +212,8 @@
     "operation": "newgrf_roadstop::get_build_cost",
     "source_contract": "`RoadStopSpec::GetBuildCost`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Forms the handle of the spec's live GRF file.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -224,8 +224,8 @@
     "operation": "newgrf_roadstop::get_clear_cost",
     "source_contract": "`RoadStopSpec::GetClearCost`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Forms the handle of the spec's live GRF file.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -236,8 +236,8 @@
     "operation": "newgrf_roadstop::get_random_bits",
     "source_contract": "`RoadStopScopeResolver::GetRandomBits`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Reads the live scope record through its pointer.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -248,8 +248,8 @@
     "operation": "newgrf_roadstop::get_random_triggers",
     "source_contract": "`RoadStopScopeResolver::GetRandomTriggers`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Reads the live scope record through its pointer.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -260,8 +260,8 @@
     "operation": "newgrf_roadstop::get_town",
     "source_contract": "`RoadStopResolverObject::GetTown`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Reads the live scope record through its pointer.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -272,8 +272,8 @@
     "operation": "newgrf_roadstop::get_variable",
     "source_contract": "`RoadStopScopeResolver::GetVariable`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Reads the live scope and resolver records through their pointers and writes the caller's `available` flag.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -284,8 +284,8 @@
     "operation": "newgrf_roadstop::road_stop_resolver_object_body",
     "source_contract": "`RoadStopResolverObject::RoadStopResolverObject`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Writes the root group and cargo type into the live records.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -296,8 +296,8 @@
     "operation": "newgrf_roadstop::rust_town_holder",
     "source_contract": "`RoadStopResolverObject::town_scope`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Reaches the town scope member of the live Rust-built object.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -308,8 +308,8 @@
     "operation": "newgrf_roadstop::trigger_road_stop_animation",
     "source_contract": "`TriggerRoadStopAnimation`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Forms the handle of the spec's live GRF file for its cargo translation.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -320,8 +320,8 @@
     "operation": "newgrf_roadstop::insert_defaults",
     "source_contract": "`RoadStopClass::InsertDefaults`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Inserts the original's null default specs, which no store reaches.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -332,8 +332,8 @@
     "operation": "newgrf_roadstop::get_reseed_sum",
     "source_contract": "`ResolverObject::GetReseedSum`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Passes the object's own record.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -344,8 +344,8 @@
     "operation": "newgrf_roadstop::get_used_random_triggers",
     "source_contract": "`SpecializedResolverObject::GetUsedRandomTriggers`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Passes the object's own record.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -356,8 +356,8 @@
     "operation": "newgrf_roadstop::new",
     "source_contract": "`RoadStopResolverObject::RoadStopResolverObject`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Passes the object's own records to the constructor body.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -368,8 +368,8 @@
     "operation": "newgrf_roadstop::resolve_callback",
     "source_contract": "`ResolverObject::ResolveCallback`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Evaluates the object's own record over its spec's live groups.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -380,8 +380,8 @@
     "operation": "newgrf_roadstop::resolve_rerandomisation",
     "source_contract": "`ResolverObject::ResolveRerandomisation`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Evaluates the object's own record over its spec's live groups.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -392,20 +392,8 @@
     "operation": "newgrf_roadstop::set_waiting_random_triggers",
     "source_contract": "`SpecializedResolverObject::SetWaitingRandomTriggers`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Writes the object's own record.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
-    "before": 0,
-    "after": 1,
-    "site": "rust/openttd-kernels/src/newgrf_roadstop.rs | impl Services > fn common | allow unsafe_code",
-    "operation": "newgrf_roadstop::common",
-    "source_contract": "`the sprite-group table`, under the module contract: live station, spec and records, game-state mutex held",
-    "reason": "#1062 part 3b: Dereferences the process-lifetime sprite-group table C++ returns.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -416,8 +404,8 @@
     "operation": "newgrf_roadstop::shared",
     "source_contract": "`the shared table`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Dereferences the process-lifetime shared table the road stop table points at.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the road stop table has no C++ members left: the station's speclist, tile data and cached triggers (#634) and the road stop spec members and the shared table's own C++ bindings (#669's NewGRF line)."
   },
   {
     "kind": "suppression",
@@ -428,8 +416,8 @@
     "operation": "newgrf_spritegroup::ResolverObject::roadstop_town",
     "source_contract": "`RoadStopResolverObject::GetTown` of the evaluating object, under the module contract",
     "reason": "#1062 part 3b: Reads the evaluating record's native object and scope state, as `station_town` does.",
-    "retiring_owner": "#634",
-    "retirement_condition": "Retires when the station records and their road stop members move to Rust (#634), so the scope's station and spec are Rust references rather than C++ pointers."
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the body's remaining C++ inputs move to Rust: the station records and their road stop members (#634), and the road stop specs with their GRFFile and the C++-built resolver records (#669's NewGRF line); the later of the two removes the raw pointers this item dereferences."
   },
   {
     "kind": "suppression",
@@ -467,7 +455,7 @@
     "reason": "#1062 part 3b: decisions 1, 4 and 10: the registry export that installs the road stop table, and one body each for the C++ RoadStopScopeResolver overrides and RoadStopResolverObject constructor, which the drawing callers, the debug window and the fixtures still build; openttd_rust_roadstop_init, openttd_rust_roadstop_random and openttd_rust_roadstop_animation_entry go, so exports rise by one net, and the C++ carriers that built a resolver object for Rust go.",
     "existing_alternatives": "Passing the table as an argument (rejected by decision 1: the trait functions have no place for it); keeping the C++ override bodies would leave each body twice. The station and airport resolvers use the same exports.",
     "retiring_owner": "#669",
-    "retirement_condition": "The four resolver exports retire with the C++ classes when the drawing callers and the debug window are ported (#669's NewGRF line); the registry export retires when the road stop spec list and tile data move to Rust (#634)."
+    "retirement_condition": "The three resolver exports retire with the C++ classes when the drawing callers and the debug window are ported (#669's NewGRF line); the registry export retires when the road stop table has no C++ members left: the station's speclist, tile data and cached triggers (#634) and the road stop spec members (#669)."
   },
   {
     "kind": "growth",
@@ -486,9 +474,9 @@
     "added": {
       "tools/simulation/station-resolver-console.hpp": 3
     },
-    "reason": "#1062 part 3b: Evidence: the definitions fixture tests the removal of its loaded road stop with a clear multiplier other than 16, which holds RoadStopSpec::GetClearCost against the original.",
+    "reason": "#1062 part 3b: Evidence: the definitions fixture tests the removal of its loaded road stop with the clear multiplier its file loads, not the default 16, which holds RoadStopSpec::GetClearCost against the original.",
     "existing_alternatives": "No existing line prints a custom road stop's clear cost; the build price lines hold only GetBuildCost.",
-    "retiring_owner": "#156",
-    "retirement_condition": "Retires with the station resolver console when the station fixtures move to Rust tests or the harness drops the C++ console (#156's list)."
+    "retiring_owner": "#634",
+    "retirement_condition": "Retires with the station resolver console, a kept fixture whose owner is the station pools' port (#634, under #736's classification)."
   }
 ]

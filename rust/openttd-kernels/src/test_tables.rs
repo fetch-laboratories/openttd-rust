@@ -646,14 +646,13 @@ pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_ro
     cached_roadstop_cargo_triggers: unreachable1,
     cargo_triggers: unreachable1,
     clear_cost_multiplier: unreachable1,
-    common: unreachable0,
     custom_roadstop_tile_data_size: unreachable1,
     custom_roadstop_tile_data_tile: unreachable2,
     existing_town: unreachable1,
     flags: unreachable1,
     get_road_stop_animation_frame: unreachable2,
     get_road_stop_random_bits: unreachable2,
-    get_sprite_group: unreachable2,
+    grf_prop: unreachable1,
     is_custom_road_stop_spec_index: unreachable1,
     make_town: unreachable3,
     roadstop_speclist_clear: unreachable1,
@@ -669,8 +668,6 @@ pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_ro
     set_roadstop_speclist: unreachable5,
     set_roadstop_speclist_spec: unreachable3,
     shared: ptr::null(),
-    spritegroups_cargo: unreachable2,
-    spritegroups_size: unreachable1,
 };
 
 /// `crate::objects::ObjectServices` with every entry unreachable.

@@ -9,7 +9,7 @@
 #include "../direction_type.h"
 #include "../tile_type.h"
 struct Livery;
-struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct SpriteGroup; struct Town;
+struct CargoGRFFileProps; struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct SpriteGroup; struct Town;
 struct OpenTTDResolverObject; struct OpenTTDSpriteGroupServices;
 /* The scope record, defined once in Rust (`newgrf_station.rs`); the C++ StationScopeResolver
  * embeds it. Calls hold the game-state mutex. */
@@ -25,8 +25,9 @@ struct OpenTTDStationResolverServices {
 	uint32_t (*company)(uint8_t, const Livery *) noexcept OPENTTD_SERVICE_DEFAULT(company);
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	uint8_t (*flags)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(flags);
-	const SpriteGroup *(*get_sprite_group)(const StationSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sprite_group);
+	const SpriteGroup *(*get_sprite_group)(const CargoGRFFileProps *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sprite_group);
 	uint8_t (*get_station_tile_random_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_station_tile_random_bits);
+	const CargoGRFFileProps *(*grf_prop)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(grf_prop);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
 	uint16_t (*random_bits)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
 	void (*set_random_bits)(BaseStation *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_random_bits);
@@ -34,8 +35,8 @@ struct OpenTTDStationResolverServices {
 	const OpenTTDSharedServices *shared;
 	uint32_t (*speclist_grfid)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_grfid);
 	uint16_t (*speclist_localidx)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_localidx);
-	uint8_t (*spritegroups_cargo)(const StationSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(spritegroups_cargo);
-	size_t (*spritegroups_size)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spritegroups_size);
+	uint8_t (*spritegroups_cargo)(const CargoGRFFileProps *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(spritegroups_cargo);
+	size_t (*spritegroups_size)(const CargoGRFFileProps *) noexcept OPENTTD_SERVICE_DEFAULT(spritegroups_size);
 	uint8_t (*waiting_random_triggers)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(waiting_random_triggers);
 };
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept;

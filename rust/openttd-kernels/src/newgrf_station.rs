@@ -471,10 +471,13 @@ pub struct Services {
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `StationSpec::flags`.
     flags: extern "C" fn(*const RailSpec) -> u8,
-    /// `StationSpec::grf_prop.GetSpriteGroup(cargo)`.
-    get_sprite_group: extern "C" fn(*const RailSpec, u8) -> *const SpriteGroup,
+    /// `CargoGRFFileProps::GetSpriteGroup(cargo)` of a spec's `grf_prop`, for stations and road
+    /// stops.
+    pub(crate) get_sprite_group: extern "C" fn(*const CargoGRFFileProps, u8) -> *const SpriteGroup,
     /// `GetStationTileRandomBits`.
     pub(crate) get_station_tile_random_bits: extern "C" fn(u32) -> u8,
+    /// `StationSpec::grf_prop`.
+    grf_prop: extern "C" fn(*const RailSpec) -> *const CargoGRFFileProps,
     /// `StationResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
     /// `BaseStation::random_bits`.
@@ -489,10 +492,10 @@ pub struct Services {
     pub(crate) speclist_grfid: extern "C" fn(*const BaseStation, usize) -> u32,
     /// `BaseStation::speclist[index].localidx`.
     pub(crate) speclist_localidx: extern "C" fn(*const BaseStation, usize) -> u16,
-    /// The cargo of `StationSpec::grf_prop.spritegroups[index]`.
-    spritegroups_cargo: extern "C" fn(*const RailSpec, usize) -> u8,
-    /// `StationSpec::grf_prop.spritegroups.size()`.
-    spritegroups_size: extern "C" fn(*const RailSpec) -> usize,
+    /// The cargo of `CargoGRFFileProps::spritegroups[index]`, for stations and road stops.
+    pub(crate) spritegroups_cargo: extern "C" fn(*const CargoGRFFileProps, usize) -> u8,
+    /// `CargoGRFFileProps::spritegroups.size()`, for stations and road stops.
+    pub(crate) spritegroups_size: extern "C" fn(*const CargoGRFFileProps) -> usize,
     /// `BaseStation::waiting_random_triggers`.
     pub(crate) waiting_random_triggers: extern "C" fn(*mut BaseStation) -> u8,
 }
@@ -522,6 +525,7 @@ impl Services {
             flags: unreachable1,
             get_sprite_group: unreachable2,
             get_station_tile_random_bits: unreachable1,
+            grf_prop: unreachable1,
             make_town: unreachable3,
             random_bits: unreachable1,
             set_random_bits: unreachable2,
@@ -1605,8 +1609,9 @@ unsafe fn station_resolver_object_body(
     } else if (stations(s.shared()).is_station)(st) {
         // `const Station *st = Station::From(this->station_scope.st);`
         /* Pick the first cargo that we have waiting */
-        for i in 0..(s.spritegroups_size)(statspec) {
-            let cargo = (s.spritegroups_cargo)(statspec, i);
+        let grf_prop = (s.grf_prop)(statspec);
+        for i in 0..(s.spritegroups_size)(grf_prop) {
+            let cargo = (s.spritegroups_cargo)(grf_prop, i);
             if cargo < NUM_CARGO && cargo_count(st, CargoType(cargo)) > 0 {
                 ctype = CargoType(cargo);
                 break;
@@ -1616,10 +1621,10 @@ unsafe fn station_resolver_object_body(
 
     // SAFETY: The caller's contract; field-sized stores to the records.
     unsafe {
-        (*ro).root_spritegroup = (s.get_sprite_group)(statspec, ctype.0);
+        (*ro).root_spritegroup = (s.get_sprite_group)((s.grf_prop)(statspec), ctype.0);
         if (*ro).root_spritegroup.is_null() {
             ctype = CargoGRFFileProps::SG_DEFAULT;
-            (*ro).root_spritegroup = (s.get_sprite_group)(statspec, ctype.0);
+            (*ro).root_spritegroup = (s.get_sprite_group)((s.grf_prop)(statspec), ctype.0);
         }
 
         /* Remember the cargo type we've picked */
@@ -2104,6 +2109,7 @@ crate::abi::layouts! {
         flags,
         get_sprite_group,
         get_station_tile_random_bits,
+        grf_prop,
         make_town,
         random_bits,
         set_random_bits,

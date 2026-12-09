@@ -60,8 +60,9 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 		.company = RustCompanyInfo,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.flags = [](const StationSpec *s) noexcept { return s->flags.base(); },
-		.get_sprite_group = [](const StationSpec *s, uint8_t c) noexcept { return s->grf_prop.GetSpriteGroup(c); },
+		.get_sprite_group = RustCargoGRFFilePropsGetSpriteGroup,
 		.get_station_tile_random_bits = RustStationTileRandomBits,
+		.grf_prop = [](const StationSpec *s) noexcept { return &s->grf_prop; },
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<StationResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.random_bits = RustStationRandomBits<BaseStation>,
 		.set_random_bits = RustStationSetRandomBits,
@@ -69,8 +70,8 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 		.shared = &GetRustSharedServices(),
 		.speclist_grfid = RustStationSlotGRFID,
 		.speclist_localidx = RustStationSlotLocalID,
-		.spritegroups_cargo = [](const StationSpec *s, size_t i) noexcept { return s->grf_prop.spritegroups[i].first; },
-		.spritegroups_size = [](const StationSpec *s) noexcept { return s->grf_prop.spritegroups.size(); },
+		.spritegroups_cargo = RustCargoGRFFilePropsSpritegroupsCargo,
+		.spritegroups_size = RustCargoGRFFilePropsSpritegroupsSize,
 		.waiting_random_triggers = RustStationWaitingTriggers<BaseStation>,
 	};
 

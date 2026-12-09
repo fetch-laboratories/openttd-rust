@@ -15,11 +15,12 @@
 //! # Contract
 //!
 //! Every entry holds the game-state mutex, and the road-stop table is installed before any
-//! entry, from game start. A scope's station is null or a live `BaseStation`, and its spec is
-//! live: specs live while their `GRFFile` does, which outlives every game. A scope's record is
-//! live for its object's evaluation, which may reenter a scope function with the same record,
-//! so the record is read through its pointer, field by field, and no Rust reference to it lives
-//! across a call.
+//! entry, from game start. A scope's station is null or a live `BaseStation`, and its spec and
+//! the spec's `GRFFile` are live for the evaluation: the loader's reset, which can run during a
+//! game through `ReloadNewGRFData`, runs outside every resolver entry. A scope's record is live
+//! for its object's evaluation, which may reenter a scope function with the same record, so the
+//! record is read through its pointer and no Rust reference to it lives across a call; a body
+//! that no reentry writes may copy the fields it reads once at its start.
 use crate::base_station_base;
 use crate::cargo_type::{CargoType, CargoTypes, NUM_CARGO, is_valid_cargo_type};
 use crate::game_state::GameState;
@@ -34,7 +35,7 @@ use crate::newgrf_commons::{CargoGRFFileProps, get_nearby_tile};
 use crate::newgrf_specs::{SpecServices, Specs};
 use crate::newgrf_spritegroup::{
     RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass, ScopeData,
-    ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
+    ScopeResolver, SpecializedResolverObject, VarSpriteGroupScope,
 };
 use crate::newgrf_station::{clamp_build_date, commands, stations};
 use crate::road_type::{RoadTramType, RoadType};
@@ -93,8 +94,6 @@ pub struct Services {
     pub(crate) cargo_triggers: extern "C" fn(*const RoadSpec) -> u64,
     /// `RoadStopSpec::clear_cost_multiplier`.
     pub(crate) clear_cost_multiplier: extern "C" fn(*const RoadSpec) -> u8,
-    /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
-    pub(crate) common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     /// `BaseStation::custom_roadstop_tile_data.size()`.
     pub(crate) custom_roadstop_tile_data_size: extern "C" fn(*mut BaseStation) -> usize,
     /// `BaseStation::custom_roadstop_tile_data[index].tile`.
@@ -107,8 +106,8 @@ pub struct Services {
     pub(crate) get_road_stop_animation_frame: extern "C" fn(*mut BaseStation, u32) -> u8,
     /// `BaseStation::GetRoadStopRandomBits`.
     pub(crate) get_road_stop_random_bits: extern "C" fn(*mut BaseStation, u32) -> u8,
-    /// `RoadStopSpec::grf_prop.GetSpriteGroup(cargo)`.
-    pub(crate) get_sprite_group: extern "C" fn(*const RoadSpec, u8) -> *const SpriteGroup,
+    /// `RoadStopSpec::grf_prop`.
+    pub(crate) grf_prop: extern "C" fn(*const RoadSpec) -> *const CargoGRFFileProps,
     /// `IsCustomRoadStopSpecIndex`.
     pub(crate) is_custom_road_stop_spec_index: extern "C" fn(u32) -> bool,
     /// `RoadStopResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
@@ -141,10 +140,6 @@ pub struct Services {
     pub(crate) set_roadstop_speclist_spec: extern "C" fn(*mut BaseStation, usize, *const RoadSpec),
     /// The shared table.
     pub(crate) shared: *const Shared,
-    /// The cargo of `RoadStopSpec::grf_prop.spritegroups[index]`.
-    pub(crate) spritegroups_cargo: extern "C" fn(*const RoadSpec, usize) -> u8,
-    /// `RoadStopSpec::grf_prop.spritegroups.size()`.
-    pub(crate) spritegroups_size: extern "C" fn(*const RoadSpec) -> usize,
 }
 
 static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());
@@ -177,12 +172,6 @@ impl Services {
     pub(crate) fn shared(&self) -> &Shared {
         // SAFETY: C++ points it at the process-lifetime shared table.
         unsafe { &*self.shared }
-    }
-    /// The sprite-group table.
-    #[allow(unsafe_code, reason = "the process-lifetime sprite-group table")]
-    fn common(&self) -> &crate::newgrf_spritegroup::Services {
-        // SAFETY: C++ returns the process-lifetime sprite-group table.
-        unsafe { &*(self.common)() }
     }
     /// `RoadStopSpec::flags`.
     fn flags(&self, roadstopspec: *const RoadSpec) -> RoadStopSpecFlags {
@@ -337,7 +326,7 @@ fn variable_town(shared: &Shared, st: *mut BaseStation, tile: TileIndex) -> *con
 )]
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "GetNearbyTile(parameter, ...) keeps the original's implicit uint32_t to uint8_t conversion"
+    reason = "GetNearbyTile(parameter, ...) and BaseStation::GetNewGRFVariable(..., parameter, ...) keep the original's implicit uint32_t to uint8_t conversions"
 )]
 pub(crate) unsafe fn get_variable(
     scope: *mut RoadStopScopeResolver,
@@ -349,7 +338,8 @@ pub(crate) unsafe fn get_variable(
     let s = services();
     let shared = s.shared();
     let world = World::new(shared);
-    // SAFETY: The caller's contract; the record's fields are read at each use below.
+    // SAFETY: The caller's contract. The scope's fields are read once here: no road stop
+    // variable writes the scope, so each later read in the original sees these values.
     let (this_tile, st, roadstopspec, this_type, view, this_roadtype) = unsafe {
         (
             (*scope).tile,
@@ -427,10 +417,11 @@ pub(crate) unsafe fn get_variable(
             let town = (shared.town_owner)(t);
             // SAFETY: A station's town and the closest town are live towns.
             return unsafe {
-                u32::from(crate::town::get_town_radius_group(town, this_tile, shared.map()).0) << 16
+                u32::from(crate::town::get_town_radius_group(town, this_tile, world.dimensions).0)
+                    << 16
                     | u32::from(clamp_to_u16(i64::from(
-                        shared
-                            .map()
+                        world
+                            .dimensions
                             .distance_manhattan(this_tile, crate::town::position(town)),
                     )))
             };
@@ -447,8 +438,8 @@ pub(crate) unsafe fn get_variable(
             }
             let town = (shared.town_owner)(t);
             // SAFETY: As `0x45`.
-            return shared
-                .map()
+            return world
+                .dimensions
                 .distance_square(this_tile, unsafe { crate::town::position(town) });
         }
 
@@ -762,7 +753,7 @@ impl RoadStopResolverObject {
     /// `ResolverObject::ResolveCallback`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = services().common();
+        let common = crate::newgrf_station::services().common();
         let ro = self.bind();
         // SAFETY: The object is this caller's, its spec's file and groups are live, and the
         // span is the caller's.
@@ -781,7 +772,7 @@ impl RoadStopResolverObject {
     /// `ResolverObject::ResolveRerandomisation`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_rerandomisation(&mut self) {
-        let common = services().common();
+        let common = crate::newgrf_station::services().common();
         let ro = self.bind();
         // SAFETY: The object is this caller's, and its spec's file and groups are live.
         unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
@@ -814,6 +805,7 @@ unsafe fn road_stop_resolver_object_body(
     roadstop_scope: *mut RoadStopScopeResolver,
 ) {
     let s = services();
+    let station = crate::newgrf_station::services();
     let mut ctype = CargoGRFFileProps::SG_DEFAULT_NA;
     // SAFETY: The caller's contract.
     let (st, roadstopspec) = unsafe { ((*roadstop_scope).st, (*roadstop_scope).roadstopspec) };
@@ -824,12 +816,16 @@ unsafe fn road_stop_resolver_object_body(
     } else if (stations(s.shared()).is_station)(st) {
         // `const Station *station = Station::From(st);`
         /* Pick the first cargo that we have waiting */
-        for i in 0..(s.spritegroups_size)(roadstopspec) {
-            let cargo = (s.spritegroups_cargo)(roadstopspec, i);
+        let grf_prop = (s.grf_prop)(roadstopspec);
+        for i in 0..(station.spritegroups_size)(grf_prop) {
+            let cargo = (station.spritegroups_cargo)(grf_prop, i);
             if cargo < NUM_CARGO && crate::newgrf_station::cargo_count(st, CargoType(cargo)) > 0 {
                 ctype = CargoType(cargo);
                 // SAFETY: The caller's contract; a field-sized store to the record.
-                unsafe { (*ro).root_spritegroup = (s.get_sprite_group)(roadstopspec, cargo) };
+                unsafe {
+                    (*ro).root_spritegroup =
+                        (station.get_sprite_group)((s.grf_prop)(roadstopspec), cargo);
+                }
                 break;
             }
         }
@@ -837,10 +833,11 @@ unsafe fn road_stop_resolver_object_body(
 
     // SAFETY: The caller's contract; field-sized stores to the records.
     unsafe {
-        (*ro).root_spritegroup = (s.get_sprite_group)(roadstopspec, ctype.0);
+        (*ro).root_spritegroup = (station.get_sprite_group)((s.grf_prop)(roadstopspec), ctype.0);
         if (*ro).root_spritegroup.is_null() {
             ctype = CargoGRFFileProps::SG_DEFAULT;
-            (*ro).root_spritegroup = (s.get_sprite_group)(roadstopspec, ctype.0);
+            (*ro).root_spritegroup =
+                (station.get_sprite_group)((s.grf_prop)(roadstopspec), ctype.0);
         }
 
         /* Remember the cargo type we've picked */
@@ -1578,14 +1575,13 @@ crate::abi::layouts! {
         cached_roadstop_cargo_triggers,
         cargo_triggers,
         clear_cost_multiplier,
-        common,
         custom_roadstop_tile_data_size,
         custom_roadstop_tile_data_tile,
         existing_town,
         flags,
         get_road_stop_animation_frame,
         get_road_stop_random_bits,
-        get_sprite_group,
+        grf_prop,
         is_custom_road_stop_spec_index,
         make_town,
         roadstop_speclist_clear,
@@ -1601,8 +1597,6 @@ crate::abi::layouts! {
         set_roadstop_speclist,
         set_roadstop_speclist_spec,
         shared,
-        spritegroups_cargo,
-        spritegroups_size,
     };
 }
 

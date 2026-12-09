@@ -284,14 +284,13 @@ const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
 		.cached_roadstop_cargo_triggers = RustRoadStopCachedCargoTriggers,
 		.cargo_triggers = RustRoadStopCargoTriggers,
 		.clear_cost_multiplier = [](const RoadStopSpec *s) noexcept { return s->clear_cost_multiplier; },
-		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
 		.custom_roadstop_tile_data_size = RustRoadStopTileDataCount,
 		.custom_roadstop_tile_data_tile = RustRoadStopDataTile,
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<RoadStopResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.flags = [](const RoadStopSpec *s) noexcept { return s->flags.base(); },
 		.get_road_stop_animation_frame = RustRoadStopAnimationFrame,
 		.get_road_stop_random_bits = RustRoadStopRandomBits,
-		.get_sprite_group = RustSpecCargoSpriteGroup<RoadStopSpec>,
+		.grf_prop = [](const RoadStopSpec *s) noexcept { return &s->grf_prop; },
 		.is_custom_road_stop_spec_index = RustCustomRoadStopSpecIndex,
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<RoadStopResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.roadstop_speclist_clear = RustRoadStopSpecClear,
@@ -307,8 +306,6 @@ const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
 		.set_roadstop_speclist = RustRoadStopSetSpecSlot,
 		.set_roadstop_speclist_spec = RustRoadStopRebindSpec,
 		.shared = &GetRustSharedServices(),
-		.spritegroups_cargo = RustSpecCargoGroupCargo<RoadStopSpec>,
-		.spritegroups_size = RustSpecCargoGroupCount<RoadStopSpec>,
 	};
 	return services;
 }
