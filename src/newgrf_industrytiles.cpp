@@ -20,6 +20,7 @@
 #include "newgrf_animation_base.h"
 #include "rust/animation_ffi.h"
 #include "rust/services_industry.h"
+#include "rust/services_newgrf.h"
 
 #include "table/strings.h"
 

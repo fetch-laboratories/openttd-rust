@@ -69,7 +69,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(spritegroup) \
 	X(storage) \
 	X(cargo_registry) \
-	X(generic) \
 	X(debug) \
 	X(grf_loading) \
 	X(settings) \

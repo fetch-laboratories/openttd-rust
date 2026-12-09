@@ -12,7 +12,6 @@
 #include "newgrf_spritegroup.h"
 #include "industrytype.h"
 #include "core/random_func.hpp"
-#include "newgrf_sound.h"
 #include "water_map.h"
 
 #include "rust/generic_ffi.h"
@@ -40,7 +39,3 @@ std::pair<const GRFFile *, uint16_t> GetAiPurchaseCallbackResult(GrfSpecFeature 
 	auto result = openttd_rust_generic_ai(feature, cargo, selection, source, destination, distance, event, count, station_size);
 	return {result.file, result.result};
 }
-
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDGenericServices.hpp"
-bool CheckAbi_generic() { return AbiServicesComplete(GetRustGenericServices()); }
