@@ -27,6 +27,7 @@ use crate::house::HouseZone;
 use crate::map_func::World;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf::GRFFileRef;
+use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{CallbackID, RoadStopCallbackMask, RoadStopCallbackMasks};
 use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::{CargoGRFFileProps, get_nearby_tile};
@@ -570,7 +571,7 @@ pub(crate) unsafe fn get_variable(
                 let index = get_custom_road_stop_spec_index(shared, nearby_tile) as usize;
                 let sm_grfid = (s.roadstop_speclist_grfid)(base, index);
                 let sm_localidx = (s.roadstop_speclist_localidx)(base, index);
-                res |= 1 << if sm_grfid != grfid { 9 } else { 8 }
+                res |= 1 << if sm_grfid == grfid { 8 } else { 9 }
                     | u32::from(clamp_to_u8(i64::from(sm_localidx)));
             }
             return res;
@@ -1056,7 +1057,7 @@ impl crate::newgrf_animation_base::AnimationFrameHelper<BaseStation>
 /// Helper class for animation control.
 pub(crate) struct RoadStopAnimationBase;
 
-impl crate::newgrf_animation_base::AnimationBase for RoadStopAnimationBase {
+impl AnimationBase for RoadStopAnimationBase {
     type Tspec = RoadSpec;
     type Tobj = BaseStation;
     type Textra = i32;
@@ -1132,7 +1133,6 @@ pub(crate) fn animate_road_stop_tile(tile: TileIndex) {
     }
 
     let s = services();
-    use crate::newgrf_animation_base::AnimationBase;
     RoadStopAnimationBase::animate_tile(
         ss,
         base_station_base::get_by_tile(s.shared(), tile),
@@ -1166,7 +1166,6 @@ pub(crate) fn trigger_road_stop_animation(
     crate::services_assert::assert_with(|| !st.is_null());
 
     let s = services();
-    let shared = s.shared();
 
     /* Check the cached animation trigger bitmask to see if we need
      * to bother with any further processing. */
@@ -1174,6 +1173,7 @@ pub(crate) fn trigger_road_stop_animation(
         return;
     }
 
+    let shared = s.shared();
     let random_bits = shared.random() as u16;
     let process_tile = |cur_tile: TileIndex| {
         let ss = get_road_stop_spec(cur_tile);
@@ -1184,7 +1184,6 @@ pub(crate) fn trigger_road_stop_animation(
                 let grffile = unsafe { GRFFileRef::of(shared, s.grffile(ss)) };
                 var18_extra |= (u32::from(grffile.cargo_map(cargo_type)) << 8) as u8;
             }
-            use crate::newgrf_animation_base::AnimationBase;
             RoadStopAnimationBase::change_animation_frame(
                 CallbackID::CBID_STATION_ANIMATION_TRIGGER,
                 ss,
@@ -1242,8 +1241,6 @@ pub(crate) fn trigger_road_stop_randomisation(
     crate::services_assert::assert_with(|| !st.is_null());
 
     let s = services();
-    let station = crate::newgrf_station::services();
-    let shared = s.shared();
 
     /* Check the cached cargo trigger bitmask to see if we need
      * to bother with any further processing.
@@ -1258,6 +1255,8 @@ pub(crate) fn trigger_road_stop_randomisation(
         return;
     }
 
+    let shared = s.shared();
+    let station = crate::newgrf_station::services();
     let mut waiting_random_triggers = StationRandomTriggers((station.waiting_random_triggers)(st));
     waiting_random_triggers.set(trigger);
     (station.set_waiting_random_triggers)(st, waiting_random_triggers.0);
@@ -1677,11 +1676,11 @@ impl ClassSpec for RoadSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopAvailabilityType(pub u8);
 impl RoadStopAvailabilityType {
-    /// This RoadStop is for passenger (bus) stops.
+    /// This `RoadStop` is for passenger (bus) stops.
     pub const ROADSTOPTYPE_PASSENGER: Self = Self(0);
-    /// This RoadStop is for freight (truck) stops.
+    /// This `RoadStop` is for freight (truck) stops.
     pub const ROADSTOPTYPE_FREIGHT: Self = Self(1);
-    /// This RoadStop is for both types of station road stops.
+    /// This `RoadStop` is for both types of station road stops.
     pub const ROADSTOPTYPE_ALL: Self = Self(2);
     /// The end of the availability types.
     pub const ROADSTOPTYPE_END: Self = Self(3);
