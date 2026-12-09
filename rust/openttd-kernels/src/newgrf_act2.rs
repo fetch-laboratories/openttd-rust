@@ -28,6 +28,7 @@ use crate::newgrf::{
     GSF_AIRCRAFT, GSF_AIRPORTS, GSF_AIRPORTTILES, GSF_BADGES, GSF_CANALS, GSF_CARGOES, GSF_END,
     GSF_HOUSES, GSF_INDUSTRIES, GSF_INDUSTRYTILES, GSF_OBJECTS, GSF_RAILTYPES, GSF_ROADSTOPS,
     GSF_ROADTYPES, GSF_ROADVEHICLES, GSF_SHIPS, GSF_STATIONS, GSF_TRAINS, GSF_TRAMTYPES,
+    GrfSpecFeature,
 };
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
 use crate::newgrf_commons::{
@@ -37,7 +38,7 @@ use crate::newgrf_commons::{
     TLF_VAR10_FLAGS, TLR_MAX_VAR10,
 };
 use crate::newgrf_layout::{DrawTileSeqStruct, NewGRFSpriteLayout, PalSpriteID};
-use crate::newgrf_loading::{self as loading, Services as LoadingServices};
+use crate::newgrf_loading::{self as loading, GrfProcessingState, Services as LoadingServices};
 use crate::newgrf_spritegroup::{
     DSG_SIZE_BYTE, DSG_SIZE_DWORD, DSG_SIZE_WORD, DSGA_OP_ADD, DSGA_TYPE_NONE,
     DeterministicSpriteGroupRange, DeterministicSpriteGroupResult, RSG_CMP_ALL, RSG_CMP_ANY,
@@ -151,7 +152,6 @@ pub struct Services {
     allocate_registers: unsafe extern "C" fn(*mut NewGRFSpriteLayout),
     registers: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32) -> *mut LayoutRegisters,
     assert_offsets: unsafe extern "C" fn(bool, bool, u32),
-    error_data: unsafe extern "C" fn(*mut c_void, *const u8, usize),
 }
 crate::abi::layouts! {
     fn abi_layout;
@@ -162,7 +162,7 @@ crate::abi::layouts! {
     "OpenTTDSequenceStorage" ["act2"] => SequenceStorage { image, x, y, z, extent_x, extent_y, extent_z };
     "OpenTTDPalSpriteStorage" ["act2"] => PalSpriteStorage { sprite, pal };
     "OpenTTDLayoutRegisters" ["act2"] => LayoutRegisters { flags, dodraw, sprite, palette, max_sprite_offset, max_palette_offset, delta, sprite_var10, palette_var10 };
-    "OpenTTDAction2Services" ["act2"] => Services { pal_sprite_storage, callback_new, group_index, group_get, result_new, assert_loaded, deterministic_new, random_new, real_new, layout_new, production_new, adjust_begin, deterministic_default, deterministic_error, range_append, random_storage, random_reserve, random_append, loaded_reserve, loaded_append, loading_reserve, loading_append, production_storage, group_layout, layout_allocate, layout_storage, layout_sequence, sequence_storage, is_parent, has_registers, allocate_registers, registers, assert_offsets, error_data };
+    "OpenTTDAction2Services" ["act2"] => Services { pal_sprite_storage, callback_new, group_index, group_get, result_new, assert_loaded, deterministic_new, random_new, real_new, layout_new, production_new, adjust_begin, deterministic_default, deterministic_error, range_append, random_storage, random_reserve, random_append, loaded_reserve, loaded_append, loading_reserve, loading_append, production_storage, group_layout, layout_allocate, layout_storage, layout_sequence, sequence_storage, is_parent, has_registers, allocate_registers, registers, assert_offsets };
 }
 
 const GROUPID_CALLBACK_FAILED: u16 = 0x7FFF;
@@ -172,18 +172,20 @@ mod evidence_tests;
 const GROUPID_CALCULATED_RESULT: u16 = 0x7FFE;
 static CALLBACKS: GameState<Vec<(u16, u32)>> = GameState::new(Vec::new());
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_action2_reset(final_reset: bool) {
+/// `ResetCallbacks`.
+pub(crate) fn reset_callbacks(r#final: bool) {
+    // SAFETY: The game-state mutex serializes the loader; the borrow ends with the body.
     let cache = unsafe { &mut *CALLBACKS.get() };
     cache.clear();
-    if final_reset {
+    if r#final {
         cache.shrink_to_fit();
     }
 }
 unsafe fn callback(s: &Services, l: &LoadingServices, mut value: u16) -> Handle {
     unsafe {
-        let file = (*loading::openttd_rust_grf_execution()).grffile;
-        if ((*(*l.global).shared).grf_file_version)(file) < 8 && gb(u32::from(value), 8, 8) == 0xFF
+        let file = (*loading::cur_gps()).grffile;
+        if ((*(*l.global).shared).grf_file_version)(file.cast()) < 8
+            && gb(u32::from(value), 8, 8) == 0xFF
         {
             value &= !0xFF00;
         } else {
@@ -211,7 +213,7 @@ unsafe fn group_ref(s: &Services, l: &LoadingServices, setid: u8, kind: u8, id: 
             return ptr::null();
         }
         let group = if u32::from(id) <= crate::newgrf_internal::MAX_SPRITEGROUP {
-            (*loading::openttd_rust_grf_execution()).spritegroups[usize::from(id)]
+            (*loading::cur_gps()).spritegroups[usize::from(id)].cast::<c_void>()
         } else {
             ptr::null()
         };
@@ -239,7 +241,7 @@ unsafe fn create_group(
         if has_bit(id, 15) {
             return callback(s, l, id);
         }
-        if loading::openttd_rust_grf_has_set_abi(feature, u32::from(id)) == 0 {
+        if !GrfProcessingState::is_valid_sprite_set(GrfSpecFeature(feature), u32::from(id)) {
             grf_msg!(
                 1,
                 "CreateGroupFromGroupID(0x{:02X}:0x{:02X}): Sprite set {} invalid",
@@ -249,12 +251,9 @@ unsafe fn create_group(
             );
             return ptr::null();
         }
-        let start = loading::openttd_rust_grf_set_sprite(feature, u32::from(id));
-        let count = loading::openttd_rust_grf_set_size(feature, u32::from(id));
-        (s.assert_loaded)(
-            start.wrapping_add(count),
-            (*loading::openttd_rust_grf_execution()).spriteid,
-        );
+        let start = GrfProcessingState::get_sprite(GrfSpecFeature(feature), u32::from(id));
+        let count = GrfProcessingState::get_num_ents(GrfSpecFeature(feature), u32::from(id));
+        (s.assert_loaded)(start.wrapping_add(count), (*loading::cur_gps()).spriteid);
         (s.result_new)(start, count as u8)
     }
 }
@@ -464,7 +463,7 @@ unsafe fn real<R: Read>(
 ) -> Result<Option<Handle>, OTTDByteReaderSignal> {
     unsafe {
         let num_loading = b.read_byte()?;
-        if loading::openttd_rust_grf_has_sets_abi(feature) == 0 {
+        if !GrfProcessingState::has_valid_sprite_sets(GrfSpecFeature(feature)) {
             grf_msg!(0, "NewSpriteGroup: No sprite set to work on! Skipping");
             return Ok(None);
         }
@@ -548,12 +547,10 @@ unsafe fn real<R: Read>(
         Ok(Some(group))
     }
 }
-unsafe fn disable(s: &Services, l: &LoadingServices, message: u32, data: &[u8]) {
-    unsafe {
-        let error = loading::openttd_rust_grf_disable(l, message, ptr::null_mut());
-        if !data.is_empty() {
-            (s.error_data)(error, data.as_ptr(), data.len());
-        }
+unsafe fn disable(_: &Services, l: &LoadingServices, message: u32, data: &[u8]) {
+    let error = loading::disable_grf(l, crate::strings_type::StringID(message), None);
+    if !data.is_empty() {
+        (l.set_data)(error, data.as_ptr(), data.len());
     }
 }
 unsafe fn production<R: Read>(
@@ -607,7 +604,7 @@ unsafe fn production<R: Read>(
             for i in 0..usize::from(count) {
                 let cargo = crate::cargo_registry::openttd_rust_cargo_translate(
                     b.read_byte()?,
-                    (*loading::openttd_rust_grf_execution()).grffile,
+                    (*loading::cur_gps()).grffile.cast(),
                     false,
                 );
                 if !crate::cargo_type::is_valid_cargo_type(cargo) {
@@ -638,7 +635,7 @@ unsafe fn production<R: Read>(
             for i in 0..usize::from(count) {
                 let cargo = crate::cargo_registry::openttd_rust_cargo_translate(
                     b.read_byte()?,
-                    (*loading::openttd_rust_grf_execution()).grffile,
+                    (*loading::cur_gps()).grffile.cast(),
                     false,
                 );
                 if !crate::cargo_type::is_valid_cargo_type(cargo) {
@@ -709,8 +706,8 @@ pub(crate) unsafe fn layout_sprite<R: Read>(
         if custom {
             let index = gb(*image.sprite, 0, 14);
             if use_sets
-                && (loading::openttd_rust_grf_has_set_abi(feature, index) == 0
-                    || loading::openttd_rust_grf_set_size(feature, index) == 0)
+                && (!GrfProcessingState::is_valid_sprite_set(GrfSpecFeature(feature), index)
+                    || GrfProcessingState::get_num_ents(GrfSpecFeature(feature), index) == 0)
             {
                 grf_msg!(
                     1,
@@ -721,13 +718,13 @@ pub(crate) unsafe fn layout_sprite<R: Read>(
                 *image.pal = PAL_NONE;
             } else {
                 let sprite = if use_sets {
-                    loading::openttd_rust_grf_set_sprite(feature, index)
+                    GrfProcessingState::get_sprite(GrfSpecFeature(feature), index)
                 } else {
                     index
                 };
                 if !max_sprite.is_null() {
                     *max_sprite = if use_sets {
-                        loading::openttd_rust_grf_set_size(feature, index) as u16
+                        GrfProcessingState::get_num_ents(GrfSpecFeature(feature), index) as u16
                     } else {
                         u16::MAX
                     };
@@ -746,8 +743,8 @@ pub(crate) unsafe fn layout_sprite<R: Read>(
         if flags & TLF_CUSTOM_PALETTE != 0 {
             let index = gb(*image.pal, 0, 14);
             if use_sets
-                && (loading::openttd_rust_grf_has_set_abi(feature, index) == 0
-                    || loading::openttd_rust_grf_set_size(feature, index) == 0)
+                && (!GrfProcessingState::is_valid_sprite_set(GrfSpecFeature(feature), index)
+                    || GrfProcessingState::get_num_ents(GrfSpecFeature(feature), index) == 0)
             {
                 grf_msg!(
                     1,
@@ -757,13 +754,13 @@ pub(crate) unsafe fn layout_sprite<R: Read>(
                 *image.pal = PAL_NONE;
             } else {
                 let sprite = if use_sets {
-                    loading::openttd_rust_grf_set_sprite(feature, index)
+                    GrfProcessingState::get_sprite(GrfSpecFeature(feature), index)
                 } else {
                     index
                 };
                 if !max_palette.is_null() {
                     *max_palette = if use_sets {
-                        loading::openttd_rust_grf_set_size(feature, index) as u16
+                        GrfProcessingState::get_num_ents(GrfSpecFeature(feature), index) as u16
                     } else {
                         u16::MAX
                     };
@@ -855,7 +852,7 @@ unsafe fn layout_registers<R: Read>(
     }
 }
 unsafe fn disabled() -> bool {
-    unsafe { (*loading::openttd_rust_grf_execution()).skip_sprites < 0 }
+    unsafe { (*loading::cur_gps()).skip_sprites < 0 }
 }
 pub(crate) unsafe fn read_layout<R: Read>(
     s: &Services,
@@ -1003,7 +1000,7 @@ unsafe fn parse<R: Read>(
         }
         let setid = b.read_byte()?;
         let kind = b.read_byte()?;
-        let line = (*loading::openttd_rust_grf_execution()).nfo_line;
+        let line = (*loading::cur_gps()).nfo_line;
         let group = match kind {
             0x81 | 0x82 | 0x85 | 0x86 | 0x89 | 0x8A => deterministic(s, l, b, setid, kind, line)?,
             0x80 | 0x83 | 0x84 => randomized(s, l, b, feature, setid, kind, line)?,
@@ -1061,7 +1058,7 @@ unsafe fn parse<R: Read>(
                 }
             }
         };
-        (*loading::openttd_rust_grf_execution()).spritegroups[usize::from(setid)] = group;
+        (*loading::cur_gps()).spritegroups[usize::from(setid)] = group.cast();
         Ok(())
     }
 }

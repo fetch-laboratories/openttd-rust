@@ -20,7 +20,9 @@ use crate::newgrf_bytereader::{
 };
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_text_type::GRFStringID;
-use crate::table::strings::STR_NULL;
+use crate::table::strings::{
+    STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG, STR_NULL,
+};
 use crate::{newgrf_loading, override_manager};
 use std::ptr;
 #[repr(C)]
@@ -204,26 +206,22 @@ unsafe fn read_industry_layouts(
                 bytes_read = bytes_read.wrapping_add(2);
                 // `lengthof(_origin_industry_specs)` is `NEW_INDUSTRYOFFSET`.
                 if kind >= IndustryType::NEW_INDUSTRYOFFSET {
-                    unsafe {
-                        grf_msg!(
-                            1,
-                            "IndustriesChangeInfo: Invalid original industry number for layout import, industry {}",
-                            id
-                        );
-                        newgrf_loading::disable_invalid_id(loading);
-                    }
+                    grf_msg!(
+                        1,
+                        "IndustriesChangeInfo: Invalid original industry number for layout import, industry {}",
+                        id
+                    );
+                    newgrf_loading::disable_grf(loading, STR_NEWGRF_ERROR_INVALID_ID, None);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 let originals = unsafe { (*s.origin.add(usize::from(kind.0))).layouts.as_slice() };
                 if usize::from(laynbr) >= originals.len() {
-                    unsafe {
-                        grf_msg!(
-                            1,
-                            "IndustriesChangeInfo: Invalid original industry layout index for layout import, industry {}",
-                            id
-                        );
-                        newgrf_loading::disable_invalid_id(loading);
-                    }
+                    grf_msg!(
+                        1,
+                        "IndustriesChangeInfo: Invalid original industry layout index for layout import, industry {}",
+                        id
+                    );
+                    newgrf_loading::disable_grf(loading, STR_NEWGRF_ERROR_INVALID_ID, None);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 // `k == 0`, so the layout is still empty and this replaces it.
@@ -434,9 +432,12 @@ unsafe fn industrytiles_change_info(
             0x13 => {
                 let num_cargoes = usize::from(buf.read_byte()?);
                 if num_cargoes > INDUSTRY_NUM_INPUTS {
-                    unsafe {
-                        newgrf_loading::disable_list_property(loading, prop as u32);
-                    }
+                    let error = newgrf_loading::disable_grf(
+                        loading,
+                        STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
+                        None,
+                    );
+                    (loading.set_param_value)(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 for i in 0..INDUSTRY_NUM_INPUTS {
@@ -739,9 +740,12 @@ unsafe fn industries_change_info(
                     INDUSTRY_NUM_INPUTS
                 };
                 if num_cargoes > size {
-                    unsafe {
-                        newgrf_loading::disable_list_property(loading, prop as u32);
-                    }
+                    let error = newgrf_loading::disable_grf(
+                        loading,
+                        STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
+                        None,
+                    );
+                    (loading.set_param_value)(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 let labels = if produced {
@@ -773,9 +777,12 @@ unsafe fn industries_change_info(
             0x27 => {
                 let num_cargoes = usize::from(buf.read_byte()?);
                 if num_cargoes > INDUSTRY_NUM_OUTPUTS {
-                    unsafe {
-                        newgrf_loading::disable_list_property(loading, prop as u32);
-                    }
+                    let error = newgrf_loading::disable_grf(
+                        loading,
+                        STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
+                        None,
+                    );
+                    (loading.set_param_value)(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 for i in 0..INDUSTRY_NUM_OUTPUTS {
@@ -788,9 +795,12 @@ unsafe fn industries_change_info(
                 let num_inputs = usize::from(buf.read_byte()?);
                 let num_outputs = usize::from(buf.read_byte()?);
                 if num_inputs > INDUSTRY_NUM_INPUTS || num_outputs > INDUSTRY_NUM_OUTPUTS {
-                    unsafe {
-                        newgrf_loading::disable_list_property(loading, prop as u32);
-                    }
+                    let error = newgrf_loading::disable_grf(
+                        loading,
+                        STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
+                        None,
+                    );
+                    (loading.set_param_value)(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 for i in 0..INDUSTRY_NUM_INPUTS {

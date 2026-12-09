@@ -222,6 +222,13 @@ struct OpenTTDSharedServices {
 	GRFFile *(*grf_file_at_or_null)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_at_or_null);
 	uint32_t (*grf_file_id)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_id);
 	OpenTTDByteSpan (*grf_file_name)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_name);
+	void (*grf_file_param_resize)(GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_param_resize);
+	size_t (*grf_file_param_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_param_size);
+	void (*grf_file_set_grf_version)(GRFFile *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_grf_version);
+	void (*grf_file_set_grfid)(GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_grfid);
+	void (*grf_file_set_param)(GRFFile *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_param);
+	void (*grf_file_set_traininfo_vehicle_pitch)(GRFFile *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_traininfo_vehicle_pitch);
+	void (*grf_file_set_traininfo_vehicle_width)(GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_set_traininfo_vehicle_width);
 	int32_t (*grf_file_traininfo_vehicle_pitch)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_traininfo_vehicle_pitch);
 	uint32_t (*grf_file_traininfo_vehicle_width)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_traininfo_vehicle_width);
 	RoadStopSpec *(*grf_file_roadstops_get)(const GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_roadstops_get);

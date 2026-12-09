@@ -2,8 +2,7 @@
 //! Engine definition while `NewGRF`s load: `engine.cpp`'s `EngineOverrideManager` and
 //! `SetupEngines`, `newgrf.cpp`'s `_grf_id_overrides`, `GetNewEngine`, `GetNewEngineID`,
 //! `TranslateRefitMask`, `ConvertTTDBasePrice`, `_gted`, `CalculateRefitMasks` and
-//! `FinaliseEngineArray` with the engine statements of `ResetNewGRFData`, `AfterLoadGRFs` and
-//! `FinaliseBadges`, `newgrf_act0.cpp`'s `CommonVehicleChangeInfo`,
+//! `FinaliseEngineArray` with the engine statements of `FinaliseBadges`, `newgrf_act0.cpp`'s `CommonVehicleChangeInfo`,
 //! `newgrf_internal_vehicle.h`'s `IsValidNewGRFImageIndex`, and `newgrf_engine.cpp`'s vehicle
 //! list order changes. The vehicle handlers of Action 0 are in [`properties`].
 //!
@@ -28,10 +27,8 @@ use crate::container_func::slide;
 use crate::debug::{Bytes, grf_msg};
 use crate::economy_type::Price;
 use crate::engine::access::EngineInfoRef;
-use crate::engine_capabilities::{get, index, iterate, iterate_type};
-use crate::engine_type::{
-    EngineDisplayFlag, EngineDisplayFlags, EngineID, EngineMiscFlag, RailVehicleTypes,
-};
+use crate::engine_capabilities::{get, index, iterate};
+use crate::engine_type::{EngineDisplayFlag, EngineDisplayFlags, EngineID, RailVehicleTypes};
 use crate::game_state::GameState;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::livery::LiveryScheme;
@@ -40,8 +37,8 @@ use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_properties::PropertyID;
-use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
-use crate::road_type::{RoadTramType, RoadType};
+use crate::rail_type::{RailType, RailTypeLabel};
+use crate::road_type::RoadType;
 use crate::services::Services as Shared;
 use crate::services_assert::{assert_with, not_reached};
 use crate::sound_type::SoundID;
@@ -70,6 +67,9 @@ pub struct Services {
     /// `_engine_counts`: the number of original engines of each vehicle type
     /// (`table/engines.h`), C++ data indexed by `VehicleType`.
     engine_counts: *const u8,
+    /// `_engine_offsets`: the index of each vehicle type's first original engine
+    /// (`engine.cpp`), C++ data indexed by `VehicleType`.
+    engine_offsets: *const u8,
 
     /// `Engine::CanAllocateItem()`: the engine pool allocates in C++.
     can_allocate_item: extern "C" fn() -> bool,
@@ -86,7 +86,7 @@ pub struct Services {
     /// `Engine::GetNumItems()`.
     get_num_items: extern "C" fn() -> usize,
     /// `Engine::GetPoolSize()`.
-    get_pool_size: extern "C" fn() -> usize,
+    pub(crate) get_pool_size: extern "C" fn() -> usize,
     /// `IsValidImageIndex<VEH_AIRCRAFT>` (`aircraft_cmd.cpp`), over `_aircraft_sprite`.
     pub(crate) is_valid_image_index_aircraft: extern "C" fn(u8) -> bool,
     /// `IsValidImageIndex<VEH_ROAD>` (`roadveh_cmd.cpp`), over `_roadveh_images`.
@@ -129,10 +129,18 @@ impl Services {
 
     /// `_engine_counts[type]`.
     #[allow(unsafe_code, reason = "an element load of the C++ table")]
-    fn engine_counts(&self, r#type: VehicleType) -> u8 {
+    pub(crate) fn engine_counts(&self, r#type: VehicleType) -> u8 {
         // SAFETY: `_engine_counts` has an element for each company-buildable vehicle type,
         // which every caller passes.
         unsafe { self.engine_counts.add(usize::from(r#type.0)).read() }
+    }
+
+    /// `_engine_offsets[type]`.
+    #[allow(unsafe_code, reason = "an element load of the C++ table")]
+    pub(crate) fn engine_offsets(&self, r#type: VehicleType) -> u8 {
+        // SAFETY: `_engine_offsets` has an element for each company-buildable vehicle type,
+        // which every caller passes.
+        unsafe { self.engine_offsets.add(usize::from(r#type.0)).read() }
     }
 }
 
@@ -144,6 +152,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     resolver: std::ptr::null(),
     shared: &crate::test_tables::SHARED,
     engine_counts: std::ptr::null(),
+    engine_offsets: std::ptr::null(),
     can_allocate_item: crate::test_tables::unreachable0,
     clean_pool: crate::test_tables::unreachable0,
     construct: crate::test_tables::unreachable2,
@@ -420,7 +429,7 @@ pub extern "C" fn openttd_rust_engine_reset_config_abi(s: &Services) -> u8 {
 /* _grf_id_overrides, GetNewEngine and GetNewEngineID (newgrf.cpp) */
 
 /// `_grf_id_overrides`.
-static GRF_ID_OVERRIDES: GameState<BTreeMap<u32, u32>> = GameState::new(BTreeMap::new());
+pub(crate) static GRF_ID_OVERRIDES: GameState<BTreeMap<u32, u32>> = GameState::new(BTreeMap::new());
 
 /// `_grf_id_overrides.find(grfid)`: the overridden GRF ID, if `grfid` has one.
 #[allow(unsafe_code, reason = "the serialized loader's static")]
@@ -451,13 +460,6 @@ pub(crate) fn set_new_grf_override(source_grfid: u32, target_grfid: u32) {
             target_grfid.swap_bytes()
         );
     }
-}
-
-/// `_grf_id_overrides.clear()` of `ResetNewGRFData`.
-#[allow(unsafe_code, reason = "the serialized loader's static")]
-pub(crate) fn clear_grf_id_overrides() {
-    // SAFETY: The module's contract.
-    unsafe { &mut *GRF_ID_OVERRIDES.get() }.clear();
 }
 
 /// [`set_new_grf_override`] for `SetNewGRFOverride`'s C++ callers.
@@ -868,7 +870,7 @@ impl GRFTempEngineData {
 }
 
 /// `_gted`: temporary engine data used during `NewGRF` loading.
-static GTED: GameState<Vec<GRFTempEngineData>> = GameState::new(Vec::new());
+pub(crate) static GTED: GameState<Vec<GRFTempEngineData>> = GameState::new(Vec::new());
 
 /// `&_gted[engine]`: valid until the next resize or clear of `_gted` (the module's
 /// contract).
@@ -884,7 +886,7 @@ pub(crate) fn gted(engine: EngineID) -> *mut GRFTempEngineData {
 
 /// `_gted.resize(size)`.
 #[allow(unsafe_code, reason = "the serialized loader's static")]
-fn resize_gted(size: usize) {
+pub(crate) fn resize_gted(size: usize) {
     // SAFETY: The module's contract: no element pointer is held across a resize.
     unsafe { &mut *GTED.get() }.resize_with(size, GRFTempEngineData::default);
 }
@@ -895,7 +897,7 @@ fn resize_gted(size: usize) {
     unsafe_code,
     reason = "the element of `_gted` the module's contract allows"
 )]
-fn fill_rail_type_labels(s: &Services, e: EngineRef) {
+pub(crate) fn fill_rail_type_labels(s: &Services, e: EngineRef) {
     let g = gted(index(s.capabilities, e));
     // SAFETY: The module's contract; each borrow ends with its statement.
     unsafe { (*g).railtypelabels.clear() };
@@ -905,24 +907,6 @@ fn fill_rail_type_labels(s: &Services, e: EngineRef) {
         // SAFETY: As above.
         unsafe { (*g).railtypelabels.push(label) };
     }
-}
-
-/// `ResetNewGRFData`'s two statements on `_gted`.
-pub(crate) fn allocate_gted(s: &Services) {
-    // Allocate temporary refit/cargo class data
-    resize_gted((s.get_pool_size)());
-
-    // Fill rail type label temporary data for default trains
-    for e in iterate_type(s.capabilities, VehicleType::VEH_TRAIN) {
-        fill_rail_type_labels(s, e);
-    }
-}
-
-/// `_gted.clear()` of `AfterLoadGRFs`.
-#[allow(unsafe_code, reason = "the serialized loader's static")]
-pub(crate) fn clear_gted() {
-    // SAFETY: The module's contract: no element pointer is held across a clear.
-    unsafe { &mut *GTED.get() }.clear();
 }
 
 /* CalculateRefitMasks (newgrf.cpp) */
@@ -1542,91 +1526,6 @@ pub extern "C" fn openttd_rust_engine_file_badge(
     finalise_file_badges(s, file, crate::newgrf_badge_type::BadgeID(badge)).0
 }
 
-/* AfterLoadGRFs (newgrf.cpp) */
-
-/// `AfterLoadGRFs`' two loops that bind road vehicles to road types and trains to rail types.
-#[allow(
-    unsafe_code,
-    reason = "the elements of `_gted` the module's contract allows"
-)]
-pub(crate) fn bind_engine_types(s: &Services) {
-    let shared = s.shared();
-    for e in iterate_type(s.capabilities, VehicleType::VEH_ROAD) {
-        let g = gted(index(s.capabilities, e));
-        // SAFETY (each `(*g)` of this loop): the module's contract; each borrow ends with its
-        // statement.
-        if unsafe { (*g).rv_max_speed } != 0 {
-            // Set RV maximum speed from the mph/0.8 unit value
-            e.road_veh_info()
-                .set_max_speed(u16::from(unsafe { (*g).rv_max_speed }) * 4);
-        }
-
-        let rtt = if e.info().misc_flags().test(EngineMiscFlag::RoadIsTram) {
-            RoadTramType::RTT_TRAM
-        } else {
-            RoadTramType::RTT_ROAD
-        };
-
-        let file = e.get_grf(shared);
-        let Some(file) = file.filter(|_| unsafe { (*g).roadtramtype } != 0) else {
-            e.road_veh_info()
-                .set_roadtype(if rtt == RoadTramType::RTT_TRAM {
-                    RoadType::ROADTYPE_TRAM
-                } else {
-                    RoadType::ROADTYPE_ROAD
-                });
-            continue;
-        };
-
-        // Remove +1 offset.
-        unsafe { (*g).roadtramtype -= 1 };
-
-        let list = if rtt == RoadTramType::RTT_TRAM {
-            file.tramtype_list()
-        } else {
-            file.roadtype_list()
-        };
-        let roadtramtype = usize::from(unsafe { (*g).roadtramtype });
-        if roadtramtype < list.len() {
-            // SAFETY: The index is below the list's length, and nothing has changed the list
-            // since it was read.
-            let rtl = unsafe { list.at(roadtramtype) };
-            let rt = crate::type_registry::get_road_type_by_label(rtl, true);
-            if rt != RoadType::INVALID_ROADTYPE
-                && crate::road::availability::get_road_tram_type(rt) == rtt
-            {
-                e.road_veh_info().set_roadtype(rt);
-                continue;
-            }
-        }
-
-        // Road type is not available, so disable this engine
-        e.info().set_climates(LandscapeTypes::EMPTY);
-    }
-
-    for e in iterate_type(s.capabilities, VehicleType::VEH_TRAIN) {
-        let g = gted(index(s.capabilities, e));
-        let mut railtypes = RailTypes::EMPTY;
-        let mut i = 0;
-        // SAFETY: The module's contract; each borrow ends with its statement.
-        while let Some(&label) = unsafe { <[RailTypeLabel]>::get(&(*g).railtypelabels, i) } {
-            let rt = crate::type_registry::get_rail_type_by_label(label, true);
-            if rt != RailType::INVALID_RAILTYPE {
-                railtypes = railtypes.set(rt, true);
-            }
-            i += 1;
-        }
-
-        if railtypes.any() {
-            e.rail_veh_info().set_railtypes(railtypes);
-            e.rail_veh_info().set_intended_railtypes(railtypes);
-        } else {
-            // Rail type is not available, so disable this engine
-            e.info().set_climates(LandscapeTypes::EMPTY);
-        }
-    }
-}
-
 /* Vehicle purchase list order (newgrf_engine.cpp) */
 
 /// `ListOrderChange`.
@@ -1724,6 +1623,7 @@ crate::abi::layouts! {
         resolver,
         shared,
         engine_counts,
+        engine_offsets,
         can_allocate_item,
         clean_pool,
         construct,

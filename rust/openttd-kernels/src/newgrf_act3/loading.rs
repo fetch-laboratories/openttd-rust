@@ -28,7 +28,7 @@ unsafe fn remember_last(index: usize, engine: EngineID) {
     }
 }
 unsafe fn group(id: u16) -> *const c_void {
-    unsafe { (*loading::openttd_rust_grf_execution()).spritegroups[usize::from(id)] }
+    unsafe { (*loading::cur_gps()).spritegroups[usize::from(id)].cast() }
 }
 unsafe fn valid_group(id: u16, function: &str) -> bool {
     if u32::from(id) > crate::newgrf_internal::MAX_SPRITEGROUP || unsafe { group(id) }.is_null() {
@@ -66,7 +66,7 @@ unsafe fn vehicle_map(
         } else {
             resize_last(count);
         }
-        let file = loading::file();
+        let file = (*loading::cur_gps()).grffile.cast::<c_void>();
         let mut engines = Vec::with_capacity(usize::from(count));
         for i in 0..count {
             let local = buf.read_extended_byte()?;
@@ -77,7 +77,7 @@ unsafe fn vehicle_map(
                 local,
                 false,
             ) else {
-                loading::disable_invalid_id(s);
+                loading::disable_grf(s, crate::table::strings::STR_NEWGRF_ERROR_INVALID_ID, None);
                 return Ok(());
             };
             let engine = e.as_ptr();
@@ -166,7 +166,7 @@ fn bind_standard<S, T>(
         (table.standard().set_sprite_group)(spec, StandardSpriteGroup::Purchase.0 as u8, group);
     } else {
         (table.standard().set_sprite_group)(spec, StandardSpriteGroup::Default.0 as u8, group);
-        (table.set_grf_file)(spec, unsafe { loading::file() }.cast());
+        (table.set_grf_file)(spec, unsafe { (*loading::cur_gps()).grffile }.cast());
         (table.set_local_id)(spec, local);
     }
 }
@@ -188,7 +188,7 @@ unsafe fn bind_record(
         } else {
             (*props).spritegroups[StandardSpriteGroup::Default.0 as usize] = group;
             // GRFFilePropsBase::SetGRFFile.
-            let file = loading::file();
+            let file = (*loading::cur_gps()).grffile.cast::<c_void>();
             (*props).grffile = file;
             (*props).grfid = if file.is_null() {
                 0
@@ -207,7 +207,7 @@ unsafe fn map_binding(
     group: *const c_void,
 ) {
     unsafe {
-        let file = loading::file();
+        let file = (*loading::cur_gps()).grffile.cast::<c_void>();
         let bindings = &*s.bindings;
         let specs = s.shared().specs();
         if matches!(
@@ -433,12 +433,12 @@ pub(crate) unsafe fn feature_map_sprite_group(
             );
             crate::newgrf_generic::add_generic_callback(
                 crate::newgrf::GrfSpecFeature(feature),
-                loading::file().cast(),
+                (*loading::cur_gps()).grffile.cast(),
                 group(id),
             );
             return Ok(());
         }
-        ((*s.bindings).mark_feature)(loading::file(), feature);
+        ((*s.bindings).mark_feature)((*loading::cur_gps()).grffile.cast(), feature);
         grf_msg!(
             6,
             "FeatureMapSpriteGroup: Feature 0x{feature:02X}, {count} ids"

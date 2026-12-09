@@ -229,11 +229,6 @@ pub fn road_type_is_road_raw(roadtype: u8) -> bool {
 pub fn road_type_is_road(roadtype: RoadType) -> bool {
     get_mask_for_road_tram_type(RoadTramType::RTT_ROAD).test(roadtype)
 }
-/// Base-integer form of `road_type_is_tram` for callers in files no pass has finished.
-#[must_use]
-pub fn road_type_is_tram_raw(roadtype: u8) -> bool {
-    road_type_is_tram(RoadType(roadtype))
-}
 /// `RoadTypeIsTram` reads the canonical classification mask.
 #[must_use]
 pub fn road_type_is_tram(roadtype: RoadType) -> bool {

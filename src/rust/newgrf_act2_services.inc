@@ -50,7 +50,6 @@ const OpenTTDAction2Services &GetRustAction2Services() noexcept
 		.allocate_registers = [](NewGRFSpriteLayout *layout) noexcept { layout->AllocateRegisters(); },
 		.registers = [](NewGRFSpriteLayout *layout, uint32_t index) noexcept { return &layout->registers[index]; },
 		.assert_offsets = []([[maybe_unused]] bool use_sets, [[maybe_unused]] bool consistent, [[maybe_unused]] uint32_t maximum) noexcept { assert(use_sets || (consistent && (maximum == 0 || maximum == UINT16_MAX))); },
-		.error_data = [](GRFError *error, const uint8_t *data, size_t size) noexcept { error->data.assign(reinterpret_cast<const char *>(data), size); },
 	};
 	return services;
 }

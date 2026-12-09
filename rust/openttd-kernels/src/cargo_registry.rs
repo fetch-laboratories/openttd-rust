@@ -744,11 +744,6 @@ pub extern "C" fn openttd_rust_cargo_build_inverse(file: Handle) {
     build_cargo_translation_map(grf_file(file));
 }
 
-/// [`build_cargo_translation_map`] for `newgrf_loading.rs`, which no pass has finished.
-pub(crate) fn build_cargo_translation_map_raw(file: Handle) {
-    build_cargo_translation_map(grf_file(file));
-}
-
 /// `MaybeInstallFallbackCargoLabel`: install cargo label in a fallback cargo list, if a
 /// `NewGRF`-defined cargo list is not present. This allows this `NewGRF` to use its
 /// self-defined cargo types without needing an explicit translation table.
