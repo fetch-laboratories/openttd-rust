@@ -37,11 +37,14 @@ TABLE_RECORDS = frozenset({"abi-record-setting_addresses.h"})
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*([<"])([^>"\n]+)[>"]', re.M)
 HEADER_SUFFIXES = (".h", ".hpp")
 SERVICE_TABLE = re.compile(
-    r"^struct (OpenTTD\w*(?:Services|Leaves)) \{\n(.*?)^\};", re.M | re.S
+    r"^(?:typedef )?(?:template <[^>\n]*> )?struct (OpenTTD\w*(?:Services|Leaves)) \{\n"
+    r"(.*?)^\}[^;\n]*;",
+    re.M | re.S,
 )
 # A function pointer member's name, past a calling-convention macro.
 POINTER_NAME = re.compile(r"\(\s*(?:\w+\s+)?\*\s*(\w+)\s*\)")
-TRAILING_COMMENT = re.compile(r"\s*(?://|/\*).*$")
+# A comment, which becomes its own line breaks so that line numbers survive.
+COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 LAYOUT = re.compile(r'"(OpenTTD\w*(?:Services|Leaves))"\s*\[')
 FINISHED = "migration/finished-files.txt"
 # A table's groups, each a list of its lines' member names.
@@ -144,16 +147,30 @@ def violations(files: Mapping[PurePosixPath, str]) -> list[str]:
     return hits
 
 
+def declarators(statement: str) -> list[str]:
+    """A declaration split at its top-level commas."""
+    parts, depth, start = [], 0, 0
+    for index, character in enumerate(statement):
+        if character in "([{<":
+            depth += 1
+        elif character in ")]}>":
+            depth -= 1
+        elif character == "," and depth == 0:
+            parts.append(statement[start:index])
+            start = index + 1
+    return [*parts, statement[start:]]
+
+
 def members(line: str) -> tuple[str, ...]:
-    """The names a member line declares; none for a blank or comment line."""
-    code = TRAILING_COMMENT.sub("", line.strip())
+    """The names a member line declares, comments removed; none for a blank line."""
+    code = COMMENT.sub("", line)
     names = []
     for statement in filter(None, (part.strip() for part in code.split(";"))):
-        pointer = POINTER_NAME.search(statement)
-        if pointer:
-            names.append(pointer.group(1))
-            continue
-        for declarator in statement.split(","):
+        for declarator in declarators(statement):
+            pointer = POINTER_NAME.search(declarator)
+            if pointer:
+                names.append(pointer.group(1))
+                continue
             declarator = re.sub(r"\[.*|=.*", "", declarator)
             names += re.findall(r"\w+", declarator)[-1:]
     return tuple(names)
@@ -169,7 +186,8 @@ def service_tables(
             continue
         for match in SERVICE_TABLE.finditer(files[path]):
             groups: Groups = [[]]
-            for line in match.group(2).split("\n"):
+            body = COMMENT.sub(lambda c: "\n" * c.group(0).count("\n"), match.group(2))
+            for line in body.split("\n"):
                 names = members(line)
                 if names:
                     groups[-1].append(names)

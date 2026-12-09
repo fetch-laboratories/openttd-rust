@@ -221,6 +221,51 @@ class SortTests(unittest.TestCase):
         self.assertEqual(checker.members("uint32_t costs[4] = {};"), ("costs",))
         self.assertEqual(checker.members("/* a; b; */"), ())
 
+    def test_every_member_on_a_line_and_multiline_comments(self) -> None:
+        for line in ("void (*b)(), (*a)();", "void (*b)(); /* note */ void (*a)();"):
+            with self.subTest(line=line):
+                self.assertEqual(
+                    self.hits(table(line)),
+                    [
+                        f"{HEADER}: OpenTTDDemoServices: a sorts before b (new table)",
+                        f"{HEADER}: OpenTTDDemoServices: one line holds b, a "
+                        "(new table)",
+                    ],
+                )
+        self.assertEqual(
+            self.hits(
+                table(member("z"), "/* The commands,", "   int zz; */", member("a"))
+            ),
+            [],
+        )
+
+    def test_typedef_and_template_definitions_are_tables(self) -> None:
+        for opening, closing in (
+            ("typedef struct OpenTTDDemoServices {", "} OpenTTDDemoServices;"),
+            ("template <typename Spec> struct OpenTTDDemoServices {", "};"),
+        ):
+            with self.subTest(opening=opening):
+
+                def text(
+                    *names: str, opening: str = opening, closing: str = closing
+                ) -> dict[PurePosixPath, str]:
+                    body = "".join(f"\t{member(name)}\n" for name in names)
+                    return {HEADER: f"{opening}\n{body}{closing}\n"}
+
+                self.assertEqual(self.hits(text("b", "a", "aa"), text("b", "a")), [])
+                self.assertEqual(
+                    self.hits(text("b", "a", "c", "a0"), text("b", "a", "c")),
+                    [
+                        f"{HEADER}: OpenTTDDemoServices: a0 sorts before c "
+                        "(new or moved member)"
+                    ],
+                )
+                layout = '"OpenTTDDemoServices" ["probe"] => S { a };'
+                self.assertEqual(
+                    len(self.hits(text("b", "a"), text("b", "a"), {LAYOUT: layout})),
+                    1,
+                )
+
     def test_a_table_laid_out_in_a_newly_finished_file_must_be_sorted(self) -> None:
         unsorted = table(*members("b", "a"))
         layout = 'crate::abi::layouts! {\n    "OpenTTDDemoServices" ["probe"] => S { a, b };\n}\n'
