@@ -938,6 +938,36 @@ fn queue_asserts_the_graph_is_its_pool_slot() {
     unreachable!("the assertion ends the child");
 }
 
+/// `Pool::Get` asserts `index < first_unused` before it reads the slot: `Queue`'s lookup of a
+/// graph whose initialized slot holds it, at the live extent, ends on that assertion alone,
+/// since the slot read would satisfy the outer identity assertion.
+#[test]
+fn queue_lookup_asserts_the_pool_extent() {
+    extern "C" fn check(condition: bool) {
+        if !condition {
+            end_with_queues((0, 0));
+        }
+    }
+    if crate::services_assert::isolate_test_ends(
+        "linkgraph_schedule::evidence_tests::queue_lookup_asserts_the_pool_extent",
+        ENDED,
+        ENDED_MARKER,
+    ) {
+        return;
+    }
+    let _lock = crate::town::tests::GLOBAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    crate::services_assert::bind_test_check(check);
+    install();
+    import(&[], &[]);
+    let graph = new_graph(1, 2, 10);
+    // SAFETY: The live fixture pool; slot 1 stays initialized and holds `graph`.
+    unsafe { (*graphs()).first_unused = 1 };
+    queue(graph);
+    unreachable!("the extent assertion ends the child");
+}
+
 /// `SpawnNext` asserts `LinkGraph::Get(next->index) == next` before it pops the graph: a graph
 /// whose slot was emptied after it was queued ends on the native assertion, still queued.
 #[test]
