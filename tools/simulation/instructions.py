@@ -263,17 +263,6 @@ def digest(value: object) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def instruction_build(binary: Path, build: Path) -> tuple[dict[str, Any], str]:
-    """The build record `record_build` wrote, which must name this executable."""
-    metadata = json.loads((build / "instruction-build.json").read_text())
-    executable = digest(binary.read_bytes())
-    if metadata["executable"] != executable:
-        raise ValueError(
-            "stale instruction build; rebuild with simulate --instructions"
-        )
-    return metadata, executable
-
-
 def identity(
     scenario: "Scenario",
     binary: Path,
@@ -304,7 +293,12 @@ def identity(
     inputs["libraries"] = [
         digest(Path(p).read_bytes()) for p in re.findall(r"(/\S+) \(", linked)
     ]
-    metadata, executable = instruction_build(binary, build)
+    metadata = json.loads((build / "instruction-build.json").read_text())
+    executable = digest(binary.read_bytes())
+    if metadata["executable"] != executable:
+        raise ValueError(
+            "stale instruction build; rebuild with simulate --instructions"
+        )
     settings = metadata["settings"]
     if not reference:
         # Retained, executable-bound captures predate this normalization too.
@@ -506,8 +500,6 @@ def prepare_role(
         return
     valgrind = select_valgrind(plan["env"])
     if not reference:
-        # The executable counted is the one this invocation's build recorded.
-        instruction_build(binary, plan["build"])
         plan["command"] = profiled(scenario, command, valgrind, folder, reference)
 
 

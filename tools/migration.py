@@ -541,6 +541,21 @@ def sanitized_rust_tests(execution: Execution, name: str, build: Path) -> None:
     )
 
 
+def record_instruction_build(
+    report: dict[str, Any], build: Path, source: Path, role: str, env: dict[str, str]
+) -> None:
+    """Record an instruction build under its build lock. The candidate's digest
+    goes in the report, so a pass count's child refuses a candidate another
+    build replaced after this one."""
+    from simulation.instructions import record_build
+
+    record_build(build, source, role, env)
+    if role == "candidate":
+        report["candidate_executable"] = json.loads(
+            (build / "instruction-build.json").read_text()
+        )["executable"]
+
+
 def build_games(execution: Execution) -> None:
     args, run = execution.args, execution.run
     builds, report = execution.builds, execution.report
@@ -642,9 +657,7 @@ def build_games(execution: Execution) -> None:
             )
             sanitized_rust_tests(execution, name, build)
             if instruction_mode:
-                from simulation.instructions import record_build
-
-                record_build(build, source, name, env)
+                record_instruction_build(report, build, source, name, env)
 
 
 # Where crash_stacks.py writes a crashed test binary's full stacks.
@@ -762,7 +775,10 @@ def simulate_command(args: argparse.Namespace, simulate_args: list[str]) -> list
 
 def command_simulate(execution: Execution) -> None:
     build_games(execution)
-    execution.run("simulate", simulate_command(execution.args, execution.simulate_args))
+    child = execution.simulate_args
+    if "--pass-count" in profiling_options(execution.args, child):
+        child = [*child, "--candidate-sha256", execution.report["candidate_executable"]]
+    execution.run("simulate", simulate_command(execution.args, child))
 
 
 def command_coverage(execution: Execution) -> None:

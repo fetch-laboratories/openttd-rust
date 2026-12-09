@@ -14,6 +14,8 @@ import tempfile
 import unittest
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 import quick_workflow
@@ -413,10 +415,25 @@ class SimulateListTests(unittest.TestCase):
         ):
             migration.main()
         self.assertEqual(self.built, [True])
-        args = argparse.Namespace(threaded=False, multiplayer=False, jobs=4)
+        args = argparse.Namespace(
+            action="simulate", threaded=False, multiplayer=False, jobs=4
+        )
+        run = mock.Mock()
+        with mock.patch.object(migration, "build_games"):
+            migration.command_simulate(
+                cast(
+                    migration.Execution,
+                    SimpleNamespace(
+                        args=args,
+                        simulate_args=["NAME", "--pass-c"],
+                        report={"candidate_executable": "digest"},
+                        run=run,
+                    ),
+                )
+            )
         self.assertEqual(
-            migration.simulate_command(args, ["NAME", "--pass-count"])[-2:],
-            ["NAME", "--pass-count"],
+            run.call_args.args[1][-4:],
+            ["NAME", "--pass-c", "--candidate-sha256", "digest"],
         )
 
     def test_only_build_takes_instructions(self) -> None:

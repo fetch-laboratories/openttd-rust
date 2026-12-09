@@ -14,7 +14,7 @@ from typing import Any
 
 from . import configuration
 from .game import copy_runtime
-from .instructions import Profiling
+from .instructions import Profiling, digest
 from .models import ROOT, Scenario
 from .registry import adapter_modules, scenario_list, scenario_modules
 from .savegame import KNOWN_FAILURES, MASKS
@@ -72,6 +72,13 @@ def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
         help=(
             "count the candidate's loop instructions in the named scenarios, "
             "for a pass's base and head (ADR 0054); no anchor"
+        ),
+    )
+    parser.add_argument(
+        "--candidate-sha256",
+        help=(
+            "with --pass-count, set by tools/migration.py: the candidate its "
+            "build recorded, which the run refuses to replace"
         ),
     )
     parser.add_argument(
@@ -233,6 +240,22 @@ def check_pass_count(parser: argparse.ArgumentParser, args: argparse.Namespace) 
             "--instructions, --benchmark, --soak, --self, --candidate, "
             "--frozen-runtimes or fixture preparation"
         )
+    if bool(args.pass_count) != bool(args.candidate_sha256):
+        parser.error(
+            "run --pass-count through python3 tools/migration.py simulate, "
+            "which binds the count to its own candidate build"
+        )
+
+
+def check_counted_build(
+    args: argparse.Namespace, candidate: Path, parser: argparse.ArgumentParser
+) -> None:
+    """A pass count counts the candidate its driver built, not a later build's."""
+    if args.pass_count and digest(candidate.read_bytes()) != args.candidate_sha256:
+        parser.error(
+            f"{candidate} is not the candidate this pass count built; "
+            "another build replaced it, so run the count again"
+        )
 
 
 def profiling(args: argparse.Namespace) -> Profiling:
@@ -288,6 +311,7 @@ def run_simulation(
             binaries["candidate"] = copy_runtime(
                 candidate.parent, candidate, builds["candidate"], candidate=True
             )
+    check_counted_build(args, binaries["candidate"], parser)
     # Freeze the two scenario AIs before workers launch; both roles install the
     # same immutable script bytes while command parameters remain per-run.
     for module in scenario_modules():

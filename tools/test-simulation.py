@@ -2038,11 +2038,18 @@ class PassCountTests(unittest.TestCase):
         )
 
     def count(
-        self, name: str, mode: ir.Profiling, *, prepared: bool = True
+        self,
+        name: str,
+        mode: ir.Profiling,
+        *,
+        prepared: bool = True,
+        executables: dict[str, Path] | None = None,
     ) -> simulate.Result:
         scenario = cast(
             simulate.Scenario, {"name": name, "kind": "play", "seed": 1, "ticks": 74}
         )
+        if executables is not None:
+            scenario["executables"] = executables
         return simulate.run_scenario(
             scenario,
             self.binaries,
@@ -2071,6 +2078,21 @@ class PassCountTests(unittest.TestCase):
         self.assertTrue(profile.is_file())  # Kept for the brief's attribution.
         self.assertEqual(result["plain_speed"]["samples"], [])
 
+    def test_a_relinked_scenario_executable_is_counted(self) -> None:
+        """A command scenario runs its adapter's console binary, which no
+        instruction build records (roads-commands-tram)."""
+        relinked: dict[str, Path] = {
+            role: self.out / "adapter" / role for role in simulate.ROLES
+        }
+        result = self.count(
+            "roads-commands-tram", ir.Profiling.PASS_COUNT, executables=relinked
+        )
+        self.assertTrue(result["passed"], result["problems"])
+        self.assertEqual(result["instruction_speed"]["candidate"]["Ir"], 50)
+        candidate = self.commands["candidate"]
+        self.assertEqual(candidate[0], self.valgrind)
+        self.assertIn(str(relinked["candidate"]), candidate)
+
     def test_an_anchor_mismatch_fails_only_the_stocktake(self) -> None:
         name = next(iter(ir.SPEED_ANCHORS))
         identity = {"compatible": "elsewhere", "executable": "x"}
@@ -2087,12 +2109,8 @@ class PassCountTests(unittest.TestCase):
         self.assertNotIn("budget", stocktake["instruction_speed"])
 
     def test_an_unequal_pair_or_an_unusable_profile_is_not_counted(self) -> None:
-        for case in ("difference", "incomplete", "zero", "rebuilt"):
+        for case in ("difference", "incomplete", "zero"):
             with self.subTest(case):
-                if case == "rebuilt":
-                    # Another build replaced the candidate after this one recorded it.
-                    self.totals["candidate"] = "50"
-                    self.binaries["candidate"].write_text("replaced")
                 self.differences[:] = (
                     [dict(chunk="", element="", field="", reference="", candidate="")]
                     if case == "difference"
@@ -2106,10 +2124,7 @@ class PassCountTests(unittest.TestCase):
                 self.assertNotIn("instruction_speed", result)
                 self.assertRegex(
                     result["problems"][-1],
-                    {
-                        "difference": "not a pass count",
-                        "rebuilt": "stale instruction build",
-                    }.get(case, "callgrind|Ir"),
+                    "not a pass count" if case == "difference" else "callgrind|Ir",
                 )
 
     def test_only_the_final_candidate_runs_under_callgrind(self) -> None:
@@ -2146,6 +2161,23 @@ class PassCountTests(unittest.TestCase):
 
 
 class PassCountOptionTests(unittest.TestCase):
+    def test_a_candidate_replaced_after_its_build_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory) / "openttd-rust"
+            candidate.write_bytes(b"built")
+            parser = simulation_cli.argument_parser()
+            args = parser.parse_args(
+                ["--pass-count", "--candidate-sha256", ir.digest(b"built"), "NAME"]
+            )
+            simulation_cli.check_counted_build(args, candidate, parser)
+            candidate.write_bytes(b"a later build")
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+                simulation_cli.check_counted_build(args, candidate, parser)
+            self.assertIn("another build replaced it", errors.getvalue())
+            ordinary = parser.parse_args(["NAME"])
+            simulation_cli.check_counted_build(ordinary, candidate, parser)
+
     def test_the_child_refuses_what_a_pass_count_cannot_count(self) -> None:
         def child(*argv: str) -> tuple[int, str, str]:
             output, errors = io.StringIO(), io.StringIO()
@@ -2162,10 +2194,15 @@ class PassCountOptionTests(unittest.TestCase):
             run.assert_not_called()
             return code, output.getvalue(), errors.getvalue()
 
+        sha = ("--candidate-sha256", "0" * 64)
         self.assertEqual(
-            child("--pass-count", "--list", "roads-commands-tram")[:2],
+            child("--pass-count", *sha, "--list", "roads-commands-tram")[:2],
             (0, "roads-commands-tram\n"),
         )
+        for argv in (["--pass-count"], list(sha)):
+            code, _, errors = child(*argv, "--list", "roads-commands-tram")
+            self.assertEqual(code, 2)
+            self.assertIn("through python3 tools/migration.py simulate", errors)
         code, _, errors = child("--instructions", "--list", "roads-commands-tram")
         self.assertEqual(code, 2)
         self.assertIn("no scenario matches", errors)
