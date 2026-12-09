@@ -25,7 +25,8 @@ pub(crate) mod control;
 use crate::debug::debug;
 use crate::services_assert;
 use crate::squirrel::{SQInteger, SQObjectType};
-use std::collections::{BTreeMap, BTreeSet};
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::ptr;
 
@@ -46,8 +47,235 @@ impl SorterType {
 
 /// `ScriptList::ScriptListMap`: list per item.
 type ScriptListMap = BTreeMap<SQInteger, SQInteger>;
-/// `ScriptList::ScriptListSet`: list per value.
-type ScriptListSet = BTreeSet<(SQInteger, SQInteger)>;
+/// A node of [`ScriptListSet`]: one `(value, item)` pair.
+#[derive(Clone)]
+struct Node {
+    key: (SQInteger, SQInteger),
+    /// The heap order of the treap, a hash of the item, which is unique in the set.
+    priority: u64,
+    left: usize,
+    right: usize,
+}
+
+/// No node: an empty subtree, or the end of the free list.
+const NIL: usize = usize::MAX;
+
+/// `ScriptList::ScriptListSet`: list per value, the original's `std::set` of
+/// `(value, item)` pairs. It is a treap over an arena of nodes, so that `SetValue` can
+/// move an item's node to its new value without allocating, as the original's
+/// `extract`/`insert` of the same node does; a `BTreeSet` may allocate on that reinsertion.
+/// A removed node goes on a free list for the next insertion.
+#[derive(Clone)]
+struct ScriptListSet {
+    nodes: Vec<Node>,
+    root: usize,
+    /// The first free node, linked through `left`.
+    free: usize,
+    len: usize,
+}
+
+impl ScriptListSet {
+    fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            root: NIL,
+            free: NIL,
+            len: 0,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    fn clear(&mut self) {
+        self.nodes.clear();
+        self.root = NIL;
+        self.free = NIL;
+        self.len = 0;
+    }
+
+    /// The smallest pair.
+    fn first(&self) -> Option<(SQInteger, SQInteger)> {
+        let mut t = self.root;
+        let mut found = None;
+        while t != NIL {
+            found = Some(self.nodes[t].key);
+            t = self.nodes[t].left;
+        }
+        found
+    }
+
+    /// The largest pair.
+    fn last(&self) -> Option<(SQInteger, SQInteger)> {
+        let mut t = self.root;
+        let mut found = None;
+        while t != NIL {
+            found = Some(self.nodes[t].key);
+            t = self.nodes[t].right;
+        }
+        found
+    }
+
+    /// The smallest pair above `key`: `++iter`.
+    fn after(&self, key: (SQInteger, SQInteger)) -> Option<(SQInteger, SQInteger)> {
+        let mut t = self.root;
+        let mut found = None;
+        while t != NIL {
+            if self.nodes[t].key > key {
+                found = Some(self.nodes[t].key);
+                t = self.nodes[t].left;
+            } else {
+                t = self.nodes[t].right;
+            }
+        }
+        found
+    }
+
+    /// The largest pair below `key`: `--iter`.
+    fn before(&self, key: (SQInteger, SQInteger)) -> Option<(SQInteger, SQInteger)> {
+        let mut t = self.root;
+        let mut found = None;
+        while t != NIL {
+            if self.nodes[t].key < key {
+                found = Some(self.nodes[t].key);
+                t = self.nodes[t].right;
+            } else {
+                t = self.nodes[t].left;
+            }
+        }
+        found
+    }
+
+    fn contains(&self, key: (SQInteger, SQInteger)) -> bool {
+        let mut t = self.root;
+        while t != NIL {
+            match key.cmp(&self.nodes[t].key) {
+                Ordering::Less => t = self.nodes[t].left,
+                Ordering::Greater => t = self.nodes[t].right,
+                Ordering::Equal => return true,
+            }
+        }
+        false
+    }
+
+    /// Split `t` into the pairs below `key` and the rest.
+    fn split(&mut self, t: usize, key: (SQInteger, SQInteger)) -> (usize, usize) {
+        if t == NIL {
+            return (NIL, NIL);
+        }
+        if self.nodes[t].key < key {
+            let (left, right) = self.split(self.nodes[t].right, key);
+            self.nodes[t].right = left;
+            (t, right)
+        } else {
+            let (left, right) = self.split(self.nodes[t].left, key);
+            self.nodes[t].left = right;
+            (left, t)
+        }
+    }
+
+    /// Join `a` and `b`, every pair of `a` being below every pair of `b`.
+    fn merge(&mut self, a: usize, b: usize) -> usize {
+        if a == NIL {
+            return b;
+        }
+        if b == NIL {
+            return a;
+        }
+        if self.nodes[a].priority > self.nodes[b].priority {
+            let right = self.merge(self.nodes[a].right, b);
+            self.nodes[a].right = right;
+            a
+        } else {
+            let left = self.merge(a, self.nodes[b].left);
+            self.nodes[b].left = left;
+            b
+        }
+    }
+
+    /// Link the unlinked node `node` in at its key.
+    fn link(&mut self, node: usize) {
+        let (left, right) = self.split(self.root, self.nodes[node].key);
+        let left = self.merge(left, node);
+        self.root = self.merge(left, right);
+    }
+
+    /// Unlink the node of `key`, if any, and return it.
+    fn unlink(&mut self, key: (SQInteger, SQInteger)) -> Option<usize> {
+        let (left, right) = self.split(self.root, key);
+        let (node, rest) = self.split_first(right, key);
+        self.root = self.merge(left, rest);
+        node
+    }
+
+    /// Take the node of `key` off the front of `t`, whose pairs are all at or above `key`.
+    fn split_first(&mut self, t: usize, key: (SQInteger, SQInteger)) -> (Option<usize>, usize) {
+        if t == NIL {
+            return (None, NIL);
+        }
+        let left = self.nodes[t].left;
+        if left != NIL {
+            let (node, rest) = self.split_first(left, key);
+            self.nodes[t].left = rest;
+            return (node, t);
+        }
+        if self.nodes[t].key == key {
+            let right = self.nodes[t].right;
+            self.nodes[t].right = NIL;
+            return (Some(t), right);
+        }
+        (None, t)
+    }
+
+    /// `insert`/`emplace` of a pair not in the set.
+    fn insert(&mut self, key: (SQInteger, SQInteger)) {
+        let node = Node {
+            key,
+            priority: priority(key.1),
+            left: NIL,
+            right: NIL,
+        };
+        let index = if self.free == NIL {
+            self.nodes.push(node);
+            self.nodes.len() - 1
+        } else {
+            let index = self.free;
+            self.free = self.nodes[index].left;
+            self.nodes[index] = node;
+            index
+        };
+        self.link(index);
+        self.len += 1;
+    }
+
+    /// `erase` of the pair `key`, which is in the set.
+    fn remove(&mut self, key: (SQInteger, SQInteger)) {
+        if let Some(node) = self.unlink(key) {
+            self.nodes[node].left = self.free;
+            self.free = node;
+            self.len -= 1;
+        }
+    }
+
+    /// `extract` of the node of `key`, which is in the set, a change of its value to
+    /// `value` and its `insert`: the node moves without an allocation.
+    fn set_value(&mut self, key: (SQInteger, SQInteger), value: SQInteger) {
+        if let Some(node) = self.unlink(key) {
+            self.nodes[node].key.0 = value;
+            self.link(node);
+        }
+    }
+}
+
+/// A treap priority for `item`: the `SplitMix64` finaliser of its bits, so runs of items
+/// with equal values still balance. It draws no random number.
+fn priority(item: SQInteger) -> u64 {
+    let mut z = item.cast_unsigned().wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
 
 /// `ScriptListSorter`: the iteration state of the list's sorting algorithm. Its class in
 /// the original is the list's `sorter_type` and `sort_ascending`.
@@ -86,14 +314,14 @@ impl ScriptListSorter {
                     self.item_next = None;
                     return None;
                 }
-                list.values.first().map(|&(_, item)| item)
+                list.values.first().map(|(_, item)| item)
             }
             (SorterType::SORT_BY_VALUE, false) => {
                 if list.values.is_empty() {
                     self.item_next = None;
                     return None;
                 }
-                list.values.last().map(|&(_, item)| item)
+                list.values.last().map(|(_, item)| item)
             }
             (_, true) => {
                 if list.items.is_empty() {
@@ -129,18 +357,12 @@ impl ScriptListSorter {
         self.item_next = match (list.sorter_type, list.sort_ascending) {
             (SorterType::SORT_BY_VALUE, true) => {
                 let value = (list.items[&item], item);
-                list.values
-                    .range((Excluded(value), Unbounded))
-                    .next()
-                    .map(|&(_, item)| item)
+                list.values.after(value).map(|(_, item)| item)
             }
             (SorterType::SORT_BY_VALUE, false) => {
                 // Use 'end' as marker for 'beyond begin'.
                 let value = (list.items[&item], item);
-                list.values
-                    .range((Unbounded, Excluded(value)))
-                    .next_back()
-                    .map(|&(_, item)| item)
+                list.values.before(value).map(|(_, item)| item)
             }
             (_, true) => list
                 .items
@@ -287,9 +509,9 @@ impl List {
 
         let (sorter, list) = self.sorter();
         sorter.remove(list, item);
-        let found = self.values.contains(&(value, item));
+        let found = self.values.contains((value, item));
         services_assert::native_check(found);
-        self.values.remove(&(value, item));
+        self.values.remove((value, item));
         self.items.remove(&item);
     }
 
@@ -354,11 +576,10 @@ impl List {
         // This skips the pending item even when sorting by item, as the original does.
         let (sorter, list) = self.sorter();
         sorter.remove(list, item);
-        let found = self.values.contains(&(value_old, item));
+        let found = self.values.contains((value_old, item));
         services_assert::native_check(found);
         self.items.insert(item, value);
-        self.values.remove(&(value_old, item));
-        self.values.insert((value, item));
+        self.values.set_value((value_old, item), value);
 
         true
     }
@@ -492,7 +713,7 @@ impl List {
 
         match self.sorter_type {
             SorterType::SORT_BY_VALUE => {
-                while let Some(&(_, item)) = self.values.first() {
+                while let Some((_, item)) = self.values.first() {
                     // `--count` wraps at SQInteger's minimum, as the compiled original does.
                     count = count.wrapping_sub(1);
                     if count < 0 {
@@ -528,7 +749,7 @@ impl List {
 
         match self.sorter_type {
             SorterType::SORT_BY_VALUE => {
-                while let Some(&(_, item)) = self.values.last() {
+                while let Some((_, item)) = self.values.last() {
                     // `--count` wraps at SQInteger's minimum, as the compiled original does.
                     count = count.wrapping_sub(1);
                     if count < 0 {
@@ -679,8 +900,6 @@ crate::abi::shared_records! {
     "OpenTTDListControlInput" ["script_list"] => pub struct Input {
         /// An integer result: the stack top, `sq_getinteger`'s value or a pool index.
         pub a: i64,
-        /// The second integer of `LC_GET_PAIR`.
-        pub b: i64,
         /// `sq_getbool`'s full-width `SQBool`, or whether `sq_next`, `sq_call` succeeded or
         /// a filtered item follows.
         pub flag: u64,
@@ -1084,7 +1303,68 @@ pub unsafe extern "C" fn openttd_rust_list_copy_list(this: *mut List, list: *con
 
 #[cfg(test)]
 mod tests {
-    use super::List;
+    use super::{List, ScriptListSet};
+    use std::collections::BTreeSet;
+
+    /// The value index orders, finds and moves pairs as `std::set` does, checked against
+    /// `BTreeSet` over a fixed sequence of inserts, erases and value changes.
+    #[test]
+    fn value_set_matches_an_ordered_set() {
+        let mut set = ScriptListSet::new();
+        let mut expected = BTreeSet::new();
+        let mut state = 1_u64;
+        for _ in 0..20_000 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            let item = (state >> 40).cast_signed() % 300 - 150;
+            let value = (state >> 20).cast_signed() % 7 - 3;
+            let present = expected.iter().find(|&&(_, i)| i == item).copied();
+            match (state >> 60, present) {
+                (0..=7, None) => {
+                    set.insert((value, item));
+                    expected.insert((value, item));
+                }
+                (0..=11, Some(key)) => {
+                    set.set_value(key, value);
+                    expected.remove(&key);
+                    expected.insert((value, item));
+                }
+                (_, Some(key)) => {
+                    set.remove(key);
+                    expected.remove(&key);
+                }
+                (_, None) => {}
+            }
+            assert_eq!(set.first(), expected.first().copied());
+            assert_eq!(set.last(), expected.last().copied());
+            let probe = (value, item);
+            assert_eq!(set.contains(probe), expected.contains(&probe));
+            assert_eq!(
+                set.after(probe),
+                expected.range(probe..).find(|&&k| k > probe).copied()
+            );
+            assert_eq!(
+                set.before(probe),
+                expected.range(..probe).next_back().copied()
+            );
+            assert_eq!(set.is_empty(), expected.is_empty());
+        }
+    }
+
+    /// A value change moves the item's node: the arena does not grow.
+    #[test]
+    fn value_change_reuses_the_node() {
+        let mut set = ScriptListSet::new();
+        for item in 0..100 {
+            set.insert((item, item));
+        }
+        let capacity = set.nodes.capacity();
+        set.set_value((2, 2), 102);
+        assert_eq!(set.nodes.len(), 100);
+        assert_eq!(set.nodes.capacity(), capacity);
+        assert_eq!(set.last(), Some((102, 2)));
+    }
 
     #[test]
     fn modification_token_wraps() {
