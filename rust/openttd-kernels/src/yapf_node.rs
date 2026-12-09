@@ -31,6 +31,13 @@ impl<K> Node<K> {
             estimate: 0,
         }
     }
+    /// `CYapfNodeT::GetKey`.
+    pub(crate) fn get_key(&self) -> K
+    where
+        K: Copy,
+    {
+        self.key
+    }
     /// `CYapfNodeT::operator<`.
     pub(crate) fn less(&self, other: &Self) -> bool {
         self.estimate < other.estimate

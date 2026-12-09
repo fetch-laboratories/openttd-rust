@@ -71,7 +71,7 @@ impl NodeList {
     /// `InsertOpenNode`: insert given item as open node (into `open_nodes` and
     /// `open_queue`).
     fn insert_open_node(&mut self, item: usize) {
-        let key = self.items[item].key;
+        let key = self.items[item].get_key();
         assert_with(|| !self.closed_nodes.contains_key(&key));
         // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
         assert_with(|| !self.open_nodes.contains_key(&key));
@@ -101,7 +101,7 @@ impl NodeList {
     }
     /// `InsertClosedNode`: close node.
     fn insert_closed_node(&mut self, item: usize) {
-        let key = self.items[item].key;
+        let key = self.items[item].get_key();
         assert_with(|| !self.open_nodes.contains_key(&key));
         // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
         assert_with(|| !self.closed_nodes.contains_key(&key));
@@ -257,7 +257,7 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
                 break;
             }
 
-            let key = self.nodes.items[best_open_node].key;
+            let key = self.nodes.items[best_open_node].get_key();
             self.nodes.pop_open_node(key);
             self.nodes.insert_closed_node(best_open_node);
         }
@@ -302,7 +302,7 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
 
         Self::pf_node_cache_fetch(&mut n);
         /* insert the new node only if it is not there */
-        if self.nodes.find_open_node(n.key).is_none() {
+        if self.nodes.find_open_node(n.get_key()).is_none() {
             let item = self.nodes.items.len();
             self.nodes.items.push(n);
             self.nodes.insert_open_node(item);
@@ -338,13 +338,13 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
             });
 
         /* check new node against open list */
-        if let Some(open_node) = self.nodes.find_open_node(n.key) {
+        if let Some(open_node) = self.nodes.find_open_node(n.get_key()) {
             /* another node exists with the same key in the open list
              * is it better than new one? */
             if n.estimate < self.nodes.items[open_node].estimate {
                 w::hit(w::GENERATION_YAPF_OPEN_UPDATE);
                 /* update the old node by value from new one */
-                self.nodes.pop_open_node(n.key);
+                self.nodes.pop_open_node(n.get_key());
                 self.nodes.items[open_node] = n;
                 /* add the updated old node back to open list */
                 self.nodes.insert_open_node(open_node);
@@ -356,7 +356,7 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
         }
 
         /* check new node against closed list */
-        if let Some(closed_node) = self.nodes.find_closed_node(n.key) {
+        if let Some(closed_node) = self.nodes.find_closed_node(n.get_key()) {
             /* another node exists with the same key in the closed list
              * is it better than new one? */
             let node_est = n.estimate;
@@ -410,7 +410,9 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
          * Don't make wide rivers if we're using the original landscape generator.
          */
         let settings = world.s.settings();
-        if settings.land_generator() != crate::genworld::LG_ORIGINAL && main_river {
+        if settings.land_generator() != crate::genworld::LandscapeGenerator::LG_ORIGINAL
+            && main_river
+        {
             let long_river_length = u32::from(settings.min_river_length()) * 4;
 
             let mut node = pf.get_best_node();

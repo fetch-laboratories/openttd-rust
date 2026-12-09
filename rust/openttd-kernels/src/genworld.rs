@@ -24,10 +24,12 @@ pub const GWP_RIVER: Progress = Progress(2);
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct LandscapeGenerator(pub u8);
-/// The original landscape generator
-pub const LG_ORIGINAL: LandscapeGenerator = LandscapeGenerator(0);
-/// `TerraGenesis` Perlin landscape generator
-pub const LG_TERRAGENESIS: LandscapeGenerator = LandscapeGenerator(1);
+impl LandscapeGenerator {
+    /// The original landscape generator
+    pub const LG_ORIGINAL: Self = Self(0);
+    /// `TerraGenesis` Perlin landscape generator
+    pub const LG_TERRAGENESIS: Self = Self(1);
+}
 /// `CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY`: value for custom terrain type in difficulty
 /// settings.
 pub const CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY: u32 = 5;
@@ -54,8 +56,10 @@ pub struct Mode(pub u8);
 pub const GWM_EMPTY: Mode = Mode(1);
 pub const GWM_NEWGAME: Mode = Mode(0);
 pub const GWM_RANDOM: Mode = Mode(2);
-/// Generate a newgame from a heightmap
-pub const GWM_HEIGHTMAP: Mode = Mode(3);
+impl Mode {
+    /// Generate a newgame from a heightmap
+    pub const GWM_HEIGHTMAP: Self = Self(3);
+}
 pub const MAP_HEIGHT_LIMIT_AUTO_MINIMUM: u32 = 30;
 pub const MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM: u32 = 15;
 pub const GENERATE_NEW_SEED: u32 = u32::MAX;
@@ -298,9 +302,11 @@ pub(crate) unsafe fn setup(
         let mode = read_field!(INFO.get(), mode);
         let height = if mode == GWM_EMPTY && crate::session::mode() != GameMode::MENU {
             u32::from(unsafe { settings.se_flat_world_height.read() })
-        } else if mode == GWM_HEIGHTMAP {
+        } else if mode == Mode::GWM_HEIGHTMAP {
             u32::from(unsafe { settings.heightmap_height.read() })
-        } else if LandscapeGenerator(unsafe { settings.land_generator.read() }) == LG_TERRAGENESIS {
+        } else if LandscapeGenerator(unsafe { settings.land_generator.read() })
+            == LandscapeGenerator::LG_TERRAGENESIS
+        {
             crate::tgp::get_estimation_tgp_map_height(unsafe { &*(*s.landscape).shared })
         } else {
             0

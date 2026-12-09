@@ -570,8 +570,8 @@ impl Services {
     }
     /// `_settings_game.game_creation.land_generator == LG_TERRAGENESIS`.
     pub(crate) fn terragenesis(&self) -> bool {
-        crate::genworld::LandscapeGenerator(self.setting(|s| s.land_generator))
-            == crate::genworld::LG_TERRAGENESIS
+        self.shared().settings().land_generator()
+            == crate::genworld::LandscapeGenerator::LG_TERRAGENESIS
     }
     /// `_settings_game.construction.industry_platform`.
     pub(crate) fn industry_platform(&self) -> u8 {

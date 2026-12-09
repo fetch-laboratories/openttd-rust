@@ -16,8 +16,8 @@ use crate::direction_func::{change_diag_dir, diag_dir_to_axis, reverse_diag_dir}
 use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, Direction};
 use crate::fileio_type::DetailedFileType;
 use crate::genworld::{
-    CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GWM_HEIGHTMAP, GWP_LANDSCAPE, GWP_RIVER, LG_TERRAGENESIS,
-    Mode, Progress,
+    CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GWP_LANDSCAPE, GWP_RIVER, LandscapeGenerator, Mode,
+    Progress,
 };
 use crate::ground::ClearServices;
 use crate::heightmap::{HeightmapRotation, Input, MAX_HEIGHTMAP_SIDE_LENGTH_IN_PIXELS};
@@ -1357,7 +1357,7 @@ impl World<'_> {
             GLS_OTHER
         };
 
-        if mode == GWM_HEIGHTMAP {
+        if mode == Mode::GWM_HEIGHTMAP {
             if !self.set_progress(frame, GWP_LANDSCAPE, steps + GLS_HEIGHTMAP) {
                 return false;
             }
@@ -1370,7 +1370,7 @@ impl World<'_> {
             if !self.increase_progress(frame, GWP_LANDSCAPE) {
                 return false;
             }
-        } else if self.settings().land_generator() == LG_TERRAGENESIS {
+        } else if self.settings().land_generator() == LandscapeGenerator::LG_TERRAGENESIS {
             w::hit(w::GENERATION_TGP);
             if !self.set_progress(frame, GWP_LANDSCAPE, steps + GLS_TERRAGENESIS) {
                 return false;
