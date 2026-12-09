@@ -56,8 +56,6 @@ pub struct LandscapeServices {
     pub shared: *const Services,
     /// The tables of the tile type procs the two dispatches call.
     pub tile_procs: *const TileServices,
-    /// Native `IsTunnelInWay(tile, z)`.
-    pub tunnel_in_way: extern "C" fn(u32, i32) -> bool,
 }
 /// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
 #[repr(C)]
@@ -917,7 +915,7 @@ impl<'a> World<'a> {
                         }
                     }
                     /* Check if tunnel would take damage */
-                    if direction == -1 && (self.a.tunnel_in_way)(t.0, z_min) {
+                    if direction == -1 && self.map.is_tunnel_in_way(t, z_min) {
                         total_cost.error(STR_ERROR_EXCAVATION_WOULD_DAMAGE.0);
                         return t; // highlight the tile above the tunnel
                     }
@@ -1426,7 +1424,6 @@ crate::abi::layouts! {
         mark_dirty_height,
         shared,
         tile_procs,
-        tunnel_in_way,
     };
     "OpenTTDLandscapeTileServices" ["landscape"] => crate::landscape_cmd::TileServices {
         industry_costs,

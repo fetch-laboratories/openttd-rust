@@ -574,7 +574,6 @@ pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
         mark_dirty_height: unreachable2,
         shared: ptr::null(),
         tile_procs: ptr::null(),
-        tunnel_in_way: unreachable2,
     };
 
 /// `crate::landscape_cmd::TileServices` with every entry unreachable.

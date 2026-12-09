@@ -14,7 +14,7 @@
 use crate::bitmath_func::has_bit;
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
-use crate::map_func::World;
+use crate::map_func::{Map, World};
 use crate::tile_type::{TileIndex, TileType};
 
 impl World<'_> {
@@ -77,6 +77,29 @@ impl World<'_> {
         }
 
         z == height && self.is_tunnel_tile(tile) && self.get_tunnel_bridge_direction(tile) == dir
+    }
+
+    /// `IsTunnelInWay`: is there a tunnel in the way in any direction? Searches from `tile`
+    /// on height `z`; true if and only if there is a tunnel.
+    pub(crate) fn is_tunnel_in_way(&self, tile: TileIndex, z: i32) -> bool {
+        let map = self.dimensions;
+        self.is_tunnel_in_way_dir(
+            tile,
+            z,
+            if map.tile_x(tile) > map.max_x() / 2 {
+                DiagDirection::DIAGDIR_NE
+            } else {
+                DiagDirection::DIAGDIR_SW
+            },
+        ) || self.is_tunnel_in_way_dir(
+            tile,
+            z,
+            if map.tile_y(tile) > Map::max_y(self.size_y()) / 2 {
+                DiagDirection::DIAGDIR_NW
+            } else {
+                DiagDirection::DIAGDIR_SE
+            },
+        )
     }
 }
 
@@ -179,5 +202,9 @@ mod tests {
         assert!(!w.is_tunnel_in_way_dir(xy(5, 5), 1, DiagDirection::DIAGDIR_SW));
         // Below every tile of row 1, the walk reaches the void column of the map edge.
         assert!(!w.is_tunnel_in_way_dir(xy(4, 1), 0, DiagDirection::DIAGDIR_SW));
+        // `IsTunnelInWay` searches X away from the nearer map half, then Y: from (4, 1) east
+        // of the middle it walks to tunnel A's far portal; from (4, 5) it meets flat land.
+        assert!(w.is_tunnel_in_way(xy(4, 1), 1));
+        assert!(!w.is_tunnel_in_way(xy(4, 5), 1));
     }
 }

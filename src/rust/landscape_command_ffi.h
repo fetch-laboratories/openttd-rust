@@ -19,7 +19,6 @@ struct OpenTTDLandscapeCommandServices {
 	void (*mark_dirty_height)(uint32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(mark_dirty_height);
 	const OpenTTDSharedServices *shared;
 	const OpenTTDLandscapeTileServices *tile_procs;
-	bool (*tunnel_in_way)(uint32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(tunnel_in_way);
 };
 const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcept;
 extern "C" {
