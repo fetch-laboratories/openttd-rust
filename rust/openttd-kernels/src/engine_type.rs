@@ -73,8 +73,6 @@ impl EngineID {
     pub const INVALID: Self = Self(u16::MAX);
 }
 
-/// `EngineMiscFlag::RoadIsTram`.
-pub const ROAD_IS_TRAM: u8 = EngineMiscFlags::from_element(EngineMiscFlag::RoadIsTram).0;
 /// `AIR_FAST`.
 pub const AIR_FAST: u8 = 2;
 
@@ -288,6 +286,38 @@ impl EngineFlags {
 crate::base_bitset_type::impl_bitset_ops!(ExtraEngineFlags);
 crate::base_bitset_type::impl_bitset_ops!(EngineMiscFlags);
 crate::base_bitset_type::impl_bitset_ops!(EngineFlags);
+
+/// Native `EngineDisplayFlag` (`engine_base.h`): flags used client-side in the
+/// purchase/autorenew engine list.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EngineDisplayFlag(pub u8);
+
+#[allow(non_upper_case_globals)]
+impl EngineDisplayFlag {
+    /// Set if engine has variants.
+    pub const HasVariants: Self = Self(0);
+    /// Set if display of variants should be folded (hidden).
+    pub const IsFolded: Self = Self(1);
+}
+
+/// Native `EngineDisplayFlags` (`engine_base.h`), retaining every underlying `u8` value.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EngineDisplayFlags(pub u8);
+
+impl EngineDisplayFlags {
+    /// Empty native bit set.
+    pub const EMPTY: Self = Self(0);
+    /// Set containing the named element (the element is a bit position).
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)]
+    pub const fn from_element(element: EngineDisplayFlag) -> Self {
+        Self((1_u64 << element.0) as u8)
+    }
+}
+
+crate::base_bitset_type::impl_bitset_ops!(EngineDisplayFlags);
 
 /// `EngineNameContext`: contexts an engine name can be shown in.
 #[repr(transparent)]

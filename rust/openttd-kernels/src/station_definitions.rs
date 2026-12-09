@@ -334,10 +334,7 @@ unsafe fn station_change_info(
                 0x12 => {
                     let value = reader.read_dword()?;
                     let cargo = if grffile.grf_version() >= 7 {
-                        crate::engine_loading::translate_refit_mask(
-                            value,
-                            grffile.as_ptr().cast_mut().cast(),
-                        )
+                        crate::engine_loading::translate_refit_mask(value, grffile)
                     } else {
                         CargoTypes(u64::from(value))
                     };
@@ -526,10 +523,8 @@ unsafe fn road_stop_change_info(
                 0x0c => (s.road_draw_mode)(spec, RoadStopDrawModes(reader.read_byte()?).0),
                 // Cargo types for random triggers
                 0x0d => {
-                    let cargo = crate::engine_loading::translate_refit_mask(
-                        reader.read_dword()?,
-                        grffile.as_ptr().cast_mut().cast(),
-                    );
+                    let cargo =
+                        crate::engine_loading::translate_refit_mask(reader.read_dword()?, grffile);
                     (s.road_cargo_triggers)(spec, cargo.0);
                 }
                 // Animation info

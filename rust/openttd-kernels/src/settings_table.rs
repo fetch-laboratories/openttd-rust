@@ -476,7 +476,7 @@ fn check_dynamic_engines(s: &Services) -> bool {
     if menu() {
         return true;
     }
-    if crate::engine_loading::openttd_rust_engine_reset_config_abi(s.engines) == 0 {
+    if !crate::engine_loading::reset_to_current_newgrf_config(s.engines) {
         hit(witness::SETTINGS_DYNAMIC_REFUSED);
         return refuse(s, STR_CONFIG_SETTING_DYNAMIC_ENGINES_EXISTING_VEHICLES.0);
     }

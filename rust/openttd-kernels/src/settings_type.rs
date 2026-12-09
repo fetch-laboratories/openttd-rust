@@ -43,6 +43,7 @@ crate::abi::shared_records! {
         pub disable_elrails: *const bool,
         pub disasters: *const bool,
         pub dist_local_authority: *const u8,
+        pub dynamic_engines: *const bool,
         pub economy: *const bool,
         pub economy_type: *const u8,
         pub extend_vehicle_life: *const u8,
@@ -150,7 +151,7 @@ crate::abi::shared_records! {
         pub town_growth_rate: *const u8,
         pub train_acceleration_model: *const u8,
         pub tree_placer: *const u8,
-        pub used_liveries: *const u64,
+        pub used_liveries: *mut u64,
         pub variety: *const u8,
         pub vehicle_breakdowns: *const u8,
         pub vehicle_costs: *const u8,
@@ -272,6 +273,11 @@ impl SettingAddresses {
     pub(crate) fn feeder_payment_share(&self) -> u8 {
         // SAFETY: As `road_side`.
         unsafe { self.feeder_payment_share.read() }
+    }
+    /// `_settings_game.vehicle.dynamic_engines`; one field-sized load.
+    pub(crate) fn dynamic_engines(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.dynamic_engines.read() }
     }
     /// `_settings_game.vehicle.disable_elrails`; one field-sized load.
     pub(crate) fn disable_elrails(&self) -> bool {
@@ -487,6 +493,7 @@ impl SettingAddresses {
         disable_elrails: std::ptr::null(),
         disasters: std::ptr::null(),
         dist_local_authority: std::ptr::null(),
+        dynamic_engines: std::ptr::null(),
         economy: std::ptr::null(),
         economy_type: std::ptr::null(),
         extend_vehicle_life: std::ptr::null(),
@@ -594,7 +601,7 @@ impl SettingAddresses {
         town_growth_rate: std::ptr::null(),
         train_acceleration_model: std::ptr::null(),
         tree_placer: std::ptr::null(),
-        used_liveries: std::ptr::null(),
+        used_liveries: std::ptr::null_mut(),
         variety: std::ptr::null(),
         vehicle_breakdowns: std::ptr::null(),
         vehicle_costs: std::ptr::null(),

@@ -751,10 +751,5 @@ pub const CBID_VEHICLE_SPAWN_VISUAL_EFFECT: CallbackID =
 pub const CBID_OBJECT_LAND_SLOPE_CHECK: CallbackID = CallbackID::CBID_OBJECT_LAND_SLOPE_CHECK;
 /// `CallbackID::CBID_OBJECT_COLOUR`, for `objects.rs`.
 pub const CBID_OBJECT_COLOUR: CallbackID = CallbackID::CBID_OBJECT_COLOUR;
-/// `CallbackID::CBID_VEHICLE_CUSTOM_REFIT`, for `engine_loading.rs`.
-pub const CBID_VEHICLE_CUSTOM_REFIT: CallbackID = CallbackID::CBID_VEHICLE_CUSTOM_REFIT;
 /// `CallbackID::CBID_CARGO_PROFIT_CALC`, for `cargo_payment.rs`.
 pub const CBID_CARGO_PROFIT_CALC: CallbackID = CallbackID::CBID_CARGO_PROFIT_CALC;
-/// The raw `VehicleCallbackMask::CustomRefit` bit, for `engine_loading.rs`.
-pub const VEHICLE_CUSTOM_REFIT: u16 =
-    VehicleCallbackMasks::from_element(VehicleCallbackMask::CustomRefit).0;

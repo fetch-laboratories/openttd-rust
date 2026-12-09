@@ -85,7 +85,7 @@ static void LoadingInspect()
 	fmt::print(stderr, "ENGINE loading-stale {}\n", stale);
 	LoadingRequire(LoadingEngine(1, VEH_TRAIN, 303)->VehInfo<RailVehicleInfo>().railtypes == RailTypes{RAILTYPE_RAIL, RAILTYPE_ELECTRIC}, "rail-label-list");
 	for (uint16_t local : {305, 306, 310}) LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, local)).info.variant_id == EngineID::Invalid(), "variant-cycle");
-	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 307)).info.variant_id == LoadingEngine(1, VEH_TRAIN, 308)->index && LoadingEngine(1, VEH_TRAIN, 308)->display_flags.Test(EngineDisplayFlag::HasVariants), "variant-parent");
+	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 307)).info.variant_id == LoadingEngine(1, VEH_TRAIN, 308)->index && EngineFields(LoadingEngine(1, VEH_TRAIN, 308)).display_flags.Test(EngineDisplayFlag::HasVariants), "variant-parent");
 	for (uint16_t local : {302, 303}) LoadingRequire(EngineFields(LoadingEngine(1, VEH_ROAD, local)).info.climates.None(), "road-label-class");
 	LoadingRequire(LoadingEngine(1, VEH_ROAD, 301)->VehInfo<RoadVehicleInfo>().roadtype == ROADTYPE_ROAD && LoadingEngine(1, VEH_ROAD, 304)->VehInfo<RoadVehicleInfo>().roadtype == ROADTYPE_TRAM, "road-tram-labels");
 	LoadingRequire(LoadingEngine(1, VEH_ROAD, 300)->VehInfo<RoadVehicleInfo>().max_speed == 292, "road-speed");

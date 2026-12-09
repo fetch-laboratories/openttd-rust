@@ -16,8 +16,6 @@
 #include "core/pool_type.hpp"
 #include "newgrf_commons.h"
 #include "timer/timer_game_calendar.h"
-#include "rust/engine_lifecycle.hpp"
-#include "rust/owned_bytes.h"
 
 /** Flags used client-side in the purchase/autorenew engine list. */
 enum class EngineDisplayFlag : uint8_t {
@@ -27,6 +25,9 @@ enum class EngineDisplayFlag : uint8_t {
 };
 
 using EngineDisplayFlags = EnumBitSet<EngineDisplayFlag, uint8_t>;
+
+#include "rust/engine_lifecycle.hpp"
+#include "rust/owned_bytes.h"
 
 typedef Pool<Engine, EngineID, 64> EnginePool;
 extern EnginePool _engine_pool;
@@ -39,12 +40,9 @@ public:
 	std::string_view Name() const { return RustBytesView(this->Record().name); }
 	void SetName(std::string_view text) { RustBytesAssign(this->Record().name, text); }
 
-	EngineDisplayFlags display_flags{}; ///< NOSAVE client-side-only display flags for build engine list.
-
-
 	Engine() {}
 	Engine(Engine &&other) noexcept
-		: rust_lifecycle(std::move(other.rust_lifecycle)), display_flags(other.display_flags)
+		: rust_lifecycle(std::move(other.rust_lifecycle))
 	{
 		this->Record().shell = this;
 	}

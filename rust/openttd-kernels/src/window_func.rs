@@ -19,6 +19,8 @@ use std::sync::OnceLock;
 /// Native window services.
 #[repr(C)]
 pub struct Services {
+    /// `CloseWindowByClass(cls, data)`.
+    pub close_window_by_class: extern "C" fn(u16, i32),
     /// `CloseWindowById(cls, number, force, data)`.
     pub close_window_by_id: extern "C" fn(u16, i32, bool, i32),
     /// `DeleteNewGRFInspectWindow(feature, index)`.
@@ -40,6 +42,7 @@ pub struct Services {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWindowServices" ["window"] => Services {
+        close_window_by_class,
         close_window_by_id,
         delete_newgrf_inspect_window,
         invalidate_newgrf_inspect_window,
@@ -51,6 +54,9 @@ crate::abi::layouts! {
     };
 }
 
+extern "C" fn unbound_close_window_by_class(_: u16, _: i32) {
+    std::process::abort()
+}
 extern "C" fn unbound_close_window_by_id(_: u16, _: i32, _: bool, _: i32) {
     std::process::abort()
 }
@@ -77,6 +83,7 @@ extern "C" fn unbound_set_window_widget_dirty(_: u16, _: i32, _: i32) {
 }
 /// Services before the native table binds; each call aborts.
 static UNBOUND: Services = Services {
+    close_window_by_class: unbound_close_window_by_class,
     close_window_by_id: unbound_close_window_by_id,
     delete_newgrf_inspect_window: unbound_delete_newgrf_inspect_window,
     invalidate_newgrf_inspect_window: unbound_invalidate_newgrf_inspect_window,
@@ -155,6 +162,11 @@ pub(crate) fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: 
     (services().close_window_by_id)(cls.0, number.0, force, data);
 }
 
+/// `CloseWindowByClass`: close all windows of a given class.
+pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
+    (services().close_window_by_class)(cls.0, data);
+}
+
 /// A recording window table shared by the tests of every caller.
 #[cfg(test)]
 pub(crate) mod testing {
@@ -166,6 +178,7 @@ pub(crate) mod testing {
     /// One native window call, in the order the code under test made it.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(crate) enum Effect {
+        CloseWindowByClass(WindowClass, i32),
         CloseWindowById(WindowClass, WindowNumber, bool, i32),
         DeleteNewGRFInspectWindow(GrfSpecFeature, u32),
         InvalidateNewGRFInspectWindow(GrfSpecFeature, u32),
@@ -192,6 +205,9 @@ pub(crate) mod testing {
         OBSERVER.set(observe);
     }
 
+    extern "C" fn close_window_by_class(cls: u16, data: i32) {
+        push(Effect::CloseWindowByClass(WindowClass(cls), data));
+    }
     extern "C" fn close_window_by_id(cls: u16, number: i32, force: bool, data: i32) {
         push(Effect::CloseWindowById(
             WindowClass(cls),
@@ -244,6 +260,7 @@ pub(crate) mod testing {
         ));
     }
     static WINDOWS: Services = Services {
+        close_window_by_class,
         close_window_by_id,
         delete_newgrf_inspect_window,
         invalidate_newgrf_inspect_window,

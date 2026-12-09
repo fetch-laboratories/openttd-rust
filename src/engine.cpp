@@ -287,7 +287,7 @@ bool Engine::IsVariantHidden(CompanyID c) const
  */
 void EngineOverrideManager::ResetToDefaultMapping()
 {
-	openttd_rust_engine_mapping_defaults(_engine_counts);
+	openttd_rust_engine_mapping_defaults(&GetRustEngineLoadingServices());
 }
 
 /**

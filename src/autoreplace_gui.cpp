@@ -157,7 +157,7 @@ class ReplaceVehicleWindow : public Window {
 				if (!CheckAutoreplaceValidity(this->sel_engine[0], eid, _local_company)) continue;
 			}
 
-			list.emplace_back(eid, e->Record().info.variant_id, (side == 0) ? EngineDisplayFlags{} : e->display_flags, 0);
+			list.emplace_back(eid, e->Record().info.variant_id, (side == 0) ? EngineDisplayFlags{} : e->Record().display_flags, 0);
 
 			if (side == 1) {
 				EngineID parent = e->Record().info.variant_id;
@@ -173,7 +173,7 @@ class ReplaceVehicleWindow : public Window {
 			for (const auto &variant : variants) {
 				if (std::ranges::find(list, variant, &GUIEngineListItem::engine_id) == list.end()) {
 					const Engine *e = Engine::Get(variant);
-					list.emplace_back(variant, e->Record().info.variant_id, e->display_flags | EngineDisplayFlag::Shaded, 0);
+					list.emplace_back(variant, e->Record().info.variant_id, e->Record().display_flags | EngineDisplayFlag::Shaded, 0);
 				}
 			}
 		}
@@ -592,7 +592,7 @@ public:
 						/* toggle folded flag on engine */
 						assert(item.variant_id != EngineID::Invalid());
 						Engine *engine = Engine::Get(item.variant_id);
-						engine->display_flags.Flip(EngineDisplayFlag::IsFolded);
+						engine->Record().display_flags.Flip(EngineDisplayFlag::IsFolded);
 
 						InvalidateWindowData(WC_REPLACE_VEHICLE, this->window_number, 0); // Update the autoreplace window
 						InvalidateWindowClassesData(WC_BUILD_VEHICLE); // The build windows needs updating as well

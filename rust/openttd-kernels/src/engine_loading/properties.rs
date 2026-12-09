@@ -9,13 +9,22 @@
     clippy::cast_possible_wrap,
     clippy::too_many_lines
 )]
-use super::{
-    CT_INVALID, E, File, INVALID_CARGO, RailVehicleTypes, Services, VEH_AIRCRAFT, VEH_ROAD,
-    VEH_SHIP, VEH_TRAIN, is_valid_cargo_type, openttd_rust_cargo_translate,
-    openttd_rust_engine_definition, openttd_rust_engine_temp_refittability,
-    openttd_rust_vehicle_order, temp, translate_refit_mask,
-};
-use crate::bitmath_func::{assign_bit, has_bit, sb, set_bit64};
+use super::{GRFTempEngineData, Services, alter_vehicle_list_order, get_new_engine, gted};
+use crate::cargo_registry::openttd_rust_cargo_translate;
+use crate::cargo_type::{CT_INVALID, CargoType, CargoTypes, INVALID_CARGO, is_valid_cargo_type};
+use crate::cargotype::CargoClasses;
+use crate::engine_type::{EngineID, RailVehicleTypes};
+use crate::rail_type::RailTypeLabel;
+use crate::vehicle_type::{VEH_AIRCRAFT, VEH_ROAD, VEH_SHIP, VEH_TRAIN};
+/// The engine record, as the handlers write it.
+type E = *const OpenTTDEngine;
+/// The `NewGRF` file being loaded, `_cur_gps.grffile`.
+type File = *const std::ffi::c_void;
+/// `&_gted[id]`.
+fn temp(id: u16) -> *mut GRFTempEngineData {
+    gted(EngineID(id))
+}
+use crate::bitmath_func::{assign_bit, has_bit, sb};
 use crate::debug::grf_msg;
 use crate::engine_type::{
     AIR_CTOL, AIR_HELI, EC_DIESEL, EC_ELECTRIC, EC_MAGLEV, EC_MONORAIL, EC_STEAM, VE_DEFAULT,
@@ -189,7 +198,7 @@ unsafe fn default_cargo(
     r: &mut ByteReaderRef<'_>,
 ) -> Result<(), OTTDByteReaderSignal> {
     unsafe {
-        (*temp(id)).fields.defaultcargo_grf = file;
+        (*temp(id)).defaultcargo_grf = file.cast();
     }
     let value = r.read_byte()?;
     let cargo = if value == 255 {
@@ -217,30 +226,33 @@ unsafe fn default_cargo(
     );
     Ok(())
 }
-unsafe fn refit(_s: &Properties, e: E, id: u16, file: File, value: u32) {
+unsafe fn refit(s: &Properties, e: E, id: u16, file: File, value: u32) {
     unsafe {
-        openttd_rust_engine_temp_refittability(&raw mut (*temp(id)).fields, value != 0);
+        (*temp(id)).update_refittability(value != 0);
     }
     write_field!(
         e.cast_mut(),
         info.refit_mask,
-        translate_refit_mask(value, file).0
+        super::translate_refit_mask(value, unsafe {
+            crate::newgrf::GRFFileRef::of((*s.loading).shared(), file.cast())
+        })
+        .0
     );
     unsafe {
-        (*temp(id)).fields.defaultcargo_grf = file;
+        (*temp(id)).defaultcargo_grf = file.cast();
     }
 }
 unsafe fn allowed(id: u16, file: File, value: u16) {
     unsafe {
-        (*temp(id)).fields.cargo_allowed = value;
-        openttd_rust_engine_temp_refittability(&raw mut (*temp(id)).fields, value != 0);
-        (*temp(id)).fields.defaultcargo_grf = file;
+        (*temp(id)).cargo_allowed = CargoClasses(value);
+        (*temp(id)).update_refittability(value != 0);
+        (*temp(id)).defaultcargo_grf = file.cast();
     }
 }
 unsafe fn disallowed(id: u16, value: u16) {
     unsafe {
-        (*temp(id)).fields.cargo_disallowed = value;
-        openttd_rust_engine_temp_refittability(&raw mut (*temp(id)).fields, false);
+        (*temp(id)).cargo_disallowed = CargoClasses(value);
+        (*temp(id)).update_refittability(false);
     }
 }
 unsafe fn cargo_list(
@@ -251,14 +263,14 @@ unsafe fn cargo_list(
 ) -> Result<(), OTTDByteReaderSignal> {
     let count = r.read_byte()?;
     unsafe {
-        openttd_rust_engine_temp_refittability(&raw mut (*temp(id)).fields, include && count != 0);
+        (*temp(id)).update_refittability(include && count != 0);
         if include {
-            (*temp(id)).fields.defaultcargo_grf = file;
+            (*temp(id)).defaultcargo_grf = file.cast();
         }
         if include {
-            (*temp(id)).fields.ctt_include_mask = 0;
+            (*temp(id)).ctt_include_mask = CargoTypes(0);
         } else {
-            (*temp(id)).fields.ctt_exclude_mask = 0;
+            (*temp(id)).ctt_exclude_mask = CargoTypes(0);
         }
     }
     for _ in 0..count {
@@ -266,9 +278,9 @@ unsafe fn cargo_list(
         if is_valid_cargo_type(cargo) {
             unsafe {
                 if include {
-                    set_bit64(&mut (*temp(id)).fields.ctt_include_mask, cargo);
+                    (*temp(id)).ctt_include_mask.set_bit(CargoType(cargo));
                 } else {
-                    set_bit64(&mut (*temp(id)).fields.ctt_exclude_mask, cargo);
+                    (*temp(id)).ctt_exclude_mask.set_bit(CargoType(cargo));
                 }
             }
         }
@@ -287,13 +299,13 @@ unsafe fn train(
         0x05 => {
             let track = r.read_byte()?;
             unsafe {
-                (*temp(id)).labels.clear();
+                (*temp(id)).railtypelabels.clear();
             }
             let list = crate::type_registry::railtype_list_raw(file);
             if usize::from(track) < list.len() {
                 let label = unsafe { list.at(usize::from(track)) }.0;
                 unsafe {
-                    (*temp(id)).labels.push(label);
+                    (*temp(id)).railtypelabels.push(RailTypeLabel(label));
                 }
             } else {
                 use crate::rail_type::{
@@ -321,7 +333,7 @@ unsafe fn train(
                 };
                 if let Some(label) = label {
                     unsafe {
-                        (*temp(id)).labels.push(label);
+                        (*temp(id)).railtypelabels.push(RailTypeLabel(label));
                     }
                 }
             }
@@ -410,20 +422,18 @@ unsafe fn train(
             };
             if crate::type_registry::railtype_list_raw(file).len() == 0 {
                 use crate::rail_type::{RAILTYPE_LABEL_ELECTRIC, RAILTYPE_LABEL_RAIL};
-                if let Some(label) = unsafe { &mut (*temp(id)).labels }.first_mut() {
-                    if *label == RAILTYPE_LABEL_RAIL && class >= EC_ELECTRIC {
-                        *label = RAILTYPE_LABEL_ELECTRIC;
+                if let Some(label) = unsafe { &mut (*temp(id)).railtypelabels }.first_mut() {
+                    if label.0 == RAILTYPE_LABEL_RAIL && class >= EC_ELECTRIC {
+                        *label = RailTypeLabel(RAILTYPE_LABEL_ELECTRIC);
                     }
-                    if *label == RAILTYPE_LABEL_ELECTRIC && class < EC_ELECTRIC {
-                        *label = RAILTYPE_LABEL_RAIL;
+                    if label.0 == RAILTYPE_LABEL_ELECTRIC && class < EC_ELECTRIC {
+                        *label = RailTypeLabel(RAILTYPE_LABEL_RAIL);
                     }
                 }
             }
             write_field!(OpenTTDEngine::rail(e), engclass, class);
         }
-        0x1a => unsafe {
-            openttd_rust_vehicle_order(id, r.read_extended_byte()?);
-        },
+        0x1a => alter_vehicle_list_order(EngineID(id), r.read_extended_byte()?),
         0x1b => write_field!(OpenTTDEngine::rail(e), pow_wag_power, r.read_word()?),
         0x1c => write_field!(e.cast_mut(), info.refit_cost, r.read_byte()?),
         0x1d => unsafe {
@@ -490,7 +500,7 @@ unsafe fn train(
         0x30 => write_field!(e.cast_mut(), info.extra_flags, (r.read_dword()?) as u8),
         0x31 => callbacks(s, e, r, true)?,
         0x32 => unsafe {
-            (*temp(id)).fields.cargo_allowed_required = r.read_word()?;
+            (*temp(id)).cargo_allowed_required = CargoClasses(r.read_word()?);
         },
         0x33 => unsafe {
             let badges = r.read_badge_list(crate::newgrf::GrfSpecFeature::GSF_TRAINS)?;
@@ -501,7 +511,7 @@ unsafe fn train(
         0x34 => {
             let count = r.read_byte()?;
             unsafe {
-                (*temp(id)).labels.clear();
+                (*temp(id)).railtypelabels.clear();
             }
             for _ in 0..count {
                 let track = r.read_byte()?;
@@ -509,7 +519,7 @@ unsafe fn train(
                 if usize::from(track) < list.len() {
                     let label = unsafe { list.at(usize::from(track)) }.0;
                     unsafe {
-                        (*temp(id)).labels.push(label);
+                        (*temp(id)).railtypelabels.push(RailTypeLabel(label));
                     }
                 } else {
                     grf_msg!(
@@ -534,7 +544,7 @@ unsafe fn road(
 ) -> Result<i32, OTTDByteReaderSignal> {
     match prop {
         0x05 => unsafe {
-            (*temp(id)).fields.roadtramtype = r.read_byte()?.wrapping_add(1);
+            (*temp(id)).roadtramtype = r.read_byte()?.wrapping_add(1);
         },
         0x08 => write_field!(OpenTTDEngine::road(e), max_speed, u16::from(r.read_byte()?)),
         p if p == i32::from(PROP_ROADVEH_RUNNING_COST_FACTOR) => {
@@ -567,7 +577,7 @@ unsafe fn road(
             write_field!(OpenTTDEngine::road(e), weight, r.read_byte()?);
         }
         p if p == i32::from(PROP_ROADVEH_SPEED) => unsafe {
-            (*temp(id)).fields.rv_max_speed = r.read_byte()?;
+            (*temp(id)).rv_max_speed = r.read_byte()?;
         },
         0x16 => unsafe {
             refit(s, e, id, file, r.read_dword()?);
@@ -587,9 +597,7 @@ unsafe fn road(
             disallowed(id, r.read_word()?);
         },
         0x1f => write_field!(e.cast_mut(), info.base_intro, r.read_dword()? as i32),
-        0x20 => unsafe {
-            openttd_rust_vehicle_order(id, r.read_extended_byte()?);
-        },
+        0x20 => alter_vehicle_list_order(EngineID(id), r.read_extended_byte()?),
         0x21 => write_field!(
             OpenTTDEngine::road(e),
             visual_effect,
@@ -612,7 +620,7 @@ unsafe fn road(
         0x27 => write_field!(e.cast_mut(), info.extra_flags, (r.read_dword()?) as u8),
         0x28 => callbacks(s, e, r, true)?,
         0x29 => unsafe {
-            (*temp(id)).fields.cargo_allowed_required = r.read_word()?;
+            (*temp(id)).cargo_allowed_required = CargoClasses(r.read_word()?);
         },
         0x2a => unsafe {
             let badges = r.read_badge_list(crate::newgrf::GrfSpecFeature::GSF_ROADVEHICLES)?;
@@ -675,9 +683,7 @@ unsafe fn ship(
             disallowed(id, r.read_word()?);
         },
         0x1a => write_field!(e.cast_mut(), info.base_intro, r.read_dword()? as i32),
-        0x1b => unsafe {
-            openttd_rust_vehicle_order(id, r.read_extended_byte()?);
-        },
+        0x1b => alter_vehicle_list_order(EngineID(id), r.read_extended_byte()?),
         0x1c => write_field!(
             OpenTTDEngine::ship(e),
             visual_effect,
@@ -699,7 +705,7 @@ unsafe fn ship(
         0x23 => write_field!(OpenTTDEngine::ship(e), max_speed, r.read_word()?),
         0x24 => write_field!(OpenTTDEngine::ship(e), acceleration, r.read_byte()?.max(1)),
         0x25 => unsafe {
-            (*temp(id)).fields.cargo_allowed_required = r.read_word()?;
+            (*temp(id)).cargo_allowed_required = CargoClasses(r.read_word()?);
         },
         0x26 => unsafe {
             let badges = r.read_badge_list(crate::newgrf::GrfSpecFeature::GSF_SHIPS)?;
@@ -785,9 +791,7 @@ unsafe fn aircraft(
             disallowed(id, r.read_word()?);
         },
         0x1a => write_field!(e.cast_mut(), info.base_intro, r.read_dword()? as i32),
-        0x1b => unsafe {
-            openttd_rust_vehicle_order(id, r.read_extended_byte()?);
-        },
+        0x1b => alter_vehicle_list_order(EngineID(id), r.read_extended_byte()?),
         p if p == i32::from(PROP_AIRCRAFT_CARGO_AGE_PERIOD) => {
             write_field!(e.cast_mut(), info.cargo_age_period, r.read_word()?);
         }
@@ -805,7 +809,7 @@ unsafe fn aircraft(
         0x21 => write_field!(e.cast_mut(), info.extra_flags, (r.read_dword()?) as u8),
         0x22 => callbacks(s, e, r, true)?,
         0x23 => unsafe {
-            (*temp(id)).fields.cargo_allowed_required = r.read_word()?;
+            (*temp(id)).cargo_allowed_required = CargoClasses(r.read_word()?);
         },
         0x24 => unsafe {
             let badges = r.read_badge_list(crate::newgrf::GrfSpecFeature::GSF_AIRCRAFT)?;
@@ -834,7 +838,16 @@ pub unsafe extern "C" fn openttd_rust_vehicle_properties(
     let mut result = CIR_SUCCESS;
     for local in first..last {
         let e =
-            unsafe { openttd_rust_engine_definition(&*s.loading, file, kind, local as u16, false) };
+            unsafe {
+                get_new_engine(
+                    &*s.loading,
+                    crate::newgrf::GRFFileRef::of((*s.loading).shared(), file.cast()),
+                    crate::vehicle_type::VehicleType(kind),
+                    local as u16,
+                    false,
+                )
+            }
+            .map_or(std::ptr::null(), crate::vehicle::EngineRef::as_ptr);
         if e.is_null() {
             return CIR_INVALID_ID;
         }
@@ -919,23 +932,23 @@ pub(super) unsafe fn partial_read_tests() {
     for include in [false, true] {
         for bytes in [&[][..], &[2][..]] {
             unsafe {
-                (*temp(1)).fields.ctt_include_mask = 17;
-                (*temp(1)).fields.ctt_exclude_mask = 23;
-                (*temp(1)).fields.defaultcargo_grf = std::ptr::null();
+                (*temp(1)).ctt_include_mask = CargoTypes(17);
+                (*temp(1)).ctt_exclude_mask = CargoTypes(23);
+                (*temp(1)).defaultcargo_grf = std::ptr::null();
                 let mut cursor =
                     crate::newgrf_bytereader::ByteReader::new(bytes.as_ptr(), bytes.len());
                 let mut reader = ByteReaderRef::new((&raw mut cursor).cast(), &reads);
                 assert!(cargo_list(1, file, include, &mut reader).is_err());
                 assert_eq!(
-                    (*temp(1)).fields.ctt_include_mask,
+                    (*temp(1)).ctt_include_mask.0,
                     if include && !bytes.is_empty() { 0 } else { 17 }
                 );
                 assert_eq!(
-                    (*temp(1)).fields.ctt_exclude_mask,
+                    (*temp(1)).ctt_exclude_mask.0,
                     if !include && !bytes.is_empty() { 0 } else { 23 }
                 );
                 assert_eq!(
-                    (*temp(1)).fields.defaultcargo_grf,
+                    (*temp(1)).defaultcargo_grf.cast(),
                     if include && !bytes.is_empty() {
                         file
                     } else {
@@ -954,17 +967,17 @@ pub(super) unsafe fn partial_read_tests() {
         assert_eq!(cursor.remaining(), 1);
         let mut cursor = crate::newgrf_bytereader::ByteReader::new(bytes.as_ptr(), 0);
         let mut reader = ByteReaderRef::new((&raw mut cursor).cast(), &reads);
-        (*temp(1)).fields.defaultcargo_grf = std::ptr::null();
+        (*temp(1)).defaultcargo_grf = std::ptr::null();
         assert!(
             default_cargo(&services, std::ptr::null(), 1, file, VEH_TRAIN, &mut reader).is_err()
         );
-        assert_eq!((*temp(1)).fields.defaultcargo_grf, file);
+        assert_eq!((*temp(1)).defaultcargo_grf.cast(), file);
         for bytes in [&[][..], &[2][..]] {
-            (*temp(1)).labels = vec![crate::rail_type::RAILTYPE_LABEL_RAIL];
+            (*temp(1)).railtypelabels = vec![RailTypeLabel(crate::rail_type::RAILTYPE_LABEL_RAIL)];
             let mut cursor = crate::newgrf_bytereader::ByteReader::new(bytes.as_ptr(), bytes.len());
             let mut reader = ByteReaderRef::new((&raw mut cursor).cast(), &reads);
             assert!(train(&services, std::ptr::null(), 1, file, 0x34, &mut reader).is_err());
-            assert_eq!((*temp(1)).labels.len(), usize::from(bytes.is_empty()));
+            assert_eq!((*temp(1)).railtypelabels.len(), usize::from(bytes.is_empty()));
             assert_eq!(cursor.remaining(), 0);
         }
     }

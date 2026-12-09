@@ -338,7 +338,7 @@ pub unsafe extern "C" fn openttd_rust_grf_disable(
             c = config();
             file()
         } else {
-            ((*s.engine).find_file)((s.config_id)(c))
+            ((*s.engine).get_file_by_grfid)((s.config_id)(c)).cast_mut().cast()
         };
         (s.set_status)(c, GCS_DISABLED);
         if !f.is_null() {
@@ -973,7 +973,7 @@ unsafe fn param_set(s: &Services, b: &mut ByteReader) -> Result<(), OTTDByteRead
                     } else if stage() == GLS_ACTIVATION {
                         match feature {
                             0..=3 => {
-                                if !((*s.engine).dynamic)() {
+                                if !s.shared().settings().dynamic_engines() {
                                     let range = (s.engine_range)(feature);
                                     let start = range.offset;
                                     src1 = perform_grm(
@@ -1043,7 +1043,7 @@ unsafe fn param_set(s: &Services, b: &mut ByteReader) -> Result<(), OTTDByteRead
                     }
                 }
             } else {
-                let f = ((*s.engine).find_file)(data);
+                let f = ((*s.engine).get_file_by_grfid)(data).cast_mut().cast::<c_void>();
                 let c = ((*s.global).get_grf_config)(data, u32::MAX);
                 if !c.is_null()
                     && is_static(s, c)
@@ -1200,7 +1200,7 @@ unsafe fn openttd_rust_grf_patch_flags(s: &Services) {
                 !(s.shared().settings().allow_town_roads.read() || crate::genworld::generating()),
             ) << 0x02)
             | (u32::from((s.improved_load)()) << 0x08)
-            | (u32::from(((*s.engine).dynamic)()) << 0x18);
+            | (u32::from(s.shared().settings().dynamic_engines()) << 0x18);
         (*PATCH_FLAGS.get())[4] = 0x0000_0005 | (u32::from((s.inflation)()) << 0x01);
     }
 }
@@ -1500,11 +1500,11 @@ pub unsafe extern "C" fn openttd_rust_grf_reset(s: &Services) {
         crate::newgrf_text::clean_up_strings();
         crate::newgrf_townname::clean_up_grf_town_names();
         (s.reset_badges)();
-        crate::engine_loading::openttd_rust_engine_setup(&*s.engine);
+        crate::engine_loading::setup_engines(&*s.engine);
         (s.reset_bridges)();
         crate::type_registry::reset_rail_types(&*s.types);
         crate::type_registry::reset_road_types(&*s.types);
-        crate::engine_loading::openttd_rust_engine_temp_initialize(&*s.engine);
+        crate::engine_loading::allocate_gted(&*s.engine);
         openttd_rust_grf_reset_grm();
         crate::newgrf_generic::reset_generic_callbacks(s.generic);
         (s.reset_prices)();
@@ -1543,7 +1543,7 @@ pub unsafe extern "C" fn openttd_rust_grf_reset(s: &Services) {
         );
         (s.set_misc)(0);
         (s.reset_loaded_features)();
-        crate::engine_loading::openttd_rust_engine_override_clear();
+        crate::engine_loading::clear_grf_id_overrides();
         (s.initialize_sounds)();
         (s.clean_spritegroups)();
         crate::newgrf_act2::openttd_rust_action2_reset(false);
@@ -1556,8 +1556,8 @@ unsafe fn after_load(s: &Services) {
         openttd_rust_grf_clear_overrides();
         (s.finalise_badges)();
         crate::cargo_registry::finalise_cargo_array(&*s.cargo);
-        crate::engine_loading::openttd_rust_engine_calculate_refits(&*s.engine);
-        crate::engine_loading::openttd_rust_engine_finalise(&*s.engine);
+        crate::engine_loading::calculate_refit_masks(&*s.engine);
+        crate::engine_loading::finalise_engine_array(&*s.engine);
         (s.finalise_canals)();
         crate::house_definition::finalise(&*s.houses);
         crate::industry::definitions::finalise(&*s.industry);
@@ -1569,15 +1569,15 @@ unsafe fn after_load(s: &Services) {
         crate::airport_definitions::finalise_airports_array(&*s.airports);
         crate::airport_definitions::bind_airport_specs(s.airports);
         crate::newgrf_townname::init_grf_town_generator_names();
-        crate::engine_loading::openttd_rust_vehicle_order_commit(&*s.engine);
+        crate::engine_loading::commit_vehicle_list_order_changes(&*s.engine);
         (s.activate_shore)();
         (s.activate_tram_depot)();
         crate::type_registry::init_rail_types();
         crate::type_registry::init_road_types();
-        crate::engine_loading::openttd_rust_engine_bind_types(&*s.engine);
+        crate::engine_loading::bind_engine_types(&*s.engine);
         (s.aging_stops)();
         (s.finalise_prices)();
-        crate::engine_loading::openttd_rust_engine_temp_clear();
+        crate::engine_loading::clear_gted();
         openttd_rust_grf_clear_grm_sprites();
     }
 }
@@ -1642,8 +1642,7 @@ pub unsafe extern "C" fn openttd_rust_grf_load(s: &Services, load_index: u32, nu
                     (0x6D62_0402, 0x6D62_0401),
                     (0x4D65_6F20, 0x4D65_6F17),
                 ] {
-                    crate::engine_loading::openttd_rust_engine_set_override(
-                        &*s.engine,
+                    crate::engine_loading::set_new_grf_override(
                         source.swap_bytes(),
                         target.swap_bytes(),
                     );
