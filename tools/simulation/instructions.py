@@ -17,8 +17,10 @@ if TYPE_CHECKING:
     from .models import Plan
 
 ENTRIES = ("StateGameLoop()", "_GenerateWorld()")
+# The Rust entry of `StateGameLoop`, which the native facade's export and Rust's own
+# `GameLoop` both call.
 CANDIDATE_ENTRIES = (
-    "openttd_rust_session_state_loop_abi",
+    "openttd_kernels::session::state_game_loop",
     "openttd_kernels::genworld::generate",
 )
 # Drawing workloads count C++ drawing, which both builds still share (#566).
