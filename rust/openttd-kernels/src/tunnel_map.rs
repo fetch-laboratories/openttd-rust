@@ -120,7 +120,9 @@ mod tests {
     /// - tunnel A on row 1 from (1, 1), facing `DIAGDIR_SW`, to (6, 1), facing `DIAGDIR_NE`,
     ///   both at height 1, under a hill at height 2 from (2, 1) to (5, 1);
     /// - tunnel B on row 5 from (1, 5), facing `DIAGDIR_SW`, to (3, 5), facing `DIAGDIR_NE`,
-    ///   at height 1 under the one hill tile (2, 5), with (4, 5) flat at height 1.
+    ///   at height 1 under the one hill tile (2, 5), with (4, 5) flat at height 1;
+    /// - a portal (5, 2) facing `DIAGDIR_SE`, at height 1 on the hill's southern edge, whose
+    ///   tunnel runs along Y towards (5, 3).
     ///
     /// A tile's height is the lowest of its corners, the tile's own height and those of the
     /// tiles one further in X and in Y, so rows 2 and 6 repeat rows 1 and 5.
@@ -154,6 +156,7 @@ mod tests {
             (xy(6, 1), 0x00),
             (xy(1, 5), 0x02),
             (xy(3, 5), 0x00),
+            (xy(5, 2), 0x01),
         ] {
             base[t.0 as usize].kind = 0x90;
             base[t.0 as usize].m5 = m5;
@@ -206,5 +209,10 @@ mod tests {
         // of the middle it walks to tunnel A's far portal; from (4, 5) it meets flat land.
         assert!(w.is_tunnel_in_way(xy(4, 1), 1));
         assert!(!w.is_tunnel_in_way(xy(4, 5), 1));
+        // From (5, 3), with no tunnel along X, the X search meets flat land at (6, 3) and
+        // only the Y search, back towards the north, finds the portal at (5, 2).
+        assert!(!w.is_tunnel_in_way_dir(xy(5, 3), 1, DiagDirection::DIAGDIR_NE));
+        assert_eq!(w.tile_z(xy(5, 2)), 1);
+        assert!(w.is_tunnel_in_way(xy(5, 3), 1));
     }
 }
