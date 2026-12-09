@@ -118,7 +118,11 @@ impl Services {
         unsafe { &*self.resolver }
     }
 
-    /// `GetNewGRFSoundID`: resolve the sound `sound_id` of `file`.
+    /// `GetNewGRFSoundID`: resolve `NewGRF` sound ID. `file` is the `NewGRF` to get sound
+    /// from, `sound_id` the GRF-specific sound ID (GRF-local for IDs above
+    /// `ORIGINAL_SAMPLE_COUNT`). Returns the translated (global) sound ID, or
+    /// `INVALID_SOUND`. The body stays C++ (`newgrf_sound.cpp`), where `PlayVehicleSound`
+    /// and `PlayTileSound` call it too.
     pub(crate) fn get_new_grf_sound_id(&self, file: GRFFileRef<'_>, sound_id: SoundID) -> SoundID {
         SoundID((self.get_new_grf_sound_id)(file.as_ptr(), sound_id.0))
     }
