@@ -170,7 +170,15 @@ pub(crate) fn tile_belongs_to_rail_station(
     index: StationID,
     tile: TileIndex,
 ) -> bool {
-    let world = crate::map_func::World::new(s);
+    tile_belongs_to_rail_station_in(&crate::map_func::World::new(s), waypoint, index, tile)
+}
+/// [`tile_belongs_to_rail_station`] within an enclosing entry's map descriptor `world`.
+pub(crate) fn tile_belongs_to_rail_station_in(
+    world: &crate::map_func::World<'_>,
+    waypoint: bool,
+    index: StationID,
+    tile: TileIndex,
+) -> bool {
     (if waypoint {
         world.is_rail_waypoint_tile(tile)
     } else {

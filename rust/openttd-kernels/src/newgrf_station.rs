@@ -282,31 +282,54 @@ fn get_platform_info_helper(
 }
 
 /// `GetRailContinuationInfo`.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "SetBit(res, i + 8) keeps the original's uint loop index as the bit position"
+)]
 fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
-    const DIAGDIR_NE: DiagDirection = DiagDirection::DIAGDIR_NE;
-    const DIAGDIR_NW: DiagDirection = DiagDirection::DIAGDIR_NW;
-    const DIAGDIR_SE: DiagDirection = DiagDirection::DIAGDIR_SE;
-    const DIAGDIR_SW: DiagDirection = DiagDirection::DIAGDIR_SW;
-    const DIR_E: Direction = Direction::DIR_E;
-    const DIR_N: Direction = Direction::DIR_N;
-    const DIR_NE: Direction = Direction::DIR_NE;
-    const DIR_NW: Direction = Direction::DIR_NW;
-    const DIR_S: Direction = Direction::DIR_S;
-    const DIR_SE: Direction = Direction::DIR_SE;
-    const DIR_SW: Direction = Direction::DIR_SW;
-    const DIR_W: Direction = Direction::DIR_W;
+    use crate::direction_type::{DiagDirection as DD, Direction as D};
     /* Tile offsets and exit dirs for X axis */
-    const X_DIR: [Direction; 8] = [DIR_SW, DIR_NE, DIR_SE, DIR_NW, DIR_S, DIR_E, DIR_W, DIR_N];
+    const X_DIR: [Direction; 8] = [
+        D::DIR_SW,
+        D::DIR_NE,
+        D::DIR_SE,
+        D::DIR_NW,
+        D::DIR_S,
+        D::DIR_E,
+        D::DIR_W,
+        D::DIR_N,
+    ];
     const X_EXITS: [DiagDirection; 8] = [
-        DIAGDIR_SW, DIAGDIR_NE, DIAGDIR_SE, DIAGDIR_NW, DIAGDIR_SW, DIAGDIR_NE, DIAGDIR_SW,
-        DIAGDIR_NE,
+        DD::DIAGDIR_SW,
+        DD::DIAGDIR_NE,
+        DD::DIAGDIR_SE,
+        DD::DIAGDIR_NW,
+        DD::DIAGDIR_SW,
+        DD::DIAGDIR_NE,
+        DD::DIAGDIR_SW,
+        DD::DIAGDIR_NE,
     ];
 
     /* Tile offsets and exit dirs for Y axis */
-    const Y_DIR: [Direction; 8] = [DIR_SE, DIR_NW, DIR_SW, DIR_NE, DIR_S, DIR_W, DIR_E, DIR_N];
+    const Y_DIR: [Direction; 8] = [
+        D::DIR_SE,
+        D::DIR_NW,
+        D::DIR_SW,
+        D::DIR_NE,
+        D::DIR_S,
+        D::DIR_W,
+        D::DIR_E,
+        D::DIR_N,
+    ];
     const Y_EXITS: [DiagDirection; 8] = [
-        DIAGDIR_SE, DIAGDIR_NW, DIAGDIR_SW, DIAGDIR_NE, DIAGDIR_SE, DIAGDIR_NW, DIAGDIR_SE,
-        DIAGDIR_NW,
+        DD::DIAGDIR_SE,
+        DD::DIAGDIR_NW,
+        DD::DIAGDIR_SW,
+        DD::DIAGDIR_NE,
+        DD::DIAGDIR_SE,
+        DD::DIAGDIR_NW,
+        DD::DIAGDIR_SE,
+        DD::DIAGDIR_NW,
     ];
 
     let axis = world.get_rail_station_axis(tile);
@@ -321,11 +344,11 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
 
     let mut res = 0;
 
-    for i in 0..8_u8 {
+    for i in 0..X_DIR.len() {
         let neighbour_tile = tile
             + world
                 .dimensions
-                .tile_offs_by_dir(dir[usize::from(i)], crate::map_func::native_check);
+                .tile_offs_by_dir(dir[i], crate::map_func::native_check);
         let trackbits = crate::track_func::track_status_to_track_bits(
             crate::movement::table(world.shared).get_tile_track_status_in_world(
                 world,
@@ -337,12 +360,12 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
         );
         if trackbits != crate::track_type::TrackBits::TRACK_BIT_NONE {
             /* If there is any track on the tile, set the bit in the second byte */
-            set_bit(&mut res, i + 8);
+            set_bit(&mut res, (i + 8) as u8);
 
             /* With tunnels and bridges the tile has tracks, but they are not necessarily connected
              * with the next tile because the ramp is not going in the right direction. */
             if world.is_tile_type(neighbour_tile, TileType::MP_TUNNELBRIDGE)
-                && world.get_tunnel_bridge_direction(neighbour_tile) != diagdir[usize::from(i)]
+                && world.get_tunnel_bridge_direction(neighbour_tile) != diagdir[i]
             {
                 continue;
             }
@@ -350,13 +373,13 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
             /* If any track reaches our exit direction, set the bit in the lower byte */
             if trackbits.0
                 & crate::track_func::diagdir_reaches_tracks(
-                    diagdir[usize::from(i)],
+                    diagdir[i],
                     crate::map_func::native_check,
                 )
                 .0
                 != 0
             {
-                set_bit(&mut res, i);
+                set_bit(&mut res, i as u8);
             }
         }
     }
@@ -592,22 +615,22 @@ pub(crate) fn cargo_count(st: *mut BaseStation, cargo: CargoType) -> u32 {
 }
 
 /// `BaseStation::TileBelongsToRailStation` of one station, with the virtual call's choice of
-/// override and the station's index resolved once.
-struct RailStationTiles<'a> {
-    /// The shared table.
-    shared: &'a Shared,
+/// override and the station's index resolved once, over the entry's map descriptor.
+struct RailStationTiles<'w, 'a> {
+    /// The entry's map descriptor.
+    world: &'w World<'a>,
     /// `Waypoint::TileBelongsToRailStation` rather than `Station`'s.
     waypoint: bool,
     /// The station's index.
     index: crate::station_type::StationID,
 }
 
-impl<'a> RailStationTiles<'a> {
+impl<'w, 'a> RailStationTiles<'w, 'a> {
     /// The station `st`'s override and index.
-    fn of(shared: &'a Shared, st: *mut BaseStation) -> Self {
-        let w = stations(shared);
+    fn of(world: &'w World<'a>, st: *mut BaseStation) -> Self {
+        let w = stations(world.shared);
         Self {
-            shared,
+            world,
             waypoint: !(w.is_station)(st),
             index: crate::station_type::StationID((w.graphs.station_id)(st)),
         }
@@ -615,8 +638,8 @@ impl<'a> RailStationTiles<'a> {
 
     /// `st->TileBelongsToRailStation(tile)`.
     fn tile_belongs_to_rail_station(&self, tile: TileIndex) -> bool {
-        crate::station_base::tile_belongs_to_rail_station(
-            self.shared,
+        crate::station_base::tile_belongs_to_rail_station_in(
+            self.world,
             self.waypoint,
             self.index,
             tile,
@@ -915,7 +938,7 @@ pub(crate) unsafe fn get_variable(
             if parameter != 0 {
                 tile = get_nearby_tile(&world, parameter as u8, tile, true, Axis::INVALID_AXIS);
             }
-            if RailStationTiles::of(shared, st).tile_belongs_to_rail_station(tile) {
+            if RailStationTiles::of(&world, st).tile_belongs_to_rail_station(tile) {
                 u32::from(crate::animated_tile_map::animation_frame(
                     crate::animated_tile::services(),
                     tile.0,
@@ -958,7 +981,7 @@ pub(crate) unsafe fn get_variable(
             let perpendicular =
                 world.get_rail_station_axis(this_tile) != world.get_rail_station_axis(nearby_tile);
             let same_station =
-                RailStationTiles::of(shared, st).tile_belongs_to_rail_station(nearby_tile);
+                RailStationTiles::of(&world, st).tile_belongs_to_rail_station(nearby_tile);
             let mut res = gb(u32::from(world.get_station_gfx(nearby_tile).0), 1, 2) << 12
                 | u32::from(perpendicular) << 11
                 | u32::from(same_station) << 10;
@@ -1288,7 +1311,7 @@ fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
         0
     } else {
         // SAFETY: A live stop's state; one byte-sized load.
-        u32::from(unsafe { (*((stops.state)(stop))).status })
+        u32::from(crate::road_stop::status((stops.state)(stop)).0)
     }
 }
 
@@ -1297,7 +1320,8 @@ fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
 fn airport_blocks(c: &crate::station_cmd::CommandServicesTable, st: *mut BaseStation) -> u64 {
     // SAFETY: The aircraft table lives for the process; one field-sized load.
     unsafe {
-        ((*c.aircraft).airport_blocks)((crate::animated_tile::services().as_station)(st))
+        (*c.aircraft)
+            .airport_blocks((crate::animated_tile::services().as_station)(st))
             .read()
             .0
     }
@@ -1991,7 +2015,8 @@ pub(crate) fn trigger_station_randomisation(
 
     /* Check all tiles over the station to check if the specindex is still in use */
     let a = crate::animated_tile::services();
-    let belongs = RailStationTiles::of(shared, st);
+    let world = World::new(shared);
+    let belongs = RailStationTiles::of(&world, st);
     let area = get_rail_tile_area(shared, st, trigger_tile, TAS[usize::from(trigger.0)]);
     for tile in area.tiles(shared.map()) {
         if belongs.tile_belongs_to_rail_station(tile) {
@@ -2003,7 +2028,7 @@ pub(crate) fn trigger_station_randomisation(
             /* Cargo taken "will only be triggered if all of those
              * cargo types have no more cargo waiting." */
             if trigger == StationRandomTrigger::CargoTaken
-                && CargoTypes((s.cargo_triggers)(ss)).0 & !empty_mask.0 != 0
+                && (CargoTypes((s.cargo_triggers)(ss)) & !empty_mask) != CargoTypes(0)
             {
                 continue;
             }
