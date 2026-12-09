@@ -912,7 +912,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
 /// Live C++ road stop resolver `ro` whose scope's record is `roadstop_scope`.
 #[allow(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_town_scope(
+pub unsafe extern "C" fn openttd_rust_roadstop_town(
     roadstop_scope: *const RoadStopScopeResolver,
     ro: *mut c_void,
 ) -> *mut c_void {

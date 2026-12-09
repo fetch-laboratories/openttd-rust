@@ -258,7 +258,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     kdtree_partition: unreachable2,
     station_commands: unreachable0,
     station_catchment: unreachable0,
-    station_gfx: unreachable1,
     station_serve_neutral: unreachable0,
     station_type: unreachable1,
     tile_animation_set_frame: unreachable2,

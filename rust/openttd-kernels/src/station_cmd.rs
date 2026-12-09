@@ -2910,7 +2910,7 @@ impl Ctx<'_> {
             tile,
             bridgeable_info,
             station_type,
-            layout: StationGfx((self.shared.station_gfx)(tile.0)),
+            layout: crate::map_func::World::new(self.shared).get_station_gfx(tile),
             bridge_height: height,
             disallowed_msg: StringID::INVALID_STRING_ID,
         });

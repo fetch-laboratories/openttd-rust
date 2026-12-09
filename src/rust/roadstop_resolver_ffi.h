@@ -14,7 +14,7 @@ struct OpenTTDResolverObject; struct OpenTTDRoadStopResolverServices;
 #include "abi-record-roadstop_resolver.h"
 extern "C" {
 void openttd_rust_roadstop_resolver_object(OpenTTDResolverObject *, OpenTTDRoadStopScopeResolver *);
-TownScopeResolver *openttd_rust_roadstop_town_scope(const OpenTTDRoadStopScopeResolver *, ResolverObject *);
+TownScopeResolver *openttd_rust_roadstop_town(const OpenTTDRoadStopScopeResolver *, ResolverObject *);
 ScopeResolver *openttd_rust_roadstop_scope(const OpenTTDRoadStopScopeResolver *, ResolverObject *, ScopeResolver *, ScopeResolver *, uint8_t);
 uint32_t openttd_rust_roadstop_variable(OpenTTDRoadStopScopeResolver *, OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
 uint32_t openttd_rust_roadstop_random_bits(const OpenTTDRoadStopScopeResolver *);

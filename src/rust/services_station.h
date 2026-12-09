@@ -64,6 +64,11 @@ inline void RustRoadStopSpecResize(BaseStation *st, size_t size) noexcept { st->
 inline void RustRoadStopSpecClear(BaseStation *st) noexcept { st->roadstop_speclist.clear(); }
 inline void RustRoadStopRebindSpec(BaseStation *st, size_t index, const RoadStopSpec *spec) noexcept { st->roadstop_speclist[index].spec = spec; }
 inline void RustRoadStopSetSpecSlot(BaseStation *st, size_t index, const RoadStopSpec *spec, uint32_t grfid, uint16_t local_id) noexcept { RustRoadStopRebindSpec(st, index, spec); auto &slot = st->roadstop_speclist[index]; slot.grfid = grfid; slot.localidx = local_id; }
+inline uint16_t RustRoadStopSlotLocalID(const BaseStation *st, size_t index) noexcept { return st->roadstop_speclist[index].localidx; }
+inline uint16_t RustRoadStopCachedAnimTriggers(const BaseStation *st) noexcept { return st->cached_roadstop_anim_triggers.base(); }
+inline void RustRoadStopSetCachedAnimTriggers(BaseStation *st, uint16_t triggers) noexcept { st->cached_roadstop_anim_triggers = StationAnimationTriggers(triggers); }
+inline CargoTypes RustRoadStopCachedCargoTriggers(const BaseStation *st) noexcept { return st->cached_roadstop_cargo_triggers; }
+inline void RustRoadStopSetCachedCargoTriggers(BaseStation *st, CargoTypes triggers) noexcept { st->cached_roadstop_cargo_triggers = triggers; }
 inline bool RustCustomRoadStopSpecIndex(uint32_t tile) noexcept { return IsCustomRoadStopSpecIndex(TileIndex(tile)); }
 inline uint32_t RustCustomRoadStopIndex(uint32_t tile) noexcept { return GetCustomRoadStopSpecIndex(TileIndex(tile)); }
 inline CargoTypes RustRoadStopCargoTriggers(const RoadStopSpec *spec) noexcept { return spec->cargo_triggers; }

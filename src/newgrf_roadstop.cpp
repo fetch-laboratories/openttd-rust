@@ -63,7 +63,7 @@ RoadStopResolverObject::RoadStopResolverObject(const RoadStopSpec *roadstopspec,
 
 TownScopeResolver *RoadStopResolverObject::GetTown()
 {
-	return openttd_rust_roadstop_town_scope(&this->roadstop_scope.state, this);
+	return openttd_rust_roadstop_town(&this->roadstop_scope.state, this);
 }
 
 ScopeResolver *RoadStopResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t)
@@ -280,8 +280,8 @@ const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
 	static const OpenTTDRoadStopResolverServices services{
 		.animation_triggers = RustRoadStopAnimationTriggers,
 		.build_cost_multiplier = [](const RoadStopSpec *s) noexcept { return s->build_cost_multiplier; },
-		.cached_roadstop_anim_triggers = [](const BaseStation *st) noexcept { return st->cached_roadstop_anim_triggers.base(); },
-		.cached_roadstop_cargo_triggers = [](const BaseStation *st) noexcept { return st->cached_roadstop_cargo_triggers; },
+		.cached_roadstop_anim_triggers = RustRoadStopCachedAnimTriggers,
+		.cached_roadstop_cargo_triggers = RustRoadStopCachedCargoTriggers,
 		.cargo_triggers = RustRoadStopCargoTriggers,
 		.clear_cost_multiplier = [](const RoadStopSpec *s) noexcept { return s->clear_cost_multiplier; },
 		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
@@ -296,12 +296,12 @@ const OpenTTDRoadStopResolverServices &GetRoadStopResolverServices() noexcept
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<RoadStopResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.roadstop_speclist_clear = RustRoadStopSpecClear,
 		.roadstop_speclist_grfid = RustRoadStopSlotGRFID,
-		.roadstop_speclist_localidx = [](const BaseStation *st, size_t index) noexcept { return st->roadstop_speclist[index].localidx; },
+		.roadstop_speclist_localidx = RustRoadStopSlotLocalID,
 		.roadstop_speclist_resize = RustRoadStopSpecResize,
 		.roadstop_speclist_size = RustRoadStopSpecCount,
 		.roadstop_speclist_spec = RustRoadStopSlotSpec,
-		.set_cached_roadstop_anim_triggers = [](BaseStation *st, uint16_t triggers) noexcept { st->cached_roadstop_anim_triggers = StationAnimationTriggers(triggers); },
-		.set_cached_roadstop_cargo_triggers = [](BaseStation *st, CargoTypes triggers) noexcept { st->cached_roadstop_cargo_triggers = triggers; },
+		.set_cached_roadstop_anim_triggers = RustRoadStopSetCachedAnimTriggers,
+		.set_cached_roadstop_cargo_triggers = RustRoadStopSetCachedCargoTriggers,
 		.set_road_stop_animation_frame = [](BaseStation *st, uint32_t t, uint8_t frame) noexcept { return st->SetRoadStopAnimationFrame(TileIndex{t}, frame); },
 		.set_road_stop_random_bits = RustRoadStopSetRandomBits,
 		.set_roadstop_speclist = RustRoadStopSetSpecSlot,
