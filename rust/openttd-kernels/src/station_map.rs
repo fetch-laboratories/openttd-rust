@@ -116,10 +116,7 @@ pub(crate) fn get_airport_gfx(
 ) -> StationGfx {
     let world = crate::map_func::World::new(s);
     world.assert_with(|| world.is_airport(tile));
-    crate::newgrf_airport::get_translated_airport_tile_id(
-        StationGfx((s.station_gfx)(tile.0)),
-        airport,
-    )
+    crate::newgrf_airport::get_translated_airport_tile_id(world.get_station_gfx(tile), airport)
 }
 
 /// `Station::GetByTile`: get the station belonging to a specific tile,
