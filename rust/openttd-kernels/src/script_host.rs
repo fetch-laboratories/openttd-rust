@@ -377,11 +377,9 @@ pub(crate) fn get_company() -> CompanyID {
     unsafe { (*get_storage()).company }
 }
 
-/// `ScriptObject::SetLastCommand`: store the latest command executed by the script.
-#[allow(unsafe_code, reason = "the active instance's host owner")]
-fn set_last_command(data: &[u8], cmd: Commands) {
-    // SAFETY: the module's active-instance contract; the borrow ends here.
-    let s = unsafe { get_storage_owner() };
+/// `ScriptObject::SetLastCommand`: store the latest command executed by the script, in the
+/// storage `s` its caller resolved.
+fn set_last_command(s: &mut Owner, data: &[u8], cmd: Commands) {
     s.last_data.clear();
     s.last_data.extend_from_slice(data);
     s.last_cmd = cmd;
@@ -632,6 +630,7 @@ fn do_command_process_result(
 
 /// `ScriptInstance::DoCommandCallback` after its active-instance scope and debug line.
 /// Returns false when the command differs and the script must terminate.
+#[allow(unsafe_code, reason = "the active instance's host owner")]
 fn do_command_callback(
     s: &Services,
     result: *const CommandCost,
@@ -655,7 +654,8 @@ fn do_command_callback(
         set_last_error((s.string_to_error)(StringID((c.error_message)(result))));
     }
 
-    set_last_command(&[], Commands::CMD_END);
+    // SAFETY: the module's active-instance contract; the borrow ends at the statement.
+    set_last_command(unsafe { get_storage_owner() }, &[], Commands::CMD_END);
 
     true
 }
@@ -750,18 +750,20 @@ pub unsafe extern "C" fn openttd_rust_script_set_callback_value(
     set_callback_variable(unsafe { owner(host) }, index, value);
 }
 
-/// `ScriptObject::SetLastCommand`, after its debug line.
+/// `ScriptObject::SetLastCommand`, after its debug line, on the storage it resolved.
 /// # Safety
-/// An instance is active; `data` is a readable span of `size` bytes.
+/// `host` is the active instance's live host; `data` is a readable span of `size` bytes.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_set_last_command(
+    host: *mut Host,
     data: *const u8,
     size: usize,
     cmd: Commands,
 ) {
     // SAFETY: caller contract.
-    set_last_command(unsafe { crate::byte_strings::borrowed(data, size) }, cmd);
+    let (s, data) = unsafe { (owner(host), crate::byte_strings::borrowed(data, size)) };
+    set_last_command(s, data, cmd);
 }
 
 /// `ScriptObject::SetLastCommandResData`.

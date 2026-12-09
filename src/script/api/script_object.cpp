@@ -64,8 +64,9 @@ ScriptObject::DisableDoCommandScope::DisableDoCommandScope()
 
 /* static */ void ScriptObject::SetLastCommand(const CommandDataBuffer &data, Commands cmd)
 {
-	Debug(script, 6, "SetLastCommand company={:02d} cmd={} data={}", GetStorage().root_company, cmd, FormatArrayAsHex(data));
-	openttd_rust_script_set_last_command(data.data(), data.size(), cmd);
+	OpenTTDScriptHost &s = GetStorage();
+	Debug(script, 6, "SetLastCommand company={:02d} cmd={} data={}", s.root_company, cmd, FormatArrayAsHex(data));
+	openttd_rust_script_set_last_command(&s, data.data(), data.size(), cmd);
 }
 
 /* static */ bool ScriptObject::CanSuspend()

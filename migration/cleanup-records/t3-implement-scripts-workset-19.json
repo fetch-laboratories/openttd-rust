@@ -2,6 +2,18 @@
  {
   "kind": "suppression",
   "tool": "rust",
+  "site": "rust/openttd-kernels/src/script_host.rs | fn do_command_callback | allow unsafe_code",
+  "operation": "script_host::do_command_callback",
+  "source_contract": "`ScriptInstance::DoCommandCallback(const CommandCost &result, const CommandDataBuffer &data, CommandDataBuffer result_data, Commands cmd)` (src/script/script_instance.cpp)",
+  "reason": "Plan #1152 part 1 decision 9: the module's file-level unsafe_code allow goes; this item lends the active instance's owner to `SetLastCommand({}, CMD_END)` under the module's active-instance contract, the borrow ending at the statement.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the script host's instance and context are Rust-owned (phase-3 script API reader).",
+  "before": 0,
+  "after": 1
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
   "site": "rust/openttd-kernels/src/script_host.rs | fn check_last_command | allow unsafe_code",
   "operation": "script_host::check_last_command",
   "source_contract": "`ScriptObject::CheckLastCommand(const CommandDataBuffer &data, Commands cmd)` (src/script/api/script_object.cpp)",
@@ -342,18 +354,6 @@
   "operation": "script_host::owner",
   "source_contract": "`ScriptInstance` and `ScriptStorage` members (src/script/script_instance.hpp, src/script/script_storage.hpp)",
   "reason": "Plan #1152 part 1 decision 9: the module's file-level unsafe_code allow goes; this item carries the module's host pointer contract: the native ScriptInstance holds the boxed owner's first field; this helper casts it back to the owner for each entry.",
-  "retiring_owner": "#734",
-  "retirement_condition": "Retires when the script host's instance and context are Rust-owned (phase-3 script API reader).",
-  "before": 0,
-  "after": 1
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "site": "rust/openttd-kernels/src/script_host.rs | fn set_last_command | allow unsafe_code",
-  "operation": "script_host::set_last_command",
-  "source_contract": "`ScriptObject::SetLastCommand(const CommandDataBuffer &data, Commands cmd)` (src/script/api/script_object.cpp)",
-  "reason": "Plan #1152 part 1 decision 9: the module's file-level unsafe_code allow goes; this item writes the active instance's owner members through the module's active-instance contract.",
   "retiring_owner": "#734",
   "retirement_condition": "Retires when the script host's instance and context are Rust-owned (phase-3 script API reader).",
   "before": 0,
