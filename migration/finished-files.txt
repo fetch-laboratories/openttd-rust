@@ -126,6 +126,7 @@ rust/openttd-kernels/src/newgrf_sound.rs
 rust/openttd-kernels/src/newgrf_specs.rs
 rust/openttd-kernels/src/newgrf_spritegroup.rs
 rust/openttd-kernels/src/newgrf_spritegroup/tests.rs
+rust/openttd-kernels/src/newgrf_station.rs
 rust/openttd-kernels/src/newgrf_storage.rs
 rust/openttd-kernels/src/newgrf_storage/evidence_tests.rs
 rust/openttd-kernels/src/newgrf_townname.rs

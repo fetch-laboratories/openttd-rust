@@ -26,17 +26,24 @@
 
 /** Scope resolver for stations. */
 struct StationScopeResolver : public ScopeResolver {
-	mutable OpenTTDStationResolverState state{};
-	/* Compatibility aliases refer to the one canonical Rust stack state. */
-	uint32_t &tile;
-	BaseStation *&st;
-	const StationSpec *&statspec;
-	CargoType &cargo_type;
-	Axis &axis;
-	StationScopeResolver(ResolverObject &ro, const StationSpec *spec, BaseStation *station, TileIndex tile)
-		: ScopeResolver(ro), tile(state.tile), st(state.station), statspec(state.spec), cargo_type(state.cargo), axis(state.axis)
+	mutable OpenTTDStationScopeResolver state{}; ///< The Rust scope record, which holds the members below.
+	TileIndex &tile; ///< %Tile of the station.
+	BaseStation *&st; ///< Instance of the station.
+	const StationSpec *&statspec; ///< Station (type) specification.
+	CargoType &cargo_type; ///< Type of cargo of the station.
+	Axis &axis; ///< Station axis, used only for the slope check callback.
+
+	/**
+	 * Constructor for station scopes.
+	 * @param ro Surrounding resolver.
+	 * @param statspec Station (type) specification.
+	 * @param st Instance of the station.
+	 * @param tile %Tile of the station.
+	 */
+	StationScopeResolver(ResolverObject &ro, const StationSpec *statspec, BaseStation *st, TileIndex tile)
+		: ScopeResolver(ro), tile(state.tile), st(state.st), statspec(state.statspec), cargo_type(state.cargo_type), axis(state.axis)
 	{
-		ro.root_spritegroup = openttd_rust_station_resolver_init(&state, spec, station, tile.base());
+		openttd_rust_station_scope_new(&this->state, statspec, st, tile.base());
 	}
 
 	uint32_t GetRandomBits() const override;
@@ -55,11 +62,7 @@ struct StationResolverObject : public SpecializedResolverObject<StationRandomTri
 
 	TownScopeResolver *GetTown();
 
-	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override
-	{
-		return openttd_rust_station_scope(&this->station_scope.state, this, &this->station_scope, scope, relative);
-	}
-
+	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override;
 
 	GrfSpecFeature GetFeature() const override;
 	uint32_t GetDebugID() const override;

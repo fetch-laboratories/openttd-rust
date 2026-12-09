@@ -282,7 +282,8 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 				TileIndex t;
 				if constexpr (std::is_same_v<Spec, StationSpec>) {
 #ifdef WITH_RUST
-					t = TileIndex{static_cast<StationResolverObject &>(ro).station_scope.tile};
+					/* The object is Rust-built: its bound self scope is the station scope record. */
+					t = static_cast<const OpenTTDStationScopeResolver *>(ro.CommonState()->scopes.self_scope.data)->tile;
 #else
 					t = static_cast<StationResolverObject &>(ro).station_scope.tile;
 #endif

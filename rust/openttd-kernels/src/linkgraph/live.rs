@@ -565,7 +565,7 @@ impl LinkGraph {
         let owner = (services.station().owner)(st);
         // SAFETY: The live station's owner; one field-sized read of its goods entry.
         let acceptance = unsafe {
-            crate::station_service::goods_status(crate::station_service::goods(owner, cargo))
+            crate::station_service::CargoFields::status(crate::station_service::goods(owner, cargo))
         }
         .test(crate::station_base::goods_entry::State::Acceptance);
 

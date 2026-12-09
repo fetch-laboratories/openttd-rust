@@ -553,7 +553,12 @@ pub unsafe extern "C" fn openttd_test_station_rail_area(
     tile: u32,
     area: u8,
 ) -> crate::tilearea::TileArea {
-    crate::newgrf_station::rail_tile_area(unsafe { &*s }, st, tile, area)
+    crate::newgrf_station::get_rail_tile_area(
+        unsafe { &*s },
+        st,
+        crate::tile_type::TileIndex(tile),
+        crate::newgrf_station::TriggerArea(area),
+    )
 }
 
 /// The station kd-tree's builds, insertions, removals and searches over

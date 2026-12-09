@@ -180,7 +180,8 @@ pub unsafe extern "C" fn openttd_rust_road_stop_destroy(state: *mut State) {
     unsafe { destroy(state) };
 }
 
-fn status(state: *mut State) -> StatusFlags {
+/// `RoadStop::status`.
+pub(crate) fn status(state: *mut State) -> StatusFlags {
     // SAFETY: Live owner; the load ends before any service.
     unsafe { StatusFlags((*state).status) }
 }

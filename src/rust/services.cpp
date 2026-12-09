@@ -112,6 +112,8 @@
 #include "engine_services.h"
 #include "../debug.h"
 #include "../newgrf.h"
+#include "../newgrf_roadstop.h"
+#include "../newgrf_station.h"
 #include "../safeguards.h"
 static_assert(VE_OFFSET_START == 0);
 static_assert(VE_OFFSET_CENTRE == 8);
@@ -665,6 +667,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.road_stops = []() noexcept { return &GetRustRoadStopServices(); },
 	.nearby_tile = RustSignedNearbyTile,
 	.nearby_tile_information = RustNearbyTileInformation,
+	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
 	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },
 	.screen_dirty = RustScreenDirty,
 	.string_data = [](const void *ptr, size_t *length) noexcept {
@@ -699,6 +702,14 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_name = RustGRFFileName,
 	.grf_file_traininfo_vehicle_pitch = RustGRFTrainPitch,
 	.grf_file_traininfo_vehicle_width = RustGRFTrainWidth,
+	.grf_file_roadstops_get = [](const GRFFile *file, size_t id) noexcept { return file->roadstops[id].get(); },
+	.grf_file_roadstops_make_unique = [](GRFFile *file, size_t id) noexcept { file->roadstops[id] = std::make_unique<RoadStopSpec>(); return file->roadstops[id].get(); },
+	.grf_file_roadstops_resize = [](GRFFile *file, size_t size) noexcept { file->roadstops.resize(size); },
+	.grf_file_roadstops_size = [](const GRFFile *file) noexcept { return file->roadstops.size(); },
+	.grf_file_stations_get = [](const GRFFile *file, size_t id) noexcept { return file->stations[id].get(); },
+	.grf_file_stations_make_unique = [](GRFFile *file, size_t id) noexcept { file->stations[id] = std::make_unique<StationSpec>(); return file->stations[id].get(); },
+	.grf_file_stations_resize = [](GRFFile *file, size_t size) noexcept { file->stations.resize(size); },
+	.grf_file_stations_size = [](const GRFFile *file) noexcept { return file->stations.size(); },
 	.grf_parameter = RustGRFParameter,
 	.newgrf_specs = &_rust_newgrf_specs,
 	.resolver_grf_file = RustResolverGRFFile,

@@ -1,59 +1,57 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file station_resolver_ffi.h Stack-owned station resolver and typed native leaves. */
+/** @file station_resolver_ffi.h The Rust station scope record and the station table C++ fills. */
 #ifndef RUST_STATION_RESOLVER_FFI_H
 #define RUST_STATION_RESOLVER_FFI_H
 #include "station_command_ffi.h"
 #include "animation_ffi.h"
 #include "cargo_storage_ffi.h"
-#include "../newgrf_airport.h"
-struct ScopeResolver; struct TownScopeResolver; struct StationResolverObject; struct Livery; struct AirportSpec; struct ResolverObject; struct RealSpriteGroup; struct SpriteGroup; struct GRFFile;
-struct OpenTTDStationResolverState {
-	BaseStation *station; const StationSpec *spec; const Town *town;
-	uint32_t tile; uint8_t cargo; Axis axis; uint8_t valid; uint32_t cache[6];
-};
-struct OpenTTDStationSpecIdentity { uint32_t grfid; uint16_t local; };
-struct OpenTTDStationReseed { uint32_t reseed; uint8_t used; };
-struct OpenTTDStationResolverSpec { uint16_t threshold; bool divide; };
-struct OpenTTDStationSlopeResult { uint16_t callback; int32_t registers[16]; };
+#include "../cargo_type.h"
+#include "../direction_type.h"
+#include "../tile_type.h"
+struct AirportSpec; struct Livery; enum TTDPAirportType : uint8_t;
+struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct SpriteGroup; struct Town;
+struct OpenTTDResolverObject; struct OpenTTDSpriteGroupServices;
+/* The scope record, defined once in Rust (`newgrf_station.rs`); the C++ StationScopeResolver
+ * embeds it. Calls hold the game-state mutex. */
+#include "abi-record-station_resolver.h"
 struct OpenTTDStationResolverServices {
-	const OpenTTDSharedServices *shared;
+	TTDPAirportType (*airport_ttd_type)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_ttd_type);
+	int32_t (*build_date)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(build_date);
+	uint64_t (*cached_cargo_triggers)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(cached_cargo_triggers);
 	const OpenTTDCargoStorageServices *cargo;
 	const OpenTTDCargoList *(*cargo_owner)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(cargo_owner);
-	size_t (*group_count)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(group_count);
-	uint8_t (*group_cargo)(const StationSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(group_cargo);
-	const SpriteGroup *(*group)(const StationSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(group);
-	OpenTTDStationResolverSpec (*spec)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spec);
-	Axis (*axis)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(axis);
-	uint8_t (*tile_random)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_random);
-	uint16_t (*station_random)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_random);
-	uint8_t (*waiting)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(waiting);
-	void (*set_waiting)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_waiting);
-	void (*set_random)(BaseStation *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_random);
-	uint64_t (*cached_cargo)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(cached_cargo);
-	uint64_t (*spec_cargo)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spec_cargo);
-	OpenTTDStationReseed (*resolve_random)(const StationSpec *, BaseStation *, uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(resolve_random);
-	uint16_t (*resolve_callback)(uint16_t, uint32_t, uint32_t, const StationSpec *, BaseStation *, uint32_t, uint8_t, int32_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(resolve_callback);
-
+	uint16_t (*cargo_threshold)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_threshold);
+	uint64_t (*cargo_triggers)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_triggers);
+	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
 	uint32_t (*company)(uint8_t, const Livery *) noexcept OPENTTD_SERVICE_DEFAULT(company);
-	uint32_t (*nearby_station)(uint8_t, uint32_t, Axis) noexcept OPENTTD_SERVICE_DEFAULT(nearby_station);
-	int32_t (*build_date)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(build_date);
-	TTDPAirportType (*airport_ttd_type)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_ttd_type);
-	OpenTTDStationSpecIdentity (*identity)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(identity);
-	TownScopeResolver *(*town_scope)(StationResolverObject *, const Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(town_scope);
-	ScopeResolver *(*default_scope)(StationResolverObject *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(default_scope);
-	void (*slope_error)(OpenTTDCommandCost *, const OpenTTDStationSlopeResult *, const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(slope_error);
+	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
+	uint8_t (*flags)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(flags);
+	const SpriteGroup *(*get_sprite_group)(const StationSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sprite_group);
+	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
+	void (*set_random)(BaseStation *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_random);
+	void (*set_waiting)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_waiting);
+	const OpenTTDSharedServices *shared;
+	uint32_t (*speclist_grfid)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_grfid);
+	uint16_t (*speclist_localidx)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_localidx);
+	uint8_t (*spritegroups_cargo)(const StationSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(spritegroups_cargo);
+	size_t (*spritegroups_size)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spritegroups_size);
+	uint16_t (*station_random)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_random);
+	uint8_t (*tile_random)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_random);
+	uint8_t (*waiting)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(waiting);
 };
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept;
 extern "C" {
 const OpenTTDStationResolverServices *openttd_rust_station_resolver_exchange(const OpenTTDStationResolverServices *);
-TownScopeResolver *openttd_rust_station_town_scope(OpenTTDStationResolverState *, StationResolverObject *);
-ScopeResolver *openttd_rust_station_scope(OpenTTDStationResolverState *, StationResolverObject *, ScopeResolver *, uint8_t, uint8_t);
-uint32_t openttd_rust_station_variable(OpenTTDStationResolverState *, const ResolverObject *, const GRFFile *, uint8_t, uint32_t, bool *);
-const SpriteGroup *openttd_rust_station_resolver_init(OpenTTDStationResolverState *, const StationSpec *, BaseStation *, uint32_t);
-uint32_t openttd_rust_station_random_bits(const OpenTTDStationResolverState *);
-uint32_t openttd_rust_station_random_triggers(const OpenTTDStationResolverState *);
+void openttd_rust_station_scope_new(OpenTTDStationScopeResolver *, const StationSpec *, BaseStation *, uint32_t);
+void openttd_rust_station_resolver_object(OpenTTDResolverObject *, OpenTTDStationScopeResolver *);
+TownScopeResolver *openttd_rust_station_town_scope(const OpenTTDStationScopeResolver *, ResolverObject *);
+ScopeResolver *openttd_rust_station_scope(const OpenTTDStationScopeResolver *, ResolverObject *, ScopeResolver *, ScopeResolver *, uint8_t);
+uint32_t openttd_rust_station_variable(OpenTTDStationScopeResolver *, OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
+uint32_t openttd_rust_station_random_bits(const OpenTTDStationScopeResolver *);
+uint32_t openttd_rust_station_random_triggers(const OpenTTDStationScopeResolver *);
 void openttd_rust_station_randomisation(BaseStation *, uint32_t, uint8_t, uint8_t);
 uint16_t openttd_rust_station_callback(uint16_t, uint32_t, uint32_t, const StationSpec *, BaseStation *, uint32_t, int32_t *, size_t);
+uint16_t openttd_rust_station_animation_callback(uint16_t, uint32_t, uint32_t, const StationSpec *, BaseStation *, uint32_t, int) noexcept;
 void openttd_rust_station_slope_check(OpenTTDCommandCost *, uint32_t, uint32_t, const StationSpec *, uint8_t, uint8_t, uint8_t);
 }
 #endif

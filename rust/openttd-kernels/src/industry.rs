@@ -2713,10 +2713,6 @@ pub(crate) unsafe fn subsidy_accepts(owner: *const Industry, cargo: CargoType) -
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDIndustryLocationResult" ["industry"] => crate::industry::LocationResult {
-        callback,
-        registers,
-    };
     "OpenTTDIndustryAllocation" ["industry"] => crate::industry::Allocation {
         shell,
         owner,
@@ -2734,8 +2730,6 @@ crate::abi::layouts! {
         tile_height,
         set_company,
         temporary_shell,
-        location_error,
-        shape_error,
         ignore_restrictions,
         can_allocate,
         allocate,
@@ -3340,7 +3334,6 @@ mod production_policy_tests {
             tile: ptr::null(),
             get: unreachable1,
             clean_gfx: unreachable1,
-            nearby: unreachable3,
             water_distance: unreachable2,
             town_tile: unreachable1,
             town_id,
@@ -3362,8 +3355,6 @@ mod production_policy_tests {
             tile_height: unreachable1,
             set_company: unreachable1,
             temporary_shell: unreachable3,
-            location_error: unreachable3,
-            shape_error: unreachable3,
             ignore_restrictions: crate::test_tables::unreachable0,
             can_allocate: crate::test_tables::unreachable0,
             allocate: unreachable1,

@@ -403,11 +403,22 @@ pub(crate) fn trigger_station_animation(
         return;
     }
     let random = a.shared().random() as u16;
-    let areas = [0, 2, 2, 1, 1, 1, 2, 0, 1];
-    let area = crate::newgrf_station::rail_tile_area(
+    /* List of coverage areas for each animation trigger */
+    let areas = [
+        crate::newgrf_station::TriggerArea::TA_TILE,
+        crate::newgrf_station::TriggerArea::TA_WHOLE,
+        crate::newgrf_station::TriggerArea::TA_WHOLE,
+        crate::newgrf_station::TriggerArea::TA_PLATFORM,
+        crate::newgrf_station::TriggerArea::TA_PLATFORM,
+        crate::newgrf_station::TriggerArea::TA_PLATFORM,
+        crate::newgrf_station::TriggerArea::TA_WHOLE,
+        crate::newgrf_station::TriggerArea::TA_TILE,
+        crate::newgrf_station::TriggerArea::TA_PLATFORM,
+    ];
+    let area = crate::newgrf_station::get_rail_tile_area(
         unsafe { &*a.shared },
         st,
-        tile,
+        crate::tile_type::TileIndex(tile),
         areas[usize::from(trigger)],
     );
     let b = unsafe { &*a.station };
