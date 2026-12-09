@@ -179,6 +179,8 @@ rust/openttd-kernels/src/script_company.rs
 rust/openttd-kernels/src/script_companymode.rs
 rust/openttd-kernels/src/script_error.rs
 rust/openttd-kernels/src/script_host.rs
+rust/openttd-kernels/src/script_list.rs
+rust/openttd-kernels/src/script_list_control.rs
 rust/openttd-kernels/src/script_map.rs
 rust/openttd-kernels/src/script_marine.rs
 rust/openttd-kernels/src/script_tile.rs
