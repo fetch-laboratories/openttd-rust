@@ -21,8 +21,9 @@ static OpenTTDAirportResolverServices &AircraftTestAirportServices() { static Op
 static OpenTTDStationCommandServices &AircraftTestAirportCommands() { static OpenTTDStationCommandServices commands; return commands; }
 static OpenTTDStationServices &AircraftTestAirportWorld() { static OpenTTDStationServices world; return world; }
 /* The engine every fixture aircraft has, through the engine capabilities its vehicle resolver
- * table names; the other capabilities keep their abort defaults. */
-static OpenTTDEngineCapabilitiesServices &AircraftTestCapabilities()
+ * table names, linked to the fixture's vehicle and shared tables; the other capabilities keep
+ * their abort defaults. */
+static OpenTTDEngineCapabilitiesServices &AircraftTestCapabilities(const OpenTTDVehicleServices &vehicle, const OpenTTDSharedServices &shared)
 {
 	static std::unique_ptr<OpenTTDEngine, decltype(&openttd_rust_engine_destroy)> engine{
 		[] {
@@ -34,6 +35,8 @@ static OpenTTDEngineCapabilitiesServices &AircraftTestCapabilities()
 		}(), openttd_rust_engine_destroy};
 	static OpenTTDEngineCapabilitiesServices capabilities{};
 	capabilities.engine_if_valid = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine.get(); };
+	capabilities.shared = &shared;
+	capabilities.vehicles = &vehicle;
 	return capabilities;
 }
 static OpenTTDAircraftLeaves AircraftTestLeaves(OpenTTDVehicleServices &vehicle, OpenTTDSharedServices &shared)

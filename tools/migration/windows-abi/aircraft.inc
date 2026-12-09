@@ -68,7 +68,9 @@ static void AircraftDirectBoundary()
 		aircraft_probe.order_owner->vehicle->current_order.type = 3;
 	};
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.capabilities = &AircraftTestCapabilities();
+	resolver.capabilities = &AircraftTestCapabilities(vehicle, shared);
+	resolver.shared = &shared;
+	resolver.vehicle = &vehicle;
 	vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	static OpenTTDEngine *engine_record;
 	engine_record = openttd_rust_engine_new();
@@ -187,7 +189,9 @@ static void AircraftPhaseBoundary()
 	p.record.aircraft = p.shadow.aircraft = p.rotor.aircraft = state.get();
 	static OpenTTDVehicleResolverServices resolver{};
 	resolver.id = [](OpenTTDVehicle *record) noexcept -> uint32_t { return record == &aircraft_probe.shadow ? 18 : 19; };
-	resolver.capabilities = &AircraftTestCapabilities();
+	resolver.capabilities = &AircraftTestCapabilities(v, s);
+	resolver.shared = &s;
+	resolver.vehicle = &v;
 	v.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	v.maintenance = &_vehicle_maintenance_probe;
 	p.order_owner = std::make_unique<ControllerOrders>(&v);
