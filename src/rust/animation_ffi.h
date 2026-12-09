@@ -59,7 +59,6 @@ struct OpenTTDAnimationServices {
 	size_t (*road_count)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(road_count);
 	uint32_t (*road_tile)(BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(road_tile);
 };
-const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices();
 const OpenTTDHouseAnimation &GetHouseAnimationBinding() noexcept;
 const OpenTTDIndustryAnimation &GetIndustryAnimationBinding() noexcept;
 const OpenTTDStationAnimation &GetStationAnimationBinding() noexcept;
