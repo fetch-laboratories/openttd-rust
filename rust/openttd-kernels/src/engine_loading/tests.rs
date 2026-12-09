@@ -239,7 +239,7 @@ fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engin
     assert_eq!(engine(2).info().variant_id(), EngineID::INVALID);
     assert_eq!(engine(3).display_flags(), EngineDisplayFlags::EMPTY);
     assert_eq!(engine(3).info().variant_id(), EngineID(2));
-    openttd_rust_engine_mapping_clear();
+    clear_mapping();
 }
 
 /// `FinaliseEngineArray` sets exactly the liveries of one engine's scheme: an engine's own,
@@ -305,5 +305,5 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
         finalise_engine_array(s);
         assert_eq!(values.used_liveries.get(), expected);
     }
-    openttd_rust_engine_mapping_clear();
+    clear_mapping();
 }

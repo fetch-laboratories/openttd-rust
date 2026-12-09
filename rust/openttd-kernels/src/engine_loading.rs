@@ -357,13 +357,18 @@ pub extern "C" fn openttd_rust_engine_mappings(r#type: u8) -> MappingView {
     }
 }
 
-/// `EngineOverrideManager::ClearMapping()`, for save/load.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_mapping_clear() {
+/// `EngineOverrideManager::ClearMapping()`.
+pub(crate) fn clear_mapping() {
     for r#type in (VehicleType::VEH_BEGIN.0..VehicleType::VEH_COMPANY_END.0).map(VehicleType) {
         *mappings(r#type) = Vec::new();
     }
+}
+
+/// [`clear_mapping`] for save/load.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_mapping_clear() {
+    clear_mapping();
 }
 
 /// [`reset_to_default_mapping`] for `EngineOverrideManager::ResetToDefaultMapping`'s C++

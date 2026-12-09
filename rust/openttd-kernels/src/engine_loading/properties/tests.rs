@@ -9,9 +9,7 @@ use crate::engine::records::{
     AircraftVehicleInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo, VehicleInfo,
 };
 use crate::engine_loading::tests::{FILE, Settings, engine, fixture, lock};
-use crate::engine_loading::{
-    LIST_ORDER_CHANGES, clear_gted, openttd_rust_engine_mapping_clear, resize_gted,
-};
+use crate::engine_loading::{LIST_ORDER_CHANGES, clear_gted, clear_mapping, resize_gted};
 use crate::newgrf_bytereader::ByteReader;
 use std::sync::Mutex;
 
@@ -68,7 +66,7 @@ fn reset() {
     clear_gted();
     // SAFETY: The test holds the lock, and no pointer into the queue is held.
     unsafe { (*LIST_ORDER_CHANGES.get()).clear() };
-    openttd_rust_engine_mapping_clear();
+    clear_mapping();
 }
 
 /// The reader table over a Rust [`ByteReader`], for the operations the handlers call here.
