@@ -2387,8 +2387,8 @@ fn parse(
 }
 
 /// `InvokeGrfActionHandler::Invoke`: the handler of `action` in `stage`, `funcs` with each
-/// action's `switch (stage)`. The arms the original fills with empty handlers are absent;
-/// a stage past `GLS_ACTIVATION` takes the switch's `NOT_REACHED`.
+/// action's `switch (stage)`. The stages the original fills with empty handlers share one
+/// arm; any other stage takes the switch's `NOT_REACHED`.
 #[allow(
     unsafe_code,
     reason = "the unfinished files' action bodies (the module's contract)"
@@ -2415,15 +2415,15 @@ fn invoke_grf_action_handler(
         action,
         stage.0
     );
-    if stage > GrfLoadingStage::GLS_ACTIVATION {
-        crate::services_assert::not_reached();
-    }
     match (action, stage) {
         (0x00, G::GLS_SAFETYSCAN) => parse(s.safe_change_info, buf),
         (0x00, G::GLS_RESERVE) => parse(s.reserve_change_info, buf),
         (0x00, G::GLS_ACTIVATION) => parse(s.feature_change_info, buf),
         (0x01, G::GLS_ACTIVATION) => parse(s.new_sprite_set, buf),
-        (0x01, _) => parse(s.skip_act1, buf),
+        (
+            0x01,
+            G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
+        ) => parse(s.skip_act1, buf),
         (0x02, G::GLS_ACTIVATION) => {
             // SAFETY: The module's contract.
             if unsafe { crate::newgrf_act2::parse_action(&*s.action2, s, buf) } {
@@ -2445,14 +2445,20 @@ fn invoke_grf_action_handler(
             crate::newgrf_text::actions::feature_new_name(s, buf)
         },
         (0x05, G::GLS_ACTIVATION) => parse(s.graphics_new, buf),
-        (0x05, _) => parse(s.skip_act5, buf),
+        (
+            0x05,
+            G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
+        ) => parse(s.skip_act5, buf),
         (0x06, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => cfg_apply(s, buf),
         (0x07, G::GLS_RESERVE | G::GLS_ACTIVATION)
         | (0x09, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => skip_if(s, buf),
         (0x08, G::GLS_FILESCAN) => scan_info(s, buf),
         (0x08, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => grf_info(s, buf),
         (0x0A, G::GLS_ACTIVATION) => parse(s.sprite_replace, buf),
-        (0x0A, _) => parse(s.skip_act_a, buf),
+        (
+            0x0A,
+            G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
+        ) => parse(s.skip_act_a, buf),
         (0x0B, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => parse(s.grf_load_error, buf),
         (0x0C, G::GLS_INIT | G::GLS_ACTIVATION) => parse(s.grf_comment, buf),
         (0x0D, G::GLS_SAFETYSCAN) => safe_param_set(s, buf),
@@ -2465,13 +2471,26 @@ fn invoke_grf_action_handler(
         (0x11, G::GLS_FILESCAN | G::GLS_LABELSCAN | G::GLS_RESERVE) => parse(s.skip_act11, buf),
         (0x11, G::GLS_INIT | G::GLS_ACTIVATION) => parse(s.grf_sound, buf),
         (0x12, G::GLS_ACTIVATION) => parse(s.load_font_glyph, buf),
-        (0x12, _) => parse(s.skip_act12, buf),
+        (
+            0x12,
+            G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
+        ) => parse(s.skip_act12, buf),
         // SAFETY: The module's contract.
         (0x13, G::GLS_ACTIVATION) => unsafe {
             crate::newgrf_text::actions::translate_grf_strings(s, buf)
         },
         (0x14, G::GLS_FILESCAN) => parse(s.static_grf_info, buf),
-        _ => Ok(()),
+        // The empty handlers of the six stages.
+        (
+            _,
+            G::GLS_FILESCAN
+            | G::GLS_SAFETYSCAN
+            | G::GLS_LABELSCAN
+            | G::GLS_INIT
+            | G::GLS_RESERVE
+            | G::GLS_ACTIVATION,
+        ) => Ok(()),
+        _ => crate::services_assert::not_reached(),
     }
 }
 

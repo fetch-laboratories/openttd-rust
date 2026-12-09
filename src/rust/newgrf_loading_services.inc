@@ -51,8 +51,7 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 
 		.filename = [](const GRFConfig *c) noexcept { return &c->filename; },
 		.flags = [](const GRFConfig *c) noexcept { return c->flags.base(); },
-		/* GRFConfig::GetName, borrowing its result in place of copying it. */
-		.get_name = [](const GRFConfig *c) noexcept { std::string_view name = GetGRFStringFromGRFText(c->name).value_or(c->filename); return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
+		.get_name = [](const GRFConfig *c) noexcept { std::string_view name = c->GetNameView(); return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
 		.grfid = [](const GRFConfig *c) noexcept { return c->ident.grfid; },
 		.info = [](GRFConfig *c) noexcept { return &c->info; },
 		.md5sum = [](const GRFConfig *c) noexcept -> OpenTTDByteSpan { return {c->ident.md5sum.data(), c->ident.md5sum.size()}; },

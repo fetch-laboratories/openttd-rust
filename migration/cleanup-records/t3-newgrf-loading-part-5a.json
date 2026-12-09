@@ -133,18 +133,6 @@
  {
   "kind": "suppression",
   "tool": "rust",
-  "site": "rust/openttd-kernels/src/newgrf_loading.rs | fn filename | allow unsafe_code",
-  "operation": "newgrf_loading::filename",
-  "source_contract": "`fn filename` over `_cur_gps`, the loader's statics or the tables the loader table names",
-  "reason": "Plan #1064 part 5 decision 9: the file-level allow goes; the item reaches the original's process-wide statics, a C++ record's leaf or a process-lifetime table under the module's stated contract, scoped to the item.",
-  "retiring_owner": "#669",
-  "retirement_condition": "Retires when `GRFFile`, `GRFConfig` and the loader's statics move to a safe owner under #669.",
-  "before": 0,
-  "after": 1
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
   "site": "rust/openttd-kernels/src/newgrf_loading.rs | fn get_param_val | allow unsafe_code",
   "operation": "newgrf_loading::get_param_val",
   "source_contract": "`GetParamVal` (newgrf/newgrf_act7_9.cpp) over `_cur_gps`, the loader's statics or the tables the loader table names",

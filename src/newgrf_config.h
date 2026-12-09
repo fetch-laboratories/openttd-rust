@@ -193,6 +193,7 @@ struct GRFConfig {
 
 	std::optional<std::string> GetTextfile(TextfileType type) const;
 	std::string GetName() const;
+	std::string_view GetNameView() const;
 	std::optional<std::string> GetDescription() const;
 	std::optional<std::string> GetURL() const;
 
