@@ -15,7 +15,6 @@
 #include "company_type.h"
 #include "timer/timer_game_calendar.h"
 
-void SetupEngines();
 void StartupEngines();
 void CheckEngines();
 

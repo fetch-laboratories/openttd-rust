@@ -326,18 +326,6 @@
   {
     "kind": "suppression",
     "tool": "rust",
-    "site": "rust/openttd-kernels/src/engine_loading.rs | fn openttd_rust_engine_setup | allow unsafe_code",
-    "operation": "engine_loading::openttd_rust_engine_setup",
-    "source_contract": "`SetupEngines` (src/engine.cpp)",
-    "reason": "Plan #1120 part 3a: engine_loading.rs has no file-level unsafe_code allow; this export's `#[unsafe(no_mangle)]` is the C++ facade's shim over the typed body, scoped to the item.",
-    "retiring_owner": "#734",
-    "retirement_condition": "Retires when the export loses its C++ callers.",
-    "before": 0,
-    "after": 1
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
     "site": "rust/openttd-kernels/src/engine_loading.rs | fn openttd_rust_get_new_engine | allow unsafe_code",
     "operation": "engine_loading::openttd_rust_get_new_engine",
     "source_contract": "`GetNewEngine` (src/newgrf.cpp)",
@@ -476,6 +464,18 @@
     "reason": "Plan #1120 part 3a Evidence: the test reads the loader's process-wide statics through raw pointers as production does; engine_loading.rs and its tests have no file-level unsafe_code allow.",
     "retiring_owner": "#734",
     "retirement_condition": "Retires with the statics' owner, when the loader state moves out of process-wide statics.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_type.rs | impl EngineDisplayFlag | allow dead_code",
+    "operation": "engine_type::EngineDisplayFlag",
+    "source_contract": "`enum class EngineDisplayFlag` (src/engine_base.h), three enumerators",
+    "reason": "Plan #1120 part 3a decision 6: the original vocabulary has one Rust definition with every enumerator; Rust sets HasVariants and IsFolded, and the GUI that reads Shaded stays C++.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the build-vehicle and autoreplace GUIs, which read Shaded, are ported.",
     "before": 0,
     "after": 1
   },

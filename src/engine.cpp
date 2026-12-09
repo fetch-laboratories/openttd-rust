@@ -319,13 +319,6 @@ bool EngineOverrideManager::ResetToCurrentNewGRFConfig()
 	return openttd_rust_engine_reset_config(&GetRustEngineLoadingServices());
 }
 
-/**
- * Initialise the engine pool with the data from the original vehicles.
- */
-void SetupEngines()
-{
-	openttd_rust_engine_setup(&GetRustEngineLoadingServices());
-}
 
 
 /**

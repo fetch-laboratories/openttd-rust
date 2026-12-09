@@ -295,13 +295,16 @@ pub struct EngineDisplayFlag(pub u8);
 
 #[allow(
     non_upper_case_globals,
-    reason = "the original's `EngineDisplayFlag` enumerator spellings (engine_base.h)"
+    dead_code,
+    reason = "the original's `EngineDisplayFlag` enumerator spellings (engine_base.h), its whole enum; Rust sets HasVariants and IsFolded only"
 )]
 impl EngineDisplayFlag {
     /// Set if engine has variants.
     pub const HasVariants: Self = Self(0);
     /// Set if display of variants should be folded (hidden).
     pub const IsFolded: Self = Self(1);
+    /// Set if engine should be masked.
+    pub const Shaded: Self = Self(2);
 }
 
 /// Native `EngineDisplayFlags` (`engine_base.h`), retaining every underlying `u8` value.

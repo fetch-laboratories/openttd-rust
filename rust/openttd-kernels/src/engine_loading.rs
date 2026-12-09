@@ -384,13 +384,6 @@ pub extern "C" fn openttd_rust_engine_reset_config_abi(s: &Services) -> u8 {
     u8::from(reset_to_current_newgrf_config(s))
 }
 
-/// [`setup_engines`] for `SetupEngines`' C++ callers.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_setup(s: &Services) {
-    setup_engines(s);
-}
-
 /* _grf_id_overrides, GetNewEngine and GetNewEngineID (newgrf.cpp) */
 
 /// `_grf_id_overrides`.

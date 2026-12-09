@@ -35,7 +35,6 @@ uint32_t openttd_rust_engine_file_badge(const OpenTTDEngineLoadingServices *, co
 uint8_t openttd_rust_engine_reset_config_abi(const OpenTTDEngineLoadingServices *);
 extern "C++" inline bool openttd_rust_engine_reset_config(const OpenTTDEngineLoadingServices *a0) { return openttd_rust_engine_reset_config_abi(a0) != 0; }
 void openttd_rust_engine_set_override(uint32_t, uint32_t);
-void openttd_rust_engine_setup(const OpenTTDEngineLoadingServices *);
 const OpenTTDEngine *openttd_rust_get_new_engine(const OpenTTDEngineLoadingServices *, const GRFFile *, VehicleType, uint16_t, bool);
 uint16_t openttd_rust_engine_new_id(const OpenTTDEngineLoadingServices *, const GRFFile *, VehicleType, uint16_t);
 OpenTTDEngineMappingView openttd_rust_engine_mappings(uint8_t);
