@@ -572,10 +572,10 @@
   "counter": "tools_cpp",
   "added": {
    "tools/migration/aircraft-boundary.hpp": 1,
-   "tools/simulation/airport-resolver-console.hpp": 10,
+   "tools/simulation/airport-resolver-console.hpp": 15,
    "tools/simulation/animation-console.hpp": 1
   },
-  "reason": "#1062 part 2b: Evidence: the airport-parent lines observe the airport scope of a Rust-built tile object beyond its station (layout and badge variable through fresh sentinels); the animation observation reads the Rust-built object's bound tile scope record; the standalone aircraft fixtures bind the native assertion the airport table's check slot carried.",
+  "reason": "#1062 part 2b Evidence and the behaviour review: the airport-parent lines observe the production trigger's Rust-built tile object through the airport's storage: the parent scope's layout and badge variable, and tile variables 0x60 to 0x62 through a parent-scope procedure, each into a fresh sentinel; the animation observation reads the Rust-built object's bound tile scope record; the standalone aircraft fixtures bind the native assertion the airport table's check slot carried.",
   "existing_alternatives": "No existing line reads the parent scope's layout or spec; a Rust test cannot compare with the original game, and the aircraft fixtures link no src/rust/services.cpp.",
   "retiring_owner": "#736",
   "retirement_condition": "Retires with the airport resolver and animation fixtures when the station scenarios move to Rust-built fixtures, and with the aircraft fixtures' boundary when the airport table goes."
