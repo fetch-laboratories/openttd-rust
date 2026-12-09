@@ -94,7 +94,7 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 
 		.display_opt = []() noexcept { return _display_opt; },
 		.set_display_opt = [](uint8_t display_opt) noexcept { _display_opt = display_opt; },
-		.set_tick_counter = [](uint64_t counter) noexcept { TimerGameTick::counter = counter; },
+		.set_tick_counter = RustSetTickCounter,
 
 		.feature_change_info = ParseGrfAction<&GrfActionHandler<0x00>::Activation>,
 		.graphics_new = ParseGrfAction<&GrfActionHandler<0x05>::Activation>,
