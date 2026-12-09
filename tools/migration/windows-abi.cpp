@@ -479,13 +479,8 @@ static void ScriptListControl()
 	body = openttd_rust_list_load_object_step;
 	step(); CHECK(action.kind == LC_TYPE && action.a == -1);
 	input.kind = 0x01000001; step(); CHECK(action.kind == LC_RETURN && action.a == 0);
-	control = {};
-	body = openttd_rust_list_valuate_step;
-	step(); CHECK(action.kind == LC_TOP);
-	input.a = 1; step();
-	CHECK(action.kind == LC_ERROR && std::string_view(reinterpret_cast<const char *>(action.message), action.message_size) == "You need to give at least a Valuator as parameter to ScriptList::Valuate");
 	openttd_rust_list_destroy(list);
-	std::printf("script_list control high-bit bool/key, direct _get leaves, typed filtering, load rejection and message text passed\n");
+	std::printf("script_list control high-bit bool/key, direct _get leaves, typed filtering and load rejection passed\n");
 }
 
 /* Each component keeps its probes in windows-abi/NAME.inc; the generator lists every

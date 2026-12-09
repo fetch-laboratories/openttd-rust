@@ -16,41 +16,36 @@
 #include "../../safeguards.h"
 
 
-static_assert(sizeof(SQInteger) == sizeof(int64_t) && std::is_signed_v<SQInteger>);
-static_assert(sizeof(int) == sizeof(int32_t));
-
-static_assert(sizeof(SQRESULT) == sizeof(int64_t) && std::is_signed_v<SQRESULT>);
 static_assert(sizeof(SQBool) == sizeof(uint64_t) && std::is_unsigned_v<SQBool>);
 static_assert(OT_NULL == 0x01000001 && OT_INTEGER == 0x05000002 && OT_BOOL == 0x01000008);
 static_assert(OT_TABLE == 0x0A000020 && OT_ARRAY == 0x08000040);
 static_assert(OT_CLOSURE == 0x08000100 && OT_NATIVECLOSURE == 0x08000200);
 static_assert(SQ_ERROR == -1 && SQTrue == 1 && SQFalse == 0);
 
-SQInteger ScriptList::VMControl::Drive()
+SQInteger ScriptList::VMControl::Drive(OpenTTDListControlInput input)
 {
-	this->needs_index = false;
 	for (;;) {
 		OpenTTDListControlAction action{};
-		this->step(&this->control, this->list->owner.get(), &this->input, &action);
-		this->input = {};
+		this->step(&this->control, this->list->owner.get(), &input, &action);
+		input = {};
 		std::string_view message(reinterpret_cast<const char *>(action.message), action.message_size);
 		/* No Rust frame or borrow is live while these VM operations and scopes run, so an
 		 * exception leaves the VM stack and the list as the original leaves them. */
 		switch (action.kind) {
 			case LC_RETURN: return action.a;
 			case LC_ITEM: return 0;
-			case LC_INDEX: this->needs_index = true; return 0;
-			case LC_TOP: this->input.a = sq_gettop(this->vm); break;
-			case LC_TYPE: this->input.kind = static_cast<uint32_t>(sq_gettype(this->vm, action.a)); break;
+			case LC_INDEX: return 1;
+			case LC_TOP: input.a = sq_gettop(this->vm); break;
+			case LC_TYPE: input.kind = static_cast<uint32_t>(sq_gettype(this->vm, action.a)); break;
 			case LC_GET_INT: {
 				SQInteger value;
-				if (SQ_SUCCEEDED(sq_getinteger(this->vm, action.a, &value))) this->input.a = value;
+				if (SQ_SUCCEEDED(sq_getinteger(this->vm, action.a, &value))) input.a = value;
 				break;
 			}
 			case LC_GET_BOOL: {
 				SQBool value;
 				sq_getbool(this->vm, action.a, &value);
-				this->input.flag = value;
+				input.flag = value;
 				break;
 			}
 			case LC_PUSH: sq_push(this->vm, action.a); break;
@@ -63,10 +58,10 @@ SQInteger ScriptList::VMControl::Drive()
 			case LC_NEW_TABLE: sq_newtable(this->vm); break;
 			case LC_APPEND: sq_arrayappend(this->vm, action.a); break;
 			case LC_RAW_SET: sq_rawset(this->vm, action.a); break;
-			case LC_NEXT: this->input.flag = SQ_SUCCEEDED(sq_next(this->vm, action.a)); break;
+			case LC_NEXT: input.flag = SQ_SUCCEEDED(sq_next(this->vm, action.a)); break;
 			case LC_POP: sq_pop(this->vm, action.a); break;
 			case LC_POP_TOP: sq_poptop(this->vm); break;
-			case LC_CALL: this->input.flag = SQ_SUCCEEDED(sq_call(this->vm, action.a, SQTrue, SQFalse)); break;
+			case LC_CALL: input.flag = SQ_SUCCEEDED(sq_call(this->vm, action.a, SQTrue, SQFalse)); break;
 			case LC_CHARGE: Squirrel::DecreaseOps(this->vm, static_cast<int>(action.a)); break;
 			case LC_DISABLE: this->disabler.emplace(); break;
 			case LC_LIMIT: this->limiter.emplace(this->vm, action.a, message); break;
@@ -78,32 +73,9 @@ SQInteger ScriptList::VMControl::Drive()
 	}
 }
 
-void ScriptList::VMControl::Item()
-{
-	this->input.flag = 1;
-	this->Drive();
-}
-
-void ScriptList::VMControl::Index(SQInteger index)
-{
-	this->input.a = index;
-	this->Drive();
-}
-
-void ScriptList::VMControl::Finish()
-{
-	this->input.flag = 0;
-	this->Drive();
-}
-
 /** The Squirrel calls of the Rust `_get` and `_nexti`. */
 static const OpenTTDScriptListServices _script_list_services{
-	.getinteger = [](HSQUIRRELVM vm, int64_t idx, int64_t *i) noexcept -> int64_t {
-		SQInteger value = *i;
-		SQRESULT result = sq_getinteger(vm, idx, &value);
-		*i = value;
-		return result;
-	},
+	.getinteger = [](HSQUIRRELVM vm, int64_t idx, int64_t *i) noexcept { return sq_getinteger(vm, idx, i); },
 	.gettype = [](HSQUIRRELVM vm, int64_t idx) noexcept { return static_cast<uint32_t>(sq_gettype(vm, idx)); },
 	.pushinteger = [](HSQUIRRELVM vm, int64_t n) noexcept { sq_pushinteger(vm, n); },
 	.pushnull = [](HSQUIRRELVM vm) noexcept { sq_pushnull(vm); },

@@ -45,15 +45,9 @@ protected:
 		OpenTTDListControl control{};
 		std::optional<ScriptObject::DisableDoCommandScope> disabler;
 		std::optional<SQOpsLimiter> limiter;
-		OpenTTDListControlInput input{};
-		bool needs_index = false;
 	public:
 		VMControl(HSQUIRRELVM vm, ScriptList *list, OpenTTDListControlStep step) : vm(vm), list(list), step(step) {}
-		SQInteger Drive();
-		void Item();
-		bool NeedsIndex() const { return this->needs_index; }
-		void Index(SQInteger index);
-		void Finish();
+		SQInteger Drive(OpenTTDListControlInput input = {});
 	};
 	/* Restore outer visibility for the upstream binding generator, which tracks
 	 * public markers without recognizing an un-inherited nested helper class. */
@@ -91,14 +85,15 @@ protected:
 	{
 		VMControl control(vm, list, openttd_rust_list_fill_list_step);
 		control.Drive();
-		/* The typed pool iteration and validation stay here. The Rust body asks for the
+		/* The typed pool iteration and validation stay here. The Rust body resumes with
+		 * `flag` set for each valid item and clear at the end, and returns 1 to ask for the
 		 * item's index at each point the original reads it. */
 		for (const T *item : T::Iterate()) {
 			if (!item_valid(item)) continue;
-			control.Item();
-			while (control.NeedsIndex()) control.Index(static_cast<SQInteger>(GetRawIndex(item->index)));
+			SQInteger needs_index = control.Drive({.flag = 1});
+			while (needs_index != 0) needs_index = control.Drive({.a = static_cast<SQInteger>(GetRawIndex(item->index))});
 		}
-		control.Finish();
+		control.Drive();
 	}
 
 	template <typename T>
