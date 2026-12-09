@@ -89,6 +89,45 @@ impl GrfMiscBits {
     pub const fn set(&mut self, bit: GrfMiscBit) {
         self.0 = base_bitset_type::set_u8(self.0, bit.0);
     }
+    /// Native `EnumBitSet` construction from one element.
+    #[must_use]
+    pub const fn from_element(bit: GrfMiscBit) -> Self {
+        Self(base_bitset_type::set_u8(0, bit.0))
+    }
+    /// `BaseBitSet::Reset`: clear the bit.
+    pub const fn reset(&mut self, bit: GrfMiscBit) {
+        self.0 = base_bitset_type::reset_u8(self.0, bit.0);
+    }
+    /// Native `BaseBitSet::Set(other)`: set every element of `other`.
+    pub const fn set_all(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+    /// Native `BaseBitSet::Reset(other)`: clear every element of `other`.
+    pub const fn reset_all(&mut self, other: Self) {
+        self.0 &= !other.0;
+    }
+}
+impl std::ops::BitAnd for GrfMiscBits {
+    type Output = Self;
+    fn bitand(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+}
+/// `ShoreReplacement`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShoreReplacement(pub u8);
+impl ShoreReplacement {
+    /// No shore sprites were replaced.
+    pub const SHORE_REPLACE_NONE: Self = Self(0);
+}
+/// `TramReplacement`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TramReplacement(pub u8);
+impl TramReplacement {
+    /// No tram depot graphics were loaded.
+    pub const TRAMWAY_REPLACE_DEPOT_NONE: Self = Self(0);
 }
 
 /// `GrfSpecFeature`.
@@ -243,9 +282,19 @@ impl<'a> GRFFileRef<'a> {
         (self.shared.grf_file_id)(self.file())
     }
 
+    /// Store `GRFFile::grfid`.
+    pub(crate) fn set_grfid(self, grfid: u32) {
+        (self.shared.grf_file_set_grfid)(self.grffile.as_ptr(), grfid);
+    }
+
     /// `GRFFile::grf_version`.
     pub(crate) fn grf_version(self) -> u8 {
         (self.shared.grf_file_version)(self.file())
+    }
+
+    /// Store `GRFFile::grf_version`.
+    pub(crate) fn set_grf_version(self, grf_version: u8) {
+        (self.shared.grf_file_set_grf_version)(self.grffile.as_ptr(), grf_version);
     }
 
     /// `GRFFile::filename`, borrowed from this handle.
@@ -345,16 +394,47 @@ impl<'a> GRFFileRef<'a> {
         (self.shared.grf_parameter)(self.file(), number)
     }
 
+    /// `GRFFile::param.size()`.
+    pub(crate) fn param_size(self) -> usize {
+        (self.shared.grf_file_param_size)(self.as_ptr())
+    }
+
+    /// `GRFFile::param.resize(size)`, filling with zeroes.
+    pub(crate) fn param_resize(self, size: usize) {
+        (self.shared.grf_file_param_resize)(self.grffile.as_ptr(), size);
+    }
+
+    /// Store `GRFFile::param[index]`.
+    pub(crate) fn set_param(self, index: usize, value: u32) {
+        (self.shared.grf_file_set_param)(self.grffile.as_ptr(), index, value);
+    }
+
     /// `GRFFile::traininfo_vehicle_pitch`: vertical offset for drawing train images in depot
     /// GUI and vehicle details.
     pub(crate) fn traininfo_vehicle_pitch(self) -> i32 {
         (self.shared.grf_file_traininfo_vehicle_pitch)(self.file())
     }
 
+    /// Store `GRFFile::traininfo_vehicle_pitch`.
+    pub(crate) fn set_traininfo_vehicle_pitch(self, traininfo_vehicle_pitch: i32) {
+        (self.shared.grf_file_set_traininfo_vehicle_pitch)(
+            self.grffile.as_ptr(),
+            traininfo_vehicle_pitch,
+        );
+    }
+
     /// `GRFFile::traininfo_vehicle_width`: width (in pixels) of a 8/8 train vehicle in depot
     /// GUI and vehicle details.
     pub(crate) fn traininfo_vehicle_width(self) -> u32 {
         (self.shared.grf_file_traininfo_vehicle_width)(self.file())
+    }
+
+    /// Store `GRFFile::traininfo_vehicle_width`.
+    pub(crate) fn set_traininfo_vehicle_width(self, traininfo_vehicle_width: u32) {
+        (self.shared.grf_file_set_traininfo_vehicle_width)(
+            self.grffile.as_ptr(),
+            traininfo_vehicle_width,
+        );
     }
 
     /// `GRFFile::airportspec.size()`: the number of `AirportSpec` slots of the file.
@@ -522,6 +602,8 @@ pub struct Services {
     openttd_newgrf_version: extern "C" fn() -> u32,
     /// `GRFConfig::palette` of a non-null config.
     pub(crate) palette: extern "C" fn(*const c_void) -> u8,
+    /// Store `_misc_grf_features`.
+    pub(crate) set_misc_grf_features: extern "C" fn(u8),
     /// The shared table.
     pub(crate) shared: *const Shared,
 }
@@ -535,7 +617,7 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGlobalVariableServices" ["storage"] => Services { get_grf_config, misc_grf_features, openttd_newgrf_version, palette, shared };
+    "OpenTTDGlobalVariableServices" ["storage"] => Services { get_grf_config, misc_grf_features, openttd_newgrf_version, palette, set_misc_grf_features, shared };
 }
 
 /// `HasGrfMiscBit`: check for grf miscellaneous bits.
@@ -796,24 +878,8 @@ pub(crate) fn get_active_cargo_label(label: CargoLabelChoice) -> CargoLabel {
 // Raw values of the typed constants for files no pass has finished; each goes with its last
 // user's pass (#734's residue).
 
-/// `GrfMiscBit::TrainWidth32Pixels`, for `newgrf_loading.rs`.
-pub const TRAIN_WIDTH_32_PIXELS: u8 = GrfMiscBit::TrainWidth32Pixels.0;
-/// `GrfMiscBit::SecondRockyTileSet`, for `newgrf_loading.rs`.
-pub const SECOND_ROCKY_TILE_SET: u8 = GrfMiscBit::SecondRockyTileSet.0;
 /// `CanalFeature::CF_END`, for `newgrf_act3/loading.rs`.
 pub const CF_END: u16 = CanalFeature::CF_END.0 as u16;
-/// `GrfLoadingStage::GLS_FILESCAN`, for `newgrf_loading.rs`.
-pub const GLS_FILESCAN: u8 = GrfLoadingStage::GLS_FILESCAN.0;
-/// `GrfLoadingStage::GLS_SAFETYSCAN`, for `newgrf_loading.rs`.
-pub const GLS_SAFETYSCAN: u8 = GrfLoadingStage::GLS_SAFETYSCAN.0;
-/// `GrfLoadingStage::GLS_LABELSCAN`, for `newgrf_loading.rs`.
-pub const GLS_LABELSCAN: u8 = GrfLoadingStage::GLS_LABELSCAN.0;
-/// `GrfLoadingStage::GLS_INIT`, for `newgrf_loading.rs`.
-pub const GLS_INIT: u8 = GrfLoadingStage::GLS_INIT.0;
-/// `GrfLoadingStage::GLS_RESERVE`, for `newgrf_loading.rs`.
-pub const GLS_RESERVE: u8 = GrfLoadingStage::GLS_RESERVE.0;
-/// `GrfLoadingStage::GLS_ACTIVATION`, for `newgrf_loading.rs`.
-pub const GLS_ACTIVATION: u8 = GrfLoadingStage::GLS_ACTIVATION.0;
 /// `GrfSpecFeature::GSF_TRAINS`, for `engine_loading.rs`, `newgrf_act2.rs` and
 /// `newgrf_act3/loading.rs`.
 pub const GSF_TRAINS: u8 = GrfSpecFeature::GSF_TRAINS.0;
@@ -832,14 +898,12 @@ pub const GSF_STATIONS: u8 = GrfSpecFeature::GSF_STATIONS.0;
 pub const GSF_CANALS: u8 = GrfSpecFeature::GSF_CANALS.0;
 /// `GrfSpecFeature::GSF_HOUSES`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
 pub const GSF_HOUSES: u8 = GrfSpecFeature::GSF_HOUSES.0;
-/// `GrfSpecFeature::GSF_GLOBALVAR`, for `newgrf_loading.rs`.
-pub const GSF_GLOBALVAR: u8 = GrfSpecFeature::GSF_GLOBALVAR.0;
 /// `GrfSpecFeature::GSF_INDUSTRYTILES`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
 pub const GSF_INDUSTRYTILES: u8 = GrfSpecFeature::GSF_INDUSTRYTILES.0;
 /// `GrfSpecFeature::GSF_INDUSTRIES`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
 pub const GSF_INDUSTRIES: u8 = GrfSpecFeature::GSF_INDUSTRIES.0;
-/// `GrfSpecFeature::GSF_CARGOES`, for `cargo_registry.rs`, `newgrf_act2.rs`,
-/// `newgrf_act3/loading.rs` and `newgrf_loading.rs`.
+/// `GrfSpecFeature::GSF_CARGOES`, for `cargo_registry.rs`, `newgrf_act2.rs` and
+/// `newgrf_act3/loading.rs`.
 pub const GSF_CARGOES: u8 = GrfSpecFeature::GSF_CARGOES.0;
 /// `GrfSpecFeature::GSF_AIRPORTS`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
 pub const GSF_AIRPORTS: u8 = GrfSpecFeature::GSF_AIRPORTS.0;
@@ -861,8 +925,8 @@ pub const GSF_ROADSTOPS: u8 = GrfSpecFeature::GSF_ROADSTOPS.0;
 /// `GrfSpecFeature::GSF_BADGES`, for `newgrf_act2.rs`, `newgrf_act3/loading.rs` and
 /// `newgrf_text/actions.rs`.
 pub const GSF_BADGES: u8 = GrfSpecFeature::GSF_BADGES.0;
-/// `GrfSpecFeature::GSF_END`, for `newgrf_act2.rs`, `newgrf_act3/loading.rs`,
-/// `newgrf_loading.rs` and `newgrf_text/actions.rs`.
+/// `GrfSpecFeature::GSF_END`, for `newgrf_act2.rs`, `newgrf_act3/loading.rs` and
+/// `newgrf_text/actions.rs`.
 pub const GSF_END: u8 = GrfSpecFeature::GSF_END.0;
 /// `GrfSpecFeature::GSF_DEFAULT`, for `newgrf_act3/loading.rs`.
 pub const GSF_DEFAULT: u8 = GrfSpecFeature::GSF_DEFAULT.0;
@@ -876,6 +940,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     misc_grf_features: crate::test_tables::unreachable0,
     openttd_newgrf_version: crate::test_tables::unreachable0,
     palette: crate::test_tables::unreachable1,
+    set_misc_grf_features: crate::test_tables::unreachable1,
     shared: std::ptr::null(),
 };
 

@@ -29,7 +29,6 @@
 #include "../newgrf/newgrf_internal.h"
 #include "../newgrf/newgrf_stringmapping.h"
 #include "../rev.h"
-inline void RustGRFErrorProperty(GRFError *error, uint32_t property) noexcept { error->param_value[1] = property; }
 inline void RustGRFPlayTileSound(const GRFFile *file, uint16_t sound, uint32_t tile) noexcept { PlayTileSound(file, sound, TileIndex{tile}); }
 inline int32_t RustHouseAge(uint32_t tile) noexcept { return GetHouseAge(TileIndex{tile}).base(); }
 inline uint8_t RustHouseRandomBits(uint32_t tile) noexcept { return GetHouseRandomBits(TileIndex{tile}); }

@@ -32,3 +32,14 @@ impl SaveLoadOperation {
     /// File is being loaded.
     pub(crate) const SLO_LOAD: Self = Self(1);
 }
+
+/// Native `Subdirectory : uint8_t`: the different kinds of subdirectories `OpenTTD` uses.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Subdirectory(pub u8);
+impl Subdirectory {
+    /// Subdirectory for all base data (base sets, intro game)
+    pub const BASESET_DIR: Self = Self(7);
+    /// Subdirectory for all `NewGRFs`
+    pub const NEWGRF_DIR: Self = Self(8);
+}

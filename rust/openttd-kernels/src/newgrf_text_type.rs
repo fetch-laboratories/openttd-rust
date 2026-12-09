@@ -16,5 +16,12 @@ impl GRFStringID {
     /// Miscellaneous GRF text range.
     pub const GRFSTR_MISC_GRF_TEXT: Self = Self(0xD000);
 }
+/// `GRFTextWrapper`: a reference-counted `GRFTextList`, a C++ `std::shared_ptr` opaque to
+/// Rust.
+#[repr(C)]
+pub struct GRFTextWrapper {
+    _private: [u8; 0],
+}
+
 /// Thorn indicates a Unicode string to NFO.
 pub const NFO_UTF8_IDENTIFIER: u32 = 0x00DE;

@@ -17,7 +17,7 @@ use crate::newgrf_text::{AddGRFString, add_grf_string};
 use crate::newgrf_text_type::GRFStringID;
 use crate::services::ByteSpan;
 use crate::strings_type::{SPECSTR_TOWNNAME_START, StringID};
-use crate::table::strings::STR_UNDEFINED;
+use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_UNDEFINED};
 use std::ffi::c_void;
 use std::ptr;
 
@@ -326,7 +326,7 @@ pub(crate) unsafe fn feature_town_name(
      * B num-parts   Number of parts in this definition
      * V parts       The parts */
     unsafe {
-        let grffile = GRFFileRef::of(s.shared(), newgrf_loading::file().cast());
+        let grffile = GRFFileRef::of(s.shared(), (*newgrf_loading::cur_gps()).grffile.cast());
         let grfid = grffile.grfid();
 
         // Only `DelGRFTownName` changes the list before this entry returns.
@@ -425,7 +425,7 @@ pub(crate) unsafe fn feature_town_name(
                             ref_id
                         );
                         del_grf_town_name(grfid);
-                        newgrf_loading::disable_invalid_id(s);
+                        newgrf_loading::disable_grf(s, STR_NEWGRF_ERROR_INVALID_ID, None);
                         return Ok(());
                     }
                     (*part).id = ref_id;

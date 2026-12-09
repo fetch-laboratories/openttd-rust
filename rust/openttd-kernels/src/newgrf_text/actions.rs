@@ -3,10 +3,12 @@
 //! earlier string publications remain visible if a later read fails.
 use crate::debug::{Bytes, grf_msg};
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
-use crate::newgrf_config::{GCS_ACTIVATED, GCS_INITIALISED};
+use crate::newgrf_config::{GRFConfig, GRFStatus};
 use crate::newgrf_loading::{self as loading, Services};
 use crate::string_validation::make_valid;
-use crate::table::strings::{STR_NEWGRF_ERROR_LOAD_AFTER, STR_UNDEFINED};
+use crate::table::strings::{
+    STR_NEWGRF_ERROR_AFTER_TRANSLATED_FILE, STR_NEWGRF_ERROR_LOAD_AFTER, STR_UNDEFINED,
+};
 use std::ffi::c_void;
 
 pub(crate) unsafe fn translate_grf_strings(
@@ -15,14 +17,17 @@ pub(crate) unsafe fn translate_grf_strings(
 ) -> Result<(), OTTDByteReaderSignal> {
     unsafe {
         let grfid = buf.read_dword()?;
-        let config = ((*s.global).get_grf_config)(grfid, u32::MAX);
+        let config = ((*s.global).get_grf_config)(grfid, u32::MAX).cast::<GRFConfig>();
         let status = if config.is_null() {
             None
         } else {
-            Some((s.config_status)(config))
+            Some((s.status)(config))
         };
         let text = &*s.text;
-        if !matches!(status, Some(GCS_INITIALISED | GCS_ACTIVATED)) {
+        if !matches!(
+            status,
+            Some(GRFStatus::GCS_INITIALISED | GRFStatus::GCS_ACTIVATED)
+        ) {
             grf_msg!(
                 7,
                 "TranslateGRFStrings: GRFID 0x{:08X} unknown, skipping action 13",
@@ -30,16 +35,16 @@ pub(crate) unsafe fn translate_grf_strings(
             );
             return Ok(());
         }
-        if status == Some(GCS_INITIALISED) {
-            let error = loading::openttd_rust_grf_disable(
-                s,
-                STR_NEWGRF_ERROR_LOAD_AFTER.0,
-                std::ptr::null_mut(),
-            );
-            (s.error_after_translated_file)(error);
+        if status == Some(GRFStatus::GCS_INITIALISED) {
+            let error = loading::disable_grf(s, STR_NEWGRF_ERROR_LOAD_AFTER, None);
+            let data = crate::strings_func::get_string(STR_NEWGRF_ERROR_AFTER_TRANSLATED_FILE, []);
+            (s.set_data)(error, data.as_ptr(), data.len());
             return Ok(());
         }
-        let language = if loading::file_version(s, loading::file()) >= 8 {
+        let language = if crate::newgrf::GRFFileRef::of(s.shared(), (*loading::cur_gps()).grffile)
+            .grf_version()
+            >= 8
+        {
             buf.read_byte()?
         } else {
             0x7f
@@ -102,8 +107,8 @@ pub(crate) unsafe fn feature_new_name(
 ) -> Result<(), OTTDByteReaderSignal> {
     use crate::newgrf::{GSF_AIRCRAFT, GSF_BADGES, GSF_END};
     unsafe {
-        let file = loading::file();
-        let new_scheme = loading::file_version(s, file) >= 7;
+        let file = (*loading::cur_gps()).grffile.cast::<c_void>();
+        let new_scheme = crate::newgrf::GRFFileRef::of(s.shared(), file.cast()).grf_version() >= 7;
         let feature = buf.read_byte()?;
         let text = &*s.text;
         if feature >= GSF_END && feature != crate::newgrf::GSF_ORIGINAL_STRINGS {
@@ -168,7 +173,8 @@ pub(crate) unsafe fn feature_new_name(
                         crate::newgrf::GRFFileRef::of((*s.engine).shared(), file.cast()),
                         crate::vehicle_type::VehicleType(feature),
                         id,
-                        loading::is_static(s, loading::config()),
+                        s.flags((*loading::cur_gps()).grfconfig)
+                            .test(crate::newgrf_config::GRFConfigFlag::Static),
                     );
                     if let Some(e) = engine {
                         let engine = e.as_ptr();

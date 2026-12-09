@@ -202,6 +202,7 @@ const OpenTTDGlobalVariableServices &GetRustGlobalVariableServices() noexcept
 		.misc_grf_features = RustGRFMiscBits,
 		.openttd_newgrf_version = RustNewGRFVersion,
 		.palette = [](const GRFConfig *config) noexcept { return config->palette; },
+		.set_misc_grf_features = [](uint8_t value) noexcept { _misc_grf_features = GrfMiscBits{value}; },
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

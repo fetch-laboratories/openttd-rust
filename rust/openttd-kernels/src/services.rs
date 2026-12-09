@@ -609,6 +609,20 @@ pub struct Services {
     pub grf_file_id: extern "C" fn(*const c_void) -> u32,
     /// `GRFFile::filename` of a non-null file, live while the file is.
     pub grf_file_name: extern "C" fn(*const c_void) -> ByteSpan,
+    /// `GRFFile::param.resize(size)` of a non-null file.
+    pub grf_file_param_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
+    /// `GRFFile::param.size()` of a non-null file.
+    pub grf_file_param_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
+    /// Store `GRFFile::grf_version` of a non-null file.
+    pub grf_file_set_grf_version: extern "C" fn(*mut crate::newgrf::GRFFile, u8),
+    /// Store `GRFFile::grfid` of a non-null file.
+    pub grf_file_set_grfid: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
+    /// Store `GRFFile::param[index]` of a non-null file.
+    pub grf_file_set_param: extern "C" fn(*mut crate::newgrf::GRFFile, usize, u32),
+    /// Store `GRFFile::traininfo_vehicle_pitch` of a non-null file.
+    pub grf_file_set_traininfo_vehicle_pitch: extern "C" fn(*mut crate::newgrf::GRFFile, i32),
+    /// Store `GRFFile::traininfo_vehicle_width` of a non-null file.
+    pub grf_file_set_traininfo_vehicle_width: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
     /// `GRFFile::traininfo_vehicle_pitch` of a non-null file.
     pub grf_file_traininfo_vehicle_pitch: extern "C" fn(*const c_void) -> i32,
     /// `GRFFile::traininfo_vehicle_width` of a non-null file.
@@ -999,6 +1013,13 @@ crate::abi::layouts! {
         grf_file_housespec_size,
         grf_file_id,
         grf_file_name,
+        grf_file_param_resize,
+        grf_file_param_size,
+        grf_file_set_grf_version,
+        grf_file_set_grfid,
+        grf_file_set_param,
+        grf_file_set_traininfo_vehicle_pitch,
+        grf_file_set_traininfo_vehicle_width,
         grf_file_traininfo_vehicle_pitch,
         grf_file_traininfo_vehicle_width,
         grf_file_roadstops_get,
@@ -1349,6 +1370,13 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_housespec_size: unexpected_spec_size,
         grf_file_id: unexpected_file_id,
         grf_file_name: unexpected_file_name,
+        grf_file_param_resize: crate::test_tables::unreachable2,
+        grf_file_param_size: crate::test_tables::unreachable1,
+        grf_file_set_grf_version: crate::test_tables::unreachable2,
+        grf_file_set_grfid: crate::test_tables::unreachable2,
+        grf_file_set_param: crate::test_tables::unreachable3,
+        grf_file_set_traininfo_vehicle_pitch: crate::test_tables::unreachable2,
+        grf_file_set_traininfo_vehicle_width: crate::test_tables::unreachable2,
         grf_file_traininfo_vehicle_pitch: unexpected_pitch,
         grf_file_traininfo_vehicle_width: unexpected_width,
         grf_file_roadstops_get: unexpected_spec_get,

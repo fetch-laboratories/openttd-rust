@@ -25,7 +25,7 @@
  */
 static bool IsGRMReservedSprite(SpriteID first_sprite, uint16_t num_sprites)
 {
-	return openttd_rust_grf_reserved_sprite(_cur_gps.grffile->grfid, first_sprite, num_sprites);
+	return openttd_rust_grf_reserved_sprite(&GetRustGrfLoadingServices(), first_sprite, num_sprites);
 }
 
 /* Action 0x0A */

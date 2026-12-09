@@ -750,7 +750,7 @@ pub(crate) fn send_newgrf_check(
     );
     server::set_status(socket, ClientStatus::STATUS_NEWGRFS_CHECK);
 
-    if unsafe { (s.grf.config_at)(0) }.is_null() {
+    if (s.grf.config_at)(0).is_null() {
         /* There are no NewGRFs, so they're welcome. */
         return send_welcome(s, f, socket, work);
     }
@@ -765,15 +765,15 @@ pub(crate) fn send_newgrf_check(
         )
     };
     let is_static = |config| {
-        let flags = unsafe { (s.grf.config_flags)(config) };
-        crate::newgrf_config::GRFConfigFlags(flags)
+        s.grf
+            .flags(config)
             .test(crate::newgrf_config::GRFConfigFlag::Static)
     };
 
     let mut grf_count = 0_u32;
     let mut cursor = 0;
     loop {
-        let c = unsafe { (s.grf.config_at)(cursor) };
+        let c = (s.grf.config_at)(cursor);
         if c.is_null() {
             break;
         }
@@ -787,15 +787,15 @@ pub(crate) fn send_newgrf_check(
 
     cursor = 0;
     loop {
-        let c = unsafe { (s.grf.config_at)(cursor) };
+        let c = (s.grf.config_at)(cursor);
         if c.is_null() {
             break;
         }
         if !is_static(c) {
-            let md5sum = unsafe { (s.grf.config_md5)(c) };
+            let md5sum = (s.grf.md5sum)(c);
             // SAFETY: The native `GRFConfig::ident.md5sum` is a live `MD5Hash`.
             let ident = crate::newgrf_config::GRFIdentifier {
-                grfid: unsafe { (s.grf.config_id)(c) },
+                grfid: (s.grf.grfid)(c),
                 md5sum: unsafe { md5sum.data.cast::<crate::md5::MD5Hash>().read_unaligned() },
             };
             crate::network_game_info::serialize_grf_identifier(&mut p, &ident, packet_check(f));

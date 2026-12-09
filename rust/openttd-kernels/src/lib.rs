@@ -191,6 +191,7 @@ mod slope_func;
 pub mod slope_type;
 mod snow_line;
 mod sound_type;
+mod sprite_file_type;
 mod sprites;
 mod squirrel;
 mod station;

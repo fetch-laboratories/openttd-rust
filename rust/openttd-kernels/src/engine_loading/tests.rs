@@ -5,7 +5,8 @@
 use super::*;
 use crate::engine::Lifecycle;
 use crate::engine::records::RailVehicleInfo;
-use crate::engine_type::{EngineClass, EngineMiscFlags};
+use crate::engine_type::{EngineClass, EngineMiscFlag, EngineMiscFlags};
+use crate::rail_type::RailTypes;
 use std::cell::{Cell, RefCell};
 use std::ptr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -56,15 +57,15 @@ fn loading_state_and_order_queue_cross_serialized_threads() {
         assert_eq!((&*LIST_ORDER_CHANGES.get())[1].engine, EngineID(2));
         assert_eq!((&*LIST_ORDER_CHANGES.get())[1].target, 8);
     }
-    clear_gted();
+    unsafe { (*GTED.get()).clear() };
     resize_gted(3);
     unsafe {
         assert_eq!((*gted(one)).cargo_allowed, CargoClasses::EMPTY);
         assert_eq!((*gted(one)).railtypelabels, [] as [RailTypeLabel; 0]);
         assert!((*gted(one)).defaultcargo_grf.is_null());
         (*LIST_ORDER_CHANGES.get()).clear();
+        (*GTED.get()).clear();
     }
-    clear_gted();
 }
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.

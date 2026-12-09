@@ -80,6 +80,12 @@ impl ByteReader {
         self.len - self.pos
     }
 
+    /// `HasData(count)`: whether `count` bytes are left.
+    #[must_use]
+    pub(crate) const fn has_data(&self, count: usize) -> bool {
+        count <= self.remaining()
+    }
+
     /// The bytes not yet read, which an unported handler reads with its own C++
     /// reader. It has no original: the original's handlers take the reader itself.
     pub(crate) fn tail(&self) -> (*const u8, usize) {

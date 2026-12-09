@@ -56,31 +56,11 @@ struct GrfProcessingState {
 	uint32_t &nfo_line = openttd_rust_grf_execution()->nfo_line;
 	int &skip_sprites = openttd_rust_grf_execution()->skip_sprites;
 	std::array<const SpriteGroup *, MAX_SPRITEGROUP + 1> &spritegroups = openttd_rust_grf_execution()->spritegroups;
-	void AddSpriteSets(GrfSpecFeature feature, SpriteID first_sprite, uint first_set, uint numsets, uint numents)
-	{
-		assert(feature < GSF_END);
-		openttd_rust_grf_add_sets(feature, first_sprite, first_set, numsets, numents);
-	}
-	bool HasValidSpriteSets(GrfSpecFeature feature) const
-	{
-		assert(feature < GSF_END);
-		return openttd_rust_grf_has_sets(feature);
-	}
-	bool IsValidSpriteSet(GrfSpecFeature feature, uint set) const
-	{
-		assert(feature < GSF_END);
-		return openttd_rust_grf_has_set(feature, set);
-	}
-	SpriteID GetSprite(GrfSpecFeature feature, uint set) const
-	{
-		assert(IsValidSpriteSet(feature, set));
-		return openttd_rust_grf_set_sprite(feature, set);
-	}
-	uint GetNumEnts(GrfSpecFeature feature, uint set) const
-	{
-		assert(IsValidSpriteSet(feature, set));
-		return openttd_rust_grf_set_size(feature, set);
-	}
+	void AddSpriteSets(GrfSpecFeature feature, SpriteID first_sprite, uint first_set, uint numsets, uint numents) { openttd_rust_grf_add_sets(feature, first_sprite, first_set, numsets, numents); }
+	bool HasValidSpriteSets(GrfSpecFeature feature) const { return openttd_rust_grf_has_sets(feature); }
+	bool IsValidSpriteSet(GrfSpecFeature feature, uint set) const { return openttd_rust_grf_has_set(feature, set); }
+	SpriteID GetSprite(GrfSpecFeature feature, uint set) const { return openttd_rust_grf_set_sprite(feature, set); }
+	uint GetNumEnts(GrfSpecFeature feature, uint set) const { return openttd_rust_grf_set_size(feature, set); }
 };
 
 extern GrfProcessingState _cur_gps;

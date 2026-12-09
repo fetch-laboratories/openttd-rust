@@ -17,6 +17,7 @@ const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept
 		.shared = &GetRustSharedServices(),
 
 		.engine_counts = _engine_counts,
+		.engine_offsets = _engine_offsets,
 
 		.can_allocate_item = []() noexcept { return Engine::CanAllocateItem(); },
 		.clean_pool = []() noexcept { _engine_pool.CleanPool(); },

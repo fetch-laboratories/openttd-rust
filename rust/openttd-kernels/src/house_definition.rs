@@ -30,6 +30,7 @@ use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_bytereader::{ByteReaderRef, NativeByteReader, OTTDByteReaderSignal, Read};
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
+use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG};
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::{newgrf_loading, override_manager};
 use std::ffi::c_void;
@@ -167,9 +168,7 @@ fn property(
             last,
             NUM_HOUSES_PER_GRF
         );
-        unsafe {
-            newgrf_loading::disable_invalid_id(loading);
-        }
+        newgrf_loading::disable_grf(loading, STR_NEWGRF_ERROR_INVALID_ID, None);
         return Ok(ChangeInfoResult::CIR_DISABLED);
     }
     // Allocate house specs if they have not been allocated already.
@@ -431,9 +430,12 @@ fn property(
             0x23 => {
                 let count = reader.read_byte()?;
                 if count > HOUSE_NUM_ACCEPTS {
-                    unsafe {
-                        newgrf_loading::disable_list_property(loading, prop as u32);
-                    }
+                    let error = newgrf_loading::disable_grf(
+                        loading,
+                        STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG,
+                        None,
+                    );
+                    (loading.set_param_value)(error, 1, prop as u32);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
                 // Always write the full accepts_cargo array, checking each index against

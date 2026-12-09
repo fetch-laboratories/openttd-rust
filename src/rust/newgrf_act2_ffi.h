@@ -87,11 +87,9 @@ struct OpenTTDAction2Services {
 	void (*allocate_registers)(NewGRFSpriteLayout *) noexcept OPENTTD_SERVICE_DEFAULT(allocate_registers);
 	TileLayoutRegisters * (*registers)(NewGRFSpriteLayout *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(registers);
 	void (*assert_offsets)(bool, bool, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(assert_offsets);
-	void (*error_data)(GRFError *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(error_data);
 };
 const OpenTTDAction2Services &GetRustAction2Services() noexcept;
 extern "C" {
 void openttd_rust_action2_recolour(const OpenTTDAction2Services *, PalSpriteID *);
-void openttd_rust_action2_reset(bool);
 }
 #endif

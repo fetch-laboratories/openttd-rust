@@ -8,7 +8,7 @@
 //! native style lookup and display through `GetGRFTownNameName` and `GetString`, the
 //! truncated file's loader error, and founding towns with these styles.
 use super::*;
-use crate::newgrf_config::GCS_DISABLED;
+use crate::newgrf_config::{GRFConfig, GRFError, GRFStatus};
 use crate::newgrf_loading::{Services as LoadingServices, TEST_TABLE};
 use crate::table::strings::STR_NEWGRF_ERROR_INVALID_ID;
 use crate::test_tables::SHARED;
@@ -16,19 +16,28 @@ use std::mem::MaybeUninit;
 use std::ptr::{addr_of_mut, null_mut};
 use std::sync::Mutex;
 
-static STATUSES: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static STATUSES: Mutex<Vec<GRFStatus>> = Mutex::new(Vec::new());
 static ERRORS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 /// GRFID, language, returned string ID and bytes of one text table row.
 type TextRow = (u32, u8, u32, Vec<u8>);
 static TEXT_ROWS: Mutex<Vec<TextRow>> = Mutex::new(Vec::new());
 
-extern "C" fn set_status(_: *mut c_void, status: u8) {
+extern "C" fn set_status(_: *mut GRFConfig, status: GRFStatus) {
     STATUSES.lock().unwrap().push(status);
 }
-extern "C" fn error(_: *mut c_void, _: u32, message: u32, _: bool) -> *mut c_void {
-    ERRORS.lock().unwrap().push(message);
+extern "C" fn errors_find(_: *mut GRFConfig, _: u32) -> *mut GRFError {
+    null_mut()
+}
+extern "C" fn errors_emplace_back(
+    _: *mut GRFConfig,
+    _: StringID,
+    _: u32,
+    message: StringID,
+) -> *mut GRFError {
+    ERRORS.lock().unwrap().push(message.0);
     std::ptr::dangling_mut()
 }
+extern "C" fn set_param_value(_: *mut GRFError, _: usize, _: u32) {}
 extern "C" fn grf_file_id(file: *const c_void) -> u32 {
     unsafe { file.cast::<u32>().read() }
 }
@@ -161,14 +170,16 @@ impl Fixture {
         f.loading.engine = f.engine.as_ptr();
         f.loading.text = &raw const f.text;
         f.loading.set_status = set_status;
-        f.loading.error = error;
+        f.loading.errors_find = errors_find;
+        f.loading.errors_emplace_back = errors_emplace_back;
+        f.loading.set_param_value = set_param_value;
         f
     }
     /// One file's actions in order; a read failure ends the file, as the loader's error frame.
     fn load(&self, id: &[u8; 4], actions: &[Vec<u8>]) -> bool {
         // The file record lives for the whole test process, as the loader's GRFFile does.
         let grf = Box::leak(Box::new(grfid(*id)));
-        let state = newgrf_loading::openttd_rust_grf_execution();
+        let state = newgrf_loading::cur_gps();
         unsafe {
             (*state).grffile = std::ptr::from_mut(grf).cast();
             (*state).skip_sprites = 0;
@@ -180,7 +191,7 @@ impl Fixture {
                 return false;
             }
             // Other files' actions are skipped after a disable; this file has none left.
-            if newgrf_loading::is_disabled() {
+            if unsafe { (*newgrf_loading::cur_gps()).skip_sprites } < 0 {
                 return true;
             }
         }
@@ -210,7 +221,7 @@ impl Drop for Fixture {
         unsafe {
             clean_up_grf_town_names();
             crate::newgrf_text::clean_up_strings();
-            let state = newgrf_loading::openttd_rust_grf_execution();
+            let state = newgrf_loading::cur_gps();
             (*state).grffile = null_mut();
             (*state).skip_sprites = 0;
         }
@@ -259,7 +270,7 @@ fn action_0f_parsing_and_generation_match_the_original() {
     // The invalid reference deleted its entry and disabled its file.
     assert!(unsafe { get_grf_town_name(tnx) }.is_null());
     assert_eq!(Fixture::name(tnx, 0, 0), b"");
-    assert_eq!(*STATUSES.lock().unwrap(), [GCS_DISABLED]);
+    assert_eq!(*STATUSES.lock().unwrap(), [GRFStatus::GCS_DISABLED]);
     assert_eq!(*ERRORS.lock().unwrap(), [STR_NEWGRF_ERROR_INVALID_ID.0]);
     // The read failure of the truncated file keeps the parts read before it.
     assert_eq!(Fixture::name(tns, 0, 0), b"Shortort");

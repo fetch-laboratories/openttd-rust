@@ -11,8 +11,9 @@
 use super::*;
 use crate::cargo_type::INVALID_CARGO;
 use crate::newgrf_bytereader::ByteReader;
-use crate::newgrf_config::GCS_DISABLED;
-use crate::newgrf_loading::{TEST_TABLE as LOADING_TEST_TABLE, openttd_rust_grf_execution};
+use crate::newgrf_config::{GRFConfig, GRFError, GRFStatus};
+use crate::newgrf_loading::{TEST_TABLE as LOADING_TEST_TABLE, cur_gps};
+use crate::strings_type::StringID;
 use crate::test_tables::{SHARED, unreachable1, unreachable2, unreachable3};
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -185,17 +186,26 @@ extern "C" fn production_storage(group: Handle) -> ProductionStorage {
         again: &raw mut f.again,
     }
 }
-extern "C" fn error_data(_: *mut c_void, data: *const u8, length: usize) {
+extern "C" fn set_data(_: *mut GRFError, data: *const u8, length: usize) {
     let text = unsafe { std::slice::from_raw_parts(data, length) };
     world().error_data.push(text.to_vec());
 }
-extern "C" fn set_status(_: *mut c_void, status: u8) {
-    world().statuses.push(status);
+extern "C" fn set_status(_: *mut GRFConfig, status: GRFStatus) {
+    world().statuses.push(status.0);
 }
-extern "C" fn error(_: *mut c_void, _: u32, message: u32, _: bool) -> *mut c_void {
-    world().errors.push(message);
+extern "C" fn errors_find(_: *mut GRFConfig, _: u32) -> *mut GRFError {
+    ptr::null_mut()
+}
+extern "C" fn errors_emplace_back(
+    _: *mut GRFConfig,
+    _: StringID,
+    _: u32,
+    message: StringID,
+) -> *mut GRFError {
+    world().errors.push(message.0);
     std::ptr::dangling_mut()
 }
+extern "C" fn set_param_value(_: *mut GRFError, _: usize, _: u32) {}
 extern "C" fn grf_file_version(_: *const c_void) -> u8 {
     VERSION.load(Ordering::SeqCst)
 }
@@ -234,7 +244,6 @@ const SERVICES: Services = Services {
     allocate_registers: unreachable1,
     registers: unreachable2,
     assert_offsets: unreachable3,
-    error_data,
 };
 
 struct Fixture {
@@ -256,19 +265,22 @@ impl Fixture {
         f.global.shared = &raw const f.shared;
         f.loading.global = &raw const f.global;
         f.loading.set_status = set_status;
-        f.loading.error = error;
+        f.loading.errors_find = errors_find;
+        f.loading.errors_emplace_back = errors_emplace_back;
+        f.loading.set_param_value = set_param_value;
+        f.loading.set_data = set_data;
         world().nodes.clear();
         world().errors.clear();
         world().error_data.clear();
         world().statuses.clear();
         VERSION.store(8, Ordering::SeqCst);
         unsafe {
-            let state = openttd_rust_grf_execution();
+            let state = cur_gps();
             (*state).grffile = (&raw mut *f.file).cast();
             (*state).nfo_line = 485;
             (*state).skip_sprites = 0;
             (*state).spritegroups.fill(ptr::null());
-            openttd_rust_action2_reset(false);
+            reset_callbacks(false);
         }
         f
     }
@@ -282,8 +294,8 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         unsafe {
-            openttd_rust_action2_reset(true);
-            let state = openttd_rust_grf_execution();
+            reset_callbacks(true);
+            let state = cur_gps();
             (*state).grffile = ptr::null_mut();
             (*state).nfo_line = 0;
             (*state).skip_sprites = 0;
@@ -293,7 +305,7 @@ impl Drop for Fixture {
     }
 }
 fn slot(id: usize) -> Handle {
-    unsafe { (*openttd_rust_grf_execution()).spritegroups[id] }
+    unsafe { (*cur_gps()).spritegroups[id] }.cast()
 }
 fn count() -> usize {
     world().nodes.len()
@@ -344,7 +356,7 @@ fn partial_reads_publication_and_interner() {
     assert_eq!(count(), before + 1);
 
     // The final reset forgets the interned results.
-    unsafe { openttd_rust_action2_reset(true) };
+    reset_callbacks(true);
     let before = count();
     assert!(
         f.parse(&[1, 202, 0x81, 0x0C, 0, 255, 1, 3, 128, 0, 255, 255, 127])
@@ -397,18 +409,18 @@ fn partial_reads_publication_and_interner() {
         world().errors.last(),
         Some(&STR_NEWGRF_ERROR_INDPROD_CALLBACK.0)
     );
-    assert_eq!(world().statuses.last(), Some(&GCS_DISABLED));
+    assert_eq!(world().statuses.last(), Some(&GRFStatus::GCS_DISABLED.0));
     assert!(slot(206).is_null());
-    assert_eq!(unsafe { (*openttd_rust_grf_execution()).skip_sprites }, -1);
+    assert_eq!(unsafe { (*cur_gps()).skip_sprites }, -1);
 
     // A ground sprite with an invalid flag disables the file as an invalid layout.
-    unsafe { (*openttd_rust_grf_execution()).skip_sprites = 0 };
+    unsafe { (*cur_gps()).skip_sprites = 0 };
     assert!(f.parse(&[9, 209, 0x41, 1, 0, 0, 0, 16, 0]).0);
     assert_eq!(
         world().errors.last(),
         Some(&STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.0)
     );
-    assert_eq!(world().statuses.last(), Some(&GCS_DISABLED));
+    assert_eq!(world().statuses.last(), Some(&GRFStatus::GCS_DISABLED.0));
     assert!(slot(209).is_null());
 }
 
@@ -433,18 +445,18 @@ fn production_duplicate_and_invalid_cargo() {
         world().errors.last(),
         Some(&STR_NEWGRF_ERROR_INDPROD_CALLBACK.0)
     );
-    assert_eq!(world().statuses.last(), Some(&GCS_DISABLED));
+    assert_eq!(world().statuses.last(), Some(&GRFStatus::GCS_DISABLED.0));
     assert!(slot(207).is_null());
-    assert_eq!(unsafe { (*openttd_rust_grf_execution()).skip_sprites }, -1);
+    assert_eq!(unsafe { (*cur_gps()).skip_sprites }, -1);
 
     // A cargo outside the file's list marks the group's version invalid and publishes it.
-    unsafe { (*openttd_rust_grf_execution()).skip_sprites = 0 };
+    unsafe { (*cur_gps()).skip_sprites = 0 };
     assert!(f.parse(&[10, 208, 2, 1, 255, 9, 0, 0]).0);
     let invalid = production_of(slot(208));
     assert_eq!(invalid.version, 255);
     assert_eq!(invalid.cargo_input[0], INVALID_CARGO);
     assert_eq!(invalid.subtract_input[0], 9);
-    assert_eq!(unsafe { (*openttd_rust_grf_execution()).skip_sprites }, 0);
+    assert_eq!(unsafe { (*cur_gps()).skip_sprites }, 0);
 
     crate::cargo_registry::clear_test_labels();
 }
