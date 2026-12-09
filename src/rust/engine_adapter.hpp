@@ -21,8 +21,8 @@ static_assert(sizeof(EngineID) == sizeof(uint16_t) && sizeof(StringID) == sizeof
 const OpenTTDTypeAvailabilityServices &GetRustTypeAvailabilityServices() noexcept
 {
 	static const OpenTTDTypeAvailabilityServices services{
-		.avail_railtypes = [](Company *c) noexcept { return c->avail_railtypes.base(); },
-		.avail_roadtypes = [](Company *c) noexcept { return c->avail_roadtypes.base(); },
+		.avail_railtypes = RustCompanyRailTypes,
+		.avail_roadtypes = RustCompanyRoadTypes,
 		.capabilities = &GetRustEngineCapabilitiesServices(),
 		.environment = &GetRustEnvironmentServices(),
 		.identity = &GetRustCompanyIdentityServices(),

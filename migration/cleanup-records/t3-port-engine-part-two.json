@@ -346,5 +346,29 @@
     "retirement_condition": "Retires when the engine and company pools move to Rust and the fixtures build records without raw places.",
     "before": 0,
     "after": 1
+  },
+  {
+    "added": {
+      "abi-record-engine.h": 1,
+      "abi-record-script_event.h": 1,
+      "abi-record-setting_addresses.h": 5
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "The engine record, the script event factory's record and the settings catalog are the one typed table each for these fields; the deleted alternatives were the shell member with two slots (`display_variant`, `clear_last_variant`), the C++ event builders `available_event` and `offer_preview`, and seven one-call setting readers (`RustAI*Disabled`, the three vehicle limits).",
+    "kind": "growth",
+    "reason": "Plan #1120 part 2 decisions 3 and 5: `display_last_variant` moves into the engine record Rust defines; the event factory record gains the engine of `ScriptEventEnginePreview` and `ScriptEventEngineAvailable`; `starting_year` and the four `ai_disable_veh_*` join the settings catalog's addresses, read in place by the ported bodies.",
+    "retirement_condition": "Each field stays while its storage lives in C++: the record field with the engine pool port, the event field with the script event port, the settings with the settings storage port.",
+    "retiring_owner": "#637 (engine record), #734 (settings and events)"
+  },
+  {
+    "added": {
+      "src/tests/engine.cpp": 3
+    },
+    "counter": "tests_cpp",
+    "existing_alternatives": "The native sparse-mask test is the existing check that the availability exports return canonical booleans; it must build the table the exports now read, and no Rust test covers the C++ ABI side of those exports.",
+    "kind": "growth",
+    "reason": "Plan #1120 part 2 decision 3: the availability table's `avail_*` slots take the company record and the company lookup goes through the table's `identity`, so the native test gives the table an identity table whose `company` the mask stubs ignore.",
+    "retirement_condition": "Retires with the native test when the availability exports lose their C++ callers.",
+    "retiring_owner": "#734"
   }
 ]
