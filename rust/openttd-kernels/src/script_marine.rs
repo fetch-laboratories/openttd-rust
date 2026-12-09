@@ -16,7 +16,7 @@ use crate::script_tile::{ERR_PRECONDITION_FAILED, enforce, valid, world};
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
 use crate::tile_type::{MP_STATION, MP_WATER};
-use crate::water_map::{WATER_TILE_DEPOT, WATER_TILE_LOCK};
+use crate::water_map::WaterTileType;
 
 /// The refused result of the byte-valued command entries.
 const REFUSED: u8 = 0xFF;
@@ -27,13 +27,13 @@ fn on_type(s: &Services, tile: u32, kind: u8, read: impl Fn(&World<'_>) -> bool)
     valid(&w, tile) && w.kind(TileIndex(tile)) == TileType(kind) && read(&w)
 }
 
-fn water_tile_type(w: &World<'_>, tile: u32) -> u8 {
-    w.asserted(|m| crate::water_map::get_water_tile_type(m, tile))
+fn water_tile_type(w: &World<'_>, tile: u32) -> WaterTileType {
+    w.get_water_tile_type(TileIndex(tile))
 }
 
 fn water_depot_tile(s: &Services, tile: u32) -> bool {
     on_type(s, tile, MP_WATER, |w| {
-        water_tile_type(w, tile) == WATER_TILE_DEPOT
+        water_tile_type(w, tile) == WaterTileType::Depot
     })
 }
 
@@ -51,15 +51,13 @@ fn buoy_tile(s: &Services, tile: u32) -> bool {
 
 fn lock_tile(s: &Services, tile: u32) -> bool {
     on_type(s, tile, MP_WATER, |w| {
-        water_tile_type(w, tile) == WATER_TILE_LOCK
+        water_tile_type(w, tile) == WaterTileType::Lock
     })
 }
 
 /// `IsCanal`: `IsWater(t) && GetWaterClass(t) == WaterClass::Canal`.
 fn canal_tile(s: &Services, tile: u32) -> bool {
-    on_type(s, tile, MP_WATER, |w| {
-        w.asserted(|m| crate::water_map::is_canal(m, tile))
-    })
+    on_type(s, tile, MP_WATER, |w| w.is_canal(TileIndex(tile)))
 }
 
 /// `ScriptMarine::AreWaterTilesConnected`.

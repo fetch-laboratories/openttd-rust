@@ -2791,7 +2791,6 @@ crate::abi::layouts! {
         industry,
         industry_index,
         toffee_offset,
-        on_water,
         transport,
         build_oilrig,
         pixel_max_z,
@@ -2824,7 +2823,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryConstructionServices" ["industry"] => crate::industry::ConstructionServices {
         set_town,
         callback_error,
-        water_class,
         clear_tile,
         make_industry,
         set_construction_counter,

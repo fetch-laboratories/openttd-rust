@@ -362,31 +362,6 @@ TEST_CASE("Industry - generation cancellation restores company before return")
 	std::copy(saved.begin(), saved.end(), openttd_rust_industry_specs());
 }
 
-TEST_CASE("Industry - shared plain water predicate excludes depot and lock parts")
-{
-	Map::Allocate(64, 64);
-	const auto &shared = GetRustSharedServices();
-	TileIndex tile = TileXY(20, 20);
-	SetTileType(tile, MP_CLEAR);
-	CHECK_FALSE(shared.is_water_tile(tile.base()));
-	MakeSea(tile);
-	CHECK(shared.is_water_tile(tile.base()));
-	MakeCanal(tile, Owner(0), 0);
-	CHECK(shared.is_water_tile(tile.base()));
-	MakeRiver(tile, 0);
-	CHECK(shared.is_water_tile(tile.base()));
-	MakeShore(tile);
-	CHECK_FALSE(shared.is_water_tile(tile.base()));
-	for (DepotPart part : {DepotPart::North, DepotPart::South}) {
-		MakeShipDepot(tile, Owner(0), DepotID(0), part, AXIS_X, WaterClass::Sea);
-		CHECK_FALSE(shared.is_water_tile(tile.base()));
-	}
-	for (LockPart part : {LockPart::Lower, LockPart::Middle, LockPart::Upper}) {
-		MakeLockTile(tile, Owner(0), part, DIAGDIR_NE, WaterClass::Sea);
-		CHECK_FALSE(shared.is_water_tile(tile.base()));
-	}
-}
-
 namespace IndustryTemporaryFixture {
 static std::vector<uint8_t> trace;
 static uint16_t result;

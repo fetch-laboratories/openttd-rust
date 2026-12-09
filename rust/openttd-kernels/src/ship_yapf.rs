@@ -34,7 +34,7 @@ use crate::rail_type::RailTypes;
 use crate::services::Services;
 use crate::ship_control::{Ship, get_effective_water_class, is_ship_destination_tile};
 use crate::station_type::{StationID, StationType};
-use crate::tile_type::{TILE_HEIGHT, TileIndex};
+use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
 use crate::track_func::{
     diagdir_reaches_trackdirs, find_first_trackdir, has_trackdir, is_diagonal_trackdir,
     is_valid_trackdir, next_trackdir, remove_first_trackdir, reverse_trackdir,
@@ -45,7 +45,7 @@ use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
-use crate::water_map::WaterClass;
+use crate::water_map::{LockPart, WaterClass};
 use crate::water_regions::{
     INVALID_WATER_REGION_PATCH, Regions, WATER_REGION_NUMBER_OF_TILES, WaterRegionPatchDesc,
     WaterVisit, calculate_water_region_patch_hash, get_water_region_center_tile,
@@ -793,7 +793,10 @@ impl<'v> Yapf<'v> for CYapfShip<'v> {
         }
 
         /* Lock penalty. */
-        if (v.s.water_middle_lock)(tile.0) {
+        if v.world.is_tile_type(tile, TileType::MP_WATER)
+            && v.world.is_lock(tile)
+            && v.world.get_lock_part(tile) == LockPart::Middle
+        {
             let canal_speed = apply_water_class_speed_frac(
                 u32::from(v.input.max_speed),
                 false,

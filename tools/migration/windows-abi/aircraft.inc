@@ -39,7 +39,6 @@ static void AircraftDirectBoundary()
 	p.shadow.type = 3; p.shadow.subtype = 4; p.record.next = &p.shadow;
 	p.shadow.shell = reinterpret_cast<OpenTTDVehicleShell *>(&p.shadow);
 	p.leaves = AircraftTestLeaves(p.vehicle_services, p.shared_services);
-	CHECK(p.shared_services.is_water_tile != nullptr);
 	auto &vehicle = p.vehicle_services;
 	auto &shared = p.shared_services;
 	auto &leaves = p.leaves;

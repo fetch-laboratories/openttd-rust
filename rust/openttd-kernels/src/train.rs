@@ -676,14 +676,6 @@ impl<'a> Game<'a> {
     fn get_signal_type(&self, tile: TileIndex, track: Track) -> SignalType {
         self.world().get_signal_type(tile, track)
     }
-    /// `GetTunnelBridgeDirection(tile)`.
-    fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        self.world().get_tunnel_bridge_direction(tile)
-    }
-    /// `GetOtherTunnelBridgeEnd(tile)`.
-    fn get_other_tunnel_bridge_end(&self, tile: TileIndex) -> TileIndex {
-        TileIndex((self.services.other_tunnel_end)(tile.0))
-    }
     /// `TileAddByDiagDir(tile, dir)`.
     fn tile_add_by_diag_dir(&self, tile: TileIndex, dir: DiagDirection) -> TileIndex {
         self.map().tile_add_by_diag_dir(tile, dir, self.check())
@@ -1377,7 +1369,7 @@ impl Game<'_> {
             if self.is_tile_type(vt, TileType::MP_TUNNELBRIDGE) {
                 self.vehicle_enter_tile(v, vt, v.vehicle().x_pos(), v.vehicle().y_pos());
                 if v.track() != TrackBits::TRACK_BIT_WORMHOLE
-                    && self.world().bridge_tile(v.vehicle().tile())
+                    && self.world().is_bridge_tile(v.vehicle().tile())
                 {
                     /* We have just left the wormhole, possibly set the
                      * "goingdown" bit. UpdateInclination() can be used
@@ -2544,7 +2536,9 @@ impl Game<'_> {
                     /* ClearPathReservation will not free the wormhole exit
                      * if the train has just entered the wormhole. */
                     (self.pbs().0.set_wormhole)(
-                        self.get_other_tunnel_bridge_end(v.vehicle().tile()).0,
+                        self.world()
+                            .get_other_tunnel_bridge_end(v.vehicle().tile())
+                            .0,
                         false,
                     );
                 }
@@ -2686,7 +2680,7 @@ impl Game<'_> {
             });
             crate::vehicle_func::vehicles_on_tile(
                 self.map(),
-                self.get_other_tunnel_bridge_end(v.vehicle().tile()),
+                self.world().get_other_tunnel_bridge_end(v.vehicle().tile()),
                 |u| {
                     num_victims = num_victims.wrapping_add(self.check_train_collision_with(u, v));
                 },
@@ -3018,7 +3012,7 @@ impl Game<'_> {
                                         /* Vehicles entering tunnels enter the wormhole earlier than for bridges.
                                          * However, just choose the track into the wormhole. */
                                         crate::services_assert::assert_with(|| {
-                                            self.world().tunnel(prev.vehicle().tile())
+                                            self.world().is_tunnel(prev.vehicle().tile())
                                         });
                                         chosen_track = bits;
                                     } else {
@@ -3208,7 +3202,7 @@ impl Game<'_> {
                             self.try_reserve_rail_track(
                                 gp.new_tile,
                                 crate::track_func::diag_dir_to_diag_track(
-                                    self.get_tunnel_bridge_direction(gp.new_tile),
+                                    self.world().get_tunnel_bridge_direction(gp.new_tile),
                                     self.check(),
                                 ),
                                 true,
@@ -3218,7 +3212,7 @@ impl Game<'_> {
                         /* Prevent v->UpdateInclination() being called with wrong parameters.
                          * This could happen if the train was reversed inside the tunnel/bridge. */
                         if gp.old_tile == gp.new_tile {
-                            gp.old_tile = self.get_other_tunnel_bridge_end(gp.old_tile);
+                            gp.old_tile = self.world().get_other_tunnel_bridge_end(gp.old_tile);
                         }
                     } else {
                         v.vehicle().set_x_pos(gp.x);
@@ -3397,7 +3391,7 @@ impl Game<'_> {
         if trackbits == TrackBits::TRACK_BIT_WORMHOLE {
             /* Vehicle is inside a wormhole, v->track contains no useful value then. */
             trackbits = crate::track_func::diag_dir_to_diag_track_bits(
-                self.get_tunnel_bridge_direction(tile),
+                self.world().get_tunnel_bridge_direction(tile),
                 self.check(),
             );
         }
@@ -3418,7 +3412,7 @@ impl Game<'_> {
                 if train_tbits == TrackBits::TRACK_BIT_WORMHOLE {
                     /* Vehicle is inside a wormhole, u->track contains no useful value then. */
                     remaining_trackbits |= crate::track_func::diag_dir_to_diag_track_bits(
-                        self.get_tunnel_bridge_direction(u.tile()),
+                        self.world().get_tunnel_bridge_direction(u.tile()),
                         self.check(),
                     );
                 } else if train_tbits != TrackBits::TRACK_BIT_DEPOT {
@@ -3626,7 +3620,7 @@ impl Game<'_> {
 
         /* entering a tunnel/bridge? */
         if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
-            let dir = self.get_tunnel_bridge_direction(tile);
+            let dir = self.world().get_tunnel_bridge_direction(tile);
             if diag_dir_to_dir(dir, self.check()) == v.vehicle().direction() {
                 return false;
             }

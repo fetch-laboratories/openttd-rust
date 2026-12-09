@@ -362,8 +362,7 @@ pub(crate) fn clean_up_road_bits(
 
                     TileType::MP_WATER => {
                         /* Check for real water tile */
-                        connective =
-                            !world.asserted(|m| crate::water_map::is_water(m, neighbour_tile.0));
+                        connective = !world.is_water(neighbour_tile);
                     }
 
                     /* The definitely not connective ones */
@@ -901,10 +900,6 @@ impl<'a> Game<'a> {
     fn is_tile_type(&self, tile: TileIndex, kind: TileType) -> bool {
         self.world().is_tile_type(tile, kind)
     }
-    /// `GetTunnelBridgeDirection(tile)`.
-    fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        self.world().get_tunnel_bridge_direction(tile)
-    }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and
     /// classify `v->roadtype` before computing the row index and the frame.
@@ -1123,7 +1118,7 @@ impl<'a> Game<'a> {
 
         if self.is_tile_type(v.v.tile(), TileType::MP_TUNNELBRIDGE)
             && dir_to_diag_dir(v.v.direction(), self.check())
-                == self.get_tunnel_bridge_direction(v.v.tile())
+                == self.world().get_tunnel_bridge_direction(v.v.tile())
         {
             return false;
         }
@@ -1404,7 +1399,7 @@ impl<'a> Game<'a> {
             });
             crate::vehicle_func::vehicles_on_tile(
                 self.map(),
-                TileIndex(service!(self.ss.other_tunnel_end)(v.v.tile().0)),
+                World::new(self.ss).get_other_tunnel_bridge_end(v.v.tile()),
                 |u| {
                     self.find_closest_blocking_road_veh(u, &mut rvf);
                 },
@@ -2010,7 +2005,7 @@ impl<'a> Game<'a> {
             let mut diag_dir = DiagDirection::INVALID_DIAGDIR;
 
             if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
-                diag_dir = self.get_tunnel_bridge_direction(tile);
+                diag_dir = self.world().get_tunnel_bridge_direction(tile);
             } else if self.world().is_road_depot_tile(tile) {
                 diag_dir =
                     reverse_diag_dir(self.world().get_road_depot_direction(tile), self.check());
@@ -3093,7 +3088,7 @@ fn get_current_max_speed<'w, 'a: 'w>(
 
         /* Vehicle is on the middle part of a bridge. */
         if u.state() == RVSB_WORMHOLE && !u.v.vehstatus().test(VehState::Hidden) {
-            let bridge_type = world().bridge_type(u.v.tile().0);
+            let bridge_type = world().get_bridge_type(u.v.tile());
             let speed = service!(crate::movement::table(ss).tunnel_bridge().speed)(bridge_type);
             max_speed = max_speed.min(i32::from(speed) * 2);
         }

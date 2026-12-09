@@ -173,7 +173,7 @@ public:
 	 * @pre IsBridgeTile(tile).
 	 * @return The TileIndex that is the other end of the bridge.
 	 */
-	static TileIndex GetOtherBridgeEnd(TileIndex tile) { return TileIndex(openttd_rust_script_bridge_other_end(&GetRustScriptHostServices(), &GetRustTunnelBridgeServices(), tile.base())); }
+	static TileIndex GetOtherBridgeEnd(TileIndex tile) { return TileIndex(openttd_rust_script_bridge_other_end(&GetRustScriptHostServices(), tile.base())); }
 };
 
 #endif /* SCRIPT_BRIDGE_HPP */

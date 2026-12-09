@@ -1,0 +1,9 @@
+[
+  {
+    "retires": ["ctest:Industry - shared plain water predicate excludes depot and lock parts"],
+    "oracle": "The case called the shared table's `is_water_tile` binding (`MapSvcIsWaterTile`, the native `IsWaterTile`) over tiles written by `MakeSea`, `MakeCanal`, `MakeRiver`, `MakeShore`, `MakeShipDepot` and `MakeLockTile`. #1132 part 1 deletes the binding: every caller reads `IsWaterTile` in place through `water_map.rs`. The Rust test encodes the same tiles as those makers of the pinned 15.3 `water_map.h` write them and takes its expectations from the original case.",
+    "observations": {
+      "IsWaterTile is false for clear land, shore, both ship depot parts and the three lock parts, and true for sea, canal and river": ["rust:lib:water_map::plain_water_tests::is_water_tile_is_plain_water_only"]
+    }
+  }
+]

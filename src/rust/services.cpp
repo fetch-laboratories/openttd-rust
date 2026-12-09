@@ -423,9 +423,7 @@ static bool Shared_road_powered(uint8_t from, uint8_t to) noexcept { return HasP
 static void SharedSetTropicZone(uint32_t tile, uint8_t zone) noexcept { SetTropicZone(TileIndex{tile}, static_cast<TropicZone>(zone)); }
 
 static uint16_t MapSvcDepotIndex(uint32_t tile) noexcept { return GetDepotIndex(TileIndex(tile)).base(); }
-static uint8_t MapSvcTunnelBridgeDirection(uint32_t tile) noexcept { return GetTunnelBridgeDirection(TileIndex(tile)); }
 static uint16_t MapSvcBridgeSpeed(uint32_t tile) noexcept { return RustBridgeSpecSpeed(RustBridgeType(tile)); }
-static bool MapSvcIsWaterTile(uint32_t tile) noexcept { return IsWaterTile(TileIndex(tile)); }
 
 static uint8_t SharedNextCompany(uint8_t from) noexcept
 {
@@ -498,9 +496,6 @@ static_assert(PR_BUILD_SIGNALS == 3 && PR_BUILD_DEPOT_TRAIN == 5 && PR_CLEAR_ROU
 static_assert(to_underlying(SourceType::Town) == 1 && to_underlying(SourceType::Headquarters) == 2);
 static_assert(AT_OILRIG == 9 && OBJECT_STATUE == 2 && EXPENSES_CONSTRUCTION == 0 && EXPENSES_OTHER == 12 && COMPANY_SPECTATOR.base() == 0xFF && MP_INDUSTRY == 8 && MP_OBJECT == 10);
 static_assert(RATING_MINIMUM == -1000 && RATING_MAXIMUM == 1000 && RATING_BRIBE_UP_STEP == 200 && RATING_BRIBE_MAXIMUM == 800 && RATING_BRIBE_DOWN_TO == -50);
-static uint8_t Shared_bridge_axis(uint32_t tile) noexcept { return GetBridgeAxis(TileIndex{tile}); }
-static bool Shared_has_water_ground(uint32_t tile) noexcept { return HasTileWaterGround(TileIndex{tile}); }
-static bool Shared_is_bridge(uint32_t tile) noexcept { return IsBridgeTile(TileIndex{tile}); }
 static uint8_t Shared_drive_through_axis(uint32_t tile) noexcept { return GetDriveThroughStopAxis(TileIndex{tile}); }
 static uint8_t Shared_road_type(uint32_t tile) noexcept { return GetRoadTypeRoad(TileIndex{tile}); }
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
@@ -567,13 +562,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.set_tile_owner = RustSetTileOwner,
 	.autoslope = RustAutoslopeEnabled,
 	.bay_stop_direction = Shared_bay_stop_direction,
-	.bridge_axis = Shared_bridge_axis,
 	.bridge_speed = MapSvcBridgeSpeed,
 	.build_on_slopes = RustBuildOnSlopes,
 	.cargo_name = RustCargoName,
 	.clear_square_services = {
 
-		.docking = OpenTTDIsDockingTile,
 		.generating_world = OpenTTDGeneratingWorld,
 	},
 	.company_human = OpenTTDCompanyIsValidHuman,
@@ -587,13 +580,10 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.drive_through_axis = Shared_drive_through_axis,
 	.forbid_90_deg = RustForbid90Deg,
 	.free_train_reservation = SharedFreeTrainReservation,
-	.has_water_ground = Shared_has_water_ground,
 	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
 	.is_bay_stop = Shared_is_bay_stop,
-	.is_bridge = Shared_is_bridge,
 	.is_drive_through_stop = Shared_is_drive_through_stop,
 	.is_plain_rail = RustPlainRailTile,
-	.is_water_tile = MapSvcIsWaterTile,
 	.local_company = RustLocalCompanyID,
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	.map = &_rust_map_statics,
@@ -604,7 +594,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.mark_dirty = RustMarkTileDirty,
 	.next_company = SharedNextCompany,
 	.no_jetcrash = SharedNoJetcrash,
-	.other_tunnel_end = RustOtherTunnelBridgeEnd,
 	.plane_crashes = SharedPlaneCrashes,
 	.plane_speed = SharedPlaneSpeed,
 	.powered_roadtypes = RustRoadTypePoweredRoadTypes,
@@ -648,7 +637,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.town_owner_by_id = OpenTTDTownOwnerByID,
 	.utf8_length = RustUtf8Length,
 	.vehicle_next = RustNextVehicle,
-	.water_middle_lock = OpenTTDIsMiddleLock,
 	.tile_max_z = Shared_tile_max_z,
 	.tile_owner = RustTileOwnerValue,
 	.tile_slope = SharedTileSlope,
@@ -661,8 +649,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.tram_type = SharedTramType,
 	.tropic_zone = SharedTropicZone,
 	.try_path_reserve = SharedTryPathReserve,
-	.tunnel_bridge_direction = MapSvcTunnelBridgeDirection,
-	.tunnel_transport = OpenTTDMapQuery<uint8_t, RustTunnelBridgeTransport, uint32_t>,
 	.update_level_crossing = SharedUpdateLevelCrossing,
 	.recession = SharedRecession,
 	.tick_counter = openttd_orders_tick_counter,
@@ -671,7 +657,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.apply_foundation = RustApplyFoundation,
 	.clear_ground = OpenTTDClearGround,
 
-	.has_water_class = RustHasWaterClass,
 	.make_shore = OpenTTDMakeShore,
 	.make_snow = RustMakeSnow,
 	.play_sound = RustPlayTileSound,
@@ -766,7 +751,6 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 	static const OpenTTDRailMapServices services{
 		.ground = &GetRustRailGroundServices(),
 		.set_signal_state = RustRailSetSignalState,
-		.other_tunnel_bridge_end = RustOtherTunnelBridgeEnd,
 
 		.invalid_rail_type = RustInvalidRailType,
 		.set_rail_type = RustSetRailType,
@@ -785,7 +769,6 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 		.set_depot_exit = RustSetDepotExit,
 		.make_rail_normal = RustMakeRailNormal,
 		.make_rail_depot = RustMakeRailDepot,
-		.wormhole_reserved = RustWormholeReserved,
 	};
 	return services;
 }
