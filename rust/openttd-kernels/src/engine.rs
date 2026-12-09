@@ -1401,14 +1401,11 @@ pub extern "C" fn openttd_rust_engine_visibility(
     s: &Services,
     out: *mut CommandCost,
     flags: u16,
-    engine_id: u16,
+    engine_id: EngineID,
     hide: bool,
 ) {
     hit(ENGINE_ENTRIES);
-    let cmd = CmdSetVehicleVisibility {
-        engine_id: EngineID(engine_id),
-        hide,
-    };
+    let cmd = CmdSetVehicleVisibility { engine_id, hide };
     cmd_set_vehicle_visibility(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
 }
 
@@ -1419,12 +1416,10 @@ pub extern "C" fn openttd_rust_engine_want_preview(
     s: &Services,
     out: *mut CommandCost,
     flags: u16,
-    engine_id: u16,
+    engine_id: EngineID,
 ) {
     hit(ENGINE_ENTRIES);
-    let cmd = CmdWantEnginePreview {
-        engine_id: EngineID(engine_id),
-    };
+    let cmd = CmdWantEnginePreview { engine_id };
     cmd_want_engine_preview(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
 }
 
@@ -1435,14 +1430,14 @@ pub extern "C" fn openttd_rust_engine_control(
     s: &Services,
     out: *mut CommandCost,
     flags: u16,
-    engine_id: u16,
-    company_id: u8,
+    engine_id: EngineID,
+    company_id: CompanyID,
     allow: bool,
 ) {
     hit(ENGINE_ENTRIES);
     let cmd = CmdEngineCtrl {
-        engine_id: EngineID(engine_id),
-        company_id: CompanyID(company_id),
+        engine_id,
+        company_id,
         allow,
     };
     cmd_engine_ctrl(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
@@ -1458,7 +1453,7 @@ pub unsafe extern "C" fn openttd_rust_engine_rename(
     s: &Services,
     out: *mut CommandCost,
     flags: u16,
-    engine_id: u16,
+    engine_id: EngineID,
     text: ByteSpan,
 ) {
     hit(ENGINE_ENTRIES);
@@ -1468,10 +1463,7 @@ pub unsafe extern "C" fn openttd_rust_engine_rename(
         // SAFETY: The caller's contract: the command's string, live for the call.
         unsafe { std::slice::from_raw_parts(text.data, text.size) }
     };
-    let cmd = CmdRenameEngine {
-        engine_id: EngineID(engine_id),
-        text,
-    };
+    let cmd = CmdRenameEngine { engine_id, text };
     cmd_rename_engine(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
 }
 
@@ -1480,17 +1472,12 @@ pub unsafe extern "C" fn openttd_rust_engine_rename(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_buildable_abi(
     s: &Services,
-    engine: u16,
+    engine: EngineID,
     r#type: VehicleType,
-    company: u8,
+    company: CompanyID,
 ) -> u8 {
     hit(ENGINE_ENTRIES);
-    u8::from(is_engine_buildable(
-        s,
-        EngineID(engine),
-        r#type,
-        CompanyID(company),
-    ))
+    u8::from(is_engine_buildable(s, engine, r#type, company))
 }
 
 /// `CheckEngines`.
