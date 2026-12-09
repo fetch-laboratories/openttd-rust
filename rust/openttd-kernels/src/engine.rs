@@ -106,6 +106,7 @@ crate::abi::shared_records! {
         pub original_image_index: u8,
         pub r#type: VehicleType => "VehicleType",
         pub list_position: u16,
+        /// `Engine::display_last_variant`: NOSAVE client-side-only last variant selected.
         pub display_last_variant: u16 => "EngineID",
         pub bindings: bindings::Bindings,
     }
@@ -343,22 +344,6 @@ fn clear_last_variant(s: &Services, engine_id: EngineID, r#type: VehicleType) {
     }
 }
 
-/// The parent variant whose reliability `e` syncs with: normally `e` itself, unless variant
-/// reliability syncing is requested.
-fn reliability_source(s: &Services, e: EngineRef) -> EngineRef {
-    let mut re = e;
-    while re.info().variant_id() != EngineID::INVALID
-        && re
-            .info()
-            .extra_flags()
-            .test(ExtraEngineFlag::SyncReliability)
-    {
-        hit(ENGINE_SYNC);
-        re = get(s.capabilities, re.info().variant_id());
-    }
-    re
-}
-
 /// `CalcEngineReliability`: update `Engine::reliability` and (if needed) update the engine
 /// GUIs.
 #[allow(
@@ -369,7 +354,16 @@ fn reliability_source(s: &Services, e: EngineRef) -> EngineRef {
 )]
 pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: bool) {
     /* Get source engine for reliability age. This is normally our engine unless variant reliability syncing is requested. */
-    let re = reliability_source(s, e);
+    let mut re = e;
+    while re.info().variant_id() != EngineID::INVALID
+        && re
+            .info()
+            .extra_flags()
+            .test(ExtraEngineFlag::SyncReliability)
+    {
+        hit(ENGINE_SYNC);
+        re = get(s.capabilities, re.info().variant_id());
+    }
 
     let mut age = re.age() as u32;
     if new_month && index(s.capabilities, re) > index(s.capabilities, e) && age != i32::MAX as u32 {
@@ -544,7 +538,16 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
     }
 
     /* Get parent variant index for syncing reliability via random seed. */
-    let re = reliability_source(s, e);
+    let mut re = e;
+    while re.info().variant_id() != EngineID::INVALID
+        && re
+            .info()
+            .extra_flags()
+            .test(ExtraEngineFlag::SyncReliability)
+    {
+        hit(ENGINE_SYNC);
+        re = get(s.capabilities, re.info().variant_id());
+    }
 
     // SAFETY: As above.
     unsafe {
@@ -1149,7 +1152,7 @@ pub(crate) fn calendar_engines_monthly_loop(s: &Services) {
 /// `IsUniqueEngineName`: is `name` still free as name for an engine?
 fn is_unique_engine_name(s: &Services, name: &[u8]) -> bool {
     for e in iterate(s.capabilities) {
-        if !e.name().is_empty() && e.name() == name {
+        if e.with_name(|n| !n.is_empty() && n == name) {
             return false;
         }
     }
@@ -1401,11 +1404,14 @@ pub extern "C" fn openttd_rust_engine_visibility(
     s: &Services,
     out: *mut CommandCost,
     flags: u16,
-    engine_id: EngineID,
+    engine_id: u16,
     hide: bool,
 ) {
     hit(ENGINE_ENTRIES);
-    let cmd = CmdSetVehicleVisibility { engine_id, hide };
+    let cmd = CmdSetVehicleVisibility {
+        engine_id: EngineID(engine_id),
+        hide,
+    };
     cmd_set_vehicle_visibility(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
 }
 
@@ -1416,10 +1422,12 @@ pub extern "C" fn openttd_rust_engine_want_preview(
     s: &Services,
     out: *mut CommandCost,
     flags: u16,
-    engine_id: EngineID,
+    engine_id: u16,
 ) {
     hit(ENGINE_ENTRIES);
-    let cmd = CmdWantEnginePreview { engine_id };
+    let cmd = CmdWantEnginePreview {
+        engine_id: EngineID(engine_id),
+    };
     cmd_want_engine_preview(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
 }
 
@@ -1430,14 +1438,14 @@ pub extern "C" fn openttd_rust_engine_control(
     s: &Services,
     out: *mut CommandCost,
     flags: u16,
-    engine_id: EngineID,
-    company_id: CompanyID,
+    engine_id: u16,
+    company_id: u8,
     allow: bool,
 ) {
     hit(ENGINE_ENTRIES);
     let cmd = CmdEngineCtrl {
-        engine_id,
-        company_id,
+        engine_id: EngineID(engine_id),
+        company_id: CompanyID(company_id),
         allow,
     };
     cmd_engine_ctrl(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
@@ -1453,7 +1461,7 @@ pub unsafe extern "C" fn openttd_rust_engine_rename(
     s: &Services,
     out: *mut CommandCost,
     flags: u16,
-    engine_id: EngineID,
+    engine_id: u16,
     text: ByteSpan,
 ) {
     hit(ENGINE_ENTRIES);
@@ -1463,7 +1471,10 @@ pub unsafe extern "C" fn openttd_rust_engine_rename(
         // SAFETY: The caller's contract: the command's string, live for the call.
         unsafe { std::slice::from_raw_parts(text.data, text.size) }
     };
-    let cmd = CmdRenameEngine { engine_id, text };
+    let cmd = CmdRenameEngine {
+        engine_id: EngineID(engine_id),
+        text,
+    };
     cmd_rename_engine(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
 }
 
@@ -1472,12 +1483,17 @@ pub unsafe extern "C" fn openttd_rust_engine_rename(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_buildable_abi(
     s: &Services,
-    engine: EngineID,
+    engine: u16,
     r#type: VehicleType,
-    company: CompanyID,
+    company: u8,
 ) -> u8 {
     hit(ENGINE_ENTRIES);
-    u8::from(is_engine_buildable(s, engine, r#type, company))
+    u8::from(is_engine_buildable(
+        s,
+        EngineID(engine),
+        r#type,
+        CompanyID(company),
+    ))
 }
 
 /// `CheckEngines`.

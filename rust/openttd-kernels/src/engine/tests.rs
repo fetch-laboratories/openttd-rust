@@ -7,6 +7,7 @@ use crate::company::Finances;
 use crate::news_func::testing::{Effect as News, Param, encoded};
 use crate::rail_type::RailType;
 use crate::road_type::RoadTypeLabel;
+use crate::script_event::ScriptEventType;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -146,18 +147,24 @@ extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
 extern "C" fn company_index(c: *mut OpenTTDCompany) -> CompanyID {
     CompanyID(u8::try_from(c.addr() - 1).unwrap())
 }
-#[allow(unsafe_code, reason = "the fixture's zeroed finance record")]
+/// Each fixture company's zeroed finance record, allocated on first use and kept for the
+/// test thread.
+#[allow(unsafe_code, reason = "the fixture's zeroed finance records")]
 extern "C" fn company_finances(c: *mut OpenTTDCompany) -> *mut Finances {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
-        static FINANCES: *mut Finances = {
+        static FINANCES: RefCell<Vec<*mut Finances>> = const { RefCell::new(Vec::new()) };
+    }
+    let index = usize::from(company_index(c).0);
+    FINANCES.with(|f| {
+        let mut f = f.borrow_mut();
+        while f.len() <= index {
             // SAFETY: `Finances` holds only integers and integer records.
             let finances: Box<Finances> = Box::new(unsafe { std::mem::zeroed() });
-            Box::into_raw(finances)
-        };
-    }
-    assert_eq!(company_index(c), CompanyID(0));
-    FINANCES.with(|f| *f)
+            f.push(Box::into_raw(finances));
+        }
+        f[index]
+    })
 }
 extern "C" fn company_get(id: CompanyID) -> *mut OpenTTDCompany {
     crate::news_func::testing::company(id.0)
@@ -185,10 +192,6 @@ extern "C" fn category_name(engine: EngineID) -> StringID {
 
 /// The engine table over `engines`, the fixture's settings in the temperate climate,
 /// `companies` companies and no vehicles; the window and news recorders observed in order.
-#[allow(
-    unsafe_code,
-    reason = "the fixture's engine records, leaked for the test thread"
-)]
 fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'static Settings) {
     crate::window_func::testing::take();
     crate::news_func::testing::take();
@@ -324,16 +327,19 @@ fn train(wagon: bool) -> Lifecycle {
 /// drops the news item and a type disabled for every company drops both.
 #[test]
 fn new_vehicle_available_orders_its_windows_event_and_news() {
-    let (s, settings) = fixture(vec![road()], 0);
-    let e = engine(0);
+    let (s, settings) = fixture(vec![train(true), train(true), road()], 0);
+    let e = engine(2);
     new_vehicle_available(s, e);
     assert_eq!(e.flags(), EngineFlags::from_element(EngineFlag::Available));
     assert!(e.company_avail().all());
-    let id = EngineID(0);
+    let id = EngineID(2);
     let preview_news = pack_engine_name_d_param(id, EngineNameContext::PreviewNews, 0);
     let refresh = Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(VehicleType::ROAD);
     let event = Call::News(News::AiBroadcastNewEvent(
-        ScriptEvent::engine_available(id),
+        ScriptEvent {
+            engine: 2,
+            ..ScriptEvent::of(ScriptEventType::ET_ENGINE_AVAILABLE)
+        },
         CompanyID::INVALID.0,
     ));
     let toolbar = Call::Window(Window::InvalidateWindowData(
@@ -344,7 +350,7 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     ));
     let close = Call::Window(Window::CloseWindowById(
         WindowClass::WC_ENGINE_PREVIEW,
-        WindowNumber(0),
+        WindowNumber(2),
         true,
         0,
     ));
@@ -371,7 +377,7 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
             close.clone(),
         ]
     );
-    assert_eq!(preview_news, 0x21_0000_0000);
+    assert_eq!(preview_news, 0x21_0000_0002);
 
     // No news item for an engine without news, but the event.
     e.set_flags(EngineFlags::EMPTY);
@@ -382,7 +388,9 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
         [refresh.clone(), event, toolbar.clone(), close.clone()]
     );
 
-    // Neither for a road vehicle no company may build.
+    // Neither for a road vehicle no company may build, though it has news.
+    let (s, settings) = fixture(vec![train(true), train(true), road()], 0);
+    let e = engine(2);
     settings.max_roadveh.set(0);
     new_vehicle_available(s, e);
     assert_eq!(calls(), [refresh, toolbar, close]);
@@ -484,35 +492,40 @@ fn check_engines_reports_the_earliest_introduction_or_none() {
 )]
 fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     set_year_engine_aging_stops_value(CalendarYear(i32::MAX));
-    let (s, settings) = fixture(vec![train(false)], 1);
-    let finances = company_finances(company_get(CompanyID(0)));
+    // Engine 1 is offered to company 1, the only company running trains.
+    let (s, settings) = fixture(vec![train(true), train(false)], 2);
+    LOCAL.set(1);
+    let finances = company_finances(company_get(CompanyID(1)));
     write_field!(finances, block_preview, 0);
     write_field!(finances, old_economy[0].performance_history, 10);
     let v = crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::TRAIN);
     // SAFETY: The fresh record.
-    unsafe { (*v).owner = CompanyID(0) };
+    unsafe { (*v).owner = CompanyID(1) };
     VEHICLES.with(|vs| vs.borrow_mut().push(VehicleRef::of(v)));
-    let e = engine(0);
+    let e = engine(1);
     let offer = || {
         e.set_flags(EngineFlags::from_element(EngineFlag::ExclusivePreview));
         e.set_preview_company(CompanyID::INVALID);
         e.set_preview_asked(CompanyMask::default());
         calendar_engines_daily(s);
-        assert_eq!(e.preview_company(), CompanyID(0));
+        assert_eq!(e.preview_company(), CompanyID(1));
         assert_eq!(e.preview_wait(), 20);
-        assert_eq!(e.preview_asked(), *CompanyMask::default().set(CompanyID(0)));
+        assert_eq!(e.preview_asked(), *CompanyMask::default().set(CompanyID(1)));
         calls()
     };
     let event = Call::News(News::AiNewEvent(
-        0,
-        ScriptEvent::engine_preview(EngineID(0)),
+        1,
+        ScriptEvent {
+            engine: 1,
+            ..ScriptEvent::of(ScriptEventType::ET_ENGINE_PREVIEW)
+        },
     ));
-    let window = Call::ShowEnginePreviewWindow(EngineID(0));
+    let window = Call::ShowEnginePreviewWindow(EngineID(1));
 
     assert_eq!(offer(), [event.clone(), window.clone()]);
     settings.ai_disable_veh_train.set(true);
     assert_eq!(offer(), [window]);
-    LOCAL.set(1);
+    LOCAL.set(0);
     assert_eq!(offer(), []);
     settings.ai_disable_veh_train.set(false);
     assert_eq!(offer(), [event]);
@@ -525,7 +538,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
         calls(),
         [Call::Window(Window::CloseWindowById(
             WindowClass::WC_ENGINE_PREVIEW,
-            WindowNumber(0),
+            WindowNumber(1),
             true,
             0
         ))]

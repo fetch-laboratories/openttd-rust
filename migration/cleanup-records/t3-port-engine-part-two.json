@@ -245,9 +245,9 @@
     "site": "rust/openttd-kernels/src/engine.rs | fn get_preview_company | allow unsafe_code",
     "operation": "engine::get_preview_company",
     "source_contract": "`Company::old_economy` and `Company::cur_economy` reads in `GetPreviewCompany` (src/engine.cpp)",
-    "reason": "Plan #1120 part 2: engine.rs has no file-level unsafe_code allow; field-sized loads of the visited company's finance record C++ owns.",
-    "retiring_owner": "#734",
-    "retirement_condition": "Retires when the company pool moves to Rust and its finances are reached without raw places.",
+    "reason": "Plan #1120 part 2: engine.rs has no file-level unsafe_code allow; field-sized loads of the visited company's `block_preview` and `old_economy[0].performance_history` in the Rust-allocated finance record its C++ shell holds.",
+    "retiring_owner": "#907",
+    "retirement_condition": "Retires when the company pool moves to Rust (#907) and its finances are reached without raw places.",
     "before": 0,
     "after": 1
   },
@@ -257,9 +257,9 @@
     "site": "rust/openttd-kernels/src/engine.rs | fn new_vehicle_available | allow unsafe_code",
     "operation": "engine::new_vehicle_available",
     "source_contract": "`c->avail_*` stores in `NewVehicleAvailable` (src/engine.cpp)",
-    "reason": "Plan #1120 part 2: engine.rs has no file-level unsafe_code allow; a field-sized store to the visited company's record C++ owns.",
-    "retiring_owner": "#734",
-    "retirement_condition": "Retires when the company pool moves to Rust and its records are reached without raw places.",
+    "reason": "Plan #1120 part 2: engine.rs has no file-level unsafe_code allow; a field-sized store of `block_preview` to the visited company's Rust-allocated finance record its C++ shell holds.",
+    "retiring_owner": "#907",
+    "retirement_condition": "Retires when the company pool moves to Rust (#907) and its finances are reached without raw places.",
     "before": 0,
     "after": 1
   },
@@ -294,18 +294,6 @@
     "operation": "engine::tests::company_finances",
     "source_contract": "test fixture for engine.rs's ported bodies (src/engine.cpp)",
     "reason": "Plan #1120 part 2: engine.rs has no file-level unsafe_code allow; test code: the fixture's zeroed finance record behind the company service, reached through the raw places the production table uses.",
-    "retiring_owner": "#637",
-    "retirement_condition": "Retires when the engine and company pools move to Rust and the fixtures build records without raw places.",
-    "before": 0,
-    "after": 1
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
-    "site": "rust/openttd-kernels/src/engine/tests.rs | fn fixture | allow unsafe_code",
-    "operation": "engine::tests::fixture",
-    "source_contract": "test fixture for engine.rs's ported bodies (src/engine.cpp)",
-    "reason": "Plan #1120 part 2: engine.rs has no file-level unsafe_code allow; test code: the fixture's engine records, leaked for the test thread, reached through the raw places the production table uses.",
     "retiring_owner": "#637",
     "retirement_condition": "Retires when the engine and company pools move to Rust and the fixtures build records without raw places.",
     "before": 0,
@@ -357,8 +345,8 @@
     "existing_alternatives": "The engine record, the script event factory's record and the settings catalog are the one typed table each for these fields; the deleted alternatives were the shell member with two slots (`display_variant`, `clear_last_variant`), the C++ event builders `available_event` and `offer_preview`, and seven one-call setting readers (`RustAI*Disabled`, the three vehicle limits).",
     "kind": "growth",
     "reason": "Plan #1120 part 2 decisions 3 and 5: `display_last_variant` moves into the engine record Rust defines; the event factory record gains the engine of `ScriptEventEnginePreview` and `ScriptEventEngineAvailable`; `starting_year` and the four `ai_disable_veh_*` join the settings catalog's addresses, read in place by the ported bodies.",
-    "retirement_condition": "Each field stays while its storage lives in C++: the record field with the engine pool port, the event field with the script event port, the settings with the settings storage port.",
-    "retiring_owner": "#637 (engine record), #734 (settings and events)"
+    "retirement_condition": "The engine field retires when C++ no longer needs the record's generated declaration; the event field with the script event port in phase 3; the settings with the settings storage port.",
+    "retiring_owner": "#637 (engine record), phase 3 script owner (event field), settings storage owner (settings catalog)"
   },
   {
     "added": {

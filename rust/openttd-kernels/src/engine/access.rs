@@ -186,12 +186,13 @@ impl EngineRef {
     pub(crate) fn display_last_variant(self) -> EngineID {
         EngineID(read_field!(self.0.as_ptr(), display_last_variant))
     }
-    /// `Engine::name`: custom name of engine. The view ends before the next store to the
-    /// name.
-    pub(crate) fn name<'a>(self) -> &'a [u8] {
-        // SAFETY: The record is live (the type's contract); its name vector is Rust-owned and
-        // the caller ends the view before the name is stored again.
-        unsafe { (*self.0.as_ptr()).name.as_slice() }
+    /// `Engine::name`: custom name of engine, lent to `f` for the call only.
+    ///
+    /// `f` must not store a name or call into C++: the borrow ends when `f` returns.
+    pub(crate) fn with_name<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
+        // SAFETY: The record is live (the type's contract) and its name vector Rust-owned; the
+        // borrow does not outlive this call.
+        f(unsafe { (*self.0.as_ptr()).name.as_slice() })
     }
 
     /// `e->age = age`.
@@ -270,6 +271,10 @@ impl EngineRef {
     /// before the call; `text` may alias it.
     pub(crate) fn set_name(self, text: &[u8]) {
         // SAFETY: The record is live (the type's contract) and its name vector Rust-owned.
+        let text = crate::services::ByteSpan {
+            data: text.as_ptr(),
+            size: text.len(),
+        };
         unsafe { crate::owned_bytes::assign(&raw mut (*self.0.as_ptr()).name, text) };
     }
 

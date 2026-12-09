@@ -88,9 +88,11 @@ TEST_CASE("Engine type availability returns canonical booleans for sparse masks"
 	shared.type_availability = []() noexcept -> const OpenTTDTypeAvailabilityServices * { return &types; };
 	static const OpenTTDEnvironmentServices environment{.editor = []() noexcept { return false; }};
 	types.environment = &environment;
-	/* The masks ignore the company record, so the lookup need not resolve one. */
+	/* The masks ignore the company record: every company resolves to one placeholder that is never read. */
+	alignas(Company) static std::byte placeholder[sizeof(Company)];
 	static OpenTTDCompanyIdentityServices identity{};
-	identity.company = [](uint8_t) noexcept -> Company * { return nullptr; };
+	identity.company = [](uint8_t) noexcept { return reinterpret_cast<Company *>(placeholder); };
+	identity.company_if_valid = identity.company;
 	types.identity = &identity;
 	types.avail_roadtypes = [](Company *) noexcept { return available; };
 	types.avail_railtypes = [](Company *) noexcept { return available; };
