@@ -1122,7 +1122,9 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     }
     extern "C" fn make_snow(_: u32, _: u32) {}
     extern "C" fn play_sound(_: u32, _: u16) {}
-    extern "C" fn play_tile_sound(_: *const crate::newgrf::GRFFile, _: u16, _: u32) {}
+    extern "C" fn play_tile_sound(_: *const crate::newgrf::GRFFile, _: u16, _: u32) {
+        std::process::abort()
+    }
     extern "C" fn set_fence(_: u32, _: DiagDirection, _: u32) {}
     extern "C" fn apply_foundation(_: Foundation, slope: Slope) -> FoundationSlope {
         FoundationSlope { z: 0, slope }

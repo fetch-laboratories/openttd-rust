@@ -72,29 +72,5 @@
     "reason": "#1062 part 3a: Installs and restores the animated-tile registry around the call, under the test lock.",
     "retiring_owner": "#1108",
     "retirement_condition": "Retires when the animated-tile registry takes a safe installation."
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
-    "before": 0,
-    "after": 1,
-    "site": "rust/openttd-kernels/src/town.rs | mod protocol_tests > fn make_house | allow unsafe_code",
-    "operation": "town::protocol_tests::make_house",
-    "source_contract": "`MakeHouseTile` (src/town_map.h): the tile becomes `MP_HOUSE`",
-    "reason": "#1062 part 3a: The fixture writes the house tile type into its own installed map, so the house resolver's tile assertion holds as it does after the original's `MakeHouseTile`.",
-    "retiring_owner": "#1108",
-    "retirement_condition": "Retires with the fixture when the town map writes are Rust-owned and the fixture uses the production `make_house`."
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
-    "before": 0,
-    "after": 1,
-    "site": "rust/openttd-kernels/src/town.rs | mod protocol_tests > fn unmake_houses | allow unsafe_code",
-    "operation": "town::protocol_tests::unmake_houses",
-    "source_contract": "The fixture's own installed map",
-    "reason": "#1062 part 3a: Restores the tile types `make_house` wrote, so each check starts on the map its expected values were written for.",
-    "retiring_owner": "#1108",
-    "retirement_condition": "Retires with `make_house`'s stand-in."
   }
 ]

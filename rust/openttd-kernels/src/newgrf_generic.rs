@@ -198,7 +198,6 @@ pub struct Services {
     common: *const crate::newgrf_spritegroup::Services,
     /// The global-variable table.
     global: *const crate::newgrf::Services,
-    /// `PlayTileSound(const GRFFile *, SoundID, TileIndex)` (`newgrf_sound.cpp`).
     /// The shared table.
     shared: *const Shared,
 }

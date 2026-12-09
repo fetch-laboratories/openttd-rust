@@ -4988,40 +4988,35 @@ mod protocol_tests {
     extern "C" fn house_class(id: u16) -> u16 {
         if id == 2 { 0 } else { with(|w| w.house_class) }
     }
-    /// `MakeHouseTile`: recorded, and the tile becomes a house in the fixture's map, which the
-    /// house resolver's tile assertion reads.
-    #[allow(
-        unsafe_code,
-        reason = "the fixture's own map, installed for this thread"
-    )]
+    /// Run `f` on a view of this thread's installed fixture map.
+    fn with_map<R>(f: impl FnOnce(&crate::map_func::World<'_>) -> R) -> R {
+        let shared = Services {
+            map: crate::map_func::fixture::statics(),
+            ..crate::test_tables::SHARED
+        };
+        f(&crate::map_func::World::new(&shared))
+    }
+    /// `MakeHouseTile`: recorded, and the tile becomes a house in the fixture's map through
+    /// `SetTileType`, which the house resolver's tile assertion reads.
     extern "C" fn make_house(tile: u32, town: u32, house: u32, construction: u32) {
         with(|w| w.writes.push([tile, town, house, construction]));
-        // SAFETY: The thread's installed fixture map, which `fixture_map` allocated mutable
-        // and no reference spans.
-        let previous = unsafe {
-            let base = (*(*crate::map_func::fixture::statics()).base).cast_mut();
-            let kind = &raw mut (*base.add(tile as usize)).kind;
-            let previous = kind.read();
-            kind.write((previous & 0x0F) | (crate::tile_type::MP_HOUSE << 4));
+        let tile = TileIndex(tile);
+        let previous = with_map(|map| {
+            let previous = map.types.kind(tile).expect("a tile of the fixture map");
+            crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
             previous
-        };
-        with(|w| w.houses_made.push((tile, previous)));
+        });
+        with(|w| w.houses_made.push((tile.0, previous)));
     }
-    /// Give the tiles `make_house` made houses their previous types again, in reverse, so that
-    /// the next check starts on the map the fixture's checks were written for.
-    #[allow(
-        unsafe_code,
-        reason = "the fixture's own map, installed for this thread"
-    )]
+    /// Give the tiles `make_house` made houses their previous type bytes again, in reverse, so
+    /// that the next check starts on the map the fixture's checks were written for.
     fn unmake_houses() {
         let made = with(|w| std::mem::take(&mut w.houses_made));
-        for (tile, previous) in made.into_iter().rev() {
-            // SAFETY: As `make_house`.
-            unsafe {
-                let base = (*(*crate::map_func::fixture::statics()).base).cast_mut();
-                (&raw mut (*base.add(tile as usize)).kind).write(previous);
+        with_map(|map| {
+            for (tile, previous) in made.into_iter().rev() {
+                let _ = map.types.set_kind(TileIndex(tile), previous);
             }
-        }
+        });
     }
     extern "C" fn update_virt(town: *mut TownHandle) {
         // SAFETY: The fixture's live owner; no other borrow spans this leaf.
@@ -5249,7 +5244,7 @@ mod protocol_tests {
         clippy::cast_possible_truncation,
         reason = "a token holds a house ID plus one"
     )]
-    extern "C" fn spec_house(spec: *const std::ffi::c_void) -> u16 {
+    extern "C" fn spec_house(spec: *const crate::house::HouseSpec) -> u16 {
         (spec.addr() - 1) as u16
     }
 
