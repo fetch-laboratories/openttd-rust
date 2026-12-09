@@ -6,7 +6,7 @@
 #include "vehicle-record-fixture.hpp"
 #include "tree_map.h"
 #ifdef WITH_RUST
-#include "rust/ground_services.h"
+#include "rust/ground_ffi.h"
 #include "../tools/simulation/session-fixture.hpp"
 #include "rust/landscape_generation_frame.hpp"
 #else

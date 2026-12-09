@@ -63,7 +63,7 @@ pub struct IndustryServices {
     pub generation: *const industry::GenerationServices,
 }
 
-/// Direct ground owners and one independent native lazy-result context per batch.
+/// Direct ground owners and the batch's settings.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct GroundServices {
@@ -73,7 +73,6 @@ pub struct GroundServices {
     pub road_command: *const crate::road_cmd::CommandContext,
     pub tunnel: *const ground::TunnelServices,
     pub water: *const water::WaterServices,
-    pub call: *mut ground::Call,
     pub climate: services::LandscapeType,
     pub editor: bool,
     pub rebuild: bool,
@@ -127,13 +126,11 @@ unsafe fn dispatch<const AMBIENT: bool>(
                 types,
                 tile,
                 &settings,
-                g.call,
             );
         },
         TileType::MP_STATION => unsafe {
             crate::station_lifecycle::tile_loop_station(
                 tile,
-                g.call,
                 &*s.station,
                 types,
                 settings.size_x,
@@ -142,27 +139,22 @@ unsafe fn dispatch<const AMBIENT: bool>(
         },
         // `TileLoop_Void` is exactly `TileLoop_Water(tile)`.
         TileType::MP_WATER | TileType::MP_VOID => unsafe {
-            water::water_tile_loop(
-                tile.0,
-                tile_type.0,
+            water::tile_loop_water(
+                &water::Flood::new(&ground.world, &*g.water),
+                tile,
+                tile_type,
                 AMBIENT,
-                settings.size_x,
-                size_y,
-                g.call,
-                g.water,
-                s.shared,
-                types,
             );
         },
         TileType::MP_INDUSTRY => unsafe {
             // A branch-local copy keeps the batch snapshot's address from escaping,
             // so its hot fields stay in registers for the other arms.
             let industry_services = s.industry;
-            industry::tile_loop(tile, map, g.call, &industry_services);
+            industry::tile_loop(tile, map, &industry_services);
         },
         TileType::MP_TUNNELBRIDGE => ground::tile_loop_tunnel_bridge(ground, tile),
         TileType::MP_OBJECT => unsafe {
-            crate::objects::tile_loop_object(&*s.objects, g.call, tile);
+            crate::objects::tile_loop_object(&*s.objects, tile);
         },
         // `_tile_type_procs[GetTileType(tile)]` indexes its 16 entries without a check, and
         // only the original tile types above are ever stored, so this arm is unreachable
@@ -283,7 +275,6 @@ crate::abi::layouts! {
         road_command,
         tunnel,
         water,
-        call,
         climate,
         editor,
         rebuild,
@@ -496,7 +487,6 @@ mod comparison_tests {
                 road_command: ptr::null(),
                 tunnel: ptr::null(),
                 water: ptr::null(),
-                call: ptr::null_mut(),
                 climate: crate::landscape_type::LandscapeType(0),
                 editor: false,
                 rebuild: false,

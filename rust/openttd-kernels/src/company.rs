@@ -340,6 +340,13 @@ impl CompanyRef {
     pub(crate) fn get(identity: &crate::company_identity::Services, index: CompanyID) -> Self {
         Self::new(identity, (identity.company)(index))
     }
+    /// `&c->infrastructure` of this live company.
+    pub(crate) fn infrastructure(
+        &self,
+        identity: &crate::company_identity::Services,
+    ) -> *mut crate::company_base::CompanyInfrastructure {
+        (identity.infrastructure)(self.company)
+    }
     /// `Company::GetIfValid(index)`.
     pub(crate) fn get_if_valid(
         identity: &crate::company_identity::Services,

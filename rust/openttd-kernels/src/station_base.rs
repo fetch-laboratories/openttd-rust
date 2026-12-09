@@ -205,10 +205,9 @@ pub(crate) fn tile_belongs_to_rail_station_in(
 /// `Station::TileBelongsToAirport`: whether `tile` is an airport tile of
 /// station `index`.
 pub(crate) fn tile_belongs_to_airport(
-    s: &crate::services::Services,
+    world: &crate::map_func::World<'_>,
     index: StationID,
     tile: TileIndex,
 ) -> bool {
-    let world = crate::map_func::World::new(s);
     world.is_airport_tile(tile) && world.get_station_index(tile) == index
 }

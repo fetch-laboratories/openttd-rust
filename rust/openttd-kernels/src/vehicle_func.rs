@@ -142,11 +142,6 @@ pub(crate) fn vehicles_on_tile(map: Map, tile: TileIndex, mut visit: impl FnMut(
         false
     });
 }
-/// [`vehicles_on_tile`] for callers in files no pass has finished.
-#[inline]
-pub(crate) fn vehicles_on_tile_raw(map: Map, tile: u32, visit: impl FnMut(VehicleRef)) {
-    vehicles_on_tile(map, TileIndex(tile), visit);
-}
 
 /// `HasVehicleOnTile`: loop over vehicles on a tile, and check whether a predicate is true
 /// for any of them.

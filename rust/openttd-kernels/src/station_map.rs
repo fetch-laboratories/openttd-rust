@@ -133,14 +133,6 @@ pub(crate) fn station_get_by_tile(
 ) -> *mut crate::station::Station {
     (s.by_tile)(tile.0)
 }
-/// Temporary raw adapter for `water.rs`.
-#[inline]
-pub(crate) fn station_by_tile(
-    tile: u32,
-    s: &crate::newgrf_airport::Services,
-) -> *mut crate::station::BaseStation {
-    station_get_by_tile(TileIndex(tile), s).cast()
-}
 /// Original `IsHangar` (`station_cmd.cpp`): check whether the given tile is a
 /// hangar, retaining its assertion and airport gate before lookup.
 #[allow(clippy::inline_always)]

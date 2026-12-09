@@ -2177,8 +2177,8 @@ impl<'a> Ctx<'a> {
                 (self.s.depot_exit)(tile.0, dir.0);
             } else {
                 let dep = (self.r.new_depot)(tile.0);
-                (self.s.make_depot)(tile.0, self.current_company().0, dep, dir.0, rt.0);
-                (self.r.depot_name)(dep);
+                (self.s.make_depot)(tile.0, self.current_company().0, dep.index.0, dir.0, rt.0);
+                (self.r.depot_name)(dep.depot);
 
                 /* A road depot has two road bits. */
                 self.update_company_road_infrastructure(

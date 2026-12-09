@@ -200,6 +200,15 @@ pub fn special_rail_foundation(corner: Corner, check: impl Fn(bool)) -> Foundati
     }
     Foundation(Foundation::FOUNDATION_RAIL_W.0.wrapping_add(corner.0))
 }
+/// `IsNonContinuousFoundation`: tests if a foundation is a non-continuous foundation, i.e.
+/// halftile-foundation or `FOUNDATION_STEEP_BOTH`.
+pub const fn is_non_continuous_foundation(f: Foundation) -> bool {
+    crate::math::is_inside_mm(
+        f.0 as usize,
+        Foundation::FOUNDATION_STEEP_BOTH.0 as usize,
+        Foundation::FOUNDATION_HALFTILE_N.0 as usize + 1,
+    )
+}
 /// `IsSpecialRailFoundation`: tests if a foundation is a special rail foundation for single
 /// horizontal/vertical track.
 pub const fn is_special_rail_foundation(f: Foundation) -> bool {
@@ -215,11 +224,6 @@ pub const fn is_special_rail_foundation(f: Foundation) -> bool {
 pub fn is_steep_slope_raw(s: u8) -> bool {
     is_steep_slope(Slope(s))
 }
-/// Raw adapter: `IsSlopeWithOneCornerRaised`.
-#[must_use]
-pub fn is_slope_with_one_corner_raised_raw(s: u8) -> bool {
-    is_slope_with_one_corner_raised(Slope(s))
-}
 /// Raw adapter: `IsHalftileSlope`.
 #[must_use]
 pub fn is_halftile_slope_raw(s: u8) -> bool {
@@ -228,16 +232,6 @@ pub fn is_halftile_slope_raw(s: u8) -> bool {
 /// Raw adapter: `ComplementSlope`.
 pub fn complement_slope_raw(s: u8, check: impl Fn(bool)) -> u8 {
     complement_slope(Slope(s), check).0
-}
-/// Raw adapter: `IsSlopeWithThreeCornersRaised`.
-#[must_use]
-pub fn is_slope_with_three_corners_raised_raw(s: u8) -> bool {
-    is_slope_with_three_corners_raised(Slope(s))
-}
-/// Raw adapter: `IsInclinedSlope`.
-#[must_use]
-pub fn is_inclined_slope_raw(s: u8) -> bool {
-    is_inclined_slope(Slope(s))
 }
 /// Raw adapter: `GetInclinedSlopeDirection`.
 #[must_use]

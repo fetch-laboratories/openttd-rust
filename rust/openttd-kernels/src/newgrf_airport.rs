@@ -887,12 +887,13 @@ fn get_nearby_airport_tile_information(
 )]
 fn get_airport_tile_id_at_offset(
     s: &Services,
+    world: &World<'_>,
     tile: TileIndex,
     st: *const Station,
     cur_grfid: u32,
 ) -> u32 {
     let shared = s.shared();
-    if !crate::station_base::tile_belongs_to_airport(shared, s.index(st), tile) {
+    if !crate::station_base::tile_belongs_to_airport(world, s.index(st), tile) {
         return 0xFFFF;
     }
 
@@ -1026,14 +1027,10 @@ impl AirportTileScopeResolver {
 
             /* Animation stage of nearby tiles */
             0x61 => {
-                let tile = get_nearby_tile(
-                    &world(),
-                    parameter as u8,
-                    this_tile,
-                    true,
-                    Axis::INVALID_AXIS,
-                );
-                if crate::station_base::tile_belongs_to_airport(shared, s.index(st), tile) {
+                let world = world();
+                let tile =
+                    get_nearby_tile(&world, parameter as u8, this_tile, true, Axis::INVALID_AXIS);
+                if crate::station_base::tile_belongs_to_airport(&world, s.index(st), tile) {
                     return u32::from(crate::animated_tile_map::animation_frame(
                         crate::animated_tile::services(),
                         tile.0,
@@ -1043,18 +1040,16 @@ impl AirportTileScopeResolver {
             }
 
             /* Get airport tile ID at offset */
-            0x62 => get_airport_tile_id_at_offset(
-                s,
-                get_nearby_tile(
-                    &world(),
-                    parameter as u8,
-                    this_tile,
-                    true,
-                    Axis::INVALID_AXIS,
-                ),
-                st,
-                grffile().grfid(),
-            ),
+            0x62 => {
+                let world = world();
+                get_airport_tile_id_at_offset(
+                    s,
+                    &world,
+                    get_nearby_tile(&world, parameter as u8, this_tile, true, Axis::INVALID_AXIS),
+                    st,
+                    grffile().grfid(),
+                )
+            }
 
             0x7A => {
                 // SAFETY: The caller's contract.

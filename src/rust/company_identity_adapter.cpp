@@ -64,6 +64,7 @@ const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept
 	.face = Identity_face,
 	.finances = [](Company *c) noexcept -> CompanyFinances * { return &c->Finances(); },
 	.index = Identity_index,
+	.infrastructure = RustCompanyInfrastructureOf,
 	.is_ai = Identity_is_ai,
 	.is_freight = Identity_is_freight,
 	.last_build_coordinate = Identity_last_build_coordinate,

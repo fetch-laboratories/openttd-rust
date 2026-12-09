@@ -32,7 +32,7 @@ use crate::table::strings::{
     STR_SV_STNAME_TRANSFER, STR_SV_STNAME_UPPER, STR_SV_STNAME_VALLEY, STR_SV_STNAME_WEST,
     STR_SV_STNAME_WOODS, STR_UNDEFINED,
 };
-use crate::tile_type::{MP_STATION, TileIndex, TileType};
+use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleID;
 use crate::window_func::close_window_by_id;
@@ -383,7 +383,6 @@ pub(crate) fn add_facility(
 /// original tile callbacks under the game-loop interval in world-state.md.
 pub(crate) unsafe fn tile_loop_station(
     tile: TileIndex,
-    call: *mut crate::ground::Call,
     s: &Services,
     m: &TileTypeAccess,
     size_x: u32,
@@ -426,19 +425,14 @@ pub(crate) unsafe fn tile_loop_station(
                 return;
             }
             // StationType::Oilrig (station part), StationType::Buoy.
-            unsafe {
-                crate::water::water_tile_loop(
-                    tile.0,
-                    MP_STATION,
-                    false,
-                    size_x,
-                    size_y,
-                    call,
-                    (s.shared.water_services)(),
-                    s.shared,
-                    m,
-                );
-            }
+            let world = crate::map_func::World {
+                types: m.without_native_assert(),
+                shared: s.shared,
+                dimensions: map,
+            };
+            // SAFETY: the getter lends the process-lifetime water table.
+            let water = unsafe { &*(s.shared.water_services)() };
+            crate::water::tile_loop_water_at(&crate::water::Flood::new(&world, water), tile);
         }
         StationType::Truck | StationType::Bus => trigger_road_stop_animation(),
         StationType::RoadWaypoint => {

@@ -373,7 +373,7 @@ impl<'a> World<'a> {
                     height,
                 ),
                 MP_WATER => crate::water_cmd::openttd_rust_water_build_above(
-                    self.a.water,
+                    &*self.a.water,
                     out.0,
                     flags,
                     tile,

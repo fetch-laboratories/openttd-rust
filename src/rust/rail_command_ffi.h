@@ -22,6 +22,8 @@ struct OpenTTDTrainServices;
 enum RoadBits : uint8_t;
 enum RoadType : uint8_t;
 struct OpenTTDCrossingRoad { RoadBits bits; RoadType road_type, tram_type; uint16_t town; uint8_t road_owner, tram_owner; };
+struct Depot;
+struct OpenTTDNewDepot { Depot *depot; uint16_t index; };
 struct OpenTTDRailCommandServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDRailMapServices *rail;
@@ -34,8 +36,8 @@ struct OpenTTDRailCommandServices {
 	void (*make_crossing)(uint32_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(make_crossing);
 	void (*make_road)(uint32_t, OpenTTDCrossingRoad) noexcept OPENTTD_SERVICE_DEFAULT(make_road);
 	bool (*depot_available)() noexcept OPENTTD_SERVICE_DEFAULT(depot_available);
-	uint16_t (*new_depot)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_depot);
-	void (*depot_name)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_name);
+	OpenTTDNewDepot (*new_depot)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_depot);
+	void (*depot_name)(Depot *) noexcept OPENTTD_SERVICE_DEFAULT(depot_name);
 	void (*delete_depot)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(delete_depot);
 };
 const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept;
