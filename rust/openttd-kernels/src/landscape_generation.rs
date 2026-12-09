@@ -434,8 +434,9 @@ impl World<'_> {
     /// `CreateDesertOrRainForest`; false when a progress call aborted generation.
     fn create_desert_or_rain_forest(&self, frame: *mut Frame, desert_tropic_line: u32) -> bool {
         let mut view = self.view();
-        let map = view.dimensions;
-        let size_y = view.size_y();
+        // `Map::Size() / 4` and each `Map::Iterate()`'s range are read where each loop
+        // starts; the neighbours' wraps read the dimensions again after each progress call.
+        let (mut map, mut size_y) = (view.dimensions, view.size_y());
         let update_freq = map.size_x() * size_y / 4;
 
         for tile in Map::iterate(map.size_x() * size_y) {
@@ -444,6 +445,7 @@ impl World<'_> {
                     return false;
                 }
                 view = self.view();
+                (map, size_y) = (view.dimensions, view.size_y());
             }
 
             if !view.is_valid_tile(tile) {
@@ -474,12 +476,14 @@ impl World<'_> {
         }
 
         let mut view = self.view();
+        (map, size_y) = (view.dimensions, view.size_y());
         for tile in Map::iterate(map.size_x() * size_y) {
             if (tile.0 % update_freq) == 0 {
                 if !self.increase_progress(frame, GWP_LANDSCAPE) {
                     return false;
                 }
                 view = self.view();
+                (map, size_y) = (view.dimensions, view.size_y());
             }
 
             if !view.is_valid_tile(tile) {
@@ -1128,6 +1132,7 @@ impl World<'_> {
                 return false;
             }
             let view = self.view();
+            let (map, size_y) = (view.dimensions, view.size_y());
             let mut done = false;
             for _tries in 0..512 {
                 let random_tile = map.random_tile_seed(size_y, self.s.random());
@@ -1154,6 +1159,7 @@ impl World<'_> {
                 return false;
             }
             let view = self.view();
+            let (map, size_y) = (view.dimensions, view.size_y());
             let mut done = false;
             for _tries in 0..128 {
                 let random_tile = map.random_tile_seed(size_y, self.s.random());
