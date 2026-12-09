@@ -208,10 +208,10 @@ static void FixtureReset(bool networking, bool server)
 	fixture_network_frame.client_game = []() noexcept { return &fixture_network_socket; };
 	fixture_network_tcp = GetRustNetworkTcpServices();
 	/* Each sent packet holds its header (size and type), the company, the command and the
-	 * error message, then the arguments' length and bytes: CmdCompanyCtrl's company_id
-	 * follows its action. */
+	 * error message, then the arguments' two-byte length and bytes: CmdCompanyCtrl's
+	 * company_id follows its action. */
 	fixture_network_tcp.packet_enqueue = [](NetworkTCPSocketHandler *, OpenTTDPacketState *packet) noexcept {
-		if (packet->size <= 11) { FAIL_CHECK("the packet is too short to hold the target company"); return; }
+		if (packet->size <= 11 || (packet->data[8] | packet->data[9] << 8) < 2) { FAIL_CHECK("the packet or its arguments are too short to hold the target company"); return; }
 		CHECK((packet->data[4] | packet->data[5] << 8) == CMD_COMPANY_CTRL);
 		fixture_trace.push_back(fmt::format("post {}", packet->data[11]));
 	};
