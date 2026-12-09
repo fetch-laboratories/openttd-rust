@@ -2127,6 +2127,7 @@ fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
             if src2 == 0 {
                 src1
             } else {
+                // INT32_MIN / -1 traps in the original (#1040).
                 (src1 as i32).wrapping_div(src2 as i32) as u32
             }
         }
@@ -2145,6 +2146,7 @@ fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
             if src2 == 0 {
                 src1
             } else {
+                // INT32_MIN % -1 traps in the original (#1040).
                 (src1 as i32).wrapping_rem(src2 as i32) as u32
             }
         }
