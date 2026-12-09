@@ -304,18 +304,6 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
-  "site": "rust/openttd-kernels/src/newgrf_airport.rs | impl Services > fn common | allow unsafe_code",
-  "operation": "newgrf_airport::Services::common",
-  "source_contract": "The sprite-group table, `GetRustSpriteGroupServices()`",
-  "reason": "#1062 part 2b: Borrows the process-lifetime sprite-group table the table returns.",
-  "retiring_owner": "#669",
-  "retirement_condition": "Retires when the airport specs, the Station records and the sprite-group pool are Rust-owned (#669's NewGRF line and the station pool's storage port) and the scopes read them in place."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
   "site": "rust/openttd-kernels/src/newgrf_airport.rs | impl Services > fn index | allow unsafe_code",
   "operation": "newgrf_airport::Services::index",
   "source_contract": "`st->index` (src/base_station_base.h), through the station records' binding",

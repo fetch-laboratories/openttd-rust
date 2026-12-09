@@ -35,7 +35,6 @@ const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 		.base_spec = RustAirportSpec<const AirportSpec *>,
 		.by_tile = RustStationByTile,
 		.catchment = [](const AirportSpec *spec) noexcept { return spec->catchment; },
-		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
 		.depot_count = [](const AirportSpec *spec) noexcept { return spec->depots.size(); },
 		.depot_offset = [](const AirportSpec *spec, size_t index) noexcept { return spec->depots[index].ti; },
 		.dummy_fta = RustDummyAirportFTA(),

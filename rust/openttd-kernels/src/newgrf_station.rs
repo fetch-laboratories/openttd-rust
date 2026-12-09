@@ -568,7 +568,7 @@ impl Services {
     }
     /// The sprite-group table.
     #[allow(unsafe_code, reason = "the process-lifetime sprite-group table")]
-    fn common(&self) -> &crate::newgrf_spritegroup::Services {
+    pub(crate) fn common(&self) -> &crate::newgrf_spritegroup::Services {
         // SAFETY: C++ returns the process-lifetime sprite-group table.
         unsafe { &*(self.common)() }
     }

@@ -10,7 +10,7 @@ struct AirportSpec; struct AirportTileSpec;
 struct Town;
 enum VehicleType : uint8_t;
 struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct AirportFTAClass; struct OpenTTDVehicleServices; struct OpenTTDEngine; struct OpenTTDVehicle;
-struct OpenTTDResolverObject; struct OpenTTDSpriteGroupServices; enum TTDPAirportType : uint8_t;
+struct OpenTTDResolverObject; enum TTDPAirportType : uint8_t;
 /* The scope records, defined once in Rust (`newgrf_airport.rs`); the C++ AirportScopeResolver
  * and AirportTileScopeResolver embed them. Calls hold the game-state mutex. */
 #include "abi-record-airport_resolver.h"
@@ -19,7 +19,6 @@ struct OpenTTDAirportResolverServices {
 	const AirportSpec *(*base_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(base_spec);
 	Station *(*by_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(by_tile);
 	uint8_t (*catchment)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(catchment);
-	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
 	size_t (*depot_count)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(depot_count);
 	TileIndexDiffC (*depot_offset)(const AirportSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_offset);
 	const AirportFTAClass *dummy_fta;

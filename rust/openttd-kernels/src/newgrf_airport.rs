@@ -106,8 +106,6 @@ pub struct Services {
     pub(crate) by_tile: extern "C" fn(u32) -> *mut Station,
     /// `AirportSpec::catchment`.
     pub(crate) catchment: extern "C" fn(*const AirportSpec) -> u8,
-    /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
-    common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     /// `AirportSpec::depots.size()`.
     pub(crate) depot_count: extern "C" fn(*const AirportSpec) -> usize,
     /// `AirportSpec::depots[index].ti`.
@@ -126,7 +124,7 @@ pub struct Services {
     /// `AirportFTAClass::layout[index].position`.
     pub(crate) fta_position: extern "C" fn(*const c_void, u32) -> u8,
     /// `Station::Get`.
-    pub(crate) get_station: extern "C" fn(u16) -> *mut BaseStation,
+    pub(crate) get_station: extern "C" fn(u16) -> *mut Station,
     /// `st->airport.GetHangarTile(index)` over the selected spec.
     pub(crate) hangar_tile: extern "C" fn(*const BaseStation, u32, *const AirportSpec) -> u32,
     /// `st->airport.HasHangar()` over the selected spec.
@@ -169,13 +167,12 @@ impl Services {
     pub(crate) const fn with_station_id(
         station_id: extern "C" fn(*const BaseStation) -> u16,
     ) -> Self {
-        use crate::test_tables::{unreachable0, unreachable1, unreachable2, unreachable3};
+        use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
             airport_psa: unreachable1,
             base_spec: unreachable1,
             by_tile: unreachable1,
             catchment: unreachable1,
-            common: unreachable0,
             depot_count: unreachable1,
             depot_offset: unreachable2,
             dummy_fta: ptr::null(),
@@ -259,12 +256,6 @@ impl Services {
     pub(crate) fn capabilities(&self) -> &'static crate::engine_capabilities::Services {
         // SAFETY: C++ points it at the process-lifetime vehicle table.
         unsafe { &*self.vehicles }.newgrf().capabilities
-    }
-    /// The sprite-group table.
-    #[allow(unsafe_code, reason = "the process-lifetime sprite-group table")]
-    fn common(&self) -> &crate::newgrf_spritegroup::Services {
-        // SAFETY: C++ returns the process-lifetime sprite-group table.
-        unsafe { &*(self.common)() }
     }
     /// `st->index`, through the station records' binding.
     #[allow(unsafe_code, reason = "the process-lifetime station table")]
@@ -1281,7 +1272,8 @@ impl AirportTileResolverObject {
     /// `ResolverObject::ResolveCallback`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = runtime().common();
+        // The sprite-group table, through the station table's binding of it.
+        let common = crate::newgrf_station::services().common();
         let ro = self.bind();
         // SAFETY: The object is this caller's, its spec's file and groups are live, and the
         // span is the caller's.
@@ -1357,7 +1349,6 @@ crate::abi::layouts! {
         base_spec,
         by_tile,
         catchment,
-        common,
         depot_count,
         depot_offset,
         dummy_fta,
@@ -1500,7 +1491,11 @@ mod tests {
     extern "C" fn airport_tile(_: *const BaseStation) -> u32 {
         0x0506
     }
-    extern "C" fn airport_type(_: *const BaseStation) -> u8 {
+    /// `st->airport.type`, which a null station never reaches: the original asserts first.
+    extern "C" fn airport_type(st: *const BaseStation) -> u8 {
+        if st.is_null() {
+            std::process::abort();
+        }
         7
     }
     static COMMANDS: AtomicPtr<crate::station_cmd::CommandServicesTable> =
