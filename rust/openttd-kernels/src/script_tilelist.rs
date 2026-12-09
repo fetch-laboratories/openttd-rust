@@ -29,7 +29,7 @@ pub(crate) fn add_rectangle(w: &World<'_>, list: &mut List, t1: TileIndex, t2: T
 
     let ta = TileArea::from_corners(w.dimensions, w.types.count(), t1, t2, |ok| w.check(ok));
     for t in ta.tiles(w.dimensions) {
-        list.add(i64::from(t.0), 0);
+        list.add_item(i64::from(t.0), 0);
     }
 }
 
@@ -39,7 +39,7 @@ pub(crate) fn add_tile(w: &World<'_>, list: &mut List, tile: TileIndex) {
         return;
     }
 
-    list.add(i64::from(tile.0), 0);
+    list.add_item(i64::from(tile.0), 0);
 }
 
 /// `ScriptTileList::RemoveRectangle`: remove the tiles inside the rectangle between `t1` and
@@ -54,7 +54,7 @@ pub(crate) fn remove_rectangle(w: &World<'_>, list: &mut List, t1: TileIndex, t2
 
     let ta = TileArea::from_corners(w.dimensions, w.types.count(), t1, t2, |ok| w.check(ok));
     for t in ta.tiles(w.dimensions) {
-        list.remove(i64::from(t.0));
+        list.remove_item(i64::from(t.0));
     }
 }
 
@@ -64,7 +64,7 @@ pub(crate) fn remove_tile(w: &World<'_>, list: &mut List, tile: TileIndex) {
         return;
     }
 
-    list.remove(i64::from(tile.0));
+    list.remove_item(i64::from(tile.0));
 }
 
 // The exports below are the native `ScriptTileList` facade's shims. Each borrows the list the

@@ -833,7 +833,7 @@ pub unsafe extern "C" fn openttd_rust_script_rail_type_list(
     for rt in 0..crate::rail_type::RAILTYPE_END {
         if is_deity || crate::rail::has_rail_type_avail_raw(types, owner_company, rt) {
             // SAFETY: caller contract.
-            unsafe { (*owner).add(i64::from(rt), 0) };
+            unsafe { (*owner).add_item(i64::from(rt), 0) };
         }
     }
 }

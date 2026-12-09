@@ -15,8 +15,6 @@
 #include "../../rust/script_list_ffi.h"
 
 /** Maximum number of operations allowed for valuating a list. */
-static const int MAX_VALUATE_OPS = 1000000;
-
 class ScriptListSorter;
 
 /**
@@ -46,15 +44,16 @@ protected:
 	class VMControl {
 		HSQUIRRELVM vm;
 		ScriptList *list;
-		std::unique_ptr<OpenTTDListControl, decltype(&openttd_rust_list_control_destroy)> control;
+		OpenTTDListControlStep step;
+		OpenTTDListControl control{};
 		std::optional<ScriptObject::DisableDoCommandScope> disabler;
 		std::optional<SQOpsLimiter> limiter;
 		OpenTTDListControlInput input{};
 		bool needs_index = false;
 	public:
-		VMControl(HSQUIRRELVM vm, ScriptList *list, uint8_t operation);
+		VMControl(HSQUIRRELVM vm, ScriptList *list, OpenTTDListControlStep step) : vm(vm), list(list), step(step) {}
 		SQInteger Drive();
-		void Item(bool valid);
+		void Item();
 		bool NeedsIndex() const { return this->needs_index; }
 		void Index(SQInteger index);
 		void Finish();
@@ -93,13 +92,13 @@ protected:
 	template <typename T, class ItemValid>
 	static void FillList(HSQUIRRELVM vm, ScriptList *list, ItemValid item_valid)
 	{
-		VMControl control(vm, list, 1);
+		VMControl control(vm, list, openttd_rust_list_fill_list_step);
 		control.Drive();
-		/* Live typed iteration and validation remain host operations. No snapshot
-		 * or iterator crosses Rust, and invalid items do not extract their index. */
+		/* The typed pool iteration and validation stay here. The Rust body asks for the
+		 * item's index at each point the original reads it. */
 		for (const T *item : T::Iterate()) {
-			bool valid = item_valid(item);
-			control.Item(valid);
+			if (!item_valid(item)) continue;
+			control.Item();
 			while (control.NeedsIndex()) control.Index(static_cast<SQInteger>(GetRawIndex(item->index)));
 		}
 		control.Finish();

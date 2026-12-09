@@ -272,7 +272,7 @@ pub unsafe extern "C" fn openttd_rust_script_bridge_list(
             continue;
         }
         // SAFETY: caller contract.
-        unsafe { (*owner).add(i64::from(j), 0) };
+        unsafe { (*owner).add_item(i64::from(j), 0) };
     }
 }
 

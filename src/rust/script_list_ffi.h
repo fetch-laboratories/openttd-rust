@@ -5,66 +5,68 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file script_list_ffi.h Rust-owned list with scalar, synchronous operations. */
+/** @file script_list_ffi.h The Rust owner of a ScriptList and its bodies; see `script_list.rs`. */
 #ifndef OPENTTD_RUST_SCRIPT_LIST_FFI_H
 #define OPENTTD_RUST_SCRIPT_LIST_FFI_H
 #include <stdint.h>
 #include "call_ffi.h"
+#include "abi-record-script_list.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
 struct OpenTTDScriptList;
-/* Owners are allocated and freed only in Rust; no callback or VM operation runs under Rust, and
- * mutations during an external callback finish before the next call. Combine recognizes
- * self-aliasing before creating Rust references. Original signed-overflow and invalidated
- * valuation-iterator cases are outside the defined-input contract. Owners are live, aligned and
- * serially accessed; scalar outputs are writable and disjoint. */
+struct OpenTTDScriptListServices;
+struct SQVM;
+/* Each export takes the list owner of the calling ScriptList; a second list may be the first. */
 struct OpenTTDScriptList *OPENTTD_RUST_CALL openttd_rust_list_new(void);
 void OPENTTD_RUST_CALL openttd_rust_list_destroy(struct OpenTTDScriptList *);
 int32_t OPENTTD_RUST_CALL openttd_rust_list_token(const struct OpenTTDScriptList *);
-int64_t OPENTTD_RUST_CALL openttd_rust_list_count(const struct OpenTTDScriptList *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_list_get(const struct OpenTTDScriptList *, int64_t, int64_t *);
-void OPENTTD_RUST_CALL openttd_rust_list_add(struct OpenTTDScriptList *, int64_t, int64_t);
-void OPENTTD_RUST_CALL openttd_rust_list_remove(struct OpenTTDScriptList *, int64_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_list_set(struct OpenTTDScriptList *, int64_t, int64_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_list_has_item(const struct OpenTTDScriptList *, int64_t);
 void OPENTTD_RUST_CALL openttd_rust_list_clear(struct OpenTTDScriptList *);
+void OPENTTD_RUST_CALL openttd_rust_list_add_item(struct OpenTTDScriptList *, int64_t, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_remove_item(struct OpenTTDScriptList *, int64_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_list_begin(struct OpenTTDScriptList *);
+int64_t OPENTTD_RUST_CALL openttd_rust_list_next(struct OpenTTDScriptList *);
+uint8_t OPENTTD_RUST_CALL openttd_rust_list_is_empty(const struct OpenTTDScriptList *);
+uint8_t OPENTTD_RUST_CALL openttd_rust_list_is_end(struct OpenTTDScriptList *);
+int64_t OPENTTD_RUST_CALL openttd_rust_list_count(const struct OpenTTDScriptList *);
+int64_t OPENTTD_RUST_CALL openttd_rust_list_get_value(const struct OpenTTDScriptList *, int64_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_list_set_value(struct OpenTTDScriptList *, int64_t, int64_t);
 void OPENTTD_RUST_CALL openttd_rust_list_sort(struct OpenTTDScriptList *, int32_t, uint8_t);
-/* Iteration 0=Begin, 1=Next, 2=IsEnd. Status zero means never initialized for
- * Next/IsEnd (C++ emits original diagnostic); value is otherwise the result. */
-uint8_t OPENTTD_RUST_CALL openttd_rust_list_iter(struct OpenTTDScriptList *, uint8_t, int64_t *);
-/* Filter: Remove above/below/between/equal=0..3, Keep equivalents=4..7. */
-void OPENTTD_RUST_CALL openttd_rust_list_filter(struct OpenTTDScriptList *, uint8_t, int64_t, int64_t);
-/* Rank: RemoveTop/RemoveBottom/KeepTop/KeepBottom=0..3. */
-void OPENTTD_RUST_CALL openttd_rust_list_rank(struct OpenTTDScriptList *, uint8_t, int64_t);
-/* Combine: Add/Swap/Remove/Keep/CopyContents=0..4. CopyContents retains target's
- * original sort/init flow; it is used on freshly constructed clone targets. */
-void OPENTTD_RUST_CALL openttd_rust_list_combine(struct OpenTTDScriptList *, struct OpenTTDScriptList *, uint8_t);
-/* ScriptList resumable control. Operations: valuation/filter/save/load/get/set/nexti = 0..6.
- * Controllers own only scalar phase state; every host operation runs after step returns. SQBool
- * uses its full 64 bits. Destruction schedules no pending host action and is safe during C++
- * unwinding. Input, output, control and list allocations are live, aligned and disjoint; scalar
- * inputs are initialized. The extra control allocation changes resource-exhaustion timing. */
-struct OpenTTDListControl;
-struct OpenTTDListControlInput {
-	int64_t a;
-	int64_t b;
-	uint64_t flag;
-	uint32_t kind;
-};
-struct OpenTTDListControlAction {
-	int64_t a;
-	uint32_t kind;
-};
+void OPENTTD_RUST_CALL openttd_rust_list_add_list(struct OpenTTDScriptList *, const struct OpenTTDScriptList *);
+void OPENTTD_RUST_CALL openttd_rust_list_swap_list(struct OpenTTDScriptList *, struct OpenTTDScriptList *);
+void OPENTTD_RUST_CALL openttd_rust_list_remove_above_value(struct OpenTTDScriptList *, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_remove_below_value(struct OpenTTDScriptList *, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_remove_between_value(struct OpenTTDScriptList *, int64_t, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_remove_value(struct OpenTTDScriptList *, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_remove_top(struct OpenTTDScriptList *, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_remove_bottom(struct OpenTTDScriptList *, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_remove_list(struct OpenTTDScriptList *, const struct OpenTTDScriptList *);
+void OPENTTD_RUST_CALL openttd_rust_list_keep_above_value(struct OpenTTDScriptList *, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_keep_below_value(struct OpenTTDScriptList *, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_keep_between_value(struct OpenTTDScriptList *, int64_t, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_keep_value(struct OpenTTDScriptList *, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_keep_top(struct OpenTTDScriptList *, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_keep_bottom(struct OpenTTDScriptList *, int64_t);
+void OPENTTD_RUST_CALL openttd_rust_list_keep_list(struct OpenTTDScriptList *, const struct OpenTTDScriptList *);
+void OPENTTD_RUST_CALL openttd_rust_list_copy_list(struct OpenTTDScriptList *, const struct OpenTTDScriptList *);
+int64_t OPENTTD_RUST_CALL openttd_rust_list__get(const struct OpenTTDScriptListServices *, struct SQVM *, const struct OpenTTDScriptList *);
+int64_t OPENTTD_RUST_CALL openttd_rust_list__nexti(const struct OpenTTDScriptListServices *, struct SQVM *, struct OpenTTDScriptList *);
+/* The resumable VM bodies (`script_list_control.rs`): each step reads the result of the last
+ * action from the input and writes the next action, which ScriptList::VMControl::Drive performs. */
 enum OpenTTDListControlActionKind {
 	LC_RETURN, LC_TOP, LC_TYPE, LC_GET_INT, LC_GET_BOOL, LC_PUSH,
-	LC_ROOT, LC_PUSH_INT, LC_PUSH_BOOL, LC_PUSH_NULL, LC_TAG,
+	LC_ROOT, LC_PUSH_INT, LC_PUSH_BOOL, LC_PUSH_NULL, LC_PUSH_STRING,
 	LC_NEW_ARRAY, LC_NEW_TABLE, LC_APPEND, LC_RAW_SET, LC_NEXT,
 	LC_POP, LC_POP_TOP, LC_CALL, LC_CHARGE, LC_DISABLE, LC_LIMIT,
-	LC_ERROR, LC_THROW_RESULT, LC_ITEM, LC_GET_PAIR, LC_LOG_NEXT, LC_LOG_END, LC_THROW_ERROR, LC_INDEX,
+	LC_ERROR, LC_THROW_RESULT, LC_ITEM, LC_GET_PAIR, LC_THROW_ERROR, LC_INDEX,
 };
-struct OpenTTDListControl *OPENTTD_RUST_CALL openttd_rust_list_control_new(uint8_t operation);
-void OPENTTD_RUST_CALL openttd_rust_list_control_destroy(struct OpenTTDListControl *);
-void OPENTTD_RUST_CALL openttd_rust_list_control_step(struct OpenTTDListControl *, struct OpenTTDScriptList *, const struct OpenTTDListControlInput *, struct OpenTTDListControlAction *);
+typedef void (OPENTTD_RUST_CALL *OpenTTDListControlStep)(struct OpenTTDListControl *, struct OpenTTDScriptList *, const struct OpenTTDListControlInput *, struct OpenTTDListControlAction *);
+void OPENTTD_RUST_CALL openttd_rust_list_valuate_step(struct OpenTTDListControl *, struct OpenTTDScriptList *, const struct OpenTTDListControlInput *, struct OpenTTDListControlAction *);
+void OPENTTD_RUST_CALL openttd_rust_list_fill_list_step(struct OpenTTDListControl *, struct OpenTTDScriptList *, const struct OpenTTDListControlInput *, struct OpenTTDListControlAction *);
+void OPENTTD_RUST_CALL openttd_rust_list_save_object_step(struct OpenTTDListControl *, struct OpenTTDScriptList *, const struct OpenTTDListControlInput *, struct OpenTTDListControlAction *);
+void OPENTTD_RUST_CALL openttd_rust_list_load_object_step(struct OpenTTDListControl *, struct OpenTTDScriptList *, const struct OpenTTDListControlInput *, struct OpenTTDListControlAction *);
+void OPENTTD_RUST_CALL openttd_rust_list__set_step(struct OpenTTDListControl *, struct OpenTTDScriptList *, const struct OpenTTDListControlInput *, struct OpenTTDListControlAction *);
 #ifdef __cplusplus
 }
 #endif

@@ -12,6 +12,7 @@
 #include "script/api/script_stationlist.hpp"
 #include "station_base.h"
 #ifdef WITH_RUST
+#include "rust/debug_ffi.h"
 #include "rust/station_cargo_ffi.h"
 #endif
 #include "script/squirrel.hpp"
@@ -31,6 +32,29 @@ void Squirrel::DecreaseOps(HSQUIRRELVM vm, int amount) { charges.push_back(amoun
 static std::vector<std::string> diagnostics;
 int _debug_script_level = 9;
 void DebugPrint(std::string_view category, int level, std::string &&message) { diagnostics.push_back(fmt::format("{}:{}:{}", category, level, message)); }
+#ifdef WITH_RUST
+/* The Rust ScriptList::Next and IsEnd print their diagnostics through this binding. */
+static const int unread_debug_level = 0;
+static const OpenTTDDebugServices rust_debug_services{
+	.console = &unread_debug_level,
+	.desync = &unread_debug_level,
+	.driver = &unread_debug_level,
+	.fontcache = &unread_debug_level,
+	.gamelog = &unread_debug_level,
+	.grf = &unread_debug_level,
+	.grf_msg = [](int, const char *, size_t) noexcept { std::abort(); },
+	.map = &unread_debug_level,
+	.misc = &unread_debug_level,
+	.net = &unread_debug_level,
+	.oldloader = &unread_debug_level,
+	.print = [](const char *category, size_t category_size, int level, const char *message, size_t size) noexcept { DebugPrint({category, category_size}, level, std::string(message, size)); },
+	.script = &_debug_script_level,
+	.sl = &unread_debug_level,
+	.sprite = &unread_debug_level,
+	.yapf = &unread_debug_level,
+};
+[[maybe_unused]] static const bool rust_debug_bound = (openttd_rust_debug_bind(&rust_debug_services), true);
+#endif
 static void Require(bool valid) { if (!valid) throw std::runtime_error("fixture requirement"); }
 class TestList : public ScriptList {
 public:
