@@ -17,10 +17,14 @@ use crate::road_type::{
     DRD_BOTH, DRD_NONE, DRD_NORTHBOUND, DRD_SOUTHBOUND, ROAD_E, ROAD_N, ROAD_NE, ROAD_NONE,
     ROAD_NW, ROAD_S, ROAD_SE, ROAD_SW, ROAD_X, ROAD_Y,
 };
-use crate::script_host::{self, ERR_PRECONDITION_INVALID_COMPANY, Services};
-use crate::script_tile::{
-    ERR_PRECONDITION_FAILED, deity_or_company_mode_valid, enforce, valid, world,
+use crate::script_companymode::deity_or_company_mode_valid_raw as deity_or_company_mode_valid;
+use crate::script_error::{
+    ERR_PRECONDITION_FAILED_RAW as ERR_PRECONDITION_FAILED,
+    ERR_PRECONDITION_INVALID_COMPANY_RAW as ERR_PRECONDITION_INVALID_COMPANY,
+    enforce_precondition_custom_error_raw as enforce,
 };
+use crate::script_host::{self, Services, world};
+use crate::script_map::is_valid_tile_raw as valid;
 use crate::slope_func::{
     SLOPE_EW, SLOPE_FLAT, SLOPE_NE, SLOPE_NW, SLOPE_SE, SLOPE_SW, SLOPE_W, SLOPE_WSE,
 };
@@ -52,14 +56,14 @@ pub(crate) fn road_type_available(s: &Services, road_type: u32) -> bool {
         && crate::road::availability::has_road_type_avail_raw(
             shared,
             crate::type_availability::services(shared),
-            script_host::active_company(),
+            script_host::get_company_raw(),
             road_type,
         )
 }
 
 /// `ScriptRoad::GetCurrentRoadType`.
 pub(crate) fn current_road_type() -> u32 {
-    u32::from(script_host::active_road_type())
+    u32::from(script_host::get_road_type_raw())
 }
 
 /// `ScriptRoad::RoadVehHasPowerOnRoad` and its `RoadVehCanRunOnRoad` forwarder.
@@ -170,7 +174,7 @@ pub extern "C" fn openttd_rust_script_road_set_current_type(s: &Services, road_t
     if !road_type_available(s, road_type) {
         return;
     }
-    script_host::set_active_road_type(road_type as u8);
+    script_host::set_road_type_raw(road_type as u8);
 }
 
 /// `ScriptRoad::HasRoadType`; `::RoadType(road_type)` truncates to the `uint8_t` enum.
@@ -207,7 +211,8 @@ fn tiles_connected(s: &Services, t1: u32, t2: u32) -> bool {
     if m.distance_manhattan(TileIndex(t1), TileIndex(t2)) != 1 {
         return false;
     }
-    let tram = crate::road::availability::get_road_tram_type_raw(script_host::active_road_type()).0;
+    let tram =
+        crate::road::availability::get_road_tram_type_raw(script_host::get_road_type_raw()).0;
     let r1 = any_road_bits(s, t1, tram);
     let r2 = any_road_bits(s, t2, tram);
     #[allow(clippy::comparison_chain)]
@@ -398,7 +403,7 @@ fn lookup_with_build_on_slopes(
 
 /// `ToRoadPartOrientation` against `ScriptMap::GetTileIndex` offsets.
 fn to_part(s: &Services, tile: u32) -> Option<Part> {
-    let index = |x, y| crate::script_tile::openttd_rust_script_map_tile_index(s, x, y);
+    let index = |x, y| crate::script_map::get_tile_index_raw(s, x, y);
     if tile == index(0, -1) {
         return Some(Part::Nw);
     }
@@ -478,7 +483,7 @@ pub extern "C" fn openttd_rust_script_road_can_build_parts_here(
     {
         return -1;
     }
-    let index = |x, y| crate::script_tile::openttd_rust_script_map_tile_index(s, x, y);
+    let index = |x, y| crate::script_map::get_tile_index_raw(s, x, y);
     /* ROAD_NW, ROAD_SW, ROAD_SE, ROAD_NE */
     let neighbours = [index(0, -1), index(1, 0), index(0, 1), index(-1, 0)];
     let rb = if w.is_normal_road_tile_raw(tile) {
@@ -491,7 +496,7 @@ pub extern "C" fn openttd_rust_script_road_can_build_parts_here(
         .filter(|&i| rb & (1 << i) != 0)
         .map(|i| neighbours[i])
         .collect();
-    let slope = crate::script_tile::openttd_rust_script_tile_slope(s, tile);
+    let slope = crate::script_tile::get_slope_raw(s, tile);
     can_build_parts(
         s,
         slope,
@@ -652,7 +657,9 @@ pub extern "C" fn openttd_rust_script_road_build(
     if !straight_pair(s, start, end)
         || !enforce(
             one_way == 0
-                || crate::road::availability::road_type_is_road_raw(script_host::active_road_type()),
+                || crate::road::availability::road_type_is_road_raw(
+                    script_host::get_road_type_raw(),
+                ),
             ERR_PRECONDITION_FAILED,
         )
         || !enforce(
@@ -822,7 +829,7 @@ pub unsafe extern "C" fn openttd_rust_script_road_type_list(
     ) {
         return;
     }
-    let owner_company = script_host::active_company();
+    let owner_company = script_host::get_company_raw();
     let shared = s.command.shared;
     for rt in 0..crate::road_type::ROADTYPE_END {
         let kind = crate::road::availability::get_road_tram_type_raw(rt).0;

@@ -222,7 +222,7 @@ public:
 	 * @param build_type the type of object to build
 	 * @return The baseprice of building the given object.
 	 */
-	static Money GetBuildCost(BuildType build_type) { return openttd_rust_script_marine_build_cost(static_cast<uint32_t>(build_type)); }
+	static Money GetBuildCost(BuildType build_type) { return openttd_rust_script_marine_build_cost(&GetRustScriptHostServices(), static_cast<uint32_t>(build_type)); }
 };
 
 #endif /* SCRIPT_MARINE_HPP */

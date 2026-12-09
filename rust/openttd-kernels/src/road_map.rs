@@ -567,8 +567,6 @@ pub(crate) fn terminate_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<(
     m.set_m7(t, m7)
 }
 
-/// `RoadTileType::Normal`, for `script_tile.rs` until its pass.
-pub const ROAD_TILE_NORMAL: u8 = RoadTileType::Normal.0;
 /// `RoadTileType::Depot`, for `script_road.rs` and `road/tests.rs` until their passes.
 pub const ROAD_TILE_DEPOT: u8 = RoadTileType::Depot.0;
 
@@ -594,20 +592,10 @@ impl World<'_> {
     pub(crate) fn get_road_bits_raw(&self, t: u32, tram: bool) -> u8 {
         self.get_road_bits(TileIndex(t), RoadTramType(tram)).0
     }
-    /// Raw adapter: `GetRoadType`.
-    #[inline]
-    pub(crate) fn get_road_type_raw(&self, t: u32, tram: bool) -> u8 {
-        self.get_road_type(TileIndex(t), RoadTramType(tram)).0
-    }
     /// Raw adapter: `GetPresentRoadTypes`.
     #[inline]
     pub(crate) fn get_present_road_types_raw(&self, t: u32) -> u64 {
         self.get_present_road_types(TileIndex(t)).0
-    }
-    /// Raw adapter: `GetRoadOwner`.
-    #[inline]
-    pub(crate) fn get_road_owner_raw(&self, t: u32, tram: bool) -> u8 {
-        self.get_road_owner(TileIndex(t), RoadTramType(tram)).0
     }
     /// Raw adapter: `GetDisallowedRoadDirections`.
     #[inline]

@@ -5,733 +5,753 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `ScriptMap` and `ScriptTile` (`script_map.cpp`, `script_tile.cpp`): validation,
-//! map predicates, enumeration and command preconditions.
+//! Everything to query and manipulate tiles (`script_tile.cpp`): the tile queries, the
+//! build costs and the `PlantTreeRectangle` preconditions.
 //!
-//! Script-visible enums cross as the bits of their C++ value (`uint32_t`) and are
-//! truncated here where the original casts to an in-game `uint8_t` enum. Each entry
-//! loads one `World` from the script host's shared table and reads canonical tile
-//! fields at the original observation points; script API calls run under the
-//! game-state mutex and cannot reset or load the map. Command entries return
-//! whether the native typed-command shim runs; the shim may throw `Script_Suspend`,
-//! so it never runs on a Rust frame.
-#![allow(unsafe_code)] // Exported symbol attributes and one canonical setting load.
+//! Each export builds its `World` once and passes it to the body, which reads canonical tile
+//! fields at the original observation points; script API calls run under the game-state
+//! mutex and cannot reset or load the map. The native command wrappers keep their
+//! `ScriptObject::Command<...>::Do` call, which may throw `Script_Suspend`, so it never runs
+//! on a Rust frame: the precondition entry returns what the command needs.
+//!
+//! The script enums cross as the bits of their C++ value (`uint32_t`) and truncate where the
+//! original casts to the in-game `uint8_t` enum.
 
+use crate::company_type::Owner;
+use crate::direction_type::DiagDirection;
+use crate::economy_type::Price;
 use crate::map_func::World;
+use crate::road_map::RoadTileType;
+use crate::road_type::{RoadTramType, RoadType};
+use crate::script_company::{self, CompanyID};
+use crate::script_error::{enforce_deity_or_company_mode_valid, enforce_precondition};
 use crate::script_host::{self, Services};
-use crate::slope_func::{
-    SLOPE_ELEVATED, SLOPE_HALFTILE_MASK, SLOPE_STEEP, complement_slope_raw, is_halftile_slope_raw,
-    is_steep_slope_raw,
-};
-use crate::tile_type::TileIndex;
-use crate::tile_type::TileType;
-use crate::tile_type::{MP_CLEAR, MP_HOUSE, MP_INDUSTRY, MP_STATION, MP_TREES, MP_WATER};
+use crate::script_map;
+use crate::tile_type::{TileIndex, TileType};
+use crate::track_type::TrackdirBits;
+use crate::tree_map::TreeGround;
 
-/// `ScriptError::ERR_PRECONDITION_FAILED`.
-pub(crate) const ERR_PRECONDITION_FAILED: u32 = 2;
-/// `ScriptTile::SLOPE_INVALID`.
-const SLOPE_INVALID: u32 = 0xFFFF;
-/// `ScriptTile::TRANSPORT_ROAD`.
-const TRANSPORT_ROAD: u32 = crate::transport_type::TRANSPORT_ROAD as u32;
-/// `ScriptCompany::COMPANY_INVALID`.
-const COMPANY_INVALID: i32 = -1;
-
-pub(crate) fn world(s: &Services) -> World<'_> {
-    World::new(s.command.shared)
+/// `ScriptTile::Slope`: enumeration for the slope-type. The field is crate-visible only, so
+/// that the ABI generator, which resolves wrappers by name, keeps the game's `Slope` for that
+/// name.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slope(pub(crate) u32);
+impl Slope {
+    /// Indicates the slope is steep (The corner opposite of the not-raised corner is raised
+    /// two times).
+    pub const SLOPE_STEEP: Self = Self(crate::slope_type::Slope::SLOPE_STEEP.0 as u32);
+    /// Bit mask containing all 'simple' slopes. Does not appear as a slope.
+    pub const SLOPE_ELEVATED: Self = Self(crate::slope_type::Slope::SLOPE_ELEVATED.0 as u32);
+    /// An invalid slope.
+    pub const SLOPE_INVALID: Self = Self(0xFFFF);
 }
 
-/// `::IsValidTile`.
-pub(crate) fn valid(w: &World<'_>, tile: u32) -> bool {
-    w.asserted(|m| crate::tile_map::is_valid_tile(m, TileIndex(tile), m.count()))
+/// `ScriptTile::Corner`: enumeration for corners of tiles. The field is crate-visible only,
+/// as for [`Slope`].
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Corner(pub(crate) u32);
+
+/// `ScriptTile::TransportType`: the types of transport, over the enum's signed `int` (it
+/// holds `TRANSPORT_INVALID = -1`); the C++ facade passes its bits as `uint32_t`. The field
+/// is crate-visible only, as for [`Slope`].
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransportType(pub(crate) i32);
+impl TransportType {
+    /// Tile with road.
+    pub const TRANSPORT_ROAD: Self =
+        Self(crate::transport_type::TransportType::TRANSPORT_ROAD.0 as i32);
 }
 
-/// `::IsTileType` after a successful `IsValidTile`.
-fn is_type(w: &World<'_>, tile: u32, kind: u8) -> bool {
-    w.kind(TileIndex(tile)) == TileType(kind)
+/// `ScriptTile::BuildType`: get the base cost for building/clearing several things.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildType(pub(crate) u32);
+impl BuildType {
+    /// Build a foundation under something.
+    pub const BT_FOUNDATION: Self = Self(0);
+    /// Terraform.
+    pub const BT_TERRAFORM: Self = Self(1);
+    /// Build trees.
+    pub const BT_BUILD_TREES: Self = Self(2);
+    /// Clear a tile with just grass.
+    pub const BT_CLEAR_GRASS: Self = Self(3);
+    /// Clear a rough tile.
+    pub const BT_CLEAR_ROUGH: Self = Self(4);
+    /// Clear a tile with rocks.
+    pub const BT_CLEAR_ROCKY: Self = Self(5);
+    /// Clear a tile with farm fields.
+    pub const BT_CLEAR_FIELDS: Self = Self(6);
+    /// Clear a tile with a house.
+    pub const BT_CLEAR_HOUSE: Self = Self(7);
+    /// Clear a tile with either river or sea.
+    pub const BT_CLEAR_WATER: Self = Self(8);
 }
 
-/// `ScriptCompanyMode::IsValid`.
-pub(crate) fn company_mode_valid(s: &Services) -> bool {
-    (s.command.shared.company_valid)(script_host::active_company())
+/// `ScriptTile::TerrainType`: the types of terrain a tile can have.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TerrainType(pub(crate) u32);
+impl TerrainType {
+    /// A normal tile (default); not desert, rainforest or snow.
+    pub const TERRAIN_NORMAL: Self = Self(0);
+    /// A tile in the desert.
+    pub const TERRAIN_DESERT: Self = Self(1);
+    /// A tile in the rainforest.
+    pub const TERRAIN_RAINFOREST: Self = Self(2);
+    /// A tile on or above the snowline level.
+    pub const TERRAIN_SNOW: Self = Self(3);
 }
 
-/// `ScriptCompanyMode::IsDeity() || ScriptCompanyMode::IsValid()`.
-pub(crate) fn deity_or_company_mode_valid(s: &Services) -> bool {
-    script_host::active_company() == crate::company_type::OWNER_DEITY || company_mode_valid(s)
-}
-
-/// `EnforcePreconditionCustomError`: record `error` when `condition` fails.
-pub(crate) fn enforce(condition: bool, error: u32) -> bool {
-    if !condition {
-        script_host::set_active_error(error);
-    }
-    condition
-}
-
-fn enforce_deity_or_company(s: &Services) -> bool {
-    enforce(
-        deity_or_company_mode_valid(s),
-        script_host::ERR_PRECONDITION_INVALID_COMPANY,
-    )
-}
-
-/// `ScriptMap::IsValidTile`.
-fn is_valid_tile(s: &Services, tile: u32) -> bool {
-    valid(&world(s), tile)
-}
-
-/// `ScriptMap::GetMapSize`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_map_size(s: &Services) -> i64 {
-    i64::from(s.command.shared.map_size())
-}
-
-/// `ScriptMap::GetMapSizeX`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_map_size_x(s: &Services) -> i64 {
-    i64::from(world(s).size().0)
-}
-
-/// `ScriptMap::GetMapSizeY`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_map_size_y(s: &Services) -> i64 {
-    i64::from(world(s).size().1)
-}
-
-/// `ScriptMap::GetTileX`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_map_tile_x(s: &Services, tile: u32) -> i64 {
-    let w = world(s);
-    if !valid(&w, tile) {
-        return -1;
-    }
-    i64::from(w.dimensions.tile_x(TileIndex(tile)))
-}
-
-/// `ScriptMap::GetTileY`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_map_tile_y(s: &Services, tile: u32) -> i64 {
-    let w = world(s);
-    if !valid(&w, tile) {
-        return -1;
-    }
-    i64::from(w.dimensions.tile_y(TileIndex(tile)))
-}
-
-/// `ScriptMap::GetTileIndex`: `TileXY` of the `uint` truncations.
-#[unsafe(no_mangle)]
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub extern "C" fn openttd_rust_script_map_tile_index(s: &Services, x: i64, y: i64) -> u32 {
-    world(s).dimensions.tile_xy(x as u32, y as u32).0
-}
-
-/// Shared validation of the two-tile `ScriptMap` distances.
-fn distance(s: &Services, a: u32, b: u32, metric: impl Fn(crate::map_func::Map) -> u32) -> i64 {
-    let w = world(s);
-    if !valid(&w, a) || !valid(&w, b) {
-        return -1;
-    }
-    i64::from(metric(w.dimensions))
-}
-
-/// `ScriptMap::DistanceManhattan`, also `ScriptTile::GetDistanceManhattanToTile`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_map_distance_manhattan(s: &Services, a: u32, b: u32) -> i64 {
-    distance(s, a, b, |m| {
-        m.distance_manhattan(TileIndex(a), TileIndex(b))
-    })
-}
-
-/// `ScriptMap::DistanceMax`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_map_distance_max(s: &Services, a: u32, b: u32) -> i64 {
-    distance(s, a, b, |m| m.distance_max(TileIndex(a), TileIndex(b)))
-}
-
-/// `ScriptMap::DistanceSquare`, also `ScriptTile::GetDistanceSquareToTile`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_map_distance_square(s: &Services, a: u32, b: u32) -> i64 {
-    distance(s, a, b, |m| m.distance_square(TileIndex(a), TileIndex(b)))
-}
-
-/// `ScriptMap::DistanceFromEdge`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_map_distance_from_edge(s: &Services, tile: u32) -> i64 {
-    let w = world(s);
-    if !valid(&w, tile) {
-        return -1;
-    }
-    i64::from(w.dimensions.distance_from_edge(TileIndex(tile), w.size_y()))
-}
-
-/// `ScriptTile::IsBuildable`.
-fn is_buildable(s: &Services, tile: u32) -> bool {
-    if !enforce_deity_or_company(s) {
+/// `ScriptTile::IsBuildable`: check if this tile is buildable, i.e. no things on it that
+/// needs demolishing.
+pub(crate) fn is_buildable(w: &World<'_>, tile: TileIndex) -> bool {
+    if !enforce_deity_or_company_mode_valid(w.shared) {
         return false;
     }
-    let w = world(s);
-    if !valid(&w, tile) {
+    if !w.is_valid_tile(tile) {
         return false;
     }
-    match w.kind(TileIndex(tile)) {
+
+    match w.kind(tile) {
         TileType::MP_CLEAR | TileType::MP_TREES => true,
-        TileType::MP_WATER => w.is_coast(TileIndex(tile)),
+        TileType::MP_WATER => w.is_coast(tile),
         TileType::MP_ROAD => {
             /* Tram bits aren't considered buildable */
-            if w.get_road_type_raw(tile, true) != crate::road_type::INVALID_ROADTYPE {
+            if w.get_road_type_tram(tile) != RoadType::INVALID_ROADTYPE {
                 return false;
             }
             /* Depots and crossings aren't considered buildable */
-            if w.get_road_tile_type_raw(tile) != crate::road_map::ROAD_TILE_NORMAL {
+            if w.get_road_tile_type(tile) != RoadTileType::Normal {
                 return false;
             }
-            let bits = w.get_road_bits_raw(tile, false);
-            if !crate::bitmath_func::has_exactly_one_bit(bits) {
+            if !crate::bitmath_func::has_exactly_one_bit(
+                w.get_road_bits(tile, RoadTramType::RTT_ROAD).0,
+            ) {
                 return false;
             }
-            if w.get_road_owner_raw(tile, false) == crate::company_type::OWNER_TOWN {
+            if w.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::TOWN) {
                 return true;
             }
-            w.get_road_owner_raw(tile, false) == script_host::active_company()
+            if w.is_road_owner(tile, RoadTramType::RTT_ROAD, script_host::get_company()) {
+                return true;
+            }
+            false
         }
         _ => false,
     }
 }
 
-/// `ScriptTile::IsBuildableRectangle`. The bounds compare `SQInteger` sums with
-/// `uint` coordinates that wrap, as the original loop does.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn is_buildable_rectangle(s: &Services, tile: u32, width: i64, height: i64) -> bool {
+/// `ScriptTile::IsBuildableRectangle`: check if this tile is buildable in a rectangle around a
+/// tile, with the entry tile as top-left. The bounds compare `SQInteger` sums with `uint`
+/// coordinates, which wrap as the original loop's do.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptTile::IsBuildableRectangle's uint tx and ty from ScriptMap::GetTileX and GetTileY"
+)]
+pub(crate) fn is_buildable_rectangle(
+    w: &World<'_>,
+    tile: TileIndex,
+    width: i64,
+    height: i64,
+) -> bool {
     /* Check whether we can extract valid X and Y */
-    if !valid(&world(s), tile) || width < 1 || height < 1 {
+    if !w.is_valid_tile(tile) || width < 1 || height < 1 {
         return false;
     }
-    let tx = openttd_rust_script_map_tile_x(s, tile) as u32;
-    let ty = openttd_rust_script_map_tile_y(s, tile) as u32;
+
+    let tx = script_map::get_tile_x(w, tile) as u32;
+    let ty = script_map::get_tile_y(w, tile) as u32;
+
     let mut x = tx;
     while i64::from(x) < width.wrapping_add(i64::from(tx)) {
         let mut y = ty;
         while i64::from(y) < height.wrapping_add(i64::from(ty)) {
-            let index = openttd_rust_script_map_tile_index(s, i64::from(x), i64::from(y));
-            if !is_buildable(s, index) {
+            if !is_buildable(w, script_map::get_tile_index(w, i64::from(x), i64::from(y))) {
                 return false;
             }
             y = y.wrapping_add(1);
         }
         x = x.wrapping_add(1);
     }
+
     true
 }
 
-/// A `ScriptTile` predicate that is false for invalid tiles.
-fn on_valid(s: &Services, tile: u32, read: impl Fn(&World<'_>) -> bool) -> bool {
-    let w = world(s);
-    valid(&w, tile) && read(&w)
-}
-
-/// `ScriptTile::IsSeaTile`.
-fn is_sea(s: &Services, tile: u32) -> bool {
-    on_valid(s, tile, |w| {
-        is_type(w, tile, MP_WATER) && w.is_sea(TileIndex(tile))
-    })
-}
-
-/// `ScriptTile::IsRiverTile`.
-fn is_river(s: &Services, tile: u32) -> bool {
-    on_valid(s, tile, |w| {
-        is_type(w, tile, MP_WATER) && w.is_river(TileIndex(tile))
-    })
-}
-
-/// `ScriptTile::IsWaterTile`.
-fn is_water(s: &Services, tile: u32) -> bool {
-    on_valid(s, tile, |w| {
-        is_type(w, tile, MP_WATER) && !w.is_coast(TileIndex(tile))
-    })
-}
-
-/// `ScriptTile::IsCoastTile`.
-fn is_coast(s: &Services, tile: u32) -> bool {
-    on_valid(s, tile, |w| {
-        (is_type(w, tile, MP_WATER) && w.is_coast(TileIndex(tile)))
-            || (is_type(w, tile, MP_TREES)
-                && w.asserted(|m| crate::tree_map::get_tree_ground(m, TileIndex(tile)))
-                    == crate::tree_map::TreeGround::TREE_GROUND_SHORE)
-    })
-}
-
-/// `ScriptTile::IsStationTile`.
-fn is_station(s: &Services, tile: u32) -> bool {
-    on_valid(s, tile, |w| is_type(w, tile, MP_STATION))
-}
-
-/// The bits `IsSteepSlope` and `IsHalftileSlope` accept, as an in-game `Slope`.
-#[allow(clippy::cast_possible_truncation)]
-fn game_slope(slope: u32) -> Option<u8> {
-    let known = u32::from(SLOPE_ELEVATED | SLOPE_STEEP | SLOPE_HALFTILE_MASK);
-    (slope & !known == 0).then_some(slope as u8)
-}
-
-/// `ScriptTile::IsSteepSlope`.
-fn script_is_steep_slope(slope: u32) -> bool {
-    game_slope(slope).is_some_and(is_steep_slope_raw)
-}
-
-/// `ScriptTile::IsHalftileSlope`.
-fn script_is_halftile_slope(slope: u32) -> bool {
-    game_slope(slope).is_some_and(is_halftile_slope_raw)
-}
-
-/// `ScriptTile::HasTreeOnTile`.
-fn has_tree(s: &Services, tile: u32) -> bool {
-    on_valid(s, tile, |w| is_type(w, tile, MP_TREES))
-}
-
-/// `IsTileType(MP_CLEAR) && GetClearGround(tile) == ground` of the clear-ground predicates.
-fn clear_ground(s: &Services, tile: u32, ground: u8) -> bool {
-    on_valid(s, tile, |w| {
-        is_type(w, tile, MP_CLEAR)
-            && w.asserted(|m| crate::clear_map::get_clear_ground_raw(m, tile)) == ground
-    })
-}
-
-/// `ScriptTile::IsFarmTile`.
-fn is_farm(s: &Services, tile: u32) -> bool {
-    clear_ground(s, tile, crate::clear_map::CLEAR_FIELDS)
-}
-
-/// `ScriptTile::IsRockTile`.
-fn is_rock(s: &Services, tile: u32) -> bool {
-    clear_ground(s, tile, crate::clear_map::CLEAR_ROCKS)
-}
-
-/// `ScriptTile::IsRoughTile`.
-fn is_rough(s: &Services, tile: u32) -> bool {
-    clear_ground(s, tile, crate::clear_map::CLEAR_ROUGH)
-}
-
-/// `ScriptTile::IsSnowTile`.
-fn is_snow(s: &Services, tile: u32) -> bool {
-    on_valid(s, tile, |w| {
-        is_type(w, tile, MP_CLEAR) && w.asserted(|m| crate::clear_map::is_snow_tile_raw(m, tile))
-    })
-}
-
-/// `ScriptTile::IsDesertTile`.
-fn is_desert(s: &Services, tile: u32) -> bool {
-    clear_ground(s, tile, crate::clear_map::CLEAR_DESERT)
-}
-
-/// `ScriptTile::IsHouseTile`.
-fn is_house(s: &Services, tile: u32) -> bool {
-    on_valid(s, tile, |w| is_type(w, tile, MP_HOUSE))
-}
-
-/// `ScriptTile::GetTerrainType` over the `NewGRF` `GetTerrainType` (`TCX_NORMAL`).
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_terrain_type(s: &Services, tile: u32) -> u32 {
-    /// `ScriptTile::TERRAIN_NORMAL`, `TERRAIN_DESERT`, `TERRAIN_RAINFOREST` and `TERRAIN_SNOW`.
-    const TERRAIN: [u32; 4] = [0, 1, 2, 3];
-    if !valid(&world(s), tile) {
-        return TERRAIN[0];
-    }
-    match (s.command.shared.terrain_type)(tile) {
-        1 => TERRAIN[1],
-        2 => TERRAIN[2],
-        4 => TERRAIN[3],
-        _ => TERRAIN[0],
-    }
-}
-
-/// `ScriptTile::GetSlope`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_slope(s: &Services, tile: u32) -> u32 {
-    let w = world(s);
-    if !valid(&w, tile) {
-        return SLOPE_INVALID;
-    }
-    let (x, y) = w.size();
-    u32::from((w.asserted(|m| crate::tile_map::get_tile_slope(m, TileIndex(tile), x, y))).0)
-}
-
-/// `ScriptTile::GetComplementSlope`.
-#[unsafe(no_mangle)]
-#[allow(clippy::cast_possible_truncation)]
-pub extern "C" fn openttd_rust_script_tile_complement_slope(slope: u32) -> u32 {
-    if slope & !u32::from(SLOPE_ELEVATED) != 0 {
-        return SLOPE_INVALID;
-    }
-    u32::from(complement_slope_raw(slope as u8, |ok| {
-        crate::services_assert::check(ok);
-    }))
-}
-
-/// `ScriptTile::GetMinHeight`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_min_height(s: &Services, tile: u32) -> i64 {
-    let w = world(s);
-    if !valid(&w, tile) {
-        return -1;
-    }
-    let (x, y) = w.size();
-    i64::from(w.asserted(|m| crate::tile_map::get_tile_z(m, TileIndex(tile), x, y)))
-}
-
-/// `ScriptTile::GetMaxHeight`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_max_height(s: &Services, tile: u32) -> i64 {
-    let w = world(s);
-    if !valid(&w, tile) {
-        return -1;
-    }
-    let (x, y) = w.size();
-    i64::from(w.asserted(|m| crate::tile_map::get_tile_max_z(m, TileIndex(tile), x, y)))
-}
-
-/// `ScriptTile::GetCornerHeight`; `(::Corner)corner` truncates to the `uint8_t` enum.
-#[unsafe(no_mangle)]
-#[allow(clippy::cast_possible_truncation)]
-pub extern "C" fn openttd_rust_script_tile_corner_height(
-    s: &Services,
-    tile: u32,
-    corner: u32,
-) -> i64 {
-    let corner = corner as u8;
-    let map = world(s);
-    if !valid(&map, tile) || !crate::slope_func::is_valid_corner_raw(corner) {
-        return -1;
-    }
-    let (size_x, size_y) = map.size();
-    let (slope, z) =
-        map.asserted(|m| crate::tile_map::get_tile_slope_z(m, TileIndex(tile), size_x, size_y));
-    i64::from(z.wrapping_add(crate::landscape::get_slope_z_in_corner(
-        slope,
-        crate::slope_type::Corner(corner),
-    )))
-}
-
-/// `ScriptTile::GetOwner`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_owner(s: &Services, tile: u32) -> i32 {
-    let w = world(s);
-    if !valid(&w, tile) || is_type(&w, tile, MP_HOUSE) || is_type(&w, tile, MP_INDUSTRY) {
-        return COMPANY_INVALID;
-    }
-    let owner = w.owner(TileIndex(tile));
-    resolve_company_id(s, to_script_company_id(owner.0))
-}
-
-/// `ScriptCompany::ToScriptCompanyID`.
-fn to_script_company_id(company: u8) -> i32 {
-    if company == crate::company_type::INVALID_OWNER {
-        return COMPANY_INVALID;
-    }
-    i32::from(company)
-}
-
-/// `ScriptCompany::COMPANY_SELF`.
-const COMPANY_SELF: i32 = 254;
-/// `ScriptCompany::COMPANY_SPECTATOR`.
-const COMPANY_SPECTATOR: i32 = 255;
-
-/// `ScriptCompany::FromScriptCompanyID`; `static_cast<::CompanyID>` keeps the low byte.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn from_script_company_id(s: &Services, company: i32) -> u8 {
-    crate::movement::native_assert(
-        s.command.shared,
-        company != COMPANY_SELF && company != COMPANY_SPECTATOR,
-    );
-    if company == COMPANY_INVALID {
-        return crate::company_type::INVALID_OWNER;
-    }
-    company as u8
-}
-
-/// `ScriptCompany::ResolveCompanyID`. `COMPANY_SELF` reads `_current_company`, not
-/// the script's company mode.
-fn resolve_company_id(s: &Services, company: i32) -> i32 {
-    let shared = s.command.shared;
-    if company == COMPANY_SELF {
-        let current = (shared.current_company)();
-        if !(shared.company_valid)(current) {
-            return COMPANY_INVALID;
-        }
-        return to_script_company_id(current);
-    }
-    if (shared.company_valid)(from_script_company_id(s, company)) {
-        company
-    } else {
-        COMPANY_INVALID
-    }
-}
-
-/// `ScriptTile::HasTransportType`; `(::TransportType)` truncates to the `uint8_t` enum.
-#[allow(clippy::cast_possible_truncation)]
-pub(crate) fn has_transport_type(s: &Services, tile: u32, transport_type: u32) -> bool {
-    use crate::track_func::track_status_to_trackdir_bits_raw;
-    if !valid(&world(s), tile) {
+/// `ScriptTile::IsSeaTile`: checks whether the given tile is actually a sea tile.
+pub(crate) fn is_sea_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
         return false;
     }
-    let mode = transport_type as u8;
-    let side = crate::direction_type::INVALID_DIAGDIR;
-    let status = |sub| crate::movement::track_status(s.command.shared, tile, mode, sub, side);
-    if transport_type == TRANSPORT_ROAD {
-        track_status_to_trackdir_bits_raw(status(0)) != 0
-            || track_status_to_trackdir_bits_raw(status(1)) != 0
-    } else {
-        track_status_to_trackdir_bits_raw(status(0)) != 0
+
+    w.is_tile_type(tile, TileType::MP_WATER) && w.is_sea(tile)
+}
+
+/// `ScriptTile::IsRiverTile`: checks whether the given tile is actually a river tile.
+pub(crate) fn is_river_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_WATER) && w.is_river(tile)
+}
+
+/// `ScriptTile::IsWaterTile`: checks whether the given tile is actually a water tile.
+pub(crate) fn is_water_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_WATER) && !w.is_coast(tile)
+}
+
+/// `ScriptTile::IsCoastTile`: checks whether the given tile is actually a coast tile.
+pub(crate) fn is_coast_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    (w.is_tile_type(tile, TileType::MP_WATER) && w.is_coast(tile))
+        || (w.is_tile_type(tile, TileType::MP_TREES)
+            && w.asserted(|m| crate::tree_map::get_tree_ground(m, tile))
+                == TreeGround::TREE_GROUND_SHORE)
+}
+
+/// `ScriptTile::IsStationTile`: checks whether the given tile is a station tile of any
+/// station.
+pub(crate) fn is_station_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_STATION)
+}
+
+/// The bits `ScriptTile::IsSteepSlope` and `IsHalftileSlope` accept:
+/// `SLOPE_ELEVATED | SLOPE_STEEP | SLOPE_HALFTILE_MASK`, the last the in-game mask.
+const KNOWN_SLOPE_BITS: u32 = Slope::SLOPE_ELEVATED.0
+    | Slope::SLOPE_STEEP.0
+    | crate::slope_type::Slope::SLOPE_HALFTILE_MASK.0 as u32;
+
+/// `ScriptTile::IsSteepSlope`: check if a tile has a steep slope.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ScriptTile::IsSteepSlope's (::Slope)slope"
+)]
+pub(crate) fn is_steep_slope(slope: Slope) -> bool {
+    if (slope.0 & !KNOWN_SLOPE_BITS) != 0 {
+        return false;
+    }
+
+    crate::slope_func::is_steep_slope(crate::slope_type::Slope(slope.0 as u8))
+}
+
+/// `ScriptTile::IsHalftileSlope`: check if a tile has a halftile slope.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ScriptTile::IsHalftileSlope's (::Slope)slope"
+)]
+pub(crate) fn is_halftile_slope(slope: Slope) -> bool {
+    if (slope.0 & !KNOWN_SLOPE_BITS) != 0 {
+        return false;
+    }
+
+    crate::slope_func::is_halftile_slope(crate::slope_type::Slope(slope.0 as u8))
+}
+
+/// `ScriptTile::HasTreeOnTile`: check if the tile has any tree on it.
+pub(crate) fn has_tree_on_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_TREES)
+}
+
+/// `ScriptTile::IsFarmTile`: check if the tile is a farmland tile.
+pub(crate) fn is_farm_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_CLEAR)
+        && crate::clear_map::ClearTile::new(w, tile)
+            .is_clear_ground(crate::clear_map::ClearGround::CLEAR_FIELDS)
+}
+
+/// `ScriptTile::IsRockTile`: check if the tile is a rock tile.
+pub(crate) fn is_rock_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_CLEAR)
+        && crate::clear_map::ClearTile::new(w, tile).get_clear_ground()
+            == crate::clear_map::ClearGround::CLEAR_ROCKS
+}
+
+/// `ScriptTile::IsRoughTile`: check if the tile is a rough tile.
+pub(crate) fn is_rough_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_CLEAR)
+        && crate::clear_map::ClearTile::new(w, tile).get_clear_ground()
+            == crate::clear_map::ClearGround::CLEAR_ROUGH
+}
+
+/// `ScriptTile::IsSnowTile`: check if the tile without buildings or infrastructure is a snow
+/// tile.
+pub(crate) fn is_snow_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_CLEAR)
+        && crate::clear_map::ClearTile::new(w, tile).is_snow_tile()
+}
+
+/// `ScriptTile::IsDesertTile`: check if the tile without buildings or infrastructure is a
+/// desert tile.
+pub(crate) fn is_desert_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_CLEAR)
+        && crate::clear_map::ClearTile::new(w, tile)
+            .is_clear_ground(crate::clear_map::ClearGround::CLEAR_DESERT)
+}
+
+/// `ScriptTile::IsHouseTile`: check if the tile is a house tile.
+pub(crate) fn is_house_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_HOUSE)
+}
+
+/// `ScriptTile::GetTerrainType`: get the type of terrain regardless of buildings or
+/// infrastructure, through the `NewGRF` `GetTerrainType` service.
+pub(crate) fn get_terrain_type(w: &World<'_>, tile: TileIndex) -> TerrainType {
+    if !w.is_valid_tile(tile) {
+        return TerrainType::TERRAIN_NORMAL;
+    }
+
+    match (w.shared.terrain_type)(tile.0) {
+        1 => TerrainType::TERRAIN_DESERT,
+        2 => TerrainType::TERRAIN_RAINFOREST,
+        4 => TerrainType::TERRAIN_SNOW,
+        _ => TerrainType::TERRAIN_NORMAL,
     }
 }
 
-/// `ScriptTile::GetBuildCost`: `GetPrice(price, 1, nullptr)`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_build_cost(build_type: u32) -> i64 {
-    use crate::economy_type::{
-        PR_BUILD_FOUNDATION, PR_BUILD_TREES, PR_CLEAR_FIELDS, PR_CLEAR_GRASS, PR_CLEAR_HOUSE,
-        PR_CLEAR_ROCKS, PR_CLEAR_ROUGH, PR_CLEAR_WATER, PR_TERRAFORM,
+/// `ScriptTile::GetSlope`: get the slope of a tile.
+pub(crate) fn get_slope(w: &World<'_>, tile: TileIndex) -> Slope {
+    if !w.is_valid_tile(tile) {
+        return Slope::SLOPE_INVALID;
+    }
+
+    Slope(u32::from(w.tile_slope(tile).0))
+}
+
+/// `ScriptTile::GetComplementSlope`: get the complement of the slope.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ScriptTile::GetComplementSlope's (::Slope)slope"
+)]
+pub(crate) fn get_complement_slope(slope: Slope) -> Slope {
+    if (slope.0 & !Slope::SLOPE_ELEVATED.0) != 0 {
+        return Slope::SLOPE_INVALID;
+    }
+
+    Slope(u32::from(
+        crate::slope_func::complement_slope(crate::slope_type::Slope(slope.0 as u8), |ok| {
+            crate::services_assert::native_check(ok);
+        })
+        .0,
+    ))
+}
+
+/// `ScriptTile::GetMinHeight`: get the minimal height on a tile.
+pub(crate) fn get_min_height(w: &World<'_>, tile: TileIndex) -> i64 {
+    if !w.is_valid_tile(tile) {
+        return -1;
+    }
+
+    i64::from(w.tile_z(tile))
+}
+
+/// `ScriptTile::GetMaxHeight`: get the maximal height on a tile.
+pub(crate) fn get_max_height(w: &World<'_>, tile: TileIndex) -> i64 {
+    if !w.is_valid_tile(tile) {
+        return -1;
+    }
+
+    i64::from(w.tile_max_z(tile))
+}
+
+/// `ScriptTile::GetCornerHeight`: get the height of a certain corner of a tile.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ScriptTile::GetCornerHeight's (::Corner)corner"
+)]
+pub(crate) fn get_corner_height(w: &World<'_>, tile: TileIndex, corner: Corner) -> i64 {
+    let game_corner = crate::slope_type::Corner(corner.0 as u8);
+    if !w.is_valid_tile(tile) || !crate::slope_func::is_valid_corner(game_corner) {
+        return -1;
+    }
+
+    let (slope, z) = w.tile_slope_z(tile);
+    i64::from(z.wrapping_add(crate::landscape::get_slope_z_in_corner(slope, game_corner)))
+}
+
+/// `ScriptTile::GetOwner`: get the owner of the tile.
+pub(crate) fn get_owner(w: &World<'_>, tile: TileIndex) -> CompanyID {
+    if !w.is_valid_tile(tile) {
+        return CompanyID::COMPANY_INVALID;
+    }
+    if w.is_tile_type(tile, TileType::MP_HOUSE) {
+        return CompanyID::COMPANY_INVALID;
+    }
+    if w.is_tile_type(tile, TileType::MP_INDUSTRY) {
+        return CompanyID::COMPANY_INVALID;
+    }
+
+    script_company::resolve_company_id(
+        w.shared,
+        script_company::to_script_company_id(w.owner(tile)),
+    )
+}
+
+/// `ScriptTile::HasTransportType`: checks whether the given tile contains parts suitable for
+/// the given `TransportType`.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptTile::HasTransportType's (::TransportType)transport_type"
+)]
+pub(crate) fn has_transport_type(
+    w: &World<'_>,
+    tile: TileIndex,
+    transport_type: TransportType,
+) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    let mode = crate::transport_type::TransportType(transport_type.0 as u8);
+    let movement = crate::movement::table(w.shared);
+    let status = |sub_mode| {
+        movement.get_tile_track_status_in_world(
+            w,
+            tile,
+            mode,
+            sub_mode,
+            DiagDirection::INVALID_DIAGDIR,
+        )
     };
-    /// Prices of `BT_FOUNDATION` to `BT_CLEAR_WATER`.
-    const PRICES: [usize; 9] = [
-        PR_BUILD_FOUNDATION,
-        PR_TERRAFORM,
-        PR_BUILD_TREES,
-        PR_CLEAR_GRASS,
-        PR_CLEAR_ROUGH,
-        PR_CLEAR_ROCKS,
-        PR_CLEAR_FIELDS,
-        PR_CLEAR_HOUSE,
-        PR_CLEAR_WATER,
-    ];
-    match PRICES.get(build_type as usize) {
-        #[allow(clippy::cast_possible_truncation)]
-        Some(&price) => crate::economy_func::get_price_raw(price as u32, 1, 0, 0),
-        None => -1,
+    if transport_type == TransportType::TRANSPORT_ROAD {
+        crate::track_func::track_status_to_trackdir_bits(status(0))
+            != TrackdirBits::TRACKDIR_BIT_NONE
+            || crate::track_func::track_status_to_trackdir_bits(status(1))
+                != TrackdirBits::TRACKDIR_BIT_NONE
+    } else {
+        crate::track_func::track_status_to_trackdir_bits(status(0))
+            != TrackdirBits::TRACKDIR_BIT_NONE
     }
 }
 
-/// `ScriptTile::PlantTreeRectangle` preconditions after the native company-mode
-/// check; the end tile on success, else `INVALID_TILE`.
-#[unsafe(no_mangle)]
-#[allow(clippy::cast_possible_truncation)]
-pub extern "C" fn openttd_rust_script_tile_plant_tree_rectangle(
-    s: &Services,
-    tile: u32,
+/// `ScriptTile::PlantTreeRectangle`'s preconditions after the native company-mode check:
+/// the end tile the command takes, or `INVALID_TILE` when a precondition fails.
+pub(crate) fn plant_tree_rectangle(
+    w: &World<'_>,
+    tile: TileIndex,
     width: i64,
     height: i64,
-) -> u32 {
-    let refused = crate::tile_type::INVALID_TILE;
-    if !enforce(valid(&world(s), tile), ERR_PRECONDITION_FAILED)
-        || !enforce((1..=20).contains(&width), ERR_PRECONDITION_FAILED)
-        || !enforce((1..=20).contains(&height), ERR_PRECONDITION_FAILED)
-    {
-        return refused;
+) -> TileIndex {
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return TileIndex::INVALID;
     }
-    let w = world(s);
-    // SAFETY: the canonical setting outlives the entry; read where `TileAddWrap` reads it.
-    let freeform = unsafe { w.shared.settings().freeform_edges.read() };
-    let end = w
-        .dimensions
-        .tile_add_wrap(
-            TileIndex(tile),
-            (width - 1) as i32,
-            (height - 1) as i32,
-            w.size_y(),
-            freeform,
-        )
-        .0;
-    if enforce(valid(&w, end), ERR_PRECONDITION_FAILED) {
-        end
-    } else {
-        refused
+    if !enforce_precondition((1..=20).contains(&width)) {
+        return TileIndex::INVALID;
+    }
+    if !enforce_precondition((1..=20).contains(&height)) {
+        return TileIndex::INVALID;
+    }
+    let end_tile = tile_add_wrap(w, tile, width - 1, height - 1);
+    if !enforce_precondition(w.is_valid_tile(end_tile)) {
+        return TileIndex::INVALID;
+    }
+
+    end_tile
+}
+
+/// `TileAddWrap(tile, addx, addy)`, with `construction.freeform_edges` read at the call; the
+/// `SQInteger` offsets convert to its `int` parameters.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ScriptTile::PlantTreeRectangle passes SQInteger offsets to TileAddWrap's int parameters"
+)]
+fn tile_add_wrap(w: &World<'_>, tile: TileIndex, x: i64, y: i64) -> TileIndex {
+    w.dimensions.tile_add_wrap(
+        tile,
+        x as i32,
+        y as i32,
+        w.size_y(),
+        w.shared.settings().freeform_edges(),
+    )
+}
+
+/// `ScriptTile::GetBuildCost`: get the base cost for building/clearing several things.
+pub(crate) fn get_build_cost(shared: &crate::services::Services, build_type: BuildType) -> i64 {
+    let price = |index| crate::economy_func::get_price(shared, index, 1, None, 0);
+    match build_type {
+        BuildType::BT_FOUNDATION => price(Price::PR_BUILD_FOUNDATION),
+        BuildType::BT_TERRAFORM => price(Price::PR_TERRAFORM),
+        BuildType::BT_BUILD_TREES => price(Price::PR_BUILD_TREES),
+        BuildType::BT_CLEAR_GRASS => price(Price::PR_CLEAR_GRASS),
+        BuildType::BT_CLEAR_ROUGH => price(Price::PR_CLEAR_ROUGH),
+        BuildType::BT_CLEAR_ROCKY => price(Price::PR_CLEAR_ROCKS),
+        BuildType::BT_CLEAR_FIELDS => price(Price::PR_CLEAR_FIELDS),
+        BuildType::BT_CLEAR_HOUSE => price(Price::PR_CLEAR_HOUSE),
+        BuildType::BT_CLEAR_WATER => price(Price::PR_CLEAR_WATER),
+        _ => -1,
     }
 }
 
-/// `is_valid_tile` as a C byte.
+// The exports below are the native `ScriptTile` facade's shims: each builds the entry's
+// `World` and calls the body. `script_tile.hpp` passes tiles and script enums as their base
+// integers, which their wrappers keep, and reads the enums back the same way.
+
+/// `ScriptTile::IsBuildable`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_map_is_valid_tile(s: &Services, tile: u32) -> u8 {
-    u8::from(is_valid_tile(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_buildable(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_buildable(&script_host::world(s), tile))
 }
 
-/// `is_buildable` as a C byte.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_buildable(s: &Services, tile: u32) -> u8 {
-    u8::from(is_buildable(s, tile))
-}
-
-/// `is_buildable_rectangle` as a C byte.
+/// `ScriptTile::IsBuildableRectangle`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_is_buildable_rectangle(
     s: &Services,
-    tile: u32,
+    tile: TileIndex,
     width: i64,
     height: i64,
 ) -> u8 {
-    u8::from(is_buildable_rectangle(s, tile, width, height))
+    u8::from(is_buildable_rectangle(
+        &script_host::world(s),
+        tile,
+        width,
+        height,
+    ))
 }
 
-/// `is_sea` as a C byte.
+/// `ScriptTile::IsSeaTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_sea(s: &Services, tile: u32) -> u8 {
-    u8::from(is_sea(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_sea(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_sea_tile(&script_host::world(s), tile))
 }
 
-/// `is_river` as a C byte.
+/// `ScriptTile::IsRiverTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_river(s: &Services, tile: u32) -> u8 {
-    u8::from(is_river(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_river(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_river_tile(&script_host::world(s), tile))
 }
 
-/// `is_water` as a C byte.
+/// `ScriptTile::IsWaterTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_water(s: &Services, tile: u32) -> u8 {
-    u8::from(is_water(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_water(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_water_tile(&script_host::world(s), tile))
 }
 
-/// `is_coast` as a C byte.
+/// `ScriptTile::IsCoastTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_coast(s: &Services, tile: u32) -> u8 {
-    u8::from(is_coast(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_coast(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_coast_tile(&script_host::world(s), tile))
 }
 
-/// `is_station` as a C byte.
+/// `ScriptTile::IsStationTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_station(s: &Services, tile: u32) -> u8 {
-    u8::from(is_station(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_station(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_station_tile(&script_host::world(s), tile))
 }
 
-/// `script_is_steep_slope` as a C byte.
+/// `ScriptTile::IsSteepSlope`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_steep_slope(slope: u32) -> u8 {
-    u8::from(script_is_steep_slope(slope))
+pub extern "C" fn openttd_rust_script_tile_is_steep_slope(slope: Slope) -> u8 {
+    u8::from(is_steep_slope(slope))
 }
 
-/// `script_is_halftile_slope` as a C byte.
+/// `ScriptTile::IsHalftileSlope`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_halftile_slope(slope: u32) -> u8 {
-    u8::from(script_is_halftile_slope(slope))
+pub extern "C" fn openttd_rust_script_tile_is_halftile_slope(slope: Slope) -> u8 {
+    u8::from(is_halftile_slope(slope))
 }
 
-/// `has_tree` as a C byte.
+/// `ScriptTile::HasTreeOnTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_has_tree(s: &Services, tile: u32) -> u8 {
-    u8::from(has_tree(s, tile))
+pub extern "C" fn openttd_rust_script_tile_has_tree(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(has_tree_on_tile(&script_host::world(s), tile))
 }
 
-/// `is_farm` as a C byte.
+/// `ScriptTile::IsFarmTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_farm(s: &Services, tile: u32) -> u8 {
-    u8::from(is_farm(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_farm(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_farm_tile(&script_host::world(s), tile))
 }
 
-/// `is_rock` as a C byte.
+/// `ScriptTile::IsRockTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_rock(s: &Services, tile: u32) -> u8 {
-    u8::from(is_rock(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_rock(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_rock_tile(&script_host::world(s), tile))
 }
 
-/// `is_rough` as a C byte.
+/// `ScriptTile::IsRoughTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_rough(s: &Services, tile: u32) -> u8 {
-    u8::from(is_rough(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_rough(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_rough_tile(&script_host::world(s), tile))
 }
 
-/// `is_snow` as a C byte.
+/// `ScriptTile::IsSnowTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_snow(s: &Services, tile: u32) -> u8 {
-    u8::from(is_snow(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_snow(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_snow_tile(&script_host::world(s), tile))
 }
 
-/// `is_desert` as a C byte.
+/// `ScriptTile::IsDesertTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_desert(s: &Services, tile: u32) -> u8 {
-    u8::from(is_desert(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_desert(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_desert_tile(&script_host::world(s), tile))
 }
 
-/// `is_house` as a C byte.
+/// `ScriptTile::IsHouseTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_tile_is_house(s: &Services, tile: u32) -> u8 {
-    u8::from(is_house(s, tile))
+pub extern "C" fn openttd_rust_script_tile_is_house(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_house_tile(&script_host::world(s), tile))
 }
 
-/// `has_transport_type` as a C byte.
+/// `ScriptTile::GetTerrainType`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_terrain_type(s: &Services, tile: TileIndex) -> u32 {
+    get_terrain_type(&script_host::world(s), tile).0
+}
+
+/// `ScriptTile::GetSlope`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_slope(s: &Services, tile: TileIndex) -> u32 {
+    get_slope(&script_host::world(s), tile).0
+}
+
+/// `ScriptTile::GetComplementSlope`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_complement_slope(slope: Slope) -> u32 {
+    get_complement_slope(slope).0
+}
+
+/// `ScriptTile::GetMinHeight`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_min_height(s: &Services, tile: TileIndex) -> i64 {
+    get_min_height(&script_host::world(s), tile)
+}
+
+/// `ScriptTile::GetMaxHeight`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_max_height(s: &Services, tile: TileIndex) -> i64 {
+    get_max_height(&script_host::world(s), tile)
+}
+
+/// `ScriptTile::GetCornerHeight`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_corner_height(
+    s: &Services,
+    tile: TileIndex,
+    corner: Corner,
+) -> i64 {
+    get_corner_height(&script_host::world(s), tile, corner)
+}
+
+/// `ScriptTile::GetOwner`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_owner(s: &Services, tile: TileIndex) -> i32 {
+    get_owner(&script_host::world(s), tile).0
+}
+
+/// `ScriptTile::HasTransportType`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_has_transport_type(
     s: &Services,
-    tile: u32,
-    transport_type: u32,
+    tile: TileIndex,
+    transport_type: TransportType,
 ) -> u8 {
-    u8::from(has_transport_type(s, tile, transport_type))
+    u8::from(has_transport_type(
+        &script_host::world(s),
+        tile,
+        transport_type,
+    ))
 }
 
-/// The `ScriptTileList` rectangle and single-tile edits: valid corners only, and
-/// the `OrthogonalTileArea` tiles in row-major order.
-/// # Safety
-/// `owner` is the live list of the calling object.
-unsafe fn edit_tiles(
-    s: &Services,
-    owner: *mut crate::script_list::List,
-    t1: u32,
-    t2: u32,
-    add: bool,
-) {
-    let w = world(s);
-    if !valid(&w, t1) || !valid(&w, t2) {
-        return;
-    }
-    let check = |ok| w.check(ok);
-    let area = crate::tilearea::TileArea::from_corners(
-        w.dimensions,
-        w.types.count(),
-        TileIndex(t1),
-        TileIndex(t2),
-        check,
-    );
-    for tile in area.tiles_raw(w.dimensions) {
-        // SAFETY: caller contract.
-        unsafe {
-            if add {
-                (*owner).add(i64::from(tile), 0);
-            } else {
-                (*owner).remove(i64::from(tile));
-            }
-        }
-    }
-}
-
-/// `ScriptTileList::AddRectangle` (`add`) and `RemoveRectangle`.
-/// # Safety
-/// `owner` is the live list of the calling object.
+/// `ScriptTile::GetBuildCost`.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_tile_list_rectangle(
-    s: &Services,
-    owner: *mut crate::script_list::List,
-    t1: u32,
-    t2: u32,
-    add: u8,
-) {
-    // SAFETY: caller contract.
-    unsafe { edit_tiles(s, owner, t1, t2, add != 0) };
+pub extern "C" fn openttd_rust_script_tile_build_cost(s: &Services, build_type: BuildType) -> i64 {
+    get_build_cost(s.command.shared, build_type)
 }
 
-/// `ScriptTileList::AddTile` (`add`) and `RemoveTile`.
-/// # Safety
-/// `owner` is the live list of the calling object.
+/// `ScriptTile::PlantTreeRectangle`'s preconditions; the end tile, or `INVALID_TILE`.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_tile_list_tile(
+pub extern "C" fn openttd_rust_script_tile_plant_tree_rectangle(
     s: &Services,
-    owner: *mut crate::script_list::List,
-    tile: u32,
-    add: u8,
-) {
-    if !valid(&world(s), tile) {
-        return;
-    }
-    // SAFETY: caller contract.
-    unsafe {
-        if add != 0 {
-            (*owner).add(i64::from(tile), 0);
-        } else {
-            (*owner).remove(i64::from(tile));
-        }
-    }
+    tile: TileIndex,
+    width: i64,
+    height: i64,
+) -> u32 {
+    plant_tree_rectangle(&script_host::world(s), tile, width, height).0
+}
+
+/// Raw adapter of [`has_transport_type`] for the files no pass has finished yet.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "the C++ facade's static_cast<uint32_t> of ScriptTile::TransportType, read back as its int"
+)]
+pub(crate) fn has_transport_type_raw(s: &Services, t: u32, transport_type: u32) -> bool {
+    has_transport_type(
+        &script_host::world(s),
+        TileIndex(t),
+        TransportType(transport_type as i32),
+    )
+}
+
+/// Raw adapter of [`get_slope`] for the files no pass has finished yet.
+pub(crate) fn get_slope_raw(s: &Services, t: u32) -> u32 {
+    get_slope(&script_host::world(s), TileIndex(t)).0
 }

@@ -91,8 +91,9 @@ ScriptObject::DisableDoCommandScope::DisableDoCommandScope()
 		throw Script_FatalError("You are not allowed to execute any DoCommand (even indirect) in your constructor, Save(), Load(), and any valuator.");
 	}
 
-	auto [rejected, estimate_only, asynchronous, networking] = openttd_rust_script_command_prep(&GetStorage(), &GetRustScriptHostServices());
-	return { rejected, estimate_only, asynchronous, networking };
+	OpenTTDScriptPrep prep;
+	openttd_rust_script_command_prep(&GetRustScriptHostServices(), &prep);
+	return { prep.rejected, prep.estimate_only, prep.asynchronous, prep.networking };
 }
 
 /* static */ bool ScriptObject::DoCommandProcessResult(const CommandCost &res, Script_SuspendCallbackProc *callback, bool estimate_only, bool asynchronous)
@@ -100,8 +101,9 @@ ScriptObject::DisableDoCommandScope::DisableDoCommandScope()
 	/* Set the default callback to return a true/false result of the DoCommand */
 	if (callback == nullptr) callback = &ScriptInstance::DoCommandReturn;
 
-	auto [outcome, suspend] = openttd_rust_script_command_result(&GetStorage(), &GetRustScriptHostServices(), RustCommandCost(&res), estimate_only, asynchronous);
-	switch (outcome) {
+	OpenTTDScriptProcessed processed;
+	openttd_rust_script_command_result(&GetRustScriptHostServices(), RustCommandCost(&res), estimate_only, asynchronous, &processed);
+	switch (static_cast<OpenTTDScriptOutcome>(processed.outcome)) {
 		case OpenTTDScriptOutcome::Failed: return false;
 		case OpenTTDScriptOutcome::Done: return true;
 		case OpenTTDScriptOutcome::ChargedCallback:
@@ -116,7 +118,7 @@ ScriptObject::DisableDoCommandScope::DisableDoCommandScope()
 		case OpenTTDScriptOutcome::Suspend:
 			/* Suspend the script till the command is really executed, or for 1+ ticks
 			 * to simulate multiplayer. */
-			throw Script_Suspend(suspend, callback);
+			throw Script_Suspend(processed.suspend, callback);
 	}
 
 	NOT_REACHED();
