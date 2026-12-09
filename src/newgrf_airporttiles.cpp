@@ -19,7 +19,7 @@
 #include "company_base.h"
 #include "town.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_binding.hpp"
+#include "rust/animation_ffi.h"
 #include "rust/services_station.h"
 
 #include "table/strings.h"
@@ -157,14 +157,11 @@ bool DrawNewAirportTile(TileInfo *ti, Station *st, const AirportTileSpec *airts)
 }
 
 
-/** Helper class for animation control. */
+/** The random-animation read of AnimateAirportTile. */
 const OpenTTDAirportAnimation &GetAirportAnimationBinding() noexcept
 {
 	static const OpenTTDAirportAnimation binding{
-		.info = [](const AirportTileSpec *s) noexcept -> OpenTTDAnimationInfo { return {s->animation.speed, s->animation.frames, s->animation.status == AnimationStatus::Looping, s->callback_mask.Test(AirportTileCallbackMask::AnimationSpeed), s->callback_mask.Test(AirportTileCallbackMask::AnimationNextFrame), HasBit(s->animation_special_flags, 0), true}; },
-		.sound = [](const AirportTileSpec *s, uint8_t sound, uint32_t t) noexcept { PlayTileSound(RustSpecGRFFile(s), sound, TileIndex{t}); },
-		.version8 = RustSpecGRFVersion8<AirportTileSpec>,
-		.speed_error = RustSpecCallbackError<AirportTileSpec, AirportTileSpec>,
+		.random_animation = [](const AirportTileSpec *s) noexcept { return HasBit(s->animation_special_flags, 0); },
 	};
 	return binding;
 }

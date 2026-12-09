@@ -25,6 +25,7 @@ struct OpenTTDCommandCost;
 struct RoadStopSpec;
 struct AirportSpec;
 struct AirportTileSpec;
+struct HouseSpec;
 struct StationSpec;
 struct OpenTTDStationService;
 struct OpenTTDNewGRFSpecs;
@@ -174,6 +175,7 @@ struct OpenTTDSharedServices {
 	void (*make_shore)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(make_shore);
 	void (*make_snow)(uint32_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(make_snow);
 	void (*play_sound)(uint32_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(play_sound);
+	void (*play_tile_sound)(const GRFFile *, uint16_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(play_tile_sound);
 	void (*set_fence)(uint32_t, DiagDirection, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_fence);
 	TreeGround (*tree_ground)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tree_ground);
 	const OpenTTDWaterGroundServices *(*water_services)() noexcept OPENTTD_SERVICE_DEFAULT(water_services); ///< Immutable table; getter avoids recursive static initialization.
@@ -220,6 +222,12 @@ struct OpenTTDSharedServices {
 	void (*grf_file_airtspec_shrink_to_fit)(GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_airtspec_shrink_to_fit);
 	size_t (*grf_file_airtspec_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_airtspec_size);
 	GRFFile *(*grf_file_at_or_null)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_at_or_null);
+	void (*grf_file_housespec_clear)(GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_clear);
+	HouseSpec *(*grf_file_housespec_get)(const GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_get);
+	HouseSpec *(*grf_file_housespec_make_unique)(GRFFile *, size_t, const HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_make_unique);
+	void (*grf_file_housespec_resize)(GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_resize);
+	void (*grf_file_housespec_shrink_to_fit)(GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_shrink_to_fit);
+	size_t (*grf_file_housespec_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_size);
 	uint32_t (*grf_file_id)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_id);
 	OpenTTDByteSpan (*grf_file_name)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_name);
 	int32_t (*grf_file_traininfo_vehicle_pitch)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_traininfo_vehicle_pitch);

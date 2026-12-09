@@ -288,6 +288,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     make_shore: unreachable1,
     make_snow: unreachable2,
     play_sound: unreachable2,
+    play_tile_sound: unreachable3,
     set_fence: unreachable3,
     tree_ground: unreachable1,
     water_services: unreachable0,
@@ -334,6 +335,12 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_file_airtspec_shrink_to_fit: unreachable1,
     grf_file_airtspec_size: unreachable1,
     grf_file_at_or_null: unreachable1,
+    grf_file_housespec_clear: unreachable1,
+    grf_file_housespec_get: unreachable2,
+    grf_file_housespec_make_unique: unreachable3,
+    grf_file_housespec_resize: unreachable2,
+    grf_file_housespec_shrink_to_fit: unreachable1,
+    grf_file_housespec_size: unreachable1,
     grf_file_id: unreachable1,
     grf_file_name: unreachable1,
     grf_file_traininfo_vehicle_pitch: unreachable1,
@@ -686,7 +693,6 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
     authority: ptr::null(),
     build_cost_multiplier: unreachable1,
     build_date: unreachable1,
-    callback_mask: unreachable1,
     can_allocate_item: unreachable0,
     cargo: ptr::null(),
     clear_cost_multiplier: unreachable1,
@@ -845,18 +851,13 @@ pub(crate) const ANIMATION: crate::animated_tile::Services = crate::animated_til
     road_tile: unreachable2,
 };
 
-/// `crate::newgrf_animation_base::Binding` for houses with every entry unreachable.
-pub(crate) const HOUSE_ANIMATION: crate::newgrf_animation_base::Binding<
-    crate::animated_tile::HouseSpec,
+/// `crate::animated_tile::Binding` for houses with every entry unreachable.
+pub(crate) const HOUSE_ANIMATION: crate::animated_tile::Binding<
+    crate::house::HouseSpec,
     crate::services::TownHandle,
-    u64,
-> = crate::newgrf_animation_base::Binding {
+> = crate::animated_tile::Binding {
     entry: unreachable1,
-    info: unreachable1,
-    callback: unreachable7,
-    sound: unreachable3,
-    version8: unreachable1,
-    speed_error: unreachable3,
+    random_animation: unreachable1,
 };
 
 /// `crate::vehicle::scheduler::SchedulerServices` with every entry unreachable.

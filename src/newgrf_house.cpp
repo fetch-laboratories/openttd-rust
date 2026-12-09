@@ -20,7 +20,7 @@
 #include "town.h"
 #include "genworld.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_binding.hpp"
+#include "rust/animation_ffi.h"
 #include "newgrf_cargo.h"
 #include "station_base.h"
 #include "rust/house_ffi.h"
@@ -263,12 +263,13 @@ void DrawNewHouseTileInGUI(int x, int y, const HouseSpec *spec, HouseID house_id
 }
 
 
-/** Helper class for animation control. */
+/** The entry and random-animation reads of AnimateNewHouseTile. */
 const OpenTTDHouseAnimation &GetHouseAnimationBinding() noexcept
 {
-	static const auto binding = MakeRustAnimationBindingDirect<HouseSpec, Town, CargoTypes>(
-		[](uint32_t t) noexcept -> OpenTTDHouseAnimationEntry { const auto *s = RustHouseSpec(GetHouseType(TileIndex{t})); if (s == nullptr) return {nullptr, nullptr}; return {s, Town::GetByTile(TileIndex{t})}; },
-		[](const HouseSpec *s) noexcept -> OpenTTDAnimationInfo { return {s->animation.speed, s->animation.frames, s->animation.status == AnimationStatus::Looping, s->callback_mask.Test(HouseCallbackMask::AnimationSpeed), s->callback_mask.Test(HouseCallbackMask::AnimationNextFrame), s->extra_flags.Test(HouseExtraFlag::Callback1ARandomBits), true}; }, openttd_rust_house_animation_callback);
+	static const OpenTTDHouseAnimation binding{
+		.entry = [](uint32_t t) noexcept -> OpenTTDHouseAnimationEntry { const auto *s = RustHouseSpec(GetHouseType(TileIndex{t})); if (s == nullptr) return {nullptr, nullptr}; return {s, Town::GetByTile(TileIndex{t})}; },
+		.random_animation = [](const HouseSpec *s) noexcept { return s->extra_flags.Test(HouseExtraFlag::Callback1ARandomBits); },
+	};
 	return binding;
 }
 

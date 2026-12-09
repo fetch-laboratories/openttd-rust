@@ -19,12 +19,6 @@ struct OpenTTDHouseDefinitionServices {
 	void (*append_default)(uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(append_default);
 	size_t (*file_count)() noexcept OPENTTD_SERVICE_DEFAULT(file_count);
 	GRFFile *(*file_at)(size_t index) noexcept OPENTTD_SERVICE_DEFAULT(file_at);
-	size_t (*local_count)(const GRFFile *file) noexcept OPENTTD_SERVICE_DEFAULT(local_count);
-	void (*resize_local)(GRFFile *file, size_t size) noexcept OPENTTD_SERVICE_DEFAULT(resize_local);
-	const HouseSpec *(*local)(const GRFFile *file, size_t index) noexcept OPENTTD_SERVICE_DEFAULT(local);
-	void (*clear_local)(GRFFile *file) noexcept OPENTTD_SERVICE_DEFAULT(clear_local);
-	const HouseSpec *(*copy_substitute)(GRFFile *file, uint16_t id, const HouseSpec *source) noexcept OPENTTD_SERVICE_DEFAULT(copy_substitute);
-	void (*set_identity)(const HouseSpec *spec, GRFFile *file, uint16_t local, uint16_t substitute) noexcept OPENTTD_SERVICE_DEFAULT(set_identity);
 	OpenTTDHouseDefinitionValidity (*validity)(const HouseSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(validity);
 	OpenTTDHouseDefinitionPart (*part)(const HouseSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(part);
 	uint8_t (*flags)(const HouseSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(flags);
@@ -34,7 +28,6 @@ struct OpenTTDHouseDefinitionServices {
 	void (*set_label)(const HouseSpec *spec, uint8_t index, uint32_t label) noexcept OPENTTD_SERVICE_DEFAULT(set_label);
 	void (*set_acceptance)(const HouseSpec *spec, uint8_t index, uint8_t amount) noexcept OPENTTD_SERVICE_DEFAULT(set_acceptance);
 	void (*set_colour)(const HouseSpec *spec, uint8_t index, uint8_t colour) noexcept OPENTTD_SERVICE_DEFAULT(set_colour);
-	uint16_t (*callbacks)(const HouseSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(callbacks);
 	uint64_t (*watched)(const HouseSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(watched);
 	void (*map_string)(const HouseSpec *spec, uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(map_string);
 	void (*set_animation)(const HouseSpec *spec, uint8_t frames, AnimationStatus status) noexcept OPENTTD_SERVICE_DEFAULT(set_animation);

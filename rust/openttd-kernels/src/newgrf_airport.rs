@@ -1,8 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_airport.h`, `newgrf_airport.cpp`, `newgrf_airporttiles.h` and
 //! `newgrf_airporttiles.cpp`: `NewGRF` handling of airports and airport tiles, without the
-//! drawing and GUI functions, which stay C++, and without the airport-tile animation, which is
-//! `animated_tile.rs` and `newgrf_animation_base.rs`.
+//! drawing and GUI functions, which stay C++, and without `AnimateAirportTile` and the airport
+//! animation triggers, which are `animated_tile.rs`'s.
 //!
 //! # The resolvers
 //!
@@ -29,7 +29,7 @@ use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::map_func::World;
 use crate::newgrf::GRFFileRef;
-use crate::newgrf_callbacks::CallbackID;
+use crate::newgrf_callbacks::{AirportTileCallbackMask, AirportTileCallbackMasks, CallbackID};
 use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::get_nearby_tile;
 use crate::newgrf_specs::{SpecServices, Specs};
@@ -1340,6 +1340,67 @@ pub(crate) fn get_airport_tile_callback(
 ) -> u16 {
     let mut object = AirportTileResolverObject::new(ats, tile, st, callback, param1, param2);
     object.resolve_callback(regs100)
+}
+
+/// Helper class for animation control.
+pub(crate) struct AirportTileAnimationBase;
+
+impl crate::newgrf_animation_base::AnimationBase for AirportTileAnimationBase {
+    type Tspec = AirportTileSpec;
+    type Tobj = Station;
+    type Textra = i32;
+    type Tframehelper = crate::newgrf_animation_base::TileAnimationFrameAnimationHelper;
+    type CallbackMasks = AirportTileCallbackMasks;
+
+    const CB_ANIMATION_SPEED: CallbackID = CallbackID::CBID_AIRPTILE_ANIMATION_SPEED;
+    const CB_ANIMATION_NEXT_FRAME: CallbackID = CallbackID::CBID_AIRPTILE_ANIMATION_NEXT_FRAME;
+
+    const CBM_ANIMATION_SPEED: AirportTileCallbackMask = AirportTileCallbackMask::AnimationSpeed;
+    const CBM_ANIMATION_NEXT_FRAME: AirportTileCallbackMask =
+        AirportTileCallbackMask::AnimationNextFrame;
+
+    /// `GetSimpleAirportTileCallback`: simple wrapper for `GetAirportTileCallback` to keep the
+    /// animation unified.
+    fn get_callback(
+        callback: CallbackID,
+        param1: u32,
+        param2: u32,
+        ats: *const AirportTileSpec,
+        st: *mut Station,
+        tile: TileIndex,
+        _: i32,
+    ) -> u16 {
+        get_airport_tile_callback(callback, param1, param2, ats, st, tile, RegisterSpan::EMPTY)
+    }
+    fn animation_speed(spec: *const AirportTileSpec) -> u8 {
+        (runtime().shared().specs().airport_tile().animated().speed)(spec)
+    }
+    fn animation_frames(spec: *const AirportTileSpec) -> u8 {
+        (runtime().shared().specs().airport_tile().animated().frames)(spec)
+    }
+    fn animation_status(
+        spec: *const AirportTileSpec,
+    ) -> crate::newgrf_animation_type::AnimationStatus {
+        (runtime().shared().specs().airport_tile().animated().status)(spec)
+    }
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the capability widens the set's uint8_t storage to uint16_t"
+    )]
+    fn callback_mask(spec: *const AirportTileSpec) -> AirportTileCallbackMasks {
+        AirportTileCallbackMasks((runtime()
+            .shared()
+            .specs()
+            .airport_tile()
+            .animated()
+            .callback_mask)(spec) as u8)
+    }
+    fn grffile(spec: *const AirportTileSpec) -> *const crate::newgrf::GRFFile {
+        (runtime().shared().specs().airport_tile().grffile)(spec)
+    }
+    fn grfid(spec: *const AirportTileSpec) -> u32 {
+        (runtime().shared().specs().airport_tile().grfid)(spec)
+    }
 }
 
 crate::abi::layouts! {

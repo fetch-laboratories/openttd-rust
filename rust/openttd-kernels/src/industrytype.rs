@@ -12,7 +12,6 @@ use crate::industry_type::{
 use crate::newgrf::{CargoLabelChoice, GRFFile};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_badge_type::BadgeID;
-use crate::newgrf_callbacks::{IndustryTileCallbackMask, IndustryTileCallbackMasks};
 use crate::newgrf_commons::StandardSpriteGroup;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -543,30 +542,6 @@ unsafe fn add_badge_to_specs(file: *const GRFFile, tiles: bool, badge: BadgeID) 
         }
     }
     any
-}
-/// The animation facts of an industry tile spec, for the shared animation owner.
-///
-/// # Safety
-/// `spec` is a live record.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_tile_animation_info(
-    spec: *const IndustryTileSpec,
-) -> crate::newgrf_animation_base::Info {
-    tile_animation_info(unsafe { &*spec })
-}
-/// The animation facts of an industry tile spec, for the shared animation owner.
-fn tile_animation_info(spec: &IndustryTileSpec) -> crate::newgrf_animation_base::Info {
-    let callback_mask = IndustryTileCallbackMasks(spec.callback_mask);
-    crate::newgrf_animation_base::Info {
-        speed: spec.animation.speed,
-        frames: spec.animation.frames,
-        looping: AnimationStatus(spec.animation.status) == AnimationStatus::Looping,
-        speed_callback: callback_mask.test(IndustryTileCallbackMask::AnimationSpeed),
-        next_callback: callback_mask.test(IndustryTileCallbackMask::AnimationNextFrame),
-        random: IndustryTileSpecialFlags(spec.special_flags)
-            .test(IndustryTileSpecialFlag::NextFrameRandomBits),
-        enabled: true,
-    }
 }
 /// `IndustrySpec::IsRawIndustry`.
 #[unsafe(no_mangle)]

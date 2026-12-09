@@ -21,6 +21,7 @@ use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, IndustryCallbackMask, IndustryCallbackMasks,
+    IndustryTileCallbackMask, IndustryTileCallbackMasks,
 };
 use crate::newgrf_commons::get_nearby_tile;
 use crate::newgrf_industries::IndustryAvailabilityCallType;
@@ -1738,7 +1739,7 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_callback(
     // SAFETY: The caller's contract.
     unsafe { get_industry_tile_callback(&*s, &*args, RegisterSpan::from_raw(registers, count)) }
 }
-/// `GetSimpleIndustryCallback`: the animation binding's wrapper of `GetIndustryTileCallback`,
+/// `GetSimpleIndustryCallback`: `IndustryAnimationBase`'s wrapper of `GetIndustryTileCallback`,
 /// with the graphics index taken from the spec's address.
 ///
 /// # Safety
@@ -1771,26 +1772,69 @@ unsafe fn get_simple_industry_callback(
         RegisterSpan::EMPTY,
     )
 }
-/// `GetSimpleIndustryCallback`, for the animation binding, which has no table parameter: the
-/// resolver table is the animation table's industry table's.
-///
-/// # Safety
-/// As [`get_simple_industry_callback`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_tile_animation_callback(
-    callback: u16,
-    param1: u32,
-    param2: u32,
-    spec: *const crate::industrytype::IndustryTileSpec,
-    ind: *mut ShellHandle,
-    tile: TileIndex,
-    _: i32,
-) -> u16 {
-    // SAFETY: The animation table's industry production table lives for the process.
-    let s = unsafe { &*(*crate::animated_tile::services().industries).resolver };
-    // SAFETY: The caller's contract.
-    unsafe {
-        get_simple_industry_callback(s, CallbackID(callback), param1, param2, spec, ind, tile)
+/// Helper class for animation control.
+pub(crate) struct IndustryAnimationBase;
+
+#[allow(
+    unsafe_code,
+    reason = "the Rust-stored spec record and the animation table, under the animation module's contract"
+)]
+impl crate::newgrf_animation_base::AnimationBase for IndustryAnimationBase {
+    type Tspec = crate::industrytype::IndustryTileSpec;
+    type Tobj = ShellHandle;
+    type Textra = i32;
+    type Tframehelper = crate::newgrf_animation_base::TileAnimationFrameAnimationHelper;
+    type CallbackMasks = IndustryTileCallbackMasks;
+
+    const CB_ANIMATION_SPEED: CallbackID = CallbackID::CBID_INDTILE_ANIMATION_SPEED;
+    const CB_ANIMATION_NEXT_FRAME: CallbackID = CallbackID::CBID_INDTILE_ANIMATION_NEXT_FRAME;
+
+    const CBM_ANIMATION_SPEED: IndustryTileCallbackMask = IndustryTileCallbackMask::AnimationSpeed;
+    const CBM_ANIMATION_NEXT_FRAME: IndustryTileCallbackMask =
+        IndustryTileCallbackMask::AnimationNextFrame;
+
+    fn get_callback(
+        callback: CallbackID,
+        param1: u32,
+        param2: u32,
+        spec: *const crate::industrytype::IndustryTileSpec,
+        ind: *mut ShellHandle,
+        tile: TileIndex,
+        _: i32,
+    ) -> u16 {
+        // SAFETY: The animation table's industry production table lives for the process.
+        let s = unsafe { &*(*crate::animated_tile::services().industries).resolver };
+        // SAFETY: The animation module's contract: `spec` is an element of the spec table, and
+        // `ind` a live industry.
+        unsafe { get_simple_industry_callback(s, callback, param1, param2, spec, ind, tile) }
+    }
+    fn animation_speed(spec: *const crate::industrytype::IndustryTileSpec) -> u8 {
+        // SAFETY: The animation module's contract: a live spec.
+        unsafe { (*spec).animation.speed }
+    }
+    fn animation_frames(spec: *const crate::industrytype::IndustryTileSpec) -> u8 {
+        // SAFETY: The animation module's contract: a live spec.
+        unsafe { (*spec).animation.frames }
+    }
+    fn animation_status(
+        spec: *const crate::industrytype::IndustryTileSpec,
+    ) -> crate::newgrf_animation_type::AnimationStatus {
+        // SAFETY: The animation module's contract: a live spec.
+        crate::newgrf_animation_type::AnimationStatus(unsafe { (*spec).animation.status })
+    }
+    fn callback_mask(
+        spec: *const crate::industrytype::IndustryTileSpec,
+    ) -> IndustryTileCallbackMasks {
+        // SAFETY: The animation module's contract: a live spec.
+        IndustryTileCallbackMasks(unsafe { (*spec).callback_mask })
+    }
+    fn grffile(spec: *const crate::industrytype::IndustryTileSpec) -> *const GRFFile {
+        // SAFETY: The animation module's contract: a live spec.
+        unsafe { (*spec).grf_prop.grffile.cast() }
+    }
+    fn grfid(spec: *const crate::industrytype::IndustryTileSpec) -> u32 {
+        // SAFETY: The animation module's contract: a live spec.
+        unsafe { (*spec).grf_prop.grfid }
     }
 }
 /// `GetIndustryProbabilityCallback`: check with callback `CBID_INDUSTRY_PROBABILITY` whether

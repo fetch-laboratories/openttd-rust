@@ -1475,6 +1475,16 @@ impl RegisterSpan {
     pub(crate) const fn from_raw(data: *mut i32, len: usize) -> Self {
         Self { data, len }
     }
+
+    /// `data()`, for a C++ leaf that takes the span.
+    pub(crate) const fn data(self) -> *mut i32 {
+        self.data
+    }
+
+    /// `size()`, for a C++ leaf that takes the span.
+    pub(crate) const fn size(self) -> usize {
+        self.len
+    }
 }
 
 impl From<&mut [i32]> for RegisterSpan {
