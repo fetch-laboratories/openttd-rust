@@ -15,7 +15,7 @@ use crate::linkgraph::{
     live::{self, LinkGraph as Graph},
 };
 use crate::linkgraph_type::LinkGraphID;
-use crate::openttd::{PauseMode, PauseModes};
+use crate::openttd::PauseMode;
 use crate::pool::PoolCore;
 use crate::services_assert::{assert_with, not_reached};
 use crate::timer_game_common::{economy_date, economy_date_fract};
@@ -298,7 +298,7 @@ fn recalc_interval_days(s: &Services) -> i32 {
 /// `TimerGameEconomy::date_fract` tick. If we previously paused, unpause if the job is now
 /// ready to be joined with.
 pub(crate) fn state_game_loop_link_graph_pause_control(s: &Services) {
-    let pause_mode = PauseModes(crate::session::pause());
+    let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::LinkGraph) {
         /* We are paused waiting on a job, check the job every tick. */
         if !is_join_with_unfinished_job_due() {
@@ -321,9 +321,9 @@ pub(crate) fn state_game_loop_link_graph_pause_control(s: &Services) {
 /// `StateGameLoop_LinkGraphPauseControl()`.
 fn after_load_link_graph_pause_control() {
     if is_join_with_unfinished_job_due() {
-        let mut pause_mode = PauseModes(crate::session::pause());
+        let mut pause_mode = crate::session::pause_mode();
         pause_mode.set(PauseMode::LinkGraph);
-        crate::session::set_pause(pause_mode.0);
+        crate::session::set_pause_mode(pause_mode);
     }
 }
 

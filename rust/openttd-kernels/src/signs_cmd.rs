@@ -112,7 +112,7 @@ fn tile_pixel_xy(s: &Services, tile: TileIndex) -> (i32, i32) {
 pub(crate) fn company_can_edit_sign(s: &Services, si: *const Sign) -> bool {
     if load((s.owner)(si)) == Owner::DEITY
         && current_company(s) != Owner::DEITY
-        && crate::session::mode() != GameMode::GM_EDITOR
+        && crate::session::game_mode() != GameMode::GM_EDITOR
     {
         return false;
     }
@@ -159,7 +159,7 @@ pub(crate) fn cmd_place_sign(
     if flags.test(DoCommandFlag::Execute) {
         let (x, y) = tile_pixel_xy(s, tile);
 
-        let owner = if crate::session::mode() == GameMode::GM_EDITOR {
+        let owner = if crate::session::game_mode() == GameMode::GM_EDITOR {
             Owner::DEITY
         } else {
             current_company(s)
@@ -211,7 +211,7 @@ pub(crate) fn cmd_rename_sign(
         if flags.test(DoCommandFlag::Execute) {
             /* Assign the new one */
             (s.set_name)(si, text);
-            if crate::session::mode() != GameMode::GM_EDITOR {
+            if crate::session::game_mode() != GameMode::GM_EDITOR {
                 store((s.owner)(si).cast_mut(), current_company(s));
             }
 
@@ -262,7 +262,7 @@ pub(crate) fn cmd_move_sign(s: &Services, out: Cost<'_>, flags: DoCommandFlags, 
         store((s.y)(si), y);
         let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
         store((s.z)(si), z);
-        if crate::session::mode() != GameMode::GM_EDITOR {
+        if crate::session::game_mode() != GameMode::GM_EDITOR {
             store((s.owner)(si).cast_mut(), current_company(s));
         }
 

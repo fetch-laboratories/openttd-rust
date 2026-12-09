@@ -188,7 +188,6 @@ typedef struct OpenTTDIndustryGenerationServices {
 } OpenTTDIndustryGenerationServices;
 uint8_t openttd_rust_industry_generate_abi(OpenTTDIndustryBuilder *, OpenTTDIndustryGenerationContext *, const OpenTTDIndustryServices *, const OpenTTDIndustryGenerationServices *);
 extern "C++" inline bool openttd_rust_industry_generate(OpenTTDIndustryBuilder *a0, OpenTTDIndustryGenerationContext *a1, const OpenTTDIndustryServices *a2, const OpenTTDIndustryGenerationServices *a3) { return openttd_rust_industry_generate_abi(a0, a1, a2, a3) != 0; }
-void openttd_rust_industry_check(OpenTTDIndustryBuilder *, const OpenTTDIndustryServices *, const OpenTTDIndustryGenerationServices *);
 typedef struct OpenTTDTownHandle OpenTTDTownHandle;
 typedef struct OpenTTDIndustryLayoutHandle OpenTTDIndustryLayoutHandle;
 typedef struct OpenTTDIndustryCargoLists { uint8_t produced[16], accepted[16]; } OpenTTDIndustryCargoLists;

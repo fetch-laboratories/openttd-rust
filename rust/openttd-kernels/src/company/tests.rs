@@ -982,8 +982,8 @@ mod competitor_tests {
     fn competitor_posts_return_before_each_post() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let s = services();
-        let saved_mode = crate::session::mode();
-        crate::session::set_mode(GameMode::GM_NORMAL);
+        let saved_mode = crate::session::game_mode();
+        crate::session::set_game_mode(GameMode::GM_NORMAL);
         for change_limit in [false, true] {
             TRACE.with(|t| t.borrow_mut().clear());
             // SAFETY: The process-wide tick cursor, serialized by the lock.
@@ -1019,7 +1019,7 @@ mod competitor_tests {
                 (cursor + 1) % u32::from(MAX_COMPANIES)
             );
         }
-        crate::session::set_mode(saved_mode);
+        crate::session::set_game_mode(saved_mode);
     }
 }
 

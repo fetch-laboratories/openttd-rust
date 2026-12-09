@@ -176,7 +176,7 @@ pub(crate) fn elapsed(
 ) -> bool {
     crate::services_assert::assert_with(|| delta == 1);
 
-    if crate::session::mode() == GameMode::GM_MENU {
+    if crate::session::game_mode() == GameMode::GM_MENU {
         return false;
     }
 

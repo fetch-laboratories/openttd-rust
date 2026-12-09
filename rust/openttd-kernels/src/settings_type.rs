@@ -374,6 +374,36 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.map_y.read() }
     }
+    /// `_settings_client.gui.pause_on_newgame`; one field-sized load.
+    pub(crate) fn pause_on_newgame(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.pause_on_newgame.read() }
+    }
+    /// `_settings_client.gui.starting_colour`; one field-sized load.
+    pub(crate) fn starting_colour(&self) -> crate::gfx_type::Colours {
+        // SAFETY: As `road_side`.
+        crate::gfx_type::Colours(unsafe { self.starting_colour.read() })
+    }
+    /// `_settings_client.gui.starting_colour_secondary`; one field-sized load.
+    pub(crate) fn starting_colour_secondary(&self) -> crate::gfx_type::Colours {
+        // SAFETY: As `road_side`.
+        crate::gfx_type::Colours(unsafe { self.secondary_colour.read() })
+    }
+    /// `_loaded_newgrf_features.used_liveries`; one field-sized load.
+    pub(crate) fn used_liveries(&self) -> u64 {
+        // SAFETY: As `road_side`.
+        unsafe { self.used_liveries.read() }
+    }
+    /// `_settings_client.network.reload_cfg`; one field-sized load.
+    pub(crate) fn reload_cfg(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.reload_cfg.read() }
+    }
+    /// `_settings_client.network.participate_survey`; one field-sized load.
+    pub(crate) fn participate_survey(&self) -> ParticipateSurvey {
+        // SAFETY: As `road_side`.
+        ParticipateSurvey(unsafe { self.participate_survey.read() })
+    }
     /// `_settings_game.difficulty.quantity_sea_lakes`; one field-sized load.
     pub(crate) fn quantity_sea_lakes(&self) -> u8 {
         // SAFETY: As `road_side`.

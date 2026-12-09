@@ -1499,14 +1499,6 @@ pub extern "C" fn openttd_rust_engine_buildable_abi(
     ))
 }
 
-/// `CheckEngines`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_check(s: &Services) {
-    hit(ENGINE_ENTRIES);
-    check_engines(s);
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDEngineServices" ["engine"] => Services {

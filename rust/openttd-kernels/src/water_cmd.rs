@@ -235,7 +235,7 @@ impl<'a> Ctx<'a> {
     }
     /// `_game_mode == GM_EDITOR`.
     fn game_mode_editor() -> bool {
-        crate::session::mode() == GameMode::GM_EDITOR
+        crate::session::game_mode() == GameMode::GM_EDITOR
     }
     /// `_settings_game.construction.freeform_edges`.
     fn freeform_edges(&self) -> bool {

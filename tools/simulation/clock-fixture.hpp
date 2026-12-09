@@ -32,7 +32,7 @@ template <typename Clock> static bool FixtureClockElapsed()
 		if constexpr (std::is_same_v<Clock, TimerGameCalendar>) _game_mode = GM_MENU;
 		return false;
 	};
-	fixture.services.vehicle_tables = [](OpenTTDSessionFrame *, bool) noexcept {
+	fixture.services.vehicle_calendar_tables = []() noexcept {
 		auto &current = ClockFixture::Current();
 		current.advanced = true;
 		return current.tables;

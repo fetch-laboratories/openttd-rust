@@ -810,8 +810,6 @@ void HandleExitGameRequest()
  */
 bool SafeLoad(const std::string &filename, SaveLoadOperation fop, DetailedFileType dft, GameMode newgm, Subdirectory subdir, std::shared_ptr<LoadFilter> lf = nullptr)
 {
-	assert(fop == SLO_LOAD);
-	assert(dft == DFT_GAME_FILE || (lf == nullptr && dft == DFT_OLD_GAME_FILE));
 	OpenTTDSessionLoad input{filename, fop, dft, subdir, std::move(lf)};
 	OpenTTDSessionFrame frame;
 	bool result = openttd_rust_session_safe_load(&GetRustSessionServices(), &frame, &input, newgm);

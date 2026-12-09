@@ -633,6 +633,14 @@ fn random_range(s: &Services, limit: u32) -> u32 {
 fn fields(owner: *mut Industry) -> *mut Fields {
     unsafe { ptr::addr_of_mut!((*owner).fields) }
 }
+/// `i->last_prod_year = year` of the live industry `owner`.
+pub(crate) fn set_last_prod_year(
+    owner: *mut Industry,
+    year: crate::timer_game_economy::EconomyYear,
+) {
+    // SAFETY: The caller's live industry; one field-sized store.
+    unsafe { (*fields(owner)).last_prod_year = year.0 };
+}
 fn produced(owner: *mut Industry, slot: usize) -> *mut Produced {
     unsafe { (*owner).produced.as_mut_ptr().add(slot) }
 }
@@ -909,7 +917,7 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
             }
         }
     }
-    if crate::session::mode() == crate::openttd::GameMode::GM_EDITOR {
+    if crate::session::game_mode() == crate::openttd::GameMode::GM_EDITOR {
         return;
     }
     let mut from = u32::from(IndustryID::BEGIN.0);
