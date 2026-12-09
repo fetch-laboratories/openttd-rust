@@ -1797,11 +1797,7 @@ def prepare_commands(
                 raise RuntimeError("station reload capture failed")
             if capture == "spatial602":
                 check_spatial602(run["log"], False)
-            if capture == "definitions" and not any(
-                line.startswith("STCMD cost definition-road-clear ")
-                for line in run["log"]
-            ):
-                raise RuntimeError("road stop clear cost evidence missing")
+            require_road_stop_clear_cost(capture, run["log"])
             logs[role] = [line for line in run["log"] if line.startswith("STCMD ")]
         differences = core.compare_saves(
             saves["reference"],
@@ -1828,6 +1824,39 @@ def prepare_commands(
             "unpause",
         ],
     }
+
+
+def check_definitions(scenario: Scenario, run: core.Run) -> None:
+    """Require the file-loaded station definitions' evidence and completion."""
+    markers = (
+        ("identity", "missing")
+        if scenario["station_commands"] == "definitions-missing"
+        else (
+            "registry",
+            "layout",
+            "identity",
+            "callbacks",
+            "occupied",
+            "rng",
+            "malformed",
+        )
+    )
+    for marker in markers:
+        if not any(
+            line.startswith("STCMD definitions-" + marker) for line in run["log"]
+        ):
+            raise RuntimeError("file-loaded station evidence missing: " + marker)
+    require_road_stop_clear_cost(scenario["station_commands"], run["log"])
+    if "STCMD complete" not in run["log"]:
+        raise RuntimeError("file-loaded station scenario did not complete")
+
+
+def require_road_stop_clear_cost(commands: str, log: list[str]) -> None:
+    """Require the priced removal of the loaded road stop in a fresh definitions run."""
+    if commands != "definitions":
+        return
+    if not any(line.startswith("STCMD cost definition-road-clear ") for line in log):
+        raise RuntimeError("road stop clear cost evidence missing")
 
 
 def check_airport_definition_state(snapshots: list[Path], log: list[str]) -> None:
@@ -1989,30 +2018,7 @@ def check_commands(
         check_airport_definition_state(run["snapshots"], run["log"])
         return
     if scenario["station_commands"].startswith("definitions"):
-        markers = (
-            ("identity", "missing")
-            if scenario["station_commands"] == "definitions-missing"
-            else (
-                "registry",
-                "layout",
-                "identity",
-                "callbacks",
-                "occupied",
-                "rng",
-                "malformed",
-            )
-        )
-        for marker in markers:
-            if not any(
-                line.startswith("STCMD definitions-" + marker) for line in run["log"]
-            ):
-                raise RuntimeError("file-loaded station evidence missing: " + marker)
-        if scenario["station_commands"] == "definitions" and not any(
-            line.startswith("STCMD cost definition-road-clear ") for line in run["log"]
-        ):
-            raise RuntimeError("road stop clear cost evidence missing")
-        if "STCMD complete" not in run["log"]:
-            raise RuntimeError("file-loaded station scenario did not complete")
+        check_definitions(scenario, run)
         return
     if scenario["station_commands"] == "linkgraph":
         core.branch_witnesses(

@@ -472,7 +472,7 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/station-resolver-console.hpp": 3
+      "tools/simulation/station-resolver-console.hpp": 2
     },
     "reason": "#1062 part 3b: Evidence: the definitions fixture tests the removal of its loaded road stop with the clear multiplier its file loads, not the default 16, which holds RoadStopSpec::GetClearCost against the original.",
     "existing_alternatives": "No existing line prints a custom road stop's clear cost; the build price lines hold only GetBuildCost.",
