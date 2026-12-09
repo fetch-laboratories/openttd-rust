@@ -98,31 +98,6 @@ pub(crate) struct CmdBuildCanal {
     pub diagonal: bool,
 }
 
-/// `_lock_tomiddle_offs`: the offset from each lock part to the lock's middle tile, by lock
-/// direction.
-const LOCK_TOMIDDLE_OFFS: [[TileIndexDiffC; DiagDirection::DIAGDIR_END.0 as usize];
-    LockPart::End.0 as usize] = [
-    /*   NE       SE        SW      NW       */
-    [
-        TileIndexDiffC { x: 0, y: 0 },
-        TileIndexDiffC { x: 0, y: 0 },
-        TileIndexDiffC { x: 0, y: 0 },
-        TileIndexDiffC { x: 0, y: 0 },
-    ], // LockPart::Middle
-    [
-        TileIndexDiffC { x: -1, y: 0 },
-        TileIndexDiffC { x: 0, y: 1 },
-        TileIndexDiffC { x: 1, y: 0 },
-        TileIndexDiffC { x: 0, y: -1 },
-    ], // LockPart::Lower
-    [
-        TileIndexDiffC { x: 1, y: 0 },
-        TileIndexDiffC { x: 0, y: -1 },
-        TileIndexDiffC { x: -1, y: 0 },
-        TileIndexDiffC { x: 0, y: 1 },
-    ], // LockPart::Upper
-];
-
 /// `GetLockPartMinimalBridgeHeight`: get the minimal height required for a bridge above a
 /// lock part.
 fn get_lock_part_minimal_bridge_height(lock_part: LockPart) -> u8 {
@@ -972,6 +947,30 @@ impl<'a> Ctx<'a> {
             }
 
             WaterTileType::Lock => {
+                const LOCK_TOMIDDLE_OFFS: [[TileIndexDiffC;
+                    DiagDirection::DIAGDIR_END.0 as usize];
+                    LockPart::End.0 as usize] = [
+                    /*   NE       SE        SW      NW       */
+                    [
+                        TileIndexDiffC { x: 0, y: 0 },
+                        TileIndexDiffC { x: 0, y: 0 },
+                        TileIndexDiffC { x: 0, y: 0 },
+                        TileIndexDiffC { x: 0, y: 0 },
+                    ], // LockPart::Middle
+                    [
+                        TileIndexDiffC { x: -1, y: 0 },
+                        TileIndexDiffC { x: 0, y: 1 },
+                        TileIndexDiffC { x: 1, y: 0 },
+                        TileIndexDiffC { x: 0, y: -1 },
+                    ], // LockPart::Lower
+                    [
+                        TileIndexDiffC { x: 1, y: 0 },
+                        TileIndexDiffC { x: 0, y: -1 },
+                        TileIndexDiffC { x: -1, y: 0 },
+                        TileIndexDiffC { x: 0, y: 1 },
+                    ], // LockPart::Upper
+                ];
+
                 if flags.test(DoCommandFlag::Auto) {
                     return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
                 }
