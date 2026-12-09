@@ -25,7 +25,7 @@ int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_max_speed(const OpenTTDTunn
 int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_price(const OpenTTDTunnelBridgeServices *, uint32_t, int64_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_max_length(const OpenTTDScriptHostServices *, const OpenTTDTunnelBridgeServices *, uint32_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_script_bridge_min_length(const OpenTTDTunnelBridgeServices *, uint32_t);
-uint32_t OPENTTD_RUST_CALL openttd_rust_script_bridge_other_end(const OpenTTDScriptHostServices *, const OpenTTDTunnelBridgeServices *, uint32_t);
+uint32_t OPENTTD_RUST_CALL openttd_rust_script_bridge_other_end(const OpenTTDScriptHostServices *, uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_tunnel_other_end(const OpenTTDScriptHostServices *, uint32_t);
 OpenTTDScriptRoadPiece OPENTTD_RUST_CALL openttd_rust_script_tunnelbridge_road_piece(const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint8_t);
 void OPENTTD_RUST_CALL openttd_rust_script_bridge_list(const OpenTTDScriptHostServices *, const OpenTTDTunnelBridgeServices *, OpenTTDScriptList *, uint8_t, int64_t);

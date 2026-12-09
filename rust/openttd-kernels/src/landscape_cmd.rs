@@ -39,7 +39,7 @@ use crate::table::strings::{
 use crate::tile_map::{set_tile_height, tile_height_in};
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::tilearea::TileIterator;
-use crate::water_type::WaterClass;
+use crate::water_map::WaterClass;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr::{addr_of, addr_of_mut};
 
@@ -563,7 +563,7 @@ impl<'a> World<'a> {
             && !self.map.is_coast_tile(tile)
         {
             if flags.test(DoCommandFlag::Auto)
-                && WaterClass(self.map.water_class(tile.0)) == WaterClass::Canal
+                && self.map.get_water_class(tile) == WaterClass::Canal
             {
                 cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST.0);
                 return;
@@ -573,13 +573,11 @@ impl<'a> World<'a> {
                 || self.map.owner(tile) == CompanyID((self.s.current_company)())
             {
                 do_clear = true;
-                cost.add_money(
-                    if WaterClass(self.map.water_class(tile.0)) == WaterClass::Canal {
-                        crate::company::price(Price::PR_CLEAR_CANAL)
-                    } else {
-                        crate::company::price(Price::PR_CLEAR_WATER)
-                    },
-                );
+                cost.add_money(if self.map.get_water_class(tile) == WaterClass::Canal {
+                    crate::company::price(Price::PR_CLEAR_CANAL)
+                } else {
+                    crate::company::price(Price::PR_CLEAR_WATER)
+                });
             }
         }
 
@@ -916,13 +914,10 @@ impl<'a> World<'a> {
 
                 if pass == 0 {
                     /* Check if bridge would take damage */
-                    if self.map.bridge_above(t) {
-                        // SAFETY: The native getter supplies the process-lifetime table.
-                        let station = unsafe { &*(self.s.station_commands)() };
-                        let bridge_height = crate::bridge_map::get_bridge_height(
-                            (station.southern_bridge_end)(t.0),
-                            self.s,
-                        );
+                    if self.map.is_bridge_above(t) {
+                        let bridge_height = self
+                            .map
+                            .get_bridge_height(self.map.get_southern_bridge_end(t));
 
                         /* Check if bridge would take damage. */
                         if direction == 1 && bridge_height <= z_max {

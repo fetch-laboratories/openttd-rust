@@ -26,7 +26,6 @@ struct OpenTTDPbsServices {
 	TrackBits (*depot_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_bits);
 	TrackBits (*crossing_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(crossing_bits);
 	TrackBits (*station_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(station_bits);
-	TrackBits (*wormhole_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(wormhole_bits);
 	void (*set_depot)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_depot);
 	void (*set_station)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_station);
 	void (*set_wormhole)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_wormhole);

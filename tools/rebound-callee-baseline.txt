@@ -69,8 +69,6 @@ rebound | RustIndustryNeutralBaseStation | src/station.cpp | industry_neutral
 rebound | RustOpaqueVehicleInvoke | src/rust/rail_construction_services.hpp | invalidate_grf
 rebound | RustOpaqueVehicleInvoke | src/rust/rail_construction_services.hpp | release_unit
 rebound | RustOpaqueVehicleInvoke | src/rust/vehicle_articulated_services.hpp | flip_image
-rebound | RustOtherTunnelBridgeEnd | src/rust/services.cpp | other_tunnel_bridge_end
-rebound | RustOtherTunnelBridgeEnd | src/rust/services.cpp | other_tunnel_end
 rebound | RustResolverBaseScope | src/newgrf_airport.cpp | base_scope
 rebound | RustResolverBaseScope | src/newgrf_roadstop.cpp | base_scope
 rebound | RustResolverTownScope | src/newgrf_airport.cpp | town_scope

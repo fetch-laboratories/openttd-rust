@@ -278,18 +278,6 @@ impl<'a> Game<'a> {
     fn set_tunnel_bridge_reservation(&self, tile: TileIndex, b: bool) {
         (self.pbs().0.set_wormhole)(tile.0, b);
     }
-    /// `IsBridge(tile)`.
-    fn is_bridge(&self, tile: TileIndex) -> bool {
-        self.world.bridge(tile)
-    }
-    /// `GetTunnelBridgeDirection(tile)`.
-    fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        self.world.get_tunnel_bridge_direction(tile)
-    }
-    /// `GetOtherTunnelBridgeEnd(tile)`.
-    fn get_other_tunnel_bridge_end(&self, tile: TileIndex) -> TileIndex {
-        TileIndex((self.services.other_tunnel_end)(tile.0))
-    }
     /// `TunnelBridgeIsFree(tile, endtile, ignore).Succeeded()`.
     fn tunnel_bridge_is_free(&self, tile: TileIndex, endtile: TileIndex, ignore: Handle) -> bool {
         crate::vehicle::occupancy::tunnel_bridge_is_free(
@@ -534,8 +522,8 @@ pub(crate) fn clear_path_reservation(g: &Game, v: Handle, tile: TileIndex, track
 
     if g.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
         /* Are we just leaving a tunnel/bridge? */
-        if g.get_tunnel_bridge_direction(tile) == reverse_diag_dir(dir, g.check()) {
-            let end = g.get_other_tunnel_bridge_end(tile);
+        if g.world.get_tunnel_bridge_direction(tile) == reverse_diag_dir(dir, g.check()) {
+            let end = g.world.get_other_tunnel_bridge_end(tile);
 
             if g.tunnel_bridge_is_free(tile, end, v) {
                 /* Free the reservation only if no other train is on the tiles. */
@@ -543,7 +531,7 @@ pub(crate) fn clear_path_reservation(g: &Game, v: Handle, tile: TileIndex, track
                 g.set_tunnel_bridge_reservation(end, false);
 
                 if g.show_track_reservation() {
-                    if g.is_bridge(tile) {
+                    if g.world.is_bridge(tile) {
                         g.mark_bridge_dirty(tile);
                     } else {
                         g.mark_tile_dirty_by_tile(tile);
@@ -1404,7 +1392,7 @@ pub(crate) fn reserve_track_under_consist(g: &Game, this: Handle) {
                 g.try_reserve_rail_track(
                     u.vehicle().tile(),
                     crate::track_func::diag_dir_to_diag_track(
-                        g.get_tunnel_bridge_direction(u.vehicle().tile()),
+                        g.world.get_tunnel_bridge_direction(u.vehicle().tile()),
                         g.check(),
                     ),
                 );

@@ -24,7 +24,7 @@ use crate::map_func::{Map, World, tile_index_diff_c_by_diag_dir};
 use crate::movement::CachedTable;
 use crate::rail_type::RailTypes;
 use crate::services::Services;
-use crate::tile_type::{TileIndex, TileType};
+use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
 use crate::track_func::{
     set_trackdir_bit_iterator, track_bits_to_trackdir_bits, track_status_to_track_bits,
@@ -129,17 +129,10 @@ fn get_water_tracks(movement: &CachedTable<'_>, tile: TileIndex) -> TrackBits {
     ))
 }
 
-/// `IsAqueductTile`: `IsBridgeTile` (the tile type before `IsBridge`, which
-/// asserts it) and then the transport type.
+/// `IsAqueductTile`: `IsBridgeTile` and then the transport type.
 fn is_aqueduct_tile(world: &World<'_>, tile: TileIndex) -> bool {
-    world.kind(tile) == TileType::MP_TUNNELBRIDGE
-        && world.bridge(tile)
-        && TransportType(world.tunnel_bridge_transport(tile.0)) == TransportType::TRANSPORT_WATER
-}
-
-/// `GetOtherBridgeEnd`, through the service the track follower uses.
-fn get_other_bridge_end(s: &Services, tile: TileIndex) -> TileIndex {
-    TileIndex((crate::movement::table(s).tunnel_bridge().other_bridge_end)(tile.0))
+    world.is_bridge_tile(tile)
+        && world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_WATER
 }
 
 /// `GetWaterRegionX`.
@@ -923,7 +916,7 @@ pub(crate) fn visit_water_region_patch_neighbours(
             if !is_aqueduct_tile(world, tile) {
                 continue;
             }
-            let other_end_tile = get_other_bridge_end(s, tile);
+            let other_end_tile = world.get_other_bridge_end(tile);
             if get_water_region_index_for_tile(map, tile)
                 != get_water_region_index_for_tile(map, other_end_tile)
             {

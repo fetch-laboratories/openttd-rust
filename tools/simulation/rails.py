@@ -91,8 +91,26 @@ def pbs_reference(folder: Path) -> None:
         "Train::From(v)->compatible_railtypes",
         "PbsTrainCompatibleRailTypes(Train::From(v))",
     )
+    # The fork's map header no longer defines this pinned helper; the oracle keeps its body.
+    tunnelbridge = subprocess.check_output(
+        ["git", "show", f"{baseline}:src/tunnelbridge_map.h"], cwd=ROOT, text=True
+    )
+    helper = tunnelbridge[
+        tunnelbridge.index("inline TrackBits GetTunnelBridgeReservationTrackBits") :
+    ]
+    body += (
+        helper[: helper.index("\n}") + 2].replace(
+            "GetTunnelBridgeReservationTrackBits",
+            "PbsOriginalGetTunnelBridgeReservationTrackBits",
+        )
+        + "\n"
+    )
     body += (
         original[original.index("TrackBits GetReservedTrackbits") :]
+        .replace(
+            "GetTunnelBridgeReservationTrackBits(",
+            "PbsOriginalGetTunnelBridgeReservationTrackBits(",
+        )
         .replace("t->track", "PbsTrainTrack(t)")
         .replace("v->railtypes", "PbsTrainRailTypes(v)")
         .replace("CFollowTrack", "PbsOriginalFollowTrack")

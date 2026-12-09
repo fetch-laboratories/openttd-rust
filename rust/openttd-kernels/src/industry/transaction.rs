@@ -117,7 +117,6 @@ struct Engine<'a> {
     s: &'a Services,
     g: &'a GenerationServices,
     c: &'a ConstructionServices,
-    t: &'a TileServices,
     m: &'a IndustryCommandServices,
     cost: &'a IndustryCostServices,
     x: &'a TransactionServices,
@@ -392,7 +391,7 @@ impl Engine<'_> {
                 return self.fail(STR_ERROR_SITE_UNSUITABLE);
             }
             if gfx == IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
-                if !(shared.is_water_tile)(cur_tile.0) || !world.tile_flat(cur_tile) {
+                if !world.is_water_tile(cur_tile) || !world.tile_flat(cur_tile) {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
                 }
             } else {
@@ -400,14 +399,13 @@ impl Engine<'_> {
                 if !self.succeeded() {
                     return false;
                 }
-                if crate::map_func::World::new(shared).bridge_above(cur_tile) {
+                if world.is_bridge_above(cur_tile) {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
                 }
                 let its = get_industry_tile_spec(gfx);
                 // Perform land/water check if not disabled.
                 if !has_bit(unsafe { (*its).slopes_refused }, 5)
-                    && ((shared.has_water_class)(cur_tile.0)
-                        && unsafe { (self.t.on_water)(cur_tile.0) })
+                    && (world.has_tile_water_class(cur_tile) && world.is_tile_on_water(cur_tile))
                         != ind_behav.test(IndustryBehaviour::BuiltOnWater)
                 {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
@@ -958,7 +956,6 @@ unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost)
             s: &*context.production,
             g: &*context.generation,
             c: &*context.construction,
-            t: &*context.tiles,
             m: &*context.commands,
             cost: &*context.costs,
             x: &*context.transaction,

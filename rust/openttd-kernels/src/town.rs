@@ -1233,16 +1233,7 @@ impl Engine<'_> {
         (self.services.tile_max_z)(tile.0)
     }
     fn has_tile_water_ground(&self, tile: TileIndex) -> bool {
-        (self.services.has_water_ground)(tile.0)
-    }
-    fn is_bridge_above(&self, tile: TileIndex) -> bool {
-        crate::map_func::World::new(self.services).bridge_above(tile)
-    }
-    fn get_tunnel_bridge_transport_type(&self, tile: TileIndex) -> TransportType {
-        TransportType((self.services.tunnel_transport)(tile.0))
-    }
-    fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        DiagDirection((self.services.tunnel_bridge_direction)(tile.0))
+        crate::map_func::World::new(self.services).has_tile_water_ground(tile)
     }
     /// `GetRoadTypeInfo(rt)->flags`.
     fn road_type_flags(&self, rt: RoadType) -> RoadTypeFlags {
@@ -1682,8 +1673,9 @@ impl Engine<'_> {
             return false;
         }
         /* Prevent towns from building roads under bridges along the bridge. Looks silly. */
-        if self.is_bridge_above(tile)
-            && Axis((self.services.bridge_axis)(tile.0)) == diag_dir_to_axis(dir, self.check())
+        let world = crate::map_func::World::new(self.services);
+        if world.is_bridge_above(tile)
+            && world.get_bridge_axis(tile) == diag_dir_to_axis(dir, self.check())
         {
             return false;
         }
@@ -1895,9 +1887,10 @@ impl Engine<'_> {
         match self.get_tile_type(next_tile) {
             /* If the next tile is a bridge or tunnel, allow if it's continuing in the same direction. */
             TileType::MP_TUNNELBRIDGE => {
-                return self.get_tunnel_bridge_transport_type(next_tile)
+                let world = crate::map_func::World::new(self.services);
+                return world.get_tunnel_bridge_transport_type(next_tile)
                     == TransportType::TRANSPORT_ROAD
-                    && self.get_tunnel_bridge_direction(next_tile) == road_dir;
+                    && world.get_tunnel_bridge_direction(next_tile) == road_dir;
             }
             /* If the next tile is a station, allow if it's a road station facing the proper direction. Otherwise return false. */
             TileType::MP_STATION => {
@@ -1982,8 +1975,7 @@ impl Engine<'_> {
                 }
                 bridge_tile += delta;
                 if !(self.is_valid_tile(bridge_tile)
-                    && (((self.services.is_water_tile)(bridge_tile.0)
-                        && !world.is_sea(bridge_tile.0))
+                    && ((world.is_water_tile(bridge_tile) && !world.is_sea(bridge_tile))
                         || world.is_plain_rail_tile(bridge_tile)
                         || one_way_road(bridge_tile)))
                 {
@@ -2000,7 +1992,7 @@ impl Engine<'_> {
                 }
                 bridge_tile += delta;
                 if !(self.is_valid_tile(bridge_tile)
-                    && ((self.services.is_water_tile)(bridge_tile.0)
+                    && (world.is_water_tile(bridge_tile)
                         || world.is_plain_rail_tile(bridge_tile)
                         || one_way_road(bridge_tile)))
                 {
@@ -2033,8 +2025,9 @@ impl Engine<'_> {
                 /* Only consider bridge head tiles. */
                 /* Only consider road bridges. */
                 /* If the bridge is facing the same direction as the proposed bridge, we've found a redundant bridge. */
-                if (self.services.is_bridge)(at.0)
-                    && self.get_tunnel_bridge_transport_type(at) == TransportType::TRANSPORT_ROAD
+                let world = crate::map_func::World::new(self.services);
+                if world.is_bridge_tile(at)
+                    && world.get_tunnel_bridge_transport_type(at) == TransportType::TRANSPORT_ROAD
                     && self.get_tile_slope(at)
                         & inclined_slope(reverse_diag_dir(bridge_dir, self.check()), || {
                             self.not_reached()
@@ -2194,7 +2187,8 @@ impl Engine<'_> {
                 TileType::MP_ROAD => target_rb != RoadBits::ROAD_NONE,
                 TileType::MP_STATION => (self.services.is_drive_through_stop)(target_tile.0),
                 TileType::MP_TUNNELBRIDGE => {
-                    self.get_tunnel_bridge_transport_type(target_tile)
+                    crate::map_func::World::new(self.services)
+                        .get_tunnel_bridge_transport_type(target_tile)
                         == TransportType::TRANSPORT_ROAD
                 }
                 TileType::MP_HOUSE | TileType::MP_INDUSTRY | TileType::MP_OBJECT => false,
@@ -2339,10 +2333,11 @@ impl Engine<'_> {
             /* Reached a tunnel/bridge? Then continue at the other side of it, unless
              * it is the starting tile. Half the time, we stay on this side then.*/
             if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
-                if self.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_ROAD
+                let world = crate::map_func::World::new(self.services);
+                if world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_ROAD
                     && (target_dir != DiagDirection::DIAGDIR_END || chance16(self.services, 1, 2))
                 {
-                    *tile_ptr = TileIndex((self.services.other_tunnel_end)(tile.0));
+                    *tile_ptr = world.get_other_tunnel_bridge_end(tile);
                 }
                 return TownGrowthResult::Continue;
             }
@@ -2530,7 +2525,10 @@ impl Engine<'_> {
             }
             if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 /* Only build in the direction away from the tunnel or bridge. */
-                target_dir = reverse_diag_dir(self.get_tunnel_bridge_direction(tile), self.check());
+                target_dir = reverse_diag_dir(
+                    crate::map_func::World::new(self.services).get_tunnel_bridge_direction(tile),
+                    self.check(),
+                );
             } else {
                 /* Select a random bit from the blockmask, walk a step
                  * and continue the search from there. */
@@ -2702,7 +2700,7 @@ impl Engine<'_> {
             return false;
         }
         /* building under a bridge? */
-        if self.is_bridge_above(tile) {
+        if crate::map_func::World::new(self.services).is_bridge_above(tile) {
             return false;
         }
         /* can we clear the land? */
@@ -4582,9 +4580,6 @@ mod tunnel_tests {
         assert!(road_tram == 0 && straight);
         at(id).roads as u8
     }
-    extern "C" fn tunnel_transport(id: u32) -> u8 {
-        at(id).transport as u8
-    }
     extern "C" fn facing(id: u32) -> u8 {
         at(id).facing as u8
     }
@@ -4666,6 +4661,10 @@ mod tunnel_tests {
                     };
                     fields.m5 = road_tile_type.0 << 6 | tile.facing as u8;
                 }
+                if tile.kind == MP_TUNNELBRIDGE {
+                    // A tunnel portal, as `MakeRoadTunnel` writes its m5.
+                    fields.m5 = (tile.transport as u8) << 2 | tile.facing as u8;
+                }
                 written.push(index);
             }
             crate::map_func::fixture::set(
@@ -4708,8 +4707,6 @@ mod tunnel_tests {
         services.tile_slope = tile_slope;
         services.tile_z = tile_z;
         services.road_bits = road_bits;
-        services.tunnel_transport = tunnel_transport;
-        services.tunnel_bridge_direction = facing;
         services.is_drive_through_stop = drive_through;
         services.drive_through_axis = facing;
         services.is_bay_stop = bay;
@@ -5408,9 +5405,7 @@ mod protocol_tests {
         services.movement = leak(movement);
         services.tile_max_z = sea_level;
         services.tile_z = sea_level;
-        services.has_water_ground = no_tile;
         services.mark_dirty = untouched;
-        services.clear_square_services.docking = no_tile;
         services.clear_square_services.generating_world = no;
         services.water_services = water_services;
         services.station_catchment = station_catchment;

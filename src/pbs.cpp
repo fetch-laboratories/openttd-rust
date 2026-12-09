@@ -29,7 +29,6 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 		.depot_bits = [](uint32_t t) noexcept { return GetDepotReservationTrackBits(TileIndex{t}); },
 		.crossing_bits = [](uint32_t t) noexcept { return GetCrossingReservationTrackBits(TileIndex{t}); },
 		.station_bits = [](uint32_t t) noexcept { return GetStationReservationTrackBits(TileIndex{t}); },
-		.wormhole_bits = [](uint32_t t) noexcept { return GetTunnelBridgeReservationTrackBits(TileIndex{t}); },
 		.set_depot = RustSetDepotReservation,
 		.set_station = RustSetRailStationReservation,
 		.set_wormhole = RustSetTunnelBridgeReservation,

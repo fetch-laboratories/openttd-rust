@@ -70,7 +70,6 @@ pub struct TileServices {
     pub industry: unsafe extern "C" fn(u32) -> TileIndustry,
     pub industry_index: unsafe extern "C" fn(u32) -> u16,
     pub toffee_offset: unsafe extern "C" fn(u8) -> u8,
-    pub on_water: unsafe extern "C" fn(u32) -> bool,
     pub transport: unsafe extern "C" fn(u32) -> bool,
     pub build_oilrig: unsafe extern "C" fn(u32),
     pub pixel_max_z: unsafe extern "C" fn(u32) -> i32,
@@ -493,7 +492,7 @@ pub(crate) unsafe fn tile_loop(
     let (prod, cons) = unsafe { (&*services.production, &*services.construction) };
     let (life, tiles) = unsafe { (&*services.lifecycle, &*services.tiles) };
     let generation = unsafe { &*services.generation };
-    if unsafe { (tiles.on_water)(tile.0) } {
+    if crate::map_func::World::new(prod.shared()).is_tile_on_water(tile) {
         unsafe { crate::water::tree_industry_water_loop(tile.0, call, prod.shared()) };
     }
     // Normally this doesn't happen, but if an industry NewGRF is removed an industry that

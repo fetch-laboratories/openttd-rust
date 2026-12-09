@@ -18,7 +18,6 @@ use crate::script_host::Services;
 use crate::script_tile::{ERR_PRECONDITION_FAILED, company_mode_valid, enforce, valid, world};
 use crate::script_vehicle::{VT_RAIL, VT_ROAD, VT_WATER};
 use crate::tile_type::TileIndex;
-use crate::tile_type::TileType;
 use crate::tunnelbridge_cmd::TunnelBridgeServices;
 
 /// `ScriptBridge::IsValidBridge`: `bridge_type < MAX_BRIDGES` and the type is
@@ -30,14 +29,12 @@ fn valid_bridge(tb: &TunnelBridgeServices, bridge_type: u32) -> bool {
 
 fn bridge_tile(s: &Services, tile: u32) -> bool {
     let w = world(s);
-    valid(&w, tile)
-        && w.kind(TileIndex(tile)) == TileType::MP_TUNNELBRIDGE
-        && w.bridge(TileIndex(tile))
+    valid(&w, tile) && w.is_bridge_tile(TileIndex(tile))
 }
 
 fn tunnel_tile(s: &Services, tile: u32) -> bool {
     let w = world(s);
-    valid(&w, tile) && w.tunnel_tile(TileIndex(tile))
+    valid(&w, tile) && w.is_tunnel_tile(TileIndex(tile))
 }
 
 /// `ScriptBridge::GetBridgeType`; `(BridgeType)-1` for other tiles.
@@ -46,7 +43,7 @@ pub extern "C" fn openttd_rust_script_bridge_type(s: &Services, tile: u32) -> u3
     if !bridge_tile(s, tile) {
         return u32::MAX;
     }
-    world(s).bridge_type(tile)
+    world(s).get_bridge_type(TileIndex(tile))
 }
 
 /// `ScriptBridge::GetMaxSpeed`.
@@ -120,15 +117,11 @@ pub extern "C" fn openttd_rust_script_bridge_min_length(
 
 /// `ScriptBridge::GetOtherBridgeEnd`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_bridge_other_end(
-    s: &Services,
-    tb: &TunnelBridgeServices,
-    tile: u32,
-) -> u32 {
+pub extern "C" fn openttd_rust_script_bridge_other_end(s: &Services, tile: u32) -> u32 {
     if !valid(&world(s), tile) || !bridge_tile(s, tile) {
         return crate::tile_type::INVALID_TILE;
     }
-    (tb.other_bridge_end)(tile)
+    world(s).get_other_bridge_end(TileIndex(tile)).0
 }
 
 /// `ScriptTunnel::GetOtherTunnelEnd`: the other end of a tunnel, or the first
@@ -141,7 +134,7 @@ pub extern "C" fn openttd_rust_script_tunnel_other_end(s: &Services, mut tile: u
     }
     /* If it's a tunnel already, take the easy way out! */
     if tunnel_tile(s, tile) {
-        return (s.command.shared.other_tunnel_end)(tile);
+        return w.get_other_tunnel_end(TileIndex(tile)).0;
     }
     let (x, y) = w.size();
     let (start_tileh, start_z) =

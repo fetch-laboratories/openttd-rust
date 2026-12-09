@@ -63,7 +63,6 @@ struct RoadTestTables {
 		VEHICLE_UNUSED(shared, tile_owner);
 		VEHICLE_UNUSED(shared, station_index);
 		VEHICLE_UNUSED(shared, depot_index);
-		VEHICLE_UNUSED(shared, tunnel_bridge_direction);
 		VEHICLE_UNUSED(shared, bridge_speed);
 		VEHICLE_UNUSED(leaves, build_road_context);
 		leaves.ground = &ground;

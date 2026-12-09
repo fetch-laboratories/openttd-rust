@@ -460,7 +460,10 @@ fn continuation(native: &Services, tile: u32) -> u32 {
         if bits != 0 {
             result |= 1 << (i + 8);
             if (native.shared().tile_type)(neighbour) == crate::tile_type::MP_TUNNELBRIDGE
-                && (native.shared().tunnel_bridge_direction)(neighbour) != exits[i]
+                && crate::map_func::World::new(native.shared())
+                    .get_tunnel_bridge_direction(TileIndex(neighbour))
+                    .0
+                    != exits[i]
             {
                 continue;
             }
