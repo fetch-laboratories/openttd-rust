@@ -185,7 +185,7 @@ impl WaterServices {
     fn add_water_infrastructure(&self, c: &CompanyRef, delta: u32) {
         // SAFETY: the company is live and serialized; one field-sized update.
         unsafe {
-            CompanyInfrastructure::add_water(c.infrastructure(self.company().identity), delta)
+            CompanyInfrastructure::add_water(c.infrastructure(self.company().identity), delta);
         };
     }
 }
