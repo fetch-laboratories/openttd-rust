@@ -303,15 +303,12 @@ static void History()
 	std::array<OpenTTDIndustryPair, HISTORY_RECORDS> industry{};
 	industry[1] = {17, 19}; industry[2] = {23, 29};
 	OpenTTDIndustryPair pair{};
-	auto query = openttd_rust_history_get_industry(industry.data(), bits | 2, &parent, 0, &pair);
-	CHECK(query.in_range && query.is_valid && pair.first == 17 && pair.second == 19);
-	query = openttd_rust_history_get_industry(industry.data(), bits | 2, &leaf, 1, &pair);
-	CHECK(query.in_range && !query.is_valid && pair.first == 23 && pair.second == 29);
+	CHECK(openttd_rust_history_get_industry(industry.data(), bits | 2, &parent, 0, &pair) == 1 && pair.first == 17 && pair.second == 19);
+	CHECK(openttd_rust_history_get_industry(industry.data(), bits | 2, &leaf, 1, &pair) == 0 && pair.first == 23 && pair.second == 29);
 	std::array<OpenTTDTownSuppliedHistory, HISTORY_RECORDS> town{};
 	town[1] = {41, 43};
 	OpenTTDTownSuppliedHistory supplied{};
-	query = openttd_rust_history_get_town(town.data(), bits | 2, &parent, 0, &supplied);
-	CHECK(query.in_range && query.is_valid && supplied.production == 41 && supplied.transported == 43);
+	CHECK(openttd_rust_history_get_town(town.data(), bits | 2, &parent, 0, &supplied) == 1 && supplied.production == 41 && supplied.transported == 43);
 	std::printf("history range pointers, high-bit mask and typed by-value query results passed\n");
 }
 

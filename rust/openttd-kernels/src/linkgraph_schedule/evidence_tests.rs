@@ -183,7 +183,7 @@ fn set_slot(pool: *mut PoolDescriptor, index: u16, value: PoolSlot) {
     unsafe { *(*pool).slots.as_mut_ptr().add(usize::from(index)) = value };
 }
 fn shells<T>(pool: *mut PoolDescriptor) -> Vec<*mut T> {
-    (0..SLOTS as u16)
+    (0..u16::try_from(SLOTS).expect("fixture slot count"))
         .map(|index| slot(pool, index).shell.cast::<T>())
         .filter(|shell| !shell.is_null())
         .collect()
@@ -573,6 +573,10 @@ fn pause(bits: u8, load: bool) {
 
 /// Install the fixture's pools and services, with a two-day `recalc_interval`.
 fn install() -> &'static Services {
+    install_with(crate::test_tables::SHARED.not_reached)
+}
+/// [`install`], with `not_reached` as the shared table's `NOT_REACHED()`.
+fn install_with(not_reached: extern "C" fn()) -> &'static Services {
     // `_settings_game.linkgraph.recalc_interval`: two days.
     let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses {
         recalc_interval: &4,
@@ -582,6 +586,7 @@ fn install() -> &'static Services {
         settings,
         command_post,
         map: crate::map_func::fixture::statics(),
+        not_reached,
         ..crate::test_tables::SHARED
     }));
     let (graph_pool, job_pool) = (new_pool(), new_job_pool());
@@ -871,4 +876,137 @@ fn schedule_trace_matches_original() {
             .map(|(index, [kind, a, b])| (format!("entry {index}"), format!("{kind} {a} {b}"))),
     );
     assert_eq!(compared, 47);
+}
+
+/// What the ending children write before they exit with `ENDED`.
+const ENDED_MARKER: &str = "openttd-rust test: scheduler fatal path reached";
+const ENDED: i32 = 86;
+
+/// Both queue lengths, as the LGRS export reads them.
+fn queue_lengths() -> (usize, usize) {
+    let mut queues = std::mem::MaybeUninit::<Queues>::uninit();
+    // SAFETY: Writable output; only the lengths are read.
+    let queues = unsafe {
+        openttd_rust_schedule_export(queues.as_mut_ptr());
+        queues.assume_init()
+    };
+    (queues.schedule_len, queues.running_len)
+}
+/// End the child where the fatal path is reached, when the queues hold `expected`.
+fn end_with_queues(expected: (usize, usize)) -> ! {
+    let lengths = queue_lengths();
+    if lengths == expected {
+        eprintln!("{ENDED_MARKER}");
+        std::process::exit(ENDED);
+    }
+    eprintln!("queue lengths at the fatal path: {lengths:?}");
+    std::process::exit(1);
+}
+
+/// `Queue` asserts `LinkGraph::Get(lg->index) == lg` before it queues: a graph its pool slot
+/// does not hold ends on the native assertion with the schedule still empty.
+#[test]
+fn queue_asserts_the_graph_is_its_pool_slot() {
+    extern "C" fn check(condition: bool) {
+        if !condition {
+            end_with_queues((0, 0));
+        }
+    }
+    if crate::services_assert::isolate_test_ends(
+        "linkgraph_schedule::evidence_tests::queue_asserts_the_graph_is_its_pool_slot",
+        ENDED,
+        ENDED_MARKER,
+    ) {
+        return;
+    }
+    let _lock = crate::town::tests::GLOBAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    crate::services_assert::bind_test_check(check);
+    install();
+    import(&[], &[]);
+    let graph = new_graph(1, 2, 10);
+    set_slot(
+        graphs(),
+        1,
+        PoolSlot {
+            shell: null_mut(),
+            record: null_mut(),
+        },
+    );
+    queue(graph);
+    unreachable!("the assertion ends the child");
+}
+
+/// `SpawnNext` asserts `LinkGraph::Get(next->index) == next` before it pops the graph: a graph
+/// whose slot was emptied after it was queued ends on the native assertion, still queued.
+#[test]
+fn spawn_next_asserts_the_graph_is_its_pool_slot() {
+    extern "C" fn check(condition: bool) {
+        if !condition {
+            end_with_queues((1, 0));
+        }
+    }
+    if crate::services_assert::isolate_test_ends(
+        "linkgraph_schedule::evidence_tests::spawn_next_asserts_the_graph_is_its_pool_slot",
+        ENDED,
+        ENDED_MARKER,
+    ) {
+        return;
+    }
+    let _lock = crate::town::tests::GLOBAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    crate::services_assert::bind_test_check(check);
+    install();
+    import(&[], &[]);
+    let graph = new_graph(0, 2, 10);
+    queue(graph);
+    set_slot(
+        graphs(),
+        0,
+        PoolSlot {
+            shell: null_mut(),
+            record: null_mut(),
+        },
+    );
+    tick(0, 21, false);
+    unreachable!("the assertion ends the child");
+}
+
+/// `SpawnNext` reaches `NOT_REACHED()` when `LinkGraphJob::CanAllocateItem()` is false: the
+/// graph has left the schedule, and no job was made.
+#[test]
+fn spawn_next_without_a_free_job_is_not_reached() {
+    extern "C" fn not_reached() {
+        if with(|f| f.trace.iter().any(|entry| entry[0] == 2)) {
+            eprintln!("a job was made before NOT_REACHED");
+            std::process::exit(1);
+        }
+        end_with_queues((0, 0));
+    }
+    extern "C" fn check(condition: bool) {
+        assert!(condition, "no assertion fails before NOT_REACHED");
+    }
+    if crate::services_assert::isolate_test_ends(
+        "linkgraph_schedule::evidence_tests::spawn_next_without_a_free_job_is_not_reached",
+        ENDED,
+        ENDED_MARKER,
+    ) {
+        return;
+    }
+    let _lock = crate::town::tests::GLOBAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let schedule = install_with(not_reached);
+    // SAFETY: The leaked shared table and this thread's map statics live through the child.
+    unsafe { crate::services_assert::bind_test_policy(check, schedule.shared) };
+    import(&[], &[]);
+    let graph = new_graph(0, 2, 10);
+    queue(graph);
+    // Every job slot is in use.
+    // SAFETY: The fixture's live job pool descriptor.
+    unsafe { (*jobs()).items = SLOTS };
+    tick(0, 21, false);
+    unreachable!("NOT_REACHED ends the child");
 }

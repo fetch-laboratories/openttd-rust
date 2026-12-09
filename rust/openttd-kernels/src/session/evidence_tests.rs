@@ -78,7 +78,9 @@ fn pause_input_matrix_matches_original_and_callback_order() {
         for value in 0..=u8::MAX {
             for execute in [false, true] {
                 OBSERVATIONS.lock().unwrap().networking = network;
-                super::set_pause(crate::openttd::PauseModes::from_element(PauseMode::CommandDuringPause).0);
+                super::set_pause(
+                    crate::openttd::PauseModes::from_element(PauseMode::CommandDuringPause).0,
+                );
                 let selected = PauseMode(value);
                 let mut output = observe(&services, selected, true, execute);
                 let valid = value < 7 && (network || (value != 2 && value != 4));

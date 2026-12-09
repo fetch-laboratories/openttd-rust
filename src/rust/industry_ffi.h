@@ -144,7 +144,6 @@ int64_t openttd_rust_industry_construction_cost(const IndustrySpec *, const Open
 IndustrySpec *openttd_rust_industry_specs();
 IndustryTileSpec *openttd_rust_industry_tile_specs();
 struct OpenTTDIndustryPair { uint16_t first, second; };
-OpenTTDIndustryPair openttd_rust_industry_sum_history(const OpenTTDIndustryPair *, size_t);
 
 
 /** Minimal destruction map facts, queried at the original observation point. */

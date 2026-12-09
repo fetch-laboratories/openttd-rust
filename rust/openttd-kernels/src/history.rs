@@ -33,10 +33,6 @@ pub(crate) trait HistoryElement: Copy + Default {
 /// Call only for the largest history range sub-division. Takes the valid history records,
 /// the history range to update mask for and the current economy month; returns the updated
 /// records.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "HasBit's uint8_t parameter narrows the int bit index (core/bitmath_func.hpp)"
-)]
 pub(crate) fn update_valid_history(
     mut valid_history: ValidHistoryMask,
     hr: &HistoryRange,
@@ -48,7 +44,8 @@ pub(crate) fn update_valid_history(
     }
 
     /* No need to update if our last entry is marked valid. */
-    if has_bit64(valid_history, (i32::from(hr.last) - 1) as u8) {
+    // `hr.last - 1` is an `int`, which `HasBit`'s `uint8_t` parameter narrows.
+    if has_bit64(valid_history, hr.last.wrapping_sub(1)) {
         return valid_history;
     }
     /* Is it the right time for this history range? */
@@ -56,18 +53,19 @@ pub(crate) fn update_valid_history(
         return valid_history;
     }
     /* Is the previous history range valid yet? */
-    if hr.division != 1
-        && !has_bit64(
-            valid_history,
-            (i32::from(hr.first) - i32::from(hr.division)) as u8,
-        )
-    {
+    // `hr.first - hr.division` is an `int`, which `HasBit`'s `uint8_t` parameter narrows.
+    if hr.division != 1 && !has_bit64(valid_history, hr.first.wrapping_sub(hr.division)) {
         return valid_history;
     }
 
     // `GB` returns `uint`, so the shift is at 32 bits and drops bit 31; only `| 1ULL` widens.
     let records = gb_u64(valid_history, hr.first, hr.records).wrapping_shl(1);
-    sb_u64(&mut valid_history, hr.first, hr.records, u64::from(records) | 1);
+    sb_u64(
+        &mut valid_history,
+        hr.first,
+        hr.records,
+        u64::from(records) | 1,
+    );
     valid_history
 }
 
@@ -78,7 +76,11 @@ pub(crate) fn update_valid_history(
     clippy::cast_possible_truncation,
     reason = "HasBit's uint8_t parameter narrows the uint slot (core/bitmath_func.hpp)"
 )]
-pub(crate) fn is_valid_history(valid_history: ValidHistoryMask, hr: &HistoryRange, age: u32) -> bool {
+pub(crate) fn is_valid_history(
+    valid_history: ValidHistoryMask,
+    hr: &HistoryRange,
+    age: u32,
+) -> bool {
     match hr.hr {
         None => {
             if age < u32::from(hr.periods) {
@@ -91,15 +93,16 @@ pub(crate) fn is_valid_history(valid_history: ValidHistoryMask, hr: &HistoryRang
                 < (i32::from(sub.periods) - i32::from(hr.division)).cast_unsigned()
             {
                 let start = age.wrapping_mul(u32::from(hr.division)).wrapping_add(
-                    (u32::from(crate::timer_game_common::economy_month()) / u32::from(sub.division))
+                    (u32::from(crate::timer_game_common::economy_month())
+                        / u32::from(sub.division))
                         % u32::from(hr.division),
                 );
                 return is_valid_history(valid_history, sub, start);
             }
             if age < u32::from(hr.periods) {
-                let slot = u32::from(hr.first)
-                    .wrapping_add(age)
-                    .wrapping_sub((u32::from(sub.periods) / u32::from(hr.division)).wrapping_sub(1));
+                let slot = u32::from(hr.first).wrapping_add(age).wrapping_sub(
+                    (u32::from(sub.periods) / u32::from(hr.division)).wrapping_sub(1),
+                );
                 return has_bit64(valid_history, slot as u8);
             }
         }
@@ -111,10 +114,6 @@ pub(crate) fn is_valid_history(valid_history: ValidHistoryMask, hr: &HistoryRang
 /// Call only for the largest history range sub-division. Takes the historical data to rotate,
 /// the mask of valid history records, the history range to rotate and the current economy
 /// month.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "HasBit's uint8_t parameter narrows the int bit index (core/bitmath_func.hpp)"
-)]
 pub(crate) fn rotate_history<T: HistoryElement>(
     history: &mut HistoryData<T>,
     valid_history: ValidHistoryMask,
@@ -134,10 +133,8 @@ pub(crate) fn rotate_history<T: HistoryElement>(
     if hr.total_division == 1 {
         history[first] = history[first - 1];
         history[0] = T::default();
-    } else if has_bit64(
-        valid_history,
-        (i32::from(hr.first) - i32::from(hr.division)) as u8,
-    ) {
+    } else if has_bit64(valid_history, hr.first.wrapping_sub(hr.division)) {
+        // `HasBit`'s `uint8_t` parameter narrows the `int` index, as `wrapping_sub` does.
         let sum_first = first - usize::from(hr.division);
         let sum_last = sum_first + usize::from(hr.division);
         history[first] = T::sum_history(&history[sum_first..sum_last]);
@@ -196,7 +193,8 @@ pub(crate) unsafe fn get_history<T: HistoryElement>(
                 // No need to clear as we fill every element we use.
                 let mut tmp_result = [T::default(); HISTORY_MAX_DIVISION as usize];
                 let start = age.wrapping_mul(u32::from(hr.division)).wrapping_add(
-                    (u32::from(crate::timer_game_common::economy_month()) / u32::from(sub.division))
+                    (u32::from(crate::timer_game_common::economy_month())
+                        / u32::from(sub.division))
                         % u32::from(hr.division),
                 );
                 let mut i = start;
@@ -212,9 +210,9 @@ pub(crate) unsafe fn get_history<T: HistoryElement>(
                 return Some(is_valid);
             }
             if age < u32::from(hr.periods) {
-                let slot = u32::from(hr.first)
-                    .wrapping_add(age)
-                    .wrapping_sub((u32::from(sub.periods) / u32::from(hr.division)).wrapping_sub(1));
+                let slot = u32::from(hr.first).wrapping_add(age).wrapping_sub(
+                    (u32::from(sub.periods) / u32::from(hr.division)).wrapping_sub(1),
+                );
                 // SAFETY: This function's contract; the read ends before the aliasing write.
                 unsafe { result.write(history.add(slot as usize).read()) };
                 return Some(has_bit64(valid_history, slot as u8));
@@ -288,7 +286,9 @@ mod comparison_tests {
     //! `UpdateValidHistory`, `RotateHistory`, `IsValidHistory` and the industry/town
     //! `GetHistory` queries call the production Rust bodies; the uint16 queries reuse the same
     //! generic `get_history` with the probe's reducer.
-    use super::{HistoryElement, HistoryRange, is_valid_history, rotate_history, update_valid_history};
+    use super::{
+        HistoryElement, HistoryRange, is_valid_history, rotate_history, update_valid_history,
+    };
     use crate::industry::Pair;
     use crate::oracle;
     use crate::town::SuppliedHistory;
@@ -332,9 +332,13 @@ mod comparison_tests {
         crate::timer_game_common::set_economy_month(u8::try_from(month).unwrap());
     }
 
-    /// One test: every part sets the process-wide economy month its queries read.
+    /// One test: every part sets the process-wide economy month its queries read, under the
+    /// lock the other tests that set the clocks take.
     #[test]
     fn history_queries_match_original() {
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let o = oracle::parse(ORACLE);
         let month_range = initial(24);
         let quarter = sub(month_range, 3, 24);
@@ -424,7 +428,10 @@ mod comparison_tests {
             let (hr, mask) = (ranges[index], masks[mask_index]);
             set_month((month + 5) % 12);
             let inputs = format!("range {index} month {month} mask {mask_index}");
-            updates.push((inputs.clone(), update_valid_history(mask, hr, month).to_string()));
+            updates.push((
+                inputs.clone(),
+                update_valid_history(mask, hr, month).to_string(),
+            ));
             queries.extend(query_ages(&history, mask, hr, &inputs));
         }
         oracle::check(o, "update", updates);
@@ -557,5 +564,131 @@ mod comparison_tests {
             fillers.push((inputs, fill_events(&filled, mask, quarter, present)));
         }
         oracle::check(o, "fillers", fillers);
+    }
+
+    /// `src/tests/history_func.cpp`'s "History Rotation and Reporting tests" over the production
+    /// bodies: 24 years of a decreasing series, each month updated and rotated as the monthly
+    /// loops do, then every month, quarter and year at each age against the original test's
+    /// closed forms, and each quarter and year against the sum of its parts. The oracle test
+    /// rotates once from a fixed state; it holds no history built by repeated rotation.
+    #[test]
+    fn rotation_and_reporting_match_the_original_test() {
+        use crate::history_type::{
+            HISTORY_MONTH, HISTORY_PERIODS, HISTORY_QUARTER, HISTORY_YEAR, THIS_MONTH,
+        };
+        let _lock = crate::town::tests::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let saved = crate::timer_game_common::economy_month();
+        // The original test reads `TimerGameEconomy::month` at its initial value.
+        set_month(0);
+        let mut history = [0_u16; RECORDS];
+        let mut valid_history = 0;
+
+        /* Fill the history with decreasing data points for 24 years of history. This ensures
+         * that no data period should contain the same value as another period. */
+        let periods = u32::from(HISTORY_PERIODS);
+        let mut i = u16::try_from(12 * periods).unwrap();
+        for date in 1..=12 * periods {
+            history[usize::from(THIS_MONTH)] = i;
+            valid_history = update_valid_history(valid_history, &HISTORY_YEAR, date % 12);
+            rotate_history(&mut history, valid_history, &HISTORY_YEAR, date % 12);
+            i -= 1;
+        }
+        // The original's `GetHistory` helper: the value, with an empty mask.
+        let value = |hr: &HistoryRange, age: u32| {
+            let mut result = 0_u16;
+            get(&history, 0, hr, age, &mut result).expect("in range");
+            u32::from(result)
+        };
+
+        /* With the decreasing sequence, the expected value is triangle number (x*x+n)/2 and
+         * the square of the total divisions. */
+        let expected = |x: u32, j: u32| x * (x + 1) / 2 + x * x * j;
+        for j in 0..periods {
+            assert_eq!(value(&HISTORY_MONTH, j), expected(1, j), "month {j}");
+            assert_eq!(value(&HISTORY_QUARTER, j), expected(3, j), "quarter {j}");
+            assert_eq!(value(&HISTORY_YEAR, j), expected(12, j), "year {j}");
+        }
+
+        /* Double-check quarter history matches summed month history. */
+        for quarter in 0..8 {
+            let months: u32 = (0..3).map(|m| value(&HISTORY_MONTH, quarter * 3 + m)).sum();
+            assert_eq!(
+                months,
+                value(&HISTORY_QUARTER, quarter),
+                "quarter {quarter}"
+            );
+        }
+
+        /* Double-check year history matches summed quarter history. */
+        for year in 0..6 {
+            let quarters: u32 = (0..4).map(|q| value(&HISTORY_QUARTER, year * 4 + q)).sum();
+            assert_eq!(quarters, value(&HISTORY_YEAR, year), "year {year}");
+        }
+        crate::timer_game_common::set_economy_month(saved);
+    }
+
+    /// `UpdateValidHistory`'s `GB(...) << 1ULL` shifts the `uint` that `GB` returns: on a
+    /// 40-record range whose window has bit 31 set, the shift drops that bit, and only
+    /// `| 1ULL` widens. No oracle case sets that bit.
+    #[test]
+    fn update_shifts_the_window_at_32_bits() {
+        let hr = HistoryRange::new(40);
+        // Window bit 31 is mask bit 32; the last record, mask bit 40, is clear.
+        let mask = 1_u64 << 32;
+        let window = (1_u64 << hr.records) - 1;
+        let gb = u32::try_from((mask >> hr.first) & window & u64::from(u32::MAX)).unwrap();
+        let expected = (mask & !(window << hr.first)) | ((u64::from(gb << 1) | 1) << hr.first);
+        assert_eq!(expected, 2);
+        assert_eq!(update_valid_history(mask, &hr, 0), expected);
+    }
+
+    /// What the ending child writes before it exits with `ENDED`.
+    const ENDED_MARKER: &str = "openttd-rust test: history NOT_REACHED reached";
+    const ENDED: i32 = 85;
+
+    /// `GetHistory` past a range's periods reaches `NOT_REACHED()`: the industry export takes
+    /// the native unreachable path, where the oracle records a fatal outcome.
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "binds the native policy and calls the export as C++ does"
+    )]
+    fn industry_query_past_the_range_is_not_reached() {
+        extern "C" fn not_reached() {
+            eprintln!("{ENDED_MARKER}");
+            std::process::exit(ENDED);
+        }
+        extern "C" fn check(condition: bool) {
+            assert!(condition, "no assertion fails before NOT_REACHED");
+        }
+        if crate::services_assert::isolate_test_ends(
+            "history::comparison_tests::industry_query_past_the_range_is_not_reached",
+            ENDED,
+            ENDED_MARKER,
+        ) {
+            return;
+        }
+        let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            not_reached,
+            ..crate::test_tables::SHARED
+        }));
+        // SAFETY: The leaked shared table and this thread's map statics live through the child.
+        unsafe { crate::services_assert::bind_test_policy(check, shared) };
+        let history = [Pair::default(); RECORDS];
+        let mut result = Pair::default();
+        // SAFETY: An initialized array, a distinct result and a static range.
+        unsafe {
+            super::openttd_rust_history_get_industry(
+                history.as_ptr(),
+                u64::MAX,
+                &raw const crate::history_type::HISTORY_MONTH,
+                u32::from(crate::history_type::HISTORY_PERIODS),
+                &raw mut result,
+            );
+        }
+        unreachable!("NOT_REACHED ends the child");
     }
 }

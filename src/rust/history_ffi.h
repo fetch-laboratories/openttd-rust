@@ -17,16 +17,13 @@ struct OpenTTDTownSuppliedHistory;
 extern "C" {
 #endif
 
-/** Invalid ages reach the native fatal path after Rust returns; validity is independent. */
-struct OpenTTDRustHistoryQuery { bool is_valid, in_range; };
-
 /** Ranges form a live immutable acyclic chain with the original index/divisor/shift
  * preconditions. Arrays contain HISTORY_RECORDS initialized elements in their
- * canonical layout. Result may alias an element. Calls allocate nothing, retain
- * no pointers, and never unwind. Native fatal handling stays outside Rust. */
+ * canonical layout. Result may alias an element. Calls allocate nothing and retain
+ * no pointers; an age past the range takes the native NOT_REACHED. */
 uint8_t openttd_rust_history_is_valid(uint64_t mask, const HistoryRange *hr, uint32_t age) noexcept;
-OpenTTDRustHistoryQuery openttd_rust_history_get_industry(const OpenTTDIndustryPair *history, uint64_t mask, const HistoryRange *hr, uint32_t age, OpenTTDIndustryPair *result) noexcept;
-OpenTTDRustHistoryQuery openttd_rust_history_get_town(const OpenTTDTownSuppliedHistory *history, uint64_t mask, const HistoryRange *hr, uint32_t age, OpenTTDTownSuppliedHistory *result) noexcept;
+uint8_t openttd_rust_history_get_industry(const OpenTTDIndustryPair *history, uint64_t mask, const HistoryRange *hr, uint32_t age, OpenTTDIndustryPair *result) noexcept;
+uint8_t openttd_rust_history_get_town(const OpenTTDTownSuppliedHistory *history, uint64_t mask, const HistoryRange *hr, uint32_t age, OpenTTDTownSuppliedHistory *result) noexcept;
 #ifdef __cplusplus
 }
 #endif

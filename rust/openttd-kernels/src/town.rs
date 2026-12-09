@@ -4045,8 +4045,7 @@ mod policy_tests {
             let transported = [0_u32, 1, 0x7fff_ffff, 0x8000_0000, u32::MAX][(case / 4) % 5];
             let stride = [0_u32, 17, 0x4000_0000, 0x8000_0000][case % 4];
             let history = supplied_history(count, production, transported, stride);
-            let result =
-                <SuppliedHistory as crate::history::HistoryElement>::sum_history(&history);
+            let result = <SuppliedHistory as crate::history::HistoryElement>::sum_history(&history);
             rows.push(format!(
                 "H {count} {production} {transported} {stride} {} {}",
                 result.production, result.transported

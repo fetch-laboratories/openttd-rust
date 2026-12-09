@@ -147,7 +147,10 @@ fn spawn_thread(s: &Services, job: *mut Job) {
 /// [`spawn_thread`]'s fallback. The handlers' abort test comes first, so that a job `Clear`
 /// aborted reads nothing more; then the worker observes the cargo's classes and the map's
 /// dimensions and runs the handlers over its job.
-#[allow(unsafe_code, reason = "reads the immutable vehicle table and runs the job's worker")]
+#[allow(
+    unsafe_code,
+    reason = "reads the immutable vehicle table and runs the job's worker"
+)]
 pub(crate) fn run(s: &Services, job: *mut Job) {
     if Job::is_job_aborted(job) {
         return;
@@ -167,7 +170,10 @@ pub(crate) fn run(s: &Services, job: *mut Job) {
 }
 
 /// `LinkGraphSchedule::SpawnNext`: start the next job in the schedule.
-#[allow(unsafe_code, reason = "reads queued live graphs and the pools C++ binds")]
+#[allow(
+    unsafe_code,
+    reason = "reads queued live graphs and the pools C++ binds"
+)]
 fn spawn_next(s: &Services) {
     let Some(mut next) = access(|q| q.schedule.front().copied()) else {
         return;
