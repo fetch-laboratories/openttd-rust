@@ -503,7 +503,7 @@
   "reason": "Plan #1152 part 2 decision 4: `_get` and `_nexti` call the Squirrel VM directly through four typed noexcept leaves (`sq_getinteger`, `sq_gettype`, `sq_pushinteger`, `sq_pushnull`) in `src/rust/script_list_table.h`, because no exception unwinds through them; root kept LoadObject on the action protocol, so the plan's seven leaves are four.",
   "existing_alternatives": "The action protocol on the two bodies, which the boundary rule allows only where an exception can unwind through the call in ordinary play.",
   "retiring_owner": "#734",
-  "retirement_condition": "Retires with the native Squirrel VM, when the script VM moves to Rust."
+  "retirement_condition": "Retires with the phase-3 script API reader, which runs _get and _nexti in Rust against the Rust-owned script VM, so no native Squirrel leaf remains."
  },
  {
   "kind": "growth",
@@ -569,6 +569,6 @@
   "reason": "Plan #1152 part 2 decisions 4 and 5: the generated layout probe checks the three control records and the VM leaf table at build, and the generator emits the table's field visitor.",
   "existing_alternatives": "Hand-written declarations with no layout check, which the storage-port rule forbids.",
   "retiring_owner": "#734",
-  "retirement_condition": "Retires with the records and the leaf table, when the native ScriptList facade and VMControl go."
+  "retirement_condition": "Retires with the phase-3 script API reader, when the native ScriptList facade and VMControl, and with them the records and the leaf table, go."
  }
 ]
