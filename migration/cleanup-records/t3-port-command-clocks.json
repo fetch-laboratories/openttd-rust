@@ -376,5 +376,17 @@
     "retirement_condition": "Retires with the fixture when the company table is reached by reference.",
     "before": 0,
     "after": 1
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-command.h": 24,
+      "abi-record-setting_addresses.h": 1
+    },
+    "reason": "#1101 part 4: decision 3: Backup<CompanyID> as one CompanyBackup record for each Execute, inside the Execution context record the steps share (the static BACKUP and openttd_rust_command_backup_held go); the export results Admission (moved from a hand-written C++ struct of bool) and Validation (in place of the OpenTTDCommandTested enum) as generated records of u8 fields, since a Rust export returns no bool; and SettingAddresses::command_pause_level in place of the one-call pause_level service.",
+    "existing_alternatives": "A record both languages use is defined once in Rust (porting, storage ports); the hand-written OpenTTDCommandAdmission and OpenTTDCommandTested were second definitions, and a process-wide static backup is one slot for every invocation.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the native CommandHelper templates that hold the Execution record and read the Admission and Validation results, when every procedure is Rust; the setting address retires when the game settings are Rust-owned."
   }
 ]
