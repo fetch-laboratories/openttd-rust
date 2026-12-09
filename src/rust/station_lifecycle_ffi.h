@@ -11,13 +11,11 @@
 struct OpenTTDStationCommandServices;
 struct AirportSpec;
 struct OpenTTDOrdersLeaves;
-struct OpenTTDRoadStopResolverServices;
 struct OpenTTDStationLifecycleServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStationCatchmentServices *catchment;
 	uint8_t (*industry_type)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(industry_type);
 	void (*set_industry_type)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_industry_type);
-	const OpenTTDRoadStopResolverServices *roadstop;
 	bool (*cleaning_pool)() noexcept OPENTTD_SERVICE_DEFAULT(cleaning_pool);
 	bool (*sign_valid)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(sign_valid);
 	void (*remove_sign)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(remove_sign);

@@ -707,7 +707,6 @@ impl Ctx<'_> {
             crate::company::price(crate::economy_type::Price::PR_BUILD_STATION_TRUCK)
         } else {
             crate::newgrf_roadstop::get_build_cost(
-                self.s,
                 roadstopspec,
                 crate::economy_type::Price::PR_BUILD_STATION_TRUCK,
             )
@@ -778,20 +777,10 @@ impl Ctx<'_> {
             return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING.0);
         }
         /* Check if we can allocate a custom spec to this waypoint. */
-        let index = unsafe {
-            crate::newgrf_roadstop::openttd_rust_roadstop_allocate(
-                roadstopspec,
-                wp,
-                self.s.roadstop_resolver,
-            )
-        };
-        let specindex = super::SpecIndex {
-            value: index as u8,
-            valid: index >= 0,
-        };
-        if !specindex.valid {
+        let Some(specindex) = crate::newgrf_roadstop::allocate_spec_to_road_stop(roadstopspec, wp)
+        else {
             return cost.error(STR_ERROR_TOO_MANY_STATION_SPECS.0);
-        }
+        };
         if !flags.test(DoCommandFlag::Execute) {
             return;
         }
@@ -805,18 +794,17 @@ impl Ctx<'_> {
         let owner = CompanyID((self.shared.current_company)());
         (self.s.set_station_owner)(wp, owner.0);
         self.before_add_rect(ret, wp, roadstop_area, StationRectMode::ADD_TRY);
-        unsafe {
-            crate::newgrf_roadstop::openttd_rust_roadstop_assign(
-                roadstopspec,
-                wp,
-                specindex.value,
-                self.s.roadstop_resolver,
-            );
-        }
+        crate::newgrf_roadstop::assign_spec_to_road_stop(roadstopspec, wp, specindex);
         if !roadstopspec.is_null() {
             /* Include this road stop spec's animation trigger bitmask
              * in the station's cached copy. */
-            (self.s.road_triggers)(wp, roadstopspec);
+            let roadstops = crate::newgrf_roadstop::services();
+            roadstops.set_cached_roadstop_anim_triggers(
+                wp,
+                roadstops
+                    .cached_roadstop_anim_triggers(wp)
+                    .with(roadstops.animation_triggers(roadstopspec)),
+            );
         }
         self.reset_delete_counter(wp);
         let facilities = StationFacilities::from_element(StationFacility::BusStop)
@@ -830,7 +818,7 @@ impl Ctx<'_> {
         (self.s.virtual_coord)(wp);
         let id = (self.links().graphs.station_id)(wp);
         let world = crate::map_func::World::new(self.shared);
-        let replacement_spec_index = i32::from(specindex.value);
+        let replacement_spec_index = i32::from(specindex);
         /* Check every tile in the area. */
         for cur_tile in roadstop_area.tiles(self.map()) {
             let tile = cur_tile;
@@ -901,11 +889,9 @@ impl Ctx<'_> {
                 tram_rt.0,
                 axis.0,
             );
-            (self.s.set_custom_road_index)(cur_tile.0, specindex.value);
+            (self.s.set_custom_road_index)(cur_tile.0, specindex);
             if !roadstopspec.is_null() {
-                unsafe {
-                    ((*self.s.roadstop_resolver).set_tile_random)(wp, cur_tile.0, 0);
-                }
+                (crate::newgrf_roadstop::services().set_road_stop_random_bits)(wp, cur_tile.0, 0);
             }
             unsafe {
                 CompanyInfrastructure::add_station(

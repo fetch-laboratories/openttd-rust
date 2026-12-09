@@ -137,6 +137,7 @@ rust/openttd-kernels/src/newgrf_internal.rs
 rust/openttd-kernels/src/newgrf_layout.rs
 rust/openttd-kernels/src/newgrf_loading.rs
 rust/openttd-kernels/src/newgrf_properties.rs
+rust/openttd-kernels/src/newgrf_roadstop.rs
 rust/openttd-kernels/src/newgrf_sound.rs
 rust/openttd-kernels/src/newgrf_specs.rs
 rust/openttd-kernels/src/newgrf_spritegroup.rs

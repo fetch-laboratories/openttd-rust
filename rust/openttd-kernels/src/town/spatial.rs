@@ -126,14 +126,6 @@ pub(crate) fn closest_town_from_tile(
         _ => calc_closest_town_from_tile(s, tile, threshold),
     }
 }
-/// Raw adapter for `closest_town_from_tile`, retained for callers outside this pass.
-pub(crate) fn closest(
-    s: &Services,
-    tile: u32,
-    threshold: u32,
-) -> *const crate::services::TownHandle {
-    closest_town_from_tile(s, TileIndex(tile), threshold)
-}
 /// `GetRandomTown`: a uniformly chosen live town, or an empty reference without towns.
 pub(crate) fn get_random_town(s: &Services) -> TownRef {
     let count = (s.town_count)();

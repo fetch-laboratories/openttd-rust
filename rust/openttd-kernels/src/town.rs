@@ -416,16 +416,6 @@ pub(crate) unsafe fn get_town_radius_group(
     }
     smallest
 }
-/// `GetTownRadiusGroup` for a live native shell, resolving its canonical owner once.
-/// Raw for its callers outside workset 01 (`objects.rs`, `industry/resolver.rs`,
-/// `newgrf_roadstop.rs`).
-pub(crate) unsafe fn radius_from_shell(
-    s: &Services,
-    town: *const crate::services::TownHandle,
-    tile: u32,
-) -> u8 {
-    unsafe { get_town_radius_group((s.town_owner)(town), TileIndex(tile), s.map()) }.0
-}
 /// `Town::road_build_months`: fund road reconstruction in action?
 /// # Safety
 /// Caller supplies a live, serialized owner.

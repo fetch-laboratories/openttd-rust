@@ -7,14 +7,12 @@
 #include "newgrf_class_ffi.h"
 struct BaseStation;
 struct OpenTTDSharedServices;
-struct OpenTTDRoadStopResolverServices;
 struct OpenTTDStationResolverServices;
 struct OpenTTDStationSpecVacancy { const StationSpec *spec; uint32_t grfid; };
 struct OpenTTDStationAssociationServices {
 	void (*rail_triggers)(BaseStation *, const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(rail_triggers);
 	const OpenTTDStationResolverServices *resolver;
 	const OpenTTDSharedServices *shared;
-	const OpenTTDRoadStopResolverServices *roadstop;
 	size_t (*count)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(count);
 	OpenTTDStationSpecVacancy (*vacancy)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(vacancy);
 	const StationSpec *(*spec)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(spec);

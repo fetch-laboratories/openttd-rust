@@ -45,7 +45,6 @@ pub struct Services {
     pub catchment: &'static crate::station::CatchmentServices,
     pub industry_type: extern "C" fn(*mut BaseStation) -> u8,
     pub set_industry_type: extern "C" fn(*mut BaseStation, u8),
-    pub roadstop: *const crate::newgrf_roadstop::Services,
     pub cleaning_pool: extern "C" fn() -> bool,
     pub sign_valid: extern "C" fn(*mut BaseStation) -> bool,
     pub remove_sign: extern "C" fn(StationID),
@@ -369,9 +368,10 @@ pub(crate) fn add_facility(
     let world = unsafe { &*c.station };
     if StationFacilities((world.facilities)(st)) == StationFacilities::EMPTY {
         crate::station::spatial::station_move_sign(s.shared, st, facil_xy);
-        unsafe {
-            ((*s.roadstop).set_random_bits)(st, (s.shared.random)(std::ptr::null_mut()) as u16);
-        }
+        (crate::newgrf_station::services().set_random_bits)(
+            st,
+            (s.shared.random)(std::ptr::null_mut()) as u16,
+        );
     }
     (c.set_facility_bits)(st, StationFacilities::from_element(new_facility_bit).0);
     (c.set_station_owner)(st, (s.shared.current_company)());
@@ -389,13 +389,13 @@ pub(crate) unsafe fn tile_loop_station(
     size_y: u32,
 ) {
     let map = crate::map_func::Map::from_log_x(size_x.trailing_zeros());
-    let st = unsafe { ((*s.roadstop).by_tile)(tile.0) };
+    let st = crate::base_station_base::get_by_tile(s.shared, tile);
     let trigger_road_stop_animation = || {
-        crate::animated_tile::openttd_rust_trigger_roadstop(
+        crate::newgrf_roadstop::trigger_road_stop_animation(
             st,
-            tile.0,
-            StationAnimationTrigger::TileLoop.0,
-            CargoType::INVALID_CARGO.0,
+            tile,
+            StationAnimationTrigger::TileLoop,
+            CargoType::INVALID_CARGO,
         );
     };
     match crate::station_map::get_station_type(m, tile)
@@ -688,7 +688,7 @@ pub(crate) fn airport_maintenance_cost(s: &Services, owner: CompanyID) -> i64 {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDStationLifecycleServices" ["probe"] => Services { shared, catchment, industry_type, set_industry_type, roadstop, cleaning_pool, sign_valid, remove_sign, airport_maintenance };
+    "OpenTTDStationLifecycleServices" ["probe"] => Services { shared, catchment, industry_type, set_industry_type, cleaning_pool, sign_valid, remove_sign, airport_maintenance };
 }
 
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
@@ -699,7 +699,6 @@ pub(crate) const TEST_TABLE: crate::station_lifecycle::Services =
         catchment: &crate::test_tables::CATCHMENT,
         industry_type: crate::test_tables::unreachable1,
         set_industry_type: crate::test_tables::unreachable2,
-        roadstop: std::ptr::null(),
         cleaning_pool: crate::test_tables::unreachable0,
         sign_valid: crate::test_tables::unreachable1,
         remove_sign: crate::test_tables::unreachable1,
