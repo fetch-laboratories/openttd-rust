@@ -68,6 +68,8 @@ fn record(r#type: VehicleType) -> Lifecycle {
     e.vehicle_info_type = r#type;
     e.info.climates = 1;
     e.info.string_id = 0;
+    // The original's tables start every engine with no parent variant.
+    e.info.variant_id = EngineID::INVALID;
     e
 }
 
