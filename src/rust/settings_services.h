@@ -94,6 +94,7 @@ inline uint8_t RustFreightTrains() noexcept { return _settings_game.vehicle.frei
 inline bool RustWagonSpeedLimits() noexcept { return _settings_game.vehicle.wagon_speed_limits; }
 inline bool RustImprovedLoad() noexcept { return _settings_game.order.improved_load; }
 inline bool RustInflation() noexcept { return _settings_game.economy.inflation; }
+inline int32_t RustStartingYear() noexcept { return _settings_game.game_creation.starting_year.base(); }
 /** Adapt legacy callback widths and unused context arguments to a canonical setting read. */
 template <typename Result, auto Read, typename... Args>
 inline Result RustSettingRead(Args...) noexcept { return Read(); }
