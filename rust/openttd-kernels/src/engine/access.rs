@@ -122,7 +122,10 @@ impl EngineRef {
 
 /// The members `engine.cpp`'s bodies read and store, each a field-sized load or store at
 /// its call through the record's pointer.
-#[allow(unsafe_code)] // Field-sized loads, stores and the name's address of the live record.
+#[allow(
+    unsafe_code,
+    reason = "field-sized loads, stores and the name's address of the live record"
+)]
 impl EngineRef {
     /// `Engine::company_hidden`: bit for each company whether the engine is normally hidden
     /// in the build gui for that company.

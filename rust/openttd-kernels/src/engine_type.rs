@@ -294,7 +294,10 @@ crate::base_bitset_type::impl_bitset_ops!(EngineFlags);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineNameContext(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the original's `EngineNameContext` enumerator spellings"
+)]
 impl EngineNameContext {
     /// Name is shown in exclusive preview or newspaper.
     pub const PreviewNews: Self = Self(0x21);

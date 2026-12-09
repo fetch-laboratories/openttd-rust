@@ -365,8 +365,7 @@ fn reliability_source(s: &Services, e: EngineRef) -> EngineRef {
     clippy::cast_sign_loss,
     clippy::cast_possible_wrap,
     clippy::cast_possible_truncation,
-    reason = "the original's `uint32_t age = re->age`, its `(int)` casts and its `uint16_t` \
-              store of `reliability`"
+    reason = "the original's `uint32_t age = re->age`, its `int` casts and its `uint16_t` store of `reliability`"
 )]
 pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: bool) {
     /* Get source engine for reliability age. This is normally our engine unless variant reliability syncing is requested. */
@@ -476,8 +475,7 @@ pub(crate) fn set_year_engine_aging_stops(s: &Services) {
 #[allow(
     clippy::cast_sign_loss,
     clippy::cast_possible_truncation,
-    reason = "the original's `uint32_t` seed terms and its `uint16_t` stores of the \
-              reliability members"
+    reason = "the original's `uint32_t` seed terms and its `uint16_t` stores of the reliability members"
 )]
 pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: &YearMonthDay, seed: u32) {
     let ei = e.info();
