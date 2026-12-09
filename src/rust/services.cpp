@@ -112,6 +112,8 @@
 #include "engine_services.h"
 #include "../debug.h"
 #include "../newgrf.h"
+#include "../newgrf_airport.h"
+#include "../newgrf_airporttiles.h"
 #include "../newgrf_roadstop.h"
 #include "../newgrf_station.h"
 #include "../safeguards.h"
@@ -709,6 +711,18 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_cargo_map = RustGRFCargoMap,
 	.grf_boolean_callback = OpenTTDConvertBooleanCallback,
 	.error_unknown_callback_result = RustUnknownCallbackResult,
+	.grf_file_airportspec_clear = [](GRFFile *file) noexcept { file->airportspec.clear(); },
+	.grf_file_airportspec_get = [](const GRFFile *file, size_t id) noexcept { return file->airportspec[id].get(); },
+	.grf_file_airportspec_make_unique = [](GRFFile *file, size_t id, const AirportSpec *source) noexcept { file->airportspec[id] = std::make_unique<AirportSpec>(*source); return file->airportspec[id].get(); },
+	.grf_file_airportspec_resize = [](GRFFile *file, size_t size) noexcept { file->airportspec.resize(size); },
+	.grf_file_airportspec_shrink_to_fit = [](GRFFile *file) noexcept { file->airportspec.shrink_to_fit(); },
+	.grf_file_airportspec_size = [](const GRFFile *file) noexcept { return file->airportspec.size(); },
+	.grf_file_airtspec_clear = [](GRFFile *file) noexcept { file->airtspec.clear(); },
+	.grf_file_airtspec_get = [](const GRFFile *file, size_t id) noexcept { return file->airtspec[id].get(); },
+	.grf_file_airtspec_make_unique = [](GRFFile *file, size_t id, const AirportTileSpec *source) noexcept { file->airtspec[id] = std::make_unique<AirportTileSpec>(*source); return file->airtspec[id].get(); },
+	.grf_file_airtspec_resize = [](GRFFile *file, size_t size) noexcept { file->airtspec.resize(size); },
+	.grf_file_airtspec_shrink_to_fit = [](GRFFile *file) noexcept { file->airtspec.shrink_to_fit(); },
+	.grf_file_airtspec_size = [](const GRFFile *file) noexcept { return file->airtspec.size(); },
 	.grf_file_at_or_null = RustGRFFileAtOrNull,
 	.grf_file_id = RustGRFFileID,
 	.grf_file_name = RustGRFFileName,

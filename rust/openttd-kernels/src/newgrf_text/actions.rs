@@ -260,11 +260,11 @@ pub(crate) unsafe fn feature_new_name(
                         }
                     }
                     0xc7 => {
-                        let owner = &*s.airports;
-                        let spec = if local as usize >= (owner.tile_count)(file) {
+                        let grffile = crate::newgrf::GRFFileRef::of(s.shared(), file.cast());
+                        let spec = if local as usize >= grffile.airtspec_size() {
                             std::ptr::null_mut()
                         } else {
-                            (owner.tile_get)(file, local as usize)
+                            grffile.airtspec_get(local as usize)
                         };
                         if spec.is_null() {
                             grf_msg!(

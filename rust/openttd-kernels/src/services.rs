@@ -553,6 +553,34 @@ pub struct Services {
     /// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`: record that a `NewGRF` returned an
     /// unknown/invalid callback result.
     pub error_unknown_callback_result: extern "C" fn(u32, crate::newgrf_callbacks::CallbackID, u16),
+    /// `GRFFile::airportspec.clear()` of a non-null file.
+    pub grf_file_airportspec_clear: extern "C" fn(*mut crate::newgrf::GRFFile),
+    /// `GRFFile::airportspec[id].get()` of a non-null file, unchecked.
+    pub grf_file_airportspec_get: extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::AirportSpec,
+    /// `GRFFile::airportspec[id] = std::make_unique<AirportSpec>(*source)` of a non-null file, returning the
+    /// new spec.
+    pub grf_file_airportspec_make_unique:
+        extern "C" fn(*mut crate::newgrf::GRFFile, usize, *const crate::station_cmd::AirportSpec) -> *mut crate::station_cmd::AirportSpec,
+    /// `GRFFile::airportspec.resize(size)` of a non-null file.
+    pub grf_file_airportspec_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
+    /// `GRFFile::airportspec.shrink_to_fit()` of a non-null file.
+    pub grf_file_airportspec_shrink_to_fit: extern "C" fn(*mut crate::newgrf::GRFFile),
+    /// `GRFFile::airportspec.size()` of a non-null file.
+    pub grf_file_airportspec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
+    /// `GRFFile::airtspec.clear()` of a non-null file.
+    pub grf_file_airtspec_clear: extern "C" fn(*mut crate::newgrf::GRFFile),
+    /// `GRFFile::airtspec[id].get()` of a non-null file, unchecked.
+    pub grf_file_airtspec_get: extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::animated_tile::AirportSpec,
+    /// `GRFFile::airtspec[id] = std::make_unique<AirportTileSpec>(*source)` of a non-null file, returning the
+    /// new spec.
+    pub grf_file_airtspec_make_unique:
+        extern "C" fn(*mut crate::newgrf::GRFFile, usize, *const crate::animated_tile::AirportSpec) -> *mut crate::animated_tile::AirportSpec,
+    /// `GRFFile::airtspec.resize(size)` of a non-null file.
+    pub grf_file_airtspec_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
+    /// `GRFFile::airtspec.shrink_to_fit()` of a non-null file.
+    pub grf_file_airtspec_shrink_to_fit: extern "C" fn(*mut crate::newgrf::GRFFile),
+    /// `GRFFile::airtspec.size()` of a non-null file.
+    pub grf_file_airtspec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// Loaded GRF file at an index, or null past the end.
     pub grf_file_at_or_null: extern "C" fn(usize) -> *mut c_void,
     /// `GRFFile::grfid` of a non-null file.
@@ -937,6 +965,18 @@ crate::abi::layouts! {
         grf_cargo_map,
         grf_boolean_callback,
         error_unknown_callback_result,
+        grf_file_airportspec_clear,
+        grf_file_airportspec_get,
+        grf_file_airportspec_make_unique,
+        grf_file_airportspec_resize,
+        grf_file_airportspec_shrink_to_fit,
+        grf_file_airportspec_size,
+        grf_file_airtspec_clear,
+        grf_file_airtspec_get,
+        grf_file_airtspec_make_unique,
+        grf_file_airtspec_resize,
+        grf_file_airtspec_shrink_to_fit,
+        grf_file_airtspec_size,
         grf_file_at_or_null,
         grf_file_id,
         grf_file_name,
@@ -1118,6 +1158,16 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     ) -> *mut T {
         std::process::abort()
     }
+    extern "C" fn unexpected_spec_copy<T>(
+        _: *mut crate::newgrf::GRFFile,
+        _: usize,
+        _: *const T,
+    ) -> *mut T {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_spec_clear(_: *mut crate::newgrf::GRFFile) {
+        std::process::abort()
+    }
     extern "C" fn unexpected_spec_resize(_: *mut crate::newgrf::GRFFile, _: usize) {
         std::process::abort()
     }
@@ -1263,6 +1313,18 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_cargo_map: unexpected_cargo_map,
         grf_boolean_callback: unexpected_boolean,
         error_unknown_callback_result: unexpected_unknown_callback_result,
+        grf_file_airportspec_clear: unexpected_spec_clear,
+        grf_file_airportspec_get: unexpected_spec_get,
+        grf_file_airportspec_make_unique: unexpected_spec_copy,
+        grf_file_airportspec_resize: unexpected_spec_resize,
+        grf_file_airportspec_shrink_to_fit: unexpected_spec_clear,
+        grf_file_airportspec_size: unexpected_spec_size,
+        grf_file_airtspec_clear: unexpected_spec_clear,
+        grf_file_airtspec_get: unexpected_spec_get,
+        grf_file_airtspec_make_unique: unexpected_spec_copy,
+        grf_file_airtspec_resize: unexpected_spec_resize,
+        grf_file_airtspec_shrink_to_fit: unexpected_spec_clear,
+        grf_file_airtspec_size: unexpected_spec_size,
         grf_file_at_or_null: unexpected_file_at,
         grf_file_id: unexpected_file_id,
         grf_file_name: unexpected_file_name,
