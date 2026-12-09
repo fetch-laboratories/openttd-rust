@@ -231,6 +231,11 @@ impl super::Lifecycle {
     /// runs during construction. `defaults` borrows the original tables at their original
     /// sizes.
     #[allow(unsafe_code)] // The unique record and the original tables' elements.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the original's store of `CARGO_AGING_TICKS` in the `uint16_t` `cargo_age_period`"
+    )]
     pub(crate) unsafe fn construct(
         record: *mut Self,
         defaults: &Defaults,

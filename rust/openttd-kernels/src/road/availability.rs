@@ -73,11 +73,11 @@ pub fn has_road_type_avail(
         let flags = rti.flags();
         !flags.test(RoadTypeFlag::Hidden) || flags.test(RoadTypeFlag::TownBuild)
     } else {
-        // Company::GetIfValid has exactly the shared IsValidID precondition.
-        if !(shared.company_valid)(company.0) {
+        let c = (s.identity().company_if_valid)(company);
+        if c.is_null() {
             return false;
         }
-        let avail = RoadTypes((s.avail_roadtypes)(company.0)).reset(roadtypes_hidden_mask());
+        let avail = (s.avail_roadtypes)(c).reset(roadtypes_hidden_mask());
         avail.test(roadtype)
     }
 }
@@ -91,7 +91,7 @@ pub extern "C" fn openttd_rust_has_any_road_types_abi(
 }
 /// `HasAnyRoadTypesAvail`: test if any buildable `RoadType` is available for a company.
 pub fn has_any_road_types_avail(s: &Services, company: CompanyID, rtt: RoadTramType) -> bool {
-    let avail = RoadTypes((s.avail_roadtypes)(company.0)).reset(roadtypes_hidden_mask());
+    let avail = (s.avail_roadtypes)((s.identity().company)(company)).reset(roadtypes_hidden_mask());
     avail.any(get_mask_for_road_tram_type(rtt))
 }
 /// Base-integer form of `val_param_road_type` for callers in files no pass has finished.
@@ -166,18 +166,7 @@ pub fn add_date_introduced_road_types(
 /// `GetCompanyRoadTypes`.
 fn engine_road_types(s: &Services, company: Option<CompanyID>, introduces: bool) -> RoadTypes {
     let mut rts = RoadTypes::EMPTY;
-    let mut from = 0;
-    loop {
-        // SAFETY: Pool leaves resolve live shell/owner handles. No borrow crosses calls.
-        let e = unsafe { (s.next)(from) };
-        if e.shell.is_null() {
-            break;
-        }
-        from = u32::from(e.id) + 1;
-        if e.kind != VehicleType::ROAD {
-            continue;
-        }
-        let engine = crate::vehicle::EngineRef::of(e.shell);
+    for engine in crate::engine_capabilities::iterate_type(s.capabilities(), VehicleType::ROAD) {
         // SAFETY: The availability table points at the process-lifetime shared table.
         let shared = unsafe { &*s.shared };
         let climate = unsafe { shared.settings().climate.read() };
@@ -189,7 +178,7 @@ fn engine_road_types(s: &Services, company: Option<CompanyID>, introduces: bool)
             continue;
         }
         if let Some(company) = company
-            && !company_available(e, company)
+            && !company_available(engine, company)
         {
             continue;
         }

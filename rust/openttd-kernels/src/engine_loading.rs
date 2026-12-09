@@ -254,7 +254,17 @@ pub(crate) unsafe fn openttd_rust_engine_temp_labels_push(engine: u16, label: u3
 }
 
 use crate::vehicle_type::{VEH_COMPANY_END, VEH_TRAIN};
-use crate::{engine::EngineRef, services::Services as Shared, vehicle::OpenTTDEngine};
+use crate::{services::Services as Shared, vehicle::OpenTTDEngine};
+/// The loading bodies' engine carrier: the record, its pool index and its type, as the
+/// loading table's `resolve` and `construct` return them and [`next`] builds it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EngineRef {
+    pub shell: *const OpenTTDEngine,
+    pub state: *mut crate::engine::Lifecycle,
+    pub id: u16,
+    pub kind: crate::vehicle::VehicleType,
+}
 type E = *const OpenTTDEngine;
 type File = *const c_void;
 #[repr(C)]
@@ -312,10 +322,25 @@ pub(crate) const TEST_TABLE: Services = Services {
     order_sort: crate::test_tables::unreachable2,
     order_count: crate::test_tables::unreachable0,
 };
-/// `Engine::Iterate(from)`, through the engine table's type-availability owner.
+/// `Engine::Iterate(from)`: the first engine at or after `from`, through the engine table
+/// the availability table names, as the loading carrier; a null shell past the end.
 fn next(s: &Services, from: u32) -> EngineRef {
     // SAFETY: The immutable table names the process-lifetime type-availability table.
-    unsafe { ((*s.types).next)(from) }
+    let capabilities = unsafe { &*s.types }.capabilities();
+    match crate::vehicle::EngineRef::new((capabilities.next)(from)) {
+        Some(e) => EngineRef {
+            shell: e.as_ptr(),
+            state: e.as_ptr().cast_mut(),
+            id: crate::engine_capabilities::index(capabilities, e).0,
+            kind: e.r#type(),
+        },
+        None => EngineRef {
+            shell: std::ptr::null(),
+            state: std::ptr::null_mut(),
+            id: crate::engine_type::EngineID::INVALID.0,
+            kind: crate::vehicle::VehicleType::VEH_INVALID,
+        },
+    }
 }
 /// `_settings_game.game_creation.landscape`, loaded in place from the shared catalog.
 fn climate(s: &Services) -> crate::landscape_type::LandscapeType {
@@ -504,6 +529,12 @@ pub(crate) unsafe fn openttd_rust_engine_temp_initialize(s: &Services) {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDEngineLoadingVehicle" ["engine_loading"] => LoadingVehicle { id, kind => type };
+    "OpenTTDEngineRef" ["engine_loading"] => EngineRef {
+        shell,
+        state,
+        id,
+        kind => type,
+    };
     "OpenTTDEngineLoadingServices" ["engine_loading"] => Services {
         identity,
         shared,

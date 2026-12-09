@@ -1238,13 +1238,8 @@ mod startup_tests {
     extern "C" fn no_client(_: u32) -> *mut std::ffi::c_void {
         std::ptr::null_mut()
     }
-    unsafe extern "C" fn no_engine(_: u32) -> crate::engine::EngineRef {
-        crate::engine::EngineRef {
-            shell: std::ptr::null(),
-            state: std::ptr::null_mut(),
-            id: 0,
-            kind: crate::vehicle::VehicleType::TRAIN,
-        }
+    extern "C" fn no_engine(_: u32) -> *const crate::engine::Lifecycle {
+        std::ptr::null()
     }
     extern "C" fn no_rail_type_info(
         _: crate::rail_type::RailType,
@@ -1398,9 +1393,13 @@ mod startup_tests {
         NETWORKING.set(network);
         SERVER.set(is_server);
         let shared = shared();
+        let mut capabilities = crate::engine_capabilities::TEST_TABLE;
+        capabilities.next = no_engine;
+        let capabilities = leak(capabilities);
         ENGINES.set(leak(crate::engine::Services {
+            capabilities,
             types: leak(crate::type_availability::Services {
-                next: no_engine,
+                capabilities,
                 shared,
                 road_info: no_road_info,
                 road_label: no_road_label,

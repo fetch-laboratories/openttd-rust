@@ -6,15 +6,18 @@
 #include "../rail_type.h"
 #include "../road_type.h"
 class RoadTypeInfo;
+struct Company;
+struct OpenTTDCompanyIdentityServices;
+struct OpenTTDEngineCapabilitiesServices;
 /* Native TypeInfo storage supplies immutable metadata. These leaves neither reset
  * pools nor yield. Engine lifecycle scalar reads end before every callback.
  * Panics and environmental exceptions abort; ordinary play has no throwing leaf. */
 struct OpenTTDTypeAvailabilityServices {
-	bool assertions;
-	uint64_t (*avail_railtypes)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(avail_railtypes);
-	uint64_t (*avail_roadtypes)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(avail_roadtypes);
+	uint64_t (*avail_railtypes)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(avail_railtypes);
+	uint64_t (*avail_roadtypes)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(avail_roadtypes);
+	const OpenTTDEngineCapabilitiesServices *capabilities;
 	const OpenTTDEnvironmentServices *environment;
-	OpenTTDEngineRef (*next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next);
+	const OpenTTDCompanyIdentityServices *identity;
 	uint16_t (*road_cost_multiplier)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_cost_multiplier);
 	uint8_t (*road_flags)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_flags);
 	const RoadTypeInfo *(*road_info)(RoadType) noexcept OPENTTD_SERVICE_DEFAULT(road_info);
@@ -23,8 +26,7 @@ struct OpenTTDTypeAvailabilityServices {
 	uint64_t (*road_introduction_required_roadtypes)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_introduction_required_roadtypes);
 	uint32_t (*road_label)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_label);
 	uint16_t (*road_maintenance_multiplier)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_maintenance_multiplier);
-	void (*set_company_railtypes)(uint8_t, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_company_railtypes);
-	void (*set_company_roadtypes)(uint8_t, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_company_roadtypes);
+	uint64_t (*road_powered_roadtypes)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_powered_roadtypes);
 	const OpenTTDSharedServices *shared;
 };
 const OpenTTDTypeAvailabilityServices &GetRustTypeAvailabilityServices() noexcept;

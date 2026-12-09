@@ -24,6 +24,8 @@ impl ScriptEventType {
     pub const ET_SUBSIDY_AWARDED: Self = Self(4);
     /// `ET_SUBSIDY_EXPIRED`.
     pub const ET_SUBSIDY_EXPIRED: Self = Self(5);
+    /// `ET_ENGINE_PREVIEW`.
+    pub const ET_ENGINE_PREVIEW: Self = Self(6);
     /// `ET_COMPANY_NEW`.
     pub const ET_COMPANY_NEW: Self = Self(7);
     /// `ET_COMPANY_IN_TROUBLE`.
@@ -42,6 +44,8 @@ impl ScriptEventType {
     pub const ET_INDUSTRY_OPEN: Self = Self(16);
     /// `ET_INDUSTRY_CLOSE`.
     pub const ET_INDUSTRY_CLOSE: Self = Self(17);
+    /// `ET_ENGINE_AVAILABLE`.
+    pub const ET_ENGINE_AVAILABLE: Self = Self(18);
     /// `ET_STATION_FIRST_VEHICLE`.
     pub const ET_STATION_FIRST_VEHICLE: Self = Self(19);
     /// `ET_DISASTER_ZEPPELINER_CRASHED`.

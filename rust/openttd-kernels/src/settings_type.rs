@@ -23,6 +23,10 @@ crate::abi::shared_records! {
     }
     /// Process-lifetime addresses of canonical settings, shared by simulation owners.
     "OpenTTDSettingAddresses" ["setting_addresses"] => pub struct SettingAddresses {
+        pub ai_disable_veh_aircraft: *const bool,
+        pub ai_disable_veh_roadveh: *const bool,
+        pub ai_disable_veh_ship: *const bool,
+        pub ai_disable_veh_train: *const bool,
         pub allow_town_level_crossings: *const bool,
         pub allow_town_roads: *const bool,
         pub ambient: *const bool,
@@ -136,6 +140,7 @@ crate::abi::shared_records! {
         pub snow_coverage: *const u8,
         pub snow_line_height: *const u8,
         pub starting_colour: *const u8,
+        pub starting_year: *const i32,
         pub station_noise: *const bool,
         pub terrain_type: *const u8,
         pub tgen_smoothness: *const u8,
@@ -297,6 +302,56 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.freeform_edges.read() }
     }
+    /// `_settings_game.ai.ai_disable_veh_train`; one field-sized load.
+    pub(crate) fn ai_disable_veh_train(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.ai_disable_veh_train.read() }
+    }
+    /// `_settings_game.ai.ai_disable_veh_roadveh`; one field-sized load.
+    pub(crate) fn ai_disable_veh_roadveh(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.ai_disable_veh_roadveh.read() }
+    }
+    /// `_settings_game.ai.ai_disable_veh_ship`; one field-sized load.
+    pub(crate) fn ai_disable_veh_ship(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.ai_disable_veh_ship.read() }
+    }
+    /// `_settings_game.ai.ai_disable_veh_aircraft`; one field-sized load.
+    pub(crate) fn ai_disable_veh_aircraft(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.ai_disable_veh_aircraft.read() }
+    }
+    /// `_settings_game.vehicle.max_trains`; one field-sized load.
+    pub(crate) fn max_trains(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_trains.read() }
+    }
+    /// `_settings_game.vehicle.max_roadveh`; one field-sized load.
+    pub(crate) fn max_roadveh(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_roadveh.read() }
+    }
+    /// `_settings_game.vehicle.max_ships`; one field-sized load.
+    pub(crate) fn max_ships(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_ships.read() }
+    }
+    /// `_settings_game.vehicle.max_aircraft`; one field-sized load.
+    pub(crate) fn max_aircraft(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_aircraft.read() }
+    }
+    /// `_settings_game.vehicle.never_expire_vehicles`; one field-sized load.
+    pub(crate) fn never_expire_vehicles(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.never_expire_vehicles.read() }
+    }
+    /// `_settings_game.game_creation.starting_year`; one field-sized load.
+    pub(crate) fn starting_year(&self) -> crate::timer_game_calendar::CalendarYear {
+        // SAFETY: As `road_side`.
+        crate::timer_game_calendar::CalendarYear(unsafe { self.starting_year.read() })
+    }
     /// `_settings_game.game_creation.generation_seed`; one field-sized load.
     pub(crate) fn generation_seed(&self) -> u32 {
         // SAFETY: As `road_side`.
@@ -411,6 +466,10 @@ impl SettingAddresses {
 impl SettingAddresses {
     /// A catalog with every address null; tests fill the fields their entry reads.
     pub(crate) const NULL: Self = Self {
+        ai_disable_veh_aircraft: std::ptr::null(),
+        ai_disable_veh_roadveh: std::ptr::null(),
+        ai_disable_veh_ship: std::ptr::null(),
+        ai_disable_veh_train: std::ptr::null(),
         allow_town_level_crossings: std::ptr::null(),
         allow_town_roads: std::ptr::null(),
         ambient: std::ptr::null(),
@@ -524,6 +583,7 @@ impl SettingAddresses {
         snow_coverage: std::ptr::null(),
         snow_line_height: std::ptr::null(),
         starting_colour: std::ptr::null(),
+        starting_year: std::ptr::null(),
         station_noise: std::ptr::null(),
         terrain_type: std::ptr::null(),
         tgen_smoothness: std::ptr::null(),

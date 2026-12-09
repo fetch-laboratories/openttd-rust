@@ -35,6 +35,9 @@ pub struct WindowClass(pub u16);
 impl WindowClass {
     /// Main toolbar (the long bar at the top).
     pub const WC_MAIN_TOOLBAR: Self = Self(1);
+    /// Build toolbar; window numbers: `TRANSPORT_RAIL`, `TRANSPORT_AIR`, `TRANSPORT_WATER`,
+    /// `TRANSPORT_ROAD`.
+    pub const WC_BUILD_TOOLBAR: Self = Self(3);
     /// Small map.
     pub const WC_SMALLMAP: Self = Self(8);
     /// Popup with a set of buttons, designed to ask the user a question.

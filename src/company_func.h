@@ -44,16 +44,6 @@ inline bool IsLocalCompany()
 	return _local_company == _current_company;
 }
 
-/**
- * Is the user representing \a company?
- * @param company Company where interaction is needed with.
- * @return Gives \c true if the user can answer questions interactively as representative of \a company, else \c false
- */
-inline bool IsInteractiveCompany(CompanyID company)
-{
-	return company == _local_company;
-}
-
 int CompanyServiceInterval(const Company *c, VehicleType type);
 CompanyID GetFirstPlayableCompanyID();
 

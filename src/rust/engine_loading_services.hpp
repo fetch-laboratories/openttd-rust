@@ -9,6 +9,13 @@
 #include "services_cargo.h"
 #include "../window_func.h"
 
+inline OpenTTDEngineRef EngineRef(const Engine *e) noexcept
+{
+	if (e == nullptr) return {.shell = nullptr, .state = nullptr, .id = EngineID::Invalid().base(), .type = VEH_INVALID};
+	return {.shell = RustEngine(e), .state = e->rust_lifecycle.state, .id = e->index.base(), .type = RustEngineType(RustEngine(e))};
+}
+inline OpenTTDEngineRef Engine_resolve_strict(uint16_t id) noexcept { return EngineRef(Engine::Get(EngineID(id))); }
+
 const OpenTTDEngineLoadingServices &GetRustEngineLoadingServices() noexcept
 {
 	static const OpenTTDEngineLoadingServices services{

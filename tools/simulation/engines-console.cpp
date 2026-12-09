@@ -153,9 +153,9 @@ static bool EnginesScenario(std::span<std::string_view> args)
 		EngineFields(e).duration_phase_3 = 10;
 		EngineFields(e).reliability_final = 123;
 		EngineFields(e).company_avail.Set();
-		variant->display_last_variant = e->index;
+		EngineFields(variant).display_last_variant = e->index;
 		CalcEngineReliability(e, false);
-		fmt::print(stderr, "ENGINE retired {} {} {}\n", EngineFields(e).company_avail.None(), EngineFields(e).reliability == 123, variant->display_last_variant == EngineID::Invalid());
+		fmt::print(stderr, "ENGINE retired {} {} {}\n", EngineFields(e).company_avail.None(), EngineFields(e).reliability == 123, EngineFields(variant).display_last_variant == EngineID::Invalid());
 		_settings_game.vehicle.never_expire_vehicles = true;
 		EngineFields(e).company_avail.Set();
 		EngineFields(e).reliability_max = 345;
