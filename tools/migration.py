@@ -1256,19 +1256,37 @@ def sanitizer_exec(args: argparse.Namespace) -> None:
         os.execvpe(argv[0], argv, exported)
 
 
+def profiling_options(args: argparse.Namespace, simulate_args: list[str]) -> list[str]:
+    """The profiling options a simulate passes to its child, read as the child's
+    parser reads them, abbreviations included; `build` takes only the full one."""
+    if args.action != "simulate":
+        return [o for o in simulate_args if o == "--instructions"]
+    from simulation.cli import argument_parser
+
+    child, _ = argument_parser(prog="tools/simulate.py").parse_known_args(simulate_args)
+    return [
+        option
+        for option, given in (
+            ("--instructions", child.instructions),
+            ("--pass-count", child.pass_count),
+        )
+        if given
+    ]
+
+
 def check_options(
     parser: argparse.ArgumentParser, args: argparse.Namespace, simulate_args: list[str]
 ) -> None:
     """Refuse conflicting options, before any build or sanitizer restart."""
     args.sanitize = args.sanitize or SANITIZE
     args.tsan = args.tsan or TSAN
+    profiling = profiling_options(args, simulate_args)
     if args.multiplayer and (
         args.action != "simulate"
         or args.sanitize
         or args.tsan
         or args.threaded
-        or "--instructions" in simulate_args
-        or "--pass-count" in simulate_args
+        or profiling
         or "--benchmark" in simulate_args
     ):
         parser.error("--multiplayer requires ordinary simulate without profiling")
@@ -1281,13 +1299,11 @@ def check_options(
         parser.error("sanitizer/threaded options apply to build and simulate")
     if args.action == "simulate" and args.tsan and not args.threaded:
         parser.error("--tsan simulation requires --threaded")
-    for profiling in ("--instructions", "--pass-count"):
-        if profiling not in simulate_args:
-            continue
+    for option in profiling:
         if args.tsan or args.threaded:
-            parser.error(f"--tsan/--threaded conflicts with {profiling}")
+            parser.error(f"--tsan/--threaded conflicts with {option}")
         if args.sanitize:
-            parser.error(f"--sanitize conflicts with {profiling}")
+            parser.error(f"--sanitize conflicts with {option}")
     check_selection(parser, args, simulate_args)
 
 
@@ -1376,8 +1392,8 @@ def main() -> None:
     env = environment()
     # `build --instructions` builds the instruction games without profiling;
     # a pass count's candidate is the same build, so its rises can be attributed.
-    instruction_mode = args.action in ("simulate", "build") and (
-        "--instructions" in simulate_args or "--pass-count" in simulate_args
+    instruction_mode = args.action in ("simulate", "build") and bool(
+        profiling_options(args, simulate_args)
     )
     if args.sanitize:
         env |= {

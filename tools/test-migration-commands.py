@@ -382,7 +382,24 @@ class SimulateListTests(unittest.TestCase):
         self.assertEqual(self.built, [True])
 
     def test_a_pass_count_builds_the_instruction_games(self) -> None:
-        """A pass count's candidate is the stocktake's build (#1145)."""
+        """A pass count's candidate is the stocktake's build (#1145), abbreviated
+        or not, as the child's parser reads it."""
+        for spelling in ("--pass-c", "--instr"):
+            with (
+                self.subTest(spelling),
+                mock.patch.object(migration, "ensure_reference"),
+                mock.patch.object(
+                    sys,
+                    "argv",
+                    ["migration.py", "simulate", "NAME", spelling, "--no-ccache"],
+                ),
+                mock.patch.object(migration, "reference_lock"),
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaisesRegex(RuntimeError, "built"),
+            ):
+                migration.main()
+        self.assertEqual(self.built, [True, True])
+        self.built.clear()
         with (
             mock.patch.object(migration, "ensure_reference"),
             mock.patch.object(
@@ -517,6 +534,14 @@ class SimulateSelectionTests(unittest.TestCase):
                 "--multiplayer requires ordinary simulate without profiling",
             ),
             (["build", "--pass-count"], "unrecognized arguments: --pass-count"),
+            (
+                ["simulate", "--sanitize", "--pass-c", "NAME"],
+                "--sanitize conflicts with --pass-count",
+            ),
+            (
+                ["simulate", "--sanitize", "--instr", "NAME"],
+                "--sanitize conflicts with --instructions",
+            ),
         ):
             with self.subTest(argv):
                 self.assertIn(message, self.refusal(*argv))
