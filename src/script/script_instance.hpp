@@ -289,7 +289,7 @@ protected:
 	virtual void LoadDummyScript() = 0;
 
 private:
-	struct HostDeleter { void operator()(OpenTTDScriptHost *host) const { openttd_rust_script_host_free(host, &GetRustScriptHostServices()); } };
+	struct HostDeleter { void operator()(OpenTTDScriptHost *host) const; };
 	std::unique_ptr<OpenTTDScriptHost, HostDeleter> host; ///< Some global information for each running script.
 	std::unique_ptr<class ScriptController> controller; ///< The script main class.
 	std::unique_ptr<SQObject> instance; ///< Squirrel-pointer to the script main class.

@@ -536,7 +536,7 @@ public:
 	 * @param build_type the type to build
 	 * @return The baseprice of building or removing the given object.
 	 */
-	static Money GetBuildCost(BuildType build_type) { return openttd_rust_script_tile_build_cost(static_cast<uint32_t>(build_type)); }
+	static Money GetBuildCost(BuildType build_type) { return openttd_rust_script_tile_build_cost(&GetRustScriptHostServices(), static_cast<uint32_t>(build_type)); }
 };
 
 #endif /* SCRIPT_TILE_HPP */

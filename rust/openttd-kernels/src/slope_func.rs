@@ -224,11 +224,6 @@ pub const fn is_special_rail_foundation(f: Foundation) -> bool {
 pub fn is_steep_slope_raw(s: u8) -> bool {
     is_steep_slope(Slope(s))
 }
-/// Raw adapter: `IsHalftileSlope`.
-#[must_use]
-pub fn is_halftile_slope_raw(s: u8) -> bool {
-    is_halftile_slope(Slope(s))
-}
 /// Raw adapter: `ComplementSlope`.
 pub fn complement_slope_raw(s: u8, check: impl Fn(bool)) -> u8 {
     complement_slope(Slope(s), check).0
@@ -241,11 +236,6 @@ pub fn get_inclined_slope_direction_raw(s: u8) -> u8 {
 /// Raw adapter: `GetHighestSlopeCorner`.
 pub fn get_highest_slope_corner_raw(s: u8, not_reached: impl FnOnce()) -> u8 {
     get_highest_slope_corner(Slope(s), not_reached).0
-}
-/// Raw adapter: `IsValidCorner`.
-#[must_use]
-pub const fn is_valid_corner_raw(c: u8) -> bool {
-    is_valid_corner(Corner(c))
 }
 /// Raw adapter: `SlopeWithOneCornerRaised`.
 pub fn slope_with_one_corner_raised_raw(c: u8, check: impl Fn(bool)) -> u8 {

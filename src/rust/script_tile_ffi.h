@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file script_tile_ffi.h Rust-owned `ScriptMap` and `ScriptTile` decisions; see `script_tile.rs`. */
+/** @file script_tile_ffi.h Rust-owned `ScriptMap`, `ScriptTile` and `ScriptTileList` decisions; see `script_map.rs`, `script_tile.rs` and `script_tilelist.rs`. */
 #ifndef OPENTTD_RUST_SCRIPT_TILE_FFI_H
 #define OPENTTD_RUST_SCRIPT_TILE_FFI_H
 #include <stdint.h>
@@ -48,9 +48,11 @@ int64_t OPENTTD_RUST_CALL openttd_rust_script_tile_max_height(const OpenTTDScrip
 int64_t OPENTTD_RUST_CALL openttd_rust_script_tile_corner_height(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
 int32_t OPENTTD_RUST_CALL openttd_rust_script_tile_owner(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_tile_has_transport_type(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
-int64_t OPENTTD_RUST_CALL openttd_rust_script_tile_build_cost(uint32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_tile_build_cost(const OpenTTDScriptHostServices *, uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_tile_plant_tree_rectangle(const OpenTTDScriptHostServices *, uint32_t, int64_t, int64_t);
-void OPENTTD_RUST_CALL openttd_rust_script_tile_list_rectangle(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint32_t, uint32_t, uint8_t);
-void OPENTTD_RUST_CALL openttd_rust_script_tile_list_tile(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint32_t, uint8_t);
+void OPENTTD_RUST_CALL openttd_rust_script_tile_list_add_rectangle(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint32_t, uint32_t);
+void OPENTTD_RUST_CALL openttd_rust_script_tile_list_add_tile(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint32_t);
+void OPENTTD_RUST_CALL openttd_rust_script_tile_list_remove_rectangle(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint32_t, uint32_t);
+void OPENTTD_RUST_CALL openttd_rust_script_tile_list_remove_tile(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint32_t);
 }
 #endif /* OPENTTD_RUST_SCRIPT_TILE_FFI_H */

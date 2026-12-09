@@ -12,7 +12,7 @@
 #include "call_ffi.h"
 struct OpenTTDScriptHostServices;
 extern "C" {
-int64_t OPENTTD_RUST_CALL openttd_rust_script_marine_build_cost(uint32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_marine_build_cost(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_marine_water_depot(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_marine_is_water_depot_tile(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_marine_is_dock_tile(const OpenTTDScriptHostServices *, uint32_t);

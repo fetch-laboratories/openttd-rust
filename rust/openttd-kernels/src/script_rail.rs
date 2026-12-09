@@ -13,10 +13,15 @@
 
 use crate::direction_type::DiagDirection;
 use crate::map_func::World;
-use crate::script_host::{self, ERR_PRECONDITION_INVALID_COMPANY, Services};
-use crate::script_tile::{
-    ERR_PRECONDITION_FAILED, deity_or_company_mode_valid, enforce, has_transport_type, valid, world,
+use crate::script_companymode::deity_or_company_mode_valid_raw as deity_or_company_mode_valid;
+use crate::script_error::{
+    ERR_PRECONDITION_FAILED_RAW as ERR_PRECONDITION_FAILED,
+    ERR_PRECONDITION_INVALID_COMPANY_RAW as ERR_PRECONDITION_INVALID_COMPANY,
+    enforce_precondition_custom_error_raw as enforce,
 };
+use crate::script_host::{self, Services, world};
+use crate::script_map::is_valid_tile_raw as valid;
+use crate::script_tile::has_transport_type_raw as has_transport_type;
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
 use crate::track_type::{
@@ -67,7 +72,7 @@ pub(crate) fn rail_type_available(s: &Services, rail_type: u32) -> bool {
     if rail_type >= crate::rail_type::RAILTYPE_END {
         return false;
     }
-    let company = script_host::active_company();
+    let company = script_host::get_company_raw();
     company == crate::company_type::OWNER_DEITY
         || crate::rail::has_rail_type_avail_raw(
             crate::type_availability::services(s.command.shared),
@@ -78,7 +83,7 @@ pub(crate) fn rail_type_available(s: &Services, rail_type: u32) -> bool {
 
 /// `ScriptRail::GetCurrentRailType`.
 pub(crate) fn current_rail_type() -> u32 {
-    u32::from(script_host::active_rail_type())
+    u32::from(script_host::get_rail_type_raw())
 }
 
 fn rail_tile(s: &Services, tile: u32) -> bool {
@@ -152,7 +157,7 @@ pub extern "C" fn openttd_rust_script_rail_set_current_type(s: &Services, rail_t
     if !rail_type_available(s, rail_type) {
         return;
     }
-    script_host::set_active_rail_type(rail_type as u8);
+    script_host::set_rail_type_raw(rail_type as u8);
 }
 
 /// `ScriptRail::TrainCanRunOnRail`.
@@ -283,7 +288,7 @@ pub extern "C" fn openttd_rust_script_rail_station_direction(s: &Services, tile:
 
 /// `ScriptMap::DistanceManhattan`, which validates both tiles.
 fn script_distance(s: &Services, a: u32, b: u32) -> i64 {
-    crate::script_tile::openttd_rust_script_map_distance_manhattan(s, a, b)
+    crate::script_map::distance_manhattan_raw(s, a, b)
 }
 
 /// `ScriptRail::AreTilesConnected`; tile differences are unsigned `TileIndex` arithmetic.
@@ -296,7 +301,7 @@ fn tiles_connected(s: &Services, from: u32, tile: u32, to: u32) -> bool {
         return false;
     }
     let (from, to) = if to < from { (to, from) } else { (from, to) };
-    let size_x = crate::script_tile::openttd_rust_script_map_size_x(s) as i32 as u32;
+    let size_x = crate::script_map::get_map_size_x_raw(s) as i32 as u32;
     if tile.wrapping_sub(from) == 1 {
         if to.wrapping_sub(tile) == 1 {
             return rail_tracks(s, tile) & RAILTRACK_NE_SW != 0;
@@ -341,7 +346,7 @@ fn diag_offset(w: &World<'_>, to: u32, tile: u32) -> i32 {
 fn simulate_drag(s: &Services, from: u32, tile: u32, mut to: u32) -> (u8, u32) {
     let map = world(s);
     let dims = map.dimensions;
-    let size_x = crate::script_tile::openttd_rust_script_map_size_x(s);
+    let size_x = crate::script_map::get_map_size_x_raw(s);
     let x = |t: u32| dims.tile_x(TileIndex(t)) as i32;
     let y = |t: u32| dims.tile_y(TileIndex(t)) as i32;
     let offset = diag_offset(&map, to, tile);
@@ -821,7 +826,7 @@ pub unsafe extern "C" fn openttd_rust_script_rail_type_list(
     ) {
         return;
     }
-    let owner_company = script_host::active_company();
+    let owner_company = script_host::get_company_raw();
     let is_deity = owner_company == crate::company_type::OWNER_DEITY;
     let types = crate::type_availability::services(s.command.shared);
     for rt in 0..crate::rail_type::RAILTYPE_END {

@@ -5,165 +5,234 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `ScriptMarine` (`script_marine.cpp`): water depot, dock, buoy, lock and canal
-//! tile queries, water connectivity, build costs and the water-depot
+//! Everything to query and build marine (`script_marine.cpp`): the water depot, dock, buoy,
+//! lock and canal tile queries, water connectivity, build costs and the water-depot
 //! preconditions. The module contract is `script_tile.rs`'s.
-#![allow(unsafe_code)] // Exported symbol attributes only.
 
+use crate::direction_type::Axis;
+use crate::economy_type::Price;
 use crate::map_func::World;
-use crate::script_host::Services;
-use crate::script_tile::{ERR_PRECONDITION_FAILED, enforce, valid, world};
-use crate::tile_type::TileIndex;
-use crate::tile_type::TileType;
-use crate::tile_type::{MP_STATION, MP_WATER};
+use crate::script_error::enforce_precondition;
+use crate::script_host::{self, Services};
+use crate::tile_type::{TileIndex, TileType};
+use crate::track_type::TrackBits;
+use crate::transport_type::TransportType;
 use crate::water_map::WaterTileType;
 
-/// The refused result of the byte-valued command entries.
-const REFUSED: u8 = 0xFF;
-
-/// `IsTileType(tile, kind)` and `read` on a valid tile.
-fn on_type(s: &Services, tile: u32, kind: u8, read: impl Fn(&World<'_>) -> bool) -> bool {
-    let w = world(s);
-    valid(&w, tile) && w.kind(TileIndex(tile)) == TileType(kind) && read(&w)
+/// `ScriptMarine::BuildType`: types of water-related objects in the game.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildType(pub(crate) u32);
+impl BuildType {
+    /// Build a dock.
+    pub const BT_DOCK: Self = Self(0);
+    /// Build a ship depot.
+    pub const BT_DEPOT: Self = Self(1);
+    /// Build a buoy.
+    pub const BT_BUOY: Self = Self(2);
+    /// Build a lock.
+    pub const BT_LOCK: Self = Self(3);
+    /// Build a canal.
+    pub const BT_CANAL: Self = Self(4);
 }
 
-fn water_tile_type(w: &World<'_>, tile: u32) -> WaterTileType {
-    w.get_water_tile_type(TileIndex(tile))
-}
-
-fn water_depot_tile(s: &Services, tile: u32) -> bool {
-    on_type(s, tile, MP_WATER, |w| {
-        water_tile_type(w, tile) == WaterTileType::Depot
-    })
-}
-
-fn dock_tile(s: &Services, tile: u32) -> bool {
-    on_type(s, tile, MP_STATION, |w| {
-        w.asserted(|m| crate::station_map::is_dock(m, crate::tile_type::TileIndex(tile)))
-    })
-}
-
-fn buoy_tile(s: &Services, tile: u32) -> bool {
-    on_type(s, tile, MP_STATION, |w| {
-        w.asserted(|m| crate::station_map::is_buoy(m, crate::tile_type::TileIndex(tile)))
-    })
-}
-
-fn lock_tile(s: &Services, tile: u32) -> bool {
-    on_type(s, tile, MP_WATER, |w| {
-        water_tile_type(w, tile) == WaterTileType::Lock
-    })
-}
-
-/// `IsCanal`: `IsWater(t) && GetWaterClass(t) == WaterClass::Canal`.
-fn canal_tile(s: &Services, tile: u32) -> bool {
-    on_type(s, tile, MP_WATER, |w| w.is_canal(TileIndex(tile)))
-}
-
-/// `ScriptMarine::AreWaterTilesConnected`.
-fn water_tiles_connected(s: &Services, t1: u32, t2: u32) -> bool {
-    use crate::track_func::{diagdir_reaches_tracks_raw, track_status_to_track_bits_raw};
-    let w = world(s);
-    if !valid(&w, t1) || !valid(&w, t2) {
+/// `ScriptMarine::IsWaterDepotTile`: checks whether the given tile is actually a tile with a
+/// water depot.
+pub(crate) fn is_water_depot_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
         return false;
     }
+
+    w.is_tile_type(tile, TileType::MP_WATER) && w.get_water_tile_type(tile) == WaterTileType::Depot
+}
+
+/// `ScriptMarine::IsDockTile`: checks whether the given tile is actually a tile with a dock.
+pub(crate) fn is_dock_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_STATION) && w.is_dock(tile)
+}
+
+/// `ScriptMarine::IsBuoyTile`: checks whether the given tile is actually a tile with a buoy.
+pub(crate) fn is_buoy_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_STATION) && w.is_buoy(tile)
+}
+
+/// `ScriptMarine::IsLockTile`: checks whether the given tile is actually a tile with a lock.
+pub(crate) fn is_lock_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_WATER) && w.get_water_tile_type(tile) == WaterTileType::Lock
+}
+
+/// `ScriptMarine::IsCanalTile`: checks whether the given tile is actually a tile with a canal.
+pub(crate) fn is_canal_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_tile_type(tile, TileType::MP_WATER) && w.is_canal(tile)
+}
+
+/// `ScriptMarine::AreWaterTilesConnected`: checks whether the given tiles are directly
+/// connected, i.e. whether a ship vehicle can travel from the center of the first tile to the
+/// center of the second tile.
+pub(crate) fn are_water_tiles_connected(w: &World<'_>, t1: TileIndex, t2: TileIndex) -> bool {
+    if !w.is_valid_tile(t1) {
+        return false;
+    }
+    if !w.is_valid_tile(t2) {
+        return false;
+    }
+
     /* Tiles not neighbouring */
-    if w.dimensions
-        .distance_manhattan(TileIndex(t1), TileIndex(t2))
-        != 1
-    {
+    if w.dimensions.distance_manhattan(t1, t2) != 1 {
         return false;
     }
+
     let check = |ok| w.check(ok);
-    let water = crate::transport_type::TRANSPORT_WATER;
-    let reachable = |tile, to_other: u8| {
-        let side = crate::direction_func::reverse_diag_dir_raw(to_other, check);
-        let status = crate::movement::track_status(s.command.shared, tile, water, 0, side);
-        track_status_to_track_bits_raw(status) & diagdir_reaches_tracks_raw(to_other)
-    };
-    let to_other_tile = w
-        .dimensions
-        .diagdir_between_tiles(TileIndex(t2), TileIndex(t1))
-        .0;
+    let mut to_other_tile = w.dimensions.diagdir_between_tiles(t2, t1);
+
     /* Determine the reachable tracks from the shared edge */
-    if reachable(t1, to_other_tile) == crate::track_type::TRACK_BIT_NONE {
+    let gtts1 =
+        crate::track_func::track_status_to_track_bits(crate::movement::get_tile_track_status(
+            w.shared,
+            t1,
+            TransportType::TRANSPORT_WATER,
+            0,
+            crate::direction_func::reverse_diag_dir(to_other_tile, check),
+        )) & crate::track_func::diagdir_reaches_tracks(to_other_tile, check);
+    if gtts1 == TrackBits::TRACK_BIT_NONE {
         return false;
     }
-    let to_other_tile = crate::direction_func::reverse_diag_dir_raw(to_other_tile, check);
-    reachable(t2, to_other_tile) != crate::track_type::TRACK_BIT_NONE
+
+    to_other_tile = crate::direction_func::reverse_diag_dir(to_other_tile, check);
+    let gtts2 =
+        crate::track_func::track_status_to_track_bits(crate::movement::get_tile_track_status(
+            w.shared,
+            t2,
+            TransportType::TRANSPORT_WATER,
+            0,
+            crate::direction_func::reverse_diag_dir(to_other_tile, check),
+        )) & crate::track_func::diagdir_reaches_tracks(to_other_tile, check);
+
+    gtts2 != TrackBits::TRACK_BIT_NONE
 }
 
-/// `ScriptMarine::GetBuildCost`: `GetPrice(price, 1, nullptr)`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_marine_build_cost(build_type: u32) -> i64 {
-    use crate::economy_type::{
-        PR_BUILD_CANAL, PR_BUILD_DEPOT_SHIP, PR_BUILD_LOCK, PR_BUILD_STATION_DOCK,
-        PR_BUILD_WAYPOINT_BUOY,
-    };
-    /// Prices of `BT_DOCK` to `BT_CANAL`.
-    const PRICES: [usize; 5] = [
-        PR_BUILD_STATION_DOCK,
-        PR_BUILD_DEPOT_SHIP,
-        PR_BUILD_WAYPOINT_BUOY,
-        PR_BUILD_LOCK,
-        PR_BUILD_CANAL,
-    ];
-    match PRICES.get(build_type as usize) {
-        #[allow(clippy::cast_possible_truncation)]
-        Some(&price) => crate::economy_func::get_price_raw(price as u32, 1, 0, 0),
-        None => -1,
+/// `ScriptMarine::BuildWaterDepot`'s preconditions after the native company-mode check: the
+/// depot's `Axis` the command takes, or `INVALID_AXIS` when a precondition fails.
+pub(crate) fn build_water_depot(w: &World<'_>, tile: TileIndex, front: TileIndex) -> Axis {
+    let m = w.dimensions;
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return Axis::INVALID_AXIS;
+    }
+    if !enforce_precondition(w.is_valid_tile(front)) {
+        return Axis::INVALID_AXIS;
+    }
+    if !enforce_precondition(
+        (m.tile_x(front) == m.tile_x(tile)) != (m.tile_y(front) == m.tile_y(tile)),
+    ) {
+        return Axis::INVALID_AXIS;
+    }
+
+    if m.tile_x(front) == m.tile_x(tile) {
+        Axis::AXIS_Y
+    } else {
+        Axis::AXIS_X
     }
 }
 
-/// `ScriptMarine::BuildWaterDepot` preconditions after the native company-mode
-/// check; the depot `Axis`, or `REFUSED`.
+/// `ScriptMarine::GetBuildCost`: get the base cost of building/clearing several things.
+pub(crate) fn get_build_cost(shared: &crate::services::Services, build_type: BuildType) -> i64 {
+    let price = |index| crate::economy_func::get_price(shared, index, 1, None, 0);
+    match build_type {
+        BuildType::BT_DOCK => price(Price::PR_BUILD_STATION_DOCK),
+        BuildType::BT_DEPOT => price(Price::PR_BUILD_DEPOT_SHIP),
+        BuildType::BT_BUOY => price(Price::PR_BUILD_WAYPOINT_BUOY),
+        BuildType::BT_LOCK => price(Price::PR_BUILD_LOCK),
+        BuildType::BT_CANAL => price(Price::PR_BUILD_CANAL),
+        _ => -1,
+    }
+}
+
+// The exports below are the native `ScriptMarine` facade's shims: each builds the entry's
+// `World` and calls the body. `script_marine.hpp` passes tiles and the build type as their
+// base integers, which their wrappers keep.
+
+/// `ScriptMarine::IsWaterDepotTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_is_water_depot_tile(
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(is_water_depot_tile(&script_host::world(s), tile))
+}
+
+/// `ScriptMarine::IsDockTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_is_dock_tile(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_dock_tile(&script_host::world(s), tile))
+}
+
+/// `ScriptMarine::IsBuoyTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_is_buoy_tile(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_buoy_tile(&script_host::world(s), tile))
+}
+
+/// `ScriptMarine::IsLockTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_is_lock_tile(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_lock_tile(&script_host::world(s), tile))
+}
+
+/// `ScriptMarine::IsCanalTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_is_canal_tile(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_canal_tile(&script_host::world(s), tile))
+}
+
+/// `ScriptMarine::AreWaterTilesConnected`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_tiles_connected(
+    s: &Services,
+    t1: TileIndex,
+    t2: TileIndex,
+) -> u8 {
+    u8::from(are_water_tiles_connected(&script_host::world(s), t1, t2))
+}
+
+/// `ScriptMarine::BuildWaterDepot`'s preconditions.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_marine_water_depot(
     s: &Services,
-    tile: u32,
-    front: u32,
-) -> u8 {
-    let w = world(s);
-    let m = w.dimensions;
-    if !enforce(valid(&w, tile), ERR_PRECONDITION_FAILED)
-        || !enforce(valid(&w, front), ERR_PRECONDITION_FAILED)
-        || !enforce(
-            (m.tile_x(TileIndex(front)) == m.tile_x(TileIndex(tile)))
-                != (m.tile_y(TileIndex(front)) == m.tile_y(TileIndex(tile))),
-            ERR_PRECONDITION_FAILED,
-        )
-    {
-        return REFUSED;
-    }
-    if m.tile_x(TileIndex(front)) == m.tile_x(TileIndex(tile)) {
-        crate::direction_type::AXIS_Y
-    } else {
-        crate::direction_type::AXIS_X
-    }
+    tile: TileIndex,
+    front: TileIndex,
+) -> Axis {
+    build_water_depot(&script_host::world(s), tile, front)
 }
 
-/// C byte exports of the boolean entries.
-macro_rules! byte_entries {
-    ($($(#[$doc:meta])* $name:ident => $inner:ident($($arg:ident: $ty:ty),*);)*) => {$(
-        $(#[$doc])*
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $name(s: &Services, $($arg: $ty),*) -> u8 {
-            u8::from($inner(s, $($arg),*))
-        }
-    )*};
-}
-
-byte_entries! {
-    /// `ScriptMarine::IsWaterDepotTile`.
-    openttd_rust_script_marine_is_water_depot_tile => water_depot_tile(tile: u32);
-    /// `ScriptMarine::IsDockTile`.
-    openttd_rust_script_marine_is_dock_tile => dock_tile(tile: u32);
-    /// `ScriptMarine::IsBuoyTile`.
-    openttd_rust_script_marine_is_buoy_tile => buoy_tile(tile: u32);
-    /// `ScriptMarine::IsLockTile`.
-    openttd_rust_script_marine_is_lock_tile => lock_tile(tile: u32);
-    /// `ScriptMarine::IsCanalTile`.
-    openttd_rust_script_marine_is_canal_tile => canal_tile(tile: u32);
-    /// `ScriptMarine::AreWaterTilesConnected`.
-    openttd_rust_script_marine_tiles_connected => water_tiles_connected(t1: u32, t2: u32);
+/// `ScriptMarine::GetBuildCost`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_build_cost(
+    s: &Services,
+    build_type: BuildType,
+) -> i64 {
+    get_build_cost(s.command.shared, build_type)
 }

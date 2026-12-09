@@ -14,8 +14,13 @@
 #![allow(unsafe_code)] // Exported symbol attributes and the list owner.
 
 use crate::direction_type::DiagDirection;
-use crate::script_host::Services;
-use crate::script_tile::{ERR_PRECONDITION_FAILED, company_mode_valid, enforce, valid, world};
+use crate::script_companymode::company_mode_valid_raw as company_mode_valid;
+use crate::script_error::{
+    ERR_PRECONDITION_FAILED_RAW as ERR_PRECONDITION_FAILED,
+    enforce_precondition_custom_error_raw as enforce,
+};
+use crate::script_host::{Services, world};
+use crate::script_map::is_valid_tile_raw as valid;
 use crate::script_vehicle::{VT_RAIL, VT_ROAD, VT_WATER};
 use crate::tile_type::TileIndex;
 use crate::tunnelbridge_cmd::TunnelBridgeServices;

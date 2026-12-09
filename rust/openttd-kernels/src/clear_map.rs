@@ -18,8 +18,6 @@ pub(crate) const CLEAR_ROUGH: u8 = ClearGround::CLEAR_ROUGH.0;
 pub(crate) const CLEAR_ROCKS: u8 = ClearGround::CLEAR_ROCKS.0;
 /// `ClearGround::CLEAR_DESERT`.
 pub(crate) const CLEAR_DESERT: u8 = ClearGround::CLEAR_DESERT.0;
-/// `ClearGround::CLEAR_FIELDS`.
-pub(crate) const CLEAR_FIELDS: u8 = ClearGround::CLEAR_FIELDS.0;
 /// `IsSnowTile`.
 #[allow(clippy::inline_always)]
 #[inline(always)]
@@ -448,17 +446,6 @@ impl FieldTile<'_> {
 #[inline(never)]
 fn asserted<T>(world: &World<'_>, read: impl Fn(&TileTypeAccess) -> Option<T>) -> T {
     world.asserted(read)
-}
-
-/// Raw adapter: `IsSnowTile` over a base tile, for files no pass has finished yet.
-#[inline]
-pub(crate) fn is_snow_tile_raw(m: &TileTypeAccess, t: u32) -> Option<bool> {
-    is_snow_tile(m, TileIndex(t))
-}
-/// Raw adapter: `GetClearGround` over base values.
-#[inline]
-pub(crate) fn get_clear_ground_raw(m: &TileTypeAccess, t: u32) -> Option<u8> {
-    get_clear_ground(m, TileIndex(t)).map(|g| g.0)
 }
 
 /// Native `ClearGround` representation; every byte pattern is retained.
