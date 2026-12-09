@@ -272,15 +272,14 @@ impl EngineRef {
         // SAFETY: The record is live (the type's contract) and its name vector Rust-owned.
         unsafe { (*self.0.as_ptr()).name = crate::industrytype::NativeVec::from_vec(text) };
     }
+}
 
+impl EngineRef {
     /// `Engine::IsHidden`: check whether the engine is hidden in the GUI for the given
     /// company.
     pub(crate) fn is_hidden(self, c: CompanyID) -> bool {
         c < CompanyID::MAX_COMPANIES && self.company_hidden().test(c)
     }
-}
-
-impl EngineRef {
     /// The handle of a record the original tests for null (`Engine::GetIfValid`), or
     /// `None` for a null record.
     pub(crate) fn new(record: *const Lifecycle) -> Option<Self> {
