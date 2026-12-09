@@ -50,8 +50,8 @@ const OpenTTDScriptHostServices &GetRustScriptHostServices() noexcept
 	return services;
 }
 
-/* script_host.rs mirrors these error values. */
-static_assert(ScriptError::ERR_NONE == 0 && ScriptError::ERR_PRECONDITION_INVALID_COMPANY == 4);
+/* script_error.rs mirrors these error values. */
+static_assert(ScriptError::ERR_NONE == 0 && ScriptError::ERR_PRECONDITION_FAILED == 2 && ScriptError::ERR_PRECONDITION_INVALID_COMPANY == 4);
 
 bool CheckAbi_script_instance() { return AbiServicesComplete(GetRustScriptHostServices()); }
 
