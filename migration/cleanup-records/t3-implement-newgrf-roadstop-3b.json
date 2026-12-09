@@ -297,7 +297,7 @@
     "source_contract": "`RoadStopResolverObject::town_scope`, under the module contract: live station, spec and records, game-state mutex held",
     "reason": "#1062 part 3b: Reaches the town scope member of the live Rust-built object.",
     "retiring_owner": "#669",
-    "retirement_condition": "Retires when `newgrf_spritegroup.rs`'s `ResolverObject` and `SpecializedResolverObject` functions take the object's own record by reference, which they do once no C++ `ResolverObject` view of a Rust record remains (#669's sprite-group pool line)."
+    "retirement_condition": "Retires when the resolver record reaches the enclosing `RoadStopResolverObject`'s `town_scope` through typed access rather than the erased `scopes.state` owner pointer this item casts back, which `newgrf_spritegroup.rs`'s scope state can give once no C++ `ResolverObject` shares the record (#669's sprite-group pool line)."
   },
   {
     "kind": "suppression",
@@ -417,7 +417,7 @@
     "source_contract": "`RoadStopResolverObject::GetTown` of the evaluating object, under the module contract",
     "reason": "#1062 part 3b: Reads the evaluating record's native object and scope state, as `station_town` does.",
     "retiring_owner": "#669",
-    "retirement_condition": "Retires when the C++ `RoadStopResolverObject` goes (#669's NewGRF line), so the evaluating record's native object and the town scope it emplaces are Rust-owned and read by reference."
+    "retirement_condition": "Retires when both branches lose their raw accesses: the native branch with the C++ `RoadStopResolverObject` (#669's NewGRF line), and the Rust branch's reads of the erased `scopes.state` owner pointer and the raw road stop scope from the evaluating record, once the record holds typed scope state (#669's sprite-group pool line)."
   },
   {
     "kind": "suppression",
@@ -455,7 +455,7 @@
     "reason": "#1062 part 3b: decisions 1, 4 and 10: the registry export that installs the road stop table, and one body each for the C++ RoadStopScopeResolver overrides and RoadStopResolverObject constructor, which the drawing callers, the debug window and the fixtures still build; openttd_rust_roadstop_init, openttd_rust_roadstop_random and openttd_rust_roadstop_animation_entry go, so exports rise by one net, and the C++ carriers that built a resolver object for Rust go.",
     "existing_alternatives": "Passing the table as an argument (rejected by decision 1: the trait functions have no place for it); keeping the C++ override bodies would leave each body twice. The station and airport resolvers use the same exports.",
     "retiring_owner": "#669",
-    "retirement_condition": "The three resolver exports retire with the C++ classes when the drawing callers and the debug window are ported (#669's NewGRF line). The registry export retires with the road stop table's last C++ binding: the station's speclist, tile data, cached triggers and random bits (#634); the road stop spec members, `grf_prop` and the native town-scope bindings `existing_town` and `make_town`, which go with the C++ `RoadStopResolverObject` (#669's NewGRF line); the map binding `is_custom_road_stop_spec_index` (#565); and the shared table it points at, whose own C++ bindings retire under #669."
+    "retirement_condition": "The three resolver exports retire with their last C++ caller: the drawing callers and the debug window (#669's NewGRF line), and the kept fixtures that build the C++ object, `stations.py`'s road resolver queries and `station-resolver-console.hpp`'s road query (#634, under #736's classification). The registry export retires with the road stop table's last C++ binding: the station's speclist, tile data, cached triggers and random bits (#634); the road stop spec members, `grf_prop` and the native town-scope bindings `existing_town` and `make_town`, which go with the C++ `RoadStopResolverObject` (#669's NewGRF line); the map binding `is_custom_road_stop_spec_index` (#565); and the table's own pointer to the shared table, which goes when the operations this module reaches through it (`BaseStation::GetByTile`, `Random`, the map and town readers) have Rust owners that need no table."
   },
   {
     "kind": "growth",
