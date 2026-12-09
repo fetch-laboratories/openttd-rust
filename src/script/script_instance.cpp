@@ -844,7 +844,7 @@ bool ScriptInstance::DoCommandCallback(const CommandCost &result, const CommandD
 		.result_data_size = result_data.size(),
 		.cmd = cmd,
 	};
-	if (openttd_rust_script_command_done(this->host.get(), &GetRustScriptHostServices(), RustCommandCost(&result), &args) == 0) {
+	if (openttd_rust_script_command_done(&GetRustScriptHostServices(), RustCommandCost(&result), &args) == 0) {
 		Debug(script, 1, "DoCommandCallback terminating a script, last command does not match expected command");
 		return false;
 	}

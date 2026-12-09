@@ -270,11 +270,25 @@ pub extern "C" fn openttd_rust_script_context() -> *mut Context {
     CONTEXT.get()
 }
 
-/// `ScriptObject::GetStorage`: the host of the active instance.
+/// `ScriptObject::GetStorage`: get the storage of the active instance, through
+/// `ScriptObject::GetActiveInstance`, which asserts that an instance is active.
 #[allow(unsafe_code, reason = "the process-wide active-instance context")]
 fn get_storage() -> *mut Host {
     // SAFETY: the context is process-wide state serialized by the game-state mutex.
-    unsafe { (*CONTEXT.get()).active }
+    let active = unsafe { (*CONTEXT.get()).active };
+    crate::services_assert::native_check(!active.is_null());
+    active
+}
+
+/// The owner of the active instance's storage, for the `ScriptObject` statics that reach
+/// its Rust-only members.
+/// # Safety
+/// The module's active-instance contract: an instance is active and no other reference to
+/// its owner is live while the returned borrow is.
+#[allow(unsafe_code, reason = "the active instance's host owner")]
+unsafe fn get_storage_owner<'a>() -> &'a mut Owner {
+    // SAFETY: caller contract.
+    unsafe { owner(get_storage()) }
 }
 
 /// `ScriptObject::SetLastError`: store the latest result of a command.
@@ -282,6 +296,50 @@ fn get_storage() -> *mut Host {
 pub(crate) fn set_last_error(last_error: ScriptErrorType) {
     // SAFETY: the module's active-instance contract.
     unsafe { (*get_storage()).last_error = last_error };
+}
+
+/// `ScriptObject::SetLastCost`: set the cost of the last command.
+#[allow(unsafe_code, reason = "the active instance's host")]
+fn set_last_cost(last_cost: i64) {
+    // SAFETY: the module's active-instance contract.
+    unsafe { (*get_storage()).last_cost = last_cost };
+}
+
+/// `ScriptObject::IncreaseDoCommandCosts`: increase the current value of the `DoCommand` costs
+/// counter (`OverflowSafeInt64`).
+#[allow(unsafe_code, reason = "the active instance's host")]
+fn increase_do_command_costs(value: i64) {
+    // SAFETY: the module's active-instance contract; the borrow ends at the statement.
+    crate::overflowsafe_type::add_i64(unsafe { &mut (*get_storage()).costs }, value);
+}
+
+/// `ScriptObject::SetLastCommandRes`: store the result of the last command.
+#[allow(unsafe_code, reason = "the active instance's host")]
+fn set_last_command_res(res: bool) {
+    // SAFETY: the module's active-instance contract.
+    unsafe { (*get_storage()).last_command_res = res };
+}
+
+/// `ScriptObject::GetDoCommandDelay`: get the delay of each command.
+#[allow(unsafe_code, reason = "the active instance's host")]
+fn get_do_command_delay() -> u32 {
+    // SAFETY: the module's active-instance contract.
+    unsafe { (*get_storage()).delay }
+}
+
+/// `ScriptObject::GetDoCommandMode`: the current build mode, as its `MODE_*` value.
+#[allow(unsafe_code, reason = "the active instance's host")]
+fn get_do_command_mode() -> u8 {
+    // SAFETY: the module's active-instance contract.
+    unsafe { (*get_storage()).mode }
+}
+
+/// `ScriptObject::GetDoCommandAsyncMode`: the current asynchronous mode, as its `MODE_*`
+/// value.
+#[allow(unsafe_code, reason = "the active instance's host")]
+fn get_do_command_async_mode() -> u8 {
+    // SAFETY: the module's active-instance contract.
+    unsafe { (*get_storage()).async_mode }
 }
 
 /// `ScriptObject::SetRoadType`: store the current roadtype.
@@ -319,6 +377,42 @@ pub(crate) fn get_company() -> CompanyID {
     unsafe { (*get_storage()).company }
 }
 
+/// `ScriptObject::SetLastCommand`: store the latest command executed by the script.
+#[allow(unsafe_code, reason = "the active instance's host owner")]
+fn set_last_command(data: &[u8], cmd: Commands) {
+    // SAFETY: the module's active-instance contract; the borrow ends here.
+    let s = unsafe { get_storage_owner() };
+    s.last_data.clear();
+    s.last_data.extend_from_slice(data);
+    s.last_cmd = cmd;
+}
+
+/// `ScriptObject::CheckLastCommand`: check if it's the latest command executed by the
+/// script.
+#[allow(unsafe_code, reason = "the active instance's host owner")]
+fn check_last_command(data: &[u8], cmd: Commands) -> bool {
+    // SAFETY: the module's active-instance contract; the borrow ends here.
+    let s = unsafe { get_storage_owner() };
+    if s.last_cmd != cmd {
+        return false;
+    }
+    if s.last_data.as_slice() != data {
+        return false;
+    }
+    true
+}
+
+/// `ScriptObject::SetLastCommandResData`: store the extra data returned by the last command.
+#[allow(unsafe_code, reason = "the active instance's host owner")]
+fn set_last_command_res_data(data: &[u8]) {
+    // SAFETY: the module's active-instance contract; the borrow ends here.
+    let s = unsafe { get_storage_owner() };
+    s.last_cmd_ret.clear();
+    s.last_cmd_ret.extend_from_slice(data);
+    s.host.last_cmd_ret = s.last_cmd_ret.as_ptr();
+    s.host.last_cmd_ret_size = s.last_cmd_ret.len();
+}
+
 /// `ScriptStorage::ScriptStorage` for `instance`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
@@ -326,8 +420,8 @@ pub extern "C" fn openttd_rust_script_host_new(instance: *mut ScriptInstance) ->
     Box::into_raw(Owner::new(instance)).cast::<Host>()
 }
 
-/// Free the owner `ScriptStorage::~ScriptStorage` leaves. The native deleter has popped
-/// every queued event first and releases them in its own `std::queue`'s order.
+/// Free the owner `ScriptStorage::~ScriptStorage` leaves. The native deleter has released
+/// every queued event first, in its own `std::queue`'s order.
 /// # Safety
 /// `host` is live and unused afterwards.
 #[allow(unsafe_code, reason = "the native facade's export")]
@@ -355,45 +449,45 @@ pub enum Step {
     PopResume = 5,
 }
 
-/// `ScriptInstance::GameLoop` from the pause check to its callback or VM step.
+/// `ScriptInstance::GameLoop` from the pause check to its callback or VM step; the native
+/// frame runs the callback, the constructor, `Load`, `Start` and the VM.
 /// # Safety
-/// `host` is live.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_loop(host: *mut Host, s: &Services) -> Step {
-    // SAFETY: caller contract; the borrow ends before the native setter.
+/// `host` is the live host of the active instance.
+#[allow(unsafe_code, reason = "the native host pointer's owner")]
+unsafe fn game_loop(host: *mut Host, s: &Services) -> Step {
+    {
+        // SAFETY: caller contract; the borrow ends before `GetCompany` and the native setter.
+        let h = unsafe { &mut owner(host).host };
+        if h.is_paused {
+            return Step::Idle;
+        }
+        h.ticks = h.ticks.wrapping_add(1);
+
+        if h.suspend < -1 {
+            h.suspend += 1; // Multiplayer suspend, increase up to -1.
+        }
+        if h.suspend < 0 {
+            return Step::Idle; // Multiplayer suspend, wait for Continue().
+        }
+        h.suspend -= 1;
+        if h.suspend > 0 {
+            return Step::Idle; // Singleplayer suspend, decrease to 0.
+        }
+    }
+
+    (s.command.finance.set_current_company)(get_company().0);
+
+    // SAFETY: caller contract; no other borrow is live.
     let h = unsafe { &mut owner(host).host };
-    if h.is_paused {
-        return Step::Idle;
-    }
-    h.ticks = h.ticks.wrapping_add(1);
-
-    if h.suspend < -1 {
-        h.suspend += 1; // Multiplayer suspend, increase up to -1.
-    }
-    if h.suspend < 0 {
-        return Step::Idle; // Multiplayer suspend, wait for Continue().
-    }
-    h.suspend -= 1;
-    if h.suspend > 0 {
-        return Step::Idle; // Singleplayer suspend, decrease to 0.
-    }
-
-    let company = h.company;
-    let pending = !h.callback.is_null();
-    let pop = pending && h.is_save_data_on_stack;
-    (s.command.finance.set_current_company)(company.0);
-
     /* If there is a callback to call, call that first */
-    if pending {
-        return if pop {
+    if !h.callback.is_null() {
+        return if h.is_save_data_on_stack {
             Step::PopCallback
         } else {
             Step::Callback
         };
     }
-    // SAFETY: caller contract; no other borrow is live.
-    game_loop_after_callback(unsafe { &mut owner(host).host })
+    game_loop_after_callback(h)
 }
 
 /// `ScriptInstance::GameLoop` after its callback step: clear the suspension and choose
@@ -411,59 +505,23 @@ fn game_loop_after_callback(h: &mut Host) -> Step {
     }
 }
 
-/// `ScriptInstance::GameLoop` after its callback returned.
-/// # Safety
-/// `host` is live.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_callback_done(host: *mut Host) -> Step {
-    // SAFETY: caller contract.
-    game_loop_after_callback(unsafe { &mut owner(host).host })
-}
-
-/// A caught `Script_Suspend`: suspend for `time` ticks, then call `callback`.
-/// # Safety
-/// `host` is live.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_suspend(
-    host: *mut Host,
-    time: i32,
-    callback: *mut ScriptCallback,
-) {
-    // SAFETY: caller contract.
-    let h = unsafe { &mut owner(host).host };
+/// `ScriptInstance::GameLoop`'s `catch (Script_Suspend &e)`: suspend for `time` ticks, then
+/// call `callback`.
+fn suspend(h: &mut Host, time: i32, callback: *mut ScriptCallback) {
     h.suspend = time;
     h.callback = callback;
 }
 
 /// `ScriptInstance::Continue`: a script in multiplayer waits for the server to handle its
 /// `DoCommand`; this resumes it.
-/// # Safety
-/// `host` is live.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_continue(host: *mut Host) {
-    // SAFETY: caller contract; the borrow ends before the assertion.
-    let suspend = unsafe { owner(host).host.suspend };
-    crate::services_assert::native_check(suspend < 0);
-    // SAFETY: caller contract.
-    unsafe { owner(host).host.suspend = suspend.wrapping_neg().wrapping_sub(1) };
+fn continue_(h: &mut Host) {
+    crate::services_assert::native_check(h.suspend < 0);
+    h.suspend = h.suspend.wrapping_neg().wrapping_sub(1);
 }
 
 /// `ScriptObject::SetCompany`: set the current company to execute commands for or request
 /// information about.
-/// # Safety
-/// `host` is live.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_set_company(
-    host: *mut Host,
-    s: &Services,
-    company: CompanyID,
-) {
-    // SAFETY: caller contract; the borrow ends before the native setter.
-    let h = unsafe { &mut owner(host).host };
+fn set_company(h: &mut Host, s: &Services, company: CompanyID) {
     if h.root_company == CompanyID::INVALID {
         h.root_company = company;
     }
@@ -473,21 +531,11 @@ pub unsafe extern "C" fn openttd_rust_script_set_company(
 }
 
 /// `ScriptObject::SetCallbackVariable`: set the value of one of the callback variables.
-/// # Safety
-/// `host` is live.
-#[allow(unsafe_code, reason = "the native facade's export")]
 #[allow(
     clippy::cast_sign_loss,
     reason = "ScriptObject::SetCallbackVariable's static_cast<size_t>(index) and resize(index + 1)"
 )]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_set_callback_value(
-    host: *mut Host,
-    index: i32,
-    value: i32,
-) {
-    // SAFETY: caller contract.
-    let o = unsafe { owner(host) };
+fn set_callback_variable(o: &mut Owner, index: i32, value: i32) {
     if index as usize >= o.callback_value.len() {
         o.callback_value.resize(index.wrapping_add(1) as usize, 0);
     }
@@ -496,132 +544,37 @@ pub unsafe extern "C" fn openttd_rust_script_set_callback_value(
     o.host.callback_value_size = o.callback_value.len();
 }
 
-/// `ScriptObject::SetLastCommand`: store the latest command executed by the script.
-fn set_last_command(o: &mut Owner, data: &[u8], cmd: Commands) {
-    o.last_data.clear();
-    o.last_data.extend_from_slice(data);
-    o.last_cmd = cmd;
-}
-
-/// `ScriptObject::CheckLastCommand`: check if it's the latest command executed by the
-/// script.
-fn check_last_command(o: &Owner, data: &[u8], cmd: Commands) -> bool {
-    if o.last_cmd != cmd {
-        return false;
-    }
-    if o.last_data.as_slice() != data {
-        return false;
-    }
-    true
-}
-
-/// `ScriptObject::SetLastCommandResData`: store the extra data returned by the last command.
-fn set_last_command_res_data(o: &mut Owner, data: &[u8]) {
-    o.last_cmd_ret.clear();
-    o.last_cmd_ret.extend_from_slice(data);
-    o.host.last_cmd_ret = o.last_cmd_ret.as_ptr();
-    o.host.last_cmd_ret_size = o.last_cmd_ret.len();
-}
-
-/// `ScriptObject::SetLastCommand`, after its debug line.
-/// # Safety
-/// `host` is live; `data` is a readable span of `size` bytes.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_set_last_command(
-    host: *mut Host,
-    data: *const u8,
-    size: usize,
-    cmd: Commands,
-) {
-    // SAFETY: caller contract.
-    let (o, data) = unsafe { (owner(host), crate::byte_strings::borrowed(data, size)) };
-    set_last_command(o, data, cmd);
-}
-
-/// `ScriptObject::SetLastCommandResData`.
-/// # Safety
-/// `host` is live; `data` is a readable span of `size` bytes.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_set_result(
-    host: *mut Host,
-    data: *const u8,
-    size: usize,
-) {
-    // SAFETY: caller contract.
-    let (o, data) = unsafe { (owner(host), crate::byte_strings::borrowed(data, size)) };
-    set_last_command_res_data(o, data);
-}
-
-/// `ScriptObject::DoCommandPrep` after its `CanSuspend` check, written to `prep`.
-/// # Safety
-/// `host` is the active instance's live host; `prep` is writable.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_command_prep(
-    host: *mut Host,
-    s: &Services,
-    prep: *mut Prep,
-) {
-    // SAFETY: caller contract; copies end the borrow.
-    let (mode, async_mode) = unsafe {
-        let h = &owner(host).host;
-        (h.mode, h.async_mode)
-    };
-
+/// `ScriptObject::DoCommandPrep` after its `CanSuspend` check.
+fn do_command_prep(s: &Services) -> Prep {
     /* Are we only interested in the estimate costs? */
-    let estimate_only = mode == MODE_TEST;
+    let estimate_only = get_do_command_mode() == MODE_TEST;
 
     /* Should the command be executed asynchronously? */
-    let asynchronous = async_mode == MODE_EXEC;
+    let asynchronous = get_do_command_async_mode() == MODE_EXEC;
 
     let networking = (s.command.finance.networking)() && !crate::genworld::generating();
 
-    let rejected =
-        !script_companymode::is_deity() && !script_companymode::is_valid(s.command.shared);
-    if rejected {
+    if !script_companymode::is_deity() && !script_companymode::is_valid(s.command.shared) {
         set_last_error(ScriptErrorType::ERR_PRECONDITION_INVALID_COMPANY);
-    }
-
-    // SAFETY: caller contract.
-    unsafe {
-        prep.write(Prep {
-            rejected,
+        return Prep {
+            rejected: true,
             estimate_only,
             asynchronous,
             networking,
-        });
+        };
+    }
+
+    Prep {
+        rejected: false,
+        estimate_only,
+        asynchronous,
+        networking,
     }
 }
 
-/// `ScriptObject::DoCommandProcessResult` up to its callback and throws, written to
-/// `processed`.
-/// # Safety
-/// `host` is live; `result` is a live native result; `processed` is writable.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_command_result(
-    host: *mut Host,
-    s: &Services,
-    result: *const CommandCost,
-    estimate_only: bool,
-    asynchronous: bool,
-    processed: *mut Processed,
-) {
-    // SAFETY: caller contract; no native call while borrowed.
-    let outcome =
-        unsafe { do_command_process_result(host, s, result, estimate_only, asynchronous) };
-    // SAFETY: caller contract.
-    unsafe { processed.write(outcome) };
-}
-
-/// `ScriptObject::DoCommandProcessResult`'s accounting and decision.
-/// # Safety
-/// As [`openttd_rust_script_command_result`].
-#[allow(unsafe_code, reason = "the native host pointer's owner")]
-unsafe fn do_command_process_result(
-    host: *mut Host,
+/// `ScriptObject::DoCommandProcessResult` up to its callback and throws, which the native
+/// caller runs on the returned decision.
+fn do_command_process_result(
     s: &Services,
     res: *const CommandCost,
     estimate_only: bool,
@@ -632,66 +585,232 @@ unsafe fn do_command_process_result(
 
     /* We failed; set the error and bail out */
     if !(c.success)(res) {
-        let error = (s.string_to_error)(StringID((c.error_message)(res)));
-        // SAFETY: caller contract.
-        unsafe { owner(host).host.last_error = error };
+        set_last_error((s.string_to_error)(StringID((c.error_message)(res))));
         return done(Outcome::FAILED, 0);
     }
 
-    let cost = (c.money)(res);
-    let generating = crate::genworld::generating();
-    let networking = (s.command.finance.networking)();
-    // SAFETY: caller contract; no native call while borrowed.
-    let h = unsafe { &mut owner(host).host };
-
     /* No error, then clear it. */
-    h.last_error = ScriptErrorType::ERR_NONE;
+    set_last_error(ScriptErrorType::ERR_NONE);
 
     /* Estimates, update the cost for the estimate and be done */
     if estimate_only {
-        crate::overflowsafe_type::add_i64(&mut h.costs, cost);
+        increase_do_command_costs((c.money)(res));
         return done(Outcome::DONE, 0);
     }
 
     /* Costs of this operation. */
-    h.last_cost = cost;
-    h.last_command_res = true;
+    set_last_cost((c.money)(res));
+    set_last_command_res(true);
 
-    if generating || asynchronous {
-        crate::overflowsafe_type::add_i64(&mut h.costs, cost);
+    if crate::genworld::generating() || asynchronous {
+        increase_do_command_costs((c.money)(res));
         /* Charge a nominal fee for asynchronously executed commands, when not generating.
          * Then insert the return value into the stack and throw a control code that the
          * return value in the stack should be used. */
-        let outcome = if generating {
+        let outcome = if crate::genworld::generating() {
             Outcome::CALLBACK
         } else {
             Outcome::CHARGED_CALLBACK
         };
         return done(outcome, 0);
     }
-    if networking {
+    if (s.command.finance.networking)() {
         /* Suspend the script till the command is really executed. */
-        return done(Outcome::SUSPEND, h.delay.cast_signed().wrapping_neg());
+        return done(
+            Outcome::SUSPEND,
+            get_do_command_delay().cast_signed().wrapping_neg(),
+        );
     }
-    crate::overflowsafe_type::add_i64(&mut h.costs, cost);
+    increase_do_command_costs((c.money)(res));
 
     /* Suspend the script player for 1+ ticks, so it simulates multiplayer. This
      *  both avoids confusion when a developer launched the script in a
      *  multiplayer game, but also gives time for the GUI and human player
      *  to interact with the game. */
-    done(Outcome::SUSPEND, h.delay.cast_signed())
+    done(Outcome::SUSPEND, get_do_command_delay().cast_signed())
 }
 
-/// `ScriptInstance::DoCommandCallback` after its active-instance scope: check the pending
-/// command, store the result and clear the pending command. Returns 0 when the command
-/// differs and the script must terminate.
+/// `ScriptInstance::DoCommandCallback` after its active-instance scope and debug line.
+/// Returns false when the command differs and the script must terminate.
+fn do_command_callback(
+    s: &Services,
+    result: *const CommandCost,
+    data: &[u8],
+    result_data: &[u8],
+    cmd: Commands,
+) -> bool {
+    if !check_last_command(data, cmd) {
+        return false;
+    }
+
+    let c = s.command.cost;
+    set_last_command_res((c.success)(result));
+    set_last_command_res_data(result_data);
+
+    /* The original tests `result.Failed()` first; the branches are its two. */
+    if (c.success)(result) {
+        increase_do_command_costs((c.money)(result));
+        set_last_cost((c.money)(result));
+    } else {
+        set_last_error((s.string_to_error)(StringID((c.error_message)(result))));
+    }
+
+    set_last_command(&[], Commands::CMD_END);
+
+    true
+}
+
+/// `ScriptEventController::InsertEvent`: insert an event to the queue for the company.
+fn insert_event(o: &mut Owner, event: *mut ScriptEvent) {
+    o.event_queue.push_back(event);
+}
+
+/// `ScriptEventController::GetNextEvent`: get the next event, or null.
+fn get_next_event(o: &mut Owner) -> *mut ScriptEvent {
+    o.event_queue.pop_front().unwrap_or(std::ptr::null_mut())
+}
+
+/// `ScriptEventController::IsEventWaiting`: check if there is an event waiting.
+fn is_event_waiting(o: &Owner) -> bool {
+    !o.event_queue.is_empty()
+}
+
+// The exports below are the native facade's shims: each dereferences the host the facade
+// passes, or reads the active instance, and calls the body.
+
+/// `ScriptInstance::GameLoop`'s Rust steps.
 /// # Safety
-/// `host` is live; `result` is a live native result; `args` and both its spans are
+/// `host` is the live host of the active instance.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_loop(host: *mut Host, s: &Services) -> Step {
+    // SAFETY: caller contract.
+    unsafe { game_loop(host, s) }
+}
+
+/// `ScriptInstance::GameLoop` after its callback returned.
+/// # Safety
+/// `host` is live.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_callback_done(host: *mut Host) -> Step {
+    // SAFETY: caller contract.
+    game_loop_after_callback(unsafe { &mut owner(host).host })
+}
+
+/// A caught `Script_Suspend`.
+/// # Safety
+/// `host` is live.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_suspend(
+    host: *mut Host,
+    time: i32,
+    callback: *mut ScriptCallback,
+) {
+    // SAFETY: caller contract.
+    suspend(unsafe { &mut owner(host).host }, time, callback);
+}
+
+/// `ScriptInstance::Continue`.
+/// # Safety
+/// `host` is live.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_continue(host: *mut Host) {
+    // SAFETY: caller contract; the assertion leaf does not reach the host.
+    continue_(unsafe { &mut owner(host).host });
+}
+
+/// `ScriptObject::SetCompany`.
+/// # Safety
+/// `host` is live.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_set_company(
+    host: *mut Host,
+    s: &Services,
+    company: CompanyID,
+) {
+    // SAFETY: caller contract; the company setter leaf does not reach the host.
+    set_company(unsafe { &mut owner(host).host }, s, company);
+}
+
+/// `ScriptObject::SetCallbackVariable`.
+/// # Safety
+/// `host` is live.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_set_callback_value(
+    host: *mut Host,
+    index: i32,
+    value: i32,
+) {
+    // SAFETY: caller contract.
+    set_callback_variable(unsafe { owner(host) }, index, value);
+}
+
+/// `ScriptObject::SetLastCommand`, after its debug line.
+/// # Safety
+/// An instance is active; `data` is a readable span of `size` bytes.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_set_last_command(
+    data: *const u8,
+    size: usize,
+    cmd: Commands,
+) {
+    // SAFETY: caller contract.
+    set_last_command(unsafe { crate::byte_strings::borrowed(data, size) }, cmd);
+}
+
+/// `ScriptObject::SetLastCommandResData`.
+/// # Safety
+/// An instance is active; `data` is a readable span of `size` bytes.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_set_result(data: *const u8, size: usize) {
+    // SAFETY: caller contract.
+    set_last_command_res_data(unsafe { crate::byte_strings::borrowed(data, size) });
+}
+
+/// `ScriptObject::DoCommandPrep` after its `CanSuspend` check, written to `prep`.
+/// # Safety
+/// An instance is active; `prep` is writable.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_command_prep(s: &Services, prep: *mut Prep) {
+    let decided = do_command_prep(s);
+    // SAFETY: caller contract.
+    unsafe { prep.write(decided) };
+}
+
+/// `ScriptObject::DoCommandProcessResult` up to its callback and throws, written to
+/// `processed`.
+/// # Safety
+/// An instance is active; `result` is a live native result; `processed` is writable.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_command_result(
+    s: &Services,
+    result: *const CommandCost,
+    estimate_only: bool,
+    asynchronous: bool,
+    processed: *mut Processed,
+) {
+    let decided = do_command_process_result(s, result, estimate_only, asynchronous);
+    // SAFETY: caller contract.
+    unsafe { processed.write(decided) };
+}
+
+/// `ScriptInstance::DoCommandCallback` after its active-instance scope. Returns 0 when the
+/// command differs and the script must terminate.
+/// # Safety
+/// The instance is active; `result` is a live native result; `args` and both its spans are
 /// readable for the call.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_command_done(
-    host: *mut Host,
     s: &Services,
     result: *const CommandCost,
     args: *const CommandCallback,
@@ -705,56 +824,27 @@ pub unsafe extern "C" fn openttd_rust_script_command_done(
             crate::byte_strings::borrowed(args.result_data, args.result_data_size),
         )
     };
-    // SAFETY: caller contract; the borrow ends before native leaves.
-    if !check_last_command(unsafe { owner(host) }, data, args.cmd) {
-        return 0;
-    }
-
-    let c = s.command.cost;
-    let succeeded = (c.success)(result);
-    // SAFETY: caller contract; the borrow ends before native leaves.
-    unsafe {
-        let o = owner(host);
-        o.host.last_command_res = succeeded;
-        set_last_command_res_data(o, result_data);
-    }
-
-    if succeeded {
-        let cost = (c.money)(result);
-        // SAFETY: caller contract.
-        let h = unsafe { &mut owner(host).host };
-        crate::overflowsafe_type::add_i64(&mut h.costs, cost);
-        h.last_cost = cost;
-    } else {
-        let error = (s.string_to_error)(StringID((c.error_message)(result)));
-        // SAFETY: caller contract.
-        unsafe { owner(host).host.last_error = error };
-    }
-
-    // SAFETY: caller contract.
-    set_last_command(unsafe { owner(host) }, &[], Commands::CMD_END);
-
-    1
+    u8::from(do_command_callback(s, result, data, result_data, args.cmd))
 }
 
-/// `ScriptEventController::InsertEvent`: queue `event`, whose reference the caller added.
+/// `ScriptEventController::InsertEvent`; the caller added the reference the queue holds.
 /// # Safety
 /// `host` is live; `event` holds one native reference transferred to the queue.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_event_push(host: *mut Host, event: *mut ScriptEvent) {
     // SAFETY: caller contract.
-    unsafe { owner(host).event_queue.push_back(event) };
+    insert_event(unsafe { owner(host) }, event);
 }
 
-/// `ScriptEventController::GetNextEvent`: the oldest event and its reference, or null.
+/// `ScriptEventController::GetNextEvent`, with the queue's reference.
 /// # Safety
 /// `host` is live.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_event_pop(host: *mut Host) -> *mut ScriptEvent {
     // SAFETY: caller contract.
-    unsafe { owner(host).event_queue.pop_front() }.unwrap_or(std::ptr::null_mut())
+    get_next_event(unsafe { owner(host) })
 }
 
 /// `ScriptEventController::IsEventWaiting`.
@@ -764,7 +854,7 @@ pub unsafe extern "C" fn openttd_rust_script_event_pop(host: *mut Host) -> *mut 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_event_waiting(host: *mut Host) -> u8 {
     // SAFETY: caller contract.
-    u8::from(!unsafe { owner(host) }.event_queue.is_empty())
+    u8::from(is_event_waiting(unsafe { owner(host) }))
 }
 
 /// Raw adapter of [`get_company`] for the files no pass has finished yet.

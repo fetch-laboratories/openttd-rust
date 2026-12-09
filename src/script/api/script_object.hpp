@@ -111,7 +111,7 @@ public:
 	 * Store the extra data return by the last DoCommand.
 	 * @param data Extra data return by the command.
 	 */
-	static void SetLastCommandResData(CommandDataBuffer data) { openttd_rust_script_set_result(&GetStorage(), data.data(), data.size()); }
+	static void SetLastCommandResData(CommandDataBuffer data) { openttd_rust_script_set_result(data.data(), data.size()); }
 
 	/**
 	 * Get the currently active instance.

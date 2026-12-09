@@ -51,11 +51,11 @@ void OPENTTD_RUST_CALL openttd_rust_script_suspend(OpenTTDScriptHost *, int32_t,
 void OPENTTD_RUST_CALL openttd_rust_script_continue(OpenTTDScriptHost *);
 void OPENTTD_RUST_CALL openttd_rust_script_set_company(OpenTTDScriptHost *, const OpenTTDScriptHostServices *, uint8_t);
 void OPENTTD_RUST_CALL openttd_rust_script_set_callback_value(OpenTTDScriptHost *, int32_t, int32_t);
-void OPENTTD_RUST_CALL openttd_rust_script_set_last_command(OpenTTDScriptHost *, const uint8_t *, size_t, uint8_t);
-void OPENTTD_RUST_CALL openttd_rust_script_set_result(OpenTTDScriptHost *, const uint8_t *, size_t);
-void OPENTTD_RUST_CALL openttd_rust_script_command_prep(OpenTTDScriptHost *, const OpenTTDScriptHostServices *, OpenTTDScriptPrep *);
-void OPENTTD_RUST_CALL openttd_rust_script_command_result(OpenTTDScriptHost *, const OpenTTDScriptHostServices *, const OpenTTDCommandCost *, bool, bool, OpenTTDScriptProcessed *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_command_done(OpenTTDScriptHost *, const OpenTTDScriptHostServices *, const OpenTTDCommandCost *, const OpenTTDScriptCommandCallback *);
+void OPENTTD_RUST_CALL openttd_rust_script_set_last_command(const uint8_t *, size_t, uint8_t);
+void OPENTTD_RUST_CALL openttd_rust_script_set_result(const uint8_t *, size_t);
+void OPENTTD_RUST_CALL openttd_rust_script_command_prep(const OpenTTDScriptHostServices *, OpenTTDScriptPrep *);
+void OPENTTD_RUST_CALL openttd_rust_script_command_result(const OpenTTDScriptHostServices *, const OpenTTDCommandCost *, bool, bool, OpenTTDScriptProcessed *);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_command_done(const OpenTTDScriptHostServices *, const OpenTTDCommandCost *, const OpenTTDScriptCommandCallback *);
 void OPENTTD_RUST_CALL openttd_rust_script_event_push(OpenTTDScriptHost *, ScriptEvent *);
 ScriptEvent *OPENTTD_RUST_CALL openttd_rust_script_event_pop(OpenTTDScriptHost *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_event_waiting(OpenTTDScriptHost *);

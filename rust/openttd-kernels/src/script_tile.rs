@@ -232,8 +232,9 @@ pub(crate) fn is_station_tile(w: &World<'_>, tile: TileIndex) -> bool {
 
 /// The bits `ScriptTile::IsSteepSlope` and `IsHalftileSlope` accept:
 /// `SLOPE_ELEVATED | SLOPE_STEEP | SLOPE_HALFTILE_MASK`, the last the in-game mask.
-const KNOWN_SLOPE_BITS: u32 =
-    Slope::SLOPE_ELEVATED.0 | Slope::SLOPE_STEEP.0 | crate::slope_type::Slope::SLOPE_HALFTILE_MASK.0 as u32;
+const KNOWN_SLOPE_BITS: u32 = Slope::SLOPE_ELEVATED.0
+    | Slope::SLOPE_STEEP.0
+    | crate::slope_type::Slope::SLOPE_HALFTILE_MASK.0 as u32;
 
 /// `ScriptTile::IsSteepSlope`: check if a tile has a steep slope.
 #[allow(
