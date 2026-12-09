@@ -563,8 +563,8 @@ fn sorter_type(r#type: SQInteger) -> super::SorterType {
     super::SorterType(r#type as i32)
 }
 
-/// `ScriptList::_get`.
-fn _get(s: &Services, vm: *mut SqVm, list: &List) -> SQInteger {
+/// `ScriptList::_get`; Rust drops the leading underscore of the metamethod's name.
+fn get(s: &Services, vm: *mut SqVm, list: &List) -> SQInteger {
     if (s.gettype)(vm, 2) != SQObjectType::OT_INTEGER {
         return SQ_ERROR;
     }
@@ -580,8 +580,8 @@ fn _get(s: &Services, vm: *mut SqVm, list: &List) -> SQInteger {
     1
 }
 
-/// `ScriptList::_set`.
-fn _set(control: &mut Control, list: &mut List, input: Input) -> Action {
+/// `ScriptList::_set`; Rust drops the leading underscore of the metamethod's name.
+fn set(control: &mut Control, list: &mut List, input: Input) -> Action {
     loop {
         match control.phase {
             0 => return at(control, 1, action(TYPE, 2)),
@@ -630,8 +630,8 @@ fn _set(control: &mut Control, list: &mut List, input: Input) -> Action {
     }
 }
 
-/// `ScriptList::_nexti`.
-fn _nexti(s: &Services, vm: *mut SqVm, list: &mut List) -> SQInteger {
+/// `ScriptList::_nexti`; Rust drops the leading underscore of the metamethod's name.
+fn nexti(s: &Services, vm: *mut SqVm, list: &mut List) -> SQInteger {
     if (s.gettype)(vm, 2) == SQObjectType::OT_NULL {
         if list.is_empty() {
             (s.pushnull)(vm);
@@ -746,13 +746,7 @@ pub unsafe extern "C" fn openttd_rust_list__set_step(
     action: *mut Action,
 ) {
     // SAFETY: caller contract.
-    #[allow(
-        clippy::used_underscore_items,
-        reason = "the original metamethod's name"
-    )]
-    unsafe {
-        step(_set, control, list, input, action)
-    };
+    unsafe { step(set, control, list, input, action) };
 }
 
 /// `ScriptList::_get`.
@@ -766,11 +760,7 @@ pub unsafe extern "C" fn openttd_rust_list__get(
     list: *const List,
 ) -> SQInteger {
     // SAFETY: caller contract.
-    #[allow(
-        clippy::used_underscore_items,
-        reason = "the original metamethod's name"
-    )]
-    _get(s, vm, unsafe { &*list })
+    get(s, vm, unsafe { &*list })
 }
 
 /// `ScriptList::_nexti`.
@@ -784,9 +774,5 @@ pub unsafe extern "C" fn openttd_rust_list__nexti(
     list: *mut List,
 ) -> SQInteger {
     // SAFETY: caller contract.
-    #[allow(
-        clippy::used_underscore_items,
-        reason = "the original metamethod's name"
-    )]
-    _nexti(s, vm, unsafe { &mut *list })
+    nexti(s, vm, unsafe { &mut *list })
 }
