@@ -54,6 +54,11 @@ impl RailTypeLabels {
         self.size
     }
 
+    /// `empty()`.
+    pub(crate) const fn is_empty(self) -> bool {
+        self.size == 0
+    }
+
     /// `list[index]`.
     ///
     /// # Safety
@@ -737,7 +742,7 @@ pub(crate) fn get_rail_type_by_label(
 )]
 pub(crate) fn get_rail_type_translation(railtype: u8, grffile: Option<GRFFileRef<'_>>) -> RailType {
     match grffile.map(GRFFileRef::railtype_list) {
-        Some(list) if list.len() != 0 => {
+        Some(list) if !list.is_empty() => {
             /* Railtype table present, but invalid index, return invalid type. */
             if usize::from(railtype) >= list.len() {
                 return RailType::INVALID_RAILTYPE;
@@ -779,7 +784,7 @@ pub(crate) fn get_reverse_rail_type_translation(
     let Some(list) = grffile.map(GRFFileRef::railtype_list) else {
         return railtype.0;
     };
-    if list.len() == 0 {
+    if list.is_empty() {
         return railtype.0;
     }
 
@@ -1332,13 +1337,6 @@ pub extern "C" fn openttd_rust_road_saved_clear() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_road_saved_current() {
     set_current_road_type_label_list();
-}
-
-/// Raw adapter: `GRFFile::railtype_list` of a live file.
-#[allow(unsafe_code, reason = "the caller's live file")]
-pub(crate) fn railtype_list_raw(file: Handle) -> RailTypeLabels {
-    // SAFETY: The caller passes the loader's live current file.
-    unsafe { GRFFileRef::of(services().shared(), file.cast::<GRFFile>()) }.railtype_list()
 }
 
 crate::abi::layouts! {

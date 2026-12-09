@@ -11,6 +11,7 @@ use crate::debug::grf_msg;
 use crate::engine_type::EngineID;
 use crate::industrytype::NativeVec;
 use crate::newgrf::GRFFile;
+use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_commons::CargoGRFFileProps;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::raw_field::{read_field, write_field};
@@ -198,7 +199,6 @@ pub(crate) fn set_engine_grf(shared: &Services, e: EngineRef, file: *const GRFFi
 /// `AppendCopyableBadgeList(e->badges, src, feature)`: append the copyable badges of `src`
 /// that `e` lacks. The list itself is `newgrf_badge.cpp`'s, behind the shared table's
 /// `copyable_badges`.
-#[allow(unsafe_code)] // The live record's badge vector.
 pub(crate) fn append_copyable_badge_list(
     shared: &Services,
     e: EngineRef,
@@ -210,8 +210,6 @@ pub(crate) fn append_copyable_badge_list(
     let mut result = vec![0; dst.len + src.len];
     let count = (shared.copyable_badges)(dst, src, feature.0, result.as_mut_ptr());
     result.truncate(count);
-    // SAFETY: The record is live and the leaf has returned, so nothing borrows the vector.
-    unsafe {
-        (*e.0.as_ptr()).bindings.badges = NativeVec::from_vec(result);
-    }
+    // The leaf has returned, so nothing borrows the vector.
+    e.set_badges(result.into_iter().map(BadgeID).collect());
 }
