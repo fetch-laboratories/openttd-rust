@@ -11,7 +11,7 @@
 )]
 use super::{GRFTempEngineData, Services, alter_vehicle_list_order, get_new_engine, gted};
 use crate::cargo_registry::get_cargo_translation;
-use crate::cargo_type::{CT_INVALID, CargoType, CargoTypes, INVALID_CARGO, is_valid_cargo_type};
+use crate::cargo_type::{CT_INVALID, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::CargoClasses;
 use crate::engine_type::{EngineID, RailVehicleTypes};
 use crate::rail_type::RailTypeLabel;
@@ -25,6 +25,7 @@ type File = *const std::ffi::c_void;
 /// # Safety
 /// The loading table is bound, and `file` is the loader's live current file.
 unsafe fn grf_file(s: &Properties, file: File) -> crate::newgrf::GRFFileRef<'_> {
+    // SAFETY: The caller's contract: the loading table is bound and `file` is live.
     unsafe { crate::newgrf::GRFFileRef::of((*s.loading).shared(), file.cast()) }
 }
 /// `&_gted[id]`.
@@ -209,12 +210,12 @@ unsafe fn default_cargo(
     }
     let value = r.read_byte()?;
     let cargo = if value == 255 {
-        INVALID_CARGO
+        CargoType::INVALID_CARGO
     } else {
         // SAFETY: The loading table names the shared table, and `file` is the loader's live
         // current file.
-        let cargo = get_cargo_translation(value, unsafe { grf_file(s, file) }, false).0;
-        if cargo == INVALID_CARGO {
+        let cargo = get_cargo_translation(value, unsafe { grf_file(s, file) }, false);
+        if cargo == CargoType::INVALID_CARGO {
             grf_msg!(
                 2,
                 "{}: Invalid cargo type {}, using first refittable",
@@ -224,7 +225,7 @@ unsafe fn default_cargo(
         }
         cargo
     };
-    write_field!(e.cast_mut(), info.cargo_type, cargo);
+    write_field!(e.cast_mut(), info.cargo_type, cargo.0);
     write_field!(
         e.cast_mut(),
         info.cargo_label,
@@ -286,13 +287,13 @@ unsafe fn cargo_list(
     for _ in 0..count {
         let value = r.read_byte()?;
         // SAFETY: As in `default_cargo`.
-        let cargo = get_cargo_translation(value, unsafe { grf_file(s, file) }, false).0;
-        if is_valid_cargo_type(cargo) {
+        let cargo = get_cargo_translation(value, unsafe { grf_file(s, file) }, false);
+        if is_valid_cargo_type(cargo.0) {
             unsafe {
                 if include {
-                    (*temp(id)).ctt_include_mask.set_bit(CargoType(cargo));
+                    (*temp(id)).ctt_include_mask.set_bit(cargo);
                 } else {
-                    (*temp(id)).ctt_exclude_mask.set_bit(CargoType(cargo));
+                    (*temp(id)).ctt_exclude_mask.set_bit(cargo);
                 }
             }
         }
