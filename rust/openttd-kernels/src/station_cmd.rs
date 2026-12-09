@@ -4251,7 +4251,7 @@ impl Ctx<'_> {
         let id = (self.links().graphs.station_id)(st);
         // `AirportTileIterator(st)`: the airport area's tiles that belong to it.
         self.airport_get_nearest_town(
-            crate::newgrf_airport::station_spec(st, unsafe { &*self.s.airport_runtime }),
+            crate::station_base::station_airport_get_spec(st, unsafe { &*self.s.airport_runtime }),
             rotation,
             airport.tile,
             airport.tiles(self.map()).filter(|&t| {
@@ -4312,8 +4312,9 @@ impl Ctx<'_> {
                 && (self.s.airport_type)(st) != AT_OILRIG
             {
                 let (nearest, dist) = self.airport_get_nearest_town_of(st);
-                let spec =
-                    crate::newgrf_airport::station_spec(st, unsafe { &*self.s.airport_runtime });
+                let spec = crate::station_base::station_airport_get_spec(st, unsafe {
+                    &*self.s.airport_runtime
+                });
                 let noise = self.get_airport_noise_level_for_distance(spec, dist);
                 let noise_reached = self.noise_reached(nearest);
                 unsafe {
@@ -4397,9 +4398,13 @@ impl Ctx<'_> {
                 gb((self.shared.random)(self.shared.context), 0, 4) as u8,
             );
             self.area_add((self.s.airport_area)(st), TileIndex(iter.tile));
-            if (self.s.airport_animated)(crate::newgrf_airport::tile_spec_by_gfx(
-                iter.gfx,
-                unsafe { &*self.s.airport_runtime },
+            let airports = unsafe { &*self.s.airport_runtime };
+            if (self.s.airport_animated)(crate::newgrf_airport::airport_tile_spec_get(
+                crate::newgrf_airport::get_translated_airport_tile_id(
+                    crate::station_map::StationGfx(iter.gfx),
+                    airports,
+                ),
+                airports,
             )) {
                 crate::animated_tile::add_animated_tile(TileIndex(iter.tile), true);
             }
@@ -4444,10 +4449,12 @@ impl Ctx<'_> {
         }
         /* Check if a valid, buildable airport was chosen for construction */
         let runtime = unsafe { &*self.s.airport_runtime };
-        let spec = crate::newgrf_airport::get(airport_type, runtime);
-        if !crate::newgrf_airport::available(spec, runtime)
+        let spec = crate::newgrf_airport::airport_spec_get(airport_type, runtime);
+        if !crate::newgrf_airport::airport_spec_is_available(spec, runtime)
             || usize::from(layout) >= (self.s.airport_layout_count)(spec)
-            || !crate::newgrf_airport::in_bounds(spec, layout, tile.0, runtime)
+            || !crate::newgrf_airport::airport_spec_is_within_map_bounds(
+                spec, layout, tile, runtime,
+            )
         {
             return cost.error(StringID::INVALID_STRING_ID.0);
         }
@@ -4618,8 +4625,11 @@ impl Ctx<'_> {
             }
         }
         if flags.test(DoCommandFlag::Execute) {
-            let spec =
-                || crate::newgrf_airport::station_spec(st, unsafe { &*self.s.airport_runtime });
+            let spec = || {
+                crate::station_base::station_airport_get_spec(st, unsafe {
+                    &*self.s.airport_runtime
+                })
+            };
             for i in 0..(self.s.hangar_count)(st, spec()) {
                 let tile_cur = TileIndex((self.s.hangar_tile)(st, i, spec()));
                 crate::orders::order_backup_reset(

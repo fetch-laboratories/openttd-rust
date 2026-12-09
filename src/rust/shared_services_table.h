@@ -240,7 +240,6 @@ struct OpenTTDSharedServices {
 	const OpenTTDNewGRFSpecs *newgrf_specs = nullptr;
 	const GRFFile *(*resolver_grf_file)(const ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(resolver_grf_file);
 	uint32_t (*get_badge_variable_result)(const GRFFile *, const BadgeID *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_badge_variable_result);
-	uint32_t (*resolver_grf_file_id)(const ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(resolver_grf_file_id);
 	uint8_t (*resolver_grf_version)(const ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(resolver_grf_version);
 	void (*yapf_rail_dump_state)(const uint32_t *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(yapf_rail_dump_state);
 	void (*bad_variant_access)() noexcept OPENTTD_SERVICE_DEFAULT(bad_variant_access);

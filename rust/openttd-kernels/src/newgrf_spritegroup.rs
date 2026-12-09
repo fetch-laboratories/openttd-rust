@@ -13,13 +13,14 @@
 //! C++ entry.
 //!
 //! The scope and resolver classes come in three forms:
-//! - **Converted** (generic, cargo, house, town, industry, industry tile, object, station): the
-//!   feature's function takes the record and its own Rust state. The same body serves a
-//!   Rust-built and a C++-built object. An industries, object or station resolver's town scope
-//!   is built on first use: a Rust-built object holds it in its own member, which
-//!   `scopes.state` reaches; a C++-built one in its `std::optional<TownScopeResolver>`,
-//!   through `existing_town` and `make_town`.
-//! - **Not yet converted** (vehicle, road stop, airport, airport tile): only C++
+//! - **Converted** (generic, cargo, house, town, industry, industry tile, object, station,
+//!   airport, airport tile): the feature's function takes the record and its own Rust state.
+//!   The same body serves a Rust-built and a C++-built object. An industries, object or
+//!   station resolver's town scope is built on first use: a Rust-built object holds it in its
+//!   own member, which `scopes.state` reaches; a C++-built one in its
+//!   `std::optional<TownScopeResolver>`, through `existing_town` and `make_town`. Only C++
+//!   builds an airport resolver, so its town scope is always the C++ object's.
+//! - **Not yet converted** (vehicle, road stop): only C++
 //!   builds these objects. Their arms call the feature's
 //!   function with the C++ object, and turn a C++ scope address into a value through
 //!   `scope_binding`. Each moves to the first form in its own file's pass.
@@ -509,8 +510,10 @@ pub union ScopeData {
     pub object: *const crate::objects::ObjectScope,
     /// `TownScopeResolver`.
     pub town: *const crate::town::resolver::TownScope,
-    /// `AirportScopeResolver` and `AirportTileScopeResolver`.
-    pub airport: *const crate::newgrf_airport::State,
+    /// `AirportScopeResolver`.
+    pub airport: *const crate::newgrf_airport::AirportScopeResolver,
+    /// `AirportTileScopeResolver`.
+    pub airport_tile: *const crate::newgrf_airport::AirportTileScopeResolver,
     /// `HouseScopeResolver`.
     pub house: *const crate::town::resolver::HouseScope,
     /// `RoadStopScopeResolver`.
@@ -631,11 +634,12 @@ impl ScopeResolver {
                 ScopeClass::HOUSE => {
                     crate::town::resolver::house_get_random_bits(&*s.house, self.data.house)
                 }
-                ScopeClass::AIRPORT | ScopeClass::AIRPORT_TILE => {
-                    crate::newgrf_airport::scope_random(
-                        self.data.airport,
-                        self.scope_class == ScopeClass::AIRPORT_TILE,
-                        s.airport,
+                ScopeClass::AIRPORT => {
+                    crate::newgrf_airport::AirportScopeResolver::get_random_bits(self.data.airport)
+                }
+                ScopeClass::AIRPORT_TILE => {
+                    crate::newgrf_airport::AirportTileScopeResolver::get_random_bits(
+                        self.data.airport_tile,
                     )
                 }
                 ScopeClass::UNPORTED => (s.random_bits)(self.native),
@@ -773,23 +777,24 @@ impl ScopeResolver {
                     available,
                     &*s.roadstop,
                 ),
-                ScopeClass::AIRPORT => crate::newgrf_airport::get_variable(
+                ScopeClass::AIRPORT => crate::newgrf_airport::AirportScopeResolver::get_variable(
+                    &*s.airport,
                     self.data.airport,
-                    native,
-                    (*ro).grffile.cast(),
+                    ro,
                     variable,
                     parameter,
                     available,
-                    s.airport,
                 ),
-                ScopeClass::AIRPORT_TILE => crate::newgrf_airport::tile_get_variable(
-                    self.data.airport,
-                    native,
-                    variable,
-                    parameter,
-                    available,
-                    s.airport,
-                ),
+                ScopeClass::AIRPORT_TILE => {
+                    crate::newgrf_airport::AirportTileScopeResolver::get_variable(
+                        &*s.airport,
+                        self.data.airport_tile,
+                        ro,
+                        variable,
+                        parameter,
+                        available,
+                    )
+                }
                 ScopeClass::GENERIC => crate::newgrf_generic::GenericScopeResolver::get_variable(
                     self.data.generic,
                     ro,
@@ -831,10 +836,10 @@ impl ScopeResolver {
                         value,
                     );
                 }
-                ScopeClass::AIRPORT => crate::newgrf_airport::store_psa(
+                ScopeClass::AIRPORT => crate::newgrf_airport::AirportScopeResolver::store_psa(
                     &*s.airport,
-                    (*self.data.airport).station,
-                    (*ro).grffile.cast(),
+                    self.data.airport,
+                    ro,
                     reg,
                     value,
                 ),
@@ -856,26 +861,6 @@ fn scope_default_variable(variable: u8, available: *mut bool) -> u32 {
 }
 
 impl ResolverScopes {
-    /// The parent scope the airport's `GetScope` body takes: the airport scope of an airport
-    /// tile, and null for an airport, which has none.
-    ///
-    /// # Safety
-    /// `scopes` are the evaluating record's bound scopes.
-    #[allow(
-        unsafe_code,
-        reason = "field-sized loads from the evaluating record's scopes"
-    )]
-    unsafe fn airport_parent(scopes: *const Self) -> *mut NativeScopeResolver {
-        // SAFETY: The caller's contract.
-        unsafe {
-            if (*scopes).resolver_class == ResolverClass::AIRPORT_TILE {
-                (*scopes).parent_scope.native
-            } else {
-                ptr::null_mut()
-            }
-        }
-    }
-
     /// The scopes of an object of `class` with no named scope of its own.
     pub(crate) const fn of(class: ResolverClass, state: *mut c_void) -> Self {
         let default_scope = ScopeResolver::base(ptr::null_mut());
@@ -1166,16 +1151,22 @@ impl ResolverObject {
                     relative,
                     s.roadstop,
                 ),
-                ResolverClass::AIRPORT | ResolverClass::AIRPORT_TILE => {
-                    crate::newgrf_airport::get_scope(
-                        (*scopes).state.cast(),
-                        native.cast(),
-                        (*scopes).self_scope.native.cast(),
-                        ResolverScopes::airport_parent(scopes).cast(),
+                ResolverClass::AIRPORT => {
+                    let airport_scope = (*scopes).self_scope.data.airport;
+                    return crate::newgrf_airport::airport_get_scope(
                         scope,
-                        relative,
-                        s.airport,
-                    )
+                        (*scopes).self_scope,
+                        || Self::airport_town(s, ro, airport_scope),
+                        (*scopes).default_scope,
+                    );
+                }
+                ResolverClass::AIRPORT_TILE => {
+                    return crate::newgrf_airport::airport_tile_get_scope(
+                        scope,
+                        (*scopes).self_scope,
+                        (*scopes).parent_scope,
+                        (*scopes).default_scope,
+                    );
                 }
                 ResolverClass::UNPORTED => (s.scope)(native, scope.0, relative).cast(),
                 _ => return (*scopes).default_scope,
@@ -1279,6 +1270,31 @@ impl ResolverObject {
         }
     }
 
+    /// `AirportResolverObject::GetTown` of the evaluating object, whose airport scope is
+    /// `airport_scope`: the C++ object's town scope, as a value. Only C++ builds an airport
+    /// resolver.
+    ///
+    /// # Safety
+    /// The module's contract.
+    #[allow(unsafe_code, reason = "the module's contract")]
+    unsafe fn airport_town(
+        s: &Services,
+        ro: *mut Self,
+        airport_scope: *const crate::newgrf_airport::AirportScopeResolver,
+    ) -> Option<ScopeResolver> {
+        use crate::newgrf_airport as airport;
+        // SAFETY: The module's contract.
+        unsafe {
+            let airports = &*s.airport;
+            let holder = airport::native_town_holder(airports, (*ro).native.cast());
+            airport::get_town(airports, airport_scope, holder).map(|town| {
+                let mut value = ScopeResolver::base(ptr::null_mut());
+                (s.scope_binding)(town.cast(), &raw mut value);
+                value
+            })
+        }
+    }
+
     /// `ResolverObject::GetWaitingRandomTriggers`: used by `RandomizedSpriteGroup`: triggers
     /// for rerandomisation.
     ///
@@ -1336,6 +1352,8 @@ impl ResolverObject {
                 ResolverClass::INDUSTRIES => GrfSpecFeature::GSF_INDUSTRIES,
                 ResolverClass::INDUSTRY_TILE => GrfSpecFeature::GSF_INDUSTRYTILES,
                 ResolverClass::STATION => GrfSpecFeature::GSF_STATIONS,
+                ResolverClass::AIRPORT => GrfSpecFeature::GSF_AIRPORTS,
+                ResolverClass::AIRPORT_TILE => GrfSpecFeature::GSF_AIRPORTTILES,
                 _ => GrfSpecFeature::GSF_INVALID,
             }
         }
@@ -1370,6 +1388,12 @@ impl ResolverObject {
                 ResolverClass::STATION => {
                     crate::newgrf_station::get_debug_id((*scopes).self_scope.data.station)
                 }
+                ResolverClass::AIRPORT => {
+                    crate::newgrf_airport::airport_get_debug_id((*scopes).self_scope.data.airport)
+                }
+                ResolverClass::AIRPORT_TILE => crate::newgrf_airport::airport_tile_get_debug_id(
+                    (*scopes).self_scope.data.airport_tile,
+                ),
                 _ => 0,
             }
         }

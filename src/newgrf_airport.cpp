@@ -15,67 +15,53 @@
 #include "newgrf_text.h"
 #include "station_base.h"
 #include "town.h"
+#include "newgrf_town.h"
 
 #include "table/strings.h"
 
 #include "newgrf_class_func.h"
 
 #include "rust/services_station.h"
-#include "rust/tile_animation_services.h"
 #include "rust/settings_services.h"
 #include "rust/engine_services.h"
-#include "rust/services_assert.h"
 #include "rust/airport_resolver_ffi.h"
 
 #include "safeguards.h"
 
-static uint16_t RustEvaluateAirportTile(uint16_t callback, uint32_t p1, uint32_t p2, const AirportTileSpec *spec, Station *station, uint32_t tile, int32_t *registers, size_t count) noexcept
-{
-	/* Native shells and optional scopes live for this synchronous invocation.
-	 * Common evaluation and feature operations call their canonical Rust owners. */
-	AirportTileResolverObject object(spec, TileIndex{tile}, station, static_cast<CallbackID>(callback), p1, p2);
-	return openttd_rust_resolver_callback(&GetRustSpriteGroupServices(), object.CommonState(), registers, count);
-}
 const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 {
 	static const OpenTTDAirportResolverServices services{
-		.shared = &GetRustSharedServices(),
-		.storage = &GetRustStorageServices(),
 		.airport_psa = RustStationAirportPSA,
-		.set_airport_psa = RustStationSetAirportPSA,
-		.vehicles = &GetRustVehicleServices(),
+		.base_spec = RustAirportSpec<const AirportSpec *>,
 		.by_tile = RustStationByTile,
-		.station_id = RustBaseStationID<const BaseStation>,
-		.facilities = RustStationFacilities,
-		.get_station = RustStationGet<Station *>,
-		.check = RustAssertCondition,
-		.engine_if_valid = RustEngineByIDIfValid,
-		.engine_id = RustEngineID,
-		.fta_flags = RustAirportFlags,
-		.has_hangar = RustSelectedAirportHasHangar,
-		.hangar_tile = RustSelectedHangarTile,
+		.catchment = [](const AirportSpec *spec) noexcept { return spec->catchment; },
+		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
 		.depot_count = [](const AirportSpec *spec) noexcept { return spec->depots.size(); },
 		.depot_offset = [](const AirportSpec *spec, size_t index) noexcept { return spec->depots[index].ti; },
-		.rotated_offset = [](const BaseStation *st, TileIndexDiffC offset, const AirportSpec *spec) noexcept { return Station::From(st)->airport.GetRotatedTileFromOffset(offset, spec).base(); },
+		.dummy_fta = RustDummyAirportFTA(),
+		.dummy_spec = &AirportSpec::dummy,
+		.engine_id = RustEngineID,
+		.engine_if_valid = RustEngineByIDIfValid,
+		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<AirportResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
+		.fta = RustAirportSpecFTA,
+		.fta_flags = RustAirportFlags,
 		.fta_heading = RustAirportLayoutHeading,
 		.fta_position = [](const AirportFTAClass *fta, uint32_t index) noexcept { return fta->layout[index].position; },
-		.dummy_spec = &AirportSpec::dummy,
-		.dummy_fta = RustDummyAirportFTA(),
-		.fta = RustAirportSpecFTA,
-		.catchment = [](const AirportSpec *spec) noexcept { return spec->catchment; },
-		.base_spec = RustAirportSpec<const AirportSpec *>,
-		.min_year = [](const AirportSpec *spec) noexcept { return spec->min_year.base(); },
+		.get_station = RustStationGet<Station *>,
+		.hangar_tile = RustSelectedHangarTile,
+		.has_hangar = RustSelectedAirportHasHangar,
+		.layout = RustStationAirportLayout,
+		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<AirportResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.max_year = [](const AirportSpec *spec) noexcept { return spec->max_year.base(); },
-		.station_layout = RustStationAirportLayout,
-		.random = RustStationRandomBits<BaseStation>,
-		.build_date = RustStationBuildDate<BaseStation>,
+		.min_year = [](const AirportSpec *spec) noexcept { return spec->min_year.base(); },
+		.rotated_offset = [](const BaseStation *st, TileIndexDiffC offset, const AirportSpec *spec) noexcept { return Station::From(st)->airport.GetRotatedTileFromOffset(offset, spec).base(); },
+		.set_airport_psa = RustStationSetAirportPSA,
+		.shared = &GetRustSharedServices(),
+		.station_id = RustBaseStationID<const BaseStation>,
+		.storage = &GetRustStorageServices(),
 		.tile_spec = RustAirportTileSpec<const AirportTileSpec *>,
-		.belongs = RustStationAirportMember,
-		.tile_random = RustStationTileRandomBits,
-		.frame = OpenTTDAnimationFrame,
-		.base_scope = RustResolverBaseScope,
-		.town_scope = RustResolverTownScope<AirportResolverObject>,
-		.evaluate_tile = RustEvaluateAirportTile,
+		.ttd_airport_type = RustAirportTTDType,
+		.vehicles = &GetRustVehicleServices(),
 	};
 	return services;
 }
@@ -123,7 +109,7 @@ bool AirportSpec::IsWithinMapBounds(uint8_t table, TileIndex tile) const
 
 /* virtual */ uint32_t AirportScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
-	return openttd_rust_airport_variable(&this->context, &this->ro, this->ro.grffile, variable, parameter, &available, &GetAirportResolverServices());
+	return openttd_rust_airport_variable(&this->state, this->ro.CommonState(), variable, parameter, &available);
 }
 
 GrfSpecFeature AirportResolverObject::GetFeature() const
@@ -133,12 +119,12 @@ GrfSpecFeature AirportResolverObject::GetFeature() const
 
 uint32_t AirportResolverObject::GetDebugID() const
 {
-	return RustSpecLocalID(this->airport_scope.context.spec);
+	return this->airport_scope.state.spec->grf_prop.local_id;
 }
 
 /* virtual */ uint32_t AirportScopeResolver::GetRandomBits() const
 {
-	return openttd_rust_airport_random(&this->context, false, &GetAirportResolverServices());
+	return openttd_rust_airport_random_bits(&this->state);
 }
 
 /**
@@ -148,7 +134,7 @@ uint32_t AirportResolverObject::GetDebugID() const
  */
 /* virtual */ void AirportScopeResolver::StorePSA(uint pos, int32_t value)
 {
-	openttd_rust_storage_airport(&GetAirportResolverServices(), this->context.station, this->ro.grffile, pos, value);
+	openttd_rust_storage_airport(&this->state, this->ro.CommonState(), pos, value);
 }
 
 /**
@@ -158,7 +144,12 @@ uint32_t AirportResolverObject::GetDebugID() const
  */
 TownScopeResolver *AirportResolverObject::GetTown()
 {
-	return openttd_rust_airport_town(&this->airport_scope.context, this, &GetAirportResolverServices());
+	return openttd_rust_airport_town(&this->airport_scope.state, this);
+}
+
+ScopeResolver *AirportResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t)
+{
+	return openttd_rust_airport_scope(&this->airport_scope.state, this, &this->airport_scope, &this->default_scope, scope);
 }
 
 /**
@@ -173,11 +164,9 @@ TownScopeResolver *AirportResolverObject::GetTown()
  */
 AirportResolverObject::AirportResolverObject(TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout,
 		CallbackID callback, uint32_t param1, uint32_t param2)
-	: ResolverObject(
-		RustSpecGRFFile(spec),
-		callback, param1, param2), airport_scope(*this, tile, st, spec, layout)
+	: ResolverObject(spec->grf_prop.grffile, callback, param1, param2), airport_scope(*this, tile, st, spec, layout)
 {
-	this->root_spritegroup = openttd_rust_airport_root(&this->airport_scope.context, &GetAirportResolverServices());
+	openttd_rust_airport_resolver_object(this->CommonState(), &this->airport_scope.state);
 }
 
 SpriteID GetCustomAirportSprite(const AirportSpec *as, uint8_t layout)

@@ -2083,6 +2083,7 @@ def check_commands(
         markers = [
             "airport-built",
             "airport-animation",
+            "airport-parent",
             "airport-variable airport",
             "airport-variable tile",
             "airport-variable preview",

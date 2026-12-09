@@ -57,7 +57,6 @@ inline size_t RustGRFFileCount() noexcept { return GetAllGRFFiles().size(); }
 inline GRFFile *RustGRFFileAt(size_t index) noexcept { return const_cast<GRFFile *>(&GetAllGRFFiles()[index]); }
 inline GRFFile *RustGRFFileAtOrNull(size_t index) noexcept { return index < RustGRFFileCount() ? RustGRFFileAt(index) : nullptr; }
 inline GRFFile *RustGRFFileByID(uint32_t id) noexcept { return GetFileByGRFID(id); }
-inline uint32_t RustResolverGRFFileID(const ResolverObject *resolver) noexcept { return RustGRFFileID(RustResolverGRFFile(resolver)); }
 inline uint8_t RustGRFFileVersion(const GRFFile *file) noexcept { return file->grf_version; }
 inline uint8_t RustResolverGRFVersion(const ResolverObject *resolver) noexcept { return RustGRFFileVersion(RustResolverGRFFile(resolver)); }
 template <typename Spec>
@@ -126,14 +125,6 @@ inline uint32_t RustCompanyInfo(uint8_t owner, const Livery *livery) noexcept { 
 
 /* Native frame address only; Rust retains common/feature scope selection. */
 inline ScopeResolver *RustResolverBaseScope(ResolverObject *resolver, uint8_t, uint8_t) noexcept { return &resolver->default_scope; }
-/* Optional facade construction only; successful parent selection belongs to the
- * Rust feature owner. The town/storage implementation is shared by all features. */
-template <typename Resolver>
-inline TownScopeResolver *RustResolverTownScope(Resolver *resolver, const Town *town, bool readonly) noexcept
-{
-	if (!resolver->town_scope.has_value()) resolver->town_scope.emplace(*resolver, const_cast<Town *>(town), readonly);
-	return &*resolver->town_scope;
-}
 
 template <typename Spec> inline uint16_t RustSpecOverride(const Spec *spec) noexcept { return spec->grf_prop.override_id; }
 template <typename Spec> inline uint16_t RustSpecSubstitute(const Spec *spec) noexcept { return spec->grf_prop.subst_id; }

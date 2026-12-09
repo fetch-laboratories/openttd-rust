@@ -547,7 +547,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `Station::Get(id)`, with its pool assertion.
     fn station_get(id: StationID) -> *const Station {
         Self::station_call(|| {
-            crate::newgrf_airport::station_by_id(id.0, crate::newgrf_airport::runtime())
+            crate::station_base::station_get(id, crate::newgrf_airport::runtime())
                 .cast_const()
                 .cast()
         })
@@ -597,7 +597,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `st->airport.GetSpec()`.
     fn airport_spec(st: *const Station) -> *const crate::station_cmd::AirportSpec {
         Self::call(|| {
-            crate::newgrf_airport::station_spec(
+            crate::station_base::station_airport_get_spec(
                 st.cast_mut().cast(),
                 crate::newgrf_airport::runtime(),
             )
@@ -606,7 +606,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `st->airport.GetFTA()`.
     fn airport_get_fta(st: *const Station) -> *const c_void {
         Self::call(|| {
-            crate::newgrf_airport::station_fta(
+            crate::station_base::station_airport_get_fta(
                 st.cast_mut().cast(),
                 crate::newgrf_airport::runtime(),
             )

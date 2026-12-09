@@ -63,6 +63,18 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	StationNeed(st->airport.psa->GetValue(9) == CBID_AIRPTILE_ANIMATION_TRIGGER, __LINE__);
 	fmt::print(stderr, "STCMD airport-built {} {} {} {} {}\n", reloaded, registers[0], registers[1], registers[2], registers[3]);
 	result->result = 0; AnimateAirportTile(tile); StationNeed(st->airport.psa->GetValue(9) == CBID_AIRPTILE_ANIMATION_NEXT_FRAME, __LINE__); result->result = 3; fmt::print(stderr, "STCMD airport-animation {} {}\n", GetAnimationFrame(tile), st->airport.psa->GetValue(7));
+	/* The airport scope of an airport-tile object, beyond its station: the parent program stores
+	 * the layout (0x40) and the spec's badge variable (0x7A) into fresh sentinels. */
+	{
+		Backup<uint8_t> layout(st->airport.layout, 1);
+		auto parent_program = parent->adjusts; int32_t saved_11 = st->airport.psa->GetValue(11), saved_12 = st->airport.psa->GetValue(12);
+		st->airport.psa->StoreValue(11, 0x0B0B0B0B); st->airport.psa->StoreValue(12, 0x0C0C0C0C);
+		parent->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x40, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 11}, {.operation = DSGA_OP_RST, .variable = 0x7A, .parameter = 0, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 12}};
+		TriggerAirportTileAnimation(st, tile, AirportAnimationTrigger::Built);
+		fmt::print(stderr, "STCMD airport-parent {} {}\n", st->airport.psa->GetValue(11), st->airport.psa->GetValue(12));
+		st->airport.psa->StoreValue(11, saved_11); st->airport.psa->StoreValue(12, saved_12); parent->adjusts = std::move(parent_program);
+		layout.Restore();
+	}
 
 	/* A real parent-scope zero write must not allocate airport storage. */
 	auto *persistent = st->airport.psa; st->airport.psa = nullptr; auto program = det->adjusts;

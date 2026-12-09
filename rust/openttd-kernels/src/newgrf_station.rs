@@ -447,12 +447,8 @@ impl CachedVariable {
 /// The station table, which C++ fills.
 #[repr(C)]
 pub struct Services {
-    /// `AirportSpec::ttd_airport_type`.
-    airport_ttd_type: extern "C" fn(
-        *const crate::station_cmd::AirportSpec,
-    ) -> crate::newgrf_airport::TtdpAirportType,
     /// `BaseStation::build_date`.
-    build_date: extern "C" fn(*mut BaseStation) -> i32,
+    pub(crate) build_date: extern "C" fn(*mut BaseStation) -> i32,
     /// `BaseStation::cached_cargo_triggers`.
     pub(crate) cached_cargo_triggers: extern "C" fn(*mut BaseStation) -> u64,
     /// The cargo storage table, for the cargo lists.
@@ -493,9 +489,9 @@ pub struct Services {
     /// `StationSpec::grf_prop.spritegroups.size()`.
     spritegroups_size: extern "C" fn(*const RailSpec) -> usize,
     /// `BaseStation::random_bits`, named as `set_random`.
-    station_random: extern "C" fn(*mut BaseStation) -> u16,
+    pub(crate) station_random: extern "C" fn(*mut BaseStation) -> u16,
     /// `GetStationTileRandomBits`, named as `set_random`.
-    tile_random: extern "C" fn(u32) -> u8,
+    pub(crate) tile_random: extern "C" fn(u32) -> u8,
     /// `BaseStation::waiting_random_triggers`, named as `set_random`.
     waiting: extern "C" fn(*mut BaseStation) -> u8,
 }
@@ -513,7 +509,6 @@ impl Services {
     ) -> Self {
         use crate::test_tables::{unreachable0, unreachable1, unreachable2, unreachable3};
         Self {
-            airport_ttd_type: unreachable1,
             build_date: unreachable1,
             cached_cargo_triggers: unreachable1,
             cargo,
@@ -559,7 +554,7 @@ pub unsafe extern "C" fn openttd_rust_station_resolver_exchange(
     unsafe_code,
     reason = "the installed table, under the module's contract"
 )]
-fn services<'a>() -> &'a Services {
+pub(crate) fn services<'a>() -> &'a Services {
     // SAFETY: The module's contract: the table is installed before any entry.
     unsafe { REGISTRY.table() }
 }
@@ -764,7 +759,7 @@ pub unsafe extern "C" fn openttd_rust_station_random_triggers(
 
 /// `ClampTo<uint16_t>(date - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR)`: a build date,
 /// clamped to a 16 bit value.
-fn clamp_build_date(date: CalendarDate) -> u32 {
+pub(crate) fn clamp_build_date(date: CalendarDate) -> u32 {
     u32::from(crate::math::clamp_to_u16(i64::from(
         (date - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR).base(),
     )))
@@ -1122,8 +1117,8 @@ pub(crate) unsafe fn base_station_get_newgrf_variable(
     }
 }
 
-/// [`base_station_get_newgrf_variable`] for `newgrf_airport.rs` and `newgrf_roadstop.rs`,
-/// whose resolvers hold the file and no record: a record over `file` stands for the object,
+/// [`base_station_get_newgrf_variable`] for `newgrf_roadstop.rs`, whose resolver holds the
+/// file and no record: a record over `file` stands for the object,
 /// whose file is all the variables read.
 ///
 /// # Safety
@@ -1187,11 +1182,16 @@ unsafe fn station_get_newgrf_variable(
         }
         0xF1 => {
             return if (c.airport_tile)(st) == TileIndex::INVALID.0 {
-                u32::from(crate::newgrf_airport::ATP_TTDP_LARGE)
+                u32::from(crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.0)
             } else {
                 // SAFETY: The command table's airport table lives for the process.
                 let airports = unsafe { &*c.airport_runtime };
-                u32::from((s.airport_ttd_type)(crate::newgrf_airport::station_spec(st, airports)).0)
+                u32::from(
+                    (airports.ttd_airport_type)(crate::station_base::station_airport_get_spec(
+                        st, airports,
+                    ))
+                    .0,
+                )
             };
         }
         0xF2 => return stop_status(shared, st, true),
@@ -2095,7 +2095,6 @@ pub extern "C" fn openttd_rust_station_randomisation(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationResolverServices" ["station_service"] => Services {
-        airport_ttd_type,
         build_date,
         cached_cargo_triggers,
         cargo,

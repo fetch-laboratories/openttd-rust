@@ -21,7 +21,7 @@
 
 /** Scope resolver for handling the tiles of an airport. */
 struct AirportTileScopeResolver : public ScopeResolver {
-	OpenTTDAirportResolverState context;
+	mutable OpenTTDAirportTileScopeResolver state{}; ///< The Rust scope record, which holds the members.
 
 	/**
 	 * Constructor of the scope resolver specific for airport tiles.
@@ -32,8 +32,7 @@ struct AirportTileScopeResolver : public ScopeResolver {
 	AirportTileScopeResolver(ResolverObject &ro, const AirportTileSpec *ats, TileIndex tile, Station *st)
 		: ScopeResolver(ro)
 	{
-		assert(st != nullptr);
-		openttd_rust_airport_init(&this->context, st, nullptr, ats, tile.base(), 0, &GetAirportResolverServices());
+		openttd_rust_airport_tile_scope_new(&this->state, ats, tile.base(), st);
 	}
 
 	uint32_t GetRandomBits() const override;
@@ -50,7 +49,7 @@ struct AirportTileResolverObject : public ResolverObject {
 
 	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override
 	{
-		return openttd_rust_airport_scope(&this->tiles_scope.context, this, &this->tiles_scope, &this->airport_scope, scope, relative, &GetAirportResolverServices());
+		return openttd_rust_airport_tile_scope(&this->tiles_scope, &this->airport_scope, &this->default_scope, scope);
 	}
 
 	GrfSpecFeature GetFeature() const override;

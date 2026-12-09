@@ -173,8 +173,10 @@ unsafe fn airport_change_info(
                      * Only need to do it once. If ever it is called again, it should not
                      * do anything */
                     if r#as.is_null() {
-                        r#as = grffile
-                            .airportspec_make_unique(id as usize, (s.airport_base)(u16::from(subs_id)));
+                        r#as = grffile.airportspec_make_unique(
+                            id as usize,
+                            (s.airport_base)(u16::from(subs_id)),
+                        );
 
                         (s.shared().specs().airport().substitute().set_enabled)(r#as, true);
                         (s.shared().specs().airport().set_local_id)(r#as, id as u16);

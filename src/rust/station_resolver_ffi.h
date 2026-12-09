@@ -8,14 +8,13 @@
 #include "../cargo_type.h"
 #include "../direction_type.h"
 #include "../tile_type.h"
-struct AirportSpec; struct Livery; enum TTDPAirportType : uint8_t;
+struct Livery;
 struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct SpriteGroup; struct Town;
 struct OpenTTDResolverObject; struct OpenTTDSpriteGroupServices;
 /* The scope record, defined once in Rust (`newgrf_station.rs`); the C++ StationScopeResolver
  * embeds it. Calls hold the game-state mutex. */
 #include "abi-record-station_resolver.h"
 struct OpenTTDStationResolverServices {
-	TTDPAirportType (*airport_ttd_type)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_ttd_type);
 	int32_t (*build_date)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(build_date);
 	uint64_t (*cached_cargo_triggers)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(cached_cargo_triggers);
 	const OpenTTDCargoStorageServices *cargo;

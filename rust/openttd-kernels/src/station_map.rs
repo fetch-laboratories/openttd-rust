@@ -90,11 +90,6 @@ pub(crate) fn is_station_road_stop(m: &TileTypeAccess, tile: TileIndex) -> Optio
 pub(crate) fn is_airport(tile: TileIndex, s: &Services) -> bool {
     crate::map_func::World::new(s).is_airport(tile)
 }
-/// Temporary raw adapter for `newgrf_airport.rs`.
-#[inline]
-pub(crate) fn is_airport_raw(tile: u32, s: &Services) -> bool {
-    is_airport(TileIndex(tile), s)
-}
 
 /// `IsRailWaypointTile`: is this tile a station tile and a rail waypoint?
 #[allow(clippy::inline_always)]
@@ -121,19 +116,10 @@ pub(crate) fn get_airport_gfx(
 ) -> StationGfx {
     let world = crate::map_func::World::new(s);
     world.assert_with(|| world.is_airport(tile));
-    StationGfx(crate::newgrf_airport::translate_tile(
-        (s.station_gfx)(tile.0),
+    crate::newgrf_airport::get_translated_airport_tile_id(
+        StationGfx((s.station_gfx)(tile.0)),
         airport,
-    ))
-}
-/// Temporary raw adapter for `newgrf_airport.rs`.
-#[inline]
-pub(crate) fn get_airport_gfx_raw(
-    tile: u32,
-    s: &Services,
-    airport: &crate::newgrf_airport::Services,
-) -> u8 {
-    get_airport_gfx(TileIndex(tile), s, airport).0
+    )
 }
 
 /// `Station::GetByTile`: get the station belonging to a specific tile,
@@ -176,7 +162,7 @@ pub(crate) fn is_hangar_in(
         return false;
     }
     let st = station_get_by_tile(tile, s).cast();
-    let spec = crate::newgrf_airport::station_spec(st, s);
+    let spec = crate::station_base::station_airport_get_spec(st, s);
     for i in 0..(s.depot_count)(spec) {
         let offset = (s.depot_offset)(spec, i);
         if (s.rotated_offset)(st, offset, spec) == tile.0 {
@@ -184,11 +170,6 @@ pub(crate) fn is_hangar_in(
         }
     }
     false
-}
-/// Temporary raw adapter for `newgrf_airport.rs`.
-#[inline]
-pub(crate) fn is_hangar_raw(tile: u32, s: &crate::newgrf_airport::Services) -> bool {
-    is_hangar(TileIndex(tile), s)
 }
 /// Original `IsHangarTile`: is tile `t` a hangar tile? Includes its
 /// non-station early return.

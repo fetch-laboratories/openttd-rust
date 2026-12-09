@@ -217,6 +217,36 @@ pub(crate) fn house_test_specs(
     }))
 }
 
+/// Spec tables whose only reachable airport-tile leaf is `badges`.
+#[cfg(test)]
+pub(crate) fn airport_tile_test_specs(
+    badges: extern "C" fn(*const AirportTileSpec) -> BadgeSpan,
+) -> &'static Specs {
+    use crate::test_tables::{unreachable1, unreachable2};
+    let airport_tile = Box::leak(Box::new(SpecServices {
+        animation: std::ptr::null(),
+        badge_list: unreachable1,
+        badges,
+        grffile: unreachable1,
+        grfid: unreachable1,
+        has_grf_file: unreachable1,
+        local_id: unreachable1,
+        name: unreachable1,
+        set_grf_file: unreachable2,
+        set_local_id: unreachable2,
+        standard: std::ptr::null(),
+        substitute: std::ptr::null(),
+    }));
+    Box::leak(Box::new(Specs {
+        airport: std::ptr::null(),
+        airport_tile,
+        house: std::ptr::null(),
+        object: std::ptr::null(),
+        road_stop: std::ptr::null(),
+        station: std::ptr::null(),
+    }))
+}
+
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDNewGRFSpecs" ["probe"] => Specs { airport, airport_tile, house, object, road_stop, station };

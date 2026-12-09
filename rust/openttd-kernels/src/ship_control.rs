@@ -638,7 +638,7 @@ pub(crate) fn get_order_station_location(
     }
 
     let runtime = crate::newgrf_airport::runtime();
-    let st = crate::newgrf_airport::station_by_id(station.0, runtime);
+    let st = crate::station_base::station_get(station, runtime);
     if crate::vehicle_func::can_vehicle_use_station(v.v, st, runtime) {
         crate::base_station_base::xy(st)
     } else {
@@ -1192,8 +1192,8 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                         {
                             /* Process station in the orderlist. */
                             let runtime = crate::newgrf_airport::runtime();
-                            let st = crate::newgrf_airport::station_by_id(
-                                v.v.current_order().destination().to_station_id().0,
+                            let st = crate::station_base::station_get(
+                                v.v.current_order().destination().to_station_id(),
                                 runtime,
                             );
                             let index = runtime.station_index(st);

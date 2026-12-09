@@ -2,8 +2,6 @@ forwarded | src/economy.cpp | current_company = GetRustCompanyFinanceServices().
 forwarded | src/economy.cpp | set_current_company = GetRustCompanyFinanceServices().set_current_company
 rebound | GetRustAircraftVehicle | src/rust/station_command_services.hpp | aircraft_vehicle
 rebound | GetRustAircraftVehicle | src/rust/vehicle_refit_services.hpp | aircraft_handle
-rebound | OpenTTDAnimationFrame | src/industry_cmd.cpp | frame
-rebound | OpenTTDAnimationFrame | src/newgrf_airport.cpp | frame
 rebound | OpenTTDCargoSpecValid | src/station_cmd.cpp | cargo_valid
 rebound | OpenTTDCargoSpecValid | src/subsidy.cpp | cargo_valid
 rebound | OpenTTDIsTileFlat | src/rust/station_command_services.hpp | tile_flat
@@ -19,14 +17,11 @@ rebound | OpenTTDTownTile | src/newgrf_industries.cpp | town_tile
 rebound | OpenTTDTownTile | src/newgrf_roadstop.cpp | town_tile
 rebound | RustAirportSpec | src/newgrf_airport.cpp | base_spec
 rebound | RustAirportSpec | src/rust/airport_definitions.cpp | airport_base
-rebound | RustAirportTTDType | src/newgrf_station.cpp | airport_ttd_type
-rebound | RustAirportTTDType | src/rust/vehicle_services_newgrf.h | airport_ttd_type
 rebound | RustAirportTileSpec | src/newgrf_airport.cpp | tile_spec
 rebound | RustAirportTileSpec | src/rust/airport_definitions.cpp | tile_base
 rebound | RustAnimationRailSpec | src/animated_tile.cpp | rail_spec
 rebound | RustAnimationRailSpec | src/rust/station_command_services.hpp | rail_spec
 rebound | RustAssertCondition | src/landscape.cpp | native_assert
-rebound | RustAssertCondition | src/newgrf_airport.cpp | check
 rebound | RustAssertCondition | src/signal.cpp | assert_condition
 rebound | RustBaseStationByTile | src/newgrf_roadstop.cpp | by_tile
 rebound | RustBaseStationByTile | src/pbs.cpp | station
@@ -66,8 +61,6 @@ rebound | RustIndustryNeutralBaseStation | src/station.cpp | industry_neutral
 rebound | RustOpaqueVehicleInvoke | src/rust/rail_construction_services.hpp | invalidate_grf
 rebound | RustOpaqueVehicleInvoke | src/rust/rail_construction_services.hpp | release_unit
 rebound | RustOpaqueVehicleInvoke | src/rust/vehicle_articulated_services.hpp | flip_image
-rebound | RustResolverBaseScope | src/newgrf_airport.cpp | base_scope
-rebound | RustResolverBaseScope | src/newgrf_roadstop.cpp | base_scope
 rebound | RustRoadStopAnimationFrame | src/animated_tile.cpp | road_frame
 rebound | RustRoadStopAnimationFrame | src/newgrf_roadstop.cpp | frame
 rebound | RustRoadStopDataTile | src/animated_tile.cpp | road_tile
@@ -86,7 +79,6 @@ rebound | RustSpecRegisterName | src/rust/airport_definitions.cpp | airport_name
 rebound | RustSpecRegisterName | src/rust/station_definitions.cpp | road_name
 rebound | RustSpecRegisterName | src/rust/station_definitions.cpp | station_name
 rebound | RustStationAirportMember | src/animated_tile.cpp | airport_belongs
-rebound | RustStationAirportMember | src/newgrf_airport.cpp | belongs
 rebound | RustStationAirportMember | src/water_cmd.cpp | airport_member
 rebound | RustStationAirportTile | src/rust/station_command_services.hpp | airport_tile
 rebound | RustStationAirportTile | src/town_cmd.cpp | airport_tile
@@ -94,11 +86,8 @@ rebound | RustStationAirportType | src/rust/station_command_services.hpp | airpo
 rebound | RustStationAirportType | src/town_cmd.cpp | airport_type
 rebound | RustStationAssociatedIndustry | src/rust/station_command_services.hpp | associated_industry
 rebound | RustStationAssociatedIndustry | src/station.cpp | associated_industry
-rebound | RustStationBuildDate | src/newgrf_airport.cpp | build_date
 rebound | RustStationBuildDate | src/newgrf_roadstop.cpp | build_date
 rebound | RustStationBuildDate | src/newgrf_station.cpp | build_date
-rebound | RustStationFacilities | src/newgrf_airport.cpp | facilities
-rebound | RustStationFacilities | src/newgrf_roadstop.cpp | facilities
 rebound | RustStationGet | src/newgrf_airport.cpp | get_station
 rebound | RustStationGet | src/subsidy.cpp | station
 rebound | RustStationIsExpected | src/animated_tile.cpp | is_station
@@ -107,7 +96,6 @@ rebound | RustStationIsExpected | src/station_cmd.cpp | is_station
 rebound | RustStationOwnerByte | src/newgrf_roadstop.cpp | owner
 rebound | RustStationOwnerByte | src/station_cmd.cpp | station_owner
 rebound | RustStationOwnerByte | src/town_cmd.cpp | station_owner
-rebound | RustStationRandomBits | src/newgrf_airport.cpp | random
 rebound | RustStationRandomBits | src/newgrf_roadstop.cpp | random_bits
 rebound | RustStationRandomBits | src/newgrf_station.cpp | station_random
 rebound | RustStationServiceOwner | src/station.cpp | owner
@@ -123,8 +111,6 @@ rebound | RustStationStationTown | src/rust/station_command_services.hpp | stati
 rebound | RustStationStationTown | src/town_cmd.cpp | station_town
 rebound | RustStationTileFlagCount | src/rust/station_command_services.hpp | tile_flag_count
 rebound | RustStationTileFlagCount | src/rust/station_definitions.cpp | station_tileflags_size
-rebound | RustStationTileRandomBits | src/newgrf_airport.cpp | tile_random
-rebound | RustStationTileRandomBits | src/newgrf_station.cpp | tile_random
 rebound | RustStationWaitingTriggers | src/newgrf_roadstop.cpp | waiting
 rebound | RustStationWaitingTriggers | src/newgrf_station.cpp | waiting
 rebound | RustSubsidyServices | src/economy.cpp | subsidies

@@ -50,7 +50,6 @@ const OpenTTDCargoStorageServices *CargoStorageServices();
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
-		.airport_ttd_type = RustAirportTTDType,
 		.build_date = RustStationBuildDate<BaseStation>,
 		.cached_cargo_triggers = RustStationCachedCargoTriggers,
 		.cargo = CargoStorageServices(),

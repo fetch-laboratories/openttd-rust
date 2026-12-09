@@ -74,7 +74,7 @@ pub(crate) fn can_engine_use_station(
         VehicleType::VEH_AIRCRAFT => {
             s.commands().facilities(st).test(StationFacility::Airport) && {
                 // `GetFTA()`, then the flag the engine selects, then its test.
-                let fta = crate::newgrf_airport::station_fta(st.cast_mut(), s);
+                let fta = crate::station_base::station_airport_get_fta(st.cast_mut(), s);
                 let flag = if EngineRef::of(e).aircraft_veh_info().subtype() & AIR_CTOL != 0 {
                     AirportFTAClassFlag::AIRPLANES
                 } else {

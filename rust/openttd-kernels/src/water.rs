@@ -441,7 +441,7 @@ impl<'a> World<'a> {
                     return;
                 }
                 if v.z_pos()
-                    != (self.w.airport_z)(crate::newgrf_airport::station_fta(
+                    != (self.w.airport_z)(crate::station_base::station_airport_get_fta(
                         crate::station_map::station_by_tile(tile, crate::newgrf_airport::runtime()),
                         crate::newgrf_airport::runtime(),
                     ))

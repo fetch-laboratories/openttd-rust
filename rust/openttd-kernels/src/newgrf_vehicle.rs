@@ -151,9 +151,6 @@ pub struct Services {
     profit_this: unsafe extern "C" fn(V) -> i64,
     vehicle_flags: unsafe extern "C" fn(V) -> u16,
     target_airport: unsafe extern "C" fn(V) -> *const crate::station::Station,
-    airport_ttd_type: unsafe extern "C" fn(
-        *const crate::station_cmd::AirportSpec,
-    ) -> crate::newgrf_airport::TtdpAirportType,
     moving_flags: unsafe extern "C" fn(*const c_void, u8) -> u16,
     pub(crate) roadtype: unsafe extern "C" fn(V) -> crate::services::RoadType,
     tile_roadtype:
@@ -422,7 +419,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     profit_this: crate::test_tables::unreachable1,
     vehicle_flags: crate::test_tables::unreachable1,
     target_airport: crate::test_tables::unreachable1,
-    airport_ttd_type: crate::test_tables::unreachable1,
     moving_flags: crate::test_tables::unreachable2,
     roadtype: crate::test_tables::unreachable1,
     tile_roadtype: crate::test_tables::unreachable2,
@@ -1254,7 +1250,7 @@ unsafe fn aircraft_movement_state(s: &Services, v: V) -> u32 {
             return AMS_TTDP_FLIGHT_TO_TOWER;
         } // AMS_TTDP_FLIGHT_TO_TOWER
         let leaves = &*(s.aircraft_leaves)();
-        let airport = crate::newgrf_airport::station_fta(
+        let airport = crate::station_base::station_airport_get_fta(
             st.cast_mut().cast(),
             crate::newgrf_airport::runtime(),
         );
@@ -1458,13 +1454,14 @@ unsafe fn variable(
                 let airport = if !st.is_null()
                     && (leaves.airport_tile)(st) != crate::tile_type::INVALID_TILE
                 {
-                    (s.airport_ttd_type)(crate::newgrf_airport::station_spec(
-                        st.cast_mut().cast(),
-                        crate::newgrf_airport::runtime(),
+                    let airports = crate::newgrf_airport::runtime();
+                    (airports.ttd_airport_type)(crate::station_base::station_airport_get_spec(
+                        st.cast(),
+                        airports,
                     ))
                     .0
                 } else {
-                    crate::newgrf_airport::ATP_TTDP_LARGE
+                    crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.0
                 };
                 return (altitude.min(i32::from(u8::MAX)) as u32) << 8 | u32::from(airport);
             }
@@ -2195,7 +2192,6 @@ crate::abi::layouts! {
         profit_this,
         vehicle_flags,
         target_airport,
-        airport_ttd_type,
         moving_flags,
         roadtype,
         tile_roadtype,

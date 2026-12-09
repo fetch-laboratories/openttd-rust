@@ -3189,8 +3189,8 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                 /* Does station have a load-bay for this vehicle? */
                 if order.is_type(OrderType::OT_GOTO_STATION) {
                     let airports = crate::newgrf_airport::runtime();
-                    let st = crate::newgrf_airport::station_by_id(
-                        order.destination().to_station_id().0,
+                    let st = crate::station_base::station_get(
+                        order.destination().to_station_id(),
                         airports,
                     );
 
@@ -3201,8 +3201,9 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                         && ((s.base.engine)(v).aircraft_veh_info().subtype()
                             & crate::engine_type::AIR_FAST)
                             != 0
-                        && (airports.fta_flags)(crate::newgrf_airport::station_fta(st, airports))
-                            & crate::airport::FTA_SHORT_STRIP
+                        && (airports.fta_flags)(crate::station_base::station_airport_get_fta(
+                            st, airports,
+                        )) & crate::airport::FTA_SHORT_STRIP
                             != 0
                         && !(s.shared().no_jetcrash)()
                         && message == StringID::INVALID_STRING_ID
@@ -4942,7 +4943,7 @@ pub(crate) fn cmd_clone_order(
                      * are temporarily invalid due to reconstruction. */
                     let st_id = order.destination().to_station_id();
                     let airports = crate::newgrf_airport::runtime();
-                    let st = crate::newgrf_airport::station_by_id(st_id.0, airports);
+                    let st = crate::station_base::station_get(st_id, airports);
                     if crate::vehicle_func::can_vehicle_use_station(src, st, airports)
                         && !crate::vehicle_func::can_vehicle_use_station(dst, st, airports)
                     {
@@ -5021,7 +5022,7 @@ pub(crate) fn cmd_clone_order(
                     }
                     let st_id = order.destination().to_station_id();
                     let airports = crate::newgrf_airport::runtime();
-                    let st = crate::newgrf_airport::station_by_id(st_id.0, airports);
+                    let st = crate::station_base::station_get(st_id, airports);
                     if !crate::vehicle_func::can_vehicle_use_station(dst, st, airports) {
                         return cost.error_extra(
                             STR_ERROR_CAN_T_COPY_SHARE_ORDER,

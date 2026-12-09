@@ -556,11 +556,16 @@ pub struct Services {
     /// `GRFFile::airportspec.clear()` of a non-null file.
     pub grf_file_airportspec_clear: extern "C" fn(*mut crate::newgrf::GRFFile),
     /// `GRFFile::airportspec[id].get()` of a non-null file, unchecked.
-    pub grf_file_airportspec_get: extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::AirportSpec,
+    pub grf_file_airportspec_get:
+        extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::AirportSpec,
     /// `GRFFile::airportspec[id] = std::make_unique<AirportSpec>(*source)` of a non-null file, returning the
     /// new spec.
-    pub grf_file_airportspec_make_unique:
-        extern "C" fn(*mut crate::newgrf::GRFFile, usize, *const crate::station_cmd::AirportSpec) -> *mut crate::station_cmd::AirportSpec,
+    pub grf_file_airportspec_make_unique: extern "C" fn(
+        *mut crate::newgrf::GRFFile,
+        usize,
+        *const crate::station_cmd::AirportSpec,
+    )
+        -> *mut crate::station_cmd::AirportSpec,
     /// `GRFFile::airportspec.resize(size)` of a non-null file.
     pub grf_file_airportspec_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `GRFFile::airportspec.shrink_to_fit()` of a non-null file.
@@ -570,11 +575,17 @@ pub struct Services {
     /// `GRFFile::airtspec.clear()` of a non-null file.
     pub grf_file_airtspec_clear: extern "C" fn(*mut crate::newgrf::GRFFile),
     /// `GRFFile::airtspec[id].get()` of a non-null file, unchecked.
-    pub grf_file_airtspec_get: extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::animated_tile::AirportSpec,
+    pub grf_file_airtspec_get: extern "C" fn(
+        *const crate::newgrf::GRFFile,
+        usize,
+    ) -> *mut crate::animated_tile::AirportSpec,
     /// `GRFFile::airtspec[id] = std::make_unique<AirportTileSpec>(*source)` of a non-null file, returning the
     /// new spec.
-    pub grf_file_airtspec_make_unique:
-        extern "C" fn(*mut crate::newgrf::GRFFile, usize, *const crate::animated_tile::AirportSpec) -> *mut crate::animated_tile::AirportSpec,
+    pub grf_file_airtspec_make_unique: extern "C" fn(
+        *mut crate::newgrf::GRFFile,
+        usize,
+        *const crate::animated_tile::AirportSpec,
+    ) -> *mut crate::animated_tile::AirportSpec,
     /// `GRFFile::airtspec.resize(size)` of a non-null file.
     pub grf_file_airtspec_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `GRFFile::airtspec.shrink_to_fit()` of a non-null file.
@@ -619,8 +630,6 @@ pub struct Services {
     pub resolver_grf_file: extern "C" fn(*const c_void) -> *const c_void,
     /// `GetBadgeVariableResult` for a non-null file and a badge list.
     pub get_badge_variable_result: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
-    /// `GRFFile::grfid` of the resolver's non-null file.
-    pub resolver_grf_file_id: extern "C" fn(*const c_void) -> u32,
     /// `GRFFile::grf_version` of the resolver's non-null file.
     pub resolver_grf_version: extern "C" fn(*const c_void) -> u8,
     /// The rail search's `DumpState`, from the words `rail_yapf.rs` encodes:
@@ -994,7 +1003,6 @@ crate::abi::layouts! {
         newgrf_specs,
         resolver_grf_file,
         get_badge_variable_result,
-        resolver_grf_file_id,
         resolver_grf_version,
         yapf_rail_dump_state,
         bad_variant_access,
@@ -1342,7 +1350,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         newgrf_specs: std::ptr::null(),
         resolver_grf_file: unexpected_file,
         get_badge_variable_result: unexpected_badges,
-        resolver_grf_file_id: unexpected_file_id,
         resolver_grf_version: unexpected_version,
         nearby_tile: unexpected_nearby,
         nearby_tile_information: unexpected_information,

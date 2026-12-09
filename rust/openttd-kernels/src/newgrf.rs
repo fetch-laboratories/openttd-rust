@@ -375,7 +375,11 @@ impl<'a> GRFFileRef<'a> {
 
     /// `GRFFile::airportspec[id] = std::make_unique<AirportSpec>(*source)`: define the `AirportSpec` of local
     /// ID `id` as a copy of `source`, and return it.
-    pub(crate) fn airportspec_make_unique(self, id: usize, source: *const crate::station_cmd::AirportSpec) -> *mut crate::station_cmd::AirportSpec {
+    pub(crate) fn airportspec_make_unique(
+        self,
+        id: usize,
+        source: *const crate::station_cmd::AirportSpec,
+    ) -> *mut crate::station_cmd::AirportSpec {
         (self.shared.grf_file_airportspec_make_unique)(self.grffile.as_ptr(), id, source)
     }
 
@@ -407,7 +411,11 @@ impl<'a> GRFFileRef<'a> {
 
     /// `GRFFile::airtspec[id] = std::make_unique<AirportTileSpec>(*source)`: define the `AirportTileSpec` of local
     /// ID `id` as a copy of `source`, and return it.
-    pub(crate) fn airtspec_make_unique(self, id: usize, source: *const crate::animated_tile::AirportSpec) -> *mut crate::animated_tile::AirportSpec {
+    pub(crate) fn airtspec_make_unique(
+        self,
+        id: usize,
+        source: *const crate::animated_tile::AirportSpec,
+    ) -> *mut crate::animated_tile::AirportSpec {
         (self.shared.grf_file_airtspec_make_unique)(self.grffile.as_ptr(), id, source)
     }
 

@@ -191,8 +191,10 @@ pub(crate) unsafe fn cmd_build_aircraft(
         (b.cost.error)(out, ERROR);
         return ptr::null_mut();
     }
-    let spec =
-        crate::newgrf_airport::station_spec(st.cast_mut().cast(), crate::newgrf_airport::runtime());
+    let spec = crate::station_base::station_airport_get_spec(
+        st.cast_mut().cast(),
+        crate::newgrf_airport::runtime(),
+    );
     /* Make sure all aircraft end up in the first tile of the hangar. */
     let tile = (k.hangar_tile)(st, tile, spec);
     (b.cost.zero)(out);
