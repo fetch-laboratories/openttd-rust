@@ -177,16 +177,16 @@ fn mappings(r#type: VehicleType) -> &'static mut Vec<EngineIDMapping> {
 
 /// `EngineOverrideManager::ResetToDefaultMapping`: initializes the `EngineOverrideManager`
 /// with the default engines.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the original's `uint` internal_id narrowed into the mapping's `uint16_t` and `uint8_t` members"
+)]
 pub(crate) fn reset_to_default_mapping(s: &Services) {
     let mut id = EngineID::BEGIN;
     for r#type in (VehicleType::VEH_TRAIN.0..=VehicleType::VEH_AIRCRAFT.0).map(VehicleType) {
         let map = mappings(r#type);
         map.clear();
         for internal_id in 0..u32::from(s.engine_counts(r#type)) {
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "the original's `uint` internal_id narrowed into the mapping's members"
-            )]
             map.push(EngineIDMapping {
                 grfid: INVALID_GRFID,
                 internal_id: internal_id as u16,
@@ -461,6 +461,7 @@ pub unsafe extern "C" fn openttd_rust_engine_override_get_abi(source: u32, targe
 
 /// `GetCurrentGRFOverride`: get overridden GRF for current GRF if present, where `file` is
 /// `_cur_gps.grffile`. Returns the overridden `GRFFile` if present, or `None`.
+#[allow(unsafe_code, reason = "a file the lookup returns")]
 pub(crate) fn get_current_grf_override<'a>(
     s: &'a Services,
     file: GRFFileRef<'_>,
@@ -468,10 +469,7 @@ pub(crate) fn get_current_grf_override<'a>(
     let found = find_grf_id_override(file.grfid())?;
     let grffile = (s.get_file_by_grfid)(found);
     // SAFETY: `GetFileByGRFID` returns a live file or null.
-    #[allow(unsafe_code, reason = "a file the lookup returns")]
-    unsafe {
-        GRFFileRef::new(s.shared(), grffile)
-    }
+    unsafe { GRFFileRef::new(s.shared(), grffile) }
 }
 
 /// `GetNewEngine`: returns the engine associated to a certain `internal_id`, resp.
@@ -479,6 +477,10 @@ pub(crate) fn get_current_grf_override<'a>(
 /// type and `internal_id` the engine ID inside the `NewGRF`. If the engine is not present
 /// and `static_access` is set, returns `None` instead of allocating a new engine (used for
 /// static Action 0x04).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "`std::min<uint8_t>(internal_id, ..)` of `GetNewEngine` converts internal_id to uint8_t"
+)]
 pub(crate) fn get_new_engine(
     s: &Services,
     file: GRFFileRef<'_>,
@@ -560,10 +562,6 @@ pub(crate) fn get_new_engine(
     e.grf_prop().set_grf_file(shared, file.as_ptr());
 
     // Reserve the engine slot
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "`std::min<uint8_t>` converts internal_id to uint8_t"
-    )]
     let substitute_id = (internal_id as u8).min(s.engine_counts(r#type));
     set_id(
         r#type,
@@ -616,6 +614,10 @@ pub unsafe extern "C" fn openttd_rust_get_new_engine(
 /// `NewGRF`-internal ID `internal_id`, provided by the `NewGRF` `file`. Depending on the
 /// `dynamic_engine` setting and a possible override property the grfID may be unique or
 /// overwriting or partially re-defining properties of an existing engine.
+#[allow(
+    unsafe_code,
+    reason = "the original's untested dereference of the file"
+)]
 pub(crate) fn get_new_engine_id(
     s: &Services,
     file: Option<GRFFileRef<'_>>,
@@ -626,7 +628,6 @@ pub(crate) fn get_new_engine_id(
     if s.shared().settings().dynamic_engines() {
         // The original dereferences `file` untested here.
         // SAFETY: A file a caller holds is live.
-        #[allow(unsafe_code, reason = "the original's untested dereference")]
         let file = unsafe {
             GRFFileRef::of(
                 s.shared(),
@@ -1524,14 +1525,14 @@ pub(crate) fn alter_vehicle_list_order(engine: EngineID, target: u16) {
 
 /// `CommitVehicleListOrderChanges`: determine default engine sorting and execute recorded
 /// `ListOrderChange`s from [`alter_vehicle_list_order`].
-#[allow(unsafe_code, reason = "the serialized loader's static")]
+#[allow(
+    unsafe_code,
+    clippy::cast_possible_truncation,
+    reason = "the serialized loader's static; `std::iota` over EngineID and the original's `uint16_t` index narrow the pool's size_t count"
+)]
 pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
     // Build a list of EngineIDs. EngineIDs are sequential from 0 up to the number of pool
     // items with no gaps.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "`std::iota` over EngineID, whose pool holds fewer than 64000 items"
-    )]
     let mut ordering: Vec<EngineID> = (0..(s.get_num_items)())
         .map(|id| EngineID(EngineID::BEGIN.0 + id as u16))
         .collect();
@@ -1577,10 +1578,6 @@ pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
 
     // Store final sort-order
     for (index, &eid) in ordering.iter().enumerate() {
-        #[allow(
-            clippy::cast_possible_truncation,
-            reason = "the original's `uint16_t` index"
-        )]
         get(s.capabilities, eid).set_list_position(index as u16);
     }
 

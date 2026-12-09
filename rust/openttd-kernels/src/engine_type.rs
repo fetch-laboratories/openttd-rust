@@ -293,7 +293,10 @@ crate::base_bitset_type::impl_bitset_ops!(EngineFlags);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineDisplayFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the original's `EngineDisplayFlag` enumerator spellings (engine_base.h)"
+)]
 impl EngineDisplayFlag {
     /// Set if engine has variants.
     pub const HasVariants: Self = Self(0);
@@ -311,7 +314,10 @@ impl EngineDisplayFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "`EngineDisplayFlags`' `uint8_t` storage (engine_base.h)"
+    )]
     pub const fn from_element(element: EngineDisplayFlag) -> Self {
         Self((1_u64 << element.0) as u8)
     }
