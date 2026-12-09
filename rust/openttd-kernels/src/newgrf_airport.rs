@@ -471,7 +471,7 @@ crate::abi::shared_records! {
         /// Layout of the airport to build.
         pub layout: u8,
         /// %Tile for the callback, only valid for airporttile callbacks.
-        pub tile: TileIndex => "TileIndex",
+        pub tile: TileIndex => "uint32_t",
     }
     /// `AirportTileScopeResolver`: scope resolver for handling the tiles of an airport. The C++
     /// `AirportTileScopeResolver` embeds it.
@@ -482,7 +482,7 @@ crate::abi::shared_records! {
         /// Type of airport for which the callback is run.
         pub airport_id: u8,
         /// %Tile for the callback, only valid for airporttile callbacks.
-        pub tile: TileIndex => "TileIndex",
+        pub tile: TileIndex => "uint32_t",
         /// Specification of the airport tiles.
         pub ats: *const AirportTileSpec => "const AirportTileSpec *",
     }

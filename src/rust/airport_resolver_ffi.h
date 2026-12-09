@@ -5,7 +5,6 @@
 #include "station_ffi.h"
 #include "newgrf_storage_ffi.h"
 #include "../map_type.h"
-#include "../tile_type.h"
 struct OpenTTDSharedServices;
 struct AirportSpec; struct AirportTileSpec;
 struct Town;

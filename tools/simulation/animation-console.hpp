@@ -333,7 +333,7 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 #ifdef WITH_RUST
 				/* The object is Rust-built: its bound self scope is the airport tile scope record. */
 				const auto &scope = *static_cast<const OpenTTDAirportTileScopeResolver *>(ro.CommonState()->scopes.self_scope.data);
-				TileIndex tile = scope.tile; const auto *spec = scope.ats;
+				TileIndex tile{scope.tile}; const auto *spec = scope.ats;
 #else
 				auto &scope = static_cast<AirportTileResolverObject &>(ro).tiles_scope;
 				TileIndex tile = scope.tile; const auto *spec = scope.ats;
