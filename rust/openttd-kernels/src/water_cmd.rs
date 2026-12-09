@@ -1075,9 +1075,9 @@ impl<'a> Ctx<'a> {
             let height_diff = (world.tile_max_z(tile)
                 + i32::from(get_lock_part_minimal_bridge_height(
                     world.get_lock_part(tile),
-                ))
-                - height)
-                .wrapping_mul(TILE_HEIGHT_STEP);
+                )))
+            .wrapping_sub(height)
+            .wrapping_mul(TILE_HEIGHT_STEP);
             return self.command_cost_with_param(
                 cost,
                 STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK,
