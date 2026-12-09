@@ -11,7 +11,6 @@
 //! the news table of `news_func.rs`, which is bound once for the process.
 
 use crate::company_type::CompanyID;
-use crate::services::ByteSpan;
 use crate::strings_type::EncodedString;
 
 /// Message severity/type.
@@ -27,15 +26,6 @@ impl WarningLevel {
     pub const WL_ERROR: Self = Self(2);
     /// Critical errors, the `MessageBox` is shown in all cases.
     pub const WL_CRITICAL: Self = Self(3);
-}
-
-/// The bytes of an encoded string, borrowed for a synchronous call.
-fn span(string: &EncodedString) -> ByteSpan {
-    let bytes = string.as_bytes();
-    ByteSpan {
-        data: bytes.as_ptr(),
-        size: bytes.len(),
-    }
 }
 
 /// `ShowErrorMessage`: display an error message in a window.
@@ -59,12 +49,12 @@ pub(crate) fn show_error_message(
     company: CompanyID,
 ) {
     (crate::news_func::services().show_error_message)(
-        span(summary_msg),
-        span(detailed_msg),
+        summary_msg.span(),
+        detailed_msg.span(),
         wl.0,
         x,
         y,
-        span(extra_msg),
+        extra_msg.span(),
         company.0,
     );
 }

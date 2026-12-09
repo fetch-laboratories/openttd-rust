@@ -148,7 +148,7 @@ pub(crate) fn close_connection(
     /* Clients drop back to the main menu */
     if !(s.command.company.network_server)() && (s.command.company.finance.networking)() {
         (s.client.emergency_save)();
-        crate::session::set_pending(crate::openttd::SwitchMode::SM_MENU);
+        crate::session::set_switch_mode(crate::openttd::SwitchMode::SM_MENU);
         (s.lifecycle.set_networking)(false);
         show_error_message(
             &get_encoded_string(STR_NETWORK_ERROR_LOSTCONNECTION, &[]),

@@ -439,8 +439,7 @@ pub(crate) fn map_begin(frame: u32) {
 }
 
 fn state_loop(session: &crate::session::Services, frame: *mut Frame) -> Result<(), ()> {
-    // SAFETY: The session frame is live through this game loop entry.
-    if unsafe { crate::session::openttd_rust_session_state_loop_abi(session, frame) != 0 } {
+    if crate::session::state_game_loop(session, frame) {
         Ok(())
     } else {
         Err(())

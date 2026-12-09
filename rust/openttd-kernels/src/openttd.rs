@@ -55,6 +55,15 @@ impl SwitchMode {
     pub const SM_JOIN_GAME: Self = Self(14);
 }
 
+/// `DisplayOptions : uint8_t`: display options, bit numbers of `_display_opt`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplayOptions(pub u8);
+impl DisplayOptions {
+    /// Perform palette animation.
+    pub const DO_FULL_ANIMATION: Self = Self(3);
+}
+
 /// Modes of pausing we've got. `enum class PauseMode : uint8_t`, retaining every underlying
 /// `u8` value, as a command's input may hold any.
 #[repr(transparent)]
@@ -83,9 +92,10 @@ impl PauseMode {
     pub const CommandDuringPause: Self = Self(7);
 }
 
-/// `PauseModes`, `EnumBitSet<PauseMode, uint8_t>`, retaining every underlying `u8` value.
+/// `PauseModes`, `EnumBitSet<PauseMode, uint8_t>`, retaining every underlying `u8` value. The
+/// default is the empty set, `{}`.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PauseModes(pub u8);
 impl PauseModes {
     /// The set holding one element, as `EnumBitSet`'s converting constructor builds it.

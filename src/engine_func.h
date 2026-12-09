@@ -16,7 +16,6 @@
 #include "timer/timer_game_calendar.h"
 
 void StartupEngines();
-void CheckEngines();
 
 /* Original engine data counts and offsets */
 extern const uint8_t _engine_counts[4];

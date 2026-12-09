@@ -100,7 +100,7 @@ static void AskUnsafeUnpauseCallback(Window *, bool confirmed)
  */
 CommandCost CmdPause(DoCommandFlags flags, PauseMode mode, bool pause)
 {
-	return openttd_rust_session_pause(&GetRustSessionServices(), mode, pause, flags.Test(DoCommandFlag::Execute)) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_session_pause(&GetRustSessionServices(), flags.base(), mode, pause) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -129,7 +129,7 @@ CommandCost CmdChangeBankBalance(DoCommandFlags flags, TileIndex tile, Money del
 	return result;
 }
 
-void RustAskUnsafeUnpause() noexcept
+void RustAskUnsafeUnpause(OpenTTDByteSpan caption, OpenTTDByteSpan message) noexcept
 {
-	ShowQuery(GetEncodedString(STR_NEWGRF_UNPAUSE_WARNING_TITLE), GetEncodedString(STR_NEWGRF_UNPAUSE_WARNING), nullptr, AskUnsafeUnpauseCallback);
+	ShowQuery(RustEncodedString({reinterpret_cast<const char *>(caption.data), caption.size}), RustEncodedString({reinterpret_cast<const char *>(message.data), message.size}), nullptr, AskUnsafeUnpauseCallback);
 }

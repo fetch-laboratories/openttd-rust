@@ -51,6 +51,5 @@ void openttd_rust_engine_control(const OpenTTDEngineServices *, OpenTTDCommandCo
 void openttd_rust_engine_rename(const OpenTTDEngineServices *, OpenTTDCommandCost *, uint16_t, uint16_t, OpenTTDByteSpan);
 uint8_t openttd_rust_engine_buildable_abi(const OpenTTDEngineServices *, uint16_t, VehicleType, uint8_t);
 extern "C++" inline bool openttd_rust_engine_buildable(const OpenTTDEngineServices *a0, uint16_t a1, VehicleType a2, uint8_t a3) { return openttd_rust_engine_buildable_abi(a0, a1, a2, a3) != 0; }
-void openttd_rust_engine_check(const OpenTTDEngineServices *);
 }
 #endif /* RUST_ENGINE_FFI_H */

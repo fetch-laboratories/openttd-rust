@@ -57,7 +57,7 @@ impl NetworkJoinStatus {
 /// `ShowNetworkError` (`network.cpp`): there was a non-recoverable error, drop back to the main
 /// menu with a nice error.
 pub(crate) fn show_network_error(error_string: StringID) {
-    crate::session::set_pending(SwitchMode::SM_MENU);
+    crate::session::set_switch_mode(SwitchMode::SM_MENU);
     show_error_message(
         &get_encoded_string(error_string, &[]),
         &EncodedString::default(),
@@ -150,7 +150,7 @@ mod tests {
         static PENDING_AT_MESSAGE: Cell<Option<SwitchMode>> = const { Cell::new(None) };
     }
     fn observe_pending() {
-        PENDING_AT_MESSAGE.set(Some(crate::session::pending()));
+        PENDING_AT_MESSAGE.set(Some(crate::session::switch_mode()));
     }
 
     /// `ShowNetworkError` sets the pending mode to the menu before it shows the message as
@@ -158,12 +158,12 @@ mod tests {
     #[test]
     fn show_network_error_switches_to_the_menu_and_shows_a_critical_message() {
         take();
-        let saved = crate::session::pending();
-        crate::session::set_pending(SwitchMode::SM_NONE);
+        let saved = crate::session::switch_mode();
+        crate::session::set_switch_mode(SwitchMode::SM_NONE);
         on_error_message(Some(observe_pending));
         super::show_network_error(STR_NETWORK_ERROR_DESYNC);
         on_error_message(None);
-        crate::session::set_pending(saved);
+        crate::session::set_switch_mode(saved);
         assert_eq!(PENDING_AT_MESSAGE.get(), Some(SwitchMode::SM_MENU));
         assert_eq!(
             take(),

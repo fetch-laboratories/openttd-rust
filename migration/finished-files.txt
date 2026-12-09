@@ -184,6 +184,8 @@ rust/openttd-kernels/src/script_marine.rs
 rust/openttd-kernels/src/script_tile.rs
 rust/openttd-kernels/src/script_tilelist.rs
 rust/openttd-kernels/src/script_types.rs
+rust/openttd-kernels/src/session.rs
+rust/openttd-kernels/src/session/evidence_tests.rs
 rust/openttd-kernels/src/ship_control.rs
 rust/openttd-kernels/src/ship_yapf.rs
 rust/openttd-kernels/src/signal.rs

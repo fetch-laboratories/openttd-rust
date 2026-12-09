@@ -237,7 +237,7 @@ fn landscape(s: &Services) -> LandscapeType {
 
 /// `_game_mode == GM_EDITOR`.
 fn editor() -> bool {
-    crate::session::mode() == GameMode::GM_EDITOR
+    crate::session::game_mode() == GameMode::GM_EDITOR
 }
 
 /// `NOT_REACHED()`, through the native fatal error.
@@ -2051,11 +2051,9 @@ mod tests {
     }
     /// Set `_game_mode`, returning the previous mode.
     fn set_mode(mode: GameMode) -> GameMode {
-        // SAFETY: The canonical session state, serialized by the global test lock.
-        unsafe {
-            let state = crate::session::openttd_rust_session_storage();
-            std::mem::replace(&mut (*state).mode, mode)
-        }
+        let previous = crate::session::game_mode();
+        crate::session::set_game_mode(mode);
+        previous
     }
     fn finances(tree_limit: u32, clear_limit: u32) -> Box<crate::company::Finances> {
         // SAFETY: Every field of the finance record is an integer or an array of integers.

@@ -20,7 +20,7 @@ use crate::company::{check_company_has_money, is_local_company, subtract_money_f
 use crate::company_type::{CompanyID, Owner};
 use crate::game_state::GameState;
 use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
-use crate::openttd::{GameMode, PauseMode, PauseModes};
+use crate::openttd::{GameMode, PauseMode};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost};
 use crate::services_assert::assert_with;
 use crate::strings_type::StringID;
@@ -319,7 +319,7 @@ pub(crate) fn is_command_allowed_while_paused(s: &CommandServices, cmd: Commands
     ];
 
     assert_with(|| (s.command_valid)(cmd.0));
-    crate::session::mode() == GameMode::GM_EDITOR
+    crate::session::game_mode() == GameMode::GM_EDITOR
         || COMMAND_TYPE_LOOKUP[usize::from((s.command_type)(cmd.0))]
             <= command_pause_level(s.shared)
 }
@@ -393,7 +393,7 @@ fn internal_execute_prep_test(s: &CommandServices, execution: &Execution) -> boo
      * The server will ditch any server commands a client sends to it, so effectively
      * this guards the server from executing functions for an invalid company. */
     let current_company = CompanyID((s.shared.current_company)());
-    if crate::session::mode() == GameMode::GM_NORMAL
+    if crate::session::game_mode() == GameMode::GM_NORMAL
         && !exec_as_spectator
         && !(s.shared.company_valid)(current_company.0)
         && (current_company != Owner::DEITY || !execution.cmd_flags.test(CommandFlag::Deity))
@@ -536,12 +536,12 @@ fn internal_execute_process_result(
     subtract_money_from_company_cost(s.shared, s.finance, res_exec);
 
     /* Record if there was a command issues during pause; ignore pause/other setting related changes. */
-    let mut pause_mode = PauseModes(crate::session::pause());
+    let mut pause_mode = crate::session::pause_mode();
     if pause_mode.any()
         && CommandType((s.command_type)(execution.cmd.0)) != CommandType::ServerSetting
     {
         pause_mode.set(PauseMode::CommandDuringPause);
-        crate::session::set_pause(pause_mode.0);
+        crate::session::set_pause_mode(pause_mode);
     }
 
     /* update signals if needed */
@@ -676,7 +676,7 @@ fn internal_post_before(
      * fancy things for 'success'. */
     let only_sending = (s.finance.networking)() && !network_command;
 
-    if PauseModes(crate::session::pause()).any()
+    if crate::session::pause_mode().any()
         && !is_command_allowed_while_paused(s, cmd)
         && !estimate_only
     {
@@ -769,7 +769,7 @@ fn internal_post_result(
     } else if !only_sending
         && tile != TileIndex(0)
         && is_local_company(s.shared)
-        && crate::session::mode() != GameMode::GM_EDITOR
+        && crate::session::game_mode() != GameMode::GM_EDITOR
     {
         /* Only show the cost animation when we did actually
          * execute the command, i.e. we're not sending it to
@@ -1411,7 +1411,7 @@ mod lifecycle_tests {
             return;
         }
         // In the editor the mode test alone would allow the command: the assertion comes first.
-        crate::session::set_mode(GameMode::GM_EDITOR);
+        crate::session::set_game_mode(GameMode::GM_EDITOR);
         let s = CommandServices {
             command_valid: invalid,
             ..crate::test_tables::COMMANDS

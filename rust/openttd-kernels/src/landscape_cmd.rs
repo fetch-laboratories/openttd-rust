@@ -25,7 +25,7 @@ use crate::economy_type::Price;
 use crate::effectvehicle_func::EffectVehicleType;
 use crate::map_func::{self, Map};
 use crate::map_type::LevelMode;
-use crate::openttd::{GameMode, PauseModes};
+use crate::openttd::GameMode;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::slope_type::Slope;
 use crate::strings_type::INVALID_STRING_ID;
@@ -726,7 +726,7 @@ impl<'a> World<'a> {
 
                 /* draw explosion animation...
                  * Disable explosions when game is paused. Looks silly and blocks the view. */
-                if (t == tile || t == start_tile) && PauseModes(crate::session::pause()).none() {
+                if (t == tile || t == start_tile) && crate::session::pause_mode().none() {
                     /* big explosion in two corners, or small explosion for single tiles */
                     let _ = crate::effect::create_effect_vehicle_above(
                         (map.tile_x(t) * TILE_SIZE + TILE_SIZE / 2).cast_signed(),
@@ -927,7 +927,7 @@ impl<'a> World<'a> {
                 /* Check tiletype-specific things, and add extra-cost */
                 // Backup<bool> old_generating_world(_generating_world);
                 let old_generating_world = crate::genworld::generating();
-                if crate::session::mode() == GameMode::GM_EDITOR {
+                if crate::session::game_mode() == GameMode::GM_EDITOR {
                     crate::genworld::set_generating(true); // used to create green terraformed land
                 }
                 let mut tile_flags = flags

@@ -473,13 +473,13 @@ fn sign_commands_make_the_original_calls_in_order() {
     // Sequences written out from `signs_cmd.cpp`: `CmdPlaceSign`, `CmdRenameSign` with a
     // name and with an empty one, and `CmdMoveSign`, in a game and in the editor.
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let saved_mode = crate::session::mode();
+    let saved_mode = crate::session::game_mode();
     let _map = install_map();
     crate::window_func::testing::take();
     crate::window_func::testing::observe(Some(|effect| record(Call::Window(*effect))));
     let s = recording_services();
     for editor in [false, true] {
-        crate::session::set_mode(if editor {
+        crate::session::set_game_mode(if editor {
             GameMode::GM_EDITOR
         } else {
             GameMode::GM_NORMAL
@@ -491,7 +491,7 @@ fn sign_commands_make_the_original_calls_in_order() {
     }
     crate::window_func::testing::observe(None);
     crate::window_func::testing::take();
-    crate::session::set_mode(saved_mode);
+    crate::session::set_game_mode(saved_mode);
 }
 
 #[test]

@@ -362,9 +362,8 @@ pub(crate) unsafe fn do_create_new_industry(
         (*owner).metadata.random = req.random_bits;
         (*state).was_cargo_delivered = 0;
     }
-    let year = crate::timer_game_common::economy_year().0;
+    super::set_last_prod_year(owner, crate::timer_game_common::economy_year());
     unsafe {
-        (*state).last_prod_year = year;
         (*owner).metadata.founder = req.founder;
         (*state).ctlflags = 0;
     }

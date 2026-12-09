@@ -648,7 +648,7 @@ pub(crate) fn get_global_variable(
         0x11 => 0, // constant fake value to avoid desync
 
         // Game mode
-        0x12 => u32::from(crate::session::mode().0),
+        0x12 => u32::from(crate::session::game_mode().0),
 
         // case 0x13: // Tile refresh offset to left    not implemented
         // case 0x14: // Tile refresh offset to right   not implemented

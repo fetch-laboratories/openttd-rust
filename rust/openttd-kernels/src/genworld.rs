@@ -252,7 +252,7 @@ pub unsafe extern "C" fn openttd_rust_world_handle_abort_abi(
     s: &WorldServices,
     frame: *mut Frame,
 ) -> u8 {
-    crate::session::set_pending(if crate::session::mode() == GameMode::GM_EDITOR {
+    crate::session::set_switch_mode(if crate::session::game_mode() == GameMode::GM_EDITOR {
         SwitchMode::SM_EDITOR
     } else {
         SwitchMode::SM_MENU
@@ -300,7 +300,7 @@ pub(crate) unsafe fn setup(
     let settings = unsafe { (*(*s.landscape).shared).settings() };
     if unsafe { settings.height_limit.read() } == 0 {
         let mode = read_field!(INFO.get(), mode);
-        let height = if mode == GWM_EMPTY && crate::session::mode() != GameMode::GM_MENU {
+        let height = if mode == GWM_EMPTY && crate::session::game_mode() != GameMode::GM_MENU {
             u32::from(unsafe { settings.se_flat_world_height.read() })
         } else if mode == Mode::GWM_HEIGHTMAP {
             u32::from(unsafe { settings.heightmap_height.read() })
@@ -548,7 +548,7 @@ impl World<'_> {
                     crate::void_map::make_void_raw(&view, map.tile_xy(0, y).0, freeform);
                 }
             }
-            if crate::session::mode() != GameMode::GM_MENU {
+            if crate::session::game_mode() != GameMode::GM_MENU {
                 let settings = shared.settings();
                 unsafe {
                     landscape_generation::flat_empty_world(
@@ -566,7 +566,7 @@ impl World<'_> {
         } else {
             self.clear_tiles()?;
             (s.count_land)();
-            if crate::session::mode() != GameMode::GM_EDITOR {
+            if crate::session::game_mode() != GameMode::GM_EDITOR {
                 self.populate()?;
             }
         }
@@ -589,7 +589,7 @@ impl World<'_> {
                 (s.advance_tick)();
                 self.increase(GWP_RUNTILELOOP)?;
             }
-            if crate::session::mode() != GameMode::GM_EDITOR && (s.script_exists)() {
+            if crate::session::game_mode() != GameMode::GM_EDITOR && (s.script_exists)() {
                 self.set_progress(GWP_RUNSCRIPT, 2500)?;
                 write_field!(INFO.get(), generating, true);
                 for _ in 0..2500 {
@@ -613,7 +613,7 @@ impl World<'_> {
         let lc = read_field!(INFO.get(), local_company);
         (company.shared.set_local_company_id)(lc.0);
         (company.finance.set_current_company)(lc.0);
-        if crate::session::mode() != GameMode::GM_MENU {
+        if crate::session::game_mode() != GameMode::GM_MENU {
             (s.show_windows)();
         }
         self.set_progress(GWP_GAME_START, 1)?;
@@ -626,7 +626,8 @@ impl World<'_> {
             ),
             Completion::NewGame => {
                 let frame = (s.session_frame)(self.frame);
-                crate::session::new_game_done(unsafe { &*s.session }, frame);
+                let _ = crate::session::Session::new(unsafe { &*s.session }, frame)
+                    .make_new_game_done();
                 native((s.session_end)(self.frame))?;
             }
         }
@@ -666,9 +667,8 @@ fn run(s: &WorldServices, frame: *mut Frame) -> u8 {
                 (s.set_exit)();
             } else {
                 let call = (s.session_frame)(frame);
-                unsafe {
-                    crate::session::switch(&*s.session, call, crate::session::pending());
-                }
+                let _ = crate::session::Session::new(unsafe { &*s.session }, call)
+                    .switch_to_mode(crate::session::switch_mode());
                 if !(s.session_end)(frame) {
                     return 2;
                 }
@@ -755,6 +755,47 @@ crate::abi::layouts! {
         set_exit,
         save,
     };
+}
+
+/// `GenerateWorld` to its `_GenerateWorld()`: set up the generation of `mode` at `size_x` by
+/// `size_y`, resetting the settings if `reset_settings`, and generate the world unless the
+/// setup stops.
+pub(crate) fn generate_world(
+    session: &crate::session::Session<'_>,
+    mode: Mode,
+    size_x: u32,
+    size_y: u32,
+    reset_settings: bool,
+) -> crate::session::Outcome {
+    let s = session.services();
+    let setup = (s.world_setup_begin)(session.frame());
+    let ready =
+        unsafe { self::setup(session.world(), setup, mode, size_x, size_y, reset_settings) };
+    crate::session::complete((s.world_setup_end)(session.frame()))?;
+    if ready {
+        crate::session::complete(generate(s, session.frame()))?;
+    }
+    Ok(())
+}
+
+/// # Safety
+/// The native setup and profiling frames stay live through synchronous generation.
+/// A nonnull callback pointer is readable at entry; its nullable value is copied
+/// before setup and never borrowed across generation or callback reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_session_generate_abi(
+    s: &crate::session::Services,
+    frame: *mut crate::session::Frame,
+    kind: Mode,
+    x: u32,
+    y: u32,
+    reset: bool,
+    callback: *const Callback,
+) -> u8 {
+    if !callback.is_null() {
+        set_native_callback(unsafe { callback.read() });
+    }
+    u8::from(generate_world(&crate::session::Session::new(s, frame), kind, x, y, reset).is_ok())
 }
 
 // This is the candidate profiling entry replacing the original _GenerateWorld.

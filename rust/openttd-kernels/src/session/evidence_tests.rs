@@ -3,25 +3,38 @@
 //! access, native callback reentry and load partial effects remain in that C++ fixture.
 
 use super::{PauseMode, Services};
+use crate::services::ByteSpan;
+use crate::window_func::testing::Effect;
+use crate::window_type::WindowClass;
 use std::fmt::Write as _;
 use std::sync::Mutex;
 
 struct Observations {
     networking: bool,
     events: String,
+    /// The caption and message bytes of the last query.
+    query: (Vec<u8>, Vec<u8>),
 }
 static OBSERVATIONS: Mutex<Observations> = Mutex::new(Observations {
     networking: false,
     events: String::new(),
+    query: (Vec::new(), Vec::new()),
 });
 
-// Rust-only service mock; no caller returns from this callback to C++.
-#[cfg(test)]
+// Rust-only service mocks; no caller returns from these callbacks to C++.
 extern "C" fn networking() -> bool {
     OBSERVATIONS.lock().unwrap().networking
 }
-extern "C" fn query() {
-    OBSERVATIONS.lock().unwrap().events.push_str("query,");
+/// A copy of the bytes `span` borrows for the call.
+#[allow(unsafe_code, reason = "the borrowed span of the call")]
+fn bytes(span: ByteSpan) -> Vec<u8> {
+    // SAFETY: `cmd_pause` passes the live bytes of its two encoded strings.
+    unsafe { span.bytes() }.to_vec()
+}
+extern "C" fn query(caption: ByteSpan, message: ByteSpan) {
+    let mut observations = OBSERVATIONS.lock().unwrap();
+    observations.events.push_str("query,");
+    observations.query = (bytes(caption), bytes(message));
 }
 extern "C" fn changed(previous: u8, mode: PauseMode) {
     write!(
@@ -31,46 +44,62 @@ extern "C" fn changed(previous: u8, mode: PauseMode) {
     )
     .unwrap();
 }
-extern "C" fn dirty() {
-    // The whole native pause_dirty leaf calls these windows in this order.
-    OBSERVATIONS
-        .lock()
-        .unwrap()
-        .events
-        .push_str("status,toolbar,");
+/// The window calls of `CmdPause`, in the stream with the pause change.
+fn window(effect: &Effect) {
+    let Effect::SetWindowDirty(class, _) = effect else {
+        return;
+    };
+    let event = match *class {
+        WindowClass::WC_STATUS_BAR => "status,",
+        WindowClass::WC_MAIN_TOOLBAR => "toolbar,",
+        _ => "other,",
+    };
+    OBSERVATIONS.lock().unwrap().events.push_str(event);
 }
 
 fn observe(services: &Services, mode: PauseMode, paused: bool, execute: bool) -> String {
     OBSERVATIONS.lock().unwrap().events.clear();
-    let success = super::openttd_rust_session_pause_abi(services, mode, paused, execute);
+    let flags = if execute {
+        crate::command_type::DoCommandFlags::from_element(
+            crate::command_type::DoCommandFlag::Execute,
+        )
+    } else {
+        crate::command_type::DoCommandFlags::EMPTY
+    };
+    let success = super::openttd_rust_session_pause_abi(services, flags.0, mode, paused);
     let observations = OBSERVATIONS.lock().unwrap();
     let events = if observations.events.is_empty() {
         "-"
     } else {
         &observations.events
     };
-    format!("{success} {} {events}", super::pause())
+    format!("{success} {} {events}", super::pause_mode().0)
+}
+
+const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
+    networking,
+    ..crate::test_tables::FINANCE
+};
+const COMPANY: crate::company::Services = crate::company::Services {
+    finance: &FINANCE,
+    ..crate::test_tables::COMPANY
+};
+fn services() -> Services {
+    Services {
+        company: &COMPANY,
+        pause_query: query,
+        pause_change: changed,
+        ..crate::test_tables::SESSION
+    }
 }
 
 #[test]
 fn pause_input_matrix_matches_original_and_callback_order() {
-    const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
-        networking,
-        ..crate::test_tables::FINANCE
-    };
-    const COMPANY: crate::company::Services = crate::company::Services {
-        finance: &FINANCE,
-        ..crate::test_tables::COMPANY
-    };
     let _lock = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-    let saved_pause = super::pause();
-    let services = Services {
-        company: &COMPANY,
-        pause_query: query,
-        pause_change: changed,
-        pause_dirty: dirty,
-        ..crate::test_tables::SESSION
-    };
+    crate::window_func::testing::take();
+    crate::window_func::testing::observe(Some(window));
+    let saved_pause = super::pause_mode();
+    let services = services();
     let oracle = crate::oracle::parse(include_str!("pause-oracle.txt"));
     let mut actual = Vec::new();
     // Retiring fixture order: network, all underlying PauseMode values, execute.
@@ -78,9 +107,9 @@ fn pause_input_matrix_matches_original_and_callback_order() {
         for value in 0..=u8::MAX {
             for execute in [false, true] {
                 OBSERVATIONS.lock().unwrap().networking = network;
-                super::set_pause(
-                    crate::openttd::PauseModes::from_element(PauseMode::CommandDuringPause).0,
-                );
+                super::set_pause_mode(crate::openttd::PauseModes::from_element(
+                    PauseMode::CommandDuringPause,
+                ));
                 let selected = PauseMode(value);
                 let mut output = observe(&services, selected, true, execute);
                 let valid = value < 7 && (network || (value != 2 && value != 4));
@@ -96,12 +125,172 @@ fn pause_input_matrix_matches_original_and_callback_order() {
         }
     }
     let compared = crate::oracle::check(&oracle, "pause", actual);
-    super::set_pause(crate::openttd::PauseModes::from_element(PauseMode::Error).0);
+    super::set_pause_mode(crate::openttd::PauseModes::from_element(PauseMode::Error));
     let query_result = observe(&services, PauseMode::Normal, false, true);
-    super::set_pause(saved_pause);
+    super::set_pause_mode(saved_pause);
+    crate::window_func::testing::observe(None);
+    crate::window_func::testing::take();
     assert_eq!(compared, 1024);
     assert_eq!(
         crate::oracle::check(&oracle, "query", [("unsafe unpause".into(), query_result)]),
         1
+    );
+}
+
+/// An executed `Normal` unpause while `PauseMode::Error` is set asks `ShowQuery` with the
+/// encodings of `STR_NEWGRF_UNPAUSE_WARNING_TITLE` and `STR_NEWGRF_UNPAUSE_WARNING`, which
+/// carry no parameters: `SCC_ENCODED_INTERNAL` (U+E001) and the string ID in hexadecimal.
+#[test]
+fn unsafe_unpause_query_passes_the_two_warning_strings() {
+    use crate::table::strings::{STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE};
+    let _lock = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    crate::window_func::testing::take();
+    let saved_pause = super::pause_mode();
+    let services = services();
+    super::set_pause_mode(crate::openttd::PauseModes::from_element(PauseMode::Error));
+    OBSERVATIONS.lock().unwrap().query = (Vec::new(), Vec::new());
+    observe(&services, PauseMode::Normal, false, true);
+    super::set_pause_mode(saved_pause);
+    crate::window_func::testing::take();
+    let encoded = |id: u32| {
+        let mut bytes = "\u{E001}".as_bytes().to_vec();
+        bytes.extend(format!("{id:x}").bytes());
+        bytes
+    };
+    assert_eq!(
+        OBSERVATIONS.lock().unwrap().query,
+        (
+            encoded(STR_NEWGRF_UNPAUSE_WARNING_TITLE.0),
+            encoded(STR_NEWGRF_UNPAUSE_WARNING.0),
+        )
+    );
+}
+
+/// The failed save or load the error leaves report: `_codec.action` chooses the title, as
+/// `GetSaveLoadErrorType` does, and the detail carries `_sl.extra_msg` as its parameter.
+static SAVING: Mutex<bool> = Mutex::new(false);
+/// `GetEncodedString(_sl.error_str, _sl.extra_msg)` of the failed operation.
+fn error_detail() -> Vec<u8> {
+    use crate::news_func::testing::{Param, encoded};
+    use crate::table::strings::STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE;
+    encoded(
+        STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE.0,
+        &[Param::S(b"opntitle.dat")],
+    )
+}
+/// `GetEncodedString(_codec.action == SLA_SAVE ? STR_ERROR_GAME_SAVE_FAILED :
+/// STR_ERROR_GAME_LOAD_FAILED)`.
+fn error_title(saving: bool) -> Vec<u8> {
+    use crate::table::strings::{STR_ERROR_GAME_LOAD_FAILED, STR_ERROR_GAME_SAVE_FAILED};
+    crate::news_func::testing::encoded(
+        if saving {
+            STR_ERROR_GAME_SAVE_FAILED.0
+        } else {
+            STR_ERROR_GAME_LOAD_FAILED.0
+        },
+        &[],
+    )
+}
+extern "C" fn error_type(sink: crate::news_func::Sink, target: *mut std::ffi::c_void) {
+    let bytes = error_title(*SAVING.lock().unwrap());
+    sink(target, bytes.as_ptr(), bytes.len());
+}
+extern "C" fn error_message(sink: crate::news_func::Sink, target: *mut std::ffi::c_void) {
+    let bytes = error_detail();
+    sink(target, bytes.as_ptr(), bytes.len());
+}
+extern "C" fn nothing() {}
+extern "C" fn nothing_bool(_: bool) {}
+extern "C" fn not_dedicated() -> bool {
+    false
+}
+extern "C" fn no_exception(_: *mut super::Frame) -> bool {
+    false
+}
+extern "C" fn savegame(_: *mut super::Load) -> super::LoadArguments {
+    super::LoadArguments {
+        fop: crate::fileio_type::SaveLoadOperation::SLO_LOAD,
+        dft: crate::fileio_type::DetailedFileType::DFT_GAME_FILE,
+        filter: false,
+    }
+}
+extern "C" fn load_failed(
+    _: *mut super::Frame,
+    _: *mut super::Load,
+) -> crate::saveload::SaveOrLoadResult {
+    *SAVING.lock().unwrap() = false;
+    crate::saveload::SaveOrLoadResult::SL_ERROR
+}
+extern "C" fn save_failed(_: *mut super::Frame) -> crate::saveload::SaveOrLoadResult {
+    *SAVING.lock().unwrap() = true;
+    crate::saveload::SaveOrLoadResult::SL_ERROR
+}
+extern "C" fn social(_: crate::openttd::GameMode) {}
+const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
+    reset_windows: nothing,
+    dedicated: not_dedicated,
+    ..crate::test_tables::WORLD
+};
+extern "C" fn world() -> *const crate::genworld::WorldServices {
+    &WORLD
+}
+
+/// `SwitchToMode`'s failed `SM_LOAD_GAME` and `SM_LOAD_SCENARIO` show the save/load error
+/// critically and its failed `SM_SAVE_GAME` as an error, each with the title and detail of
+/// `GetSaveLoadErrorType()` and `GetSaveLoadErrorMessage()` byte for byte, centred, with no
+/// extra message or face (`openttd.cpp:1104`, `:1146`, `:1181`).
+#[test]
+fn failed_switch_loads_and_saves_show_the_save_load_error() {
+    use crate::news_func::testing::take;
+    use crate::openttd::{GameMode, SwitchMode};
+    let _lock = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses::NULL));
+    let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
+        settings,
+        ..crate::test_tables::SHARED
+    }));
+    let services = Services {
+        shared,
+        world,
+        kill_ai: nothing,
+        autosave_frequency: nothing_bool,
+        reset_session_stats: nothing,
+        reset_grf: nothing_bool,
+        load_arguments: savegame,
+        load: load_failed,
+        save: save_failed,
+        failed: no_exception,
+        get_save_load_error_type: error_type,
+        get_save_load_error_message: error_message,
+        social_mode: social,
+        ..crate::test_tables::SESSION
+    };
+    let saved_mode = super::game_mode();
+    super::set_game_mode(GameMode::GM_MENU);
+    take();
+    let session = super::Session::new(&services, std::ptr::null_mut());
+    for mode in [
+        SwitchMode::SM_LOAD_GAME,
+        SwitchMode::SM_LOAD_SCENARIO,
+        SwitchMode::SM_SAVE_GAME,
+    ] {
+        assert_eq!(session.switch_to_mode_game(mode), Ok(()));
+    }
+    let shown = take();
+    super::set_game_mode(saved_mode);
+    let error = |saving: bool, wl: crate::error::WarningLevel| {
+        crate::news_func::testing::error_message(error_title(saving), error_detail(), wl.0)
+    };
+    let (critical, error_level) = (
+        crate::error::WarningLevel::WL_CRITICAL,
+        crate::error::WarningLevel::WL_ERROR,
+    );
+    assert_eq!(
+        shown,
+        [
+            error(false, critical),
+            error(false, critical),
+            error(true, error_level)
+        ]
     );
 }
