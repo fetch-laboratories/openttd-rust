@@ -1443,25 +1443,6 @@ pub unsafe extern "C" fn openttd_rust_train_reservation_free(
     free_train_track_reservation(&entry_game!(leaves, services), v);
 }
 
-/// `TryPathReserve`.
-/// # Safety
-/// As [`openttd_rust_train_reservation_check_next`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_train_reservation_try_path(
-    v: Handle,
-    mark_as_stuck: u8,
-    first_tile_okay: u8,
-    leaves: *const crate::train::Leaves,
-    services: *const Services,
-) -> u8 {
-    u8::from(try_path_reserve(
-        &entry_game!(leaves, services),
-        v,
-        mark_as_stuck != 0,
-        first_tile_okay != 0,
-    ))
-}
-
 /// `Train::GetOrderStationLocation`.
 /// # Safety
 /// As [`openttd_rust_train_reservation_check_next`].

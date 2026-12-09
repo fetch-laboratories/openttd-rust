@@ -1,0 +1,121 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/tunnelbridge_cmd.rs | fn openttd_rust_bridge_available | allow unsafe_code",
+    "operation": "tunnelbridge_cmd::openttd_rust_bridge_available",
+    "source_contract": "CheckBridgeAvailability(BridgeType bridge_type, uint bridge_len, DoCommandFlags flags) (src/tunnelbridge_cmd.cpp)",
+    "reason": "Plan #1132 part 3 decision 1: the `entry!` macro and the file-level `unsafe_code` allow go; `CheckBridgeAvailability`'s native facade calls this `#[unsafe(no_mangle)]` export, written out with its own item-level allow as road_cmd.rs's exports are. The body holds no `unsafe` block.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the native caller of `CheckBridgeAvailability` is Rust and calls the typed entry.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/tunnelbridge_cmd.rs | fn openttd_rust_build_bridge | allow unsafe_code",
+    "operation": "tunnelbridge_cmd::openttd_rust_build_bridge",
+    "source_contract": "CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex tile_start, TransportType transport_type, BridgeType bridge_type, uint8_t road_rail_type) (src/tunnelbridge_cmd.cpp)",
+    "reason": "Plan #1132 part 3 decision 1: the `entry!` macro and the file-level `unsafe_code` allow go; `CmdBuildBridge`'s native facade calls this `#[unsafe(no_mangle)]` export, written out with its own item-level allow as road_cmd.rs's exports are. The body holds no `unsafe` block.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the native caller of `CmdBuildBridge` is Rust and calls the typed entry.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/tunnelbridge_cmd.rs | fn openttd_rust_build_tunnel | allow unsafe_code",
+    "operation": "tunnelbridge_cmd::openttd_rust_build_tunnel",
+    "source_contract": "CmdBuildTunnel(DoCommandFlags flags, TileIndex start_tile, TransportType transport_type, uint8_t road_rail_type) (src/tunnelbridge_cmd.cpp)",
+    "reason": "Plan #1132 part 3 decision 1: the `entry!` macro and the file-level `unsafe_code` allow go; `CmdBuildTunnel`'s native facade calls this `#[unsafe(no_mangle)]` export, written out with its own item-level allow as road_cmd.rs's exports are. The body holds no `unsafe` block.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the native caller of `CmdBuildTunnel` is Rust and calls the typed entry.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/tunnelbridge_cmd.rs | fn openttd_rust_tunnel_endtile | allow unsafe_code",
+    "operation": "tunnelbridge_cmd::openttd_rust_tunnel_endtile",
+    "source_contract": "`_build_tunnel_endtile` (src/tunnelbridge_cmd.cpp), read by the tunnel GUI through GetBuildTunnelEndTile",
+    "reason": "Plan #1132 part 3 decision 1: the `entry!` macro and the file-level `unsafe_code` allow go; `_build_tunnel_endtile`'s native facade calls this `#[unsafe(no_mangle)]` export, written out with its own item-level allow as road_cmd.rs's exports are. The body holds no `unsafe` block.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the native caller of `_build_tunnel_endtile` is Rust and calls the typed entry.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/tunnelbridge_cmd.rs | fn openttd_rust_tunnelbridge_build_above | allow unsafe_code",
+    "operation": "tunnelbridge_cmd::openttd_rust_tunnelbridge_build_above",
+    "source_contract": "CheckBuildAbove_TunnelBridge(TileIndex tile, DoCommandFlags flags, Axis axis, int height) (src/tunnelbridge_cmd.cpp), the tile procs table entry",
+    "reason": "Plan #1132 part 3 decision 1: the `entry!` macro and the file-level `unsafe_code` allow go; `CheckBuildAbove_TunnelBridge`'s native facade calls this `#[unsafe(no_mangle)]` export, written out with its own item-level allow as road_cmd.rs's exports are. The body holds no `unsafe` block.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the native caller of `CheckBuildAbove_TunnelBridge` is Rust and calls the typed entry.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/tunnelbridge_cmd.rs | fn openttd_rust_tunnelbridge_clear | allow unsafe_code",
+    "operation": "tunnelbridge_cmd::openttd_rust_tunnelbridge_clear",
+    "source_contract": "ClearTile_TunnelBridge(TileIndex tile, DoCommandFlags flags) (src/tunnelbridge_cmd.cpp), the tile procs table entry",
+    "reason": "Plan #1132 part 3 decision 1: the `entry!` macro and the file-level `unsafe_code` allow go; `ClearTile_TunnelBridge`'s native facade calls this `#[unsafe(no_mangle)]` export, written out with its own item-level allow as road_cmd.rs's exports are. The body holds no `unsafe` block.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the native caller of `ClearTile_TunnelBridge` is Rust and calls the typed entry.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/tunnelbridge_cmd.rs | fn openttd_rust_tunnelbridge_terraform | allow unsafe_code",
+    "operation": "tunnelbridge_cmd::openttd_rust_tunnelbridge_terraform",
+    "source_contract": "TerraformTile_TunnelBridge(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new) (src/tunnelbridge_cmd.cpp), the tile procs table entry",
+    "reason": "Plan #1132 part 3 decision 1: the `entry!` macro and the file-level `unsafe_code` allow go; `TerraformTile_TunnelBridge`'s native facade calls this `#[unsafe(no_mangle)]` export, written out with its own item-level allow as road_cmd.rs's exports are. The body holds no `unsafe` block.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the native caller of `TerraformTile_TunnelBridge` is Rust and calls the typed entry.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/tunnelbridge_cmd.rs | impl<'a> Ctx<'a> | allow unsafe_code",
+    "operation": "tunnelbridge_cmd::Ctx",
+    "source_contract": "The commands and tile procs of src/tunnelbridge_cmd.cpp: their native tables, `Company::Get`/`GetIfValid` infrastructure, town owners for `ChangeTownRating`/`CheckforTownRating`, and the nested rail, station, water and object procs",
+    "reason": "Plan #1132 part 3 decision 1: one impl, as road_cmd.rs's `Ctx`, holds every operation whose native contract the synchronous entry meets: dereferencing the process-lifetime tables, the call-local `CommandCost` of `with_cost`, company infrastructure counters, town owner field reads and the typed entries of other owners that take raw tables.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the tables, company and town records are Rust-owned and reached by reference.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/bridge_type.rs | impl BridgePieces | allow dead_code",
+    "operation": "bridge_type::BridgePieces",
+    "source_contract": "`enum BridgePieces` (src/bridge_type.h)",
+    "reason": "Plan #1132 part 3 decision 1: BridgePieces is defined once with the original's seven pieces and NUM_BRIDGE_PIECES under their names; CheckBridgeSlope reads only BRIDGE_PIECE_NORTH and BRIDGE_PIECE_SOUTH, and the bridge drawing that reads the rest is still C++, as rail.rs's whole RailTypeSpriteGroup enum is allowed.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the bridge drawing is ported and reads the other pieces.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-setting_addresses.h": 1
+    },
+    "reason": "#1132 part 3 decision 2: SettingAddresses::max_tunnel_length in place of the one-call tunnel/bridge table slot max_tunnel_length and its C++ RustMaxTunnelLength, read in place as max_bridge_length and max_bridge_height are.",
+    "existing_alternatives": "The settings addresses record is the shared form of every game setting Rust reads; a per-table getter is the one-call carrier porting's design faults forbid.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the game settings are Rust-owned."
+  }
+]

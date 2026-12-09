@@ -320,6 +320,11 @@ impl<'a> Ctx<'a> {
             );
         }
     }
+    /// The train table.
+    fn train(&self) -> &crate::train::Leaves {
+        // SAFETY: the rail command table lends the immutable process-lifetime train table.
+        unsafe { &*self.rail.train }
+    }
     /// The station command table.
     fn station_commands(&self) -> *const crate::station_cmd::CommandServicesTable {
         (self.shared.station_commands)()
@@ -505,12 +510,6 @@ impl<'a> Ctx<'a> {
     /// The path reservation context of the train table.
     fn reservation(&self) -> crate::train_reservation::Game<'_> {
         crate::train_reservation::Game::new(self.train(), self.shared)
-    }
-    /// The train table.
-    #[allow(unsafe_code, reason = "the rail command table's train table")]
-    fn train(&self) -> &crate::train::Leaves {
-        // SAFETY: the rail command table lends the immutable process-lifetime train table.
-        unsafe { &*self.rail.train }
     }
     /// `GetTrainForReservation`.
     fn get_train_for_reservation(
