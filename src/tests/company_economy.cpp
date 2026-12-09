@@ -211,10 +211,7 @@ static void FixtureReset(bool networking, bool server)
 	 * error message, then the arguments' length and bytes: CmdCompanyCtrl's company_id
 	 * follows its action. */
 	fixture_network_tcp.packet_enqueue = [](NetworkTCPSocketHandler *, OpenTTDPacketState *packet) noexcept {
-		if (packet->size <= 11) {
-			FAIL_CHECK("the packet is too short to hold the target company");
-			return;
-		}
+		if (packet->size <= 11) { FAIL_CHECK("the packet is too short to hold the target company"); return; }
 		CHECK((packet->data[4] | packet->data[5] << 8) == CMD_COMPANY_CTRL);
 		fixture_trace.push_back(fmt::format("post {}", packet->data[11]));
 	};
