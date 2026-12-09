@@ -552,7 +552,7 @@
   "kind": "growth",
   "counter": "generated_records",
   "added": {
-   "abi-record-script_list.h": 25
+   "abi-record-script_list.h": 24
   },
   "reason": "Plan #1152 part 2 decision 5: `OpenTTDListControlInput` and `OpenTTDListControlAction` move from hand-written declarations to shared_records, and the control becomes the by-value `OpenTTDListControl` record the native VMControl holds, replacing its per-call box.",
   "existing_alternatives": "The hand-written declarations with no generated layout, and the boxed control the design-fault rule forbids (allocation per call where the original has none).",
