@@ -189,10 +189,11 @@ pub extern "C" fn openttd_rust_script_rail_train_has_power(
 }
 
 /// `ScriptRail::RailType`: the script API's rail type, the native `RailType` values and
-/// `RAILTYPE_INVALID`.
+/// `RAILTYPE_INVALID`. The field is crate-visible only, so that the ABI generator, which
+/// resolves wrappers by name, keeps the game's `RailType` for that name.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RailType(pub u32);
+pub struct RailType(pub(crate) u32);
 
 /// `ScriptRail::GetMaxSpeed`: the availability check on the script rail type, then the
 /// native rail type's `max_speed`.
