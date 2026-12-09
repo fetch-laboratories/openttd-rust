@@ -1268,6 +1268,7 @@ def check_options(
         or args.tsan
         or args.threaded
         or "--instructions" in simulate_args
+        or "--pass-count" in simulate_args
         or "--benchmark" in simulate_args
     ):
         parser.error("--multiplayer requires ordinary simulate without profiling")
@@ -1280,11 +1281,13 @@ def check_options(
         parser.error("sanitizer/threaded options apply to build and simulate")
     if args.action == "simulate" and args.tsan and not args.threaded:
         parser.error("--tsan simulation requires --threaded")
-    if "--instructions" in simulate_args:
+    for profiling in ("--instructions", "--pass-count"):
+        if profiling not in simulate_args:
+            continue
         if args.tsan or args.threaded:
-            parser.error("--tsan/--threaded conflicts with --instructions")
+            parser.error(f"--tsan/--threaded conflicts with {profiling}")
         if args.sanitize:
-            parser.error("--sanitize conflicts with --instructions")
+            parser.error(f"--sanitize conflicts with {profiling}")
     check_selection(parser, args, simulate_args)
 
 
@@ -1320,6 +1323,8 @@ def check_selection(
         )
     if args.all and child.names:
         parser.error("--all runs every scenario; drop it or the scenario names")
+    if args.all and child.pass_count:
+        parser.error("--pass-count counts the scenarios a pass names; drop --all")
     if not (
         args.all
         or child.names
@@ -1369,9 +1374,10 @@ def main() -> None:
         with reference_lock():
             ensure_reference()
     env = environment()
-    # `build --instructions` builds the instruction games without profiling.
+    # `build --instructions` builds the instruction games without profiling;
+    # a pass count's candidate is the same build, so its rises can be attributed.
     instruction_mode = args.action in ("simulate", "build") and (
-        "--instructions" in simulate_args
+        "--instructions" in simulate_args or "--pass-count" in simulate_args
     )
     if args.sanitize:
         env |= {

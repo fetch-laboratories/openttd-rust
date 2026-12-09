@@ -14,6 +14,7 @@ from typing import Any
 
 from . import configuration
 from .game import copy_runtime
+from .instructions import Profiling
 from .models import ROOT, Scenario
 from .registry import adapter_modules, scenario_list, scenario_modules
 from .savegame import KNOWN_FAILURES, MASKS
@@ -66,6 +67,14 @@ def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
         help="profile the speed scenarios; no wall-speed samples",
     )
     parser.add_argument(
+        "--pass-count",
+        action="store_true",
+        help=(
+            "count the candidate's loop instructions in the named scenarios, "
+            "for a pass's base and head (ADR 0054); no anchor"
+        ),
+    )
+    parser.add_argument(
         "--benchmark",
         type=int,
         metavar="REPETITIONS",
@@ -116,6 +125,7 @@ def main(driver: ModuleType | None = None) -> int:
         parser.error(
             "sanitized games take no --instructions, --benchmark or --frozen-runtimes"
         )
+    check_pass_count(parser, args)
     every = scenario_list(args.soak)
     if args.instructions:
         from .instructions import PROFILED
@@ -191,6 +201,44 @@ def sanitizer_summary(
             for key in result.get("sanitizer", {}).get(category, []):
                 keys.setdefault(key, []).append(result["scenario"])
     return summary
+
+
+def speed_summary(result: Mapping[str, Any], pass_count: bool) -> str:
+    """A scenario line's speed: its plain ratio and record, or its pass count."""
+    ratio = result["plain_speed"]["median_candidate_reference_ratio"]
+    speed = f", plain {ratio:.3f}x" if ratio is not None else ""
+    counted = result.get("instruction_speed", {}).get("candidate", {})
+    if pass_count and "Ir" in counted:
+        speed += f", candidate {counted['Ir']} Ir"
+    budget = result["plain_speed"].get("budget")
+    if budget is not None:
+        speed += f", record {budget['record']:.3f}x ({budget['change_percent']:+.1f}%)"
+    return speed
+
+
+def check_pass_count(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """A pass count counts this checkout's candidate build in named games."""
+    if args.pass_count and (
+        args.instructions
+        or args.benchmark
+        or args.soak
+        or args.self
+        or args.candidate
+        or args.frozen_runtimes
+        or args.prepare_water_save
+        or args.prepare_aircraft_save
+    ):
+        parser.error(
+            "--pass-count counts this checkout's candidate build; it takes no "
+            "--instructions, --benchmark, --soak, --self, --candidate, "
+            "--frozen-runtimes or fixture preparation"
+        )
+
+
+def profiling(args: argparse.Namespace) -> Profiling:
+    if args.pass_count:
+        return Profiling.PASS_COUNT
+    return Profiling.STOCKTAKE if args.instructions else Profiling.OFF
 
 
 def run_simulation(
@@ -270,7 +318,7 @@ def run_simulation(
                 args.timeout,
                 env,
                 args.benchmark or 0,
-                args.instructions,
+                profiling(args),
             ): s
             for s in scenarios
         }
@@ -283,14 +331,7 @@ def run_simulation(
                 if result["known_failures"]
                 else ""
             )
-            ratio = result["plain_speed"]["median_candidate_reference_ratio"]
-            speed = f", plain {ratio:.3f}x" if ratio is not None else ""
-            budget = result["plain_speed"].get("budget")
-            if budget is not None:
-                speed += (
-                    f", record {budget['record']:.3f}x "
-                    f"({budget['change_percent']:+.1f}%)"
-                )
+            speed = speed_summary(result, args.pass_count)
             print(
                 f"{status} {result['scenario']}: {result['snapshots']} snapshots, "
                 f"{result['stats']['chunks']} chunks, {result['stats']['elements']} elements{known}{speed}",

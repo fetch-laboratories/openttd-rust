@@ -2,6 +2,7 @@
 """Check `migration.py fmt` with fake cargo and uvx, and `original` against a
 temporary repository."""
 
+import argparse
 import contextlib
 import io
 import json
@@ -380,6 +381,27 @@ class SimulateListTests(unittest.TestCase):
             migration.main()
         self.assertEqual(self.built, [True])
 
+    def test_a_pass_count_builds_the_instruction_games(self) -> None:
+        """A pass count's candidate is the stocktake's build (#1145)."""
+        with (
+            mock.patch.object(migration, "ensure_reference"),
+            mock.patch.object(
+                sys,
+                "argv",
+                ["migration.py", "simulate", "NAME", "--pass-count", "--no-ccache"],
+            ),
+            mock.patch.object(migration, "reference_lock"),
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaisesRegex(RuntimeError, "built"),
+        ):
+            migration.main()
+        self.assertEqual(self.built, [True])
+        args = argparse.Namespace(threaded=False, multiplayer=False, jobs=4)
+        self.assertEqual(
+            migration.simulate_command(args, ["NAME", "--pass-count"])[-2:],
+            ["NAME", "--pass-count"],
+        )
+
     def test_only_build_takes_instructions(self) -> None:
         for argv in (["build", "--soak"], ["verify", "--instructions"]):
             errors = io.StringIO()
@@ -477,6 +499,30 @@ class SimulateSelectionTests(unittest.TestCase):
                 if "empty" in message:
                     self.assertIn("simulate --list", errors)
                     self.assertIn("ci.py request PR --profile native", errors)
+
+    def test_a_pass_count_needs_names_and_an_ordinary_build(self) -> None:
+        for argv, message in (
+            (["simulate", "--pass-count"], "simulate with no scenario"),
+            (["simulate", "--all", "--pass-count"], "drop --all"),
+            (
+                ["simulate", "--sanitize", "--pass-count", "NAME"],
+                "--sanitize conflicts with --pass-count",
+            ),
+            (
+                ["simulate", "--tsan", "--threaded", "--pass-count", "NAME"],
+                "--tsan/--threaded conflicts with --pass-count",
+            ),
+            (
+                ["simulate", "--multiplayer", "--pass-count", "NAME"],
+                "--multiplayer requires ordinary simulate without profiling",
+            ),
+            (["build", "--pass-count"], "unrecognized arguments: --pass-count"),
+        ):
+            with self.subTest(argv):
+                self.assertIn(message, self.refusal(*argv))
+        self.assertEqual(
+            self.checked("simulate", "NAME", "--pass-count"), ["NAME", "--pass-count"]
+        )
 
     def test_a_listing_refuses_as_a_run_does(self) -> None:
         errors = io.StringIO()
