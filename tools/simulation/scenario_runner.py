@@ -235,9 +235,7 @@ def run_scenario(
             if instructions:
                 from . import instructions as profiler
 
-                result["instruction_speed"] = profiler.record(
-                    Profiling(instructions), name, runs, result
-                )
+                profiler.record(Profiling(instructions), name, runs, result)
             if mode == "plain" and not instructions:
                 reference_seconds = runs["reference"]["seconds"]
                 candidate_seconds = runs["candidate"]["seconds"]

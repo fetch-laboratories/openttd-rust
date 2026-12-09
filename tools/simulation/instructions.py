@@ -263,6 +263,17 @@ def digest(value: object) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
+def instruction_build(binary: Path, build: Path) -> tuple[dict[str, Any], str]:
+    """The build record `record_build` wrote, which must name this executable."""
+    metadata = json.loads((build / "instruction-build.json").read_text())
+    executable = digest(binary.read_bytes())
+    if metadata["executable"] != executable:
+        raise ValueError(
+            "stale instruction build; rebuild with simulate --instructions"
+        )
+    return metadata, executable
+
+
 def identity(
     scenario: "Scenario",
     binary: Path,
@@ -293,12 +304,7 @@ def identity(
     inputs["libraries"] = [
         digest(Path(p).read_bytes()) for p in re.findall(r"(/\S+) \(", linked)
     ]
-    metadata = json.loads((build / "instruction-build.json").read_text())
-    executable = digest(binary.read_bytes())
-    if metadata["executable"] != executable:
-        raise ValueError(
-            "stale instruction build; rebuild with simulate --instructions"
-        )
+    metadata, executable = instruction_build(binary, build)
     settings = metadata["settings"]
     if not reference:
         # Retained, executable-bound captures predate this normalization too.
@@ -434,6 +440,12 @@ class PassCount(TypedDict):
     profile: str
 
 
+class PassCountRecord(TypedDict):
+    """A pass count as `results[].instruction_speed` stores it."""
+
+    candidate: PassCount
+
+
 def select_valgrind(env: dict[str, str]) -> Path:
     """The bootstrapped Valgrind, or the host's; sets VALGRIND_LIB and drops the
     witness counters, which no profiled game runs with."""
@@ -494,24 +506,29 @@ def prepare_role(
         return
     valgrind = select_valgrind(plan["env"])
     if not reference:
+        # The executable counted is the one this invocation's build recorded.
+        instruction_build(binary, plan["build"])
         plan["command"] = profiled(scenario, command, valgrind, folder, reference)
 
 
 def record(
     mode: Profiling, name: str, runs: Mapping["Role", "Run"], result: "Result"
-) -> dict[str, Any]:
-    """A finished pair's instruction record for the mode; raises when the pair
-    is no evidence, which the runner records as a problem."""
+) -> None:
+    """Store a finished pair's instruction record for the mode; raises when the
+    pair is no evidence, which the runner records as a problem. A stocktake's
+    counts are stored before its anchor guard runs."""
     if mode == Profiling.STOCKTAKE:
-        measured = finish(runs, result)
+        measured = result["instruction_speed"] = finish(runs, result)
         if name in SPEED_ANCHORS:
             measured["budget"] = budget(
                 name, measured["candidate"], SPEED_ANCHORS[name]
             )
-        return measured
+        return
     # Known failures are the same at a pass's base and head and fail no run.
     if result["differences"] or result["problems"]:
         raise ValueError("a semantically unequal/unsuccessful pair is not a pass count")
     profile = runs["candidate"]["dir"] / "callgrind.out"
-    candidate: PassCount = {"Ir": count(profile), "profile": str(profile)}
-    return {"candidate": candidate}
+    counted: PassCountRecord = {
+        "candidate": {"Ir": count(profile), "profile": str(profile)}
+    }
+    result["instruction_speed"] = counted

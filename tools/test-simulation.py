@@ -1962,8 +1962,17 @@ class PassCountTests(unittest.TestCase):
         valgrind.parent.mkdir(parents=True)
         valgrind.touch()
         self.valgrind = str(valgrind)
+        self.binaries: dict[str, Path] = {
+            role: self.out / "bin" / role for role in simulate.ROLES
+        }
+        self.binaries["candidate"].parent.mkdir()
+        for role, binary in self.binaries.items():
+            binary.write_text(role)
+        (self.out / "instruction-build.json").write_text(
+            json.dumps(dict(settings="", executable=ir.digest(b"candidate")))
+        )
         self.commands: dict[str, list[str]] = {}
-        self.preparation: list[list[str]] = []
+        self.executed: list[str] = []
         self.differences: list[dict[str, str]] = []
         self.totals = {"reference": "40", "candidate": "50"}
         for target, name, value in (
@@ -1975,7 +1984,7 @@ class PassCountTests(unittest.TestCase):
             (scenario_runner, "save_moment", lambda path: (1, 0, 74)),
             (scenario_runner, "compare_saves", lambda *args: self.differences),
             (game_module, "execute_game", self.execute),
-            (game_module, "read_game", lambda executed: executed),
+            (game_module, "read_game", self.read),
         ):
             patcher = patch.object(target, name, value)
             patcher.start()
@@ -1987,7 +1996,7 @@ class PassCountTests(unittest.TestCase):
         def prepare(
             scenario: simulate.Scenario, binaries: dict[str, Path], *args: object
         ) -> simulate.Scenario:
-            plan = game_module.prepare_game(
+            game_module.run_game(
                 scenario,
                 binaries["candidate"],
                 self.out,
@@ -1996,31 +2005,37 @@ class PassCountTests(unittest.TestCase):
                 {},
                 False,
             )
-            self.preparation.append(plan["command"])
             return scenario
 
         return [SimpleNamespace(prepare=prepare)] if hook == "prepare" else []
 
-    def execute(self, plan: simulate.Plan) -> dict[str, Any]:
+    def execute(self, plan: simulate.Plan) -> simulate.Executed:
         """The game run_game launches: its prepared command, a recorded profile."""
         run_dir = plan["dir"]
         self.commands[run_dir.name] = plan["command"]
+        self.executed.append(run_dir.name)
         if "--tool=callgrind" in plan["command"]:
             total = self.totals[run_dir.name]
             run_dir.mkdir(parents=True, exist_ok=True)
             (run_dir / "callgrind.out").write_text(
                 PROFILE.format(total) if total else ""
             )
-        return {
-            "exit": 0,
-            "dir": run_dir,
-            "instructions": plan["instructions"],
-            "seconds": 1.0,
-            "command": plan["command"],
-            "snapshots": [run_dir / "exit.sav"],
-            "log": [],
-            "stdout": "",
-        }
+        return simulate.Executed(
+            exit=0,
+            dir=run_dir,
+            instructions=plan["instructions"],
+            seconds=1.0,
+            command=plan["command"],
+        )
+
+    def read(self, executed: simulate.Executed) -> simulate.Run:
+        return simulate.Run(
+            **executed,
+            snapshots=[executed["dir"] / "exit.sav"],
+            log=[],
+            stdout=b"",
+            sanitizer=None,
+        )
 
     def count(
         self, name: str, mode: ir.Profiling, *, prepared: bool = True
@@ -2028,11 +2043,10 @@ class PassCountTests(unittest.TestCase):
         scenario = cast(
             simulate.Scenario, {"name": name, "kind": "play", "seed": 1, "ticks": 74}
         )
-        roles = {role: Path(role) for role in ("reference", "candidate")}
         return simulate.run_scenario(
             scenario,
-            roles,
-            {role: self.out for role in roles},
+            self.binaries,
+            {role: self.out for role in simulate.ROLES},
             self.out / "runs",
             20,
             10,
@@ -2067,10 +2081,18 @@ class PassCountTests(unittest.TestCase):
         self.assertEqual(counted["instruction_speed"]["candidate"]["Ir"], 50)
         self.assertFalse(stocktake["passed"])
         self.assertRegex(stocktake["problems"][-1], "anchor identity mismatch")
+        # The guard fails the stocktake but keeps what it measured.
+        self.assertEqual(stocktake["instruction_speed"]["candidate"]["Ir"], 50)
+        self.assertEqual(stocktake["instruction_speed"]["reference"]["Ir"], 40)
+        self.assertNotIn("budget", stocktake["instruction_speed"])
 
     def test_an_unequal_pair_or_an_unusable_profile_is_not_counted(self) -> None:
-        for case in ("difference", "incomplete", "zero"):
+        for case in ("difference", "incomplete", "zero", "rebuilt"):
             with self.subTest(case):
+                if case == "rebuilt":
+                    # Another build replaced the candidate after this one recorded it.
+                    self.totals["candidate"] = "50"
+                    self.binaries["candidate"].write_text("replaced")
                 self.differences[:] = (
                     [dict(chunk="", element="", field="", reference="", candidate="")]
                     if case == "difference"
@@ -2084,7 +2106,10 @@ class PassCountTests(unittest.TestCase):
                 self.assertNotIn("instruction_speed", result)
                 self.assertRegex(
                     result["problems"][-1],
-                    "not a pass count" if case == "difference" else "callgrind|Ir",
+                    {
+                        "difference": "not a pass count",
+                        "rebuilt": "stale instruction build",
+                    }.get(case, "callgrind|Ir"),
                 )
 
     def test_only_the_final_candidate_runs_under_callgrind(self) -> None:
@@ -2104,14 +2129,20 @@ class PassCountTests(unittest.TestCase):
                 f"--log-file={folder / 'callgrind.log'}",
             ],
         )
-        self.assertEqual(reference[0], "reference")
+        self.assertEqual(reference[0], str(self.binaries["reference"]))
         for command in (candidate, reference):
             self.assertEqual(command[-2:], ["-r", "64x64"])
             self.assertNotIn("-d", command[command.index("-vnull:ticks=74") :])
-        # The adapter's preparation launch stays unprofiled.
-        self.assertEqual(len(self.preparation), 1)
-        self.assertEqual(self.preparation[0][0], "candidate")
-        self.assertNotIn("-r", self.preparation[0])
+        # The adapter's preparation game ran first, unprofiled; the final
+        # candidate was the only game under Callgrind.
+        self.assertEqual(self.executed, ["preparation", "reference", "candidate"])
+        preparation = self.commands["preparation"]
+        self.assertEqual(preparation[0], str(self.binaries["candidate"]))
+        self.assertNotIn("-r", preparation)
+        self.assertEqual(
+            [name for name in self.executed if self.valgrind in self.commands[name]],
+            ["candidate"],
+        )
 
 
 class PassCountOptionTests(unittest.TestCase):
