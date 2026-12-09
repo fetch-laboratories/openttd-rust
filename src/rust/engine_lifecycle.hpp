@@ -13,6 +13,18 @@
 #include "../engine_type.h"
 #include "../vehicle_type.h"
 #include "../newgrf_badge_type.h"
+#include "../core/enum_type.hpp"
+
+/* engine_base.h's display flags, declared before the generated record that stores them. */
+/** Flags used client-side in the purchase/autorenew engine list. */
+enum class EngineDisplayFlag : uint8_t {
+	HasVariants, ///< Set if engine has variants.
+	IsFolded, ///< Set if display of variants should be folded (hidden).
+	Shaded, ///< Set if engine should be masked.
+};
+
+using EngineDisplayFlags = EnumBitSet<EngineDisplayFlag, uint8_t>;
+
 struct SpriteGroup;
 struct GRFFile;
 #include <utility>

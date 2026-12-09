@@ -70,14 +70,18 @@ unsafe fn vehicle_map(
         let mut engines = Vec::with_capacity(usize::from(count));
         for i in 0..count {
             let local = buf.read_extended_byte()?;
-            let engine = crate::engine_loading::openttd_rust_engine_definition(
-                &*s.engine, file, feature, local, false,
-            );
-            if engine.is_null() {
+            let Some(e) = crate::engine_loading::get_new_engine(
+                &*s.engine,
+                crate::newgrf::GRFFileRef::of((*s.engine).shared(), file.cast()),
+                crate::vehicle_type::VehicleType(feature),
+                local,
+                false,
+            ) else {
                 loading::disable_invalid_id(s);
                 return Ok(());
-            }
-            let id = EngineID(((*(*s.engine).resolver).capabilities.id)(engine));
+            };
+            let engine = e.as_ptr();
+            let id = crate::engine_capabilities::index((*s.engine).capabilities, e);
             engines.push((id, engine));
             if !override_wagon {
                 remember_last(usize::from(i), id);

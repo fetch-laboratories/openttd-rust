@@ -106,6 +106,8 @@ crate::abi::shared_records! {
         pub original_image_index: u8,
         pub r#type: VehicleType => "VehicleType",
         pub list_position: u16,
+        /// `Engine::display_flags`: NOSAVE client-side-only display flags for build engine list.
+        pub display_flags: u8 => "EngineDisplayFlags",
         /// `Engine::display_last_variant`: NOSAVE client-side-only last variant selected.
         pub display_last_variant: u16 => "EngineID",
         pub bindings: bindings::Bindings,
@@ -144,6 +146,7 @@ impl Default for Lifecycle {
             original_image_index: 0,
             r#type: VehicleType::VEH_INVALID,
             list_position: 0,
+            display_flags: crate::engine_type::EngineDisplayFlags::EMPTY.0,
             display_last_variant: EngineID::INVALID.0,
             bindings: bindings::Bindings::default(),
         }

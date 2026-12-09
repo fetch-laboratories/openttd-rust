@@ -41,6 +41,11 @@ pub struct Labels {
 }
 
 impl Labels {
+    /// `std::span::empty`.
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.size == 0
+    }
+
     /// The labels, borrowed for a search with no call in between.
     #[allow(
         unsafe_code,
@@ -347,6 +352,18 @@ pub extern "C" fn openttd_rust_cargo_mask() -> *mut u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_standard_cargo_mask() -> *mut u64 {
     global!(standard_cargo_mask: CargoTypes).0.cast()
+}
+
+/// `_cargo_mask`: bitmask of cargo types available. This includes phony cargoes like
+/// regearing cargoes. One field-sized load.
+pub(crate) fn cargo_mask() -> CargoTypes {
+    global!(cargo_mask: CargoTypes).load()
+}
+
+/// `_standard_cargo_mask`: bitmask of real cargo types available. Phony cargoes like
+/// regearing cargoes are excluded. One field-sized load.
+pub(crate) fn standard_cargo_mask() -> CargoTypes {
+    global!(standard_cargo_mask: CargoTypes).load()
 }
 
 #[allow(unsafe_code, reason = "export; C++ binds a span to the global")]

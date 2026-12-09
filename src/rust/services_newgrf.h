@@ -56,7 +56,6 @@ inline OpenTTDByteSpan RustGRFFileName(const GRFFile *file) noexcept { return {r
 inline size_t RustGRFFileCount() noexcept { return GetAllGRFFiles().size(); }
 inline GRFFile *RustGRFFileAt(size_t index) noexcept { return const_cast<GRFFile *>(&GetAllGRFFiles()[index]); }
 inline GRFFile *RustGRFFileAtOrNull(size_t index) noexcept { return index < RustGRFFileCount() ? RustGRFFileAt(index) : nullptr; }
-inline GRFFile *RustGRFFileByID(uint32_t id) noexcept { return GetFileByGRFID(id); }
 inline uint8_t RustGRFFileVersion(const GRFFile *file) noexcept { return file->grf_version; }
 inline uint8_t RustResolverGRFVersion(const ResolverObject *resolver) noexcept { return RustGRFFileVersion(RustResolverGRFFile(resolver)); }
 template <typename Spec>

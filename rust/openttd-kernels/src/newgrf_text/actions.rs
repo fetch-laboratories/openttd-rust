@@ -163,15 +163,17 @@ pub(crate) unsafe fn feature_new_name(
                         STR_UNDEFINED.0,
                     );
                 } else {
-                    let engine = crate::engine_loading::openttd_rust_engine_definition(
+                    let engine = crate::engine_loading::get_new_engine(
                         &*s.engine,
-                        file,
-                        feature,
+                        crate::newgrf::GRFFileRef::of((*s.engine).shared(), file.cast()),
+                        crate::vehicle_type::VehicleType(feature),
                         id,
                         loading::is_static(s, loading::config()),
                     );
-                    if !engine.is_null() {
-                        let index = ((*(*s.engine).resolver).capabilities.id)(engine);
+                    if let Some(e) = engine {
+                        let engine = e.as_ptr();
+                        let index =
+                            crate::engine_capabilities::index((*s.engine).capabilities, e).0;
                         let default = (*engine).info.string_id;
                         let translated = super::openttd_rust_grf_text_add(
                             text,

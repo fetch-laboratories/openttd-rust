@@ -1341,13 +1341,6 @@ pub(crate) fn railtype_list_raw(file: Handle) -> RailTypeLabels {
     unsafe { GRFFileRef::of(services().shared(), file.cast::<GRFFile>()) }.railtype_list()
 }
 
-/// Raw adapter: `GetRailTypeInfo(rt)->label`.
-pub(crate) fn rail_label_raw(rt: u8) -> u32 {
-    get_rail_type_info(services().shared(), RailType(rt))
-        .label()
-        .0
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRailTypeLabels" ["engine"] => RailTypeLabels { data, size };

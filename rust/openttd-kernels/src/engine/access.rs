@@ -15,9 +15,11 @@ use crate::engine::records::{
     AircraftVehicleInfo, EngineInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo,
 };
 use crate::engine_type::{
-    EngineClass, EngineFlags, EngineID, EngineMiscFlags, ExtraEngineFlags, RailVehicleTypes,
+    EngineClass, EngineDisplayFlags, EngineFlags, EngineID, EngineMiscFlags, ExtraEngineFlags,
+    RailVehicleTypes,
 };
 use crate::landscape_type::LandscapeTypes;
+use crate::newgrf::CargoLabelChoice;
 use crate::newgrf_callbacks::VehicleCallbackMasks;
 use crate::rail_type::RailTypes;
 use crate::raw_field::{read_field, write_field};
@@ -272,6 +274,18 @@ impl EngineRef {
         // SAFETY: The record is live (the type's contract) and its name vector Rust-owned.
         unsafe { (*self.0.as_ptr()).name = crate::industrytype::NativeVec::from_vec(text) };
     }
+    /// `Engine::display_flags`: NOSAVE client-side-only display flags for build engine list.
+    pub(crate) fn display_flags(self) -> EngineDisplayFlags {
+        EngineDisplayFlags(read_field!(self.0.as_ptr(), display_flags))
+    }
+    /// `e->display_flags = display_flags`.
+    pub(crate) fn set_display_flags(self, display_flags: EngineDisplayFlags) {
+        write_field!(self.0.as_ptr(), display_flags, display_flags.0);
+    }
+    /// `e->list_position = list_position`.
+    pub(crate) fn set_list_position(self, list_position: u16) {
+        write_field!(self.0.as_ptr(), list_position, list_position);
+    }
 }
 
 impl EngineRef {
@@ -423,6 +437,30 @@ impl EngineInfoRef {
     pub(crate) fn variant_id(self) -> EngineID {
         read_field!(self.0, variant_id)
     }
+    /// `EngineInfo::cargo_label`.
+    pub(crate) fn cargo_label(self) -> CargoLabelChoice {
+        read_field!(self.0, cargo_label)
+    }
+    /// `ei->cargo_type = cargo_type`.
+    pub(crate) fn set_cargo_type(self, cargo_type: CargoType) {
+        write_field!(self.0.cast_mut(), cargo_type, cargo_type.0);
+    }
+    /// `ei->refit_mask = refit_mask`.
+    pub(crate) fn set_refit_mask(self, refit_mask: CargoTypes) {
+        write_field!(self.0.cast_mut(), refit_mask, refit_mask.0);
+    }
+    /// `ei->climates = climates`.
+    pub(crate) fn set_climates(self, climates: LandscapeTypes) {
+        write_field!(self.0.cast_mut(), climates, climates.0);
+    }
+    /// `ei->string_id = string_id`.
+    pub(crate) fn set_string_id(self, string_id: StringID) {
+        write_field!(self.0.cast_mut(), string_id, string_id.0);
+    }
+    /// `ei->variant_id = variant_id`.
+    pub(crate) fn set_variant_id(self, variant_id: EngineID) {
+        write_field!(self.0.cast_mut(), variant_id, variant_id);
+    }
 }
 
 /// `VehInfo<RailVehicleInfo>()` of a live train engine, under [`EngineRef`]'s contract:
@@ -517,6 +555,14 @@ impl RailVehicleInfoRef {
     pub(crate) fn curve_speed_mod(self) -> i16 {
         read_field!(self.0, curve_speed_mod)
     }
+    /// `rvi->railtypes = railtypes`.
+    pub(crate) fn set_railtypes(self, railtypes: RailTypes) {
+        write_field!(self.0.cast_mut(), railtypes, railtypes.0);
+    }
+    /// `rvi->intended_railtypes = intended_railtypes`.
+    pub(crate) fn set_intended_railtypes(self, intended_railtypes: RailTypes) {
+        write_field!(self.0.cast_mut(), intended_railtypes, intended_railtypes.0);
+    }
 }
 
 /// `VehInfo<RoadVehicleInfo>()` of a live road vehicle engine, under [`EngineRef`]'s
@@ -582,6 +628,14 @@ impl RoadVehicleInfoRef {
     pub(crate) fn roadtype(self) -> RoadType {
         RoadType(read_field!(self.0, roadtype))
     }
+    /// `rvi->max_speed = max_speed`.
+    pub(crate) fn set_max_speed(self, max_speed: u16) {
+        write_field!(self.0.cast_mut(), max_speed, max_speed);
+    }
+    /// `rvi->roadtype = roadtype`.
+    pub(crate) fn set_roadtype(self, roadtype: RoadType) {
+        write_field!(self.0.cast_mut(), roadtype, roadtype.0);
+    }
 }
 
 /// `VehInfo<ShipVehicleInfo>()` of a live ship engine, under [`EngineRef`]'s contract:
@@ -626,6 +680,15 @@ impl ShipVehicleInfoRef {
     /// `ShipVehicleInfo::canal_speed_frac`: fraction of maximum speed for canal/river tiles.
     pub(crate) fn canal_speed_frac(self) -> u8 {
         read_field!(self.0, canal_speed_frac)
+    }
+    /// `ShipVehicleInfo::old_refittable`: is ship refittable; only used during
+    /// initialisation. Later use `EngineInfo::refit_mask`.
+    pub(crate) fn old_refittable(self) -> bool {
+        read_field!(self.0, old_refittable)
+    }
+    /// `svi->old_refittable = old_refittable`.
+    pub(crate) fn set_old_refittable(self, old_refittable: bool) {
+        write_field!(self.0.cast_mut(), old_refittable, old_refittable);
     }
 }
 

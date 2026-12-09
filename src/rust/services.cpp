@@ -281,6 +281,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.disable_elrails = &_settings_game.vehicle.disable_elrails,
 	.disasters = &_settings_game.difficulty.disasters,
 	.dist_local_authority = &_settings_game.economy.dist_local_authority,
+	.dynamic_engines = &_settings_game.vehicle.dynamic_engines,
 	.economy = &_settings_game.difficulty.economy,
 	.economy_type = reinterpret_cast<const uint8_t *>(&_settings_game.economy.type),
 	.extend_vehicle_life = &_settings_game.vehicle.extend_vehicle_life,
@@ -1070,6 +1071,7 @@ static_assert(WID_SV_CLOSE_AIRPORT == 11);
 static_assert(WID_VV_START_STOP == 2 && WID_VV_REFIT == 7);
 
 static const OpenTTDWindowServices _rust_window_services{
+	.close_window_by_class = [](uint16_t cls, int32_t data) noexcept { CloseWindowByClass(static_cast<WindowClass>(cls), data); },
 	.close_window_by_id = [](uint16_t cls, int32_t number, bool force, int32_t data) noexcept { CloseWindowById(static_cast<WindowClass>(cls), number, force, data); },
 	.delete_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
 	.invalidate_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { InvalidateNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
