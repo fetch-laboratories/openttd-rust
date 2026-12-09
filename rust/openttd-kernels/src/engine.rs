@@ -74,7 +74,8 @@ use crate::window_func::{
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness::{
     ENGINE_ACCEPT, ENGINE_CONTROL, ENGINE_CUTOFF, ENGINE_ENTRIES, ENGINE_JOIN, ENGINE_NEVER_EXPIRE,
-    ENGINE_OFFER, ENGINE_PENALTY, ENGINE_RENAME, ENGINE_RETIRE, ENGINE_SYNC, ENGINE_VISIBILITY, hit,
+    ENGINE_OFFER, ENGINE_PENALTY, ENGINE_RENAME, ENGINE_RETIRE, ENGINE_SYNC, ENGINE_VISIBILITY,
+    hit,
 };
 
 crate::abi::shared_records! {
@@ -209,14 +210,20 @@ impl Services {
 static mut YEAR_ENGINE_AGING_STOPS: CalendarYear = CalendarYear(0);
 
 /// `_year_engine_aging_stops`.
-#[allow(unsafe_code, reason = "a load of the process-wide static the mutex serializes")]
+#[allow(
+    unsafe_code,
+    reason = "a load of the process-wide static the mutex serializes"
+)]
 fn year_engine_aging_stops() -> CalendarYear {
     // SAFETY: Every access runs serialized by the game-state mutex.
     unsafe { YEAR_ENGINE_AGING_STOPS }
 }
 
 /// `_year_engine_aging_stops = year`.
-#[allow(unsafe_code, reason = "a store to the process-wide static the mutex serializes")]
+#[allow(
+    unsafe_code,
+    reason = "a store to the process-wide static the mutex serializes"
+)]
 fn set_year_engine_aging_stops_value(year: CalendarYear) {
     // SAFETY: Every access runs serialized by the game-state mutex.
     unsafe { YEAR_ENGINE_AGING_STOPS = year };
@@ -366,10 +373,7 @@ pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: boo
     let re = reliability_source(s, e);
 
     let mut age = re.age() as u32;
-    if new_month
-        && index(s.capabilities, re) > index(s.capabilities, e)
-        && age != i32::MAX as u32
-    {
+    if new_month && index(s.capabilities, re) > index(s.capabilities, e) && age != i32::MAX as u32 {
         age = age.wrapping_add(1); /* parent variant's age has not yet updated. */
     }
 
@@ -475,12 +479,7 @@ pub(crate) fn set_year_engine_aging_stops(s: &Services) {
     reason = "the original's `uint32_t` seed terms and its `uint16_t` stores of the \
               reliability members"
 )]
-pub(crate) fn startup_one_engine(
-    s: &Services,
-    e: EngineRef,
-    aging_ymd: &YearMonthDay,
-    seed: u32,
-) {
+pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: &YearMonthDay, seed: u32) {
     let ei = e.info();
     let shared = s.shared();
 
@@ -494,13 +493,15 @@ pub(crate) fn startup_one_engine(
     // SAFETY: The shared random table's leaves; no Rust borrow spans them.
     let saved_seeds = unsafe { (s.rng.save)() };
     // SAFETY: As above.
-    unsafe { (s.rng.set_seed)(
-        shared.settings().generation_seed()
-            ^ seed
-            ^ ei.base_intro().base() as u32
-            ^ u32::from(e.r#type().0)
-            ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
-    ) };
+    unsafe {
+        (s.rng.set_seed)(
+            shared.settings().generation_seed()
+                ^ seed
+                ^ ei.base_intro().base() as u32
+                ^ u32::from(e.r#type().0)
+                ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
+        )
+    };
     let mut r = shared.random();
 
     /* Don't randomise the start-date in the first two years after gamestart to ensure availability
@@ -537,17 +538,19 @@ pub(crate) fn startup_one_engine(
     let re = reliability_source(s, e);
 
     // SAFETY: As above.
-    unsafe { (s.rng.set_seed)(
-        shared.settings().generation_seed()
-            ^ seed
-            ^ (u32::from(index(s.capabilities, re).0) << 16)
-            ^ ((re.info().base_intro().base() as u32) << 12)
-            ^ (u32::from(re.info().decay_speed()) << 8)
-            ^ ((re.info().lifelength().base() as u32) << 4)
-            ^ i32::from(re.info().retire_early()) as u32
-            ^ u32::from(e.r#type().0)
-            ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
-    ) };
+    unsafe {
+        (s.rng.set_seed)(
+            shared.settings().generation_seed()
+                ^ seed
+                ^ (u32::from(index(s.capabilities, re).0) << 16)
+                ^ ((re.info().base_intro().base() as u32) << 12)
+                ^ (u32::from(re.info().decay_speed()) << 8)
+                ^ ((re.info().lifelength().base() as u32) << 4)
+                ^ i32::from(re.info().retire_early()) as u32
+                ^ u32::from(e.r#type().0)
+                ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
+        )
+    };
 
     /* Base reliability defined as a percentage of UINT16_MAX. */
     const RELIABILITY_START: u16 = (u16::MAX as u32 * 48 / 100) as u16;
@@ -723,7 +726,10 @@ fn accept_engine_preview(s: &Services, eid: EngineID, company: CompanyID, recurs
 
 /// `GetPreviewCompany`: get the best company for an engine preview, or
 /// `CompanyID::Invalid()` if none exists.
-#[allow(unsafe_code, reason = "field-sized loads of the visited company's finance record")]
+#[allow(
+    unsafe_code,
+    reason = "field-sized loads of the visited company's finance record"
+)]
 fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
     let mut best_company = CompanyID::INVALID;
 
@@ -768,9 +774,7 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
 fn is_vehicle_type_disabled(s: &Services, r#type: VehicleType, ai: bool) -> bool {
     let settings = s.shared().settings();
     match r#type {
-        VehicleType::TRAIN => {
-            settings.max_trains() == 0 || (ai && settings.ai_disable_veh_train())
-        }
+        VehicleType::TRAIN => settings.max_trains() == 0 || (ai && settings.ai_disable_veh_train()),
         VehicleType::ROAD => {
             settings.max_roadveh() == 0 || (ai && settings.ai_disable_veh_roadveh())
         }
@@ -790,11 +794,19 @@ pub(crate) fn calendar_engines_daily(s: &Services) {
     companies(s, |c| {
         (s.company.set_avail_railtypes)(
             c.company,
-            add_date_introduced_rail_types(s.types, (s.types.avail_railtypes)(c.company), calendar_date()),
+            add_date_introduced_rail_types(
+                s.types,
+                (s.types.avail_railtypes)(c.company),
+                calendar_date(),
+            ),
         );
         (s.company.set_avail_roadtypes)(
             c.company,
-            add_date_introduced_road_types(s.types, (s.types.avail_roadtypes)(c.company), calendar_date()),
+            add_date_introduced_road_types(
+                s.types,
+                (s.types.avail_roadtypes)(c.company),
+                calendar_date(),
+            ),
         );
     });
 
@@ -949,7 +961,10 @@ fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdE
 
 /// `NewVehicleAvailable`: an engine has become available for general use. Also handle the
 /// exclusive engine preview contract.
-#[allow(unsafe_code, reason = "a field-sized store to the visited company's finance record")]
+#[allow(
+    unsafe_code,
+    reason = "a field-sized store to the visited company's finance record"
+)]
 fn new_vehicle_available(s: &Services, e: EngineRef) {
     let index = index(s.capabilities, e);
 
@@ -994,8 +1009,7 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
     if e.r#type() == VehicleType::TRAIN {
         /* maybe make another rail type available */
         assert_with(|| e.rail_veh_info().railtypes() != RailTypes::EMPTY);
-        let introduced =
-            get_all_introduces_rail_types(s.shared(), e.rail_veh_info().railtypes());
+        let introduced = get_all_introduces_rail_types(s.shared(), e.rail_veh_info().railtypes());
         companies(s, |c| {
             (s.company.set_avail_railtypes)(
                 c.company,
@@ -1058,7 +1072,12 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
     invalidate_build_toolbar(e.r#type());
 
     /* Close pending preview windows */
-    close_window_by_id(WindowClass::WC_ENGINE_PREVIEW, engine_window(index), true, 0);
+    close_window_by_id(
+        WindowClass::WC_ENGINE_PREVIEW,
+        engine_window(index),
+        true,
+        0,
+    );
 }
 
 /// `CalendarEnginesMonthlyLoop`: monthly update of the availability, reliability, and preview
@@ -1219,9 +1238,11 @@ pub(crate) fn is_engine_buildable(
     if r#type == VehicleType::TRAIN && company != CompanyID::DEITY {
         /* Check if the rail type is available to this company */
         let c = company_get(s, company);
-        if !get_all_compatible_rail_types(s.shared(), e.rail_veh_info().railtypes())
-            .any_of((s.types.avail_railtypes)(c))
-        {
+        if !get_all_compatible_rail_types(s.shared(), e.rail_veh_info().railtypes()).any_of((s
+            .types
+            .avail_railtypes)(
+            c
+        )) {
             return false;
         }
     }

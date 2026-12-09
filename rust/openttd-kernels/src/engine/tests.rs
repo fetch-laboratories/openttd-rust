@@ -72,15 +72,15 @@ fn record(r#type: VehicleType) -> Lifecycle {
 }
 
 extern "C" fn engine_by_id(id: u16) -> *const Lifecycle {
-    ENGINES.with(|e| e.borrow().get(usize::from(id)).map_or(ptr::null(), |&e| e.cast_const()))
+    ENGINES.with(|e| {
+        e.borrow()
+            .get(usize::from(id))
+            .map_or(ptr::null(), |&e| e.cast_const())
+    })
 }
 extern "C" fn engine_id(record: *const Lifecycle) -> u16 {
     ENGINES.with(|e| {
-        let index = e
-            .borrow()
-            .iter()
-            .position(|&r| ptr::eq(r, record))
-            .unwrap();
+        let index = e.borrow().iter().position(|&r| ptr::eq(r, record)).unwrap();
         u16::try_from(index).unwrap()
     })
 }
@@ -403,7 +403,10 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
 #[allow(unsafe_code, reason = "a store to the fixture's own record")]
 fn set_extra_flag(e: EngineRef, flag: ExtraEngineFlag) {
     // SAFETY: The fixture's live record, with no view of it open.
-    unsafe { (*e.as_ptr().cast_mut()).info.extra_flags |= crate::engine_type::ExtraEngineFlags::from_element(flag).0 };
+    unsafe {
+        (*e.as_ptr().cast_mut()).info.extra_flags |=
+            crate::engine_type::ExtraEngineFlags::from_element(flag).0
+    };
 }
 
 /// `CheckEngines` warns with the earliest introduction date of the enabled engines that are
@@ -472,7 +475,10 @@ fn check_engines_reports_the_earliest_introduction_or_none() {
 /// where the type is not disabled for AIs, and the preview window opens only for the local
 /// company. A running offer counts down and closes its window when it runs out.
 #[test]
-#[allow(unsafe_code, reason = "the fixture's company finances and vehicle record")]
+#[allow(
+    unsafe_code,
+    reason = "the fixture's company finances and vehicle record"
+)]
 fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     set_year_engine_aging_stops_value(CalendarYear(i32::MAX));
     let (s, settings) = fixture(vec![train(false)], 1);
@@ -494,7 +500,10 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
         assert_eq!(e.preview_asked(), *CompanyMask::default().set(CompanyID(0)));
         calls()
     };
-    let event = Call::News(News::AiNewEvent(0, ScriptEvent::engine_preview(EngineID(0))));
+    let event = Call::News(News::AiNewEvent(
+        0,
+        ScriptEvent::engine_preview(EngineID(0)),
+    ));
     let window = Call::ShowEnginePreviewWindow(EngineID(0));
 
     assert_eq!(offer(), [event.clone(), window.clone()]);

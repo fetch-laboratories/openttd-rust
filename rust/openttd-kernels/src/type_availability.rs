@@ -87,7 +87,8 @@ impl Services {
 /// CalendarTime::DAYS_IN_YEAR`, the engine test of `GetCompanyRailTypes` and
 /// `GetCompanyRoadTypes`.
 pub(crate) fn company_available(e: EngineRef, company: CompanyID) -> bool {
-    e.company_avail().test(company) || calendar_date() >= e.intro_date() + CalendarTime::DAYS_IN_YEAR
+    e.company_avail().test(company)
+        || calendar_date() >= e.intro_date() + CalendarTime::DAYS_IN_YEAR
 }
 
 crate::abi::layouts! {
