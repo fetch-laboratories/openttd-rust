@@ -18,17 +18,4 @@
 
 Engine *GetNewEngine(const GRFFile *file, VehicleType type, uint16_t internal_id, bool static_access = false);
 
-/**
- * Helper to check whether an image index is valid for a particular NewGRF vehicle.
- * @tparam T The type of vehicle.
- * @param image_index The image index to check.
- * @return True iff the image index is valid, or CUSTOM_VEHICLE_SPRITENUM (use new graphics).
- */
-template <VehicleType T>
-static inline bool IsValidNewGRFImageIndex(uint8_t image_index) noexcept
-{
-	return image_index == CUSTOM_VEHICLE_SPRITENUM || IsValidImageIndex<T>(image_index);
-}
-
-
 #endif /* NEWGRF_INTERNAL_VEHICLE_H */

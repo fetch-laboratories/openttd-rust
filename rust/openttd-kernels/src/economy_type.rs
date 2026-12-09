@@ -83,11 +83,6 @@ pub const ROAD_DEPOT_TRACKBIT_FACTOR: u32 = 2;
 /// `LOCK_DEPOT_TILE_FACTOR`: multiplier for how many regular tiles a lock counts.
 pub const LOCK_DEPOT_TILE_FACTOR: u32 = 2;
 
-/// `PR_END`.
-pub const PR_END: u8 = Price::PR_END.0;
-/// `INVALID_PRICE`.
-pub const INVALID_PRICE: u8 = Price::INVALID_PRICE.0;
-
 /// `PR_BUILD_INDUSTRY`.
 pub const PR_BUILD_INDUSTRY: usize = Price::PR_BUILD_INDUSTRY.0 as usize;
 /// `PR_CLEAR_INDUSTRY`.
