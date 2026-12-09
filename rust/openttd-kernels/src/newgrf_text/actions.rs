@@ -172,7 +172,8 @@ pub(crate) unsafe fn feature_new_name(
                     );
                     if let Some(e) = engine {
                         let engine = e.as_ptr();
-                        let index = crate::engine_capabilities::index((*s.engine).capabilities, e).0;
+                        let index =
+                            crate::engine_capabilities::index((*s.engine).capabilities, e).0;
                         let default = (*engine).info.string_id;
                         let translated = super::openttd_rust_grf_text_add(
                             text,

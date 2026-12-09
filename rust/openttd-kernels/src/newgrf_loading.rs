@@ -338,7 +338,9 @@ pub unsafe extern "C" fn openttd_rust_grf_disable(
             c = config();
             file()
         } else {
-            ((*s.engine).get_file_by_grfid)((s.config_id)(c)).cast_mut().cast()
+            ((*s.engine).get_file_by_grfid)((s.config_id)(c))
+                .cast_mut()
+                .cast()
         };
         (s.set_status)(c, GCS_DISABLED);
         if !f.is_null() {
@@ -1043,7 +1045,9 @@ unsafe fn param_set(s: &Services, b: &mut ByteReader) -> Result<(), OTTDByteRead
                     }
                 }
             } else {
-                let f = ((*s.engine).get_file_by_grfid)(data).cast_mut().cast::<c_void>();
+                let f = ((*s.engine).get_file_by_grfid)(data)
+                    .cast_mut()
+                    .cast::<c_void>();
                 let c = ((*s.global).get_grf_config)(data, u32::MAX);
                 if !c.is_null()
                     && is_static(s, c)

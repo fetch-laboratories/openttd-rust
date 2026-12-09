@@ -141,6 +141,11 @@ impl CargoTypes {
     pub fn set_bit(&mut self, cargo: CargoType) {
         crate::bitmath_func::set_bit64(&mut self.0, cargo.0);
     }
+
+    /// `ClrBit(cargoes, cargo)`.
+    pub fn clr_bit(&mut self, cargo: CargoType) {
+        crate::bitmath_func::clr_bit64(&mut self.0, cargo.0);
+    }
 }
 
 crate::base_bitset_type::impl_bitset_ops!(CargoTypes);

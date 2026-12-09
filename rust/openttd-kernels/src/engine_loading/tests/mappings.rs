@@ -35,8 +35,7 @@ fn reservation_replacement_and_serialized_threads_match_original() {
     });
     for kind in VehicleType::VEH_BEGIN.0..VehicleType::VEH_COMPANY_END.0 {
         let get = |local, grf| openttd_rust_engine_mapping_get(kind, local, grf);
-        let reserve =
-            |static_access| use_unreserved_id(VehicleType(kind), 1, 17, static_access).0;
+        let reserve = |static_access| use_unreserved_id(VehicleType(kind), 1, 17, static_access).0;
         let size = mapping_snapshot(kind).len();
         let first = get(0, INVALID_GRFID);
         writeln!(observed, "default {kind} {size} {first}").unwrap();
@@ -57,7 +56,9 @@ fn reservation_replacement_and_serialized_threads_match_original() {
         // The game thread has joined and no view into the registry remains.
         openttd_rust_engine_mapping_set(kind, 300, 12, 44, 501);
         let map = mapping_snapshot(kind);
-        let sorted = map.windows(2).all(|pair| pair[0].own_key() <= pair[1].own_key());
+        let sorted = map
+            .windows(2)
+            .all(|pair| pair[0].own_key() <= pair[1].own_key());
         let mut entry = String::new();
         record_entry(&mut entry, "insert", map[0]);
         writeln!(observed, "{} {}", entry.trim_end(), u8::from(sorted)).unwrap();

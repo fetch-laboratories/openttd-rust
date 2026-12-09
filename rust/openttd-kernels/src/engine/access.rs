@@ -15,7 +15,8 @@ use crate::engine::records::{
     AircraftVehicleInfo, EngineInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo,
 };
 use crate::engine_type::{
-    EngineClass, EngineDisplayFlags, EngineFlags, EngineID, EngineMiscFlags, ExtraEngineFlags, RailVehicleTypes,
+    EngineClass, EngineDisplayFlags, EngineFlags, EngineID, EngineMiscFlags, ExtraEngineFlags,
+    RailVehicleTypes,
 };
 use crate::landscape_type::LandscapeTypes;
 use crate::newgrf::CargoLabelChoice;

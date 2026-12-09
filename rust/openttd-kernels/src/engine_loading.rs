@@ -349,7 +349,11 @@ pub extern "C" fn openttd_rust_engine_mapping_defaults(s: &Services) {
 /// [`get_id`] for `EngineOverrideManager::GetID`'s C++ callers.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_mapping_get(r#type: u8, grf_local_id: u16, grfid: u32) -> u16 {
+pub extern "C" fn openttd_rust_engine_mapping_get(
+    r#type: u8,
+    grf_local_id: u16,
+    grfid: u32,
+) -> u16 {
     get_id(VehicleType(r#type), grf_local_id, grfid).0
 }
 
@@ -624,7 +628,10 @@ pub(crate) fn get_new_engine_id(
         // SAFETY: A file a caller holds is live.
         #[allow(unsafe_code, reason = "the original's untested dereference")]
         let file = unsafe {
-            GRFFileRef::of(s.shared(), file.map_or(std::ptr::null(), GRFFileRef::as_ptr))
+            GRFFileRef::of(
+                s.shared(),
+                file.map_or(std::ptr::null(), GRFFileRef::as_ptr),
+            )
         };
         scope_grfid = file.grfid();
         if let Some(target) = find_grf_id_override(file.grfid()) {
@@ -743,15 +750,14 @@ static GTED: GameState<Vec<GRFTempEngineData>> = GameState::new(Vec::new());
 
 /// `&_gted[engine]`: valid until the next resize or clear of `_gted` (the module's
 /// contract).
-#[allow(unsafe_code, reason = "an element address of the serialized loader's static")]
+#[allow(
+    unsafe_code,
+    reason = "an element address of the serialized loader's static"
+)]
 pub(crate) fn gted(engine: EngineID) -> *mut GRFTempEngineData {
     // SAFETY: The module's contract: `_gted` holds an element for every engine of the pool
     // while the loader runs, and this takes only the element's address.
-    unsafe {
-        (*GTED.get())
-            .as_mut_ptr()
-            .add(usize::from(engine.0))
-    }
+    unsafe { (*GTED.get()).as_mut_ptr().add(usize::from(engine.0)) }
 }
 
 /// `_gted.resize(size)`.
@@ -763,7 +769,10 @@ fn resize_gted(size: usize) {
 
 /// `_gted[e->index].railtypelabels`, refilled from the engine's rail types: the loop
 /// `GetNewEngine` and `ResetNewGRFData` each write.
-#[allow(unsafe_code, reason = "the element of `_gted` the module's contract allows")]
+#[allow(
+    unsafe_code,
+    reason = "the element of `_gted` the module's contract allows"
+)]
 fn fill_rail_type_labels(s: &Services, e: EngineRef) {
     let g = gted(index(s.capabilities, e));
     // SAFETY: The module's contract; each borrow ends with its statement.
@@ -851,10 +860,25 @@ const DEFAULT_REFIT_MASKS: [DefaultRefitMasks; 13] = {
         }
     }
     [
-        row(&[T, A, S, Y], CargoLabel::CT_PASSENGERS, &[C::Passengers], &[]),
+        row(
+            &[T, A, S, Y],
+            CargoLabel::CT_PASSENGERS,
+            &[C::Passengers],
+            &[],
+        ),
         row(&[T, A, S], CargoLabel::CT_MAIL, &[C::Mail], &[]),
-        row(&[T, A, S], CargoLabel::CT_VALUABLES, &[C::Armoured], &[C::Liquid]),
-        row(&[Y], CargoLabel::CT_MAIL, &[C::Mail, C::Armoured], &[C::Liquid]),
+        row(
+            &[T, A, S],
+            CargoLabel::CT_VALUABLES,
+            &[C::Armoured],
+            &[C::Liquid],
+        ),
+        row(
+            &[Y],
+            CargoLabel::CT_MAIL,
+            &[C::Mail, C::Armoured],
+            &[C::Liquid],
+        ),
         row(&[T, A], CargoLabel::CT_COAL, &[C::Bulk], &[]),
         row(&[S], CargoLabel::CT_COPPER_ORE, &[C::Bulk], &[]),
         row(&[Y], CargoLabel::CT_SUGAR, &[C::Bulk], &[]),
@@ -884,7 +908,10 @@ const DEFAULT_REFIT_MASKS: [DefaultRefitMasks; 13] = {
 
 /// `_gted[engine].defaultcargo_grf`, or `e->GetGRF()` where it is null: the file whose
 /// cargo translation table the refit computation uses.
-#[allow(unsafe_code, reason = "the element of `_gted` the module's contract allows")]
+#[allow(
+    unsafe_code,
+    reason = "the element of `_gted` the module's contract allows"
+)]
 fn defaultcargo_grf_or_grf<'a>(
     shared: &'a Shared,
     e: EngineRef,
@@ -918,9 +945,10 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
         // Apply default cargo translation map if cargo type hasn't been set, either
         // explicitly or by aircraft cargo handling.
         if !is_valid_cargo_type(e.info().cargo_type().0) {
-            e.info().set_cargo_type(get_cargo_type_by_label(get_active_cargo_label(
-                e.info().cargo_label(),
-            )));
+            e.info()
+                .set_cargo_type(get_cargo_type_by_label(get_active_cargo_label(
+                    e.info().cargo_label(),
+                )));
         }
 
         // SAFETY (each `(*g)` of this body): the module's contract; each borrow ends with its
@@ -1027,7 +1055,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
             unsafe { (*g).update_refittability(!(*g).cargo_allowed.none()) };
 
             if is_valid_cargo_type(ei.cargo_type().0) {
-                unsafe { (*g).ctt_exclude_mask &= !CargoTypes(1_u64 << ei.cargo_type().0) };
+                unsafe { (*g).ctt_exclude_mask.clr_bit(ei.cargo_type()) };
             }
         }
 
@@ -1089,7 +1117,11 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                             refit_mask.set_bit(cs.index());
                             ei.set_refit_mask(refit_mask);
                         }
-                        2 => ei.set_refit_mask(ei.refit_mask() & !CargoTypes(1_u64 << cs.index().0)),
+                        2 => {
+                            let mut refit_mask = ei.refit_mask();
+                            refit_mask.clr_bit(cs.index());
+                            ei.set_refit_mask(refit_mask);
+                        }
 
                         _ => (shared.error_unknown_callback_result)(
                             file.grfid(),
@@ -1177,16 +1209,25 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
 /* FinaliseEngineArray (newgrf.cpp) */
 
 /// `SetBit(_loaded_newgrf_features.used_liveries, ls)`.
-#[allow(unsafe_code, reason = "a field-sized load and store of the loader's global")]
+#[allow(
+    unsafe_code,
+    reason = "a field-sized load and store of the loader's global"
+)]
 fn set_used_liveries_bit(s: &Services, ls: LiveryScheme) {
     let used_liveries = s.shared().settings().used_liveries;
     // SAFETY: The settings catalog names the process-wide `_loaded_newgrf_features`, which
     // the serialized loader writes; no reference to it is held.
-    unsafe { used_liveries.write(used_liveries.read() | (1_u64 << ls.0)) };
+    let mut value = unsafe { used_liveries.read() };
+    crate::bitmath_func::set_bit64(&mut value, ls.0);
+    // SAFETY: As above.
+    unsafe { used_liveries.write(value) };
 }
 
 /// `FinaliseEngineArray`: check for invalid engines.
-#[allow(unsafe_code, reason = "the original's untested dereference of the engine's file")]
+#[allow(
+    unsafe_code,
+    reason = "the original's untested dereference of the engine's file"
+)]
 pub(crate) fn finalise_engine_array(s: &Services) {
     let shared = s.shared();
     for e in iterate(s.capabilities) {
@@ -1355,9 +1396,7 @@ fn finalise_file_badges(
         // SAFETY: The engine is live (the module's contract) and nothing else borrows its
         // badge vector during the push.
         unsafe { (*e.as_ptr().cast_mut()).bindings.badges.push(badge.0) };
-        features.set(GrfSpecFeature(
-            GrfSpecFeature::GSF_TRAINS.0 + e.r#type().0,
-        ));
+        features.set(GrfSpecFeature(GrfSpecFeature::GSF_TRAINS.0 + e.r#type().0));
     }
     features
 }
@@ -1400,11 +1439,12 @@ pub(crate) fn bind_engine_types(s: &Services) {
 
         let file = e.get_grf(shared);
         let Some(file) = file.filter(|_| unsafe { (*g).roadtramtype } != 0) else {
-            e.road_veh_info().set_roadtype(if rtt == RoadTramType::RTT_TRAM {
-                RoadType::ROADTYPE_TRAM
-            } else {
-                RoadType::ROADTYPE_ROAD
-            });
+            e.road_veh_info()
+                .set_roadtype(if rtt == RoadTramType::RTT_TRAM {
+                    RoadType::ROADTYPE_TRAM
+                } else {
+                    RoadType::ROADTYPE_ROAD
+                });
             continue;
         };
 

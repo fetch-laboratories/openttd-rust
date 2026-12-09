@@ -837,17 +837,16 @@ pub unsafe extern "C" fn openttd_rust_vehicle_properties(
     let mut r = unsafe { ByteReaderRef::new(native, reads) };
     let mut result = CIR_SUCCESS;
     for local in first..last {
-        let e =
-            unsafe {
-                get_new_engine(
-                    &*s.loading,
-                    crate::newgrf::GRFFileRef::of((*s.loading).shared(), file.cast()),
-                    crate::vehicle_type::VehicleType(kind),
-                    local as u16,
-                    false,
-                )
-            }
-            .map_or(std::ptr::null(), crate::vehicle::EngineRef::as_ptr);
+        let e = unsafe {
+            get_new_engine(
+                &*s.loading,
+                crate::newgrf::GRFFileRef::of((*s.loading).shared(), file.cast()),
+                crate::vehicle_type::VehicleType(kind),
+                local as u16,
+                false,
+            )
+        }
+        .map_or(std::ptr::null(), crate::vehicle::EngineRef::as_ptr);
         if e.is_null() {
             return CIR_INVALID_ID;
         }
@@ -977,7 +976,10 @@ pub(super) unsafe fn partial_read_tests() {
             let mut cursor = crate::newgrf_bytereader::ByteReader::new(bytes.as_ptr(), bytes.len());
             let mut reader = ByteReaderRef::new((&raw mut cursor).cast(), &reads);
             assert!(train(&services, std::ptr::null(), 1, file, 0x34, &mut reader).is_err());
-            assert_eq!((*temp(1)).railtypelabels.len(), usize::from(bytes.is_empty()));
+            assert_eq!(
+                (*temp(1)).railtypelabels.len(),
+                usize::from(bytes.is_empty())
+            );
             assert_eq!(cursor.remaining(), 0);
         }
     }
