@@ -15,14 +15,9 @@
 
 inline WaterTileType RustWaterTileType(uint32_t tile) noexcept { return GetWaterTileType(TileIndex{tile}); }
 inline LockPart RustLockPart(uint32_t tile) noexcept { return GetLockPart(TileIndex{tile}); }
-inline bool RustHasWaterClass(uint32_t tile) noexcept { return HasTileWaterClass(TileIndex{tile}); }
-inline WaterClass RustWaterClass(uint32_t tile) noexcept { return GetWaterClass(TileIndex{tile}); }
-inline bool OpenTTDIsDockingTile(uint32_t tile) noexcept { return IsDockingTile(TileIndex(tile)); }
 inline void OpenTTDMakeShore(uint32_t tile) noexcept { MakeShore(TileIndex(tile)); }
-inline bool OpenTTDIsMiddleLock(uint32_t tile) noexcept { return IsTileType(TileIndex{tile}, MP_WATER) && RustWaterTileType(tile) == WaterTileType::Lock && RustLockPart(tile) == LockPart::Middle; }
 inline void OpenTTDSetDockingTile(uint32_t tile, bool docking) noexcept { SetDockingTile(TileIndex{tile}, docking); }
 inline void RustMakeCanal(uint32_t tile, uint8_t owner, uint8_t random) noexcept { MakeCanal(TileIndex{tile}, Owner(owner), random); }
 inline void RustMakeRiver(uint32_t tile, uint8_t random) noexcept { MakeRiver(TileIndex{tile}, random); }
-inline bool RustOnWater(uint32_t tile) noexcept { return IsTileOnWater(TileIndex(tile)); }
 
 #endif /* RUST_SERVICES_WATER_H */

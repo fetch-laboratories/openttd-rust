@@ -42,12 +42,9 @@ use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water::{RIVER_OFFSET_DESERT_DISTANCE, WaterServices};
 use crate::witness as w;
 
-macro_rules! carrier {
-    ($($name:ident),+) => {$(#[repr(transparent)] #[derive(Clone, Copy)] pub struct $name(pub u8);)+};
-}
-carrier!(WaterTileType, LockPart);
 pub use crate::direction_type::Axis;
 pub use crate::water_map::DepotPart;
+pub use crate::water_map::{LockPart, WaterTileType};
 #[repr(C)]
 pub struct WaterCommandServices {
     pub shared: *const Services,
@@ -139,17 +136,22 @@ impl World<'_> {
     fn cost(&self, ret: *mut CommandCost) -> Cost<'_> {
         Cost(ret, self.c)
     }
+    /// The entry's map descriptor.
+    fn world(&self) -> crate::map_func::World<'_> {
+        crate::map_func::World::new(self.s)
+    }
     fn class(&self, t: u32) -> u8 {
-        crate::map_func::World::new(self.s).water_class(t)
+        crate::map_func::World::new(self.s)
+            .get_water_class(TileIndex(t))
+            .0
     }
     fn rail(&self) -> &crate::rail_cmd::RailCommandServices {
         // SAFETY: native getter supplies an immutable process-lifetime table.
         unsafe { &*self.a.rail }
     }
     fn bridge_height(&self, tile: u32) -> i32 {
-        // SAFETY: canonical immutable station services; no owner state is borrowed.
-        let stations = unsafe { &*(self.s.station_commands)() };
-        crate::bridge_map::get_bridge_height((stations.southern_bridge_end)(tile), self.s)
+        let w = crate::map_func::World::new(self.s);
+        w.get_bridge_height(w.get_southern_bridge_end(TileIndex(tile)))
     }
     fn check_docking(&self, tile: u32) {
         // SAFETY: the immutable station table is live; docking borrows no water owner.
@@ -233,12 +235,14 @@ impl World<'_> {
                 .offs_by_axis(axis, |ok| crate::services_assert::check(ok))
                 .cast_unsigned(),
         );
-        if !(self.s.has_water_ground)(tile) || !(self.s.has_water_ground)(tile2) {
+        if !self.world().has_tile_water_ground(TileIndex(tile))
+            || !self.world().has_tile_water_ground(TileIndex(tile2))
+        {
             self.error(out, STR_ERROR_MUST_BE_BUILT_ON_WATER.0);
             return;
         }
-        if crate::map_func::World::new(self.s).bridge_above(TileIndex(tile))
-            || crate::map_func::World::new(self.s).bridge_above(TileIndex(tile2))
+        if crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile))
+            || crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile2))
         {
             self.error(out, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
             return;
@@ -255,7 +259,7 @@ impl World<'_> {
         let wc2 = self.class(tile2);
         self.expense(out, crate::company::price_raw(7));
         for t in [tile, tile2] {
-            let add = !(self.s.is_water_tile)(t);
+            let add = !self.world().is_water_tile(TileIndex(t));
             self.clear_command(ret, t, flags | DoCommandFlag::AUTO);
             if self.take_failure(out, ret) {
                 return;
@@ -270,7 +274,7 @@ impl World<'_> {
             let mut infra = 2 * FACTOR;
             for (t, wc) in [(tile, wc1), (tile2, wc2)] {
                 if wc == 1
-                    && !((self.s.has_water_class)(t)
+                    && !(self.world().has_tile_water_class(TileIndex(t))
                         && self.class(t) == 1
                         && (self.s.tile_owner)(t) == owner)
                 {
@@ -355,7 +359,7 @@ impl World<'_> {
                 return;
             }
         }
-        let middle_class = if (self.s.has_water_ground)(tile) {
+        let middle_class = if self.world().has_tile_water_ground(TileIndex(tile)) {
             self.class(tile)
         } else {
             1
@@ -367,7 +371,7 @@ impl World<'_> {
         (self.c.amount)(out, (self.c.money)(ret));
         let mut classes = [middle_class, 0, 0];
         for (index, t) in [(1, lower), (2, upper)] {
-            if !(self.s.is_water_tile)(t) {
+            if !self.world().is_water_tile(TileIndex(t)) {
                 self.clear_command(ret, t, flags);
                 if self.take_failure(out, ret) {
                     return;
@@ -379,14 +383,14 @@ impl World<'_> {
                 self.error(out, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
                 return;
             }
-            classes[index] = if (self.s.is_water_tile)(t) {
+            classes[index] = if self.world().is_water_tile(TileIndex(t)) {
                 self.class(t)
             } else {
                 1
             };
         }
         for (part, t) in [tile, lower, upper].into_iter().enumerate() {
-            if crate::map_func::World::new(self.s).bridge_above(TileIndex(t))
+            if crate::map_func::World::new(self.s).is_bridge_above(TileIndex(t))
                 && self.bridge_height(t)
                     < (self.s.tile_max_z)(t) + get_lock_part_minimal_bridge_height(part)
             {
@@ -406,10 +410,10 @@ impl World<'_> {
                 // SAFETY: Serialized field-sized writes; no native-state borrow crosses the tile reads.
                 unsafe {
                     /* Counts for the water. */
-                    if !(self.s.is_water_tile)(lower) {
+                    if !self.world().is_water_tile(TileIndex(lower)) {
                         CompanyInfrastructure::add_water(infrastructure, 1);
                     }
-                    if !(self.s.is_water_tile)(upper) {
+                    if !self.world().is_water_tile(TileIndex(upper)) {
                         CompanyInfrastructure::add_water(infrastructure, 1);
                     }
                     // Count for the lock itself. Lock is three tiles.
@@ -418,7 +422,7 @@ impl World<'_> {
                 (self.cmd.infrastructure_dirty)(owner);
             }
             for (part, t) in [tile, lower, upper].into_iter().enumerate() {
-                let o = if part != 0 && (self.s.is_water_tile)(t) {
+                let o = if part != 0 && self.world().is_water_tile(TileIndex(t)) {
                     (self.s.tile_owner)(t)
                 } else {
                     owner
@@ -543,7 +547,7 @@ impl World<'_> {
         diagonal: bool,
     ) {
         if start >= self.size_x * self.size_y
-            || wc.0 >= 3
+            || !crate::water_map::is_valid_water_class(wc)
             || (wc.0 != 1 && !(self.a.environment.editor)())
         {
             self.error(out, INVALID_STRING_ID);
@@ -569,7 +573,7 @@ impl World<'_> {
                 self.error(out, STR_ERROR_FLAT_LAND_REQUIRED.0);
                 return;
             }
-            let water = (self.s.is_water_tile)(tile);
+            let water = self.world().is_water_tile(TileIndex(tile));
             if !(water
                 && self.canal(tile)
                 && !(self.a.environment.editor)()
@@ -730,7 +734,8 @@ impl World<'_> {
             if (self.s.tile_owner)(tile) != old {
                 return;
             }
-            let middle = (self.s.water_middle_lock)(tile);
+            let (w, lock) = (self.world(), TileIndex(tile));
+            let middle = w.is_lock(lock) && w.get_lock_part(lock) == LockPart::Middle;
             /* No need to dirty company windows here, we'll redraw the whole screen anyway. */
             if middle {
                 // Lock has three parts.

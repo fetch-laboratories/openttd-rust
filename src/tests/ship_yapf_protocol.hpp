@@ -127,7 +127,6 @@ template <typename Check> void Run(Check check, uint32_t limit_follows)
 	const auto install = [&](FollowerFixture &map, uint32_t width, uint32_t height) {
 		map.shared.random = Random;
 		/* No fixture tile is a lock. */
-		map.shared.water_middle_lock = [](uint32_t) noexcept { return false; };
 		map.shared.water_services = []() noexcept -> const OpenTTDWaterGroundServices * { return &water; };
 		owner.reset(openttd_rust_water_new(&map.shared, width, height));
 		regions = owner.get();

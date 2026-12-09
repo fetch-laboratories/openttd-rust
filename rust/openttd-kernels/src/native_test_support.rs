@@ -216,7 +216,7 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
                 || get_tree_type(map, index).is_none())
             && (!allocation.assertions
                 || kind == TileType::MP_WATER
-                || crate::water_map::is_coast(map, tile).is_none())
+                || crate::water_map::is_coast(map, index).is_none())
             && (allocation.assertions || is_snow_tile(map, index).is_some())
             && map_read_probe(&world, index, mutate, observe),
     )

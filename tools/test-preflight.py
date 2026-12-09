@@ -255,6 +255,13 @@ def steps_of(*pairs: tuple[str, str]) -> list[preflight.Step]:
 
 
 class RunTests(unittest.TestCase):
+    def test_steps_do_not_inherit_the_driver_target_folder(self) -> None:
+        # #1138: run from a `migration.py env` shell, Quick's Python tests built
+        # their scratch crates into the worktree's target folder.
+        exported = str(preflight.migration.CARGO_TARGET_DIR)
+        with patch.dict(os.environ, {"CARGO_TARGET_DIR": exported}):
+            self.assertNotIn("CARGO_TARGET_DIR", preflight.environment())
+
     def run_steps(self, argv: list[str], timings: dict[str, float]) -> tuple:
         """main over three steps, the middle one failing, with these recorded
         timings: its code, commands, printed lines, saved timings and logs."""

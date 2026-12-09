@@ -31,8 +31,6 @@ struct OpenTTDTunnelBridgeServices {
 	uint16_t (*price)(BridgeType type) noexcept OPENTTD_SERVICE_DEFAULT(price);
 	uint16_t (*max_tunnel_length)() noexcept OPENTTD_SERVICE_DEFAULT(max_tunnel_length);
 	bool (*crossing_tunnels)() noexcept OPENTTD_SERVICE_DEFAULT(crossing_tunnels);
-	uint32_t (*other_bridge_end)(uint32_t t) noexcept OPENTTD_SERVICE_DEFAULT(other_bridge_end);
-	uint32_t (*northern_bridge_end)(uint32_t t) noexcept OPENTTD_SERVICE_DEFAULT(northern_bridge_end);
 	BridgeType (*bridge_type)(uint32_t t) noexcept OPENTTD_SERVICE_DEFAULT(bridge_type);
 	bool (*is_tunnel)(uint32_t t) noexcept OPENTTD_SERVICE_DEFAULT(is_tunnel);
 	bool (*tunnel_in_way)(uint32_t t, int32_t z, DiagDirection d) noexcept OPENTTD_SERVICE_DEFAULT(tunnel_in_way);
@@ -51,9 +49,9 @@ struct OpenTTDTunnelBridgeServices {
 const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept;
 extern "C" {
 int32_t openttd_rust_bridge_length_cost(int32_t);
-Foundation openttd_rust_bridge_foundation(uint8_t, Axis);
-uint8_t openttd_rust_bridge_flat_ramp_abi(const OpenTTDSharedServices *, uint8_t, Axis);
-extern "C++" inline bool openttd_rust_bridge_flat_ramp(const OpenTTDSharedServices *a0, uint8_t a1, Axis a2) { return openttd_rust_bridge_flat_ramp_abi(a0, a1, a2) != 0; }
+Foundation openttd_rust_bridge_foundation(Slope, Axis);
+uint8_t openttd_rust_bridge_flat_ramp_abi(const OpenTTDSharedServices *, Slope, Axis);
+extern "C++" inline bool openttd_rust_bridge_flat_ramp(const OpenTTDSharedServices *a0, Slope a1, Axis a2) { return openttd_rust_bridge_flat_ramp_abi(a0, a1, a2) != 0; }
 void openttd_rust_bridge_available(const OpenTTDTunnelBridgeServices *, OpenTTDCommandCost *, BridgeType, uint32_t, uint16_t);
 void openttd_rust_build_bridge(const OpenTTDTunnelBridgeServices *, OpenTTDCommandCost *, OpenTTDCommandCost *, OpenTTDCommandCost *, OpenTTDCommandCost *, uint16_t, uint32_t, uint32_t, TransportType, BridgeType, uint8_t);
 void openttd_rust_build_tunnel(const OpenTTDTunnelBridgeServices *, OpenTTDCommandCost *, OpenTTDCommandCost *, uint16_t, uint32_t, TransportType, uint8_t);

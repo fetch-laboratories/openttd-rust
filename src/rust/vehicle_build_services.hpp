@@ -126,7 +126,6 @@ static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noex
 	};
 	return services;
 }
-static uint32_t VehicleBuildShipTile(uint32_t tile) noexcept { return GetShipDepotNorthTile(TileIndex(tile)).base(); }
 static void *VehicleBuildNewShip() noexcept { return new Ship(); }
 static void VehicleBuildSetPurchase(void *shell, uint16_t unit, int64_t value) noexcept { Vehicle *v = static_cast<Vehicle *>(shell); v->unitnumber = unit; v->value = value; }
 static void VehicleBuildPresentation(void *shell, VehicleType type) noexcept
@@ -143,7 +142,7 @@ const OpenTTDVehicleBuildServices &GetRustVehicleBuildServices() noexcept
 		.refit = &GetRustVehicleRefitServices(), .mass = &GetVehicleMassServices(), .random = &GetRustRandomServices(),
 		.free_unit = VehicleBuildFreeUnit,
 		.construct = &GetVehicleConstructServices(), .rail = &GetRustRailConstructionServices(),
-		.ship_tile = VehicleBuildShipTile, .new_ship = VehicleBuildNewShip, .set_purchase = VehicleBuildSetPurchase,
+		.new_ship = VehicleBuildNewShip, .set_purchase = VehicleBuildSetPurchase,
 
 		.is_engine = RustOpaqueVehicleRead<bool, RustTrainIsEngine>, .presentation = VehicleBuildPresentation, .use_unit = RustVehicleUseCurrentUnit,
 	};

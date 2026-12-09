@@ -15,6 +15,7 @@ use crate::bitmath_func::gb;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_type::DoCommandFlag;
 use crate::company_type::Owner;
+use crate::water_map::WaterClass;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 
@@ -77,7 +78,6 @@ pub struct ConstructionRequest {
 pub struct ConstructionServices {
     pub set_town: unsafe extern "C" fn(*mut c_void, *const TownHandle),
     pub callback_error: unsafe extern "C" fn(*const SpecHandle, u16, u16),
-    pub water_class: unsafe extern "C" fn(u32) -> u8,
     pub clear_tile: unsafe extern "C" fn(u32, u16),
     pub make_industry: unsafe extern "C" fn(u32, u16, u16, u32, u8),
     pub set_construction_counter: unsafe extern "C" fn(u32, u8),
@@ -506,7 +506,12 @@ pub(crate) unsafe fn do_create_new_industry(
             let mut location = super::location(owner);
             location.add(cur_tile, map);
             set_location(owner, location);
-            let wc = unsafe { (cons.water_class)(cur_tile.0) };
+            let world = crate::map_func::World::new(prod.shared());
+            let wc = if world.is_water_tile(cur_tile) {
+                world.get_water_class(cur_tile)
+            } else {
+                WaterClass::Invalid
+            };
             unsafe {
                 (cons.clear_tile)(
                     cur_tile.0,
@@ -517,7 +522,7 @@ pub(crate) unsafe fn do_create_new_industry(
             }
             let random = prod.shared().random();
             unsafe {
-                (cons.make_industry)(cur_tile.0, id.0, it.gfx, random, wc);
+                (cons.make_industry)(cur_tile.0, id.0, it.gfx, random, wc.0);
             }
             if (prod.shared().clear_square_services.generating_world)() {
                 unsafe {

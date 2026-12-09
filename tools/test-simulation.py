@@ -1403,9 +1403,15 @@ class InstructionSpeedTests(unittest.TestCase):
                 "-Cdebuginfo=2",
                 "-Cstrip=debuginfo",
             ):
+                # A `migration.py env` shell exports the driver's target folder;
+                # the archive must land where this test reads it (#1138). The
+                # decoy stands in for that export, which Quick does not set.
+                with patch.dict(os.environ, CARGO_TARGET_DIR=str(root / "driver")):
+                    inherited = migration.environment()
                 env = dict(
-                    migration.environment(),
+                    inherited,
                     CARGO_PROFILE_RELEASE_DEBUG="line-tables-only",
+                    CARGO_TARGET_DIR=str(root / "target"),
                     RUSTFLAGS=flags,
                 )
                 subprocess.run(

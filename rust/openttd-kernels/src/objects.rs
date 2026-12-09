@@ -737,12 +737,12 @@ pub(crate) fn build_object(
                     c.shared,
                 );
             }
-            if (c.shared.has_water_ground)(t.0) {
+            if map.has_tile_water_ground(t) {
                 (*(c.shared.water_services)()).invalidate_region(t.0, c.shared);
             }
         }
         let wc = if map.is_water_tile(t) {
-            WaterClass(map.water_class(t.0))
+            map.get_water_class(t)
         } else {
             WaterClass::Invalid
         };
@@ -1091,7 +1091,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
             .any(ObjectFlags::from_element(ObjectFlag::BuiltOnWater).set(ObjectFlag::NotOnLand));
         let allow_ground = !load((s.flags)(spec)).test(ObjectFlag::NotOnLand);
         for t in ta.tiles(map.dimensions) {
-            if (c.shared.has_water_ground)(t.0) {
+            if map.has_tile_water_ground(t) {
                 if !allow_water {
                     return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
                 }
@@ -1205,7 +1205,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
             // This is basically a copy of the loop above with the exception that we now
             // execute the commands and don't check for errors, since that's already done.
             for t in ta.tiles(map.dimensions) {
-                if (c.shared.has_water_ground)(t.0) {
+                if map.has_tile_water_ground(t) {
                     if !map.is_water_tile(t) {
                         landscape_clear(c, tmp, flags.reset(DoCommandFlag::NoWater), t);
                     }
@@ -1221,14 +1221,10 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
 
     // Finally do a check for bridges.
     for t in ta.tiles(map.dimensions) {
-        if map.bridge_above(t)
+        if map.is_bridge_above(t)
             && (!load((s.flags)(spec)).test(ObjectFlag::AllowUnderBridge)
                 || map.tile_max_z(t) + i32::from(load((s.height)(spec)))
-                    >= crate::bridge_map::get_bridge_height(
-                        // SAFETY: The station table is live.
-                        (unsafe { &*(c.shared.station_commands)() }.southern_bridge_end)(t.0),
-                        c.shared,
-                    ))
+                    >= map.get_bridge_height(map.get_southern_bridge_end(t)))
         {
             return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
         }
@@ -1958,16 +1954,14 @@ fn try_build_light_house(c: Ctx<'_>) -> bool {
     };
 
     // Only build lighthouses at tiles where the border is sea.
-    if !map.is_tile_type(tile, TileType::MP_WATER)
-        || WaterClass(map.water_class(tile.0)) != WaterClass::Sea
-    {
+    if !map.is_tile_type(tile, TileType::MP_WATER) || map.get_water_class(tile) != WaterClass::Sea {
         return false;
     }
 
     for _ in 0..19 {
         if map.is_tile_type(tile, TileType::MP_CLEAR)
             && map.tile_flat_height(tile).is_some_and(|h| h <= 2)
-            && !map.bridge_above(tile)
+            && !map.is_bridge_above(tile)
         {
             if object_type_in_spiral(c, tile, ObjectType::OBJECT_LIGHTHOUSE) {
                 return false;
@@ -2003,7 +1997,7 @@ fn try_build_transmitter(c: Ctx<'_>) -> bool {
         .random_tile_seed(map.size_y(), c.shared.random());
     if map.is_tile_type(tile, TileType::MP_CLEAR)
         && map.tile_flat_height(tile).is_some_and(|h| h >= 4)
-        && !map.bridge_above(tile)
+        && !map.is_bridge_above(tile)
     {
         if object_type_in_spiral(c, tile, ObjectType::OBJECT_TRANSMITTER) {
             return false;
@@ -2195,7 +2189,7 @@ pub(crate) fn change_tile_owner_object(
         && new_owner != Owner::INVALID
     {
         (c.shared.set_tile_owner)(tile.0, new_owner.0);
-        if WaterClass(map.water_class(tile.0)) == WaterClass::Canal {
+        if map.get_water_class(tile) == WaterClass::Canal {
             // SAFETY: `Company::Get(owner)->infrastructure` of live companies.
             unsafe {
                 CompanyInfrastructure::add_water(

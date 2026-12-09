@@ -175,7 +175,7 @@ fn is_buildable(s: &Services, tile: u32) -> bool {
     }
     match w.kind(TileIndex(tile)) {
         TileType::MP_CLEAR | TileType::MP_TREES => true,
-        TileType::MP_WATER => w.asserted(|m| crate::water_map::is_coast(m, tile)),
+        TileType::MP_WATER => w.is_coast(TileIndex(tile)),
         TileType::MP_ROAD => {
             /* Tram bits aren't considered buildable */
             if w.get_road_type_raw(tile, true) != crate::road_type::INVALID_ROADTYPE {
@@ -232,28 +232,28 @@ fn on_valid(s: &Services, tile: u32, read: impl Fn(&World<'_>) -> bool) -> bool 
 /// `ScriptTile::IsSeaTile`.
 fn is_sea(s: &Services, tile: u32) -> bool {
     on_valid(s, tile, |w| {
-        is_type(w, tile, MP_WATER) && w.asserted(|m| crate::water_map::is_sea(m, tile))
+        is_type(w, tile, MP_WATER) && w.is_sea(TileIndex(tile))
     })
 }
 
 /// `ScriptTile::IsRiverTile`.
 fn is_river(s: &Services, tile: u32) -> bool {
     on_valid(s, tile, |w| {
-        is_type(w, tile, MP_WATER) && w.asserted(|m| crate::water_map::is_river(m, tile))
+        is_type(w, tile, MP_WATER) && w.is_river(TileIndex(tile))
     })
 }
 
 /// `ScriptTile::IsWaterTile`.
 fn is_water(s: &Services, tile: u32) -> bool {
     on_valid(s, tile, |w| {
-        is_type(w, tile, MP_WATER) && !w.asserted(|m| crate::water_map::is_coast(m, tile))
+        is_type(w, tile, MP_WATER) && !w.is_coast(TileIndex(tile))
     })
 }
 
 /// `ScriptTile::IsCoastTile`.
 fn is_coast(s: &Services, tile: u32) -> bool {
     on_valid(s, tile, |w| {
-        (is_type(w, tile, MP_WATER) && w.asserted(|m| crate::water_map::is_coast(m, tile)))
+        (is_type(w, tile, MP_WATER) && w.is_coast(TileIndex(tile)))
             || (is_type(w, tile, MP_TREES)
                 && w.asserted(|m| crate::tree_map::get_tree_ground(m, TileIndex(tile)))
                     == crate::tree_map::TreeGround::TREE_GROUND_SHORE)

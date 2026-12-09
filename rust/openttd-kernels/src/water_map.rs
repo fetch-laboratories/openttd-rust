@@ -5,14 +5,44 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Read helpers of `water_map.h` for the audited map reader.
-//! `None` routes to the original typed native accessor (including failed assertions).
-use crate::map_func::{TileFields, TileTypeAccess};
-use crate::tile_type::TileIndex;
-use crate::tile_type::TileType;
+//! Map accessors for water tiles (`water_map.h`), as `World` methods over the shared map
+//! descriptor.
+//!
+//! Each reader reads its field in place at the original's observation point and keeps the
+//! original's assertions: one whose condition reads the map is `World::assert_with`, so that
+//! the read runs only where the native build asserts. A reader whose precondition the native
+//! test fixtures probe, or that a caller holding only a `TileTypeAccess` reads, keeps its body
+//! as a function over `TileTypeAccess`, where `None` is a failed precondition, and its method
+//! runs that body through `World::asserted`. The `_raw` methods at the end keep integer
+//! signatures for files no pass has finished. The tile builders and setters of the header stay
+//! typed map services.
+use crate::bitmath_func::{gb_u8, has_bit};
+use crate::direction_func::xyns_to_diag_dir;
+use crate::direction_type::{Axis, DiagDirection};
+use crate::map_func::{TileFields, TileTypeAccess, World};
+use crate::tile_type::{TileIndex, TileType};
 
-/// Native `WaterTileType`: available water tile types, retaining every
-/// underlying `u8` value.
+/* Bit field layout of m5 for water tiles. */
+/// Start of the 'type' bitfield.
+const WBL_TYPE_BEGIN: u8 = 4;
+/// Length of the 'type' bitfield.
+const WBL_TYPE_COUNT: u8 = 4;
+
+/// Start of lock orientation bitfield.
+const WBL_LOCK_ORIENT_BEGIN: u8 = 0;
+/// Length of lock orientation bitfield.
+const WBL_LOCK_ORIENT_COUNT: u8 = 2;
+/// Start of lock part bitfield.
+const WBL_LOCK_PART_BEGIN: u8 = 2;
+/// Length of lock part bitfield.
+const WBL_LOCK_PART_COUNT: u8 = 2;
+
+/// Depot part flag.
+const WBL_DEPOT_PART: u8 = 0;
+/// Depot axis flag.
+const WBL_DEPOT_AXIS: u8 = 1;
+
+/// Available water tile types.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WaterTileType(pub u8);
@@ -27,7 +57,30 @@ impl WaterTileType {
     /// Water Depot.
     pub const Depot: Self = Self(3);
 }
-/// Native `DepotPart`: sections of the water depot, retaining every underlying `u8` value.
+
+/// Classes of water (for `WaterTileType::Clear` water tile type).
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WaterClass(pub u8);
+#[allow(non_upper_case_globals, reason = "WaterClass enumerator spelling")]
+impl WaterClass {
+    /// Sea.
+    pub const Sea: Self = Self(0);
+    /// Canal.
+    pub const Canal: Self = Self(1);
+    /// River.
+    pub const River: Self = Self(2);
+    /// Used for industry tiles on land (also for oilrig if newgrf says so).
+    pub const Invalid: Self = Self(3);
+}
+
+/// `IsValidWaterClass`: checks if a water class is valid.
+#[must_use]
+pub fn is_valid_water_class(wc: WaterClass) -> bool {
+    wc < WaterClass::Invalid
+}
+
+/// Sections of the water depot.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DepotPart(pub u8);
@@ -37,45 +90,64 @@ impl DepotPart {
     pub const North: Self = Self(0);
     /// Southern part of a depot.
     pub const South: Self = Self(1);
+    /// End marker.
+    pub const End: Self = Self(2);
 }
-/// Depot part flag.
-const WBL_DEPOT_PART: u8 = 0;
-/// Depot axis flag.
-const WBL_DEPOT_AXIS: u8 = 1;
-/// Raw adapter: `WaterTileType::Lock`, until `water_map.rs`'s pass.
-pub(crate) const WATER_TILE_LOCK: u8 = WaterTileType::Lock.0;
-/// Raw adapter: `WaterTileType::Depot`, until `water_map.rs`'s pass.
-pub(crate) const WATER_TILE_DEPOT: u8 = WaterTileType::Depot.0;
-/// `WaterTileType::Coast`.
-const COAST: u8 = WaterTileType::Coast.0;
+
+/// Sections of the water lock.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LockPart(pub u8);
+#[allow(non_upper_case_globals, reason = "LockPart enumerator spelling")]
+impl LockPart {
+    /// Middle part of a lock.
+    pub const Middle: Self = Self(0);
+    /// Lower part of a lock.
+    pub const Lower: Self = Self(1);
+    /// Upper part of a lock.
+    pub const Upper: Self = Self(2);
+    /// End marker.
+    pub const End: Self = Self(3);
+}
+
+/// `GetWaterTileType`: get the water tile type of a tile.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-pub(crate) fn get_water_tile_type(m: &TileTypeAccess, t: u32) -> Option<u8> {
-    let fields = m.require_type(TileIndex(t), TileType::MP_WATER)?;
-    Some(fields.m5() >> 4)
+fn get_water_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<WaterTileType> {
+    let fields = m.require_type(t, TileType::MP_WATER)?;
+    Some(WaterTileType(gb_u8(
+        fields.m5(),
+        WBL_TYPE_BEGIN,
+        WBL_TYPE_COUNT,
+    )))
 }
+
+/// `HasTileWaterClass`: checks whether the tile has an waterclass associated.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-pub(crate) fn has_tile_water_class(m: &TileTypeAccess, t: u32) -> Option<bool> {
+fn has_tile_water_class(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
     let probe = m.without_native_assert();
-    if let Some(fields) = probe.require_range(TileIndex(t)) {
+    if let Some(fields) = probe.require_range(t) {
         return Some(has_tile_water_class_from_fields(&fields));
     }
     has_tile_water_class_slow(m, t)
 }
+
 // Each IsTileType in the original || expression has its own range assertion.
 // A returning handler can change the type before the following observation.
 #[cold]
 #[inline(never)]
-fn has_tile_water_class_slow(m: &TileTypeAccess, t: u32) -> Option<bool> {
+fn has_tile_water_class_slow(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
     Some(
-        crate::tile_map::get_tile_type(m, TileIndex(t))? == TileType::MP_WATER
-            || crate::tile_map::get_tile_type(m, TileIndex(t))? == TileType::MP_STATION
-            || crate::tile_map::get_tile_type(m, TileIndex(t))? == TileType::MP_INDUSTRY
-            || crate::tile_map::get_tile_type(m, TileIndex(t))? == TileType::MP_OBJECT
-            || crate::tile_map::get_tile_type(m, TileIndex(t))? == TileType::MP_TREES,
+        crate::tile_map::get_tile_type(m, t)? == TileType::MP_WATER
+            || crate::tile_map::get_tile_type(m, t)? == TileType::MP_STATION
+            || crate::tile_map::get_tile_type(m, t)? == TileType::MP_INDUSTRY
+            || crate::tile_map::get_tile_type(m, t)? == TileType::MP_OBJECT
+            || crate::tile_map::get_tile_type(m, t)? == TileType::MP_TREES,
     )
 }
+
+/// `HasTileWaterClass` over a tile whose range assertion has passed.
 #[allow(clippy::inline_always)]
 #[inline(always)]
 fn has_tile_water_class_from_fields(fields: &TileFields<'_>) -> bool {
@@ -88,165 +160,250 @@ fn has_tile_water_class_from_fields(fields: &TileFields<'_>) -> bool {
             | TileType::MP_TREES
     )
 }
+
+/// `GetWaterClass`: get the water class at a tile.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-pub(crate) fn get_water_class(m: &TileTypeAccess, t: u32) -> Option<u8> {
+pub(crate) fn get_water_class(m: &TileTypeAccess, t: TileIndex) -> Option<WaterClass> {
     if m.assertions() {
         let probe = m.without_native_assert();
-        if let Some(fields) = probe.require_range(TileIndex(t)) {
+        if let Some(fields) = probe.require_range(t) {
             m.check(has_tile_water_class_from_fields(&fields))?;
-            return Some((fields.m1() >> 5) & 3);
+            return Some(WaterClass(gb_u8(fields.m1(), 5, 2)));
         }
         m.check(has_tile_water_class_slow(m, t)?)?;
     }
-    Some((m.fields(TileIndex(t))?.m1() >> 5) & 3)
+    Some(WaterClass(gb_u8(m.fields(t)?.m1(), 5, 2)))
 }
+
+/// `IsWater`: is it a plain water tile?
+pub(crate) fn is_water(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    Some(get_water_tile_type(m, t)? == WaterTileType::Clear)
+}
+
+/// `IsSea`: is it a sea water tile?
+fn is_sea(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    Some(is_water(m, t)? && get_water_class(m, t)? == WaterClass::Sea)
+}
+
+/// `IsCanal`: is it a canal tile?
+pub(crate) fn is_canal(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    Some(is_water(m, t)? && get_water_class(m, t)? == WaterClass::Canal)
+}
+
+/// `IsRiver`: is it a river water tile?
+pub(crate) fn is_river(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    Some(is_water(m, t)? && get_water_class(m, t)? == WaterClass::River)
+}
+
+/// `IsCoast`: is it a coast tile?
 #[allow(clippy::inline_always)]
 #[inline(always)]
-pub(crate) fn is_coast(m: &TileTypeAccess, t: u32) -> Option<bool> {
-    Some(get_water_tile_type(m, t)? == COAST)
+pub(crate) fn is_coast(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    Some(get_water_tile_type(m, t)? == WaterTileType::Coast)
 }
+
+/// `IsNonFloodingWaterTile`: checks whether the tile is marked as a non-flooding water tile.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-pub(crate) fn is_non_flooding_water_tile(m: &TileTypeAccess, t: u32) -> Option<bool> {
-    let fields = m.require_type(TileIndex(t), TileType::MP_WATER)?;
-    Some(fields.m3() & 1 != 0)
+pub(crate) fn is_non_flooding_water_tile(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
+    let fields = m.require_type(t, TileType::MP_WATER)?;
+    Some(has_bit(fields.m3(), 0))
 }
 
-/// `IsWater`.
-pub(crate) fn is_water(m: &TileTypeAccess, tile: u32) -> Option<bool> {
-    Some(get_water_tile_type(m, tile)? == 0)
-}
-
-/// `IsSea`.
-pub(crate) fn is_sea(m: &TileTypeAccess, tile: u32) -> Option<bool> {
-    Some(is_water(m, tile)? && get_water_class(m, tile)? == crate::water_type::WATER_CLASS_SEA.0)
-}
-
-/// `IsRiver`.
-pub(crate) fn is_river(m: &TileTypeAccess, tile: u32) -> Option<bool> {
-    Some(is_water(m, tile)? && get_water_class(m, tile)? == crate::water_type::WATER_CLASS_RIVER.0)
-}
-
-/// `IsCanal`.
-pub(crate) fn is_canal(m: &TileTypeAccess, tile: u32) -> Option<bool> {
-    Some(is_water(m, tile)? && get_water_class(m, tile)? == crate::water_type::WATER_CLASS_CANAL.0)
-}
-
-impl crate::map_func::World<'_> {
-    /// `GetWaterTileType`.
+impl World<'_> {
+    /// `GetWaterTileType`: get the water tile type of a tile.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn water_tile_type(&self, t: u32) -> u8 {
+    pub(crate) fn get_water_tile_type(&self, t: TileIndex) -> WaterTileType {
         self.asserted(|m| get_water_tile_type(m, t))
     }
-    /// `GetWaterClass`.
+
+    /// `HasTileWaterClass`: checks whether the tile has an waterclass associated.
+    /// You can then subsequently call `GetWaterClass`.
+    #[inline]
+    pub(crate) fn has_tile_water_class(&self, t: TileIndex) -> bool {
+        self.asserted(|m| has_tile_water_class(m, t))
+    }
+
+    /// `GetWaterClass`: get the water class at a tile.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn water_class(&self, t: u32) -> u8 {
+    pub(crate) fn get_water_class(&self, t: TileIndex) -> WaterClass {
         self.asserted(|m| get_water_class(m, t))
     }
-    /// `IsSea`.
-    pub(crate) fn is_sea(&self, t: u32) -> bool {
+
+    /// `IsTileOnWater`: tests if the tile was built on water.
+    #[inline]
+    pub(crate) fn is_tile_on_water(&self, t: TileIndex) -> bool {
+        self.get_water_class(t) != WaterClass::Invalid
+    }
+
+    /// `IsWater`: is it a plain water tile?
+    #[inline]
+    pub(crate) fn is_water(&self, t: TileIndex) -> bool {
+        self.asserted(|m| is_water(m, t))
+    }
+
+    /// `IsSea`: is it a sea water tile?
+    #[inline]
+    pub(crate) fn is_sea(&self, t: TileIndex) -> bool {
         self.asserted(|m| is_sea(m, t))
     }
-    /// `IsCanal`.
+
+    /// `IsCanal`: is it a canal tile?
+    #[inline]
     pub(crate) fn is_canal(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_canal(m, t.0))
+        self.asserted(|m| is_canal(m, t))
     }
-    /// `HasTileWaterClass`: checks whether the tile has a water class associated.
-    /// You should never call `GetWaterClass` or `SetWaterClass` on a tile where this is
-    /// false.
-    pub(crate) fn has_tile_water_class(&self, t: TileIndex) -> bool {
-        self.asserted(|m| has_tile_water_class(m, t.0))
+
+    /// `IsRiver`: is it a river water tile?
+    #[inline]
+    pub(crate) fn is_river(&self, t: TileIndex) -> bool {
+        self.asserted(|m| is_river(m, t))
     }
-    /// `IsTileOnWater`: tests if the tile was built on water.
-    pub(crate) fn is_tile_on_water(&self, t: TileIndex) -> bool {
-        WaterClass(self.water_class(t.0)) != WaterClass::Invalid
-    }
-    /// `IsCoastTile`: is it a coast tile, water or trees on the shore? Each arm keeps
-    /// its callee's assertion, and the second is evaluated only when the first fails.
-    pub(crate) fn is_coast_tile(&self, t: TileIndex) -> bool {
-        (self.is_tile_type(t, TileType::MP_WATER) && self.asserted(|m| is_coast(m, t.0)))
-            || (self.is_tile_type(t, TileType::MP_TREES)
-                && WaterClass(self.water_class(t.0)) != WaterClass::Invalid)
-    }
+
     /// `IsWaterTile`: is it a water tile with plain water?
+    #[inline]
     pub(crate) fn is_water_tile(&self, t: TileIndex) -> bool {
-        self.is_tile_type(t, TileType::MP_WATER) && self.asserted(|m| is_water(m, t.0))
+        self.is_tile_type(t, TileType::MP_WATER) && self.is_water(t)
     }
-    /// `IsDockingTile`: checks whether the tile is marked as a destination tile
-    /// for ships. Always inlined: the ship search's cost callback reads it per
-    /// node, and an outlined call costs 13.2M instructions under the 1996 Padhattan
-    /// Ridge scenario, where the original's header inline has none (#977).
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    pub(crate) fn is_docking_tile(&self, t: TileIndex) -> bool {
-        (self.kind(t) == TileType::MP_WATER
-            || self.kind(t) == TileType::MP_RAILWAY
-            || self.kind(t) == TileType::MP_STATION
-            || self.kind(t) == TileType::MP_TUNNELBRIDGE)
-            && crate::bitmath_func::has_bit(Self::byte(self.types.m1(t)), 7)
+
+    /// `IsCoast`: is it a coast tile?
+    #[inline]
+    pub(crate) fn is_coast(&self, t: TileIndex) -> bool {
+        self.asserted(|m| is_coast(m, t))
     }
-    /// `GetLockDirection`, with its `IsLock` assertion.
-    pub(crate) fn lock_direction(&self, t: u32) -> u8 {
-        self.check(self.water_tile_type(t) == WATER_TILE_LOCK);
-        Self::byte(self.types.m5(TileIndex(t))) & 3
+
+    /// `IsCoastTile`: is it a coast tile?
+    #[inline]
+    pub(crate) fn is_coast_tile(&self, t: TileIndex) -> bool {
+        (self.is_tile_type(t, TileType::MP_WATER) && self.is_coast(t))
+            || (self.is_tile_type(t, TileType::MP_TREES)
+                && self.get_water_class(t) != WaterClass::Invalid)
     }
-    /// `IsShipDepot`: is it a water tile with a ship depot on it? Keeps `GetWaterTileType`'s
-    /// tile-type assertion.
+
+    /// `IsShipDepot`: is it a water tile with a ship depot on it?
+    #[inline]
     pub(crate) fn is_ship_depot(&self, t: TileIndex) -> bool {
-        self.water_tile_type(t.0) == WATER_TILE_DEPOT
+        self.get_water_tile_type(t) == WaterTileType::Depot
     }
+
     /// `IsShipDepotTile`: is it a ship depot tile?
+    #[inline]
     pub(crate) fn is_ship_depot_tile(&self, t: TileIndex) -> bool {
         self.is_tile_type(t, TileType::MP_WATER) && self.is_ship_depot(t)
     }
-    /// `GetShipDepotAxis`: get the axis of the ship depot `t`, with its `IsShipDepotTile`
-    /// assertion.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "GetShipDepotAxis's (Axis) cast of GB"
-    )]
-    pub(crate) fn get_ship_depot_axis(&self, t: TileIndex) -> crate::direction_type::Axis {
+
+    /// `GetShipDepotAxis`: get the axis of the ship depot.
+    #[inline]
+    pub(crate) fn get_ship_depot_axis(&self, t: TileIndex) -> Axis {
         self.assert_with(|| self.is_ship_depot_tile(t));
-        crate::direction_type::Axis(crate::bitmath_func::gb(
-            u32::from(Self::byte(self.types.m5(t))),
-            WBL_DEPOT_AXIS,
-            1,
-        ) as u8)
+        Axis(gb_u8(Self::byte(self.types.m5(t)), WBL_DEPOT_AXIS, 1))
     }
-    /// `GetShipDepotPart`: get the part of the ship depot `t`, with its `IsShipDepotTile`
-    /// assertion.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "GetShipDepotPart's static_cast<DepotPart> of GB"
-    )]
+
+    /// `GetShipDepotPart`: get the part of a ship depot.
+    #[inline]
     pub(crate) fn get_ship_depot_part(&self, t: TileIndex) -> DepotPart {
         self.assert_with(|| self.is_ship_depot_tile(t));
-        DepotPart(crate::bitmath_func::gb(
-            u32::from(Self::byte(self.types.m5(t))),
-            WBL_DEPOT_PART,
-            1,
-        ) as u8)
+        DepotPart(gb_u8(Self::byte(self.types.m5(t)), WBL_DEPOT_PART, 1))
     }
-    /// `GetShipDepotDirection`: get the direction of the ship depot `t`.
-    pub(crate) fn get_ship_depot_direction(
-        &self,
-        t: TileIndex,
-    ) -> crate::direction_type::DiagDirection {
-        crate::direction_func::xyns_to_diag_dir(
+
+    /// `GetShipDepotDirection`: get the direction of the ship depot.
+    #[inline]
+    pub(crate) fn get_ship_depot_direction(&self, t: TileIndex) -> DiagDirection {
+        xyns_to_diag_dir(
             self.get_ship_depot_axis(t),
             u32::from(self.get_ship_depot_part(t).0),
             |ok| self.check(ok),
         )
     }
+
+    /// `GetOtherShipDepotTile`: get the other tile of the ship depot.
+    #[inline]
+    pub(crate) fn get_other_ship_depot_tile(&self, t: TileIndex) -> TileIndex {
+        t + (if self.get_ship_depot_part(t) == DepotPart::North {
+            1_i32
+        } else {
+            -1
+        })
+        .wrapping_mul(
+            self.dimensions
+                .offs_by_axis(self.get_ship_depot_axis(t), |ok| self.check(ok)),
+        )
+    }
+
+    /// `GetShipDepotNorthTile`: get the most northern tile of a ship depot.
+    #[inline]
+    pub(crate) fn get_ship_depot_north_tile(&self, t: TileIndex) -> TileIndex {
+        self.assert_with(|| self.is_ship_depot(t));
+        let tile2 = self.get_other_ship_depot_tile(t);
+
+        if t < tile2 { t } else { tile2 }
+    }
+
+    /// `IsLock`: is there a lock on a given water tile?
+    #[inline]
+    pub(crate) fn is_lock(&self, t: TileIndex) -> bool {
+        self.get_water_tile_type(t) == WaterTileType::Lock
+    }
+
+    /// `GetLockDirection`: get the direction of the water lock.
+    #[inline]
+    pub(crate) fn get_lock_direction(&self, t: TileIndex) -> DiagDirection {
+        self.assert_with(|| self.is_lock(t));
+        DiagDirection(gb_u8(
+            Self::byte(self.types.m5(t)),
+            WBL_LOCK_ORIENT_BEGIN,
+            WBL_LOCK_ORIENT_COUNT,
+        ))
+    }
+
+    /// `GetLockPart`: get the part of a lock.
+    #[inline]
+    pub(crate) fn get_lock_part(&self, t: TileIndex) -> LockPart {
+        self.assert_with(|| self.is_lock(t));
+        LockPart(gb_u8(
+            Self::byte(self.types.m5(t)),
+            WBL_LOCK_PART_BEGIN,
+            WBL_LOCK_PART_COUNT,
+        ))
+    }
+
+    /// `HasTileWaterGround`: checks whether the tile has water at the ground.
+    /// That is, it is either some plain water tile, or a object/industry/station/... with water
+    /// under it. Coast tiles are not considered waterish, even if there is water on a halftile.
+    #[inline]
+    pub(crate) fn has_tile_water_ground(&self, t: TileIndex) -> bool {
+        self.has_tile_water_class(t) && self.is_tile_on_water(t) && !self.is_coast_tile(t)
+    }
+
+    /// `IsDockingTile`: checks whether the tile is marked as a docking tile. Always inlined:
+    /// the ship search's cost callback reads it per node, and an outlined call costs 13.2M
+    /// instructions under the 1996 Padhattan Ridge scenario, where the original's header
+    /// inline has none (#977).
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn is_docking_tile(&self, t: TileIndex) -> bool {
+        (self.is_tile_type(t, TileType::MP_WATER)
+            || self.is_tile_type(t, TileType::MP_RAILWAY)
+            || self.is_tile_type(t, TileType::MP_STATION)
+            || self.is_tile_type(t, TileType::MP_TUNNELBRIDGE))
+            && has_bit(Self::byte(self.types.m1(t)), 7)
+    }
+
+    /// Raw adapter: `HasTileWaterGround` over a tile index.
+    #[inline]
+    pub(crate) fn has_tile_water_ground_raw(&self, t: u32) -> bool {
+        self.has_tile_water_ground(TileIndex(t))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{get_water_class, has_tile_water_class};
+    use super::{WaterClass, get_water_class, has_tile_water_class};
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAccess, TileTypeAllocation};
+    use crate::tile_type::TileIndex;
     use crate::tile_type::{MP_CLEAR, MP_INDUSTRY, MP_OBJECT, MP_STATION, MP_TREES, MP_WATER};
     use std::cell::Cell;
 
@@ -257,6 +414,10 @@ mod tests {
     extern "C" fn no_callback(_: u32) -> u8 {
         std::process::abort()
     }
+    #[allow(
+        unsafe_code,
+        reason = "the handler's write to the test's live tile backing"
+    )]
     extern "C" fn returning_assert(ok: bool) {
         assert!(!ok);
         let calls = ASSERTS.get() + 1;
@@ -264,7 +425,6 @@ mod tests {
         let tile = MUTATE.get();
         if !tile.is_null() {
             // SAFETY: The test supplies live backing, without a tile reference.
-            #[allow(unsafe_code)]
             unsafe {
                 (*tile).kind = if calls < 3 { MP_TREES } else { MP_INDUSTRY } << 4;
                 (*tile).m1 = 2 << 5;
@@ -275,7 +435,10 @@ mod tests {
     // Tile 1 is readable but outside the logical one-tile map. This distinguishes
     // the original repeated GetTileType assertions without out-of-allocation reads.
     #[test]
-    #[allow(unsafe_code)]
+    #[allow(
+        unsafe_code,
+        reason = "the test's raw map access and its writes to the live tile backing"
+    )]
     fn water_class_returning_assertions_keep_short_circuit_observations() {
         let mut base = std::array::from_fn::<_, 2, _>(|_| BaseTileLayout {
             kind: 0,
@@ -318,14 +481,17 @@ mod tests {
                 }
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(returning_assert, |m| has_tile_water_class(m, 1)),
+                    map.with_native_assert(returning_assert, |m| has_tile_water_class(
+                        m,
+                        TileIndex(1)
+                    )),
                     Some(kind != MP_CLEAR)
                 );
                 assert_eq!(ASSERTS.get(), if assertions { checks } else { 0 });
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(returning_assert, |m| get_water_class(m, 1)),
-                    Some(1)
+                    map.with_native_assert(returning_assert, |m| get_water_class(m, TileIndex(1))),
+                    Some(WaterClass(1))
                 );
                 assert_eq!(
                     ASSERTS.get(),
@@ -341,8 +507,8 @@ mod tests {
                 MUTATE.set(base_pointer.wrapping_add(1));
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(returning_assert, |m| get_water_class(m, 1)),
-                    Some(2)
+                    map.with_native_assert(returning_assert, |m| get_water_class(m, TileIndex(1))),
+                    Some(WaterClass(2))
                 );
                 MUTATE.set(std::ptr::null_mut());
                 assert_eq!(ASSERTS.get(), 3);
@@ -351,19 +517,92 @@ mod tests {
     }
 }
 
-/// Native `WaterClass` representation; every byte pattern is retained.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct WaterClass(pub u8);
+#[cfg(test)]
+mod plain_water_tests {
+    use super::LockPart;
+    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::tile_type::TileIndex;
 
-#[allow(non_upper_case_globals)]
-impl WaterClass {
-    /// Sea.
-    pub const Sea: Self = Self(0);
-    /// Canal.
-    pub const Canal: Self = Self(1);
-    /// River.
-    pub const River: Self = Self(2);
-    /// Used for industry tiles on land (also for oilrig if newgrf says so).
-    pub const Invalid: Self = Self(3);
+    extern "C" fn no_failed_check(condition: bool) {
+        assert!(condition, "no native assertion fails on these tiles");
+    }
+
+    /// A 4x4 map whose tiles 0 to 9 hold the type, m1 and m5 bytes the pinned
+    /// `water_map.h` tile makers write: clear land (`MP_CLEAR`, 0x00); `MakeSea` and
+    /// `MakeRiver` (owner `OWNER_WATER` 0x11, water class in m1 bits 5..6, m5 0);
+    /// `MakeCanal` for company 0; `MakeShore` (`WaterTileType::Coast` in m5 bits 4..7);
+    /// `MakeShipDepot` north and south parts on `AXIS_X` (m5 0x30 | part); and
+    /// `MakeLockTile` lower, middle and upper parts facing `DIAGDIR_NE`
+    /// (m5 0x20 | part << 2). Every water tile's type byte is `MP_WATER << 4`, 0x60.
+    fn map() -> World<'static> {
+        // (type byte, m1, m5)
+        let tiles: [(u8, u8, u8); 10] = [
+            (0x00, 0x00, 0x00), // SetTileType(tile, MP_CLEAR)
+            (0x60, 0x11, 0x00), // MakeSea
+            (0x60, 0x20, 0x00), // MakeCanal(tile, Owner(0), 0)
+            (0x60, 0x51, 0x00), // MakeRiver
+            (0x60, 0x11, 0x10), // MakeShore
+            (0x60, 0x00, 0x30), // MakeShipDepot(.., DepotPart::North, AXIS_X, WaterClass::Sea)
+            (0x60, 0x00, 0x31), // MakeShipDepot(.., DepotPart::South, AXIS_X, WaterClass::Sea)
+            (0x60, 0x00, 0x24), // MakeLockTile(.., LockPart::Lower, DIAGDIR_NE, WaterClass::Sea)
+            (0x60, 0x00, 0x20), // MakeLockTile(.., LockPart::Middle, DIAGDIR_NE, WaterClass::Sea)
+            (0x60, 0x00, 0x28), // MakeLockTile(.., LockPart::Upper, DIAGDIR_NE, WaterClass::Sea)
+        ];
+        let base: Box<[BaseTileLayout]> = (0..16)
+            .map(|t| {
+                let (kind, m1, m5) = tiles.get(t).copied().unwrap_or((0, 0, 0));
+                BaseTileLayout {
+                    kind,
+                    height: 0,
+                    m2: 0,
+                    m1,
+                    m3: 0,
+                    m4: 0,
+                    m5,
+                }
+            })
+            .collect();
+        let extended: Box<[ExtendedTileLayout]> = (0..16)
+            .map(|_| ExtendedTileLayout {
+                m6: 0,
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        crate::map_func::fixture::set(
+            TileTypeAllocation {
+                base: Box::into_raw(base).cast::<BaseTileLayout>(),
+                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
+                count: 16,
+                assertions: true,
+            },
+            2,
+        );
+        World::new(Box::leak(Box::new(crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            movement: Box::leak(Box::new(crate::movement::MovementServices {
+                native_assert: no_failed_check,
+                ..crate::test_tables::MOVEMENT
+            })),
+            ..crate::test_tables::SHARED
+        })))
+    }
+
+    /// `IsWaterTile` is true for sea, canal and river, and false for clear land, shore, both
+    /// ship depot parts and the three lock parts. `GetLockPart` reads each lock's part.
+    #[test]
+    fn is_water_tile_is_plain_water_only() {
+        let w = map();
+        let plain: Vec<bool> = (0..10).map(|t| w.is_water_tile(TileIndex(t))).collect();
+        assert_eq!(
+            plain,
+            [
+                false, true, true, true, false, false, false, false, false, false
+            ]
+        );
+        assert_eq!(
+            [7, 8, 9].map(|t| w.get_lock_part(TileIndex(t))),
+            [LockPart::Lower, LockPart::Middle, LockPart::Upper]
+        );
+    }
 }

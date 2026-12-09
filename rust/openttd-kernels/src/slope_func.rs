@@ -244,21 +244,6 @@ pub fn is_inclined_slope_raw(s: u8) -> bool {
 pub fn get_inclined_slope_direction_raw(s: u8) -> u8 {
     get_inclined_slope_direction(Slope(s)).0
 }
-/// Raw adapter: `HasSlopeHighestCorner`.
-#[must_use]
-pub fn has_slope_highest_corner_raw(s: u8) -> bool {
-    has_slope_highest_corner(Slope(s))
-}
-/// Raw adapter: `FlatteningFoundation`.
-#[must_use]
-pub fn flattening_foundation_raw(s: u8) -> u8 {
-    flattening_foundation(Slope(s)).0
-}
-/// Raw adapter: `InclinedFoundation`.
-#[must_use]
-pub fn inclined_foundation_raw(axis: u8) -> u8 {
-    inclined_foundation(Axis(axis)).0
-}
 /// Raw adapter: `GetHighestSlopeCorner`.
 pub fn get_highest_slope_corner_raw(s: u8, not_reached: impl FnOnce()) -> u8 {
     get_highest_slope_corner(Slope(s), not_reached).0

@@ -266,7 +266,7 @@ fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: Vehi
 
 /// `IsBridgeAboveVehicle`: test if a bridge is above vehicle `v`.
 fn is_bridge_above_vehicle(world: &World<'_>, v: VehicleRef) -> bool {
-    if world.bridge_tile(v.tile()) {
+    if world.is_bridge_tile(v.tile()) {
         /* If the vehicle is 'on' a bridge tile, check the real position of the vehicle. If it's different then the
          * vehicle is on the middle of the bridge, which cannot have a bridge above. */
         let tile = world
@@ -276,7 +276,7 @@ fn is_bridge_above_vehicle(world: &World<'_>, v: VehicleRef) -> bool {
             return false;
         }
     }
-    world.bridge_above(v.tile())
+    world.is_bridge_above(v.tile())
 }
 
 // `static_assert`s beside `ShowVisualEffect`'s cast of the type bits to a spawning model.
@@ -484,7 +484,7 @@ pub(crate) fn show_visual_effect(
                 || v.vehstatus().test(VehState::Hidden)
                 || is_bridge_above_vehicle(&world, v)
                 || world.is_depot_tile(v.tile())
-                || world.tunnel_tile(v.tile())
+                || world.is_tunnel_tile(v.tile())
                 || (v.vehicle_type() == VehicleType::VEH_TRAIN
                     && !crate::rail::has_power_on_rail_types(
                         shared,

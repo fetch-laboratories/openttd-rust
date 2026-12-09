@@ -1424,7 +1424,7 @@ impl<'a> Ctx<'a> {
                 return;
             }
 
-            if self.world.bridge_above(tile) {
+            if self.world.is_bridge_above(tile) {
                 return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
             }
 
@@ -1754,7 +1754,7 @@ impl<'a> Ctx<'a> {
     ) -> bool {
         /* We only process starting tiles of tunnels or bridges so jump to the other end before moving further. */
         if self.world.is_tile_type(*tile, TileType::MP_TUNNELBRIDGE) {
-            *tile = TileIndex((self.shared.other_tunnel_end)(tile.0));
+            *tile = self.world.get_other_tunnel_bridge_end(*tile);
         }
 
         *tile = self.map().add_tile_index_diff_c_wrap(
@@ -1816,7 +1816,7 @@ impl<'a> Ctx<'a> {
             }
 
             TileType::MP_TUNNELBRIDGE => {
-                if TransportType(self.world.tunnel_bridge_transport(tile.0))
+                if self.world.get_tunnel_bridge_transport_type(*tile)
                     != TransportType::TRANSPORT_RAIL
                 {
                     return false;
@@ -2073,8 +2073,8 @@ impl<'a> Ctx<'a> {
                         w::hit(w::RAIL_CMD_SIGNAL_WORMHOLE);
                         let len = crate::tunnelbridge::get_tunnel_bridge_length(
                             self.map(),
-                            tile.0,
-                            (self.shared.other_tunnel_end)(tile.0),
+                            tile,
+                            self.world.get_other_tunnel_bridge_end(tile),
                         )
                         .wrapping_add(2)
                         .wrapping_mul(TILE_AXIAL_DISTANCE);
@@ -2335,7 +2335,7 @@ impl<'a> Ctx<'a> {
                         }
                     }
                     TileType::MP_TUNNELBRIDGE => {
-                        if TransportType(self.world.tunnel_bridge_transport(tile.0))
+                        if self.world.get_tunnel_bridge_transport_type(tile)
                             != TransportType::TRANSPORT_RAIL
                         {
                             break 'tile;
@@ -2487,7 +2487,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     TileType::MP_TUNNELBRIDGE => {
-                        let endtile = TileIndex((self.shared.other_tunnel_end)(tile.0));
+                        let endtile = self.world.get_other_tunnel_bridge_end(tile);
 
                         /* If both ends of tunnel/bridge are in the range, do not try to convert twice -
                          * it would cause assert because of different test and exec runs */
@@ -2536,7 +2536,7 @@ impl<'a> Ctx<'a> {
                                 self.world.get_tunnel_bridge_direction(tile),
                                 self.check(),
                             );
-                            if (self.rail.wormhole_reserved)(tile.0) {
+                            if self.world.has_tunnel_bridge_reservation(tile) {
                                 let v = self.pbs.get_train_for_reservation(tile, track);
                                 if v != Handle::NONE
                                     && !has_power_on_rail_types(self.shared, v.railtypes(), totype)
@@ -2551,11 +2551,11 @@ impl<'a> Ctx<'a> {
                             /* Update the company infrastructure counters. */
                             let num_pieces = crate::tunnelbridge::get_tunnel_bridge_length(
                                 self.map(),
-                                tile.0,
-                                endtile.0,
+                                tile,
+                                endtile,
                             )
                             .wrapping_add(2)
-                            .wrapping_mul(crate::tunnelbridge::TUNNELBRIDGE_TRACKBIT_FACTOR);
+                            .wrapping_mul(crate::economy_type::TUNNELBRIDGE_TRACKBIT_FACTOR);
                             let owner = self.world.owner(tile);
                             let c = CompanyInfrastructure::get(self.shared, owner);
                             // SAFETY: the company is live and serialized; the rail types
@@ -2587,7 +2587,7 @@ impl<'a> Ctx<'a> {
                             yapf_notify_track_layout_change(tile, track);
                             yapf_notify_track_layout_change(endtile, track);
 
-                            if self.world.bridge(tile) {
+                            if self.world.is_bridge(tile) {
                                 (self.shared.mark_bridge_dirty)(tile.0);
                             } else {
                                 self.mark_tile_dirty_by_tile(tile);
@@ -2601,8 +2601,8 @@ impl<'a> Ctx<'a> {
                                 i64::from(
                                     crate::tunnelbridge::get_tunnel_bridge_length(
                                         self.map(),
-                                        tile.0,
-                                        endtile.0,
+                                        tile,
+                                        endtile,
                                     )
                                     .wrapping_add(2),
                                 ),

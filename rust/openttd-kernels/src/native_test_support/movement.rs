@@ -62,11 +62,10 @@ pub(crate) fn map_read_probe(
         }
         let kind = TileType((shared.tile_type)(tile.0));
         if kind == TileType::MP_WATER
-            && (u32::from(world.water_class(tile.0)) != expected.water_class
-                || u32::from(world.asserted(|m| crate::water_map::is_coast(m, tile.0)))
-                    != expected.coast
+            && (u32::from(world.get_water_class(tile).0) != expected.water_class
+                || u32::from(world.is_coast(tile)) != expected.coast
                 || u32::from(
-                    world.asserted(|m| crate::water_map::is_non_flooding_water_tile(m, tile.0)),
+                    world.asserted(|m| crate::water_map::is_non_flooding_water_tile(m, tile)),
                 ) != expected.non_flooding)
         {
             return false;

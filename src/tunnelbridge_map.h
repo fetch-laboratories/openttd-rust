@@ -108,15 +108,4 @@ inline void SetTunnelBridgeReservation(Tile t, bool b)
 	AssignBit(t.m5(), 4, b);
 }
 
-/**
- * Get the reserved track bits for a rail tunnel/bridge
- * @pre IsTileType(t, MP_TUNNELBRIDGE) && GetTunnelBridgeTransportType(t) == TRANSPORT_RAIL
- * @param t the tile
- * @return reserved track bits
- */
-inline TrackBits GetTunnelBridgeReservationTrackBits(Tile t)
-{
-	return HasTunnelBridgeReservation(t) ? DiagDirToDiagTrackBits(GetTunnelBridgeDirection(t)) : TRACK_BIT_NONE;
-}
-
 #endif /* TUNNELBRIDGE_MAP_H */

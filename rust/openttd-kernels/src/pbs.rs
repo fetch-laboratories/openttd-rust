@@ -41,7 +41,6 @@ pub struct PbsServices {
     pub depot_bits: extern "C" fn(u32) -> TrackBits,
     pub crossing_bits: extern "C" fn(u32) -> TrackBits,
     pub station_bits: extern "C" fn(u32) -> TrackBits,
-    pub wormhole_bits: extern "C" fn(u32) -> TrackBits,
     pub set_depot: extern "C" fn(u32, bool) -> (),
     pub set_station: extern "C" fn(u32, bool) -> (),
     pub set_wormhole: extern "C" fn(u32, bool) -> (),
@@ -180,8 +179,8 @@ impl<'a> Pbs<'a> {
                 }
             }
             TileType::MP_TUNNELBRIDGE => {
-                if TransportType(w.tunnel_bridge_transport(t.0)) == TransportType::TRANSPORT_RAIL {
-                    return (self.0.wormhole_bits)(t.0);
+                if w.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL {
+                    return w.get_tunnel_bridge_reservation_track_bits(t);
                 }
             }
             _ => {}
@@ -241,7 +240,7 @@ impl<'a> Pbs<'a> {
     /// `TryReserveRailTrack` and `UnreserveRailTrack` make before changing a reservation.
     fn mark_reservation_dirty(self, tile: TileIndex) {
         if (self.0.show_reservation)() {
-            if (self.shared().is_bridge)(tile.0) {
+            if World::new(self.shared()).is_bridge_tile(tile) {
                 (self.shared().mark_bridge_dirty)(tile.0);
             } else {
                 (self.shared().mark_dirty)(tile.0);
@@ -300,8 +299,8 @@ impl<'a> Pbs<'a> {
                 }
             }
             TileType::MP_TUNNELBRIDGE => {
-                if TransportType(w.tunnel_bridge_transport(tile.0)) == TransportType::TRANSPORT_RAIL
-                    && (self.0.wormhole_bits)(tile.0) == TrackBits::TRACK_BIT_NONE
+                if w.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL
+                    && w.get_tunnel_bridge_reservation_track_bits(tile) == TrackBits::TRACK_BIT_NONE
                 {
                     (self.0.set_wormhole)(tile.0, true);
                     return true;
@@ -341,8 +340,7 @@ impl<'a> Pbs<'a> {
                 }
             }
             TileType::MP_TUNNELBRIDGE => {
-                if TransportType(w.tunnel_bridge_transport(tile.0)) == TransportType::TRANSPORT_RAIL
-                {
+                if w.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL {
                     (self.0.set_wormhole)(tile.0, false);
                 }
             }
@@ -577,7 +575,7 @@ impl<'a> Pbs<'a> {
                 /* The target tile is a bridge/tunnel, also check the other end tile. */
                 self.check_trains_on_track(
                     &mut ftoti,
-                    TileIndex((self.rail().other_tunnel_bridge_end)(res_tile.0)),
+                    World::new(self.shared()).get_other_tunnel_bridge_end(res_tile),
                 );
                 if !ftoti.best.record.is_null() {
                     train_on_res.write(ftoti.best.first());
@@ -656,7 +654,7 @@ impl<'a> Pbs<'a> {
             if is_tile_type(s, res_tile, TileType::MP_TUNNELBRIDGE) {
                 self.check_trains_on_track(
                     &mut ftoti,
-                    TileIndex((self.rail().other_tunnel_bridge_end)(res_tile.0)),
+                    World::new(self.shared()).get_other_tunnel_bridge_end(res_tile),
                 );
                 if !ftoti.best.record.is_null() {
                     crate::witness::hit(crate::witness::PBS_OTHER_END_TRAIN);
@@ -981,7 +979,6 @@ crate::abi::layouts! {
         depot_bits,
         crossing_bits,
         station_bits,
-        wormhole_bits,
         set_depot,
         set_station,
         set_wormhole,

@@ -714,7 +714,6 @@ impl World<'_> {
     pub(crate) fn river_make_wider(&self, tile: TileIndex, origin_tile: TileIndex) {
         let view = self.view();
         let map = view.dimensions;
-        let is_river = |t: TileIndex| view.asserted(|m| crate::water_map::is_river(m, t.0));
         let both = DoCommandFlags::from_element(DoCommandFlag::Execute).set(DoCommandFlag::Auto);
 
         /* Don't expand into void tiles. */
@@ -762,7 +761,7 @@ impl World<'_> {
                 let other_slope = view.tile_slope(other_tile);
 
                 /* Only consider river tiles. */
-                if view.is_water_tile(other_tile) && is_river(other_tile) {
+                if view.is_water_tile(other_tile) && view.is_river(other_tile) {
                     /* If the adjacent river tile flows downhill, we need to check where we are relative to the slope. */
                     if is_inclined_slope(other_slope)
                         && view.tile_max_z(tile) == view.tile_max_z(other_tile)
@@ -829,7 +828,7 @@ impl World<'_> {
                         native_check,
                     );
                     if view.is_water_tile(other_tile)
-                        && is_river(other_tile)
+                        && view.is_river(other_tile)
                         && view.tile_flat(other_tile)
                     {
                         return;
@@ -951,7 +950,7 @@ fn count_connected_sea_tiles(
 ) -> bool {
     /* This tile might not be sea. */
     if !view.is_water_tile(tile)
-        || WaterClass(view.water_class(tile.0)) != WaterClass::Sea
+        || view.get_water_class(tile) != WaterClass::Sea
         || !view.tile_flat(tile)
     {
         return false;
@@ -1038,9 +1037,7 @@ impl World<'_> {
                     if height_end < height_begin
                         || (height_end == height_begin && view.is_water_tile(end)) =>
                 {
-                    if view.is_water_tile(end)
-                        && WaterClass(view.water_class(end.0)) == WaterClass::Sea
-                    {
+                    if view.is_water_tile(end) && view.get_water_class(end) == WaterClass::Sea {
                         /* If we've found the sea, make sure it's large enough. Scale by the map size but set a cap to avoid performance issues on large maps. */
                         const MAX_SEA_SIZE_THRESHOLD: u32 = 1024;
                         let sea_size_threshold =

@@ -631,9 +631,7 @@ impl<'a> Signals<'a> {
                     if map.owner(tile) != owner {
                         continue;
                     }
-                    if TransportType(map.tunnel_bridge_transport(tile.0))
-                        != TransportType::TRANSPORT_RAIL
-                    {
+                    if map.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_RAIL {
                         continue;
                     }
                     let dir = map.get_tunnel_bridge_direction(tile);
@@ -651,7 +649,7 @@ impl<'a> Signals<'a> {
                             continue;
                         }
                         self.train_on_tile(tile, &mut flags);
-                        tile = TileIndex(read!(self, rail, other_tunnel_bridge_end, tile.0)); // just skip to exit tile
+                        tile = self.map().get_other_tunnel_bridge_end(tile); // just skip to exit tile
                         enterdir = DiagDirection::INVALID_DIAGDIR;
                         exitdir = DiagDirection::INVALID_DIAGDIR;
                     }
@@ -775,15 +773,14 @@ impl<'a> Signals<'a> {
             if kind == TileType::MP_TUNNELBRIDGE {
                 // 'optimization assert' - do not try to update signals when it is not needed
                 self.source_assert(|| {
-                    TransportType(map.tunnel_bridge_transport(tile.0))
-                        == TransportType::TRANSPORT_RAIL
+                    map.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL
                 });
                 self.source_assert(|| {
                     dir == DiagDirection::INVALID_DIAGDIR
                         || dir == reverse_diag_dir(map.get_tunnel_bridge_direction(tile), check)
                 });
                 add_to_set(|s| &mut s.tbdset, tile, DiagDirection::INVALID_DIAGDIR); // we can safely start from wormhole centre
-                let other = TileIndex(read!(self, rail, other_tunnel_bridge_end, tile.0));
+                let other = self.map().get_other_tunnel_bridge_end(tile);
                 add_to_set(|s| &mut s.tbdset, other, DiagDirection::INVALID_DIAGDIR);
             } else if kind == TileType::MP_RAILWAY && map.is_rail_depot(tile) {
                 // 'optimization assert' do not try to update signals in other cases

@@ -669,13 +669,6 @@ mod bodies {
         extern "C" fn play_sound(v: VehicleRef, sound: u16) {
             call(Call::Sound(v.0.as_ptr().cast(), sound));
         }
-        extern "C" fn other_end(tile: u32) -> u32 {
-            assert_eq!(tile, TUNNEL.0);
-            OTHER_END.0
-        }
-        extern "C" fn wormhole_bits(_: u32) -> TrackBits {
-            TrackBits::TRACK_BIT_NONE
-        }
         extern "C" fn set_wormhole(tile: u32, reserved: bool) {
             assert!(reserved);
             call(Call::Wormhole(tile));
@@ -695,7 +688,6 @@ mod bodies {
                 &Services {
                     disaster_sound: yes,
                     map_max_y,
-                    other_tunnel_end: other_end,
                     pbs_services,
                     station_commands,
                     station_catchment,
@@ -717,7 +709,6 @@ mod bodies {
                 p.set(Box::leak(Box::new(crate::pbs::PbsServices {
                     shared: f.shared,
                     try_track,
-                    wormhole_bits,
                     set_wormhole,
                     show_reservation: hidden,
                     assertions: false,

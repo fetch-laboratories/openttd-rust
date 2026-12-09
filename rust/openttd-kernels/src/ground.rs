@@ -105,7 +105,7 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
         crate::animated_tile::openttd_rust_animation_delete(tile.0, true);
     }
 
-    let remove = (s.clear_square_services.docking)(tile.0);
+    let remove = World::new(s).is_docking_tile(tile);
     // SAFETY: the native getter supplies immutable process-lifetime service tables.
     let water = unsafe { &*(s.water_services)() };
     // SAFETY: as above.
@@ -427,10 +427,7 @@ fn neighbour_is_normal(c: &TileLoop<'_>, tile: TileIndex) -> bool {
         if c.get_tropic_zone(t) != TropicZone::TROPICZONE_DESERT {
             return true;
         }
-        if w.asserted(|m| crate::water_map::has_tile_water_class(m, t.0))
-            && WaterClass(w.asserted(|m| crate::water_map::get_water_class(m, t.0)))
-                == WaterClass::Sea
-        {
+        if w.has_tile_water_class(t) && w.get_water_class(t) == WaterClass::Sea {
             return true;
         }
     }
@@ -745,7 +742,7 @@ pub(crate) fn tile_loop_tunnel_bridge(c: &TileLoop<'_>, tile: TileIndex) {
             /* As long as we do not have a snow density, we want to use the density
              * from the entry edge. For tunnels this is the lowest point for bridges the highest point.
              * (Independent of foundations) */
-            let z = if w.bridge(tile) {
+            let z = if w.is_bridge(tile) {
                 w.tile_max_z(tile)
             } else {
                 w.tile_z(tile)

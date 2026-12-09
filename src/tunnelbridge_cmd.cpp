@@ -78,8 +78,6 @@ const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept
 		.price = [](BridgeType type) noexcept -> uint16_t { return GetBridgeSpec(type)->price; },
 		.max_tunnel_length = RustMaxTunnelLength,
 		.crossing_tunnels = []() noexcept -> bool { return _cheats.crossing_tunnels.value; },
-		.other_bridge_end = RustOtherBridgeEnd,
-		.northern_bridge_end = [](uint32_t t) noexcept -> uint32_t { return GetNorthernBridgeEnd(TileIndex{t}).base(); },
 		.bridge_type = RustBridgeType,
 		.is_tunnel = RustIsTunnel,
 		.tunnel_in_way = [](uint32_t t, int32_t z, DiagDirection d) noexcept -> bool { return IsTunnelInWayDir(TileIndex{t}, z, d); },

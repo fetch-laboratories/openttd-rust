@@ -26,6 +26,7 @@ use crate::direction_func::{
     reverse_diag_dir,
 };
 use crate::direction_type::{Axis, DiagDirection};
+use crate::economy_type::TUNNELBRIDGE_TRACKBIT_FACTOR;
 use crate::economy_type::{
     LEVELCROSSING_TRACKBIT_FACTOR, Price, ROAD_DEPOT_TRACKBIT_FACTOR, ROAD_STOP_TRACKBIT_FACTOR,
 };
@@ -76,7 +77,7 @@ use crate::town_type::{
 };
 use crate::track_func::axis_to_track;
 use crate::track_type::TrackBits;
-use crate::tunnelbridge::{TUNNELBRIDGE_TRACKBIT_FACTOR, get_tunnel_bridge_length};
+use crate::tunnelbridge::get_tunnel_bridge_length;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_func::vehicles_on_tile;
 use crate::vehicle_type::VehicleType;
@@ -537,27 +538,6 @@ impl<'a> Ctx<'a> {
         }
         present
     }
-    /// `GetTunnelBridgeTransportType`.
-    fn get_tunnel_bridge_transport_type(&self, tile: TileIndex) -> TransportType {
-        self.world
-            .asserted(|m| crate::tunnelbridge_map::get_tunnel_bridge_transport_type(m, tile))
-    }
-    /// `GetTunnelBridgeDirection`.
-    fn get_tunnel_bridge_direction(&self, tile: TileIndex) -> DiagDirection {
-        self.world.get_tunnel_bridge_direction(tile)
-    }
-    /// `GetOtherTunnelBridgeEnd`.
-    fn get_other_tunnel_bridge_end(&self, tile: TileIndex) -> TileIndex {
-        TileIndex((self.rail.other_tunnel_bridge_end)(tile.0))
-    }
-    /// `GetTunnelBridgeLength`.
-    fn get_tunnel_bridge_length(&self, begin: TileIndex, end: TileIndex) -> u32 {
-        get_tunnel_bridge_length(self.map(), begin.0, end.0)
-    }
-    /// `IsBridge`.
-    fn is_bridge(&self, tile: TileIndex) -> bool {
-        self.world.bridge(tile)
-    }
     /// `MarkBridgeDirty`.
     fn mark_bridge_dirty(&self, tile: TileIndex) {
         (self.shared.mark_bridge_dirty)(tile.0);
@@ -852,10 +832,16 @@ impl<'a> Ctx<'a> {
             }
 
             TileType::MP_TUNNELBRIDGE => {
-                if self.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_ROAD {
+                if self.world.get_tunnel_bridge_transport_type(tile)
+                    != TransportType::TRANSPORT_ROAD
+                {
                     return cmd_error(cost);
                 }
-                self.tunnel_bridge_is_free(cost, tile, self.get_other_tunnel_bridge_end(tile));
+                self.tunnel_bridge_is_free(
+                    cost,
+                    tile,
+                    self.world.get_other_tunnel_bridge_end(tile),
+                );
                 if !cost.ok() {
                     return;
                 }
@@ -892,7 +878,7 @@ impl<'a> Ctx<'a> {
                 w::hit(w::ROAD_COMMANDS_REMOVE_WORMHOLE);
                 /* Removing any roadbit in the bridge axis removes the roadtype (that's the behaviour remove-long-roads needs) */
                 if (axis_to_road_bits(
-                    diag_dir_to_axis(self.get_tunnel_bridge_direction(tile), self.check()),
+                    diag_dir_to_axis(self.world.get_tunnel_bridge_direction(tile), self.check()),
                     self.check(),
                 ) & pieces)
                     == RoadBits::ROAD_NONE
@@ -900,11 +886,9 @@ impl<'a> Ctx<'a> {
                     return Self::no_road(cost, rtt);
                 }
 
-                let other_end = self.get_other_tunnel_bridge_end(tile);
+                let other_end = self.world.get_other_tunnel_bridge_end(tile);
                 /* Pay for *every* tile of the bridge or tunnel */
-                let len = self
-                    .get_tunnel_bridge_length(other_end, tile)
-                    .wrapping_add(2);
+                let len = get_tunnel_bridge_length(self.map(), other_end, tile).wrapping_add(2);
                 cost.add_money(
                     road_clear_cost(self.shared, existing_rt)
                         .saturating_mul(i64::from(len.wrapping_mul(2))),
@@ -934,7 +918,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     /* Mark tiles dirty that have been repaved */
-                    if self.is_bridge(tile) {
+                    if self.world.is_bridge(tile) {
                         self.mark_bridge_dirty(tile);
                     } else {
                         self.mark_tile_dirty_by_tile(tile);
@@ -1577,14 +1561,18 @@ impl<'a> Ctx<'a> {
                 }
 
                 TileType::MP_TUNNELBRIDGE => {
-                    if self.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_ROAD
+                    if self.world.get_tunnel_bridge_transport_type(tile)
+                        != TransportType::TRANSPORT_ROAD
                     {
                         need_to_clear = true;
                         break 'do_clear;
                     }
                     /* Only allow building the outer roadbit, so building long roads stops at existing bridges */
                     if mirror_road_bits(
-                        diag_dir_to_road_bits(self.get_tunnel_bridge_direction(tile), self.check()),
+                        diag_dir_to_road_bits(
+                            self.world.get_tunnel_bridge_direction(tile),
+                            self.check(),
+                        ),
                         self.check(),
                     ) != pieces
                     {
@@ -1595,7 +1583,11 @@ impl<'a> Ctx<'a> {
                         return cost.error(STR_ERROR_ALREADY_BUILT.0);
                     }
                     /* Don't allow adding roadtype to the bridge/tunnel when vehicles are already driving on it */
-                    self.tunnel_bridge_is_free(ret, tile, self.get_other_tunnel_bridge_end(tile));
+                    self.tunnel_bridge_is_free(
+                        ret,
+                        tile,
+                        self.world.get_other_tunnel_bridge_end(tile),
+                    );
                     if !ret.ok() {
                         return cost.take(ret);
                     }
@@ -1683,9 +1675,13 @@ impl<'a> Ctx<'a> {
         let mut num_pieces =
             if !need_to_clear && self.world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 /* There are 2 pieces on *every* tile of the bridge or tunnel */
-                self.get_tunnel_bridge_length(self.get_other_tunnel_bridge_end(tile), tile)
-                    .wrapping_add(2)
-                    .wrapping_mul(2)
+                get_tunnel_bridge_length(
+                    self.map(),
+                    self.world.get_other_tunnel_bridge_end(tile),
+                    tile,
+                )
+                .wrapping_add(2)
+                .wrapping_mul(2)
             } else {
                 /* Count pieces */
                 pieces.0.count_ones()
@@ -1711,7 +1707,7 @@ impl<'a> Ctx<'a> {
 
                 TileType::MP_TUNNELBRIDGE => {
                     w::hit(w::ROAD_COMMANDS_BUILD_WORMHOLE);
-                    let other_end = self.get_other_tunnel_bridge_end(tile);
+                    let other_end = self.world.get_other_tunnel_bridge_end(tile);
 
                     self.set_road_type(other_end, rtt, rt);
                     self.set_road_type(tile, rtt, rt);
@@ -1719,7 +1715,7 @@ impl<'a> Ctx<'a> {
                     self.set_road_owner(tile, rtt, company);
 
                     /* Mark tiles dirty that have been repaved */
-                    if self.is_bridge(tile) {
+                    if self.world.is_bridge(tile) {
                         self.mark_bridge_dirty(tile);
                     } else {
                         self.mark_tile_dirty_by_tile(other_end);
@@ -1943,14 +1939,14 @@ impl<'a> Ctx<'a> {
                     had_success = true;
                     /* Only pay for the upgrade on one side of the bridges and tunnels */
                     if self.world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
-                        if self.is_bridge(tile) {
-                            if !had_bridge || self.get_tunnel_bridge_direction(tile) == dir {
+                        if self.world.is_bridge(tile) {
+                            if !had_bridge || self.world.get_tunnel_bridge_direction(tile) == dir {
                                 cost.add_money(ret.money());
                             }
                             had_bridge = true;
                         } else {
                             // IsTunnel(tile)
-                            if !had_tunnel || self.get_tunnel_bridge_direction(tile) == dir {
+                            if !had_tunnel || self.world.get_tunnel_bridge_direction(tile) == dir {
                                 cost.add_money(ret.money());
                             }
                             had_tunnel = true;
@@ -2166,7 +2162,7 @@ impl<'a> Ctx<'a> {
                 return;
             }
 
-            if self.world.bridge_above(tile) {
+            if self.world.is_bridge_above(tile) {
                 return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
             }
 
@@ -2672,7 +2668,7 @@ impl<'a> Ctx<'a> {
                         }
                     }
                     TileType::MP_TUNNELBRIDGE => {
-                        if self.get_tunnel_bridge_transport_type(tile)
+                        if self.world.get_tunnel_bridge_transport_type(tile)
                             != TransportType::TRANSPORT_ROAD
                         {
                             break 'next;
@@ -2781,7 +2777,7 @@ impl<'a> Ctx<'a> {
                         }
                     }
                 } else {
-                    let endtile = self.get_other_tunnel_bridge_end(tile);
+                    let endtile = self.world.get_other_tunnel_bridge_end(tile);
 
                     /* If both ends of tunnel/bridge are in the range, do not try to convert twice -
                      * it would cause assert because of different test and exec runs */
@@ -2826,8 +2822,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     /* There are 2 pieces on *every* tile of the bridge or tunnel */
-                    let num_pieces = self
-                        .get_tunnel_bridge_length(tile, endtile)
+                    let num_pieces = get_tunnel_bridge_length(self.map(), tile, endtile)
                         .wrapping_add(2)
                         .wrapping_mul(2);
                     found_convertible_road = true;
@@ -2864,7 +2859,7 @@ impl<'a> Ctx<'a> {
                         self.include_road_vehicles_on(&mut affected_rvs, tile);
                         self.include_road_vehicles_on(&mut affected_rvs, endtile);
 
-                        if self.is_bridge(tile) {
+                        if self.world.is_bridge(tile) {
                             self.mark_bridge_dirty(tile);
                         } else {
                             self.mark_tile_dirty_by_tile(tile);

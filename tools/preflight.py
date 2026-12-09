@@ -222,8 +222,14 @@ def fast_tier(base: str, head: str, inert: bool, hooks: Path) -> list[Step]:
 
 
 def environment() -> dict[str, str]:
-    """The driver's Cargo and dependency environment, with uv's install folder."""
+    """The driver's Cargo and dependency environment, with uv's install folder.
+
+    Quick sets no CARGO_TARGET_DIR, and a step that needs one sets its own. A
+    shell that ran `migration.py env` exports the driver's; a step inheriting it
+    builds a scratch crate into the worktree's target folder, not its own (#1138).
+    """
     env = migration.environment()
+    env.pop("CARGO_TARGET_DIR", None)
     local_bin = Path.home() / ".local/bin"
     if not shutil.which("uvx", path=env.get("PATH")) and local_bin.is_dir():
         env["PATH"] = f"{env.get('PATH', '')}{os.pathsep}{local_bin}"
