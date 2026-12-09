@@ -57,6 +57,9 @@ rust/openttd-kernels/src/engine/access.rs
 rust/openttd-kernels/src/engine/bindings.rs
 rust/openttd-kernels/src/engine/records.rs
 rust/openttd-kernels/src/engine_capabilities.rs
+rust/openttd-kernels/src/engine_loading.rs
+rust/openttd-kernels/src/engine_loading/tests.rs
+rust/openttd-kernels/src/engine_loading/tests/mappings.rs
 rust/openttd-kernels/src/error_func.rs
 rust/openttd-kernels/src/fleet/pending.rs
 rust/openttd-kernels/src/fleet/tests.rs

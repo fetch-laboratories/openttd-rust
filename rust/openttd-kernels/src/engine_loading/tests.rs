@@ -59,7 +59,7 @@ fn loading_state_and_order_queue_cross_serialized_threads() {
     resize_gted(3);
     unsafe {
         assert_eq!((*gted(one)).cargo_allowed, CargoClasses::EMPTY);
-        assert!((*gted(one)).railtypelabels.is_empty());
+        assert_eq!((*gted(one)).railtypelabels, [] as [RailTypeLabel; 0]);
         assert!((*gted(one)).defaultcargo_grf.is_null());
         properties::partial_read_tests();
         (*LIST_ORDER_CHANGES.get()).clear();
@@ -87,6 +87,15 @@ extern "C" fn engine_id(record: *const Lifecycle) -> u16 {
 }
 extern "C" fn engine_next(from: u32) -> *const Lifecycle {
     engine_by_id(u16::try_from(from).unwrap_or(u16::MAX))
+}
+/// The stand-in `NewGRF` file of every fixture engine, which only [`file_name`] reads.
+static FILE: u8 = 0;
+extern "C" fn file_name(file: *const std::ffi::c_void) -> crate::services::ByteSpan {
+    assert_eq!(file, (&raw const FILE).cast());
+    crate::services::ByteSpan {
+        data: b"fixture.grf".as_ptr(),
+        size: 11,
+    }
 }
 extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
@@ -122,6 +131,7 @@ fn fixture(engines: Vec<Lifecycle>, train_count: u8) -> (&'static Services, &'st
     }));
     let shared: &'static Shared = Box::leak(Box::new(Shared {
         settings,
+        grf_file_name: file_name,
         ..crate::test_tables::SHARED
     }));
     let vehicles = Box::leak(Box::new(crate::vehicle::VehicleServices {
@@ -154,7 +164,8 @@ fn fixture(engines: Vec<Lifecycle>, train_count: u8) -> (&'static Services, &'st
 }
 
 /// A train engine record of `railveh_type` and `engclass` with `misc_flags`, available in
-/// `climates`, carrying cargo type 0 on no rail type, whose `NewGRF` variant is `variant_id`.
+/// `climates`, carrying cargo type 0 on no rail type, defined by the stand-in file with the
+/// `NewGRF` variant `variant_id`.
 fn train(
     railveh_type: RailVehicleTypes,
     engclass: EngineClass,
@@ -169,6 +180,7 @@ fn train(
     e.info.cargo_type = 0;
     e.info.misc_flags = misc_flags.0;
     e.info.variant_id = variant_id;
+    e.bindings.grf_prop.grffile = (&raw const FILE).cast();
     e.vehicle_info.rail = RailVehicleInfo {
         railveh_type: railveh_type.0,
         engclass: engclass.0,

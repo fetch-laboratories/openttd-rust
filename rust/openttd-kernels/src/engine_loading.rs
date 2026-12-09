@@ -912,11 +912,11 @@ const DEFAULT_REFIT_MASKS: [DefaultRefitMasks; 13] = {
     unsafe_code,
     reason = "the element of `_gted` the module's contract allows"
 )]
-fn defaultcargo_grf_or_grf<'a>(
-    shared: &'a Shared,
+fn defaultcargo_grf_or_grf(
+    shared: &Shared,
     e: EngineRef,
     g: *mut GRFTempEngineData,
-) -> Option<GRFFileRef<'a>> {
+) -> Option<GRFFileRef<'_>> {
     // SAFETY: The module's contract; a non-null `defaultcargo_grf` is a loaded file.
     unsafe { GRFFileRef::new(shared, (*g).defaultcargo_grf) }.or_else(|| e.get_grf(shared))
 }
@@ -1226,7 +1226,8 @@ fn set_used_liveries_bit(s: &Services, ls: LiveryScheme) {
 /// `FinaliseEngineArray`: check for invalid engines.
 #[allow(
     unsafe_code,
-    reason = "the original's untested dereference of the engine's file"
+    clippy::too_many_lines,
+    reason = "the original's untested dereference of the engine's file; one original body"
 )]
 pub(crate) fn finalise_engine_array(s: &Services) {
     let shared = s.shared();
@@ -1479,7 +1480,7 @@ pub(crate) fn bind_engine_types(s: &Services) {
         let mut railtypes = RailTypes::EMPTY;
         let mut i = 0;
         // SAFETY: The module's contract; each borrow ends with its statement.
-        while let Some(&label) = unsafe { (&(*g).railtypelabels).get(i) } {
+        while let Some(&label) = unsafe { <[RailTypeLabel]>::get(&(*g).railtypelabels, i) } {
             let rt = crate::type_registry::get_rail_type_by_label(label, true);
             if rt != RailType::INVALID_RAILTYPE {
                 railtypes = railtypes.set(rt, true);
