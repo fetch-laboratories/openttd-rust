@@ -911,20 +911,20 @@ fn get_airport_tile_id_at_offset(
         /* Overridden */
         let tile_ovr = airport_tile_spec_get(StationGfx(override_id as u8), s);
 
-        if (specs.grfid)(tile_ovr) == cur_grfid {
-            return u32::from((specs.local_id)(tile_ovr)); // same grf file
+        return if (specs.grfid)(tile_ovr) == cur_grfid {
+            u32::from((specs.local_id)(tile_ovr)) // same grf file
         } else {
-            return 0xFFFE; // not the same grf file
-        }
+            0xFFFE // not the same grf file
+        };
     }
     /* Not an 'old type' tile */
     if (specs.standard().has_sprite_groups)(ats) {
-        if (specs.grfid)(ats) == cur_grfid {
+        return if (specs.grfid)(ats) == cur_grfid {
             // same airport, same grf ?
-            return u32::from((specs.local_id)(ats));
+            u32::from((specs.local_id)(ats))
         } else {
-            return 0xFFFE; // Defined in another grf file
-        }
+            0xFFFE // Defined in another grf file
+        };
     }
     /* The tile has no spritegroup */
     0xFF << 8 | u32::from((specs.substitute().subst_id)(ats)) // so just give it the substitute
@@ -1591,7 +1591,7 @@ mod tests {
             // SAFETY: The station stand-in reaches only the leaves above, and the file is
             // live.
             unsafe {
-                AirportScopeResolver::store_psa(&s, &raw const scope, &raw const ro, pos, value)
+                AirportScopeResolver::store_psa(&s, &raw const scope, &raw const ro, pos, value);
             };
         };
         store(ptr::null_mut(), file, 0, 7);
