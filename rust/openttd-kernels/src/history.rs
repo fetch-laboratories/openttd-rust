@@ -190,7 +190,9 @@ pub(crate) unsafe fn get_history<T: HistoryElement>(
                 < (i32::from(sub.periods) - i32::from(hr.division)).cast_unsigned()
             {
                 let mut is_valid = false;
-                // No need to clear as we fill every element we use.
+                // Default-initialized only because Rust requires it: the loop overwrites every
+                // entry the reducer consumes before it runs, as the original's uncleared array
+                // relies on.
                 let mut tmp_result = [T::default(); HISTORY_MAX_DIVISION as usize];
                 let start = age.wrapping_mul(u32::from(hr.division)).wrapping_add(
                     (u32::from(crate::timer_game_common::economy_month())

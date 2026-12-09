@@ -1,7 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `openttd.h`: some generic types.
 
-/// `GameMode : uint8_t`, retaining every underlying `u8` value.
+/// `GameMode : uint8_t`: mode which defines the state of the game, retaining every underlying
+/// `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GameMode(pub u8);

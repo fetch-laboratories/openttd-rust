@@ -659,8 +659,9 @@ pub(crate) unsafe fn run(
     map_max_x: u32,
     map_max_y: u32,
 ) {
-    // SAFETY: The module's contract: the snapshot, the settings and the atomic flag stay
-    // unchanged and live until the join, and the worker borrows nothing else of the record.
+    // SAFETY: The module's contract: the snapshot and the settings stay unchanged and live
+    // until the join, and these are the only members of the record the worker borrows; the
+    // abort flag is loaded separately, atomically.
     let (link_graph, settings) = unsafe {
         (
             &*(&raw const (*job).graph).read(),
