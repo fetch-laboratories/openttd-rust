@@ -70,7 +70,6 @@ ScopeResolver *openttd_rust_industry_resolver_scope(const OpenTTDIndustryResolve
 ScopeResolver *openttd_rust_industry_tile_scope(ScopeResolver *, ScopeResolver *, ScopeResolver *, uint8_t);
 uint16_t openttd_rust_industry_callback(const OpenTTDIndustriesResolverArgs *, int32_t *, size_t, const OpenTTDIndustryResolverServices *);
 uint16_t openttd_rust_industry_tile_callback(const OpenTTDIndustryTileResolverArgs *, int32_t *, size_t, const OpenTTDIndustryResolverServices *);
-uint16_t openttd_rust_industry_tile_animation_callback(uint16_t, uint32_t, uint32_t, const IndustryTileSpec *, Industry *, uint32_t, int) noexcept;
 uint32_t openttd_rust_industry_probability(uint8_t, uint8_t, uint32_t, const OpenTTDIndustryResolverServices *);
 uint8_t openttd_rust_industry_refuses_abi(Industry *, OpenTTDIndustry *, uint8_t, const OpenTTDIndustryResolverServices *);
 extern "C++" inline bool openttd_rust_industry_refuses(Industry *a0, OpenTTDIndustry *a1, uint8_t a2, const OpenTTDIndustryResolverServices *a3) { return openttd_rust_industry_refuses_abi(a0, a1, a2, a3) != 0; }

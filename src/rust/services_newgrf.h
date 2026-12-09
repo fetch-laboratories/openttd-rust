@@ -61,8 +61,6 @@ inline uint8_t RustResolverGRFVersion(const ResolverObject *resolver) noexcept {
 template <typename Spec>
 inline const GRFFile *RustSpecGRFFile(const Spec *spec) noexcept { return spec->grf_prop.grffile; }
 template <typename Spec>
-inline void RustSpecPlayTileSound(const Spec *spec, uint8_t sound, uint32_t tile) noexcept { RustGRFPlayTileSound(RustSpecGRFFile(spec), sound, tile); }
-template <typename Spec>
 inline void RustSpecSetGRFFile(Spec *spec, const GRFFile *file) noexcept { spec->grf_prop.SetGRFFile(file); }
 template <typename Spec>
 inline void RustSpecSetStandardSpriteGroup(Spec *spec, uint8_t which, const SpriteGroup *group) noexcept { spec->grf_prop.SetSpriteGroup(static_cast<StandardSpriteGroup>(which), group); }
@@ -94,10 +92,6 @@ inline void RustSpecRegisterClassName(Spec *spec, uint16_t source) noexcept { Ad
 template <typename Spec>
 inline bool RustSpecHasGRFFile(const Spec *spec) noexcept { return spec->grf_prop.HasGrfFile(); }
 inline const GRFFile *RustHouseGrf(uint16_t house) noexcept { return RustSpecGRFFile(RustHouseSpec(house)); }
-template <typename Spec, typename Handle = Spec>
-inline uint8_t RustSpecGRFVersion(const Handle *handle) noexcept { return RustGRFFileVersion(RustSpecGRFFile(reinterpret_cast<const Spec *>(handle))); }
-template <typename Spec>
-inline bool RustSpecGRFVersion8(const Spec *spec) noexcept { return RustSpecGRFVersion<Spec>(spec) >= 8; }
 template <typename Spec>
 inline bool RustSpecHasSpriteGroups(const Spec *spec) noexcept { return spec->grf_prop.HasSpriteGroups(); }
 inline bool RustHouseHasSpriteGroups(uint16_t house) noexcept { return RustSpecHasSpriteGroups(RustHouseSpec(house)); }

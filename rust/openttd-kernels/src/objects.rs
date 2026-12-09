@@ -76,6 +76,15 @@ pub struct GenerationFrame {
     _private: [u8; 0],
 }
 
+/// `spec->callback_mask`.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the capability widens the set's uint8_t storage to uint16_t"
+)]
+fn spec_callback_mask(shared: &Services, spec: *const ObjectSpec) -> ObjectCallbackMasks {
+    ObjectCallbackMasks((shared.specs().object().animated().callback_mask)(spec) as u8)
+}
+
 /// The value at a member address a leaf returned.
 #[allow(unsafe_code, reason = "a field-sized load of a live native member")]
 fn load<T: Copy>(member: *const T) -> T {
@@ -302,8 +311,6 @@ pub struct ObjectServices {
     pub build_cost_multiplier: extern "C" fn(*const ObjectSpec) -> *const u8,
     /// `&o->build_date`.
     pub build_date: extern "C" fn(*mut Object) -> *mut CalendarDate,
-    /// `&spec->callback_mask`.
-    pub callback_mask: extern "C" fn(*const ObjectSpec) -> *const ObjectCallbackMasks,
     /// `Object::CanAllocateItem()`.
     pub can_allocate_item: extern "C" fn() -> bool,
     /// The cargo packet table.
@@ -698,7 +705,7 @@ pub(crate) fn build_object(
         store((s.colour)(o), load((s.colour)(o)) & 0xF);
     }
 
-    if load((s.callback_mask)(spec)).test(ObjectCallbackMask::Colour) {
+    if spec_callback_mask(c.shared, spec).test(ObjectCallbackMask::Colour) {
         let res = get_object_callback(
             &ObjectResolverArgs {
                 callback: CallbackID::CBID_OBJECT_COLOUR,
@@ -865,7 +872,7 @@ pub(crate) fn update_object_colours(
 
         let spec = (s.spec_get_by_tile)(location);
         // Using the object colour callback, so not using company colour.
-        if load((s.callback_mask)(spec)).test(ObjectCallbackMask::Colour) {
+        if spec_callback_mask(ctx.shared, spec).test(ObjectCallbackMask::Colour) {
             return;
         }
 
@@ -1150,7 +1157,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         for t in ta.tiles(map.dimensions) {
             let mut callback = CALLBACK_FAILED;
             let mut regs100 = [0_i32; 16];
-            if load((s.callback_mask)(spec)).test(ObjectCallbackMask::SlopeCheck) {
+            if spec_callback_mask(c.shared, spec).test(ObjectCallbackMask::SlopeCheck) {
                 let diff = TileIndex(t.0.wrapping_sub(tile.0));
                 callback = get_object_callback(
                     &ObjectResolverArgs {
@@ -2239,7 +2246,7 @@ fn terraform_tile_object(
             let spec = (s.spec_get)(r#type);
 
             // Call callback 'disable autosloping for objects'.
-            if load((s.callback_mask)(spec)).test(ObjectCallbackMask::Autoslope) {
+            if spec_callback_mask(c.shared, spec).test(ObjectCallbackMask::Autoslope) {
                 // If the callback fails, allow autoslope.
                 let res = get_object_callback(
                     &ObjectResolverArgs {
@@ -3098,27 +3105,73 @@ pub unsafe extern "C" fn openttd_rust_object_callback(
     get_object_callback(unsafe { &*args }, RegisterSpan::from_raw(registers, count))
 }
 
-/// `StubGetObjectCallback`, the object animation binding's callback.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_object_animation_callback(
-    callback: u16,
+/// `StubGetObjectCallback`: a stub to get the object callback for the animation, with the
+/// animation's extra data, which it does not use.
+fn stub_get_object_callback(
+    callback: CallbackID,
     param1: u32,
     param2: u32,
     spec: *const ObjectSpec,
     o: *mut Object,
     tile: TileIndex,
-    _extra: i32,
+    _: i32,
 ) -> u16 {
     get_object_callback(
         &ObjectResolverArgs {
-            callback: CallbackID(callback),
+            callback,
             param1,
             param2,
             ..ObjectResolverArgs::new(spec, o, tile)
         },
         RegisterSpan::EMPTY,
     )
+}
+
+/// Helper class for animation control.
+pub(crate) struct ObjectAnimationBase;
+
+impl crate::newgrf_animation_base::AnimationBase for ObjectAnimationBase {
+    type Tspec = ObjectSpec;
+    type Tobj = Object;
+    type Textra = i32;
+    type Tframehelper = crate::newgrf_animation_base::TileAnimationFrameAnimationHelper;
+    type CallbackMasks = ObjectCallbackMasks;
+
+    const CB_ANIMATION_SPEED: CallbackID = CallbackID::CBID_OBJECT_ANIMATION_SPEED;
+    const CB_ANIMATION_NEXT_FRAME: CallbackID = CallbackID::CBID_OBJECT_ANIMATION_NEXT_FRAME;
+
+    const CBM_ANIMATION_SPEED: ObjectCallbackMask = ObjectCallbackMask::AnimationSpeed;
+    const CBM_ANIMATION_NEXT_FRAME: ObjectCallbackMask = ObjectCallbackMask::AnimationNextFrame;
+
+    fn get_callback(
+        callback: CallbackID,
+        param1: u32,
+        param2: u32,
+        spec: *const ObjectSpec,
+        o: *mut Object,
+        tile: TileIndex,
+        extra_data: i32,
+    ) -> u16 {
+        stub_get_object_callback(callback, param1, param2, spec, o, tile, extra_data)
+    }
+    fn animation_speed(spec: *const ObjectSpec) -> u8 {
+        (table(services().shared).specs().object().animated().speed)(spec)
+    }
+    fn animation_frames(spec: *const ObjectSpec) -> u8 {
+        (table(services().shared).specs().object().animated().frames)(spec)
+    }
+    fn animation_status(spec: *const ObjectSpec) -> crate::newgrf_animation_type::AnimationStatus {
+        (table(services().shared).specs().object().animated().status)(spec)
+    }
+    fn callback_mask(spec: *const ObjectSpec) -> ObjectCallbackMasks {
+        spec_callback_mask(table(services().shared), spec)
+    }
+    fn grffile(spec: *const ObjectSpec) -> *const crate::newgrf::GRFFile {
+        (table(services().shared).specs().object().grffile)(spec)
+    }
+    fn grfid(spec: *const ObjectSpec) -> u32 {
+        (table(services().shared).specs().object().grfid)(spec)
+    }
 }
 
 crate::abi::layouts! {
@@ -3130,7 +3183,6 @@ crate::abi::layouts! {
         authority,
         build_cost_multiplier,
         build_date,
-        callback_mask,
         can_allocate_item,
         cargo,
         clear_cost_multiplier,

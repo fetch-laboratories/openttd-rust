@@ -199,7 +199,6 @@ pub struct Services {
     /// The global-variable table.
     global: *const crate::newgrf::Services,
     /// `PlayTileSound(const GRFFile *, SoundID, TileIndex)` (`newgrf_sound.cpp`).
-    play_tile_sound: extern "C" fn(*const GRFFile, u16, u32),
     /// The shared table.
     shared: *const Shared,
 }
@@ -541,7 +540,7 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
     };
 
     if let (Some(file), result) = callback {
-        (s.play_tile_sound)(file.as_ptr(), result, tile.0);
+        (s.shared().play_tile_sound)(file.as_ptr(), result, tile.0);
     }
 }
 
@@ -562,5 +561,5 @@ pub(crate) fn ambient_sound_effect(enabled: bool, tile: TileIndex) {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDGenericResult" ["probe"] => Result { file, result };
-    "OpenTTDGenericServices" ["probe"] => Services { common, global, play_tile_sound, shared };
+    "OpenTTDGenericServices" ["probe"] => Services { common, global, shared };
 }

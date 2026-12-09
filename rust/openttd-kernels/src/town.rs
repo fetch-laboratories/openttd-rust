@@ -4909,6 +4909,8 @@ mod protocol_tests {
         landscape_clears: u32,
         house_count: u32,
         writes: Vec<[u32; 4]>,
+        /// The tiles `make_house` made houses, with their previous type bytes.
+        houses_made: Vec<(u32, u8)>,
         presentation: Vec<Presentation>,
     }
     thread_local! {
@@ -4986,8 +4988,40 @@ mod protocol_tests {
     extern "C" fn house_class(id: u16) -> u16 {
         if id == 2 { 0 } else { with(|w| w.house_class) }
     }
+    /// `MakeHouseTile`: recorded, and the tile becomes a house in the fixture's map, which the
+    /// house resolver's tile assertion reads.
+    #[allow(
+        unsafe_code,
+        reason = "the fixture's own map, installed for this thread"
+    )]
     extern "C" fn make_house(tile: u32, town: u32, house: u32, construction: u32) {
         with(|w| w.writes.push([tile, town, house, construction]));
+        // SAFETY: The thread's installed fixture map, which `fixture_map` allocated mutable
+        // and no reference spans.
+        let previous = unsafe {
+            let base = (*(*crate::map_func::fixture::statics()).base).cast_mut();
+            let kind = &raw mut (*base.add(tile as usize)).kind;
+            let previous = kind.read();
+            kind.write((previous & 0x0F) | (crate::tile_type::MP_HOUSE << 4));
+            previous
+        };
+        with(|w| w.houses_made.push((tile, previous)));
+    }
+    /// Give the tiles `make_house` made houses their previous types again, in reverse, so that
+    /// the next check starts on the map the fixture's checks were written for.
+    #[allow(
+        unsafe_code,
+        reason = "the fixture's own map, installed for this thread"
+    )]
+    fn unmake_houses() {
+        let made = with(|w| std::mem::take(&mut w.houses_made));
+        for (tile, previous) in made.into_iter().rev() {
+            // SAFETY: As `make_house`.
+            unsafe {
+                let base = (*(*crate::map_func::fixture::statics()).base).cast_mut();
+                (&raw mut (*base.add(tile as usize)).kind).write(previous);
+            }
+        }
     }
     extern "C" fn update_virt(town: *mut TownHandle) {
         // SAFETY: The fixture's live owner; no other borrow spans this leaf.
@@ -5156,13 +5190,26 @@ mod protocol_tests {
 
     /// The callback reenters the town owner through the direct resolver entry; the original
     /// fixture's mutation and success are preserved.
-    /// Every house group: marks the owner and answers no callback result.
+    /// Every house group: counts an animation trigger callback, marks the owner for any
+    /// other, and answers no callback result.
     extern "C" fn evaluate(
         _: *const crate::newgrf_spritegroup::SpriteGroup,
-        _: *mut crate::newgrf_spritegroup::ResolverObject,
+        ro: *mut crate::newgrf_spritegroup::ResolverObject,
     ) -> crate::newgrf_spritegroup::ResultValue {
-        // SAFETY: The fixture's live owner; no other borrow spans this callback.
-        unsafe { (*owner()).growth.flags = 0x88 };
+        // SAFETY: The record being resolved.
+        let callback = unsafe { (*ro).callback };
+        if [
+            crate::newgrf_callbacks::CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_CONSTRUCTION_STAGE_CHANGED,
+            crate::newgrf_callbacks::CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_TILE_LOOP,
+            crate::newgrf_callbacks::CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_WATCHED_CARGO_ACCEPTED,
+        ]
+        .contains(&callback)
+        {
+            with(|w| w.animations += 1);
+        } else {
+            // SAFETY: The fixture's live owner; no other borrow spans this callback.
+            unsafe { (*owner()).growth.flags = 0x88 };
+        }
         crate::newgrf_spritegroup::ResolverResult::Monostate.into()
     }
     /// The sprite-group table of the fixture's house groups.
@@ -5189,24 +5236,21 @@ mod protocol_tests {
     ) -> *const std::ffi::c_void {
         ptr::NonNull::<u8>::dangling().as_ptr().cast()
     }
-    extern "C" fn animation_callback(
-        _: u16,
-        _: u32,
-        _: u32,
-        _: *const crate::animated_tile::HouseSpec,
-        _: *mut TownHandle,
-        _: u32,
-        _: u64,
-    ) -> u16 {
-        with(|w| w.animations += 1);
-        u16::MAX
-    }
     extern "C" fn animation_state(_: u32) -> crate::animated_tile_map::AnimatedTileState {
         crate::animated_tile_map::AnimatedTileState::DELETED
     }
     extern "C" fn set_animation_state(_: u32, _: crate::animated_tile_map::AnimatedTileState) {}
-    extern "C" fn animation_spec(_: u16) -> *const crate::animated_tile::HouseSpec {
-        ptr::null()
+    /// `HouseSpec::Get(house)`: a distinct token per house, which `spec_house` maps back.
+    extern "C" fn animation_spec(house: u16) -> *const crate::house::HouseSpec {
+        ptr::without_provenance(usize::from(house) + 1)
+    }
+    /// The house of a token of `animation_spec`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a token holds a house ID plus one"
+    )]
+    extern "C" fn spec_house(spec: *const std::ffi::c_void) -> u16 {
+        (spec.addr() - 1) as u16
     }
 
     extern "C" fn no_tile(_: u32) -> bool {
@@ -5254,6 +5298,11 @@ mod protocol_tests {
     }
     extern "C" fn town_owner(_: *const TownHandle) -> *mut State {
         with(|w| w.owner_reads += 1);
+        owner()
+    }
+    /// `town_owner` for the house resolver of an animation callback, which the fixture's read
+    /// counts, written for the entries under test, leave out.
+    extern "C" fn resolver_town_owner(_: *const TownHandle) -> *mut State {
         owner()
     }
     extern "C" fn no_stations() -> usize {
@@ -5522,6 +5571,7 @@ mod protocol_tests {
         callbacks.shared = services;
         callbacks.towns = leaves;
         callbacks.common = common;
+        callbacks.spec_house = spec_house;
         if !services.is_null() {
             // SAFETY: The test's own services; no table reads them during this write.
             unsafe {
@@ -5529,11 +5579,18 @@ mod protocol_tests {
                     crate::newgrf_specs::house_test_specs(house_grffile, house_group);
             }
         }
-        let mut binding = HOUSE_ANIMATION;
-        binding.callback = animation_callback;
+        if !services.is_null() {
+            // SAFETY: The test's own services, complete before this copy; the resolver reads
+            // no member the checks later replace but `town_owner`, which the copy sets.
+            callbacks.shared = ptr::from_ref(leak(Services {
+                town_owner: resolver_town_owner,
+                ..unsafe { services.read() }
+            }))
+            .cast_mut();
+        }
         let mut animation = ANIMATION;
         animation.shared = services;
-        animation.house = leak(binding);
+        animation.house = leak(HOUSE_ANIMATION);
         animation.state = animation_state;
         animation.set_state = set_animation_state;
         animation.house_spec = animation_spec;
@@ -5913,10 +5970,15 @@ mod protocol_tests {
         };
 
         check_expansions(owner, expand);
+        unmake_houses();
         check_rebuilds(owner, leaves, services);
+        unmake_houses();
         check_placement(owner, leaves, services);
+        unmake_houses();
         check_skipped_lift(leaves, services);
+        unmake_houses();
         check_bound_growth(services, expand);
+        unmake_houses();
 
         drop(restore);
         // SAFETY: Serialized by the lock; the fixture's tables are restored or unused hereafter.

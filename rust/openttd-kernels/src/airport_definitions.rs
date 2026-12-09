@@ -176,7 +176,10 @@ unsafe fn airport_change_info(
 
                         (s.shared().specs().airport().substitute().set_enabled)(r#as, true);
                         (s.shared().specs().airport().set_local_id)(r#as, id as u16);
-                        (s.shared().specs().airport().substitute().set_subst_id)(r#as, u16::from(subs_id));
+                        (s.shared().specs().airport().substitute().set_subst_id)(
+                            r#as,
+                            u16::from(subs_id),
+                        );
                         (s.shared().specs().airport().set_grf_file)(
                             r#as,
                             grffile.as_ptr().cast_mut().cast(),
@@ -377,7 +380,10 @@ unsafe fn airport_tiles_change_info(
                         (s.tile_clear_animation)(tsp);
 
                         (s.shared().specs().airport_tile().set_local_id)(tsp, id as u16);
-                        (s.shared().specs().airport_tile().substitute().set_subst_id)(tsp, u16::from(subs_id));
+                        (s.shared().specs().airport_tile().substitute().set_subst_id)(
+                            tsp,
+                            u16::from(subs_id),
+                        );
                         (s.shared().specs().airport_tile().set_grf_file)(
                             tsp,
                             grffile.as_ptr().cast_mut().cast(),

@@ -14,8 +14,12 @@
 )]
 use crate::cargo_type::{CargoType, NUM_CARGO};
 use crate::game_state::GameState;
+use crate::newgrf_callbacks::{CallbackID, RoadStopCallbackMask, RoadStopCallbackMasks};
 use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_specs::{SpecServices, Specs};
+use crate::newgrf_spritegroup::RegisterSpan;
+use crate::road_type::RoadType;
+use crate::station_type::StationType;
 use crate::station_type::{
     ROAD_WAYPOINT, SRT_CARGO_TAKEN, SRT_NEW_CARGO, STATION_BUS, STATION_TRUCK,
 };
@@ -507,6 +511,47 @@ pub(crate) unsafe fn get_scope(
     }
     unsafe { (s.base_scope)(ro, scope.0, relative) }
 }
+/// The parameters of `GetRoadStopCallback` but its registers, under their names and in their
+/// order.
+pub(crate) struct RoadStopCallbackArgs {
+    pub(crate) callback: CallbackID,
+    pub(crate) param1: u32,
+    pub(crate) param2: u32,
+    pub(crate) roadstopspec: *const RoadSpec,
+    pub(crate) st: *mut BaseStation,
+    pub(crate) tile: TileIndex,
+    pub(crate) roadtype: RoadType,
+    pub(crate) r#type: StationType,
+    pub(crate) view: u8,
+}
+/// `GetRoadStopCallback`: the road stop callback `args`, whose registers from 100 go to
+/// `regs100`. `s` is the road-stop resolver table, which each caller passes.
+pub(crate) fn get_road_stop_callback(
+    args: &RoadStopCallbackArgs,
+    regs100: RegisterSpan,
+    s: &Services,
+) -> u16 {
+    let c = state(
+        args.roadstopspec,
+        args.st,
+        args.tile.0,
+        args.roadtype.0,
+        args.r#type.0,
+        args.view,
+        s,
+    );
+    unsafe {
+        (s.resolve_callback)(
+            &raw const c,
+            args.callback.0,
+            args.param1,
+            args.param2,
+            regs100.data(),
+            regs100.size(),
+        )
+    }
+}
+/// [`get_road_stop_callback`], for the C++ facade.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_roadstop_callback(
     cb: u16,
@@ -522,15 +567,27 @@ pub unsafe extern "C" fn openttd_rust_roadstop_callback(
     size: usize,
     s: *const Services,
 ) -> u16 {
-    let s = unsafe { &*s };
-    let c = state(spec, st, tile, roadtype, kind, view, s);
-    unsafe { (s.resolve_callback)(&raw const c, cb, p1, p2, regs, size) }
+    get_road_stop_callback(
+        &RoadStopCallbackArgs {
+            callback: CallbackID(cb),
+            param1: p1,
+            param2: p2,
+            roadstopspec: spec,
+            st,
+            tile: TileIndex(tile),
+            roadtype: RoadType(roadtype),
+            r#type: StationType(kind),
+            view,
+        },
+        RegisterSpan::from_raw(regs, size),
+        unsafe { &*s },
+    )
 }
 unsafe fn spec_entry(
     tile: u32,
     s: &Services,
-) -> crate::newgrf_animation_base::Entry<RoadSpec, BaseStation> {
-    let mut entry = crate::newgrf_animation_base::Entry {
+) -> crate::animated_tile::Entry<RoadSpec, BaseStation> {
+    let mut entry = crate::animated_tile::Entry {
         spec: ptr::null(),
         object: ptr::null_mut(),
     };
@@ -559,7 +616,7 @@ pub unsafe extern "C" fn openttd_rust_roadstop_spec(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_roadstop_animation_entry(
     tile: u32,
-    out: *mut crate::newgrf_animation_base::Entry<RoadSpec, BaseStation>,
+    out: *mut crate::animated_tile::Entry<RoadSpec, BaseStation>,
 ) {
     // SAFETY: the synchronous native adapter supplies aligned stack output that
     // remains valid until this call returns; spec_entry initializes both handles.
@@ -570,35 +627,94 @@ pub unsafe extern "C" fn openttd_rust_roadstop_animation_entry(
         ));
     }
 }
-/// Direct callback route; the animation owner retains ordering and frame policy.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_animation_callback(
-    cb: u16,
-    p1: u32,
-    p2: u32,
-    spec: *const RoadSpec,
+/// `GetAnimRoadStopCallback`: wrapper for animation control, see `GetRoadStopCallback`.
+fn get_anim_road_stop_callback(
+    callback: CallbackID,
+    param1: u32,
+    param2: u32,
+    roadstopspec: *const RoadSpec,
     st: *mut BaseStation,
-    tile: u32,
-    _extra: i32,
+    tile: TileIndex,
+    _: i32,
 ) -> u16 {
-    let s = crate::animated_tile::roadstop_resolver_services();
-    let shared = unsafe { (&*s).shared() };
-    unsafe {
-        openttd_rust_roadstop_callback(
-            cb,
-            p1,
-            p2,
-            spec,
+    let s = unsafe { &*crate::animated_tile::roadstop_resolver_services() };
+    let shared = s.shared();
+    get_road_stop_callback(
+        &RoadStopCallbackArgs {
+            callback,
+            param1,
+            param2,
+            roadstopspec,
             st,
             tile,
-            crate::road_type::INVALID_ROADTYPE,
-            (shared.station_type)(tile).0,
-            (shared.station_gfx)(tile),
-            ptr::null_mut(),
-            0,
-            s,
-        )
+            roadtype: RoadType::INVALID_ROADTYPE,
+            r#type: (shared.station_type)(tile.0),
+            view: (shared.station_gfx)(tile.0),
+        },
+        RegisterSpan::EMPTY,
+        s,
+    )
+}
+/// `RoadStopAnimationFrameAnimationHelper`: the frame is the road stop's in its station.
+pub(crate) struct RoadStopAnimationFrameAnimationHelper;
+impl crate::newgrf_animation_base::AnimationFrameHelper<BaseStation>
+    for RoadStopAnimationFrameAnimationHelper
+{
+    fn get(st: *mut BaseStation, tile: TileIndex) -> u8 {
+        (crate::animated_tile::services().road_frame)(st, tile.0)
     }
+    fn set(st: *mut BaseStation, tile: TileIndex, frame: u8) -> bool {
+        (crate::animated_tile::services().set_road_frame)(st, tile.0, frame)
+    }
+}
+/// Helper class for animation control.
+pub(crate) struct RoadStopAnimationBase;
+impl crate::newgrf_animation_base::AnimationBase for RoadStopAnimationBase {
+    type Tspec = RoadSpec;
+    type Tobj = BaseStation;
+    type Textra = i32;
+    type Tframehelper = RoadStopAnimationFrameAnimationHelper;
+    type CallbackMasks = RoadStopCallbackMasks;
+
+    const CB_ANIMATION_SPEED: CallbackID = CallbackID::CBID_STATION_ANIMATION_SPEED;
+    const CB_ANIMATION_NEXT_FRAME: CallbackID = CallbackID::CBID_STATION_ANIMATION_NEXT_FRAME;
+
+    const CBM_ANIMATION_SPEED: RoadStopCallbackMask = RoadStopCallbackMask::AnimationSpeed;
+    const CBM_ANIMATION_NEXT_FRAME: RoadStopCallbackMask = RoadStopCallbackMask::AnimationNextFrame;
+
+    fn get_callback(
+        callback: CallbackID,
+        param1: u32,
+        param2: u32,
+        roadstopspec: *const RoadSpec,
+        st: *mut BaseStation,
+        tile: TileIndex,
+        extra_data: i32,
+    ) -> u16 {
+        get_anim_road_stop_callback(callback, param1, param2, roadstopspec, st, tile, extra_data)
+    }
+    fn animation_speed(spec: *const RoadSpec) -> u8 {
+        (specs().road_stop().animated().speed)(spec)
+    }
+    fn animation_frames(spec: *const RoadSpec) -> u8 {
+        (specs().road_stop().animated().frames)(spec)
+    }
+    fn animation_status(spec: *const RoadSpec) -> crate::newgrf_animation_type::AnimationStatus {
+        (specs().road_stop().animated().status)(spec)
+    }
+    fn callback_mask(spec: *const RoadSpec) -> RoadStopCallbackMasks {
+        RoadStopCallbackMasks((specs().road_stop().animated().callback_mask)(spec) as u8)
+    }
+    fn grffile(spec: *const RoadSpec) -> *const crate::newgrf::GRFFile {
+        (specs().road_stop().grffile)(spec)
+    }
+    fn grfid(spec: *const RoadSpec) -> u32 {
+        (specs().road_stop().grfid)(spec)
+    }
+}
+/// The spec tables, through the animation table's road-stop resolver table.
+fn specs<'a>() -> &'a Specs {
+    unsafe { (*crate::animated_tile::roadstop_resolver_services()).shared() }.specs()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_roadstop_allocate(

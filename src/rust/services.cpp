@@ -668,6 +668,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.make_shore = OpenTTDMakeShore,
 	.make_snow = RustMakeSnow,
 	.play_sound = RustPlayTileSound,
+	.play_tile_sound = RustGRFPlayTileSound,
 	.set_fence = RustSetFieldFence,
 	.tree_ground = OpenTTDTreeGround,
 	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },

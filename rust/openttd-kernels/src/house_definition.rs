@@ -305,7 +305,12 @@ fn property(
             0x13 => (s.set_availability)(spec, HouseZones(reader.read_word()?).0),
             // House callback mask.
             0x14 => {
-                let mut mask = u32::from(HouseCallbackMasks((s.shared().specs().house().animated().callback_mask)(spec.cast())).0);
+                let mut mask = u32::from(
+                    HouseCallbackMasks((s.shared().specs().house().animated().callback_mask)(
+                        spec.cast(),
+                    ))
+                    .0,
+                );
                 crate::bitmath_func::sb(&mut mask, 0, 8, u32::from(reader.read_byte()?));
                 (s.set_callbacks)(spec, HouseCallbackMasks(mask as u16).0);
             }
@@ -367,7 +372,12 @@ fn property(
             }
             // Callback mask part 2.
             0x1d => {
-                let mut mask = u32::from(HouseCallbackMasks((s.shared().specs().house().animated().callback_mask)(spec.cast())).0);
+                let mut mask = u32::from(
+                    HouseCallbackMasks((s.shared().specs().house().animated().callback_mask)(
+                        spec.cast(),
+                    ))
+                    .0,
+                );
                 crate::bitmath_func::sb(&mut mask, 8, 8, u32::from(reader.read_byte()?));
                 (s.set_callbacks)(spec, HouseCallbackMasks(mask as u16).0);
             }

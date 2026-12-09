@@ -24,7 +24,7 @@ use crate::bitmath_func::gb;
 use crate::cargotype::TownAcceptanceEffect;
 use crate::house::HouseZone;
 use crate::house_type::{HouseClassID, HouseID, HouseRandomTriggers};
-use crate::newgrf_callbacks::CallbackID;
+use crate::newgrf_callbacks::{CallbackID, HouseCallbackMask, HouseCallbackMasks};
 
 use crate::house::{
     HOUSE_NO_CLASS, HouseSpec, INVALID_HOUSE_ID, NEW_HOUSE_OFFSET, TOWN_HOUSE_COMPLETED,
@@ -94,7 +94,7 @@ pub struct ResolverServices {
     nearby_spec: extern "C" fn(u16) -> NearbySpec,
     file_identity: extern "C" fn(u16) -> FileIdentity,
     badges: extern "C" fn(u16) -> crate::newgrf_specs::BadgeSpan,
-    spec_house: extern "C" fn(*const c_void) -> u16,
+    pub(crate) spec_house: extern "C" fn(*const c_void) -> u16,
     /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
     pub(crate) common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
 }
@@ -1469,47 +1469,24 @@ pub extern "C" fn openttd_rust_town_scope(
     town_get_scope(VarSpriteGroupScope(scope), town_scope, default_scope)
 }
 
-/// # Safety
-/// As `get_house_animation_callback`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_animation_callback(
-    callback: u16,
-    param1: u32,
-    param2: u32,
-    spec: *const c_void,
-    town: *mut TownHandle,
-    tile: u32,
-    watched: u64,
-) -> u16 {
-    unsafe {
-        get_house_animation_callback(
-            CallbackID(callback),
-            param1,
-            param2,
-            spec,
-            town,
-            TileIndex(tile),
-            CargoTypes(watched),
-        )
-    }
-}
-/// Original `GetSimpleHouseCallback`, as `HouseAnimationBase` calls it.
+/// `GetSimpleHouseCallback`: simple wrapper for `GetHouseCallback` to keep the animation
+/// unified.
 ///
 /// # Safety
-/// `town` is a live town.
-pub(crate) unsafe fn get_house_animation_callback(
+/// `town` is a live town, and `spec` an element of the house spec table.
+pub(crate) unsafe fn get_simple_house_callback(
     callback: CallbackID,
     param1: u32,
     param2: u32,
-    spec: *const c_void,
+    spec: *const HouseSpec,
     town: *mut TownHandle,
     tile: TileIndex,
-    watched: CargoTypes,
+    extra_data: CargoTypes,
 ) -> u16 {
-    let house = (services().spec_house)(spec);
+    let house = (services().spec_house)(spec.cast());
     get_house_callback_args(
         &CallbackArgs {
-            watched_cargo_triggers: watched.0,
+            watched_cargo_triggers: extra_data.0,
             param1,
             param2,
             callback: callback.0,
@@ -1517,6 +1494,63 @@ pub(crate) unsafe fn get_house_animation_callback(
         },
         RegisterSpan::EMPTY,
     )
+}
+
+/// Helper class for animation control.
+pub(crate) struct HouseAnimationBase;
+
+impl crate::newgrf_animation_base::AnimationBase for HouseAnimationBase {
+    type Tspec = HouseSpec;
+    type Tobj = TownHandle;
+    type Textra = CargoTypes;
+    type Tframehelper = crate::newgrf_animation_base::TileAnimationFrameAnimationHelper;
+    type CallbackMasks = HouseCallbackMasks;
+
+    const CB_ANIMATION_SPEED: CallbackID = CallbackID::CBID_HOUSE_ANIMATION_SPEED;
+    const CB_ANIMATION_NEXT_FRAME: CallbackID = CallbackID::CBID_HOUSE_ANIMATION_NEXT_FRAME;
+
+    const CBM_ANIMATION_SPEED: HouseCallbackMask = HouseCallbackMask::AnimationSpeed;
+    const CBM_ANIMATION_NEXT_FRAME: HouseCallbackMask = HouseCallbackMask::AnimationNextFrame;
+
+    #[allow(
+        unsafe_code,
+        reason = "the callback, under the animation module's contract"
+    )]
+    fn get_callback(
+        callback: CallbackID,
+        param1: u32,
+        param2: u32,
+        spec: *const HouseSpec,
+        town: *mut TownHandle,
+        tile: TileIndex,
+        extra_data: CargoTypes,
+    ) -> u16 {
+        // SAFETY: The animation module's contract: a live town and a spec of the table.
+        unsafe { get_simple_house_callback(callback, param1, param2, spec, town, tile, extra_data) }
+    }
+    fn animation_speed(spec: *const HouseSpec) -> u8 {
+        (services().shared().specs().house().animated().speed)(spec)
+    }
+    fn animation_frames(spec: *const HouseSpec) -> u8 {
+        (services().shared().specs().house().animated().frames)(spec)
+    }
+    fn animation_status(spec: *const HouseSpec) -> crate::newgrf_animation_type::AnimationStatus {
+        (services().shared().specs().house().animated().status)(spec)
+    }
+    fn callback_mask(spec: *const HouseSpec) -> HouseCallbackMasks {
+        HouseCallbackMasks((services()
+            .shared()
+            .specs()
+            .house()
+            .animated()
+            .callback_mask)(spec))
+    }
+    fn grffile(spec: *const HouseSpec) -> *const crate::newgrf::GRFFile {
+        (services().shared().specs().house().grffile)(spec)
+    }
+    fn grfid(spec: *const HouseSpec) -> u32 {
+        (services().shared().specs().house().grfid)(spec)
+    }
 }
 
 #[cfg(test)]

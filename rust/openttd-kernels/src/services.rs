@@ -460,6 +460,8 @@ pub struct Services {
     pub make_snow: extern "C" fn(u32, u32),
     /// `SndPlayTileFx(sound, tile)`.
     pub play_sound: extern "C" fn(u32, u16),
+    /// `PlayTileSound(file, sound_id, tile)`.
+    pub play_tile_sound: extern "C" fn(*const crate::newgrf::GRFFile, u16, u32),
     /// Canonical clear-field fence write, retaining native enum and integer widths.
     pub set_fence: extern "C" fn(u32, DiagDirection, u32),
     /// `GetTreeGround`.
@@ -948,6 +950,7 @@ crate::abi::layouts! {
         make_shore,
         make_snow,
         play_sound,
+        play_tile_sound,
         set_fence,
         tree_ground,
         water_services,
@@ -1128,6 +1131,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     }
     extern "C" fn make_snow(_: u32, _: u32) {}
     extern "C" fn play_sound(_: u32, _: u16) {}
+    extern "C" fn play_tile_sound(_: *const crate::newgrf::GRFFile, _: u16, _: u32) {}
     extern "C" fn set_fence(_: u32, _: DiagDirection, _: u32) {}
     extern "C" fn apply_foundation(_: Foundation, slope: Slope) -> FoundationSlope {
         FoundationSlope { z: 0, slope }
@@ -1481,6 +1485,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         make_shore: tile,
         make_snow,
         play_sound,
+        play_tile_sound,
         set_fence,
         tree_ground,
         water_services: fixture_water_services,

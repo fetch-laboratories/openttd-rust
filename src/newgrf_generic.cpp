@@ -30,7 +30,6 @@ const OpenTTDGenericServices &GetRustGenericServices() noexcept
 	static const OpenTTDGenericServices services{
 		.common = &GetRustSpriteGroupServices(),
 		.global = &GetRustGlobalVariableServices(),
-		.play_tile_sound = RustGRFPlayTileSound,
 		.shared = &GetRustSharedServices(),
 	};
 	return services;

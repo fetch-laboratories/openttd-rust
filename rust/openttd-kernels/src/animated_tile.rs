@@ -15,17 +15,24 @@ use crate::base_station_base;
 use crate::cargo_type::{INVALID_CARGO, NUM_CARGO};
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::game_state::GameState;
+use crate::house::HouseSpec;
 use crate::industry::{ShellHandle as IndustryShell, TileSpec as IndustrySpec};
-use crate::newgrf_animation_base::{Binding, Entry};
+use crate::newgrf_airport::AirportTileAnimationBase;
+use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{
     CBID_AIRPTILE_ANIMATION_TRIGGER, CBID_INDTILE_ANIMATION_TRIGGER, CBID_OBJECT_ANIMATION_TRIGGER,
     CBID_STATION_ANIMATION_TRIGGER,
 };
+use crate::newgrf_roadstop::RoadStopAnimationBase;
+use crate::newgrf_station::StationAnimationBase;
+use crate::objects::ObjectAnimationBase;
 use crate::station_cmd::{RailSpec, RoadSpec};
 use crate::station_type::{
     AAT_ACCEPTANCE_TICK, AAT_BUILT, SAT_ACCEPTANCE_TICK, SAT_CARGO_TAKEN, SAT_NEW_CARGO,
 };
+use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
+use crate::town::resolver::HouseAnimationBase;
 use crate::{
     industry::{ConstructionServices, Services as Industries, TileServices},
     objects::{Object, ObjectSpec},
@@ -36,12 +43,33 @@ use crate::{
 };
 use std::mem::MaybeUninit;
 #[repr(C)]
-pub struct HouseSpec {
-    _private: [u8; 0],
-}
-#[repr(C)]
 pub struct AirportSpec {
     _private: [u8; 0],
+}
+/// The spec and object an `Animate*Tile` function reads for a tile; a null spec where the
+/// tile has none.
+#[repr(C)]
+pub struct Entry<S, O> {
+    pub spec: *const S,
+    pub object: *mut O,
+}
+impl<S, O> Copy for Entry<S, O> {}
+impl<S, O> Clone for Entry<S, O> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+/// The reads of one feature's `Animate*Tile`: its entry, and the `random_animation` argument
+/// it passes to `AnimateTile`.
+#[repr(C)]
+pub struct Binding<S, O> {
+    pub entry: extern "C" fn(u32) -> Entry<S, O>,
+    pub random_animation: extern "C" fn(*const S) -> bool,
+}
+/// The reads of `AnimateAirportTile` that Rust does not hold: its `random_animation` argument.
+#[repr(C)]
+pub struct AirportBinding {
+    pub random_animation: extern "C" fn(*const AirportSpec) -> bool,
 }
 #[repr(C)]
 pub struct Services {
@@ -53,13 +81,13 @@ pub struct Services {
     pub industries: *const Industries,
     pub construction: *const ConstructionServices,
     pub industry_tiles: *const TileServices,
-    pub house: *const Binding<HouseSpec, TownHandle, u64>,
-    pub industry: *const Binding<IndustrySpec, IndustryShell, i32>,
-    pub station: *const Binding<RailSpec, BaseStation, i32>,
-    pub airport: *const Binding<AirportSpec, Station, crate::newgrf_animation_base::AirportExtra>,
+    pub house: *const Binding<HouseSpec, TownHandle>,
+    pub industry: *const Binding<IndustrySpec, IndustryShell>,
+    pub station: *const Binding<RailSpec, BaseStation>,
+    pub airport: *const AirportBinding,
     pub airport_runtime: *const crate::newgrf_airport::Services,
-    pub object: *const Binding<ObjectSpec, Object, i32>,
-    pub roadstop: *const Binding<RoadSpec, BaseStation, i32>,
+    pub object: *const Binding<ObjectSpec, Object>,
+    pub roadstop: *const Binding<RoadSpec, BaseStation>,
     pub state: extern "C" fn(u32) -> AnimatedTileState,
     pub set_state: extern "C" fn(u32, AnimatedTileState),
     pub house_spec: extern "C" fn(u16) -> *const HouseSpec,
@@ -149,7 +177,13 @@ pub(crate) fn add_animated_tile(tile: crate::tile_type::TileIndex, mark_dirty: b
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animation_delete(tile: u32, immediate: bool) {
+    delete_animated_tile(TileIndex(tile), immediate);
+}
+/// `DeleteAnimatedTile`: stops animation on the given tile. `immediate` is whether to delete
+/// the tile from the animated tile list immediately instead of waiting for the next tick.
+pub(crate) fn delete_animated_tile(tile: TileIndex, immediate: bool) {
     let a = services();
+    let tile = tile.0;
     if immediate {
         if (a.state)(tile) == AnimatedTileState::NONE {
             return;
@@ -260,51 +294,73 @@ pub extern "C" fn openttd_rust_animation_afterload(clean: bool, flags: bool) {
         }
     }
 }
+/// One `Animate*Tile` function: its entry, which returns on a null spec, then `AnimateTile`
+/// with the feature's `random_animation` argument and default extra data.
 macro_rules! animate {
-    ($(#[$attribute:meta])* $fn:ident,$field:ident,$feature:ty) => {
-        $(#[$attribute])*
+    ($fn:ident, $field:ident, $base:ty, $extra:expr) => {
         #[unsafe(no_mangle)]
         pub extern "C" fn $fn(tile: u32) {
             let a = services();
             let b = unsafe { &*a.$field };
-            let e = <$feature as crate::newgrf_animation_base::Feature>::entry(a, b, tile);
-            if !e.spec.is_null() {
-                crate::newgrf_animation_base::animate::<$feature>(a, b, e, tile);
+            let e = (b.entry)(tile);
+            if e.spec.is_null() {
+                return;
             }
+            <$base>::animate_tile(
+                e.spec,
+                e.object,
+                TileIndex(tile),
+                (b.random_animation)(e.spec),
+                $extra,
+            );
         }
     };
 }
 animate!(
     openttd_rust_animate_house,
     house,
-    crate::newgrf_animation_base::House
+    HouseAnimationBase,
+    crate::cargo_type::CargoTypes(0)
 );
 animate!(
     openttd_rust_animate_industry,
     industry,
-    crate::newgrf_animation_base::Industry
+    crate::industry::resolver::IndustryAnimationBase,
+    0
 );
 animate!(
     openttd_rust_animate_station,
     station,
-    crate::newgrf_animation_base::Station
+    StationAnimationBase,
+    0
 );
-animate!(
-    #[inline(never)]
-    openttd_rust_animate_airport,
-    airport,
-    crate::newgrf_animation_base::Airport
-);
-animate!(
-    openttd_rust_animate_object,
-    object,
-    crate::newgrf_animation_base::Object
-);
+animate!(openttd_rust_animate_object, object, ObjectAnimationBase, 0);
 animate!(
     openttd_rust_animate_roadstop,
     roadstop,
-    crate::newgrf_animation_base::RoadStop
+    RoadStopAnimationBase,
+    0
 );
+/// `AnimateAirportTile`: the tile's spec, the null test, and only then its station.
+#[inline(never)]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_animate_airport(tile: u32) {
+    let a = services();
+    let runtime = unsafe { &*a.airport_runtime };
+    let tile = TileIndex(tile);
+    let ats = crate::newgrf_airport::airport_tile_spec_get_by_tile(tile, runtime);
+    if ats.is_null() {
+        return;
+    }
+
+    AirportTileAnimationBase::animate_tile(
+        ats,
+        (runtime.by_tile)(tile.0),
+        tile,
+        (unsafe { &*a.airport }.random_animation)(ats),
+        0,
+    );
+}
 pub(crate) unsafe fn house_change(
     cb: u16,
     house: u16,
@@ -315,18 +371,14 @@ pub(crate) unsafe fn house_change(
     extra: u64,
 ) {
     let a = services();
-    crate::newgrf_animation_base::change::<crate::newgrf_animation_base::House>(
-        a,
-        unsafe { &*a.house },
-        Entry {
-            spec: (a.house_spec)(house),
-            object: obj,
-        },
-        tile,
-        cb,
+    HouseAnimationBase::change_animation_frame(
+        crate::newgrf_callbacks::CallbackID(cb),
+        (a.house_spec)(house),
+        obj,
+        TileIndex(tile),
         random,
         trigger,
-        extra,
+        crate::cargo_type::CargoTypes(extra),
     );
 }
 pub(crate) unsafe fn industry_change(
@@ -336,17 +388,12 @@ pub(crate) unsafe fn industry_change(
     trigger: u32,
 ) {
     let a = services();
-    let b = unsafe { &*a.industry };
     let object = (a.industry_object)(tile);
-    crate::newgrf_animation_base::change::<crate::newgrf_animation_base::Industry>(
-        a,
-        b,
-        Entry {
-            spec: spec.cast(),
-            object,
-        },
-        tile,
-        CBID_INDTILE_ANIMATION_TRIGGER.0,
+    crate::industry::resolver::IndustryAnimationBase::change_animation_frame(
+        CBID_INDTILE_ANIMATION_TRIGGER,
+        spec.cast(),
+        object,
+        TileIndex(tile),
         random,
         trigger,
         0,
@@ -359,13 +406,11 @@ pub(crate) unsafe fn object_change(
     random: u32,
     trigger: u32,
 ) {
-    let a = services();
-    crate::newgrf_animation_base::change::<crate::newgrf_animation_base::Object>(
-        a,
-        unsafe { &*a.object },
-        Entry { spec, object: obj },
-        tile,
-        CBID_OBJECT_ANIMATION_TRIGGER.0,
+    ObjectAnimationBase::change_animation_frame(
+        CBID_OBJECT_ANIMATION_TRIGGER,
+        spec,
+        obj,
+        TileIndex(tile),
         random,
         trigger,
         0,
@@ -421,7 +466,6 @@ pub(crate) fn trigger_station_animation(
         crate::tile_type::TileIndex(tile),
         areas[usize::from(trigger)],
     );
-    let b = unsafe { &*a.station };
     area.tiles_raw(a.shared().map()).for_each(|t| {
         if !(a.rail_belongs)(st, t) {
             return;
@@ -442,12 +486,11 @@ pub(crate) fn trigger_station_animation(
             } else {
                 0
             };
-            crate::newgrf_animation_base::change::<crate::newgrf_animation_base::Station>(
-                a,
-                b,
-                Entry { spec, object: st },
-                t,
-                CBID_STATION_ANIMATION_TRIGGER.0,
+            StationAnimationBase::change_animation_frame(
+                CBID_STATION_ANIMATION_TRIGGER,
+                spec,
+                st,
+                TileIndex(t),
                 (u32::from(random) << 16) | (a.shared().random() & 0xFFFF),
                 u32::from(trigger) | u32::from(extra),
                 0,
@@ -467,7 +510,6 @@ pub extern "C" fn openttd_rust_trigger_roadstop(
         return;
     }
     let random = a.shared().random() as u16;
-    let b = unsafe { &*a.roadstop };
     let process = |t| {
         let spec =
             unsafe { crate::newgrf_roadstop::openttd_rust_roadstop_spec(t, a.roadstop_resolver) };
@@ -486,12 +528,11 @@ pub extern "C" fn openttd_rust_trigger_roadstop(
             } else {
                 0
             };
-            crate::newgrf_animation_base::change::<crate::newgrf_animation_base::RoadStop>(
-                a,
-                b,
-                Entry { spec, object: st },
-                t,
-                CBID_STATION_ANIMATION_TRIGGER.0,
+            RoadStopAnimationBase::change_animation_frame(
+                CBID_STATION_ANIMATION_TRIGGER,
+                spec,
+                st,
+                TileIndex(t),
                 (u32::from(random) << 16) | (a.shared().random() & 0xFFFF),
                 u32::from(trigger) | u32::from(extra),
                 0,
@@ -517,7 +558,6 @@ fn airport_trigger(
     random: u32,
     extra: u8,
 ) -> bool {
-    let b = unsafe { &*a.airport };
     let spec = crate::newgrf_airport::airport_tile_spec_get_by_tile(
         crate::tile_type::TileIndex(tile),
         unsafe { &*a.airport_runtime },
@@ -525,15 +565,14 @@ fn airport_trigger(
     if (a.airport_spec_triggers)(spec) & (1 << trigger) == 0 {
         return false;
     }
-    crate::newgrf_animation_base::change::<crate::newgrf_animation_base::Airport>(
-        a,
-        b,
-        Entry { spec, object: st },
-        tile,
-        CBID_AIRPTILE_ANIMATION_TRIGGER.0,
+    AirportTileAnimationBase::change_animation_frame(
+        CBID_AIRPTILE_ANIMATION_TRIGGER,
+        spec,
+        st,
+        TileIndex(tile),
         random,
         u32::from(trigger) | u32::from(extra),
-        crate::newgrf_animation_base::AirportExtra,
+        0,
     );
     true
 }
@@ -638,12 +677,12 @@ crate::abi::layouts! {
         road_tile,
     };
     "OpenTTDAnimationArea" ["probe"] => TileArea { tile, w => width, h => height };
-    "OpenTTDHouseAnimation" ["probe"] => Binding<HouseSpec, TownHandle, u64> { entry, info, callback, sound, version8, speed_error };
-    "OpenTTDIndustryAnimation" ["probe"] => Binding<IndustrySpec, IndustryShell, i32> { entry, info, callback, sound, version8, speed_error };
-    "OpenTTDStationAnimation" ["probe"] => Binding<RailSpec, BaseStation, i32> { entry, info, callback, sound, version8, speed_error };
-    "OpenTTDAirportAnimation" ["probe"] => Binding<AirportSpec, Station, crate::newgrf_animation_base::AirportExtra> { info, sound, version8, speed_error };
-    "OpenTTDObjectAnimation" ["probe"] => Binding<ObjectSpec, Object, i32> { entry, info, callback, sound, version8, speed_error };
-    "OpenTTDRoadStopAnimation" ["probe"] => Binding<RoadSpec, BaseStation, i32> { entry, info, callback, sound, version8, speed_error };
+    "OpenTTDHouseAnimation" ["probe"] => Binding<HouseSpec, TownHandle> { entry, random_animation };
+    "OpenTTDIndustryAnimation" ["probe"] => Binding<IndustrySpec, IndustryShell> { entry, random_animation };
+    "OpenTTDStationAnimation" ["probe"] => Binding<RailSpec, BaseStation> { entry, random_animation };
+    "OpenTTDAirportAnimation" ["probe"] => AirportBinding { random_animation };
+    "OpenTTDObjectAnimation" ["probe"] => Binding<ObjectSpec, Object> { entry, random_animation };
+    "OpenTTDRoadStopAnimation" ["probe"] => Binding<RoadSpec, BaseStation> { entry, random_animation };
     "OpenTTDHouseAnimationEntry" ["probe"] => Entry<HouseSpec, TownHandle> { spec, object };
     "OpenTTDIndustryAnimationEntry" ["probe"] => Entry<IndustrySpec, IndustryShell> { spec, object };
     "OpenTTDStationAnimationEntry" ["probe"] => Entry<RailSpec, BaseStation> { spec, object };
