@@ -32,7 +32,6 @@ enum class LandscapeType : uint8_t;
 enum VehicleType : uint8_t;
 #include "command_services_ffi.h"
 #include "command_cost_ffi.h"
-struct OpenTTDFlatTileHeight { int32_t height; bool flat; };
 struct OpenTTDClearServices {
 	void (*set_ground)(uint32_t, ClearGround, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_ground);
 	void (*set_counter)(uint32_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_counter);

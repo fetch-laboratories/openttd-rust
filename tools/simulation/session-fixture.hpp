@@ -11,6 +11,7 @@
 #include "../../src/rust/newgrf_storage_ffi.h"
 #include "../../src/rust/engine_capabilities_ffi.h"
 #include "../../src/rust/newgrf_vehicle_ffi.h"
+#include "../../src/rust/linkgraph_schedule_table.h"
 #include "../../src/rust/shared_services_table.h"
 #include "../../src/rust/vehicle_services_table.h"
 #include "abi-record-setting_addresses.h"
@@ -139,6 +140,7 @@ struct SessionFixture {
 		services.scripts_enabled = []() noexcept { return false; };
 		services.company = &companies;
 		services.shared = &shared;
+		schedule.shared = &shared;
 		services.schedule = &schedule;
 		services.world = []() noexcept -> const OpenTTDWorldServices * { return &active->world; };
 		finance.networking = []() noexcept { return true; };

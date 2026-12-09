@@ -18,7 +18,6 @@ struct OpenTTDStationAssociationServices {
 	size_t (*count)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(count);
 	OpenTTDStationSpecVacancy (*vacancy)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(vacancy);
 	const StationSpec *(*spec)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(spec);
-	OpenTTDGRFClassIdentity (*key)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(key);
 	void (*resize)(BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(resize);
 	void (*clear)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(clear);
 	void (*set_slot)(BaseStation *, uint8_t, const StationSpec *, uint32_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_slot);

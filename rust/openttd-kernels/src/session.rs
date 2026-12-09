@@ -14,7 +14,7 @@ use crate::framerate_type::{
 };
 use crate::game_state::GameState;
 use crate::network_action::{Actions, Resume};
-use crate::openttd::{GameMode, PauseMode, SwitchMode};
+use crate::openttd::{GameMode, PauseMode, PauseModes, SwitchMode};
 use crate::raw_field::{read_field, write_field};
 use crate::settings_type::ParticipateSurvey;
 use std::mem::MaybeUninit;
@@ -161,8 +161,8 @@ pub struct State {
     pub pause: u8,
 }
 static STATE: GameState<State> = GameState::new(State {
-    mode: GameMode::MENU,
-    switch_mode: SwitchMode::NONE,
+    mode: GameMode::GM_MENU,
+    switch_mode: SwitchMode::SM_NONE,
     pause: 0,
 });
 static SCAN: GameState<bool> = GameState::new(false);
@@ -210,31 +210,35 @@ pub extern "C" fn openttd_rust_session_pause_abi(
     execute: bool,
 ) -> u8 {
     match mode {
-        PauseMode::SAVE_LOAD
-        | PauseMode::ERROR
-        | PauseMode::NORMAL
-        | PauseMode::GAME_SCRIPT
-        | PauseMode::LINK_GRAPH => {}
-        PauseMode::JOIN | PauseMode::ACTIVE_CLIENTS
+        PauseMode::SaveLoad
+        | PauseMode::Error
+        | PauseMode::Normal
+        | PauseMode::GameScript
+        | PauseMode::LinkGraph => {}
+        PauseMode::Join | PauseMode::ActiveClients
             if (unsafe { &*s.company }.finance.networking)() => {}
         _ => return u8::from(false),
     }
     if execute {
-        if mode == PauseMode::NORMAL && pause() & PauseMode::ERROR.bit() != 0 {
+        if mode == PauseMode::Normal && PauseModes(pause()).test(PauseMode::Error) {
             (s.pause_query)();
         } else {
-            let previous = pause();
+            let prev_mode = PauseModes(pause());
+            let mut pause_mode = prev_mode;
+
             if paused {
-                set_pause(previous | mode.bit());
+                pause_mode.set(mode);
             } else {
-                let remaining = previous & !mode.bit();
-                set_pause(if remaining == PauseMode::COMMAND_DURING_PAUSE.bit() {
-                    0
-                } else {
-                    remaining
-                });
+                pause_mode.reset(mode);
+
+                /* If the only remaining reason to be paused is that we saw a command during pause, unpause. */
+                if pause_mode == PauseModes::from_element(PauseMode::CommandDuringPause) {
+                    pause_mode = PauseModes(0);
+                }
             }
-            (s.pause_change)(previous, mode);
+            set_pause(pause_mode.0);
+
+            (s.pause_change)(prev_mode.0, mode);
         }
         (s.pause_dirty)();
     }
@@ -302,7 +306,7 @@ impl<'a> Session<'a> {
     }
     fn intro(&self, newgrfs: bool) -> Outcome {
         let s = self.s;
-        set_mode(GameMode::MENU);
+        set_mode(GameMode::GM_MENU);
         if newgrfs {
             (s.reset_grf)(false);
         }
@@ -342,7 +346,7 @@ impl<'a> Session<'a> {
         if !(s.has_gui)() {
             self.start_game(true)?;
             if s.setting(|c| c.pause_on_newgame) {
-                crate::command_post::pause(unsafe { &*s.shared }, PauseMode::NORMAL, true);
+                crate::command_post::pause(unsafe { &*s.shared }, PauseMode::Normal, true);
             }
             return Ok(());
         }
@@ -364,7 +368,7 @@ impl<'a> Session<'a> {
         (s.rail_gui)();
         (s.road_gui)();
         if s.setting(|c| c.pause_on_newgame) {
-            crate::command_post::pause(unsafe { &*s.shared }, PauseMode::NORMAL, true);
+            crate::command_post::pause(unsafe { &*s.shared }, PauseMode::Normal, true);
         }
         (s.check_engines)();
         (s.check_industries)();
@@ -372,7 +376,7 @@ impl<'a> Session<'a> {
         Ok(())
     }
     fn new_game(&self, heightmap: bool, reset: bool) -> Outcome {
-        set_mode(GameMode::NORMAL);
+        set_mode(GameMode::GM_NORMAL);
         if !heightmap {
             (self.s.reset_file_mode)();
         }
@@ -380,7 +384,7 @@ impl<'a> Session<'a> {
         crate::genworld::session_callback(false);
         self.sized_world(
             if heightmap {
-                crate::genworld::Mode(crate::genworld::GWM_HEIGHTMAP)
+                crate::genworld::Mode::GWM_HEIGHTMAP
             } else {
                 crate::genworld::GWM_NEWGAME
             },
@@ -388,7 +392,7 @@ impl<'a> Session<'a> {
         )
     }
     fn new_editor(&self) -> Outcome {
-        set_mode(GameMode::EDITOR);
+        set_mode(GameMode::GM_EDITOR);
         (self.s.reset_file_mode)();
         (self.s.reset_grf)(true);
         crate::genworld::session_callback(true);
@@ -403,7 +407,7 @@ impl<'a> Session<'a> {
         if result == LoadResult::SL_OK {
             return Ok(true);
         }
-        if (self.world().dedicated)() && old == GameMode::MENU {
+        if (self.world().dedicated)() && old == GameMode::GM_MENU {
             debug!(net, 0, "Loading requested map failed; closing server.");
             (self.world().set_exit)();
             return Ok(false);
@@ -437,7 +441,7 @@ impl<'a> Session<'a> {
         Ok(false)
     }
     fn load_restore(&self, old: GameMode) -> Outcome {
-        if old == GameMode::EDITOR {
+        if old == GameMode::GM_EDITOR {
             self.new_editor()?;
         } else {
             self.intro(true)?;
@@ -447,11 +451,11 @@ impl<'a> Session<'a> {
     fn switch(&self, new_mode: SwitchMode) -> Outcome {
         let s = self.s;
         let work = self.actions();
-        if new_mode != SwitchMode::SAVE_GAME && (unsafe { &*s.company }.finance.networking)() {
+        if new_mode != SwitchMode::SM_SAVE_GAME && (unsafe { &*s.company }.finance.networking)() {
             if (unsafe { &*s.company }.network_server)()
                 && matches!(
                     new_mode,
-                    SwitchMode::LOAD_GAME | SwitchMode::NEWGAME | SwitchMode::RESTARTGAME
+                    SwitchMode::SM_LOAD_GAME | SwitchMode::SM_NEWGAME | SwitchMode::SM_RESTARTGAME
                 )
             {
                 crate::network_lifecycle::reboot(self.network().lifecycle, self.network(), s, work);
@@ -472,8 +476,8 @@ impl<'a> Session<'a> {
     }
     fn switch_network(&self, new_mode: SwitchMode, work: Actions) -> Outcome {
         let s = self.s;
-        if new_mode != SwitchMode::SAVE_GAME && (s.server_requested)() {
-            if new_mode != SwitchMode::MENU {
+        if new_mode != SwitchMode::SM_SAVE_GAME && (s.server_requested)() {
+            if new_mode != SwitchMode::SM_MENU {
                 if s.setting(|c| c.reload_cfg) {
                     (s.load_config)();
                     openttd_rust_session_settings(s);
@@ -499,54 +503,54 @@ impl<'a> Session<'a> {
     }
     fn switch_startup(&self, new_mode: SwitchMode) -> Outcome {
         let s = self.s;
-        if new_mode != SwitchMode::SAVE_GAME {
+        if new_mode != SwitchMode::SM_SAVE_GAME {
             (s.kill_ai)();
             (s.autosave_frequency)(true);
         }
-        if mode() == GameMode::NORMAL && new_mode != SwitchMode::SAVE_GAME {
+        if mode() == GameMode::GM_NORMAL && new_mode != SwitchMode::SM_SAVE_GAME {
             (s.leave_survey)();
         }
-        if new_mode != SwitchMode::SAVE_GAME {
+        if new_mode != SwitchMode::SM_SAVE_GAME {
             (s.reset_session_stats)();
         }
         match new_mode {
-            SwitchMode::EDITOR => {
+            SwitchMode::SM_EDITOR => {
                 self.new_editor()?;
                 (s.generate_id)();
-                (s.social_mode)(GameMode::EDITOR);
+                (s.social_mode)(GameMode::GM_EDITOR);
             }
-            SwitchMode::RELOADGAME => {
+            SwitchMode::SM_RELOADGAME => {
                 let file = (s.file_kind)();
                 if file == FT_SAVEGAME || file == FT_SCENARIO {
-                    set_pending(if mode() == GameMode::EDITOR {
-                        SwitchMode::LOAD_SCENARIO
+                    set_pending(if mode() == GameMode::GM_EDITOR {
+                        SwitchMode::SM_LOAD_SCENARIO
                     } else {
-                        SwitchMode::LOAD_GAME
+                        SwitchMode::SM_LOAD_GAME
                     });
                     return self.switch(pending());
                 }
                 if file == FT_HEIGHTMAP {
-                    set_pending(if mode() == GameMode::EDITOR {
-                        SwitchMode::LOAD_HEIGHTMAP
+                    set_pending(if mode() == GameMode::GM_EDITOR {
+                        SwitchMode::SM_LOAD_HEIGHTMAP
                     } else {
-                        SwitchMode::RESTART_HEIGHTMAP
+                        SwitchMode::SM_RESTART_HEIGHTMAP
                     });
                     return self.switch(pending());
                 }
                 self.new_game(false, false)?;
                 (s.generate_id)();
-                (s.social_mode)(GameMode::NORMAL);
+                (s.social_mode)(GameMode::GM_NORMAL);
             }
-            SwitchMode::RESTARTGAME | SwitchMode::NEWGAME => {
-                self.new_game(false, new_mode == SwitchMode::NEWGAME)?;
+            SwitchMode::SM_RESTARTGAME | SwitchMode::SM_NEWGAME => {
+                self.new_game(false, new_mode == SwitchMode::SM_NEWGAME)?;
                 (s.generate_id)();
-                (s.social_mode)(GameMode::NORMAL);
+                (s.social_mode)(GameMode::GM_NORMAL);
             }
-            SwitchMode::LOAD_GAME => {
+            SwitchMode::SM_LOAD_GAME => {
                 (s.reset_grf)(true);
                 (self.world().reset_windows)();
-                let Ok(loaded) = self.safe_load(std::ptr::null_mut(), GameMode::NORMAL) else {
-                    self.actions().push(Resume::SwitchLoad(GameMode::NORMAL));
+                let Ok(loaded) = self.safe_load(std::ptr::null_mut(), GameMode::GM_NORMAL) else {
+                    self.actions().push(Resume::SwitchLoad(GameMode::GM_NORMAL));
                     return Err(());
                 };
                 if loaded {
@@ -554,41 +558,41 @@ impl<'a> Session<'a> {
                         self.start_scenario();
                     }
                     self.start_game((self.world().dedicated)())?;
-                    crate::command_post::pause(unsafe { &*s.shared }, PauseMode::SAVE_LOAD, false);
+                    crate::command_post::pause(unsafe { &*s.shared }, PauseMode::SaveLoad, false);
                 } else {
                     (s.show_load_error)(true);
                 }
-                (s.social_mode)(GameMode::NORMAL);
+                (s.social_mode)(GameMode::GM_NORMAL);
             }
-            SwitchMode::RESTART_HEIGHTMAP | SwitchMode::START_HEIGHTMAP => {
-                self.new_game(true, new_mode == SwitchMode::START_HEIGHTMAP)?;
+            SwitchMode::SM_RESTART_HEIGHTMAP | SwitchMode::SM_START_HEIGHTMAP => {
+                self.new_game(true, new_mode == SwitchMode::SM_START_HEIGHTMAP)?;
                 (s.generate_id)();
-                (s.social_mode)(GameMode::NORMAL);
+                (s.social_mode)(GameMode::GM_NORMAL);
             }
-            SwitchMode::LOAD_HEIGHTMAP => {
+            SwitchMode::SM_LOAD_HEIGHTMAP => {
                 crate::company::set_local_company(unsafe { &*s.company }, CompanyID::NONE);
-                set_mode(GameMode::EDITOR);
-                self.sized_world(crate::genworld::Mode(crate::genworld::GWM_HEIGHTMAP), true)?;
+                set_mode(GameMode::GM_EDITOR);
+                self.sized_world(crate::genworld::Mode::GWM_HEIGHTMAP, true)?;
                 (s.generate_id)();
                 (unsafe { &*s.shared }.screen_dirty)();
-                (s.social_mode)(GameMode::EDITOR);
+                (s.social_mode)(GameMode::GM_EDITOR);
             }
-            SwitchMode::LOAD_SCENARIO => {
-                let Ok(loaded) = self.safe_load(std::ptr::null_mut(), GameMode::EDITOR) else {
-                    self.actions().push(Resume::SwitchLoad(GameMode::EDITOR));
+            SwitchMode::SM_LOAD_SCENARIO => {
+                let Ok(loaded) = self.safe_load(std::ptr::null_mut(), GameMode::GM_EDITOR) else {
+                    self.actions().push(Resume::SwitchLoad(GameMode::GM_EDITOR));
                     return Err(());
                 };
                 if loaded {
                     crate::company::set_local_company(unsafe { &*s.company }, CompanyID::NONE);
                     (s.generate_id)();
                     (s.newgame_year)(crate::timer_game_common::calendar_year().0);
-                    crate::command_post::pause(unsafe { &*s.shared }, PauseMode::SAVE_LOAD, false);
+                    crate::command_post::pause(unsafe { &*s.shared }, PauseMode::SaveLoad, false);
                 } else {
                     (s.show_load_error)(true);
                 }
-                (s.social_mode)(GameMode::EDITOR);
+                (s.social_mode)(GameMode::GM_EDITOR);
             }
-            SwitchMode::JOIN_GAME => {
+            SwitchMode::SM_JOIN_GAME => {
                 self.intro(true)?;
                 let work = self.actions();
                 crate::network_lifecycle::join_game(self.network().lifecycle, self.network(), work);
@@ -598,7 +602,7 @@ impl<'a> Session<'a> {
                 }
                 (s.joining_social)();
             }
-            SwitchMode::MENU => {
+            SwitchMode::SM_MENU => {
                 self.intro(true)?;
                 if (s.fallback_sound_warning)() {
                     (s.show_sound_warning)();
@@ -612,9 +616,9 @@ impl<'a> Session<'a> {
                     }
                     (s.ask_survey)();
                 }
-                (s.social_mode)(GameMode::MENU);
+                (s.social_mode)(GameMode::GM_MENU);
             }
-            SwitchMode::SAVE_GAME => {
+            SwitchMode::SM_SAVE_GAME => {
                 let result = (s.save)(self.frame);
                 self.checked()?;
                 if result == LoadResult::SL_OK {
@@ -623,11 +627,11 @@ impl<'a> Session<'a> {
                     (s.show_load_error)(false);
                 }
             }
-            SwitchMode::SAVE_HEIGHTMAP => {
+            SwitchMode::SM_SAVE_HEIGHTMAP => {
                 complete((s.heightmap_screenshot)(self.frame))?;
                 (s.close_saveload)();
             }
-            SwitchMode::GENRANDLAND => {
+            SwitchMode::SM_GENRANDLAND => {
                 crate::company::set_local_company(unsafe { &*s.company }, CompanyID::NONE);
                 self.sized_world(crate::genworld::GWM_RANDOM, true)?;
                 (unsafe { &*s.shared }.screen_dirty)();
@@ -703,7 +707,7 @@ impl<'a> Session<'a> {
         while crate::company::on_tick_companies(unsafe { &*s.company }, &mut company) {
             complete((s.post_ai)(self.frame))?;
         }
-        crate::linkgraph_schedule::tick(unsafe { &*s.schedule }, unsafe { &*s.shared }, unsafe {
+        crate::linkgraph_schedule::on_tick_link_graph(unsafe { &*s.schedule }, unsafe {
             &*s.company
         });
         Ok(())
@@ -719,14 +723,9 @@ impl<'a> Session<'a> {
         if !(unsafe { &*s.company }.finance.networking)()
             || (unsafe { &*s.company }.network_server)()
         {
-            unsafe {
-                crate::linkgraph_schedule::pause(
-                    &*s.schedule,
-                    &*s.shared,
-                    pause() & PauseMode::LINK_GRAPH.bit() != 0,
-                    pause() == 0,
-                );
-            }
+            crate::linkgraph_schedule::state_game_loop_link_graph_pause_control(unsafe {
+                &*s.schedule
+            });
         }
         if pause() != 0 || (self.world().modal)() {
             // SAFETY: `StateGameLoop` runs serialized by the game-state mutex on the game
@@ -744,7 +743,7 @@ impl<'a> Session<'a> {
             if !(self.world().modal)() {
                 self.landscaping();
             }
-            if (s.scripts_enabled)() && mode() == GameMode::NORMAL {
+            if (s.scripts_enabled)() && mode() == GameMode::GM_NORMAL {
                 complete((s.game_script)(self.frame))?;
             }
             return Ok(());
@@ -758,7 +757,7 @@ impl<'a> Session<'a> {
             PerformanceAccumulator::reset(PerformanceElement::PFE_GL_LANDSCAPE);
         }
 
-        if mode() == GameMode::EDITOR {
+        if mode() == GameMode::GM_EDITOR {
             crate::newgrf_storage::switch_mode(
                 crate::newgrf_storage::PersistentStorageMode::PSM_ENTER_GAMELOOP,
                 false,
@@ -824,7 +823,7 @@ impl<'a> Session<'a> {
     }
     fn game_loop(&self) -> Outcome {
         let s = self.s;
-        if mode() == GameMode::BOOTSTRAP {
+        if mode() == GameMode::GM_BOOTSTRAP {
             if (s.network_available)() {
                 (s.network_background)();
             }
@@ -841,10 +840,10 @@ impl<'a> Session<'a> {
             }
         }
         (s.process_async_save)();
-        if mode() == GameMode::NORMAL {
+        if mode() == GameMode::GM_NORMAL {
             complete((s.real_time)(self.frame))?;
         }
-        if pending() != SwitchMode::NONE && !(self.world().modal)() {
+        if pending() != SwitchMode::SM_NONE && !(self.world().modal)() {
             if self.switch(pending()).is_err() {
                 self.actions().push(Resume::LoopSwitch);
                 return Err(());
@@ -854,7 +853,7 @@ impl<'a> Session<'a> {
         self.loop_network()
     }
     fn loop_switch(&self) -> Outcome {
-        set_pending(SwitchMode::NONE);
+        set_pending(SwitchMode::SM_NONE);
         if (self.world().exit_game)() {
             return Ok(());
         }

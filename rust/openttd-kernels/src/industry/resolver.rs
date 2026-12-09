@@ -10,16 +10,19 @@ use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, Owner};
 use crate::debug::debug;
+use crate::direction_type::Axis;
 use crate::history_type::{LAST_MONTH, THIS_MONTH};
 use crate::industry_type::{IndustryGfx, IndustryID, IndustryRandomTriggers, IndustryType};
 use crate::industrytype::{
     IndustryBehaviour, get_industry_spec, get_industry_tile_spec, spec_behaviour,
     spec_callback_mask,
 };
+use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, IndustryCallbackMask, IndustryCallbackMasks,
 };
+use crate::newgrf_commons::get_nearby_tile;
 use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{
     RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
@@ -29,7 +32,7 @@ use crate::newgrf_storage::PersistentStorageRef;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_economy::{EconomyDate, EconomyTime, EconomyYear};
-use crate::town::resolver::TownScope;
+use crate::town::resolver::{NativeTownHolder, RustTownHolder, TownHolder, TownScope};
 use crate::town_type::TownID;
 use crate::witness;
 use std::{ffi::c_void, ptr};
@@ -77,7 +80,6 @@ pub struct ResolverServices {
     pub tile: *const TileServices,
     pub get: unsafe extern "C" fn(u16) -> ResolverRef,
     pub clean_gfx: unsafe extern "C" fn(u32) -> u16,
-    pub nearby: unsafe extern "C" fn(u8, u32, bool) -> u32,
     pub water_distance: unsafe extern "C" fn(u32, bool) -> u32,
     pub town_tile: unsafe extern "C" fn(*const crate::services::TownHandle) -> u32,
     pub town_id: unsafe extern "C" fn(*const crate::services::TownHandle) -> u16,
@@ -149,10 +151,6 @@ impl ResolverServices {
     /// `Industry::TileBelongsToIndustry`, for the industry with this index.
     fn tile_belongs_to_industry(&self, tile: TileIndex, index: IndustryID) -> bool {
         super::tile_belongs_to_industry(&crate::map_func::World::new(self.shared()), tile, index)
-    }
-    /// `GetNearbyTile`.
-    fn get_nearby_tile(&self, parameter: u8, tile: TileIndex, signed_offsets: bool) -> TileIndex {
-        TileIndex(unsafe { (self.nearby)(parameter, tile.0, signed_offsets) })
     }
     /// `GetCleanIndustryGfx`.
     fn get_clean_industry_gfx(&self, tile: TileIndex) -> IndustryGfx {
@@ -274,7 +272,13 @@ fn get_nearby_industry_tile_information(
 ) -> u32 {
     // only perform if it is required
     if parameter != 0 {
-        tile = s.get_nearby_tile(parameter, tile, signed_offsets);
+        tile = get_nearby_tile(
+            &World::new(s.shared()),
+            parameter,
+            tile,
+            signed_offsets,
+            Axis::INVALID_AXIS,
+        );
     }
     let is_same_industry = s.tile_belongs_to_industry(tile, index);
     (s.shared().nearby_tile_information)(tile.0, grf_version8) | (u32::from(is_same_industry) << 8)
@@ -577,14 +581,26 @@ pub(crate) fn industries_get_variable(
         0x47 => u32::from(unsafe { (*i).fields.ctlflags }),
         // Get industry ID at offset param
         0x60 => get_industry_id_at_offset(
-            s.get_nearby_tile(parameter as u8, unsafe { super::location_tile(i) }, false),
+            get_nearby_tile(
+                &World::new(s.shared()),
+                parameter as u8,
+                unsafe { super::location_tile(i) },
+                false,
+                Axis::INVALID_AXIS,
+            ),
             c.index(),
             s.resolver_grffile(ro).grfid(),
             s,
         ),
         // Get random tile bits at offset param
         0x61 if c.tile() != TileIndex::INVALID => {
-            let tile = s.get_nearby_tile(parameter as u8, c.tile(), false);
+            let tile = get_nearby_tile(
+                &World::new(s.shared()),
+                parameter as u8,
+                c.tile(),
+                false,
+                Axis::INVALID_AXIS,
+            );
             if s.tile_belongs_to_industry(tile, c.index()) {
                 u32::from(s.get_industry_random_bits(tile))
             } else {
@@ -602,7 +618,13 @@ pub(crate) fn industries_get_variable(
         ),
         // Animation stage of nearby tiles
         0x63 if c.tile() != TileIndex::INVALID => {
-            let tile = s.get_nearby_tile(parameter as u8, c.tile(), false);
+            let tile = get_nearby_tile(
+                &World::new(s.shared()),
+                parameter as u8,
+                c.tile(),
+                false,
+                Axis::INVALID_AXIS,
+            );
             if s.tile_belongs_to_industry(tile, c.index()) {
                 u32::from(s.get_animation_frame(tile))
             } else {
@@ -622,7 +644,13 @@ pub(crate) fn industries_get_variable(
         }
         // Get town zone and Manhattan distance of closest town
         0x65 if c.tile() != TileIndex::INVALID => {
-            let tile = s.get_nearby_tile(parameter as u8, c.tile(), true);
+            let tile = get_nearby_tile(
+                &World::new(s.shared()),
+                parameter as u8,
+                c.tile(),
+                true,
+                Axis::INVALID_AXIS,
+            );
             (u32::from(
                 unsafe {
                     crate::town::get_town_radius_group(
@@ -639,7 +667,13 @@ pub(crate) fn industries_get_variable(
         }
         // Get square of Euclidean distance of closest town
         0x66 if c.tile() != TileIndex::INVALID => {
-            let tile = s.get_nearby_tile(parameter as u8, c.tile(), true);
+            let tile = get_nearby_tile(
+                &World::new(s.shared()),
+                parameter as u8,
+                c.tile(),
+                true,
+                Axis::INVALID_AXIS,
+            );
             s.map().distance_square(tile, town_xy(c.town, s))
         }
         // Count of industry, distance of closest instance
@@ -856,7 +890,13 @@ pub(crate) fn industry_tile_get_variable(
         ),
         // Animation stage of nearby tiles
         0x61 => {
-            let tile = s.get_nearby_tile(parameter as u8, c.tile(), true);
+            let tile = get_nearby_tile(
+                &World::new(s.shared()),
+                parameter as u8,
+                c.tile(),
+                true,
+                Axis::INVALID_AXIS,
+            );
             if s.is_industry_tile(tile)
                 && unsafe { (s.tile().industry)(tile.0).shell.cast::<c_void>() } == c.industry
             {
@@ -867,7 +907,13 @@ pub(crate) fn industry_tile_get_variable(
         }
         // Get industry tile ID at offset
         0x62 => get_industry_id_at_offset(
-            s.get_nearby_tile(parameter as u8, c.tile(), true),
+            get_nearby_tile(
+                &World::new(s.shared()),
+                parameter as u8,
+                c.tile(),
+                true,
+                Axis::INVALID_AXIS,
+            ),
             c.index(),
             s.resolver_grffile(ro).grfid(),
             s,
@@ -1381,70 +1427,9 @@ impl<'a> IndustriesResolverObject<'a> {
 /// `state` is a live `IndustriesResolverObject`.
 pub(crate) unsafe fn rust_town_holder(state: *mut c_void) -> RustTownHolder {
     // SAFETY: The caller's contract.
-    RustTownHolder(unsafe { &raw mut (*state.cast::<IndustriesResolverObject<'_>>()).town_scope })
-}
-/// The holder of `IndustriesResolverObject::town_scope`, which `get_town` tests and fills.
-pub(crate) trait TownHolder {
-    /// What `GetTown` returns: a scope value, or the C++ scope's address.
-    type Scope;
-    /// `town_scope.has_value()`, and the scope if it has one.
-    fn existing(&mut self) -> Option<Self::Scope>;
-    /// `town_scope.emplace(*this, t, readonly)`.
-    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> Self::Scope;
-}
-/// The optional of a Rust-built object.
-pub(crate) struct RustTownHolder(*mut Option<TownScope>);
-impl TownHolder for RustTownHolder {
-    type Scope = ScopeResolver;
-    /// The value over the held scope.
-    fn existing(&mut self) -> Option<ScopeResolver> {
-        // SAFETY: The object outlives its evaluation, and no other access to the member is
-        // live.
-        unsafe { (*self.0).as_ref() }.map(|town| {
-            ScopeResolver::new(
-                ScopeClass::TOWN,
-                ScopeData {
-                    town: ptr::from_ref(town),
-                },
-            )
-        })
-    }
-    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> ScopeResolver {
-        let town = TownScope::new(t, readonly);
-        // SAFETY: As `existing`.
-        let town = unsafe { (*self.0).insert(town) };
-        ScopeResolver::new(
-            ScopeClass::TOWN,
-            ScopeData {
-                town: ptr::from_ref(town),
-            },
-        )
-    }
-}
-/// The `std::optional<TownScopeResolver>` of a C++-built object, through its two bindings.
-pub(crate) struct NativeTownHolder<'a> {
-    /// The C++ `IndustriesResolverObject`.
-    ro: *mut c_void,
-    /// The resolver table.
-    s: &'a ResolverServices,
-}
-impl<'a> NativeTownHolder<'a> {
-    /// The holder of the C++ object `ro`.
-    pub(crate) const fn new(ro: *mut c_void, s: &'a ResolverServices) -> Self {
-        Self { ro, s }
-    }
-}
-impl TownHolder for NativeTownHolder<'_> {
-    type Scope = *mut c_void;
-    fn existing(&mut self) -> Option<*mut c_void> {
-        // SAFETY: A live C++ object.
-        let town = unsafe { (self.s.existing_town)(self.ro) };
-        (!town.is_null()).then_some(town)
-    }
-    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> *mut c_void {
-        // SAFETY: A live C++ object and town.
-        unsafe { (self.s.make_town)(self.ro, t, readonly) }
-    }
+    RustTownHolder::new(unsafe {
+        &raw mut (*state.cast::<IndustriesResolverObject<'_>>()).town_scope
+    })
 }
 /// `IndustriesResolverObject::GetTown`: get or create the town scope object associated with
 /// the industry of `industries_scope`, in `holder`. Returns the associated town scope, if it
@@ -1494,7 +1479,14 @@ pub unsafe extern "C" fn openttd_rust_industry_resolver_town(
     s: *const ResolverServices,
 ) -> *mut c_void {
     let s = unsafe { &*s };
-    unsafe { get_town(c, NativeTownHolder::new(ro, s), s) }.unwrap_or(ptr::null_mut())
+    unsafe {
+        get_town(
+            c,
+            NativeTownHolder::new(ro, s.existing_town, s.make_town),
+            s,
+        )
+    }
+    .unwrap_or(ptr::null_mut())
 }
 /// `IndustriesResolverObject::GetScope`'s choice: `industries_scope` for `VSG_SCOPE_SELF`,
 /// `GetTown`'s scope for `VSG_SCOPE_PARENT` where there is a town, else
@@ -1529,7 +1521,13 @@ pub unsafe extern "C" fn openttd_rust_industry_resolver_scope(
         VarSpriteGroupScope(scope),
         own,
         // SAFETY: The caller's contract.
-        || unsafe { get_town(c, NativeTownHolder::new(ro, s), s) },
+        || unsafe {
+            get_town(
+                c,
+                NativeTownHolder::new(ro, s.existing_town, s.make_town),
+                s,
+            )
+        },
         default_scope,
     )
 }
@@ -1915,7 +1913,6 @@ crate::abi::layouts! {
         tile,
         get,
         clean_gfx,
-        nearby,
         water_distance,
         town_tile,
         town_id,
@@ -2154,7 +2151,6 @@ mod tests {
             tile: ptr::null(),
             get: unreachable1,
             clean_gfx: unreachable1,
-            nearby: unreachable3,
             water_distance: unreachable2,
             town_tile: unreachable1,
             town_id: unreachable1,

@@ -26,6 +26,7 @@ crate::abi::shared_records! {
         pub allow_town_level_crossings: *const bool,
         pub allow_town_roads: *const bool,
         pub ambient: *const bool,
+        pub amount_of_rivers: *const u8,
         pub climate: *const u8,
         pub competitor_interval: *const u16,
         pub construction_cost: *const u8,
@@ -33,6 +34,7 @@ crate::abi::shared_records! {
         pub custom_industry_number: *const u16,
         pub custom_sea_level: *const u8,
         pub custom_terrain_type: *const u8,
+        pub desert_coverage: *const u8,
         pub disable_elrails: *const bool,
         pub disasters: *const bool,
         pub dist_local_authority: *const u8,
@@ -46,6 +48,7 @@ crate::abi::shared_records! {
         pub give_money: *const bool,
         pub height_limit: *const u8,
         pub heightmap_height: *const u8,
+        pub heightmap_rotation: *const u8,
         pub industry_cargo_scale: *const u16,
         pub industry_density: *const u8,
         pub industry_platform: *const u8,
@@ -70,6 +73,7 @@ crate::abi::shared_records! {
         pub max_train_length: *const u8,
         pub max_trains: *const u16,
         pub maximum_go_to_depot_penalty: *const u32,
+        pub min_river_length: *const u8,
         pub minutes_per_calendar_year: *const u16,
         pub multiple_industry_per_town: *const bool,
         pub never_expire_airports: *const bool,
@@ -112,6 +116,7 @@ crate::abi::shared_records! {
         pub reload_cfg: *const bool,
         pub reserve_paths: *const bool,
         pub reverse_at_signals: *const bool,
+        pub river_route_random: *const u8,
         pub road_crossing_penalty: *const u32,
         pub road_curve_penalty: *const u32,
         pub road_side: *const u8,
@@ -128,6 +133,7 @@ crate::abi::shared_records! {
         pub ship_curve90_penalty: *const u32,
         pub show_finances: *const bool,
         pub smoke_amount: *const u8,
+        pub snow_coverage: *const u8,
         pub snow_line_height: *const u8,
         pub starting_colour: *const u8,
         pub station_noise: *const bool,
@@ -331,6 +337,69 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.variety.read() }
     }
+    /// `_settings_game.game_creation.amount_of_rivers`; one field-sized load.
+    pub(crate) fn amount_of_rivers(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.amount_of_rivers.read() }
+    }
+    /// `_settings_game.game_creation.desert_coverage`; one field-sized load.
+    pub(crate) fn desert_coverage(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.desert_coverage.read() }
+    }
+    /// `_settings_game.game_creation.heightmap_height`; one field-sized load.
+    pub(crate) fn heightmap_height(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.heightmap_height.read() }
+    }
+    /// `_settings_game.game_creation.heightmap_rotation`; one field-sized load.
+    pub(crate) fn heightmap_rotation(&self) -> crate::heightmap::HeightmapRotation {
+        // SAFETY: As `road_side`.
+        crate::heightmap::HeightmapRotation(unsafe { self.heightmap_rotation.read() })
+    }
+    /// `_settings_game.game_creation.land_generator`; one field-sized load.
+    pub(crate) fn land_generator(&self) -> crate::genworld::LandscapeGenerator {
+        // SAFETY: As `road_side`.
+        crate::genworld::LandscapeGenerator(unsafe { self.land_generator.read() })
+    }
+    /// `_settings_game.pf.yapf.max_search_nodes`; one field-sized load.
+    pub(crate) fn max_search_nodes(&self) -> u32 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_search_nodes.read() }
+    }
+    /// `_settings_game.game_creation.min_river_length`; one field-sized load.
+    pub(crate) fn min_river_length(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.min_river_length.read() }
+    }
+    /// `_settings_game.game_creation.river_route_random`; one field-sized load.
+    pub(crate) fn river_route_random(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.river_route_random.read() }
+    }
+    /// `_settings_game.game_creation.snow_coverage`; one field-sized load.
+    pub(crate) fn snow_coverage(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.snow_coverage.read() }
+    }
+    /// `_settings_game.game_creation.tree_placer`; one field-sized load.
+    pub(crate) fn tree_placer(&self) -> TreePlacer {
+        // SAFETY: As `road_side`.
+        TreePlacer(unsafe { self.tree_placer.read() })
+    }
+    /// `_settings_game.game_creation.snow_line_height = height`; one field-sized store.
+    /// `_settings_game` is a mutable C++ object: the catalog holds its fields' addresses
+    /// as `const` for the readers, and this writer stores through the same address.
+    pub(crate) fn set_snow_line_height(&self, height: u8) {
+        // SAFETY: As `road_side`; no reference to the setting is live.
+        unsafe { self.snow_line_height.cast_mut().write(height) }
+    }
+    /// `_settings_game.construction.freeform_edges = value`; one field-sized store, as
+    /// `set_snow_line_height`.
+    pub(crate) fn set_freeform_edges(&self, value: bool) {
+        // SAFETY: As `set_snow_line_height`.
+        unsafe { self.freeform_edges.cast_mut().write(value) }
+    }
     /// `_settings_game.game_creation.water_borders`; one field-sized load.
     pub(crate) fn water_borders(&self) -> crate::landscape_type::BorderFlags {
         // SAFETY: As `road_side`.
@@ -345,6 +414,7 @@ impl SettingAddresses {
         allow_town_level_crossings: std::ptr::null(),
         allow_town_roads: std::ptr::null(),
         ambient: std::ptr::null(),
+        amount_of_rivers: std::ptr::null(),
         climate: std::ptr::null(),
         competitor_interval: std::ptr::null(),
         construction_cost: std::ptr::null(),
@@ -352,6 +422,7 @@ impl SettingAddresses {
         custom_industry_number: std::ptr::null(),
         custom_sea_level: std::ptr::null(),
         custom_terrain_type: std::ptr::null(),
+        desert_coverage: std::ptr::null(),
         disable_elrails: std::ptr::null(),
         disasters: std::ptr::null(),
         dist_local_authority: std::ptr::null(),
@@ -365,6 +436,7 @@ impl SettingAddresses {
         give_money: std::ptr::null(),
         height_limit: std::ptr::null(),
         heightmap_height: std::ptr::null(),
+        heightmap_rotation: std::ptr::null(),
         industry_cargo_scale: std::ptr::null(),
         industry_density: std::ptr::null(),
         industry_platform: std::ptr::null(),
@@ -389,6 +461,7 @@ impl SettingAddresses {
         max_train_length: std::ptr::null(),
         max_trains: std::ptr::null(),
         maximum_go_to_depot_penalty: std::ptr::null(),
+        min_river_length: std::ptr::null(),
         minutes_per_calendar_year: std::ptr::null(),
         multiple_industry_per_town: std::ptr::null(),
         never_expire_airports: std::ptr::null(),
@@ -431,6 +504,7 @@ impl SettingAddresses {
         reload_cfg: std::ptr::null(),
         reserve_paths: std::ptr::null(),
         reverse_at_signals: std::ptr::null(),
+        river_route_random: std::ptr::null(),
         road_crossing_penalty: std::ptr::null(),
         road_curve_penalty: std::ptr::null(),
         road_side: std::ptr::null(),
@@ -447,6 +521,7 @@ impl SettingAddresses {
         ship_curve90_penalty: std::ptr::null(),
         show_finances: std::ptr::null(),
         smoke_amount: std::ptr::null(),
+        snow_coverage: std::ptr::null(),
         snow_line_height: std::ptr::null(),
         starting_colour: std::ptr::null(),
         station_noise: std::ptr::null(),
@@ -497,8 +572,6 @@ impl TreePlacer {
     /// A 'improved' algorithm
     pub const TP_IMPROVED: Self = Self(2);
 }
-/// Raw adapter: `TP_NONE` as a base value, for files no pass has finished yet.
-pub const TP_NONE: u8 = TreePlacer::TP_NONE.0;
 
 /// Native `settings_type.h::IndustryDensity`, retaining the full underlying integer domain.
 #[repr(transparent)]

@@ -21,7 +21,7 @@ use crate::command_type::{
 use crate::company_type::{COMPANY_SPECTATOR, OWNER_DEITY};
 use crate::game_state::GameState;
 use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
-use crate::openttd::{GameMode, PauseMode};
+use crate::openttd::{GameMode, PauseMode, PauseModes};
 use crate::services::{CommandCost, CommandCostServices, CommandServices};
 use crate::tile_type::TileIndex;
 
@@ -241,7 +241,7 @@ pub(crate) fn is_local_company_of(
 
 /// `IsCommandAllowedWhilePaused`, over the command's `CommandType`.
 pub(crate) fn allowed_while_paused(s: &CommandServices, command_type: u8) -> bool {
-    crate::session::mode() == GameMode::EDITOR
+    crate::session::mode() == GameMode::GM_EDITOR
         || COMMAND_TYPE_PAUSE_LEVEL[usize::from(command_type)] <= (s.pause_level)()
 }
 
@@ -371,7 +371,7 @@ pub extern "C" fn openttd_rust_command_prepare(
     /* Always execute server and spectator commands as spectator. */
     let exec_as_spectator = cmd_flags & (CommandFlag::SPECTATOR | CommandFlag::SERVER) != 0;
     /* An invalid company may only do server commands or start a new company. */
-    if crate::session::mode() == GameMode::NORMAL
+    if crate::session::mode() == GameMode::GM_NORMAL
         && !exec_as_spectator
         && !(s.shared.company_valid)(current)
         && !(current == OWNER_DEITY && cmd_flags & CommandFlag::DEITY != 0)
@@ -498,9 +498,10 @@ pub unsafe extern "C" fn openttd_rust_command_finish(
     // SAFETY: live native execution result.
     unsafe { subtract_money(s, c, exec) };
     /* Record a command during pause; pause and other setting changes do not count. */
-    let pause = crate::session::pause();
-    if pause != 0 && command_type != COMMAND_TYPE_SERVER_SETTING {
-        crate::session::set_pause(pause | PauseMode::COMMAND_DURING_PAUSE.bit());
+    let mut pause_mode = PauseModes(crate::session::pause());
+    if pause_mode.any() && command_type != COMMAND_TYPE_SERVER_SETTING {
+        pause_mode.set(PauseMode::CommandDuringPause);
+        crate::session::set_pause(pause_mode.0);
     }
     flush_signals(s);
 }
@@ -585,7 +586,7 @@ pub unsafe extern "C" fn openttd_rust_command_posted(
     } else if !only_sending
         && tile != 0
         && is_local_company(s)
-        && crate::session::mode() != GameMode::EDITOR
+        && crate::session::mode() != GameMode::GM_EDITOR
     {
         /* The cost animation shows only for an executed local command outside the editor. */
         let height = crate::movement::get_slope_pixel_z(s.shared, x, y, false);

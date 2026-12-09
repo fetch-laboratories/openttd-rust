@@ -413,6 +413,20 @@ impl<I: PoolId, R, S> TypedPool<I, R, S> {
             }
         }
     }
+    /// `Pool::Get`: returns the record at index `id`, which must be below the pool's live
+    /// extent. The extent assertion takes the native path; the slot load follows it, and a
+    /// free slot returns null. Where assertions are disabled, an index at or past the extent
+    /// returns null rather than reading past the slots.
+    ///
+    /// # Safety
+    /// The view's descriptor is live.
+    pub unsafe fn get(&self, id: I) -> *mut R {
+        let index = id.index();
+        // SAFETY: The view's live descriptor.
+        crate::services_assert::assert_with(|| index < unsafe { (*self.view).first_unused });
+        // SAFETY: As above.
+        unsafe { self.record(id) }
+    }
     /// Native shell identity remains distinct from the typed Rust record.
     pub unsafe fn shell(&self, id: I) -> *mut S {
         unsafe {

@@ -353,7 +353,7 @@ fn connect_game(
         return false;
     }
     (s.set_join_info)(resolved, join_as.0, join_server_password);
-    if crate::session::mode() == GameMode::MENU {
+    if crate::session::mode() == GameMode::GM_MENU {
         /* From the menu we can immediately continue with the actual join. */
         join_game(s, f, work);
     } else {
@@ -362,7 +362,7 @@ fn connect_game(
          * load in the new. After all, there is little point in continuing to
          * play on a server if we are connecting to another one.
          */
-        crate::session::set_pending(SwitchMode::JOIN_GAME);
+        crate::session::set_pending(SwitchMode::SM_JOIN_GAME);
     }
     true
 }

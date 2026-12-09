@@ -368,6 +368,8 @@ pub struct Services {
     pub pbs_services: extern "C" fn(*const Services) -> *const crate::pbs::PbsServices,
     /// Shared live service at helipad observation.
     pub service_at_helipad: extern "C" fn() -> bool,
+    /// `ClearBridgeMiddle`.
+    pub clear_bridge_middle: extern "C" fn(u32),
     /// `SetTropicZone`.
     pub set_tropic_zone: extern "C" fn(u32, u8),
     /// Native record deletion and canonical configured height address.
@@ -479,6 +481,17 @@ pub struct Services {
     pub nearby_tile: extern "C" fn(u8, u32) -> u32,
     /// `GetNearbyTileInformation`.
     pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
+    /// `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile,
+    /// default_error)`: the error message of a shape, location or slope check callback
+    /// result, written to `out`, with the text parameter stack as an address and length.
+    pub get_error_message_from_location_callback_result: extern "C" fn(
+        *mut CommandCost,
+        u16,
+        *const i32,
+        usize,
+        *const crate::newgrf::GRFFile,
+        crate::strings_type::StringID,
+    ),
     /// Native client-info pool lookup; null when the ID is unknown.
     pub network_client_info: extern "C" fn(u32) -> *mut c_void,
     /// `MarkWholeScreenDirty`.
@@ -550,6 +563,26 @@ pub struct Services {
     pub grf_file_traininfo_vehicle_pitch: extern "C" fn(*const c_void) -> i32,
     /// `GRFFile::traininfo_vehicle_width` of a non-null file.
     pub grf_file_traininfo_vehicle_width: extern "C" fn(*const c_void) -> u32,
+    /// `GRFFile::roadstops[id].get()` of a non-null file, unchecked.
+    pub grf_file_roadstops_get:
+        extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::RoadSpec,
+    /// `GRFFile::roadstops[id] = std::make_unique<RoadStopSpec>()` of a non-null file, returning the new spec.
+    pub grf_file_roadstops_make_unique:
+        extern "C" fn(*mut crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::RoadSpec,
+    /// `GRFFile::roadstops.resize(size)` of a non-null file.
+    pub grf_file_roadstops_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
+    /// `GRFFile::roadstops.size()` of a non-null file.
+    pub grf_file_roadstops_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
+    /// `GRFFile::stations[id].get()` of a non-null file, unchecked.
+    pub grf_file_stations_get:
+        extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::RailSpec,
+    /// `GRFFile::stations[id] = std::make_unique<StationSpec>()` of a non-null file, returning the new spec.
+    pub grf_file_stations_make_unique:
+        extern "C" fn(*mut crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::RailSpec,
+    /// `GRFFile::stations.resize(size)` of a non-null file.
+    pub grf_file_stations_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
+    /// `GRFFile::stations.size()` of a non-null file.
+    pub grf_file_stations_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// Canonical native `GRFFile::GetParam` shared by loaders and resolvers.
     pub grf_parameter: extern "C" fn(*const c_void, u32) -> u32,
     /// `_rust_newgrf_specs`; read through `specs`.
@@ -824,6 +857,7 @@ crate::abi::layouts! {
         type_availability,
         pbs_services,
         service_at_helipad,
+        clear_bridge_middle,
         set_tropic_zone,
         snow_line_support,
         station_index,
@@ -877,6 +911,7 @@ crate::abi::layouts! {
         road_stops,
         nearby_tile,
         nearby_tile_information,
+        get_error_message_from_location_callback_result,
         network_client_info,
         screen_dirty,
         string_data,
@@ -907,6 +942,14 @@ crate::abi::layouts! {
         grf_file_name,
         grf_file_traininfo_vehicle_pitch,
         grf_file_traininfo_vehicle_width,
+        grf_file_roadstops_get,
+        grf_file_roadstops_make_unique,
+        grf_file_roadstops_resize,
+        grf_file_roadstops_size,
+        grf_file_stations_get,
+        grf_file_stations_make_unique,
+        grf_file_stations_resize,
+        grf_file_stations_size,
         grf_parameter,
         newgrf_specs,
         resolver_grf_file,
@@ -1066,6 +1109,31 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn unexpected_width(_: *const c_void) -> u32 {
         std::process::abort()
     }
+    extern "C" fn unexpected_spec_get<T>(_: *const crate::newgrf::GRFFile, _: usize) -> *mut T {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_spec_make_unique<T>(
+        _: *mut crate::newgrf::GRFFile,
+        _: usize,
+    ) -> *mut T {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_spec_resize(_: *mut crate::newgrf::GRFFile, _: usize) {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_spec_size(_: *const crate::newgrf::GRFFile) -> usize {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_location_error(
+        _: *mut CommandCost,
+        _: u16,
+        _: *const i32,
+        _: usize,
+        _: *const crate::newgrf::GRFFile,
+        _: crate::strings_type::StringID,
+    ) {
+        std::process::abort()
+    }
     extern "C" fn unexpected_price_shift(_: *const c_void, _: u32) -> i32 {
         std::process::abort()
     }
@@ -1203,6 +1271,14 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_name: unexpected_file_name,
         grf_file_traininfo_vehicle_pitch: unexpected_pitch,
         grf_file_traininfo_vehicle_width: unexpected_width,
+        grf_file_roadstops_get: unexpected_spec_get,
+        grf_file_roadstops_make_unique: unexpected_spec_make_unique,
+        grf_file_roadstops_resize: unexpected_spec_resize,
+        grf_file_roadstops_size: unexpected_spec_size,
+        grf_file_stations_get: unexpected_spec_get,
+        grf_file_stations_make_unique: unexpected_spec_make_unique,
+        grf_file_stations_resize: unexpected_spec_resize,
+        grf_file_stations_size: unexpected_spec_size,
         grf_parameter: unexpected_parameter,
         newgrf_specs: std::ptr::null(),
         resolver_grf_file: unexpected_file,
@@ -1211,6 +1287,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         resolver_grf_version: unexpected_version,
         nearby_tile: unexpected_nearby,
         nearby_tile_information: unexpected_information,
+        get_error_message_from_location_callback_result: unexpected_location_error,
         network_client_info: unexpected_client_info,
         screen_dirty: unexpected_path,
         string_data: unexpected_string_data,
@@ -1271,6 +1348,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         type_availability: fixture_type_availability,
         pbs_services: train_safe,
         service_at_helipad: flag0,
+        clear_bridge_middle: tile,
         set_tropic_zone: zone,
         snow_line_support: crate::snow_line::Support {
             destroy: unused_snow_line_destroy,

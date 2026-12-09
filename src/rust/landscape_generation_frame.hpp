@@ -5,7 +5,6 @@
 #include "landscape_generation_ffi.h"
 #include "ground_ffi.h"
 #include "road_command_services.h"
-#include "generation_sea_set.hpp"
 #include "heightmap_services.hpp"
 #include <exception>
 #include <optional>
@@ -17,14 +16,11 @@ struct RustGenerationLoop {
 };
 struct OpenTTDGenerationFrame {
 	std::exception_ptr cancellation;
-	RustGenerationSeaSet sea;
 	std::optional<RustGenerationLoop> loop;
 };
 
 struct OpenTTDLandscapeGenerationCall {
 	OpenTTDGenerationFrame frame;
 	RustHeightmapInput heightmap;
-	OpenTTDLandscapeGenerationSettings settings;
-	OpenTTDLandscapeGenerationCall();
 };
 #endif /* RUST_LANDSCAPE_GENERATION_FRAME_HPP */

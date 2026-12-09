@@ -16,10 +16,6 @@ struct OpenTTDGrfLoadingServices;
 struct OpenTTDStationDefinitionServices {
 	const OpenTTDByteReaderServices *reader;
 	const OpenTTDSharedServices *shared;
-	void (*station_resize)(GRFFile *file, uint32_t count) noexcept OPENTTD_SERVICE_DEFAULT(station_resize);
-	size_t (*station_count)(const GRFFile *file) noexcept OPENTTD_SERVICE_DEFAULT(station_count);
-	StationSpec * (*station_get)(GRFFile *file, uint32_t id) noexcept OPENTTD_SERVICE_DEFAULT(station_get);
-	StationSpec * (*station_new)(GRFFile *file, uint32_t id) noexcept OPENTTD_SERVICE_DEFAULT(station_new);
 	void (*station_class)(StationSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_class);
 	void (*station_name)(StationSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_name);
 	void (*station_class_name)(StationSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_class_name);
@@ -27,10 +23,6 @@ struct OpenTTDStationDefinitionServices {
 	void (*station_callback_mask)(StationSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_callback_mask);
 	void (*station_flags)(StationSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_flags);
 	void (*station_set_group)(StationSpec *spec, CargoType cargo, const SpriteGroup *group) noexcept OPENTTD_SERVICE_DEFAULT(station_set_group);
-	void (*road_resize)(GRFFile *file, uint32_t count) noexcept OPENTTD_SERVICE_DEFAULT(road_resize);
-	size_t (*road_count)(const GRFFile *file) noexcept OPENTTD_SERVICE_DEFAULT(road_count);
-	RoadStopSpec * (*road_get)(GRFFile *file, uint32_t id) noexcept OPENTTD_SERVICE_DEFAULT(road_get);
-	RoadStopSpec * (*road_new)(GRFFile *file, uint32_t id) noexcept OPENTTD_SERVICE_DEFAULT(road_new);
 	void (*road_class)(RoadStopSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(road_class);
 	void (*road_name)(RoadStopSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(road_name);
 	void (*road_class_name)(RoadStopSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(road_class_name);

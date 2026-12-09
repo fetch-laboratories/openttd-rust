@@ -1,69 +1,69 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Shared `openttd.h` modes and pause reasons.
-#![allow(missing_docs)]
+//! `openttd.h`: some generic types.
+
+/// `GameMode : uint8_t`: mode which defines the state of the game, retaining every underlying
+/// `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GameMode(pub u8);
 impl GameMode {
-    /// Main menu mode.
+    /// `GM_MENU`.
     pub const GM_MENU: Self = Self(0);
-    /// Scenario editor mode.
+    /// `GM_NORMAL`.
+    pub const GM_NORMAL: Self = Self(1);
+    /// `GM_EDITOR`.
     pub const GM_EDITOR: Self = Self(2);
+    /// `GM_BOOTSTRAP`.
+    pub const GM_BOOTSTRAP: Self = Self(3);
 }
 
-/// Native mode-switch request, including its full underlying byte domain.
+/// Mode which defines what mode we're switching to. `SwitchMode : uint8_t`, retaining every
+/// underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SwitchMode(pub u8);
 impl SwitchMode {
-    /// `SM_EDITOR`.
-    pub const SM_EDITOR: Self = Self(4);
-    /// `SM_MENU`.
-    pub const SM_MENU: Self = Self(6);
-}
-
-impl GameMode {
-    /// Ordinary play.
-    pub const GM_NORMAL: Self = Self(1);
-    /// Startup before assets are available.
-    pub const GM_BOOTSTRAP: Self = Self(3);
-}
-impl SwitchMode {
-    /// No pending switch.
+    /// `SM_NONE`.
     pub const SM_NONE: Self = Self(0);
+    /// New Game --> 'Random game'.
     pub const SM_NEWGAME: Self = Self(1);
+    /// Restart --> 'Random game' with current settings.
     pub const SM_RESTARTGAME: Self = Self(2);
+    /// Reload the savegame / scenario / heightmap you started the game with.
     pub const SM_RELOADGAME: Self = Self(3);
+    /// Switch to scenario editor.
+    pub const SM_EDITOR: Self = Self(4);
+    /// Load game, Play Scenario.
     pub const SM_LOAD_GAME: Self = Self(5);
+    /// Switch to game intro menu.
+    pub const SM_MENU: Self = Self(6);
+    /// Save game.
     pub const SM_SAVE_GAME: Self = Self(7);
+    /// Save heightmap.
     pub const SM_SAVE_HEIGHTMAP: Self = Self(8);
+    /// Generate random land within scenario editor.
     pub const SM_GENRANDLAND: Self = Self(9);
+    /// Load scenario from scenario editor.
     pub const SM_LOAD_SCENARIO: Self = Self(10);
+    /// Load a heightmap and start a new game from it.
     pub const SM_START_HEIGHTMAP: Self = Self(11);
+    /// Load heightmap from scenario editor.
     pub const SM_LOAD_HEIGHTMAP: Self = Self(12);
+    /// Load a heightmap and start a new game from it with current settings.
     pub const SM_RESTART_HEIGHTMAP: Self = Self(13);
+    /// Join a network game.
     pub const SM_JOIN_GAME: Self = Self(14);
 }
-/// `PauseMode : uint8_t`, including invalid command inputs.
+
+/// Modes of pausing we've got. `enum class PauseMode : uint8_t`, retaining every underlying
+/// `u8` value, as a command's input may hold any.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PauseMode(pub u8);
-impl PauseMode {
-    pub const NORMAL: Self = Self::Normal;
-    pub const SAVE_LOAD: Self = Self::SaveLoad;
-    pub const JOIN: Self = Self::Join;
-    pub const ERROR: Self = Self::Error;
-    pub const ACTIVE_CLIENTS: Self = Self::ActiveClients;
-    pub const GAME_SCRIPT: Self = Self::GameScript;
-    pub const LINK_GRAPH: Self = Self::LinkGraph;
-    pub const COMMAND_DURING_PAUSE: Self = Self::CommandDuringPause;
-    #[must_use]
-    pub const fn bit(self) -> u8 {
-        1 << self.0
-    }
-}
-
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "enum class PauseMode (openttd.h) names its values in CamelCase"
+)]
 impl PauseMode {
     /// A game normally paused
     pub const Normal: Self = Self(0);
@@ -83,77 +83,39 @@ impl PauseMode {
     pub const CommandDuringPause: Self = Self(7);
 }
 
-/// Native `PauseModes`, retaining every underlying `u8` value.
+/// `PauseModes`, `EnumBitSet<PauseMode, uint8_t>`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PauseModes(pub u8);
-
 impl PauseModes {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native `EnumBitSet` construction from one element (a bit position).
+    /// The set holding one element, as `EnumBitSet`'s converting constructor builds it.
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: PauseMode) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
-}
-
-impl PauseModes {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
+    /// `BaseBitSet::Set(Tvalue_type value)`: set the value-th bit.
+    pub fn set(&mut self, value: PauseMode) -> &mut Self {
+        self.0 = crate::base_bitset_type::set_u8(self.0, value.0);
+        self
+    }
+    /// `BaseBitSet::Reset(Tvalue_type value)`: reset the value-th bit.
+    pub fn reset(&mut self, value: PauseMode) -> &mut Self {
+        self.0 = crate::base_bitset_type::reset_u8(self.0, value.0);
+        self
+    }
+    /// `BaseBitSet::Test(Tvalue_type value)`: test if the value-th bit is set.
     #[must_use]
-    pub const fn test(self, element: PauseMode) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+    pub const fn test(self, value: PauseMode) -> bool {
+        crate::base_bitset_type::test(self.0 as u64, value.0)
     }
-    /// Native bit-set union.
+    /// `BaseBitSet::Any()`: test if any of the bits are set.
     #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
+    pub const fn any(self) -> bool {
+        self.0 != 0
     }
-}
-
-crate::base_bitset_type::impl_bitset_ops!(PauseModes);
-
-impl GameMode {
-    /// Compatibility spelling for `GM_MENU`.
-    pub const MENU: Self = Self::GM_MENU;
-    /// Compatibility spelling for `GM_EDITOR`.
-    pub const EDITOR: Self = Self::GM_EDITOR;
-    /// Compatibility spelling for `GM_NORMAL`.
-    pub const NORMAL: Self = Self::GM_NORMAL;
-    /// Compatibility spelling for `GM_BOOTSTRAP`.
-    pub const BOOTSTRAP: Self = Self::GM_BOOTSTRAP;
-}
-
-impl SwitchMode {
-    /// Compatibility spelling for `SM_EDITOR`.
-    pub const EDITOR: Self = Self::SM_EDITOR;
-    /// Compatibility spelling for `SM_MENU`.
-    pub const MENU: Self = Self::SM_MENU;
-    /// Compatibility spelling for `SM_NONE`.
-    pub const NONE: Self = Self::SM_NONE;
-    /// Compatibility spelling for `SM_NEWGAME`.
-    pub const NEWGAME: Self = Self::SM_NEWGAME;
-    /// Compatibility spelling for `SM_RESTARTGAME`.
-    pub const RESTARTGAME: Self = Self::SM_RESTARTGAME;
-    /// Compatibility spelling for `SM_RELOADGAME`.
-    pub const RELOADGAME: Self = Self::SM_RELOADGAME;
-    /// Compatibility spelling for `SM_LOAD_GAME`.
-    pub const LOAD_GAME: Self = Self::SM_LOAD_GAME;
-    /// Compatibility spelling for `SM_SAVE_GAME`.
-    pub const SAVE_GAME: Self = Self::SM_SAVE_GAME;
-    /// Compatibility spelling for `SM_SAVE_HEIGHTMAP`.
-    pub const SAVE_HEIGHTMAP: Self = Self::SM_SAVE_HEIGHTMAP;
-    /// Compatibility spelling for `SM_GENRANDLAND`.
-    pub const GENRANDLAND: Self = Self::SM_GENRANDLAND;
-    /// Compatibility spelling for `SM_LOAD_SCENARIO`.
-    pub const LOAD_SCENARIO: Self = Self::SM_LOAD_SCENARIO;
-    /// Compatibility spelling for `SM_START_HEIGHTMAP`.
-    pub const START_HEIGHTMAP: Self = Self::SM_START_HEIGHTMAP;
-    /// Compatibility spelling for `SM_LOAD_HEIGHTMAP`.
-    pub const LOAD_HEIGHTMAP: Self = Self::SM_LOAD_HEIGHTMAP;
-    /// Compatibility spelling for `SM_RESTART_HEIGHTMAP`.
-    pub const RESTART_HEIGHTMAP: Self = Self::SM_RESTART_HEIGHTMAP;
-    /// Compatibility spelling for `SM_JOIN_GAME`.
-    pub const JOIN_GAME: Self = Self::SM_JOIN_GAME;
+    /// `BaseBitSet::None()`: test if none of the bits are set.
+    #[must_use]
+    pub const fn none(self) -> bool {
+        self.0 == 0
+    }
 }

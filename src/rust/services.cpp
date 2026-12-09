@@ -112,6 +112,8 @@
 #include "engine_services.h"
 #include "../debug.h"
 #include "../newgrf.h"
+#include "../newgrf_roadstop.h"
+#include "../newgrf_station.h"
 #include "../safeguards.h"
 static_assert(VE_OFFSET_START == 0);
 static_assert(VE_OFFSET_CENTRE == 8);
@@ -266,6 +268,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.allow_town_level_crossings = &_settings_game.economy.allow_town_level_crossings,
 	.allow_town_roads = &_settings_game.economy.allow_town_roads,
 	.ambient = &_settings_client.sound.ambient,
+	.amount_of_rivers = &_settings_game.game_creation.amount_of_rivers,
 	.climate = reinterpret_cast<const uint8_t *>(&_settings_game.game_creation.landscape),
 	.competitor_interval = &_settings_game.difficulty.competitors_interval,
 	.construction_cost = &_settings_game.difficulty.construction_cost,
@@ -273,6 +276,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.custom_industry_number = &_settings_game.game_creation.custom_industry_number,
 	.custom_sea_level = &_settings_game.game_creation.custom_sea_level,
 	.custom_terrain_type = &_settings_game.game_creation.custom_terrain_type,
+	.desert_coverage = &_settings_game.game_creation.desert_coverage,
 	.disable_elrails = &_settings_game.vehicle.disable_elrails,
 	.disasters = &_settings_game.difficulty.disasters,
 	.dist_local_authority = &_settings_game.economy.dist_local_authority,
@@ -286,6 +290,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.give_money = &_settings_game.economy.give_money,
 	.height_limit = &_settings_game.construction.map_height_limit,
 	.heightmap_height = &_settings_game.game_creation.heightmap_height,
+	.heightmap_rotation = &_settings_game.game_creation.heightmap_rotation,
 	.industry_cargo_scale = &_settings_game.economy.industry_cargo_scale,
 	.industry_density = &_settings_game.difficulty.industry_density,
 	.industry_platform = &_settings_game.construction.industry_platform,
@@ -310,6 +315,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.max_train_length = &_settings_game.vehicle.max_train_length,
 	.max_trains = &_settings_game.vehicle.max_trains,
 	.maximum_go_to_depot_penalty = &_settings_game.pf.yapf.maximum_go_to_depot_penalty,
+	.min_river_length = &_settings_game.game_creation.min_river_length,
 	.minutes_per_calendar_year = &_settings_game.economy.minutes_per_calendar_year,
 	.multiple_industry_per_town = &_settings_game.economy.multiple_industry_per_town,
 	.never_expire_airports = &_settings_game.station.never_expire_airports,
@@ -352,6 +358,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.reload_cfg = &_settings_client.network.reload_cfg,
 	.reserve_paths = &_settings_game.pf.reserve_paths,
 	.reverse_at_signals = &_settings_game.pf.reverse_at_signals,
+	.river_route_random = &_settings_game.game_creation.river_route_random,
 	.road_crossing_penalty = &_settings_game.pf.yapf.road_crossing_penalty,
 	.road_curve_penalty = &_settings_game.pf.yapf.road_curve_penalty,
 	.road_side = &_settings_game.vehicle.road_side,
@@ -368,6 +375,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.ship_curve90_penalty = &_settings_game.pf.yapf.ship_curve90_penalty,
 	.show_finances = &_settings_client.gui.show_finances,
 	.smoke_amount = &_settings_game.vehicle.smoke_amount,
+	.snow_coverage = &_settings_game.game_creation.snow_coverage,
 	.snow_line_height = &_settings_game.game_creation.snow_line_height,
 	.starting_colour = reinterpret_cast<const uint8_t *>(&_settings_client.gui.starting_colour),
 	.station_noise = &_settings_game.economy.station_noise_level,
@@ -608,6 +616,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
 	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
 	.service_at_helipad = SharedServiceAtHelipad,
+	.clear_bridge_middle = RustClearBridgeMiddle,
 	.set_tropic_zone = SharedSetTropicZone,
 
 	.snow_line_support = { .destroy = DestroySnowLine },
@@ -664,6 +673,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.road_stops = []() noexcept { return &GetRustRoadStopServices(); },
 	.nearby_tile = RustSignedNearbyTile,
 	.nearby_tile_information = RustNearbyTileInformation,
+	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
 	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },
 	.screen_dirty = RustScreenDirty,
 	.string_data = [](const void *ptr, size_t *length) noexcept {
@@ -698,6 +708,14 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_name = RustGRFFileName,
 	.grf_file_traininfo_vehicle_pitch = RustGRFTrainPitch,
 	.grf_file_traininfo_vehicle_width = RustGRFTrainWidth,
+	.grf_file_roadstops_get = [](const GRFFile *file, size_t id) noexcept { return file->roadstops[id].get(); },
+	.grf_file_roadstops_make_unique = [](GRFFile *file, size_t id) noexcept { file->roadstops[id] = std::make_unique<RoadStopSpec>(); return file->roadstops[id].get(); },
+	.grf_file_roadstops_resize = [](GRFFile *file, size_t size) noexcept { file->roadstops.resize(size); },
+	.grf_file_roadstops_size = [](const GRFFile *file) noexcept { return file->roadstops.size(); },
+	.grf_file_stations_get = [](const GRFFile *file, size_t id) noexcept { return file->stations[id].get(); },
+	.grf_file_stations_make_unique = [](GRFFile *file, size_t id) noexcept { file->stations[id] = std::make_unique<StationSpec>(); return file->stations[id].get(); },
+	.grf_file_stations_resize = [](GRFFile *file, size_t size) noexcept { file->stations.resize(size); },
+	.grf_file_stations_size = [](const GRFFile *file) noexcept { return file->stations.size(); },
 	.grf_parameter = RustGRFParameter,
 	.newgrf_specs = &_rust_newgrf_specs,
 	.resolver_grf_file = RustResolverGRFFile,

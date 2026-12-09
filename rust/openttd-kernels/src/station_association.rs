@@ -14,12 +14,6 @@ use crate::station_cmd::{RailSpec, SpecIndex};
 use crate::station_type::BaseStation;
 use crate::station_type::StationAnimationTriggers;
 use std::ptr;
-/// The GRF ID and local ID of a station's spec-list entry.
-#[repr(C)]
-pub struct Identity {
-    pub grfid: u32,
-    pub local_id: u16,
-}
 #[repr(C)]
 pub struct Vacancy {
     spec: *const RailSpec,
@@ -36,7 +30,6 @@ pub struct Services {
     count: unsafe extern "C" fn(*const BaseStation) -> usize,
     vacancy: unsafe extern "C" fn(*const BaseStation, usize) -> Vacancy,
     spec: unsafe extern "C" fn(*const BaseStation, usize) -> *const RailSpec,
-    key: unsafe extern "C" fn(*const BaseStation, usize) -> Identity,
     resize: unsafe extern "C" fn(*mut BaseStation, usize),
     clear: unsafe extern "C" fn(*mut BaseStation),
     set_slot: unsafe extern "C" fn(*mut BaseStation, u8, *const RailSpec, u32, u16),
@@ -117,8 +110,8 @@ pub(crate) fn cache(native: *const Services, st: *mut BaseStation) {
         // `cached_cargo_triggers |= spec->cargo_triggers`: the right operand
         // is read before the cached field.
         let resolver = unsafe { &*s.resolver };
-        let cargo = CargoTypes((resolver.spec_cargo)(spec));
-        let cached = CargoTypes((resolver.cached_cargo)(st));
+        let cargo = CargoTypes((resolver.cargo_triggers)(spec));
+        let cached = CargoTypes((resolver.cached_cargo_triggers)(st));
         unsafe {
             (s.set_cached_cargo)(st, cached.0 | cargo.0);
         }
@@ -158,11 +151,11 @@ pub(crate) fn deallocate(native: *const Services, st: *mut BaseStation, index: u
     }
     let s = unsafe { &*native };
     let animation = crate::animated_tile::services();
-    let area = crate::newgrf_station::rail_tile_area(
+    let area = crate::newgrf_station::get_rail_tile_area(
         unsafe { &*s.shared },
         st,
-        crate::tile_type::INVALID_TILE,
-        crate::newgrf_station::TA_WHOLE,
+        crate::tile_type::TileIndex::INVALID,
+        crate::newgrf_station::TriggerArea::TA_WHOLE,
     );
     let shared = unsafe { &*s.shared };
     let command = unsafe { &*(shared.station_commands)() };
@@ -184,7 +177,7 @@ pub(crate) fn deallocate(native: *const Services, st: *mut BaseStation, index: u
     if usize::from(index) == count - 1 {
         let mut num = count - 1;
         while num > 0 {
-            if unsafe { (s.key)(st, num) }.grfid != 0 {
+            if (unsafe { &*s.resolver }.speclist_grfid)(st, num) != 0 {
                 break;
             }
             num -= 1;
@@ -233,11 +226,15 @@ pub unsafe extern "C" fn openttd_rust_station_spec_rebind(
     let s = unsafe { &*s };
     // Update the speclists of all stations to point to the currently loaded custom stations.
     for i in 0..unsafe { (s.count)(st) } {
-        let key = unsafe { (s.key)(st, i) };
-        if key.grfid == 0 {
+        let resolver = unsafe { &*s.resolver };
+        let grfid = (resolver.speclist_grfid)(st, i);
+        if grfid == 0 {
             continue;
         }
-        let spec = crate::newgrf_station::StationClass::get_by_grf(key.grfid, key.local_id);
+        let spec = crate::newgrf_station::StationClass::get_by_grf(
+            grfid,
+            (resolver.speclist_localidx)(st, i),
+        );
         unsafe {
             (s.rebind)(st, i, spec);
         }
@@ -256,7 +253,6 @@ pub unsafe extern "C" fn openttd_rust_station_spec_rebind(
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGRFClassIdentity" ["station_service"] => Identity { grfid, local_id };
     "OpenTTDStationSpecVacancy" ["station_service"] => Vacancy { spec, grfid };
-    "OpenTTDStationAssociationServices" ["station_service"] => Services { rail_triggers, resolver, shared, roadstop, count, vacancy, spec, key, resize, clear, set_slot, rebind, set_cached, set_cached_cargo };
+    "OpenTTDStationAssociationServices" ["station_service"] => Services { rail_triggers, resolver, shared, roadstop, count, vacancy, spec, resize, clear, set_slot, rebind, set_cached, set_cached_cargo };
 }

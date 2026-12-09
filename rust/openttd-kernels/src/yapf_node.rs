@@ -31,15 +31,22 @@ impl<K> Node<K> {
             estimate: 0,
         }
     }
+    /// `CYapfNodeT::GetKey`.
+    pub(crate) fn get_key(&self) -> K
+    where
+        K: Copy,
+    {
+        self.key
+    }
     /// `CYapfNodeT::operator<`.
     pub(crate) fn less(&self, other: &Self) -> bool {
         self.estimate < other.estimate
     }
 }
-impl Node<TileIndex> {
-    /// `CYapfNodeT::GetTile`. River keys elide their constant `INVALID_TRACKDIR`.
+impl Node<CYapfNodeKeyTrackDir> {
+    /// `CYapfNodeT::GetTile`.
     pub(crate) fn get_tile(self) -> TileIndex {
-        self.key
+        self.key.0.tile
     }
 }
 

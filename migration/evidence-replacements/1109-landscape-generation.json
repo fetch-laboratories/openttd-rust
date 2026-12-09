@@ -1,0 +1,16 @@
+[
+  {
+    "retires": [
+      "ctest:Rust generation sea identity preserves native flattening iteration"
+    ],
+    "oracle": "MOVED OBSERVATION (#1109 part 3, plan decision 6 and Evidence 1). The native case compared the fork's C++ RustGenerationSeaSet wrapper with std::unordered_set<TileIndex> over the tiles (i * 197 + 64) & 8191 for 1, 1,025, 7 and 64 inserts, each into a fresh set: contains and size after every insert, then the iteration order FlowRiver terraforms in. The pass deletes the wrapper and models libstdc++'s set in Rust. landscape_generation::tests carries the same four streams and a fifth of 4,100 tiles, against rust/openttd-kernels/src/landscape_generation/sea-set-oracle.txt, captured from the pinned original's tile_type.h and strong_typedef_type.hpp by tools/oracle-recipes/sea_set.patch (python3 tools/oracle-capture.py sea_set; GNU/Linux x86_64, g++, -O0 and -O2 -DNDEBUG agree). The same recipe runs the pinned CountConnectedSeaTiles past its limit on a 512 by 512 map, whose 1,271-tile set and order the second test compares. No platform field: the Rust build follows libstdc++'s order on every platform (ADR 0055).",
+    "observations": {
+      "std::unordered_set<TileIndex> contains, size and iteration order after each insert of four fresh streams, and a fifth that grows past every bucket count a search reaches": [
+        "rust:lib:landscape_generation::tests::sea_set_follows_the_original_unordered_set"
+      ],
+      "CountConnectedSeaTiles past its limit goes on inserting during its unwind, in the original's set order": [
+        "rust:lib:landscape_generation::tests::sea_search_past_its_limit_goes_on_inserting_during_its_unwind"
+      ]
+    }
+  }
+]

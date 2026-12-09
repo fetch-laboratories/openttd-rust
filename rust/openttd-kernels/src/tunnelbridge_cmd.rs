@@ -108,7 +108,6 @@ pub struct TunnelBridgeServices {
     pub is_tunnel: extern "C" fn(u32) -> bool,
     pub tunnel_in_way: extern "C" fn(u32, i32, crate::services::DiagDirection) -> bool,
     pub set_middle: extern "C" fn(u32, crate::services::Axis),
-    pub clear_middle: extern "C" fn(u32),
     pub set_reservation: extern "C" fn(u32, bool),
     pub make_rail_bridge:
         extern "C" fn(u32, u8, u32, crate::services::DiagDirection, crate::services::RailType),
@@ -1350,7 +1349,7 @@ impl<'a> World<'a> {
                         (road_ground.set_roadside)(middle, ROADSIDE_PAVED);
                     }
                 }
-                (self.a.clear_middle)(middle);
+                (self.s.clear_bridge_middle)(middle);
                 (self.a.mark_dirty_height)(
                     middle,
                     (height as u32).wrapping_sub(crate::tile_map::tile_height_in(
@@ -1670,7 +1669,6 @@ crate::abi::layouts! {
         is_tunnel,
         tunnel_in_way,
         set_middle,
-        clear_middle,
         set_reservation,
         make_rail_bridge,
         make_road_bridge,

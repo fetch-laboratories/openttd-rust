@@ -371,10 +371,7 @@ pub(crate) unsafe fn get(pool: &Pool, index: VehicleID) -> Option<crate::vehicle
 /// record, which a free slot leaves null.
 pub(crate) fn get_asserted(pool: &Pool, index: VehicleID) -> Option<crate::vehicle::VehicleRef> {
     // SAFETY: The scheduler's process-lifetime pool descriptor; nothing mutates the pool here.
-    unsafe {
-        crate::services_assert::assert_with(|| (index.0 as usize) < pool.pool_size());
-        get(pool, index)
-    }
+    std::ptr::NonNull::new(unsafe { pool.get(index) }).map(crate::vehicle::VehicleRef)
 }
 /// `Vehicle::GetIfValid(index)`: the vehicle at `index`, or `None` for an index at or past
 /// `GetPoolSize()` or a free slot.

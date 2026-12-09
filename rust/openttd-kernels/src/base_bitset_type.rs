@@ -42,6 +42,24 @@ pub const fn set_u8(data: u8, value: u8) -> u8 {
     set(data as u64, value) as u8
 }
 
+/// `BaseBitSet::Reset(Tvalue_type value)`: `data & ~(1ULL << value)`, shifting at the
+/// original 64-bit width as [`set`] does. The caller stores the result to its set's
+/// `Tstorage`.
+#[must_use]
+pub const fn reset(data: u64, value: u8) -> u64 {
+    data & !1_u64.wrapping_shl(value as u32)
+}
+
+/// [`reset`] on a `uint8_t` storage.
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "BaseBitSet::Reset stores to a uint8_t Tstorage (core/base_bitset_type.hpp)"
+)]
+pub const fn reset_u8(data: u8, value: u8) -> u8 {
+    reset(data as u64, value) as u8
+}
+
 /// [`set`] on a `uint16_t` storage.
 #[must_use]
 #[allow(

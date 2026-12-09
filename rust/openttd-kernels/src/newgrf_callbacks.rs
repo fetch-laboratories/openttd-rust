@@ -747,8 +747,6 @@ pub const CBID_VEHICLE_COLOUR_MAPPING: CallbackID = CallbackID::CBID_VEHICLE_COL
 /// `CallbackID::CBID_VEHICLE_SPAWN_VISUAL_EFFECT`, for `newgrf_vehicle.rs`.
 pub const CBID_VEHICLE_SPAWN_VISUAL_EFFECT: CallbackID =
     CallbackID::CBID_VEHICLE_SPAWN_VISUAL_EFFECT;
-/// `CallbackID::CBID_STATION_LAND_SLOPE_CHECK`, for `newgrf_station.rs`.
-pub const CBID_STATION_LAND_SLOPE_CHECK: CallbackID = CallbackID::CBID_STATION_LAND_SLOPE_CHECK;
 /// `CallbackID::CBID_OBJECT_LAND_SLOPE_CHECK`, for `objects.rs`.
 pub const CBID_OBJECT_LAND_SLOPE_CHECK: CallbackID = CallbackID::CBID_OBJECT_LAND_SLOPE_CHECK;
 /// `CallbackID::CBID_OBJECT_COLOUR`, for `objects.rs`.

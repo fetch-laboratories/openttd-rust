@@ -3,6 +3,7 @@
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../rust/linkgraph_schedule_staging.hpp"
+#include "../rust/linkgraph_schedule_table.h"
 #include "../saveload/saveload.h"
 #include "../saveload/saveload_filter.h"
 #include "../linkgraph/linkgraphschedule.h"

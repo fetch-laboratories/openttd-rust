@@ -643,9 +643,7 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
 
             if can_plant_trees_on_tile(&w, tile, true) {
                 place_tree(c, &w, tile, r, false);
-                // SAFETY: The module's settings contract.
-                if TreePlacer(unsafe { s.settings().tree_placer.read() }) != TreePlacer::TP_IMPROVED
-                {
+                if s.settings().tree_placer() != TreePlacer::TP_IMPROVED {
                     break 'attempt;
                 }
 
@@ -798,8 +796,7 @@ pub(crate) fn place_tree_group_around_tile(
 /// for a new game. Returns true on world-generation abort.
 pub(crate) fn generate_trees(c: &Trees) -> bool {
     let s = c.s;
-    // SAFETY: The module's settings contract.
-    let tree_placer = || TreePlacer(unsafe { s.settings().tree_placer.read() });
+    let tree_placer = || s.settings().tree_placer();
 
     if tree_placer() == TreePlacer::TP_NONE {
         return false;
