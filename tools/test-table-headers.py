@@ -239,6 +239,21 @@ class SortTests(unittest.TestCase):
             [],
         )
 
+    def test_shifts_templates_and_braces_in_comments(self) -> None:
+        self.assertEqual(checker.members("int a[1 << 2], b;"), ("a", "b"))
+        self.assertEqual(
+            checker.members("std::array<std::array<int, 2>, 3> x;"), ("x",)
+        )
+        self.assertEqual(checker.members("uint8_t x = 4 >> 1, y;"), ("x", "y"))
+        self.assertEqual(
+            self.hits(table(member("b"), "/* Not the end:", "};", "*/", member("a"))),
+            [],
+        )
+        self.assertEqual(
+            self.hits(table(member("z"), "/* }; */ " + member("a"))),
+            [f"{HEADER}: OpenTTDDemoServices: a sorts before z (new table)"],
+        )
+
     def test_typedef_and_template_definitions_are_tables(self) -> None:
         for opening, closing in (
             ("typedef struct OpenTTDDemoServices {", "} OpenTTDDemoServices;"),

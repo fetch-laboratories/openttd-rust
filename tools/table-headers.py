@@ -148,14 +148,23 @@ def violations(files: Mapping[PurePosixPath, str]) -> list[str]:
 
 
 def declarators(statement: str) -> list[str]:
-    """A declaration split at its top-level commas."""
-    parts, depth, start = [], 0, 0
+    """A declaration split at its top-level commas. Template brackets count only
+    outside parentheses and brackets, and `<<` is a shift, never one."""
+    parts, depth, angles, start = [], 0, 0, 0
     for index, character in enumerate(statement):
-        if character in "([{<":
+        if character in "([{":
             depth += 1
-        elif character in ")]}>":
+        elif character in ")]}":
             depth -= 1
-        elif character == "," and depth == 0:
+        elif (
+            depth == 0
+            and character == "<"
+            and "<<" not in statement[max(0, index - 1) : index + 2]
+        ):
+            angles += 1
+        elif depth == 0 and character == ">":
+            angles = max(0, angles - 1)
+        elif character == "," and depth == angles == 0:
             parts.append(statement[start:index])
             start = index + 1
     return [*parts, statement[start:]]
@@ -184,10 +193,10 @@ def service_tables(
     for path in sorted(files):
         if path.parts[:2] != ("src", "rust") or path.suffix not in HEADER_SUFFIXES:
             continue
-        for match in SERVICE_TABLE.finditer(files[path]):
+        text = COMMENT.sub(lambda c: "\n" * c.group(0).count("\n"), files[path])
+        for match in SERVICE_TABLE.finditer(text):
             groups: Groups = [[]]
-            body = COMMENT.sub(lambda c: "\n" * c.group(0).count("\n"), match.group(2))
-            for line in body.split("\n"):
+            for line in match.group(2).split("\n"):
                 names = members(line)
                 if names:
                     groups[-1].append(names)
