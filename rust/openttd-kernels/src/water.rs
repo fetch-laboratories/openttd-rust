@@ -53,36 +53,35 @@ pub const RIVER_OFFSET_DESERT_DISTANCE: u32 = 5;
 /// The native leaves and tables of the flooding bodies.
 #[repr(C)]
 pub struct WaterServices {
-    /// The rail map leaves, for `SetRailGroundType`.
-    pub rail: *const RailServices,
+    /// The aircraft table, for `Aircraft::Crash` and `AirportFTAClass::delta_z`.
+    pub aircraft: *const crate::aircraft::Leaves,
     /// The clear map leaves, for `MakeClear`.
     pub clear: *const ClearServices,
-    /// The vehicle table, for `SndPlayVehicleFx` and `Vehicle::index`.
-    pub vehicles: *const VehicleServices,
     /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
     /// `DirtyCompanyInfrastructureWindows`.
     pub commands: *const CommandServices,
-    /// The command result table.
-    pub cost: *const CommandCostServices,
     /// The company table, for `_current_company`'s backups and `Company::GetIfValid`.
     pub company: *const crate::company::Services,
+    /// The command result table.
+    pub cost: *const CommandCostServices,
+    /// The rail map leaves, for `SetRailGroundType`.
+    pub rail: *const RailServices,
     /// The rail command table, for `FloodHalftile`.
     pub rail_commands: *const crate::rail_cmd::RailCommandServices,
-    /// The train table, for `Train::Crash`.
-    pub train: *const crate::train::Leaves,
     /// The road vehicle table, for `RoadVehicle::Crash`.
     pub road: *const crate::road::Leaves,
-    /// The aircraft table, for `Aircraft::Crash`, `st->airport` and
-    /// `AirportFTAClass::delta_z`.
-    pub aircraft: *const crate::aircraft::Leaves,
-    /// The signal update context, for `UpdateSignalsInBuffer`.
-    pub signal_context: extern "C" fn() -> crate::signal::Context,
+    /// The train table, for `Train::Crash`.
+    pub train: *const crate::train::Leaves,
+    /// The vehicle table, for `SndPlayVehicleFx` and `Vehicle::index`.
+    pub vehicles: *const VehicleServices,
+    /// `MakeSea`.
+    pub make_sea: extern "C" fn(u32),
     /// `SetNonFloodingWaterTile`.
     pub set_non_flooding: extern "C" fn(u32, bool),
     /// `SetTreeGroundDensity`.
     pub set_tree_ground: extern "C" fn(u32, TreeGround, u32),
-    /// `MakeSea`.
-    pub make_sea: extern "C" fn(u32),
+    /// The signal update context, for `UpdateSignalsInBuffer`.
+    pub signal_context: extern "C" fn() -> crate::signal::Context,
     /// The current map's water region owner.
     pub water_regions: extern "C" fn() -> *mut crate::water_regions::Regions,
 }
@@ -820,20 +819,20 @@ pub extern "C" fn openttd_rust_water_tile_loop(tile: u32, w: &WaterServices, s: 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWaterGroundServices" ["landscape"] => WaterServices {
-        rail,
-        clear,
-        vehicles,
-        commands,
-        cost,
-        company,
-        rail_commands,
-        train,
-        road,
         aircraft,
-        signal_context,
+        clear,
+        commands,
+        company,
+        cost,
+        rail,
+        rail_commands,
+        road,
+        train,
+        vehicles,
+        make_sea,
         set_non_flooding,
         set_tree_ground,
-        make_sea,
+        signal_context,
         water_regions,
     };
     "OpenTTDWaterRestorationServices" ["common"] => RestorationServices {

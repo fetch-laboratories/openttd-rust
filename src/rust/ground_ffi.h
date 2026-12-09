@@ -8,7 +8,6 @@
 /** @file ground_ffi.h Consumed terrain fields and direct synchronous leaves. */
 #ifndef RUST_GROUND_FFI_H
 #define RUST_GROUND_FFI_H
-struct AirportFTAClass;
 #include "service_defaults.hpp"
 #include "services_ffi.h"
 #include "water_regions_ffi.h"
@@ -70,7 +69,6 @@ struct OpenTTDWaterRestorationServices {
 };
 const OpenTTDWaterRestorationServices &GetRustWaterRestorationServices() noexcept;
 struct OpenTTDWaterGroundServices;
-struct OpenTTDVehicle;
 struct OpenTTDVehicleServices;
 struct OpenTTDCompanyServices;
 struct OpenTTDRailCommandServices;
@@ -78,20 +76,20 @@ struct OpenTTDTrainServices;
 struct OpenTTDRoadLeaves;
 struct OpenTTDAircraftLeaves;
 struct OpenTTDWaterGroundServices {
-	const OpenTTDRailServices *rail;
-	const OpenTTDClearServices *clear;
-	const OpenTTDVehicleServices *vehicles;
-	const OpenTTDCommandServices *commands;
-	const OpenTTDCommandCostServices *cost;
-	const OpenTTDCompanyServices *company; ///< Current-company exchange.
-	const OpenTTDRailCommandServices *rail_commands;
-	const OpenTTDTrainServices *train;
-	const OpenTTDRoadLeaves *road;
 	const OpenTTDAircraftLeaves *aircraft;
-	OpenTTDSignalContext (*signal_context)() noexcept OPENTTD_SERVICE_DEFAULT(signal_context);
+	const OpenTTDClearServices *clear;
+	const OpenTTDCommandServices *commands;
+	const OpenTTDCompanyServices *company; ///< Current-company exchange.
+	const OpenTTDCommandCostServices *cost;
+	const OpenTTDRailServices *rail;
+	const OpenTTDRailCommandServices *rail_commands;
+	const OpenTTDRoadLeaves *road;
+	const OpenTTDTrainServices *train;
+	const OpenTTDVehicleServices *vehicles;
+	void (*make_sea)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(make_sea);
 	void (*set_non_flooding)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_non_flooding);
 	void (*set_tree_ground)(uint32_t, TreeGround, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_tree_ground);
-	void (*make_sea)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(make_sea);
+	OpenTTDSignalContext (*signal_context)() noexcept OPENTTD_SERVICE_DEFAULT(signal_context);
 	OpenTTDWaterRegions *(*water_regions)() noexcept OPENTTD_SERVICE_DEFAULT(water_regions);
 };
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept;

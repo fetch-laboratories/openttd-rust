@@ -498,12 +498,20 @@ static void GetTileDesc_Water(TileIndex tile, TileDesc &td)
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 {
 	static const OpenTTDWaterGroundServices services{
-		.rail = &GetRustRailGroundServices(), .clear = &GetRustClearServices(), .vehicles = &GetRustVehicleServices(), .commands = &GetRustCommandServices(), .cost = &GetRustCommandCostServices(), .company = &GetRustCompanyServices(),
-		.rail_commands = &GetRustRailCommandServices(), .train = &GetTrainServices(), .road = &GetRustRoadLeaves(), .aircraft = &GetRustAircraftLeaves(),
-		.signal_context = GetRustSignalContext,
+		.aircraft = &GetRustAircraftLeaves(),
+		.clear = &GetRustClearServices(),
+		.commands = &GetRustCommandServices(),
+		.company = &GetRustCompanyServices(),
+		.cost = &GetRustCommandCostServices(),
+		.rail = &GetRustRailGroundServices(),
+		.rail_commands = &GetRustRailCommandServices(),
+		.road = &GetRustRoadLeaves(),
+		.train = &GetTrainServices(),
+		.vehicles = &GetRustVehicleServices(),
+		.make_sea = [](uint32_t t) noexcept { MakeSea(TileIndex{t}); },
 		.set_non_flooding = [](uint32_t t, bool value) noexcept { SetNonFloodingWaterTile(TileIndex{t}, value); },
 		.set_tree_ground = RustSetTreeGroundDensity,
-		.make_sea = [](uint32_t t) noexcept { MakeSea(TileIndex{t}); },
+		.signal_context = GetRustSignalContext,
 		.water_regions = GetRustWaterRegions,
 	};
 	return services;
