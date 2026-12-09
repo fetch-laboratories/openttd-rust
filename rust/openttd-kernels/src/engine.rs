@@ -1152,7 +1152,7 @@ pub(crate) fn calendar_engines_monthly_loop(s: &Services) {
 /// `IsUniqueEngineName`: is `name` still free as name for an engine?
 fn is_unique_engine_name(s: &Services, name: &[u8]) -> bool {
     for e in iterate(s.capabilities) {
-        if e.with_name(|n| !n.is_empty() && n == name) {
+        if !e.has_name(&[]) && e.has_name(name) {
             return false;
         }
     }
@@ -1192,9 +1192,9 @@ fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: Cm
     if flags.test(DoCommandFlag::Execute) {
         hit(ENGINE_RENAME);
         if reset {
-            e.set_name(&[]);
+            e.set_name(Vec::new());
         } else {
-            e.set_name(text);
+            e.set_name(text.to_vec());
         }
 
         (s.shared().screen_dirty)();

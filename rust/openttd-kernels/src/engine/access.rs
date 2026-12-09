@@ -186,13 +186,12 @@ impl EngineRef {
     pub(crate) fn display_last_variant(self) -> EngineID {
         EngineID(read_field!(self.0.as_ptr(), display_last_variant))
     }
-    /// `Engine::name`: custom name of engine, lent to `f` for the call only.
-    ///
-    /// `f` must not store a name or call into C++: the borrow ends when `f` returns.
-    pub(crate) fn with_name<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
-        // SAFETY: The record is live (the type's contract) and its name vector Rust-owned; the
-        // borrow does not outlive this call.
-        f(unsafe { (*self.0.as_ptr()).name.as_slice() })
+    /// `e->name == name`: whether the custom name of engine is `name`. The name is borrowed
+    /// only for the comparison, so no view of it outlives this call.
+    pub(crate) fn has_name(self, name: &[u8]) -> bool {
+        // SAFETY: The record is live (the type's contract) and its name vector Rust-owned; no
+        // borrow of it can be held by the caller, since none leaves this module.
+        unsafe { (*self.0.as_ptr()).name.as_slice() == name }
     }
 
     /// `e->age = age`.
@@ -267,15 +266,11 @@ impl EngineRef {
             display_last_variant.0
         );
     }
-    /// `e->name = text`, or `e->name.clear()` for an empty `text`. Views of the old name end
-    /// before the call; `text` may alias it.
-    pub(crate) fn set_name(self, text: &[u8]) {
+    /// `e->name = text`: the record takes the owned bytes, so the old name is dropped with no
+    /// borrow of it live.
+    pub(crate) fn set_name(self, text: Vec<u8>) {
         // SAFETY: The record is live (the type's contract) and its name vector Rust-owned.
-        let text = crate::services::ByteSpan {
-            data: text.as_ptr(),
-            size: text.len(),
-        };
-        unsafe { crate::owned_bytes::assign(&raw mut (*self.0.as_ptr()).name, text) };
+        unsafe { (*self.0.as_ptr()).name = crate::industrytype::NativeVec::from_vec(text) };
     }
 
     /// `Engine::IsHidden`: check whether the engine is hidden in the GUI for the given
