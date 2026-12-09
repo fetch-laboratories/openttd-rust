@@ -24,7 +24,7 @@
 #include "company_func.h"
 #include "tunnelbridge_map.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_binding.hpp"
+#include "rust/animation_ffi.h"
 #include "rust/services_station.h"
 #include "rust/station_resolver_ffi.h"
 #include "rust/services_rail.h"
@@ -367,13 +367,13 @@ const StationSpec *GetStationSpec(TileIndex t)
 	return specindex < st->speclist.size() ? st->speclist[specindex].spec : nullptr;
 }
 
-/** Helper class for animation control. */
+/** The entry and random-animation reads of AnimateStationTile. */
 const OpenTTDStationAnimation &GetStationAnimationBinding() noexcept
 {
-	static const auto binding = MakeRustAnimationBindingDirect<StationSpec, BaseStation, int>(
-		[](uint32_t t) noexcept -> OpenTTDStationAnimationEntry { const auto *s = RustAnimationRailSpec(t); if (s == nullptr) return {nullptr, nullptr}; return {s, RustBaseStationByTile(t)}; },
-		[](const StationSpec *s) noexcept -> OpenTTDAnimationInfo { return {s->animation.speed, s->animation.frames, s->animation.status == AnimationStatus::Looping, s->callback_mask.Test(StationCallbackMask::AnimationSpeed), s->callback_mask.Test(StationCallbackMask::AnimationNextFrame), s->flags.Test(StationSpecFlag::Cb141RandomBits), true}; },
-		openttd_rust_station_animation_callback);
+	static const OpenTTDStationAnimation binding{
+		.entry = [](uint32_t t) noexcept -> OpenTTDStationAnimationEntry { const auto *s = RustAnimationRailSpec(t); if (s == nullptr) return {nullptr, nullptr}; return {s, RustBaseStationByTile(t)}; },
+		.random_animation = [](const StationSpec *s) noexcept { return s->flags.Test(StationSpecFlag::Cb141RandomBits); },
+	};
 	return binding;
 }
 

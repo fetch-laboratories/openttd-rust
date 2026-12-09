@@ -35,7 +35,6 @@ use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::{newgrf_loading, override_manager};
 use std::ffi::c_void;
 type Spec = *const c_void;
-type File = *mut c_void;
 #[repr(C)]
 pub struct Validity {
     availability: u16,
@@ -68,13 +67,7 @@ pub struct Services {
     reserve_specs: extern "C" fn(usize),
     append_default: extern "C" fn(u16),
     file_count: extern "C" fn() -> usize,
-    file_at: extern "C" fn(usize) -> File,
-    pub(crate) local_count: extern "C" fn(File) -> usize,
-    resize_local: extern "C" fn(File, usize),
-    pub(crate) local: extern "C" fn(File, usize) -> Spec,
-    clear_local: extern "C" fn(File),
-    copy_substitute: extern "C" fn(File, u16, Spec) -> Spec,
-    set_identity: extern "C" fn(Spec, File, u16, u16),
+    file_at: extern "C" fn(usize) -> *mut crate::newgrf::GRFFile,
     validity: extern "C" fn(Spec) -> Validity,
     part: extern "C" fn(Spec) -> Part,
     flags: extern "C" fn(Spec) -> u8,
@@ -84,7 +77,6 @@ pub struct Services {
     set_label: extern "C" fn(Spec, u8, u32),
     set_acceptance: extern "C" fn(Spec, u8, u8),
     set_colour: extern "C" fn(Spec, u8, u8),
-    callbacks: extern "C" fn(Spec) -> u16,
     watched: extern "C" fn(Spec) -> u64,
     map_string: extern "C" fn(Spec, u16),
     set_animation: extern "C" fn(Spec, u8, u8),
@@ -122,7 +114,7 @@ crate::abi::layouts! {
     "OpenTTDHouseDefinitionPart" ["house_definition"] => Part { flags, population, enabled };
     "OpenTTDHouseDefinitionEarly" ["house_definition"] => Early { year, availability, enabled };
     "OpenTTDHouseDefinitionCargo" ["house_definition"] => Cargo { label, cargo };
-    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, get, count, clear_specs, reserve_specs, append_default, file_count, file_at, local_count, resize_local, local, clear_local, copy_substitute, set_identity, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, callbacks, watched, map_string, set_animation, resize_specs, move_spec, set_override, set_enabled, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
+    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, get, count, clear_specs, reserve_specs, append_default, file_count, file_at, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, watched, map_string, set_animation, resize_specs, move_spec, set_override, set_enabled, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
 }
 
 /// Ignore a house property, retaining its original byte consumption.
@@ -180,12 +172,12 @@ fn property(
         return Ok(ChangeInfoResult::CIR_DISABLED);
     }
     // Allocate house specs if they have not been allocated already.
-    if (s.local_count)(grffile.as_ptr().cast_mut().cast()) < last as usize {
-        (s.resize_local)(grffile.as_ptr().cast_mut().cast(), last as usize);
+    if grffile.housespec_size() < last as usize {
+        grffile.housespec_resize(last as usize);
     }
     let mut result = ChangeInfoResult::CIR_SUCCESS;
     for id in first..last {
-        let spec = (s.local)(grffile.as_ptr().cast_mut().cast(), id as usize);
+        let spec: Spec = grffile.housespec_get(id as usize).cast_const().cast();
         if prop != 0x08 && spec.is_null() {
             // If property 08 is not yet set, ignore this property.
             result = result.max(ignore_property(prop, reader)?);
@@ -217,18 +209,13 @@ fn property(
                     // Only the first property 08 setting copies properties; later changes
                     // leave the properties in place.
                     let source = (s.get)(u16::from(substitute));
-                    let spec = (s.copy_substitute)(
-                        grffile.as_ptr().cast_mut().cast(),
-                        id as HouseID,
-                        source,
-                    );
+                    let housespec = grffile.housespec_make_unique(id as usize, source.cast());
+                    let spec: Spec = housespec.cast_const().cast();
                     (s.set_enabled)(spec, true);
-                    (s.set_identity)(
-                        spec,
-                        grffile.as_ptr().cast_mut().cast(),
-                        id as HouseID,
-                        HouseID::from(substitute),
-                    );
+                    let specs = s.shared().specs().house();
+                    (specs.set_local_id)(housespec, id as HouseID);
+                    (specs.substitute().set_subst_id)(housespec, HouseID::from(substitute));
+                    (specs.set_grf_file)(housespec, grffile.as_ptr());
                     // Default randomization colours, used if not overridden.
                     for (index, colour) in [COLOUR_RED, COLOUR_BLUE, COLOUR_ORANGE, COLOUR_GREEN]
                         .into_iter()
@@ -317,7 +304,12 @@ fn property(
             0x13 => (s.set_availability)(spec, HouseZones(reader.read_word()?).0),
             // House callback mask.
             0x14 => {
-                let mut mask = u32::from(HouseCallbackMasks((s.callbacks)(spec)).0);
+                let mut mask = u32::from(
+                    HouseCallbackMasks((s.shared().specs().house().animated().callback_mask)(
+                        spec.cast(),
+                    ))
+                    .0,
+                );
                 crate::bitmath_func::sb(&mut mask, 0, 8, u32::from(reader.read_byte()?));
                 (s.set_callbacks)(spec, HouseCallbackMasks(mask as u16).0);
             }
@@ -379,7 +371,12 @@ fn property(
             }
             // Callback mask part 2.
             0x1d => {
-                let mut mask = u32::from(HouseCallbackMasks((s.callbacks)(spec)).0);
+                let mut mask = u32::from(
+                    HouseCallbackMasks((s.shared().specs().house().animated().callback_mask)(
+                        spec.cast(),
+                    ))
+                    .0,
+                );
                 crate::bitmath_func::sb(&mut mask, 8, 8, u32::from(reader.read_byte()?));
                 (s.set_callbacks)(spec, HouseCallbackMasks(mask as u16).0);
             }
@@ -477,7 +474,7 @@ pub unsafe extern "C" fn openttd_rust_house_definition_property(
     s: *const Services,
     reads: *const crate::newgrf_bytereader::Services,
     loading: *const newgrf_loading::Services,
-    file: File,
+    file: *const crate::newgrf::GRFFile,
     first: u32,
     last: u32,
     prop: i32,
@@ -489,7 +486,7 @@ pub unsafe extern "C" fn openttd_rust_house_definition_property(
         s,
         unsafe { &*loading },
         // SAFETY: The loader's current file.
-        unsafe { GRFFileRef::of(s.shared(), file.cast()) },
+        unsafe { GRFFileRef::of(s.shared(), file) },
         first,
         last,
         prop,
@@ -676,33 +673,32 @@ pub fn finalise(s: &Services) {
     // Rather than hard-code 1930, reset houses with the lowest introduction date
     // to year 0; leave later dates alone when earlier houses have been defined.
     for index in 0..(s.file_count)() {
-        let file = (s.file_at)(index);
-        let count = (s.local_count)(file);
-        if count == 0 {
+        // SAFETY: A loaded file, live until the loader's next reset.
+        let file = unsafe { GRFFileRef::of(s.shared(), (s.file_at)(index)) };
+        if file.housespec_size() == 0 {
             continue;
         }
-        for id in 0..count {
-            let spec = (s.local)(file, id);
+        let num_houses = file.housespec_size();
+        for id in 0..num_houses {
+            let spec: Spec = file.housespec_get(id).cast_const().cast();
             if spec.is_null() {
                 continue;
             }
-            let next = [1, 2, 3].map(|offset| {
-                if id + offset < count {
-                    (s.local)(file, id + offset)
+            let next = [1, 2, 3].map(|offset| -> Spec {
+                if id + offset < num_houses {
+                    file.housespec_get(id + offset).cast_const().cast()
                 } else {
                     std::ptr::null()
                 }
             });
-            // SAFETY: A loaded file, live until the loader's next reset.
-            if !valid(s, spec, next, unsafe {
-                GRFFileRef::new(s.shared(), file.cast())
-            }) {
+            if !valid(s, spec, next, Some(file)) {
                 continue;
             }
             publish(s, spec);
         }
         // These local specs will not be used again.
-        (s.clear_local)(file);
+        file.housespec_clear();
+        file.housespec_shrink_to_fit();
     }
     let mut id = 0;
     while id < (s.count)() {

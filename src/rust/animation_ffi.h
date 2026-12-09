@@ -12,15 +12,13 @@ struct HouseSpec; struct Town; struct IndustryTileSpec; struct Industry;
 struct StationSpec; struct BaseStation;
 struct OpenTTDRoadStopResolverServices; struct AirportTileSpec; struct Station;
 struct ObjectSpec; struct Object; struct RoadStopSpec;
-struct OpenTTDAnimationInfo { uint8_t speed, frames; bool looping, speed_callback, next_callback, random, enabled; };
-extern "C" OpenTTDAnimationInfo openttd_rust_industry_tile_animation_info(const IndustryTileSpec *) noexcept;
 template <typename Spec, typename Obj> struct OpenTTDAnimationEntry { const Spec *spec; Obj *object; };
 #include "animation_types.hpp"
-using OpenTTDHouseAnimation = OpenTTDAnimationBinding<HouseSpec, Town, uint64_t>;
-using OpenTTDIndustryAnimation = OpenTTDAnimationBinding<IndustryTileSpec, Industry, int32_t>;
-using OpenTTDStationAnimation = OpenTTDAnimationBinding<StationSpec, BaseStation, int32_t>;
-using OpenTTDObjectAnimation = OpenTTDAnimationBinding<ObjectSpec, Object, int32_t>;
-using OpenTTDRoadStopAnimation = OpenTTDAnimationBinding<RoadStopSpec, BaseStation, int32_t>;
+using OpenTTDHouseAnimation = OpenTTDAnimationBinding<HouseSpec, Town>;
+using OpenTTDIndustryAnimation = OpenTTDAnimationBinding<IndustryTileSpec, Industry>;
+using OpenTTDStationAnimation = OpenTTDAnimationBinding<StationSpec, BaseStation>;
+using OpenTTDObjectAnimation = OpenTTDAnimationBinding<ObjectSpec, Object>;
+using OpenTTDRoadStopAnimation = OpenTTDAnimationBinding<RoadStopSpec, BaseStation>;
 using OpenTTDHouseAnimationEntry = OpenTTDAnimationEntry<HouseSpec, Town>;
 using OpenTTDIndustryAnimationEntry = OpenTTDAnimationEntry<IndustryTileSpec, Industry>;
 using OpenTTDStationAnimationEntry = OpenTTDAnimationEntry<StationSpec, BaseStation>;
@@ -61,7 +59,6 @@ struct OpenTTDAnimationServices {
 	size_t (*road_count)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(road_count);
 	uint32_t (*road_tile)(BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(road_tile);
 };
-const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices();
 const OpenTTDHouseAnimation &GetHouseAnimationBinding() noexcept;
 const OpenTTDIndustryAnimation &GetIndustryAnimationBinding() noexcept;
 const OpenTTDStationAnimation &GetStationAnimationBinding() noexcept;
@@ -70,7 +67,6 @@ const OpenTTDObjectAnimation &GetObjectAnimationBinding() noexcept;
 const OpenTTDRoadStopAnimation &GetRoadStopAnimationBinding() noexcept;
 extern "C" {
 void openttd_rust_roadstop_animation_entry(uint32_t, OpenTTDRoadStopAnimationEntry *) noexcept;
-uint16_t openttd_rust_roadstop_animation_callback(uint16_t, uint32_t, uint32_t, const RoadStopSpec *, BaseStation *, uint32_t, int32_t) noexcept;
 const OpenTTDAnimationServices *openttd_rust_animation_exchange(const OpenTTDAnimationServices *);
 void openttd_rust_animation_add(uint32_t, bool);
 void openttd_rust_animation_delete(uint32_t, bool);

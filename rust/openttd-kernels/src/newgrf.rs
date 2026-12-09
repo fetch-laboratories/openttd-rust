@@ -509,6 +509,42 @@ impl<'a> GRFFileRef<'a> {
         (self.shared.grf_file_airtspec_shrink_to_fit)(self.grffile.as_ptr());
     }
 
+    /// `GRFFile::housespec.size()`: the number of `HouseSpec` slots of the file.
+    pub(crate) fn housespec_size(self) -> usize {
+        (self.shared.grf_file_housespec_size)(self.as_ptr())
+    }
+
+    /// `GRFFile::housespec.resize(size)`.
+    pub(crate) fn housespec_resize(self, size: usize) {
+        (self.shared.grf_file_housespec_resize)(self.grffile.as_ptr(), size);
+    }
+
+    /// `GRFFile::housespec[id].get()`: the `HouseSpec` of local ID `id`, or null where none is
+    /// defined. As the original, the index is not tested against the size.
+    pub(crate) fn housespec_get(self, id: usize) -> *mut crate::house::HouseSpec {
+        (self.shared.grf_file_housespec_get)(self.as_ptr(), id)
+    }
+
+    /// `GRFFile::housespec[id] = std::make_unique<HouseSpec>(*source)`: define the `HouseSpec` of
+    /// local ID `id` as a copy of `source`, and return it.
+    pub(crate) fn housespec_make_unique(
+        self,
+        id: usize,
+        source: *const crate::house::HouseSpec,
+    ) -> *mut crate::house::HouseSpec {
+        (self.shared.grf_file_housespec_make_unique)(self.grffile.as_ptr(), id, source)
+    }
+
+    /// `GRFFile::housespec.clear()`.
+    pub(crate) fn housespec_clear(self) {
+        (self.shared.grf_file_housespec_clear)(self.grffile.as_ptr());
+    }
+
+    /// `GRFFile::housespec.shrink_to_fit()`.
+    pub(crate) fn housespec_shrink_to_fit(self) {
+        (self.shared.grf_file_housespec_shrink_to_fit)(self.grffile.as_ptr());
+    }
+
     /// `GRFFile::stations.size()`: the number of `StationSpec` slots of the file.
     pub(crate) fn stations_size(self) -> usize {
         (self.shared.grf_file_stations_size)(self.as_ptr())

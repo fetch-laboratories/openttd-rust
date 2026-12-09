@@ -285,13 +285,11 @@ pub(crate) unsafe fn feature_new_name(
                         }
                     }
                     0xc9 => {
-                        let owner = &*s.houses;
-                        let spec = if local as usize >= (owner.local_count)(file) {
+                        let grffile = crate::newgrf::GRFFileRef::of(s.shared(), file.cast());
+                        let spec = if local as usize >= grffile.housespec_size() {
                             std::ptr::null_mut()
                         } else {
-                            (owner.local)(file, local as usize)
-                                .cast_mut()
-                                .cast::<crate::house::HouseSpec>()
+                            grffile.housespec_get(local as usize)
                         };
                         if spec.is_null() {
                             grf_msg!(
