@@ -1797,6 +1797,11 @@ def prepare_commands(
                 raise RuntimeError("station reload capture failed")
             if capture == "spatial602":
                 check_spatial602(run["log"], False)
+            if capture == "definitions" and not any(
+                line.startswith("STCMD cost definition-road-clear ")
+                for line in run["log"]
+            ):
+                raise RuntimeError("road stop clear cost evidence missing")
             logs[role] = [line for line in run["log"] if line.startswith("STCMD ")]
         differences = core.compare_saves(
             saves["reference"],
@@ -2002,6 +2007,10 @@ def check_commands(
                 line.startswith("STCMD definitions-" + marker) for line in run["log"]
             ):
                 raise RuntimeError("file-loaded station evidence missing: " + marker)
+        if scenario["station_commands"] == "definitions" and not any(
+            line.startswith("STCMD cost definition-road-clear ") for line in run["log"]
+        ):
+            raise RuntimeError("road stop clear cost evidence missing")
         if "STCMD complete" not in run["log"]:
             raise RuntimeError("file-loaded station scenario did not complete")
         return
