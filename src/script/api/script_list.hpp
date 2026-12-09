@@ -14,9 +14,6 @@
 #include "script_object.hpp"
 #include "../../rust/script_list_ffi.h"
 
-/** Maximum number of operations allowed for valuating a list. */
-class ScriptListSorter;
-
 /**
  * Class that creates a list which can keep item/value pairs, which you can walk.
  * @api ai game
