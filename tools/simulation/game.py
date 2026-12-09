@@ -16,6 +16,7 @@ from typing import IO, Any, Literal, cast
 from validation_execution import file_lock
 
 from .configuration import configuration
+from .instructions import Profiling, prepare_role
 from .models import (
     ROLES,
     ROOT,
@@ -170,7 +171,7 @@ def run_game(
     desync: bool = True,
     *,
     isolate: bool = False,
-    instructions: bool = False,
+    instructions: bool | Profiling = False,
     native_threads: bool = False,
 ) -> Run:
     """Run one binary on one scenario in an isolated personal directory.
@@ -206,7 +207,7 @@ def prepare_game(
     desync: bool = True,
     *,
     isolate: bool = False,
-    instructions: bool = False,
+    instructions: bool | Profiling = False,
     native_threads: bool = False,
 ) -> Plan:
     """Prepare a launch without executing or decoding a game."""
@@ -245,24 +246,19 @@ def prepare_game(
         from . import sanitizers
 
         env.update(sanitizers.environment(run_dir))
-    instruction_info = None
-    if instructions:
-        from . import instructions as profiler
-
-        command += ["-r", "64x64"]
-        command, instruction_info = profiler.prepare(
-            scenario, command, binary, build, run_dir, env, run_dir.name == "reference"
-        )
-    return Plan(
+    plan = Plan(
         dir=run_dir,
         command=command,
         env=env,
         build=build,
         timeout=timeout,
         isolate=isolate,
-        instructions=instruction_info,
+        instructions=None,
         native_threads=native_threads,
     )
+    if instructions:
+        prepare_role(Profiling(instructions), scenario, plan, binary)
+    return plan
 
 
 def execute_game(plan: Plan) -> Executed:

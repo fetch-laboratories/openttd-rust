@@ -2,6 +2,7 @@
 """Check `migration.py fmt` with fake cargo and uvx, and `original` against a
 temporary repository."""
 
+import argparse
 import contextlib
 import io
 import json
@@ -13,6 +14,8 @@ import tempfile
 import unittest
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 import quick_workflow
@@ -380,6 +383,59 @@ class SimulateListTests(unittest.TestCase):
             migration.main()
         self.assertEqual(self.built, [True])
 
+    def test_a_pass_count_builds_the_instruction_games(self) -> None:
+        """A pass count's candidate is the stocktake's build (#1145), abbreviated
+        or not, as the child's parser reads it."""
+        for spelling in ("--pass-c", "--instr"):
+            with (
+                self.subTest(spelling),
+                mock.patch.object(migration, "ensure_reference"),
+                mock.patch.object(
+                    sys,
+                    "argv",
+                    ["migration.py", "simulate", "NAME", spelling, "--no-ccache"],
+                ),
+                mock.patch.object(migration, "reference_lock"),
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaisesRegex(RuntimeError, "built"),
+            ):
+                migration.main()
+        self.assertEqual(self.built, [True, True])
+        self.built.clear()
+        with (
+            mock.patch.object(migration, "ensure_reference"),
+            mock.patch.object(
+                sys,
+                "argv",
+                ["migration.py", "simulate", "NAME", "--pass-count", "--no-ccache"],
+            ),
+            mock.patch.object(migration, "reference_lock"),
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaisesRegex(RuntimeError, "built"),
+        ):
+            migration.main()
+        self.assertEqual(self.built, [True])
+        args = argparse.Namespace(
+            action="simulate", threaded=False, multiplayer=False, jobs=4
+        )
+        run = mock.Mock()
+        with mock.patch.object(migration, "build_games"):
+            migration.command_simulate(
+                cast(
+                    migration.Execution,
+                    SimpleNamespace(
+                        args=args,
+                        simulate_args=["NAME", "--pass-c"],
+                        report={"candidate_executable": "digest"},
+                        run=run,
+                    ),
+                )
+            )
+        self.assertEqual(
+            run.call_args.args[1][-4:],
+            ["NAME", "--pass-c", "--candidate-sha256", "digest"],
+        )
+
     def test_only_build_takes_instructions(self) -> None:
         for argv in (["build", "--soak"], ["verify", "--instructions"]):
             errors = io.StringIO()
@@ -477,6 +533,38 @@ class SimulateSelectionTests(unittest.TestCase):
                 if "empty" in message:
                     self.assertIn("simulate --list", errors)
                     self.assertIn("ci.py request PR --profile native", errors)
+
+    def test_a_pass_count_needs_names_and_an_ordinary_build(self) -> None:
+        for argv, message in (
+            (["simulate", "--pass-count"], "simulate with no scenario"),
+            (["simulate", "--all", "--pass-count"], "drop --all"),
+            (
+                ["simulate", "--sanitize", "--pass-count", "NAME"],
+                "--sanitize conflicts with --pass-count",
+            ),
+            (
+                ["simulate", "--tsan", "--threaded", "--pass-count", "NAME"],
+                "--tsan/--threaded conflicts with --pass-count",
+            ),
+            (
+                ["simulate", "--multiplayer", "--pass-count", "NAME"],
+                "--multiplayer requires ordinary simulate without profiling",
+            ),
+            (["build", "--pass-count"], "unrecognized arguments: --pass-count"),
+            (
+                ["simulate", "--sanitize", "--pass-c", "NAME"],
+                "--sanitize conflicts with --pass-count",
+            ),
+            (
+                ["simulate", "--sanitize", "--instr", "NAME"],
+                "--sanitize conflicts with --instructions",
+            ),
+        ):
+            with self.subTest(argv):
+                self.assertIn(message, self.refusal(*argv))
+        self.assertEqual(
+            self.checked("simulate", "NAME", "--pass-count"), ["NAME", "--pass-count"]
+        )
 
     def test_a_listing_refuses_as_a_run_does(self) -> None:
         errors = io.StringIO()

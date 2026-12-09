@@ -1,5 +1,6 @@
 """Load-independent loop work; reuse canonical runs and semantic comparisons."""
 
+import enum
 import hashlib
 import json
 import platform
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 if TYPE_CHECKING:
     from .core import Result, Role, Run, Scenario
+    from .models import Plan
 
 ENTRIES = ("StateGameLoop()", "_GenerateWorld()")
 CANDIDATE_ENTRIES = (
@@ -350,22 +352,7 @@ def prepare(
 ) -> tuple[list[str], dict[str, Any]]:
     import migration
 
-    root = migration.COMMON_LOCAL / "valgrind/usr"
-    valgrind = root / "bin/valgrind.bin"
-    if valgrind.exists():
-        env.update(VALGRIND_LIB=str(root / "libexec/valgrind"))
-    else:
-        valgrind = Path(shutil.which("valgrind") or "/missing-valgrind")
-    if not env.get("VALGRIND_LIB"):
-        prefix = valgrind.resolve().parent.parent
-        env["VALGRIND_LIB"] = str(
-            next(
-                p
-                for p in (prefix / "libexec/valgrind", prefix / "lib/valgrind")
-                if list(p.glob("callgrind-*"))
-            )
-        )
-    env.pop("OPENTTD_WITNESS", None)
+    valgrind = select_valgrind(env)
     measurement = identity(
         scenario, binary, build, folder, env, valgrind, reference, details
     )
@@ -375,11 +362,7 @@ def prepare(
     if cached is not None and (type(cached) is not int or cached <= 0):
         raise ValueError("invalid cached reference Ir")
     if cached is None:
-        outputs = [
-            f"--callgrind-out-file={folder / 'callgrind.out'}",
-            f"--log-file={folder / 'callgrind.log'}",
-        ]
-        command = [str(valgrind), *flags(scenario, reference), *outputs, *command]
+        command = profiled(scenario, command, valgrind, folder, reference)
     return command, dict(identity=measurement, cached=cached, cache=cache)
 
 
@@ -429,3 +412,115 @@ def budget(
         projected_ratio=ratio,
         **(speed_budget(name, ratio, rolling, anchor["ratio"]) or {}),
     )
+
+
+class Profiling(enum.IntEnum):
+    """How a game pair is profiled; both profiling modes are true.
+
+    STOCKTAKE is `simulate --instructions`: both roles, their identities, the
+    reference cache and the anchor guard. PASS_COUNT is `simulate --pass-count`
+    (ADR 0054): the candidate alone under the same options, with no identity,
+    for a pass's count at its base and head. `True` is STOCKTAKE."""
+
+    OFF = 0
+    STOCKTAKE = 1
+    PASS_COUNT = 2
+
+
+class PassCount(TypedDict):
+    """A pass count's candidate record: its loop Ir and the kept Callgrind output."""
+
+    Ir: int
+    profile: str
+
+
+class PassCountRecord(TypedDict):
+    """A pass count as `results[].instruction_speed` stores it."""
+
+    candidate: PassCount
+
+
+def select_valgrind(env: dict[str, str]) -> Path:
+    """The bootstrapped Valgrind, or the host's; sets VALGRIND_LIB and drops the
+    witness counters, which no profiled game runs with."""
+    import migration
+
+    root = migration.COMMON_LOCAL / "valgrind/usr"
+    valgrind = root / "bin/valgrind.bin"
+    if valgrind.exists():
+        env.update(VALGRIND_LIB=str(root / "libexec/valgrind"))
+    else:
+        valgrind = Path(shutil.which("valgrind") or "/missing-valgrind")
+    if not env.get("VALGRIND_LIB"):
+        prefix = valgrind.resolve().parent.parent
+        env["VALGRIND_LIB"] = str(
+            next(
+                p
+                for p in (prefix / "libexec/valgrind", prefix / "lib/valgrind")
+                if list(p.glob("callgrind-*"))
+            )
+        )
+    env.pop("OPENTTD_WITNESS", None)
+    return valgrind
+
+
+def profiled(
+    scenario: "Scenario",
+    command: list[str],
+    valgrind: Path,
+    folder: Path,
+    reference: bool,
+) -> list[str]:
+    """A game's command under Callgrind with the stocktake's options."""
+    outputs = [
+        f"--callgrind-out-file={folder / 'callgrind.out'}",
+        f"--log-file={folder / 'callgrind.log'}",
+    ]
+    return [str(valgrind), *flags(scenario, reference), *outputs, *command]
+
+
+def prepare_role(
+    mode: Profiling, scenario: "Scenario", plan: "Plan", binary: Path
+) -> None:
+    """Set a prepared role's command and record for the mode, at the profiled
+    resolution; the role is the run folder's name."""
+    command, folder = plan["command"], plan["dir"]
+    reference = folder.name == "reference"
+    command += ["-r", "64x64"]
+    if mode == Profiling.STOCKTAKE:
+        plan["command"], plan["instructions"] = prepare(
+            scenario,
+            command,
+            binary,
+            plan["build"],
+            folder,
+            plan["env"],
+            reference,
+        )
+        return
+    valgrind = select_valgrind(plan["env"])
+    if not reference:
+        plan["command"] = profiled(scenario, command, valgrind, folder, reference)
+
+
+def record(
+    mode: Profiling, name: str, runs: Mapping["Role", "Run"], result: "Result"
+) -> None:
+    """Store a finished pair's instruction record for the mode; raises when the
+    pair is no evidence, which the runner records as a problem. A stocktake's
+    counts are stored before its anchor guard runs."""
+    if mode == Profiling.STOCKTAKE:
+        measured = result["instruction_speed"] = finish(runs, result)
+        if name in SPEED_ANCHORS:
+            measured["budget"] = budget(
+                name, measured["candidate"], SPEED_ANCHORS[name]
+            )
+        return
+    # Known failures are the same at a pass's base and head and fail no run.
+    if result["differences"] or result["problems"]:
+        raise ValueError("a semantically unequal/unsuccessful pair is not a pass count")
+    profile = runs["candidate"]["dir"] / "callgrind.out"
+    counted: PassCountRecord = {
+        "candidate": {"Ir": count(profile), "profile": str(profile)}
+    }
+    result["instruction_speed"] = counted

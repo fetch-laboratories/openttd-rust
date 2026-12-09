@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from .game import prepare_scenario, run_game
+from .instructions import Profiling
 from .models import (
     ROLES,
     Check,
@@ -42,7 +43,7 @@ def run_scenario(
     timeout: int,
     env: dict[str, str],
     benchmark_repetitions: int = 0,
-    instructions: bool = False,
+    instructions: bool | Profiling = False,
     *,
     game_runner: GameRunner | None = None,
     prepared: bool = False,
@@ -118,7 +119,10 @@ def run_scenario(
                     env,
                     desync,
                     isolate=bool(benchmark_repetitions),
-                    **({"instructions": True} if instructions else {}),
+                    **cast(
+                        dict[str, Any],
+                        {"instructions": instructions} if instructions else {},
+                    ),
                 )
                 for role in ROLES
             }
@@ -230,14 +234,8 @@ def run_scenario(
                     )
             if instructions:
                 from . import instructions as profiler
-                from .instructions import SPEED_ANCHORS
 
-                result["instruction_speed"] = profiler.finish(runs, result)
-                if name in SPEED_ANCHORS:
-                    candidate = result["instruction_speed"]["candidate"]
-                    result["instruction_speed"]["budget"] = profiler.budget(
-                        name, candidate, SPEED_ANCHORS[name]
-                    )
+                profiler.record(Profiling(instructions), name, runs, result)
             if mode == "plain" and not instructions:
                 reference_seconds = runs["reference"]["seconds"]
                 candidate_seconds = runs["candidate"]["seconds"]

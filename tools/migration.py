@@ -541,6 +541,21 @@ def sanitized_rust_tests(execution: Execution, name: str, build: Path) -> None:
     )
 
 
+def record_instruction_build(
+    report: dict[str, Any], build: Path, source: Path, role: str, env: dict[str, str]
+) -> None:
+    """Record an instruction build under its build lock. The candidate's digest
+    goes in the report, so a pass count's child refuses a candidate another
+    build replaced after this one."""
+    from simulation.instructions import record_build
+
+    record_build(build, source, role, env)
+    if role == "candidate":
+        report["candidate_executable"] = json.loads(
+            (build / "instruction-build.json").read_text()
+        )["executable"]
+
+
 def build_games(execution: Execution) -> None:
     args, run = execution.args, execution.run
     builds, report = execution.builds, execution.report
@@ -642,9 +657,7 @@ def build_games(execution: Execution) -> None:
             )
             sanitized_rust_tests(execution, name, build)
             if instruction_mode:
-                from simulation.instructions import record_build
-
-                record_build(build, source, name, env)
+                record_instruction_build(report, build, source, name, env)
 
 
 # Where crash_stacks.py writes a crashed test binary's full stacks.
@@ -762,7 +775,10 @@ def simulate_command(args: argparse.Namespace, simulate_args: list[str]) -> list
 
 def command_simulate(execution: Execution) -> None:
     build_games(execution)
-    execution.run("simulate", simulate_command(execution.args, execution.simulate_args))
+    child = execution.simulate_args
+    if "--pass-count" in profiling_options(execution.args, child):
+        child = [*child, "--candidate-sha256", execution.report["candidate_executable"]]
+    execution.run("simulate", simulate_command(execution.args, child))
 
 
 def command_coverage(execution: Execution) -> None:
@@ -1256,18 +1272,37 @@ def sanitizer_exec(args: argparse.Namespace) -> None:
         os.execvpe(argv[0], argv, exported)
 
 
+def profiling_options(args: argparse.Namespace, simulate_args: list[str]) -> list[str]:
+    """The profiling options a simulate passes to its child, read as the child's
+    parser reads them, abbreviations included; `build` takes only the full one."""
+    if args.action != "simulate":
+        return [o for o in simulate_args if o == "--instructions"]
+    from simulation.cli import argument_parser
+
+    child, _ = argument_parser(prog="tools/simulate.py").parse_known_args(simulate_args)
+    return [
+        option
+        for option, given in (
+            ("--instructions", child.instructions),
+            ("--pass-count", child.pass_count),
+        )
+        if given
+    ]
+
+
 def check_options(
     parser: argparse.ArgumentParser, args: argparse.Namespace, simulate_args: list[str]
 ) -> None:
     """Refuse conflicting options, before any build or sanitizer restart."""
     args.sanitize = args.sanitize or SANITIZE
     args.tsan = args.tsan or TSAN
+    profiling = profiling_options(args, simulate_args)
     if args.multiplayer and (
         args.action != "simulate"
         or args.sanitize
         or args.tsan
         or args.threaded
-        or "--instructions" in simulate_args
+        or profiling
         or "--benchmark" in simulate_args
     ):
         parser.error("--multiplayer requires ordinary simulate without profiling")
@@ -1280,11 +1315,11 @@ def check_options(
         parser.error("sanitizer/threaded options apply to build and simulate")
     if args.action == "simulate" and args.tsan and not args.threaded:
         parser.error("--tsan simulation requires --threaded")
-    if "--instructions" in simulate_args:
+    for option in profiling:
         if args.tsan or args.threaded:
-            parser.error("--tsan/--threaded conflicts with --instructions")
+            parser.error(f"--tsan/--threaded conflicts with {option}")
         if args.sanitize:
-            parser.error("--sanitize conflicts with --instructions")
+            parser.error(f"--sanitize conflicts with {option}")
     check_selection(parser, args, simulate_args)
 
 
@@ -1320,6 +1355,8 @@ def check_selection(
         )
     if args.all and child.names:
         parser.error("--all runs every scenario; drop it or the scenario names")
+    if args.all and child.pass_count:
+        parser.error("--pass-count counts the scenarios a pass names; drop --all")
     if not (
         args.all
         or child.names
@@ -1369,9 +1406,10 @@ def main() -> None:
         with reference_lock():
             ensure_reference()
     env = environment()
-    # `build --instructions` builds the instruction games without profiling.
-    instruction_mode = args.action in ("simulate", "build") and (
-        "--instructions" in simulate_args
+    # `build --instructions` builds the instruction games without profiling;
+    # a pass count's candidate is the same build, so its rises can be attributed.
+    instruction_mode = args.action in ("simulate", "build") and bool(
+        profiling_options(args, simulate_args)
     )
     if args.sanitize:
         env |= {
