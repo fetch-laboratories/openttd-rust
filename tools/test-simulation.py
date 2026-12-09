@@ -18,7 +18,7 @@ import unittest.mock
 from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -1945,6 +1945,281 @@ class SpeedPassTests(unittest.TestCase):
                             self.assertEqual(
                                 speed.summarize(out, manifest, names, len(groups)), 0
                             )
+
+
+PROFILE = "desc: Trigger: Program termination\nevents: Ir\ntotals: {}\n"
+
+
+class PassCountTests(unittest.TestCase):
+    """`simulate --pass-count` counts the candidate of any named scenario with
+    the stocktake's options and no anchor (#1145 item 1)."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.out = Path(scratch.name)
+        valgrind = self.out / "valgrind/usr/bin/valgrind.bin"
+        valgrind.parent.mkdir(parents=True)
+        valgrind.touch()
+        self.valgrind = str(valgrind)
+        self.binaries: dict[str, Path] = {
+            role: self.out / "bin" / role for role in simulate.ROLES
+        }
+        self.binaries["candidate"].parent.mkdir()
+        for role, binary in self.binaries.items():
+            binary.write_text(role)
+        (self.out / "instruction-build.json").write_text(
+            json.dumps(dict(settings="", executable=ir.digest(b"candidate")))
+        )
+        self.commands: dict[str, list[str]] = {}
+        self.executed: list[str] = []
+        self.differences: list[dict[str, str]] = []
+        self.totals = {"reference": "40", "candidate": "50"}
+        for target, name, value in (
+            (migration, "COMMON_LOCAL", self.out),
+            (game_module, "prepare_run_dir", unittest.mock.Mock()),
+            (game_module, "sanitized", lambda: False),
+            (game_module, "hook_modules", self.hooks),
+            (registry, "scenario_modules", lambda: []),
+            (scenario_runner, "save_moment", lambda path: (1, 0, 74)),
+            (scenario_runner, "compare_saves", lambda *args: self.differences),
+            (game_module, "execute_game", self.execute),
+            (game_module, "read_game", self.read),
+        ):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def hooks(self, scenario: simulate.Scenario, hook: str) -> list[Any]:
+        """A preparation hook that launches a game, as the protocol adapters do."""
+
+        def prepare(
+            scenario: simulate.Scenario, binaries: dict[str, Path], *args: object
+        ) -> simulate.Scenario:
+            game_module.run_game(
+                scenario,
+                binaries["candidate"],
+                self.out,
+                self.out / "preparation",
+                10,
+                {},
+                False,
+            )
+            return scenario
+
+        return [SimpleNamespace(prepare=prepare)] if hook == "prepare" else []
+
+    def execute(self, plan: simulate.Plan) -> simulate.Executed:
+        """The game run_game launches: its prepared command, a recorded profile."""
+        run_dir = plan["dir"]
+        self.commands[run_dir.name] = plan["command"]
+        self.executed.append(run_dir.name)
+        if "--tool=callgrind" in plan["command"]:
+            total = self.totals[run_dir.name]
+            run_dir.mkdir(parents=True, exist_ok=True)
+            (run_dir / "callgrind.out").write_text(
+                PROFILE.format(total) if total else ""
+            )
+        return simulate.Executed(
+            exit=0,
+            dir=run_dir,
+            instructions=plan["instructions"],
+            seconds=1.0,
+            command=plan["command"],
+        )
+
+    def read(self, executed: simulate.Executed) -> simulate.Run:
+        return simulate.Run(
+            **executed,
+            snapshots=[executed["dir"] / "exit.sav"],
+            log=[],
+            stdout=b"",
+            sanitizer=None,
+        )
+
+    def count(
+        self,
+        name: str,
+        mode: ir.Profiling,
+        *,
+        prepared: bool = True,
+        executables: dict[str, Path] | None = None,
+    ) -> simulate.Result:
+        scenario = cast(
+            simulate.Scenario, {"name": name, "kind": "play", "seed": 1, "ticks": 74}
+        )
+        if executables is not None:
+            scenario["executables"] = executables
+        return simulate.run_scenario(
+            scenario,
+            self.binaries,
+            {role: self.out for role in simulate.ROLES},
+            self.out / "runs",
+            20,
+            10,
+            {"OPENTTD_WITNESS": "1"},
+            instructions=mode,
+            prepared=prepared,
+        )
+
+    def test_a_scenario_outside_the_speed_set_is_counted_without_identity(self) -> None:
+        self.assertNotIn("roads-commands-tram", ir.PROFILED)
+        with (
+            patch.object(ir, "identity", side_effect=AssertionError("identity")),
+            patch.object(ir, "budget", side_effect=AssertionError("budget")),
+        ):
+            result = self.count("roads-commands-tram", ir.Profiling.PASS_COUNT)
+        self.assertTrue(result["passed"], result["problems"])
+        profile = self.out / "runs/roads-commands-tram/plain/candidate/callgrind.out"
+        self.assertEqual(
+            result["instruction_speed"],
+            {"candidate": {"Ir": 50, "profile": str(profile)}},
+        )
+        self.assertTrue(profile.is_file())  # Kept for the brief's attribution.
+        self.assertEqual(result["plain_speed"]["samples"], [])
+
+    def test_a_relinked_scenario_executable_is_counted(self) -> None:
+        """A command scenario runs its adapter's console binary, which no
+        instruction build records (roads-commands-tram)."""
+        relinked: dict[str, Path] = {
+            role: self.out / "adapter" / role for role in simulate.ROLES
+        }
+        result = self.count(
+            "roads-commands-tram", ir.Profiling.PASS_COUNT, executables=relinked
+        )
+        self.assertTrue(result["passed"], result["problems"])
+        self.assertEqual(result["instruction_speed"]["candidate"]["Ir"], 50)
+        candidate = self.commands["candidate"]
+        self.assertEqual(candidate[0], self.valgrind)
+        self.assertIn(str(relinked["candidate"]), candidate)
+
+    def test_an_anchor_mismatch_fails_only_the_stocktake(self) -> None:
+        name = next(iter(ir.SPEED_ANCHORS))
+        identity = {"compatible": "elsewhere", "executable": "x"}
+        with patch.object(ir, "identity", return_value=identity):
+            counted = self.count(name, ir.Profiling.PASS_COUNT)
+            stocktake = self.count(name, ir.Profiling.STOCKTAKE)
+        self.assertTrue(counted["passed"], counted["problems"])
+        self.assertEqual(counted["instruction_speed"]["candidate"]["Ir"], 50)
+        self.assertFalse(stocktake["passed"])
+        self.assertRegex(stocktake["problems"][-1], "anchor identity mismatch")
+        # The guard fails the stocktake but keeps what it measured.
+        self.assertEqual(stocktake["instruction_speed"]["candidate"]["Ir"], 50)
+        self.assertEqual(stocktake["instruction_speed"]["reference"]["Ir"], 40)
+        self.assertNotIn("budget", stocktake["instruction_speed"])
+
+    def test_an_unequal_pair_or_an_unusable_profile_is_not_counted(self) -> None:
+        for case in ("difference", "incomplete", "zero"):
+            with self.subTest(case):
+                self.differences[:] = (
+                    [dict(chunk="", element="", field="", reference="", candidate="")]
+                    if case == "difference"
+                    else []
+                )
+                self.totals["candidate"] = {"incomplete": "", "zero": "0"}.get(
+                    case, "50"
+                )
+                result = self.count("roads-commands-tram", ir.Profiling.PASS_COUNT)
+                self.assertFalse(result["passed"])
+                self.assertNotIn("instruction_speed", result)
+                self.assertRegex(
+                    result["problems"][-1],
+                    "not a pass count" if case == "difference" else "callgrind|Ir",
+                )
+
+    def test_only_the_final_candidate_runs_under_callgrind(self) -> None:
+        scenario = cast(simulate.Scenario, {"kind": "play"})
+        result = self.count(
+            "roads-commands-tram", ir.Profiling.PASS_COUNT, prepared=False
+        )
+        self.assertTrue(result["passed"], result["problems"])
+        candidate, reference = self.commands["candidate"], self.commands["reference"]
+        folder = self.out / "runs/roads-commands-tram/plain/candidate"
+        self.assertEqual(
+            candidate[: len(ir.flags(scenario, reference=False)) + 3],
+            [
+                self.valgrind,
+                *ir.flags(scenario, reference=False),
+                f"--callgrind-out-file={folder / 'callgrind.out'}",
+                f"--log-file={folder / 'callgrind.log'}",
+            ],
+        )
+        self.assertEqual(reference[0], str(self.binaries["reference"]))
+        for command in (candidate, reference):
+            self.assertEqual(command[-2:], ["-r", "64x64"])
+            self.assertNotIn("-d", command[command.index("-vnull:ticks=74") :])
+        # The adapter's preparation game ran first, unprofiled; the final
+        # candidate was the only game under Callgrind.
+        self.assertEqual(self.executed, ["preparation", "reference", "candidate"])
+        preparation = self.commands["preparation"]
+        self.assertEqual(preparation[0], str(self.binaries["candidate"]))
+        self.assertNotIn("-r", preparation)
+        self.assertEqual(
+            [name for name in self.executed if self.valgrind in self.commands[name]],
+            ["candidate"],
+        )
+
+
+class PassCountOptionTests(unittest.TestCase):
+    def test_a_candidate_replaced_after_its_build_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory) / "openttd-rust"
+            candidate.write_bytes(b"built")
+            parser = simulation_cli.argument_parser()
+            args = parser.parse_args(
+                ["--pass-count", "--candidate-sha256", ir.digest(b"built"), "NAME"]
+            )
+            simulation_cli.check_counted_build(args, candidate, parser)
+            candidate.write_bytes(b"a later build")
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+                simulation_cli.check_counted_build(args, candidate, parser)
+            self.assertIn("another build replaced it", errors.getvalue())
+            ordinary = parser.parse_args(["NAME"])
+            simulation_cli.check_counted_build(ordinary, candidate, parser)
+
+    def test_the_child_refuses_what_a_pass_count_cannot_count(self) -> None:
+        def child(*argv: str) -> tuple[int, str, str]:
+            output, errors = io.StringIO(), io.StringIO()
+            with (
+                patch.object(sys, "argv", ["simulate.py", *argv]),
+                patch.object(simulation_cli, "run_simulation") as run,
+                contextlib.redirect_stdout(output),
+                contextlib.redirect_stderr(errors),
+            ):
+                try:
+                    code = simulate.main()
+                except SystemExit as exit:
+                    code = cast(int, exit.code)
+            run.assert_not_called()
+            return code, output.getvalue(), errors.getvalue()
+
+        sha = ("--candidate-sha256", "0" * 64)
+        self.assertEqual(
+            child("--pass-count", *sha, "--list", "roads-commands-tram")[:2],
+            (0, "roads-commands-tram\n"),
+        )
+        for argv in (["--pass-count"], list(sha)):
+            code, _, errors = child(*argv, "--list", "roads-commands-tram")
+            self.assertEqual(code, 2)
+            self.assertIn("through python3 tools/migration.py simulate", errors)
+        code, _, errors = child("--instructions", "--list", "roads-commands-tram")
+        self.assertEqual(code, 2)
+        self.assertIn("no scenario matches", errors)
+        for option in (
+            ["--instructions"],
+            ["--benchmark", "1", "--jobs", "1"],
+            ["--soak"],
+            ["--self"],
+            ["--candidate", "openttd-rust"],
+            ["--frozen-runtimes", "bundle"],
+            ["--prepare-water-save", "ferry"],
+            ["--prepare-aircraft-save"],
+        ):
+            with self.subTest(option):
+                code, _, errors = child("--pass-count", *option, "roads-commands-tram")
+                self.assertEqual(code, 2)
+                self.assertIn("--pass-count counts this checkout's candidate", errors)
 
 
 class DrawingWorkloadTests(unittest.TestCase):

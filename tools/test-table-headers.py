@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Keep the tables C++ fills for Rust out of the headers core headers include."""
 
+import contextlib
 import importlib.util
+import io
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path, PurePosixPath
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location(
     "table_headers", Path(__file__).with_name("table-headers.py")
@@ -108,6 +114,258 @@ class TableHeaderTests(unittest.TestCase):
 
     def test_tree_passes(self) -> None:
         self.assertEqual(checker.violations(checker.tree(checker.ROOT)), [])
+
+
+HEADER = PurePosixPath("src/rust/demo_ffi.h")
+LAYOUT = PurePosixPath("rust/openttd-kernels/src/demo.rs")
+
+
+def table(*lines: str, name: str = "OpenTTDDemoServices") -> dict[PurePosixPath, str]:
+    body = "".join(f"\t{line}\n" if line else "\n" for line in lines)
+    return {HEADER: f"#pragma once\nstruct {name} {{\n{body}}};\n"}
+
+
+def member(name: str) -> str:
+    return f"void (*{name})() noexcept OPENTTD_SERVICE_DEFAULT({name});"
+
+
+def members(*names: str) -> tuple[str, ...]:
+    return tuple(member(name) for name in names)
+
+
+class SortTests(unittest.TestCase):
+    """Service tables a change leaves less sorted are refused (#1145 item 2)."""
+
+    def hits(
+        self,
+        head: dict[PurePosixPath, str],
+        base: dict[PurePosixPath, str] | None = None,
+        finishing: dict[PurePosixPath, str] | None = None,
+    ) -> list[str]:
+        return checker.unsorted(head, base or {}, finishing or {})
+
+    def test_a_new_table_must_be_sorted(self) -> None:
+        self.assertEqual(
+            self.hits(table(*members("b", "a"))),
+            [f"{HEADER}: OpenTTDDemoServices: a sorts before b (new table)"],
+        )
+        self.assertEqual(
+            self.hits(table("uint8_t a, b;")),
+            [f"{HEADER}: OpenTTDDemoServices: one line holds a, b (new table)"],
+        )
+        self.assertEqual(
+            self.hits(table(*members("a", "b"), name="OpenTTDDemoLeaves")), []
+        )
+        self.assertEqual(self.hits(table(*members("a", "b"))), [])
+
+    def test_a_tables_own_disorder_passes_and_new_disorder_is_refused(self) -> None:
+        base = table(*members("b", "a", "d", "c"))
+        for head in (
+            table(*members("b", "a", "d", "c")),
+            table(*members("b", "a", "aa", "d", "c")),
+            table(*members("b", "d", "c")),
+            table(*members("b", "a", "c")),
+            table(*members("b", "a", "c", "d")),  # Sorting old members is free.
+        ):
+            with self.subTest(head=head):
+                self.assertEqual(self.hits(head, base), [])
+        for head, before, pair in (
+            (table(*members("b", "a", "d", "c", "bb")), base, "bb sorts before c"),
+            (table(*members("b", "a", "d", "c", "a0")), base, "a0 sorts before c"),
+            (
+                table(*members("a", "c", "b")),
+                table(*members("a", "b", "c")),
+                "b sorts before c",
+            ),
+            (table(*members("b", "z", "a", "d", "c")), base, "a sorts before z"),
+        ):
+            with self.subTest(head=head):
+                self.assertEqual(
+                    self.hits(head, before),
+                    [f"{HEADER}: OpenTTDDemoServices: {pair} (new or moved member)"],
+                )
+        self.assertEqual(self.hits(table("uint8_t a, b;"), table("uint8_t a, b;")), [])
+        self.assertEqual(
+            self.hits(table("uint8_t a, b;"), table("uint8_t a;", "uint8_t b;")),
+            [
+                f"{HEADER}: OpenTTDDemoServices: one line holds a, b "
+                "(new or moved member)"
+            ],
+        )
+
+    def test_groups_comments_and_calling_conventions(self) -> None:
+        for separator in ("", "/* Commands. */", "// Commands.", "///< Commands."):
+            with self.subTest(separator=separator):
+                self.assertEqual(
+                    self.hits(table(member("b"), separator, member("a"))), []
+                )
+        self.assertEqual(
+            len(self.hits(table(member("b") + " ///< The b; then a.", member("a")))),
+            1,
+        )
+        self.assertEqual(
+            self.hits(
+                table(
+                    "bool (OPENTTD_RUST_CALL *zeta)(void *);",
+                    "const OpenTTDShared *alpha;",
+                )
+            ),
+            [f"{HEADER}: OpenTTDDemoServices: alpha sorts before zeta (new table)"],
+        )
+        self.assertEqual(
+            checker.members(
+                "const X *(*water)() noexcept; ///< getter; avoids recursion."
+            ),
+            ("water",),
+        )
+        self.assertEqual(checker.members("uint32_t costs[4] = {};"), ("costs",))
+        self.assertEqual(checker.members("/* a; b; */"), ())
+
+    def test_every_member_on_a_line_and_multiline_comments(self) -> None:
+        for line in ("void (*b)(), (*a)();", "void (*b)(); /* note */ void (*a)();"):
+            with self.subTest(line=line):
+                self.assertEqual(
+                    self.hits(table(line)),
+                    [
+                        f"{HEADER}: OpenTTDDemoServices: a sorts before b (new table)",
+                        f"{HEADER}: OpenTTDDemoServices: one line holds b, a "
+                        "(new table)",
+                    ],
+                )
+        self.assertEqual(
+            self.hits(
+                table(member("z"), "/* The commands,", "   int zz; */", member("a"))
+            ),
+            [],
+        )
+
+    def test_shifts_templates_and_braces_in_comments(self) -> None:
+        self.assertEqual(checker.members("int a[1 << 2], b;"), ("a", "b"))
+        self.assertEqual(
+            checker.members("std::array<std::array<int, 2>, 3> x;"), ("x",)
+        )
+        self.assertEqual(checker.members("uint8_t x = 4 >> 1, y;"), ("x", "y"))
+        self.assertEqual(
+            self.hits(table(member("b"), "/* Not the end:", "};", "*/", member("a"))),
+            [],
+        )
+        self.assertEqual(
+            self.hits(table(member("z"), "/* }; */ " + member("a"))),
+            [f"{HEADER}: OpenTTDDemoServices: a sorts before z (new table)"],
+        )
+
+    def test_typedef_and_template_definitions_are_tables(self) -> None:
+        for opening, closing in (
+            ("typedef struct OpenTTDDemoServices {", "} OpenTTDDemoServices;"),
+            ("template <typename Spec> struct OpenTTDDemoServices {", "};"),
+        ):
+            with self.subTest(opening=opening):
+
+                def text(
+                    *names: str, opening: str = opening, closing: str = closing
+                ) -> dict[PurePosixPath, str]:
+                    body = "".join(f"\t{member(name)}\n" for name in names)
+                    return {HEADER: f"{opening}\n{body}{closing}\n"}
+
+                self.assertEqual(self.hits(text("b", "a", "aa"), text("b", "a")), [])
+                self.assertEqual(
+                    self.hits(text("b", "a", "c", "a0"), text("b", "a", "c")),
+                    [
+                        f"{HEADER}: OpenTTDDemoServices: a0 sorts before c "
+                        "(new or moved member)"
+                    ],
+                )
+                layout = '"OpenTTDDemoServices" ["probe"] => S { a };'
+                self.assertEqual(
+                    len(self.hits(text("b", "a"), text("b", "a"), {LAYOUT: layout})),
+                    1,
+                )
+
+    def test_a_table_laid_out_in_a_newly_finished_file_must_be_sorted(self) -> None:
+        unsorted = table(*members("b", "a"))
+        layout = 'crate::abi::layouts! {\n    "OpenTTDDemoServices" ["probe"] => S { a, b };\n}\n'
+        self.assertEqual(
+            self.hits(unsorted, unsorted, {LAYOUT: layout}),
+            [
+                f"{HEADER}: OpenTTDDemoServices: a sorts before b "
+                f"(laid out in {LAYOUT}, which this change finishes)"
+            ],
+        )
+        self.assertEqual(self.hits(unsorted, unsorted), [])
+        other = layout.replace("OpenTTDDemoServices", "OpenTTDOtherServices")
+        self.assertEqual(self.hits(unsorted, unsorted, {LAYOUT: other}), [])
+
+    def test_the_recorded_findings_are_refused(self) -> None:
+        """1098-R1-5's slots and #1123's finding 5, reduced to their members."""
+        before = members("get_vehicle", "grf_file_set_cargo_map", "industry_spec")
+        after = members(
+            "get_vehicle",
+            "grf_file_set_cargo_map",
+            "grf_file_railtype_list",
+            "grf_file_tramtype_list",
+            "grf_file_railtype_map",
+            "industry_spec",
+        )
+        shared = "OpenTTDSharedServices"
+        self.assertEqual(
+            len(self.hits(table(*after, name=shared), table(*before, name=shared))),
+            2,
+        )
+        tile = table(*members("trees", "industry_policy", "industry_costs"))
+        layout = '"OpenTTDDemoServices" ["landscape"] => Tile { trees };'
+        self.assertEqual(len(self.hits(tile, tile)), 0)
+        self.assertEqual(len(self.hits(tile, tile, {LAYOUT: layout})), 2)
+
+    def test_main_reports_both_checks(self) -> None:
+        for reach, order, code in (([], [], 0), (["x"], [], 1), ([], ["y"], 1)):
+            output = io.StringIO()
+            with (
+                self.subTest(reach=reach, order=order),
+                mock.patch.object(sys, "argv", ["table-headers.py"]),
+                mock.patch.object(checker, "violations", return_value=reach),
+                mock.patch.object(checker, "sort_hits", return_value=order),
+                mock.patch.object(checker, "tree", return_value={}),
+                contextlib.redirect_stdout(output),
+            ):
+                self.assertEqual(checker.main(), code)
+            self.assertIn(f"from core headers: {len(reach)}", output.getvalue())
+            self.assertIn(f"less sorted: {len(order)}", output.getvalue())
+
+    def test_the_base_is_the_merge_base_and_its_finished_list(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*arguments: str) -> None:
+                subprocess.run(
+                    ["git", "-c", "user.name=t", "-c", "user.email=t@t", *arguments],
+                    cwd=root,
+                    check=True,
+                    capture_output=True,
+                )
+
+            def write(files: dict[PurePosixPath, str]) -> None:
+                for path, text in files.items():
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    (root / path).write_text(text)
+
+            git("init", "-q", "-b", "main")
+            write(table(*members("b", "a")))
+            write({PurePosixPath(checker.FINISHED): "# header\n"})
+            write({LAYOUT: '"OpenTTDDemoServices" ["probe"] => S { a };'})
+            git("add", "-A")
+            git("commit", "-q", "-m", "base")
+            git("checkout", "-q", "-b", "pass")
+            self.assertEqual(checker.sort_hits(root, "main"), [])
+            write({PurePosixPath(checker.FINISHED): f"# header\n{LAYOUT}\n"})
+            self.assertEqual(len(checker.sort_hits(root, "main")), 1)
+            git("commit", "-q", "-am", "finish")
+            git("checkout", "-q", "main")
+            git("commit", "-q", "--allow-empty", "-m", "later base")
+            git("checkout", "-q", "pass")
+            self.assertEqual(len(checker.sort_hits(root, "main")), 1)
+            git("checkout", "-q", "main")
+            git("merge", "-q", "pass")
+            self.assertEqual(checker.sort_hits(root, "main"), [])
 
 
 if __name__ == "__main__":
