@@ -178,10 +178,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: as `add_water_infrastructure`.
         unsafe { CompanyInfrastructure::add_water(infrastructure, delta) };
     }
-    /// `&c->infrastructure` of the live company `c`.
-    fn infrastructure(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
-        c.infrastructure(self.company().identity)
-    }
     /// `Company::Get(c.id)->infrastructure.water += delta`, with the company resolved at its
     /// first access.
     fn add_water_infrastructure_of(&self, c: &CompanyGet, delta: u32) {
@@ -207,6 +203,10 @@ impl<'a> Ctx<'a> {
 
 /// Shared readers and the native callees, each in the original's vocabulary.
 impl<'a> Ctx<'a> {
+    /// `&c->infrastructure` of the live company `c`.
+    fn infrastructure(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
+        c.infrastructure(self.company().identity)
+    }
     /// The native assertion of the shared header helpers.
     fn check(&self) -> impl Fn(bool) + Copy + '_ {
         move |ok| self.world.check(ok)
