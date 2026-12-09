@@ -15,6 +15,7 @@ struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDObjectServices;
 struct OpenTTDTownAuthorityServices;
 struct CompanyFinances;
+struct CompanyInfrastructure;
 struct VehicleDefaultSettings;
 struct OpenTTDCompanyIdentityServices {
 	const OpenTTDTownAuthorityServices *authority;
@@ -35,6 +36,7 @@ struct OpenTTDCompanyIdentityServices {
 	CompanyManagerFace * (OPENTTD_RUST_CALL *face)(Company *c) noexcept OPENTTD_SERVICE_DEFAULT(face);
 	CompanyFinances * (OPENTTD_RUST_CALL *finances)(Company *c) noexcept OPENTTD_SERVICE_DEFAULT(finances);
 	uint8_t (OPENTTD_RUST_CALL *index)(const Company *c) noexcept OPENTTD_SERVICE_DEFAULT(index);
+	CompanyInfrastructure * (OPENTTD_RUST_CALL *infrastructure)(Company *c) noexcept OPENTTD_SERVICE_DEFAULT(infrastructure);
 	bool (OPENTTD_RUST_CALL *is_ai)(const Company *c) noexcept OPENTTD_SERVICE_DEFAULT(is_ai);
 	bool (OPENTTD_RUST_CALL *is_freight)(uint8_t cargo_type) noexcept OPENTTD_SERVICE_DEFAULT(is_freight);
 	uint32_t (OPENTTD_RUST_CALL *last_build_coordinate)(const Company *c) noexcept OPENTTD_SERVICE_DEFAULT(last_build_coordinate);

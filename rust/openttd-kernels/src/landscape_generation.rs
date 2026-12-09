@@ -13,7 +13,7 @@
 use crate::clear_map::{ClearGround, ClearTile};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::direction_func::{change_diag_dir, diag_dir_to_axis, reverse_diag_dir};
-use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, Direction};
+use crate::direction_type::{Axis, DiagDirDiff, DiagDirection};
 use crate::fileio_type::DetailedFileType;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GWP_LANDSCAPE, GWP_RIVER, LandscapeGenerator, Mode,
@@ -37,6 +37,7 @@ use crate::slope_type::Slope;
 use crate::tile_map::{is_inner_tile, set_tile_height, tile_height_in};
 use crate::tile_type::{MAX_TILE_HEIGHT, TileIndex, TileType, TropicZone};
 use crate::water::WaterServices;
+use crate::water_cmd::make_river_and_modify_desert_zone_around;
 use crate::water_map::WaterClass;
 use crate::witness as w;
 
@@ -188,15 +189,14 @@ impl<'a> World<'a> {
             });
         }
     }
-    /// `MakeRiverAndModifyDesertZoneAround` (`water_cmd.cpp`), through its export until
-    /// #1132's second part gives it a typed entry.
+    /// The `water_cmd.cpp` tables, for `MakeRiverAndModifyDesertZoneAround`.
     #[allow(
         unsafe_code,
         reason = "the module's entry contract: the call's live tables"
     )]
-    pub(crate) fn make_river_and_modify_desert_zone_around(&self, tile: TileIndex) {
+    pub(crate) fn water_commands(&self) -> &'a crate::water_cmd::WaterCommandServices {
         // SAFETY: The module's entry contract.
-        unsafe { crate::water_cmd::openttd_rust_water_make_river(self.a.water_commands, tile.0) };
+        unsafe { &*self.a.water_commands }
     }
 }
 
@@ -583,7 +583,7 @@ impl World<'_> {
     /// `lake_centre` is the middle tile of the lake; `height_lake` the height of the lake.
     fn make_lake(&self, lake_centre: TileIndex, height_lake: u32) {
         w::hit(w::GENERATION_LAKE);
-        self.make_river_and_modify_desert_zone_around(lake_centre);
+        make_river_and_modify_desert_zone_around(self.water_commands(), lake_centre);
         let diameter = self.s.random_range(8) + 3;
 
         let view = self.view();
@@ -599,7 +599,7 @@ impl World<'_> {
                             .dimensions
                             .tile_offs_by_diag_dir(DiagDirection(d), native_check);
                     if view.is_water_tile(t) {
-                        self.make_river_and_modify_desert_zone_around(tile);
+                        make_river_and_modify_desert_zone_around(self.water_commands(), tile);
                         break;
                     }
                 }
@@ -615,7 +615,7 @@ impl World<'_> {
     )]
     fn make_wetlands(&self, centre: TileIndex, height: u32, river_length: u32) {
         w::hit(w::GENERATION_WETLAND);
-        self.make_river_and_modify_desert_zone_around(centre);
+        make_river_and_modify_desert_zone_around(self.water_commands(), centre);
 
         let diameter = river_length.max(16);
 
@@ -639,7 +639,7 @@ impl World<'_> {
 
             if chance16(self.s, 1, 3) {
                 /* This tile is water. */
-                self.make_river_and_modify_desert_zone_around(tile);
+                make_river_and_modify_desert_zone_around(self.water_commands(), tile);
             } else if view.is_tile_type(tile, TileType::MP_CLEAR) {
                 /* This tile is ground, which we always make rough. */
                 ClearTile::new(&view, tile).set_clear_ground_density(ClearGround::CLEAR_ROUGH, 3);
@@ -884,7 +884,7 @@ impl World<'_> {
                     return;
                 }
 
-                self.make_river_and_modify_desert_zone_around(downstream_tile);
+                make_river_and_modify_desert_zone_around(self.water_commands(), downstream_tile);
             }
 
             /* If upstream is dry and flat, try making it a river tile. */
@@ -894,14 +894,14 @@ impl World<'_> {
                     return;
                 }
 
-                self.make_river_and_modify_desert_zone_around(upstream_tile);
+                make_river_and_modify_desert_zone_around(self.water_commands(), upstream_tile);
             }
         }
 
         /* If the tile slope matches the desired slope, add a river tile. */
         if cur_slope == desired_slope {
             w::hit(w::GENERATION_WIDEN);
-            self.make_river_and_modify_desert_zone_around(tile);
+            make_river_and_modify_desert_zone_around(self.water_commands(), tile);
         }
     }
 }
@@ -1756,10 +1756,10 @@ impl World<'_> {
 
                     _ => {
                         // `_flood_from_dirs[slope & ~SLOPE_STEEP]`, in direction order.
-                        let dirs =
-                            crate::water::FLOOD_FROM[usize::from((slope & !Slope::SLOPE_STEEP).0)];
-                        for dir in (0..8).filter(|dir| dirs & (1 << dir) != 0) {
-                            let dest = map.tile_add_by_dir(tile, Direction(dir), native_check);
+                        let dirs = crate::water::FLOOD_FROM_DIRS
+                            [usize::from((slope & !Slope::SLOPE_STEEP).0)];
+                        for dir in dirs.iter() {
+                            let dest = map.tile_add_by_dir(tile, dir, native_check);
                             let slope_dest = view.tile_slope(dest) & !Slope::SLOPE_STEEP;
                             if slope_dest == Slope::SLOPE_FLAT
                                 || is_slope_with_one_corner_raised(slope_dest)

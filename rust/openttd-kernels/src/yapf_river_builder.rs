@@ -401,7 +401,10 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
         while let Some(n) = node {
             let tile = pf.nodes.items[n].get_tile();
             if !pf.view.is_water_tile(tile) {
-                world.make_river_and_modify_desert_zone_around(tile);
+                crate::water_cmd::make_river_and_modify_desert_zone_around(
+                    world.water_commands(),
+                    tile,
+                );
             }
             node = pf.nodes.items[n].parent;
         }

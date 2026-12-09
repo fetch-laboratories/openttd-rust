@@ -674,11 +674,6 @@ pub(crate) fn get_road_foundation(
         Foundation::FOUNDATION_INCLINED_Y
     }
 }
-/// Temporary raw adapter of [`get_rail_foundation`] for `rail_cmd.rs`, `water.rs`
-/// and `ground.rs` until their passes.
-pub(crate) fn rail_foundation(s: u8, b: u8, check: impl Fn(bool) + Copy) -> u8 {
-    get_rail_foundation(Slope(s), TrackBits(b), check).0
-}
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_rail_foundation(
     tileh: Slope,
@@ -1753,11 +1748,6 @@ pub(crate) fn get_slope_pixel_z(shared: &Services, x: i32, y: i32, ground_vehicl
 /// `GetFoundationSlope`, through the registry.
 pub(crate) fn get_foundation_slope(shared: &Services, tile: TileIndex) -> (Slope, i32) {
     table(shared).get_foundation_slope(tile)
-}
-/// Temporary raw adapter of [`get_foundation_slope`] for `water.rs` until its pass.
-pub(crate) fn foundation_slope(shared: &Services, tile: u32) -> FoundationSlope {
-    let (slope, z) = get_foundation_slope(shared, TileIndex(tile));
-    FoundationSlope { z, slope }
 }
 /// `TicksToLeaveDepot`, through the registry.
 pub(crate) fn ticks_to_leave_depot(shared: &Services, v: crate::train::Handle) -> i32 {

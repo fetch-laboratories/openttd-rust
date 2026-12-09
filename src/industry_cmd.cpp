@@ -58,7 +58,7 @@
 #include "rust/industry_generation_adapter.hpp"
 #include "rust/subsidy_ffi.h"
 #include "rust/landscape_loop_ffi.h"
-#include "rust/ground_services.h"
+#include "rust/ground_ffi.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
 #include "rust/services_cargo.h"

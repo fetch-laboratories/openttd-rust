@@ -111,6 +111,12 @@ impl StationNaming {
 }
 
 impl CommandServicesTable {
+    /// `st->airport`: the airport tile area of a live station, read at this observation
+    /// point.
+    pub(crate) fn airport(&self, st: *mut BaseStation) -> TileArea {
+        // SAFETY: The binding addresses the live station's airport area.
+        unsafe { (self.airport_area)(st).read() }
+    }
     /// `BaseStation::facilities`, through the station table's binding.
     pub(crate) fn facilities(&self, st: *const BaseStation) -> StationFacilities {
         // SAFETY: The command table names the static station services.
@@ -4244,9 +4250,10 @@ impl Ctx<'_> {
     /// town nearest to given existing airport.
     fn airport_get_nearest_town_of(
         &self,
+        world: &crate::map_func::World<'_>,
         st: *mut BaseStation,
     ) -> (*const crate::services::TownHandle, u32) {
-        let airport = Self::area((self.s.airport_area)(st));
+        let airport = self.s.airport(st);
         let rotation = Direction((self.s.airport_rotation)(st));
         let id = (self.links().graphs.station_id)(st);
         // `AirportTileIterator(st)`: the airport area's tiles that belong to it.
@@ -4254,9 +4261,9 @@ impl Ctx<'_> {
             crate::newgrf_airport::station_spec(st, unsafe { &*self.s.airport_runtime }),
             rotation,
             airport.tile,
-            airport.tiles(self.map()).filter(|&t| {
-                crate::station_base::tile_belongs_to_airport(self.shared, StationID(id), t)
-            }),
+            airport
+                .tiles(world.dimensions)
+                .filter(|&t| crate::station_base::tile_belongs_to_airport(world, StationID(id), t)),
         )
     }
     /// `GetAirportNoiseLevelForDistance`: get a possible noise reduction factor
@@ -4311,7 +4318,8 @@ impl Ctx<'_> {
             if (self.s.airport_tile)(st) != TileIndex::INVALID.0
                 && (self.s.airport_type)(st) != AT_OILRIG
             {
-                let (nearest, dist) = self.airport_get_nearest_town_of(st);
+                let (nearest, dist) =
+                    self.airport_get_nearest_town_of(&crate::map_func::World::new(self.shared), st);
                 let spec =
                     crate::newgrf_airport::station_spec(st, unsafe { &*self.s.airport_runtime });
                 let noise = self.get_airport_noise_level_for_distance(spec, dist);
@@ -4589,6 +4597,7 @@ impl Ctx<'_> {
         flags: DoCommandFlags,
     ) {
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_AIRPORT);
+        let world = crate::map_func::World::new(self.shared);
         let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
         if CompanyID((self.shared.current_company)()) != CompanyID::WATER {
             unsafe {
@@ -4637,7 +4646,7 @@ impl Ctx<'_> {
             /* The noise level is the noise from the airport and reduce it to account for the distance to the town center.
              * And as for construction, always remove it, even if the setting is not set, in order to avoid the
              * need of recalculation */
-            let (nearest, dist) = self.airport_get_nearest_town_of(st);
+            let (nearest, dist) = self.airport_get_nearest_town_of(&world, st);
             let noise = self.get_airport_noise_level_for_distance(spec(), dist);
             let noise_reached = self.noise_reached(nearest);
             unsafe {
@@ -4647,13 +4656,9 @@ impl Ctx<'_> {
                 (self.s.town_view_dirty)(nearest);
             }
         }
-        let airport = Self::area((self.s.airport_area)(st));
-        for tile_cur in airport.tiles(self.map()) {
-            if !crate::station_base::tile_belongs_to_airport(
-                self.shared,
-                StationID(index),
-                tile_cur,
-            ) {
+        let airport = self.s.airport(st);
+        for tile_cur in airport.tiles(world.dimensions) {
+            if !crate::station_base::tile_belongs_to_airport(&world, StationID(index), tile_cur) {
                 continue;
             }
             self.command.no_vehicle(ret.0, tile_cur);
@@ -5222,14 +5227,13 @@ impl Ctx<'_> {
         if flags.test(DoCommandFlag::Execute) {
             crate::ground::do_clear_square(tile1, self.shared);
             (self.shared.mark_dirty)(tile1.0);
-            // `MakeWaterKeepingClass`.
             unsafe {
-                crate::water::restore(
-                    tile2.0,
-                    owner.0,
+                crate::water::make_water_keeping_class(
                     self.shared,
                     &*(self.shared.water_services)(),
                     &*self.s.restoration,
+                    tile2,
+                    owner,
                 );
             }
             self.after_remove_tile(st, tile1);
@@ -5350,14 +5354,13 @@ impl Ctx<'_> {
     fn delete_oil_rig(&self, tile: TileIndex) {
         crate::witness::hit(crate::witness::STATION_CMD_DELETE_OILRIG);
         let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
-        // `MakeWaterKeepingClass(tile, OWNER_NONE)`.
         unsafe {
-            crate::water::restore(
-                tile.0,
-                CompanyID::NONE.0,
+            crate::water::make_water_keeping_class(
                 self.shared,
                 &*(self.shared.water_services)(),
                 &*self.s.restoration,
+                tile,
+                CompanyID::NONE,
             );
         }
         /* The oil rig station is not supposed to be shared with anything else */
@@ -5470,12 +5473,13 @@ pub(crate) unsafe fn check_possible_docking(s: *const CommandServicesTable, tile
         c.check_for_docking_tile(tile);
     }
 }
-/// Raw adapter for `water.rs` and `rail_cmd.rs`, outside this pass; delegates
-/// to `check_possible_docking`.
+/// `CheckForDockingTile`: mark the supplied tile as a docking tile if it is suitable for
+/// docking. Tiles surrounding the tile are tested to be docks with correct orientation.
 /// # Safety
 /// As `check_possible_docking`.
-pub(crate) unsafe fn check_possible_docking_raw(s: *const CommandServicesTable, tile: u32) {
-    unsafe { check_possible_docking(s, TileIndex(tile)) };
+pub(crate) unsafe fn check_for_docking_tile(s: *const CommandServicesTable, t: TileIndex) {
+    // SAFETY: the caller supplies the process-lifetime tables under the game-state mutex.
+    unsafe { Ctx::new(s) }.check_for_docking_tile(t);
 }
 /// # Safety
 /// Tables and the original valid tile remain live for this call.

@@ -78,9 +78,6 @@ impl RailGroundType {
     pub const HalfTileSnow: Self = Self(14);
 }
 
-/// `RailGroundType::HalfTileWater`, for the files no pass has finished.
-pub const RAIL_GROUND_HALF_TILE_WATER: u8 = RailGroundType::HalfTileWater.0;
-
 /// `GetRailGroundType`: get the ground type for rail tiles. It has no tile-type
 /// precondition in the original; `None` routes to the native accessor.
 #[inline]
@@ -90,12 +87,6 @@ pub const RAIL_GROUND_HALF_TILE_WATER: u8 = RailGroundType::HalfTileWater.0;
 )]
 pub(crate) fn get_rail_ground_type(m: &TileTypeAccess, t: TileIndex) -> Option<RailGroundType> {
     Some(RailGroundType(gb(u32::from(m.m4(t)?), 0, 4) as u8))
-}
-
-/// Raw adapter: `GetRailGroundType` over a tile index.
-#[inline]
-pub(crate) fn get_rail_ground_type_raw(m: &TileTypeAccess, t: u32) -> Option<u8> {
-    Some(get_rail_ground_type(m, TileIndex(t))?.0)
 }
 
 /// `IsPbsSignal`: is the signal a path based signal?

@@ -17,7 +17,6 @@ struct OpenTTDObjectHiddenArea { size_t index; uint32_t first_tile; };
 #include "company_ffi.h"
 #include "town_ffi.h"
 #include "cargo_storage_ffi.h"
-struct OpenTTDGroundCall;
 struct OpenTTDTownAuthorityServices;
 struct OpenTTDWaterRestorationServices;
 struct ObjectSpec;
@@ -101,7 +100,7 @@ void openttd_rust_object_build_command(const OpenTTDObjectServices *services, co
 void openttd_rust_object_build_area(const OpenTTDObjectServices *services, const OpenTTDBuildObjectAreaCosts *costs, uint16_t flags, const OpenTTDCmdBuildObjectArea *args);
 void openttd_rust_object_accepted_cargo(const OpenTTDObjectServices *services, uint32_t tile, uint32_t *acceptance, uint64_t *always_accepted);
 void openttd_rust_object_produced_cargo(const OpenTTDObjectServices *services, uint32_t tile, uint32_t *produced);
-void openttd_rust_object_tile_loop(const OpenTTDObjectServices *services, OpenTTDGroundCall *call, uint32_t tile);
+void openttd_rust_object_tile_loop(const OpenTTDObjectServices *services, uint32_t tile);
 uint8_t openttd_test_object_generate(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, OpenTTDCommandCost *tmp, OpenTTDCommandCost *aux, OpenTTDObjectGenerationFrame *frame);
 void openttd_rust_object_terraform(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, uint32_t tile, uint16_t flags, int32_t z_new, Slope tileh_new);
 void openttd_rust_object_build_above(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, uint32_t tile, uint16_t flags, int32_t height);

@@ -5,30 +5,34 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Water construction, clearing, restoration and tile policy. Map and pool identities and
-//! `CommandCost` storage stay native; nested clear commands may reenter any owner.
-#![allow(
-    unsafe_code,
-    missing_docs,
-    clippy::too_many_arguments,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::if_not_else
-)]
-use crate::command_type::DoCommandFlag;
+//! The water commands of `water_cmd.cpp`, with the water clear, owner, terraform and
+//! build-above tile procs and `MakeRiverAndModifyDesertZoneAround`. Map writers without a
+//! Rust port, the depot and company pools and every `CommandCost` stay native; nested clear
+//! commands run under `command::with_cost` and may reenter any owner.
+//!
+//! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
+//! game-state mutex; Rust holds no reference to native state across a call, and every
+//! `CommandCost` pointer is a distinct live native object for the synchronous call.
+use crate::command_func::cmd_error;
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::CompanyID;
-use crate::company_type::{INVALID_OWNER, OWNER_NONE, OWNER_WATER};
-use crate::direction_type::DiagDirection;
-use crate::direction_type::INVALID_DIAGDIR;
-use crate::services::{
-    CommandCost, CommandCostServices, CommandServices, Cost, Map, Services, WaterClass,
-};
+use crate::company_type::{CompanyID, Owner};
+use crate::direction_func::{is_valid_axis, reverse_diag_dir};
+use crate::direction_type::{Axis, DiagDirection};
+use crate::economy_type::{LOCK_DEPOT_TILE_FACTOR, Price};
+use crate::map_func::{Map, World};
+use crate::map_type::TileIndexDiffC;
+use crate::math::is_inside_mm;
+use crate::openttd::GameMode;
+use crate::rail_cmd::RailCommandServices;
+use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::slope_func::{
-    get_inclined_slope_direction_raw, is_inclined_slope_raw, is_slope_with_one_corner_raised_raw,
+    get_inclined_slope_direction, is_inclined_slope, is_slope_with_one_corner_raised,
 };
-use crate::strings_type::INVALID_STRING_ID;
+use crate::slope_type::Slope;
+use crate::spiral::spiral_tile_sequence;
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK,
     STR_ERROR_BUILDING_MUST_BE_DEMOLISHED, STR_ERROR_CAN_T_BUILD_ON_WATER,
@@ -37,883 +41,1209 @@ use crate::table::strings::{
     STR_ERROR_MUST_DEMOLISH_CANAL_FIRST, STR_ERROR_SITE_UNSUITABLE,
     STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP,
 };
-use crate::tile_type::{INVALID_TILE, MP_WATER, TileIndex};
+use crate::tile_map::{get_tropic_zone, tile_height_in};
+use crate::tile_type::{TileIndex, TileType, TropicZone};
+use crate::tilearea::TileIterator;
 use crate::viewport_func::TILE_HEIGHT_STEP;
-use crate::water::{RIVER_OFFSET_DESERT_DISTANCE, WaterServices};
+use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, RestorationServices, WaterServices};
+use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType, is_valid_water_class};
 use crate::witness as w;
 
-pub use crate::direction_type::Axis;
-pub use crate::water_map::DepotPart;
-pub use crate::water_map::{LockPart, WaterTileType};
+/// Immutable native service table: the water command callees that have no Rust port.
 #[repr(C)]
 pub struct WaterCommandServices {
-    pub shared: *const Services,
-    pub cost: *const CommandCostServices,
+    /// The command table.
     pub command: *const CommandServices,
-    pub water: *const WaterServices,
-    pub rail: *const crate::rail_cmd::RailCommandServices,
-    pub water_type: extern "C" fn(u32) -> WaterTileType,
-    pub lock_part: extern "C" fn(u32) -> LockPart,
-    pub lock_direction: extern "C" fn(u32) -> crate::services::DiagDirection,
-    pub other_depot_tile: extern "C" fn(u32) -> u32,
-    pub restoration: crate::water::RestorationServices,
-    pub environment: crate::services::EnvironmentServices,
+    /// The command result table.
+    pub cost: *const CommandCostServices,
+    /// `MakeShipDepot(t, o, did, part, a, original_water_class)`.
     pub make_depot: extern "C" fn(u32, u8, u16, DepotPart, Axis, WaterClass),
-    pub make_lock_tile:
-        extern "C" fn(u32, u8, LockPart, crate::services::DiagDirection, WaterClass),
+    /// `MakeLock(t, o, d, wc_lower, wc_upper, wc_middle)`.
+    pub make_lock: extern "C" fn(u32, u8, DiagDirection, WaterClass, WaterClass, WaterClass),
+    /// The rail command table, for the depot pool.
+    pub rail: *const RailCommandServices,
+    /// The restored water classes' map writers.
+    pub restoration: RestorationServices,
+    /// The shared table.
+    pub shared: *const Services,
+    /// The water table, for `MakeWaterKeepingClass` and the dirty and non-flooding marks.
+    pub water: *const WaterServices,
 }
-const FACTOR: u32 = 2;
 
-/// `GetLockPartMinimalBridgeHeight`.
-fn get_lock_part_minimal_bridge_height(lock_part: usize) -> i32 {
-    const MINIMAL_BRIDGE_HEIGHT: [u8; 3] = [
+/// `CmdBuildShipDepot`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdBuildShipDepot {
+    /// Tile where ship depot is built.
+    pub tile: TileIndex,
+    /// Depot orientation (Axis).
+    pub axis: Axis,
+}
+
+/// `CmdBuildLock`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdBuildLock {
+    /// Tile where to place the lock.
+    pub tile: TileIndex,
+}
+
+/// `CmdBuildCanal`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdBuildCanal {
+    /// End tile of stretch-dragging.
+    pub tile: TileIndex,
+    /// Start tile of stretch-dragging.
+    pub start_tile: TileIndex,
+    /// Waterclass to build. sea and river can only be built in scenario editor.
+    pub wc: WaterClass,
+    /// Whether to use the Orthogonal (0) or Diagonal (1) iterator.
+    pub diagonal: bool,
+}
+
+/// `GetLockPartMinimalBridgeHeight`: get the minimal height required for a bridge above a
+/// lock part.
+fn get_lock_part_minimal_bridge_height(lock_part: LockPart) -> u8 {
+    const MINIMAL_BRIDGE_HEIGHT: [u8; LockPart::End.0 as usize] = [
         2, // LockPart::Middle
         3, // LockPart::Lower
         2, // LockPart::Upper
     ];
-    i32::from(MINIMAL_BRIDGE_HEIGHT[lock_part])
+    MINIMAL_BRIDGE_HEIGHT[usize::from(lock_part.0)]
 }
 
-struct World<'a> {
-    a: &'a WaterCommandServices,
-    s: &'a Services,
-    c: &'a CommandCostServices,
-    cmd: &'a CommandServices,
-    water: &'a WaterServices,
-    size_x: u32,
-    size_y: u32,
-    map: Map,
+/// `++lock_part`.
+fn next_lock_part(lock_part: LockPart) -> LockPart {
+    LockPart(lock_part.0.wrapping_add(1))
 }
-impl World<'_> {
-    unsafe fn new(a: *const WaterCommandServices) -> Self {
-        // SAFETY: Each facade supplies immutable process-lifetime tables under
-        // the game-state mutex. Only these tables are borrowed, never world state.
-        let (a, s, c, cmd, water) = unsafe {
-            (
-                &*a,
-                &*(*a).shared,
-                &*(*a).cost,
-                &*(*a).command,
-                &*(*a).water,
-            )
-        };
-        let size_x = (s.map_max_x)() + 1;
+
+/// `Company::Get(id)`, resolved at its first access in the entry.
+struct CompanyGet {
+    id: CompanyID,
+    infrastructure: std::cell::Cell<*mut CompanyInfrastructure>,
+}
+impl CompanyGet {
+    fn new(id: CompanyID) -> Self {
+        Self {
+            id,
+            infrastructure: std::cell::Cell::new(std::ptr::null_mut()),
+        }
+    }
+}
+
+/// One synchronous water command entry: its tables and map descriptor.
+struct Ctx<'a> {
+    a: &'a WaterCommandServices,
+    shared: &'a Services,
+    cost: &'a CommandCostServices,
+    command: &'a CommandServices,
+    water: &'a WaterServices,
+    rail: &'a RailCommandServices,
+    world: World<'a>,
+}
+
+/// The entry's tables, and the operations whose native contracts hold for the synchronous
+/// entry: company counters and scratch results.
+#[allow(
+    unsafe_code,
+    reason = "the native tables, company infrastructure and scratch results of the synchronous entry"
+)]
+impl<'a> Ctx<'a> {
+    /// The entry's context over the water command table and the tables it names.
+    fn new(a: &'a WaterCommandServices) -> Self {
+        // SAFETY: native immutable process-lifetime tables.
+        let shared = unsafe { &*a.shared };
         Self {
             a,
-            s,
-            c,
-            cmd,
-            water,
-            size_x,
-            size_y: (s.map_max_y)() + 1,
-            map: {
-                let mut map = s.map();
-                map.log_x = size_x.trailing_zeros();
-                map
-            },
+            shared,
+            cost: unsafe { &*a.cost },
+            command: unsafe { &*a.command },
+            water: unsafe { &*a.water },
+            rail: unsafe { &*a.rail },
+            world: World::new(shared),
         }
     }
-    fn error(&self, out: *mut CommandCost, string: u32) {
-        (self.c.error)(out, string);
+    /// A native `CommandCost` local to the call of `body`.
+    fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
+        // SAFETY: the result lives only for the synchronous body.
+        unsafe { crate::command::with_cost(self.cost, body) }
     }
-    fn expense(&self, out: *mut CommandCost, money: i64) {
-        (self.c.expense_money)(out, 0, money);
-    }
-    fn failed(&self, out: *const CommandCost) -> bool {
-        !(self.c.success)(out)
-    }
-    fn take_failure(&self, out: *mut CommandCost, ret: *mut CommandCost) -> bool {
-        if self.failed(ret) {
-            (self.c.move_cost)(out, ret);
-            true
-        } else {
-            false
-        }
-    }
-    fn clear_command(&self, ret: *mut CommandCost, tile: u32, flags: u16) {
-        crate::landscape_cmd::clear_command_raw(self.cmd, ret, tile, flags);
-    }
-    fn cost(&self, ret: *mut CommandCost) -> Cost<'_> {
-        Cost(ret, self.c)
-    }
-    /// The entry's map descriptor.
-    fn world(&self) -> crate::map_func::World<'_> {
-        crate::map_func::World::new(self.s)
-    }
-    fn class(&self, t: u32) -> u8 {
-        crate::map_func::World::new(self.s)
-            .get_water_class(TileIndex(t))
-            .0
-    }
-    fn rail(&self) -> &crate::rail_cmd::RailCommandServices {
-        // SAFETY: native getter supplies an immutable process-lifetime table.
-        unsafe { &*self.a.rail }
-    }
-    fn bridge_height(&self, tile: u32) -> i32 {
-        let w = crate::map_func::World::new(self.s);
-        w.get_bridge_height(w.get_southern_bridge_end(TileIndex(tile)))
-    }
-    fn check_docking(&self, tile: u32) {
-        // SAFETY: the immutable station table is live; docking borrows no water owner.
+    /// `c->infrastructure.water += delta` of the live company `c`.
+    fn add_water_infrastructure(&self, c: CompanyID, delta: u32) {
+        // SAFETY: the company is live and serialized; one field-sized update.
         unsafe {
-            crate::station_cmd::openttd_rust_station_check_docking(
-                (self.s.station_commands)(),
-                tile,
-            );
+            CompanyInfrastructure::add_water(CompanyInfrastructure::get(self.shared, c), delta);
         }
     }
-    fn kind(&self, t: u32) -> u8 {
-        (self.a.water_type)(t).0
-    }
-    fn flat(&self, t: u32) -> bool {
-        crate::map_func::World::new(self.s).tile_slope(TileIndex(t))
-            == crate::slope_type::Slope::SLOPE_FLAT
-    }
-    fn canal(&self, t: u32) -> bool {
-        self.kind(t) == 0 && self.class(t) == 1
-    }
-    fn edge(&self, t: u32) -> bool {
-        let x = t % self.size_x;
-        let y = t / self.size_x;
-        !(1..self.size_x - 2).contains(&x) || !(1..self.size_y - 2).contains(&y)
-    }
-    fn infra(&self, owner: u8, delta: u32, dirty: bool) {
-        let infrastructure = CompanyInfrastructure::get(self.s, CompanyID(owner));
+    /// `infrastructure->water += delta` of a live company's infrastructure.
+    fn add_water(infrastructure: *mut CompanyInfrastructure, delta: u32) {
+        // SAFETY: as `add_water_infrastructure`.
         unsafe { CompanyInfrastructure::add_water(infrastructure, delta) };
-        if dirty {
-            (self.cmd.infrastructure_dirty)(owner);
-        }
     }
-    fn random(&self) -> u8 {
-        (self.s.random)(self.s.context) as u8
-    }
-    fn dirty_neighbours(&self, tile: u32) {
-        // SAFETY: Calls the Rust owner with the same tables.
-        unsafe {
-            crate::water::dirty_water_neighbours(
-                tile,
-                self.size_x,
-                self.size_y,
-                self.water,
-                self.s,
-            );
+    /// `Company::Get(c.id)->infrastructure.water += delta`, with the company resolved at its
+    /// first access.
+    fn add_water_infrastructure_of(&self, c: &CompanyGet, delta: u32) {
+        if c.infrastructure.get().is_null() {
+            c.infrastructure
+                .set(CompanyInfrastructure::get(self.shared, c.id));
         }
+        // SAFETY: as `add_water_infrastructure`.
+        unsafe { CompanyInfrastructure::add_water(c.infrastructure.get(), delta) };
     }
-    fn wake_neighbours(&self, tile: u32) {
-        // SAFETY: Direct call; no borrow of native map data spans this entry.
-        unsafe {
-            crate::water::clear_neighbour_non_flooding_states(
-                TileIndex(tile),
-                self.size_x,
-                self.size_y,
-                self.water,
-                self.s,
-            );
-        }
+    /// The company table.
+    fn company(&self) -> &crate::company::Services {
+        // SAFETY: the command table lends the immutable process-lifetime company table.
+        unsafe { &*(self.command.company)() }
     }
-    fn restore(&self, tile: u32, owner: u8) {
-        // SAFETY: All tables are immutable and world operations are serialized.
-        unsafe {
-            crate::water::restore(tile, owner, self.s, self.water, &self.a.restoration);
-        }
-        w::hit(w::WATER_CMD_RESTORE);
+    /// `CheckForDockingTile`.
+    fn check_for_docking_tile(&self, t: TileIndex) {
+        // SAFETY: the getter lends the process-lifetime station table; docking runs
+        // synchronously and borrows no water state.
+        unsafe { crate::station_cmd::check_for_docking_tile((self.shared.station_commands)(), t) };
     }
-    fn build_depot(
-        &self,
-        out: *mut CommandCost,
-        ret: *mut CommandCost,
-        flags: u16,
-        tile: u32,
-        axis: Axis,
-    ) {
-        if axis.0 >= 2 {
-            self.error(out, INVALID_STRING_ID);
-            return;
-        }
-        let tile2 = tile.wrapping_add(
-            self.map
-                .offs_by_axis(axis, |ok| crate::services_assert::check(ok))
-                .cast_unsigned(),
+}
+
+/// Shared readers and the native callees, each in the original's vocabulary.
+impl<'a> Ctx<'a> {
+    /// `&c->infrastructure` of the live company `c`.
+    fn infrastructure(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
+        c.infrastructure(self.company().identity)
+    }
+    /// The native assertion of the shared header helpers.
+    fn check(&self) -> impl Fn(bool) + Copy + '_ {
+        move |ok| self.world.check(ok)
+    }
+    fn map(&self) -> Map {
+        self.world.dimensions
+    }
+    fn c(&self, cost: *mut CommandCost) -> Cost<'a> {
+        Cost(cost, self.cost)
+    }
+    /// The flooding context over this entry's map descriptor.
+    fn flood(&self) -> Flood<'_> {
+        Flood::new(&self.world, self.water)
+    }
+    /// `_current_company`.
+    fn current_company(&self) -> CompanyID {
+        CompanyID((self.shared.current_company)())
+    }
+    /// `Company::IsValidID(c)`.
+    fn company_is_valid_id(&self, c: CompanyID) -> bool {
+        (self.shared.company_valid)(c.0)
+    }
+    /// `Company::GetIfValid(c)`.
+    fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
+        CompanyRef::get_if_valid(self.company().identity, c)
+    }
+    /// `_game_mode == GM_EDITOR`.
+    fn game_mode_editor() -> bool {
+        crate::session::mode() == GameMode::GM_EDITOR
+    }
+    /// `_settings_game.construction.freeform_edges`.
+    fn freeform_edges(&self) -> bool {
+        self.shared.settings().freeform_edges()
+    }
+    /// `Random()`.
+    fn random(&self) -> u32 {
+        self.shared.random()
+    }
+    /// `MarkTileDirtyByTile`.
+    fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
+        (self.shared.mark_dirty)(tile.0);
+    }
+    /// `SetTileOwner`.
+    fn set_tile_owner(&self, tile: TileIndex, owner: Owner) {
+        (self.shared.set_tile_owner)(tile.0, owner.0);
+    }
+    /// `DirtyCompanyInfrastructureWindows`.
+    fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
+        (self.command.infrastructure_dirty)(company.0);
+    }
+    /// `MakeRiver(t, random_bits)`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "MakeRiver takes Random() as uint8_t random_bits"
+    )]
+    fn make_river(&self, t: TileIndex, random_bits: u32) {
+        (self.a.restoration.make_river)(t.0, random_bits as u8);
+    }
+    /// `MakeCanal(t, o, random_bits)`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "MakeCanal takes Random() as uint8_t random_bits"
+    )]
+    fn make_canal(&self, t: TileIndex, o: Owner, random_bits: u32) {
+        (self.a.restoration.make_canal)(t.0, o.0, random_bits as u8);
+    }
+    /// `MakeSea`.
+    fn make_sea(&self, t: TileIndex) {
+        (self.water.make_sea)(t.0);
+    }
+    /// `GetTropicZone`.
+    fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
+        self.world.asserted(|m| get_tropic_zone(m, tile))
+    }
+    /// `SetTropicZone`.
+    fn set_tropic_zone(&self, tile: TileIndex, kind: TropicZone) {
+        (self.shared.set_tropic_zone)(tile.0, kind.0);
+    }
+    /// `DoClearSquare`.
+    fn do_clear_square(&self, tile: TileIndex) {
+        crate::ground::do_clear_square(tile, self.shared);
+    }
+    /// `MakeWaterKeepingClass`.
+    fn make_water_keeping_class(&self, tile: TileIndex, o: Owner) {
+        crate::water::make_water_keeping_class(
+            self.shared,
+            self.water,
+            &self.a.restoration,
+            tile,
+            o,
         );
-        if !self.world().has_tile_water_ground(TileIndex(tile))
-            || !self.world().has_tile_water_ground(TileIndex(tile2))
-        {
-            self.error(out, STR_ERROR_MUST_BE_BUILT_ON_WATER.0);
-            return;
+    }
+    /// `CheckTileOwnership(tile)` into `out`.
+    fn check_tile_ownership(&self, out: Cost<'_>, tile: TileIndex) {
+        crate::company::check_tile_ownership(self.company(), out, tile);
+    }
+    /// `EnsureNoVehicleOnGround(tile)` into `out`.
+    fn ensure_no_vehicle_on_ground(&self, out: Cost<'_>, tile: TileIndex) {
+        self.command.no_vehicle(out.0, tile);
+    }
+    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` into `out`.
+    fn landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
+        crate::landscape_cmd::clear_command(self.command, out.0, tile, flags);
+    }
+    /// `CommandCostWithParam(str, value)` into `out`.
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "CommandCostWithParam encodes its int parameter as the 64-bit string parameter"
+    )]
+    fn command_cost_with_param(&self, out: Cost<'_>, str: StringID, value: i32) {
+        (self.cost.error_param)(out.0, str.0, i64::from(value) as u64);
+    }
+    /// `!IsInsideMM(TileX(tile), 1, Map::MaxX() - 1) || !IsInsideMM(TileY(tile), 1,
+    /// Map::MaxY() - 1)`.
+    fn is_edge_tile(&self, tile: TileIndex) -> bool {
+        let map = self.map();
+        !is_inside_mm(
+            map.tile_x(tile) as usize,
+            1,
+            map.max_x().wrapping_sub(1) as usize,
+        ) || !is_inside_mm(
+            map.tile_y(tile) as usize,
+            1,
+            Map::max_y(self.world.size_y()).wrapping_sub(1) as usize,
+        )
+    }
+
+    /// `CmdBuildShipDepot`: build a ship depot.
+    fn cmd_build_ship_depot(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildShipDepot) {
+        let CmdBuildShipDepot { tile, axis } = args;
+        let world = &self.world;
+        if !is_valid_axis(axis) {
+            return cmd_error(cost);
         }
-        if crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile))
-            || crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile2))
-        {
-            self.error(out, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
-            return;
+        let tile2 = tile + self.map().offs_by_axis(axis, self.check());
+
+        if !world.has_tile_water_ground(tile) || !world.has_tile_water_ground(tile2) {
+            return cost.error(STR_ERROR_MUST_BE_BUILT_ON_WATER.0);
         }
-        if !self.flat(tile) || !self.flat(tile2) {
-            self.error(out, STR_ERROR_SITE_UNSUITABLE.0);
-            return;
+
+        if world.is_bridge_above(tile) || world.is_bridge_above(tile2) {
+            return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
         }
-        if !(self.rail().depot_available)() {
-            self.error(out, INVALID_STRING_ID);
-            return;
+
+        if !world.tile_flat(tile) || !world.tile_flat(tile2) {
+            /* Prevent depots on rapids */
+            return cost.error(STR_ERROR_SITE_UNSUITABLE.0);
         }
-        let wc1 = self.class(tile);
-        let wc2 = self.class(tile2);
-        self.expense(out, crate::company::price_raw(7));
-        for t in [tile, tile2] {
-            let add = !self.world().is_water_tile(TileIndex(t));
-            self.clear_command(ret, t, flags | DoCommandFlag::AUTO);
-            if self.take_failure(out, ret) {
-                return;
+
+        if !(self.rail.depot_available)() {
+            return cmd_error(cost);
+        }
+
+        let wc1 = world.get_water_class(tile);
+        let wc2 = world.get_water_class(tile2);
+        cost.set(crate::company::price(Price::PR_BUILD_DEPOT_SHIP));
+
+        let done = self.with_cost(|ret| {
+            let mut add_cost = !world.is_water_tile(tile);
+            self.landscape_clear(ret, flags.set(DoCommandFlag::Auto), tile);
+            if !ret.ok() {
+                cost.take(ret);
+                return false;
             }
-            if add {
-                (self.c.amount)(out, (self.c.money)(ret));
+            if add_cost {
+                cost.add_money(ret.money());
             }
+            add_cost = !world.is_water_tile(tile2);
+            self.landscape_clear(ret, flags.set(DoCommandFlag::Auto), tile2);
+            if !ret.ok() {
+                cost.take(ret);
+                return false;
+            }
+            if add_cost {
+                cost.add_money(ret.money());
+            }
+            true
+        });
+        if !done {
+            return;
         }
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            let id = (self.rail().new_depot)(tile);
-            let owner = (self.s.current_company)();
-            let mut infra = 2 * FACTOR;
-            for (t, wc) in [(tile, wc1), (tile2, wc2)] {
-                if wc == 1
-                    && !(self.world().has_tile_water_class(TileIndex(t))
-                        && self.class(t) == 1
-                        && (self.s.tile_owner)(t) == owner)
-                {
-                    infra += 1;
-                }
+
+        if flags.test(DoCommandFlag::Execute) {
+            let depot = (self.rail.new_depot)(tile.0);
+            let current_company = self.current_company();
+
+            let mut new_water_infra = 2 * LOCK_DEPOT_TILE_FACTOR;
+            /* Update infrastructure counts after the tile clears earlier.
+             * Clearing object tiles may result in water tiles which are already accounted for in the water infrastructure total.
+             * See: MakeWaterKeepingClass() */
+            if wc1 == WaterClass::Canal
+                && !(world.has_tile_water_class(tile)
+                    && world.get_water_class(tile) == WaterClass::Canal
+                    && world.is_tile_owner(tile, current_company))
+            {
+                new_water_infra += 1;
             }
-            self.infra(owner, infra, true);
-            (self.a.make_depot)(tile, owner, id, DepotPart::North, axis, WaterClass(wc1));
-            (self.a.make_depot)(tile2, owner, id, DepotPart::South, axis, WaterClass(wc2));
-            self.check_docking(tile);
-            self.check_docking(tile2);
-            (self.s.mark_dirty)(tile);
-            (self.s.mark_dirty)(tile2);
-            (self.rail().depot_name)(id);
+            if wc2 == WaterClass::Canal
+                && !(world.has_tile_water_class(tile2)
+                    && world.get_water_class(tile2) == WaterClass::Canal
+                    && world.is_tile_owner(tile2, current_company))
+            {
+                new_water_infra += 1;
+            }
+
+            self.add_water_infrastructure(current_company, new_water_infra);
+            self.dirty_company_infrastructure_windows(current_company);
+
+            (self.a.make_depot)(
+                tile.0,
+                current_company.0,
+                depot.index.0,
+                DepotPart::North,
+                axis,
+                wc1,
+            );
+            (self.a.make_depot)(
+                tile2.0,
+                current_company.0,
+                depot.index.0,
+                DepotPart::South,
+                axis,
+                wc2,
+            );
+            self.check_for_docking_tile(tile);
+            self.check_for_docking_tile(tile2);
+            self.mark_tile_dirty_by_tile(tile);
+            self.mark_tile_dirty_by_tile(tile2);
+            (self.rail.depot_name)(depot.depot);
             w::hit(w::WATER_CMD_DEPOT);
         }
     }
-    fn remove_depot(&self, out: *mut CommandCost, ret: *mut CommandCost, flags: u16, tile: u32) {
-        if self.kind(tile) != 3 {
-            self.error(out, INVALID_STRING_ID);
-            return;
+
+    /// `RemoveShipDepot`.
+    fn remove_ship_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+        let world = &self.world;
+        if !world.is_ship_depot(tile) {
+            return cmd_error(cost);
         }
-        self.cost(ret).tile_ownership(self.cmd, tile);
-        if self.take_failure(out, ret) {
-            return;
-        }
-        let tile2 = (self.a.other_depot_tile)(tile);
-        if flags & DoCommandFlag::BANKRUPT == 0 {
-            self.cost(ret).no_vehicle(self.cmd, tile);
-            if !self.failed(ret) {
-                self.cost(ret).no_vehicle(self.cmd, tile2);
+
+        let done = self.with_cost(|ret| {
+            self.check_tile_ownership(ret, tile);
+            if !ret.ok() {
+                cost.take(ret);
+                return false;
             }
-            if self.take_failure(out, ret) {
-                return;
-            }
-        }
-        let force = flags & DoCommandFlag::FORCE_CLEAR_TILE != 0;
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            (self.rail().delete_depot)(tile);
-            let owner = (self.s.tile_owner)(tile);
-            if (self.s.company_valid)(owner) {
-                let infrastructure = CompanyInfrastructure::get(self.s, CompanyID(owner));
-                unsafe {
-                    CompanyInfrastructure::add_water(infrastructure, 0u32.wrapping_sub(2 * FACTOR));
-                };
-                if force && self.class(tile) == 1 {
-                    unsafe {
-                        CompanyInfrastructure::add_water(infrastructure, u32::MAX);
-                    };
+
+            let tile2 = world.get_other_ship_depot_tile(tile);
+
+            /* do not check for ship on tile when company goes bankrupt */
+            if !flags.test(DoCommandFlag::Bankrupt) {
+                self.ensure_no_vehicle_on_ground(ret, tile);
+                if ret.ok() {
+                    self.ensure_no_vehicle_on_ground(ret, tile2);
                 }
-                (self.cmd.infrastructure_dirty)(owner);
+                if !ret.ok() {
+                    cost.take(ret);
+                    return false;
+                }
             }
-            if !force {
-                self.restore(tile, (self.s.tile_owner)(tile));
+
+            let do_clear = flags.test(DoCommandFlag::ForceClearTile);
+
+            if flags.test(DoCommandFlag::Execute) {
+                (self.rail.delete_depot)(tile.0);
+
+                if let Some(c) = self.company_get_if_valid(world.owner(tile)) {
+                    let infrastructure = self.infrastructure(&c);
+                    Self::add_water(infrastructure, (2 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg());
+                    if do_clear && world.get_water_class(tile) == WaterClass::Canal {
+                        Self::add_water(infrastructure, u32::MAX);
+                    }
+                    self.dirty_company_infrastructure_windows(c.index);
+                }
+
+                if !do_clear {
+                    self.make_water_keeping_class(tile, world.owner(tile));
+                }
+                self.make_water_keeping_class(tile2, world.owner(tile2));
+                w::hit(w::WATER_CMD_REMOVE_DEPOT);
+                if do_clear {
+                    w::hit(w::WATER_CMD_FORCE);
+                }
             }
-            self.restore(tile2, (self.s.tile_owner)(tile2));
-            w::hit(w::WATER_CMD_REMOVE_DEPOT);
-            if force {
-                w::hit(w::WATER_CMD_FORCE);
-            }
+            true
+        });
+        if !done {
+            return;
         }
-        self.expense(out, crate::company::price_raw(32));
+
+        cost.set(crate::company::price(Price::PR_CLEAR_DEPOT_SHIP));
     }
+
+    /// `DoBuildLock`: builds a lock. `tile` is the central tile of the lock and `dir` the
+    /// uphill direction.
+    #[allow(clippy::too_many_lines, reason = "the original's DoBuildLock body")]
     fn do_build_lock(
         &self,
-        out: *mut CommandCost,
-        ret: *mut CommandCost,
-        flags: u16,
-        tile: u32,
-        dir: u8,
+        cost: Cost<'_>,
+        tile: TileIndex,
+        dir: DiagDirection,
+        flags: DoCommandFlags,
     ) {
-        self.expense(out, 0);
-        let delta = self
-            .map
-            .tile_offs_by_diag_dir(DiagDirection(dir), crate::map_func::native_check)
-            .cast_unsigned();
-        let lower = tile.wrapping_sub(delta);
-        let upper = tile.wrapping_add(delta);
-        for t in [tile, upper, lower] {
-            self.cost(ret).no_vehicle(self.cmd, t);
-            if self.take_failure(out, ret) {
-                return;
+        let world = &self.world;
+        cost.set(0);
+
+        let delta = self.map().tile_offs_by_diag_dir(dir, self.check());
+        let done = self.with_cost(|ret| {
+            self.ensure_no_vehicle_on_ground(ret, tile);
+            if ret.ok() {
+                self.ensure_no_vehicle_on_ground(ret, tile + delta);
             }
-        }
-        let middle_class = if self.world().has_tile_water_ground(TileIndex(tile)) {
-            self.class(tile)
-        } else {
-            1
-        };
-        self.clear_command(ret, tile, flags);
-        if self.take_failure(out, ret) {
-            return;
-        }
-        (self.c.amount)(out, (self.c.money)(ret));
-        let mut classes = [middle_class, 0, 0];
-        for (index, t) in [(1, lower), (2, upper)] {
-            if !self.world().is_water_tile(TileIndex(t)) {
-                self.clear_command(ret, t, flags);
-                if self.take_failure(out, ret) {
-                    return;
-                }
-                (self.c.amount)(out, (self.c.money)(ret));
-                (self.c.amount)(out, crate::company::price_raw(60));
+            if ret.ok() {
+                self.ensure_no_vehicle_on_ground(ret, tile - delta);
             }
-            if !self.flat(t) {
-                self.error(out, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
-                return;
+            if !ret.ok() {
+                cost.take(ret);
+                return None;
             }
-            classes[index] = if self.world().is_water_tile(TileIndex(t)) {
-                self.class(t)
+
+            /* middle tile */
+            let wc_middle = if world.has_tile_water_ground(tile) {
+                world.get_water_class(tile)
             } else {
-                1
+                WaterClass::Canal
             };
-        }
-        for (part, t) in [tile, lower, upper].into_iter().enumerate() {
-            if crate::map_func::World::new(self.s).is_bridge_above(TileIndex(t))
-                && self.bridge_height(t)
-                    < (self.s.tile_max_z)(t) + get_lock_part_minimal_bridge_height(part)
+            self.landscape_clear(ret, flags, tile);
+            if !ret.ok() {
+                cost.take(ret);
+                return None;
+            }
+            cost.add_money(ret.money());
+
+            /* lower tile */
+            if !world.is_water_tile(tile - delta) {
+                self.landscape_clear(ret, flags, tile - delta);
+                if !ret.ok() {
+                    cost.take(ret);
+                    return None;
+                }
+                cost.add_money(ret.money());
+                cost.add_money(crate::company::price(Price::PR_BUILD_CANAL));
+            }
+            if !world.tile_flat(tile - delta) {
+                cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                return None;
+            }
+            let wc_lower = if world.is_water_tile(tile - delta) {
+                world.get_water_class(tile - delta)
+            } else {
+                WaterClass::Canal
+            };
+
+            /* upper tile */
+            if !world.is_water_tile(tile + delta) {
+                self.landscape_clear(ret, flags, tile + delta);
+                if !ret.ok() {
+                    cost.take(ret);
+                    return None;
+                }
+                cost.add_money(ret.money());
+                cost.add_money(crate::company::price(Price::PR_BUILD_CANAL));
+            }
+            if !world.tile_flat(tile + delta) {
+                cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                return None;
+            }
+            let wc_upper = if world.is_water_tile(tile + delta) {
+                world.get_water_class(tile + delta)
+            } else {
+                WaterClass::Canal
+            };
+            Some((wc_middle, wc_lower, wc_upper))
+        });
+        let Some((wc_middle, wc_lower, wc_upper)) = done else {
+            return;
+        };
+
+        let mut lock_part = LockPart::Middle;
+        for t in [tile, tile - delta, tile + delta] {
+            if world.is_bridge_above(t)
+                && world.get_bridge_height(world.get_southern_bridge_end(t))
+                    < world.tile_max_z(t)
+                        + i32::from(get_lock_part_minimal_bridge_height(lock_part))
             {
-                // The original error deliberately uses the MIDDLE tile height.
-                let diff = ((self.s.tile_max_z)(tile) + get_lock_part_minimal_bridge_height(part))
-                    .wrapping_sub(self.bridge_height(t))
-                    .wrapping_mul(TILE_HEIGHT_STEP);
-                (self.c.error_param)(out, STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK.0, diff as u64);
-                return;
-            }
-        }
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            /* Update company infrastructure counts. */
-            let owner = (self.s.current_company)();
-            if (self.s.company_valid)(owner) {
-                let infrastructure = CompanyInfrastructure::get(self.s, CompanyID(owner));
-                // SAFETY: Serialized field-sized writes; no native-state borrow crosses the tile reads.
-                unsafe {
-                    /* Counts for the water. */
-                    if !self.world().is_water_tile(TileIndex(lower)) {
-                        CompanyInfrastructure::add_water(infrastructure, 1);
-                    }
-                    if !self.world().is_water_tile(TileIndex(upper)) {
-                        CompanyInfrastructure::add_water(infrastructure, 1);
-                    }
-                    // Count for the lock itself. Lock is three tiles.
-                    CompanyInfrastructure::add_water(infrastructure, 3 * FACTOR);
-                };
-                (self.cmd.infrastructure_dirty)(owner);
-            }
-            for (part, t) in [tile, lower, upper].into_iter().enumerate() {
-                let o = if part != 0 && self.world().is_water_tile(TileIndex(t)) {
-                    (self.s.tile_owner)(t)
-                } else {
-                    owner
-                };
-                (self.a.make_lock_tile)(
-                    t,
-                    o,
-                    LockPart(part as u8),
-                    crate::services::DiagDirection(dir),
-                    WaterClass(classes[part]),
+                let height_diff = (world.tile_max_z(tile)
+                    + i32::from(get_lock_part_minimal_bridge_height(lock_part))
+                    - world.get_bridge_height(world.get_southern_bridge_end(t)))
+                .wrapping_mul(TILE_HEIGHT_STEP);
+                return self.command_cost_with_param(
+                    cost,
+                    STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK,
+                    height_diff,
                 );
             }
-            self.check_docking(lower);
-            self.check_docking(upper);
-            for t in [tile, lower, upper] {
-                (self.s.mark_dirty)(t);
+            lock_part = next_lock_part(lock_part);
+        }
+
+        if flags.test(DoCommandFlag::Execute) {
+            /* Update company infrastructure counts. */
+            if let Some(c) = self.company_get_if_valid(self.current_company()) {
+                let infrastructure = self.infrastructure(&c);
+                /* Counts for the water. */
+                if !world.is_water_tile(tile - delta) {
+                    Self::add_water(infrastructure, 1);
+                }
+                if !world.is_water_tile(tile + delta) {
+                    Self::add_water(infrastructure, 1);
+                }
+                /* Count for the lock itself. */
+                Self::add_water(infrastructure, 3 * LOCK_DEPOT_TILE_FACTOR); // Lock is three tiles.
+                self.dirty_company_infrastructure_windows(self.current_company());
             }
-            self.dirty_neighbours(lower);
-            self.dirty_neighbours(upper);
-            unsafe {
-                self.water.invalidate_region(lower, self.s);
-            }
-            unsafe {
-                self.water.invalidate_region(upper, self.s);
-            }
+
+            (self.a.make_lock)(
+                tile.0,
+                self.current_company().0,
+                dir,
+                wc_lower,
+                wc_upper,
+                wc_middle,
+            );
+            self.check_for_docking_tile(tile - delta);
+            self.check_for_docking_tile(tile + delta);
+            self.mark_tile_dirty_by_tile(tile);
+            self.mark_tile_dirty_by_tile(tile - delta);
+            self.mark_tile_dirty_by_tile(tile + delta);
+            self.flood()
+                .mark_canals_and_rivers_around_dirty(tile - delta);
+            self.flood()
+                .mark_canals_and_rivers_around_dirty(tile + delta);
+            self.water
+                .invalidate_water_region(self.shared, tile - delta);
+            self.water
+                .invalidate_water_region(self.shared, tile + delta);
             w::hit(w::WATER_CMD_LOCK);
         }
-        (self.c.amount)(out, crate::company::price_raw(64));
+        cost.add_money(crate::company::price(Price::PR_BUILD_LOCK));
     }
-    fn build_lock(&self, out: *mut CommandCost, ret: *mut CommandCost, flags: u16, tile: u32) {
-        let dir = get_inclined_slope_direction_raw(
-            crate::map_func::World::new(self.s)
-                .tile_slope(TileIndex(tile))
-                .0,
-        );
-        if dir == INVALID_DIAGDIR {
-            self.error(out, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+
+    /// `RemoveLock`: remove a lock. `tile` is the central tile of the lock.
+    fn remove_lock(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+        let world = &self.world;
+        let done = self.with_cost(|ret| {
+            if world.owner(tile) != Owner::NONE {
+                self.check_tile_ownership(ret, tile);
+                if !ret.ok() {
+                    cost.take(ret);
+                    return false;
+                }
+            }
+
+            let delta = self
+                .map()
+                .tile_offs_by_diag_dir(world.get_lock_direction(tile), self.check());
+
+            /* make sure no vehicle is on the tile. */
+            self.ensure_no_vehicle_on_ground(ret, tile);
+            if ret.ok() {
+                self.ensure_no_vehicle_on_ground(ret, tile + delta);
+            }
+            if ret.ok() {
+                self.ensure_no_vehicle_on_ground(ret, tile - delta);
+            }
+            if !ret.ok() {
+                cost.take(ret);
+                return false;
+            }
+
+            if flags.test(DoCommandFlag::Execute) {
+                /* Remove middle part from company infrastructure count. */
+                if let Some(c) = self.company_get_if_valid(world.owner(tile)) {
+                    Self::add_water(
+                        self.infrastructure(&c),
+                        (3 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg(),
+                    ); // three parts of the lock.
+                    self.dirty_company_infrastructure_windows(c.index);
+                }
+
+                if world.get_water_class(tile) == WaterClass::River {
+                    self.make_river(tile, self.random());
+                } else {
+                    self.do_clear_square(tile);
+                    self.flood().clear_neighbour_non_flooding_states(tile);
+                }
+                self.make_water_keeping_class(tile + delta, world.owner(tile + delta));
+                self.make_water_keeping_class(tile - delta, world.owner(tile - delta));
+                self.flood().mark_canals_and_rivers_around_dirty(tile);
+                self.flood()
+                    .mark_canals_and_rivers_around_dirty(tile - delta);
+                self.flood()
+                    .mark_canals_and_rivers_around_dirty(tile + delta);
+                w::hit(w::WATER_CMD_REMOVE_LOCK);
+            }
+            true
+        });
+        if !done {
             return;
         }
-        let lower = self
-            .map
-            .tile_add_by_diag_dir(
-                TileIndex(tile),
-                crate::direction_func::reverse_diag_dir(
-                    DiagDirection(dir),
-                    crate::map_func::native_check,
-                ),
-                crate::map_func::native_check,
-            )
-            .0;
+
+        cost.set(crate::company::price(Price::PR_CLEAR_LOCK));
+    }
+
+    /// `CmdBuildLock`: builds a lock.
+    fn cmd_build_lock(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildLock) {
+        let CmdBuildLock { tile } = args;
+        let dir = get_inclined_slope_direction(self.world.tile_slope(tile));
+        if dir == DiagDirection::INVALID_DIAGDIR {
+            return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+        }
+
+        let lower_tile = self.map().tile_add_by_diag_dir(
+            tile,
+            reverse_diag_dir(dir, self.check()),
+            self.check(),
+        );
+
         /* If freeform edges are disabled, don't allow building on edge tiles. */
-        if !(self.a.environment.freeform_edges)() && self.edge(lower) {
-            self.error(out, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
-            return;
+        if !self.freeform_edges() && self.is_edge_tile(lower_tile) {
+            return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
         }
-        self.do_build_lock(out, ret, flags, tile, dir);
+
+        self.do_build_lock(cost, tile, dir, flags);
     }
-    fn remove_lock(&self, out: *mut CommandCost, ret: *mut CommandCost, flags: u16, tile: u32) {
-        if (self.s.tile_owner)(tile) != OWNER_NONE {
-            self.cost(ret).tile_ownership(self.cmd, tile);
-            if self.take_failure(out, ret) {
-                return;
-            }
-        }
-        let delta = self
-            .map
-            .tile_offs_by_diag_dir((self.a.lock_direction)(tile), crate::map_func::native_check)
-            .cast_unsigned();
-        let upper = tile.wrapping_add(delta);
-        let lower = tile.wrapping_sub(delta);
-        for t in [tile, upper, lower] {
-            self.cost(ret).no_vehicle(self.cmd, t);
-            if self.take_failure(out, ret) {
-                return;
-            }
-        }
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            let owner = (self.s.tile_owner)(tile);
-            if (self.s.company_valid)(owner) {
-                self.infra(owner, 0u32.wrapping_sub(3 * FACTOR), true);
-            }
-            if self.class(tile) == 2 {
-                (self.a.restoration.make_river)(tile, self.random());
-            } else {
-                crate::ground::do_clear_square_raw(tile, self.s);
-                self.wake_neighbours(tile);
-            }
-            self.restore(upper, (self.s.tile_owner)(upper));
-            self.restore(lower, (self.s.tile_owner)(lower));
-            for t in [tile, lower, upper] {
-                self.dirty_neighbours(t);
-            }
-            w::hit(w::WATER_CMD_REMOVE_LOCK);
-        }
-        self.expense(out, crate::company::price_raw(65));
-    }
-    fn desert(&self, tile: u32) {
-        let mut iter = crate::spiral::square(
-            tile % self.size_x,
-            tile / self.size_x,
-            RIVER_OFFSET_DESERT_DISTANCE,
-            self.size_x,
-            self.size_y,
-        );
-        while !iter.is_end() {
-            let t = iter.y * self.size_x + iter.x;
-            if (self.s.tropic_zone)(t) == 1 {
-                (self.s.set_tropic_zone)(t, 0);
+
+    /// `MakeRiverAndModifyDesertZoneAround`: make a river tile and remove desert directly
+    /// around it.
+    fn make_river_and_modify_desert_zone_around(&self, tile: TileIndex) {
+        self.make_river(tile, self.random());
+        self.mark_tile_dirty_by_tile(tile);
+
+        /* Remove desert directly around the river tile. */
+        for t in spiral_tile_sequence(&self.world, tile, RIVER_OFFSET_DESERT_DISTANCE) {
+            if self.get_tropic_zone(t) == TropicZone::TROPICZONE_DESERT {
+                self.set_tropic_zone(t, TropicZone::TROPICZONE_NORMAL);
                 w::hit(w::WATER_CMD_DESERT);
             }
-            iter = iter.advance(self.size_x, self.size_y);
         }
     }
-    unsafe fn build_canal(
-        &self,
-        out: *mut CommandCost,
-        ret: *mut CommandCost,
-        flags: u16,
-        end: u32,
-        start: u32,
-        wc: WaterClass,
-        diagonal: bool,
-    ) {
-        if start >= self.size_x * self.size_y
-            || !crate::water_map::is_valid_water_class(wc)
-            || (wc.0 != 1 && !(self.a.environment.editor)())
-        {
-            self.error(out, INVALID_STRING_ID);
-            return;
-        }
-        self.expense(out, 0);
-        let check = |ok| crate::movement::native_assert(self.s, ok);
-        let size = self.size_x * self.size_y;
-        let mut iter = crate::tilearea::TileIterator::create(
-            self.map,
-            size,
-            TileIndex(end),
-            TileIndex(start),
+
+    /// `CmdBuildCanal`: build a piece of canal.
+    fn cmd_build_canal(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildCanal) {
+        let CmdBuildCanal {
+            tile,
+            start_tile,
+            wc,
             diagonal,
-            check,
-        );
-        while iter.tile().0 != INVALID_TILE {
-            let tile = iter.tile().0;
-            let slope = crate::map_func::World::new(self.s).tile_slope(TileIndex(tile));
-            if slope != crate::slope_type::Slope::SLOPE_FLAT
-                && (wc != crate::water_map::WaterClass::River || !is_inclined_slope_raw(slope.0))
-            {
-                self.error(out, STR_ERROR_FLAT_LAND_REQUIRED.0);
-                return;
-            }
-            let water = self.world().is_water_tile(TileIndex(tile));
-            if !(water
-                && self.canal(tile)
-                && !(self.a.environment.editor)()
-                && ((self.s.tile_owner)(tile) == (self.s.current_company)()
-                    || (self.s.tile_owner)(tile) == OWNER_NONE))
-            {
-                self.clear_command(ret, tile, flags);
-                if self.take_failure(out, ret) {
-                    return;
+        } = args;
+        let world = &self.world;
+        let size = self.shared.map_size();
+        if start_tile.0 >= size || !is_valid_water_class(wc) {
+            return cmd_error(cost);
+        }
+
+        /* Outside of the editor you can only build canals, not oceans */
+        if wc != WaterClass::Canal && !Self::game_mode_editor() {
+            return cmd_error(cost);
+        }
+
+        cost.set(0);
+
+        let map = self.map();
+        let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal, self.check());
+        while iter.tile() != TileIndex::INVALID {
+            let current_tile = iter.tile();
+            let failed = self.with_cost(|ret| {
+                let slope = world.tile_slope(current_tile);
+                if slope != Slope::SLOPE_FLAT
+                    && (wc != WaterClass::River || !is_inclined_slope(slope))
+                {
+                    cost.error(STR_ERROR_FLAT_LAND_REQUIRED.0);
+                    return true;
                 }
+
+                let water = world.is_water_tile(current_tile);
+
+                /* Outside the editor, prevent building canals over your own or OWNER_NONE owned canals */
+                if water
+                    && world.is_canal(current_tile)
+                    && !Self::game_mode_editor()
+                    && (world.is_tile_owner(current_tile, self.current_company())
+                        || world.is_tile_owner(current_tile, Owner::NONE))
+                {
+                    w::hit(w::WATER_CMD_SKIP);
+                    return false;
+                }
+
+                self.landscape_clear(ret, flags, current_tile);
+                if !ret.ok() {
+                    cost.take(ret);
+                    return true;
+                }
+
                 if !water {
-                    (self.c.amount)(out, (self.c.money)(ret));
+                    cost.add_money(ret.money());
                 }
-                if flags & DoCommandFlag::EXECUTE != 0 {
-                    if (self.s.tile_type)(tile) == MP_WATER && self.canal(tile) {
-                        let owner = (self.s.tile_owner)(tile);
-                        if (self.s.company_valid)(owner) {
-                            self.infra(owner, u32::MAX, true);
+
+                if flags.test(DoCommandFlag::Execute) {
+                    if world.is_tile_type(current_tile, TileType::MP_WATER)
+                        && world.is_canal(current_tile)
+                    {
+                        let owner = world.owner(current_tile);
+                        if self.company_is_valid_id(owner) {
+                            self.add_water_infrastructure(owner, u32::MAX);
+                            self.dirty_company_infrastructure_windows(owner);
                         }
                     }
-                    match wc.0 {
-                        2 => {
-                            (self.a.restoration.make_river)(tile, self.random());
-                            if (self.a.environment.editor)() {
-                                self.desert(tile);
+
+                    match wc {
+                        WaterClass::River => {
+                            self.make_river(current_tile, self.random());
+                            if Self::game_mode_editor() {
+                                /* Remove desert directly around the river tile. */
+                                for t in spiral_tile_sequence(&self.world, current_tile, RIVER_OFFSET_DESERT_DISTANCE) {
+                                    if self.get_tropic_zone(t) == TropicZone::TROPICZONE_DESERT {
+                                        self.set_tropic_zone(t, TropicZone::TROPICZONE_NORMAL);
+                                        w::hit(w::WATER_CMD_DESERT);
+                                    }
+                                }
                             }
                         }
-                        0 if crate::tile_map::tile_height_in(
-                            &crate::map_func::World::new(self.s),
-                            TileIndex(tile),
-                        ) == 0 =>
-                        {
-                            (self.water.make_sea)(tile);
+
+                        WaterClass::Sea if tile_height_in(world, current_tile) == 0 => {
+                            self.make_sea(current_tile);
                         }
+
                         _ => {
-                            let owner = (self.s.current_company)();
-                            (self.a.restoration.make_canal)(tile, owner, self.random());
-                            if (self.s.company_valid)(owner) {
-                                self.infra(owner, 1, true);
+                            self.make_canal(current_tile, self.current_company(), self.random());
+                            if self.company_is_valid_id(self.current_company()) {
+                                self.add_water_infrastructure(self.current_company(), 1);
+                                self.dirty_company_infrastructure_windows(self.current_company());
                             }
                         }
                     }
-                    (self.s.mark_dirty)(tile);
-                    self.dirty_neighbours(tile);
-                    self.check_docking(tile);
+                    self.mark_tile_dirty_by_tile(current_tile);
+                    self.flood().mark_canals_and_rivers_around_dirty(current_tile);
+                    self.check_for_docking_tile(current_tile);
                     w::hit(w::WATER_CMD_CANAL);
                 }
-                (self.c.amount)(out, crate::company::price_raw(60));
-            } else {
-                w::hit(w::WATER_CMD_SKIP);
+
+                cost.add_money(crate::company::price(Price::PR_BUILD_CANAL));
+                false
+            });
+            if failed {
+                return;
             }
-            iter.advance(self.map, size, check);
+            iter.advance(map, size, self.check());
         }
-        if (self.c.money)(out) == 0 {
-            self.error(out, STR_ERROR_ALREADY_BUILT.0);
+
+        if cost.money() == 0 {
+            cost.error(STR_ERROR_ALREADY_BUILT.0);
         }
     }
-    fn clear(&self, out: *mut CommandCost, ret: *mut CommandCost, flags: u16, tile: u32) {
-        match self.kind(tile) {
-            0 => {
-                if flags & DoCommandFlag::NO_WATER != 0 {
-                    self.error(out, STR_ERROR_CAN_T_BUILD_ON_WATER.0);
-                    return;
+
+    /// `ClearTile_Water`.
+    fn clear_tile_water(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+        let world = &self.world;
+        match world.get_water_tile_type(tile) {
+            WaterTileType::Clear => {
+                if flags.test(DoCommandFlag::NoWater) {
+                    return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
                 }
-                let price = if self.canal(tile) {
-                    crate::company::price_raw(61)
+
+                let base_cost = if world.is_canal(tile) {
+                    crate::company::price(Price::PR_CLEAR_CANAL)
                 } else {
-                    crate::company::price_raw(34)
+                    crate::company::price(Price::PR_CLEAR_WATER)
                 };
-                if !(self.a.environment.freeform_edges)() && self.edge(tile) {
-                    self.error(out, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
-                    return;
+                /* Make sure freeform edges are allowed or it's not an edge tile. */
+                if !self.freeform_edges() && self.is_edge_tile(tile) {
+                    return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
                 }
-                self.cost(ret).no_vehicle(self.cmd, tile);
-                if self.take_failure(out, ret) {
-                    return;
-                }
-                let owner = (self.s.tile_owner)(tile);
-                if owner != OWNER_WATER && owner != OWNER_NONE {
-                    self.cost(ret).tile_ownership(self.cmd, tile);
-                    if self.take_failure(out, ret) {
-                        return;
+
+                let done = self.with_cost(|ret| {
+                    /* Make sure no vehicle is on the tile */
+                    self.ensure_no_vehicle_on_ground(ret, tile);
+                    if !ret.ok() {
+                        cost.take(ret);
+                        return false;
                     }
-                }
-                if flags & DoCommandFlag::EXECUTE != 0 {
-                    if self.canal(tile) && (self.s.company_valid)(owner) {
-                        self.infra(owner, u32::MAX, true);
+
+                    let owner = world.owner(tile);
+                    if owner != Owner::WATER && owner != Owner::NONE {
+                        self.check_tile_ownership(ret, tile);
+                        if !ret.ok() {
+                            cost.take(ret);
+                            return false;
+                        }
                     }
-                    crate::ground::do_clear_square_raw(tile, self.s);
-                    self.dirty_neighbours(tile);
-                    self.wake_neighbours(tile);
-                    w::hit(w::WATER_CMD_CLEAR);
+
+                    if flags.test(DoCommandFlag::Execute) {
+                        if world.is_canal(tile) && self.company_is_valid_id(owner) {
+                            self.add_water_infrastructure(owner, u32::MAX);
+                            self.dirty_company_infrastructure_windows(owner);
+                        }
+                        self.do_clear_square(tile);
+                        self.flood().mark_canals_and_rivers_around_dirty(tile);
+                        self.flood().clear_neighbour_non_flooding_states(tile);
+                        w::hit(w::WATER_CMD_CLEAR);
+                    }
+                    true
+                });
+                if done {
+                    cost.set(base_cost);
                 }
-                self.expense(out, price);
             }
-            1 => {
-                let slope = crate::map_func::World::new(self.s).tile_slope(TileIndex(tile));
-                self.cost(ret).no_vehicle(self.cmd, tile);
-                if self.take_failure(out, ret) {
+
+            WaterTileType::Coast => {
+                let slope = world.tile_slope(tile);
+
+                let done = self.with_cost(|ret| {
+                    /* Make sure no vehicle is on the tile */
+                    self.ensure_no_vehicle_on_ground(ret, tile);
+                    if !ret.ok() {
+                        cost.take(ret);
+                        return false;
+                    }
+                    true
+                });
+                if !done {
                     return;
                 }
-                if flags & DoCommandFlag::EXECUTE != 0 {
-                    crate::ground::do_clear_square_raw(tile, self.s);
-                    self.dirty_neighbours(tile);
-                    self.wake_neighbours(tile);
+
+                if flags.test(DoCommandFlag::Execute) {
+                    self.do_clear_square(tile);
+                    self.flood().mark_canals_and_rivers_around_dirty(tile);
+                    self.flood().clear_neighbour_non_flooding_states(tile);
                 }
-                self.expense(
-                    out,
-                    if is_slope_with_one_corner_raised_raw(slope.0) {
-                        crate::company::price_raw(34)
-                    } else {
-                        crate::company::price_raw(23)
-                    },
-                );
+                if is_slope_with_one_corner_raised(slope) {
+                    cost.set(crate::company::price(Price::PR_CLEAR_WATER));
+                } else {
+                    cost.set(crate::company::price(Price::PR_CLEAR_ROUGH));
+                }
             }
-            2 => {
-                if flags & DoCommandFlag::AUTO != 0 {
-                    self.error(out, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
-                    return;
+
+            WaterTileType::Lock => {
+                use TileIndexDiffC as D;
+                #[rustfmt::skip]
+                const LOCK_TOMIDDLE_OFFS: [[TileIndexDiffC; DiagDirection::DIAGDIR_END.0 as usize]; LockPart::End.0 as usize] = [
+                    /*   NE       SE        SW      NW       */
+                    [D { x: 0, y: 0 }, D { x: 0, y: 0 }, D { x: 0, y: 0 }, D { x: 0, y: 0 }], // LockPart::Middle
+                    [D { x: -1, y: 0 }, D { x: 0, y: 1 }, D { x: 1, y: 0 }, D { x: 0, y: -1 }], // LockPart::Lower
+                    [D { x: 1, y: 0 }, D { x: 0, y: -1 }, D { x: -1, y: 0 }, D { x: 0, y: 1 }], // LockPart::Upper
+                ];
+
+                if flags.test(DoCommandFlag::Auto) {
+                    return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
                 }
-                if (self.s.current_company)() == OWNER_WATER {
-                    self.error(out, INVALID_STRING_ID);
-                    return;
+                if self.current_company() == Owner::WATER {
+                    return cmd_error(cost);
                 }
-                let part = (self.a.lock_part)(tile).0;
-                let delta = self
-                    .map
-                    .tile_offs_by_diag_dir(
-                        (self.a.lock_direction)(tile),
-                        crate::map_func::native_check,
-                    )
-                    .cast_unsigned();
-                let middle = match part {
-                    0 => tile,
-                    1 => tile.wrapping_add(delta),
-                    2 => tile.wrapping_sub(delta),
-                    _ => unreachable!(),
-                };
-                self.remove_lock(out, ret, flags, middle);
+                /* move to the middle tile.. */
+                let offs = LOCK_TOMIDDLE_OFFS[usize::from(world.get_lock_part(tile).0)]
+                    [usize::from(world.get_lock_direction(tile).0)];
+                self.remove_lock(cost, tile + self.map().to_tile_index_diff(offs), flags);
             }
-            3 => {
-                if flags & DoCommandFlag::AUTO != 0 {
-                    self.error(out, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
-                    return;
+
+            WaterTileType::Depot => {
+                if flags.test(DoCommandFlag::Auto) {
+                    return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
                 }
-                self.remove_depot(out, ret, flags, tile);
+                self.remove_ship_depot(cost, tile, flags);
             }
-            _ => unreachable!("original water subtype"),
+
+            _ => crate::services_assert::not_reached(),
         }
     }
-    fn owner(&self, ret: *mut CommandCost, tile: u32, old: u8, new: u8) {
-        // SAFETY: Field-sized native accesses are serialized; raw pointers retain no owner borrow across callbacks.
-        unsafe {
-            // Resolve at the first original access; the raw pointer retains no Rust borrow.
-            let mut new_infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
-            // Resolve at the first original access; the raw pointer retains no Rust borrow.
-            let mut old_infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
-            if (self.s.tile_owner)(tile) != old {
-                return;
-            }
-            let (w, lock) = (self.world(), TileIndex(tile));
-            let middle = w.is_lock(lock) && w.get_lock_part(lock) == LockPart::Middle;
-            /* No need to dirty company windows here, we'll redraw the whole screen anyway. */
-            if middle {
-                // Lock has three parts.
-                CompanyInfrastructure::add_water(
-                    {
-                        if old_infrastructure_ptr.is_null() {
-                            old_infrastructure_ptr =
-                                CompanyInfrastructure::get(self.s, CompanyID(old));
-                        }
-                        old_infrastructure_ptr
-                    },
-                    0u32.wrapping_sub(3 * FACTOR),
-                );
-            }
-            if new != INVALID_OWNER {
-                if middle {
-                    // Lock has three parts.
-                    CompanyInfrastructure::add_water(
-                        {
-                            if new_infrastructure_ptr.is_null() {
-                                new_infrastructure_ptr =
-                                    CompanyInfrastructure::get(self.s, CompanyID(new));
-                            }
-                            new_infrastructure_ptr
-                        },
-                        3 * FACTOR,
-                    );
-                }
-                /* Only subtract from the old owner here if the new owner is valid,
-                 * otherwise we clear ship depots and canal water below. */
-                if self.class(tile) == 1 && !middle {
-                    CompanyInfrastructure::add_water(
-                        {
-                            if old_infrastructure_ptr.is_null() {
-                                old_infrastructure_ptr =
-                                    CompanyInfrastructure::get(self.s, CompanyID(old));
-                            }
-                            old_infrastructure_ptr
-                        },
-                        u32::MAX,
-                    );
-                    CompanyInfrastructure::add_water(
-                        {
-                            if new_infrastructure_ptr.is_null() {
-                                new_infrastructure_ptr =
-                                    CompanyInfrastructure::get(self.s, CompanyID(new));
-                            }
-                            new_infrastructure_ptr
-                        },
-                        1,
-                    );
-                }
-                if self.kind(tile) == 3 {
-                    CompanyInfrastructure::add_water(
-                        {
-                            if old_infrastructure_ptr.is_null() {
-                                old_infrastructure_ptr =
-                                    CompanyInfrastructure::get(self.s, CompanyID(old));
-                            }
-                            old_infrastructure_ptr
-                        },
-                        0u32.wrapping_sub(FACTOR),
-                    );
-                    CompanyInfrastructure::add_water(
-                        {
-                            if new_infrastructure_ptr.is_null() {
-                                new_infrastructure_ptr =
-                                    CompanyInfrastructure::get(self.s, CompanyID(new));
-                            }
-                            new_infrastructure_ptr
-                        },
-                        FACTOR,
-                    );
-                }
-                (self.s.set_tile_owner)(tile, new);
-                return;
-            }
-            /* Remove depot */
-            if self.kind(tile) == 3 {
-                self.clear_command(ret, tile, DoCommandFlag::EXECUTE | DoCommandFlag::BANKRUPT);
-            }
-            /* Set owner of canals and locks ... and also canal under dock there was before.
-             * Check if the new owner after removing depot isn't OWNER_WATER. */
-            if (self.s.tile_owner)(tile) == old {
-                if self.class(tile) == 1 && !middle {
-                    CompanyInfrastructure::add_water(
-                        {
-                            if old_infrastructure_ptr.is_null() {
-                                old_infrastructure_ptr =
-                                    CompanyInfrastructure::get(self.s, CompanyID(old));
-                            }
-                            old_infrastructure_ptr
-                        },
-                        u32::MAX,
-                    );
-                }
-                (self.s.set_tile_owner)(tile, OWNER_NONE);
-            }
-            w::hit(w::WATER_CMD_OWNER);
+
+    /// `ChangeTileOwner_Water`.
+    fn change_tile_owner_water(&self, tile: TileIndex, old_owner: Owner, new_owner: Owner) {
+        let world = &self.world;
+        if !world.is_tile_owner(tile, old_owner) {
+            return;
         }
+        let old = CompanyGet::new(old_owner);
+        let new = CompanyGet::new(new_owner);
+
+        let is_lock_middle = world.is_lock(tile) && world.get_lock_part(tile) == LockPart::Middle;
+
+        /* No need to dirty company windows here, we'll redraw the whole screen anyway. */
+        if is_lock_middle {
+            self.add_water_infrastructure_of(&old, (3 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg()); // Lock has three parts.
+        }
+        if new_owner != Owner::INVALID {
+            if is_lock_middle {
+                self.add_water_infrastructure_of(&new, 3 * LOCK_DEPOT_TILE_FACTOR); // Lock has three parts.
+            }
+            /* Only subtract from the old owner here if the new owner is valid,
+             * otherwise we clear ship depots and canal water below. */
+            if world.get_water_class(tile) == WaterClass::Canal && !is_lock_middle {
+                self.add_water_infrastructure_of(&old, u32::MAX);
+                self.add_water_infrastructure_of(&new, 1);
+            }
+            if world.is_ship_depot(tile) {
+                self.add_water_infrastructure_of(&old, LOCK_DEPOT_TILE_FACTOR.wrapping_neg());
+                self.add_water_infrastructure_of(&new, LOCK_DEPOT_TILE_FACTOR);
+            }
+
+            self.set_tile_owner(tile, new_owner);
+            return;
+        }
+
+        /* Remove depot */
+        if world.is_ship_depot(tile) {
+            self.with_cost(|ret| {
+                self.landscape_clear(
+                    ret,
+                    DoCommandFlags::from_element(DoCommandFlag::Execute)
+                        .with(DoCommandFlags::from_element(DoCommandFlag::Bankrupt)),
+                    tile,
+                );
+            });
+        }
+
+        /* Set owner of canals and locks ... and also canal under dock there was before.
+         * Check if the new owner after removing depot isn't OWNER_WATER. */
+        if world.is_tile_owner(tile, old_owner) {
+            if world.get_water_class(tile) == WaterClass::Canal && !is_lock_middle {
+                self.add_water_infrastructure_of(&old, u32::MAX);
+            }
+            self.set_tile_owner(tile, Owner::NONE);
+        }
+        w::hit(w::WATER_CMD_OWNER);
+    }
+
+    /// `CheckBuildAbove_Water`.
+    fn check_build_above_water(
+        &self,
+        cost: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+        height: i32,
+    ) {
+        let world = &self.world;
+        if world.is_water(tile) || world.is_coast(tile) {
+            return cost.zero();
+        }
+        if world.is_lock(tile) {
+            if world.tile_max_z(tile)
+                + i32::from(get_lock_part_minimal_bridge_height(
+                    world.get_lock_part(tile),
+                ))
+                <= height
+            {
+                return cost.zero();
+            }
+            let height_diff = (world.tile_max_z(tile)
+                + i32::from(get_lock_part_minimal_bridge_height(
+                    world.get_lock_part(tile),
+                )))
+            .wrapping_sub(height)
+            .wrapping_mul(TILE_HEIGHT_STEP);
+            return self.command_cost_with_param(
+                cost,
+                STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK,
+                height_diff,
+            );
+        }
+        self.landscape_clear(cost, flags, tile);
     }
 }
 
-// All exported entries share this contract: native stack result slots are live,
-// independent and never dereferenced by Rust; tables are immutable for the call.
-// No owner/map borrow spans a command, docking call or clear-square mutation.
-macro_rules! entry {
-    ($name:ident($($arg:ident:$ty:ty),*) $body:expr) => {
-        /// # Safety
-        /// Live immutable native tables, independent constructed result/iterator
-        /// storage and original tile preconditions under the game-state mutex.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(a:*const WaterCommandServices,$($arg:$ty),*) {
-            // SAFETY: The native facade upholds the common synchronous contract.
-            let world=unsafe { World::new(a) };
-            $body(&world);
-        }
-    };
+/// `MakeRiverAndModifyDesertZoneAround`: make a river tile and remove desert directly
+/// around it.
+pub(crate) fn make_river_and_modify_desert_zone_around(s: &WaterCommandServices, tile: TileIndex) {
+    Ctx::new(s).make_river_and_modify_desert_zone_around(tile);
 }
-entry!(openttd_rust_water_build_depot(out:*mut CommandCost,ret:*mut CommandCost,flags:u16,tile:u32,axis:Axis)
-    |world:&World<'_>| world.build_depot(out,ret,flags,tile,axis));
-entry!(openttd_rust_water_build_lock(out:*mut CommandCost,ret:*mut CommandCost,flags:u16,tile:u32)
-    |world:&World<'_>| world.build_lock(out,ret,flags,tile));
-entry!(openttd_rust_water_build_canal(out:*mut CommandCost,ret:*mut CommandCost,flags:u16,end:u32,start:u32,wc:WaterClass,diagonal:bool)
-|world:&World<'_>| { // SAFETY: The facade owns the native result slots.
-    unsafe { world.build_canal(out,ret,flags,end,start,wc,diagonal); }
-});
-entry!(openttd_rust_water_make_river(tile:u32) |world:&World<'_>| {
-    (world.a.restoration.make_river)(tile,world.random()); (world.s.mark_dirty)(tile); world.desert(tile);
-});
-entry!(openttd_rust_water_clear(out:*mut CommandCost,ret:*mut CommandCost,flags:u16,tile:u32)
-    |world:&World<'_>| world.clear(out,ret,flags,tile));
-entry!(openttd_rust_water_terraform(out:*mut CommandCost,flags:u16,tile:u32) |world:&World<'_>| {
-    let map = crate::map_func::World::new(world.s);
-    if map.is_water_tile(TileIndex(tile)) && map.is_canal(TileIndex(tile)) { world.error(out,STR_ERROR_MUST_DEMOLISH_CANAL_FIRST.0); }
-    else { world.clear_command(out,tile,flags); }
-});
-entry!(openttd_rust_water_build_above(out:*mut CommandCost,flags:u16,tile:u32,height:i32) |world:&World<'_>| {
-    match world.kind(tile) {
-        0|1=>(world.c.zero)(out),
-        2=>{
-            let required=(world.s.tile_max_z)(tile)+get_lock_part_minimal_bridge_height(usize::from((world.a.lock_part)(tile).0));
-            if required<=height { (world.c.zero)(out); }
-            else { (world.c.error_param)(out,STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK.0,required.wrapping_sub(height).wrapping_mul(TILE_HEIGHT_STEP) as u64); }
-        },
-        _=>world.clear_command(out,tile,flags),
-    }
-});
-/// Original `ChangeTileOwner_Water`, called by the ownership dispatcher.
-/// # Safety
-/// As for the native entries: live immutable tables and an independent result.
-pub(crate) unsafe fn openttd_rust_water_change_owner(
-    a: *const WaterCommandServices,
-    ret: *mut CommandCost,
-    tile: u32,
-    old: u8,
-    new: u8,
+/// `ClearTile_Water` into `cost`.
+pub(crate) fn clear_tile_water(
+    s: &WaterCommandServices,
+    cost: *mut CommandCost,
+    tile: TileIndex,
+    flags: DoCommandFlags,
 ) {
-    // SAFETY: The ownership dispatcher upholds the common synchronous contract.
-    let world = unsafe { World::new(a) };
-    world.owner(ret, tile, old, new);
+    let x = Ctx::new(s);
+    x.clear_tile_water(x.c(cost), tile, flags);
+}
+/// `ChangeTileOwner_Water`.
+pub(crate) fn change_tile_owner_water(
+    s: &WaterCommandServices,
+    tile: TileIndex,
+    old_owner: Owner,
+    new_owner: Owner,
+) {
+    Ctx::new(s).change_tile_owner_water(tile, old_owner, new_owner);
+}
+/// `TerraformTile_Water` into `cost`.
+pub(crate) fn terraform_tile_water(
+    s: &WaterCommandServices,
+    cost: *mut CommandCost,
+    tile: TileIndex,
+    flags: DoCommandFlags,
+) {
+    let x = Ctx::new(s);
+    let cost = x.c(cost);
+    /* Canals can't be terraformed */
+    if x.world.is_water_tile(tile) && x.world.is_canal(tile) {
+        return cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST.0);
+    }
+
+    x.landscape_clear(cost, flags, tile);
+}
+/// `CheckBuildAbove_Water` into `cost`.
+pub(crate) fn check_build_above_water(
+    s: &WaterCommandServices,
+    cost: *mut CommandCost,
+    tile: TileIndex,
+    flags: DoCommandFlags,
+    height: i32,
+) {
+    let x = Ctx::new(s);
+    x.check_build_above_water(x.c(cost), tile, flags, height);
+}
+
+// The exports below are the native facades' shims: each takes the command's parameters as
+// base integers and builds the command's argument struct. Every entry shares the module's
+// contract.
+
+/// `CmdBuildShipDepot`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_water_build_depot(
+    s: &WaterCommandServices,
+    cost: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+    axis: Axis,
+) {
+    let x = Ctx::new(s);
+    x.cmd_build_ship_depot(
+        x.c(cost),
+        DoCommandFlags(flags),
+        CmdBuildShipDepot {
+            tile: TileIndex(tile),
+            axis,
+        },
+    );
+}
+
+/// `CmdBuildLock`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_water_build_lock(
+    s: &WaterCommandServices,
+    cost: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+) {
+    let x = Ctx::new(s);
+    x.cmd_build_lock(
+        x.c(cost),
+        DoCommandFlags(flags),
+        CmdBuildLock {
+            tile: TileIndex(tile),
+        },
+    );
+}
+
+/// `CmdBuildCanal`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_water_build_canal(
+    s: &WaterCommandServices,
+    cost: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+    start_tile: u32,
+    wc: WaterClass,
+    diagonal: bool,
+) {
+    let x = Ctx::new(s);
+    x.cmd_build_canal(
+        x.c(cost),
+        DoCommandFlags(flags),
+        CmdBuildCanal {
+            tile: TileIndex(tile),
+            start_tile: TileIndex(start_tile),
+            wc,
+            diagonal,
+        },
+    );
+}
+
+/// `MakeRiverAndModifyDesertZoneAround`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_water_make_river(s: &WaterCommandServices, tile: u32) {
+    make_river_and_modify_desert_zone_around(s, TileIndex(tile));
+}
+
+/// `ClearTile_Water`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_water_clear(
+    s: &WaterCommandServices,
+    cost: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+) {
+    clear_tile_water(s, cost, TileIndex(tile), DoCommandFlags(flags));
+}
+
+/// `TerraformTile_Water`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_water_terraform(
+    s: &WaterCommandServices,
+    cost: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+) {
+    terraform_tile_water(s, cost, TileIndex(tile), DoCommandFlags(flags));
+}
+
+/// `CheckBuildAbove_Water`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_water_build_above(
+    s: &WaterCommandServices,
+    cost: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+    height: i32,
+) {
+    check_build_above_water(s, cost, TileIndex(tile), DoCommandFlags(flags), height);
 }
 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWaterCommandServices" ["common"] => WaterCommandServices {
-        shared,
-        cost,
         command,
-        water,
-        rail,
-        water_type,
-        lock_part,
-        lock_direction,
-        other_depot_tile,
-        restoration,
-        environment,
+        cost,
         make_depot,
-        make_lock_tile,
+        make_lock,
+        rail,
+        restoration,
+        shared,
+        water,
     };
 }

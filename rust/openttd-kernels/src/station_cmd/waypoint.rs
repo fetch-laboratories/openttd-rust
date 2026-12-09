@@ -977,22 +977,17 @@ impl Ctx<'_> {
         if (self.s.station_town)(wp).is_null() {
             (self.s.waypoint_default_name)(wp);
         }
+        let world = crate::map_func::World::new(self.shared);
         (self.s.make_buoy)(
             tile.0,
             (self.links().graphs.station_id)(wp),
-            crate::map_func::World::new(self.shared).get_water_class(tile),
+            world.get_water_class(tile),
         );
         self.check_for_docking_tile(tile);
         (self.shared.mark_dirty)(tile.0);
-        unsafe {
-            crate::water::clear_neighbour_non_flooding_states(
-                tile,
-                self.map().size_x(),
-                (self.shared.map_max_y)() + 1,
-                (self.shared.water_services)(),
-                self.s.shared,
-            );
-        }
+        // SAFETY: the getter lends the process-lifetime water table.
+        let water = unsafe { &*(self.shared.water_services)() };
+        crate::water::Flood::new(&world, water).clear_neighbour_non_flooding_states(tile);
         (self.s.virtual_coord)(wp);
         (self.s.waypoint_view_invalidate)(wp);
     }
@@ -1029,15 +1024,16 @@ impl Ctx<'_> {
             /* We have to set the water tile's state to the same state as before the
              * buoy was placed. Otherwise one could plant a buoy on a canal edge,
              * remove it and flood the land (if the canal edge is at level 0) */
-            unsafe {
-                crate::water::openttd_rust_water_restore(
-                    tile.0,
-                    (self.shared.tile_owner)(tile.0),
-                    self.s.shared,
-                    (self.shared.water_services)(),
-                    self.s.restoration,
-                );
-            }
+            // SAFETY: the getters lend the process-lifetime water and restoration tables.
+            let (water, restoration) =
+                unsafe { (&*(self.shared.water_services)(), &*self.s.restoration) };
+            crate::water::make_water_keeping_class(
+                self.shared,
+                water,
+                restoration,
+                tile,
+                crate::map_func::World::new(self.shared).owner(tile),
+            );
             self.after_remove_tile(wp, tile);
             (self.s.virtual_coord)(wp);
             self.reset_delete_counter(wp);

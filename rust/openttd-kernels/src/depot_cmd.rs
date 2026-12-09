@@ -114,7 +114,7 @@ fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: Cm
     if flags.test(DoCommandFlag::Execute) {
         if reset {
             (s.set_name)(d, args.text);
-            (s.rail.depot_name)(args.depot_id.0);
+            (s.rail.depot_name)(d);
         } else {
             (s.set_name)(d, args.text);
         }
@@ -221,8 +221,8 @@ mod tests {
     extern "C" fn set_name(_: *mut Depot, _: ByteSpan) {
         call("set_name");
     }
-    extern "C" fn depot_name(id: u16) {
-        assert_eq!(id, ID.0);
+    extern "C" fn depot_name(d: *mut Depot) {
+        assert_eq!(d, depot_ptr());
         call("MakeDefaultName");
     }
     extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {

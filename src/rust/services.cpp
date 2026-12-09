@@ -595,7 +595,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
 	.is_bay_stop = Shared_is_bay_stop,
 	.is_drive_through_stop = Shared_is_drive_through_stop,
-	.is_plain_rail = RustPlainRailTile,
 	.local_company = RustLocalCompanyID,
 	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
 	.map = &_rust_map_statics,

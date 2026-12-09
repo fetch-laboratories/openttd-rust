@@ -152,12 +152,12 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
                 delete_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRYTILES, tile_cur.0);
                 let shared = s.shared();
                 // MakeWaterKeepingClass() can also handle 'land'
-                crate::water::restore(
-                    tile_cur.0,
-                    Owner::NONE.0,
+                crate::water::make_water_keeping_class(
                     shared,
                     &*(shared.water_services)(),
                     &*w.restoration,
+                    tile_cur,
+                    Owner::NONE,
                 );
             }
         } else if TileType(observation.kind) == TileType::MP_STATION && observation.oilrig {

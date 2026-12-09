@@ -46,7 +46,7 @@
 #include "table/strings.h"
 #include "table/roadtypes.h"
 
-#include "rust/ground_services.h"
+#include "rust/ground_ffi.h"
 #include "rust/services_assert.h"
 #include "rust/road_command_services.h"
 #include "rust/services_road.h"
