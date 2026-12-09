@@ -579,5 +579,29 @@
   "existing_alternatives": "No existing line reads the parent scope's layout or spec; a Rust test cannot compare with the original game, and the aircraft fixtures link no src/rust/services.cpp.",
   "retiring_owner": "#736",
   "retirement_condition": "Retires with the airport resolver and animation fixtures when the station scenarios move to Rust-built fixtures, and with the aircraft fixtures' boundary when the airport table goes."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_airport.rs | impl Services > fn aircraft | allow unsafe_code",
+  "operation": "newgrf_airport::Services::aircraft",
+  "source_contract": "The aircraft leaves, `GetAircraftLeaves()`, which the station command table names",
+  "reason": "#1062 part 2b, root's ruling on #1148: Borrows the process-lifetime aircraft leaves the command table names, for `AirportFTAClass::flags` through their one binding.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires when the airport specs, the Station records and the sprite-group pool are Rust-owned (#669's NewGRF line and the station pool's storage port) and the scopes read them in place."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_airport.rs | impl Services > fn capabilities | allow unsafe_code",
+  "operation": "newgrf_airport::Services::capabilities",
+  "source_contract": "The engine capabilities, `GetRustEngineCapabilitiesServices()`, which the vehicle resolver table names",
+  "reason": "#1062 part 2b, root's ruling on #1148: Borrows the process-lifetime vehicle table, for `Engine::GetIfValid` through the capabilities' one binding.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires when the airport specs, the Station records and the sprite-group pool are Rust-owned (#669's NewGRF line and the station pool's storage port) and the scopes read them in place."
  }
 ]
