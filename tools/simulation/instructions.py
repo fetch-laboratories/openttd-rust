@@ -31,10 +31,13 @@ STATE_LOOP_SYMBOL = b"7session15state_game_loop"
 
 
 def candidate_entries(binary: Path | None) -> tuple[str, ...]:
-    """The candidate's entries, with the state loop named as `binary` defines it."""
-    if binary is None or STATE_LOOP_SYMBOL in binary.read_bytes():
-        return CANDIDATE_ENTRIES
-    return (LEGACY_STATE_LOOP, *CANDIDATE_ENTRIES[1:])
+    """The candidate's entries, with the state loop named as `binary` defines it: the
+    export only where the binary has it and lacks the Rust entry."""
+    # An adapter's executable is linked after its plan, and is current by then.
+    data = binary.read_bytes() if binary is not None and binary.is_file() else b""
+    if STATE_LOOP_SYMBOL not in data and LEGACY_STATE_LOOP.encode() in data:
+        return (LEGACY_STATE_LOOP, *CANDIDATE_ENTRIES[1:])
+    return CANDIDATE_ENTRIES
 
 
 # Drawing workloads count C++ drawing, which both builds still share (#566).
@@ -380,7 +383,9 @@ def prepare(
     if cached is not None and (type(cached) is not int or cached <= 0):
         raise ValueError("invalid cached reference Ir")
     if cached is None:
-        command = profiled(scenario, command, valgrind, folder, reference, binary)
+        command = profiled(
+            scenario, command, valgrind, folder, None if reference else binary
+        )
     return command, dict(identity=measurement, cached=cached, cache=cache)
 
 
@@ -487,16 +492,17 @@ def profiled(
     command: list[str],
     valgrind: Path,
     folder: Path,
-    reference: bool,
-    binary: Path | None = None,
+    candidate: Path | None,
 ) -> list[str]:
-    """A game's command under Callgrind with the stocktake's options; `binary` is the
-    candidate executable whose state-loop symbol the window names."""
+    """A game's command under Callgrind with the stocktake's options. `candidate` is the
+    candidate executable whose state-loop symbol the window names, or None for the
+    reference."""
+    reference = candidate is None
     outputs = [
         f"--callgrind-out-file={folder / 'callgrind.out'}",
         f"--log-file={folder / 'callgrind.log'}",
     ]
-    return [str(valgrind), *flags(scenario, reference, binary), *outputs, *command]
+    return [str(valgrind), *flags(scenario, reference, candidate), *outputs, *command]
 
 
 def prepare_role(
@@ -520,9 +526,7 @@ def prepare_role(
         return
     valgrind = select_valgrind(plan["env"])
     if not reference:
-        plan["command"] = profiled(
-            scenario, command, valgrind, folder, reference, binary
-        )
+        plan["command"] = profiled(scenario, command, valgrind, folder, binary)
 
 
 def record(
