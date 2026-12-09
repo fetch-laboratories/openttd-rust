@@ -686,100 +686,6 @@ impl<'a> Flood<'a> {
 
         self.restore_current_company(cur_company);
     }
-
-    /// `TileLoop_Water` after its `IsNonFloodingWaterTile` return: the flooding or drying of
-    /// the tile's neighbours.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    fn flood_or_dry(&self, tile: TileIndex) {
-        let map = self.world.dimensions;
-        let size_y = self.world.size_y();
-        match get_flooding_behaviour(self.world, tile) {
-            FloodingBehaviour::FLOOD_ACTIVE => {
-                let mut continue_flooding = false;
-                for dir in all_directions() {
-                    let dest = map.add_tile_index_diff_c_wrap(
-                        tile,
-                        tile_index_diff_c_by_dir(dir, self.check()),
-                        size_y,
-                    );
-                    /* Contrary to drying up, flooding does not consider MP_VOID tiles. */
-                    if !self.world.is_valid_tile(dest) {
-                        continue;
-                    }
-                    /* do not try to flood water tiles - increases performance a lot */
-                    if self.world.is_tile_type(dest, TileType::MP_WATER) {
-                        continue;
-                    }
-
-                    /* Buoys and docks cannot be flooded, and when removed turn into flooding water. */
-                    if self.world.is_tile_type(dest, TileType::MP_STATION)
-                        && (self.world.is_buoy(dest) || self.world.is_dock(dest))
-                    {
-                        continue;
-                    }
-
-                    /* This neighbour tile might be floodable later if the tile is cleared, so allow flooding to continue. */
-                    continue_flooding = true;
-
-                    /* TREE_GROUND_SHORE is the sign of a previous flood. */
-                    if self.world.is_tile_type(dest, TileType::MP_TREES)
-                        && self.world.asserted(|m| get_tree_ground(m, dest))
-                            == TreeGround::TREE_GROUND_SHORE
-                    {
-                        continue;
-                    }
-
-                    let (slope_dest, z_dest) =
-                        crate::movement::get_foundation_slope(self.shared(), dest);
-                    if z_dest > 0 {
-                        continue;
-                    }
-
-                    if !FLOOD_FROM_DIRS[usize::from(
-                        (slope_dest & !Slope::SLOPE_HALFTILE_MASK & !Slope::SLOPE_STEEP).0,
-                    )]
-                    .test(reverse_dir(dir, self.check()))
-                    {
-                        continue;
-                    }
-
-                    self.do_flood_tile(dest);
-                }
-                if !continue_flooding && self.world.is_tile_type(tile, TileType::MP_WATER) {
-                    (self.water.set_non_flooding)(tile.0, true);
-                }
-            }
-
-            FloodingBehaviour::FLOOD_DRYUP => {
-                let slope_here = crate::movement::get_foundation_slope(self.shared(), tile).0
-                    & !Slope::SLOPE_HALFTILE_MASK
-                    & !Slope::SLOPE_STEEP;
-                let from = FLOOD_FROM_DIRS[usize::from(slope_here.0)];
-                for dir in all_directions().filter(|&dir| from.test(dir)) {
-                    let dest = map.add_tile_index_diff_c_wrap(
-                        tile,
-                        tile_index_diff_c_by_dir(dir, self.check()),
-                        size_y,
-                    );
-                    /* Contrary to flooding, drying up does consider MP_VOID tiles. */
-                    if dest == TileIndex::INVALID {
-                        continue;
-                    }
-
-                    let dest_behaviour = get_flooding_behaviour(self.world, dest);
-                    if dest_behaviour == FloodingBehaviour::FLOOD_ACTIVE
-                        || dest_behaviour == FloodingBehaviour::FLOOD_PASSIVE
-                    {
-                        return;
-                    }
-                }
-                self.do_dry_up(tile);
-            }
-
-            _ => {}
-        }
-    }
 }
 
 /// `TileLoop_Water`: let a water tile flood its diagonal adjoining tiles, called from
@@ -798,7 +704,92 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
         }
     }
 
-    c.flood_or_dry(tile);
+    let map = c.world.dimensions;
+    let size_y = c.world.size_y();
+    match get_flooding_behaviour(c.world, tile) {
+        FloodingBehaviour::FLOOD_ACTIVE => {
+            let mut continue_flooding = false;
+            for dir in all_directions() {
+                let dest = map.add_tile_index_diff_c_wrap(
+                    tile,
+                    tile_index_diff_c_by_dir(dir, c.check()),
+                    size_y,
+                );
+                /* Contrary to drying up, flooding does not consider MP_VOID tiles. */
+                if !c.world.is_valid_tile(dest) {
+                    continue;
+                }
+                /* do not try to flood water tiles - increases performance a lot */
+                if c.world.is_tile_type(dest, TileType::MP_WATER) {
+                    continue;
+                }
+
+                /* Buoys and docks cannot be flooded, and when removed turn into flooding water. */
+                if c.world.is_tile_type(dest, TileType::MP_STATION)
+                    && (c.world.is_buoy(dest) || c.world.is_dock(dest))
+                {
+                    continue;
+                }
+
+                /* This neighbour tile might be floodable later if the tile is cleared, so allow flooding to continue. */
+                continue_flooding = true;
+
+                /* TREE_GROUND_SHORE is the sign of a previous flood. */
+                if c.world.is_tile_type(dest, TileType::MP_TREES)
+                    && c.world.asserted(|m| get_tree_ground(m, dest))
+                        == TreeGround::TREE_GROUND_SHORE
+                {
+                    continue;
+                }
+
+                let (slope_dest, z_dest) = crate::movement::get_foundation_slope(c.shared(), dest);
+                if z_dest > 0 {
+                    continue;
+                }
+
+                if !FLOOD_FROM_DIRS[usize::from(
+                    (slope_dest & !Slope::SLOPE_HALFTILE_MASK & !Slope::SLOPE_STEEP).0,
+                )]
+                .test(reverse_dir(dir, c.check()))
+                {
+                    continue;
+                }
+
+                c.do_flood_tile(dest);
+            }
+            if !continue_flooding && c.world.is_tile_type(tile, TileType::MP_WATER) {
+                (c.water.set_non_flooding)(tile.0, true);
+            }
+        }
+
+        FloodingBehaviour::FLOOD_DRYUP => {
+            let slope_here = crate::movement::get_foundation_slope(c.shared(), tile).0
+                & !Slope::SLOPE_HALFTILE_MASK
+                & !Slope::SLOPE_STEEP;
+            let from = FLOOD_FROM_DIRS[usize::from(slope_here.0)];
+            for dir in all_directions().filter(|&dir| from.test(dir)) {
+                let dest = map.add_tile_index_diff_c_wrap(
+                    tile,
+                    tile_index_diff_c_by_dir(dir, c.check()),
+                    size_y,
+                );
+                /* Contrary to flooding, drying up does consider MP_VOID tiles. */
+                if dest == TileIndex::INVALID {
+                    continue;
+                }
+
+                let dest_behaviour = get_flooding_behaviour(c.world, dest);
+                if dest_behaviour == FloodingBehaviour::FLOOD_ACTIVE
+                    || dest_behaviour == FloodingBehaviour::FLOOD_PASSIVE
+                {
+                    return;
+                }
+            }
+            c.do_dry_up(tile);
+        }
+
+        _ => {}
+    }
 }
 
 /// `TileLoop_Water(tile)` for a caller that has not read the tile's type: reads
