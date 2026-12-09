@@ -99,13 +99,13 @@ pub struct CommandCostServices {
     pub expense: extern "C" fn(*const CommandCost) -> ExpenseType,
     /// Native `MakeError`, keeping owner and encoded message.
     pub make_error: unsafe extern "C" fn(*mut CommandCost, u32),
-    /// Native `SetEncodedMessage` of the encoded bytes.
-    pub set_encoded_message: extern "C" fn(*mut CommandCost, ByteSpan),
     /// Native owned-by parameter formatting after the local-company decision.
     pub encode_owned_by:
         extern "C" fn(*mut CommandCost, crate::company_type::Owner, crate::tile_type::TileIndex),
     /// Native error-owner metadata.
     pub error_owner: extern "C" fn(*mut CommandCost, crate::company_type::Owner),
+    /// Native `SetEncodedMessage` of the encoded bytes.
+    pub set_encoded_message: extern "C" fn(*mut CommandCost, ByteSpan),
 }
 
 /// Ordinary direct commands. Native result storage retains complete errors and
@@ -772,9 +772,9 @@ crate::abi::layouts! {
         money,
         expense,
         make_error,
-        set_encoded_message,
         encode_owned_by,
         error_owner,
+        set_encoded_message,
     };
     "OpenTTDClearSquareServices" ["probe"] => ClearSquareServices {
 

@@ -190,8 +190,8 @@ const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 		.move = CostMove,
 		.amount = CostAmount, .success = CostSuccess, .error_message = CostErrorMessage, .money = CostMoney,
 		.expense = CostExpense, .make_error = CostMakeError,
-		.set_encoded_message = CostSetEncodedMessage,
 		.encode_owned_by = CostEncodeOwnedBy, .error_owner = CostErrorOwner,
+		.set_encoded_message = CostSetEncodedMessage,
 	};
 	return services;
 }
