@@ -20,7 +20,6 @@ struct OpenTTDRoadCommandContext {
 	const OpenTTDRoadCommandServices *services;
 	OpenTTDCommandCost *cost, *ret;
 };
-struct OpenTTDRoadTownEdge { uint32_t tile, radius; };
 struct OpenTTDGroundPhysicsServices;
 struct OpenTTDRoadCommandServices {
 	const OpenTTDGroundPhysicsServices *physics;
@@ -28,7 +27,6 @@ struct OpenTTDRoadCommandServices {
 	const OpenTTDTownLeaves *town;
 	const OpenTTDTownAuthorityServices *authority;
 	bool (*town_valid)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(town_valid);
-	OpenTTDRoadTownEdge (*town_edge)(const OpenTTDTownHandle *) noexcept OPENTTD_SERVICE_DEFAULT(town_edge);
 	void (*set_town)(uint32_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_town);
 	bool (*extra_dynamite)() noexcept OPENTTD_SERVICE_DEFAULT(extra_dynamite);
 	void (*make_depot)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_depot);

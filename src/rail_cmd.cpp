@@ -1126,7 +1126,6 @@ const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 		.signal = &GetRustSignalServices(),
 		.train = &GetTrainServices(),
 		.crossing_with_competitor = RustCrossingWithCompetitor,
-		.layout_changed = [](uint32_t tile, uint8_t track) noexcept { YapfNotifyTrackLayoutChange(TileIndex{tile}, static_cast<Track>(track)); },
 		.make_crossing = RailMakeCrossing,
 		.make_road = RailMakeRoad,
 		.depot_available = []() noexcept { return Depot::CanAllocateItem(); },

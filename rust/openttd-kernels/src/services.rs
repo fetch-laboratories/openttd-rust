@@ -302,8 +302,6 @@ pub struct Services {
     pub drive_through_axis: extern "C" fn(u32) -> u8,
     /// Original pathfinding setting, observed at the calling branch.
     pub forbid_90_deg: extern "C" fn() -> bool,
-    /// `FreeTrainTrackReservation(v)`.
-    pub free_train_reservation: unsafe extern "C" fn(*const Train),
     /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
     /// industry tile overrides, which have no Rust port (#565).
     pub industry_gfx: extern "C" fn(u32) -> u16,
@@ -323,10 +321,10 @@ pub struct Services {
     pub map_max_x: extern "C" fn() -> u32,
     /// Shared live map max y observation.
     pub map_max_y: extern "C" fn() -> u32,
-    /// Original `MarkBridgeDirty`.
-    pub mark_bridge_dirty: extern "C" fn(u32),
     /// `MarkTileDirtyByTile` with the default bridge offset.
     pub mark_dirty: extern "C" fn(u32),
+    /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
+    pub mark_dirty_height: extern "C" fn(u32, i32),
     /// Next live company at or after this ID; 255 denotes end.
     pub next_company: extern "C" fn(u8) -> u8,
     /// Shared live no jetcrash observation.
@@ -440,8 +438,6 @@ pub struct Services {
     pub tram_type: extern "C" fn(u32) -> RoadType,
     /// `GetTropicZone`.
     pub tropic_zone: extern "C" fn(u32) -> u8,
-    /// `TryPathReserve(v, mark_as_stuck, first_tile_okay)`.
-    pub try_path_reserve: unsafe extern "C" fn(*mut Train, bool, bool) -> bool,
     /// Original `UpdateLevelCrossing`; callers retain their original sound argument.
     pub update_level_crossing: extern "C" fn(u32, bool),
     /// Whether the economy is in recession.
@@ -853,7 +849,6 @@ crate::abi::layouts! {
         disaster_sound,
         drive_through_axis,
         forbid_90_deg,
-        free_train_reservation,
         industry_gfx,
         is_bay_stop,
         is_drive_through_stop,
@@ -863,8 +858,8 @@ crate::abi::layouts! {
         settings,
         map_max_x,
         map_max_y,
-        mark_bridge_dirty,
         mark_dirty,
+        mark_dirty_height,
         next_company,
         no_jetcrash,
         plane_crashes,
@@ -920,7 +915,6 @@ crate::abi::layouts! {
         train_trackdir,
         tram_type,
         tropic_zone,
-        try_path_reserve,
         update_level_crossing,
         recession,
         tick_counter,
@@ -1067,10 +1061,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         0
     }
     extern "C" fn tile(_: u32) {}
-    extern "C" fn train(_: *const Train) {}
-    extern "C" fn train_path(_: *mut Train, _: bool, _: bool) -> bool {
-        false
-    }
+    extern "C" fn tile_offset(_: u32, _: i32) {}
     extern "C" fn train_safe(_: *const Services) -> *const crate::pbs::PbsServices {
         std::process::abort()
     }
@@ -1371,7 +1362,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         disaster_sound: flag0,
         drive_through_axis: byte,
         forbid_90_deg: flag0,
-        free_train_reservation: train,
         industry_gfx: unused_industry_gfx,
         is_bay_stop: flag,
         is_drive_through_stop: flag,
@@ -1382,8 +1372,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         settings: &FIXTURE_SETTINGS,
         map_max_x: word0,
         map_max_y: word0,
-        mark_bridge_dirty: tile,
         mark_dirty: tile,
+        mark_dirty_height: tile_offset,
         next_company: unused_next_company,
         no_jetcrash: flag0,
         plane_crashes: zero_byte,
@@ -1441,7 +1431,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         train_trackdir: fixture_train_trackdir,
         tram_type: fixture_tram_type,
         tropic_zone: byte,
-        try_path_reserve: train_path,
         update_level_crossing: fixture_crossing_update,
         recession: flag0,
         tick_counter: tick0,

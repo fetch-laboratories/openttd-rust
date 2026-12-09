@@ -68,8 +68,6 @@ rebound | RustSelectedHangarTile | src/newgrf_airport.cpp | hangar_tile
 rebound | RustSelectedHangarTile | src/rust/station_command_services.hpp | hangar_tile
 rebound | RustSetRailStationReservation | src/pbs.cpp | set_station
 rebound | RustSetRailStationReservation | src/rust/station_command_services.hpp | set_rail_station_reservation
-rebound | RustSetTunnelBridgeReservation | src/pbs.cpp | set_wormhole
-rebound | RustSetTunnelBridgeReservation | src/tunnelbridge_cmd.cpp | set_reservation
 rebound | RustSpecGRFVersion8 | src/newgrf_airporttiles.cpp | version8
 rebound | RustSpecGRFVersion8 | src/rust/animation_binding.hpp | version8
 rebound | RustSpecRegisterName | src/rust/airport_definitions.cpp | airport_name

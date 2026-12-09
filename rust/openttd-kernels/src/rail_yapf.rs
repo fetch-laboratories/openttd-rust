@@ -2953,13 +2953,13 @@ pub(crate) fn yapf_notify_track_layout_change(_tile: TileIndex, _track: Track) {
         let counter = S_RAIL_CHANGE_COUNTER.get();
         *counter = (*counter).wrapping_add(1);
     }
+    witness::hit(witness::RAIL_INVALIDATIONS);
 }
 
 /// The native track layout notification's [`yapf_notify_track_layout_change`].
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_rail_invalidate(tile: u32, track: u8) {
     yapf_notify_track_layout_change(TileIndex(tile), Track(track));
-    witness::hit(witness::RAIL_INVALIDATIONS);
 }
 
 /// What the native rail search tests compare after one search: the entry's

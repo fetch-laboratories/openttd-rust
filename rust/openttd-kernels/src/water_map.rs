@@ -399,12 +399,6 @@ impl World<'_> {
             || self.is_tile_type(t, TileType::MP_TUNNELBRIDGE))
             && has_bit(Self::byte(self.types.m1(t)), 7)
     }
-
-    /// Raw adapter: `HasTileWaterGround` over a tile index.
-    #[inline]
-    pub(crate) fn has_tile_water_ground_raw(&self, t: u32) -> bool {
-        self.has_tile_water_ground(TileIndex(t))
-    }
 }
 
 #[cfg(test)]
