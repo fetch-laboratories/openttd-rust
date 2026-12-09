@@ -53,8 +53,10 @@ pub(crate) fn can_engine_use_station(
     st: *const crate::station::BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
-    let e = (s.capabilities().engine_if_valid)(engine_type.0);
-    crate::services_assert::assert_with(|| !e.is_null());
+    let e = crate::engine_capabilities::get_if_valid(s.capabilities(), engine_type);
+    crate::services_assert::assert_with(|| e.is_some());
+    // The original dereferences the engine past its assertion.
+    let e = e.map_or(std::ptr::null(), |e| e.0.as_ptr().cast_const());
 
     match EngineRef::of(e).r#type() {
         VehicleType::VEH_TRAIN => s.commands().facilities(st).test(StationFacility::Train),

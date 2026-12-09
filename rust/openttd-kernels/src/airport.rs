@@ -401,9 +401,6 @@ impl AirportFTAClassFlags {
     }
 }
 
-/// `AirportFTAClass::Flags` mask of `Flag::ShortStrip`.
-pub const FTA_SHORT_STRIP: u8 = 1 << AirportFTAClassFlag::SHORT_STRIP.0;
-
 /// Original `GetAirport`: get the finite state machine of an airport type, preserving the
 /// distinct dummy finite-state machine.
 pub(crate) fn get_airport(

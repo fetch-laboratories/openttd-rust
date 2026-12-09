@@ -653,7 +653,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
     /// `AirportFTAClass::flags`.
     fn fta_flags(&self, apc: *const c_void) -> AirportFTAClassFlags {
-        AirportFTAClassFlags(Self::call(|| unsafe { (self.leaves.airport_flags)(apc) }))
+        Self::call(|| self.leaves.airport_flags(apc))
     }
     fn delta_z(&self, apc: *const c_void) -> u8 {
         Self::call(|| self.leaves.airport_delta_z(apc))

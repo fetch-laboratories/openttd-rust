@@ -3207,9 +3207,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                             .airport_flags(crate::station_base::station_airport_get_fta(
                                 st, airports,
                             ))
-                            .0
-                            & crate::airport::FTA_SHORT_STRIP
-                            != 0
+                            .test(crate::airport::AirportFTAClassFlag::SHORT_STRIP)
                         && !(s.shared().no_jetcrash)()
                         && message == StringID::INVALID_STRING_ID
                     {
