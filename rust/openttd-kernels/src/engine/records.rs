@@ -287,7 +287,13 @@ impl super::Lifecycle {
                 mixed: false,
             };
             /* Set cargo aging period to the default value. */
-            this.info.cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS as u16;
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the original's store of `CARGO_AGING_TICKS` in the `uint16_t` `cargo_age_period`"
+            )]
+            let cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS as u16;
+            this.info.cargo_age_period = cargo_age_period;
             /* Not a variant */
             this.info.variant_id = EngineID::INVALID;
             return;

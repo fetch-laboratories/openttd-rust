@@ -475,9 +475,20 @@ pub(crate) fn set_year_engine_aging_stops(s: &Services) {
 #[allow(
     clippy::cast_sign_loss,
     clippy::cast_possible_truncation,
-    reason = "the original's `uint32_t` seed terms and its `uint16_t` stores of the reliability members"
+    clippy::cast_possible_wrap,
+    reason = "the original's `uint32_t` seed terms, its `int` and `TimerGameCalendar::Date` casts of `GB` and its `uint16_t` stores of the reliability members"
 )]
-pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: &YearMonthDay, seed: u32) {
+pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMonthDay, seed: u32) {
+    /* Base reliability defined as a percentage of UINT16_MAX. The original declares these
+     * before its second `Random()` draw; Rust items precede the statements. */
+    const RELIABILITY_START: u16 = (u16::MAX as u32 * 48 / 100) as u16;
+    const RELIABILITY_MAX: u16 = (u16::MAX as u32 * 75 / 100) as u16;
+    const RELIABILITY_FINAL: u16 = (u16::MAX as u32 * 25 / 100) as u16;
+
+    const _: () = assert!(RELIABILITY_START == 0x7AE0);
+    const _: () = assert!(RELIABILITY_MAX == 0xBFFF);
+    const _: () = assert!(RELIABILITY_FINAL == 0x3FFF);
+
     let ei = e.info();
     let shared = s.shared();
 
@@ -498,8 +509,8 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: &YearMon
                 ^ ei.base_intro().base() as u32
                 ^ u32::from(e.r#type().0)
                 ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
-        )
-    };
+        );
+    }
     let mut r = shared.random();
 
     /* Don't randomise the start-date in the first two years after gamestart to ensure availability
@@ -547,17 +558,8 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: &YearMon
                 ^ i32::from(re.info().retire_early()) as u32
                 ^ u32::from(e.r#type().0)
                 ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
-        )
-    };
-
-    /* Base reliability defined as a percentage of UINT16_MAX. */
-    const RELIABILITY_START: u16 = (u16::MAX as u32 * 48 / 100) as u16;
-    const RELIABILITY_MAX: u16 = (u16::MAX as u32 * 75 / 100) as u16;
-    const RELIABILITY_FINAL: u16 = (u16::MAX as u32 * 25 / 100) as u16;
-
-    const _: () = assert!(RELIABILITY_START == 0x7AE0);
-    const _: () = assert!(RELIABILITY_MAX == 0xBFFF);
-    const _: () = assert!(RELIABILITY_FINAL == 0x3FFF);
+        );
+    }
 
     r = shared.random();
     /* 14 bits gives a value between 0 and 16383, which is up to an additional 25%p reliability on top of the base reliability. */
@@ -598,7 +600,7 @@ pub(crate) fn startup_engines(s: &Services) {
     let seed = s.shared().random();
 
     for e in iterate(s.capabilities) {
-        startup_one_engine(s, e, &aging_ymd, seed);
+        startup_one_engine(s, e, aging_ymd, seed);
     }
     for e in iterate(s.capabilities) {
         calc_engine_reliability(s, e, false);
@@ -1365,7 +1367,7 @@ pub extern "C" fn openttd_rust_engine_start_one(
         month: aging_ymd.month,
         day: aging_ymd.day,
     };
-    startup_one_engine(s, EngineRef::of(e), &aging_ymd, seed);
+    startup_one_engine(s, EngineRef::of(e), aging_ymd, seed);
 }
 
 /// `StartupEngines`.

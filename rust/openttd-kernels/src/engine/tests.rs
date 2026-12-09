@@ -407,8 +407,8 @@ fn set_extra_flag(e: EngineRef, flag: ExtraEngineFlag) {
     // SAFETY: The fixture's live record, with no view of it open.
     unsafe {
         (*e.as_ptr().cast_mut()).info.extra_flags |=
-            crate::engine_type::ExtraEngineFlags::from_element(flag).0
-    };
+            crate::engine_type::ExtraEngineFlags::from_element(flag).0;
+    }
 }
 
 /// `CheckEngines` warns with the earliest introduction date of the enabled engines that are
