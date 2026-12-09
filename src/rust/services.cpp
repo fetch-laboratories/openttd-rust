@@ -315,6 +315,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.max_ships = &_settings_game.vehicle.max_ships,
 	.max_train_length = &_settings_game.vehicle.max_train_length,
 	.max_trains = &_settings_game.vehicle.max_trains,
+	.max_tunnel_length = &_settings_game.construction.max_tunnel_length,
 	.maximum_go_to_depot_penalty = &_settings_game.pf.yapf.maximum_go_to_depot_penalty,
 	.min_river_length = &_settings_game.game_creation.min_river_length,
 	.minutes_per_calendar_year = &_settings_game.economy.minutes_per_calendar_year,
@@ -421,8 +422,6 @@ TreeGround OpenTTDTreeGround(uint32_t tile) noexcept { return RustTreeGround(Til
 static uint8_t SharedTropicZone(uint32_t tile) noexcept { return GetTropicZone(TileIndex{tile}); }
 static int32_t SharedTileZ(uint32_t tile) noexcept { return RustTileZ(TileIndex{tile}); }
 static uint8_t SharedTileSlope(uint32_t tile) noexcept { return GetTileSlope(TileIndex{tile}); }
-static void SharedFreeTrainReservation(const Train *v) noexcept { FreeTrainTrackReservation(v); }
-static bool SharedTryPathReserve(Train *v, bool mark_as_stuck, bool first_tile_okay) noexcept { return TryPathReserve(v, mark_as_stuck, first_tile_okay); }
 static bool Shared_may_have_road(uint32_t tile) noexcept { return MayHaveRoad(TileIndex{tile}); }
 static void Shared_set_road_bits(uint32_t tile, uint8_t bits, uint8_t rtt) noexcept { SetRoadBits(TileIndex{tile}, static_cast<RoadBits>(bits), static_cast<RoadTramType>(rtt)); }
 static void Shared_set_road_type(uint32_t tile, uint8_t rtt, uint8_t rt) noexcept { RustSetRoadType(TileIndex{tile}, static_cast<RoadTramType>(rtt), static_cast<RoadType>(rt)); }
@@ -587,7 +586,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.disaster_sound = SharedDisasterSound,
 	.drive_through_axis = Shared_drive_through_axis,
 	.forbid_90_deg = RustForbid90Deg,
-	.free_train_reservation = SharedFreeTrainReservation,
 	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
 	.is_bay_stop = Shared_is_bay_stop,
 	.is_drive_through_stop = Shared_is_drive_through_stop,
@@ -655,7 +653,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.train_trackdir = SharedTrainTrackdir,
 	.tram_type = SharedTramType,
 	.tropic_zone = SharedTropicZone,
-	.try_path_reserve = SharedTryPathReserve,
 	.update_level_crossing = SharedUpdateLevelCrossing,
 	.recession = SharedRecession,
 	.tick_counter = openttd_orders_tick_counter,

@@ -1215,11 +1215,6 @@ impl Context {
     pub(crate) fn set_signals_on_both_dir(self, tile: TileIndex, track: Track, owner: Owner) {
         self.signals().set_signals_on_both_dir(tile, track, owner);
     }
-    /// Temporary raw adapter of [`Self::add_side_to_signal_buffer`] for `rail_cmd.rs` and
-    /// `tunnelbridge_cmd.rs` until their passes.
-    pub(crate) fn add_side(self, tile: u32, side: u8, owner: u8) {
-        self.add_side_to_signal_buffer(TileIndex(tile), DiagDirection(side), CompanyID(owner));
-    }
 }
 /// The signal update context of the shared table: the rail map and signal tables the
 /// command services name, as `GetRustSignalContext` assembles them.

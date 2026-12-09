@@ -806,13 +806,7 @@ impl<'a> Pbs<'a> {
 
 /// Temporary raw adapters for callers in files no pass has finished; each
 /// delegates to the typed routine named after the original.
-impl Pbs<'_> {
-    /// [`Self::get_train_for_reservation`] for `rail_cmd.rs` and
-    /// `tunnelbridge_cmd.rs`.
-    pub(crate) fn get_train_for_reservation_raw(self, tile: u32, track: u8) -> Handle {
-        self.get_train_for_reservation(TileIndex(tile), Track(track))
-    }
-}
+impl Pbs<'_> {}
 
 /// # Safety
 /// The service tables and native world remain live for this synchronous call.

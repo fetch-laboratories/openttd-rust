@@ -370,12 +370,12 @@ impl<'a> World<'a> {
                     procs.industry_generation,
                 ),
                 TileType::MP_TUNNELBRIDGE => with_cost(self.c, |ret| {
-                    crate::tunnelbridge_cmd::openttd_rust_tunnelbridge_clear(
-                        owners.tunnel_bridge,
+                    crate::tunnelbridge_cmd::clear_tile_tunnel_bridge(
+                        &*owners.tunnel_bridge,
                         cost.0,
                         ret.0,
-                        tile.0,
-                        flags.0,
+                        tile,
+                        flags,
                     );
                 }),
                 TileType::MP_OBJECT => with_cost(self.c, |ret| {
@@ -469,15 +469,15 @@ impl<'a> World<'a> {
                         costs: &*procs.industry_costs,
                     },
                 ),
-                TileType::MP_TUNNELBRIDGE => with_cost(self.c, |ret| {
-                    crate::tunnelbridge_cmd::openttd_rust_tunnelbridge_terraform(
-                        owners.tunnel_bridge,
+                TileType::MP_TUNNELBRIDGE => with_cost(self.c, |res| {
+                    crate::tunnelbridge_cmd::terraform_tile_tunnel_bridge(
+                        &*owners.tunnel_bridge,
                         cost.0,
-                        ret.0,
-                        tile.0,
-                        flags.0,
+                        res.0,
+                        tile,
+                        flags,
                         z_new,
-                        tileh_new.0,
+                        tileh_new,
                     );
                 }),
                 TileType::MP_OBJECT => crate::objects::terraform_tile_object_entry(
@@ -1175,16 +1175,6 @@ pub(crate) fn clear_command(
     // owns its native result and the serialized map for this invocation.
     let world = unsafe { World::new(&*(commands.landscape_commands)()) };
     world.do_landscape_clear(world.cost(out), flags, tile);
-}
-/// Raw adapter of [`clear_command`] for `objects.rs`, `tunnelbridge_cmd.rs`, `water.rs` and
-/// `water_cmd.rs` until their passes.
-pub(crate) fn clear_command_raw(
-    commands: &CommandServices,
-    out: *mut CommandCost,
-    tile: u32,
-    flags: u16,
-) {
-    clear_command(commands, out, TileIndex(tile), DoCommandFlags(flags));
 }
 
 /// `Command<CMD_TERRAFORM_LAND>::Do(flags, tile, slope, dir_up)` for every Rust owner,

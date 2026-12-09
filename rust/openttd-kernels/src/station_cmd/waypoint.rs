@@ -664,7 +664,10 @@ impl Ctx<'_> {
             if spec.is_null() {
                 (self.s.close_station_inspect)(tile.0);
             }
-            (self.rail().layout_changed)(tile.0, track);
+            crate::rail_yapf::yapf_notify_track_layout_change(
+                tile,
+                crate::track_type::Track(track),
+            );
             tile = TileIndex(tile.0.wrapping_add(offset));
         }
         (self.command.infrastructure_dirty)(owner.0);

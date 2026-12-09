@@ -144,13 +144,6 @@ impl CommandContext {
     }
 }
 
-/// Fields read together only in the deity town-boundary branch of `tunnelbridge_cmd.rs`.
-#[repr(C)]
-pub struct TownEdge {
-    pub tile: u32,
-    pub radius: u32,
-}
-
 /// Immutable native service table: the native callees of the road commands that have no
 /// Rust port.
 #[repr(C)]
@@ -165,8 +158,6 @@ pub struct RoadCommandServices {
     pub authority: *const crate::town::AuthorityServices,
     /// `Town::IsValidID`.
     pub town_valid: extern "C" fn(u16) -> bool,
-    /// `town->xy` and the town edge radius, for `tunnelbridge_cmd.rs`.
-    pub town_edge: extern "C" fn(*const TownHandle) -> TownEdge,
     /// `SetTownIndex`.
     pub set_town: extern "C" fn(u32, u16),
     /// `_settings_game.construction.extra_dynamite`.
@@ -3245,15 +3236,10 @@ crate::abi::layouts! {
         town,
         authority,
         town_valid,
-        town_edge,
         set_town,
         extra_dynamite,
         make_depot,
         depot_exit,
-    };
-    "OpenTTDRoadTownEdge" ["probe"] => TownEdge {
-        tile,
-        radius,
     };
 }
 

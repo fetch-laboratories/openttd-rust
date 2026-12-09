@@ -1,55 +1,47 @@
 /*
  * This file is part of OpenTTD.
- * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software version 2.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
  * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Tunnel and bridge construction, removal and tile ownership policy. Native tables and result
-//! slots are borrowed for one call.
-#![allow(
-    unsafe_code,
-    missing_docs,
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::if_not_else
-)]
+//! The tunnel and bridge commands of `tunnelbridge_cmd.cpp`, with the tunnel/bridge clear,
+//! owner, terraform and build-above tile procs. The bridge specifications, the map writers
+//! without a Rust port, pools, company counters and every `CommandCost` stay native. Nested
+//! commands run through their Rust owners and may reenter this module. No entry draws
+//! `Random`.
+//!
+//! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
+//! game-state mutex; Rust holds no reference to native state across a call, and every
+//! `CommandCost` pointer is a distinct live native object for the synchronous call.
+#![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
 use crate::bridge::{MAX_BRIDGES, calc_bridge_len_cost_factor, get_bridge_foundation};
-use crate::command_type::DoCommandFlag;
-use crate::company::price_raw;
+use crate::bridge_type::{BridgePieces, BridgeType};
+use crate::command_func::cmd_error;
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company::{CompanyRef, price};
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::CompanyID;
-use crate::company_type::{INVALID_OWNER, OWNER_DEITY, OWNER_NONE, OWNER_TOWN, OWNER_WATER};
-use crate::direction_func::{axis_to_diag_dir_raw, diag_dir_to_axis_raw, reverse_diag_dir_raw};
-use crate::direction_type::{DIAGDIR_NE, DIAGDIR_NW, DIAGDIR_SE, DIAGDIR_SW, INVALID_DIAGDIR};
-use crate::economy_type::TUNNELBRIDGE_TRACKBIT_FACTOR;
-use crate::economy_type::{
-    PR_BUILD_AQUEDUCT, PR_BUILD_BRIDGE, PR_BUILD_FOUNDATION, PR_BUILD_TUNNEL, PR_CLEAR_AQUEDUCT,
-    PR_CLEAR_BRIDGE, PR_CLEAR_TUNNEL,
-};
+use crate::company_type::{CompanyID, Owner};
+use crate::direction_func::{axis_to_diag_dir, diag_dir_to_axis, reverse_diag_dir};
+use crate::direction_type::{Axis, DiagDirection};
+use crate::economy_type::{Price, TUNNELBRIDGE_TRACKBIT_FACTOR};
+use crate::house::HouseZone;
+use crate::map_func::{Map, World};
+use crate::openttd::GameMode;
+use crate::rail::{rail_build_cost, rail_clear_cost, val_param_rail_type};
+use crate::rail_cmd::RailCommandServices;
+use crate::rail_type::RailType;
+use crate::rail_yapf::yapf_notify_track_layout_change;
+use crate::road::val_param_road_type;
+use crate::road::{road_build_cost, road_clear_cost, road_type_is_road, road_type_is_tram};
+use crate::road_cmd::RoadCommandServices;
+use crate::road_map::Roadside;
+use crate::road_type::{ROADTRAMTYPES, RoadType};
 use crate::services::{
-    Axis, CommandCost, Cost, DiagDirection, Foundation, Map, RailType, RoadType, Services, Slope,
-    TownHandle, Train, TransportType,
+    CommandCost, CommandCostServices, CommandServices, Cost, Services, TownHandle,
 };
-use crate::slope_func::{
-    FOUNDATION_NONE, SLOPE_FLAT, SLOPE_NE, SLOPE_NW, SLOPE_SE, SLOPE_SW, complement_slope_raw,
-    get_inclined_slope_direction_raw,
-};
-use crate::strings_type::INVALID_STRING_ID;
-use crate::tile_type::TileIndex;
-use crate::tile_type::{
-    MP_CLEAR, MP_OBJECT, MP_RAILWAY, MP_ROAD, MP_STATION, MP_TUNNELBRIDGE, MP_WATER,
-};
-use crate::track_func::{axis_to_track, diag_dir_to_diag_track_raw};
-use crate::tunnelbridge::get_tunnel_bridge_length;
-use crate::witness as w;
-use std::sync::atomic::{AtomicU32, Ordering};
-
-use crate::road_map::{ROADSIDE_PAVED, ROADSIDE_TREES};
-use crate::road_type::INVALID_ROADTYPE;
+use crate::slope_func::{complement_slope, get_inclined_slope_direction};
+use crate::slope_type::{Foundation, Slope};
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_ANOTHER_TUNNEL_IN_THE_WAY,
     STR_ERROR_AREA_IS_OWNED_BY_ANOTHER, STR_ERROR_BRIDGE_THROUGH_MAP_BORDER,
@@ -62,13 +54,19 @@ use crate::table::strings::{
     STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP, STR_ERROR_TUNNEL_THROUGH_MAP_BORDER,
     STR_ERROR_TUNNEL_TOO_LONG, STR_ERROR_UNABLE_TO_EXCAVATE_LAND,
 };
+use crate::tile_type::{TileIndex, TileType};
+use crate::town::{RatedTown, RatingChange, TownRatingCheckType};
 use crate::town_type::{
     RATING_MAXIMUM, RATING_TUNNEL_BRIDGE_DOWN_STEP, RATING_TUNNEL_BRIDGE_MINIMUM,
-    RATING_TUNNEL_BRIDGE_UP_STEP,
+    RATING_TUNNEL_BRIDGE_UP_STEP, TownID,
 };
-use crate::transport_type::{
-    TRANSPORT_RAIL as RAIL, TRANSPORT_ROAD as ROAD, TRANSPORT_WATER as WATER,
-};
+use crate::track_func::{axis_to_track, diag_dir_to_diag_track};
+use crate::train::Handle;
+use crate::transport_type::TransportType;
+use crate::tunnelbridge::get_tunnel_bridge_length;
+use crate::witness as w;
+use std::sync::atomic::{AtomicU32, Ordering};
+
 /// `TUNNEL_SOUND_FRAME`: frame when the 'enter tunnel' sound should be played. This is the
 /// second frame on a tile, so the sound is played shortly after entering the tunnel tile, while
 /// the vehicle is still visible.
@@ -82,1603 +80,2219 @@ pub(crate) const TUNNEL_SOUND_FRAME: u8 = 1;
 pub(crate) const TUNNEL_VISIBILITY_FRAME: [u8; crate::direction_type::DIAGDIR_END as usize] =
     [12, 8, 8, 12];
 
-// Process-wide hidden command output, also read from the GUI thread under the
-// game-state mutex. Atomic storage preserves that scope without Rust references.
-static END_TILE: AtomicU32 = AtomicU32::new(0);
+/// `_build_tunnel_endtile`: the end of a tunnel; as hidden return from the tunnel build
+/// command for GUI purposes. The GUI thread reads it under the game-state mutex, so it is a
+/// process-wide atomic.
+static BUILD_TUNNEL_ENDTILE: AtomicU32 = AtomicU32::new(0);
 
+/// `GetBridgeSpec(bridge_type)`'s availability members.
 #[repr(C)]
 pub struct Availability {
-    pub year: i32,
-    pub min: u8,
-    pub max: u16,
+    /// `avail_year`.
+    pub avail_year: i32,
+    /// `min_length`.
+    pub min_length: u8,
+    /// `max_length`.
+    pub max_length: u16,
 }
+/// The native tables and leaves of the tunnel and bridge commands.
 #[repr(C)]
 pub struct TunnelBridgeServices {
-    pub rail: *const crate::rail_cmd::RailCommandServices,
-    pub road: *const crate::road_cmd::RoadCommandServices,
-    pub road_ground: *const crate::ground::RoadServices,
-    pub water: *const crate::water_cmd::WaterCommandServices,
+    /// The company table.
     pub company: *const crate::company::Services,
-    pub availability: extern "C" fn(u32) -> Availability,
-    pub speed: extern "C" fn(u32) -> u16,
-    pub price: extern "C" fn(u32) -> u16,
-    pub max_tunnel_length: extern "C" fn() -> u16,
-    pub crossing_tunnels: extern "C" fn() -> bool,
-    pub bridge_type: extern "C" fn(u32) -> u32,
-    pub is_tunnel: extern "C" fn(u32) -> bool,
-    pub tunnel_in_way: extern "C" fn(u32, i32, crate::services::DiagDirection) -> bool,
-    pub set_middle: extern "C" fn(u32, crate::services::Axis),
-    pub set_reservation: extern "C" fn(u32, bool),
-    pub make_rail_bridge:
-        extern "C" fn(u32, u8, u32, crate::services::DiagDirection, crate::services::RailType),
-    pub make_road_bridge: extern "C" fn(
-        u32,
-        u8,
-        u8,
-        u8,
-        u32,
-        crate::services::DiagDirection,
-        crate::services::RoadType,
-        crate::services::RoadType,
-    ),
-    pub make_aqueduct: extern "C" fn(u32, u8, crate::services::DiagDirection),
-    pub make_rail_tunnel:
-        extern "C" fn(u32, u8, crate::services::DiagDirection, crate::services::RailType),
-    pub make_road_tunnel: extern "C" fn(
-        u32,
-        u8,
-        crate::services::DiagDirection,
-        crate::services::RoadType,
-        crate::services::RoadType,
-    ),
-    pub mark_bridge: extern "C" fn(u32, u32, crate::services::DiagDirection, u32),
-    pub mark_dirty_height: extern "C" fn(u32, i32),
-    pub terraform: extern "C" fn(*mut CommandCost, u16, u32, u8),
+    /// The object table, for `CheckBuildAbove_Object`.
     pub objects: *const crate::objects::ObjectServices,
+    /// The rail command table.
+    pub rail: *const RailCommandServices,
+    /// The road command table.
+    pub road: *const RoadCommandServices,
+    /// The water command table, for `CheckBuildAbove_Water`.
+    pub water: *const crate::water_cmd::WaterCommandServices,
+
+    /// `GetBridgeSpec(bridge_type)`'s availability members.
+    pub availability: extern "C" fn(u32) -> Availability,
+    /// `_cheats.crossing_tunnels.value`.
+    pub crossing_tunnels: extern "C" fn() -> bool,
+    /// `MakeAqueductBridgeRamp(t, o, d)`.
+    pub make_aqueduct: extern "C" fn(u32, u8, DiagDirection),
+    /// `MakeRailBridgeRamp(t, o, bridgetype, d, railtype)`.
+    pub make_rail_bridge: extern "C" fn(u32, u8, u32, DiagDirection, RailType),
+    /// `MakeRailTunnel(t, o, d, r)`.
+    pub make_rail_tunnel: extern "C" fn(u32, u8, DiagDirection, RailType),
+    /// `MakeRoadBridgeRamp(t, o, owner_road, owner_tram, bridgetype, d, road_rt, tram_rt)`.
+    pub make_road_bridge: extern "C" fn(u32, u8, u8, u8, u32, DiagDirection, RoadType, RoadType),
+    /// `MakeRoadTunnel(t, o, d, road_rt, tram_rt)`.
+    pub make_road_tunnel: extern "C" fn(u32, u8, DiagDirection, RoadType, RoadType),
+    /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
+    pub mark_dirty_height: extern "C" fn(u32, i32),
+    /// `GetBridgeSpec(bridge_type)->price`.
+    pub price: extern "C" fn(u32) -> u16,
+    /// `SetBridgeMiddle(t, a)`.
+    pub set_middle: extern "C" fn(u32, Axis),
+    /// `SetTunnelBridgeReservation(t, b)`.
+    pub set_reservation: extern "C" fn(u32, bool),
+    /// `GetBridgeSpec(bridge_type)->speed`.
+    pub speed: extern "C" fn(u32) -> u16,
 }
-struct World<'a> {
-    a: &'a TunnelBridgeServices,
-    r: &'a crate::rail_cmd::RailCommandServices,
-    s: &'a Services,
-    rail: &'a crate::services::RailMapServices,
-    c: &'a crate::services::CommandCostServices,
-    cmd: &'a crate::services::CommandServices,
-    road: &'a crate::road_cmd::RoadCommandServices,
+
+/// `CmdBuildBridge`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdBuildBridge {
+    /// End tile.
+    pub tile_end: TileIndex,
+    /// Start tile.
+    pub tile_start: TileIndex,
+    /// Transport type.
+    pub transport_type: TransportType,
+    /// Bridge type (hi bh).
+    pub bridge_type: BridgeType,
+    /// Rail type or road types.
+    pub road_rail_type: u8,
+}
+
+/// `CmdBuildTunnel`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdBuildTunnel {
+    /// Start tile of tunnel.
+    pub start_tile: TileIndex,
+    /// Transport type.
+    pub transport_type: TransportType,
+    /// Railtype or roadtype.
+    pub road_rail_type: u8,
+}
+
+/// `Company::Get(id)`, resolved at its first access in the entry.
+struct CompanyGet {
+    id: CompanyID,
+    infrastructure: std::cell::Cell<*mut CompanyInfrastructure>,
+}
+impl CompanyGet {
+    fn new(id: CompanyID) -> Self {
+        Self {
+            id,
+            infrastructure: std::cell::Cell::new(std::ptr::null_mut()),
+        }
+    }
+}
+
+/// A town's owner, resolved at its first access in the entry.
+type TownOwner = std::cell::OnceCell<*mut crate::town::State>;
+
+/// One synchronous tunnel/bridge command entry: its tables and map descriptor.
+struct Ctx<'a> {
+    s: &'a TunnelBridgeServices,
+    rail: &'a RailCommandServices,
+    road: &'a RoadCommandServices,
+    shared: &'a Services,
+    cost: &'a CommandCostServices,
+    command: &'a CommandServices,
     town: &'a crate::town::Leaves,
     authority: &'a crate::town::AuthorityServices,
-    map: Map,
+    company: &'a crate::company::Services,
+    world: World<'a>,
 }
-impl<'a> World<'a> {
-    unsafe fn new(a: *const TunnelBridgeServices) -> Self {
-        // SAFETY: the outer facade supplies immutable process-lifetime tables;
-        // only tables are borrowed, never map/pool or command scratch state.
-        unsafe {
-            let a = &*a;
-            let r = &*a.rail;
-            let s = &*r.shared;
-            let road = &*a.road;
-            Self {
-                a,
-                r,
-                s,
-                rail: &*r.rail,
-                c: &*r.cost,
-                cmd: &*r.command,
-                road,
-                town: &*road.town,
-                authority: &*road.authority,
-                map: s.map(),
-            }
+
+/// The entry's tables, and the operations whose native contracts hold for the synchronous
+/// entry: company counters, scratch results, town owners and the nested commands of other
+/// owners.
+#[allow(
+    unsafe_code,
+    reason = "the native tables, company infrastructure, town owners and scratch results of the synchronous entry"
+)]
+impl<'a> Ctx<'a> {
+    /// The entry's context over the tunnel/bridge table and the tables it names.
+    fn new(s: &'a TunnelBridgeServices) -> Self {
+        // SAFETY: native immutable process-lifetime tables.
+        let rail = unsafe { &*s.rail };
+        let road = unsafe { &*s.road };
+        let shared = unsafe { &*rail.shared };
+        Self {
+            s,
+            rail,
+            road,
+            shared,
+            cost: unsafe { &*rail.cost },
+            command: unsafe { &*rail.command },
+            town: unsafe { &*road.town },
+            authority: unsafe { &*road.authority },
+            company: unsafe { &*s.company },
+            world: World::new(shared),
         }
     }
-    fn cost(&self, p: *mut CommandCost) -> Cost<'a> {
-        Cost(p, self.c)
+    /// A native `CommandCost` local to the call of `body`.
+    fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
+        // SAFETY: the result lives only for the synchronous body.
+        unsafe { crate::command::with_cost(self.cost, body) }
     }
-    fn error(out: Cost<'_>) {
-        out.error(INVALID_STRING_ID);
-    }
-    fn length(&self, start: u32, end: u32) -> u32 {
-        get_tunnel_bridge_length(self.map, TileIndex(start), TileIndex(end))
-    }
-    fn slope_z(&self, tile: u32) -> (u8, i32) {
-        let (slope, z) = crate::map_func::World::new(self.s).tile_slope_z(TileIndex(tile));
-        (slope.0, z)
-    }
-    fn editor(&self) -> bool {
-        (self.town.environment.editor)()
-    }
-    fn bridge_height(&self, tile: u32) -> i32 {
-        crate::map_func::World::new(self.s).get_bridge_height(TileIndex(tile))
-    }
-    fn clear_command(&self, out: Cost<'_>, tile: u32, flags: u16) {
-        crate::landscape_cmd::clear_command_raw(self.cmd, out.0, tile, flags);
-    }
-    fn signal(&self, tile: u32, direction: u8, owner: u8) {
-        crate::signal::Context {
-            shared: self.r.shared,
-            rail: self.r.rail,
-            native: self.r.signal,
+    /// `Company::Get(c)`, resolved at its first access.
+    fn company_get(&self, c: &CompanyGet) -> *mut CompanyInfrastructure {
+        if c.infrastructure.get().is_null() {
+            c.infrastructure
+                .set(CompanyInfrastructure::get(self.shared, c.id));
         }
-        .add_side(tile, direction, owner);
+        c.infrastructure.get()
     }
-    fn check_docking(&self, tile: u32) {
-        // SAFETY: Rust owner; all access scopes end before reentry.
+    /// `c->infrastructure.rail[rt] += delta` of the live company record `c`.
+    fn add_rail_infrastructure(c: *mut CompanyInfrastructure, rt: RailType, delta: u32) {
+        // SAFETY: the company is live and serialized; the rail type indexes its array.
+        unsafe { CompanyInfrastructure::add_rail(c, rt, delta) };
+    }
+    /// `c->infrastructure.road[rt] += delta` of the live company record `c`.
+    fn add_road_infrastructure(c: *mut CompanyInfrastructure, rt: RoadType, delta: u32) {
+        // SAFETY: the company is live and serialized; the road type indexes its array.
+        unsafe { CompanyInfrastructure::add_road(c, rt, delta) };
+    }
+    /// `c->infrastructure.water += delta` of the live company record `c`.
+    fn add_water_infrastructure(c: *mut CompanyInfrastructure, delta: u32) {
+        // SAFETY: the company is live and serialized.
+        unsafe { CompanyInfrastructure::add_water(c, delta) };
+    }
+    /// `town->xy` of the live town owner `owner`.
+    fn town_xy(owner: *const crate::town::State) -> TileIndex {
+        // SAFETY: the live town's owner; the field read ends here.
+        unsafe { crate::town::position(owner) }
+    }
+    /// `town->cache.squared_town_zone_radius[to_underlying(zone)]` of the live town owner
+    /// `owner`.
+    fn squared_town_zone_radius(owner: *const crate::town::State, zone: HouseZone) -> u32 {
+        // SAFETY: the live town's owner; the field read ends here.
+        unsafe { crate::town::squared_town_zone_radius(owner, zone) }
+    }
+    /// `CheckforTownRating(flags, t, type)` into `out`; `owner` holds `t`'s owner once it
+    /// resolves.
+    fn check_for_town_rating(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        t: *const TownHandle,
+        kind: TownRatingCheckType,
+        owner: &TownOwner,
+    ) {
+        w::hit(w::TB_TOWN_RATING);
+        // SAFETY: `t` is a live native town or null; the tables and `out` are live.
         unsafe {
-            crate::station_cmd::openttd_rust_station_check_docking(
-                (self.s.station_commands)(),
-                tile,
+            crate::town::check_for_town_rating_resolving(
+                self.authority,
+                self.shared,
+                self.cost,
+                out.0,
+                flags,
+                crate::town::ResolvingTown { town: t, owner },
+                kind,
             );
         }
     }
-    fn rating(&self, town: *const TownHandle, flags: u16, delta: i32, minimum: i32) {
-        // SAFETY: shell identity is source-live. The rating owner ends access
-        // before its native invalidation callbacks; no caller owner is borrowed.
+    /// `ChangeTownRating(t, add, max, flags)` of the town `t`, live or null, whose owner
+    /// resolves at its first access in the entry.
+    fn change_town_rating(
+        &self,
+        t: *const TownHandle,
+        owner: &TownOwner,
+        add: i32,
+        max: i32,
+        flags: DoCommandFlags,
+    ) {
+        // SAFETY: the owner's access ends before the dirty-window service.
         unsafe {
             crate::town::change_town_rating(
-                &*self.road.town,
-                &*self.r.shared,
-                crate::town::RatedTown {
-                    state: if town.is_null() {
+                self.town,
+                self.shared,
+                RatedTown {
+                    state: if t.is_null() {
                         std::ptr::null_mut()
                     } else {
-                        (self.s.town_owner)(town)
+                        *owner.get_or_init(|| (self.shared.town_owner)(t))
                     },
-                    id: if town.is_null() {
-                        crate::town_type::TownId(u16::MAX)
+                    id: if t.is_null() {
+                        TownID::INVALID
                     } else {
-                        crate::town_type::TownId((self.authority.town_index)(town))
+                        self.town_index(t)
                     },
-                    shell: town,
+                    shell: t,
                 },
-                crate::town::RatingChange {
-                    company: CompanyID((self.s.current_company)()),
-                    add: delta,
-                    maximum: minimum,
-                    flags: crate::command_type::DoCommandFlags(flags),
+                RatingChange {
+                    company: self.current_company(),
+                    add,
+                    maximum: max,
+                    flags,
                     bulldozer: (self.authority.bulldozer)(),
                 },
             );
         }
     }
-    fn rating_check(&self, out: Cost<'_>, town: *const TownHandle, flags: u16) {
-        w::hit(w::TB_TOWN_RATING);
-        // SAFETY: source permits a null town and the native slot is live.
+    /// The station command table.
+    fn station_commands(&self) -> *const crate::station_cmd::CommandServicesTable {
+        (self.shared.station_commands)()
+    }
+    /// `CheckBuildAbove_Track(tile, flags, axis, height)` into `out`.
+    fn check_build_above_track(&self, out: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
+        // SAFETY: the rail command table is live for the synchronous call.
+        unsafe { crate::rail_cmd::check_build_above_track(self.rail, out.0, tile, flags) };
+    }
+    /// `CheckBuildAbove_Station(tile, flags, axis, height)` into `out`.
+    fn check_build_above_station(&self, out: Cost<'_>, tile: TileIndex, height: i32) {
+        // SAFETY: the station command table is live for the synchronous call.
         unsafe {
-            crate::town::check_for_town_rating(
-                &*self.road.authority,
-                &*self.r.shared,
-                &*self.r.cost,
+            crate::station_cmd::check_build_above_station(
+                self.station_commands(),
                 out.0,
-                crate::command_type::DoCommandFlags(flags),
-                town,
-                crate::town::TownRatingCheckType::TunnelBridgeRemove,
+                tile,
+                height,
             );
-        }
-    }
-    fn deity_owner(&self, tile: u32) -> u8 {
-        w::hit(w::TB_DEITY);
-        let town = crate::town::spatial::calc_closest(self.s, tile, u32::MAX);
-        if town.is_null() {
-            return OWNER_NONE;
-        }
-        let edge = (self.road.town_edge)(town);
-        if self
-            .map
-            .distance_square(TileIndex(tile), TileIndex(edge.tile))
-            > edge.radius
-        {
-            OWNER_NONE
-        } else {
-            OWNER_TOWN
-        }
-    }
-    fn available(&self, out: Cost<'_>, bridge_type: u32, length: u32, flags: u16) {
-        out.zero();
-        if flags & DoCommandFlag::QUERY_COST != 0 {
-            if length > u32::from(unsafe { (*self.r.shared).settings().max_bridge_length.read() }) {
-                out.error(STR_ERROR_BRIDGE_TOO_LONG.0);
-            }
-            return;
-        }
-        if bridge_type >= MAX_BRIDGES {
-            return Self::error(out);
-        }
-        let b = (self.a.availability)(bridge_type);
-        if b.year > crate::timer_game_common::calendar_year().0 {
-            return Self::error(out);
-        }
-        let maximum = b
-            .max
-            .min(unsafe { (*self.r.shared).settings().max_bridge_length.read() });
-        if u32::from(b.min) > length {
-            return Self::error(out);
-        }
-        if length > u32::from(maximum) {
-            out.error(STR_ERROR_BRIDGE_TOO_LONG.0);
-        }
-    }
-    fn slope(&self, out: Cost<'_>, north: bool, axis: u8, slope: &mut u8, z: &mut i32) {
-        let foundation = get_bridge_foundation(Slope(*slope), Axis(axis)).0;
-        let applied = (self.s.apply_foundation)(Foundation(foundation), Slope(*slope));
-        *z = z.wrapping_add(applied.z);
-        *slope = applied.slope.0;
-        let valid = match (north, axis) {
-            (true, 0) => SLOPE_NE,
-            (true, _) => SLOPE_NW,
-            (false, 0) => SLOPE_SW,
-            (false, _) => SLOPE_SE,
         };
-        if *slope != SLOPE_FLAT && *slope != valid {
-            return Self::error(out);
+    }
+    /// `CheckBuildAbove_Water(tile, flags, axis, height)` into `out`.
+    fn check_build_above_water(
+        &self,
+        out: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+        height: i32,
+    ) {
+        // SAFETY: the water command table is immutable and process-lifetime.
+        let water = unsafe { &*self.s.water };
+        crate::water_cmd::check_build_above_water(water, out.0, tile, flags, height);
+    }
+    /// `CheckBuildAbove_Object(tile, flags, axis, height)` into `out`.
+    fn check_build_above_object(
+        &self,
+        out: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+        height: i32,
+    ) {
+        // SAFETY: the object table is immutable and process-lifetime.
+        let objects = unsafe { &*self.s.objects };
+        crate::objects::check_build_above_object(objects, out.0, tile, flags, height);
+    }
+    /// `CheckForDockingTile(t)`.
+    fn check_for_docking_tile(&self, t: TileIndex) {
+        // SAFETY: the station command table is live for the synchronous call.
+        unsafe { crate::station_cmd::check_for_docking_tile(self.station_commands(), t) };
+    }
+}
+
+/// Shared readers and the native callees, each in the original's vocabulary.
+impl<'a> Ctx<'a> {
+    /// The native assertion of the shared header helpers.
+    fn check(&self) -> impl Fn(bool) + Copy + '_ {
+        move |ok| self.world.check(ok)
+    }
+    fn map(&self) -> Map {
+        self.world.dimensions
+    }
+    fn c(&self, cost: *mut CommandCost) -> Cost<'a> {
+        Cost(cost, self.cost)
+    }
+    /// `_current_company`.
+    fn current_company(&self) -> CompanyID {
+        CompanyID((self.shared.current_company)())
+    }
+    /// `_local_company`.
+    fn local_company(&self) -> CompanyID {
+        CompanyID((self.shared.local_company)())
+    }
+    /// `Company::IsValidID(c)`.
+    fn company_is_valid_id(&self, c: CompanyID) -> bool {
+        (self.shared.company_valid)(c.0)
+    }
+    /// `Company::GetIfValid(c)`.
+    fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
+        CompanyRef::get_if_valid(self.company.identity, c)
+    }
+    /// `&c->infrastructure` of the live company `c`.
+    fn infrastructure(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
+        c.infrastructure(self.company.identity)
+    }
+    /// `c->is_ai` of the live company `c`.
+    fn is_ai(&self, c: &CompanyRef) -> bool {
+        (self.company.identity.is_ai)(c.company)
+    }
+    /// `_settings_game.construction.max_bridge_length`.
+    fn max_bridge_length(&self) -> u16 {
+        self.shared.settings().max_bridge_length()
+    }
+    /// `_settings_game.construction.max_tunnel_length`.
+    fn max_tunnel_length(&self) -> u16 {
+        self.shared.settings().max_tunnel_length()
+    }
+    /// `_settings_game.construction.max_bridge_height`.
+    fn max_bridge_height(&self) -> u8 {
+        self.shared.settings().max_bridge_height()
+    }
+    /// `town->index`.
+    fn town_index(&self, town: *const TownHandle) -> TownID {
+        TownID((self.authority.town_index)(town))
+    }
+    /// `DirtyCompanyInfrastructureWindows`.
+    fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
+        (self.command.infrastructure_dirty)(company.0);
+    }
+    /// `MarkTileDirtyByTile(tile)`.
+    fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
+        (self.shared.mark_dirty)(tile.0);
+    }
+    /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
+    fn mark_tile_dirty_by_tile_offset(&self, tile: TileIndex, bridge_level_offset: i32) {
+        (self.s.mark_dirty_height)(tile.0, bridge_level_offset);
+    }
+    /// `TileHeight(tile)`.
+    fn tile_height(&self, tile: TileIndex) -> u32 {
+        crate::tile_map::tile_height_in(&self.world, tile)
+    }
+    /// `SetTileOwner`.
+    fn set_tile_owner(&self, tile: TileIndex, owner: Owner) {
+        (self.shared.set_tile_owner)(tile.0, owner.0);
+    }
+    /// `SetRoadOwner`.
+    fn set_road_owner(&self, tile: TileIndex, rtt: crate::road_type::RoadTramType, owner: Owner) {
+        (self.shared.set_road_owner)(tile.0, u8::from(rtt.0), owner.0);
+    }
+    /// `SetRoadside`.
+    fn set_roadside(&self, tile: TileIndex, s: Roadside) {
+        self.world
+            .asserted(|m| crate::road_map::set_roadside(m, tile, s));
+    }
+    /// `CheckOwnership(owner, tile)` into `out`.
+    fn check_ownership(&self, out: Cost<'_>, owner: Owner, tile: TileIndex) {
+        crate::company::check_ownership(self.company, out, owner, tile);
+    }
+    /// `CheckTileOwnership(tile)` into `out`.
+    fn check_tile_ownership(&self, out: Cost<'_>, tile: TileIndex) {
+        crate::company::check_tile_ownership(self.company, out, tile);
+    }
+    /// `TunnelBridgeIsFree(tile, endtile)` into `out`.
+    fn tunnel_bridge_is_free(&self, out: Cost<'_>, tile: TileIndex, endtile: TileIndex) {
+        self.command.wormhole_free(out.0, tile, endtile, None);
+    }
+    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)` into `out`.
+    fn landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
+        crate::landscape_cmd::clear_command(self.command, out.0, tile, flags);
+    }
+    /// `std::get<0>(Command<CMD_TERRAFORM_LAND>::Do(flags, tile, slope, dir_up))` into `out`.
+    fn terraform_land(
+        &self,
+        out: Cost<'_>,
+        flags: DoCommandFlags,
+        tile: TileIndex,
+        slope: Slope,
+        dir_up: bool,
+    ) {
+        crate::landscape_cmd::terraform_command(self.command, out.0, tile, slope, dir_up, flags);
+    }
+    /// `DoClearSquare`.
+    fn do_clear_square(&self, tile: TileIndex) {
+        crate::ground::do_clear_square(tile, self.shared);
+    }
+    /// `CommandCostWithParam(str, value)` into `out`.
+    fn command_cost_with_param(
+        &self,
+        out: Cost<'_>,
+        str: crate::strings_type::StringID,
+        value: u64,
+    ) {
+        crate::command::command_cost_with_param(self.shared, out, str, value);
+    }
+    /// `AddSideToSignalBuffer`.
+    fn add_side_to_signal_buffer(&self, tile: TileIndex, side: DiagDirection, owner: Owner) {
+        crate::signal::Context {
+            shared: self.rail.shared,
+            rail: self.rail.rail,
+            native: self.rail.signal,
         }
-        if foundation == FOUNDATION_NONE {
-            out.zero();
+        .add_side_to_signal_buffer(tile, side, owner);
+    }
+    /// The path reservation context of the train table.
+    fn reservation(&self) -> crate::train_reservation::Game<'_> {
+        crate::train_reservation::Game::new(self.train(), self.shared)
+    }
+    /// The train table.
+    #[allow(unsafe_code, reason = "the rail command table's train table")]
+    fn train(&self) -> &crate::train::Leaves {
+        // SAFETY: the rail command table lends the immutable process-lifetime train table.
+        unsafe { &*self.rail.train }
+    }
+    /// `GetTrainForReservation`.
+    fn get_train_for_reservation(
+        &self,
+        tile: TileIndex,
+        track: crate::track_type::Track,
+    ) -> Handle {
+        crate::pbs::Pbs::acquire(self.shared).get_train_for_reservation(tile, track)
+    }
+    /// `FreeTrainTrackReservation`.
+    fn free_train_track_reservation(&self, v: Handle) {
+        crate::train_reservation::free_train_track_reservation(&self.reservation(), v);
+    }
+    /// `TryPathReserve`.
+    fn try_path_reserve(&self, v: Handle, mark_as_stuck: bool) {
+        crate::train_reservation::try_path_reserve(&self.reservation(), v, mark_as_stuck, false);
+    }
+    /// `UpdateCompanyRoadInfrastructure`.
+    fn update_company_road_infrastructure(&self, rt: RoadType, o: Owner, count: i32) {
+        crate::road_cmd::update_company_road_infrastructure(self.road, rt, o, count);
+    }
+    /// `CalcClosestTownFromTile(tile)`.
+    fn calc_closest_town_from_tile(&self, tile: TileIndex) -> *const TownHandle {
+        crate::town::spatial::calc_closest_town_from_tile(self.shared, tile, u32::MAX)
+    }
+    /// `ClosestTownFromTile(tile, threshold)`.
+    fn closest_town_from_tile(&self, tile: TileIndex, threshold: u32) -> *const TownHandle {
+        crate::town::spatial::closest_town_from_tile(self.shared, tile, threshold)
+    }
+    /// `ApplyFoundationToSlope(f, s)`: the height change, with `s` the slope on top of the
+    /// foundation.
+    fn apply_foundation_to_slope(&self, f: Foundation, s: &mut Slope) -> i32 {
+        let applied = (self.shared.apply_foundation)(f, *s);
+        *s = applied.slope;
+        applied.z
+    }
+
+    /// `MarkBridgeDirty`: mark bridge tiles dirty. The bridge does not need to exist,
+    /// everything is passed via parameters. `begin` is the start tile, `end` the end tile,
+    /// `direction` the direction from `begin` to `end` and `bridge_height` the bridge height
+    /// level.
+    fn mark_bridge_dirty(
+        &self,
+        begin: TileIndex,
+        end: TileIndex,
+        direction: DiagDirection,
+        bridge_height: u32,
+    ) {
+        let delta = self.map().tile_offs_by_diag_dir(direction, self.check());
+        let mut t = begin;
+        while t != end {
+            self.mark_tile_dirty_by_tile_offset(
+                t,
+                bridge_height
+                    .wrapping_sub(self.tile_height(t))
+                    .cast_signed(),
+            );
+            t += delta;
+        }
+        self.mark_tile_dirty_by_tile(end);
+    }
+
+    /// `CheckBridgeSlope`: determines the foundation for the bridge head, and tests if the
+    /// resulting slope is valid. `bridge_piece` is the direction of the bridge head, `axis`
+    /// the axis of the bridge, `tileh` the slope of the tile under the north bridge head,
+    /// which returns the slope on top of the foundation, and `z` the `TileZ` corresponding to
+    /// `tileh`, which gets modified as well. Writes the error or cost for the bridge
+    /// foundation into `out`.
+    fn check_bridge_slope(
+        &self,
+        out: Cost<'_>,
+        bridge_piece: BridgePieces,
+        axis: Axis,
+        tileh: &mut Slope,
+        z: &mut i32,
+    ) {
+        self.world.assert_with(|| {
+            bridge_piece == BridgePieces::BRIDGE_PIECE_NORTH
+                || bridge_piece == BridgePieces::BRIDGE_PIECE_SOUTH
+        });
+
+        let f = get_bridge_foundation(*tileh, axis);
+        *z = z.wrapping_add(self.apply_foundation_to_slope(f, tileh));
+
+        let valid_inclined = if bridge_piece == BridgePieces::BRIDGE_PIECE_NORTH {
+            if axis == Axis::AXIS_X {
+                Slope::SLOPE_NE
+            } else {
+                Slope::SLOPE_NW
+            }
+        } else if axis == Axis::AXIS_X {
+            Slope::SLOPE_SW
         } else {
-            out.set(price_raw(PR_BUILD_FOUNDATION));
+            Slope::SLOPE_SE
+        };
+        if *tileh != Slope::SLOPE_FLAT && *tileh != valid_inclined {
+            return cmd_error(out);
         }
+
+        if f == Foundation::FOUNDATION_NONE {
+            return out.zero();
+        }
+
+        out.set(price(Price::PR_BUILD_FOUNDATION));
     }
-    fn clear_cost(&self, tile: u32, base: usize) -> i64 {
-        let mut result = price_raw(base);
-        match crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile) {
-            ROAD => {
-                let road = (self.s.road_type)(tile);
-                let tram = (self.s.tram_type)(tile).0;
-                if road != INVALID_ROADTYPE {
-                    result = result.saturating_add(
-                        crate::road::road_clear_cost(self.s, crate::road_type::RoadType(road))
-                            .saturating_mul(2),
-                    );
+
+    /// `CheckBridgeAvailability`: is a bridge of the specified type and length available?
+    /// `bridge_type` is the wanted type of bridge, `bridge_len` the wanted length of the
+    /// bridge. Writes a succeeded (the requested bridge is available) or failed (it cannot be
+    /// built) command into `out`.
+    fn check_bridge_availability(
+        &self,
+        out: Cost<'_>,
+        bridge_type: BridgeType,
+        bridge_len: u32,
+        flags: DoCommandFlags,
+    ) {
+        if flags.test(DoCommandFlag::QueryCost) {
+            if bridge_len <= u32::from(self.max_bridge_length()) {
+                return out.zero();
+            }
+            return out.error(STR_ERROR_BRIDGE_TOO_LONG.0);
+        }
+
+        if bridge_type >= MAX_BRIDGES {
+            return cmd_error(out);
+        }
+
+        let b = (self.s.availability)(bridge_type);
+        if b.avail_year > crate::timer_game_common::calendar_year().0 {
+            return cmd_error(out);
+        }
+
+        let max = b.max_length.min(self.max_bridge_length());
+
+        if u32::from(b.min_length) > bridge_len {
+            return cmd_error(out);
+        }
+        if bridge_len <= u32::from(max) {
+            return out.zero();
+        }
+        out.error(STR_ERROR_BRIDGE_TOO_LONG.0);
+    }
+
+    /// `TunnelBridgeClearCost`: calculate the base cost of clearing a tunnel/bridge per tile.
+    /// `tile` is the start tile of the tunnel/bridge. Returns how much clearing this
+    /// tunnel/bridge costs per tile.
+    fn tunnel_bridge_clear_cost(&self, tile: TileIndex, base_price: Price) -> i64 {
+        let mut base_cost = price(base_price);
+
+        /* Add the cost of the transport that is on the tunnel/bridge. */
+        match self.world.get_tunnel_bridge_transport_type(tile) {
+            TransportType::TRANSPORT_ROAD => {
+                let road_rt = self.world.get_road_type_road(tile);
+                let tram_rt = self.world.get_road_type_tram(tile);
+
+                if road_rt != RoadType::INVALID_ROADTYPE {
+                    base_cost = base_cost
+                        .saturating_add(road_clear_cost(self.shared, road_rt).saturating_mul(2));
                 }
-                if tram != INVALID_ROADTYPE {
-                    result = result.saturating_add(
-                        crate::road::road_clear_cost(self.s, crate::road_type::RoadType(tram))
-                            .saturating_mul(2),
-                    );
+                if tram_rt != RoadType::INVALID_ROADTYPE {
+                    base_cost = base_cost
+                        .saturating_add(road_clear_cost(self.shared, tram_rt).saturating_mul(2));
                 }
             }
-            RAIL => {
-                result = result.saturating_add(crate::rail::rail_clear_cost(
-                    self.s,
-                    crate::services::RailType(
-                        crate::map_func::World::new(self.s).get_rail_type_raw(tile),
-                    ),
-                ));
+
+            TransportType::TRANSPORT_RAIL => {
+                base_cost = base_cost
+                    .saturating_add(rail_clear_cost(self.shared, self.world.get_rail_type(tile)));
             }
-            WATER => result = price_raw(PR_CLEAR_AQUEDUCT),
-            _ => (),
+            /* Aqueducts have their own clear price. */
+            TransportType::TRANSPORT_WATER => base_cost = price(Price::PR_CLEAR_AQUEDUCT),
+            _ => {}
         }
-        result
+
+        base_cost
     }
-    fn build_above_tile(&self, out: Cost<'_>, tile: u32, flags: u16, axis: u8, height: i32) {
-        // SAFETY: each named owner receives canonical tables and a live output;
-        // callbacks may reenter without any Rust borrow of mutable world state.
-        unsafe {
-            match (self.s.tile_type)(tile) {
-                MP_CLEAR => crate::ground::check_build_above_clear(out),
-                MP_RAILWAY => {
-                    crate::rail_cmd::openttd_rust_rail_build_above(self.a.rail, out.0, flags, tile);
-                }
-                MP_ROAD => {
-                    crate::road_cmd::check_build_above_road(
-                        &*self.a.road,
-                        out.0,
-                        TileIndex(tile),
-                        crate::command_type::DoCommandFlags(flags),
-                    );
-                }
-                MP_STATION => crate::station_cmd::openttd_rust_station_build_above(
-                    (self.s.station_commands)(),
-                    out.0,
-                    tile,
-                    height,
-                ),
-                MP_WATER => crate::water_cmd::openttd_rust_water_build_above(
-                    &*self.a.water,
-                    out.0,
-                    flags,
-                    tile,
-                    height,
-                ),
-                MP_TUNNELBRIDGE => self.build_above(out, tile, flags, axis, height),
-                MP_OBJECT => crate::objects::check_build_above_object(
-                    &*self.a.objects,
-                    out.0,
-                    TileIndex(tile),
-                    crate::command_type::DoCommandFlags(flags),
-                    height,
-                ),
-                _ => self.clear_command(out, tile, flags),
+
+    /// `CheckBuildAbove`.
+    fn check_build_above(
+        &self,
+        out: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+        axis: Axis,
+        height: i32,
+    ) {
+        match self.world.kind(tile) {
+            TileType::MP_CLEAR => crate::ground::check_build_above_clear(out),
+            TileType::MP_RAILWAY => self.check_build_above_track(out, tile, flags),
+            TileType::MP_ROAD => {
+                crate::road_cmd::check_build_above_road(self.road, out.0, tile, flags);
             }
+            TileType::MP_STATION => self.check_build_above_station(out, tile, height),
+            TileType::MP_WATER => self.check_build_above_water(out, tile, flags, height),
+            TileType::MP_TUNNELBRIDGE => {
+                self.check_build_above_tunnel_bridge(out, tile, flags, axis, height);
+            }
+            TileType::MP_OBJECT => self.check_build_above_object(out, tile, flags, height),
+            /* A tile without a handler must be cleared. */
+            _ => self.landscape_clear(out, flags, tile),
         }
     }
-    fn build_bridge(
+
+    /// `CmdBuildBridge`: build a bridge. Writes the cost of this operation or an error into
+    /// `cost`; `ret`, `terraform_cost_north` and `terraform_cost_south` are the original's
+    /// local results.
+    fn cmd_build_bridge(
         &self,
         cost: Cost<'_>,
         ret: Cost<'_>,
-        north: Cost<'_>,
-        south: Cost<'_>,
-        flags: u16,
-        mut end: u32,
-        mut start: u32,
-        transport: u8,
-        bridge_type: u32,
-        kind: u8,
+        terraform_cost_north: Cost<'_>,
+        terraform_cost_south: Cost<'_>,
+        flags: DoCommandFlags,
+        args: CmdBuildBridge,
     ) {
+        let CmdBuildBridge {
+            mut tile_end,
+            mut tile_start,
+            transport_type,
+            bridge_type,
+            road_rail_type,
+        } = args;
         w::hit(w::TB_BUILD_BRIDGE);
-        let mut company = (self.s.current_company)();
-        let mut railtype = (self.rail.invalid_rail_type)().0;
-        let mut roadtype = INVALID_ROADTYPE;
-        for tile in [start, end] {
-            if !(self.s.tile_valid)(tile) {
+        let mut company = self.current_company();
+
+        let mut railtype = RailType::INVALID_RAILTYPE;
+        let mut roadtype = RoadType::INVALID_ROADTYPE;
+
+        for t in [tile_start, tile_end] {
+            if !self.world.is_valid_tile(t) {
                 return cost.error(STR_ERROR_BRIDGE_THROUGH_MAP_BORDER.0);
             }
-            if self.map.tile_x(TileIndex(tile)) == 0 || self.map.tile_y(TileIndex(tile)) == 0 {
-                return cost.error(if transport == WATER {
+            /* User cannot modify height of tiles with one coordinate equal to zero, they are always at the sea level, and you can't build bridge in the sea.
+             * Furthermore, they are void tiles unless map is infinite water. If we don't return for them here, we will still fail as their slope is invalid. */
+            if self.map().tile_x(t) == 0 || self.map().tile_y(t) == 0 {
+                return cost.error(if transport_type == TransportType::TRANSPORT_WATER {
                     STR_ERROR_BRIDGE_THROUGH_MAP_BORDER.0
                 } else {
                     STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0
                 });
             }
         }
-        match transport {
-            ROAD => {
-                roadtype = kind;
-                if !crate::road::val_param_road_type_raw(self.s, roadtype) {
-                    return Self::error(cost);
+
+        /* type of bridge */
+        match transport_type {
+            TransportType::TRANSPORT_ROAD => {
+                roadtype = RoadType(road_rail_type);
+                if !val_param_road_type(self.shared, roadtype) {
+                    return cmd_error(cost);
                 }
             }
-            RAIL => {
-                railtype = kind;
-                if !crate::rail::val_param_rail_type_raw(self.s, railtype) {
-                    return Self::error(cost);
+
+            TransportType::TRANSPORT_RAIL => {
+                railtype = RailType(road_rail_type);
+                if !val_param_rail_type(self.shared, railtype) {
+                    return cmd_error(cost);
                 }
             }
-            WATER => (),
-            _ => return Self::error(cost),
+
+            TransportType::TRANSPORT_WATER => {}
+
+            /* Airports don't have bridges. */
+            _ => return cmd_error(cost),
         }
-        if company == OWNER_DEITY {
-            if transport != ROAD {
-                return Self::error(cost);
+
+        if company == Owner::DEITY {
+            if transport_type != TransportType::TRANSPORT_ROAD {
+                return cmd_error(cost);
             }
-            company = self.deity_owner(start);
+            w::hit(w::TB_DEITY);
+            let town = self.calc_closest_town_from_tile(tile_start);
+
+            company = Owner::TOWN;
+
+            /* If we are not within a town, we are not owned by the town */
+            if town.is_null() || {
+                let owner = (self.shared.town_owner)(town);
+                self.map().distance_square(tile_start, Self::town_xy(owner))
+                    > Self::squared_town_zone_radius(owner, HouseZone::TownEdge)
+            } {
+                company = Owner::NONE;
+            }
         }
-        if start == end {
+
+        if tile_start == tile_end {
             return cost.error(STR_ERROR_CAN_T_START_AND_END_ON.0);
         }
-        let axis = if self.map.tile_x(TileIndex(start)) == self.map.tile_x(TileIndex(end)) {
-            1
-        } else if self.map.tile_y(TileIndex(start)) == self.map.tile_y(TileIndex(end)) {
-            0
+
+        let direction = if self.map().tile_x(tile_start) == self.map().tile_x(tile_end) {
+            Axis::AXIS_Y
+        } else if self.map().tile_y(tile_start) == self.map().tile_y(tile_end) {
+            Axis::AXIS_X
         } else {
             return cost.error(STR_ERROR_START_AND_END_MUST_BE_IN.0);
         };
-        if end < start {
-            std::mem::swap(&mut start, &mut end);
+
+        if tile_end < tile_start {
+            std::mem::swap(&mut tile_start, &mut tile_end);
         }
-        let mut length = self.length(start, end);
-        if transport != WATER {
-            self.available(ret, bridge_type, length, flags);
+
+        let mut bridge_len = get_tunnel_bridge_length(self.map(), tile_start, tile_end);
+        if transport_type != TransportType::TRANSPORT_WATER {
+            /* set and test bridge length, availability */
+            self.check_bridge_availability(ret, bridge_type, bridge_len, flags);
             if !ret.ok() {
                 return cost.take(ret);
             }
-        } else if length
-            > u32::from(unsafe { (*self.r.shared).settings().max_bridge_length.read() })
-        {
+        } else if bridge_len > u32::from(self.max_bridge_length()) {
             return cost.error(STR_ERROR_BRIDGE_TOO_LONG.0);
         }
-        length = length.wrapping_add(2);
-        let (mut start_slope, mut start_z) = self.slope_z(start);
-        let (mut end_slope, mut end_z) = self.slope_z(end);
-        let mut reservation = false;
-        self.slope(north, true, axis, &mut start_slope, &mut start_z);
-        self.slope(south, false, axis, &mut end_slope, &mut end_z);
-        if transport == WATER && (start_slope == SLOPE_FLAT || end_slope == SLOPE_FLAT) {
+        bridge_len = bridge_len.wrapping_add(2); // begin and end tiles/ramps
+
+        let (mut tileh_start, mut z_start) = self.world.tile_slope_z(tile_start);
+        let (mut tileh_end, mut z_end) = self.world.tile_slope_z(tile_end);
+        let mut pbs_reservation = false;
+
+        self.check_bridge_slope(
+            terraform_cost_north,
+            BridgePieces::BRIDGE_PIECE_NORTH,
+            direction,
+            &mut tileh_start,
+            &mut z_start,
+        );
+        self.check_bridge_slope(
+            terraform_cost_south,
+            BridgePieces::BRIDGE_PIECE_SOUTH,
+            direction,
+            &mut tileh_end,
+            &mut z_end,
+        );
+
+        /* Aqueducts can't be built of flat land. */
+        if transport_type == TransportType::TRANSPORT_WATER
+            && (tileh_start == Slope::SLOPE_FLAT || tileh_end == Slope::SLOPE_FLAT)
+        {
             return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
         }
-        if start_z != end_z {
+        if z_start != z_end {
             return cost.error(STR_ERROR_BRIDGEHEADS_NOT_SAME_HEIGHT.0);
         }
+
         cost.set(0);
         let mut owner;
-        let new_owner;
-        let mut road = INVALID_ROADTYPE;
-        let mut tram = INVALID_ROADTYPE;
-        if crate::map_func::World::new(self.s).is_bridge_tile_raw(start)
-            && crate::map_func::World::new(self.s).is_bridge_tile_raw(end)
-            && crate::map_func::World::new(self.s).get_other_bridge_end_raw(start) == end
-            && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(start)
-                == transport
+        let is_new_owner;
+        let mut road_rt = RoadType::INVALID_ROADTYPE;
+        let mut tram_rt = RoadType::INVALID_ROADTYPE;
+        if self.world.is_bridge_tile(tile_start)
+            && self.world.is_bridge_tile(tile_end)
+            && self.world.get_other_bridge_end(tile_start) == tile_end
+            && self.world.get_tunnel_bridge_transport_type(tile_start) == transport_type
         {
+            /* Replace a current bridge. */
             w::hit(w::TB_REPLACE_BRIDGE);
-            match transport {
-                RAIL => {
-                    reservation = crate::map_func::World::new(self.s)
-                        .has_tunnel_bridge_reservation_raw(start);
+
+            match transport_type {
+                TransportType::TRANSPORT_RAIL => {
+                    /* Keep the reservation, the path stays valid. */
+                    pbs_reservation = self.world.has_tunnel_bridge_reservation(tile_start);
                 }
-                ROAD => {
-                    road = (self.s.road_type)(start);
-                    tram = (self.s.tram_type)(start).0;
+
+                TransportType::TRANSPORT_ROAD => {
+                    /* Do not remove road types when upgrading a bridge */
+                    road_rt = self.world.get_road_type_road(tile_start);
+                    tram_rt = self.world.get_road_type_tram(tile_start);
                 }
-                _ => (),
+
+                _ => {}
             }
-            if transport == RAIL
-                && crate::services::RailType(
-                    crate::map_func::World::new(self.s).get_rail_type_raw(start),
-                )
-                .0 != railtype
+
+            /* If this is a railway bridge, make sure the railtypes match. */
+            if transport_type == TransportType::TRANSPORT_RAIL
+                && self.world.get_rail_type(tile_start) != railtype
             {
                 return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
             }
-            if transport == ROAD {
-                let existing = if crate::road::road_type_is_road_raw(roadtype) {
-                    road
+
+            /* If this is a road bridge, make sure the roadtype matches. */
+            if transport_type == TransportType::TRANSPORT_ROAD {
+                let existing_rt = if road_type_is_road(roadtype) {
+                    road_rt
                 } else {
-                    tram
+                    tram_rt
                 };
-                if existing != roadtype && existing != INVALID_ROADTYPE {
+                if existing_rt != roadtype && existing_rt != RoadType::INVALID_ROADTYPE {
                     return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
                 }
             }
-            if flags & DoCommandFlag::QUERY_COST == 0 {
-                if bridge_type == (self.a.bridge_type)(start)
-                    && (transport != ROAD || road == roadtype || tram == roadtype)
+
+            if !flags.test(DoCommandFlag::QueryCost) {
+                /* Do not replace the bridge with the same bridge type. */
+                if bridge_type == self.world.get_bridge_type(tile_start)
+                    && (transport_type != TransportType::TRANSPORT_ROAD
+                        || road_rt == roadtype
+                        || tram_rt == roadtype)
                 {
                     return cost.error(STR_ERROR_ALREADY_BUILT.0);
                 }
-                if (self.s.tile_owner)(start) == OWNER_TOWN && !self.editor() {
-                    let town = crate::town::spatial::closest(self.s, start, u32::MAX);
-                    if town.is_null() {
-                        return Self::error(cost);
+
+                /* Do not replace town bridges with lower speed bridges, unless in scenario editor. */
+                if self.world.is_tile_owner(tile_start, Owner::TOWN)
+                    && crate::session::mode() != GameMode::GM_EDITOR
+                {
+                    let t = self.closest_town_from_tile(tile_start, u32::MAX);
+                    if t.is_null() {
+                        return cmd_error(cost);
                     }
-                    if (self.a.speed)(bridge_type) < (self.a.speed)((self.a.bridge_type)(start)) {
-                        return (self.c.error_param)(
-                            cost.0,
-                            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.0,
-                            u64::from((self.authority.town_index)(town)),
+
+                    if (self.s.speed)(bridge_type)
+                        < (self.s.speed)(self.world.get_bridge_type(tile_start))
+                    {
+                        return self.command_cost_with_param(
+                            cost,
+                            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
+                            u64::from(self.town_index(t).0),
                         );
                     }
-                    self.rating(town, flags, RATING_TUNNEL_BRIDGE_UP_STEP, RATING_MAXIMUM);
+                    self.change_town_rating(
+                        t,
+                        &TownOwner::new(),
+                        RATING_TUNNEL_BRIDGE_UP_STEP,
+                        RATING_MAXIMUM,
+                        flags,
+                    );
                 }
             }
-            if (self.s.tile_owner)(start) != company
-                && (self.s.tile_owner)(start) != OWNER_TOWN
-                && (self.s.tile_owner)(start) != OWNER_NONE
+
+            /* Do not allow replacing another company's bridges. */
+            if !self.world.is_tile_owner(tile_start, company)
+                && !self.world.is_tile_owner(tile_start, Owner::TOWN)
+                && !self.world.is_tile_owner(tile_start, Owner::NONE)
             {
                 return cost.error(STR_ERROR_AREA_IS_OWNED_BY_ANOTHER.0);
             }
+
+            /* The cost of clearing the current bridge. */
             cost.add_money(
-                self.clear_cost(start, PR_CLEAR_BRIDGE)
-                    .saturating_mul(i64::from(length)),
+                self.tunnel_bridge_clear_cost(tile_start, Price::PR_CLEAR_BRIDGE)
+                    .saturating_mul(i64::from(bridge_len)),
             );
-            owner = (self.s.tile_owner)(start);
-            new_owner = owner == OWNER_NONE;
-            if new_owner {
+            owner = self.world.owner(tile_start);
+
+            /* If bridge belonged to bankrupt company, it has a new owner now */
+            is_new_owner = owner == Owner::NONE;
+            if is_new_owner {
                 owner = company;
             }
-            let delta = if axis == 0 {
-                self.map.diff(1, 0).cast_unsigned()
+
+            /* Check if the new bridge is compatible with tiles underneath. */
+            let delta = if direction == Axis::AXIS_X {
+                self.map().diff(1, 0)
             } else {
-                self.map.diff(0, 1).cast_unsigned()
+                self.map().diff(0, 1)
             };
-            let mut tile = start.wrapping_add(delta);
-            while tile != end {
-                self.build_above_tile(ret, tile, flags, axis, start_z.wrapping_add(1));
+            let mut tile = tile_start + delta;
+            while tile != tile_end {
+                self.check_build_above(ret, tile, flags, direction, z_start.wrapping_add(1));
                 if !ret.ok() {
                     return cost.take(ret);
                 }
                 cost.add_money(ret.money());
-                tile = tile.wrapping_add(delta);
+                tile += delta;
             }
         } else {
+            /* Build a new bridge. */
             w::hit(w::TB_NEW_BRIDGE);
-            let allow_slopes = (self.s.build_on_slopes)() && transport != WATER;
-            self.clear_command(ret, start, flags);
+
+            let allow_on_slopes =
+                (self.shared.build_on_slopes)() && transport_type != TransportType::TRANSPORT_WATER;
+
+            /* Try and clear the start landscape */
+            self.landscape_clear(ret, flags, tile_start);
             if !ret.ok() {
                 return cost.take(ret);
             }
             cost.take(ret);
-            if !north.ok() || (north.money() != 0 && !allow_slopes) {
+
+            if !terraform_cost_north.ok() || (terraform_cost_north.money() != 0 && !allow_on_slopes)
+            {
                 return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
             }
-            cost.add_money(north.money());
-            self.clear_command(ret, end, flags);
+            cost.add_money(terraform_cost_north.money());
+
+            /* Try and clear the end landscape */
+            self.landscape_clear(ret, flags, tile_end);
             if !ret.ok() {
                 return cost.take(ret);
             }
             cost.add_money(ret.money());
-            if !south.ok() || (south.money() != 0 && !allow_slopes) {
+
+            /* false - end tile slope check */
+            if !terraform_cost_south.ok() || (terraform_cost_south.money() != 0 && !allow_on_slopes)
+            {
                 return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
             }
-            cost.add_money(south.money());
-            for tile in [start, end] {
-                if !crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile)) {
+            cost.add_money(terraform_cost_south.money());
+
+            /* Check for bridges above the bridge ramps. */
+            for tile in [tile_start, tile_end] {
+                if !self.world.is_bridge_above(tile) {
                     continue;
                 }
-                if axis == crate::map_func::World::new(self.s).get_bridge_axis_raw(tile) {
+
+                if direction == self.world.get_bridge_axis(tile) {
                     return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
                 }
-                if start_z.wrapping_add(1)
-                    == self.bridge_height(
-                        crate::map_func::World::new(self.s).get_northern_bridge_end_raw(tile),
-                    )
+
+                if z_start.wrapping_add(1)
+                    == self
+                        .world
+                        .get_bridge_height(self.world.get_northern_bridge_end(tile))
                 {
                     return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
                 }
             }
-            let delta = self
-                .map
-                .offs_by_axis(crate::direction_type::Axis(axis), |ok| {
-                    crate::services_assert::check(ok);
-                })
-                .cast_unsigned();
-            let mut tile = start.wrapping_add(delta);
-            while tile != end {
-                if (self.s.tile_max_z)(tile) > start_z {
+
+            let delta = self.map().offs_by_axis(direction, self.check());
+            let mut tile = tile_start + delta;
+            while tile != tile_end {
+                if self.world.tile_max_z(tile) > z_start {
                     return cost.error(STR_ERROR_BRIDGE_TOO_LOW_FOR_TERRAIN.0);
                 }
-                if start_z
-                    >= (self.s.tile_z)(tile)
-                        .wrapping_add(i32::from(self.s.settings().max_bridge_height()))
+
+                if z_start
+                    >= self
+                        .world
+                        .tile_z(tile)
+                        .wrapping_add(i32::from(self.max_bridge_height()))
                 {
+                    /*
+                     * Disallow too high bridges.
+                     * Properly rendering a map where very high bridges (might) exist is expensive.
+                     * See http://www.tt-forums.net/viewtopic.php?f=33&t=40844&start=980#p1131762
+                     * for a detailed discussion. z_start here is one heightlevel below the bridge level.
+                     */
                     return cost.error(STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN.0);
                 }
-                if crate::map_func::World::new(self.s).is_bridge_above(TileIndex(tile)) {
+
+                if self.world.is_bridge_above(tile) {
+                    /* Disallow crossing bridges for the time being */
                     return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
                 }
-                self.build_above_tile(ret, tile, flags, axis, start_z.wrapping_add(1));
+
+                self.check_build_above(ret, tile, flags, direction, z_start.wrapping_add(1));
                 if !ret.ok() {
                     return cost.take(ret);
                 }
                 cost.add_money(ret.money());
-                if flags & DoCommandFlag::EXECUTE != 0 {
-                    (self.a.set_middle)(tile, Axis(axis));
+
+                if flags.test(DoCommandFlag::Execute) {
+                    /* We do this here because when replacing a bridge with another
+                     * type calling SetBridgeMiddle isn't needed. After all, the
+                     * tile already has the has_bridge_above bits set. */
+                    (self.s.set_middle)(tile.0, direction);
                 }
-                tile = tile.wrapping_add(delta);
+                tile += delta;
             }
+
             owner = company;
-            new_owner = true;
+            is_new_owner = true;
         }
-        let mut hasroad = road != INVALID_ROADTYPE;
-        let mut hastram = tram != INVALID_ROADTYPE;
-        if transport == ROAD {
-            if crate::road::road_type_is_road_raw(roadtype) {
-                road = roadtype;
+
+        let mut hasroad = road_rt != RoadType::INVALID_ROADTYPE;
+        let mut hastram = tram_rt != RoadType::INVALID_ROADTYPE;
+        if transport_type == TransportType::TRANSPORT_ROAD {
+            if road_type_is_road(roadtype) {
+                road_rt = roadtype;
             }
-            if crate::road::road_type_is_tram(RoadType(roadtype)) {
-                tram = roadtype;
+            if road_type_is_tram(roadtype) {
+                tram_rt = roadtype;
             }
         }
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            let dir = axis_to_diag_dir_raw(axis, |ok| {
-                crate::movement::native_assert(self.s, ok);
-            });
-            let valid_company = (self.s.company_valid)(company);
-            let infrastructure = if valid_company {
-                CompanyInfrastructure::get(self.s, CompanyID(company))
-            } else {
-                std::ptr::null_mut()
-            };
-            let pieces = length.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR);
-            match transport {
-                RAIL => {
-                    if new_owner && valid_company {
-                        unsafe {
-                            CompanyInfrastructure::add_rail(
-                                infrastructure,
-                                crate::rail_type::RailType(railtype),
-                                pieces,
-                            );
-                        };
+
+        /* do the drill? */
+        if flags.test(DoCommandFlag::Execute) {
+            let dir = axis_to_diag_dir(direction, self.check());
+
+            let c = self.company_get_if_valid(company);
+            match transport_type {
+                TransportType::TRANSPORT_RAIL => {
+                    /* Add to company infrastructure count if required. */
+                    if is_new_owner && let Some(c) = &c {
+                        Self::add_rail_infrastructure(
+                            self.infrastructure(c),
+                            railtype,
+                            bridge_len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
+                        );
                     }
-                    (self.a.make_rail_bridge)(
-                        start,
-                        owner,
+                    (self.s.make_rail_bridge)(tile_start.0, owner.0, bridge_type, dir, railtype);
+                    (self.s.make_rail_bridge)(
+                        tile_end.0,
+                        owner.0,
                         bridge_type,
-                        DiagDirection(dir),
-                        RailType(railtype),
+                        reverse_diag_dir(dir, self.check()),
+                        railtype,
                     );
-                    (self.a.make_rail_bridge)(
-                        end,
-                        owner,
-                        bridge_type,
-                        DiagDirection(reverse_diag_dir_raw(dir, |ok| {
-                            crate::movement::native_assert(self.s, ok);
-                        })),
-                        RailType(railtype),
-                    );
-                    (self.a.set_reservation)(start, reservation);
-                    (self.a.set_reservation)(end, reservation);
+                    (self.s.set_reservation)(tile_start.0, pbs_reservation);
+                    (self.s.set_reservation)(tile_end.0, pbs_reservation);
                 }
-                ROAD => {
-                    if new_owner {
+
+                TransportType::TRANSPORT_ROAD => {
+                    if is_new_owner {
                         /* Also give unowned present roadtypes to new owner */
                         if hasroad
-                            && crate::map_func::World::new(self.s).get_road_owner_raw(start, false)
-                                == OWNER_NONE
+                            && self.world.get_road_owner(
+                                tile_start,
+                                crate::road_type::RoadTramType::RTT_ROAD,
+                            ) == Owner::NONE
                         {
                             hasroad = false;
                         }
                         if hastram
-                            && crate::map_func::World::new(self.s).get_road_owner_raw(start, true)
-                                == OWNER_NONE
+                            && self.world.get_road_owner(
+                                tile_start,
+                                crate::road_type::RoadTramType::RTT_TRAM,
+                            ) == Owner::NONE
                         {
                             hastram = false;
                         }
                     }
-                    if valid_company {
+                    if let Some(c) = &c {
                         /* Add all new road types to the company infrastructure counter. */
-                        if !hasroad && road != INVALID_ROADTYPE {
+                        if !hasroad && road_rt != RoadType::INVALID_ROADTYPE {
                             /* A full diagonal road tile has two road bits. */
-                            unsafe {
-                                CompanyInfrastructure::add_road(
-                                    infrastructure,
-                                    crate::road_type::RoadType(road),
-                                    pieces.wrapping_mul(2),
-                                );
-                            };
+                            Self::add_road_infrastructure(
+                                self.infrastructure(c),
+                                road_rt,
+                                bridge_len
+                                    .wrapping_mul(2)
+                                    .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
+                            );
                         }
-                        if !hastram && tram != INVALID_ROADTYPE {
+                        if !hastram && tram_rt != RoadType::INVALID_ROADTYPE {
                             /* A full diagonal road tile has two road bits. */
-                            unsafe {
-                                CompanyInfrastructure::add_road(
-                                    infrastructure,
-                                    crate::road_type::RoadType(tram),
-                                    pieces.wrapping_mul(2),
-                                );
-                            };
+                            Self::add_road_infrastructure(
+                                self.infrastructure(c),
+                                tram_rt,
+                                bridge_len
+                                    .wrapping_mul(2)
+                                    .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
+                            );
                         }
                     }
                     let owner_road = if hasroad {
-                        crate::map_func::World::new(self.s).get_road_owner_raw(start, false)
+                        self.world
+                            .get_road_owner(tile_start, crate::road_type::RoadTramType::RTT_ROAD)
                     } else {
                         company
                     };
                     let owner_tram = if hastram {
-                        crate::map_func::World::new(self.s).get_road_owner_raw(start, true)
+                        self.world
+                            .get_road_owner(tile_start, crate::road_type::RoadTramType::RTT_TRAM)
                     } else {
                         company
                     };
-                    (self.a.make_road_bridge)(
-                        start,
-                        owner,
-                        owner_road,
-                        owner_tram,
+                    (self.s.make_road_bridge)(
+                        tile_start.0,
+                        owner.0,
+                        owner_road.0,
+                        owner_tram.0,
                         bridge_type,
-                        DiagDirection(dir),
-                        RoadType(road),
-                        RoadType(tram),
+                        dir,
+                        road_rt,
+                        tram_rt,
                     );
-                    (self.a.make_road_bridge)(
-                        end,
-                        owner,
-                        owner_road,
-                        owner_tram,
+                    (self.s.make_road_bridge)(
+                        tile_end.0,
+                        owner.0,
+                        owner_road.0,
+                        owner_tram.0,
                         bridge_type,
-                        DiagDirection(reverse_diag_dir_raw(dir, |ok| {
-                            crate::movement::native_assert(self.s, ok);
-                        })),
-                        RoadType(road),
-                        RoadType(tram),
+                        reverse_diag_dir(dir, self.check()),
+                        road_rt,
+                        tram_rt,
                     );
                 }
-                WATER => {
-                    if new_owner && valid_company {
-                        unsafe {
-                            CompanyInfrastructure::add_water(infrastructure, pieces);
-                        };
+
+                TransportType::TRANSPORT_WATER => {
+                    if is_new_owner && let Some(c) = &c {
+                        Self::add_water_infrastructure(
+                            self.infrastructure(c),
+                            bridge_len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
+                        );
                     }
-                    (self.a.make_aqueduct)(start, owner, DiagDirection(dir));
-                    (self.a.make_aqueduct)(
-                        end,
-                        owner,
-                        DiagDirection(reverse_diag_dir_raw(dir, |ok| {
-                            crate::movement::native_assert(self.s, ok);
-                        })),
+                    (self.s.make_aqueduct)(tile_start.0, owner.0, dir);
+                    (self.s.make_aqueduct)(
+                        tile_end.0,
+                        owner.0,
+                        reverse_diag_dir(dir, self.check()),
                     );
-                    self.check_docking(start);
-                    self.check_docking(end);
+                    self.check_for_docking_tile(tile_start);
+                    self.check_for_docking_tile(tile_end);
                 }
-                _ => unreachable!(),
+
+                _ => crate::services_assert::not_reached(),
             }
-            (self.a.mark_bridge)(
-                start,
-                end,
-                DiagDirection(axis_to_diag_dir_raw(axis, |ok| {
-                    crate::movement::native_assert(self.s, ok);
-                })),
-                start_z as u32,
+
+            /* Mark all tiles dirty */
+            self.mark_bridge_dirty(
+                tile_start,
+                tile_end,
+                axis_to_diag_dir(direction, self.check()),
+                z_start.cast_unsigned(),
             );
-            (self.cmd.infrastructure_dirty)(company);
+            self.dirty_company_infrastructure_windows(company);
         }
-        if flags & DoCommandFlag::EXECUTE != 0 && transport == RAIL {
-            self.signal(start, INVALID_DIAGDIR, company);
-            (self.r.layout_changed)(
-                start,
-                axis_to_track(Axis(axis), |ok| {
-                    crate::movement::native_assert(self.s, ok);
-                })
-                .0,
-            );
+
+        if flags.test(DoCommandFlag::Execute) && transport_type == TransportType::TRANSPORT_RAIL {
+            let track = axis_to_track(direction, self.check());
+            self.add_side_to_signal_buffer(tile_start, DiagDirection::INVALID_DIAGDIR, company);
+            yapf_notify_track_layout_change(tile_start, track);
         }
-        let valid_company = (self.s.company_valid)(company);
-        // SAFETY: immutable process-lifetime company table.
-        let companies = unsafe { &*self.a.company };
-        if flags & DoCommandFlag::QUERY_COST == 0
-            || (valid_company
-                && (companies.identity.is_ai)((companies.identity.company)(CompanyID(company)))
-                && company != (companies.shared.local_company)())
+
+        /* Human players that build bridges get a selection to choose from (DoCommandFlag::QueryCost)
+         * It's unnecessary to execute this command every time for every bridge.
+         * So it is done only for humans and cost is computed in bridge_gui.cpp.
+         * For (non-spectated) AI, Towns this has to be of course calculated. */
+        let c = self.company_get_if_valid(company);
+        if !flags.test(DoCommandFlag::QueryCost)
+            || c.as_ref()
+                .is_some_and(|c| self.is_ai(c) && company != self.local_company())
         {
-            if flags & DoCommandFlag::QUERY_COST != 0 {
+            if flags.test(DoCommandFlag::QueryCost) {
                 w::hit(w::TB_AI_QUERY);
             }
-            match transport {
-                ROAD => {
-                    if road != INVALID_ROADTYPE {
+            match transport_type {
+                TransportType::TRANSPORT_ROAD => {
+                    if road_rt != RoadType::INVALID_ROADTYPE {
                         cost.add_money(
-                            crate::road::road_build_cost(self.s, crate::road_type::RoadType(road))
-                                .saturating_mul(i64::from(length.wrapping_mul(2))),
+                            road_build_cost(self.shared, road_rt)
+                                .saturating_mul(i64::from(bridge_len.wrapping_mul(2))),
                         );
                     }
-                    if tram != INVALID_ROADTYPE {
+                    if tram_rt != RoadType::INVALID_ROADTYPE {
                         cost.add_money(
-                            crate::road::road_build_cost(self.s, crate::road_type::RoadType(tram))
-                                .saturating_mul(i64::from(length.wrapping_mul(2))),
+                            road_build_cost(self.shared, tram_rt)
+                                .saturating_mul(i64::from(bridge_len.wrapping_mul(2))),
                         );
                     }
                 }
-                RAIL => cost.add_money(
-                    crate::rail::rail_build_cost(self.s, crate::services::RailType(railtype))
-                        .saturating_mul(i64::from(length)),
+
+                TransportType::TRANSPORT_RAIL => cost.add_money(
+                    rail_build_cost(self.shared, railtype).saturating_mul(i64::from(bridge_len)),
                 ),
-                _ => (),
+                _ => {}
             }
-            if valid_company {
-                length = calc_bridge_len_cost_factor(length as i32) as u32;
+
+            if c.is_some() {
+                bridge_len = calc_bridge_len_cost_factor(bridge_len.cast_signed()).cast_unsigned();
             }
-            if transport != WATER {
+
+            if transport_type == TransportType::TRANSPORT_WATER {
+                /* Aqueducts use a separate base cost. */
                 cost.add_money(
-                    i64::from(length)
-                        .saturating_mul(price_raw(PR_BUILD_BRIDGE))
-                        .saturating_mul(i64::from((self.a.price)(bridge_type)))
-                        >> 8,
+                    i64::from(bridge_len).saturating_mul(price(Price::PR_BUILD_AQUEDUCT)),
                 );
             } else {
-                cost.add_money(i64::from(length).saturating_mul(price_raw(PR_BUILD_AQUEDUCT)));
+                cost.add_money(
+                    i64::from(bridge_len)
+                        .saturating_mul(price(Price::PR_BUILD_BRIDGE))
+                        .saturating_mul(i64::from((self.s.price)(bridge_type)))
+                        >> 8,
+                );
             }
         }
     }
-    fn build_tunnel(
+
+    /// `CmdBuildTunnel`: build a tunnel. Writes the cost of this operation or an error into
+    /// `cost`; `ret` is the original's local result.
+    fn cmd_build_tunnel(
         &self,
         cost: Cost<'_>,
         ret: Cost<'_>,
-        flags: u16,
-        start: u32,
-        transport: u8,
-        kind: u8,
+        flags: DoCommandFlags,
+        args: CmdBuildTunnel,
     ) {
+        let CmdBuildTunnel {
+            start_tile,
+            transport_type,
+            road_rail_type,
+        } = args;
         w::hit(w::TB_BUILD_TUNNEL);
-        let mut company = (self.s.current_company)();
-        let mut railtype = (self.rail.invalid_rail_type)().0;
-        let mut roadtype = INVALID_ROADTYPE;
-        END_TILE.store(0, Ordering::Relaxed);
-        match transport {
-            RAIL => {
-                railtype = kind;
-                if !crate::rail::val_param_rail_type_raw(self.s, railtype) {
-                    return Self::error(cost);
+        let mut company = self.current_company();
+
+        let mut railtype = RailType::INVALID_RAILTYPE;
+        let mut roadtype = RoadType::INVALID_ROADTYPE;
+        BUILD_TUNNEL_ENDTILE.store(0, Ordering::Relaxed);
+        match transport_type {
+            TransportType::TRANSPORT_RAIL => {
+                railtype = RailType(road_rail_type);
+                if !val_param_rail_type(self.shared, railtype) {
+                    return cmd_error(cost);
                 }
             }
-            ROAD => {
-                roadtype = kind;
-                if !crate::road::val_param_road_type_raw(self.s, roadtype) {
-                    return Self::error(cost);
+
+            TransportType::TRANSPORT_ROAD => {
+                roadtype = RoadType(road_rail_type);
+                if !val_param_road_type(self.shared, roadtype) {
+                    return cmd_error(cost);
                 }
             }
-            _ => return Self::error(cost),
+
+            _ => return cmd_error(cost),
         }
-        if company == OWNER_DEITY {
-            if transport != ROAD {
-                return Self::error(cost);
+
+        if company == Owner::DEITY {
+            if transport_type != TransportType::TRANSPORT_ROAD {
+                return cmd_error(cost);
             }
-            company = self.deity_owner(start);
+            w::hit(w::TB_DEITY);
+            let town = self.calc_closest_town_from_tile(start_tile);
+
+            company = Owner::TOWN;
+
+            /* If we are not within a town, we are not owned by the town */
+            if town.is_null() || {
+                let owner = (self.shared.town_owner)(town);
+                self.map().distance_square(start_tile, Self::town_xy(owner))
+                    > Self::squared_town_zone_radius(owner, HouseZone::TownEdge)
+            } {
+                company = Owner::NONE;
+            }
         }
-        let (start_slope, start_z) = self.slope_z(start);
-        let direction = get_inclined_slope_direction_raw(start_slope);
-        if direction == INVALID_DIAGDIR {
+
+        let (start_tileh, start_z) = self.world.tile_slope_z(start_tile);
+        let direction = get_inclined_slope_direction(start_tileh);
+        if direction == DiagDirection::INVALID_DIAGDIR {
             return cost.error(STR_ERROR_SITE_UNSUITABLE_FOR_TUNNEL.0);
         }
-        if crate::map_func::World::new(self.s).has_tile_water_ground_raw(start) {
+
+        if self.world.has_tile_water_ground(start_tile) {
             return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
         }
-        self.clear_command(ret, start, flags);
+
+        self.landscape_clear(ret, flags, start_tile);
         if !ret.ok() {
             return cost.take(ret);
         }
-        let delta = self
-            .map
-            .tile_offs_by_diag_dir(DiagDirection(direction), crate::map_func::native_check)
-            .cast_unsigned();
-        // Both source branches deliberately compare against Map::MaxX().
-        let in_way = if diag_dir_to_axis_raw(direction, |ok| {
-            crate::movement::native_assert(self.s, ok);
-        }) == 1
-        {
-            if self.map.tile_x(TileIndex(start)) < (self.map.size_x() - 1) / 2 {
-                DIAGDIR_SW
+
+        /* XXX - do NOT change 'ret' in the loop, as it is used as the price
+         * for the clearing of the entrance of the tunnel. Assigning it to
+         * cost before the loop will yield different costs depending on start-
+         * position, because of increased-cost-by-length: 'cost += cost >> 3' */
+
+        let delta = self.map().tile_offs_by_diag_dir(direction, self.check());
+        let tunnel_in_way_dir = if diag_dir_to_axis(direction, self.check()) == Axis::AXIS_Y {
+            if self.map().tile_x(start_tile) < self.map().max_x() / 2 {
+                DiagDirection::DIAGDIR_SW
             } else {
-                DIAGDIR_NE
+                DiagDirection::DIAGDIR_NE
             }
-        } else if self.map.tile_y(TileIndex(start)) < (self.map.size_x() - 1) / 2 {
-            DIAGDIR_SE
+        } else if self.map().tile_y(start_tile) < self.map().max_x() / 2 {
+            DiagDirection::DIAGDIR_SE
         } else {
-            DIAGDIR_NW
+            DiagDirection::DIAGDIR_NW
         };
-        let mut end = start;
-        let mut coefficient = 3;
+
+        let mut end_tile = start_tile;
+
+        /* Tile shift coefficient. Will decrease for very long tunnels to avoid exponential growth of price*/
+        let mut tiles_coef = 3;
+        /* Number of tiles from start of tunnel */
         let mut tiles: i32 = 0;
-        let mut bump: i32 = 25;
+        /* Number of tiles at which the cost increase coefficient per tile is halved */
+        let mut tiles_bump: i32 = 25;
+
         cost.set(0);
-        let end_slope;
+        let mut end_tileh;
+        let mut end_z;
         loop {
-            end = end.wrapping_add(delta);
-            if !(self.s.tile_valid)(end) {
+            end_tile += delta;
+            if !self.world.is_valid_tile(end_tile) {
                 return cost.error(STR_ERROR_TUNNEL_THROUGH_MAP_BORDER.0);
             }
-            let (slope, z) = self.slope_z(end);
-            if start_z == z {
-                end_slope = slope;
+            (end_tileh, end_z) = self.world.tile_slope_z(end_tile);
+
+            if start_z == end_z {
                 break;
             }
-            if !(self.a.crossing_tunnels)()
-                && (self.a.tunnel_in_way)(end, start_z, DiagDirection(in_way))
+
+            if !(self.s.crossing_tunnels)()
+                && self
+                    .world
+                    .is_tunnel_in_way_dir(end_tile, start_z, tunnel_in_way_dir)
             {
                 return cost.error(STR_ERROR_ANOTHER_TUNNEL_IN_THE_WAY.0);
             }
+
             tiles = tiles.wrapping_add(1);
-            if tiles == bump {
-                coefficient += 1;
-                bump = bump.wrapping_mul(2);
+            if tiles == tiles_bump {
+                tiles_coef += 1;
+                tiles_bump = tiles_bump.wrapping_mul(2);
             }
-            cost.add_money(price_raw(PR_BUILD_TUNNEL));
-            cost.add_money(cost.money() >> coefficient);
+
+            cost.add_money(price(Price::PR_BUILD_TUNNEL));
+            cost.add_money(cost.money() >> tiles_coef); // add a multiplier for longer tunnels
         }
-        cost.add_money(price_raw(PR_BUILD_TUNNEL));
+
+        /* Add the cost of the entrance */
+        cost.add_money(price(Price::PR_BUILD_TUNNEL));
         cost.add_money(ret.money());
-        END_TILE.store(end, Ordering::Relaxed);
-        if tiles > i32::from((self.a.max_tunnel_length)()) {
+
+        /* if the command fails from here on we want the end tile to be highlighted */
+        BUILD_TUNNEL_ENDTILE.store(end_tile.0, Ordering::Relaxed);
+
+        if tiles > i32::from(self.max_tunnel_length()) {
             return cost.error(STR_ERROR_TUNNEL_TOO_LONG.0);
         }
-        if crate::map_func::World::new(self.s).has_tile_water_ground_raw(end) {
+
+        if self.world.has_tile_water_ground(end_tile) {
             return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
         }
-        self.clear_command(ret, end, flags);
+
+        /* Clear the tile in any case */
+        self.landscape_clear(ret, flags, end_tile);
         if !ret.ok() {
             return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND.0);
         }
         cost.add_money(ret.money());
-        if end_slope
-            != complement_slope_raw(start_slope, |ok| crate::movement::native_assert(self.s, ok))
-        {
-            w::hit(w::TB_TUNNEL_TERRAFORM);
-            // Mark the tile as already cleared for the terraform command and hide it from
-            // the terraforming command, which may append further items to
-            // _cleared_object_areas but never erases or re-orders existing items. The index is
-            // the entry's stable form: `hide_for_tunnel` returns the index of an entry inside
-            // the vector, which is what the original's assertion
-            // `coa >= begin && coa < begin + _cleared_object_areas.size()` tests.
-            let hidden = crate::objects::hide_for_tunnel(self.map, TileIndex(end));
-            // more than 2**32 cleared areas would be a bug in itself
-            crate::movement::native_assert(self.s, hidden.index < u32::MAX as usize);
 
-            (self.a.terraform)(ret.0, flags, end, end_slope & start_slope);
-            crate::objects::restore_after_tunnel(hidden);
+        /* slope of end tile must be complementary to the slope of the start tile */
+        if end_tileh != complement_slope(start_tileh, self.check()) {
+            w::hit(w::TB_TUNNEL_TERRAFORM);
+            /* Mark the tile as already cleared for the terraform command.
+             * Do this for all tiles (like trees), not only objects.
+             * Hide the tile from the terraforming command. */
+            let coa = crate::objects::hide_for_tunnel(self.map(), end_tile);
+
+            /* CMD_TERRAFORM_LAND may append further items to _cleared_object_areas,
+             * however it will never erase or re-order existing items.
+             * _cleared_object_areas is a value-type self-resizing vector, therefore appending
+             * items may result in a backing-store re-allocation; the index of the entry into
+             * the _cleared_object_areas vector remains valid, and can be used safely after the
+             * CMD_TERRAFORM_LAND operation. */
+            self.world
+                .assert_with(|| coa.index < crate::objects::cleared_object_areas_len());
+            let coa_index = coa.index;
+            // more than 2**32 cleared areas would be a bug in itself
+            self.world.assert_with(|| coa_index < u32::MAX as usize);
+
+            self.terraform_land(ret, flags, end_tile, end_tileh & start_tileh, false);
+            crate::objects::restore_after_tunnel(coa);
             if !ret.ok() {
                 return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND.0);
             }
             cost.add_money(ret.money());
         }
-        cost.add_money(price_raw(PR_BUILD_TUNNEL));
-        match transport {
-            ROAD => cost.add_money(
-                crate::road::road_build_cost(self.s, crate::road_type::RoadType(roadtype))
+        cost.add_money(price(Price::PR_BUILD_TUNNEL));
+
+        /* Pay for the rail/road in the tunnel including entrances */
+        match transport_type {
+            TransportType::TRANSPORT_ROAD => cost.add_money(
+                road_build_cost(self.shared, roadtype)
                     .saturating_mul(i64::from(tiles.wrapping_add(2)))
                     .saturating_mul(2),
             ),
-            RAIL => cost.add_money(
-                crate::rail::rail_build_cost(self.s, crate::services::RailType(railtype))
+            TransportType::TRANSPORT_RAIL => cost.add_money(
+                rail_build_cost(self.shared, railtype)
                     .saturating_mul(i64::from(tiles.wrapping_add(2))),
             ),
-            _ => unreachable!(),
+            _ => crate::services_assert::not_reached(),
         }
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            let valid = (self.s.company_valid)(company);
-            let infrastructure = if valid {
-                CompanyInfrastructure::get(self.s, CompanyID(company))
-            } else {
-                std::ptr::null_mut()
-            };
-            let pieces = (tiles.wrapping_add(2) as u32).wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR);
-            if transport == RAIL {
-                if valid {
-                    unsafe {
-                        CompanyInfrastructure::add_rail(
-                            infrastructure,
-                            crate::rail_type::RailType(railtype),
-                            pieces,
-                        );
-                    };
+
+        if flags.test(DoCommandFlag::Execute) {
+            let c = self.company_get_if_valid(company);
+            let num_pieces = tiles
+                .wrapping_add(2)
+                .cast_unsigned()
+                .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR);
+            if transport_type == TransportType::TRANSPORT_RAIL {
+                if let Some(c) = &c {
+                    Self::add_rail_infrastructure(self.infrastructure(c), railtype, num_pieces);
                 }
-                (self.a.make_rail_tunnel)(
-                    start,
-                    company,
-                    DiagDirection(direction),
-                    RailType(railtype),
+                (self.s.make_rail_tunnel)(start_tile.0, company.0, direction, railtype);
+                (self.s.make_rail_tunnel)(
+                    end_tile.0,
+                    company.0,
+                    reverse_diag_dir(direction, self.check()),
+                    railtype,
                 );
-                (self.a.make_rail_tunnel)(
-                    end,
-                    company,
-                    DiagDirection(reverse_diag_dir_raw(direction, |ok| {
-                        crate::movement::native_assert(self.s, ok);
-                    })),
-                    RailType(railtype),
-                );
-                self.signal(start, INVALID_DIAGDIR, company);
-                (self.r.layout_changed)(
-                    start,
-                    diag_dir_to_diag_track_raw(direction, |ok| {
-                        crate::movement::native_assert(self.s, ok);
-                    }),
+                self.add_side_to_signal_buffer(start_tile, DiagDirection::INVALID_DIAGDIR, company);
+                yapf_notify_track_layout_change(
+                    start_tile,
+                    diag_dir_to_diag_track(direction, self.check()),
                 );
             } else {
-                if valid {
-                    unsafe {
-                        CompanyInfrastructure::add_road(
-                            infrastructure,
-                            crate::road_type::RoadType(roadtype),
-                            pieces.wrapping_mul(2),
-                        );
-                    };
+                if let Some(c) = &c {
+                    // A full diagonal road has two road bits.
+                    Self::add_road_infrastructure(
+                        self.infrastructure(c),
+                        roadtype,
+                        num_pieces.wrapping_mul(2),
+                    );
                 }
-                let road = if crate::road::road_type_is_road_raw(roadtype) {
+                let road_rt = if road_type_is_road(roadtype) {
                     roadtype
                 } else {
-                    INVALID_ROADTYPE
+                    RoadType::INVALID_ROADTYPE
                 };
-                let tram = if crate::road::road_type_is_tram(RoadType(roadtype)) {
+                let tram_rt = if road_type_is_tram(roadtype) {
                     roadtype
                 } else {
-                    INVALID_ROADTYPE
+                    RoadType::INVALID_ROADTYPE
                 };
-                (self.a.make_road_tunnel)(
-                    start,
-                    company,
-                    DiagDirection(direction),
-                    RoadType(road),
-                    RoadType(tram),
-                );
-                (self.a.make_road_tunnel)(
-                    end,
-                    company,
-                    DiagDirection(reverse_diag_dir_raw(direction, |ok| {
-                        crate::movement::native_assert(self.s, ok);
-                    })),
-                    RoadType(road),
-                    RoadType(tram),
+                (self.s.make_road_tunnel)(start_tile.0, company.0, direction, road_rt, tram_rt);
+                (self.s.make_road_tunnel)(
+                    end_tile.0,
+                    company.0,
+                    reverse_diag_dir(direction, self.check()),
+                    road_rt,
+                    tram_rt,
                 );
             }
-            (self.cmd.infrastructure_dirty)(company);
+            self.dirty_company_infrastructure_windows(company);
         }
     }
-    fn allow_remove(&self, out: Cost<'_>, tile: u32) {
-        out.zero();
-        let company = (self.s.current_company)();
-        if company == OWNER_WATER || self.editor() {
-            return;
+
+    /// `CheckAllowRemoveTunnelBridge`: are we allowed to remove the tunnel or bridge at
+    /// `tile`, an end point of the tunnel or bridge? Writes a succeeded command if the tunnel
+    /// or bridge may be removed, a failed command otherwise, into `out`.
+    fn check_allow_remove_tunnel_bridge(&self, out: Cost<'_>, tile: TileIndex) {
+        /* Floods can remove anything as well as the scenario editor */
+        if self.current_company() == Owner::WATER || crate::session::mode() == GameMode::GM_EDITOR {
+            return out.zero();
         }
-        match crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile) {
-            ROAD => {
-                let road = (self.s.road_type)(tile);
-                let tram = (self.s.tram_type)(tile).0;
-                let mut road_owner = company;
-                let mut tram_owner = company;
-                if road != INVALID_ROADTYPE {
-                    road_owner =
-                        crate::map_func::World::new(self.s).get_road_owner_raw(tile, false);
+
+        match self.world.get_tunnel_bridge_transport_type(tile) {
+            TransportType::TRANSPORT_ROAD => {
+                let road_rt = self.world.get_road_type_road(tile);
+                let tram_rt = self.world.get_road_type_tram(tile);
+                let mut road_owner = self.current_company();
+                let mut tram_owner = self.current_company();
+
+                if road_rt != RoadType::INVALID_ROADTYPE {
+                    road_owner = self
+                        .world
+                        .get_road_owner(tile, crate::road_type::RoadTramType::RTT_ROAD);
                 }
-                if tram != INVALID_ROADTYPE {
-                    tram_owner = crate::map_func::World::new(self.s).get_road_owner_raw(tile, true);
+                if tram_rt != RoadType::INVALID_ROADTYPE {
+                    tram_owner = self
+                        .world
+                        .get_road_owner(tile, crate::road_type::RoadTramType::RTT_TRAM);
                 }
-                if road_owner == OWNER_TOWN
-                    && company != OWNER_TOWN
+
+                /* We can remove unowned road and if the town allows it */
+                if road_owner == Owner::TOWN
+                    && self.current_company() != Owner::TOWN
                     && !((self.road.extra_dynamite)() || (self.authority.bulldozer)())
                 {
-                    out.tile_ownership(self.cmd, tile);
-                    return;
+                    /* Town does not allow */
+                    return self.check_tile_ownership(out, tile);
                 }
-                if road_owner == OWNER_NONE || road_owner == OWNER_TOWN {
-                    road_owner = company;
+                if road_owner == Owner::NONE || road_owner == Owner::TOWN {
+                    road_owner = self.current_company();
                 }
-                if tram_owner == OWNER_NONE {
-                    tram_owner = company;
+                if tram_owner == Owner::NONE {
+                    tram_owner = self.current_company();
                 }
-                out.ownership(self.cmd, road_owner, tile);
+
+                self.check_ownership(out, road_owner, tile);
                 if out.ok() {
-                    out.ownership(self.cmd, tram_owner, tile);
+                    self.check_ownership(out, tram_owner, tile);
                 }
             }
-            RAIL => out.ownership(self.cmd, (self.s.tile_owner)(tile), 0),
-            WATER => {
-                let mut owner = (self.s.tile_owner)(tile);
-                if owner == OWNER_NONE {
-                    owner = company;
-                }
-                out.ownership(self.cmd, owner, 0);
+
+            TransportType::TRANSPORT_RAIL => {
+                self.check_ownership(out, self.world.owner(tile), TileIndex(0));
             }
-            _ => unreachable!(),
+
+            TransportType::TRANSPORT_WATER => {
+                /* Always allow to remove aqueducts without owner. */
+                let mut aqueduct_owner = self.world.owner(tile);
+                if aqueduct_owner == Owner::NONE {
+                    aqueduct_owner = self.current_company();
+                }
+                self.check_ownership(out, aqueduct_owner, TileIndex(0));
+            }
+
+            _ => crate::services_assert::not_reached(),
         }
     }
-    fn update_road_infrastructure(&self, road: u8, owner: u8, count: i32) {
-        // Original UpdateCompanyRoadInfrastructure helper, owned with roads.
-        unsafe {
-            crate::road_cmd::update_company_road_infrastructure(
-                &*self.a.road,
-                crate::road_type::RoadType(road),
-                crate::company_type::CompanyID(owner),
-                count,
+
+    /// `DoClearTunnel`: remove a tunnel from the game, update town rating, etc. `tile` is a
+    /// tile containing one of the endpoints of the tunnel. Writes the succeeded or failed
+    /// command into `cost`; `ret` is the original's local result.
+    fn do_clear_tunnel(
+        &self,
+        cost: Cost<'_>,
+        ret: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
+        w::hit(w::TB_CLEAR_TUNNEL);
+        self.check_allow_remove_tunnel_bridge(ret, tile);
+        if !ret.ok() {
+            return cost.take(ret);
+        }
+
+        let endtile = self.world.get_other_tunnel_end(tile);
+
+        self.tunnel_bridge_is_free(ret, tile, endtile);
+        if !ret.ok() {
+            w::hit(w::TB_OCCUPIED);
+            return cost.take(ret);
+        }
+
+        BUILD_TUNNEL_ENDTILE.store(endtile.0, Ordering::Relaxed);
+
+        let mut t = std::ptr::null();
+        let town_owner = TownOwner::new();
+        if self.world.is_tile_owner(tile, Owner::TOWN)
+            && crate::session::mode() != GameMode::GM_EDITOR
+        {
+            t = self.closest_town_from_tile(tile, u32::MAX); // town penalty rating
+
+            /* Check if you are allowed to remove the tunnel owned by a town
+             * Removal depends on difficulty settings */
+            self.check_for_town_rating(
+                ret,
+                flags,
+                t,
+                TownRatingCheckType::TunnelBridgeRemove,
+                &town_owner,
+            );
+            if !ret.ok() {
+                return cost.take(ret);
+            }
+        }
+
+        /* checks if the owner is town then decrease town rating by RATING_TUNNEL_BRIDGE_DOWN_STEP until
+         * you have a "Poor" (0) town rating */
+        if self.world.is_tile_owner(tile, Owner::TOWN)
+            && crate::session::mode() != GameMode::GM_EDITOR
+        {
+            self.change_town_rating(
+                t,
+                &town_owner,
+                RATING_TUNNEL_BRIDGE_DOWN_STEP,
+                RATING_TUNNEL_BRIDGE_MINIMUM,
+                flags,
             );
         }
+
+        let base_cost = self.tunnel_bridge_clear_cost(tile, Price::PR_CLEAR_TUNNEL);
+        let len = get_tunnel_bridge_length(self.map(), tile, endtile).wrapping_add(2); // Don't forget the end tiles.
+
+        if flags.test(DoCommandFlag::Execute) {
+            if self.world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL {
+                /* We first need to request values before calling DoClearSquare */
+                let dir = self.world.get_tunnel_bridge_direction(tile);
+                let track = diag_dir_to_diag_track(dir, self.check());
+                let owner = self.world.owner(tile);
+
+                let mut v = Handle::NONE;
+                if self.world.has_tunnel_bridge_reservation(tile) {
+                    w::hit(w::TB_RESERVATION);
+                    v = self.get_train_for_reservation(tile, track);
+                    if v != Handle::NONE {
+                        self.free_train_track_reservation(v);
+                    }
+                }
+
+                if self.company_is_valid_id(owner) {
+                    let c = CompanyGet::new(owner);
+                    Self::add_rail_infrastructure(
+                        self.company_get(&c),
+                        self.world.get_rail_type(tile),
+                        len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
+                            .wrapping_neg(),
+                    );
+                    self.dirty_company_infrastructure_windows(owner);
+                }
+
+                self.do_clear_square(tile);
+                self.do_clear_square(endtile);
+
+                /* cannot use INVALID_DIAGDIR for signal update because the tunnel doesn't exist anymore */
+                self.add_side_to_signal_buffer(tile, reverse_diag_dir(dir, self.check()), owner);
+                self.add_side_to_signal_buffer(endtile, dir, owner);
+
+                yapf_notify_track_layout_change(tile, track);
+                yapf_notify_track_layout_change(endtile, track);
+
+                if v != Handle::NONE {
+                    self.try_path_reserve(v, false);
+                }
+            } else {
+                /* A full diagonal road tile has two road bits. */
+                self.update_company_road_infrastructure(
+                    self.world.get_road_type_road(tile),
+                    self.world
+                        .get_road_owner(tile, crate::road_type::RoadTramType::RTT_ROAD),
+                    len.wrapping_mul(2)
+                        .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
+                        .cast_signed()
+                        .wrapping_neg(),
+                );
+                self.update_company_road_infrastructure(
+                    self.world.get_road_type_tram(tile),
+                    self.world
+                        .get_road_owner(tile, crate::road_type::RoadTramType::RTT_TRAM),
+                    len.wrapping_mul(2)
+                        .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
+                        .cast_signed()
+                        .wrapping_neg(),
+                );
+
+                self.do_clear_square(tile);
+                self.do_clear_square(endtile);
+            }
+        }
+
+        cost.set(i64::from(len).saturating_mul(base_cost));
     }
-    fn clear(&self, cost: Cost<'_>, ret: Cost<'_>, tile: u32, flags: u16) {
-        if (self.a.is_tunnel)(tile) {
-            if flags & DoCommandFlag::AUTO != 0 {
+
+    /// `DoClearBridge`: remove a bridge from the game, update town rating, etc. `tile` is a
+    /// tile containing one of the endpoints of the bridge. Writes the succeeded or failed
+    /// command into `cost`; `ret` is the original's local result.
+    fn do_clear_bridge(
+        &self,
+        cost: Cost<'_>,
+        ret: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
+        w::hit(w::TB_CLEAR_BRIDGE);
+        self.check_allow_remove_tunnel_bridge(ret, tile);
+        if !ret.ok() {
+            return cost.take(ret);
+        }
+
+        let endtile = self.world.get_other_bridge_end(tile);
+
+        self.tunnel_bridge_is_free(ret, tile, endtile);
+        if !ret.ok() {
+            w::hit(w::TB_OCCUPIED);
+            return cost.take(ret);
+        }
+
+        let direction = self.world.get_tunnel_bridge_direction(tile);
+        let delta = self.map().tile_offs_by_diag_dir(direction, self.check());
+
+        let mut t = std::ptr::null();
+        let town_owner = TownOwner::new();
+        if self.world.is_tile_owner(tile, Owner::TOWN)
+            && crate::session::mode() != GameMode::GM_EDITOR
+        {
+            t = self.closest_town_from_tile(tile, u32::MAX); // town penalty rating
+
+            /* Check if you are allowed to remove the bridge owned by a town
+             * Removal depends on difficulty settings */
+            self.check_for_town_rating(
+                ret,
+                flags,
+                t,
+                TownRatingCheckType::TunnelBridgeRemove,
+                &town_owner,
+            );
+            if !ret.ok() {
+                return cost.take(ret);
+            }
+        }
+
+        /* checks if the owner is town then decrease town rating by RATING_TUNNEL_BRIDGE_DOWN_STEP until
+         * you have a "Poor" (0) town rating */
+        if self.world.is_tile_owner(tile, Owner::TOWN)
+            && crate::session::mode() != GameMode::GM_EDITOR
+        {
+            self.change_town_rating(
+                t,
+                &town_owner,
+                RATING_TUNNEL_BRIDGE_DOWN_STEP,
+                RATING_TUNNEL_BRIDGE_MINIMUM,
+                flags,
+            );
+        }
+
+        let base_cost = self.tunnel_bridge_clear_cost(tile, Price::PR_CLEAR_BRIDGE);
+        let len = get_tunnel_bridge_length(self.map(), tile, endtile).wrapping_add(2); // Don't forget the end tiles.
+
+        if flags.test(DoCommandFlag::Execute) {
+            /* read this value before actual removal of bridge */
+            let rail =
+                self.world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL;
+            let owner = self.world.owner(tile);
+            let height = self.world.get_bridge_height(tile);
+            let mut v = Handle::NONE;
+
+            if rail && self.world.has_tunnel_bridge_reservation(tile) {
+                w::hit(w::TB_RESERVATION);
+                v = self.get_train_for_reservation(
+                    tile,
+                    diag_dir_to_diag_track(direction, self.check()),
+                );
+                if v != Handle::NONE {
+                    self.free_train_track_reservation(v);
+                }
+            }
+
+            /* Update company infrastructure counts. */
+            if rail {
+                if self.company_is_valid_id(owner) {
+                    let c = CompanyGet::new(owner);
+                    Self::add_rail_infrastructure(
+                        self.company_get(&c),
+                        self.world.get_rail_type(tile),
+                        len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
+                            .wrapping_neg(),
+                    );
+                }
+            } else if self.world.get_tunnel_bridge_transport_type(tile)
+                == TransportType::TRANSPORT_ROAD
+            {
+                /* A full diagonal road tile has two road bits. */
+                self.update_company_road_infrastructure(
+                    self.world.get_road_type_road(tile),
+                    self.world
+                        .get_road_owner(tile, crate::road_type::RoadTramType::RTT_ROAD),
+                    len.wrapping_mul(2)
+                        .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
+                        .cast_signed()
+                        .wrapping_neg(),
+                );
+                self.update_company_road_infrastructure(
+                    self.world.get_road_type_tram(tile),
+                    self.world
+                        .get_road_owner(tile, crate::road_type::RoadTramType::RTT_TRAM),
+                    len.wrapping_mul(2)
+                        .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
+                        .cast_signed()
+                        .wrapping_neg(),
+                );
+            } else {
+                // Aqueduct
+                if self.company_is_valid_id(owner) {
+                    let c = CompanyGet::new(owner);
+                    Self::add_water_infrastructure(
+                        self.company_get(&c),
+                        len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
+                            .wrapping_neg(),
+                    );
+                }
+            }
+            self.dirty_company_infrastructure_windows(owner);
+
+            self.do_clear_square(tile);
+            self.do_clear_square(endtile);
+
+            let mut c = tile + delta;
+            while c != endtile {
+                /* do not let trees appear from 'nowhere' after removing bridge */
+                if self.world.is_normal_road_tile(c)
+                    && self.world.get_roadside(c) == Roadside::Trees
+                {
+                    let minz = self.world.tile_max_z(c).wrapping_add(3);
+                    if height < minz {
+                        self.set_roadside(c, Roadside::Paved);
+                    }
+                }
+                (self.shared.clear_bridge_middle)(c.0);
+                self.mark_tile_dirty_by_tile_offset(
+                    c,
+                    height
+                        .cast_unsigned()
+                        .wrapping_sub(self.tile_height(c))
+                        .cast_signed(),
+                );
+                c += delta;
+            }
+
+            if rail {
+                /* cannot use INVALID_DIAGDIR for signal update because the bridge doesn't exist anymore */
+                self.add_side_to_signal_buffer(
+                    tile,
+                    reverse_diag_dir(direction, self.check()),
+                    owner,
+                );
+                self.add_side_to_signal_buffer(endtile, direction, owner);
+
+                let track = diag_dir_to_diag_track(direction, self.check());
+                yapf_notify_track_layout_change(tile, track);
+                yapf_notify_track_layout_change(endtile, track);
+
+                if v != Handle::NONE {
+                    self.try_path_reserve(v, true);
+                }
+            }
+        }
+
+        cost.set(i64::from(len).saturating_mul(base_cost));
+    }
+
+    /// `ClearTile_TunnelBridge`: remove a tunnel or a bridge from the game. `tile` is a tile
+    /// containing one of the endpoints. Writes the succeeded or failed command into `cost`;
+    /// `ret` is the scratch result of the clearing.
+    fn clear_tile_tunnel_bridge(
+        &self,
+        cost: Cost<'_>,
+        ret: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+    ) {
+        if self.world.is_tunnel(tile) {
+            if flags.test(DoCommandFlag::Auto) {
                 return cost.error(STR_ERROR_MUST_DEMOLISH_TUNNEL_FIRST.0);
             }
             self.do_clear_tunnel(cost, ret, tile, flags);
         } else {
-            if flags & DoCommandFlag::AUTO != 0 {
+            // IsBridge(tile)
+            if flags.test(DoCommandFlag::Auto) {
                 return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
             }
             self.do_clear_bridge(cost, ret, tile, flags);
         }
     }
-    fn do_clear_tunnel(&self, cost: Cost<'_>, ret: Cost<'_>, tile: u32, flags: u16) {
-        w::hit(w::TB_CLEAR_TUNNEL);
-        self.allow_remove(ret, tile);
-        if !ret.ok() {
-            return cost.take(ret);
-        }
-        let end = crate::map_func::World::new(self.s).get_other_tunnel_end_raw(tile);
-        self.cmd.wormhole_free_raw(ret.0, tile, end);
-        if !ret.ok() {
-            w::hit(w::TB_OCCUPIED);
-            return cost.take(ret);
-        }
-        END_TILE.store(end, Ordering::Relaxed);
-        let mut town = std::ptr::null();
-        if (self.s.tile_owner)(tile) == OWNER_TOWN && !self.editor() {
-            town = crate::town::spatial::closest(self.s, tile, u32::MAX);
-            self.rating_check(ret, town, flags);
-            if !ret.ok() {
-                return cost.take(ret);
-            }
-        }
-        if (self.s.tile_owner)(tile) == OWNER_TOWN && !self.editor() {
-            self.rating(
-                town,
-                flags,
-                RATING_TUNNEL_BRIDGE_DOWN_STEP,
-                RATING_TUNNEL_BRIDGE_MINIMUM,
-            );
-        }
-        let base = self.clear_cost(tile, PR_CLEAR_TUNNEL);
-        let length = self.length(tile, end).wrapping_add(2);
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile)
-                == RAIL
-            {
-                let dir = crate::map_func::World::new(self.s).get_tunnel_bridge_direction_raw(tile);
-                let track = diag_dir_to_diag_track_raw(dir, |ok| {
-                    crate::movement::native_assert(self.s, ok);
-                });
-                let owner = (self.s.tile_owner)(tile);
-                let train = self.release_reservation(tile, track);
-                if (self.s.company_valid)(owner) {
-                    unsafe {
-                        CompanyInfrastructure::add_rail(
-                            CompanyInfrastructure::get(self.s, CompanyID(owner)),
-                            crate::rail_type::RailType(
-                                crate::services::RailType(
-                                    crate::map_func::World::new(self.s).get_rail_type_raw(tile),
-                                )
-                                .0,
-                            ),
-                            length
-                                .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
-                                .wrapping_neg(),
-                        );
-                    };
-                    (self.cmd.infrastructure_dirty)(owner);
-                }
-                crate::ground::do_clear_square_raw(tile, self.s);
-                crate::ground::do_clear_square_raw(end, self.s);
-                self.signal(
-                    tile,
-                    reverse_diag_dir_raw(dir, |ok| crate::movement::native_assert(self.s, ok)),
-                    owner,
-                );
-                self.signal(end, dir, owner);
-                (self.r.layout_changed)(tile, track);
-                (self.r.layout_changed)(end, track);
-                if !train.is_null() {
-                    unsafe {
-                        (self.s.try_path_reserve)(train, false, false);
-                    }
-                }
-            } else {
-                self.update_road_infrastructure(
-                    (self.s.road_type)(tile),
-                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, false),
-                    length
-                        .wrapping_mul(2)
-                        .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
-                        .wrapping_neg() as i32,
-                );
-                self.update_road_infrastructure(
-                    (self.s.tram_type)(tile).0,
-                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, true),
-                    length
-                        .wrapping_mul(2)
-                        .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
-                        .wrapping_neg() as i32,
-                );
-                crate::ground::do_clear_square_raw(tile, self.s);
-                crate::ground::do_clear_square_raw(end, self.s);
-            }
-        }
-        cost.set(base.saturating_mul(i64::from(length)));
-    }
-    fn do_clear_bridge(&self, cost: Cost<'_>, ret: Cost<'_>, tile: u32, flags: u16) {
-        w::hit(w::TB_CLEAR_BRIDGE);
-        self.allow_remove(ret, tile);
-        if !ret.ok() {
-            return cost.take(ret);
-        }
-        let end = crate::map_func::World::new(self.s).get_other_bridge_end_raw(tile);
-        self.cmd.wormhole_free_raw(ret.0, tile, end);
-        if !ret.ok() {
-            w::hit(w::TB_OCCUPIED);
-            return cost.take(ret);
-        }
-        let direction = crate::map_func::World::new(self.s).get_tunnel_bridge_direction_raw(tile);
-        let delta = self
-            .map
-            .tile_offs_by_diag_dir(DiagDirection(direction), crate::map_func::native_check)
-            .cast_unsigned();
-        let mut town = std::ptr::null();
-        if (self.s.tile_owner)(tile) == OWNER_TOWN && !self.editor() {
-            town = crate::town::spatial::closest(self.s, tile, u32::MAX);
-            self.rating_check(ret, town, flags);
-            if !ret.ok() {
-                return cost.take(ret);
-            }
-        }
-        if (self.s.tile_owner)(tile) == OWNER_TOWN && !self.editor() {
-            self.rating(
-                town,
-                flags,
-                RATING_TUNNEL_BRIDGE_DOWN_STEP,
-                RATING_TUNNEL_BRIDGE_MINIMUM,
-            );
-        }
-        let base = self.clear_cost(tile, PR_CLEAR_BRIDGE);
-        let length = self.length(tile, end).wrapping_add(2);
-        if flags & DoCommandFlag::EXECUTE != 0 {
-            let rail = crate::map_func::World::new(self.s)
-                .get_tunnel_bridge_transport_type_raw(tile)
-                == RAIL;
-            let owner = (self.s.tile_owner)(tile);
-            let height = self.bridge_height(tile);
-            let train = if rail {
-                self.release_reservation(
-                    tile,
-                    diag_dir_to_diag_track_raw(direction, |ok| {
-                        crate::movement::native_assert(self.s, ok);
-                    }),
-                )
-            } else {
-                std::ptr::null_mut()
-            };
-            if rail {
-                if (self.s.company_valid)(owner) {
-                    unsafe {
-                        CompanyInfrastructure::add_rail(
-                            CompanyInfrastructure::get(self.s, CompanyID(owner)),
-                            crate::rail_type::RailType(
-                                crate::services::RailType(
-                                    crate::map_func::World::new(self.s).get_rail_type_raw(tile),
-                                )
-                                .0,
-                            ),
-                            length
-                                .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
-                                .wrapping_neg(),
-                        );
-                    };
-                }
-            } else if crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile)
-                == ROAD
-            {
-                self.update_road_infrastructure(
-                    (self.s.road_type)(tile),
-                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, false),
-                    length
-                        .wrapping_mul(2)
-                        .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
-                        .wrapping_neg() as i32,
-                );
-                self.update_road_infrastructure(
-                    (self.s.tram_type)(tile).0,
-                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, true),
-                    length
-                        .wrapping_mul(2)
-                        .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
-                        .wrapping_neg() as i32,
-                );
-            } else if (self.s.company_valid)(owner) {
-                unsafe {
-                    CompanyInfrastructure::add_water(
-                        CompanyInfrastructure::get(self.s, CompanyID(owner)),
-                        length
-                            .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
-                            .wrapping_neg(),
-                    );
-                };
-            }
-            (self.cmd.infrastructure_dirty)(owner);
-            crate::ground::do_clear_square_raw(tile, self.s);
-            crate::ground::do_clear_square_raw(end, self.s);
-            let mut middle = tile.wrapping_add(delta);
-            // SAFETY: immutable table; only original scalar observations cross.
-            let road_ground = unsafe { &*self.a.road_ground };
-            while middle != end {
-                if crate::map_func::World::new(self.s).is_normal_road_tile_raw(middle)
-                    && (road_ground.roadside)(middle).0 == ROADSIDE_TREES.0
-                {
-                    let min_z = (self.s.tile_max_z)(middle).wrapping_add(3);
-                    if height < min_z {
-                        (road_ground.set_roadside)(middle, ROADSIDE_PAVED);
-                    }
-                }
-                (self.s.clear_bridge_middle)(middle);
-                (self.a.mark_dirty_height)(
-                    middle,
-                    (height as u32).wrapping_sub(crate::tile_map::tile_height_in(
-                        &crate::map_func::World::new(self.s),
-                        TileIndex(middle),
-                    )) as i32,
-                );
-                middle = middle.wrapping_add(delta);
-            }
-            if rail {
-                self.signal(
-                    tile,
-                    reverse_diag_dir_raw(direction, |ok| {
-                        crate::movement::native_assert(self.s, ok);
-                    }),
-                    owner,
-                );
-                self.signal(end, direction, owner);
-                let track = diag_dir_to_diag_track_raw(direction, |ok| {
-                    crate::movement::native_assert(self.s, ok);
-                });
-                (self.r.layout_changed)(tile, track);
-                (self.r.layout_changed)(end, track);
-                if !train.is_null() {
-                    unsafe {
-                        (self.s.try_path_reserve)(train, true, false);
-                    }
-                }
-            }
-        }
-        cost.set(base.saturating_mul(i64::from(length)));
-    }
-    fn release_reservation(&self, tile: u32, track: u8) -> *mut Train {
-        if !crate::map_func::World::new(self.s).has_tunnel_bridge_reservation_raw(tile) {
-            return std::ptr::null_mut();
-        }
-        w::hit(w::TB_RESERVATION);
-        let train = crate::pbs::Pbs::acquire(self.s)
-            .get_train_for_reservation_raw(tile, track)
-            .shell()
-            .cast::<Train>();
-        if !train.is_null() {
-            unsafe {
-                (self.s.free_train_reservation)(train);
-            }
-        }
-        train
-    }
-    fn change_owner(&self, ret: Cost<'_>, tile: u32, old: u8, new: u8) {
-        // Resolve at the first original access; the raw pointer retains no Rust borrow.
-        let mut new_infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
-        // Resolve at the first original access; the raw pointer retains no Rust borrow.
-        let mut old_infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
+
+    /// `ChangeTileOwner_TunnelBridge`; `ret` receives the discarded command result.
+    fn change_tile_owner_tunnel_bridge(
+        &self,
+        ret: Cost<'_>,
+        tile: TileIndex,
+        old_owner: Owner,
+        new_owner: Owner,
+    ) {
         w::hit(w::TB_OWNER);
-        let end = crate::map_func::World::new(self.s).get_other_tunnel_bridge_end_raw(tile);
+        let old = CompanyGet::new(old_owner);
+        let new = CompanyGet::new(new_owner);
+        let other_end = self.world.get_other_tunnel_bridge_end(tile);
         /* Set number of pieces to zero if it's the southern tile as we
          * don't want to update the infrastructure counts twice. */
-        let pieces = if tile < end {
-            self.length(tile, end)
+        let num_pieces = if tile < other_end {
+            get_tunnel_bridge_length(self.map(), tile, other_end)
                 .wrapping_add(2)
                 .wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR)
         } else {
             0
         };
-        let transport =
-            crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile);
-        if transport == ROAD {
-            for rtt in [0, 1] {
+
+        let tt = self.world.get_tunnel_bridge_transport_type(tile);
+
+        if tt == TransportType::TRANSPORT_ROAD {
+            for rtt in ROADTRAMTYPES {
                 /* Update all roadtypes, no matter if they are present */
-                let owner = if rtt == 0 {
-                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, false)
-                } else {
-                    crate::map_func::World::new(self.s).get_road_owner_raw(tile, true)
-                };
-                if owner == old {
-                    let kind = if rtt == 0 {
-                        (self.s.road_type)(tile)
-                    } else {
-                        (self.s.tram_type)(tile).0
-                    };
-                    if kind != INVALID_ROADTYPE {
+                if self.world.get_road_owner(tile, rtt) == old_owner {
+                    let rt = self.world.get_road_type(tile, rtt);
+                    if rt != RoadType::INVALID_ROADTYPE {
                         /* Update company infrastructure counts. A full diagonal road tile has two road bits.
                          * No need to dirty windows here, we'll redraw the whole screen anyway. */
-                        unsafe {
-                            CompanyInfrastructure::add_road(
-                                {
-                                    if old_infrastructure_ptr.is_null() {
-                                        old_infrastructure_ptr =
-                                            CompanyInfrastructure::get(self.s, CompanyID(old));
-                                    }
-                                    old_infrastructure_ptr
-                                },
-                                crate::road_type::RoadType(kind),
-                                pieces.wrapping_mul(2).wrapping_neg(),
+                        Self::add_road_infrastructure(
+                            self.company_get(&old),
+                            rt,
+                            num_pieces.wrapping_mul(2).wrapping_neg(),
+                        );
+                        if new_owner != Owner::INVALID {
+                            Self::add_road_infrastructure(
+                                self.company_get(&new),
+                                rt,
+                                num_pieces.wrapping_mul(2),
                             );
-                        };
-                        if new != INVALID_OWNER {
-                            unsafe {
-                                CompanyInfrastructure::add_road(
-                                    {
-                                        if new_infrastructure_ptr.is_null() {
-                                            new_infrastructure_ptr =
-                                                CompanyInfrastructure::get(self.s, CompanyID(new));
-                                        }
-                                        new_infrastructure_ptr
-                                    },
-                                    crate::road_type::RoadType(kind),
-                                    pieces.wrapping_mul(2),
-                                );
-                            };
                         }
                     }
-                    (self.s.set_road_owner)(
+
+                    self.set_road_owner(
                         tile,
                         rtt,
-                        if new == INVALID_OWNER {
-                            OWNER_NONE
+                        if new_owner == Owner::INVALID {
+                            Owner::NONE
                         } else {
-                            new
+                            new_owner
                         },
                     );
                 }
             }
         }
-        if (self.s.tile_owner)(tile) != old {
+
+        if !self.world.is_tile_owner(tile, old_owner) {
             return;
         }
+
         /* Update company infrastructure counts for rail and water as well.
          * No need to dirty windows here, we'll redraw the whole screen anyway. */
-        let old_infrastructure = {
-            if old_infrastructure_ptr.is_null() {
-                old_infrastructure_ptr = CompanyInfrastructure::get(self.s, CompanyID(old));
-            }
-            old_infrastructure_ptr
-        };
-        if transport == RAIL {
-            unsafe {
-                CompanyInfrastructure::add_rail(
-                    old_infrastructure,
-                    crate::rail_type::RailType(
-                        crate::services::RailType(
-                            crate::map_func::World::new(self.s).get_rail_type_raw(tile),
-                        )
-                        .0,
-                    ),
-                    pieces.wrapping_neg(),
+        let old = self.company_get(&old);
+        if tt == TransportType::TRANSPORT_RAIL {
+            Self::add_rail_infrastructure(
+                old,
+                self.world.get_rail_type(tile),
+                num_pieces.wrapping_neg(),
+            );
+            if new_owner != Owner::INVALID {
+                Self::add_rail_infrastructure(
+                    self.company_get(&new),
+                    self.world.get_rail_type(tile),
+                    num_pieces,
                 );
-            };
-            if new != INVALID_OWNER {
-                unsafe {
-                    CompanyInfrastructure::add_rail(
-                        {
-                            if new_infrastructure_ptr.is_null() {
-                                new_infrastructure_ptr =
-                                    CompanyInfrastructure::get(self.s, CompanyID(new));
-                            }
-                            new_infrastructure_ptr
-                        },
-                        crate::rail_type::RailType(
-                            crate::services::RailType(
-                                crate::map_func::World::new(self.s).get_rail_type_raw(tile),
-                            )
-                            .0,
-                        ),
-                        pieces,
-                    );
-                };
             }
-        } else if transport == WATER {
-            unsafe {
-                CompanyInfrastructure::add_water(old_infrastructure, pieces.wrapping_neg());
-            };
-            if new != INVALID_OWNER {
-                unsafe {
-                    CompanyInfrastructure::add_water(
-                        {
-                            if new_infrastructure_ptr.is_null() {
-                                new_infrastructure_ptr =
-                                    CompanyInfrastructure::get(self.s, CompanyID(new));
-                            }
-                            new_infrastructure_ptr
-                        },
-                        pieces,
-                    );
-                };
+        } else if tt == TransportType::TRANSPORT_WATER {
+            Self::add_water_infrastructure(old, num_pieces.wrapping_neg());
+            if new_owner != Owner::INVALID {
+                Self::add_water_infrastructure(self.company_get(&new), num_pieces);
             }
         }
-        if new != INVALID_OWNER {
-            (self.s.set_tile_owner)(tile, new);
-        } else if transport == RAIL {
-            self.clear_command(ret, tile, DoCommandFlag::EXECUTE | DoCommandFlag::BANKRUPT);
-            // Preserve native assertion policy without adding a release guard.
-            let signal = unsafe { &*self.r.signal };
-            if signal.assertions {
-                (signal.assert_condition)(ret.ok());
-            }
+
+        if new_owner != Owner::INVALID {
+            self.set_tile_owner(tile, new_owner);
+        } else if tt == TransportType::TRANSPORT_RAIL {
+            /* Since all of our vehicles have been removed, it is safe to remove the rail
+             * bridge / tunnel. */
+            self.landscape_clear(
+                ret,
+                DoCommandFlags::from_element(DoCommandFlag::Execute).set(DoCommandFlag::Bankrupt),
+                tile,
+            );
+            self.world.assert_with(|| ret.ok());
         } else {
-            (self.s.set_tile_owner)(tile, OWNER_NONE);
+            /* In any other case, we can safely reassign the ownership to OWNER_NONE. */
+            self.set_tile_owner(tile, Owner::NONE);
         }
     }
-    fn terraform(
+
+    /// `TerraformTile_TunnelBridge`; `res` is the original's local result.
+    fn terraform_tile_tunnel_bridge(
         &self,
-        out: Cost<'_>,
-        ret: Cost<'_>,
-        tile: u32,
-        flags: u16,
+        cost: Cost<'_>,
+        res: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
         mut z_new: i32,
-        mut slope_new: u8,
+        mut tileh_new: Slope,
     ) {
-        if (self.s.build_on_slopes)()
-            && (self.s.autoslope)()
-            && crate::map_func::World::new(self.s).is_bridge_tile_raw(tile)
-            && crate::map_func::World::new(self.s).get_tunnel_bridge_transport_type_raw(tile)
-                != WATER
+        if (self.shared.build_on_slopes)()
+            && (self.shared.autoslope)()
+            && self.world.is_bridge(tile)
+            && self.world.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_WATER
         {
-            let direction =
-                crate::map_func::World::new(self.s).get_tunnel_bridge_direction_raw(tile);
-            let axis = diag_dir_to_axis_raw(direction, |ok| {
-                crate::movement::native_assert(self.s, ok);
-            });
-            let (mut slope_old, mut z_old) = self.slope_z(tile);
-            let north = direction != DIAGDIR_NW && direction != DIAGDIR_NE;
-            self.slope(ret, north, axis, &mut slope_old, &mut z_old);
-            self.slope(ret, north, axis, &mut slope_new, &mut z_new);
-            if ret.ok() && z_old == z_new && slope_old == slope_new {
+            let direction = self.world.get_tunnel_bridge_direction(tile);
+            let axis = diag_dir_to_axis(direction, self.check());
+            let (mut tileh_old, mut z_old) = self.world.tile_slope_z(tile);
+
+            /* Check if new slope is valid for bridges in general (so we can safely call GetBridgeFoundation()) */
+            let bridge_piece = if direction == DiagDirection::DIAGDIR_NW
+                || direction == DiagDirection::DIAGDIR_NE
+            {
+                BridgePieces::BRIDGE_PIECE_SOUTH
+            } else {
+                BridgePieces::BRIDGE_PIECE_NORTH
+            };
+            self.check_bridge_slope(res, bridge_piece, axis, &mut tileh_old, &mut z_old);
+            self.check_bridge_slope(res, bridge_piece, axis, &mut tileh_new, &mut z_new);
+
+            /* Surface slope is valid and remains unchanged? */
+            if res.ok() && z_old == z_new && tileh_old == tileh_new {
                 w::hit(w::TB_AUTOSLOPE);
-                return out.set(price_raw(PR_BUILD_FOUNDATION));
+                return cost.set(price(Price::PR_BUILD_FOUNDATION));
             }
         }
-        self.clear_command(out, tile, flags);
+
+        self.landscape_clear(cost, flags, tile);
     }
-    fn build_above(&self, out: Cost<'_>, tile: u32, flags: u16, axis: u8, height: i32) {
+
+    /// `CheckBuildAbove_TunnelBridge`.
+    fn check_build_above_tunnel_bridge(
+        &self,
+        cost: Cost<'_>,
+        tile: TileIndex,
+        flags: DoCommandFlags,
+        axis: Axis,
+        height: i32,
+    ) {
         w::hit(w::TB_BUILD_ABOVE);
-        if (self.a.is_tunnel)(tile)
-            || (axis
-                != diag_dir_to_axis_raw(
-                    crate::map_func::World::new(self.s).get_tunnel_bridge_direction_raw(tile),
-                    |ok| {
-                        crate::movement::native_assert(self.s, ok);
-                    },
-                )
-                && height > self.bridge_height(tile))
-        {
-            out.zero();
-        } else {
-            self.clear_command(out, tile, flags);
+        if self.world.is_tunnel(tile) {
+            return cost.zero();
         }
+
+        if axis != diag_dir_to_axis(self.world.get_tunnel_bridge_direction(tile), self.check())
+            && height > self.world.get_bridge_height(tile)
+        {
+            return cost.zero();
+        }
+
+        self.landscape_clear(cost, flags, tile);
     }
-}
-/// Process-wide command/GUI output from tunnel construction and removal.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_tunnel_endtile() -> u32 {
-    END_TILE.load(Ordering::Relaxed)
 }
 
-macro_rules! entry {
-    ($name:ident($($arg:ident:$ty:ty),*) $body:expr) => {
-        /// # Safety
-        /// Immutable tables and independent native result slots are live under
-        /// the game-state mutex; original tile/pool preconditions hold.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(a:*const TunnelBridgeServices,$($arg:$ty),*) {
-            // SAFETY: the outer facade supplies the synchronous entry contract.
-            let world = unsafe { World::new(a) };
-            $body(&world);
-        }
-    };
-}
-entry!(openttd_rust_bridge_available(out:*mut CommandCost,kind:u32,length:u32,flags:u16) |w:&World<'_>| {
-    w.available(w.cost(out),kind,length,flags);
-});
-entry!(openttd_rust_build_bridge(out:*mut CommandCost,ret:*mut CommandCost,north:*mut CommandCost,south:*mut CommandCost,flags:u16,end:u32,start:u32,transport:TransportType,bridge:u32,kind:u8) |w:&World<'_>| {
-    w.build_bridge(w.cost(out),w.cost(ret),w.cost(north),w.cost(south),flags,end,start,transport.0,bridge,kind);
-});
-entry!(openttd_rust_build_tunnel(out:*mut CommandCost,ret:*mut CommandCost,flags:u16,start:u32,transport:TransportType,kind:u8) |w:&World<'_>| {
-    w.build_tunnel(w.cost(out),w.cost(ret),flags,start,transport.0,kind);
-});
-entry!(openttd_rust_tunnelbridge_clear(out:*mut CommandCost,ret:*mut CommandCost,tile:u32,flags:u16) |w:&World<'_>| {
-    w.clear(w.cost(out),w.cost(ret),tile,flags);
-});
-entry!(openttd_rust_tunnelbridge_terraform(out:*mut CommandCost,ret:*mut CommandCost,tile:u32,flags:u16,z:i32,slope:u8) |w:&World<'_>| {
-    w.terraform(w.cost(out),w.cost(ret),tile,flags,z,slope);
-});
-entry!(openttd_rust_tunnelbridge_build_above(out:*mut CommandCost,tile:u32,flags:u16,axis:Axis,height:i32) |w:&World<'_>| {
-    w.build_above(w.cost(out),tile,flags,axis.0,height);
-});
-/// Direct shared ownership dispatch, reusing the outer frame's result slot.
-/// # Safety
-/// Same synchronous table/result-slot contract as the native facade.
-pub(crate) unsafe fn change_owner(
-    a: *const TunnelBridgeServices,
+/// `ClearTile_TunnelBridge` into `cost`; `ret` is its scratch result.
+pub(crate) fn clear_tile_tunnel_bridge(
+    s: &TunnelBridgeServices,
+    cost: *mut CommandCost,
     ret: *mut CommandCost,
-    tile: u32,
-    old: u8,
-    new: u8,
+    tile: TileIndex,
+    flags: DoCommandFlags,
 ) {
-    // SAFETY: the shared dispatcher provides the canonical tables and live slot.
-    let w = unsafe { World::new(a) };
-    w.change_owner(w.cost(ret), tile, old, new);
+    let x = Ctx::new(s);
+    x.clear_tile_tunnel_bridge(x.c(cost), x.c(ret), tile, flags);
+}
+/// `ChangeTileOwner_TunnelBridge`; `ret` receives the discarded command result.
+pub(crate) fn change_tile_owner_tunnel_bridge(
+    s: &TunnelBridgeServices,
+    ret: *mut CommandCost,
+    tile: TileIndex,
+    old_owner: Owner,
+    new_owner: Owner,
+) {
+    let x = Ctx::new(s);
+    x.change_tile_owner_tunnel_bridge(x.c(ret), tile, old_owner, new_owner);
+}
+/// `TerraformTile_TunnelBridge` into `cost`; `res` is its scratch result.
+pub(crate) fn terraform_tile_tunnel_bridge(
+    s: &TunnelBridgeServices,
+    cost: *mut CommandCost,
+    res: *mut CommandCost,
+    tile: TileIndex,
+    flags: DoCommandFlags,
+    z_new: i32,
+    tileh_new: Slope,
+) {
+    let x = Ctx::new(s);
+    x.terraform_tile_tunnel_bridge(x.c(cost), x.c(res), tile, flags, z_new, tileh_new);
+}
+
+// The exports below are the native facades' shims: each takes the command's parameters as
+// base integers and builds the command's argument struct, with the original's local results
+// on this stack frame. Every entry shares the module's contract.
+
+/// `_build_tunnel_endtile`, for the GUI.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_tunnel_endtile() -> u32 {
+    BUILD_TUNNEL_ENDTILE.load(Ordering::Relaxed)
+}
+
+/// `CheckBridgeAvailability`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_bridge_available(
+    s: &TunnelBridgeServices,
+    cost: *mut CommandCost,
+    bridge_type: u32,
+    bridge_len: u32,
+    flags: u16,
+) {
+    let x = Ctx::new(s);
+    x.check_bridge_availability(x.c(cost), bridge_type, bridge_len, DoCommandFlags(flags));
+}
+
+/// `CmdBuildBridge`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_build_bridge(
+    s: &TunnelBridgeServices,
+    cost: *mut CommandCost,
+    flags: u16,
+    tile_end: u32,
+    tile_start: u32,
+    transport_type: u8,
+    bridge_type: u32,
+    road_rail_type: u8,
+) {
+    let x = Ctx::new(s);
+    let args = CmdBuildBridge {
+        tile_end: TileIndex(tile_end),
+        tile_start: TileIndex(tile_start),
+        transport_type: TransportType(transport_type),
+        bridge_type,
+        road_rail_type,
+    };
+    x.with_cost(|ret| {
+        x.with_cost(|terraform_cost_north| {
+            x.with_cost(|terraform_cost_south| {
+                x.cmd_build_bridge(
+                    x.c(cost),
+                    ret,
+                    terraform_cost_north,
+                    terraform_cost_south,
+                    DoCommandFlags(flags),
+                    args,
+                );
+            });
+        });
+    });
+}
+
+/// `CmdBuildTunnel`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_build_tunnel(
+    s: &TunnelBridgeServices,
+    cost: *mut CommandCost,
+    flags: u16,
+    start_tile: u32,
+    transport_type: u8,
+    road_rail_type: u8,
+) {
+    let x = Ctx::new(s);
+    let args = CmdBuildTunnel {
+        start_tile: TileIndex(start_tile),
+        transport_type: TransportType(transport_type),
+        road_rail_type,
+    };
+    x.with_cost(|ret| x.cmd_build_tunnel(x.c(cost), ret, DoCommandFlags(flags), args));
+}
+
+/// `ClearTile_TunnelBridge`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_tunnelbridge_clear(
+    s: &TunnelBridgeServices,
+    cost: *mut CommandCost,
+    tile: u32,
+    flags: u16,
+) {
+    let x = Ctx::new(s);
+    x.with_cost(|ret| {
+        x.clear_tile_tunnel_bridge(x.c(cost), ret, TileIndex(tile), DoCommandFlags(flags));
+    });
+}
+
+/// `TerraformTile_TunnelBridge`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_tunnelbridge_terraform(
+    s: &TunnelBridgeServices,
+    cost: *mut CommandCost,
+    tile: u32,
+    flags: u16,
+    z_new: i32,
+    tileh_new: u8,
+) {
+    let x = Ctx::new(s);
+    x.with_cost(|res| {
+        x.terraform_tile_tunnel_bridge(
+            x.c(cost),
+            res,
+            TileIndex(tile),
+            DoCommandFlags(flags),
+            z_new,
+            Slope(tileh_new),
+        );
+    });
+}
+
+/// `CheckBuildAbove_TunnelBridge`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_tunnelbridge_build_above(
+    s: &TunnelBridgeServices,
+    cost: *mut CommandCost,
+    tile: u32,
+    flags: u16,
+    axis: u8,
+    height: i32,
+) {
+    let x = Ctx::new(s);
+    x.check_build_above_tunnel_bridge(
+        x.c(cost),
+        TileIndex(tile),
+        DoCommandFlags(flags),
+        Axis(axis),
+        height,
+    );
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDBridgeAvailability" ["probe"] => Availability { year, min, max, };
+    "OpenTTDBridgeAvailability" ["probe"] => Availability { avail_year, min_length, max_length, };
     "OpenTTDTunnelBridgeServices" ["probe"] => TunnelBridgeServices {
+        company,
+        objects,
         rail,
         road,
-        road_ground,
         water,
-        company,
         availability,
-        speed,
-        price,
-        max_tunnel_length,
         crossing_tunnels,
-        bridge_type,
-        is_tunnel,
-        tunnel_in_way,
+        make_aqueduct,
+        make_rail_bridge,
+        make_rail_tunnel,
+        make_road_bridge,
+        make_road_tunnel,
+        mark_dirty_height,
+        price,
         set_middle,
         set_reservation,
-        make_rail_bridge,
-        make_road_bridge,
-        make_aqueduct,
-        make_rail_tunnel,
-        make_road_tunnel,
-        mark_bridge,
-        mark_dirty_height,
-        terraform,
-        objects,
+        speed,
     };
 }
 
@@ -1687,13 +2301,13 @@ mod tests {
     use super::*;
     #[test]
     fn tunnel_output_is_shared_with_the_gui_thread() {
-        let before = END_TILE.swap(0x1234_5678, Ordering::Relaxed);
+        let before = BUILD_TUNNEL_ENDTILE.swap(0x1234_5678, Ordering::Relaxed);
         let value = std::thread::spawn(|| {
             assert_eq!(openttd_rust_tunnel_endtile(), 0x1234_5678);
-            END_TILE.store(0x8765_4321, Ordering::Relaxed);
+            BUILD_TUNNEL_ENDTILE.store(0x8765_4321, Ordering::Relaxed);
         });
         value.join().expect("GUI reader thread");
         assert_eq!(openttd_rust_tunnel_endtile(), 0x8765_4321);
-        END_TILE.store(before, Ordering::Relaxed);
+        BUILD_TUNNEL_ENDTILE.store(before, Ordering::Relaxed);
     }
 }

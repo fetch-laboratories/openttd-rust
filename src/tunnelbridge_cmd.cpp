@@ -68,30 +68,24 @@ TileIndex GetBuildTunnelEndTile()
 const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept
 {
 	static const OpenTTDTunnelBridgeServices services{
+		.company = &GetRustCompanyServices(),
+		.objects = &GetRustObjectServices(),
 		.rail = &GetRustRailCommandServices(),
 		.road = &GetRustRoadCommandServices(),
-		.road_ground = &GetRustRoadGroundServices(),
 		.water = &GetRustWaterCommandServices(),
-		.company = &GetRustCompanyServices(),
-		.availability = [](BridgeType type) noexcept -> OpenTTDBridgeAvailability { const auto *b = GetBridgeSpec(type); return {.year = b->avail_year.base(), .min = b->min_length, .max = b->max_length}; },
-		.speed = RustBridgeSpecSpeed,
-		.price = [](BridgeType type) noexcept -> uint16_t { return GetBridgeSpec(type)->price; },
-		.max_tunnel_length = RustMaxTunnelLength,
+
+		.availability = [](BridgeType type) noexcept -> OpenTTDBridgeAvailability { const auto *b = GetBridgeSpec(type); return {.avail_year = b->avail_year.base(), .min_length = b->min_length, .max_length = b->max_length}; },
 		.crossing_tunnels = []() noexcept -> bool { return _cheats.crossing_tunnels.value; },
-		.bridge_type = RustBridgeType,
-		.is_tunnel = RustIsTunnel,
-		.tunnel_in_way = [](uint32_t t, int32_t z, DiagDirection d) noexcept -> bool { return IsTunnelInWayDir(TileIndex{t}, z, d); },
+		.make_aqueduct = [](uint32_t t, uint8_t o, DiagDirection d) noexcept -> void { MakeAqueductBridgeRamp(TileIndex{t}, Owner{o}, d); },
+		.make_rail_bridge = [](uint32_t t, uint8_t o, BridgeType b, DiagDirection d, RailType rt) noexcept -> void { MakeRailBridgeRamp(TileIndex{t}, Owner{o}, b, d, rt); },
+		.make_rail_tunnel = [](uint32_t t, uint8_t o, DiagDirection d, RailType rt) noexcept -> void { MakeRailTunnel(TileIndex{t}, Owner{o}, d, rt); },
+		.make_road_bridge = [](uint32_t t, uint8_t o, uint8_t road, uint8_t tram, BridgeType b, DiagDirection d, RoadType rt, RoadType tt) noexcept -> void { MakeRoadBridgeRamp(TileIndex{t}, Owner{o}, Owner{road}, Owner{tram}, b, d, rt, tt); },
+		.make_road_tunnel = [](uint32_t t, uint8_t o, DiagDirection d, RoadType rt, RoadType tt) noexcept -> void { MakeRoadTunnel(TileIndex{t}, Owner{o}, d, rt, tt); },
+		.mark_dirty_height = RustMarkTileDirtyHeight,
+		.price = [](BridgeType type) noexcept -> uint16_t { return GetBridgeSpec(type)->price; },
 		.set_middle = [](uint32_t t, Axis a) noexcept -> void { SetBridgeMiddle(TileIndex{t}, a); },
 		.set_reservation = RustSetTunnelBridgeReservation,
-		.make_rail_bridge = [](uint32_t t, uint8_t o, BridgeType b, DiagDirection d, RailType rt) noexcept -> void { MakeRailBridgeRamp(TileIndex{t}, Owner{o}, b, d, rt); },
-		.make_road_bridge = [](uint32_t t, uint8_t o, uint8_t road, uint8_t tram, BridgeType b, DiagDirection d, RoadType rt, RoadType tt) noexcept -> void { MakeRoadBridgeRamp(TileIndex{t}, Owner{o}, Owner{road}, Owner{tram}, b, d, rt, tt); },
-		.make_aqueduct = [](uint32_t t, uint8_t o, DiagDirection d) noexcept -> void { MakeAqueductBridgeRamp(TileIndex{t}, Owner{o}, d); },
-		.make_rail_tunnel = [](uint32_t t, uint8_t o, DiagDirection d, RailType rt) noexcept -> void { MakeRailTunnel(TileIndex{t}, Owner{o}, d, rt); },
-		.make_road_tunnel = [](uint32_t t, uint8_t o, DiagDirection d, RoadType rt, RoadType tt) noexcept -> void { MakeRoadTunnel(TileIndex{t}, Owner{o}, d, rt, tt); },
-		.mark_bridge = [](uint32_t start, uint32_t end, DiagDirection d, uint32_t z) noexcept -> void { MarkBridgeDirty(TileIndex{start}, TileIndex{end}, d, z); },
-		.mark_dirty_height = RustMarkTileDirtyHeight,
-		.terraform = [](OpenTTDCommandCost *out, uint16_t flags, uint32_t t, Slope slope) noexcept -> void { *reinterpret_cast<CommandCost *>(out) = std::get<0>(Command<CMD_TERRAFORM_LAND>::Do(DoCommandFlags{flags}, TileIndex{t}, slope, false)); },
-		.objects = &GetRustObjectServices(),
+		.speed = RustBridgeSpecSpeed,
 	};
 	return services;
 }
@@ -260,8 +254,8 @@ CommandCost CheckBridgeAvailability(BridgeType bridge_type, uint bridge_len, DoC
  */
 CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex tile_start, TransportType transport_type, BridgeType bridge_type, uint8_t road_rail_type)
 {
-	CommandCost cost, ret, north, south;
-	openttd_rust_build_bridge(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&north), RustCommandCost(&south), flags.base(), tile_end.base(), tile_start.base(), transport_type, bridge_type, road_rail_type);
+	CommandCost cost;
+	openttd_rust_build_bridge(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), flags.base(), tile_end.base(), tile_start.base(), transport_type, bridge_type, road_rail_type);
 	return cost;
 }
 
@@ -276,8 +270,8 @@ CommandCost CmdBuildBridge(DoCommandFlags flags, TileIndex tile_end, TileIndex t
  */
 CommandCost CmdBuildTunnel(DoCommandFlags flags, TileIndex start_tile, TransportType transport_type, uint8_t road_rail_type)
 {
-	CommandCost cost, ret;
-	openttd_rust_build_tunnel(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), start_tile.base(), transport_type, road_rail_type);
+	CommandCost cost;
+	openttd_rust_build_tunnel(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), flags.base(), start_tile.base(), transport_type, road_rail_type);
 	return cost;
 }
 
@@ -290,8 +284,8 @@ CommandCost CmdBuildTunnel(DoCommandFlags flags, TileIndex start_tile, Transport
  */
 static CommandCost ClearTile_TunnelBridge(TileIndex tile, DoCommandFlags flags)
 {
-	CommandCost cost, ret;
-	openttd_rust_tunnelbridge_clear(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), RustCommandCost(&ret), tile.base(), flags.base());
+	CommandCost cost;
+	openttd_rust_tunnelbridge_clear(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), tile.base(), flags.base());
 	return cost;
 }
 
@@ -1080,8 +1074,8 @@ const OpenTTDTunnelServices &GetRustTunnelGroundServices() noexcept
 
 static CommandCost TerraformTile_TunnelBridge(TileIndex tile, DoCommandFlags flags, int z_new, Slope tileh_new)
 {
-	CommandCost cost, ret;
-	openttd_rust_tunnelbridge_terraform(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), RustCommandCost(&ret), tile.base(), flags.base(), z_new, tileh_new);
+	CommandCost cost;
+	openttd_rust_tunnelbridge_terraform(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), tile.base(), flags.base(), z_new, tileh_new);
 	return cost;
 }
 
@@ -1115,7 +1109,4 @@ bool CheckAbi_tunnelbridge_cmd()
 {
 	return AbiServicesComplete(GetRustTunnelBridgeServices());
 }
-static_assert(PR_BUILD_BRIDGE == 4 && PR_BUILD_TUNNEL == 8 && PR_CLEAR_BRIDGE == 29 && PR_CLEAR_TUNNEL == 33 && PR_BUILD_AQUEDUCT == 62 && PR_CLEAR_AQUEDUCT == 63);
 static_assert(std::is_same_v<BridgeType, uint32_t>);
-static_assert(MAX_BRIDGES == 13 && TUNNELBRIDGE_TRACKBIT_FACTOR == 4);
-static_assert(RATING_TUNNEL_BRIDGE_UP_STEP == 50 && RATING_TUNNEL_BRIDGE_DOWN_STEP == -250 && RATING_TUNNEL_BRIDGE_MINIMUM == 0 && RATING_MAXIMUM == 1000);

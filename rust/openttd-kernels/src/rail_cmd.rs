@@ -129,8 +129,6 @@ pub struct RailCommandServices {
     pub train: *const crate::train::Leaves,
     /// `construction.crossing_with_competitor`.
     pub crossing_with_competitor: extern "C" fn() -> bool,
-    /// `YapfNotifyTrackLayoutChange`.
-    pub layout_changed: extern "C" fn(u32, u8),
     /// `MakeRoadCrossing(tile, road, tram, rail, road_axis, railtype, road_rt, tram_rt, town)`.
     pub make_crossing: extern "C" fn(u32, u8, u8, u8, u8, u8, u8, u8, u16),
     /// `MakeRoadNormal(tile, bits, road_rt, tram_rt, town, road_owner, tram_owner)`.
@@ -3461,7 +3459,6 @@ crate::abi::layouts! {
         signal,
         train,
         crossing_with_competitor,
-        layout_changed,
         make_crossing,
         make_road,
         depot_available,

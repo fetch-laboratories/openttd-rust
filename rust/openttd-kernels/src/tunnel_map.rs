@@ -13,6 +13,7 @@
 //! native build asserts. The tunnel makers stay typed map services.
 use crate::bitmath_func::has_bit;
 use crate::direction_func::reverse_diag_dir;
+use crate::direction_type::DiagDirection;
 use crate::map_func::World;
 use crate::tile_type::{TileIndex, TileType};
 
@@ -50,8 +51,133 @@ impl World<'_> {
         }
     }
 
-    /// Raw adapter: `GetOtherTunnelEnd` over a tile index.
-    pub(crate) fn get_other_tunnel_end_raw(&self, t: u32) -> u32 {
-        self.get_other_tunnel_end(TileIndex(t)).0
+    /// `IsTunnelInWayDir`: is there a tunnel in the way in the given direction? Searches from
+    /// `tile` on height `z`, starting in direction `dir`; true if and only if there is a
+    /// tunnel.
+    pub(crate) fn is_tunnel_in_way_dir(
+        &self,
+        mut tile: TileIndex,
+        z: i32,
+        dir: DiagDirection,
+    ) -> bool {
+        let delta = self
+            .dimensions
+            .tile_offs_by_diag_dir(dir, |ok| self.check(ok));
+        let mut height;
+
+        loop {
+            tile = tile - delta;
+            if !self.is_valid_tile(tile) {
+                return false;
+            }
+            height = self.tile_z(tile);
+            if z >= height {
+                break;
+            }
+        }
+
+        z == height && self.is_tunnel_tile(tile) && self.get_tunnel_bridge_direction(tile) == dir
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::direction_type::DiagDirection;
+    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::tile_type::TileIndex;
+
+    /// Tile (x, y) of the 8x8 fixture map.
+    const fn xy(x: u32, y: u32) -> TileIndex {
+        TileIndex(y * 8 + x)
+    }
+
+    /// An 8x8 map whose column 0 is void, with two rail tunnels along the X axis, each
+    /// encoded as `MakeRailTunnel` writes it (type byte `MP_TUNNELBRIDGE << 4`, m5 the
+    /// direction into the tunnel, with NE 0 and SW 2):
+    /// - tunnel A on row 1 from (1, 1), facing `DIAGDIR_SW`, to (6, 1), facing `DIAGDIR_NE`,
+    ///   both at height 1, under a hill at height 2 from (2, 1) to (5, 1);
+    /// - tunnel B on row 5 from (1, 5), facing `DIAGDIR_SW`, to (3, 5), facing `DIAGDIR_NE`,
+    ///   at height 1 under the one hill tile (2, 5), with (4, 5) flat at height 1.
+    ///
+    /// A tile's height is the lowest of its corners, the tile's own height and those of the
+    /// tiles one further in X and in Y, so rows 2 and 6 repeat rows 1 and 5.
+    fn map() -> World<'static> {
+        let mut base: Box<[BaseTileLayout]> = (0..64)
+            .map(|_| BaseTileLayout {
+                kind: 0x00,
+                height: 1,
+                m2: 0,
+                m1: 0,
+                m3: 0,
+                m4: 0,
+                m5: 0,
+            })
+            .collect();
+        for y in 0..8 {
+            base[xy(0, y).0 as usize].kind = 0x60;
+        }
+        for y in [1, 2] {
+            for x in 2..=6 {
+                base[xy(x, y).0 as usize].height = 2;
+            }
+        }
+        for y in [5, 6] {
+            for x in 2..=3 {
+                base[xy(x, y).0 as usize].height = 2;
+            }
+        }
+        for (t, m5) in [
+            (xy(1, 1), 0x02),
+            (xy(6, 1), 0x00),
+            (xy(1, 5), 0x02),
+            (xy(3, 5), 0x00),
+        ] {
+            base[t.0 as usize].kind = 0x90;
+            base[t.0 as usize].m5 = m5;
+        }
+        let extended: Box<[ExtendedTileLayout]> = (0..64)
+            .map(|_| ExtendedTileLayout {
+                m6: 0,
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        crate::map_func::fixture::set(
+            TileTypeAllocation {
+                base: Box::into_raw(base).cast::<BaseTileLayout>(),
+                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
+                count: 64,
+                assertions: true,
+            },
+            3,
+        );
+        World::new(Box::leak(Box::new(crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            ..crate::test_tables::SHARED
+        })))
+    }
+
+    /// `IsTunnelInWayDir` walks back from the tile against the search direction while the
+    /// land is higher than the asked height, and finds a tunnel only where the walk stops on
+    /// a portal at that height facing the search direction.
+    #[test]
+    fn tunnel_in_way_follows_the_search_direction() {
+        let w = map();
+        assert_eq!(w.tile_z(xy(1, 1)), 1);
+        assert_eq!(w.tile_z(xy(4, 1)), 2);
+        assert_eq!(w.tile_z(xy(6, 1)), 1);
+        assert_eq!(w.tile_z(xy(2, 5)), 2);
+        assert_eq!(w.tile_z(xy(4, 5)), 1);
+        // Tunnel A's portal on either side of a tile under the hill.
+        assert!(w.is_tunnel_in_way_dir(xy(4, 1), 1, DiagDirection::DIAGDIR_SW));
+        assert!(w.is_tunnel_in_way_dir(xy(3, 1), 1, DiagDirection::DIAGDIR_NE));
+        // Tunnel B's far portal, at the asked height but facing back against the search.
+        assert!(!w.is_tunnel_in_way_dir(xy(4, 5), 1, DiagDirection::DIAGDIR_SW));
+        // Tunnel A lies below the asked height: the walk stops on the hill.
+        assert!(!w.is_tunnel_in_way_dir(xy(4, 1), 2, DiagDirection::DIAGDIR_SW));
+        // Tunnel B ends before the tile: the walk stops on flat land at its height.
+        assert!(!w.is_tunnel_in_way_dir(xy(5, 5), 1, DiagDirection::DIAGDIR_SW));
+        // Below every tile of row 1, the walk reaches the void column of the map edge.
+        assert!(!w.is_tunnel_in_way_dir(xy(4, 1), 0, DiagDirection::DIAGDIR_SW));
     }
 }

@@ -77,6 +77,7 @@ crate::abi::shared_records! {
         pub max_ships: *const u16,
         pub max_train_length: *const u8,
         pub max_trains: *const u16,
+        pub max_tunnel_length: *const u16,
         pub maximum_go_to_depot_penalty: *const u32,
         pub min_river_length: *const u8,
         pub minutes_per_calendar_year: *const u16,
@@ -297,6 +298,16 @@ impl SettingAddresses {
     pub(crate) fn max_bridge_height(&self) -> u8 {
         // SAFETY: As `road_side`.
         unsafe { self.max_bridge_height.read() }
+    }
+    /// `_settings_game.construction.max_bridge_length`; one field-sized load.
+    pub(crate) fn max_bridge_length(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_bridge_length.read() }
+    }
+    /// `_settings_game.construction.max_tunnel_length`; one field-sized load.
+    pub(crate) fn max_tunnel_length(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_tunnel_length.read() }
     }
     /// `_settings_game.construction.freeform_edges`; one field-sized load.
     pub(crate) fn freeform_edges(&self) -> bool {
@@ -521,6 +532,7 @@ impl SettingAddresses {
         max_ships: std::ptr::null(),
         max_train_length: std::ptr::null(),
         max_trains: std::ptr::null(),
+        max_tunnel_length: std::ptr::null(),
         maximum_go_to_depot_penalty: std::ptr::null(),
         min_river_length: std::ptr::null(),
         minutes_per_calendar_year: std::ptr::null(),

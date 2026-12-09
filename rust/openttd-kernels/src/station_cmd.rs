@@ -852,6 +852,20 @@ pub unsafe extern "C" fn openttd_rust_station_airport_noise(
     unsafe { Ctx::new(s) }.get_airport_noise_level_for_distance(spec, distance)
 }
 
+/// `CheckBuildAbove_Station` into `out`: check bridge construction above the existing
+/// station's actual spec.
+/// # Safety
+/// Immutable native tables and output slot are live for this call.
+pub(crate) unsafe fn check_build_above_station(
+    s: *const CommandServicesTable,
+    out: *mut CommandCost,
+    tile: TileIndex,
+    height: i32,
+) {
+    crate::witness::hit(crate::witness::STATION_CMD_BUILD_ABOVE);
+    let c = unsafe { Ctx::new(s) };
+    c.check_build_above_station(c.c(out), tile, height);
+}
 /// Check bridge construction above the existing station's actual spec.
 /// # Safety
 /// Immutable native tables and output slot are live for this call.
@@ -862,9 +876,7 @@ pub unsafe extern "C" fn openttd_rust_station_build_above(
     tile: u32,
     height: i32,
 ) {
-    crate::witness::hit(crate::witness::STATION_CMD_BUILD_ABOVE);
-    let c = unsafe { Ctx::new(s) };
-    c.check_build_above_station(c.c(out), TileIndex(tile), height);
+    unsafe { check_build_above_station(s, out, TileIndex(tile), height) };
 }
 
 impl Ctx<'_> {
@@ -2354,7 +2366,7 @@ impl Ctx<'_> {
                 track,
                 CompanyID((self.shared.current_company)()),
             );
-            (self.rail().layout_changed)(tile_track.0, track.0);
+            crate::rail_yapf::yapf_notify_track_layout_change(tile_track, track);
             tile_track = TileIndex(tile_track.0.wrapping_add(track_delta));
         }
         for v in affected_vehicles {
@@ -2523,7 +2535,7 @@ impl Ctx<'_> {
         self.after_remove_tile(st, tile);
         self.signals()
             .add_track_to_signal_buffer(tile, track, owner);
-        (self.rail().layout_changed)(tile.0, track.0);
+        crate::rail_yapf::yapf_notify_track_layout_change(tile, track);
         crate::station_association::deallocate(self.s.rail_association, st, specindex as u8);
         v
     }
