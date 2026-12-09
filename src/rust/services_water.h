@@ -19,6 +19,5 @@ inline void OpenTTDMakeShore(uint32_t tile) noexcept { MakeShore(TileIndex(tile)
 inline void OpenTTDSetDockingTile(uint32_t tile, bool docking) noexcept { SetDockingTile(TileIndex{tile}, docking); }
 inline void RustMakeCanal(uint32_t tile, uint8_t owner, uint8_t random) noexcept { MakeCanal(TileIndex{tile}, Owner(owner), random); }
 inline void RustMakeRiver(uint32_t tile, uint8_t random) noexcept { MakeRiver(TileIndex{tile}, random); }
-inline bool RustIsRiver(uint32_t tile) noexcept { return IsRiver(TileIndex{tile}); }
 
 #endif /* RUST_SERVICES_WATER_H */

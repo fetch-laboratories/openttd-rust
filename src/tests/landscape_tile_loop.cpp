@@ -19,7 +19,6 @@
 #include "../core/backup_type.hpp"
 #include <thread>
 #include <cmath>
-#include "../rust/generation_sea_set.hpp"
 #include "abi_layout.hpp"
 #include "../tile_map.h"
 #include "../slope_func.h"
@@ -337,26 +336,6 @@ TEST_CASE("Rust shared tile-type allocation and all native byte values")
 	SetTileType(next_tile, MP_INDUSTRY);
 	CHECK(openttd_test_shared_tile_type(statics, shared.tile_type, next_tile.base()) == MP_INDUSTRY);
 	Map::Allocate(64, 64);
-}
-
-TEST_CASE("Rust generation sea identity preserves native flattening iteration")
-{
-	RustGenerationSeaSet boundary;
-	for (uint count : {1U, 1025U, 7U, 64U}) {
-		std::unordered_set<TileIndex> source;
-		boundary.Construct();
-		for (uint i = 0; i < count; i++) {
-			uint tile = (i * 197 + 64) & 8191;
-			source.insert(TileIndex{tile}); boundary.Insert(tile);
-			CHECK(boundary.Contains(tile)); CHECK(boundary.Size() == source.size());
-		}
-		uint32_t tile = boundary.First();
-		/* FlowRiver consumes this stream directly as its two terraform calls per
-		 * tile. Reconstructing after a large search must restore source buckets. */
-		for (TileIndex expected : source) { CHECK(tile == expected.base()); tile = boundary.Next(); }
-		CHECK(tile == INVALID_TILE.base());
-		boundary.Destroy();
-	}
 }
 
 TEST_CASE("Rust world generation shares native lvalues across serialized threads")

@@ -7,14 +7,10 @@
 #include "landscape_command_ffi.h"
 #include "heightmap_ffi.h"
 #include "../genworld.h"
+#include "../fileio_type.h"
 struct OpenTTDGenerationFrame;
 struct OpenTTDGenerationLoop { OpenTTDTreeLoopSettings settings; const OpenTTDLandscapeLoopServices *services; };
 struct OpenTTDTerrainTemplate { uint32_t width, height; const uint8_t *data; };
-struct OpenTTDLandscapeGenerationSettings {
-	int32_t max_search_nodes;
-	uint8_t climate, generator, rivers, min_river_length, route_random, terrain, sea, snow_coverage, desert_coverage, tree_placer, height_limit, rotation, heightmap_height;
-	bool freeform;
-};
 /* Native map storage remains canonical. The immutable tables outlive each call;
  * leaves do not yield or retain pointers. No raw-map descriptor is authorized. */
 struct OpenTTDLandscapeGenerationServices {
@@ -29,23 +25,10 @@ struct OpenTTDLandscapeGenerationServices {
 	const OpenTTDGenerationLoop *(*begin_loop)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(begin_loop);
 	void (*end_loop)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(end_loop);
 	OpenTTDTerrainTemplate (*terrain_template)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(terrain_template);
-	OpenTTDFlatTileHeight (*flat_height)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(flat_height);
-	bool (*river)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(river);
-	void (*set_snow_line)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_snow_line);
-	void (*river_debug)(bool, uint32_t, uint32_t, uint32_t, int32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(river_debug);
-	void (*sea_construct)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(sea_construct);
-	void (*sea_destroy)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(sea_destroy);
-	void (*sea_insert)(OpenTTDGenerationFrame *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(sea_insert);
-	bool (*sea_contains)(OpenTTDGenerationFrame *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(sea_contains);
-	size_t (*sea_size)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(sea_size);
-	uint32_t (*sea_first)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(sea_first);
-	uint32_t (*sea_next)(OpenTTDGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(sea_next);
-	void (*set_freeform)(bool) noexcept OPENTTD_SERVICE_DEFAULT(set_freeform);
-	void (*clear_bridge_middle)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(clear_bridge_middle);
+	const DetailedFileType *file_to_saveload_detailed;
 };
 const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() noexcept;
 extern "C" {
-void openttd_rust_initialize_landscape(const OpenTTDLandscapeGenerationServices *, bool);
-void openttd_rust_convert_ground_water(const OpenTTDLandscapeGenerationServices *);
+void openttd_rust_initialize_landscape(const OpenTTDLandscapeGenerationServices *);
 }
 #endif /* RUST_LANDSCAPE_GENERATION_FFI_H */

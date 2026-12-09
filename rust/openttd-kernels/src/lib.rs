@@ -242,6 +242,7 @@ mod witness;
 mod yapf_common;
 mod yapf_costbase;
 mod yapf_node;
+mod yapf_river_builder;
 mod yapf_type;
 
 pub use admin_conversion::Action as AdminAction;

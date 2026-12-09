@@ -173,6 +173,57 @@ pub fn hole(
     state
 }
 
+/// `SpiralTileSequence(center, diameter)` (`tilearea_type.h`): the tiles of a spiral
+/// around `center`, clipped to the map. The spiral advances only when the next tile is
+/// asked for, so a `break` in a `for` over it takes no step after the tile it stops at.
+pub(crate) struct SpiralTileSequence {
+    state: SpiralState,
+    started: bool,
+    map: crate::map_func::Map,
+    size_y: u32,
+}
+
+/// `SpiralTileSequence(center, diameter)` over the live map's dimensions.
+pub(crate) fn spiral_tile_sequence(
+    map: &crate::map_func::World<'_>,
+    center: crate::tile_type::TileIndex,
+    diameter: u32,
+) -> SpiralTileSequence {
+    let dimensions = map.dimensions;
+    let size_y = map.size_y();
+    SpiralTileSequence {
+        state: square(
+            dimensions.tile_x(center),
+            dimensions.tile_y(center),
+            diameter,
+            dimensions.size_x(),
+            size_y,
+        ),
+        started: false,
+        map: dimensions,
+        size_y,
+    }
+}
+
+impl Iterator for SpiralTileSequence {
+    type Item = crate::tile_type::TileIndex;
+    /// `SpiralTileIterator::operator++` before every tile but the first, then
+    /// `operator*`'s `TileXY(x, y)` until the iterator is at its end.
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.state.is_end() {
+            return None;
+        }
+        if self.started {
+            self.state = self.state.advance(self.map.size_x(), self.size_y);
+            if self.state.is_end() {
+                return None;
+            }
+        }
+        self.started = true;
+        Some(self.map.tile_xy(self.state.x, self.state.y))
+    }
+}
+
 /// Whether two traversals are at the same tile.
 pub fn equal(left: SpiralState, right: SpiralState) -> bool {
     left.x == right.x && left.y == right.y

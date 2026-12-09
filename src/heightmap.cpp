@@ -55,10 +55,11 @@ bool GetHeightmapDimensions(DetailedFileType dft, std::string_view filename, uin
  */
 static_assert(HM_COUNTER_CLOCKWISE == 0 && HM_CLOCKWISE == 1);
 static_assert(DFT_HEIGHTMAP_BMP == 2 && DFT_HEIGHTMAP_PNG == 3 && MAX_MAP_SIZE == 4096);
-static uint8_t HeightmapSource(void *ctx) noexcept
+/* LoadHeightmap's filename argument, read where the original's FioFOpenFile reads it:
+ * only ReadHeightMap's switch on the file type lies between the two. */
+std::string_view RustHeightmapInput::Filename() const
 {
-	static_cast<RustHeightmapInput *>(ctx)->filename = _file_to_saveload.name;
-	return _file_to_saveload.ftype.detailed;
+	return this->filename.has_value() ? *this->filename : std::string_view{_file_to_saveload.name};
 }
 #ifdef WITH_PNG
 /* The setjmp frame covers every libpng call that can fail; getters after png_read_png cannot. */
@@ -66,7 +67,7 @@ static uint8_t HeightmapPng(void *ctx, OpenTTDHeightmapPng *out) noexcept
 {
 	auto &input = *static_cast<RustHeightmapInput *>(ctx);
 	auto &codec = input.codec.emplace();
-	codec.file = FioFOpenFile(input.filename, "rb", HEIGHTMAP_DIR);
+	codec.file = FioFOpenFile(input.Filename(), "rb", HEIGHTMAP_DIR);
 	if (!codec.file.has_value()) return OPENTTD_HEIGHTMAP_NOT_FOUND;
 	codec.png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
 	if (codec.png == nullptr) return OPENTTD_HEIGHTMAP_FAILED;
@@ -106,9 +107,11 @@ static uint8_t HeightmapBmpHeader(void *ctx, OpenTTDHeightmapBmp *out) noexcept
 {
 	auto &input = *static_cast<RustHeightmapInput *>(ctx);
 	auto &codec = input.codec.emplace();
-	codec.file = FioFOpenFile(input.filename, "rb", HEIGHTMAP_DIR);
+	/* ReadHeightmapBMP's one filename, for both opens. */
+	std::string_view filename = input.Filename();
+	codec.file = FioFOpenFile(filename, "rb", HEIGHTMAP_DIR);
 	if (!codec.file.has_value()) return OPENTTD_HEIGHTMAP_NOT_FOUND;
-	codec.bmp_file.emplace(input.filename, HEIGHTMAP_DIR);
+	codec.bmp_file.emplace(filename, HEIGHTMAP_DIR);
 	if (!BmpReadHeader(*codec.bmp_file, codec.bmp_info, codec.bmp_data)) return OPENTTD_HEIGHTMAP_FAILED;
 	HeightmapBmpResult(codec, out);
 	return OPENTTD_HEIGHTMAP_OK;
@@ -123,15 +126,17 @@ static bool HeightmapBmpBitmap(void *ctx, OpenTTDHeightmapBmp *out) noexcept
 static void HeightmapFinish(void *ctx) noexcept { static_cast<RustHeightmapInput *>(ctx)->codec.reset(); }
 #include "rust/presentation_services.h"
 #include "rust/services_assert.h"
-RustHeightmapInput::RustHeightmapInput(std::string_view filename) : filename(filename), view{
+RustHeightmapInput::RustHeightmapInput() : view{
 	.context = this,
-	.source = HeightmapSource,
 	.png = HeightmapPng,
 	.bmp_header = HeightmapBmpHeader,
 	.bmp_bitmap = HeightmapBmpBitmap,
 	.finish = HeightmapFinish,
 } {}
-RustHeightmapInput::RustHeightmapInput() : RustHeightmapInput(std::string_view{}) {}
+RustHeightmapInput::RustHeightmapInput(std::string_view filename) : RustHeightmapInput()
+{
+	this->filename = filename;
+}
 
 
 /**

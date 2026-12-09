@@ -35,7 +35,6 @@ struct OpenTTDTunnelBridgeServices {
 	bool (*is_tunnel)(uint32_t t) noexcept OPENTTD_SERVICE_DEFAULT(is_tunnel);
 	bool (*tunnel_in_way)(uint32_t t, int32_t z, DiagDirection d) noexcept OPENTTD_SERVICE_DEFAULT(tunnel_in_way);
 	void (*set_middle)(uint32_t t, Axis a) noexcept OPENTTD_SERVICE_DEFAULT(set_middle);
-	void (*clear_middle)(uint32_t t) noexcept OPENTTD_SERVICE_DEFAULT(clear_middle);
 	void (*set_reservation)(uint32_t t, bool reserved) noexcept OPENTTD_SERVICE_DEFAULT(set_reservation);
 	void (*make_rail_bridge)(uint32_t t, uint8_t o, BridgeType b, DiagDirection d, RailType rt) noexcept OPENTTD_SERVICE_DEFAULT(make_rail_bridge);
 	void (*make_road_bridge)(uint32_t t, uint8_t o, uint8_t road, uint8_t tram, BridgeType b, DiagDirection d, RoadType rt, RoadType tt) noexcept OPENTTD_SERVICE_DEFAULT(make_road_bridge);

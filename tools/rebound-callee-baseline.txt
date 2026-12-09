@@ -34,8 +34,6 @@ rebound | RustBaseStationID | src/newgrf_airport.cpp | station_id
 rebound | RustBaseStationID | src/newgrf_roadstop.cpp | station_id
 rebound | RustBaseStationID | src/rust/services.cpp | station_id
 rebound | RustBaseStationID | src/station.cpp | id
-rebound | RustClearBridgeMiddle | src/landscape.cpp | clear_bridge_middle
-rebound | RustClearBridgeMiddle | src/tunnelbridge_cmd.cpp | clear_middle
 rebound | RustClosestWaterDistance | src/newgrf_industries.cpp | water_distance
 rebound | RustClosestWaterDistance | src/town_cmd.cpp | water_distance
 rebound | RustCompanyInfo | src/newgrf_roadstop.cpp | company

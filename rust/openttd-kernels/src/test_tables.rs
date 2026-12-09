@@ -245,6 +245,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     type_availability: unreachable0,
     pbs_services: unreachable1,
     service_at_helipad: unreachable0,
+    clear_bridge_middle: unreachable1,
     set_tropic_zone: unreachable2,
     snow_line_support: crate::snow_line::Support {
         destroy: unreachable1,

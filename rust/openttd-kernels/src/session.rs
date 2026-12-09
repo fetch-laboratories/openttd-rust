@@ -380,7 +380,7 @@ impl<'a> Session<'a> {
         crate::genworld::session_callback(false);
         self.sized_world(
             if heightmap {
-                crate::genworld::Mode(crate::genworld::GWM_HEIGHTMAP)
+                crate::genworld::Mode::GWM_HEIGHTMAP
             } else {
                 crate::genworld::GWM_NEWGAME
             },
@@ -568,7 +568,7 @@ impl<'a> Session<'a> {
             SwitchMode::LOAD_HEIGHTMAP => {
                 crate::company::set_local_company(unsafe { &*s.company }, CompanyID::NONE);
                 set_mode(GameMode::EDITOR);
-                self.sized_world(crate::genworld::Mode(crate::genworld::GWM_HEIGHTMAP), true)?;
+                self.sized_world(crate::genworld::Mode::GWM_HEIGHTMAP, true)?;
                 (s.generate_id)();
                 (unsafe { &*s.shared }.screen_dirty)();
                 (s.social_mode)(GameMode::EDITOR);

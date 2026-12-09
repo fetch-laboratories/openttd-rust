@@ -687,9 +687,6 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(OpenTTDGroundCall *call, 
 #include "rust/presentation_services.h"
 
 #include "rust/generation_services.hpp"
-#include "rust/generation_sea_set.hpp"
-#include "rust/services_bridge.h"
-#include "rust/services_yapf.h"
 #include "rust/services_assert.h"
 #include "rust/heightmap_services.hpp"
 
@@ -713,43 +710,18 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 			if (templ == nullptr) UserError("Map generator sprites could not be loaded");
 			return OpenTTDTerrainTemplate{.width = templ->width, .height = templ->height, .data = reinterpret_cast<const uint8_t *>(templ->data)};
 		},
-		.flat_height = RustFlatTileHeight,
-		.river = RustIsRiver,
-		.set_snow_line = RustSetSnowLineHeight,
-		.river_debug = RustRiverYapfDebug,
-		.sea_construct = [](OpenTTDGenerationFrame *f) noexcept { f->sea.Construct(); },
-		.sea_destroy = [](OpenTTDGenerationFrame *f) noexcept { f->sea.Destroy(); },
-		.sea_insert = [](OpenTTDGenerationFrame *f, uint32_t tile) noexcept { f->sea.Insert(tile); },
-		.sea_contains = [](OpenTTDGenerationFrame *f, uint32_t tile) noexcept { return f->sea.Contains(tile); },
-		.sea_size = [](OpenTTDGenerationFrame *f) noexcept { return f->sea.Size(); },
-		.sea_first = [](OpenTTDGenerationFrame *f) noexcept { return f->sea.First(); },
-		.sea_next = [](OpenTTDGenerationFrame *f) noexcept { return f->sea.Next(); },
-		.set_freeform = RustSetFreeformEdges,
-		.clear_bridge_middle = RustClearBridgeMiddle,
+		.file_to_saveload_detailed = &_file_to_saveload.ftype.detailed,
 	};
 	return services;
 }
 
 void InitializeLandscape()
 {
-	openttd_rust_initialize_landscape(&GetRustLandscapeGenerationServices(), _settings_game.construction.freeform_edges);
+	openttd_rust_initialize_landscape(&GetRustLandscapeGenerationServices());
 }
 
-OpenTTDLandscapeGenerationCall::OpenTTDLandscapeGenerationCall()
-{
-	static_assert(GWP_LANDSCAPE == 1 && GWP_RIVER == 2 && GWM_HEIGHTMAP == 3 && LG_ORIGINAL == 0 && LG_TERRAGENESIS == 1 && MAX_TILE_HEIGHT == 255);
-	static_assert(SPR_MAPGEN_BEGIN == 4845 && TILE_UPDATE_FREQUENCY == 256);
-	const auto &g = _settings_game.game_creation;
-	this->settings = {
-		.max_search_nodes = static_cast<int32_t>(_settings_game.pf.yapf.max_search_nodes),
-		.climate = to_underlying(g.landscape), .generator = g.land_generator,
-		.rivers = g.amount_of_rivers, .min_river_length = g.min_river_length, .route_random = g.river_route_random,
-		.terrain = _settings_game.difficulty.terrain_type, .sea = _settings_game.difficulty.quantity_sea_lakes,
-		.snow_coverage = g.snow_coverage, .desert_coverage = g.desert_coverage, .tree_placer = g.tree_placer,
-		.height_limit = _settings_game.construction.map_height_limit, .rotation = g.heightmap_rotation, .heightmap_height = g.heightmap_height,
-		.freeform = _settings_game.construction.freeform_edges,
-	};
-}
+static_assert(GWP_LANDSCAPE == 1 && GWP_RIVER == 2 && GWM_HEIGHTMAP == 3 && LG_ORIGINAL == 0 && LG_TERRAGENESIS == 1 && MAX_TILE_HEIGHT == 255);
+static_assert(SPR_MAPGEN_BEGIN == 4845 && TILE_UPDATE_FREQUENCY == 256);
 
 
 #include "rust/service_table_check.hpp"

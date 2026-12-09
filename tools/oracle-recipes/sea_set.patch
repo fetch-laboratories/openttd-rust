@@ -1,0 +1,56 @@
+--- /dev/null
++++ b/capture.in
+@@ -0,0 +1,53 @@
++/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
++/** @file capture.cpp Original-only std::unordered_set<TileIndex> observations of landscape generation's sea set. */
++#include "stdafx.h"
++#include "tile_type.h"
++#include "map_type.h"
++#include "direction_type.h"
++#include <algorithm>
++#include <cstdio>
++#include <unordered_set>
++/* A 512 by 512 map whose tiles at x and y 2 through 129 are flat sea, and every other
++ * tile flat land; only the leaves CountConnectedSeaTiles calls are scaffolded. */
++struct Map {
++	static uint SizeX() { return 512; }
++	static uint SizeY() { return 512; }
++	static uint Size() { return SizeX() * SizeY(); }
++};
++static uint TileX(TileIndex tile) { return tile.base() & (Map::SizeX() - 1); }
++static uint TileY(TileIndex tile) { return tile.base() / Map::SizeX(); }
++static TileIndexDiff ToTileIndexDiff(TileIndexDiffC tidc) { return (tidc.y * Map::SizeX()) + tidc.x; }
++#include "sea-map-original.inc"
++static TileIndexDiff TileOffsByDiagDir(DiagDirection dir) { return ToTileIndexDiff(_tileoffs_by_diagdir[dir]); }
++static bool InSea(TileIndex tile) { return TileX(tile) >= 2 && TileX(tile) <= 129 && TileY(tile) >= 2 && TileY(tile) <= 129; }
++static bool IsWaterTile(TileIndex tile) { return InSea(tile); }
++enum class WaterClass : uint8_t { Sea };
++static WaterClass GetWaterClass(TileIndex) { return WaterClass::Sea; }
++static bool IsTileFlat(TileIndex) { return true; }
++static bool IsValidTile(TileIndex tile) { return tile < Map::Size(); }
++#include "sea-count-original.inc"
++static void Order(const char *name, const std::unordered_set<TileIndex> &set)
++{
++	for (TileIndex tile : set) printf("order %s %u\n", name, tile.base());
++}
++int main()
++{
++	/* The retired native case's four streams, then one that passes the search limit. */
++	for (uint count : {1U, 1025U, 7U, 64U, 4100U}) {
++		std::unordered_set<TileIndex> sea;
++		uint contained = 0, sized = 0;
++		for (uint i = 0; i < count; i++) {
++			TileIndex tile{(i * 197 + 64) & 8191};
++			sea.insert(tile);
++			if (sea.contains(tile)) contained++;
++			if (sea.size() == i + 1) sized++;
++		}
++		printf("insert %u %u %u\n", count, contained, sized);
++		Order(std::to_string(count).c_str(), sea);
++	}
++	std::unordered_set<TileIndex> sea;
++	bool found_edge = CountConnectedSeaTiles(TileIndex{2 * 512 + 2}, sea, 1024);
++	printf("cutoff %d %zu\n", found_edge, sea.size());
++	Order("cutoff", sea);
++	return 0;
++}

@@ -1182,7 +1182,7 @@ fn tgen_set_tile_height(
 
     // Only clear the tiles within the map area.
     if crate::tile_map::is_inner_tile(view, tile, || world.s.settings().freeform_edges()) {
-        (world.clear.make_clear)(tile.0, crate::clear_map::ClearGround::CLEAR_GRASS, 3);
+        world.make_clear(tile, crate::clear_map::ClearGround::CLEAR_GRASS, 3);
     }
 }
 
@@ -1210,7 +1210,7 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
         height_map_generate(hm, s);
     }
 
-    if !(world.a.increase_progress)(frame, GWP_LANDSCAPE) {
+    if !world.increase_progress(frame, GWP_LANDSCAPE) {
         crate::witness::hit(crate::witness::GENERATION_TGP_ABORT);
         return false;
     }
@@ -1221,7 +1221,7 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
         height_map_normalize(hm, s);
     }
 
-    if !(world.a.increase_progress)(frame, GWP_LANDSCAPE) {
+    if !world.increase_progress(frame, GWP_LANDSCAPE) {
         crate::witness::hit(crate::witness::GENERATION_TGP_ABORT);
         return false;
     }
@@ -1248,7 +1248,12 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
                 max_height,
                 native_check,
             );
-            tgen_set_tile_height(world, &view, world.map.tile_xy(x as u32, y as u32), height);
+            tgen_set_tile_height(
+                world,
+                &view,
+                view.dimensions.tile_xy(x as u32, y as u32),
+                height,
+            );
         }
     }
 

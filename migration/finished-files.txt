@@ -85,6 +85,7 @@ rust/openttd-kernels/src/json.rs
 rust/openttd-kernels/src/kdtree.rs
 rust/openttd-kernels/src/landscape.rs
 rust/openttd-kernels/src/landscape_cmd.rs
+rust/openttd-kernels/src/landscape_generation.rs
 rust/openttd-kernels/src/linkgraph.rs
 rust/openttd-kernels/src/linkgraph/job.rs
 rust/openttd-kernels/src/linkgraph/live.rs
@@ -254,4 +255,5 @@ rust/openttd-kernels/src/witness.rs
 rust/openttd-kernels/src/yapf_common.rs
 rust/openttd-kernels/src/yapf_costbase.rs
 rust/openttd-kernels/src/yapf_node.rs
+rust/openttd-kernels/src/yapf_river_builder.rs
 rust/openttd-kernels/src/yapf_type.rs
