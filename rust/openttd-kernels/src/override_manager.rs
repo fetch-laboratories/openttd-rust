@@ -382,6 +382,7 @@ static INDUSTRY_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::
 static INDUSTILE_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::ptr::null_mut());
 static AIRPORT_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::ptr::null_mut());
 static AIRPORTTILE_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::ptr::null_mut());
+static OBJECT_MNGR: GameState<*mut OverrideManagerBase> = GameState::new(std::ptr::null_mut());
 
 /// `_house_mngr`.
 #[allow(unsafe_code)]
@@ -412,6 +413,13 @@ pub(crate) fn airport_mngr() -> *mut OverrideManagerBase {
 pub(crate) fn airporttile_mngr() -> *mut OverrideManagerBase {
     // SAFETY: The module's serialization contract.
     unsafe { *AIRPORTTILE_MNGR.get() }
+}
+
+/// `_object_mngr`.
+#[allow(unsafe_code)]
+pub(crate) fn object_mngr() -> *mut OverrideManagerBase {
+    // SAFETY: The module's serialization contract.
+    unsafe { *OBJECT_MNGR.get() }
 }
 
 /// Register the Rust owner of `_house_mngr`.
@@ -448,6 +456,14 @@ pub extern "C" fn openttd_rust_airport_register_manager(manager: *mut OverrideMa
 pub extern "C" fn openttd_rust_airport_tile_register_manager(manager: *mut OverrideManagerBase) {
     // SAFETY: The module's serialization contract.
     unsafe { *AIRPORTTILE_MNGR.get() = manager };
+}
+
+/// Register the Rust owner of `_object_mngr`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_object_register_manager(manager: *mut OverrideManagerBase) {
+    // SAFETY: The module's serialization contract.
+    unsafe { *OBJECT_MNGR.get() = manager };
 }
 
 /// `OverrideManagerBase::OverrideManagerBase`, for the native constructor.

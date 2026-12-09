@@ -200,7 +200,7 @@ feature!(
 );
 feature!(
     Object,
-    crate::objects::Spec,
+    crate::objects::ObjectSpec,
     crate::objects::Object,
     i32,
     TileFrame,

@@ -11,7 +11,6 @@ struct OpenTTDStorage256;
 struct OpenTTDSubsidyServices;
 struct OpenTTDRailMapServices;
 struct BaseStation;
-struct Object;
 struct OpenTTDTownPoolRelation { uint32_t next; const Town *town; };
 struct OpenTTDTownStationCursor { BaseStation *shell; uint32_t next; };
 /** All entries are synchronous/noexcept. Shells are borrowed only until deletion;
@@ -42,7 +41,6 @@ struct OpenTTDTownCommandServices {
 	OpenTTDTownPoolRelation (*next_waypoint)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_waypoint);
 	OpenTTDTownPoolRelation (*next_depot)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_depot);
 	OpenTTDTownPoolRelation (*next_industry)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next_industry);
-	void (*set_object_town)(Object *, Town *) noexcept OPENTTD_SERVICE_DEFAULT(set_object_town);
 	Town *(*industry_town_by_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(industry_town_by_tile);
 	void (*remove_town_sign)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(remove_town_sign);
 	void (*delete_town)(Town *) noexcept OPENTTD_SERVICE_DEFAULT(delete_town);

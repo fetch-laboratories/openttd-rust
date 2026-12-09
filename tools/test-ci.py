@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any, ClassVar, TypedDict, cast
 from unittest import mock
 from unittest.mock import patch
 from urllib.parse import unquote
@@ -5286,7 +5286,7 @@ class EnqueueWorld:
     # The jobs of run 8, or the error GitHub answers for them, and the annotation
     # of each job that has one, by job ID.
     jobs: list[ci_log.Job] | subprocess.CalledProcessError = field(default_factory=list)
-    annotations: dict[int, str] = field(default_factory=dict)
+    annotations: dict[int, str | ci.Annotation] = field(default_factory=dict)
     retry: str | None = None
     entry: dict[str, object] | None = None
     armed: dict[str, object] | None = None
@@ -5421,11 +5421,15 @@ class EnqueueTests(unittest.TestCase):
             f"compare/{HEAD}...rust-migration": {"files": world.base_files},
             "actions/runs/9": world.recorded,
             "actions/runs/3": world.named,
-            "/annotations": [],
         }
-        for job, message in world.annotations.items():
-            answers[f"check-runs/{job}/annotations"] = [{"message": message}]
         listings: dict[str, object] = {
+            "/annotations": [[]],
+            **{
+                f"check-runs/{job}/annotations": [
+                    [message if isinstance(message, dict) else {"message": message}]
+                ]
+                for job, message in world.annotations.items()
+            },
             "event=workflow_dispatch": [
                 {"workflow_runs": page}
                 for page in (world.pages if world.pages is not None else [dispatched])
@@ -5456,7 +5460,12 @@ class EnqueueTests(unittest.TestCase):
             if (answer := self.status_call(world, statuses, args)) is not None:
                 return answer
             if args[:2] == ("api", "--paginate"):
-                found = [v for key, v in listings.items() if key in args[-1]]
+                # The longest key a path contains answers it, as for `api`.
+                found = [
+                    listings[key]
+                    for key in sorted(listings, key=len, reverse=True)
+                    if key in args[-1]
+                ][:1]
                 # A listing the world does not hold is one GitHub does not return.
                 (pages,) = found or [
                     subprocess.CalledProcessError(1, args, "", "Not Found (HTTP 404)")
@@ -5803,11 +5812,20 @@ class EnqueueTests(unittest.TestCase):
         ]
         windows = job(83, "Windows (x64) / CI", "failure")
         linux = job(87, "Check linux annotations", "failure")
+        clang = job(88, "Linux (Clang) / CI", "success")
         capacity = "The job was not acquired by Runner of type hosted even after multiple attempts"
+        # Each failed annotation check says what it found (tools/annotation_check.py).
+        found = "1 annotation(s) found"
+        notes: dict[int, str | ci.Annotation] = {
+            81: capacity,
+            85: found,
+            86: found,
+            87: found,
+        }
         usual: dict[str, object] = {
             "dispatched": [self.REQUESTED, platform],
             "jobs": [unstarted, debug, *downstream],
-            "annotations": {81: capacity},
+            "annotations": notes,
         }
         entry = {"state": "QUEUED", "position": 1}
         for label, options in (
@@ -5822,6 +5840,25 @@ class EnqueueTests(unittest.TestCase):
                 },
             ),
             ("no macOS job started", {"jobs": [unstarted, *downstream]}),
+            (
+                "another platform's annotation check ended after the cancellation",
+                {"jobs": [unstarted, debug, clang, linux, *downstream]},
+            ),
+            # As in cadence run 48141638513: the job that ran carries the runner
+            # image's notes at `.github`, which the annotation checks pass over.
+            (
+                "the macOS job that ran has only runner image notes",
+                {
+                    "annotations": {
+                        **notes,
+                        84: {
+                            "message": "Node.js 20 is deprecated.",
+                            "path": ".github",
+                            "annotation_level": "warning",
+                        },
+                    }
+                },
+            ),
         ):
             with self.subTest(label):
                 reported, _ = self.enqueue(**{**usual, "entry": entry, **options})
@@ -5830,7 +5867,7 @@ class EnqueueTests(unittest.TestCase):
         for label, options, message in (
             (
                 "cancelled by hand",
-                {"annotations": {81: "The run was canceled by @someone."}},
+                {"annotations": {**notes, 81: "The run was canceled by @someone."}},
                 "runs/8",
             ),
             (
@@ -5848,16 +5885,47 @@ class EnqueueTests(unittest.TestCase):
                 {"jobs": [unstarted, debug, windows, *downstream]},
                 "runs/8",
             ),
+            # Every annotation check reads the whole run, so the cancellation
+            # fails each one that ends after it (cadence 44406217846); a check
+            # fails for another reason only with another job's annotation.
             (
-                "another platform's annotations failed too",
-                {"jobs": [unstarted, debug, linux, *downstream]},
+                "another platform's build warned",
+                {
+                    "jobs": [unstarted, debug, clang, linux, *downstream],
+                    "annotations": {**notes, 88: "unused variable"},
+                },
                 "runs/8",
             ),
             # The macOS job that ran has an annotation of its own, so the checks
             # did not fail for the cancellation alone.
             (
                 "the macOS job that ran has a warning",
-                {"annotations": {81: capacity, 84: "unused variable"}},
+                {"annotations": {**notes, 84: "unused variable"}},
+                "runs/8",
+            ),
+            # Completion that no runner took did not fail on macOS.
+            (
+                "completion got no runner",
+                {
+                    "jobs": [
+                        unstarted,
+                        debug,
+                        *downstream[:2],
+                        job(82, "complete", "cancelled", ran=False),
+                    ]
+                },
+                "runs/8",
+            ),
+            # A check that could not read the run failed on its own (#1100).
+            (
+                "an annotation check could not read the run",
+                {
+                    "jobs": [unstarted, debug, clang, linux, *downstream],
+                    "annotations": {
+                        **notes,
+                        87: "could not read check-suites/1/check-runs: HTTP 502",
+                    },
+                },
                 "runs/8",
             ),
             ("only downstream jobs failed", {"jobs": [debug, *downstream]}, "runs/8"),
@@ -6783,6 +6851,302 @@ def comment(number: int, body: str, at: str) -> review_report.Comment:
 def review(sha: str, agent: str, closing: str) -> str:
     attribution = f"Agent: {agent} | Model: m-1 | Reasoning effort: high"
     return f"Reviewed commit: {sha}\n{attribution}\n{closing}"
+
+
+CAPACITY = (
+    "The job was not acquired by Runner of type hosted even after multiple attempts"
+)
+IMAGE_NOTE: ci.Annotation = {
+    "message": "Node.js 20 is deprecated.",
+    "path": ".github",
+    "annotation_level": "warning",
+}
+NO_RERUN = "run=\nattempt=\njobs=\n"
+
+
+def cadence_job(
+    job_id: int, name: str, conclusion: str, ran: bool = True
+) -> ci_log.Job:
+    return {
+        "id": job_id,
+        "run_id": 9,
+        "name": name,
+        "status": "completed",
+        "conclusion": conclusion,
+        "html_url": f"https://github.com/example/fork/actions/runs/9/job/{job_id}",
+        "runner_id": 7 if ran else 0,
+        "steps": [{"name": "Build", "number": 1, "conclusion": conclusion}]
+        if ran
+        else [],
+    }
+
+
+def cadence_run(run_id: int, attempt: int, **fields: object) -> ci_log.Run:
+    run = {
+        "id": run_id,
+        "status": "completed",
+        "conclusion": "failure",
+        "html_url": f"https://github.com/example/fork/actions/runs/{run_id}",
+        "run_attempt": attempt,
+        "created_at": "2026-12-08T19:24:17Z",
+    }
+    return cast(ci_log.Run, {**run, **fields})
+
+
+@dataclass
+class CadenceRead:
+    """What one `ci.py cadence` run printed, exited with, handed the catch-up
+    and read."""
+
+    code: int
+    out: str
+    handed: str
+    paths: list[str]
+
+
+class CadenceTests(unittest.TestCase):
+    """`cadence` reads the direct dispatches on rust-migration back to the newest
+    that passed, each at its latest attempt. macOS jobs no hosted runner took,
+    with only the checks that found their annotation and completion failing
+    beside them, are `unbuilt`; past CATCHUP_DAYS, `stale`; any other failure is
+    `red`, exit 1. `--output` hands the catch-up the newest cadence's run and
+    attempt when it is unbuilt (#1134)."""
+
+    DEBUG = cadence_job(1, "Mac OS (arm64 - Debug) / CI", "cancelled", ran=False)
+    RELEASE = cadence_job(2, "Mac OS (arm64 - Release) / CI", "success")
+    WINDOWS = cadence_job(6, "Windows (x64) / CI", "failure")
+    UNBUILT = [
+        DEBUG,
+        RELEASE,
+        cadence_job(3, "Check windows annotations", "failure"),
+        cadence_job(4, "Check macos annotations", "failure"),
+        cadence_job(5, "complete", "skipped"),
+    ]
+    FOUND: ClassVar[list[list[object]]] = [[{"message": "1 annotation(s) found"}]]
+    NOTES: ClassVar[dict[int, list[list[object]]]] = {
+        1: [[{"message": CAPACITY}]],
+        # A second page, which a first-page read would miss.
+        2: [[IMAGE_NOTE] * 30, [IMAGE_NOTE]],
+        3: FOUND,
+        4: FOUND,
+    }
+
+    def read(
+        self,
+        runs: list[ci_log.Run],
+        jobs: Mapping[str, list[ci_log.Job]],
+        noted: Mapping[int, list[list[object]]] | None = None,
+        *flags: str,
+    ) -> CadenceRead:
+        """Run `cadence` with `flags`; `jobs` is keyed `RUN/ATTEMPT`."""
+        notes = self.NOTES if noted is None else noted
+        paths: list[str] = []
+
+        def gh(*args: str) -> str:
+            path = args[-1]
+            paths.append(path)
+            if "/runs?event=" in path:
+                number = int(path.rsplit("&page=", 1)[1])
+                size = ci.CADENCE_PAGE
+                return json.dumps(
+                    {"workflow_runs": runs[(number - 1) * size : number * size]}
+                )
+            if match := re.search(r"runs/(\d+)/attempts/(\d+)/jobs", path):
+                return json.dumps([{"jobs": jobs[f"{match[1]}/{match[2]}"]}])
+            if match := re.search(r"check-runs/(\d+)/annotations", path):
+                return json.dumps(notes.get(int(match[1]), [[]]))
+            raise AssertionError(path)
+
+        now = datetime(2026, 12, 9, tzinfo=timezone.utc)
+        clock = mock.Mock(now=lambda _: now, fromisoformat=datetime.fromisoformat)
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "output"
+            argv = ["ci.py", "cadence", "--repo", "example/fork", *flags]
+            out = io.StringIO()
+            with (
+                patch.object(sys, "argv", [*argv, "--output", str(output)]),
+                patch.object(ci, "gh", gh),
+                patch.object(ci, "datetime", clock),
+                contextlib.redirect_stdout(out),
+            ):
+                try:
+                    code = ci.main()
+                except SystemExit as exit:
+                    code = int(exit.code or 0)
+            return CadenceRead(code, out.getvalue(), output.read_text(), paths)
+
+    def test_the_latest_attempt_of_an_unbuilt_cadence_is_handed_on(self) -> None:
+        # Attempt 2 failed for real; attempt 3, the latest, only lacked a runner.
+        attempts = {"9/2": [*self.UNBUILT, self.WINDOWS], "9/3": self.UNBUILT}
+        read = self.read([cadence_run(9, 3)], attempts)
+        self.assertEqual(read.code, 0)
+        self.assertTrue(
+            read.out.startswith(
+                "unbuilt: https://github.com/example/fork/actions/runs/9/attempts/3"
+            )
+        )
+        self.assertEqual(read.handed, "run=9\nattempt=3\njobs=1\n")
+        self.assertIn(
+            "actions/workflows/ci-build.yml/runs?event=workflow_dispatch&branch=rust-migration",
+            read.paths[0],
+        )
+        self.assertTrue(all("attempts/2" not in path for path in read.paths))
+        self.assertTrue(any("annotations?per_page=100" in path for path in read.paths))
+
+    def test_any_other_failure_is_red(self) -> None:
+        warning = {"message": "unused variable", "path": "src/a.cpp"}
+        unread = {"message": "could not read check-suites/1: HTTP 502"}
+        by_hand = {"message": "The run was canceled by @someone."}
+        failed: ci_log.Job = {**self.RELEASE, "conclusion": "failure"}
+        cases: list[tuple[str, list[ci_log.Job], Mapping[int, list[list[object]]]]] = [
+            ("macOS failed", [self.DEBUG, failed, *self.UNBUILT[2:]], self.NOTES),
+            ("Windows failed", [*self.UNBUILT, self.WINDOWS], self.NOTES),
+            (
+                "the Release job warned on page two",
+                self.UNBUILT,
+                {**self.NOTES, 2: [[IMAGE_NOTE] * 30, [warning]]},
+            ),
+            ("a check could not read", self.UNBUILT, {**self.NOTES, 3: [[unread]]}),
+            ("cancelled by hand", self.UNBUILT, {**self.NOTES, 1: [[by_hand]]}),
+        ]
+        for label, jobs, noted in cases:
+            with self.subTest(label):
+                read = self.read([cadence_run(9, 1)], {"9/1": jobs}, noted)
+                self.assertEqual(
+                    (read.code, read.out.split(":")[0], read.handed),
+                    (1, "red", NO_RERUN),
+                )
+                read = self.read([cadence_run(9, 1)], {"9/1": jobs}, noted, "--json")
+                self.assertEqual(
+                    (read.code, json.loads(read.out)[0]["state"]), (0, "red")
+                )
+
+    def test_a_cadence_past_the_platform_reference_is_stale(self) -> None:
+        old = cadence_run(9, 1, created_at="2026-12-02T19:24:17Z")
+        read = self.read([old], {"9/1": self.UNBUILT})
+        self.assertEqual(
+            (read.code, read.out.split(":")[0], read.handed), (0, "stale", NO_RERUN)
+        )
+
+    def test_a_red_catchup_is_read_until_a_later_cadence_passes(self) -> None:
+        # A catch-up rerun still running when the next cadence starts, then red.
+        later = [
+            cadence_run(11, 1, status="in_progress", conclusion=None),
+            cadence_run(10, 2),
+            cadence_run(7, 1, conclusion="success"),
+            cadence_run(6, 1),
+        ]
+        read = self.read(later, {"10/2": [*self.UNBUILT, self.WINDOWS]})
+        self.assertEqual(read.code, 1)
+        states = [line.split(":")[0] for line in read.out.splitlines()]
+        self.assertEqual(states, ["running", "red", "passed"])
+        self.assertEqual(read.handed, NO_RERUN)
+        self.assertTrue(all("runs/6/" not in path for path in read.paths))
+        # Only the newest cadence is rerun: a newer one makes an older rerun pointless.
+        jobs = {"12/1": [*self.UNBUILT, self.WINDOWS], "10/1": self.UNBUILT}
+        read = self.read([cadence_run(12, 1), cadence_run(10, 1)], jobs)
+        self.assertEqual((read.code, read.handed), (1, NO_RERUN))
+        read = self.read([], {})
+        self.assertEqual(
+            (read.code, read.out, read.handed),
+            (0, "No platform cadence run found\n", NO_RERUN),
+        )
+
+    def test_completion_follows_only_when_it_ran_its_check(self) -> None:
+        ran = cadence_job(5, "complete", "failure")
+        unstarted = cadence_job(5, "complete", "cancelled", ran=False)
+        for label, completion, state in (
+            ("it ran and failed on macOS", ran, "unbuilt"),
+            ("no runner took it", unstarted, "red"),
+        ):
+            with self.subTest(label):
+                jobs = [*self.UNBUILT[:4], completion]
+                read = self.read([cadence_run(9, 1)], {"9/1": jobs})
+                self.assertEqual(read.out.split(":")[0], state)
+
+    def test_the_listing_is_read_past_its_first_page(self) -> None:
+        size = ci.CADENCE_PAGE
+        runs = [cadence_run(100 + n, 1) for n in range(size)]
+        runs += [cadence_run(50, 1), cadence_run(49, 1, conclusion="success")]
+        jobs = {f"{100 + n}/1": self.UNBUILT for n in range(size)}
+        jobs["50/1"] = [*self.UNBUILT, self.WINDOWS]
+        read = self.read(runs, jobs)
+        states = [line.split(":")[0] for line in read.out.splitlines()]
+        self.assertEqual(states, ["unbuilt"] * size + ["red", "passed"])
+        self.assertEqual(read.code, 1)
+        self.assertEqual(read.handed, "run=100\nattempt=1\njobs=1\n")
+
+    def catchup(self, handed: str, run: Mapping[str, object]) -> list[int] | None:
+        """Pass the CLI's handoff through the workflow's own output, condition and
+        environment expressions, then run its script; None when the job is skipped."""
+        outputs = dict(line.split("=", 1) for line in handed.splitlines())
+        read = job("ci-macos-catchup.yml", "read")
+        steps = {"cadence": {"outputs": outputs}}
+        needs = {
+            "read": {
+                "result": "success",
+                "outputs": {
+                    name: evaluate(value, interpolate=True, steps=steps)
+                    for name, value in read["outputs"].items()
+                },
+            }
+        }
+        rerun = job("ci-macos-catchup.yml", "rerun")
+        if not evaluate(rerun["if"], needs=needs):
+            return None
+        (step,) = rerun["steps"]
+        env = {
+            name: evaluate(value, interpolate=True, needs=needs)
+            for name, value in step["env"].items()
+        }
+        reruns = node(f"""
+const reruns = [], context = {{repo: {{owner: 'example', repo: 'fork'}}}};
+const core = {{info: () => {{}}, warning: () => {{}}}};
+const process = {{env: {json.dumps(env)}}};
+const github = {{rest: {{actions: {{
+  getWorkflowRun: async () => ({{data: {json.dumps(run)}}}),
+  reRunJobForWorkflowRun: async value => reruns.push(value.job_id),
+  reRunWorkflowFailedJobs: async () => reruns.push('all')
+}}}}}};
+(async () => {{{step["with"]["script"]}}})().then(() => console.log(JSON.stringify(reruns)));
+""")
+        return cast(list[int], reruns)
+
+    def test_the_catchup_reruns_only_the_judged_jobs_of_the_judged_attempt(
+        self,
+    ) -> None:
+        both: ci_log.Job = {
+            **self.RELEASE,
+            "conclusion": "cancelled",
+            "runner_id": 0,
+            "steps": [],
+        }
+        jobs = [self.DEBUG, both, *self.UNBUILT[2:]]
+        handed = self.read(
+            [cadence_run(9, 3)], {"9/3": jobs}, {**self.NOTES, 2: self.NOTES[1]}
+        ).handed
+        self.assertEqual(handed, "run=9\nattempt=3\njobs=1,2\n")
+        run = {
+            "id": 9,
+            "run_attempt": 3,
+            "status": "completed",
+            "conclusion": "failure",
+        }
+        run["html_url"] = "https://github.com/example/fork/actions/runs/9"
+        self.assertEqual(self.catchup(handed, run), [1, 2])
+        for label, fields in (
+            ("a newer attempt", {"run_attempt": 4}),
+            ("still running", {"status": "in_progress", "conclusion": None}),
+            ("passed", {"conclusion": "success"}),
+        ):
+            with self.subTest(label):
+                self.assertEqual(self.catchup(handed, {**run, **fields}), [])
+        red = self.read(
+            [cadence_run(9, 3)], {"9/3": [*self.UNBUILT, self.WINDOWS]}
+        ).handed
+        self.assertIsNone(self.catchup(red, run))
+        rerun = job("ci-macos-catchup.yml", "rerun")
+        self.assertEqual(rerun["permissions"], {"actions": "write"})
 
 
 class ReviewReportTests(unittest.TestCase):

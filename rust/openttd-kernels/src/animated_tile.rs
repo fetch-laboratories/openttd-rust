@@ -28,7 +28,7 @@ use crate::station_type::{
 use crate::tilearea::TileArea;
 use crate::{
     industry::{ConstructionServices, Services as Industries, TileServices},
-    objects::{Object, Spec as ObjectSpec},
+    objects::{Object, ObjectSpec},
     services::{Services as Shared, TownHandle},
     station::{BaseStation, Station},
     tile_type::{INVALID_TILE, MP_HOUSE, MP_INDUSTRY, MP_OBJECT, MP_STATION},

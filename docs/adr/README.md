@@ -72,6 +72,7 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | [0048](0048-agents-md-and-routing-table.md) | `AGENTS.md` holds only what every agent needs; everything else is reached through a routing table |
 | [0049](0049-two-implementers-waiting-keeps-slot.md) | At most two implementers exist at once, and a waiting one keeps its slot |
 | [0050](0050-output-on-the-ssd.md) | This machine keeps all its output on the SSD |
+| [0055](0055-linux-order-where-the-original-differs-by-platform.md) | Where the original's map generation differs by platform, Linux's result is the specification |
 
 ### The agents'
 

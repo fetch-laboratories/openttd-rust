@@ -48,40 +48,38 @@ use crate::witness::{
 /// `Edge::LastUpdate`, compared with the original graph trace.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_linkgraph_last_update(
-    edge: *const crate::linkgraph::live::Edge,
+    edge: *const crate::linkgraph::live::BaseEdge,
 ) -> i32 {
-    unsafe { &*edge }.last_update()
+    unsafe { &*edge }.last_update().base()
 }
 
 /// `Edge::Update` on the economy date, with the original trace's inputs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_linkgraph_edge_update(
-    edge: *mut crate::linkgraph::live::Edge,
+    edge: *mut crate::linkgraph::live::BaseEdge,
     capacity: u32,
     usage: u32,
     time: u32,
     modes: u8,
 ) {
-    let date = crate::timer_game_common::economy_date().0;
     unsafe { &mut *edge }.update(
         capacity,
         usage,
         time,
         crate::linkgraph_type::EdgeUpdateModes(modes),
-        date,
     );
 }
 /// `Edge::Restrict`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_linkgraph_edge_restrict(
-    edge: *mut crate::linkgraph::live::Edge,
+    edge: *mut crate::linkgraph::live::BaseEdge,
 ) {
     unsafe { &mut *edge }.restrict();
 }
 /// `Edge::Release`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_linkgraph_edge_release(
-    edge: *mut crate::linkgraph::live::Edge,
+    edge: *mut crate::linkgraph::live::BaseEdge,
 ) {
     unsafe { &mut *edge }.release();
 }
@@ -668,7 +666,7 @@ pub unsafe extern "C" fn openttd_test_object_generate(
     aux: *mut crate::services::CommandCost,
     frame: *mut crate::objects::GenerationFrame,
 ) -> u8 {
-    u8::from(unsafe { crate::objects::generate(s, out, tmp, aux, frame) })
+    u8::from(unsafe { crate::objects::generate_objects(s, out, tmp, aux, frame) })
 }
 
 /// Exercise production tree generation with native fixture callbacks.

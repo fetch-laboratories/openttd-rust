@@ -234,11 +234,6 @@ pub fn complement_slope_raw(s: u8, check: impl Fn(bool)) -> u8 {
 pub fn is_slope_with_three_corners_raised_raw(s: u8) -> bool {
     is_slope_with_three_corners_raised(Slope(s))
 }
-/// Raw adapter: `GetSlopeMaxZ`.
-#[must_use]
-pub fn get_slope_max_z_raw(s: u8) -> i32 {
-    get_slope_max_z(Slope(s))
-}
 /// Raw adapter: `IsInclinedSlope`.
 #[must_use]
 pub fn is_inclined_slope_raw(s: u8) -> bool {

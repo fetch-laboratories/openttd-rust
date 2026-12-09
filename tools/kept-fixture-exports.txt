@@ -11,6 +11,9 @@ openttd_rust_cargo_payment_final | tools/simulation/subsidies-console.inc | #635
 openttd_rust_effect_run | src/tests/effect_protocol.hpp | #656
 openttd_rust_generic_reset | tools/simulation/landscape-console.hpp | #565
 openttd_rust_leave_unbunching | tools/simulation/orders-console.cpp | #906
+openttd_rust_object_indirectly_cleared_abi | tools/simulation/objects-console.cpp | #736
+openttd_rust_object_restore_first | tools/simulation/objects-console.cpp | #736
+openttd_rust_object_tunnel_hide | tools/simulation/objects-console.cpp | #736
 openttd_rust_road_do_build | tools/simulation/roads-console.cpp | #565
 openttd_rust_road_economy_day | tools/migration/windows-abi/road.inc | #736
 openttd_rust_road_yapf_choose | src/tests/road_yapf.cpp | #725

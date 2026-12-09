@@ -1795,15 +1795,18 @@ mod tests {
                 day(Day::Trigger(waiting));
             }
         }
-        extern "C" fn unknown_refit(grfid: u32, callback: u16, result: u16) {
+        extern "C" fn unknown_callback_result(grfid: u32, callback: CallbackID, result: u16) {
             assert_eq!(grfid, 0); // The test's engine has no GRF file.
-            day(Day::Unknown(callback, result));
+            day(Day::Unknown(callback.0, result));
         }
         extern "C" fn engine_loading() -> *const crate::engine_loading::Services {
-            const LOADING: crate::engine_loading::Services =
-                crate::engine_loading::test_table_with_unknown_refit(unknown_refit);
-            &LOADING
+            &crate::engine_loading::TEST_TABLE
         }
+        /// The shared table that reports unknown callback results to the day's record.
+        const UNKNOWN_SHARED: crate::services::Services = crate::services::Services {
+            error_unknown_callback_result: unknown_callback_result,
+            ..crate::test_tables::SHARED
+        };
         extern "C" fn mark_dirty(v: VehicleRef) {
             day(Day::Dirty(v.0.as_ptr()));
         }
@@ -1813,7 +1816,10 @@ mod tests {
         }
         extern "C" fn day_resolver() -> *const newgrf_vehicle::Services {
             const CAPABILITIES: crate::engine_capabilities::Services =
-                crate::engine_capabilities::test_table_with_loading(engine_loading);
+                crate::engine_capabilities::test_table_with_loading_and_shared(
+                    engine_loading,
+                    &UNKNOWN_SHARED,
+                );
             thread_local! {
                 static RESOLVER: &'static newgrf_vehicle::Services =
                     Box::leak(Box::new(

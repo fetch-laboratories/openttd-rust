@@ -910,17 +910,14 @@ pub(crate) fn get_cargo_types_of_articulated_vehicle(
     cargoes
 }
 
-/// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`, through the engine loading table.
-#[allow(unsafe_code)] // One borrow of the process-lifetime loading table.
+/// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`, through the shared table.
 pub(crate) fn error_unknown_callback_result(
     s: &Services,
     grfid: u32,
     cbid: CallbackID,
     cb_res: u16,
 ) {
-    // SAFETY: The table names the process-lifetime engine loading table.
-    let loading = unsafe { &*(s.loading)() };
-    (loading.unknown_refit)(grfid, cbid.0, cb_res);
+    (s.shared.error_unknown_callback_result)(grfid, cbid, cb_res);
 }
 
 /// [`get_grfid`] for `Engine::GetGRFID`.
@@ -1111,13 +1108,16 @@ pub(crate) const TEST_TABLE: crate::engine_capabilities::Services =
         new_temporary: crate::test_tables::unreachable0,
         shared: &crate::test_tables::SHARED,
     };
-/// `TEST_TABLE` over another engine loading table, for tests outside this module.
+/// `TEST_TABLE` over another engine loading table and another shared table, for tests outside
+/// this module.
 #[cfg(test)]
-pub(crate) const fn test_table_with_loading(
+pub(crate) const fn test_table_with_loading_and_shared(
     loading: extern "C" fn() -> *const crate::engine_loading::Services,
+    shared: &'static crate::services::Services,
 ) -> crate::engine_capabilities::Services {
     crate::engine_capabilities::Services {
         loading,
+        shared,
         ..TEST_TABLE
     }
 }
