@@ -959,6 +959,7 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
         face: unreachable1,
         finances: unreachable1,
         index: unreachable1,
+        infrastructure: unreachable1,
         is_ai: unreachable1,
         is_freight: unreachable1,
         last_build_coordinate: unreachable1,

@@ -76,6 +76,9 @@ pub struct Services {
     pub finances: extern "C" fn(*mut OpenTTDCompany) -> *mut crate::company::Finances,
     /// `Company::index`.
     pub index: extern "C" fn(*mut OpenTTDCompany) -> CompanyID,
+    /// `&c->infrastructure`: the company's infrastructure counts.
+    pub infrastructure:
+        extern "C" fn(*mut OpenTTDCompany) -> *mut crate::company_base::CompanyInfrastructure,
     /// `Company::is_ai`.
     pub is_ai: extern "C" fn(*mut OpenTTDCompany) -> bool,
     /// `CargoSpec::Get(cargo_type)->is_freight`.
@@ -1106,6 +1109,7 @@ crate::abi::layouts! {
         face,
         finances,
         index,
+        infrastructure,
         is_ai,
         is_freight,
         last_build_coordinate,
