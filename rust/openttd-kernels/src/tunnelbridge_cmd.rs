@@ -369,11 +369,11 @@ impl<'a> World<'a> {
                     height,
                 ),
                 MP_TUNNELBRIDGE => self.build_above(out, tile, flags, axis, height),
-                MP_OBJECT => crate::objects::openttd_rust_object_build_above(
-                    self.a.objects,
+                MP_OBJECT => crate::objects::check_build_above_object(
+                    &*self.a.objects,
                     out.0,
-                    tile,
-                    flags,
+                    TileIndex(tile),
+                    crate::command_type::DoCommandFlags(flags),
                     height,
                 ),
                 _ => self.clear_command(out, tile, flags),
@@ -942,11 +942,18 @@ impl<'a> World<'a> {
             != complement_slope_raw(start_slope, |ok| crate::movement::native_assert(self.s, ok))
         {
             w::hit(w::TB_TUNNEL_TERRAFORM);
-            // The canonical scratch owner returns a stable index, then restores
-            // the first tile after recursive terraform may append/reallocate.
-            let hidden = crate::objects::openttd_rust_object_tunnel_hide(end, self.map.log_x);
+            // Mark the tile as already cleared for the terraform command and hide it from
+            // the terraforming command, which may append further items to
+            // _cleared_object_areas but never erases or re-orders existing items. The index is
+            // the entry's stable form: `hide_for_tunnel` returns the index of an entry inside
+            // the vector, which is what the original's assertion
+            // `coa >= begin && coa < begin + _cleared_object_areas.size()` tests.
+            let hidden = crate::objects::hide_for_tunnel(self.map, TileIndex(end));
+            // more than 2**32 cleared areas would be a bug in itself
+            crate::movement::native_assert(self.s, hidden.index < u32::MAX as usize);
+
             (self.a.terraform)(ret.0, flags, end, end_slope & start_slope);
-            crate::objects::openttd_rust_object_restore_first(hidden);
+            crate::objects::restore_after_tunnel(hidden);
             if !ret.ok() {
                 return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND.0);
             }

@@ -57,10 +57,25 @@ impl ObjectFlag {
 pub struct ObjectFlags(pub u16);
 
 impl ObjectFlags {
+    /// Native `EnumBitSet(Tenum value)`: the set holding one element.
+    #[must_use]
+    pub const fn from_element(element: ObjectFlag) -> Self {
+        Self(crate::base_bitset_type::set_u16(0, element.0))
+    }
+    /// Native `BaseBitSet::Set`, with an element rather than a set mask.
+    #[must_use]
+    pub const fn set(self, element: ObjectFlag) -> Self {
+        Self(crate::base_bitset_type::set_u16(self.0, element.0))
+    }
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: ObjectFlag) -> bool {
         (self.0 as u64) & (1_u64 << element.0) != 0
+    }
+    /// Native `BaseBitSet::Any(const Timpl &other)`: test if any of the given values are set.
+    #[must_use]
+    pub const fn any(self, other: Self) -> bool {
+        self.0 & other.0 != 0
     }
 }
 
@@ -74,12 +89,14 @@ impl ObjectClassID {
 }
 
 /// `ObjectClass`: the class registry of the object specs.
-pub(crate) type ObjectClass = crate::newgrf_class::NewGRFClass<crate::objects::Spec>;
+pub(crate) type ObjectClass = crate::newgrf_class::NewGRFClass<crate::objects::ObjectSpec>;
 
-static OBJECT_REGISTRY: GameState<Registry<crate::objects::Spec>> = GameState::new(Registry::new());
-static OBJECT_SERVICES: GameState<*const crate::newgrf_class::Services<crate::objects::Spec>> =
-    GameState::new(std::ptr::null());
-impl ClassSpec for crate::objects::Spec {
+static OBJECT_REGISTRY: GameState<Registry<crate::objects::ObjectSpec>> =
+    GameState::new(Registry::new());
+static OBJECT_SERVICES: GameState<
+    *const crate::newgrf_class::Services<crate::objects::ObjectSpec>,
+> = GameState::new(std::ptr::null());
+impl ClassSpec for crate::objects::ObjectSpec {
     type Index = crate::newgrf_object::ObjectClassID;
     type Triggers = u16;
     const SPEC_SERVICES: fn(&Specs) -> &SpecServices<Self, Self::Triggers> = Specs::object;
@@ -93,7 +110,10 @@ impl ClassSpec for crate::objects::Spec {
     #[allow(unsafe_code)]
     fn is_ui_available(class: crate::newgrf_class::ClassRef<Self>, index: u32) -> bool {
         // SAFETY: Only the object instantiation's table names the object table.
-        crate::objects::ever_available(unsafe { &*Self::services().object }, class.get_spec(index))
+        crate::objects::is_ever_available(
+            unsafe { &*Self::services().object },
+            class.get_spec(index),
+        )
     }
     /// `ObjectClass::InsertDefaults`.
     fn insert_defaults() {

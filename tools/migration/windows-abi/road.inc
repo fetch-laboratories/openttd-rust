@@ -147,7 +147,7 @@ static void RoadBoundary()
 	static NewGRFCache grf_cache{};
 	resolver.cache = [](OpenTTDVehicle *) noexcept { return &grf_cache; };
 	capabilities.loading = []() noexcept -> const OpenTTDEngineLoadingServices * { return &loading; };
-	loading.unknown_refit = [](uint32_t grfid, uint16_t callback, uint16_t result) noexcept { CHECK(grfid == 0 && callback == 0x11 && result == 9); };
+	t.shared.error_unknown_callback_result = [](uint32_t grfid, uint16_t callback, uint16_t result) noexcept { CHECK(grfid == 0 && callback == 0x11 && result == 9); };
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	/* GetVehicleProperty runs the production resolver, which reads the parts' engines and
 	 * cargo before its callback service. A failed callback takes the property's fallback. */

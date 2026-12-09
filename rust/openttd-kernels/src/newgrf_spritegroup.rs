@@ -13,13 +13,14 @@
 //! C++ entry.
 //!
 //! The scope and resolver classes come in three forms:
-//! - **Converted** (generic, cargo, house, town, industry, industry tile, station): the feature's
-//!   function takes the record and its own Rust state. The same body serves a Rust-built and
-//!   a C++-built object. An industries or station object's town scope is built on first use: a
-//!   Rust-built object holds it in its own member, which `scopes.state` reaches; a C++-built
-//!   one in its `std::optional<TownScopeResolver>`, through `existing_town` and `make_town`.
-//! - **Not yet converted** (vehicle, road stop, airport, airport tile, object): only
-//!   C++ builds these objects. Their arms call the feature's
+//! - **Converted** (generic, cargo, house, town, industry, industry tile, object, station): the
+//!   feature's function takes the record and its own Rust state. The same body serves a
+//!   Rust-built and a C++-built object. An industries, object or station resolver's town scope
+//!   is built on first use: a Rust-built object holds it in its own member, which
+//!   `scopes.state` reaches; a C++-built one in its `std::optional<TownScopeResolver>`,
+//!   through `existing_town` and `make_town`.
+//! - **Not yet converted** (vehicle, road stop, airport, airport tile): only C++
+//!   builds these objects. Their arms call the feature's
 //!   function with the C++ object, and turn a C++ scope address into a value through
 //!   `scope_binding`. Each moves to the first form in its own file's pass.
 //! - **Unported** (canals, rail and road types, badges and the fixtures' own classes): the
@@ -175,8 +176,7 @@ impl VarSpriteGroupScope {
     pub const VSG_END: Self = Self(3);
 }
 
-/// `VSG_SCOPE_SELF`, for `newgrf_act2.rs`, `newgrf_airport.rs`, `newgrf_roadstop.rs` and
-/// `objects.rs`.
+/// `VSG_SCOPE_SELF`, for `newgrf_act2.rs`, `newgrf_airport.rs` and `newgrf_roadstop.rs`.
 pub const VSG_SCOPE_SELF: u8 = VarSpriteGroupScope::VSG_SCOPE_SELF.0;
 /// `VSG_SCOPE_PARENT`, for the same files.
 pub const VSG_SCOPE_PARENT: u8 = VarSpriteGroupScope::VSG_SCOPE_PARENT.0;
@@ -622,10 +622,9 @@ impl ScopeResolver {
                 ScopeClass::STATION => crate::newgrf_station::get_random_bits(self.data.station),
                 ScopeClass::INDUSTRIES => (*self.data.industry).random_bits(),
                 ScopeClass::INDUSTRY_TILE => (*self.data.industry).tile_random_bits(&*s.industry),
-                ScopeClass::OBJECT => crate::objects::get_random_bits(
-                    s.object,
-                    crate::tile_type::TileIndex((*self.data.object).tile),
-                ),
+                ScopeClass::OBJECT => {
+                    crate::objects::get_random_bits(&*s.object, &*self.data.object)
+                }
                 ScopeClass::ROAD_STOP => {
                     crate::newgrf_roadstop::scope_random(self.data.roadstop, false, s.roadstop)
                 }
@@ -741,23 +740,14 @@ impl ScopeResolver {
                     available,
                     &*s.industry,
                 ),
-                ScopeClass::OBJECT => {
-                    let scope = self.data.object;
-                    let scope = crate::objects::VariableScope {
-                        obj: (*scope).object,
-                        spec: (*scope).spec,
-                        tile: crate::tile_type::TileIndex((*scope).tile),
-                        view: (*scope).view,
-                    };
-                    crate::objects::get_variable(
-                        s.object,
-                        native.cast(),
-                        scope,
-                        variable,
-                        parameter,
-                        available,
-                    )
-                }
+                ScopeClass::OBJECT => crate::objects::get_variable(
+                    &*s.object,
+                    ro,
+                    &*self.data.object,
+                    variable,
+                    parameter,
+                    available,
+                ),
                 ScopeClass::TOWN => crate::town::resolver::town_get_variable(
                     &*s.house,
                     self.data.town,
@@ -1106,6 +1096,7 @@ impl ResolverObject {
             let scopes = &raw const (*ro).scopes;
             let native = (*ro).native;
             let bound = match (*scopes).resolver_class {
+                ResolverClass::OBJECT => return Self::object_scope(s, ro, scope),
                 ResolverClass::INDUSTRIES => {
                     let context = (*scopes).self_scope.data.industry;
                     return industry::industries_get_scope(
@@ -1186,19 +1177,41 @@ impl ResolverObject {
                         s.airport,
                     )
                 }
-                ResolverClass::OBJECT => crate::objects::get_scope(
-                    (*scopes).state.cast(),
-                    native.cast(),
-                    (*scopes).self_scope.native.cast(),
-                    scope,
-                    relative,
-                ),
                 ResolverClass::UNPORTED => (s.scope)(native, scope.0, relative).cast(),
                 _ => return (*scopes).default_scope,
             };
             let mut value = ScopeResolver::base(ptr::null_mut());
             (s.scope_binding)(bound.cast(), &raw mut value);
             value
+        }
+    }
+
+    /// `ObjectResolverObject::GetScope` of the evaluating object `ro`.
+    ///
+    /// # Safety
+    /// The module's contract.
+    #[allow(unsafe_code, reason = "the module's contract")]
+    unsafe fn object_scope(
+        s: &Services,
+        ro: *mut Self,
+        scope: VarSpriteGroupScope,
+    ) -> ScopeResolver {
+        // SAFETY: The module's contract.
+        unsafe {
+            let scopes = &raw const (*ro).scopes;
+            let object_scope = &*(*scopes).self_scope.data.object;
+            crate::objects::object_get_scope(
+                scope,
+                (*scopes).self_scope,
+                || {
+                    crate::objects::evaluating_town(&*s.object, ro, object_scope, |town| {
+                        let mut value = ScopeResolver::base(ptr::null_mut());
+                        (s.scope_binding)(town, &raw mut value);
+                        value
+                    })
+                },
+                (*scopes).default_scope,
+            )
         }
     }
 
@@ -1319,6 +1332,7 @@ impl ResolverObject {
                 ResolverClass::GENERIC => (*(*scopes).self_scope.data.generic).feature(),
                 ResolverClass::CARGO => GrfSpecFeature::GSF_CARGOES,
                 ResolverClass::HOUSE => GrfSpecFeature::GSF_HOUSES,
+                ResolverClass::OBJECT => GrfSpecFeature::GSF_OBJECTS,
                 ResolverClass::INDUSTRIES => GrfSpecFeature::GSF_INDUSTRIES,
                 ResolverClass::INDUSTRY_TILE => GrfSpecFeature::GSF_INDUSTRYTILES,
                 ResolverClass::STATION => GrfSpecFeature::GSF_STATIONS,
@@ -1344,6 +1358,9 @@ impl ResolverObject {
                     &*s.house,
                     (*scopes).self_scope.data.house,
                 ),
+                ResolverClass::OBJECT => {
+                    crate::objects::get_debug_id(&*(*scopes).self_scope.data.object)
+                }
                 ResolverClass::INDUSTRIES => crate::industry::resolver::industries_get_debug_id(
                     (*scopes).self_scope.data.industry,
                 ),

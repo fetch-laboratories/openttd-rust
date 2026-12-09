@@ -82,6 +82,9 @@ rust/openttd-kernels/src/json.rs
 rust/openttd-kernels/src/kdtree.rs
 rust/openttd-kernels/src/landscape.rs
 rust/openttd-kernels/src/landscape_cmd.rs
+rust/openttd-kernels/src/linkgraph.rs
+rust/openttd-kernels/src/linkgraph/job.rs
+rust/openttd-kernels/src/linkgraph/live.rs
 rust/openttd-kernels/src/linkgraph/refresh.rs
 rust/openttd-kernels/src/livery.rs
 rust/openttd-kernels/src/map_func.rs
@@ -128,6 +131,7 @@ rust/openttd-kernels/src/newgrf_translation.rs
 rust/openttd-kernels/src/node_hash.rs
 rust/openttd-kernels/src/objectives.rs
 rust/openttd-kernels/src/objectives/evidence_tests.rs
+rust/openttd-kernels/src/objects.rs
 rust/openttd-kernels/src/order_func.rs
 rust/openttd-kernels/src/orders.rs
 rust/openttd-kernels/src/orders/tests.rs

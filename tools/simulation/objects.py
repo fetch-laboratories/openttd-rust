@@ -162,6 +162,7 @@ def check(
     for marker in (
         "invocation-roots",
         "invocation-parent",
+        "invocation-parent-callback",
         "invocation-animation",
         "invocation-complete",
         "invocation-rng",

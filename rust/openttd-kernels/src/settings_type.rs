@@ -3,6 +3,8 @@
 //! Canonical native allocations survive settings assignment. Raw field accesses are serialized by
 //! the game-state mutex and end before callbacks; values are reloaded at each source observation.
 #![allow(unsafe_code)]
+use crate::cargotype::{CargoClass, CargoClasses};
+use crate::linkgraph_type::DistributionType;
 /// `SettingsProfile::SP_CUSTOM`.
 pub const SP_CUSTOM: u32 = 3;
 
@@ -146,7 +148,57 @@ crate::abi::shared_records! {
         pub wait_twoway_signal: *const u8,
         pub water_borders: *const u8,
     }
+    /// `LinkGraphSettings`: settings related to link graph calculations, copied into each job.
+    #[derive(Clone, Copy)]
+    "OpenTTDLinkGraphJobSettings" ["station_service"] => pub struct LinkGraphSettings {
+        /// Time (in days) for recalculating each link graph component.
+        pub recalc_time: u16,
+        /// Time (in days) between subsequent checks for link graphs to be calculated.
+        pub recalc_interval: u16,
+        /// Distribution type for passengers.
+        pub distribution_pax: DistributionType,
+        /// Distribution type for mail.
+        pub distribution_mail: DistributionType,
+        /// Distribution type for armoured cargo class.
+        pub distribution_armoured: DistributionType,
+        /// Distribution type for all other goods.
+        pub distribution_default: DistributionType,
+        /// Accuracy when calculating things on the link graph. low accuracy => low running time.
+        pub accuracy: u8,
+        /// Influence of supply ("station size") on the demand function.
+        pub demand_size: u8,
+        /// Influence of distance between stations on the demand function.
+        pub demand_distance: u8,
+        /// Percentage up to which short paths are saturated before saturating most capacious
+        /// paths.
+        pub short_path_saturation: u8,
+    }
+}
 
+impl LinkGraphSettings {
+    /// `LinkGraphSettings::GetDistributionType`, over the classes of the cargo as the caller
+    /// observed them: `IsCargoInClass` tests the cargo's classes.
+    pub(crate) fn get_distribution_type(&self, classes: CargoClasses) -> DistributionType {
+        if classes.any(CargoClasses::from_element(CargoClass::Passengers)) {
+            return self.distribution_pax;
+        }
+        if classes.any(CargoClasses::from_element(CargoClass::Mail)) {
+            return self.distribution_mail;
+        }
+        if classes.any(CargoClasses::from_element(CargoClass::Armoured)) {
+            return self.distribution_armoured;
+        }
+        self.distribution_default
+    }
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "LinkGraphSettings" ["station_service"] => LinkGraphSettings {
+        recalc_time, recalc_interval, distribution_pax, distribution_mail,
+        distribution_armoured, distribution_default, accuracy, demand_size,
+        demand_distance, short_path_saturation,
+    };
 }
 
 impl SettingAddresses {

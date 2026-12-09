@@ -297,12 +297,11 @@ extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
         execute: false,
         company: CompanyID(CURRENT.get()),
     });
-    crate::objects::restore_areas(vec![crate::objects::ClearArea {
-        first_tile: tile.0 + 1,
-        tile: tile.0,
-        width: 1,
-        height: 1,
-    }]);
+    crate::objects::clear_areas();
+    crate::objects::emplace_cleared_object(
+        TileIndex(tile.0 + 1),
+        crate::tilearea::TileArea::new(tile, 1, 1),
+    );
     set_cost_flag(cost, true);
 }
 /// `Company::GetIfValid(_current_company)`: the one finance record of every company the

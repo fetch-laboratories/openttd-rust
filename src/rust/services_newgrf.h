@@ -60,7 +60,6 @@ inline GRFFile *RustGRFFileByID(uint32_t id) noexcept { return GetFileByGRFID(id
 inline uint32_t RustResolverGRFFileID(const ResolverObject *resolver) noexcept { return RustGRFFileID(RustResolverGRFFile(resolver)); }
 inline uint8_t RustGRFFileVersion(const GRFFile *file) noexcept { return file->grf_version; }
 inline uint8_t RustResolverGRFVersion(const ResolverObject *resolver) noexcept { return RustGRFFileVersion(RustResolverGRFFile(resolver)); }
-inline bool RustResolverGRFVersion8(const ResolverObject *resolver) noexcept { return RustResolverGRFVersion(resolver) >= 8; }
 template <typename Spec>
 inline const GRFFile *RustSpecGRFFile(const Spec *spec) noexcept { return spec->grf_prop.grffile; }
 template <typename Spec>
@@ -162,16 +161,19 @@ inline void RustSpecCallbackError(const Handle *handle, uint16_t callback, uint1
 	const Spec *spec = reinterpret_cast<const Spec *>(handle);
 	RustUnknownCallbackResult(spec->grf_prop.grfid, callback, result);
 }
-template <uint16_t Callback, typename Spec>
-inline void RustFixedSpecCallbackError(const Spec *spec, uint16_t result) noexcept { RustSpecCallbackError<Spec, Spec>(spec, Callback, result); }
 template <typename Spec, typename Handle, typename Result, typename Cost, StringID Error>
 inline void RustLocationCallbackError(Cost *out, const Result *result, const Handle *handle) noexcept
 {
 	const Spec *spec = reinterpret_cast<const Spec *>(handle);
 	*reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(result->callback, result->registers, RustSpecGRFFile(spec), Error);
 }
-template <GrfSpecFeature Feature, typename Id>
-inline void RustCloseInspect(Id id) noexcept { RustCloseNewGRFInspect(Feature, id); }
+/** `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile, Error)` of a body that
+ * read the callback, its sixteen registers and the file itself, stored in the result. */
+template <StringID Error>
+inline void RustLocationCallbackErrorOf(OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, const GRFFile *grffile) noexcept
+{
+	*reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, 16}, grffile, Error);
+}
 
 /** Caller owns output for destination.len + source.len IDs; no engine field is accessed. */
 inline size_t RustCopyableBadges(OpenTTDBadgeSpan destination, OpenTTDBadgeSpan source, GrfSpecFeature feature, BadgeID *output) noexcept

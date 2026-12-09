@@ -205,7 +205,7 @@ pub struct Services {
     reset_bridges: unsafe extern "C" fn(),
     reset_prices: unsafe extern "C" fn(),
     reset_currencies: unsafe extern "C" fn(),
-    object_classes: *const crate::newgrf_class::Services<crate::objects::Spec>,
+    object_classes: *const crate::newgrf_class::Services<crate::objects::ObjectSpec>,
     reset_objects: unsafe extern "C" fn(),
     station_classes: *const crate::newgrf_class::Services<crate::station_cmd::RailSpec>,
     airport_classes: *const crate::newgrf_class::Services<crate::station_cmd::AirportSpec>,

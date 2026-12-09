@@ -11,7 +11,7 @@ use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsStyle, NewsType};
-use crate::objects::{Object, ObjectServices, QueryServices};
+use crate::objects::ObjectServices;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Map, Services, TownHandle};
 use crate::slope_func::is_steep_slope;
@@ -70,7 +70,6 @@ pub struct CommandServices {
     pub next_waypoint: extern "C" fn(u32) -> Relation,
     pub next_depot: extern "C" fn(u32) -> Relation,
     pub next_industry: extern "C" fn(u32) -> Relation,
-    pub set_object_town: extern "C" fn(*mut Object, *mut TownHandle),
     pub industry_town_by_tile: extern "C" fn(u32) -> *mut TownHandle,
     pub remove_town_sign: extern "C" fn(*mut TownHandle),
     pub delete_town: extern "C" fn(*mut TownHandle),
@@ -187,10 +186,6 @@ impl<'a> Commands<'a> {
     fn objects(&self) -> &ObjectServices {
         // SAFETY: Canonical immutable object services outlive the synchronous call.
         unsafe { &*self.s.objects }
-    }
-    fn object_query(&self) -> &QueryServices {
-        // SAFETY: The canonical query table has the same lifetime.
-        unsafe { &*self.objects().query }
     }
     fn resolve(&self, id: TownId) -> TownRef {
         (self.f.resolve)(id)
@@ -340,7 +335,7 @@ impl<'a> Commands<'a> {
     ) -> bool {
         // Number of tiles in the center of the city, where we try to protect houses.
         const STATUE_NUMBER_INNER_TILES: u32 = 25;
-        if !unsafe { (self.objects().can_allocate)() } {
+        if !(self.objects().can_allocate_item)() {
             (self.cost.error)(out, STR_ERROR_TOO_MANY_OBJECTS.0);
             return false;
         }
@@ -413,17 +408,15 @@ impl<'a> Commands<'a> {
                 DoCommandFlags::from_element(DoCommandFlag::Execute),
             );
             let company = (self.shared.current_company)();
-            // SAFETY: Live canonical tables and shell; no town-state borrow spans object callbacks.
-            unsafe {
-                crate::objects::build(
-                    self.objects(),
-                    crate::object_type::OBJECT_STATUE,
-                    best_position.0,
-                    company,
-                    t.shell,
-                    0,
-                );
-            }
+            // No town-state borrow spans the object's callbacks.
+            crate::objects::build_object(
+                self.objects(),
+                crate::object_type::ObjectType::OBJECT_STATUE,
+                best_position,
+                crate::company_type::CompanyID(company),
+                t.shell,
+                0,
+            );
             // Once found and built, "inform" the Town.
             let company = (self.shared.current_company)();
             unsafe {
@@ -640,17 +633,20 @@ impl<'a> Commands<'a> {
                         // No towns will be left, remove it!
                         true
                     } else {
-                        let object = unsafe { (self.object_query().by_tile)(current_tile.0) };
-                        if unsafe { (self.object_query().town)(object) } == t.shell {
-                            if unsafe { (self.object_query().kind)(object) }
-                                == crate::object_type::OBJECT_STATUE
+                        let objects = self.objects();
+                        let object = (objects.get_by_tile)(current_tile);
+                        // SAFETY: The member addresses of the tile's live object.
+                        if unsafe { (objects.town)(object).read() } == t.shell {
+                            if unsafe { (objects.r#type)(object).read() }
+                                == crate::object_type::ObjectType::OBJECT_STATUE
                             {
                                 // Statue... always remove.
                                 true
                             } else {
                                 // Tell to find a new town.
                                 if flags.test(DoCommandFlag::Execute) {
-                                    (self.s.set_object_town)(object, std::ptr::null_mut());
+                                    // SAFETY: As above.
+                                    unsafe { (objects.town)(object).write(std::ptr::null_mut()) };
                                     w::hit(w::TOWN_COMMAND_OBJECT_DETACH);
                                 }
                                 false
@@ -1233,19 +1229,12 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
             native_assert(c.shared, i.town != t.shell);
         }
         // ... and no object is related to us.
-        from = 0;
-        loop {
-            // SAFETY: Pool iteration returns a live object or null; no Rust borrow spans it.
-            let o = unsafe { (c.objects().next)(from) };
-            if o.object.is_null() {
-                break;
-            }
-            from = o.id.wrapping_add(1);
-            native_assert(
-                c.shared,
-                unsafe { (c.object_query().town)(o.object) } != t.shell,
-            );
-        }
+        let objects = c.objects();
+        crate::company::pool_items(objects.next, |o| {
+            let town = (objects.town)(o.item.cast());
+            // SAFETY: The member address of a live object.
+            native_assert(c.shared, unsafe { town.read() } != t.shell);
+        });
         // Check no tile is related to us.
         for tile in crate::map_func::Map::iterate(c.map_size()) {
             match c.tile_type(tile) {
@@ -1297,24 +1286,22 @@ unsafe fn town_post_destructor(s: &CommandServices) {
         crate::road_cmd::update_nearest_town_for_road_tiles(&*(c.shared.road_commands)(), false);
     }
     // Give objects a new home!
-    let mut from = 0;
-    loop {
-        // SAFETY: Pool iteration returns a live object or null; no Rust borrow spans it.
-        let o = unsafe { (c.objects().next)(from) };
-        if o.object.is_null() {
-            break;
-        }
-        from = o.id.wrapping_add(1);
-        if unsafe { (c.object_query().town)(o.object) }.is_null() {
-            let town = crate::town::spatial::calc_closest_town_from_tile(
+    let objects = c.objects();
+    crate::company::pool_items(objects.next, |o| {
+        let o = o.item.cast();
+        let town = (objects.town)(o);
+        // SAFETY: The member addresses of a live object.
+        if unsafe { town.read() }.is_null() {
+            let closest = crate::town::spatial::calc_closest_town_from_tile(
                 c.shared,
-                TileIndex(unsafe { (c.object_query().north)(o.object) }),
+                crate::objects::location_tile(objects, o),
                 u32::MAX,
             );
-            (s.set_object_town)(o.object, town.cast_mut());
+            // SAFETY: As above.
+            unsafe { town.write(closest.cast_mut()) };
             w::hit(w::TOWN_COMMAND_OBJECT_REHOME);
         }
-    }
+    });
 }
 
 crate::abi::layouts! {
@@ -1350,7 +1337,6 @@ crate::abi::layouts! {
         next_waypoint,
         next_depot,
         next_industry,
-        set_object_town,
         industry_town_by_tile,
         remove_town_sign,
         delete_town,

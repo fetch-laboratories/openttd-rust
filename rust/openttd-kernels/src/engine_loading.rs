@@ -275,7 +275,6 @@ pub struct Services {
     clean_pool: extern "C" fn(),
     cargo_next: extern "C" fn(u32) -> CargoClass,
     cargo_list_size: extern "C" fn(File) -> usize,
-    pub(crate) unknown_refit: extern "C" fn(u32, u16, u16),
     use_livery: extern "C" fn(u8),
     variant_flags: extern "C" fn(E),
     override_log: extern "C" fn(u32, u32),
@@ -304,7 +303,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     clean_pool: crate::test_tables::unreachable0,
     cargo_next: crate::test_tables::unreachable1,
     cargo_list_size: crate::test_tables::unreachable1,
-    unknown_refit: crate::test_tables::unreachable3,
     use_livery: crate::test_tables::unreachable1,
     variant_flags: crate::test_tables::unreachable1,
     override_log: crate::test_tables::unreachable2,
@@ -314,17 +312,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     order_sort: crate::test_tables::unreachable2,
     order_count: crate::test_tables::unreachable0,
 };
-/// `TEST_TABLE` reporting unknown callback results to `unknown_refit`, for tests outside
-/// this module.
-#[cfg(test)]
-pub(crate) const fn test_table_with_unknown_refit(
-    unknown_refit: extern "C" fn(u32, u16, u16),
-) -> Services {
-    Services {
-        unknown_refit,
-        ..TEST_TABLE
-    }
-}
 /// `Engine::Iterate(from)`, through the engine table's type-availability owner.
 fn next(s: &Services, from: u32) -> EngineRef {
     // SAFETY: The immutable table names the process-lifetime type-availability table.
@@ -534,7 +521,6 @@ crate::abi::layouts! {
         clean_pool,
         cargo_next,
         cargo_list_size,
-        unknown_refit,
         use_livery,
         variant_flags,
         override_log,
@@ -796,9 +782,10 @@ pub(crate) unsafe fn openttd_rust_engine_calculate_refits(s: &Services) {
                         write_field!(e.shell.cast_mut(), info.refit_mask, refit_mask);
                     }
                     _ => {
-                        (s.unknown_refit)(
-                            (unsafe { &*s.shared }.grf_file_id)(file),
-                            CBID_VEHICLE_CUSTOM_REFIT.0,
+                        let shared = unsafe { &*s.shared };
+                        (shared.error_unknown_callback_result)(
+                            (shared.grf_file_id)(file),
+                            CBID_VEHICLE_CUSTOM_REFIT,
                             callback,
                         );
                     }

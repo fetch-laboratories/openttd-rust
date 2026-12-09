@@ -5,99 +5,128 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `linkgraph.h` contents; native shells and pools keep identity. Each job clones this owner
-//! before publication and destroys it after joining. Save/load borrows scalar addresses only
-//! between native calls, never across `SlObject`, its pointer cleanup or exceptions.
-#![allow(unsafe_code, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+//! `linkgraph.h` and `linkgraph.cpp`: declaration and definition of the link graph classes
+//! used for cargo distribution, and the link-graph parts of `station_cmd.cpp`'s bodies.
+//!
+//! Safety contract: an entry is called with the game-state mutex held and a live graph that it
+//! alone mutates; a pointer it receives names a live graph, a live station or a live edge of a
+//! live graph. A job's graph is a private copy that only its worker reads between spawn and
+//! join. No graph borrow spans a station call, and C++ reads the records in place only between
+//! these synchronous calls, never across one.
 
+use crate::cargo_type::CargoType;
 use crate::debug::debug;
+use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
+use crate::services_assert::assert_with;
+use crate::station::BaseStation;
+use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
-use crate::{
-    linkgraph_type::{EdgeUpdateModes, INVALID_LINK_GRAPH, INVALID_NODE, LinkGraphID},
-    station_type::INVALID_STATION,
-    tile_type::INVALID_TILE,
-    timer_game_common::INVALID_DATE,
-    witness,
-};
+use crate::timer_game_common::economy_date;
+use crate::timer_game_economy::{EconomyDate, EconomyTime};
+use crate::{industrytype::NativeVec, witness};
 
-pub(crate) const MIN_TIMEOUT_DISTANCE: u32 = 32;
-pub(crate) const STALE_LINK_DEPOT_TIMEOUT: i32 = 1024;
-pub(crate) const COMPRESSION_INTERVAL: i32 = 256;
+/// Opaque live native `LinkGraph` shell; never dereferenced by Rust.
+#[repr(C)]
+pub struct NativeGraph {
+    _private: [u8; 0],
+}
 
-use crate::industrytype::NativeVec;
 crate::abi::shared_records! {
     fn abi_record;
+    /// An edge in the link graph. Corresponds to a link between two stations.
     #[derive(Clone, Copy)]
-    "OpenTTDLiveEdge" ["station_service"] => pub struct Edge {
+    "OpenTTDLiveEdge" ["station_service"] => pub struct BaseEdge {
+        /// Capacity of the link.
         pub capacity: u32,
+        /// Usage of the link.
         pub usage: u32,
+        /// Sum of the travel times of the link, in ticks.
         pub travel_time_sum: u64,
-        pub last_unrestricted_update: i32 => "TimerGameEconomy::Date",
-        pub last_restricted_update: i32 => "TimerGameEconomy::Date",
-        pub dest_node: u16,
+        /// When the unrestricted part of the link was last updated.
+        pub last_unrestricted_update: EconomyDate => "TimerGameEconomy::Date",
+        /// When the restricted part of the link was last updated.
+        pub last_restricted_update: EconomyDate => "TimerGameEconomy::Date",
+        /// Destination of the edge.
+        pub dest_node: NodeID,
     }
-    "OpenTTDLiveNode" ["station_service"] => pub struct Node {
+    /// Node of the link graph. contains all relevant information from the associated
+    /// station. It's copied so that the link graph job can work on its own data set
+    /// in a separate thread.
+    "OpenTTDLiveNode" ["station_service"] => pub struct BaseNode {
+        /// Supply at the station.
         pub supply: u32,
+        /// Acceptance at the station.
         pub demand: u32,
-        pub station: u16,
-        pub xy: u32,
-        pub last_update: i32,
-        pub edges: NativeVec<Edge> => "RustVector<OpenTTDLiveEdge>",
+        /// Station ID.
+        pub station: StationID,
+        /// Location of the station referred to by the node.
+        pub xy: TileIndex,
+        /// When the supply was last updated.
+        pub last_update: EconomyDate => "int32_t",
+        /// Sorted list of outgoing edges from this node.
+        pub edges: NativeVec<BaseEdge> => "RustVector<OpenTTDLiveEdge>",
     }
-    "OpenTTDLiveGraph" ["station_service"] => pub struct Graph {
-        /// Stable shell identity; worker clones have no shell.
-        pub shell: *mut super::NativeGraph => "LinkGraph *",
-        pub cargo: u8,
-        pub last_compression: i32,
-        pub nodes: NativeVec<Node> => "RustVector<OpenTTDLiveNode>",
+    /// A connected component of a link graph. Contains a complete set of stations
+    /// connected by links as nodes and edges.
+    "OpenTTDLiveGraph" ["station_service"] => pub struct LinkGraph {
+        /// The native shell, which holds the pool identity; a job's copy has none.
+        pub shell: *mut NativeGraph => "LinkGraph *",
+        /// Cargo of this component's link graph.
+        pub cargo: CargoType,
+        /// Last time the capacities and supplies were compressed.
+        pub last_compression: EconomyDate => "int32_t",
+        /// Nodes in the component.
+        pub nodes: NativeVec<BaseNode> => "RustVector<OpenTTDLiveNode>",
     }
 }
-impl Edge {
-    // The two heterogeneous BaseEdge comparison operators from linkgraph.h.
-    fn before(&self, dest: u16) -> bool {
-        self.dest_node < dest
-    }
-    fn after(&self, dest: u16) -> bool {
-        dest < self.dest_node
-    }
-    fn new(dest_node: u16) -> Self {
+
+impl BaseEdge {
+    /// `BaseEdge::BaseEdge`: create an edge.
+    pub(crate) fn new(dest_node: NodeID) -> Self {
         Self {
             capacity: 0,
             usage: 0,
             travel_time_sum: 0,
-            last_unrestricted_update: INVALID_DATE,
-            last_restricted_update: INVALID_DATE,
+            last_unrestricted_update: EconomyTime::INVALID_DATE,
+            last_restricted_update: EconomyTime::INVALID_DATE,
             dest_node,
         }
     }
-    pub(crate) fn last_update(&self) -> i32 {
-        self.last_unrestricted_update
-            .max(self.last_restricted_update)
-    }
+
+    /// `BaseEdge::TravelTime`: get edge's average travel time, in ticks.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "TravelTime returns the uint64_t quotient as uint32_t"
+    )]
     pub(crate) fn travel_time(&self) -> u32 {
         (self.travel_time_sum / u64::from(self.capacity)) as u32
     }
-    pub(crate) fn restrict(&mut self) {
-        witness::hit(witness::LINKGRAPH_RESTRICT);
-        self.last_unrestricted_update = INVALID_DATE;
+
+    /// `BaseEdge::LastUpdate`: get the date of the last update to any part of the edge's
+    /// capacity.
+    pub(crate) fn last_update(&self) -> EconomyDate {
+        self.last_unrestricted_update
+            .max(self.last_restricted_update)
     }
-    pub(crate) fn release(&mut self) {
-        witness::hit(witness::LINKGRAPH_RELEASE);
-        self.last_restricted_update = INVALID_DATE;
-    }
+
+    /// `BaseEdge::Update`: update an edge. If mode contains `UM_REFRESH` refresh the edge to have
+    /// at least the given capacity and usage, otherwise add the capacity, usage and travel time.
+    /// In any case set the respective update timestamp(s), according to the given mode.
     pub(crate) fn update(
         &mut self,
         capacity: u32,
         usage: u32,
-        time: u32,
+        travel_time: u32,
         modes: EdgeUpdateModes,
-        date: i32,
     ) {
-        if modes.test(EdgeUpdateModes::INCREASE) {
+        assert_with(|| self.capacity > 0);
+        assert_with(|| capacity >= usage);
+
+        if modes.test(EdgeUpdateMode::Increase) {
             if self.travel_time_sum == 0 {
-                self.travel_time_sum =
-                    u64::from(self.capacity.wrapping_add(capacity)).wrapping_mul(u64::from(time));
-            } else if time == 0 {
+                self.travel_time_sum = u64::from(self.capacity.wrapping_add(capacity))
+                    .wrapping_mul(u64::from(travel_time));
+            } else if travel_time == 0 {
                 self.travel_time_sum = self.travel_time_sum.wrapping_add(
                     (self.travel_time_sum / u64::from(self.capacity))
                         .wrapping_mul(u64::from(capacity)),
@@ -105,14 +134,14 @@ impl Edge {
             } else {
                 self.travel_time_sum = self
                     .travel_time_sum
-                    .wrapping_add(u64::from(time) * u64::from(capacity));
+                    .wrapping_add(u64::from(travel_time) * u64::from(capacity));
             }
             self.capacity = self.capacity.wrapping_add(capacity);
             self.usage = self.usage.wrapping_add(usage);
-        } else if modes.test(EdgeUpdateModes::REFRESH) {
+        } else if modes.test(EdgeUpdateMode::Refresh) {
             if self.travel_time_sum == 0 {
                 self.capacity = self.capacity.max(capacity);
-                self.travel_time_sum = u64::from(time) * u64::from(self.capacity);
+                self.travel_time_sum = u64::from(travel_time) * u64::from(self.capacity);
             } else if capacity > self.capacity {
                 self.travel_time_sum = (self.travel_time_sum / u64::from(self.capacity))
                     .wrapping_mul(u64::from(capacity));
@@ -120,16 +149,38 @@ impl Edge {
             }
             self.usage = self.usage.max(usage);
         }
-        if modes.test(EdgeUpdateModes::UNRESTRICTED) {
-            self.last_unrestricted_update = date;
+        if modes.test(EdgeUpdateMode::Unrestricted) {
+            self.last_unrestricted_update = economy_date();
         }
-        if modes.test(EdgeUpdateModes::RESTRICTED) {
-            self.last_restricted_update = date;
+        if modes.test(EdgeUpdateMode::Restricted) {
+            self.last_restricted_update = economy_date();
         }
+    }
+
+    /// `BaseEdge::Restrict`.
+    pub(crate) fn restrict(&mut self) {
+        witness::hit(witness::LINKGRAPH_RESTRICT);
+        self.last_unrestricted_update = EconomyTime::INVALID_DATE;
+    }
+
+    /// `BaseEdge::Release`.
+    pub(crate) fn release(&mut self) {
+        witness::hit(witness::LINKGRAPH_RELEASE);
+        self.last_restricted_update = EconomyTime::INVALID_DATE;
+    }
+
+    /// `BaseEdge::operator <(NodeID rhs)`: comparison operator based on `dest_node`.
+    fn lt_node(&self, rhs: NodeID) -> bool {
+        self.dest_node < rhs
+    }
+
+    /// `operator <(NodeID lhs, const BaseEdge &rhs)`: comparison operator based on `dest_node`.
+    fn node_lt(lhs: NodeID, rhs: &Self) -> bool {
+        lhs < rhs.dest_node
     }
 }
 
-impl Clone for Node {
+impl Clone for BaseNode {
     fn clone(&self) -> Self {
         Self {
             supply: self.supply,
@@ -140,6 +191,7 @@ impl Clone for Node {
             edges: self.edges.clone(),
         }
     }
+    /// The copy assignment of `RemoveNode`, which reuses the target's edge storage.
     fn clone_from(&mut self, source: &Self) {
         self.supply = source.supply;
         self.demand = source.demand;
@@ -149,82 +201,130 @@ impl Clone for Node {
         self.edges.clone_from(&source.edges);
     }
 }
-impl Node {
-    fn new(xy: u32, station: u16, demand: u32) -> Self {
+
+impl BaseNode {
+    /// `BaseNode::BaseNode`: create a node or clear it.
+    pub(crate) fn new(xy: TileIndex, st: StationID, demand: u32) -> Self {
         Self {
+            xy,
             supply: 0,
             demand,
-            station,
-            xy,
-            last_update: INVALID_DATE,
+            station: st,
+            last_update: EconomyTime::INVALID_DATE,
             edges: NativeVec::new(),
         }
     }
-    fn update_supply(&mut self, supply: u32, date: i32) {
+
+    /// `BaseNode::UpdateSupply`: update the node's supply and set `last_update` to the current
+    /// date.
+    pub(crate) fn update_supply(&mut self, supply: u32) {
         self.supply = self.supply.wrapping_add(supply);
-        self.last_update = date;
+        self.last_update = economy_date();
     }
-    fn set_demand(&mut self, demand: u32) {
+
+    /// `BaseNode::UpdateLocation`: update the node's location on the map.
+    pub(crate) fn update_location(&mut self, xy: TileIndex) {
+        self.xy = xy;
+    }
+
+    /// `BaseNode::SetDemand`: set the node's demand.
+    pub(crate) fn set_demand(&mut self, demand: u32) {
         self.demand = demand;
     }
-    pub(crate) fn edge(&self, dest: u16) -> Option<&Edge> {
-        let index = self.edges.partition_point(|e| e.before(dest));
-        self.edges.get(index).filter(|e| e.dest_node == dest)
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn add_edge(
+
+    /// `BaseNode::AddEdge`: fill an edge with values from a link. Set the restricted or
+    /// unrestricted update timestamp according to the given update mode.
+    pub(crate) fn add_edge(
         &mut self,
-        to: u16,
+        to: NodeID,
         capacity: u32,
         usage: u32,
-        time: u32,
+        travel_time: u32,
         modes: EdgeUpdateModes,
-        date: i32,
     ) {
-        let index = self.edges.partition_point(|e| !e.after(to));
-        let mut edge = Edge::new(to);
+        assert_with(|| !self.has_edge_to(to));
+
+        let index = self
+            .edges
+            .partition_point(|edge| !BaseEdge::node_lt(to, edge));
+        let mut edge = BaseEdge::new(to);
         edge.capacity = capacity;
         edge.usage = usage;
-        edge.travel_time_sum = u64::from(time) * u64::from(capacity);
-        if modes.test(EdgeUpdateModes::UNRESTRICTED) {
-            edge.last_unrestricted_update = date;
+        edge.travel_time_sum = u64::from(travel_time) * u64::from(capacity);
+        if modes.test(EdgeUpdateMode::Unrestricted) {
+            edge.last_unrestricted_update = economy_date();
         }
-        if modes.test(EdgeUpdateModes::RESTRICTED) {
-            edge.last_restricted_update = date;
+        if modes.test(EdgeUpdateMode::Restricted) {
+            edge.last_restricted_update = economy_date();
         }
         self.edges.insert(index, edge);
     }
-    #[allow(clippy::too_many_arguments)]
+
+    /// `BaseNode::UpdateEdge`: creates an edge if none exists yet or updates an existing edge.
+    /// `HasEdgeTo` and `GetEdge` share one search: nothing lies between them.
     pub(crate) fn update_edge(
         &mut self,
-        to: u16,
+        to: NodeID,
         capacity: u32,
         usage: u32,
-        time: u32,
+        travel_time: u32,
         modes: EdgeUpdateModes,
-        date: i32,
-        assertions: bool,
     ) {
-        assert!(!assertions || capacity > 0);
-        assert!(!assertions || usage <= capacity);
-        let index = self.edges.partition_point(|e| e.before(to));
-        if self.edges.get(index).is_some_and(|e| e.dest_node == to) {
-            assert!(!assertions || self.edges[index].capacity > 0);
-            self.edges[index].update(capacity, usage, time, modes, date);
+        assert_with(|| capacity > 0);
+        assert_with(|| usage <= capacity);
+        let index = self.get_edge(to);
+        if self
+            .edges
+            .get(index)
+            .is_some_and(|edge| edge.dest_node == to)
+        {
+            self.edges[index].update(capacity, usage, travel_time, modes);
         } else {
-            self.add_edge(to, capacity, usage, time, modes, date);
+            self.add_edge(to, capacity, usage, travel_time, modes);
         }
     }
-    pub(crate) fn remove_edge(&mut self, to: u16) {
-        let first = self.edges.partition_point(|edge| edge.before(to));
-        let last = self.edges.partition_point(|edge| !edge.after(to));
+
+    /// `BaseNode::RemoveEdge`: remove an outgoing edge from this node.
+    pub(crate) fn remove_edge(&mut self, to: NodeID) {
+        let first = self.get_edge(to);
+        let last = self
+            .edges
+            .partition_point(|edge| !BaseEdge::node_lt(to, edge));
         self.edges.edit(|edges| {
             edges.drain(first..last);
         });
     }
+
+    /// `BaseNode::HasEdgeTo`: check if an edge to a destination is present.
+    pub(crate) fn has_edge_to(&self, dest: NodeID) -> bool {
+        self.edges
+            .get(self.get_edge(dest))
+            .is_some_and(|edge| edge.dest_node == dest)
+    }
+
+    /// `HasEdgeTo(dest)` and, where it holds, `operator[](dest)`, as the original's callers
+    /// pair them: one search finds the edge both name. `operator[]`'s assertion is made where
+    /// the original indexes the edge.
+    pub(crate) fn edge(&self, dest: NodeID) -> Option<&BaseEdge> {
+        let edge = self
+            .edges
+            .get(self.get_edge(dest))
+            .filter(|edge| edge.dest_node == dest);
+        let found = edge.is_some();
+        if found {
+            assert_with(|| found);
+        }
+        edge
+    }
+
+    /// `BaseNode::GetEdge`: the position of the first edge not before `dest`.
+    fn get_edge(&self, dest: NodeID) -> usize {
+        self.edges.partition_point(|edge| edge.lt_node(dest))
+    }
 }
 
-impl Clone for Graph {
+impl Clone for LinkGraph {
+    /// The job's copy of the graph; its pool identity stays with the original.
     fn clone(&self) -> Self {
         Self {
             shell: std::ptr::null_mut(),
@@ -234,417 +334,723 @@ impl Clone for Graph {
         }
     }
 }
-impl Graph {
-    /// `LinkGraph::ShiftDates`: shift all dates by given interval. This is useful if the date
-    /// has been modified with the cheat menu. `interval` is the number of days to be added or
-    /// subtracted.
-    pub(crate) fn shift_dates(&mut self, interval: crate::timer_game_economy::EconomyDate) {
-        use crate::timer_game_economy::EconomyTime;
-        let interval = interval.base();
-        let invalid = EconomyTime::INVALID_DATE.base();
-        self.last_compression = self.last_compression.wrapping_add(interval);
-        for node1 in 0..usize::from(self.size()) {
-            let source = &mut self.nodes[node1];
-            if source.last_update != invalid {
-                source.last_update = source.last_update.wrapping_add(interval);
+
+impl LinkGraph {
+    /// Minimum effective distance for timeout calculation.
+    pub(crate) const MIN_TIMEOUT_DISTANCE: u32 = 32;
+
+    /// Number of days before deleting links served only by vehicles stopped in depot.
+    pub(crate) const STALE_LINK_DEPOT_TIMEOUT: EconomyDate = EconomyDate(1024);
+
+    /// Minimum number of days between subsequent compressions of a LG.
+    pub(crate) const COMPRESSION_INTERVAL: EconomyDate = EconomyDate(256);
+
+    /// `LinkGraph::Scale`: scale a value from a link graph of age `orig_age` for usage in one of
+    /// age `target_age`. Make sure that the value stays > 0 if it was > 0 before.
+    pub(crate) fn scale(val: u32, target_age: EconomyDate, orig_age: EconomyDate) -> u32 {
+        if val > 0 {
+            1.max(
+                val.wrapping_mul(target_age.base().cast_unsigned())
+                    / orig_age.base().cast_unsigned(),
+            )
+        } else {
+            0
+        }
+    }
+
+    /// `LinkGraph()`: bare constructor, only for save/load.
+    pub(crate) fn new_empty() -> Self {
+        Self {
+            shell: std::ptr::null_mut(),
+            cargo: CargoType::INVALID_CARGO,
+            last_compression: EconomyDate(0),
+            nodes: NativeVec::new(),
+        }
+    }
+
+    /// `LinkGraph(CargoType cargo)`: real constructor.
+    pub(crate) fn new(cargo: CargoType) -> Self {
+        Self {
+            shell: std::ptr::null_mut(),
+            cargo,
+            last_compression: economy_date(),
+            nodes: NativeVec::new(),
+        }
+    }
+
+    /// `LinkGraph::Init`: resize the component and fill it with empty nodes and edges. Used when
+    /// loading from save games. The component is expected to be empty before.
+    pub(crate) fn init(&mut self, size: u32) {
+        assert_with(|| self.size() == NodeID(0));
+        self.nodes.resize_with(size as usize, || {
+            BaseNode::new(TileIndex::INVALID, StationID::INVALID, 0)
+        });
+    }
+
+    /// `LinkGraph::ShiftDates`: shift all dates by given interval.
+    /// This is useful if the date has been modified with the cheat menu.
+    /// `interval` is the number of days to be added or subtracted.
+    pub(crate) fn shift_dates(&mut self, interval: EconomyDate) {
+        self.last_compression += interval;
+        for node1 in 0..self.size().0 {
+            let source = &mut self.nodes[usize::from(node1)];
+            if source.last_update != EconomyTime::INVALID_DATE {
+                source.last_update += interval;
             }
-            for edge in &mut source.edges {
-                if edge.last_unrestricted_update != invalid {
-                    edge.last_unrestricted_update =
-                        edge.last_unrestricted_update.wrapping_add(interval);
+            for edge in &mut self.nodes[usize::from(node1)].edges {
+                if edge.last_unrestricted_update != EconomyTime::INVALID_DATE {
+                    edge.last_unrestricted_update += interval;
                 }
-                if edge.last_restricted_update != invalid {
-                    edge.last_restricted_update =
-                        edge.last_restricted_update.wrapping_add(interval);
+                if edge.last_restricted_update != EconomyTime::INVALID_DATE {
+                    edge.last_restricted_update += interval;
                 }
             }
         }
     }
-    pub(crate) fn size(&self) -> u16 {
-        self.nodes.len() as u16
-    }
-    pub(crate) fn add_node(&mut self, xy: u32, station: u16, demand: u32) -> u16 {
-        let id = self.size();
-        self.nodes.push(Node::new(xy, station, demand));
-        id
-    }
-    pub(crate) fn compress(&mut self, date: i32) {
+
+    /// `LinkGraph::Compress`.
+    pub(crate) fn compress(&mut self) {
         witness::hit(witness::LINKGRAPH_COMPRESS);
-        self.last_compression = date.wrapping_add(self.last_compression) / 2;
-        let size = usize::from(self.size());
-        for n in self.nodes.iter_mut().take(size) {
-            n.supply /= 2;
-            for e in &mut n.edges {
-                if e.capacity > 0 {
-                    let capacity = 1.max(e.capacity / 2);
-                    if e.capacity < (1 << 16) {
-                        e.travel_time_sum = e.travel_time_sum.wrapping_mul(u64::from(capacity))
-                            / u64::from(e.capacity);
-                    } else if e.travel_time_sum != 0 {
-                        e.travel_time_sum = 1.max(e.travel_time_sum / 2);
+        self.last_compression = EconomyDate((economy_date() + self.last_compression).base() / 2);
+        for node1 in 0..self.size().0 {
+            let node = &mut self.nodes[usize::from(node1)];
+            node.supply /= 2;
+            for edge in &mut node.edges {
+                if edge.capacity > 0 {
+                    let new_capacity = 1.max(edge.capacity / 2);
+                    if edge.capacity < (1 << 16) {
+                        edge.travel_time_sum =
+                            edge.travel_time_sum.wrapping_mul(u64::from(new_capacity))
+                                / u64::from(edge.capacity);
+                    } else if edge.travel_time_sum != 0 {
+                        edge.travel_time_sum = 1.max(edge.travel_time_sum / 2);
                     }
-                    e.capacity = capacity;
-                    e.usage /= 2;
+                    edge.capacity = new_capacity;
+                    edge.usage /= 2;
                 }
             }
         }
     }
-    fn remove_node(&mut self, id: u16) {
-        let last = self.size().wrapping_sub(1);
-        witness::hit(if id == last {
+
+    /// `LinkGraph::Merge`: merge a link graph with another one; `other` is merged into `graph`
+    /// and deleted.
+    ///
+    /// # Safety
+    /// `graph` and `other` are distinct live graphs of the pool.
+    #[allow(unsafe_code, reason = "the module's contract over two live graphs")]
+    pub(crate) unsafe fn merge(graph: *mut Self, other: *mut Self, services: &Services) {
+        witness::hit(witness::LINKGRAPH_MERGE);
+        // SAFETY: The module's contract; each borrow ends before the next station call.
+        let (age, other_age, first, cargo) = unsafe {
+            (
+                economy_date() - (*graph).last_compression + 1,
+                economy_date() - (*other).last_compression + 1,
+                (*graph).size(),
+                (*graph).cargo,
+            )
+        };
+        let index = LinkGraphID((services.index)(graph));
+        // SAFETY: As above.
+        for node1 in 0..unsafe { (*other).size().0 } {
+            // SAFETY: As above.
+            let station = unsafe { (&*other).nodes[usize::from(node1)].station };
+            let st = (services.shared().base_station)(station.0);
+            // SAFETY: As above.
+            let new_node = unsafe { Self::add_node(graph, st, services) };
+            // SAFETY: As above; no station call lies inside this borrow.
+            unsafe {
+                (&mut *graph).nodes[usize::from(new_node.0)].supply =
+                    Self::scale((&*other).nodes[usize::from(node1)].supply, age, other_age);
+            }
+            (services.set_link_graph)(st, cargo.0, index.0);
+            (services.set_node)(st, cargo.0, new_node.0);
+
+            // SAFETY: As above; the two graphs are distinct.
+            let (from, to) = unsafe {
+                (
+                    &(&*other).nodes[usize::from(node1)],
+                    &mut (&mut *graph).nodes[usize::from(new_node.0)],
+                )
+            };
+            for e in &from.edges {
+                to.edges
+                    .push(BaseEdge::new(NodeID(first.0.wrapping_add(e.dest_node.0))));
+                let new_edge = to.edges.last_mut().unwrap();
+                new_edge.capacity = Self::scale(e.capacity, age, other_age);
+                new_edge.usage = Self::scale(e.usage, age, other_age);
+                // Scale takes uint, so the uint64_t travel time sum narrows before scaling.
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    reason = "Scale's uint parameter narrows the uint64_t travel_time_sum"
+                )]
+                let travel_time_sum = e.travel_time_sum as u32;
+                new_edge.travel_time_sum = u64::from(Self::scale(travel_time_sum, age, other_age));
+            }
+        }
+        (services.delete_graph)(other);
+    }
+
+    /// `LinkGraph::RemoveNode`: remove a node from the link graph by overwriting it with the
+    /// last node.
+    ///
+    /// # Safety
+    /// `graph` is a live graph of the pool.
+    #[allow(unsafe_code, reason = "the module's contract over a live graph")]
+    pub(crate) unsafe fn remove_node(graph: *mut Self, id: NodeID, services: &Services) {
+        // SAFETY: The module's contract; the borrow ends before the station call.
+        let (last_node, last_station, cargo) = unsafe {
+            let g = &*graph;
+            assert_with(|| id < g.size());
+            let last_node = NodeID(g.size().0.wrapping_sub(1));
+            (
+                last_node,
+                g.nodes[usize::from(last_node.0)].station,
+                g.cargo,
+            )
+        };
+        let st = (services.shared().base_station)(last_station.0);
+        (services.set_node)(st, cargo.0, id.0);
+        witness::hit(if id == last_node {
             witness::LINKGRAPH_REMOVE_LAST
         } else {
             witness::LINKGRAPH_REMOVE_NONLAST
         });
-        // Copy assignment, including for the last node, matches the source's
-        // replacement semantics; existing node/edge storage can be reused.
-        if id != last {
-            let (before, after) = self.nodes.split_at_mut(usize::from(last));
-            before[usize::from(id)].clone_from(&after[0]);
+        // SAFETY: As above; no call lies inside this borrow.
+        let nodes = unsafe { &mut (*graph).nodes };
+        /* Erase node by swapping with the last element. Node index is referenced
+         * directly from station goods entries so the order and position must remain. */
+        if id != last_node {
+            let (before, after) = nodes.split_at_mut(usize::from(last_node.0));
+            before[usize::from(id.0)].clone_from(&after[0]);
         }
-        self.nodes.pop();
-        for n in &mut self.nodes {
-            n.remove_edge(id);
-            if n.edges.last().is_some_and(|e| e.dest_node == last) {
-                let mut edge = *n.edges.last().unwrap();
-                edge.dest_node = id;
-                let insert = n.edges.partition_point(|e| e.before(id));
+        nodes.pop();
+        for n in nodes.iter_mut() {
+            /* Find iterator position where an edge to id would be. */
+            let first = n.get_edge(id);
+            let last = n.edges.partition_point(|edge| !BaseEdge::node_lt(id, edge));
+            /* Remove potential node (erasing an empty range is safe). */
+            n.edges.edit(|edges| {
+                edges.drain(first..last);
+            });
+            let insert = first;
+            /* As the edge list is sorted, a potential edge to last_node will always be the last edge. */
+            if n.edges
+                .last()
+                .is_some_and(|edge| edge.dest_node == last_node)
+            {
+                /* Change dest ID and move into the spot of the deleted edge. */
+                n.edges.last_mut().unwrap().dest_node = id;
+                let edge = *n.edges.last().unwrap();
                 n.edges.insert(insert, edge);
                 n.edges.pop();
             }
         }
     }
-}
 
-pub(crate) fn scale(value: u32, target_age: i32, orig_age: i32) -> u32 {
-    if value > 0 {
-        1.max(value.wrapping_mul(target_age as u32) / orig_age as u32)
-    } else {
-        0
+    /// `LinkGraph::AddNode`: add a node for the station `st` to the component, with the
+    /// station's location, ID and acceptance of the graph's cargo. Returns the new node's ID.
+    ///
+    /// # Safety
+    /// `graph` is a live graph and `st` a live station.
+    #[allow(unsafe_code, reason = "the module's contract over a live graph")]
+    pub(crate) unsafe fn add_node(
+        graph: *mut Self,
+        st: *mut BaseStation,
+        services: &Services,
+    ) -> NodeID {
+        // SAFETY: The module's contract; one field-sized read.
+        let cargo = unsafe { (*graph).cargo };
+        let xy = crate::base_station_base::xy(st);
+        let index = StationID((services.station_id)(st));
+        let owner = (services.station().owner)(st);
+        // SAFETY: The live station's owner; one field-sized read of its goods entry.
+        let acceptance = unsafe {
+            crate::station_service::CargoFields::status(crate::station_service::goods(owner, cargo))
+        }
+        .test(crate::station_base::goods_entry::State::Acceptance);
+
+        // SAFETY: The module's contract; no call lies inside this borrow.
+        let graph = unsafe { &mut *graph };
+        let new_node = graph.size();
+        graph
+            .nodes
+            .push(BaseNode::new(xy, index, u32::from(acceptance)));
+        new_node
+    }
+
+    /// `LinkGraph::Size`: get the current size of the component.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Size casts the vector's size to NodeID"
+    )]
+    pub(crate) fn size(&self) -> NodeID {
+        NodeID(self.nodes.len() as u16)
+    }
+
+    /// `LinkGraph::LastCompression`: get date of last compression.
+    pub(crate) fn last_compression(&self) -> EconomyDate {
+        self.last_compression
+    }
+
+    /// `LinkGraph::Monthly`: scale a value to its monthly equivalent, based on last compression.
+    pub(crate) fn monthly(&self, base: u32) -> u32 {
+        base.wrapping_mul(30)
+            / (economy_date() - self.last_compression + 1)
+                .base()
+                .cast_unsigned()
     }
 }
 
-// All entries require live uniquely owned graph pointers for mutation, valid
-// source indices and original graph invariants. They retain no native pointer.
-// Allocation/panics abort; entries never call throwing C++ services.
-fn new_graph(cargo: u8, date: i32) -> *mut Graph {
-    Box::into_raw(Box::new(Graph {
-        shell: std::ptr::null_mut(),
-        cargo,
-        last_compression: date,
-        nodes: NativeVec::new(),
-    }))
-}
+// The exports serve C++: the shell's constructors, destructor and loader, and the facade
+// methods a kept native fixture calls. Each builds the typed values and calls the member.
+
+/// `LinkGraph()`, the record behind the save/load shell.
+#[allow(unsafe_code, reason = "the export's unmangled name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_live_graph_new(cargo: u8) -> *mut Graph {
-    new_graph(cargo, crate::timer_game_common::economy_date().0)
+pub extern "C" fn openttd_rust_live_graph_new_empty() -> *mut LinkGraph {
+    Box::into_raw(Box::new(LinkGraph::new_empty()))
 }
+/// `LinkGraph(CargoType cargo)`, the record behind a new shell.
+#[allow(unsafe_code, reason = "the export's unmangled name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_live_graph_new_empty() -> *mut Graph {
-    new_graph(crate::cargo_type::INVALID_CARGO, 0)
+pub extern "C" fn openttd_rust_live_graph_new(cargo: CargoType) -> *mut LinkGraph {
+    Box::into_raw(Box::new(LinkGraph::new(cargo)))
 }
+/// The shell's destructor releases its record.
+///
+/// # Safety
+/// `graph` came from one of the two constructors and has no other owner.
+#[allow(unsafe_code, reason = "releasing the shell's record")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_delete(graph: *mut Graph) {
+pub unsafe extern "C" fn openttd_rust_live_graph_delete(graph: *mut LinkGraph) {
+    // SAFETY: This function's contract.
     drop(unsafe { Box::from_raw(graph) });
 }
+/// `LinkGraph::Init`.
+///
+/// # Safety
+/// The module's contract.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_init(graph: *mut Graph, size: u32) {
-    unsafe { &mut *graph }.nodes.resize_with(size as usize, || {
-        Node::new(INVALID_TILE, INVALID_STATION, 0)
-    });
+pub unsafe extern "C" fn openttd_rust_live_graph_init(graph: *mut LinkGraph, size: u32) {
+    // SAFETY: This function's contract.
+    unsafe { &mut *graph }.init(size);
 }
-/// `LinkGraph::ShiftDates` for C++, whose one caller is the `stations` scenario's graph probe.
+/// `LinkGraph::ShiftDates`, for the `stations` scenario's graph probe.
+///
+/// # Safety
+/// The module's contract.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_shift(graph: *mut Graph, interval: i32) {
-    unsafe { &mut *graph }.shift_dates(crate::timer_game_economy::EconomyDate(interval));
+pub unsafe extern "C" fn openttd_rust_live_graph_shift(graph: *mut LinkGraph, interval: i32) {
+    // SAFETY: This function's contract.
+    unsafe { &mut *graph }.shift_dates(EconomyDate(interval));
 }
+/// `LinkGraph::Compress`, for the `stations` scenario's graph probe.
+///
+/// # Safety
+/// The module's contract.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_compress(graph: *mut Graph) {
-    let date = crate::timer_game_common::economy_date().0;
-    unsafe { &mut *graph }.compress(date);
+pub unsafe extern "C" fn openttd_rust_live_graph_compress(graph: *mut LinkGraph) {
+    // SAFETY: This function's contract.
+    unsafe { &mut *graph }.compress();
 }
+/// `LinkGraph::Scale`, for the `stations` scenario's graph probe.
+#[allow(unsafe_code, reason = "the export's unmangled name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_live_graph_scale(value: u32, target: i32, orig: i32) -> u32 {
-    scale(value, target, orig)
+pub extern "C" fn openttd_rust_live_graph_scale(val: u32, target_age: i32, orig_age: i32) -> u32 {
+    LinkGraph::scale(val, EconomyDate(target_age), EconomyDate(orig_age))
 }
+/// `LinkGraph::Monthly`.
+///
+/// # Safety
+/// The module's contract.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_monthly(graph: *const Graph, value: u32) -> u32 {
-    let date = crate::timer_game_common::economy_date().0;
-    value.wrapping_mul(30)
-        / date
-            .wrapping_sub(unsafe { &*graph }.last_compression)
-            .wrapping_add(1) as u32
+pub unsafe extern "C" fn openttd_rust_live_graph_monthly(
+    graph: *const LinkGraph,
+    base: u32,
+) -> u32 {
+    // SAFETY: This function's contract.
+    unsafe { &*graph }.monthly(base)
 }
-
+/// `BaseNode::UpdateLocation`.
+///
+/// # Safety
+/// The module's contract; `id` names a node of `graph`.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_node_location(graph: *mut Graph, id: u16, xy: u32) {
-    unsafe { &mut *graph }.nodes[usize::from(id)].xy = xy;
+pub unsafe extern "C" fn openttd_rust_live_node_location(graph: *mut LinkGraph, id: u16, xy: u32) {
+    // SAFETY: This function's contract.
+    unsafe { &mut *graph }.nodes[usize::from(id)].update_location(TileIndex(xy));
 }
+/// `BaseNode::UpdateSupply`, for the `stations` scenario's graph probe.
+///
+/// # Safety
+/// The module's contract; `id` names a node of `graph`.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_live_node_update_supply(
-    graph: *mut Graph,
+    graph: *mut LinkGraph,
     id: u16,
     supply: u32,
 ) {
-    let date = crate::timer_game_common::economy_date().0;
-    let n = &mut unsafe { &mut *graph }.nodes[usize::from(id)];
-    n.update_supply(supply, date);
+    // SAFETY: This function's contract.
+    unsafe { &mut *graph }.nodes[usize::from(id)].update_supply(supply);
 }
+/// `BaseNode::UpdateEdge`, for the `stations` scenario's graph probe.
+///
+/// # Safety
+/// The module's contract; `id` names a node of `graph`.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_live_node_update_edge(
-    graph: *mut Graph,
+    graph: *mut LinkGraph,
     id: u16,
     to: u16,
     capacity: u32,
     usage: u32,
-    time: u32,
-    modes: EdgeUpdateModes,
-    assertions: bool,
+    travel_time: u32,
+    modes: u8,
 ) {
-    let date = crate::timer_game_common::economy_date().0;
-    unsafe { &mut *graph }.nodes[usize::from(id)]
-        .update_edge(to, capacity, usage, time, modes, date, assertions);
+    // SAFETY: This function's contract.
+    unsafe { &mut *graph }.nodes[usize::from(id)].update_edge(
+        NodeID(to),
+        capacity,
+        usage,
+        travel_time,
+        EdgeUpdateModes(modes),
+    );
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_node_append_edge(
-    graph: *mut Graph,
-    id: u16,
-) -> *mut Edge {
-    let edges = &mut unsafe { &mut *graph }.nodes[usize::from(id)].edges;
-    edges.push(Edge::new(INVALID_NODE));
-    edges.last_mut().unwrap()
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_edge_init(edge: *mut Edge, dest: u16) {
-    unsafe {
-        edge.write(Edge::new(dest));
-    }
-}
-
-#[repr(C)]
-pub struct StationInput {
-    pub xy: u32,
-    pub demand: u32,
-}
-/// Typed native shell/station leaves; no opcode dispatch or registered globals.
-#[repr(C)]
-pub struct Services {
-    pub assertions: bool,
-    pub pool: *const *const crate::pool::PoolDescriptor,
-    pub station_id: extern "C" fn(*const crate::station::BaseStation) -> u16,
-    pub index: extern "C" fn(*const Graph) -> LinkGraphID,
-    pub station: extern "C" fn(u16, u8) -> StationInput,
-    pub attach: extern "C" fn(u16, u8, u16, u16),
-    pub set_node: extern "C" fn(u16, u8, u16),
-    pub delete_graph: extern "C" fn(*mut Graph),
-    pub graph_id: extern "C" fn(*mut crate::station::BaseStation, u8) -> u16,
-    pub node: extern "C" fn(*mut crate::station::BaseStation, u8) -> u16,
-    pub available: extern "C" fn() -> bool,
-    pub allocate: extern "C" fn(u8) -> *mut Graph,
-}
-/// Typed view of the single shared pool; private snapshots are never in its slots.
-pub(crate) type Pool = crate::pool::TypedPool<LinkGraphID, Graph, super::NativeGraph>;
-impl Services {
-    /// The live graph pool, read in place.
-    pub(crate) fn pool(&self) -> Pool {
-        // The binding points at the actual stable native descriptor member, not a copy.
-        unsafe { Pool::from_descriptor(*self.pool) }
-    }
-    pub(crate) fn get(&self, id: LinkGraphID) -> *mut Graph {
-        unsafe { self.pool().record(id) }
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_add_station(
-    graph: *mut Graph,
-    station: u16,
-    services: *const Services,
-) -> u16 {
-    let services = unsafe { &*services };
-    let owner = graph;
-    let cargo = unsafe { (*owner).cargo };
-    let input = (services.station)(station, cargo);
-    unsafe { &mut *owner }.add_node(input.xy, station, input.demand)
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_remove(
-    graph: *mut Graph,
-    id: u16,
-    services: *const Services,
-) {
-    let services = unsafe { &*services };
-    let owner = graph;
-    let (station, cargo) = {
-        let g = unsafe { &*owner };
-        (
-            g.nodes[usize::from(g.size().wrapping_sub(1))].station,
-            g.cargo,
-        )
-    };
-    (services.set_node)(station, cargo, id);
-    unsafe { &mut *owner }.remove_node(id);
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_graph_merge(
-    graph: *mut Graph,
-    other: *mut Graph,
-    services: *const Services,
-) {
-    unsafe { merge(graph, other, &*services) }
-}
-/// `LinkGraph::Merge`: merge `other` into `graph` and delete `other`.
+/// `BaseNode::AddEdge`, for the `stations` scenario's graph probe.
 ///
 /// # Safety
-/// `graph` and `other` are distinct live graphs; no graph borrow spans a station callback.
-pub(crate) unsafe fn merge(graph: *mut Graph, other: *mut Graph, services: &Services) {
-    let date = crate::timer_game_common::economy_date().0;
-    witness::hit(witness::LINKGRAPH_MERGE);
-    let index = (services.index)(graph);
-    let source = other;
-    let (cargo, first, age, other_age, size) = {
-        let g = unsafe { &*graph };
-        let other = unsafe { &*source };
-        (
-            g.cargo,
-            g.size(),
-            date.wrapping_sub(g.last_compression).wrapping_add(1),
-            date.wrapping_sub(other.last_compression).wrapping_add(1),
-            other.size(),
-        )
-    };
-    for id in 0..size {
-        let station = unsafe { &*source }.nodes[usize::from(id)].station;
-        let input = (services.station)(station, cargo);
-        let new = unsafe { &mut *graph }.add_node(input.xy, station, input.demand);
-        let supply = unsafe { &*source }.nodes[usize::from(id)].supply;
-        unsafe { &mut *graph }.nodes[usize::from(new)].supply = scale(supply, age, other_age);
-        // No graph borrow crosses station mutation or deletion/reentry.
-        (services.attach)(station, cargo, index.0, new);
-        let from = &unsafe { &*source }.nodes[usize::from(id)];
-        let to = &mut unsafe { &mut *graph }.nodes[usize::from(new)];
-        for edge in &from.edges {
-            let mut added = Edge::new(first.wrapping_add(edge.dest_node));
-            added.capacity = scale(edge.capacity, age, other_age);
-            added.usage = scale(edge.usage, age, other_age);
-            // Scale takes uint, so the uint64 travel sum narrows BEFORE scaling.
-            added.travel_time_sum = u64::from(scale(edge.travel_time_sum as u32, age, other_age));
-            to.edges.push(added);
-        }
+/// The module's contract; `id` names a node of `graph`.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_live_node_add_edge(
+    graph: *mut LinkGraph,
+    id: u16,
+    to: u16,
+    capacity: u32,
+    usage: u32,
+    travel_time: u32,
+    modes: u8,
+) {
+    // SAFETY: This function's contract.
+    unsafe { &mut *graph }.nodes[usize::from(id)].add_edge(
+        NodeID(to),
+        capacity,
+        usage,
+        travel_time,
+        EdgeUpdateModes(modes),
+    );
+}
+/// The loader's `edges.emplace_back()` of a node: a new edge with no destination yet.
+///
+/// # Safety
+/// The module's contract; `id` names a node of `graph`. The edge is borrowed until the next
+/// call that changes that node's edges.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_live_node_append_edge(
+    graph: *mut LinkGraph,
+    id: u16,
+) -> *mut BaseEdge {
+    // SAFETY: This function's contract.
+    let edges = &mut unsafe { &mut *graph }.nodes[usize::from(id)].edges;
+    edges.push(BaseEdge::new(NodeID::INVALID_NODE));
+    edges.last_mut().unwrap()
+}
+/// `BaseEdge::BaseEdge`, for an edge C++ holds.
+///
+/// # Safety
+/// `edge` is writable storage for one edge.
+#[allow(unsafe_code, reason = "constructing an edge in C++ storage")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_live_edge_init(edge: *mut BaseEdge, dest_node: u16) {
+    // SAFETY: This function's contract.
+    unsafe {
+        edge.write(BaseEdge::new(NodeID(dest_node)));
     }
-    (services.delete_graph)(other);
+}
+/// `LinkGraph::Merge`, for the `stations` scenario's graph probe.
+///
+/// # Safety
+/// The contract of [`LinkGraph::merge`].
+#[allow(unsafe_code, reason = "the module's contract over two live graphs")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_live_graph_merge(
+    graph: *mut LinkGraph,
+    other: *mut LinkGraph,
+    services: *const Services,
+) {
+    // SAFETY: This function's contract; the table lives for the process.
+    unsafe { LinkGraph::merge(graph, other, &*services) }
+}
+/// `LinkGraph::RemoveNode`, for the `stations` scenario's graph probe.
+///
+/// # Safety
+/// The contract of [`LinkGraph::remove_node`].
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_live_graph_remove(
+    graph: *mut LinkGraph,
+    id: u16,
+    services: *const Services,
+) {
+    // SAFETY: This function's contract; the table lives for the process.
+    unsafe { LinkGraph::remove_node(graph, NodeID(id), &*services) }
+}
+/// `LinkGraph::AddNode`, for the `stations` scenario's graph probe.
+///
+/// # Safety
+/// The contract of [`LinkGraph::add_node`].
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_live_graph_add_station(
+    graph: *mut LinkGraph,
+    st: *const BaseStation,
+    services: *const Services,
+) -> u16 {
+    // SAFETY: This function's contract; the table lives for the process.
+    unsafe { LinkGraph::add_node(graph, st.cast_mut(), &*services) }.0
 }
 
-/// Run the existing computation from its distinct immutable snapshot. This
-/// replaces native packing of the same two temporary input arrays, not the job
-/// algorithm or its publication/join policy.
-pub(crate) unsafe fn run(
-    graph: *const Graph,
-    settings: &super::Settings,
-    aborted: impl Fn() -> bool,
-) -> super::Result {
-    let g = unsafe { &*graph };
-    let s = settings;
-    let map = crate::map_func::Map::from_log_x((s.map_max_x + 1).ilog2());
-    let mut nodes = Vec::with_capacity(usize::from(g.size()));
-    let mut edges = Vec::new();
-    for n in g.nodes.iter().take(usize::from(g.size())) {
-        nodes.push(super::InputNode {
-            supply: n.supply,
-            demand: n.demand,
-            station: u32::from(n.station),
-            x: map.tile_x(TileIndex(n.xy)),
-            y: map.tile_y(TileIndex(n.xy)),
-            edge_begin: edges.len() as u32,
-            edge_count: n.edges.len() as u32,
-        });
-        for e in &n.edges {
-            edges.push(super::InputEdge {
-                capacity: e.capacity,
-                travel_time: e.travel_time(),
-                dest: u32::from(e.dest_node),
-            });
-        }
+/// Typed native leaves over the graph pool and the station goods entries' membership fields,
+/// which C++ stores.
+#[repr(C)]
+pub struct Services {
+    /// The live graph pool's descriptor.
+    pub pool: *const *const crate::pool::PoolDescriptor,
+    /// `st->index`.
+    pub station_id: extern "C" fn(*const BaseStation) -> u16,
+    /// `lg->index`.
+    pub index: extern "C" fn(*const LinkGraph) -> u16,
+    /// `delete lg`.
+    pub delete_graph: extern "C" fn(*mut LinkGraph),
+    /// `st->goods[cargo].link_graph`.
+    pub graph_id: extern "C" fn(*mut BaseStation, u8) -> u16,
+    /// `st->goods[cargo].node`.
+    pub node: extern "C" fn(*mut BaseStation, u8) -> u16,
+    /// `st->goods[cargo].link_graph = id`.
+    pub set_link_graph: extern "C" fn(*mut BaseStation, u8, u16),
+    /// `st->goods[cargo].node = node`.
+    pub set_node: extern "C" fn(*mut BaseStation, u8, u16),
+    /// `LinkGraph::CanAllocateItem()`.
+    pub available: extern "C" fn() -> bool,
+    /// `new LinkGraph(cargo)`.
+    pub allocate: extern "C" fn(u8) -> *mut LinkGraph,
+    /// The shared table, for `Station::Get` and the station tables.
+    pub shared: *const crate::services::Services,
+}
+/// Typed view of the single shared pool; private snapshots are never in its slots.
+pub(crate) type Pool = crate::pool::TypedPool<LinkGraphID, LinkGraph, NativeGraph>;
+impl Services {
+    /// The live graph pool, read in place.
+    #[allow(unsafe_code, reason = "the binding's stable native descriptor member")]
+    pub(crate) fn pool(&self) -> Pool {
+        // SAFETY: The binding points at the actual stable native descriptor member, not a copy.
+        unsafe { Pool::from_descriptor(*self.pool) }
     }
-    super::run(&nodes, &edges, *settings, aborted)
+    /// `LinkGraph::GetIfValid(id)`'s record, or null.
+    #[allow(unsafe_code, reason = "the binding's stable native descriptor member")]
+    pub(crate) fn get(&self, id: LinkGraphID) -> *mut LinkGraph {
+        // SAFETY: As above.
+        unsafe { self.pool().record(id) }
+    }
+    /// The shared table.
+    #[allow(unsafe_code, reason = "the process-lifetime shared table")]
+    pub(crate) fn shared(&self) -> &crate::services::Services {
+        // SAFETY: The table binds the process-lifetime shared table.
+        unsafe { &*self.shared }
+    }
+    /// The station table, which resolves a station's owner.
+    #[allow(unsafe_code, reason = "the process-lifetime station tables")]
+    fn station(&self) -> &crate::station_service::World {
+        // SAFETY: The shared table's catchment and station tables live for the process.
+        unsafe { &*(*(self.shared().station_catchment)()).station }
+    }
 }
 
-/// Station membership remains native; all callers share these typed leaves.
+/// `LinkGraph::GetIfValid(st->goods[cargo].link_graph)`.
 pub(crate) fn station_graph(
-    station: *mut crate::station::BaseStation,
-    cargo: u8,
+    st: *mut BaseStation,
+    cargo: CargoType,
     services: &Services,
-) -> *mut Graph {
-    services.get(LinkGraphID((services.graph_id)(station, cargo)))
+) -> *mut LinkGraph {
+    services.get(LinkGraphID((services.graph_id)(st, cargo.0)))
 }
-pub(crate) unsafe fn join(graph: *mut Graph, station: u16, services: &Services) {
-    let index = (services.index)(graph);
+
+/// `ge.link_graph = lg->index; ge.node = lg->AddNode(st);` of `IncreaseStats` and
+/// `UpdateStationWaiting`, the two stores in the original's order.
+///
+/// # Safety
+/// `graph` is a live graph and `st` a live station.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
+pub(crate) unsafe fn join(graph: *mut LinkGraph, st: *mut BaseStation, services: &Services) {
+    // SAFETY: The module's contract; one field-sized read.
     let cargo = unsafe { (*graph).cargo };
-    let input = (services.station)(station, cargo);
-    let node = unsafe { &mut *graph }.add_node(input.xy, station, input.demand);
-    (services.attach)(station, cargo, index.0, node);
+    (services.set_link_graph)(st, cargo.0, (services.index)(graph));
+    // SAFETY: This function's contract.
+    let node = unsafe { LinkGraph::add_node(graph, st, services) };
+    (services.set_node)(st, cargo.0, node.0);
 }
+
+/// `UpdateStationAcceptance`'s `SetDemand` call: `(*LinkGraph::Get(ge.link_graph))[ge.node]`
+/// takes the acceptance of a station in a link graph.
+///
+/// # Safety
+/// `st` is a live station.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
 pub(crate) unsafe fn station_demand(
-    station: *mut crate::station::BaseStation,
-    cargo: u8,
+    st: *mut BaseStation,
+    cargo: CargoType,
     demand: u32,
     services: &Services,
 ) {
-    let graph = station_graph(station, cargo, services);
-    if !graph.is_null() {
-        let owner = graph;
-        let node = (services.node)(station, cargo);
-        unsafe { &mut *owner }.nodes[usize::from(node)].set_demand(demand);
+    let lg = station_graph(st, cargo, services);
+    if !lg.is_null() {
+        let node = (services.node)(st, cargo.0);
+        // SAFETY: The station's live graph; no call lies inside this borrow.
+        unsafe { &mut *lg }.nodes[usize::from(node)].set_demand(demand);
     }
 }
+
+/// The link-graph tail of `UpdateStationWaiting`: the station's graph, created and joined if
+/// it has none, takes the supply.
+///
+/// # Safety
+/// `st` is a live station.
+#[allow(unsafe_code, reason = "the module's contract over a live graph")]
 pub(crate) unsafe fn station_supply(
-    station: *mut crate::station::BaseStation,
-    cargo: u8,
-    supply: u32,
+    st: *mut BaseStation,
+    cargo: CargoType,
+    amount: u32,
     services: &Services,
     schedule: &crate::linkgraph_schedule::Services,
 ) {
-    let id = (services.graph_id)(station, cargo);
-    let graph = if id == INVALID_LINK_GRAPH {
+    let mut lg = std::ptr::null_mut();
+    let id = LinkGraphID((services.graph_id)(st, cargo.0));
+    if id == LinkGraphID::INVALID {
         if (services.available)() {
-            let graph = (services.allocate)(cargo);
-            crate::linkgraph_schedule::openttd_rust_schedule_queue(schedule, graph);
-            unsafe {
-                join(graph, (services.station_id)(station), services);
-            }
-            graph
+            lg = (services.allocate)(cargo.0);
+            crate::linkgraph_schedule::queue(schedule, lg);
+            // SAFETY: The newly allocated live graph and the live station.
+            unsafe { join(lg, st, services) };
         } else {
             debug!(misc, 0, "Can't allocate link graph");
-            std::ptr::null_mut()
         }
     } else {
-        services.get(LinkGraphID(id))
-    };
-    if !graph.is_null() {
-        let owner = graph;
-        let date = crate::timer_game_common::economy_date().0;
-        let node = (services.node)(station, cargo);
-        let n = &mut unsafe { &mut *owner }.nodes[usize::from(node)];
-        n.update_supply(supply, date);
+        lg = services.get(id);
+    }
+    if !lg.is_null() {
+        let node = (services.node)(st, cargo.0);
+        // SAFETY: The station's live graph; no call lies inside this borrow.
+        unsafe { &mut *lg }.nodes[usize::from(node)].update_supply(amount);
     }
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDLiveStationInput" ["station_service"] => StationInput { xy, demand, };
     "OpenTTDLiveGraphServices" ["station_service"] => Services {
-        assertions, pool, station_id, index, station, attach, set_node, delete_graph, graph_id, node, available, allocate, };
+        pool, station_id, index, delete_graph, graph_id, node, set_link_graph, set_node,
+        available, allocate, shared,
+    };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_live_node_add_edge(
-    graph: *mut Graph,
-    id: u16,
-    to: u16,
-    capacity: u32,
-    usage: u32,
-    time: u32,
-    modes: EdgeUpdateModes,
-) {
-    let date = crate::timer_game_common::economy_date().0;
-    unsafe { &mut *graph }.nodes[usize::from(id)].add_edge(to, capacity, usage, time, modes, date);
+#[cfg(test)]
+mod tests {
+    use super::{BaseEdge, LinkGraph};
+    use crate::linkgraph_type::{EdgeUpdateModes, NodeID};
+    use crate::services_assert::isolate_test_exit;
+
+    /// A graph of two nodes with an edge from the first to the second of the given capacity
+    /// and usage, built through the constructors.
+    fn graph(capacity: u32, usage: u32) -> LinkGraph {
+        let mut graph = LinkGraph::new_empty();
+        graph.init(2);
+        graph.nodes[0].add_edge(NodeID(1), capacity, usage, 0, EdgeUpdateModes::UNRESTRICTED);
+        graph
+    }
+
+    #[test]
+    fn update_edge_without_capacity_takes_the_native_assertion() {
+        if isolate_test_exit(
+            "linkgraph::live::tests::update_edge_without_capacity_takes_the_native_assertion",
+        ) {
+            return;
+        }
+        graph(1, 0).nodes[0].update_edge(NodeID(1), 0, 0, 0, EdgeUpdateModes::INCREASE);
+    }
+
+    #[test]
+    fn update_edge_with_usage_above_capacity_takes_the_native_assertion() {
+        if isolate_test_exit(
+            "linkgraph::live::tests::update_edge_with_usage_above_capacity_takes_the_native_assertion",
+        ) {
+            return;
+        }
+        // No edge exists yet, so only `UpdateEdge`'s own assertion stands before `AddEdge`.
+        let mut graph = LinkGraph::new_empty();
+        graph.init(2);
+        graph.nodes[0].update_edge(NodeID(1), 1, 2, 0, EdgeUpdateModes::INCREASE);
+    }
+
+    #[test]
+    fn add_edge_to_an_existing_destination_takes_the_native_assertion() {
+        if isolate_test_exit(
+            "linkgraph::live::tests::add_edge_to_an_existing_destination_takes_the_native_assertion",
+        ) {
+            return;
+        }
+        graph(1, 0).nodes[0].add_edge(NodeID(1), 1, 0, 0, EdgeUpdateModes::INCREASE);
+    }
+
+    #[test]
+    #[allow(unsafe_code, reason = "removes a node of a graph the test owns")]
+    fn remove_node_past_the_end_takes_the_native_assertion() {
+        if isolate_test_exit(
+            "linkgraph::live::tests::remove_node_past_the_end_takes_the_native_assertion",
+        ) {
+            return;
+        }
+        let mut graph = graph(1, 0);
+        // The assertion comes before the first station call, so no table entry is reached.
+        // SAFETY: A graph the test owns.
+        unsafe {
+            LinkGraph::remove_node(&raw mut graph, NodeID(2), &crate::test_tables::LINK_GRAPHS);
+        }
+    }
+
+    #[test]
+    fn init_of_a_graph_with_nodes_takes_the_native_assertion() {
+        if isolate_test_exit(
+            "linkgraph::live::tests::init_of_a_graph_with_nodes_takes_the_native_assertion",
+        ) {
+            return;
+        }
+        graph(1, 0).init(1);
+    }
+
+    #[test]
+    fn edge_update_without_capacity_takes_the_native_assertion() {
+        if isolate_test_exit(
+            "linkgraph::live::tests::edge_update_without_capacity_takes_the_native_assertion",
+        ) {
+            return;
+        }
+        BaseEdge::new(NodeID(1)).update(1, 0, 0, EdgeUpdateModes::INCREASE);
+    }
+
+    #[test]
+    fn edge_update_with_usage_above_capacity_takes_the_native_assertion() {
+        if isolate_test_exit(
+            "linkgraph::live::tests::edge_update_with_usage_above_capacity_takes_the_native_assertion",
+        ) {
+            return;
+        }
+        graph(1, 0).nodes[0].edges[0].update(1, 2, 0, EdgeUpdateModes::INCREASE);
+    }
 }

@@ -12,13 +12,10 @@ rebound | OpenTTDLargerTowns | src/newgrf_house.cpp | larger_towns
 rebound | OpenTTDLargerTowns | src/town_cmd.cpp | larger_towns
 rebound | OpenTTDMapScaleLandProportion | src/industry_cmd.cpp | scale_by_land_proportion
 rebound | OpenTTDMapScaleLandProportion | src/town_cmd.cpp | scale_land
-rebound | OpenTTDScaleTownCargo | src/object_cmd.cpp | scale_cargo
-rebound | OpenTTDScaleTownCargo | src/town_cmd.cpp | scale_cargo
 rebound | OpenTTDTownOwnerByID | src/rust/services.cpp | town_owner_by_id
 rebound | OpenTTDTownOwnerByID | src/town_cmd.cpp | resolve_owner
 rebound | OpenTTDTownTile | src/industry_cmd.cpp | town_position
 rebound | OpenTTDTownTile | src/newgrf_industries.cpp | town_tile
-rebound | OpenTTDTownTile | src/newgrf_object.cpp | town_tile
 rebound | OpenTTDTownTile | src/newgrf_roadstop.cpp | town_tile
 rebound | RustAirportSpec | src/newgrf_airport.cpp | base_spec
 rebound | RustAirportSpec | src/rust/airport_definitions.cpp | airport_base
@@ -75,10 +72,8 @@ rebound | RustOpaqueVehicleInvoke | src/rust/vehicle_articulated_services.hpp | 
 rebound | RustOtherTunnelBridgeEnd | src/rust/services.cpp | other_tunnel_bridge_end
 rebound | RustOtherTunnelBridgeEnd | src/rust/services.cpp | other_tunnel_end
 rebound | RustResolverBaseScope | src/newgrf_airport.cpp | base_scope
-rebound | RustResolverBaseScope | src/newgrf_object.cpp | base_scope
 rebound | RustResolverBaseScope | src/newgrf_roadstop.cpp | base_scope
 rebound | RustResolverTownScope | src/newgrf_airport.cpp | town_scope
-rebound | RustResolverTownScope | src/newgrf_object.cpp | town_scope
 rebound | RustRoadStopAnimationFrame | src/animated_tile.cpp | road_frame
 rebound | RustRoadStopAnimationFrame | src/newgrf_roadstop.cpp | frame
 rebound | RustRoadStopDataTile | src/animated_tile.cpp | road_tile

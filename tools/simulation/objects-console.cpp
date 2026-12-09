@@ -21,7 +21,7 @@ void ObjectProbeIncreaseProgress(GenWorldProgress);
 using HiddenObjectArea = OpenTTDObjectHiddenArea;
 static HiddenObjectArea HideObjectForTunnel(TileIndex t) { return openttd_rust_object_tunnel_hide(t.base(), Map::LogX()); }
 static void RestoreObjectFirstTile(HiddenObjectArea h) { openttd_rust_object_restore_first(h); }
-static bool IsObjectIndirectlyCleared(TileIndex t) { return openttd_rust_object_indirectly_cleared(t.base(), Map::LogX()); }
+static bool IsObjectIndirectlyCleared(TileIndex t) { return openttd_rust_object_indirectly_cleared_abi(t.base(), Map::LogX()) != 0; }
 /* A top-level command lifecycle around no procedure: it clears the cleared-object areas. */
 static void ResetScratch()
 {
@@ -69,15 +69,17 @@ struct ObjectPolicyGroup : SpriteGroup {
 	mutable bool equal = true;
 	bool disable = false, refresh = true;
 	ResolverResult Resolve(ResolverObject &ro) const override {
-		auto &scope = static_cast<ObjectResolverObject &>(ro).object_scope;
 #ifdef WITH_RUST
-		TileIndex tile{scope.context.tile}; const ObjectSpec *spec = scope.context.spec;
+		/* GetObjectCallback builds the object in Rust: its scope is the record's. */
+		const auto &scope = *static_cast<const OpenTTDObjectScope *>(ro.CommonState()->scopes.self_scope.data);
+		TileIndex tile{scope.tile}; const ObjectSpec *spec = scope.spec; uint32_t bits = openttd_rust_object_random_bits(&scope);
 #else
-		TileIndex tile = scope.tile; const ObjectSpec *spec = scope.spec;
+		auto &scope = static_cast<ObjectResolverObject &>(ro).object_scope;
+		TileIndex tile = scope.tile; const ObjectSpec *spec = scope.spec; uint32_t bits = scope.GetRandomBits();
 #endif
 		equal &= ro.callback == CBID_OBJECT_ANIMATION_TRIGGER && ro.callback_param1 == word && ro.callback_param2 == trigger;
 		fmt::print(stderr, "OBJECT animation-callback {} {} {}\n", calls++, tile.base(), ro.callback_param1);
-		equal &= scope.GetRandomBits() == (IsTileType(tile, MP_OBJECT) ? GetObjectRandomBits(tile) : 0);
+		equal &= bits == (IsTileType(tile, MP_OBJECT) ? GetObjectRandomBits(tile) : 0);
 		if (refresh) SB(word, 0, 16, expected.Next());
 		if (disable) const_cast<ObjectSpec *>(spec)->animation.triggers = {};
 		return CallbackResult(0xFD);
@@ -87,11 +89,10 @@ struct ObjectClearOrderGroup : SpriteGroup {
 	ObjectClearOrderGroup() {} // Preserve the pool-assigned index.
 	ResolverResult Resolve(ResolverObject &ro) const override {
 		if (ro.callback != CBID_OBJECT_LAND_SLOPE_CHECK) return CallbackResult(0xA5);
-		auto &scope = static_cast<ObjectResolverObject &>(ro).object_scope;
 #ifdef WITH_RUST
-		TileIndex tile{scope.context.tile};
+		TileIndex tile{static_cast<const OpenTTDObjectScope *>(ro.CommonState()->scopes.self_scope.data)->tile};
 #else
-		TileIndex tile = scope.tile;
+		TileIndex tile = static_cast<ObjectResolverObject &>(ro).object_scope.tile;
 #endif
 		fmt::print(stderr, "OBJECT callback-before-clear {}\n", IsObjectTypeTile(tile, OBJECT_OWNED_LAND));
 		return CallbackResult(ro.grffile->grf_version < 8 ? 0 : 0x400);
@@ -235,6 +236,12 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	parent->adjusts[2].and_mask = 0x431; ObjectNeed(readonly.ResolveCallback(regs) == 0x400 && regs[1] == 0x430, __LINE__);
 	ObjectNeed(writable.GetScope(VSG_SCOPE_RELATIVE, 127) == writable.ResolverObject::GetScope(VSG_SCOPE_RELATIVE, 127), __LINE__);
 	fmt::print(stderr, "OBJECT invocation-parent {} {}\n", town->index.base(), regs[1]);
+	/* GetObjectCallback's object holds its own town scope: writable for the object, read-only for none, absent without a town. */
+	parent->adjusts[2].and_mask = 0x432; auto writable_result = GetObjectCallback(CBID_OBJECT_LAND_SLOPE_CHECK, 0, 0, spec, object, tile, regs); int32_t written = regs[1];
+	parent->adjusts[2].and_mask = 0x433; auto readonly_result = GetObjectCallback(CBID_OBJECT_LAND_SLOPE_CHECK, 0, 0, spec, nullptr, tile, regs); int32_t read = regs[1];
+	object->town = nullptr; auto townless_result = GetObjectCallback(CBID_OBJECT_LAND_SLOPE_CHECK, 0, 0, spec, object, tile, regs); object->town = town;
+	ObjectNeed(writable_result == 0x400 && written == 0x432 && readonly_result == 0x400 && read == 0x432 && townless_result == CALLBACK_FAILED, __LINE__);
+	fmt::print(stderr, "OBJECT invocation-parent-callback {} {} {} {} {}\n", writable_result, readonly_result, townless_result, written, read);
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, live_root); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, purchase_root);
 	Backup<bool> autosloping(_settings_game.construction.autoslope, true);
 	auto allowed = TerraformTile_Object(tile, {}, GetTileZ(tile), GetTileSlope(tile)); Result("invocation-autoslope", allowed);

@@ -86,7 +86,8 @@ pub struct BindingServices {
     pub(crate) canal_bind: unsafe extern "C" fn(u8, *const c_void, *const c_void),
     pub(crate) cargo_bind: unsafe extern "C" fn(u8, *const c_void, *const c_void),
     pub(crate) mark_feature: unsafe extern "C" fn(*mut c_void, u8),
-    pub(crate) object_spec: unsafe extern "C" fn(*mut c_void, u16) -> *mut crate::objects::Spec,
+    pub(crate) object_spec:
+        unsafe extern "C" fn(*mut c_void, u16) -> *mut crate::objects::ObjectSpec,
     pub(crate) rail_bind: unsafe extern "C" fn(u8, u8, *const c_void, *const c_void),
     pub(crate) road_bind: unsafe extern "C" fn(u8, u8, *const c_void, *const c_void),
 }

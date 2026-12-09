@@ -124,8 +124,8 @@ struct ObjectScopeResolver : public ScopeResolver {
 	 */
 	ObjectScopeResolver(ResolverObject &ro, Object *obj, const ObjectSpec *spec, TileIndex tile, uint8_t view = 0)
 		: ScopeResolver(ro)
-		, context(openttd_rust_object_scope_init(obj, spec, tile.base(), view))
 	{
+		openttd_rust_object_scope_init(&this->context, obj, spec, tile.base(), view);
 	}
 
 	uint32_t GetRandomBits() const override;
@@ -142,7 +142,8 @@ struct ObjectResolverObject : public ResolverObject {
 
 	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override
 	{
-		return openttd_rust_object_scope(&this->object_scope.context, this, &this->object_scope, scope, relative);
+		(void)relative;
+		return openttd_rust_object_scope(&this->object_scope.context, this, &this->object_scope, &this->default_scope, scope);
 	}
 
 	GrfSpecFeature GetFeature() const override;

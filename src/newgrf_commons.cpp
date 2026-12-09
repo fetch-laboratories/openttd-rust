@@ -101,6 +101,11 @@ IndustryTileOverrideManager::IndustryTileOverrideManager(uint16_t offset, uint16
 {
 	if (this == &_industile_mngr) openttd_rust_industry_tile_register_manager(this->rust_owner);
 }
+ObjectOverrideManager::ObjectOverrideManager(uint16_t offset, uint16_t maximum, uint16_t invalid) :
+		OverrideManagerBase(offset, maximum, invalid)
+{
+	if (this == &_object_mngr) openttd_rust_object_register_manager(this->rust_owner);
+}
 
 /**
  * Since the entity IDs defined by the GRF file does not necessarily correlate

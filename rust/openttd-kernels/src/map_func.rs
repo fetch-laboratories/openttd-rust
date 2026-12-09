@@ -94,6 +94,20 @@ impl Map {
         let scaled = n.wrapping_shl(self.log_x + size_y.ilog2() - 12);
         crate::math::ceil_div(scaled, 1 << 4)
     }
+    /// `Map::ScaleBySize1D`: scales the given value by the maps circumference, where the
+    /// given value is for a 256 by 256 map.
+    #[must_use]
+    #[inline]
+    pub fn scale_by_size_1d(self, size_y: u32, n: u32) -> u32 {
+        // Normal circumference for the X+Y is 256+256 = 1<<9
+        // Note, not actually taking the full circumference into account,
+        // just half of it.
+        crate::math::ceil_div(
+            n.wrapping_shl(self.log_x)
+                .wrapping_add(n.wrapping_shl(size_y.ilog2())),
+            1 << 9,
+        )
+    }
     /// `AddTileIndexDiffCWrap`: add a coordinate offset, returning invalid if it
     /// would leave the map.
     #[must_use]
@@ -178,6 +192,20 @@ impl Map {
     pub fn distance_manhattan(self, a: TileIndex, b: TileIndex) -> u32 {
         crate::math::delta(self.tile_x(a), self.tile_x(b))
             .wrapping_add(crate::math::delta(self.tile_y(a), self.tile_y(b)))
+    }
+    /// `DistanceMaxPlusManhattan`: gets the biggest distance component (x or y) between the two
+    /// given tiles plus the Manhattan distance, i.e. two times the biggest distance component and
+    /// once the smallest component.
+    #[must_use]
+    #[inline]
+    pub fn distance_max_plus_manhattan(self, t0: TileIndex, t1: TileIndex) -> u32 {
+        let dx = crate::math::delta(self.tile_x(t0), self.tile_x(t1));
+        let dy = crate::math::delta(self.tile_y(t0), self.tile_y(t1));
+        if dx > dy {
+            dx.wrapping_mul(2).wrapping_add(dy)
+        } else {
+            dy.wrapping_mul(2).wrapping_add(dx)
+        }
     }
     /// Original `DistanceMax`, the L-infinity norm.
     #[must_use]

@@ -162,7 +162,7 @@ unsafe fn dispatch<const AMBIENT: bool>(
         },
         TileType::MP_TUNNELBRIDGE => ground::tile_loop_tunnel_bridge(ground, tile),
         TileType::MP_OBJECT => unsafe {
-            crate::objects::tile_loop(s.objects, g.call, tile);
+            crate::objects::tile_loop_object(&*s.objects, g.call, tile);
         },
         // `_tile_type_procs[GetTileType(tile)]` indexes its 16 entries without a check, and
         // only the original tile types above are ever stored, so this arm is unreachable
@@ -315,7 +315,7 @@ mod comparison_tests {
     use crate::framerate_type::testing::{self as framerate, Effect};
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::oracle;
-    use crate::test_tables::{INDUSTRY_TILES, OBJECTS, ROAD_STOPS, SHARED};
+    use crate::test_tables::{OBJECTS, ROAD_STOPS, SHARED};
     use std::cell::{Cell, RefCell};
     use std::ptr;
 
@@ -341,6 +341,10 @@ mod comparison_tests {
         static ENTRY: Cell<Option<(trees::LoopSettings, *const Services)>> =
             const { Cell::new(None) };
         static TICK: Cell<u64> = const { Cell::new(0) };
+        /// The callback backend's last read: the tile and the live fixture kind it observed.
+        static OBSERVED: Cell<Option<(u32, u8)>> = const { Cell::new(None) };
+        /// Whether the batch under test reads tile types in place.
+        static RAW: Cell<bool> = const { Cell::new(false) };
         /// Map log sizes withheld from the statics until the accumulator begins.
         static DEFERRED: Cell<Option<(c_uint, c_uint)>> = const { Cell::new(None) };
     }
@@ -350,9 +354,30 @@ mod comparison_tests {
         TICK.get()
     }
 
-    extern "C" fn shared_tile_type(tile: u32) -> u8 {
+    /// The fixture tile's own kind: station (5) or object (10).
+    fn fixture_kind(tile: u32) -> u8 {
         // SAFETY: The test's live allocation covers every visited tile.
         unsafe { (*TILES.get().add(tile as usize)).kind >> 4 }
+    }
+    /// The callback backend's `GetTileType`: it observes the tile's live fixture kind and
+    /// dispatches every tile as a station. `TileLoop_Object` reads `IsTileOnWater` in place,
+    /// which this backend cannot serve, so the station stub stands in for both kinds and
+    /// visits with the kind this read observed.
+    extern "C" fn shared_tile_type(tile: u32) -> u8 {
+        OBSERVED.set(Some((tile, fixture_kind(tile))));
+        TileType::MP_STATION.0
+    }
+    /// The kind the station stub visits `tile` with: in place, the tile's own kind; through
+    /// the callback, the kind the callback observed for this tile, or 0 when the scheduler
+    /// visited it without reading its type first, so a cached or skipped read changes the hash.
+    fn visited_kind(tile: u32) -> u8 {
+        if RAW.get() {
+            return fixture_kind(tile);
+        }
+        match OBSERVED.take() {
+            Some((read, kind)) if read == tile => kind,
+            _ => 0,
+        }
     }
     extern "C" fn station_type(_: u32) -> crate::station_type::StationType {
         crate::station_type::StationType::End
@@ -396,21 +421,24 @@ mod comparison_tests {
         }
     }
     unsafe extern "C" fn station_by_tile(tile: u32) -> *mut crate::station::BaseStation {
-        visit(tile, 5);
+        visit(tile, visited_kind(tile));
         ptr::null_mut()
     }
-    unsafe extern "C" fn object_policy(tile: u32) -> crate::objects::LoopPolicy {
-        visit(tile, 10);
-        crate::objects::LoopPolicy {
-            spec: ptr::null(),
-            object: ptr::null_mut(),
-            north: 0,
-            flags: 0,
-            kind: 0,
-        }
+    /// `ObjectSpec::GetByTile`, the object tile loop's first native read: the visit.
+    extern "C" fn object_spec_by_tile(tile: TileIndex) -> *const crate::objects::ObjectSpec {
+        visit(tile.0, 10);
+        ptr::NonNull::dangling().as_ptr()
     }
-    unsafe extern "C" fn not_on_water(_: u32) -> bool {
-        false
+    /// The fixture spec's `flags`: no animation.
+    extern "C" fn object_flags(
+        _: *const crate::objects::ObjectSpec,
+    ) -> *const crate::newgrf_object::ObjectFlags {
+        static FLAGS: crate::newgrf_object::ObjectFlags = crate::newgrf_object::ObjectFlags(0);
+        &raw const FLAGS
+    }
+    /// `GetObjectType`: no fixture object is a headquarters.
+    extern "C" fn object_type(_: TileIndex) -> crate::object_type::ObjectType {
+        crate::object_type::ObjectType::OBJECT_TRANSMITTER
     }
 
     /// Run one batch from `start` and return the visit hash, count and committed cursor.
@@ -427,6 +455,8 @@ mod comparison_tests {
         );
         crate::map_func::fixture::set_log_y(log_y);
         TICK.set(tick);
+        RAW.set(raw);
+        OBSERVED.set(None);
         let mut shared = SHARED;
         shared.tile_type = shared_tile_type;
         shared.tick_counter = tick_counter;
@@ -444,19 +474,11 @@ mod comparison_tests {
         let mut station = crate::station_lifecycle::TEST_TABLE;
         station.shared = shared;
         station.roadstop = &raw const roadstops;
-        let mut industry_tiles = INDUSTRY_TILES;
-        industry_tiles.on_water = not_on_water;
         let mut objects = OBJECTS;
         objects.shared = shared;
-        let object_industry = IndustryServices {
-            tiles: &raw const industry_tiles,
-            production: ptr::null(),
-            construction: ptr::null(),
-            lifecycle: ptr::null(),
-            generation: ptr::null(),
-        };
-        objects.industry = &raw const object_industry;
-        objects.loop_policy = object_policy;
+        objects.spec_get_by_tile = object_spec_by_tile;
+        objects.flags = object_flags;
+        objects.get_object_type = object_type;
         let services = Services {
             shared,
             trees: ptr::null(),
@@ -533,7 +555,8 @@ mod comparison_tests {
                 kind: (NATIVE_TYPES[(tile % 4) as usize] << 4) | (tile & 15) as u8,
                 height: 0,
                 m2: 0,
-                m1: 0,
+                // `WaterClass::Invalid`: the fixture's objects stand on land.
+                m1: 3 << 5,
                 m3: 0,
                 m4: 0,
                 m5: 0,
@@ -620,7 +643,8 @@ mod comparison_tests {
                     kind: NATIVE_TYPES[(tile % 4) as usize] << 4,
                     height: 0,
                     m2: 0,
-                    m1: 0,
+                    // `WaterClass::Invalid`: the fixture's objects stand on land.
+                    m1: 3 << 5,
                     m3: 0,
                     m4: 0,
                     m5: 0,

@@ -30,6 +30,8 @@
 #include "newgrf_class_func.h"
 
 #include "rust/object_ffi.h"
+#include "rust/object_resolver_table.h"
+#include "abi-record-object.h"
 #include "rust/services_newgrf.h"
 #include "rust/tile_animation_services.h"
 #include "rust/services_map.h"
@@ -130,7 +132,7 @@ uint ObjectSpec::Index() const
 /** This function initialize the spec arrays of objects. */
 void ResetObjects()
 {
-	openttd_rust_object_services_exchange(&GetRustObjectServices());
+	InstallRustObjectServices();
 	/* Clean the pool. */
 	_object_specs.clear();
 
@@ -153,14 +155,14 @@ template class NewGRFClass<ObjectSpec, ObjectClassID, OBJECT_CLASS_MAX>;
 
 /* virtual */ uint32_t ObjectScopeResolver::GetRandomBits() const
 {
-	return openttd_rust_object_random_bits(&GetRustObjectServices(), this->context.tile);
+	return openttd_rust_object_random_bits(&this->context);
 }
 
 
 /** Used by the resolver to get values for feature 0F deterministic spritegroups. */
 /* virtual */ uint32_t ObjectScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
-	return openttd_rust_object_variable(&GetRustObjectServices(), &this->ro, this->context.object, this->context.spec, this->context.tile, this->context.view, variable, parameter, &available);
+	return openttd_rust_object_variable(this->ro.CommonState(), &this->context, variable, parameter, &available);
 }
 
 /**
@@ -174,22 +176,14 @@ template class NewGRFClass<ObjectSpec, ObjectClassID, OBJECT_CLASS_MAX>;
  */
 ObjectResolverObject::ObjectResolverObject(const ObjectSpec *spec, Object *obj, TileIndex tile, uint8_t view,
 		CallbackID callback, uint32_t param1, uint32_t param2)
-	: ResolverObject(
-		openttd_rust_object_file(spec),
-		callback, param1, param2), object_scope(*this, obj, spec, tile, view)
+	: ResolverObject(spec->grf_prop.grffile, callback, param1, param2), object_scope(*this, obj, spec, tile, view)
 {
-	this->root_spritegroup = openttd_rust_object_root(&this->object_scope.context);
+	openttd_rust_object_resolver_object(this->CommonState(), spec, obj);
 }
-
-/**
- * Get the town resolver scope that belongs to this object resolver.
- * On the first call, the town scope is created (if possible).
- * @return Town scope, if available.
- */
 
 GrfSpecFeature ObjectResolverObject::GetFeature() const
 {
-	return static_cast<GrfSpecFeature>(openttd_rust_object_feature());
+	return GSF_OBJECTS;
 }
 
 uint32_t ObjectResolverObject::GetDebugID() const
@@ -211,7 +205,8 @@ uint32_t ObjectResolverObject::GetDebugID() const
  */
 uint16_t GetObjectCallback(CallbackID callback, uint32_t param1, uint32_t param2, const ObjectSpec *spec, Object *o, TileIndex tile, std::span<int32_t> regs100, uint8_t view)
 {
-	return openttd_rust_object_callback(&GetRustObjectServices(), callback, param1, param2, spec, o, tile.base(), regs100.data(), regs100.size(), view);
+	const OpenTTDObjectResolverArgs args{spec, o, tile.base(), view, callback, param1, param2};
+	return openttd_rust_object_callback(&args, regs100.data(), regs100.size());
 }
 
 /**
@@ -303,7 +298,7 @@ void DrawNewObjectTileInGUI(int x, int y, const ObjectSpec *spec, uint8_t view)
 const OpenTTDObjectAnimation &GetObjectAnimationBinding() noexcept
 {
 	static const auto binding = MakeRustAnimationBindingDirect<ObjectSpec, Object, int>(
-		[](uint32_t t) noexcept -> OpenTTDObjectAnimationEntry { const auto *s = RustObjectSpecByTile(t); if (s == nullptr || !s->flags.Test(ObjectFlag::Animation)) return {nullptr, nullptr}; return {s, RustObjectByTile(t)}; },
+		[](uint32_t t) noexcept -> OpenTTDObjectAnimationEntry { const auto *s = ObjectSpec::GetByTile(TileIndex{t}); if (s == nullptr || !s->flags.Test(ObjectFlag::Animation)) return {nullptr, nullptr}; return {s, Object::GetByTile(TileIndex{t})}; },
 		[](const ObjectSpec *s) noexcept -> OpenTTDAnimationInfo { return {s->animation.speed, s->animation.frames, s->animation.status == AnimationStatus::Looping, s->callback_mask.Test(ObjectCallbackMask::AnimationSpeed), s->callback_mask.Test(ObjectCallbackMask::AnimationNextFrame), s->flags.Test(ObjectFlag::AnimRandomBits), true}; },
 		openttd_rust_object_animation_callback);
 	return binding;
@@ -342,46 +337,12 @@ bool TriggerObjectAnimation(Object *o, ObjectAnimationTrigger trigger, const Obj
 	return openttd_rust_object_trigger(&GetRustObjectServices(), o, trigger, spec);
 }
 
-const OpenTTDObjectQueryServices &GetRustObjectQueryServices() noexcept
-{
-	static const OpenTTDObjectQueryServices services{
-		.random_bits = [](uint32_t t) noexcept { return GetObjectRandomBits(TileIndex(t)); },
-		.index = [](uint32_t t) noexcept { return GetObjectIndex(TileIndex(t)).base(); },
-		.by_tile = RustObjectByTile,
-		.definition = [](Object *o) noexcept -> OpenTTDObjectDefinition { const auto *s = ObjectSpec::Get(o->type); return {s->grf_prop.grfid, s->grf_prop.local_id, o->view, s->grf_prop.HasGrfFile()}; },
-		.object_index = [](Object *o) noexcept { return o->index.base(); },
-		.kind = [](Object *o) noexcept { return o->type; },
-		.north = [](Object *o) noexcept { return o->location.tile.base(); },
-		.town = [](Object *o) noexcept -> const Town * { return o->town; },
-		.town_tile = OpenTTDTownTile,
-		.date = [](Object *o) noexcept { return o->build_date.base(); },
-		.colour = [](Object *o) noexcept { return o->colour; },
-		.view = [](Object *o) noexcept { return o->view; },
-		.version8 = RustResolverGRFVersion8,
-		.override_id = [](uint16_t id, uint32_t grfid) noexcept { return _object_mngr.GetID(id, grfid); },
-		.manhattan = OpenTTDDistanceManhattan,
-		.square = OpenTTDDistanceSquare,
-		.triggers = [](const ObjectSpec *s) noexcept { return s->animation.triggers.base(); },
-
-	};
-	return services;
-}
-
 const OpenTTDObjectResolverServices &GetObjectResolverServices() noexcept
 {
-	static_assert(GSF_OBJECTS == 0x0F && VSG_SCOPE_SELF == 0 && VSG_SCOPE_PARENT == 1 && CBID_OBJECT_LAND_SLOPE_CHECK == 0x157 && CBID_OBJECT_COLOUR == 0x15B);
 	static const OpenTTDObjectResolverServices services{
-		.shared = &GetRustSharedServices(),
-		.views = RustObjectViews,
-		.eligibility = [](const ObjectSpec *spec) noexcept -> OpenTTDObjectEligibility { return {RustObjectSpecFlags(spec), spec->climate.base(), RustObjectViews(spec)}; },
-		.introduction = [](const ObjectSpec *spec) noexcept -> int32_t { return spec->introduction_date.base(); },
-		.lifetime = [](const ObjectSpec *spec) noexcept -> OpenTTDObjectLifetime { return {spec->introduction_date.base(), spec->end_of_life_date.base()}; },
-		.town_scope = RustResolverTownScope<ObjectResolverObject>,
-		.base_scope = RustResolverBaseScope,
-		.evaluate = [](const OpenTTDObjectScope *context, uint16_t callback, uint32_t param1, uint32_t param2, int32_t *regs, size_t count) noexcept -> uint16_t {
-			ObjectResolverObject ro(context->spec, context->object, TileIndex{context->tile}, context->view, static_cast<CallbackID>(callback), param1, param2);
-			return ro.ResolveCallback({regs, count});
-		},
+		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
+		.existing_town = [](ResolverObject *r) noexcept -> ScopeResolver * { auto &town = static_cast<ObjectResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
+		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> ScopeResolver * { return &static_cast<ObjectResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 	};
 	return services;
 }

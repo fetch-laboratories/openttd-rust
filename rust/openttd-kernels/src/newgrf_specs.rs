@@ -11,7 +11,7 @@
 use crate::house::HouseSpec;
 use crate::newgrf_bytereader::BadgeList;
 use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
-use crate::{animated_tile::AirportSpec as AirportTileSpec, objects::Spec as ObjectSpec};
+use crate::{animated_tile::AirportSpec as AirportTileSpec, objects::ObjectSpec};
 use std::ffi::c_void;
 
 crate::abi::shared_records! {
