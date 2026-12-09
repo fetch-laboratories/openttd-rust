@@ -11,6 +11,13 @@
 #include "../newgrf_roadstop.h"
 #include "../newgrf_station.h"
 #include <type_traits>
+template <typename Spec>
+inline constexpr OpenTTDSpecAnimatedServices<Spec> _rust_spec_animated{
+	.callback_mask = [](const Spec *spec) noexcept -> uint16_t { return spec->callback_mask.base(); },
+	.frames = [](const Spec *spec) noexcept -> uint8_t { return spec->animation.frames; },
+	.speed = [](const Spec *spec) noexcept -> uint8_t { return spec->animation.speed; },
+	.status = [](const Spec *spec) noexcept { return spec->animation.status; },
+};
 template <typename Spec, typename Triggers>
 inline constexpr OpenTTDSpecAnimationServices<Spec, Triggers> _rust_spec_animation{
 	.set_frames = RustSpecAnimationFrames<Spec>,
@@ -30,8 +37,18 @@ inline constexpr OpenTTDSubstituteSpecServices<Spec> _rust_spec_substitute{
 	.override_id = RustSpecOverride<Spec>,
 	.set_enabled = RustSpecSetEnabled<Spec>,
 	.set_override_id = RustSpecSetOverride<Spec>,
+	.set_subst_id = RustSpecSetSubstitute<Spec>,
 	.subst_id = RustSpecSubstitute<Spec>,
 };
+template <typename Spec>
+constexpr const OpenTTDSpecAnimatedServices<Spec> *RustSpecAnimatedTable() noexcept
+{
+	if constexpr (requires(Spec *spec) { spec->animation.frames; spec->callback_mask; }) {
+		return &_rust_spec_animated<Spec>;
+	} else {
+		return nullptr;
+	}
+}
 template <typename Spec, typename Triggers>
 constexpr const OpenTTDSpecAnimationServices<Spec, Triggers> *RustSpecAnimationTable() noexcept
 {
@@ -62,6 +79,7 @@ constexpr const OpenTTDSubstituteSpecServices<Spec> *RustSpecSubstituteTable() n
 }
 template <typename Spec, typename Triggers>
 inline constexpr OpenTTDSpecServices<Spec, Triggers> _rust_spec_services{
+	.animated = RustSpecAnimatedTable<Spec>(),
 	.animation = RustSpecAnimationTable<Spec, Triggers>(),
 	.badge_list = RustSpecBadgeList<Spec>,
 	.badges = RustSpecBadgeView<Spec>,

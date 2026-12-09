@@ -51,7 +51,6 @@ pub struct Services {
     airport_name: unsafe extern "C" fn(*mut AirportSpec, u16) -> (),
     airport_noise: unsafe extern "C" fn(*mut AirportSpec, u8) -> (),
     airport_publish: unsafe extern "C" fn(u8, *mut AirportSpec) -> (),
-    airport_set_substitute: unsafe extern "C" fn(*mut AirportSpec, u16) -> (),
     airport_size_x: unsafe extern "C" fn(*mut AirportSpec, u8) -> (),
     airport_size_y: unsafe extern "C" fn(*mut AirportSpec, u8) -> (),
     airport_ttdp_type: unsafe extern "C" fn(*mut AirportSpec, u8) -> (),
@@ -66,7 +65,6 @@ pub struct Services {
     tile_clear_animation: unsafe extern "C" fn(*mut TileSpec) -> (),
     tile_default: unsafe extern "C" fn(u16) -> (),
     tile_publish: unsafe extern "C" fn(u8, *mut TileSpec) -> (),
-    tile_set_substitute: unsafe extern "C" fn(*mut TileSpec, u16) -> (),
 }
 impl Services {
     fn shared(&self) -> &crate::services::Services {
@@ -88,7 +86,6 @@ crate::abi::layouts! {
         airport_name,
         airport_noise,
         airport_publish,
-        airport_set_substitute,
         airport_size_x,
         airport_size_y,
         airport_ttdp_type,
@@ -102,7 +99,6 @@ crate::abi::layouts! {
         tile_clear_animation,
         tile_default,
         tile_publish,
-        tile_set_substitute,
     };
 }
 
@@ -180,7 +176,7 @@ unsafe fn airport_change_info(
 
                         (s.shared().specs().airport().substitute().set_enabled)(r#as, true);
                         (s.shared().specs().airport().set_local_id)(r#as, id as u16);
-                        (s.airport_set_substitute)(r#as, u16::from(subs_id));
+                        (s.shared().specs().airport().substitute().set_subst_id)(r#as, u16::from(subs_id));
                         (s.shared().specs().airport().set_grf_file)(
                             r#as,
                             grffile.as_ptr().cast_mut().cast(),
@@ -381,7 +377,7 @@ unsafe fn airport_tiles_change_info(
                         (s.tile_clear_animation)(tsp);
 
                         (s.shared().specs().airport_tile().set_local_id)(tsp, id as u16);
-                        (s.tile_set_substitute)(tsp, u16::from(subs_id));
+                        (s.shared().specs().airport_tile().substitute().set_subst_id)(tsp, u16::from(subs_id));
                         (s.shared().specs().airport_tile().set_grf_file)(
                             tsp,
                             grffile.as_ptr().cast_mut().cast(),

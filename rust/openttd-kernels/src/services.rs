@@ -589,6 +589,24 @@ pub struct Services {
     pub grf_file_airtspec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// Loaded GRF file at an index, or null past the end.
     pub grf_file_at_or_null: extern "C" fn(usize) -> *mut c_void,
+    /// `GRFFile::housespec.clear()` of a non-null file.
+    pub grf_file_housespec_clear: extern "C" fn(*mut crate::newgrf::GRFFile),
+    /// `GRFFile::housespec[id].get()` of a non-null file, unchecked.
+    pub grf_file_housespec_get:
+        extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::house::HouseSpec,
+    /// `GRFFile::housespec[id] = std::make_unique<HouseSpec>(*source)` of a non-null file,
+    /// returning the new spec.
+    pub grf_file_housespec_make_unique: extern "C" fn(
+        *mut crate::newgrf::GRFFile,
+        usize,
+        *const crate::house::HouseSpec,
+    ) -> *mut crate::house::HouseSpec,
+    /// `GRFFile::housespec.resize(size)` of a non-null file.
+    pub grf_file_housespec_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
+    /// `GRFFile::housespec.shrink_to_fit()` of a non-null file.
+    pub grf_file_housespec_shrink_to_fit: extern "C" fn(*mut crate::newgrf::GRFFile),
+    /// `GRFFile::housespec.size()` of a non-null file.
+    pub grf_file_housespec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// `GRFFile::grfid` of a non-null file.
     pub grf_file_id: extern "C" fn(*const c_void) -> u32,
     /// `GRFFile::filename` of a non-null file, live while the file is.
@@ -976,6 +994,12 @@ crate::abi::layouts! {
         grf_file_airtspec_shrink_to_fit,
         grf_file_airtspec_size,
         grf_file_at_or_null,
+        grf_file_housespec_clear,
+        grf_file_housespec_get,
+        grf_file_housespec_make_unique,
+        grf_file_housespec_resize,
+        grf_file_housespec_shrink_to_fit,
+        grf_file_housespec_size,
         grf_file_id,
         grf_file_name,
         grf_file_traininfo_vehicle_pitch,
@@ -1323,6 +1347,12 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_airtspec_shrink_to_fit: unexpected_spec_clear,
         grf_file_airtspec_size: unexpected_spec_size,
         grf_file_at_or_null: unexpected_file_at,
+        grf_file_housespec_clear: unexpected_spec_clear,
+        grf_file_housespec_get: unexpected_spec_get,
+        grf_file_housespec_make_unique: unexpected_spec_copy,
+        grf_file_housespec_resize: unexpected_spec_resize,
+        grf_file_housespec_shrink_to_fit: unexpected_spec_clear,
+        grf_file_housespec_size: unexpected_spec_size,
         grf_file_id: unexpected_file_id,
         grf_file_name: unexpected_file_name,
         grf_file_traininfo_vehicle_pitch: unexpected_pitch,

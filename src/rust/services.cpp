@@ -718,6 +718,12 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_airtspec_shrink_to_fit = [](GRFFile *file) noexcept { file->airtspec.shrink_to_fit(); },
 	.grf_file_airtspec_size = [](const GRFFile *file) noexcept { return file->airtspec.size(); },
 	.grf_file_at_or_null = RustGRFFileAtOrNull,
+	.grf_file_housespec_clear = [](GRFFile *file) noexcept { file->housespec.clear(); },
+	.grf_file_housespec_get = [](const GRFFile *file, size_t id) noexcept { return file->housespec[id].get(); },
+	.grf_file_housespec_make_unique = [](GRFFile *file, size_t id, const HouseSpec *source) noexcept { file->housespec[id] = std::make_unique<HouseSpec>(*source); return file->housespec[id].get(); },
+	.grf_file_housespec_resize = [](GRFFile *file, size_t size) noexcept { file->housespec.resize(size); },
+	.grf_file_housespec_shrink_to_fit = [](GRFFile *file) noexcept { file->housespec.shrink_to_fit(); },
+	.grf_file_housespec_size = [](const GRFFile *file) noexcept { return file->housespec.size(); },
 	.grf_file_id = RustGRFFileID,
 	.grf_file_name = RustGRFFileName,
 	.grf_file_traininfo_vehicle_pitch = RustGRFTrainPitch,
@@ -811,6 +817,11 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDObjectSpecServices.hpp"
 #include "abi-visit-OpenTTDRoadStopSpecServices.hpp"
 #include "abi-visit-OpenTTDStationSpecServices.hpp"
+#include "abi-visit-OpenTTDAirportTileSpecAnimated.hpp"
+#include "abi-visit-OpenTTDHouseSpecAnimated.hpp"
+#include "abi-visit-OpenTTDObjectSpecAnimated.hpp"
+#include "abi-visit-OpenTTDRoadStopSpecAnimated.hpp"
+#include "abi-visit-OpenTTDStationSpecAnimated.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecAnimation.hpp"
 #include "abi-visit-OpenTTDRoadStopSpecAnimation.hpp"
 #include "abi-visit-OpenTTDStationSpecAnimation.hpp"
@@ -827,11 +838,11 @@ static bool NewGRFSpecsComplete()
 	const OpenTTDNewGRFSpecs &s = _rust_newgrf_specs;
 	auto complete = [](const auto *table) { return table != nullptr && AbiServicesComplete(*table); };
 	return complete(s.airport) && complete(s.airport->standard) && complete(s.airport->substitute) &&
-		complete(s.airport_tile) && complete(s.airport_tile->animation) && complete(s.airport_tile->standard) && complete(s.airport_tile->substitute) &&
-		complete(s.house) && complete(s.house->standard) && complete(s.house->substitute) &&
-		complete(s.object) && complete(s.object->standard) &&
-		complete(s.road_stop) && complete(s.road_stop->animation) &&
-		complete(s.station) && complete(s.station->animation);
+		complete(s.airport_tile) && complete(s.airport_tile->animated) && complete(s.airport_tile->animation) && complete(s.airport_tile->standard) && complete(s.airport_tile->substitute) &&
+		complete(s.house) && complete(s.house->animated) && complete(s.house->standard) && complete(s.house->substitute) &&
+		complete(s.object) && complete(s.object->animated) && complete(s.object->standard) &&
+		complete(s.road_stop) && complete(s.road_stop->animated) && complete(s.road_stop->animation) &&
+		complete(s.station) && complete(s.station->animated) && complete(s.station->animation);
 }
 bool CheckAbi_services()
 {
