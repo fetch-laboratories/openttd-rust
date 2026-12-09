@@ -2218,6 +2218,8 @@ fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
 
                 let mut misc_grf_features = GrfMiscBits((global.misc_grf_features)());
                 misc_grf_features.reset_all(safe_bits);
+                (global.set_misc_grf_features)(misc_grf_features.0);
+                let mut misc_grf_features = GrfMiscBits((global.misc_grf_features)());
                 misc_grf_features.set_all(bits & safe_bits);
                 (global.set_misc_grf_features)(misc_grf_features.0);
             } else {
@@ -2721,10 +2723,10 @@ fn load_new_grf_file(
         unsafe { (*cur_gps()).grffile = (s.get_file_by_filename)(filename) };
         if unsafe { (*cur_gps()).grffile }.is_null() {
             // SAFETY: The config is live during the message.
-            let message = format!(
+            let message = crate::debug::format(format_args!(
                 "File '{}' lost in cache.\n",
                 Bytes(unsafe { (s.std_string_view)(filename).bytes() })
-            );
+            ));
             (s.user_error)(message.as_ptr(), message.len());
         }
         if stage == GrfLoadingStage::GLS_RESERVE && (s.status)(config) != GRFStatus::GCS_INITIALISED
