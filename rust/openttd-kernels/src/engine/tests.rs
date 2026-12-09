@@ -327,7 +327,7 @@ fn train(wagon: bool) -> Lifecycle {
 /// drops the news item and a type disabled for every company drops both.
 #[test]
 fn new_vehicle_available_orders_its_windows_event_and_news() {
-    let (s, settings) = fixture(vec![train(true), train(true), road()], 0);
+    let (s, _) = fixture(vec![train(true), train(true), road()], 0);
     let e = engine(2);
     new_vehicle_available(s, e);
     assert_eq!(e.flags(), EngineFlags::from_element(EngineFlag::Available));
