@@ -38,6 +38,9 @@ pub struct Services {
     pub(crate) engine_if_valid: extern "C" fn(u16) -> *const OpenTTDEngine,
     /// `PoolItem::index` of an engine.
     pub(crate) id: extern "C" fn(*const OpenTTDEngine) -> u16,
+    /// The first engine at or after an index, as `Engine::Iterate` advances; null past the
+    /// end.
+    pub(crate) next: extern "C" fn(u32) -> *const OpenTTDEngine,
     /// The engine loading table, for `GetNewEngineID` and `ErrorUnknownCallbackResult`.
     pub(crate) loading: extern "C" fn() -> *const crate::engine_loading::Services,
     /// `std::make_unique<Vehicle>()` of `CountArticulatedParts`, which the vehicle pool
@@ -65,6 +68,23 @@ pub(crate) fn is_valid_id(s: &Services, index: EngineID) -> bool {
 /// `e->index`.
 pub(crate) fn index(s: &Services, e: EngineRef) -> EngineID {
     EngineID((s.id)(e.as_ptr()))
+}
+
+/// `Engine::Iterate()`: each engine in ascending ID order. The next engine is looked up when
+/// the caller asks for it, after its body has run, from the index after the visited one, as
+/// the pool's iterator steps.
+pub(crate) fn iterate(s: &Services) -> impl Iterator<Item = EngineRef> + '_ {
+    let mut from = 0_u32;
+    std::iter::from_fn(move || {
+        let e = EngineRef::new((s.next)(from))?;
+        from = u32::from(index(s, e).0) + 1;
+        Some(e)
+    })
+}
+
+/// `Engine::IterateType(vt)`: each engine of vehicle type `vt`, as [`iterate`] visits them.
+pub(crate) fn iterate_type(s: &Services, vt: VehicleType) -> impl Iterator<Item = EngineRef> + '_ {
+    iterate(s).filter(move |e| e.r#type() == vt)
 }
 
 /// `GetEngineProperty(index, property, orig_value, v)`, the unsigned form.
@@ -1092,7 +1112,7 @@ pub unsafe extern "C" fn openttd_rust_articulated_live_cargoes(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDEngineCapabilitiesServices" ["probe"] => Services {
-        vehicles, engine, engine_if_valid, id, loading, new_temporary, shared,
+        vehicles, engine, engine_if_valid, id, next, loading, new_temporary, shared,
     };
 }
 
@@ -1104,6 +1124,7 @@ pub(crate) const TEST_TABLE: crate::engine_capabilities::Services =
         engine: crate::test_tables::unreachable1,
         engine_if_valid: crate::test_tables::unreachable1,
         id: crate::test_tables::unreachable1,
+        next: crate::test_tables::unreachable1,
         loading: crate::test_tables::unreachable0,
         new_temporary: crate::test_tables::unreachable0,
         shared: &crate::test_tables::SHARED,

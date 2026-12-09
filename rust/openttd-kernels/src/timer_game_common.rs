@@ -951,10 +951,7 @@ pub unsafe extern "C" fn openttd_rust_clock_engine_daily(
 ) -> u8 {
     // SAFETY: The module's contract: the context is the registration's table.
     let c = unsafe { &*context.cast::<crate::engine::Services>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::engine::openttd_rust_engine_daily(c);
-    }
+    crate::engine::calendar_engines_daily(c);
     1
 }
 /// `_calendar_engines_monthly` (`engine.cpp`), on its registered context.
@@ -966,10 +963,7 @@ pub unsafe extern "C" fn openttd_rust_clock_engine_monthly(
 ) -> u8 {
     // SAFETY: The module's contract: the context is the registration's table.
     let c = unsafe { &*context.cast::<crate::engine::Services>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::engine::calendar_engines_monthly_loop(c);
-    }
+    crate::engine::calendar_engines_monthly_loop(c);
     1
 }
 /// `_economy_stations_monthly` (`station_cmd.cpp`), on its registered context.

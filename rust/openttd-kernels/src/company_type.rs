@@ -111,6 +111,19 @@ impl CompanyMask {
         self.0 = Self::MASK;
         self
     }
+    /// `BaseBitSet::Set(company, set)`: add or remove the company.
+    pub const fn set_to(&mut self, company: CompanyID, set: bool) -> &mut Self {
+        if set {
+            self.set(company)
+        } else {
+            self.reset(company)
+        }
+    }
+    /// `BaseBitSet::Count`: the number of companies in the set.
+    #[must_use]
+    pub const fn count(self) -> u32 {
+        self.0.count_ones()
+    }
 }
 impl CompanyID {
     /// Native `OWNER_TOWN`.

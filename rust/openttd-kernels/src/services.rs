@@ -340,8 +340,6 @@ pub struct Services {
     pub plane_crashes: extern "C" fn() -> u8,
     /// Shared live plane speed observation.
     pub plane_speed: extern "C" fn() -> u8,
-    /// Native `RoadTypeInfo` powered mask, retaining `GetRoadTypeInfo`'s assertion.
-    pub powered_roadtypes: extern "C" fn(RoadType) -> u64,
     /// One shared game Random draw, including debug logging.
     pub random: extern "C" fn(*mut c_void) -> u32,
     /// Original `GetAnyRoadBits`, parameterized by `RoadTramType`.
@@ -812,7 +810,6 @@ crate::abi::layouts! {
         no_jetcrash,
         plane_crashes,
         plane_speed,
-        powered_roadtypes,
         random,
         road_bits,
         road_type,
@@ -1152,9 +1149,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn unexpected_rail_type(_: RailType) -> *const crate::rail::RailTypeInfo {
         std::process::abort()
     }
-    extern "C" fn unexpected_powered(_: RoadType) -> u64 {
-        unreachable!()
-    }
     extern "C" fn unexpected_post() -> &'static crate::command_post::Services {
         std::process::abort()
     }
@@ -1260,7 +1254,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         no_jetcrash: flag0,
         plane_crashes: zero_byte,
         plane_speed: zero_byte,
-        powered_roadtypes: unexpected_powered,
         random,
         road_bits: bits,
         road_type: byte,

@@ -55,11 +55,6 @@ inline uint32_t RustNextCompanyID(uint32_t from) noexcept
 	Company *c = RustCompanyNext(from);
 	return c == nullptr ? UINT32_MAX : c->index.base();
 }
-inline uint64_t RustCompanyRailTypes(uint8_t id) noexcept { return Company::Get(CompanyID{id})->avail_railtypes.base(); }
-inline uint64_t RustCompanyRoadTypes(uint8_t id) noexcept { return Company::Get(CompanyID{id})->avail_roadtypes.base(); }
-inline void RustSetCompanyRailTypes(uint8_t id, uint64_t types) noexcept { Company::Get(CompanyID{id})->avail_railtypes = RailTypes{types}; }
-inline void RustSetCompanyRoadTypes(uint8_t id, uint64_t types) noexcept { Company::Get(CompanyID{id})->avail_roadtypes = RoadTypes{types}; }
-inline bool RustIsInteractiveCompany(uint8_t id) noexcept { return IsInteractiveCompany(CompanyID{id}); }
 inline CompanyInfrastructure *RustCompanyInfrastructure(uint8_t owner) noexcept { return &Company::Get(CompanyID{owner})->infrastructure; }
 inline uint8_t RustCompanyRecolour(const Company *company, bool two) noexcept { return company->GetCompanyRecolourOffset(LS_DEFAULT, two); }
 #endif /* RUST_COMPANY_SERVICES_H */

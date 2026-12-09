@@ -73,6 +73,11 @@ impl RailTypes {
     pub const fn any(self) -> bool {
         self.0 != 0
     }
+    /// `BaseBitSet::Any(other)`: whether any of the rail types of `other` is in the set.
+    #[must_use]
+    pub const fn any_of(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: RailType) -> bool {

@@ -9,6 +9,7 @@
 #include "newgrf_vehicle_ffi.h"
 #include "newgrf_global_ffi.h"
 struct OpenTTDEngineLoadingVehicle { uint32_t id; VehicleType type; };
+struct OpenTTDEngineRef { const OpenTTDEngine *shell; OpenTTDEngineLifecycle *state; uint16_t id; VehicleType type; };
 struct OpenTTDEngineCargoClass { uint16_t classes; CargoType cargo; };
 struct OpenTTDEngineMappingView { const EngineIDMapping *data; size_t size; };
 /** Native leaves do not throw. Load/reset excludes resolution; native error frames

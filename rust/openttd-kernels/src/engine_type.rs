@@ -289,6 +289,28 @@ crate::base_bitset_type::impl_bitset_ops!(ExtraEngineFlags);
 crate::base_bitset_type::impl_bitset_ops!(EngineMiscFlags);
 crate::base_bitset_type::impl_bitset_ops!(EngineFlags);
 
+/// `EngineNameContext`: contexts an engine name can be shown in.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EngineNameContext(pub u8);
+
+#[allow(non_upper_case_globals)]
+impl EngineNameContext {
+    /// Name is shown in exclusive preview or newspaper.
+    pub const PreviewNews: Self = Self(0x21);
+}
+
+/// `PackEngineNameDParam`: combine an engine ID and a name context to an engine name
+/// `StringParameter`; pass 0 for the original's default `extra_data`.
+#[must_use]
+pub const fn pack_engine_name_d_param(
+    engine_id: EngineID,
+    context: EngineNameContext,
+    extra_data: u32,
+) -> u64 {
+    engine_id.0 as u64 | ((context.0 as u64) << 32) | ((extra_data as u64) << 40)
+}
+
 /// The maximum length of an engine name in characters including '\0'.
 pub const MAX_LENGTH_ENGINE_NAME_CHARS: u32 = 32;
 

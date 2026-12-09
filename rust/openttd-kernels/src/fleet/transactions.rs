@@ -35,7 +35,7 @@ use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::news_type::AdviceType;
 use crate::order_type::{CloneOptions, VehicleOrderID};
-use crate::road_type::RoadTypes;
+use crate::road::get_road_type_info;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{CommandCostServices, CommandServices, Cost};
 use crate::strings_type::StringParameterData::Integer;
@@ -251,12 +251,11 @@ pub(crate) fn check_autoreplace_validity(
 
         VehicleType::VEH_ROAD => {
             /* make sure the roadtypes are compatible */
-            if !RoadTypes((shared.powered_roadtypes)(
-                e_from.road_veh_info().roadtype(),
-            ))
-            .any(RoadTypes((shared.powered_roadtypes)(
-                e_to.road_veh_info().roadtype(),
-            ))) {
+            let types = crate::type_availability::services(shared);
+            if !get_road_type_info(types, e_from.road_veh_info().roadtype())
+                .powered_roadtypes()
+                .any(get_road_type_info(types, e_to.road_veh_info().roadtype()).powered_roadtypes())
+            {
                 return false;
             }
 
