@@ -947,28 +947,13 @@ impl<'a> Ctx<'a> {
             }
 
             WaterTileType::Lock => {
-                const LOCK_TOMIDDLE_OFFS: [[TileIndexDiffC;
-                    DiagDirection::DIAGDIR_END.0 as usize];
-                    LockPart::End.0 as usize] = [
+                use TileIndexDiffC as D;
+                #[rustfmt::skip]
+                const LOCK_TOMIDDLE_OFFS: [[TileIndexDiffC; DiagDirection::DIAGDIR_END.0 as usize]; LockPart::End.0 as usize] = [
                     /*   NE       SE        SW      NW       */
-                    [
-                        TileIndexDiffC { x: 0, y: 0 },
-                        TileIndexDiffC { x: 0, y: 0 },
-                        TileIndexDiffC { x: 0, y: 0 },
-                        TileIndexDiffC { x: 0, y: 0 },
-                    ], // LockPart::Middle
-                    [
-                        TileIndexDiffC { x: -1, y: 0 },
-                        TileIndexDiffC { x: 0, y: 1 },
-                        TileIndexDiffC { x: 1, y: 0 },
-                        TileIndexDiffC { x: 0, y: -1 },
-                    ], // LockPart::Lower
-                    [
-                        TileIndexDiffC { x: 1, y: 0 },
-                        TileIndexDiffC { x: 0, y: -1 },
-                        TileIndexDiffC { x: -1, y: 0 },
-                        TileIndexDiffC { x: 0, y: 1 },
-                    ], // LockPart::Upper
+                    [D { x: 0, y: 0 }, D { x: 0, y: 0 }, D { x: 0, y: 0 }, D { x: 0, y: 0 }], // LockPart::Middle
+                    [D { x: -1, y: 0 }, D { x: 0, y: 1 }, D { x: 1, y: 0 }, D { x: 0, y: -1 }], // LockPart::Lower
+                    [D { x: 1, y: 0 }, D { x: 0, y: -1 }, D { x: -1, y: 0 }, D { x: 0, y: 1 }], // LockPart::Upper
                 ];
 
                 if flags.test(DoCommandFlag::Auto) {
