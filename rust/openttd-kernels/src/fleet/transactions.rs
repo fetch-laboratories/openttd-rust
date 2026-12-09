@@ -136,7 +136,7 @@ impl Services {
     }
     /// `IsLocalCompany`, through the command layer's company and finance owners.
     pub(crate) fn is_local_company(&self) -> bool {
-        crate::command::is_local_company(self.commands())
+        crate::company::is_local_company(self.commands().shared)
     }
 }
 
@@ -163,8 +163,8 @@ pub(crate) fn command(
     flags: DoCommandFlags,
     mut body: impl FnMut(DoCommandFlags),
 ) {
-    crate::command::nested(base.commands, base.shared, out, tile.0, flags.0, |flags| {
-        body(DoCommandFlags(flags));
+    crate::command::command_do(base.commands, out, tile, flags, |flags| {
+        body(flags);
     });
 }
 

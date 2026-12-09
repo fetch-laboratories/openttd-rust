@@ -497,8 +497,8 @@ impl<'a> World<'a> {
 
     /// `Command<CMD_LANDSCAPE_CLEAR>::Do(flags, tile)`.
     fn do_landscape_clear(&self, out: Cost<'_>, flags: DoCommandFlags, tile: TileIndex) {
-        crate::command::nested(self.cmd, self.s, out, tile.0, flags.0, |f| {
-            self.cmd_landscape_clear(out, DoCommandFlags(f), tile);
+        crate::command::command_do(self.cmd, out, tile, flags, |f| {
+            self.cmd_landscape_clear(out, f, tile);
         });
     }
 
@@ -512,16 +512,15 @@ impl<'a> World<'a> {
         slope: Slope,
         dir_up: bool,
     ) -> TileIndex {
-        TileIndex(crate::command::nested(
+        TileIndex(crate::command::command_do(
             self.cmd,
-            self.s,
             out,
-            tile.0,
-            flags.0,
+            tile,
+            flags,
             |f| {
                 self.cmd_terraform_land(
                     out,
-                    DoCommandFlags(f),
+                    f,
                     &CmdTerraformLand {
                         tile,
                         slope,
@@ -671,7 +670,8 @@ impl<'a> World<'a> {
             return 0;
         }
 
-        let mut money = crate::command::available_money(self.cmd);
+        let mut money =
+            crate::company::get_available_money_for_command(self.cmd.shared, self.cmd.finance);
         // CommandCost cost(EXPENSES_CONSTRUCTION);
         cost.set(0);
         // CommandCost last_error = CMD_ERROR;
@@ -1069,7 +1069,8 @@ impl<'a> World<'a> {
             return (0, TileIndex::INVALID);
         }
 
-        let mut money = crate::command::available_money(self.cmd);
+        let mut money =
+            crate::company::get_available_money_for_command(self.cmd.shared, self.cmd.finance);
         // CommandCost cost(EXPENSES_CONSTRUCTION);
         cost.set(0);
         last_error.error(if lm == LevelMode::LM_LEVEL {

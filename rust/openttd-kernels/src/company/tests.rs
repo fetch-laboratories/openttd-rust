@@ -2798,9 +2798,6 @@ mod evidence_tests {
     extern "C" fn holds(condition: bool) {
         assert!(condition);
     }
-    extern "C" fn local_is_18() -> u8 {
-        18
-    }
     extern "C" fn count() -> usize {
         (0..COUNT).filter(|&id| !finances_of(id).is_null()).count()
     }
@@ -2825,15 +2822,36 @@ mod evidence_tests {
         };
         &TABLE
     }
-    extern "C" fn no_desync_logging() -> bool {
-        false
+    /// `CMD_COMPANY_CTRL`'s traits (`company_cmd.h`): `{Spectator, ClientID, NoEst}`,
+    /// `ServerSetting`.
+    extern "C" fn control_flags(cmd: u8) -> u16 {
+        use crate::command_type::{CommandFlag, CommandFlags};
+        assert_eq!(cmd, crate::command_type::Commands::CMD_COMPANY_CTRL.0);
+        CommandFlags::from_element(CommandFlag::Spectator)
+            .with(CommandFlags::from_element(CommandFlag::ClientID))
+            .with(CommandFlags::from_element(CommandFlag::NoEst))
+            .0
     }
-    extern "C" fn control_begin(
-        _: *mut crate::command_post::ControlStorage,
-    ) -> *const crate::tile_owner::Context {
-        leak(ownership())
+    extern "C" fn control_type(cmd: u8) -> u8 {
+        assert_eq!(cmd, crate::command_type::Commands::CMD_COMPANY_CTRL.0);
+        crate::command_type::CommandType::ServerSetting.0
     }
-    extern "C" fn control_end(_: *mut crate::command_post::ControlStorage) {}
+    extern "C" fn control_valid(cmd: u8) -> bool {
+        cmd < crate::command_type::Commands::CMD_END.0
+    }
+    /// The owner scratch's tables: no tile changes owner in the fixture's world.
+    extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
+        const TILES: crate::landscape_cmd::TileServices = crate::test_tables::LANDSCAPE_TILES;
+        const TABLE: crate::landscape_cmd::LandscapeServices =
+            crate::landscape_cmd::LandscapeServices {
+                tile_procs: &TILES,
+                ..crate::test_tables::LANDSCAPE
+            };
+        &TABLE
+    }
+    extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
+        &crate::test_tables::ROAD_COMMANDS
+    }
     thread_local! {
         static POST: Cell<*const crate::command_post::Services> = const { Cell::new(std::ptr::null()) };
         static COMMAND: Cell<*const crate::services::CommandServices> = const { Cell::new(std::ptr::null()) };
@@ -2852,14 +2870,13 @@ mod evidence_tests {
     }
 
     /// The services of the offline economy month: the company table over the world, whose
-    /// shared table posts through a command table that runs `CmdCompanyCtrl` over a copy of
-    /// it. As the native fixture's post table did, that copy's local company is 18, the
-    /// current company the command's completion switches to.
+    /// shared table posts through a command table that runs `CmdCompanyCtrl` over it.
     fn month_services() -> &'static Services {
         static FINITE: bool = false;
         let base = services();
         let shared = leak(crate::services::Services {
             command_post,
+            road_commands,
             settings: leak(crate::settings_type::SettingAddresses {
                 infinite_money: &raw const FINITE,
                 infrastructure_maintenance: &raw const FINITE,
@@ -2876,14 +2893,12 @@ mod evidence_tests {
             company_admin_remove: admin_remove,
             ..base
         });
-        POST_COMPANY.set(leak(Services {
-            shared: leak(crate::services::Services {
-                local_company: local_is_18,
-                ..*shared
-            }),
-            ..*s
-        }));
+        POST_COMPANY.set(s);
         COMMAND.set(leak(crate::services::CommandServices {
+            command_flags: control_flags,
+            command_type: control_type,
+            command_valid: control_valid,
+            landscape_commands,
             finance: s.finance,
             company: post_company,
             shared,
@@ -2897,9 +2912,6 @@ mod evidence_tests {
         }));
         POST.set(leak(crate::command_post::Services {
             command,
-            control_begin,
-            control_end,
-            desync_logging: no_desync_logging,
             ..crate::test_tables::COMMAND_POST
         }));
         s
@@ -2937,8 +2949,8 @@ mod evidence_tests {
     /// Evidence 2: offline, one economy month deletes both companies bankrupt for a tenth
     /// month inside the one callback, in ID order, each through `Command::Post` and
     /// `CmdCompanyCtrl` with `CRR_BANKRUPT` and no admin update after it, and the current
-    /// company is 18 again afterwards. A local company is kept, asked of everyone, with its
-    /// admin update instead.
+    /// company is the local company, 18, again afterwards. A local company is kept, asked of
+    /// everyone, with its admin update instead.
     #[test]
     fn offline_bankrupt_deletion_executes_in_id_order() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
@@ -2948,6 +2960,7 @@ mod evidence_tests {
         write_field!(finances_of(0), money, 1_000_000);
         bankrupt(1);
         bankrupt(2);
+        LOCAL.set(18);
         CURRENT.set(18);
         economy_month(s);
         let bankrupt_reason = crate::company_type::CompanyRemoveReason::CRR_BANKRUPT.0;

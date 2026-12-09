@@ -75,17 +75,16 @@ fn depot(s: &Services, tile: TileIndex) -> bool {
 /// `Command<CMD_START_STOP_VEHICLE>::Do(flags, v->index, false)`.
 unsafe fn nested_start(s: &Services, cost: *mut CommandCost, flags: DoCommandFlags, id: VehicleID) {
     let b = s.common.base;
-    crate::command::nested(
+    crate::command::command_do(
         b.commands,
-        b.shared,
         Cost(cost, b.cost),
-        0,
-        flags.0,
+        crate::tile_type::TileIndex(0),
+        flags,
         |flags| unsafe {
             super::cmd_start_stop_vehicle(
                 s.common,
                 cost,
-                DoCommandFlags(flags),
+                flags,
                 super::CmdStartStopVehicle {
                     veh_id: id,
                     evaluate_startstop_cb: false,
@@ -97,17 +96,16 @@ unsafe fn nested_start(s: &Services, cost: *mut CommandCost, flags: DoCommandFla
 /// `Command<CMD_SELL_VEHICLE>::Do(flags, v->index, true, false, INVALID_CLIENT_ID)`.
 unsafe fn nested_sell(s: &Services, cost: *mut CommandCost, flags: DoCommandFlags, id: VehicleID) {
     let b = s.common.base;
-    crate::command::nested(
+    crate::command::command_do(
         b.commands,
-        b.shared,
         Cost(cost, b.cost),
-        0,
-        flags.0,
+        crate::tile_type::TileIndex(0),
+        flags,
         |flags| unsafe {
             super::cmd_sell_vehicle(
                 s.common,
                 cost,
-                DoCommandFlags(flags),
+                flags,
                 super::CmdSellVehicle {
                     v_id: id,
                     sell_chain: true,
@@ -434,14 +432,13 @@ unsafe fn send_all_vehicles_to_depot(
                 .index(b.groups.vehicles.newgrf())
                 .0,
         );
-        crate::command::nested(
+        crate::command::command_do(
             b.commands,
-            b.shared,
             Cost(item, b.cost),
-            0,
-            flags.0,
+            crate::tile_type::TileIndex(0),
+            flags,
             |flags| unsafe {
-                send_one(s, item, DoCommandFlags(flags), id, depot_cmd);
+                send_one(s, item, flags, id, depot_cmd);
             },
         );
         if (b.cost.success)(item) {

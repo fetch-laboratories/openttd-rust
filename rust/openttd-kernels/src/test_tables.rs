@@ -386,6 +386,7 @@ pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
         money: unreachable1,
         expense: unreachable1,
         make_error: unreachable2,
+        set_encoded_message: unreachable2,
         encode_owned_by: unreachable3,
         error_owner: unreachable2,
     };
@@ -494,10 +495,10 @@ pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
 /// `crate::services::CommandServices` with every entry unreachable.
 pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
     command_flags: unreachable1,
+    command_name,
     command_type: unreachable1,
     command_valid: unreachable1,
     finance: &FINANCE,
-    money_error: unreachable2,
     infrastructure_dirty: unreachable1,
     landscape_commands: unreachable0,
     company: unreachable0,
@@ -506,12 +507,19 @@ pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::C
     rail_map: &RAIL_MAP,
     signals: &SIGNALS,
     shift_pressed: unreachable0,
-    pause_level: unreachable0,
-    last_build_coordinate: unreachable2,
-    paused_error: unreachable3,
     error_message: unreachable4,
     estimate: unreachable3,
 };
+
+/// `GetCommandName` of every command: a fixed name. The debug table is process-wide, so any
+/// test that reaches `Execute` may write the desync log line, which reads the name.
+pub(crate) extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
+    const NAME: &[u8] = b"CmdFixture";
+    crate::services::ByteSpan {
+        data: NAME.as_ptr(),
+        size: NAME.len(),
+    }
+}
 
 /// `crate::company::FinanceServices` with every entry unreachable.
 pub(crate) const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
@@ -975,6 +983,7 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
         renewal_head: unreachable1,
         reset_colourmap: unreachable0,
         set_colour: unreachable2,
+        set_last_build_coordinate: unreachable2,
         set_name: unreachable2,
         set_name_1: unreachable2,
         set_name_2: unreachable2,
@@ -1270,15 +1279,7 @@ pub(crate) const NETWORK_TCP: crate::network_tcp::Services = crate::network_tcp:
 /// `crate::command_post::Services` with every entry unreachable.
 pub(crate) const COMMAND_POST: crate::command_post::Services = crate::command_post::Services {
     command: unreachable0,
-    control_begin: unreachable1,
-    control_end: unreachable1,
-    desync_logging: unreachable0,
-    log: unreachable3,
     network: unreachable0,
-    pack_clear_order_backup: unreachable2,
-    pack_colour: unreachable2,
-    pack_control: unreachable4,
-    pack_pause: unreachable2,
     session: unreachable0,
 };
 

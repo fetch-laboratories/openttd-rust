@@ -68,9 +68,12 @@ private:
 	bool top_level;
 };
 
-/** Company backup scope of \c Execute; Rust holds and restores the backup. */
+/** The context of one \c Execute: its \c Backup<CompanyID> of \c _current_company, which Rust constructs and restores. */
 struct CommandExecutionScope {
-	explicit CommandExecutionScope(std::source_location location = std::source_location::current()) noexcept : location(location) {}
+	OpenTTDCommandExecution execution;
+
+	CommandExecutionScope(Commands cmd, CommandFlags cmd_flags, TileIndex tile, std::source_location location = std::source_location::current()) noexcept :
+		execution{{}, to_underlying(cmd), cmd_flags.base(), tile.base()}, location(location) {}
 	~CommandExecutionScope() noexcept;
 private:
 	std::source_location location;
@@ -96,7 +99,6 @@ template <Commands TCmd, typename T, bool THasTile> struct CommandHelper;
 class CommandHelperBase {
 public:
 	static void LogCommandExecution(Commands cmd, StringID err_message, std::span<const uint8_t> args, bool failed);
-	static bool DesyncLogging();
 };
 
 /**
@@ -295,14 +297,16 @@ protected:
 		/* Do not even think about executing out-of-bounds tile-commands. */
 		if (openttd_rust_command_tile_rejected(&services, tile.base(), GetCommandFlags<Tcmd>().Test(CommandFlag::AllTiles)) != 0) return false;
 
-		auto [err, estimate_only, only_sending] = openttd_rust_command_admit(&services, to_underlying(CommandTraits<Tcmd>::type), GetCommandFlags<Tcmd>().base(), tile.base(), err_message, network_command);
-		if (err) return false;
+		auto [err, estimate_only, only_sending] = openttd_rust_command_admit(&services, Tcmd, GetCommandFlags<Tcmd>().base(), tile.base(), err_message, network_command);
+		if (err != 0) return false;
 
 		/* Only set client IDs when the command does not come from the network. */
 		if (!network_command && GetCommandFlags<Tcmd>().Test(CommandFlag::ClientID)) SetClientIds(args, std::index_sequence_for<Targs...>{});
 
-		Tret res = Execute(err_message, reinterpret_cast<CommandCallback *>(reinterpret_cast<void(*)()>(callback)), my_cmd, estimate_only, network_command, tile, args);
-		if (openttd_rust_command_posted(&services, Cost(res), tile.base(), estimate_only, only_sending, err_message, my_cmd, callback != nullptr) != 0) {
+		Tret res = Execute(err_message, reinterpret_cast<CommandCallback *>(reinterpret_cast<void(*)()>(callback)), my_cmd, estimate_only != 0, network_command, tile, args);
+		openttd_rust_command_posted(&services, Cost(res), tile.base(), estimate_only != 0, only_sending != 0, err_message, my_cmd);
+
+		if (estimate_only == 0 && only_sending == 0 && callback != nullptr) {
 			if constexpr (std::is_same_v<Tcallback, CommandCallback>) {
 				/* Callback that doesn't need any command arguments. */
 				callback(Tcmd, ExtractCommandCost(res), tile);
@@ -371,37 +375,34 @@ protected:
 		}
 
 		const auto &services = GetRustCommandServices();
-		CommandExecutionScope cur_company{};
-		if (openttd_rust_command_prepare(&services, counter.IsTopLevel(), cmd_flags.base()) == 0) return MakeResult(CMD_ERROR);
+		CommandExecutionScope cur_company{Tcmd, cmd_flags, tile};
+		if (openttd_rust_command_prepare(&services, &cur_company.execution) == 0) return MakeResult(CMD_ERROR);
 
 		/* Test the command. */
 		DoCommandFlags flags = CommandFlagsToDCFlags(cmd_flags);
 		Tret res = std::apply(CommandTraits<Tcmd>::proc, std::tuple_cat(std::make_tuple(flags), args));
 
-		switch (openttd_rust_command_tested(&services, Cost(res), cmd_flags.base(), estimate_only, network_command)) {
-			case OpenTTDCommandTested::ExitLogged:
-				LogCommandExecution(Tcmd, err_message, EndianBufferWriter<CommandDataBuffer>::FromValue(args), true);
-				[[fallthrough]];
-			case OpenTTDCommandTested::Exit:
-				openttd_rust_command_restore(&services);
-				return res;
-
-			case OpenTTDCommandTested::Send:
-				/* In network and not from the network: send it to the command-queue and abort execution. */
-				::NetworkSendCommand(Tcmd, err_message, callback, _current_company, EndianBufferWriter<CommandDataBuffer>::FromValue(args));
-				openttd_rust_command_restore(&services);
-
-				/* Don't return anything special here; no error, no costs.
-				 * This way it's not handled by DoCommand and only the
-				 * actual execution of the command causes messages. Also
-				 * reset the storages as we've not executed the command. */
-				return {};
-
-			case OpenTTDCommandTested::Execute:
-				break;
+		auto [exit_test, desync_log, send_net] = openttd_rust_command_tested(&services, &cur_company.execution, Cost(res), estimate_only, network_command);
+		if (exit_test != 0) {
+			if (desync_log != 0) LogCommandExecution(Tcmd, err_message, EndianBufferWriter<CommandDataBuffer>::FromValue(args), true);
+			openttd_rust_command_restore(&services, &cur_company.execution);
+			return res;
 		}
 
-		if (DesyncLogging()) LogCommandExecution(Tcmd, err_message, EndianBufferWriter<CommandDataBuffer>::FromValue(args), false);
+		/* If we are in network, and the command is not from the network
+		 * send it to the command-queue and abort execution. */
+		if (send_net != 0) {
+			::NetworkSendCommand(Tcmd, err_message, callback, _current_company, EndianBufferWriter<CommandDataBuffer>::FromValue(args));
+			openttd_rust_command_restore(&services, &cur_company.execution);
+
+			/* Don't return anything special here; no error, no costs.
+			 * This way it's not handled by DoCommand and only the
+			 * actual execution of the command causes messages. Also
+			 * reset the storages as we've not executed the command. */
+			return {};
+		}
+
+		if (desync_log != 0) LogCommandExecution(Tcmd, err_message, EndianBufferWriter<CommandDataBuffer>::FromValue(args), false);
 
 		/* Actually try and execute the command. */
 		Tret res2 = std::apply(CommandTraits<Tcmd>::proc, std::tuple_cat(std::make_tuple(flags | DoCommandFlag::Execute), args));
@@ -413,7 +414,7 @@ protected:
 			additional_money = ExtractAdditionalMoney(res2);
 		}
 
-		openttd_rust_command_finish(&services, Tcmd, to_underlying(CommandTraits<Tcmd>::type), cmd_flags.base(), Cost(res), Cost(res2), static_cast<int64_t>(additional_money), tile.base());
+		openttd_rust_command_finish(&services, &cur_company.execution, Cost(res), Cost(res2), static_cast<int64_t>(additional_money));
 		return res2;
 	}
 };

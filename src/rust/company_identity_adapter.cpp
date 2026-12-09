@@ -81,6 +81,7 @@ const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept
 	.renewal_head = RustCompanyRenewalHead,
 	.reset_colourmap = Identity_reset_colourmap,
 	.set_colour = Identity_set_colour,
+	.set_last_build_coordinate = Identity_set_last_build_coordinate,
 	.set_name = Identity_set_name,
 	.set_name_1 = Identity_set_name_1,
 	.set_name_2 = Identity_set_name_2,

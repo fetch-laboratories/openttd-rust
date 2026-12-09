@@ -596,7 +596,7 @@ pub(crate) fn map_loaded(
             debug!(net, 9, "Client::join_status = REGISTERING");
             set_join_status(s, NetworkJoinStatus::NETWORK_JOIN_STATUS_REGISTERING);
             (s.show_join_window)();
-            crate::command_post::new_company(f.command.company.shared, own_client_id(s).0);
+            crate::command_post::new_company(f.command.company.shared, own_client_id(s));
         }
     } else {
         /* take control over an existing company */

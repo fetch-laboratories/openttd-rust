@@ -1340,21 +1340,9 @@ fn build_object_do(
     r#type: ObjectType,
     view: u8,
 ) {
-    crate::command::nested(
-        c.commands(),
-        c.shared,
-        costs.out,
-        tile.0,
-        flags.0,
-        |flags| {
-            cmd_build_object(
-                c,
-                costs,
-                DoCommandFlags(flags),
-                &CmdBuildObject { tile, r#type, view },
-            );
-        },
-    );
+    crate::command::command_do(c.commands(), costs.out, tile, flags, |flags| {
+        cmd_build_object(c, costs, flags, &CmdBuildObject { tile, r#type, view });
+    });
 }
 
 /// `CmdBuildObjectArea`: construct multiple objects in an area. `flags` is the operation to
@@ -1398,7 +1386,10 @@ fn cmd_build_object_area(
         return cost.error(crate::strings_type::INVALID_STRING_ID);
     }
 
-    let mut money = crate::command::available_money(c.commands());
+    let mut money = {
+        let commands = c.commands();
+        crate::company::get_available_money_for_command(commands.shared, commands.finance)
+    };
     cost.set(0);
     last_error.error(crate::strings_type::INVALID_STRING_ID);
     let mut had_success = false;

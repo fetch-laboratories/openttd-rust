@@ -1300,19 +1300,20 @@ fn depot_refit(v: VehicleRef, index: VehicleID, s: &Services) {
             crate::command::with_cost(base.cost, |temporary| {
                 let refit_cargo = v.current_order().refit_cargo();
                 // `Command<CMD_REFIT_VEHICLE>::Do(DoCommandFlag::Execute, v->index, v->current_order.GetRefitCargo(), 0xFF, false, false, 0)`.
-                crate::command::nested(
+                crate::command::command_do(
                     base.commands,
-                    base.shared,
                     cost,
-                    0,
-                    crate::command_type::DoCommandFlag::EXECUTE,
+                    crate::tile_type::TileIndex(0),
+                    crate::command_type::DoCommandFlags::from_element(
+                        crate::command_type::DoCommandFlag::Execute,
+                    ),
                     // SAFETY: The static refit table and the scope's live native costs.
                     |flags| {
                         refit::cmd_refit_vehicle(
                             r,
                             cost.0,
                             temporary.0,
-                            crate::command_type::DoCommandFlags(flags),
+                            flags,
                             refit::CmdRefitVehicle {
                                 veh_id: index,
                                 new_cargo_type: refit_cargo,

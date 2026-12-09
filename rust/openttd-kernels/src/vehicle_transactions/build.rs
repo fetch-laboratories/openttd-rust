@@ -327,17 +327,16 @@ pub(crate) unsafe fn cmd_build_vehicle(
                     .index(b.groups.vehicles.newgrf())
                     .0
             };
-            crate::command::nested(
+            crate::command::command_do(
                 b.commands,
-                b.shared,
                 Cost(temporary, b.cost),
-                0,
-                DoCommandFlag::EXECUTE,
+                crate::tile_type::TileIndex(0),
+                crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
                 |nested_flags| unsafe {
                     super::cmd_sell_vehicle(
                         c,
                         temporary,
-                        DoCommandFlags(nested_flags),
+                        nested_flags,
                         super::CmdSellVehicle {
                             v_id: crate::vehicle_type::VehicleID(id),
                             sell_chain: false,

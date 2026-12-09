@@ -53,6 +53,7 @@ struct OpenTTDCompanyIdentityServices {
 	EngineRenew ** (OPENTTD_RUST_CALL *renewal_head)(const Company *c) noexcept OPENTTD_SERVICE_DEFAULT(renewal_head);
 	void (OPENTTD_RUST_CALL *reset_colourmap)() noexcept OPENTTD_SERVICE_DEFAULT(reset_colourmap);
 	void (OPENTTD_RUST_CALL *set_colour)(Company *c, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_colour);
+	void (OPENTTD_RUST_CALL *set_last_build_coordinate)(Company *c, uint32_t tile) noexcept OPENTTD_SERVICE_DEFAULT(set_last_build_coordinate);
 	void (OPENTTD_RUST_CALL *set_name)(Company *c, OpenTTDByteSpan text) noexcept OPENTTD_SERVICE_DEFAULT(set_name);
 	void (OPENTTD_RUST_CALL *set_name_1)(Company *c, uint32_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_name_1);
 	void (OPENTTD_RUST_CALL *set_name_2)(Company *c, uint32_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_name_2);

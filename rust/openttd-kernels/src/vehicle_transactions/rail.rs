@@ -256,14 +256,13 @@ pub(crate) unsafe fn nested_move_rail_vehicle(
     cmd: CmdMoveRailVehicle,
 ) -> bool {
     let t = b.refit.common.base;
-    crate::command::nested(
+    crate::command::command_do(
         t.commands,
-        t.shared,
         Cost(out, t.cost),
-        0,
-        flags.0,
+        crate::tile_type::TileIndex(0),
+        flags,
         |f| unsafe {
-            cmd_move_rail_vehicle(b, out, DoCommandFlags(f), cmd);
+            cmd_move_rail_vehicle(b, out, f, cmd);
         },
     );
     (t.cost.success)(out)

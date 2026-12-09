@@ -230,25 +230,6 @@ pub extern "C" fn openttd_rust_network_send_command(
     );
 }
 
-/// `NetworkSendCommand` with raw command, string and company integers, for held callers.
-pub(crate) fn send_command_raw(
-    s: &Services,
-    cmd: u8,
-    err_msg: u32,
-    callback: *const c_void,
-    company: u8,
-    data: ByteSpan,
-) {
-    send_command(
-        s,
-        Commands(cmd),
-        StringID(err_msg),
-        callback,
-        CompanyID(company),
-        data,
-    );
-}
-
 /// `NetworkSendCommand`: prepare a `DoCommand` to be send over the network.
 /// `cmd` is the command to execute (a CMD_* value), `err_message` the message prefix to show on
 /// error, `callback` a callback function to call after the command is finished, `company` the
@@ -421,10 +402,12 @@ unsafe fn distribute_queue(
         while index < (*queue).size {
             let cp = (*queue).data.add(index);
             /* Do not distribute commands when paused and the command is not allowed while paused. */
-            if PauseModes(crate::session::pause()).any() && {
-                let commands = commands(s);
-                !crate::command::allowed_while_paused(commands, (commands.command_type)((*cp).cmd))
-            } {
+            if PauseModes(crate::session::pause()).any()
+                && !crate::command::is_command_allowed_while_paused(
+                    commands(s),
+                    Commands((*cp).cmd),
+                )
+            {
                 index += 1;
                 continue;
             }

@@ -99,6 +99,8 @@ pub struct CommandCostServices {
     pub expense: extern "C" fn(*const CommandCost) -> ExpenseType,
     /// Native `MakeError`, keeping owner and encoded message.
     pub make_error: unsafe extern "C" fn(*mut CommandCost, u32),
+    /// Native `SetEncodedMessage` of the encoded bytes.
+    pub set_encoded_message: extern "C" fn(*mut CommandCost, ByteSpan),
     /// Native owned-by parameter formatting after the local-company decision.
     pub encode_owned_by:
         extern "C" fn(*mut CommandCost, crate::company_type::Owner, crate::tile_type::TileIndex),
@@ -115,14 +117,14 @@ pub struct CommandCostServices {
 pub struct CommandServices {
     /// Shared command metadata from the native traits table.
     pub command_flags: extern "C" fn(u8) -> u16,
+    /// `GetCommandName`: the command's name in the native traits table.
+    pub command_name: extern "C" fn(u8) -> ByteSpan,
     /// Original command type for pause admission.
     pub command_type: extern "C" fn(u8) -> u8,
     /// Original command-range validation.
     pub command_valid: extern "C" fn(u8) -> bool,
     /// Canonical native finance owner resolution and presentation leaves.
     pub finance: &'static crate::company::FinanceServices,
-    /// Native error storage and local encoded currency formatting only.
-    pub money_error: unsafe extern "C" fn(*mut CommandCost, i64),
     /// Canonical infrastructure window invalidation.
     pub infrastructure_dirty: extern "C" fn(u8),
     /// Original `CMD_LANDSCAPE_CLEAR`, with actual `DoCommandFlags` width.
@@ -139,14 +141,9 @@ pub struct CommandServices {
     pub signals: &'static crate::signal::SignalServices,
     /// `_shift_pressed`.
     pub shift_pressed: extern "C" fn() -> bool,
-    /// `_settings_game.construction.command_pause_level`.
-    pub pause_level: extern "C" fn() -> u8,
-    /// `Company::GetIfValid(company)->last_build_coordinate = tile`.
-    pub last_build_coordinate: extern "C" fn(u8, u32),
-    /// `ShowErrorMessage` with `STR_ERROR_NOT_ALLOWED_WHILE_PAUSED` at pixel coordinates.
-    pub paused_error: extern "C" fn(u32, i32, i32),
-    /// `ShowErrorMessage` for a failed result at pixel coordinates.
-    pub error_message: extern "C" fn(u32, i32, i32, *const CommandCost),
+    /// `ShowErrorMessage(summary_msg, x, y, cc)` for a failed result at pixel coordinates,
+    /// with the encoded summary.
+    pub error_message: extern "C" fn(ByteSpan, i32, i32, *const CommandCost),
     /// `ShowEstimatedCostOrIncome`.
     pub estimate: extern "C" fn(i64, i32, i32),
 }
@@ -746,9 +743,8 @@ crate::abi::layouts! {
         make_rail_depot,
     };
     "OpenTTDCommandServices" ["probe"] => crate::services::CommandServices {
-        command_flags, command_type, command_valid,
+        command_flags, command_name, command_type, command_valid,
         finance,
-        money_error,
         infrastructure_dirty,
         landscape_commands,
         company,
@@ -757,16 +753,8 @@ crate::abi::layouts! {
         rail_map,
         signals,
         shift_pressed,
-        pause_level,
-        last_build_coordinate,
-        paused_error,
         error_message,
         estimate,
-    };
-    "OpenTTDCommandAdmission" ["probe"] => crate::command::Admission {
-        rejected,
-        estimate_only,
-        only_sending,
     };
     "OpenTTDCommandCostServices" ["probe"] => crate::services::CommandCostServices {
         construct,
@@ -784,6 +772,7 @@ crate::abi::layouts! {
         money,
         expense,
         make_error,
+        set_encoded_message,
         encode_owned_by,
         error_owner,
     };

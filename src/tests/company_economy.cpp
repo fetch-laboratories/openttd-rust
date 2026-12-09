@@ -198,7 +198,6 @@ static void FixtureReset(bool networking, bool server)
 	fixture_command.company = []() noexcept -> const OpenTTDCompanyServices * { return &fixture_services; };
 	fixture_command.shift_pressed = []() noexcept { return false; };
 	fixture_post.command = []() noexcept -> const OpenTTDCommandServices & { return fixture_command; };
-	fixture_post.desync_logging = []() noexcept { return false; };
 	/* Observe the production send decision using a mock transport sink. */
 	fixture_network_company = fixture_services;
 	fixture_network_company.network_server = []() noexcept { return false; };
@@ -208,14 +207,17 @@ static void FixtureReset(bool networking, bool server)
 	fixture_network_frame.command = &fixture_network_command;
 	fixture_network_frame.client_game = []() noexcept { return &fixture_network_socket; };
 	fixture_network_tcp = GetRustNetworkTcpServices();
-	fixture_network_tcp.packet_enqueue = [](NetworkTCPSocketHandler *, OpenTTDPacketState *) noexcept {};
+	/* Each sent packet holds its header (size and type), the company, the command and the
+	 * error message, then the arguments' length and bytes: CmdCompanyCtrl's company_id
+	 * follows its action. */
+	fixture_network_tcp.packet_enqueue = [](NetworkTCPSocketHandler *, OpenTTDPacketState *packet) noexcept {
+		CHECK(packet->size > 11);
+		CHECK((packet->data[4] | packet->data[5] << 8) == CMD_COMPANY_CTRL);
+		fixture_trace.push_back(fmt::format("post {}", packet->data[11]));
+	};
 	fixture_network_frame.tcp = &fixture_network_tcp;
 	fixture_network_command.network = []() noexcept -> const OpenTTDNetworkFrameServices & { return fixture_network_frame; };
 	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices & { return fixture_network_command; };
-	fixture_post.pack_control = [](uint8_t action, uint8_t target, uint8_t reason, uint32_t client) noexcept {
-		fixture_trace.push_back(fmt::format("post {}", target));
-		return GetRustCommandPostServices().pack_control(action, target, reason, client);
-	};
 	fixture_services.script_random_next = FixtureRandomNext; fixture_services.new_competitor_timeout_reset = FixtureTimeout;
 	fixture_identity = GetRustCompanyIdentityServices();
 	fixture_identity.company = [](uint8_t id) noexcept { return FixtureCompany(id); };
@@ -231,21 +233,22 @@ static void FixtureReset(bool networking, bool server)
 	fixture_services.identity = &fixture_identity;
 	fixture_services.company_count = []() noexcept -> size_t { return std::count_if(fixture_companies.begin(), fixture_companies.end(), [](const auto &p) { return p != nullptr; }); };
 }
-/* Only the local company's cash error is encoded natively; the money short circuits and
- * subtraction are command::money_tests (#736 F). Retires with the native CommandCost string
- * encoding. */
+/* The cash error CheckCompanyHasMoney makes on a native CommandCost, through the cost
+ * table's MakeError and SetEncodedMessage; the local-company decision, the money short
+ * circuits and subtraction are Rust tests (company::tests, command::money_tests). Retires
+ * with the native CommandCost string encoding. */
 TEST_CASE("Commands - local cash error encoding")
 {
-	const auto &command = GetRustCommandServices();
-	AutoRestoreBackup<CompanyID> current(_current_company, CompanyID(0));
-	AutoRestoreBackup<CompanyID> local(_local_company, CompanyID(0));
-	for (CompanyID local_id : {CompanyID(0), CompanyID(1)}) {
-		_local_company = local_id;
-		CommandCost result(EXPENSES_CONSTRUCTION, Money(21));
-		command.money_error(RustCommandCost(&result), 21);
-		CHECK(result.GetErrorMessage() == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
-		CHECK(result.GetEncodedMessage() == (local_id == 0 ? GetEncodedString(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, Money(21)) : EncodedString{}));
-	}
+	const auto &cost = GetRustCommandCostServices();
+	CommandCost result(EXPENSES_CONSTRUCTION, Money(21));
+	cost.make_error(RustCommandCost(&result), STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
+	const EncodedString expected = GetEncodedString(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, Money(21));
+	/* The writer appends the encoded bytes, then a terminator. */
+	const auto bytes = EndianBufferWriter<>::FromValue(expected);
+	cost.set_encoded_message(RustCommandCost(&result), {bytes.data(), bytes.size() - 1});
+	CHECK(result.Failed());
+	CHECK(result.GetErrorMessage() == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
+	CHECK(result.GetEncodedMessage() == expected);
 }
 
 /* The production session loop reaches OnTick_Companies' port, whose competitor loop rereads

@@ -202,13 +202,28 @@ pub extern "C" fn openttd_rust_session_scan_abi(callback: *mut ScanCallback) -> 
     }
     u8::from(true)
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_session_pause_abi(
+/// Arguments of `CmdPause`, in command order.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdPause {
+    /// The pause mode to change.
+    pub(crate) mode: PauseMode,
+    /// True pauses, false unpauses this mode.
+    pub(crate) pause: bool,
+}
+
+/// `CmdPause`: pause/unpause the game (server-only). Set or unset a bit in the pause mode. If
+/// pause mode is zero the game is unpaused. A bitset is used instead of a boolean
+/// value/counter to have more control over the game when saving/loading, etc. Returns true
+/// where the original returns `CommandCost()` and false where it returns `CMD_ERROR`.
+pub(crate) fn cmd_pause(
     s: &Services,
-    mode: PauseMode,
-    paused: bool,
-    execute: bool,
-) -> u8 {
+    flags: crate::command_type::DoCommandFlags,
+    args: CmdPause,
+) -> bool {
+    let CmdPause {
+        mode,
+        pause: paused,
+    } = args;
     match mode {
         PauseMode::SaveLoad
         | PauseMode::Error
@@ -217,9 +232,9 @@ pub extern "C" fn openttd_rust_session_pause_abi(
         | PauseMode::LinkGraph => {}
         PauseMode::Join | PauseMode::ActiveClients
             if (unsafe { &*s.company }.finance.networking)() => {}
-        _ => return u8::from(false),
+        _ => return false,
     }
-    if execute {
+    if flags.test(crate::command_type::DoCommandFlag::Execute) {
         if mode == PauseMode::Normal && PauseModes(pause()).test(PauseMode::Error) {
             (s.pause_query)();
         } else {
@@ -242,7 +257,30 @@ pub extern "C" fn openttd_rust_session_pause_abi(
         }
         (s.pause_dirty)();
     }
-    u8::from(true)
+    true
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_session_pause_abi(
+    s: &Services,
+    mode: PauseMode,
+    paused: bool,
+    execute: bool,
+) -> u8 {
+    let flags = if execute {
+        crate::command_type::DoCommandFlags::from_element(
+            crate::command_type::DoCommandFlag::Execute,
+        )
+    } else {
+        crate::command_type::DoCommandFlags::EMPTY
+    };
+    u8::from(cmd_pause(
+        s,
+        flags,
+        CmdPause {
+            mode,
+            pause: paused,
+        },
+    ))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_settings(s: &Services) {
@@ -355,14 +393,22 @@ impl<'a> Session<'a> {
         // COLOUR_END selects the original random colour.
         let colour = s.setting(|c| c.starting_colour);
         if colour != COLOUR_END {
-            crate::command_post::colour(unsafe { &*s.shared }, true, colour);
+            crate::command_post::colour(
+                unsafe { &*s.shared },
+                true,
+                crate::gfx_type::Colours(colour),
+            );
         }
         let settings = unsafe { &*s.shared }.settings();
         let secondary = unsafe { settings.secondary_colour.read() };
         if secondary != COLOUR_END
             && unsafe { settings.used_liveries.read() } & (1_u64 << crate::livery::LS_DEFAULT) != 0
         {
-            crate::command_post::colour(unsafe { &*s.shared }, false, secondary);
+            crate::command_post::colour(
+                unsafe { &*s.shared },
+                false,
+                crate::gfx_type::Colours(secondary),
+            );
         }
         self.start_game(false)?;
         (s.rail_gui)();

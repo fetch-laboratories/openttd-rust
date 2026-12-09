@@ -784,18 +784,19 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let failed = unsafe {
             crate::command::with_cost(base.cost, |out| {
                 crate::command::with_cost(base.cost, |item| {
-                    crate::command::nested(
+                    crate::command::command_do(
                         base.commands,
-                        base.shared,
                         out,
-                        0,
-                        crate::command_type::DoCommandFlag::EXECUTE,
+                        crate::tile_type::TileIndex(0),
+                        crate::command_type::DoCommandFlags::from_element(
+                            crate::command_type::DoCommandFlag::Execute,
+                        ),
                         |flags| {
                             crate::vehicle_transactions::mass::cmd_send_vehicle_to_depot(
                                 mass,
                                 out.0,
                                 item.0,
-                                crate::command_type::DoCommandFlags(flags),
+                                flags,
                                 crate::vehicle_transactions::mass::CmdSendVehicleToDepot {
                                     veh_id: v.index(),
                                     depot_cmd,

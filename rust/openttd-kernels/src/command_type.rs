@@ -50,9 +50,6 @@ impl CommandFlag {
 /// `CommandType::ServerSetting`.
 pub const COMMAND_TYPE_SERVER_SETTING: u8 = CommandType::ServerSetting.0;
 
-/// `IsCommandAllowedWhilePaused` lookup: `CommandPauseLevel` per `CommandType`.
-pub const COMMAND_TYPE_PAUSE_LEVEL: [u8; 9] = [3, 2, 2, 1, 1, 1, 0, 0, 0];
-
 /// Primitive mask adapters retained for existing consumers.
 impl DoCommandFlag {
     /// `DoCommandFlag::Execute`.
@@ -246,6 +243,11 @@ impl CommandFlags {
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
+    }
+    /// Native `BaseBitSet::Any(other)`: whether any element of `other` is set.
+    #[must_use]
+    pub const fn any(self, other: Self) -> bool {
+        self.0 & other.0 != 0
     }
 }
 

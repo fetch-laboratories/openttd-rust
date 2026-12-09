@@ -1,195 +1,265 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Typed Rust command posts. Native traits pack arguments; command.rs owns invocation policy.
-//! Provider tables and ownership scratch outlive each synchronous procedure; no borrow of
-//! company/world state crosses a native call or a procedure that can delete a company.
-#![allow(unsafe_code, missing_docs)]
-use crate::command_type::{
-    CMD_COMPANY_CTRL, CMD_PAUSE, CMD_SET_COMPANY_COLOUR, COMMAND_TYPE_COMPANY_SETTING,
-    COMMAND_TYPE_SERVER_SETTING, CommandFlag, DoCommandFlag,
-};
-use crate::network_command::CommandData;
+//! The commands Rust posts: `Command<cmd>::Post` of `CMD_PAUSE`, `CMD_SET_COMPANY_COLOUR`,
+//! `CMD_COMPANY_CTRL` and `CMD_CLEAR_ORDER_BACKUP`, each an argument struct posted through
+//! [`crate::command::internal_post`], and the table of the posts.
+//!
+//! The tables live for the process; each procedure is synchronous, and no borrow of company or
+//! world state crosses a native call or a procedure that can delete a company.
+use crate::command::PostedCommand;
+use crate::command_func::cmd_error;
+use crate::command_type::{Commands, DoCommandFlags};
+use crate::company::CmdCompanyCtrl;
+use crate::company_identity::CmdSetCompanyColour;
+use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyRemoveReason};
+use crate::endian_buffer::EndianBufferWriter;
+use crate::gfx_type::Colours;
+use crate::network_type::ClientID;
 use crate::openttd::PauseMode;
-use crate::services::{ByteSpan, CommandServices, Cost};
-crate::abi::shared_records! {
-    fn abi_record;
-    "OpenTTDCommandControlStorage" ["probe"] => pub struct ControlStorage {
-        pub words: [u64; 128] => "std::array<uint64_t, 128>",
-    }
-}
+use crate::orders::CmdClearOrderBackup;
+use crate::services::{CommandServices, Cost};
+use crate::session::CmdPause;
+use crate::tile_type::TileIndex;
+
+/// The tables the posts read.
 #[repr(C)]
 pub struct Services {
+    /// The command table.
     pub(crate) command: extern "C" fn() -> &'static CommandServices,
-    pub(crate) control_begin:
-        extern "C" fn(*mut ControlStorage) -> *const crate::tile_owner::Context,
-    pub(crate) control_end: extern "C" fn(*mut ControlStorage),
-    pub(crate) desync_logging: extern "C" fn() -> bool,
-    pub(crate) log: extern "C" fn(u8, ByteSpan, bool),
+    /// The network command table, for `NetworkSendCommand`.
     pub(crate) network: extern "C" fn() -> &'static crate::network_command::Services,
-    pub(crate) pack_clear_order_backup: extern "C" fn(u32, u32) -> CommandData,
-    pub(crate) pack_colour: extern "C" fn(bool, u8) -> CommandData,
-    pub(crate) pack_control: extern "C" fn(u8, u8, u8, u32) -> CommandData,
-    pub(crate) pack_pause: extern "C" fn(PauseMode, bool) -> CommandData,
+    /// The session table, for `CmdPause`.
     pub(crate) session: extern "C" fn() -> &'static crate::session::Services,
 }
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCommandPostServices" ["probe"] => Services {
-        command, control_begin, control_end, desync_logging, log,
-        network, pack_clear_order_backup, pack_colour, pack_control, pack_pause, session,
+        command,
+        network,
+        session,
     };
 }
 
-pub(crate) fn pause(shared: &crate::services::Services, mode: PauseMode, paused: bool) -> bool {
+/// `Command<CMD_PAUSE>::Post(mode, pause)`.
+pub(crate) fn pause(shared: &crate::services::Services, mode: PauseMode, pause: bool) -> bool {
     let p = (shared.command_post)();
-    crate::command::post(
+    crate::command::internal_post(p, (p.session)(), CmdPause { mode, pause })
+}
+
+impl PostedCommand for CmdPause {
+    type Context = crate::session::Services;
+    const CMD: Commands = Commands::CMD_PAUSE;
+    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
+        if crate::session::cmd_pause(context, flags, *self) {
+            out.zero();
+        } else {
+            cmd_error(out);
+        }
+    }
+    fn pack(&self) -> Vec<u8> {
+        EndianBufferWriter::from_value(|w| {
+            w.write_u8(self.mode.0).write_bool(self.pause);
+        })
+    }
+}
+
+/// `Command<CMD_SET_COMPANY_COLOUR>::Post(LS_DEFAULT, primary, colour)`.
+pub(crate) fn colour(shared: &crate::services::Services, primary: bool, colour: Colours) -> bool {
+    let p = (shared.command_post)();
+    // SAFETY: The getter returns the process-lifetime company table.
+    #[allow(unsafe_code, reason = "the process-lifetime company table")]
+    let company = unsafe { &*((p.command)().company)() };
+    crate::command::internal_post(
         p,
-        CMD_PAUSE,
-        COMMAND_TYPE_SERVER_SETTING,
-        CommandFlag::SERVER | CommandFlag::NO_EST,
-        true,
-        |out, flags| {
-            if crate::session::openttd_rust_session_pause_abi(
-                (p.session)(),
-                mode,
-                paused,
-                flags & DoCommandFlag::EXECUTE != 0,
-            ) != 0
-            {
-                out.zero();
-            } else {
-                out.error(crate::strings_type::INVALID_STRING_ID);
-            }
+        company.identity,
+        CmdSetCompanyColour {
+            scheme: crate::livery::LiveryScheme::LS_DEFAULT,
+            primary,
+            colour,
         },
-        || (p.pack_pause)(mode, paused),
     )
 }
 
-pub(crate) fn colour(shared: &crate::services::Services, primary: bool, colour: u8) -> bool {
-    let p = (shared.command_post)();
-    crate::command::post(
-        p,
-        CMD_SET_COMPANY_COLOUR,
-        COMMAND_TYPE_COMPANY_SETTING,
-        0,
-        true,
-        |out, flags| {
-            let s = unsafe { &*((p.command)().company)() };
-            crate::company_identity::cmd_set_company_colour(
-                s.identity,
-                out,
-                crate::command_type::DoCommandFlags(flags),
-                crate::company_identity::CmdSetCompanyColour {
-                    scheme: crate::livery::LiveryScheme::LS_DEFAULT,
-                    primary,
-                    colour: crate::gfx_type::Colours(colour),
-                },
-            );
-        },
-        || (p.pack_colour)(primary, colour),
-    )
+impl PostedCommand for CmdSetCompanyColour {
+    type Context = crate::company_identity::Services;
+    const CMD: Commands = Commands::CMD_SET_COMPANY_COLOUR;
+    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
+        crate::company_identity::cmd_set_company_colour(context, out, flags, *self);
+    }
+    fn pack(&self) -> Vec<u8> {
+        EndianBufferWriter::from_value(|w| {
+            w.write_u8(self.scheme.0)
+                .write_bool(self.primary)
+                .write_u8(self.colour.0);
+        })
+    }
 }
 
-/// `CmdCompanyCtrl` executed for a `Post`; human creation and deletion never request the AI
-/// startup action, so the frame needs no continuation.
-/// `Command<CMD_CLEAR_ORDER_BACKUP>::Post(tile, user_id)`: the command's traits are
-/// `CommandFlag::ClientID` and `CommandType::ServerSetting`, and an unset client ID posts as
-/// the server's, as `SetClientIds` sets it.
+/// `Command<CMD_CLEAR_ORDER_BACKUP>::Post(tile, user_id)`.
 pub(crate) fn clear_order_backup(
     orders: &'static crate::orders::Leaves,
-    tile: crate::tile_type::TileIndex,
-    user_id: crate::network_type::ClientID,
+    tile: TileIndex,
+    user_id: ClientID,
 ) -> bool {
     let p = (orders.shared().command_post)();
-    let client = if user_id.0 == crate::network_type::INVALID_CLIENT_ID {
-        crate::network_type::CLIENT_ID_SERVER
-    } else {
-        user_id.0
-    };
-    crate::command::post(
-        p,
-        crate::command_type::Commands::CMD_CLEAR_ORDER_BACKUP.0,
-        COMMAND_TYPE_SERVER_SETTING,
-        CommandFlag::CLIENT_ID,
-        client != crate::network_type::INVALID_CLIENT_ID,
-        |out, flags| {
-            crate::orders::cmd_clear_order_backup(
-                orders,
-                out,
-                crate::command_type::DoCommandFlags(flags),
-                crate::orders::CmdClearOrderBackup {
-                    tile,
-                    user_id: crate::network_type::ClientID(client),
-                },
-            );
-        },
-        || (p.pack_clear_order_backup)(tile.0, client),
-    )
+    crate::command::internal_post(p, orders, CmdClearOrderBackup { tile, user_id })
 }
 
-fn control_cost(
-    p: &Services,
-    out: Cost<'_>,
-    flags: crate::command_type::DoCommandFlags,
-    args: crate::company::CmdCompanyCtrl,
-) {
-    let mut storage = std::mem::MaybeUninit::<ControlStorage>::uninit();
-    let context = (p.control_begin)(storage.as_mut_ptr());
-    let mut frame = crate::company::Control::new(flags, args);
-    crate::company::cmd_company_ctrl(
-        unsafe { &*((p.command)().company)() },
-        unsafe { &*context },
-        out,
-        &mut frame,
-    );
-    (p.control_end)(storage.as_mut_ptr());
+impl PostedCommand for CmdClearOrderBackup {
+    type Context = crate::orders::Leaves;
+    const CMD: Commands = Commands::CMD_CLEAR_ORDER_BACKUP;
+    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
+        crate::orders::cmd_clear_order_backup(context, out, flags, *self);
+    }
+    fn tile(&self) -> TileIndex {
+        self.tile
+    }
+    fn set_client_ids(&mut self) {
+        set_client_id(&mut self.user_id);
+    }
+    fn all_client_ids_set(&self) -> bool {
+        self.user_id != ClientID::INVALID_CLIENT_ID
+    }
+    fn pack(&self) -> Vec<u8> {
+        EndianBufferWriter::from_value(|w| {
+            w.write_u32(self.tile.0).write_u32(self.user_id.0);
+        })
+    }
+}
+
+/// `SetClientIdHelper`: helper to process a single `ClientID` argument.
+fn set_client_id(data: &mut ClientID) {
+    if *data == ClientID::INVALID_CLIENT_ID {
+        *data = ClientID::CLIENT_ID_SERVER;
+    }
+}
+
+/// The procedure of `CMD_COMPANY_CTRL`: `CmdCompanyCtrl` over the ownership scratch
+/// `RustTileOwnerContext` builds, its three results constructed in order and destroyed in
+/// reverse.
+#[allow(
+    unsafe_code,
+    reason = "the call-local native results and process-lifetime tables"
+)]
+fn control_cost(s: &CommandServices, out: Cost<'_>, flags: DoCommandFlags, args: CmdCompanyCtrl) {
+    // SAFETY: Each result stays native and live for the synchronous procedure; the getters
+    // return process-lifetime tables.
+    unsafe {
+        crate::command::with_cost(s.cost, |cost| {
+            crate::command::with_cost(s.cost, |ret| {
+                crate::command::with_cost(s.cost, |error| {
+                    let road = crate::road_cmd::CommandContext {
+                        services: (s.shared.road_commands)(),
+                        cost: cost.0,
+                        ret: ret.0,
+                    };
+                    let context = crate::tile_owner::Context {
+                        services: (*(*(s.landscape_commands)()).tile_procs).owners,
+                        cost: cost.0,
+                        ret: ret.0,
+                        error: error.0,
+                        road: &raw const road,
+                    };
+                    let mut frame = crate::company::Control::new(flags, args);
+                    crate::company::cmd_company_ctrl(&*(s.company)(), &context, out, &mut frame);
+                });
+            });
+        });
+    }
+}
+
+impl PostedCommand for CmdCompanyCtrl {
+    type Context = CommandServices;
+    const CMD: Commands = Commands::CMD_COMPANY_CTRL;
+    /// `CmdCompanyCtrl` executed for a `Post`; human creation and deletion never request the
+    /// AI startup action, so the frame needs no continuation.
+    fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
+        control_cost(context, out, flags, *self);
+    }
+    fn set_client_ids(&mut self) {
+        set_client_id(&mut self.client_id);
+    }
+    fn all_client_ids_set(&self) -> bool {
+        self.client_id != ClientID::INVALID_CLIENT_ID
+    }
+    fn pack(&self) -> Vec<u8> {
+        EndianBufferWriter::from_value(|w| {
+            w.write_u8(self.cca.0)
+                .write_u8(self.company_id.0)
+                .write_u8(self.reason.0)
+                .write_u32(self.client_id.0);
+        })
+    }
 }
 
 /// `Command<CMD_COMPANY_CTRL>::Post(cca, company_id, reason, client_id)`.
-fn control(shared: &crate::services::Services, args: crate::company::CmdCompanyCtrl) -> bool {
+fn control(shared: &crate::services::Services, args: CmdCompanyCtrl) -> bool {
     let p = (shared.command_post)();
-    let client = if args.client_id.0 == crate::network_type::INVALID_CLIENT_ID {
-        crate::network_type::CLIENT_ID_SERVER
-    } else {
-        args.client_id.0
-    };
-    let args = crate::company::CmdCompanyCtrl {
-        client_id: crate::network_type::ClientID(client),
-        ..args
-    };
-    crate::command::post(
-        p,
-        CMD_COMPANY_CTRL,
-        COMMAND_TYPE_SERVER_SETTING,
-        CommandFlag::SPECTATOR | CommandFlag::CLIENT_ID | CommandFlag::NO_EST,
-        client != crate::network_type::INVALID_CLIENT_ID,
-        |out, flags| control_cost(p, out, crate::command_type::DoCommandFlags(flags), args),
-        || (p.pack_control)(args.cca.0, args.company_id.0, args.reason.0, client),
-    )
+    crate::command::internal_post(p, (p.command)(), args)
 }
+
 /// `Command<CMD_COMPANY_CTRL>::Post(CCA_NEW, INVALID_COMPANY, CRR_NONE, client)`.
-pub(crate) fn new_company(shared: &crate::services::Services, client: u32) -> bool {
+pub(crate) fn new_company(shared: &crate::services::Services, client: ClientID) -> bool {
     control(
         shared,
-        crate::company::CmdCompanyCtrl {
-            cca: crate::company_type::CompanyCtrlAction::CCA_NEW,
-            company_id: crate::company_type::CompanyID::INVALID,
-            reason: crate::company_type::CompanyRemoveReason::CRR_NONE,
-            client_id: crate::network_type::ClientID(client),
+        CmdCompanyCtrl {
+            cca: CompanyCtrlAction::CCA_NEW,
+            company_id: CompanyID::INVALID,
+            reason: CompanyRemoveReason::CRR_NONE,
+            client_id: client,
         },
     )
 }
+
 /// `Command<CMD_COMPANY_CTRL>::Post(CCA_DELETE, company, CRR_BANKRUPT, INVALID_CLIENT_ID)`.
-pub(crate) fn delete_company(
-    shared: &crate::services::Services,
-    company: crate::company_type::CompanyID,
-) -> bool {
+pub(crate) fn delete_company(shared: &crate::services::Services, company: CompanyID) -> bool {
     control(
         shared,
-        crate::company::CmdCompanyCtrl {
-            cca: crate::company_type::CompanyCtrlAction::CCA_DELETE,
+        CmdCompanyCtrl {
+            cca: CompanyCtrlAction::CCA_DELETE,
             company_id: company,
-            reason: crate::company_type::CompanyRemoveReason::CRR_BANKRUPT,
-            client_id: crate::network_type::ClientID(crate::network_type::INVALID_CLIENT_ID),
+            reason: CompanyRemoveReason::CRR_BANKRUPT,
+            client_id: ClientID::INVALID_CLIENT_ID,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bytes each argument struct packs, written out from `misc/endian_buffer.hpp`: a
+    /// `bool` as one byte, an enum or strong type through its base, and each value of more
+    /// than one byte in little-endian order.
+    #[test]
+    fn arguments_pack_as_the_endian_buffer_writes_them() {
+        let pause = CmdPause {
+            mode: PauseMode::LinkGraph,
+            pause: true,
+        };
+        assert_eq!(pause.pack(), [PauseMode::LinkGraph.0, 1]);
+
+        let colour = CmdSetCompanyColour {
+            scheme: crate::livery::LiveryScheme(3),
+            primary: false,
+            colour: Colours(9),
+        };
+        assert_eq!(colour.pack(), [3, 0, 9]);
+
+        let control = CmdCompanyCtrl {
+            cca: CompanyCtrlAction::CCA_DELETE,
+            company_id: CompanyID(5),
+            reason: CompanyRemoveReason::CRR_BANKRUPT,
+            client_id: ClientID(0x0102_0304),
+        };
+        assert_eq!(control.pack(), [2, 5, 2, 0x04, 0x03, 0x02, 0x01]);
+
+        let backup = CmdClearOrderBackup {
+            tile: TileIndex(0x00AB_CDEF),
+            user_id: ClientID(0x1234),
+        };
+        assert_eq!(
+            backup.pack(),
+            [0xEF, 0xCD, 0xAB, 0x00, 0x34, 0x12, 0x00, 0x00]
+        );
+    }
 }

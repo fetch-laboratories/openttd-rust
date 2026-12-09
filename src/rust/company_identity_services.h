@@ -25,6 +25,7 @@ inline uint32_t OPENTTD_RUST_CALL Identity_president_name_1(const Company *c) no
 inline uint32_t OPENTTD_RUST_CALL Identity_president_name_2(const Company *c) noexcept { return c->president_name_2; }
 inline void OPENTTD_RUST_CALL Identity_reset_colourmap() noexcept { ResetVehicleColourMap(); }
 inline void OPENTTD_RUST_CALL Identity_set_colour(Company *c, uint8_t value) noexcept { c->colour = static_cast<Colours>(value); }
+inline void OPENTTD_RUST_CALL Identity_set_last_build_coordinate(Company *c, uint32_t tile) noexcept { c->last_build_coordinate = TileIndex{tile}; }
 inline void OPENTTD_RUST_CALL Identity_set_name(Company *c, OpenTTDByteSpan text) noexcept { c->name.assign(reinterpret_cast<const char *>(text.data), text.size); }
 inline void OPENTTD_RUST_CALL Identity_set_name_1(Company *c, uint32_t value) noexcept { c->name_1 = value; }
 inline void OPENTTD_RUST_CALL Identity_set_name_2(Company *c, uint32_t value) noexcept { c->name_2 = value; }

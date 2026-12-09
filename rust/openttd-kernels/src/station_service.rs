@@ -1844,18 +1844,17 @@ impl RefitContext {
         let services = unsafe { &*self.services };
         let base = services.common.base;
         let veh_id = v.index(base.groups.vehicles.newgrf());
-        crate::command::nested(
+        crate::command::command_do(
             base.commands,
-            base.shared,
             self.cost(),
-            0,
-            flags.0,
+            crate::tile_type::TileIndex(0),
+            flags,
             |flags| unsafe {
                 crate::vehicle_transactions::refit::cmd_refit_vehicle(
                     services,
                     self.out,
                     self.temporary,
-                    DoCommandFlags(flags),
+                    flags,
                     crate::vehicle_transactions::refit::CmdRefitVehicle {
                         veh_id,
                         new_cargo_type: cargo,

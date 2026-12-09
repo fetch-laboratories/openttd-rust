@@ -173,8 +173,10 @@ static void CostAmount(OpenTTDCommandCost *out, int64_t amount) noexcept { Nativ
 static bool CostSuccess(const OpenTTDCommandCost *cost) noexcept { return OpenTTDCommandCostSuccess(NativeCost(cost)); }
 static uint32_t CostErrorMessage(const OpenTTDCommandCost *cost) noexcept { return NativeCost(cost)->GetErrorMessage(); }
 static int64_t CostMoney(const OpenTTDCommandCost *cost) noexcept { return NativeCost(cost)->GetCost(); }
-static ExpensesType CostExpense(const OpenTTDCommandCost *cost) noexcept { const auto expense = NativeCost(cost)->GetExpensesType(); assert(expense != INVALID_EXPENSES); return expense; }
+static ExpensesType CostExpense(const OpenTTDCommandCost *cost) noexcept { return NativeCost(cost)->GetExpensesType(); }
 static void CostMakeError(OpenTTDCommandCost *cost, uint32_t message) noexcept { NativeCost(cost)->MakeError(message); }
+EncodedString RustEncodedString(std::string_view bytes);
+static void CostSetEncodedMessage(OpenTTDCommandCost *cost, OpenTTDByteSpan message) noexcept { NativeCost(cost)->SetEncodedMessage(RustEncodedString({reinterpret_cast<const char *>(message.data), message.size})); }
 static void CostEncodeOwnedBy(OpenTTDCommandCost *out, uint8_t owner, uint32_t tile) noexcept { RustEncodeOwnedBy(*NativeCost(out), Owner(owner), TileIndex(tile)); }
 static void CostErrorOwner(OpenTTDCommandCost *out, uint8_t owner) noexcept { NativeCost(out)->SetErrorOwner(Owner(owner)); }
 const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
@@ -188,32 +190,18 @@ const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 		.move = CostMove,
 		.amount = CostAmount, .success = CostSuccess, .error_message = CostErrorMessage, .money = CostMoney,
 		.expense = CostExpense, .make_error = CostMakeError,
+		.set_encoded_message = CostSetEncodedMessage,
 		.encode_owned_by = CostEncodeOwnedBy, .error_owner = CostErrorOwner,
 	};
 	return services;
 }
 
-/* Command lifecycle leaves: settings, input and presentation only. None reenters a
- * command; allocation or error-formatting failure terminates under noexcept. */
-static void CommandMoneyError(OpenTTDCommandCost *cost, int64_t amount) noexcept
-{
-	NativeCost(cost)->MakeError(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
-	if (RustIsLocalCompany()) NativeCost(cost)->SetEncodedMessage(GetEncodedString(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, Money(amount)));
-}
+/* Command lifecycle leaves: input and presentation only. None reenters a command;
+ * allocation or error-formatting failure terminates under noexcept. */
 static bool CommandShiftPressed() noexcept { return _shift_pressed; }
-static uint8_t CommandPauseLevel() noexcept { return to_underlying(_settings_game.construction.command_pause_level); }
-static void CommandLastBuild(uint8_t company, uint32_t tile) noexcept
+static void CommandErrorMessage(OpenTTDByteSpan summary_msg, int32_t x, int32_t y, const OpenTTDCommandCost *res) noexcept
 {
-	Company *c = Company::GetIfValid(CompanyID(company));
-	if (c != nullptr) c->last_build_coordinate = TileIndex{tile};
-}
-static void CommandPausedError(uint32_t err_message, int32_t x, int32_t y) noexcept
-{
-	ShowErrorMessage(GetEncodedString(err_message), GetEncodedString(STR_ERROR_NOT_ALLOWED_WHILE_PAUSED), WL_INFO, x, y);
-}
-static void CommandErrorMessage(uint32_t err_message, int32_t x, int32_t y, const OpenTTDCommandCost *res) noexcept
-{
-	ShowErrorMessage(GetEncodedString(err_message), x, y, *const_cast<CommandCost *>(NativeCost(res)));
+	ShowErrorMessage(RustEncodedString({reinterpret_cast<const char *>(summary_msg.data), summary_msg.size}), x, y, *const_cast<CommandCost *>(NativeCost(res)));
 }
 static void CommandEstimate(int64_t cost, int32_t x, int32_t y) noexcept { ShowEstimatedCostOrIncome(cost, x, y); }
 
@@ -221,10 +209,13 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 {
 	static const OpenTTDCommandServices services{
 		.command_flags = [](uint8_t cmd) noexcept { return GetCommandFlags(static_cast<Commands>(cmd)).base(); },
+		.command_name = [](uint8_t cmd) noexcept {
+			std::string_view name = GetCommandName(static_cast<Commands>(cmd));
+			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(name.data()), name.size()};
+		},
 		.command_type = [](uint8_t cmd) noexcept { return GetCommandType(static_cast<Commands>(cmd)); },
 		.command_valid = [](uint8_t cmd) noexcept { return IsValidCommand(static_cast<Commands>(cmd)); },
 		.finance = &GetRustCompanyFinanceServices(),
-		.money_error = CommandMoneyError,
 		.infrastructure_dirty = RustInfrastructureDirty,
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
 		.company = []() noexcept { return &GetRustCompanyServices(); },
@@ -233,9 +224,6 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 		.rail_map = &GetRustRailMapServices(),
 		.signals = &GetRustSignalServices(),
 		.shift_pressed = CommandShiftPressed,
-		.pause_level = CommandPauseLevel,
-		.last_build_coordinate = CommandLastBuild,
-		.paused_error = CommandPausedError,
 		.error_message = CommandErrorMessage,
 		.estimate = CommandEstimate,
 	};
@@ -275,6 +263,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.ambient = &_settings_client.sound.ambient,
 	.amount_of_rivers = &_settings_game.game_creation.amount_of_rivers,
 	.climate = reinterpret_cast<const uint8_t *>(&_settings_game.game_creation.landscape),
+	.command_pause_level = reinterpret_cast<const uint8_t *>(&_settings_game.construction.command_pause_level),
 	.competitor_interval = &_settings_game.difficulty.competitors_interval,
 	.construction_cost = &_settings_game.difficulty.construction_cost,
 	.construction_limits = &_settings_game.construction.limits,

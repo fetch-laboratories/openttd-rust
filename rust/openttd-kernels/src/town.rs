@@ -4310,6 +4310,7 @@ mod policy_tests {
             money: unexpected_money,
             expense: unexpected_expense,
             make_error: unexpected_make_error,
+            set_encoded_message: crate::test_tables::unreachable2,
             encode_owned_by: unexpected_encode_owned_by,
             error_owner: unexpected_error_owner,
         }
@@ -5439,14 +5440,18 @@ mod protocol_tests {
         owners.shared = services;
         let mut tiles = LANDSCAPE_TILES;
         tiles.owners = leak(owners);
-        let mut commands = COMMANDS;
-        commands.landscape_commands = landscape_commands;
-        let commands = leak(commands);
         // SAFETY: Read once, before any later override; the copy keeps the setup's services.
         let mut landscape_world = unsafe { services.read() };
         landscape_world.mark_dirty = landscape_mark_dirty;
+        let landscape_world = leak(landscape_world);
+        // `Do` reads the map through the command table's shared table, as the landscape owner
+        // reads it through its own: both are the one native shared table.
+        let mut commands = COMMANDS;
+        commands.landscape_commands = landscape_commands;
+        commands.shared = landscape_world;
+        let commands = leak(commands);
         let mut landscape = LANDSCAPE;
-        landscape.shared = leak(landscape_world);
+        landscape.shared = landscape_world;
         landscape.costs = leak(crate::services::CommandCostServices {
             construct: landscape_construct,
             expense_money: landscape_expense_money,

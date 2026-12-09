@@ -615,10 +615,10 @@ impl<'a> Ctx<'a> {
         flags: DoCommandFlags,
         mut body: impl FnMut(DoCommandFlags) -> T,
     ) -> T {
-        crate::command::nested(self.command, self.shared, out, tile.0, flags.0, |flags| {
+        crate::command::command_do(self.command, out, tile, flags, |flags| {
             // Each run of a nested body is a command entry, as the native dispatch's was.
             w::hit(w::ROAD_COMMANDS_ENTRIES);
-            body(DoCommandFlags(flags))
+            body(flags)
         })
     }
     /// `Command<CMD_BUILD_ROAD>::Do(flags, ...)` into `out`, with `ret` as the command's
@@ -2016,7 +2016,10 @@ impl<'a> Ctx<'a> {
             std::mem::swap(&mut start_half, &mut end_half);
         }
 
-        let money_available = crate::command::available_money(self.command);
+        let money_available = crate::company::get_available_money_for_command(
+            self.command.shared,
+            self.command.finance,
+        );
         let mut money_spent = 0_i64;
         let mut tile = start_tile;
         cmd_error(last_error);
@@ -2567,7 +2570,7 @@ impl<'a> Ctx<'a> {
     /// local company, as `CmdConvertRoad` writes it.
     fn owned_by_town(&self, error: Cost<'_>, tile: TileIndex) {
         error.make_error(STR_ERROR_OWNED_BY.0);
-        if crate::command::is_local_company(self.command) {
+        if crate::company::is_local_company(self.command.shared) {
             (self.cost.encode_owned_by)(error.0, Owner::TOWN, tile);
         }
     }
