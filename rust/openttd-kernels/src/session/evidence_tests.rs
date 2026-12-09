@@ -165,3 +165,127 @@ fn unsafe_unpause_query_passes_the_two_warning_strings() {
         )
     );
 }
+
+/// The failed save or load the error leaves report: `_codec.action` chooses the title, as
+/// `GetSaveLoadErrorType` does, and the detail carries `_sl.extra_msg` as its parameter.
+static SAVING: Mutex<bool> = Mutex::new(false);
+/// `GetEncodedString(_sl.error_str, _sl.extra_msg)` of the failed operation.
+fn error_detail() -> Vec<u8> {
+    use crate::news_func::testing::{Param, encoded};
+    use crate::table::strings::STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE;
+    encoded(
+        STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE.0,
+        &[Param::S(b"opntitle.dat")],
+    )
+}
+/// `GetEncodedString(_codec.action == SLA_SAVE ? STR_ERROR_GAME_SAVE_FAILED :
+/// STR_ERROR_GAME_LOAD_FAILED)`.
+fn error_title(saving: bool) -> Vec<u8> {
+    use crate::table::strings::{STR_ERROR_GAME_LOAD_FAILED, STR_ERROR_GAME_SAVE_FAILED};
+    crate::news_func::testing::encoded(
+        if saving {
+            STR_ERROR_GAME_SAVE_FAILED.0
+        } else {
+            STR_ERROR_GAME_LOAD_FAILED.0
+        },
+        &[],
+    )
+}
+extern "C" fn error_type(sink: crate::news_func::Sink, target: *mut std::ffi::c_void) {
+    let bytes = error_title(*SAVING.lock().unwrap());
+    sink(target, bytes.as_ptr(), bytes.len());
+}
+extern "C" fn error_message(sink: crate::news_func::Sink, target: *mut std::ffi::c_void) {
+    let bytes = error_detail();
+    sink(target, bytes.as_ptr(), bytes.len());
+}
+extern "C" fn nothing() {}
+extern "C" fn nothing_bool(_: bool) {}
+extern "C" fn not_dedicated() -> bool {
+    false
+}
+extern "C" fn no_exception(_: *mut super::Frame) -> bool {
+    false
+}
+extern "C" fn savegame(_: *mut super::Load) -> super::LoadArguments {
+    super::LoadArguments {
+        fop: crate::fileio_type::SaveLoadOperation::SLO_LOAD,
+        dft: crate::fileio_type::DetailedFileType::DFT_GAME_FILE,
+        filter: false,
+    }
+}
+extern "C" fn load_failed(
+    _: *mut super::Frame,
+    _: *mut super::Load,
+) -> crate::saveload::SaveOrLoadResult {
+    *SAVING.lock().unwrap() = false;
+    crate::saveload::SaveOrLoadResult(1)
+}
+extern "C" fn save_failed(_: *mut super::Frame) -> crate::saveload::SaveOrLoadResult {
+    *SAVING.lock().unwrap() = true;
+    crate::saveload::SaveOrLoadResult(1)
+}
+extern "C" fn social(_: crate::openttd::GameMode) {}
+const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
+    reset_windows: nothing,
+    dedicated: not_dedicated,
+    ..crate::test_tables::WORLD
+};
+extern "C" fn world() -> *const crate::genworld::WorldServices {
+    &WORLD
+}
+
+/// `SwitchToMode`'s failed `SM_LOAD_GAME` and `SM_LOAD_SCENARIO` show the save/load error
+/// critically and its failed `SM_SAVE_GAME` as an error, each with the title and detail of
+/// `GetSaveLoadErrorType()` and `GetSaveLoadErrorMessage()` byte for byte, centred, with no
+/// extra message or face (`openttd.cpp:1104`, `:1146`, `:1181`).
+#[test]
+fn failed_switch_loads_and_saves_show_the_save_load_error() {
+    use crate::news_func::testing::{Effect, take};
+    use crate::openttd::{GameMode, SwitchMode};
+    let _lock = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses::NULL));
+    let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
+        settings,
+        ..crate::test_tables::SHARED
+    }));
+    let services = Services {
+        shared,
+        world,
+        kill_ai: nothing,
+        autosave_frequency: nothing_bool,
+        reset_session_stats: nothing,
+        reset_grf: nothing_bool,
+        load_arguments: savegame,
+        load: load_failed,
+        save: save_failed,
+        failed: no_exception,
+        get_save_load_error_type: error_type,
+        get_save_load_error_message: error_message,
+        social_mode: social,
+        ..crate::test_tables::SESSION
+    };
+    let saved_mode = super::game_mode();
+    super::set_game_mode(GameMode::GM_MENU);
+    take();
+    let session = super::Session::new(&services, std::ptr::null_mut());
+    for mode in [
+        SwitchMode::SM_LOAD_GAME,
+        SwitchMode::SM_LOAD_SCENARIO,
+        SwitchMode::SM_SAVE_GAME,
+    ] {
+        assert_eq!(session.switch_to_mode_game(mode), Ok(()));
+    }
+    let shown = take();
+    super::set_game_mode(saved_mode);
+    let error = |saving: bool, wl: u8| Effect::ShowErrorMessage {
+        summary_msg: error_title(saving),
+        detailed_msg: error_detail(),
+        wl,
+        x: 0,
+        y: 0,
+        extra_msg: Vec::new(),
+        company: crate::company_type::CompanyID::INVALID.0,
+    };
+    assert_eq!(shown, [error(false, 3), error(false, 3), error(true, 2)]);
+}
