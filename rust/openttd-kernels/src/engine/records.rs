@@ -231,6 +231,11 @@ impl super::Lifecycle {
     /// runs during construction. `defaults` borrows the original tables at their original
     /// sizes.
     #[allow(unsafe_code)] // The unique record and the original tables' elements.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the original's store of `CARGO_AGING_TICKS` in the `uint16_t` `cargo_age_period`"
+    )]
     pub(crate) unsafe fn construct(
         record: *mut Self,
         defaults: &Defaults,
@@ -287,13 +292,7 @@ impl super::Lifecycle {
                 mixed: false,
             };
             /* Set cargo aging period to the default value. */
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "the original's store of `CARGO_AGING_TICKS` in the `uint16_t` `cargo_age_period`"
-            )]
-            let cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS as u16;
-            this.info.cargo_age_period = cargo_age_period;
+            this.info.cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS as u16;
             /* Not a variant */
             this.info.variant_id = EngineID::INVALID;
             return;
