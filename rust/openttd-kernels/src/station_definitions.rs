@@ -26,6 +26,7 @@ use crate::newgrf_roadstop::{RoadStopAvailabilityType, RoadStopClassID, RoadStop
 use crate::newgrf_station::{StationClassID, StationSpecFlags};
 use crate::station_cmd::{RailSpec, RoadSpec};
 use std::ffi::c_void;
+use std::ptr;
 /// `NUM_STATIONS_PER_GRF`: the maximum number of stations a single GRF is
 /// allowed to add.
 const NUM_STATIONS_PER_GRF: u32 = u16::MAX as u32 - 1;
@@ -33,10 +34,6 @@ const NUM_STATIONS_PER_GRF: u32 = u16::MAX as u32 - 1;
 pub struct Services {
     reader: *const crate::newgrf_bytereader::Services,
     shared: *const crate::services::Services,
-    station_resize: unsafe extern "C" fn(*mut c_void, u32) -> (),
-    station_count: unsafe extern "C" fn(*const c_void) -> usize,
-    pub(crate) station_get: unsafe extern "C" fn(*mut c_void, u32) -> *mut RailSpec,
-    station_new: unsafe extern "C" fn(*mut c_void, u32) -> *mut RailSpec,
     station_class: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
     station_name: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
     station_class_name: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
@@ -44,10 +41,6 @@ pub struct Services {
     station_callback_mask: unsafe extern "C" fn(*mut RailSpec, u8) -> (),
     station_flags: unsafe extern "C" fn(*mut RailSpec, u8) -> (),
     station_set_group: unsafe extern "C" fn(*mut RailSpec, u8, *const c_void) -> (),
-    road_resize: unsafe extern "C" fn(*mut c_void, u32) -> (),
-    road_count: unsafe extern "C" fn(*const c_void) -> usize,
-    road_get: unsafe extern "C" fn(*mut c_void, u32) -> *mut RoadSpec,
-    road_new: unsafe extern "C" fn(*mut c_void, u32) -> *mut RoadSpec,
     road_class: unsafe extern "C" fn(*mut RoadSpec, u16) -> (),
     road_name: unsafe extern "C" fn(*mut RoadSpec, u16) -> (),
     road_class_name: unsafe extern "C" fn(*mut RoadSpec, u16) -> (),
@@ -97,7 +90,7 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDStationDefinitionServices" ["station_service"] => Services { reader, shared, station_resize, station_count, station_get, station_new, station_class, station_name, station_class_name, station_cargo_triggers, station_callback_mask, station_flags, station_set_group, road_resize, road_count, road_get, road_new, road_class, road_name, road_class_name, road_cargo_triggers, road_callback_mask, road_flags, road_set_group, station_disallowed_platforms, station_disallowed_lengths, station_cargo_threshold, road_stop_type, road_draw_mode, road_build_cost, road_clear_cost, station_render_clear, station_render_reserve, station_render_size, station_render_append, station_render_pop, station_render_copy_append, sequence_reset, sequence_append, layout_sequence_move, layout_original, station_custom_assign, station_custom_tile, station_custom_copy, station_tileflags_size, station_tileflags_resize, station_pylons, station_wires, station_blocked, station_tileflags_assign, station_bridge_size, station_bridge_resize, road_bridge_size, station_bridge_height, station_bridge_pillars, road_bridge_height, road_bridge_pillars };
+    "OpenTTDStationDefinitionServices" ["station_service"] => Services { reader, shared, station_class, station_name, station_class_name, station_cargo_triggers, station_callback_mask, station_flags, station_set_group, road_class, road_name, road_class_name, road_cargo_triggers, road_callback_mask, road_flags, road_set_group, station_disallowed_platforms, station_disallowed_lengths, station_cargo_threshold, road_stop_type, road_draw_mode, road_build_cost, road_clear_cost, station_render_clear, station_render_reserve, station_render_size, station_render_append, station_render_pop, station_render_copy_append, sequence_reset, sequence_append, layout_sequence_move, layout_original, station_custom_assign, station_custom_tile, station_custom_copy, station_tileflags_size, station_tileflags_resize, station_pylons, station_wires, station_blocked, station_tileflags_assign, station_bridge_size, station_bridge_resize, road_bridge_size, station_bridge_height, station_bridge_pillars, road_bridge_height, road_bridge_pillars };
 }
 
 /// The `_cur_gps` loading state that `StationChangeInfo` reads, with the
@@ -133,12 +126,12 @@ unsafe fn station_change_info(
             return Ok(ChangeInfoResult::CIR_INVALID_ID);
         }
         // Allocate station specs if necessary
-        if (s.station_count)(grffile.as_ptr().cast_mut().cast()) < last as usize {
-            (s.station_resize)(grffile.as_ptr().cast_mut().cast(), last);
+        if grffile.stations_size() < last as usize {
+            grffile.stations_resize(last as usize);
         }
         let mut result = ChangeInfoResult::CIR_SUCCESS;
         for id in first..last {
-            let mut spec = (s.station_get)(grffile.as_ptr().cast_mut().cast(), id);
+            let mut spec = grffile.stations_get(id as usize);
             // Check that the station we are modifying is defined.
             if spec.is_null() && prop != 0x08 {
                 grf_msg!(
@@ -153,7 +146,7 @@ unsafe fn station_change_info(
                 0x08 => {
                     // Property 0x08 is special; it is where the station is allocated
                     if spec.is_null() {
-                        spec = (s.station_new)(grffile.as_ptr().cast_mut().cast(), id);
+                        spec = grffile.stations_make_unique(id as usize);
                     }
                     // Swap classid because we read it in BE meaning WAYP or DFLT
                     let class = crate::newgrf_station::StationClass::allocate(
@@ -242,8 +235,11 @@ unsafe fn station_change_info(
                 // Copy sprite layout
                 0x0a => {
                     let source_id = reader.read_extended_byte()?;
-                    let source =
-                        (s.station_get)(grffile.as_ptr().cast_mut().cast(), u32::from(source_id));
+                    let source = if usize::from(source_id) >= grffile.stations_size() {
+                        ptr::null_mut()
+                    } else {
+                        grffile.stations_get(usize::from(source_id))
+                    };
                     if source.is_null() {
                         grf_msg!(
                             1,
@@ -301,8 +297,11 @@ unsafe fn station_change_info(
                 // Copy custom layout
                 0x0f => {
                     let source_id = reader.read_extended_byte()?;
-                    let source =
-                        (s.station_get)(grffile.as_ptr().cast_mut().cast(), u32::from(source_id));
+                    let source = if usize::from(source_id) >= grffile.stations_size() {
+                        ptr::null_mut()
+                    } else {
+                        grffile.stations_get(usize::from(source_id))
+                    };
                     if source.is_null() {
                         grf_msg!(
                             1,
@@ -488,12 +487,12 @@ unsafe fn road_stop_change_info(
             );
             return Ok(ChangeInfoResult::CIR_INVALID_ID);
         }
-        if (s.road_count)(grffile.as_ptr().cast_mut().cast()) < last as usize {
-            (s.road_resize)(grffile.as_ptr().cast_mut().cast(), last);
+        if grffile.roadstops_size() < last as usize {
+            grffile.roadstops_resize(last as usize);
         }
         let mut result = ChangeInfoResult::CIR_SUCCESS;
         for id in first..last {
-            let mut spec = (s.road_get)(grffile.as_ptr().cast_mut().cast(), id);
+            let mut spec = grffile.roadstops_get(id as usize);
             if spec.is_null() && prop != 0x08 {
                 grf_msg!(
                     1,
@@ -507,7 +506,7 @@ unsafe fn road_stop_change_info(
                 // Road Stop Class ID
                 0x08 => {
                     if spec.is_null() {
-                        spec = (s.road_new)(grffile.as_ptr().cast_mut().cast(), id);
+                        spec = grffile.roadstops_make_unique(id as usize);
                     }
                     // The class label is read with big-endian meaning: WAYP or DFLT.
                     let label = reader.read_dword()?.swap_bytes();
@@ -686,7 +685,11 @@ pub(crate) unsafe fn station_map_specific(
     if !crate::cargo_type::is_valid_cargo_type(cargo.0) {
         return;
     }
-    let spec = unsafe { (s.station_get)(grffile.as_ptr().cast_mut().cast(), u32::from(id)) };
+    let spec = if usize::from(id) < grffile.stations_size() {
+        grffile.stations_get(usize::from(id))
+    } else {
+        ptr::null_mut()
+    };
     if spec.is_null() {
         grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", id);
     } else {
@@ -703,7 +706,11 @@ pub(crate) unsafe fn station_map_default(
     group: *const c_void,
 ) {
     let s = unsafe { &*s };
-    let spec = unsafe { (s.station_get)(grffile.as_ptr().cast_mut().cast(), u32::from(id)) };
+    let spec = if usize::from(id) < grffile.stations_size() {
+        grffile.stations_get(usize::from(id))
+    } else {
+        ptr::null_mut()
+    };
     if spec.is_null() {
         grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", id);
     } else if (s.shared().specs().station().has_grf_file)(spec) {
@@ -740,7 +747,11 @@ pub(crate) unsafe fn roadstop_map_specific(
     if !crate::cargo_type::is_valid_cargo_type(cargo.0) {
         return;
     }
-    let spec = unsafe { (s.road_get)(grffile.as_ptr().cast_mut().cast(), u32::from(id)) };
+    let spec = if usize::from(id) < grffile.roadstops_size() {
+        grffile.roadstops_get(usize::from(id))
+    } else {
+        ptr::null_mut()
+    };
     if spec.is_null() {
         grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", id);
     } else {
@@ -757,7 +768,11 @@ pub(crate) unsafe fn roadstop_map_default(
     group: *const c_void,
 ) {
     let s = unsafe { &*s };
-    let spec = unsafe { (s.road_get)(grffile.as_ptr().cast_mut().cast(), u32::from(id)) };
+    let spec = if usize::from(id) < grffile.roadstops_size() {
+        grffile.roadstops_get(usize::from(id))
+    } else {
+        ptr::null_mut()
+    };
     if spec.is_null() {
         grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", id);
     } else if (s.shared().specs().road_stop().has_grf_file)(spec) {

@@ -204,10 +204,6 @@ pub fn axis_to_diag_dir_raw(axis: u8, check: impl Fn(bool)) -> u8 {
 pub fn reverse_diag_dir_raw(direction: u8, check: impl Fn(bool)) -> u8 {
     reverse_diag_dir(DiagDirection(direction), check).0
 }
-/// Raw adapter: `ChangeDiagDir` over base values.
-pub fn change_diag_dir_raw(direction: u8, difference: u8, check: impl Fn(bool)) -> u8 {
-    change_diag_dir(DiagDirection(direction), DiagDirDiff(difference), check).0
-}
 /// Raw adapter: `OtherAxis` over base values.
 pub fn other_axis_raw(axis: u8, check: impl Fn(bool)) -> u8 {
     other_axis(Axis(axis), check).0

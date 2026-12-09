@@ -99,8 +99,8 @@
 ## Landscape generation and rivers (#350)
 
 - Rust owns: Landscape initialization and generation, terrain templates, coverage lines, desert/rainforest, springs, lakes/wetlands, river flow/widening and YAPF, heightmap greyscale conversion/loading, flat worlds, slope repair and ground watering.
-- C++ keeps: Decoding, map storage/writes, sprite lookup and presentation; generation reads use typed map services.
-- Checks: Default `generated.py`/`landscape.py` cases and native sea-order unit test.
+- C++ keeps: Decoding, the map writers left to #565, sprite lookup and presentation; generation reads the map in place and settings through the shared catalog.
+- Checks: Default `generated.py`/`landscape.py` cases, and the Rust sea-set and sea-search tests against an oracle of libstdc++'s `std::unordered_set` order, which the Rust build follows on every platform ([ADR 0055](../adr/0055-linux-order-where-the-original-differs-by-platform.md)).
 - Limits: These remain #156 gaps: external heightmap formats, maximum dimensions, alternate graphics and late/GUI aborts.
 - PRs: #364.
 

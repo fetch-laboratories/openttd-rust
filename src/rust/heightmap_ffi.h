@@ -25,11 +25,9 @@ struct OpenTTDHeightmapBmp {
 	uint16_t bpp;
 };
 /* Each decode is one native call; no libpng longjmp or C++ exception leaves it.
- * source returns _file_to_saveload's type and fixes its name as the file to read;
  * finish releases every codec resource and may run when none was acquired. */
 struct OpenTTDHeightmapInput {
 	void *context;
-	uint8_t (*source)(void *) noexcept OPENTTD_SERVICE_DEFAULT(source);
 	uint8_t (*png)(void *, OpenTTDHeightmapPng *) noexcept OPENTTD_SERVICE_DEFAULT(png);
 	uint8_t (*bmp_header)(void *, OpenTTDHeightmapBmp *) noexcept OPENTTD_SERVICE_DEFAULT(bmp_header);
 	bool (*bmp_bitmap)(void *, OpenTTDHeightmapBmp *) noexcept OPENTTD_SERVICE_DEFAULT(bmp_bitmap);

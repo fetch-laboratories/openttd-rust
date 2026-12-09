@@ -93,8 +93,6 @@ inline bool OpenTTDFundRoads() noexcept { return _settings_game.economy.fund_roa
 inline bool OpenTTDFundBuildings() noexcept { return _settings_game.economy.fund_buildings; }
 inline bool OpenTTDExclusiveRights() noexcept { return _settings_game.economy.exclusive_rights; }
 inline bool OpenTTDBribe() noexcept { return _settings_game.economy.bribe; }
-inline void RustSetSnowLineHeight(uint8_t height) noexcept { _settings_game.game_creation.snow_line_height = height; }
-inline void RustSetFreeformEdges(bool value) noexcept { _settings_game.construction.freeform_edges = value; }
 inline bool RustGradualLoading() noexcept { return _settings_game.order.gradual_loading; }
 inline uint8_t RustTrainSignalSide() noexcept { return _settings_game.construction.train_signal_side; }
 inline uint8_t RustFreightTrains() noexcept { return _settings_game.vehicle.freight_trains; }

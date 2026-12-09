@@ -22,7 +22,7 @@ static bool GenerationLandscape(uint8_t mode)
 {
 #ifdef WITH_RUST
 	OpenTTDLandscapeGenerationCall call;
-	bool generated = openttd_test_generate_landscape(&GetRustLandscapeGenerationServices(), &call.frame, &call.heightmap.view, call.settings, mode);
+	bool generated = openttd_test_generate_landscape(&GetRustLandscapeGenerationServices(), &call.frame, &call.heightmap.view, mode);
 	if (call.frame.cancellation) std::rethrow_exception(call.frame.cancellation);
 	return generated;
 #else
@@ -33,7 +33,7 @@ static bool GenerationLoadHeightmap(DetailedFileType type, std::string_view file
 {
 #ifdef WITH_RUST
 	RustHeightmapInput input(filename);
-	return openttd_test_load_heightmap(&GetRustLandscapeGenerationServices(), &input.view, type, _settings_game.game_creation.heightmap_rotation, _settings_game.construction.freeform_edges, _settings_game.game_creation.heightmap_height, _settings_game.construction.map_height_limit);
+	return openttd_test_load_heightmap(&GetRustLandscapeGenerationServices(), &input.view, type);
 #else
 	return LoadHeightmap(type, filename);
 #endif
@@ -352,7 +352,7 @@ static bool GenerationScenario(std::span<std::string_view> args)
 		fmt::print(stderr, "GENERATION missing {} {}\n", loaded, GenerationLandscape(GWM_HEIGHTMAP));
 	}
 #ifdef WITH_RUST
-	openttd_test_flat_empty_world(&GetRustLandscapeGenerationServices(), 7, _settings_game.construction.freeform_edges, _settings_game.construction.map_height_limit);
+	openttd_test_flat_empty_world(&GetRustLandscapeGenerationServices(), 7);
 #else
 	FlatEmptyWorld(7);
 #endif

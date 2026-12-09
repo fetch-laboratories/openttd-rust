@@ -1709,17 +1709,9 @@ impl Ctx<'_> {
         cost.add_money(ret.money());
         if slope_cb {
             /* Do slope check if requested. */
-            unsafe {
-                crate::newgrf_station::openttd_rust_station_slope_check(
-                    ret.0,
-                    north_tile.0,
-                    tile_cur.0,
-                    statspec,
-                    axis.0,
-                    plat_len,
-                    numtracks,
-                );
-            }
+            crate::newgrf_station::perform_station_tile_slope_check(
+                ret.0, north_tile, tile_cur, statspec, axis, plat_len, numtracks,
+            );
             if !ret.ok() {
                 return cost.take(ret);
             }
@@ -2138,16 +2130,24 @@ impl Ctx<'_> {
                         .wrapping_add(axis.0),
                 );
                 if !statspec.is_null() {
-                    let platinfo =
-                        crate::newgrf_station::platform_info(gfx.0, plat_len, numtracks, j, i);
+                    let platinfo = crate::newgrf_station::get_platform_info(
+                        Axis::AXIS_X,
+                        gfx.0,
+                        i32::from(plat_len),
+                        i32::from(numtracks),
+                        i32::from(j),
+                        i32::from(i),
+                        false,
+                    );
                     /* As the station is not yet completely finished, the station does not yet exist. */
-                    let callback = crate::newgrf_station::callback(
-                        CallbackID::CBID_STATION_BUILD_TILE_LAYOUT.0,
+                    let callback = crate::newgrf_station::get_station_callback(
+                        CallbackID::CBID_STATION_BUILD_TILE_LAYOUT,
                         platinfo,
                         0,
                         statspec,
                         std::ptr::null_mut(),
-                        TileIndex::INVALID.0,
+                        TileIndex::INVALID,
+                        crate::newgrf_spritegroup::RegisterSpan::EMPTY,
                     );
                     if callback != CALLBACK_FAILED && u8::try_from(callback).is_ok() {
                         gfx = StationGfx((callback as u8 & !1).wrapping_add(axis.0));
@@ -2176,13 +2176,14 @@ impl Ctx<'_> {
             }
             /* Check if the station is buildable */
             if info.availability_callback {
-                let cb_res = crate::newgrf_station::callback(
-                    CallbackID::CBID_STATION_AVAILABILITY.0,
+                let cb_res = crate::newgrf_station::get_station_callback(
+                    CallbackID::CBID_STATION_AVAILABILITY,
                     0,
                     0,
                     statspec,
                     std::ptr::null_mut(),
-                    TileIndex::INVALID.0,
+                    TileIndex::INVALID,
+                    crate::newgrf_spritegroup::RegisterSpan::EMPTY,
                 );
                 if cb_res != CALLBACK_FAILED
                     && !(self.s.rail_boolean)(
@@ -2287,23 +2288,26 @@ impl Ctx<'_> {
                 (self.shared.tile_animation_set_frame)(tile.0, 0);
                 if !statspec.is_null() {
                     /* Use a fixed axis for GetPlatformInfo as our platforms / numtracks are always the right way around */
-                    let platinfo = crate::newgrf_station::platform_info(
+                    let platinfo = crate::newgrf_station::get_platform_info(
+                        Axis::AXIS_X,
                         crate::map_func::World::new(self.shared)
                             .get_station_gfx(tile)
                             .0,
-                        plat_len,
-                        numtracks,
-                        j,
-                        i,
+                        i32::from(plat_len),
+                        i32::from(numtracks),
+                        i32::from(j),
+                        i32::from(i),
+                        false,
                     );
                     /* As the station is not yet completely finished, the station does not yet exist. */
-                    let callback = crate::newgrf_station::callback(
-                        CallbackID::CBID_STATION_BUILD_TILE_LAYOUT.0,
+                    let callback = crate::newgrf_station::get_station_callback(
+                        CallbackID::CBID_STATION_BUILD_TILE_LAYOUT,
                         platinfo,
                         0,
                         statspec,
                         std::ptr::null_mut(),
-                        tile.0,
+                        tile,
+                        crate::newgrf_spritegroup::RegisterSpan::EMPTY,
                     );
                     if callback != CALLBACK_FAILED {
                         if u8::try_from(callback).is_ok() {

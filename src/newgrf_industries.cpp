@@ -175,7 +175,6 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 		.tile = &GetIndustryTileServices(),
 		.get = [](uint16_t id) noexcept -> OpenTTDIndustryResolverRef { Industry *i = RustIndustryByID(id); return {RustIndustryCanonicalOwner(i), OpenTTDIndustryTown(i)}; },
 		.clean_gfx = [](uint32_t tile) noexcept { return GetCleanIndustryGfx(TileIndex(tile)); },
-		.nearby = RustNearbyTile,
 		.water_distance = RustClosestWaterDistance,
 		.town_tile = OpenTTDTownTile,
 		.town_id = RustTownAuthorityIndex,

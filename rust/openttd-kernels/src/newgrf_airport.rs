@@ -546,7 +546,7 @@ pub(crate) unsafe fn get_variable(
             .wrapping_sub(crate::timer_game_common::DAYS_TILL_ORIGINAL_BASE_YEAR)
             .clamp(0, 65535) as u32,
         _ => unsafe {
-            crate::newgrf_station::station_base_variable(
+            crate::newgrf_station::base_station_get_newgrf_variable_raw(
                 c.station,
                 file,
                 variable,

@@ -392,6 +392,14 @@ impl StationRandomTriggers {
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
+    /// Native `BaseBitSet::Set(element)`.
+    pub const fn set(&mut self, element: StationRandomTrigger) {
+        self.0 |= Self::from_element(element).0;
+    }
+    /// Native `BaseBitSet::Reset(other)`: clear every element of `other`.
+    pub const fn reset(&mut self, other: Self) {
+        self.0 &= !other.0;
+    }
 }
 
 impl StationAnimationTriggers {
