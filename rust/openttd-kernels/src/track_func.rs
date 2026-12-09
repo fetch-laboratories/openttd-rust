@@ -799,14 +799,6 @@ pub fn track_to_track_bits_raw(track: u8, check: impl Fn(bool) + Copy) -> u8 {
 pub fn axis_to_track_bits_raw(axis: u8, check: impl Fn(bool) + Copy) -> u8 {
     axis_to_track_bits(Axis(axis), check).0
 }
-/// Raw adapter: `TrackStatusToTrackBits`.
-pub const fn track_status_to_track_bits_raw(status: u32) -> u8 {
-    track_status_to_track_bits(status).0
-}
-/// Raw adapter: `TrackStatusToTrackdirBits`.
-pub const fn track_status_to_trackdir_bits_raw(status: u32) -> u16 {
-    track_status_to_trackdir_bits(status).0
-}
 /// Raw adapter: `FindFirstTrack`.
 pub const fn find_first_track_raw(tracks: u8) -> u8 {
     find_first_track(TrackBits(tracks)).0
@@ -814,10 +806,6 @@ pub const fn find_first_track_raw(tracks: u8) -> u8 {
 /// Raw adapter: `ReverseTrackdir`, on the process-wide native assertion policy.
 pub fn reverse_trackdir_raw(td: u8) -> u8 {
     reverse_trackdir(Trackdir(td), native_check).0
-}
-/// Raw adapter: `DiagdirReachesTracks`, on the process-wide native assertion policy.
-pub fn diagdir_reaches_tracks_raw(dir: u8) -> u8 {
-    diagdir_reaches_tracks(DiagDirection(dir), native_check).0
 }
 
 #[cfg(test)]

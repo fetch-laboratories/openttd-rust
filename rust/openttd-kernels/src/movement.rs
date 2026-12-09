@@ -1729,18 +1729,6 @@ pub(crate) fn get_tile_track_status(
 ) -> TrackStatus {
     table(shared).get_tile_track_status(tile, mode, sub_mode, side)
 }
-/// Temporary raw adapter of [`get_tile_track_status`] for the files no pass has
-/// finished yet.
-#[inline]
-pub(crate) fn track_status(shared: &Services, tile: u32, mode: u8, sub: u32, side: u8) -> u32 {
-    get_tile_track_status(
-        shared,
-        TileIndex(tile),
-        TransportType(mode),
-        sub,
-        DiagDirection(side),
-    )
-}
 /// `GetSlopePixelZ`, through the registry.
 pub(crate) fn get_slope_pixel_z(shared: &Services, x: i32, y: i32, ground_vehicle: bool) -> i32 {
     table(shared).get_slope_pixel_z(x, y, ground_vehicle)
