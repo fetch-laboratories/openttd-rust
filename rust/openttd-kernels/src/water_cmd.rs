@@ -417,7 +417,7 @@ impl<'a> Ctx<'a> {
             (self.a.make_depot)(
                 tile.0,
                 current_company.0,
-                depot,
+                depot.index.0,
                 DepotPart::North,
                 axis,
                 wc1,
@@ -425,7 +425,7 @@ impl<'a> Ctx<'a> {
             (self.a.make_depot)(
                 tile2.0,
                 current_company.0,
-                depot,
+                depot.index.0,
                 DepotPart::South,
                 axis,
                 wc2,
@@ -434,7 +434,7 @@ impl<'a> Ctx<'a> {
             self.check_for_docking_tile(tile2);
             self.mark_tile_dirty_by_tile(tile);
             self.mark_tile_dirty_by_tile(tile2);
-            (self.rail.depot_name)(depot);
+            (self.rail.depot_name)(depot.depot);
             w::hit(w::WATER_CMD_DEPOT);
         }
     }

@@ -104,6 +104,16 @@ pub struct CrossingRoad {
     pub tram_owner: u8,
 }
 
+/// `new Depot(tile)`: the live depot and its `index`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct NewDepot {
+    /// The new depot, live while its pool item is.
+    pub depot: *mut crate::depot_type::Depot,
+    /// `depot->index`.
+    pub index: crate::depot_type::DepotID,
+}
+
 /// Immutable native service table: the native callees of the rail commands that have no
 /// Rust port, and those of the road, tunnel, water, depot and station commands that share
 /// the table.
@@ -127,10 +137,10 @@ pub struct RailCommandServices {
     pub make_road: extern "C" fn(u32, CrossingRoad),
     /// `Depot::CanAllocateItem`.
     pub depot_available: extern "C" fn() -> bool,
-    /// `new Depot(tile)`, returning its ID.
-    pub new_depot: extern "C" fn(u32) -> u16,
-    /// `MakeDefaultName(Depot::Get(id))`.
-    pub depot_name: extern "C" fn(u16),
+    /// `new Depot(tile)`.
+    pub new_depot: extern "C" fn(u32) -> NewDepot,
+    /// `MakeDefaultName(depot)` of a live depot.
+    pub depot_name: extern "C" fn(*mut crate::depot_type::Depot),
     /// `delete Depot::GetByTile(tile)`.
     pub delete_depot: extern "C" fn(u32),
 }
@@ -1451,8 +1461,14 @@ impl<'a> Ctx<'a> {
                 w::hit(w::RAIL_CMD_DEPOT_BUILD);
                 let d = (self.s.new_depot)(tile.0);
 
-                (self.rail.make_rail_depot)(tile.0, self.current_company().0, d, dir.0, railtype.0);
-                (self.s.depot_name)(d);
+                (self.rail.make_rail_depot)(
+                    tile.0,
+                    self.current_company().0,
+                    d.index.0,
+                    dir.0,
+                    railtype.0,
+                );
+                (self.s.depot_name)(d.depot);
 
                 // SAFETY: the company is live and serialized; the rail type indexes its
                 // infrastructure array.
@@ -3452,6 +3468,10 @@ crate::abi::layouts! {
         new_depot,
         depot_name,
         delete_depot,
+    };
+    "OpenTTDNewDepot" ["probe"] => NewDepot {
+        depot,
+        index,
     };
     "OpenTTDCrossingRoad" ["probe"] => CrossingRoad {
         bits,

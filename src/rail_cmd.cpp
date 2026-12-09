@@ -1130,8 +1130,8 @@ const OpenTTDRailCommandServices &GetRustRailCommandServices() noexcept
 		.make_crossing = RailMakeCrossing,
 		.make_road = RailMakeRoad,
 		.depot_available = []() noexcept { return Depot::CanAllocateItem(); },
-		.new_depot = [](uint32_t tile) noexcept { return (new Depot(TileIndex{tile}))->index.base(); },
-		.depot_name = [](uint16_t id) noexcept { MakeDefaultName(Depot::Get(DepotID(id))); },
+		.new_depot = [](uint32_t tile) noexcept -> OpenTTDNewDepot { Depot *depot = new Depot(TileIndex{tile}); return {depot, depot->index.base()}; },
+		.depot_name = [](Depot *depot) noexcept { MakeDefaultName(depot); },
 		.delete_depot = [](uint32_t tile) noexcept { delete Depot::GetByTile(TileIndex{tile}); },
 	};
 	return services;
