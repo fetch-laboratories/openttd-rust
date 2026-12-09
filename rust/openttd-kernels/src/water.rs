@@ -494,7 +494,7 @@ impl<'a> Flood<'a> {
                  * is at delta_z and the actual aircraft at delta_z + 1. */
                 let runtime = crate::newgrf_airport::runtime();
                 let st = crate::station_map::station_get_by_tile(v.tile(), runtime);
-                let airport = crate::newgrf_airport::station_fta(st.cast(), runtime);
+                let airport = crate::station_base::station_airport_get_fta(st.cast(), runtime);
                 if v.z_pos() != i32::from(self.water.aircraft().airport_delta_z(airport)) + 1 {
                     return;
                 }

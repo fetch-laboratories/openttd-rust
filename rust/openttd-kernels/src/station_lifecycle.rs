@@ -674,7 +674,8 @@ pub(crate) fn airport_maintenance_cost(s: &Services, owner: CompanyID) -> i64 {
         if CompanyID((w.station_owner)(st)) == owner
             && StationFacilities((w.facilities)(st)).test(StationFacility::Airport)
         {
-            let spec = crate::newgrf_airport::station_spec(st, crate::newgrf_airport::runtime());
+            let spec =
+                crate::station_base::station_airport_get_spec(st, crate::newgrf_airport::runtime());
             total = total.saturating_add(
                 crate::company::price(crate::economy_type::Price::PR_INFRASTRUCTURE_AIRPORT)
                     .saturating_mul(i64::from((s.airport_maintenance)(spec))),

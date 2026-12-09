@@ -44,19 +44,13 @@ pub struct Services {
     airport_base: unsafe extern "C" fn(u16) -> *mut AirportSpec,
     airport_catchment: unsafe extern "C" fn(*mut AirportSpec, u8) -> (),
     airport_clear: unsafe extern "C" fn(u16) -> (),
-    pub(crate) airport_count: unsafe extern "C" fn(*const c_void) -> usize,
     airport_default: unsafe extern "C" fn(u16) -> (),
-    airport_file_clear: unsafe extern "C" fn(*mut c_void) -> (),
-    airport_file_shrink: unsafe extern "C" fn(*mut c_void) -> (),
-    pub(crate) airport_get: unsafe extern "C" fn(*mut c_void, usize) -> *mut AirportSpec,
     airport_maintenance: unsafe extern "C" fn(*mut AirportSpec, u16) -> (),
     airport_max_year: unsafe extern "C" fn(*mut AirportSpec, i32) -> (),
     airport_min_year: unsafe extern "C" fn(*mut AirportSpec, i32) -> (),
     airport_name: unsafe extern "C" fn(*mut AirportSpec, u16) -> (),
-    airport_new: unsafe extern "C" fn(*mut c_void, usize, *const AirportSpec) -> *mut AirportSpec,
     airport_noise: unsafe extern "C" fn(*mut AirportSpec, u8) -> (),
     airport_publish: unsafe extern "C" fn(u8, *mut AirportSpec) -> (),
-    airport_resize: unsafe extern "C" fn(*mut c_void, usize) -> (),
     airport_set_substitute: unsafe extern "C" fn(*mut AirportSpec, u16) -> (),
     airport_size_x: unsafe extern "C" fn(*mut AirportSpec, u8) -> (),
     airport_size_y: unsafe extern "C" fn(*mut AirportSpec, u8) -> (),
@@ -70,14 +64,8 @@ pub struct Services {
     tile_callbacks: unsafe extern "C" fn(*mut TileSpec, u8) -> (),
     tile_clear: unsafe extern "C" fn(u16) -> (),
     tile_clear_animation: unsafe extern "C" fn(*mut TileSpec) -> (),
-    pub(crate) tile_count: unsafe extern "C" fn(*const c_void) -> usize,
     tile_default: unsafe extern "C" fn(u16) -> (),
-    tile_file_clear: unsafe extern "C" fn(*mut c_void) -> (),
-    tile_file_shrink: unsafe extern "C" fn(*mut c_void) -> (),
-    pub(crate) tile_get: unsafe extern "C" fn(*mut c_void, usize) -> *mut TileSpec,
-    tile_new: unsafe extern "C" fn(*mut c_void, usize, *const TileSpec) -> *mut TileSpec,
     tile_publish: unsafe extern "C" fn(u8, *mut TileSpec) -> (),
-    tile_resize: unsafe extern "C" fn(*mut c_void, usize) -> (),
     tile_set_substitute: unsafe extern "C" fn(*mut TileSpec, u16) -> (),
 }
 impl Services {
@@ -93,19 +81,13 @@ crate::abi::layouts! {
         airport_base,
         airport_catchment,
         airport_clear,
-        airport_count,
         airport_default,
-        airport_file_clear,
-        airport_file_shrink,
-        airport_get,
         airport_maintenance,
         airport_max_year,
         airport_min_year,
         airport_name,
-        airport_new,
         airport_noise,
         airport_publish,
-        airport_resize,
         airport_set_substitute,
         airport_size_x,
         airport_size_y,
@@ -118,14 +100,8 @@ crate::abi::layouts! {
         tile_callbacks,
         tile_clear,
         tile_clear_animation,
-        tile_count,
         tile_default,
-        tile_file_clear,
-        tile_file_shrink,
-        tile_get,
-        tile_new,
         tile_publish,
-        tile_resize,
         tile_set_substitute,
     };
 }
@@ -154,12 +130,12 @@ unsafe fn airport_change_info(
         }
 
         /* Allocate industry specs if they haven't been allocated already. */
-        if (s.airport_count)(grffile.as_ptr().cast_mut().cast()) < last as usize {
-            (s.airport_resize)(grffile.as_ptr().cast_mut().cast(), last as usize);
+        if grffile.airportspec_size() < last as usize {
+            grffile.airportspec_resize(last as usize);
         }
 
         for id in first..last {
-            let mut r#as = (s.airport_get)(grffile.as_ptr().cast_mut().cast(), id as usize);
+            let mut r#as = grffile.airportspec_get(id as usize);
 
             if r#as.is_null() && prop != 0x08 && prop != 0x09 {
                 grf_msg!(
@@ -197,8 +173,7 @@ unsafe fn airport_change_info(
                      * Only need to do it once. If ever it is called again, it should not
                      * do anything */
                     if r#as.is_null() {
-                        r#as = (s.airport_new)(
-                            grffile.as_ptr().cast_mut().cast(),
+                        r#as = grffile.airportspec_make_unique(
                             id as usize,
                             (s.airport_base)(u16::from(subs_id)),
                         );
@@ -366,12 +341,12 @@ unsafe fn airport_tiles_change_info(
         }
 
         /* Allocate airport tile specs if they haven't been allocated already. */
-        if (s.tile_count)(grffile.as_ptr().cast_mut().cast()) < last as usize {
-            (s.tile_resize)(grffile.as_ptr().cast_mut().cast(), last as usize);
+        if grffile.airtspec_size() < last as usize {
+            grffile.airtspec_resize(last as usize);
         }
 
         for id in first..last {
-            let mut tsp = (s.tile_get)(grffile.as_ptr().cast_mut().cast(), id as usize);
+            let mut tsp = grffile.airtspec_get(id as usize);
 
             if prop != 0x08 && tsp.is_null() {
                 grf_msg!(
@@ -399,11 +374,7 @@ unsafe fn airport_tiles_change_info(
 
                     /* Allocate space for this airport tile. */
                     if tsp.is_null() {
-                        tsp = (s.tile_new)(
-                            grffile.as_ptr().cast_mut().cast(),
-                            id as usize,
-                            (s.tile_base)(subs_id),
-                        );
+                        tsp = grffile.airtspec_make_unique(id as usize, (s.tile_base)(subs_id));
 
                         (s.shared().specs().airport_tile().substitute().set_enabled)(tsp, true);
 
@@ -624,18 +595,18 @@ pub unsafe fn finalise_airports_array(s: &Services) {
         if file.is_null() {
             break;
         }
-        let count = unsafe { (s.airport_count)(file) };
-        for id in 0..count {
-            let spec = unsafe { (s.airport_get)(file, id) };
+        // SAFETY: A loaded file is live while the loader runs.
+        let grffile = unsafe { GRFFileRef::of(s.shared(), file.cast()) };
+        for id in 0..grffile.airportspec_size() {
+            let spec = grffile.airportspec_get(id);
             if !spec.is_null() && (s.shared().specs().airport().substitute().enabled)(spec) {
                 unsafe {
                     airport_set_entity_spec(override_manager::airport_mngr(), spec, s);
                 }
             }
         }
-        let count = unsafe { (s.tile_count)(file) };
-        for id in 0..count {
-            let spec = unsafe { (s.tile_get)(file, id) };
+        for id in 0..grffile.airtspec_size() {
+            let spec = grffile.airtspec_get(id);
             if !spec.is_null() && (s.shared().specs().airport_tile().substitute().enabled)(spec) {
                 unsafe {
                     airport_tile_set_entity_spec(override_manager::airporttile_mngr(), spec, s);
@@ -643,12 +614,10 @@ pub unsafe fn finalise_airports_array(s: &Services) {
             }
         }
         /* Won't be used again */
-        unsafe {
-            (s.airport_file_clear)(file);
-            (s.airport_file_shrink)(file);
-            (s.tile_file_clear)(file);
-            (s.tile_file_shrink)(file);
-        }
+        grffile.airportspec_clear();
+        grffile.airportspec_shrink_to_fit();
+        grffile.airtspec_clear();
+        grffile.airtspec_shrink_to_fit();
         index += 1;
     }
 }

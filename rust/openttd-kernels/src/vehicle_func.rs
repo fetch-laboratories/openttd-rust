@@ -5,7 +5,7 @@
 //!
 //! The loops keep the native iterators' lifetime contract: a visitor may reenter owners but
 //! cannot delete the current shell, and no owner reference spans a visitor.
-use crate::airport::{AirportFTAClassFlag, AirportFTAClassFlags};
+use crate::airport::AirportFTAClassFlag;
 use crate::engine_type::{AIR_CTOL, EngineID};
 use crate::map_func::Map;
 use crate::station_type::{StationFacilities, StationFacility};
@@ -53,8 +53,10 @@ pub(crate) fn can_engine_use_station(
     st: *const crate::station::BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
-    let e = (s.engine_if_valid)(engine_type.0);
-    crate::services_assert::assert_with(|| !e.is_null());
+    let e = crate::engine_capabilities::get_if_valid(s.capabilities(), engine_type);
+    crate::services_assert::assert_with(|| e.is_some());
+    // The original dereferences the engine past its assertion.
+    let e = e.map_or(std::ptr::null(), |e| e.0.as_ptr().cast_const());
 
     match EngineRef::of(e).r#type() {
         VehicleType::VEH_TRAIN => s.commands().facilities(st).test(StationFacility::Train),
@@ -74,13 +76,13 @@ pub(crate) fn can_engine_use_station(
         VehicleType::VEH_AIRCRAFT => {
             s.commands().facilities(st).test(StationFacility::Airport) && {
                 // `GetFTA()`, then the flag the engine selects, then its test.
-                let fta = crate::newgrf_airport::station_fta(st.cast_mut(), s);
+                let fta = crate::station_base::station_airport_get_fta(st.cast_mut(), s);
                 let flag = if EngineRef::of(e).aircraft_veh_info().subtype() & AIR_CTOL != 0 {
                     AirportFTAClassFlag::AIRPLANES
                 } else {
                     AirportFTAClassFlag::HELICOPTERS
                 };
-                AirportFTAClassFlags((s.fta_flags)(fta)).test(flag)
+                s.aircraft().airport_flags(fta).test(flag)
             }
         }
 

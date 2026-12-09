@@ -357,6 +357,78 @@ impl<'a> GRFFileRef<'a> {
         (self.shared.grf_file_traininfo_vehicle_width)(self.file())
     }
 
+    /// `GRFFile::airportspec.size()`: the number of `AirportSpec` slots of the file.
+    pub(crate) fn airportspec_size(self) -> usize {
+        (self.shared.grf_file_airportspec_size)(self.as_ptr())
+    }
+
+    /// `GRFFile::airportspec.resize(size)`.
+    pub(crate) fn airportspec_resize(self, size: usize) {
+        (self.shared.grf_file_airportspec_resize)(self.grffile.as_ptr(), size);
+    }
+
+    /// `GRFFile::airportspec[id].get()`: the `AirportSpec` of local ID `id`, or null where none is
+    /// defined. As the original, the index is not tested against the size.
+    pub(crate) fn airportspec_get(self, id: usize) -> *mut crate::station_cmd::AirportSpec {
+        (self.shared.grf_file_airportspec_get)(self.as_ptr(), id)
+    }
+
+    /// `GRFFile::airportspec[id] = std::make_unique<AirportSpec>(*source)`: define the `AirportSpec` of local
+    /// ID `id` as a copy of `source`, and return it.
+    pub(crate) fn airportspec_make_unique(
+        self,
+        id: usize,
+        source: *const crate::station_cmd::AirportSpec,
+    ) -> *mut crate::station_cmd::AirportSpec {
+        (self.shared.grf_file_airportspec_make_unique)(self.grffile.as_ptr(), id, source)
+    }
+
+    /// `GRFFile::airportspec.clear()`.
+    pub(crate) fn airportspec_clear(self) {
+        (self.shared.grf_file_airportspec_clear)(self.grffile.as_ptr());
+    }
+
+    /// `GRFFile::airportspec.shrink_to_fit()`.
+    pub(crate) fn airportspec_shrink_to_fit(self) {
+        (self.shared.grf_file_airportspec_shrink_to_fit)(self.grffile.as_ptr());
+    }
+
+    /// `GRFFile::airtspec.size()`: the number of `AirportTileSpec` slots of the file.
+    pub(crate) fn airtspec_size(self) -> usize {
+        (self.shared.grf_file_airtspec_size)(self.as_ptr())
+    }
+
+    /// `GRFFile::airtspec.resize(size)`.
+    pub(crate) fn airtspec_resize(self, size: usize) {
+        (self.shared.grf_file_airtspec_resize)(self.grffile.as_ptr(), size);
+    }
+
+    /// `GRFFile::airtspec[id].get()`: the `AirportTileSpec` of local ID `id`, or null where none is
+    /// defined. As the original, the index is not tested against the size.
+    pub(crate) fn airtspec_get(self, id: usize) -> *mut crate::animated_tile::AirportSpec {
+        (self.shared.grf_file_airtspec_get)(self.as_ptr(), id)
+    }
+
+    /// `GRFFile::airtspec[id] = std::make_unique<AirportTileSpec>(*source)`: define the `AirportTileSpec` of local
+    /// ID `id` as a copy of `source`, and return it.
+    pub(crate) fn airtspec_make_unique(
+        self,
+        id: usize,
+        source: *const crate::animated_tile::AirportSpec,
+    ) -> *mut crate::animated_tile::AirportSpec {
+        (self.shared.grf_file_airtspec_make_unique)(self.grffile.as_ptr(), id, source)
+    }
+
+    /// `GRFFile::airtspec.clear()`.
+    pub(crate) fn airtspec_clear(self) {
+        (self.shared.grf_file_airtspec_clear)(self.grffile.as_ptr());
+    }
+
+    /// `GRFFile::airtspec.shrink_to_fit()`.
+    pub(crate) fn airtspec_shrink_to_fit(self) {
+        (self.shared.grf_file_airtspec_shrink_to_fit)(self.grffile.as_ptr());
+    }
+
     /// `GRFFile::stations.size()`: the number of `StationSpec` slots of the file.
     pub(crate) fn stations_size(self) -> usize {
         (self.shared.grf_file_stations_size)(self.as_ptr())

@@ -411,6 +411,11 @@ impl Leaves {
         // SAFETY: The caller's live airport state machine; the leaf reads one field.
         unsafe { (self.airport_delta_z)(apc) }
     }
+    /// `AirportFTAClass::flags` of a live airport state machine.
+    pub(crate) fn airport_flags(&self, apc: *const c_void) -> crate::airport::AirportFTAClassFlags {
+        // SAFETY: As `airport_delta_z`.
+        crate::airport::AirportFTAClassFlags(unsafe { (self.airport_flags)(apc) })
+    }
     /// `st->airport.type` of a live station.
     pub(crate) fn airport_type(&self, st: *const Station) -> AirportTypes {
         // SAFETY: As `airport_tile`.
@@ -552,9 +557,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `Station::Get(id)`, with its pool assertion.
     fn station_get(id: StationID) -> *const Station {
         Self::station_call(|| {
-            crate::newgrf_airport::station_by_id(id.0, crate::newgrf_airport::runtime())
-                .cast_const()
-                .cast()
+            crate::station_base::station_get(id, crate::newgrf_airport::runtime()).cast_const()
         })
     }
     fn airport_tile(&self, st: *const Station) -> TileIndex {
@@ -602,7 +605,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `st->airport.GetSpec()`.
     fn airport_spec(st: *const Station) -> *const crate::station_cmd::AirportSpec {
         Self::call(|| {
-            crate::newgrf_airport::station_spec(
+            crate::station_base::station_airport_get_spec(
                 st.cast_mut().cast(),
                 crate::newgrf_airport::runtime(),
             )
@@ -611,7 +614,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `st->airport.GetFTA()`.
     fn airport_get_fta(st: *const Station) -> *const c_void {
         Self::call(|| {
-            crate::newgrf_airport::station_fta(
+            crate::station_base::station_airport_get_fta(
                 st.cast_mut().cast(),
                 crate::newgrf_airport::runtime(),
             )
@@ -650,7 +653,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
     /// `AirportFTAClass::flags`.
     fn fta_flags(&self, apc: *const c_void) -> AirportFTAClassFlags {
-        AirportFTAClassFlags(Self::call(|| unsafe { (self.leaves.airport_flags)(apc) }))
+        Self::call(|| self.leaves.airport_flags(apc))
     }
     fn delta_z(&self, apc: *const c_void) -> u8 {
         Self::call(|| self.leaves.airport_delta_z(apc))

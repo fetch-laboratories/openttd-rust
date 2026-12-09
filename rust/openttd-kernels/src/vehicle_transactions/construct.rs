@@ -184,15 +184,17 @@ pub(crate) unsafe fn cmd_build_aircraft(
     let st = (k.station)(tile);
     /* Prevent building aircraft types at places which can't handle them */
     if !crate::vehicle_func::can_engine_use_station(
-        crate::engine_type::EngineID((crate::newgrf_airport::runtime().engine_id)(e)),
+        crate::engine_capabilities::index(r.capabilities, crate::vehicle::EngineRef::of(e)),
         st.cast(),
         crate::newgrf_airport::runtime(),
     ) {
         (b.cost.error)(out, ERROR);
         return ptr::null_mut();
     }
-    let spec =
-        crate::newgrf_airport::station_spec(st.cast_mut().cast(), crate::newgrf_airport::runtime());
+    let spec = crate::station_base::station_airport_get_spec(
+        st.cast_mut().cast(),
+        crate::newgrf_airport::runtime(),
+    );
     /* Make sure all aircraft end up in the first tile of the hangar. */
     let tile = (k.hangar_tile)(st, tile, spec);
     (b.cost.zero)(out);

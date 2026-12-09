@@ -72,12 +72,12 @@ StationGfx GetTranslatedAirportTileID(StationGfx gfx)
 
 /* virtual */ uint32_t AirportTileScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
-	return openttd_rust_airport_tile_variable(&this->context, &this->ro, variable, parameter, &available, &GetAirportResolverServices());
+	return openttd_rust_airport_tile_variable(&this->state, this->ro.CommonState(), variable, parameter, &available);
 }
 
 /* virtual */ uint32_t AirportTileScopeResolver::GetRandomBits() const
 {
-	return openttd_rust_airport_random(&this->context, true, &GetAirportResolverServices());
+	return openttd_rust_airport_tile_random_bits(&this->state);
 }
 
 /**
@@ -91,14 +91,12 @@ StationGfx GetTranslatedAirportTileID(StationGfx gfx)
  */
 AirportTileResolverObject::AirportTileResolverObject(const AirportTileSpec *ats, TileIndex tile, Station *st,
 		CallbackID callback, uint32_t callback_param1, uint32_t callback_param2)
-	: ResolverObject(
-		RustSpecGRFFile(ats),
-		callback, callback_param1, callback_param2),
+	: ResolverObject(ats->grf_prop.grffile, callback, callback_param1, callback_param2),
 		tiles_scope(*this, ats, tile, st),
 		airport_scope(*this, tile, st, nullptr, 0)
 {
-	/* The parent scope initializes last; publish the tile invocation root. */
-	this->root_spritegroup = openttd_rust_airport_tile_init(&this->tiles_scope.context, &this->airport_scope.context, &GetAirportResolverServices());
+	/* The member initialiser cannot call Rust between its members: Rust writes the airport scope and the root group. */
+	openttd_rust_airport_tile_resolver_object(this->CommonState(), &this->tiles_scope.state, &this->airport_scope.state);
 }
 
 GrfSpecFeature AirportTileResolverObject::GetFeature() const
@@ -108,7 +106,7 @@ GrfSpecFeature AirportTileResolverObject::GetFeature() const
 
 uint32_t AirportTileResolverObject::GetDebugID() const
 {
-	return RustSpecLocalID(this->tiles_scope.context.tile_spec);
+	return this->tiles_scope.state.ats->grf_prop.local_id;
 }
 
 static uint16_t GetAirportTileCallback(CallbackID callback, uint32_t param1, uint32_t param2, const AirportTileSpec *ats, Station *st, TileIndex tile, std::span<int32_t> regs100 = {})

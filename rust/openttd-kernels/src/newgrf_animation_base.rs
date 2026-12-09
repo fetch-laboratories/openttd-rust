@@ -109,7 +109,10 @@ impl Callback<crate::animated_tile::AirportSpec, crate::station::Station> for Ai
         _: &Binding<crate::animated_tile::AirportSpec, crate::station::Station, Self>,
         tile: u32,
     ) -> Entry<crate::animated_tile::AirportSpec, crate::station::Station> {
-        let spec = crate::newgrf_airport::tile_spec_by_tile(tile, unsafe { &*a.airport_runtime });
+        let spec = crate::newgrf_airport::airport_tile_spec_get_by_tile(
+            crate::tile_type::TileIndex(tile),
+            unsafe { &*a.airport_runtime },
+        );
         let station = (unsafe { &*a.airport_runtime }.by_tile)(tile);
         Entry {
             spec,
@@ -117,7 +120,7 @@ impl Callback<crate::animated_tile::AirportSpec, crate::station::Station> for Ai
         }
     }
     fn resolve(
-        a: &Services,
+        _: &Services,
         _: &Binding<crate::animated_tile::AirportSpec, crate::station::Station, Self>,
         cb: u16,
         p1: u32,
@@ -127,9 +130,15 @@ impl Callback<crate::animated_tile::AirportSpec, crate::station::Station> for Ai
         tile: u32,
         _: Self,
     ) -> u16 {
-        crate::newgrf_airport::tile_callback(cb, p1, p2, spec, object, tile, unsafe {
-            &*a.airport_runtime
-        })
+        crate::newgrf_airport::get_airport_tile_callback(
+            crate::newgrf_callbacks::CallbackID(cb),
+            p1,
+            p2,
+            spec,
+            object,
+            crate::tile_type::TileIndex(tile),
+            crate::newgrf_spritegroup::RegisterSpan::EMPTY,
+        )
     }
 }
 

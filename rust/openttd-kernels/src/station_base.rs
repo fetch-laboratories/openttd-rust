@@ -102,27 +102,45 @@ pub(crate) fn has_vehicle_ever_tried_loading(last_speed: u8) -> bool {
     last_speed != 0
 }
 
+/// `Station::Get`: the station with index `index`.
+pub(crate) fn station_get(
+    index: StationID,
+    s: &crate::newgrf_airport::Services,
+) -> *mut crate::station::Station {
+    (s.get_station)(index.0)
+}
+
 /// `Airport::GetSpec`: get the `AirportSpec` from the airport type of this
 /// airport. If there is no airport (`tile == INVALID_TILE`) then return the
-/// dummy `AirportSpec`.
+/// dummy `AirportSpec`. `kind` reads the airport's type, which the original reads only
+/// for an airport.
 pub(crate) fn airport_get_spec(
     tile: TileIndex,
-    kind: u8,
+    kind: impl FnOnce() -> u8,
     s: &crate::newgrf_airport::Services,
 ) -> *const crate::station_cmd::AirportSpec {
     if tile == TileIndex::INVALID {
-        s.dummy_spec
-    } else {
-        crate::newgrf_airport::get(kind, s)
+        return s.dummy_spec;
     }
+    crate::newgrf_airport::airport_spec_get(kind(), s)
 }
-/// Temporary raw adapter for `newgrf_airport.rs` and `aircraft.rs`.
-pub(crate) fn airport_get_spec_raw(
-    tile: u32,
-    kind: u8,
+
+/// `st->airport.GetSpec()`: [`airport_get_spec`] of the airport of the station `st`.
+pub(crate) fn station_airport_get_spec(
+    st: *const crate::station::BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> *const crate::station_cmd::AirportSpec {
-    airport_get_spec(TileIndex(tile), kind, s)
+    let c = s.commands();
+    airport_get_spec(TileIndex((c.airport_tile)(st)), || (c.airport_type)(st), s)
+}
+
+/// `st->airport.GetFTA()`: get the finite-state machine for this airport or the finite-state
+/// machine for the dummy airport in case this isn't an airport.
+pub(crate) fn station_airport_get_fta(
+    st: *const crate::station::BaseStation,
+    s: &crate::newgrf_airport::Services,
+) -> *const std::ffi::c_void {
+    (s.fta)(station_airport_get_spec(st, s))
 }
 
 /// `Airport::HasHangar`, after its canonical spec selection.
@@ -130,7 +148,7 @@ pub(crate) fn airport_has_hangar(
     st: *const crate::station::BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
-    (s.has_hangar)(st, crate::newgrf_airport::station_spec(st.cast_mut(), s))
+    (s.has_hangar)(st, station_airport_get_spec(st, s))
 }
 
 /// Native `GoodsEntry`; storage remains in the station shell.

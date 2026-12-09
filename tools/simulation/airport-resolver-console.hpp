@@ -63,7 +63,26 @@ static void StationAirportFixture(TileIndex origin, DoCommandFlags test, DoComma
 	StationNeed(st->airport.psa->GetValue(9) == CBID_AIRPTILE_ANIMATION_TRIGGER, __LINE__);
 	fmt::print(stderr, "STCMD airport-built {} {} {} {} {}\n", reloaded, registers[0], registers[1], registers[2], registers[3]);
 	result->result = 0; AnimateAirportTile(tile); StationNeed(st->airport.psa->GetValue(9) == CBID_AIRPTILE_ANIMATION_NEXT_FRAME, __LINE__); result->result = 3; fmt::print(stderr, "STCMD airport-animation {} {}\n", GetAnimationFrame(tile), st->airport.psa->GetValue(7));
-
+	/* The production trigger's Rust-built object, observed through the airport's storage: the
+	 * parent program stores the airport scope's layout (0x40) and spec badge variable (0x7A), and
+	 * a parent-scope procedure stores the tile variables 0x60 to 0x62 the tile program read, each
+	 * into a fresh sentinel. */
+	{
+		Backup<uint8_t> layout(st->airport.layout, 1);
+		auto parent_program = parent->adjusts, tile_program = det->adjusts;
+		std::array<int32_t, 5> saved_psa{};
+		for (uint i = 0; i < saved_psa.size(); i++) { saved_psa[i] = st->airport.psa->GetValue(11 + i); st->airport.psa->StoreValue(11 + i, 0x0B0B0B0B + static_cast<int32_t>(i)); }
+		parent->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x40, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 11}, {.operation = DSGA_OP_RST, .variable = 0x7A, .parameter = 0, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 12}};
+		auto *copy = new DeterministicSpriteGroup(); copy->var_scope = VSG_SCOPE_PARENT; copy->size = DSG_SIZE_DWORD; copy->default_result = {true, nullptr};
+		copy->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x7D, .parameter = 0x11, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 13}, {.operation = DSGA_OP_RST, .variable = 0x7D, .parameter = 0x12, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 14}, {.operation = DSGA_OP_RST, .variable = 0x7D, .parameter = 0x13, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STOP, .variable = 0x1A, .and_mask = 15}};
+		det->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x7E, .and_mask = UINT32_MAX, .subroutine = parent}, {.operation = DSGA_OP_RST, .variable = 0x60, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x11}, {.operation = DSGA_OP_RST, .variable = 0x61, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x12}, {.operation = DSGA_OP_RST, .variable = 0x62, .and_mask = UINT32_MAX}, {.operation = DSGA_OP_STO, .variable = 0x1A, .and_mask = 0x13}, {.operation = DSGA_OP_RST, .variable = 0x7E, .and_mask = UINT32_MAX, .subroutine = copy}};
+		TriggerAirportTileAnimation(st, tile, AirportAnimationTrigger::Built);
+		for (uint i = 0; i < saved_psa.size(); i++) StationNeed(st->airport.psa->GetValue(11 + i) != 0x0B0B0B0B + static_cast<int32_t>(i), __LINE__);
+		fmt::print(stderr, "STCMD airport-parent {} {} {} {} {}\n", st->airport.psa->GetValue(11), st->airport.psa->GetValue(12), st->airport.psa->GetValue(13), st->airport.psa->GetValue(14), st->airport.psa->GetValue(15));
+		for (uint i = 0; i < saved_psa.size(); i++) st->airport.psa->StoreValue(11 + i, saved_psa[i]);
+		parent->adjusts = std::move(parent_program); det->adjusts = std::move(tile_program); delete copy;
+		layout.Restore();
+	}
 	/* A real parent-scope zero write must not allocate airport storage. */
 	auto *persistent = st->airport.psa; st->airport.psa = nullptr; auto program = det->adjusts;
 	det->var_scope = VSG_SCOPE_PARENT;

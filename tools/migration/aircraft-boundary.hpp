@@ -4,10 +4,12 @@
 #define OPENTTD_AIRCRAFT_BOUNDARY_HPP
 #include "rust/aircraft_ffi.h"
 #include "rust/airport_resolver_ffi.h"
+#include "rust/engine_capabilities_ffi.h"
 #include "rust/engine_lifecycle.hpp"
 #include "rust/spec_services_ffi.h"
 #include "rust/station_command_ffi.h"
 #include "rust/station_service_ffi.h"
+#include "rust/services_assert.h"
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_services_table.h"
 #include <cstdlib>
@@ -18,6 +20,25 @@
 static OpenTTDAirportResolverServices &AircraftTestAirportServices() { static OpenTTDAirportResolverServices services; return services; }
 static OpenTTDStationCommandServices &AircraftTestAirportCommands() { static OpenTTDStationCommandServices commands; return commands; }
 static OpenTTDStationServices &AircraftTestAirportWorld() { static OpenTTDStationServices world; return world; }
+/* The engine every fixture aircraft has, through the engine capabilities its vehicle resolver
+ * table names, linked to the fixture's vehicle and shared tables; the other capabilities keep
+ * their abort defaults. */
+static OpenTTDEngineCapabilitiesServices &AircraftTestCapabilities(const OpenTTDVehicleServices &vehicle, const OpenTTDSharedServices &shared)
+{
+	static std::unique_ptr<OpenTTDEngine, decltype(&openttd_rust_engine_destroy)> engine{
+		[] {
+			auto *record = openttd_rust_engine_new();
+			const OpenTTDEngineDefaults defaults{};
+			openttd_rust_engine_construct(record, &defaults, VEH_AIRCRAFT, UINT16_MAX);
+			record->vehicle_info.aircraft.subtype = 1;
+			return record;
+		}(), openttd_rust_engine_destroy};
+	static OpenTTDEngineCapabilitiesServices capabilities{};
+	capabilities.engine_if_valid = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine.get(); };
+	capabilities.shared = &shared;
+	capabilities.vehicles = &vehicle;
+	return capabilities;
+}
 static OpenTTDAircraftLeaves AircraftTestLeaves(OpenTTDVehicleServices &vehicle, OpenTTDSharedServices &shared)
 {
 	OpenTTDAircraftLeaves leaves{};
@@ -27,11 +48,6 @@ static OpenTTDAircraftLeaves AircraftTestLeaves(OpenTTDVehicleServices &vehicle,
 	/* Pure airport selection runs in Rust. These explicit leaves stand in
 	 * for immutable native specs; unexpected services retain abort defaults. */
 	static int airport_tag;
-	auto &runtime = AircraftTestAirportServices(); runtime = OpenTTDAirportResolverServices{};
-	runtime.shared = &shared; runtime.vehicles = &vehicle;
-	runtime.dummy_spec = reinterpret_cast<const AirportSpec *>(&airport_tag);
-	runtime.dummy_fta = reinterpret_cast<const AirportFTAClass *>(&airport_tag);
-	runtime.base_spec = [](uint16_t) noexcept { return reinterpret_cast<const AirportSpec *>(&airport_tag); };
 	static OpenTTDAirportSpecSubstitute substitute{};
 	substitute.enabled = [](const AirportSpec *) noexcept { return true; };
 	substitute.override_id = [](const AirportSpec *) noexcept { return uint16_t{254}; };
@@ -40,21 +56,22 @@ static OpenTTDAircraftLeaves AircraftTestLeaves(OpenTTDVehicleServices &vehicle,
 	static OpenTTDNewGRFSpecs specs{};
 	specs.airport = &airport;
 	shared.newgrf_specs = &specs;
+	/* This fixture links no src/rust/services.cpp, which binds the game's assertion: a failed
+	 * native assertion ends it. */
+	openttd_rust_assert_bind([](bool condition) noexcept { if (!condition) std::abort(); }, nullptr);
+	auto &runtime = AircraftTestAirportServices(); runtime = OpenTTDAirportResolverServices{};
+	runtime.base_spec = [](uint16_t) noexcept { return reinterpret_cast<const AirportSpec *>(&airport_tag); };
+	runtime.dummy_fta = reinterpret_cast<const AirportFTAClass *>(&airport_tag);
+	runtime.dummy_spec = reinterpret_cast<const AirportSpec *>(&airport_tag);
 	runtime.fta = [](const AirportSpec *spec) noexcept { return reinterpret_cast<const AirportFTAClass *>(spec); };
-	runtime.check = [](bool condition) noexcept { if (!condition) std::abort(); };
-	static std::unique_ptr<OpenTTDEngine, decltype(&openttd_rust_engine_destroy)> engine{
-		[] {
-			auto *record = openttd_rust_engine_new();
-			const OpenTTDEngineDefaults defaults{};
-			openttd_rust_engine_construct(record, &defaults, VEH_AIRCRAFT, UINT16_MAX);
-			record->vehicle_info.aircraft.subtype = 1;
-			return record;
-		}(), openttd_rust_engine_destroy};
-	runtime.engine_if_valid = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine.get(); };
-	runtime.fta_flags = [](const AirportFTAClass *) noexcept { return uint8_t{3}; };
+	runtime.shared = &shared;
+	runtime.vehicles = &vehicle;
 	auto &commands = AircraftTestAirportCommands(); commands = OpenTTDStationCommandServices{};
 	auto &world = AircraftTestAirportWorld(); world = OpenTTDStationServices{};
 	world.facilities = [](OpenTTDBaseStation *) noexcept { return uint8_t{8}; };
+	static OpenTTDAircraftLeaves airport_flags{};
+	airport_flags.airport_flags = [](const void *) noexcept { return uint8_t{3}; };
+	commands.aircraft = &airport_flags;
 	commands.station = &world;
 	commands.airport_tile = [](const BaseStation *) noexcept { return uint32_t{7}; };
 	commands.airport_type = [](const BaseStation *) noexcept { return uint8_t{0}; };

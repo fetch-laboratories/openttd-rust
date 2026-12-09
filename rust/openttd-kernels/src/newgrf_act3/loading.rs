@@ -250,20 +250,20 @@ unsafe fn map_binding(
                 bind_record(props, local, cargo, group, s.shared());
             }
             GSF_AIRPORTS => {
-                let owner = &*s.airports;
-                let spec = if usize::from(local) >= (owner.airport_count)(file) {
+                let grffile = crate::newgrf::GRFFileRef::of(s.shared(), file.cast());
+                let spec = if usize::from(local) >= grffile.airportspec_size() {
                     std::ptr::null_mut()
                 } else {
-                    (owner.airport_get)(file, usize::from(local))
+                    grffile.airportspec_get(usize::from(local))
                 };
                 bind_standard(specs.airport(), spec, local, cargo, group);
             }
             GSF_AIRPORTTILES => {
-                let owner = &*s.airports;
-                let spec = if usize::from(local) >= (owner.tile_count)(file) {
+                let grffile = crate::newgrf::GRFFileRef::of(s.shared(), file.cast());
+                let spec = if usize::from(local) >= grffile.airtspec_size() {
                     std::ptr::null_mut()
                 } else {
-                    (owner.tile_get)(file, usize::from(local))
+                    grffile.airtspec_get(usize::from(local))
                 };
                 bind_standard(specs.airport_tile(), spec, local, cargo, group);
             }

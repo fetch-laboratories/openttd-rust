@@ -401,9 +401,6 @@ impl AirportFTAClassFlags {
     }
 }
 
-/// `AirportFTAClass::Flags` mask of `Flag::ShortStrip`.
-pub const FTA_SHORT_STRIP: u8 = 1 << AirportFTAClassFlag::SHORT_STRIP.0;
-
 /// Original `GetAirport`: get the finite state machine of an airport type, preserving the
 /// distinct dummy finite-state machine.
 pub(crate) fn get_airport(
@@ -413,7 +410,7 @@ pub(crate) fn get_airport(
     if airport_type == AT_DUMMY {
         s.dummy_fta
     } else {
-        (s.fta)(crate::newgrf_airport::get(airport_type, s))
+        (s.fta)(crate::newgrf_airport::airport_spec_get(airport_type, s))
     }
 }
 
@@ -425,7 +422,7 @@ pub(crate) fn get_vehicle_pos_on_build(
     s: &crate::newgrf_airport::Services,
 ) -> u8 {
     let st = crate::station_map::station_get_by_tile(hangar_tile, s).cast();
-    let spec = crate::newgrf_airport::station_spec(st, s);
+    let spec = crate::station_base::station_airport_get_spec(st, s);
     let apc = (s.fta)(spec);
     /* When we click on hangar we know the tile it is on. By that we know
      * its position in the array of depots the airport has.....we can search
@@ -434,7 +431,7 @@ pub(crate) fn get_vehicle_pos_on_build(
     let mut i = 0_u32;
     loop {
         if TileIndex((s.hangar_tile)(st, i, spec)) == hangar_tile {
-            (s.check)((s.fta_heading)(apc, i) == HANGAR);
+            crate::services_assert::assert_with(|| (s.fta_heading)(apc, i) == HANGAR);
             return (s.fta_position)(apc, i);
         }
         i = i.wrapping_add(1);

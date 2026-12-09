@@ -330,10 +330,12 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 				index++;
 			}
 			group->observation = [phase](ResolverObject &ro) {
-				auto &scope = static_cast<AirportTileResolverObject &>(ro).tiles_scope;
 #ifdef WITH_RUST
-				TileIndex tile{scope.context.tile}; const auto *spec = scope.context.tile_spec;
+				/* The object is Rust-built: its bound self scope is the airport tile scope record. */
+				const auto &scope = *static_cast<const OpenTTDAirportTileScopeResolver *>(ro.CommonState()->scopes.self_scope.data);
+				TileIndex tile{scope.tile}; const auto *spec = scope.ats;
 #else
+				auto &scope = static_cast<AirportTileResolverObject &>(ro).tiles_scope;
 				TileIndex tile = scope.tile; const auto *spec = scope.ats;
 #endif
 				fmt::print(stderr, "OBJECT animation-visit airport {} {} {} {} {}\n", tile.base(), ro.callback_param1, ro.callback_param2, _random.state[0], _random.state[1]);

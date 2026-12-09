@@ -154,7 +154,7 @@ using AirportClass = NewGRFClass<AirportSpec, AirportClassID, APC_MAX>;
 
 /** Resolver for the airport scope. */
 struct AirportScopeResolver : public ScopeResolver {
-	OpenTTDAirportResolverState context;
+	mutable OpenTTDAirportScopeResolver state{}; ///< The Rust scope record, which holds the members.
 
 	/**
 	 * Constructor of the scope resolver for an airport.
@@ -167,7 +167,7 @@ struct AirportScopeResolver : public ScopeResolver {
 	AirportScopeResolver(ResolverObject &ro, TileIndex tile, Station *st, const AirportSpec *spec, uint8_t layout)
 		: ScopeResolver(ro)
 	{
-		openttd_rust_airport_init(&this->context, st, spec, nullptr, tile.base(), layout, &GetAirportResolverServices());
+		openttd_rust_airport_scope_new(&this->state, tile.base(), st, spec, layout);
 	}
 
 	uint32_t GetRandomBits() const override;
@@ -186,10 +186,7 @@ struct AirportResolverObject : public ResolverObject {
 
 	TownScopeResolver *GetTown();
 
-	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override
-	{
-		return openttd_rust_airport_scope(&this->airport_scope.context, this, &this->airport_scope, nullptr, scope, relative, &GetAirportResolverServices());
-	}
+	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override;
 
 	GrfSpecFeature GetFeature() const override;
 	uint32_t GetDebugID() const override;

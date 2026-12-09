@@ -518,7 +518,10 @@ fn airport_trigger(
     extra: u8,
 ) -> bool {
     let b = unsafe { &*a.airport };
-    let spec = crate::newgrf_airport::tile_spec_by_tile(tile, unsafe { &*a.airport_runtime });
+    let spec = crate::newgrf_airport::airport_tile_spec_get_by_tile(
+        crate::tile_type::TileIndex(tile),
+        unsafe { &*a.airport_runtime },
+    );
     if (a.airport_spec_triggers)(spec) & (1 << trigger) == 0 {
         return false;
     }
@@ -569,7 +572,10 @@ pub extern "C" fn openttd_rust_trigger_airport_abi(st: *mut Station, trigger: u8
         if !(a.airport_belongs)(st, t) {
             return;
         }
-        let spec = crate::newgrf_airport::tile_spec_by_tile(t, unsafe { &*a.airport_runtime });
+        let spec = crate::newgrf_airport::airport_tile_spec_get_by_tile(
+            crate::tile_type::TileIndex(t),
+            unsafe { &*a.airport_runtime },
+        );
         if !(a.shared().specs().airport_tile().has_grf_file)(spec) {
             return;
         }
