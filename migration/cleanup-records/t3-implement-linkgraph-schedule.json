@@ -674,10 +674,10 @@
  {
   "kind": "suppression",
   "tool": "rust",
-  "site": "rust/openttd-kernels/src/linkgraph_schedule/evidence_tests.rs | fn queue_lookup_asserts_the_pool_extent | allow unsafe_code",
-  "operation": "linkgraph_schedule::evidence_tests::queue_lookup_asserts_the_pool_extent",
+  "site": "rust/openttd-kernels/src/linkgraph_schedule/evidence_tests.rs | fn pool_get_asserts_the_extent | allow unsafe_code",
+  "operation": "linkgraph_schedule::evidence_tests::pool_get_asserts_the_extent",
   "source_contract": "`Pool::Get`'s `assert(index < this->first_unused)` (src/core/pool_type.hpp)",
-  "reason": "Plan #1101 part 3 decision 7 and the porting review: the evidence module's allow is scoped to its items; this test item sets a fixture pool's live extent in place in an isolated child, under the fixture's stated contract.",
+  "reason": "Plan #1101 part 3 Evidence and the re-check: the test sets a fixture pool's live extent and calls `Pool::Get` over it in place in an isolated child.",
   "retiring_owner": "#734",
   "retirement_condition": "Retires when the link graph and job pools are Rust-owned and the fixture holds its records by reference.",
   "before": 0,

@@ -1054,22 +1054,22 @@ fn queue_asserts_the_graph_is_its_pool_slot() {
     unreachable!("the assertion ends the child");
 }
 
-/// `Pool::Get` asserts `index < first_unused` before it reads the slot: `Queue`'s lookup of a
-/// graph whose initialized slot holds it, at the live extent, ends on that assertion alone,
-/// since the slot read would satisfy the outer identity assertion.
+/// `Pool::Get` asserts `index < first_unused` before it reads the slot: a lookup at the live
+/// extent, whose initialized slot holds a graph, ends on that assertion, before any read.
 #[test]
 #[allow(
     unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
+    reason = "sets a fixture pool's live extent and calls `Pool::Get` over it in place"
 )]
-fn queue_lookup_asserts_the_pool_extent() {
+fn pool_get_asserts_the_extent() {
     extern "C" fn check(condition: bool) {
         if !condition {
-            end_with_queues((0, 0));
+            eprintln!("{ENDED_MARKER}");
+            std::process::exit(ENDED);
         }
     }
     if crate::services_assert::isolate_test_ends(
-        "linkgraph_schedule::evidence_tests::queue_lookup_asserts_the_pool_extent",
+        "linkgraph_schedule::evidence_tests::pool_get_asserts_the_extent",
         ENDED,
         ENDED_MARKER,
     ) {
@@ -1080,12 +1080,12 @@ fn queue_lookup_asserts_the_pool_extent() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     crate::services_assert::bind_test_check(check);
     install();
-    import(&[], &[]);
-    let graph = new_graph(1, 2, 10);
-    // SAFETY: The live fixture pool; slot 1 stays initialized and holds `graph`.
+    new_graph(1, 2, 10);
+    // SAFETY: The live fixture pool; slot 1 stays initialized and holds the graph.
     unsafe { (*graphs()).first_unused = 1 };
-    queue(graph);
-    unreachable!("the extent assertion ends the child");
+    // SAFETY: As above.
+    let record = unsafe { services().graphs().pool().get(LinkGraphID(1)) };
+    unreachable!("the extent assertion ends the child before the lookup returns {record:?}");
 }
 
 /// `SpawnNext` asserts `LinkGraph::Get(next->index) == next` before it pops the graph: a graph
