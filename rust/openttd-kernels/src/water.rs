@@ -157,6 +157,17 @@ impl WaterServices {
             })
         }
     }
+    /// `CheckPossibleDocking(tile)`.
+    fn check_possible_docking(s: &Services, tile: TileIndex) {
+        // SAFETY: the getter lends the process-lifetime station table; docking runs
+        // synchronously and borrows no water state.
+        unsafe { crate::station_cmd::check_possible_docking((s.station_commands)(), tile) };
+    }
+    /// `RoadVehicle::Crash(flooded)` of the live road vehicle `v`, through its road owner.
+    fn road_crash(&self, v: VehicleRef, flooded: bool) -> u32 {
+        // SAFETY: `v` is a live road vehicle and its record names its road owner.
+        unsafe { crate::road::crash(self.road(), v, v.road(), flooded) }
+    }
     /// `CheckForDockingTile(tile)`.
     fn check_for_docking_tile(s: &Services, tile: TileIndex) {
         // SAFETY: the getter lends the process-lifetime station table; docking runs
@@ -507,14 +518,7 @@ impl<'a> Flood<'a> {
                         )
                     });
                 } else {
-                    self.flood_vehicle(first, |flooded| {
-                        // SAFETY: `first` is a live road vehicle and its record names its
-                        // road owner.
-                        #[allow(unsafe_code, reason = "the live road vehicle's owner")]
-                        unsafe {
-                            crate::road::crash(self.water.road(), first, first.road(), flooded)
-                        }
-                    });
+                    self.flood_vehicle(first, |flooded| self.water.road_crash(first, flooded));
                 }
             }
 
@@ -624,15 +628,7 @@ impl<'a> Flood<'a> {
             /* update signals if needed */
             crate::signal::acquire_context(self.water.signal_context).update_signals_in_buffer();
 
-            // SAFETY: the getter lends the process-lifetime station table; docking runs
-            // synchronously and borrows no water state.
-            #[allow(unsafe_code, reason = "the process-lifetime station table")]
-            unsafe {
-                crate::station_cmd::check_possible_docking(
-                    (self.shared().station_commands)(),
-                    target,
-                );
-            }
+            WaterServices::check_possible_docking(self.shared(), target);
             self.water.invalidate_water_region(self.shared(), target);
             hit(Witness::FloodSuccess);
         } else {
