@@ -577,7 +577,7 @@
   "after": 1,
   "site": "rust/openttd-kernels/src/newgrf_airport.rs | impl Services > fn aircraft | allow unsafe_code",
   "operation": "newgrf_airport::Services::aircraft",
-  "source_contract": "The aircraft leaves, `GetAircraftLeaves()`, which the station command table names",
+  "source_contract": "The aircraft leaves, `GetRustAircraftLeaves()`, which the station command table names",
   "reason": "#1062 part 2b, root's ruling on #1148: Borrows the process-lifetime aircraft leaves the command table names, for `AirportFTAClass::flags` through their one binding.",
   "retiring_owner": "#3 phase 3 aircraft owner",
   "retirement_condition": "Retires when the aircraft leaves' AirportFTAClass reads move to a Rust-owned airport state machine (the aircraft owner's port of AirportFTAClass) or the airport table names the leaves as a reference."
