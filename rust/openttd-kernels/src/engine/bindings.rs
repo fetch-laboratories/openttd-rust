@@ -63,6 +63,16 @@ impl Drop for Bindings {
 pub(crate) struct GrfPropsRef(pub(super) *mut GrfProps);
 #[allow(unsafe_code)] // Field-sized loads and stores, and the sprite group vector, of the live record.
 impl GrfPropsRef {
+    /// `GRFFilePropsBase::local_id`: id defined by the grf file for this entity.
+    pub(crate) fn local_id(self) -> u16 {
+        read_field!(self.0, local_id)
+    }
+
+    /// `GRFFilePropsBase::grfid`: grfid that introduced this entity.
+    pub(crate) fn grfid(self) -> u32 {
+        read_field!(self.0, grfid)
+    }
+
     /// `GRFFilePropsBase::grffile`: grf file that introduced this entity.
     pub(crate) fn grffile(self) -> *const GRFFile {
         read_field!(self.0, grffile).cast()

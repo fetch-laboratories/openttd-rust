@@ -34,9 +34,6 @@ impl AccelerationModel {
     pub const AM_REALISTIC: Self = Self(1);
 }
 
-/// End of vehicle types buildable by companies.
-pub const VEH_COMPANY_END: u8 = VehicleType::VEH_COMPANY_END.0;
-
 /// A vehicle's shared record (`VehicleRef`'s target); live while its native shell lives.
 pub use crate::vehicle_base::VehicleRecord as OpenTTDVehicle;
 

@@ -148,7 +148,6 @@ inline void RustWriteVehicleX(Vehicle *v, int32_t x) noexcept { v->Record().x_po
 inline void RustWriteVehicleY(Vehicle *v, int32_t y) noexcept { v->Record().y_pos = y; }
 inline void RustWriteVehicleZ(Vehicle *v, int32_t z) noexcept { v->Record().z_pos = z; }
 inline int64_t RustVehicleProfit(const Vehicle *v) noexcept { return v->profit_this_year; }
-inline VehicleType RustVehicleVehicleType(const Vehicle *v) noexcept { return v->GetType(); }
 
 
 /** Typed shell adapter; canonical reads keep their actual return types.

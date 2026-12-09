@@ -162,7 +162,7 @@ static bool GetNewGRFOverride(uint32_t source, uint32_t &target)
  */
 void SetNewGRFOverride(uint32_t source_grfid, uint32_t target_grfid)
 {
-	openttd_rust_engine_set_override(&GetRustEngineLoadingServices(), source_grfid, target_grfid);
+	openttd_rust_engine_set_override(source_grfid, target_grfid);
 }
 
 /**
@@ -175,7 +175,7 @@ void SetNewGRFOverride(uint32_t source_grfid, uint32_t target_grfid)
  */
 Engine *GetNewEngine(const GRFFile *file, VehicleType type, uint16_t internal_id, bool static_access)
 {
-	return const_cast<Engine *>(EngineOf(openttd_rust_engine_definition(&GetRustEngineLoadingServices(), file, type, internal_id, static_access)));
+	return const_cast<Engine *>(EngineOf(openttd_rust_get_new_engine(&GetRustEngineLoadingServices(), file, type, internal_id, static_access)));
 }
 
 /**
@@ -541,7 +541,7 @@ static void FinaliseBadges()
 		Badge *badge = GetBadgeByLabel(fmt::format("newgrf/{:08x}", std::byteswap(file.grfid)));
 		if (badge == nullptr) continue;
 
-		badge->features.Set(GrfSpecFeatures{openttd_rust_engine_file_badge(&GetRustEngineLoadingServices(), &file, badge->index)});
+		badge->features.Set(GrfSpecFeatures{openttd_rust_engine_file_badge(&GetRustEngineLoadingServices(), &file, badge->index.base())});
 
 		AddBadgeToSpecs(file.stations, GSF_STATIONS, *badge);
 		AddBadgeToSpecs(file.housespec, GSF_HOUSES, *badge);

@@ -71,23 +71,9 @@ impl LiveryScheme {
     pub const LS_END: Self = Self(23);
 }
 
-// Raw adapters of `LiveryScheme` for the unfinished `session.rs` and `engine_loading.rs`.
+// Raw adapter of `LiveryScheme` for the unfinished `session.rs`.
 /// Raw compatibility view of `LiveryScheme::LS_DEFAULT`.
 pub const LS_DEFAULT: u8 = LiveryScheme::LS_DEFAULT.0;
-/// Raw compatibility view of `LiveryScheme::LS_STEAM`.
-pub const LS_STEAM: u8 = LiveryScheme::LS_STEAM.0;
-/// Raw compatibility view of `LiveryScheme::LS_MAGLEV`.
-pub const LS_MAGLEV: u8 = LiveryScheme::LS_MAGLEV.0;
-/// Raw compatibility view of `LiveryScheme::LS_DMU`.
-pub const LS_DMU: u8 = LiveryScheme::LS_DMU.0;
-/// Raw compatibility view of `LiveryScheme::LS_EMU`.
-pub const LS_EMU: u8 = LiveryScheme::LS_EMU.0;
-/// Raw compatibility view of `LiveryScheme::LS_PASSENGER_WAGON_STEAM`.
-pub const LS_PASSENGER_WAGON_STEAM: u8 = LiveryScheme::LS_PASSENGER_WAGON_STEAM.0;
-/// Raw compatibility view of `LiveryScheme::LS_PASSENGER_WAGON_DIESEL`.
-pub const LS_PASSENGER_WAGON_DIESEL: u8 = LiveryScheme::LS_PASSENGER_WAGON_DIESEL.0;
-/// Raw compatibility view of `LiveryScheme::LS_FREIGHT_WAGON`.
-pub const LS_FREIGHT_WAGON: u8 = LiveryScheme::LS_FREIGHT_WAGON.0;
 
 /// `Livery::Flag`: the colours a livery sets.
 #[repr(transparent)]
