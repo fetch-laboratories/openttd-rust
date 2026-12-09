@@ -47,3 +47,10 @@ impl StringValidationSettings {
 }
 
 crate::base_bitset_type::impl_bitset_ops!(StringValidationSettings);
+
+/// C++ `std::string`, a member of a C++ record that Rust borrows by address and passes to a
+/// leaf taking `const std::string &`. Opaque to Rust.
+#[repr(C)]
+pub struct StdString {
+    _private: [u8; 0],
+}

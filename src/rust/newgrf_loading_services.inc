@@ -18,6 +18,7 @@
 #include "service_table_check.hpp"
 /** Each parser catches exactly the DecodeSpecialSprite domain, retaining partial effects. */
 static_assert(GLS_FILESCAN == 0 && GLS_SAFETYSCAN == 1 && GLS_LABELSCAN == 2 && GLS_INIT == 3 && GLS_RESERVE == 4 && GLS_ACTIVATION == 5);
+static_assert(BASESET_DIR == 7 && NEWGRF_DIR == 8);
 static_assert(GCS_UNKNOWN == 0 && GCS_DISABLED == 1 && GCS_NOT_FOUND == 2 && GCS_INITIALISED == 3 && GCS_ACTIVATED == 4);
 template <void (*Parser)(ByteReader &)>
 static bool ParseGrfAction(const uint8_t *data, size_t size) noexcept
@@ -48,9 +49,10 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.text = &GetRustGrfTextServices(),
 		.types = &GetRustTypeRegistryServices(),
 
-		.filename = [](const GRFConfig *c) noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(c->filename.data()), c->filename.size()}; },
+		.filename = [](const GRFConfig *c) noexcept { return &c->filename; },
 		.flags = [](const GRFConfig *c) noexcept { return c->flags.base(); },
-		.get_name = [](const GRFConfig *c, void (*append)(void *, const uint8_t *, size_t) noexcept, void *target) noexcept { std::string name = c->GetName(); append(target, reinterpret_cast<const uint8_t *>(name.data()), name.size()); },
+		/* GRFConfig::GetName, borrowing its result in place of copying it. */
+		.get_name = [](const GRFConfig *c) noexcept { std::string_view name = GetGRFStringFromGRFText(c->name).value_or(c->filename); return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(name.data()), name.size()}; },
 		.grfid = [](const GRFConfig *c) noexcept { return c->ident.grfid; },
 		.info = [](GRFConfig *c) noexcept { return &c->info; },
 		.md5sum = [](const GRFConfig *c) noexcept -> OpenTTDByteSpan { return {c->ident.md5sum.data(), c->ident.md5sum.size()}; },
@@ -79,17 +81,16 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.skip_sprite_data = [](SpriteFile *f, uint8_t type, uint16_t size) noexcept { return SkipSpriteData(*f, type, size); },
 
 		.add_grf_text_to_list = [](GRFTextWrapper *list, uint8_t langid, uint32_t grfid, bool allow_newlines, const uint8_t *data, size_t size) noexcept { AddGRFTextToList(*list, langid, grfid, allow_newlines, {reinterpret_cast<const char *>(data), size}); },
-		.baseset_dir = BASESET_DIR,
 		.config_at = [](size_t i) noexcept { return i < _grfconfig.size() ? _grfconfig[i].get() : nullptr; },
-		.exists = [](const GRFConfig *c, Subdirectory subdir) noexcept { return FioCheckFileExists(c->filename, subdir); },
-		.get_file_by_filename = [](const GRFConfig *c) noexcept { return GetFileByFilename(c->filename); },
+		.exists = [](const std::string *filename, Subdirectory subdir) noexcept { return FioCheckFileExists(*filename, subdir); },
+		.get_file_by_filename = [](const std::string *filename) noexcept { return GetFileByFilename(*filename); },
 		.grf_files_clear = []() noexcept { _grf_files.clear(); },
 		.grf_files_reserve = [](size_t size) noexcept { _grf_files.reserve(size); },
 		.grfconfig_size = []() noexcept { return _grfconfig.size(); },
 		.init_file = [](const GRFConfig *c) noexcept { InitNewGRFFile(*c); },
-		.newgrf_dir = NEWGRF_DIR,
-		.open_cached = [](const GRFConfig *c, Subdirectory subdir, bool palette_remap) noexcept { return &OpenCachedSpriteFile(c->filename, subdir, palette_remap); },
-		.open_temporary = [](const GRFConfig *c, Subdirectory subdir, bool palette_remap, void *temporary) noexcept { return &static_cast<std::optional<SpriteFile> *>(temporary)->emplace(c->filename, subdir, palette_remap); },
+		.open_cached = [](const std::string *filename, Subdirectory subdir, bool palette_remap) noexcept { return &OpenCachedSpriteFile(*filename, subdir, palette_remap); },
+		.open_temporary = [](const std::string *filename, Subdirectory subdir, bool palette_remap, void *temporary) noexcept { return &static_cast<std::optional<SpriteFile> *>(temporary)->emplace(*filename, subdir, palette_remap); },
+		.std_string_view = [](const std::string *string) noexcept { return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(string->data()), string->size()}; },
 		.user_error = [](const uint8_t *data, size_t size) noexcept { UserError("{}", std::string_view{reinterpret_cast<const char *>(data), size}); },
 
 		.display_opt = []() noexcept { return _display_opt; },

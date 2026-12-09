@@ -38,8 +38,8 @@ pub(crate) fn get_encoded_string(
     unsafe_code,
     reason = "the sink reads the native string's bytes during its call"
 )]
-pub(crate) extern "C" fn append(target: *mut c_void, bytes: *const u8, length: usize) {
-    // SAFETY: Each caller passes its `Vec<u8>` and the native string's live bytes.
+extern "C" fn append(target: *mut c_void, bytes: *const u8, length: usize) {
+    // SAFETY: `get_string` passes its `Vec` and the native string's live bytes.
     unsafe {
         let target = &mut *target.cast::<Vec<u8>>();
         if length != 0 {

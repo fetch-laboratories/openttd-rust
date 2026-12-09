@@ -1,5 +1,16 @@
 [
  {
+  "kind": "growth",
+  "counter": "generated_records",
+  "added": {
+   "abi-record-setting_addresses.h": 6
+  },
+  "reason": "Plan #1064 part 5 decision 6: the settings the loader reads (gradual_loading, train_signal_side, freight_trains, improved_load) and `_loaded_newgrf_features.shore` and `tram` get their one binding in the settings catalog, replacing seven Rust* setting shims and the reset_loaded_features lambda.",
+  "existing_alternatives": "The loader table's per-setting slots, which the plan removes as duplicate bindings; the catalog is the settings' shared binding.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires when the settings and `_loaded_newgrf_features` move to Rust storage."
+ },
+ {
   "kind": "suppression",
   "tool": "rust",
   "site": "rust/openttd-kernels/src/engine_loading.rs | impl Services > fn engine_offsets | allow unsafe_code",
@@ -24,10 +35,16 @@
   "after": 1
  },
  {
-  "kind": "carry",
+  "kind": "suppression",
   "tool": "rust",
-  "from": "rust/openttd-kernels/src/engine_loading.rs | fn bind_engine_types | allow unsafe_code",
-  "to": "rust/openttd-kernels/src/newgrf_loading.rs | fn after_load_grfs | allow unsafe_code"
+  "reason": "Plan #1064 part 5 decision 9: the file-level allow goes; the item reaches the original's process-wide statics, a C++ record's leaf or a process-lifetime table under the module's stated contract, scoped to the item.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires when `GRFFile`, `GRFConfig` and the loader's statics move to a safe owner under #669.",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_loading.rs | fn after_load_grfs | allow unsafe_code",
+  "operation": "newgrf_loading::after_load_grfs",
+  "source_contract": "`AfterLoadGRFs` (newgrf.cpp) over `_gted`, `_grm_sprites`, the action 6 overrides and the tables the loader table names"
  },
  {
   "kind": "suppression",
@@ -498,10 +515,16 @@
   "after": 1
  },
  {
-  "kind": "carry",
+  "kind": "suppression",
   "tool": "rust",
-  "from": "rust/openttd-kernels/src/engine_loading.rs | fn clear_grf_id_overrides | allow unsafe_code",
-  "to": "rust/openttd-kernels/src/newgrf_loading.rs | fn reset_new_grf_data | allow unsafe_code"
+  "reason": "Plan #1064 part 5 decision 9: the file-level allow goes; the item reaches the original's process-wide statics, a C++ record's leaf or a process-lifetime table under the module's stated contract, scoped to the item.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires when `GRFFile`, `GRFConfig` and the loader's statics move to a safe owner under #669.",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_loading.rs | fn reset_new_grf_data | allow unsafe_code",
+  "operation": "newgrf_loading::reset_new_grf_data",
+  "source_contract": "`ResetNewGRFData` (newgrf.cpp) over `_grf_id_overrides`, the catalog's `_loaded_newgrf_features` and the tables the loader table names"
  },
  {
   "kind": "suppression",
@@ -590,24 +613,61 @@
  {
   "kind": "suppression",
   "tool": "rust",
-  "site": "rust/openttd-kernels/src/newgrf_loading.rs | impl Services | allow unsafe_code",
-  "operation": "newgrf_loading::impl Services",
-  "source_contract": "`impl Services` over `_cur_gps`, the loader's statics or the tables the loader table names",
   "reason": "Plan #1064 part 5 decision 9: the file-level allow goes; the item reaches the original's process-wide statics, a C++ record's leaf or a process-lifetime table under the module's stated contract, scoped to the item.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires when `GRFFile`, `GRFConfig` and the loader's statics move to a safe owner under #669.",
   "before": 0,
-  "after": 1
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_loading.rs | impl Services > fn cargo | allow unsafe_code",
+  "operation": "newgrf_loading::Services::cargo",
+  "source_contract": "the loader table's pointer to a process-lifetime table, dereferenced once per call"
  },
  {
-  "kind": "growth",
-  "counter": "generated_records",
-  "added": {
-   "abi-record-setting_addresses.h": 6
-  },
-  "reason": "Plan #1064 part 5 decision 6: the settings the loader reads (gradual_loading, train_signal_side, freight_trains, improved_load) and `_loaded_newgrf_features.shore` and `tram` get their one binding in the settings catalog, replacing seven Rust* setting shims and the reset_loaded_features lambda.",
-  "existing_alternatives": "The loader table's per-setting slots, which the plan removes as duplicate bindings; the catalog is the settings' shared binding.",
+  "kind": "suppression",
+  "tool": "rust",
+  "reason": "Plan #1064 part 5 decision 9: the file-level allow goes; the item reaches the original's process-wide statics, a C++ record's leaf or a process-lifetime table under the module's stated contract, scoped to the item.",
   "retiring_owner": "#669",
-  "retirement_condition": "Retires when the settings and `_loaded_newgrf_features` move to Rust storage."
+  "retirement_condition": "Retires when `GRFFile`, `GRFConfig` and the loader's statics move to a safe owner under #669.",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_loading.rs | impl Services > fn engine | allow unsafe_code",
+  "operation": "newgrf_loading::Services::engine",
+  "source_contract": "the loader table's pointer to a process-lifetime table, dereferenced once per call"
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "reason": "Plan #1064 part 5 decision 9: the file-level allow goes; the item reaches the original's process-wide statics, a C++ record's leaf or a process-lifetime table under the module's stated contract, scoped to the item.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires when `GRFFile`, `GRFConfig` and the loader's statics move to a safe owner under #669.",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_loading.rs | impl Services > fn global | allow unsafe_code",
+  "operation": "newgrf_loading::Services::global",
+  "source_contract": "the loader table's pointer to a process-lifetime table, dereferenced once per call"
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "reason": "Plan #1064 part 5 decision 9: the file-level allow goes; the item reaches the original's process-wide statics, a C++ record's leaf or a process-lifetime table under the module's stated contract, scoped to the item.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires when `GRFFile`, `GRFConfig` and the loader's statics move to a safe owner under #669.",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_loading.rs | impl Services > fn shared | allow unsafe_code",
+  "operation": "newgrf_loading::Services::shared",
+  "source_contract": "the loader table's pointer to a process-lifetime table, dereferenced once per call"
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "reason": "Plan #1064 part 5 decision 9: the file-level allow goes; the item reaches the original's process-wide statics, a C++ record's leaf or a process-lifetime table under the module's stated contract, scoped to the item.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires when `GRFFile`, `GRFConfig` and the loader's statics move to a safe owner under #669.",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_loading.rs | impl Services > fn types | allow unsafe_code",
+  "operation": "newgrf_loading::Services::types",
+  "source_contract": "the loader table's pointer to a process-lifetime table, dereferenced once per call"
  }
 ]

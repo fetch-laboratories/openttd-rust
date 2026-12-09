@@ -284,7 +284,7 @@ impl<'a> GRFFileRef<'a> {
 
     /// Store `GRFFile::grfid`.
     pub(crate) fn set_grfid(self, grfid: u32) {
-        (self.shared.grf_file_set_grfid)(self.file_mut(), grfid);
+        (self.shared.grf_file_set_grfid)(self.grffile.as_ptr(), grfid);
     }
 
     /// `GRFFile::grf_version`.
@@ -294,7 +294,7 @@ impl<'a> GRFFileRef<'a> {
 
     /// Store `GRFFile::grf_version`.
     pub(crate) fn set_grf_version(self, grf_version: u8) {
-        (self.shared.grf_file_set_grf_version)(self.file_mut(), grf_version);
+        (self.shared.grf_file_set_grf_version)(self.grffile.as_ptr(), grf_version);
     }
 
     /// `GRFFile::filename`, borrowed from this handle.
@@ -396,17 +396,17 @@ impl<'a> GRFFileRef<'a> {
 
     /// `GRFFile::param.size()`.
     pub(crate) fn param_size(self) -> usize {
-        (self.shared.grf_file_param_size)(self.file())
+        (self.shared.grf_file_param_size)(self.as_ptr())
     }
 
     /// `GRFFile::param.resize(size)`, filling with zeroes.
     pub(crate) fn param_resize(self, size: usize) {
-        (self.shared.grf_file_param_resize)(self.file_mut(), size);
+        (self.shared.grf_file_param_resize)(self.grffile.as_ptr(), size);
     }
 
     /// Store `GRFFile::param[index]`.
     pub(crate) fn set_param(self, index: usize, value: u32) {
-        (self.shared.grf_file_set_param)(self.file_mut(), index, value);
+        (self.shared.grf_file_set_param)(self.grffile.as_ptr(), index, value);
     }
 
     /// `GRFFile::traininfo_vehicle_pitch`: vertical offset for drawing train images in depot
@@ -418,7 +418,7 @@ impl<'a> GRFFileRef<'a> {
     /// Store `GRFFile::traininfo_vehicle_pitch`.
     pub(crate) fn set_traininfo_vehicle_pitch(self, traininfo_vehicle_pitch: i32) {
         (self.shared.grf_file_set_traininfo_vehicle_pitch)(
-            self.file_mut(),
+            self.grffile.as_ptr(),
             traininfo_vehicle_pitch,
         );
     }
@@ -432,7 +432,7 @@ impl<'a> GRFFileRef<'a> {
     /// Store `GRFFile::traininfo_vehicle_width`.
     pub(crate) fn set_traininfo_vehicle_width(self, traininfo_vehicle_width: u32) {
         (self.shared.grf_file_set_traininfo_vehicle_width)(
-            self.file_mut(),
+            self.grffile.as_ptr(),
             traininfo_vehicle_width,
         );
     }

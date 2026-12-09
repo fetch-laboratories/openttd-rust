@@ -68,9 +68,9 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDGrfTextServices *text;
 	const OpenTTDTypeRegistryServices *types;
 
-	OpenTTDByteSpan (*filename)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(filename);
+	const std::string *(*filename)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(filename);
 	uint8_t (*flags)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(flags);
-	void (*get_name)(const GRFConfig *, void (*)(void *, const uint8_t *, size_t) noexcept, void *) noexcept OPENTTD_SERVICE_DEFAULT(get_name);
+	OpenTTDByteSpan (*get_name)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(get_name);
 	uint32_t (*grfid)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(grfid);
 	GRFTextWrapper *(*info)(GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(info);
 	OpenTTDByteSpan (*md5sum)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(md5sum);
@@ -99,17 +99,16 @@ struct OpenTTDGrfLoadingServices {
 	bool (*skip_sprite_data)(SpriteFile *, uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_sprite_data);
 
 	void (*add_grf_text_to_list)(GRFTextWrapper *, uint8_t, uint32_t, bool, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(add_grf_text_to_list);
-	Subdirectory baseset_dir;
 	GRFConfig *(*config_at)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(config_at);
-	bool (*exists)(const GRFConfig *, Subdirectory) noexcept OPENTTD_SERVICE_DEFAULT(exists);
-	GRFFile *(*get_file_by_filename)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(get_file_by_filename);
+	bool (*exists)(const std::string *, Subdirectory) noexcept OPENTTD_SERVICE_DEFAULT(exists);
+	GRFFile *(*get_file_by_filename)(const std::string *) noexcept OPENTTD_SERVICE_DEFAULT(get_file_by_filename);
 	void (*grf_files_clear)() noexcept OPENTTD_SERVICE_DEFAULT(grf_files_clear);
 	void (*grf_files_reserve)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_files_reserve);
 	size_t (*grfconfig_size)() noexcept OPENTTD_SERVICE_DEFAULT(grfconfig_size);
 	void (*init_file)(const GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(init_file);
-	Subdirectory newgrf_dir;
-	SpriteFile *(*open_cached)(const GRFConfig *, Subdirectory, bool) noexcept OPENTTD_SERVICE_DEFAULT(open_cached);
-	SpriteFile *(*open_temporary)(const GRFConfig *, Subdirectory, bool, void *) noexcept OPENTTD_SERVICE_DEFAULT(open_temporary);
+	SpriteFile *(*open_cached)(const std::string *, Subdirectory, bool) noexcept OPENTTD_SERVICE_DEFAULT(open_cached);
+	SpriteFile *(*open_temporary)(const std::string *, Subdirectory, bool, void *) noexcept OPENTTD_SERVICE_DEFAULT(open_temporary);
+	OpenTTDByteSpan (*std_string_view)(const std::string *) noexcept OPENTTD_SERVICE_DEFAULT(std_string_view);
 	void (*user_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(user_error);
 
 	uint8_t (*display_opt)() noexcept OPENTTD_SERVICE_DEFAULT(display_opt);

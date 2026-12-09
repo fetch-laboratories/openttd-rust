@@ -610,19 +610,19 @@ pub struct Services {
     /// `GRFFile::filename` of a non-null file, live while the file is.
     pub grf_file_name: extern "C" fn(*const c_void) -> ByteSpan,
     /// `GRFFile::param.resize(size)` of a non-null file.
-    pub grf_file_param_resize: extern "C" fn(*mut c_void, usize),
+    pub grf_file_param_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `GRFFile::param.size()` of a non-null file.
-    pub grf_file_param_size: extern "C" fn(*const c_void) -> usize,
+    pub grf_file_param_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// Store `GRFFile::grf_version` of a non-null file.
-    pub grf_file_set_grf_version: extern "C" fn(*mut c_void, u8),
+    pub grf_file_set_grf_version: extern "C" fn(*mut crate::newgrf::GRFFile, u8),
     /// Store `GRFFile::grfid` of a non-null file.
-    pub grf_file_set_grfid: extern "C" fn(*mut c_void, u32),
+    pub grf_file_set_grfid: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
     /// Store `GRFFile::param[index]` of a non-null file.
-    pub grf_file_set_param: extern "C" fn(*mut c_void, usize, u32),
+    pub grf_file_set_param: extern "C" fn(*mut crate::newgrf::GRFFile, usize, u32),
     /// Store `GRFFile::traininfo_vehicle_pitch` of a non-null file.
-    pub grf_file_set_traininfo_vehicle_pitch: extern "C" fn(*mut c_void, i32),
+    pub grf_file_set_traininfo_vehicle_pitch: extern "C" fn(*mut crate::newgrf::GRFFile, i32),
     /// Store `GRFFile::traininfo_vehicle_width` of a non-null file.
-    pub grf_file_set_traininfo_vehicle_width: extern "C" fn(*mut c_void, u32),
+    pub grf_file_set_traininfo_vehicle_width: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
     /// `GRFFile::traininfo_vehicle_pitch` of a non-null file.
     pub grf_file_traininfo_vehicle_pitch: extern "C" fn(*const c_void) -> i32,
     /// `GRFFile::traininfo_vehicle_width` of a non-null file.
