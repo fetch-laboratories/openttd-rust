@@ -641,10 +641,9 @@ impl Ctx<'_> {
             }
             let track = crate::track_func::axis_to_track(crate::services::Axis(axis.0), |ok| {
                 crate::movement::native_assert(self.shared, ok);
-            })
-            .0;
+            });
             let reserved = if TileType((self.shared.tile_type)(tile.0)) == TileType::MP_RAILWAY {
-                crate::bitmath_func::has_bit((self.rail_map().rail_reservation)(tile.0).0, track)
+                crate::bitmath_func::has_bit((self.rail_map().rail_reservation)(tile.0).0, track.0)
             } else {
                 world().has_station_reservation(tile)
             };
@@ -664,10 +663,7 @@ impl Ctx<'_> {
             if spec.is_null() {
                 (self.s.close_station_inspect)(tile.0);
             }
-            crate::rail_yapf::yapf_notify_track_layout_change(
-                tile,
-                crate::track_type::Track(track),
-            );
+            crate::rail_yapf::yapf_notify_track_layout_change(tile, track);
             tile = TileIndex(tile.0.wrapping_add(offset));
         }
         (self.command.infrastructure_dirty)(owner.0);

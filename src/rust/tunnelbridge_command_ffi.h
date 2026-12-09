@@ -28,16 +28,13 @@ struct OpenTTDTunnelBridgeServices {
 	const OpenTTDWaterCommandServices *water;
 
 	OpenTTDBridgeAvailability (*availability)(BridgeType type) noexcept OPENTTD_SERVICE_DEFAULT(availability);
-	bool (*crossing_tunnels)() noexcept OPENTTD_SERVICE_DEFAULT(crossing_tunnels);
 	void (*make_aqueduct)(uint32_t t, uint8_t o, DiagDirection d) noexcept OPENTTD_SERVICE_DEFAULT(make_aqueduct);
 	void (*make_rail_bridge)(uint32_t t, uint8_t o, BridgeType b, DiagDirection d, RailType rt) noexcept OPENTTD_SERVICE_DEFAULT(make_rail_bridge);
 	void (*make_rail_tunnel)(uint32_t t, uint8_t o, DiagDirection d, RailType rt) noexcept OPENTTD_SERVICE_DEFAULT(make_rail_tunnel);
 	void (*make_road_bridge)(uint32_t t, uint8_t o, uint8_t road, uint8_t tram, BridgeType b, DiagDirection d, RoadType rt, RoadType tt) noexcept OPENTTD_SERVICE_DEFAULT(make_road_bridge);
 	void (*make_road_tunnel)(uint32_t t, uint8_t o, DiagDirection d, RoadType rt, RoadType tt) noexcept OPENTTD_SERVICE_DEFAULT(make_road_tunnel);
-	void (*mark_dirty_height)(uint32_t t, int32_t h) noexcept OPENTTD_SERVICE_DEFAULT(mark_dirty_height);
 	uint16_t (*price)(BridgeType type) noexcept OPENTTD_SERVICE_DEFAULT(price);
 	void (*set_middle)(uint32_t t, Axis a) noexcept OPENTTD_SERVICE_DEFAULT(set_middle);
-	void (*set_reservation)(uint32_t t, bool reserved) noexcept OPENTTD_SERVICE_DEFAULT(set_reservation);
 	uint16_t (*speed)(BridgeType type) noexcept OPENTTD_SERVICE_DEFAULT(speed);
 };
 const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept;

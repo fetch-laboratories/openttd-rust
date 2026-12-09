@@ -241,7 +241,7 @@ impl<'a> Pbs<'a> {
     fn mark_reservation_dirty(self, tile: TileIndex) {
         if (self.0.show_reservation)() {
             if World::new(self.shared()).is_bridge_tile(tile) {
-                (self.shared().mark_bridge_dirty)(tile.0);
+                crate::tunnelbridge::mark_bridge_dirty(self.shared(), tile);
             } else {
                 (self.shared().mark_dirty)(tile.0);
             }
@@ -803,10 +803,6 @@ impl<'a> Pbs<'a> {
         !self.has_reserved_tracks(ft.new_tile, trackdir_bits_to_track_bits(ft.new_td_bits))
     }
 }
-
-/// Temporary raw adapters for callers in files no pass has finished; each
-/// delegates to the typed routine named after the original.
-impl Pbs<'_> {}
 
 /// # Safety
 /// The service tables and native world remain live for this synchronous call.

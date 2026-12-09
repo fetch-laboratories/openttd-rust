@@ -531,7 +531,7 @@ impl<'a> Ctx<'a> {
     }
     /// `MarkBridgeDirty`.
     fn mark_bridge_dirty(&self, tile: TileIndex) {
-        (self.shared.mark_bridge_dirty)(tile.0);
+        crate::tunnelbridge::mark_bridge_dirty(self.shared, tile);
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {

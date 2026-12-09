@@ -111,11 +111,11 @@
     "kind": "growth",
     "counter": "generated_records",
     "added": {
-      "abi-record-setting_addresses.h": 1
+      "abi-record-setting_addresses.h": 2
     },
-    "reason": "#1132 part 3 decision 2: SettingAddresses::max_tunnel_length in place of the one-call tunnel/bridge table slot max_tunnel_length and its C++ RustMaxTunnelLength, read in place as max_bridge_length and max_bridge_height are.",
+    "reason": "#1132 part 3 decision 2 and porting review finding 4: SettingAddresses::max_tunnel_length in place of the one-call tunnel/bridge table slot max_tunnel_length and its C++ RustMaxTunnelLength, and SettingAddresses::crossing_tunnels (`_cheats.crossing_tunnels.value`) in place of the one-call crossing_tunnels slot, each read in place as max_bridge_length and max_bridge_height are.",
     "existing_alternatives": "The settings addresses record is the shared form of every game setting Rust reads; a per-table getter is the one-call carrier porting's design faults forbid.",
     "retiring_owner": "#734",
-    "retirement_condition": "Retires when the game settings are Rust-owned."
+    "retirement_condition": "Retires when the game settings and cheats are Rust-owned."
   }
 ]

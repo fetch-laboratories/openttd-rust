@@ -111,8 +111,6 @@ pub struct TunnelBridgeServices {
 
     /// `GetBridgeSpec(bridge_type)`'s availability members.
     pub availability: extern "C" fn(u32) -> Availability,
-    /// `_cheats.crossing_tunnels.value`.
-    pub crossing_tunnels: extern "C" fn() -> bool,
     /// `MakeAqueductBridgeRamp(t, o, d)`.
     pub make_aqueduct: extern "C" fn(u32, u8, DiagDirection),
     /// `MakeRailBridgeRamp(t, o, bridgetype, d, railtype)`.
@@ -123,14 +121,10 @@ pub struct TunnelBridgeServices {
     pub make_road_bridge: extern "C" fn(u32, u8, u8, u8, u32, DiagDirection, RoadType, RoadType),
     /// `MakeRoadTunnel(t, o, d, road_rt, tram_rt)`.
     pub make_road_tunnel: extern "C" fn(u32, u8, DiagDirection, RoadType, RoadType),
-    /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
-    pub mark_dirty_height: extern "C" fn(u32, i32),
     /// `GetBridgeSpec(bridge_type)->price`.
     pub price: extern "C" fn(u32) -> u16,
     /// `SetBridgeMiddle(t, a)`.
     pub set_middle: extern "C" fn(u32, Axis),
-    /// `SetTunnelBridgeReservation(t, b)`.
-    pub set_reservation: extern "C" fn(u32, bool),
     /// `GetBridgeSpec(bridge_type)->speed`.
     pub speed: extern "C" fn(u32) -> u16,
 }
@@ -223,14 +217,6 @@ impl<'a> Ctx<'a> {
     fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
         // SAFETY: the result lives only for the synchronous body.
         unsafe { crate::command::with_cost(self.cost, body) }
-    }
-    /// `Company::Get(c)`, resolved at its first access.
-    fn company_get(&self, c: &CompanyGet) -> *mut CompanyInfrastructure {
-        if c.infrastructure.get().is_null() {
-            c.infrastructure
-                .set(CompanyInfrastructure::get(self.shared, c.id));
-        }
-        c.infrastructure.get()
     }
     /// `c->infrastructure.rail[rt] += delta` of the live company record `c`.
     fn add_rail_infrastructure(c: *mut CompanyInfrastructure, rt: RailType, delta: u32) {
@@ -325,10 +311,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: the rail command table lends the immutable process-lifetime train table.
         unsafe { &*self.rail.train }
     }
-    /// The station command table.
-    fn station_commands(&self) -> *const crate::station_cmd::CommandServicesTable {
-        (self.shared.station_commands)()
-    }
     /// `CheckBuildAbove_Track(tile, flags, axis, height)` into `out`.
     fn check_build_above_track(&self, out: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         // SAFETY: the rail command table is live for the synchronous call.
@@ -389,6 +371,18 @@ impl<'a> Ctx<'a> {
     fn c(&self, cost: *mut CommandCost) -> Cost<'a> {
         Cost(cost, self.cost)
     }
+    /// `Company::Get(c)`, resolved at its first access.
+    fn company_get(&self, c: &CompanyGet) -> *mut CompanyInfrastructure {
+        if c.infrastructure.get().is_null() {
+            c.infrastructure
+                .set(CompanyInfrastructure::get(self.shared, c.id));
+        }
+        c.infrastructure.get()
+    }
+    /// The station command table.
+    fn station_commands(&self) -> *const crate::station_cmd::CommandServicesTable {
+        (self.shared.station_commands)()
+    }
     /// `_current_company`.
     fn current_company(&self) -> CompanyID {
         CompanyID((self.shared.current_company)())
@@ -433,13 +427,13 @@ impl<'a> Ctx<'a> {
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
         (self.command.infrastructure_dirty)(company.0);
     }
-    /// `MarkTileDirtyByTile(tile)`.
-    fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.shared.mark_dirty)(tile.0);
-    }
     /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
     fn mark_tile_dirty_by_tile_offset(&self, tile: TileIndex, bridge_level_offset: i32) {
-        (self.s.mark_dirty_height)(tile.0, bridge_level_offset);
+        (self.shared.mark_dirty_height)(tile.0, bridge_level_offset);
+    }
+    /// `SetTunnelBridgeReservation(t, b)`.
+    fn set_tunnel_bridge_reservation(&self, t: TileIndex, b: bool) {
+        (crate::pbs::Pbs::acquire(self.shared).0.set_wormhole)(t.0, b);
     }
     /// `TileHeight(tile)`.
     fn tile_height(&self, tile: TileIndex) -> u32 {
@@ -545,31 +539,6 @@ impl<'a> Ctx<'a> {
         let applied = (self.shared.apply_foundation)(f, *s);
         *s = applied.slope;
         applied.z
-    }
-
-    /// `MarkBridgeDirty`: mark bridge tiles dirty. The bridge does not need to exist,
-    /// everything is passed via parameters. `begin` is the start tile, `end` the end tile,
-    /// `direction` the direction from `begin` to `end` and `bridge_height` the bridge height
-    /// level.
-    fn mark_bridge_dirty(
-        &self,
-        begin: TileIndex,
-        end: TileIndex,
-        direction: DiagDirection,
-        bridge_height: u32,
-    ) {
-        let delta = self.map().tile_offs_by_diag_dir(direction, self.check());
-        let mut t = begin;
-        while t != end {
-            self.mark_tile_dirty_by_tile_offset(
-                t,
-                bridge_height
-                    .wrapping_sub(self.tile_height(t))
-                    .cast_signed(),
-            );
-            t += delta;
-        }
-        self.mark_tile_dirty_by_tile(end);
     }
 
     /// `CheckBridgeSlope`: determines the foundation for the bridge head, and tests if the
@@ -1088,12 +1057,16 @@ impl<'a> Ctx<'a> {
             let dir = axis_to_diag_dir(direction, self.check());
 
             let c = self.company_get_if_valid(company);
+            // `c->infrastructure`, resolved at its first access.
+            let infrastructure = std::cell::OnceCell::new();
+            let infrastructure =
+                |c: &CompanyRef| *infrastructure.get_or_init(|| self.infrastructure(c));
             match transport_type {
                 TransportType::TRANSPORT_RAIL => {
                     /* Add to company infrastructure count if required. */
                     if is_new_owner && let Some(c) = &c {
                         Self::add_rail_infrastructure(
-                            self.infrastructure(c),
+                            infrastructure(c),
                             railtype,
                             bridge_len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
                         );
@@ -1106,8 +1079,8 @@ impl<'a> Ctx<'a> {
                         reverse_diag_dir(dir, self.check()),
                         railtype,
                     );
-                    (self.s.set_reservation)(tile_start.0, pbs_reservation);
-                    (self.s.set_reservation)(tile_end.0, pbs_reservation);
+                    self.set_tunnel_bridge_reservation(tile_start, pbs_reservation);
+                    self.set_tunnel_bridge_reservation(tile_end, pbs_reservation);
                 }
 
                 TransportType::TRANSPORT_ROAD => {
@@ -1135,7 +1108,7 @@ impl<'a> Ctx<'a> {
                         if !hasroad && road_rt != RoadType::INVALID_ROADTYPE {
                             /* A full diagonal road tile has two road bits. */
                             Self::add_road_infrastructure(
-                                self.infrastructure(c),
+                                infrastructure(c),
                                 road_rt,
                                 bridge_len
                                     .wrapping_mul(2)
@@ -1145,7 +1118,7 @@ impl<'a> Ctx<'a> {
                         if !hastram && tram_rt != RoadType::INVALID_ROADTYPE {
                             /* A full diagonal road tile has two road bits. */
                             Self::add_road_infrastructure(
-                                self.infrastructure(c),
+                                infrastructure(c),
                                 tram_rt,
                                 bridge_len
                                     .wrapping_mul(2)
@@ -1190,7 +1163,7 @@ impl<'a> Ctx<'a> {
                 TransportType::TRANSPORT_WATER => {
                     if is_new_owner && let Some(c) = &c {
                         Self::add_water_infrastructure(
-                            self.infrastructure(c),
+                            infrastructure(c),
                             bridge_len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
                         );
                     }
@@ -1208,7 +1181,8 @@ impl<'a> Ctx<'a> {
             }
 
             /* Mark all tiles dirty */
-            self.mark_bridge_dirty(
+            crate::tunnelbridge::mark_bridge_dirty_between(
+                self.shared,
                 tile_start,
                 tile_end,
                 axis_to_diag_dir(direction, self.check()),
@@ -1390,7 +1364,7 @@ impl<'a> Ctx<'a> {
                 break;
             }
 
-            if !(self.s.crossing_tunnels)()
+            if !self.shared.settings().crossing_tunnels()
                 && self
                     .world
                     .is_tunnel_in_way_dir(end_tile, start_z, tunnel_in_way_dir)
@@ -2284,16 +2258,13 @@ crate::abi::layouts! {
         road,
         water,
         availability,
-        crossing_tunnels,
         make_aqueduct,
         make_rail_bridge,
         make_rail_tunnel,
         make_road_bridge,
         make_road_tunnel,
-        mark_dirty_height,
         price,
         set_middle,
-        set_reservation,
         speed,
     };
 }

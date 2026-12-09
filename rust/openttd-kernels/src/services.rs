@@ -321,10 +321,10 @@ pub struct Services {
     pub map_max_x: extern "C" fn() -> u32,
     /// Shared live map max y observation.
     pub map_max_y: extern "C" fn() -> u32,
-    /// Original `MarkBridgeDirty`.
-    pub mark_bridge_dirty: extern "C" fn(u32),
     /// `MarkTileDirtyByTile` with the default bridge offset.
     pub mark_dirty: extern "C" fn(u32),
+    /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
+    pub mark_dirty_height: extern "C" fn(u32, i32),
     /// Next live company at or after this ID; 255 denotes end.
     pub next_company: extern "C" fn(u8) -> u8,
     /// Shared live no jetcrash observation.
@@ -858,8 +858,8 @@ crate::abi::layouts! {
         settings,
         map_max_x,
         map_max_y,
-        mark_bridge_dirty,
         mark_dirty,
+        mark_dirty_height,
         next_company,
         no_jetcrash,
         plane_crashes,
@@ -1061,6 +1061,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         0
     }
     extern "C" fn tile(_: u32) {}
+    extern "C" fn tile_offset(_: u32, _: i32) {}
     extern "C" fn train_safe(_: *const Services) -> *const crate::pbs::PbsServices {
         std::process::abort()
     }
@@ -1371,8 +1372,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         settings: &FIXTURE_SETTINGS,
         map_max_x: word0,
         map_max_y: word0,
-        mark_bridge_dirty: tile,
         mark_dirty: tile,
+        mark_dirty_height: tile_offset,
         next_company: unused_next_company,
         no_jetcrash: flag0,
         plane_crashes: zero_byte,

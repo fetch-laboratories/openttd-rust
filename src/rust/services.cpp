@@ -274,6 +274,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.competitor_interval = &_settings_game.difficulty.competitors_interval,
 	.construction_cost = &_settings_game.difficulty.construction_cost,
 	.construction_limits = &_settings_game.construction.limits,
+	.crossing_tunnels = &_cheats.crossing_tunnels.value,
 	.custom_industry_number = &_settings_game.game_creation.custom_industry_number,
 	.custom_sea_level = &_settings_game.game_creation.custom_sea_level,
 	.custom_terrain_type = &_settings_game.game_creation.custom_terrain_type,
@@ -508,7 +509,6 @@ static uint8_t Shared_road_type(uint32_t tile) noexcept { return GetRoadTypeRoad
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 static void SharedUpdateLevelCrossing(uint32_t tile, bool sound) noexcept { UpdateLevelCrossing(TileIndex{tile}, sound); }
-static void SharedMarkBridgeDirty(uint32_t tile) noexcept { MarkBridgeDirty(TileIndex{tile}); }
 static Trackdir SharedTrainTrackdir(const Train *v) noexcept { return v->GetVehicleTrackdir(); }
 static RoadType SharedTramType(uint32_t tile) noexcept { return GetRoadTypeTram(TileIndex{tile}); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
@@ -595,8 +595,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.settings = &_rust_setting_addresses,
 	.map_max_x = SharedMapMaxX,
 	.map_max_y = SharedMapMaxY,
-	.mark_bridge_dirty = SharedMarkBridgeDirty,
 	.mark_dirty = RustMarkTileDirty,
+	.mark_dirty_height = RustMarkTileDirtyHeight,
 	.next_company = SharedNextCompany,
 	.no_jetcrash = SharedNoJetcrash,
 	.plane_crashes = SharedPlaneCrashes,

@@ -121,8 +121,6 @@ impl World<'_> {
     }
 }
 
-impl World<'_> {}
-
 /// `GetBridgeHeight` for `bridge_map.cpp`.
 /// # Safety
 /// `s` is the native facade's immutable process-lifetime shared table, and the caller holds

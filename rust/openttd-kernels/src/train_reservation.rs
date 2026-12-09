@@ -341,7 +341,7 @@ impl<'a> Game<'a> {
     }
     /// `MarkBridgeDirty(tile)`.
     fn mark_bridge_dirty(&self, tile: TileIndex) {
-        (self.services.mark_bridge_dirty)(tile.0);
+        crate::tunnelbridge::mark_bridge_dirty(self.services, tile);
     }
     /// `AddSideToSignalBuffer(tile, side, owner)`.
     fn add_side_to_signal_buffer(

@@ -75,16 +75,13 @@ const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept
 		.water = &GetRustWaterCommandServices(),
 
 		.availability = [](BridgeType type) noexcept -> OpenTTDBridgeAvailability { const auto *b = GetBridgeSpec(type); return {.avail_year = b->avail_year.base(), .min_length = b->min_length, .max_length = b->max_length}; },
-		.crossing_tunnels = []() noexcept -> bool { return _cheats.crossing_tunnels.value; },
 		.make_aqueduct = [](uint32_t t, uint8_t o, DiagDirection d) noexcept -> void { MakeAqueductBridgeRamp(TileIndex{t}, Owner{o}, d); },
 		.make_rail_bridge = [](uint32_t t, uint8_t o, BridgeType b, DiagDirection d, RailType rt) noexcept -> void { MakeRailBridgeRamp(TileIndex{t}, Owner{o}, b, d, rt); },
 		.make_rail_tunnel = [](uint32_t t, uint8_t o, DiagDirection d, RailType rt) noexcept -> void { MakeRailTunnel(TileIndex{t}, Owner{o}, d, rt); },
 		.make_road_bridge = [](uint32_t t, uint8_t o, uint8_t road, uint8_t tram, BridgeType b, DiagDirection d, RoadType rt, RoadType tt) noexcept -> void { MakeRoadBridgeRamp(TileIndex{t}, Owner{o}, Owner{road}, Owner{tram}, b, d, rt, tt); },
 		.make_road_tunnel = [](uint32_t t, uint8_t o, DiagDirection d, RoadType rt, RoadType tt) noexcept -> void { MakeRoadTunnel(TileIndex{t}, Owner{o}, d, rt, tt); },
-		.mark_dirty_height = RustMarkTileDirtyHeight,
 		.price = [](BridgeType type) noexcept -> uint16_t { return GetBridgeSpec(type)->price; },
 		.set_middle = [](uint32_t t, Axis a) noexcept -> void { SetBridgeMiddle(TileIndex{t}, a); },
-		.set_reservation = RustSetTunnelBridgeReservation,
 		.speed = RustBridgeSpecSpeed,
 	};
 	return services;
@@ -93,32 +90,6 @@ const OpenTTDTunnelBridgeServices &GetRustTunnelBridgeServices() noexcept
 /** Z position of the bridge sprites relative to bridge height (downwards) */
 static const int BRIDGE_Z_START = 3;
 
-
-/**
- * Mark bridge tiles dirty.
- * Note: The bridge does not need to exist, everything is passed via parameters.
- * @param begin Start tile.
- * @param end End tile.
- * @param direction Direction from \a begin to \a end.
- * @param bridge_height Bridge height level.
- */
-void MarkBridgeDirty(TileIndex begin, TileIndex end, DiagDirection direction, uint bridge_height)
-{
-	TileIndexDiff delta = TileOffsByDiagDir(direction);
-	for (TileIndex t = begin; t != end; t += delta) {
-		MarkTileDirtyByTile(t, bridge_height - TileHeight(t));
-	}
-	MarkTileDirtyByTile(end);
-}
-
-/**
- * Mark bridge tiles dirty.
- * @param tile Bridge head.
- */
-void MarkBridgeDirty(TileIndex tile)
-{
-	MarkBridgeDirty(tile, GetOtherTunnelBridgeEnd(tile), GetTunnelBridgeDirection(tile), GetBridgeHeight(tile));
-}
 
 /** Reset the data been eventually changed by the grf loaded. */
 void ResetBridges()

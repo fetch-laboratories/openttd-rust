@@ -2612,7 +2612,7 @@ impl<'a> Ctx<'a> {
                             yapf_notify_track_layout_change(endtile, track);
 
                             if self.world.is_bridge(tile) {
-                                (self.shared.mark_bridge_dirty)(tile.0);
+                                crate::tunnelbridge::mark_bridge_dirty(self.shared, tile);
                             } else {
                                 self.mark_tile_dirty_by_tile(tile);
                                 self.mark_tile_dirty_by_tile(endtile);
