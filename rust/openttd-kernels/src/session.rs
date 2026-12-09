@@ -14,7 +14,7 @@
 //!
 //! A map save can unwind out of a network call, so where the original runs one in the middle
 //! of a body, the body here is split at the statement `network_action.rs` resumes it at.
-use crate::company_type::{CompanyID, MAX_COMPANIES};
+use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
 use crate::fileio_type::{
@@ -480,7 +480,7 @@ pub(crate) fn cmd_pause(
         if mode == PauseMode::Normal && pause_mode().test(PauseMode::Error) {
             let caption = get_encoded_string(STR_NEWGRF_UNPAUSE_WARNING_TITLE, &[]);
             let message = get_encoded_string(STR_NEWGRF_UNPAUSE_WARNING, &[]);
-            (s.pause_query)(span(&caption), span(&message));
+            (s.pause_query)(caption.span(), message.span());
         } else {
             let prev_mode = pause_mode();
 
@@ -523,18 +523,9 @@ pub extern "C" fn openttd_rust_session_pause_abi(
     ))
 }
 
-/// The bytes of an encoded string, borrowed for a synchronous call.
-fn span(string: &EncodedString) -> ByteSpan {
-    let bytes = string.as_bytes();
-    ByteSpan {
-        data: bytes.as_ptr(),
-        size: bytes.len(),
-    }
-}
-
 /// `MakeNewgameSettingsLive`.
 pub(crate) fn make_newgame_settings_live(s: &Services) {
-    for c in CompanyID::BEGIN.0..MAX_COMPANIES {
+    for c in CompanyID::BEGIN.0..CompanyID::MAX_COMPANIES.0 {
         (s.reset_ai_config)(c);
     }
     (s.reset_game_config)();
@@ -843,8 +834,8 @@ impl<'a> Session<'a> {
     /// the menu for example load the intro game again. `input` holds the file to be loaded, the
     /// mode of loading (always `SLO_LOAD`), the file type, the default directory and the load
     /// filter, or is null for `_file_to_saveload`'s; `newgm` is the mode to switch to.
-    /// `Ok(false)` where the original returns false, also when a network continuation will
-    /// restore the previous state.
+    /// `Ok(false)` where the original returns false; `Err` where the frame holds an exception or
+    /// a network disconnect queued the restoration, which `safe_load_restore` resumes.
     pub(crate) fn safe_load(&self, input: *mut Load, newgm: GameMode) -> Outcome<bool> {
         let s = self.s;
         assert_with(|| (s.load_arguments)(input).fop == SaveLoadOperation::SLO_LOAD);

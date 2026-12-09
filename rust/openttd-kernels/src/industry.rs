@@ -1065,7 +1065,7 @@ fn update_industry_statistics(owner: *mut Industry) {
                 continue;
             }
             if (*p).history[usize::from(THIS_MONTH)].first != 0 {
-                (*f).last_prod_year = crate::timer_game_common::economy_year().0;
+                set_last_prod_year(owner, crate::timer_game_common::economy_year());
             }
             rotate_history(&mut (*p).history, (*f).valid_history, &HISTORY_YEAR, month);
         }

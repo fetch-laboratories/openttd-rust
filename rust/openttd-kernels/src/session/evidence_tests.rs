@@ -29,7 +29,7 @@ extern "C" fn networking() -> bool {
 #[allow(unsafe_code, reason = "the borrowed span of the call")]
 fn bytes(span: ByteSpan) -> Vec<u8> {
     // SAFETY: `cmd_pause` passes the live bytes of its two encoded strings.
-    unsafe { std::slice::from_raw_parts(span.data, span.size).to_vec() }
+    unsafe { span.bytes() }.to_vec()
 }
 extern "C" fn query(caption: ByteSpan, message: ByteSpan) {
     let mut observations = OBSERVATIONS.lock().unwrap();
@@ -139,7 +139,7 @@ fn pause_input_matrix_matches_original_and_callback_order() {
 
 /// An executed `Normal` unpause while `PauseMode::Error` is set asks `ShowQuery` with the
 /// encodings of `STR_NEWGRF_UNPAUSE_WARNING_TITLE` and `STR_NEWGRF_UNPAUSE_WARNING`, which
-/// carry no parameters: `SCC_ENCODED` and the string ID in hexadecimal.
+/// carry no parameters: `SCC_ENCODED_INTERNAL` (U+E001) and the string ID in hexadecimal.
 #[test]
 fn unsafe_unpause_query_passes_the_two_warning_strings() {
     use crate::table::strings::{STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE};

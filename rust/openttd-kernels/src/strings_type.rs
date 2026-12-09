@@ -129,4 +129,11 @@ impl EncodedString {
     pub(crate) fn as_bytes(&self) -> &[u8] {
         &self.string
     }
+    /// The encoded bytes, borrowed as a span for a synchronous native call.
+    pub(crate) fn span(&self) -> crate::services::ByteSpan {
+        crate::services::ByteSpan {
+            data: self.string.as_ptr(),
+            size: self.string.len(),
+        }
+    }
 }
