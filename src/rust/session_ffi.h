@@ -18,7 +18,6 @@ struct OpenTTDNetworkActionsStorage;
 struct OpenTTDSessionLoad;
 struct OpenTTDNetworkFrameServices;
 struct OpenTTDEngineLoadingServices;
-struct Company;
 /* Native objects are placement-constructed here; Rust never interprets the bytes. */
 struct alignas(16) OpenTTDSessionFrameStorage { std::byte storage[4096]; };
 struct alignas(16) OpenTTDWorldFrameStorage { std::byte storage[8192]; };
@@ -82,7 +81,7 @@ struct OpenTTDSessionServices {
 	void (*reset_session_stats)() noexcept OPENTTD_SERVICE_DEFAULT(reset_session_stats);
 	void (*road_gui)() noexcept OPENTTD_SERVICE_DEFAULT(road_gui);
 	bool (*scripts_enabled)() noexcept OPENTTD_SERVICE_DEFAULT(scripts_enabled);
-	void (*set_company_settings)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(set_company_settings);
+	void (*set_company_settings)() noexcept OPENTTD_SERVICE_DEFAULT(set_company_settings);
 	void (*set_sound_ini_set)() noexcept OPENTTD_SERVICE_DEFAULT(set_sound_ini_set);
 	void (*settings_elrail)(bool) noexcept OPENTTD_SERVICE_DEFAULT(settings_elrail);
 	void (*social_callbacks)() noexcept OPENTTD_SERVICE_DEFAULT(social_callbacks);

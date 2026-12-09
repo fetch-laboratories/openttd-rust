@@ -1505,7 +1505,7 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     reset_session_stats: unreachable0,
     road_gui: unreachable0,
     scripts_enabled: unreachable0,
-    set_company_settings: unreachable1,
+    set_company_settings: unreachable0,
     set_sound_ini_set: unreachable0,
     settings_elrail: unreachable1,
     social_callbacks: unreachable0,

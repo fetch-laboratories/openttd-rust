@@ -198,8 +198,8 @@ pub struct Services {
     pub road_gui: extern "C" fn(),
     /// Whether the build runs scripts: false under `DEBUG_DUMP_COMMANDS`.
     pub scripts_enabled: extern "C" fn() -> bool,
-    /// `c->settings = _settings_client.company`.
-    pub set_company_settings: extern "C" fn(*mut crate::company_type::OpenTTDCompany),
+    /// `Company *c = Company::Get(CompanyID::Begin()); c->settings = _settings_client.company`.
+    pub set_company_settings: extern "C" fn(),
     /// `BaseSounds::ini_set = BaseSounds::GetUsedSet()->name`.
     pub set_sound_ini_set: extern "C" fn(),
     /// `SettingsDisableElrail(new_value)`.
@@ -747,8 +747,7 @@ impl<'a> Session<'a> {
             &mut crate::company::Startup::new(false, CompanyID::INVALID),
         );
 
-        let c = crate::company::CompanyRef::get(s.company().identity, CompanyID::BEGIN);
-        (s.set_company_settings)(c.company);
+        (s.set_company_settings)();
 
         /* Overwrite colour from settings if needed
          * COLOUR_END corresponds to Random colour */

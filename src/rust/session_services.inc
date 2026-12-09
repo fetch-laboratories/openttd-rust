@@ -91,7 +91,7 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 			return true;
 #endif
 		},
-		.set_company_settings = [](Company *c) noexcept { c->settings = _settings_client.company; },
+		.set_company_settings = []() noexcept { Company::Get(CompanyID::Begin())->settings = _settings_client.company; },
 		.set_sound_ini_set = []() noexcept { BaseSounds::ini_set = BaseSounds::GetUsedSet()->name; },
 		.settings_elrail = [](bool value) noexcept { SettingsDisableElrail(value); },
 		.social_callbacks = []() noexcept { SocialIntegration::RunCallbacks(); },
