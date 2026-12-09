@@ -112,16 +112,17 @@ pub(crate) fn station_get(
 
 /// `Airport::GetSpec`: get the `AirportSpec` from the airport type of this
 /// airport. If there is no airport (`tile == INVALID_TILE`) then return the
-/// dummy `AirportSpec`.
+/// dummy `AirportSpec`. `kind` reads the airport's type, which the original reads only
+/// for an airport.
 pub(crate) fn airport_get_spec(
     tile: TileIndex,
-    kind: u8,
+    kind: impl FnOnce() -> u8,
     s: &crate::newgrf_airport::Services,
 ) -> *const crate::station_cmd::AirportSpec {
     if tile == TileIndex::INVALID {
         return s.dummy_spec;
     }
-    crate::newgrf_airport::airport_spec_get(kind, s)
+    crate::newgrf_airport::airport_spec_get(kind(), s)
 }
 
 /// `st->airport.GetSpec()`: [`airport_get_spec`] of the airport of the station `st`.
@@ -130,7 +131,7 @@ pub(crate) fn station_airport_get_spec(
     s: &crate::newgrf_airport::Services,
 ) -> *const crate::station_cmd::AirportSpec {
     let c = s.commands();
-    airport_get_spec(TileIndex((c.airport_tile)(st)), (c.airport_type)(st), s)
+    airport_get_spec(TileIndex((c.airport_tile)(st)), || (c.airport_type)(st), s)
 }
 
 /// `st->airport.GetFTA()`: get the finite-state machine for this airport or the finite-state

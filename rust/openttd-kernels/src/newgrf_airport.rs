@@ -408,7 +408,7 @@ pub unsafe extern "C" fn openttd_rust_airport_get_spec(
     s: *const Services,
 ) -> *const AirportSpec {
     // SAFETY: The caller's contract.
-    crate::station_base::airport_get_spec(TileIndex(tile), kind, unsafe { &*s })
+    crate::station_base::airport_get_spec(TileIndex(tile), || kind, unsafe { &*s })
 }
 
 /// `AirportTileSpec::Get`: retrieve airport tile spec for the given airport tile
