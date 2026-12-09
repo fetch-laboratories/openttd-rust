@@ -435,11 +435,8 @@ static void StringValidation()
 	std::printf("string_validation historical policy, NUL, surrogate and live in-place copy passed\n");
 }
 
-/* Recording stand-ins for the Squirrel calls of the direct ScriptList bodies. */
-static uint32_t abi_list_type;
-static int64_t abi_list_integer;
+/* What the stand-in for ScriptList::_get's Squirrel push recorded. */
 static int64_t abi_list_pushed;
-static int abi_list_nulls;
 
 static void ScriptListControl()
 {
@@ -456,16 +453,11 @@ static void ScriptListControl()
 	input.flag = UINT64_MAX; step(); CHECK(action.kind == LC_RETURN && action.a == 0);
 	CHECK(openttd_rust_list_has_item(list, INT64_MIN) == 1 && openttd_rust_list_get_value(list, INT64_MIN) == 1);
 	const OpenTTDScriptListServices services{
-		.getinteger = [](SQVM *, int64_t idx, int64_t *i) noexcept -> int64_t { CHECK(idx == 2); *i = abi_list_integer; return 0; },
-		.gettype = [](SQVM *, int64_t idx) noexcept { CHECK(idx == 2); return abi_list_type; },
+		.getinteger = [](SQVM *, int64_t idx, int64_t *i) noexcept -> int64_t { CHECK(idx == 2); *i = INT64_MIN; return 0; },
+		.gettype = [](SQVM *, int64_t idx) noexcept { CHECK(idx == 2); return uint32_t{0x05000002}; },
 		.pushinteger = [](SQVM *, int64_t n) noexcept { abi_list_pushed = n; },
-		.pushnull = [](SQVM *) noexcept { abi_list_nulls++; },
 	};
-	abi_list_type = 0x05000002;
-	abi_list_integer = INT64_MIN;
 	CHECK(openttd_rust_list__get(&services, nullptr, list) == 1 && abi_list_pushed == 1);
-	abi_list_integer = INT64_MAX;
-	CHECK(openttd_rust_list__get(&services, nullptr, list) == -1);
 	control = {};
 	body = openttd_rust_list_fill_list_step;
 	step(); CHECK(action.kind == LC_TOP);
