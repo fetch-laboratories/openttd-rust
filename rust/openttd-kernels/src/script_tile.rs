@@ -40,9 +40,9 @@ pub struct Slope(pub(crate) u32);
 impl Slope {
     /// Indicates the slope is steep (The corner opposite of the not-raised corner is raised
     /// two times).
-    pub const SLOPE_STEEP: Self = Self(crate::slope_type::SLOPE_STEEP as u32);
+    pub const SLOPE_STEEP: Self = Self(crate::slope_type::Slope::SLOPE_STEEP.0 as u32);
     /// Bit mask containing all 'simple' slopes. Does not appear as a slope.
-    pub const SLOPE_ELEVATED: Self = Self(crate::slope_type::SLOPE_ELEVATED as u32);
+    pub const SLOPE_ELEVATED: Self = Self(crate::slope_type::Slope::SLOPE_ELEVATED.0 as u32);
     /// An invalid slope.
     pub const SLOPE_INVALID: Self = Self(0xFFFF);
 }
@@ -53,15 +53,16 @@ impl Slope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Corner(pub(crate) u32);
 
-/// `ScriptTile::TransportType`: the types of transport. The field is crate-visible only, as
-/// for [`Slope`].
+/// `ScriptTile::TransportType`: the types of transport, over the enum's signed `int` (it
+/// holds `TRANSPORT_INVALID = -1`); the C++ facade passes its bits as `uint32_t`. The field
+/// is crate-visible only, as for [`Slope`].
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TransportType(pub(crate) u32);
+pub struct TransportType(pub(crate) i32);
 impl TransportType {
     /// Tile with road.
     pub const TRANSPORT_ROAD: Self =
-        Self(crate::transport_type::TransportType::TRANSPORT_ROAD.0 as u32);
+        Self(crate::transport_type::TransportType::TRANSPORT_ROAD.0 as i32);
 }
 
 /// `ScriptTile::BuildType`: get the base cost for building/clearing several things.
@@ -232,7 +233,7 @@ pub(crate) fn is_station_tile(w: &World<'_>, tile: TileIndex) -> bool {
 /// The bits `ScriptTile::IsSteepSlope` and `IsHalftileSlope` accept:
 /// `SLOPE_ELEVATED | SLOPE_STEEP | SLOPE_HALFTILE_MASK`, the last the in-game mask.
 const KNOWN_SLOPE_BITS: u32 =
-    Slope::SLOPE_ELEVATED.0 | Slope::SLOPE_STEEP.0 | crate::slope_type::SLOPE_HALFTILE_MASK as u32;
+    Slope::SLOPE_ELEVATED.0 | Slope::SLOPE_STEEP.0 | crate::slope_type::Slope::SLOPE_HALFTILE_MASK.0 as u32;
 
 /// `ScriptTile::IsSteepSlope`: check if a tile has a steep slope.
 #[allow(
@@ -431,6 +432,7 @@ pub(crate) fn get_owner(w: &World<'_>, tile: TileIndex) -> CompanyID {
 /// the given `TransportType`.
 #[allow(
     clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
     reason = "ScriptTile::HasTransportType's (::TransportType)transport_type"
 )]
 pub(crate) fn has_transport_type(
@@ -443,9 +445,10 @@ pub(crate) fn has_transport_type(
     }
 
     let mode = crate::transport_type::TransportType(transport_type.0 as u8);
+    let movement = crate::movement::table(w.shared);
     let status = |sub_mode| {
-        crate::movement::get_tile_track_status(
-            w.shared,
+        movement.get_tile_track_status_in_world(
+            w,
             tile,
             mode,
             sub_mode,
@@ -735,11 +738,15 @@ pub extern "C" fn openttd_rust_script_tile_plant_tree_rectangle(
 }
 
 /// Raw adapter of [`has_transport_type`] for the files no pass has finished yet.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "the C++ facade's static_cast<uint32_t> of ScriptTile::TransportType, read back as its int"
+)]
 pub(crate) fn has_transport_type_raw(s: &Services, t: u32, transport_type: u32) -> bool {
     has_transport_type(
         &script_host::world(s),
         TileIndex(t),
-        TransportType(transport_type),
+        TransportType(transport_type as i32),
     )
 }
 

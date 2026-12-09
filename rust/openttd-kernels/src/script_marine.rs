@@ -99,12 +99,13 @@ pub(crate) fn are_water_tiles_connected(w: &World<'_>, t1: TileIndex, t2: TileIn
     }
 
     let check = |ok| w.check(ok);
+    let movement = crate::movement::table(w.shared);
     let mut to_other_tile = w.dimensions.diagdir_between_tiles(t2, t1);
 
     /* Determine the reachable tracks from the shared edge */
     let gtts1 =
-        crate::track_func::track_status_to_track_bits(crate::movement::get_tile_track_status(
-            w.shared,
+        crate::track_func::track_status_to_track_bits(movement.get_tile_track_status_in_world(
+            w,
             t1,
             TransportType::TRANSPORT_WATER,
             0,
@@ -116,8 +117,8 @@ pub(crate) fn are_water_tiles_connected(w: &World<'_>, t1: TileIndex, t2: TileIn
 
     to_other_tile = crate::direction_func::reverse_diag_dir(to_other_tile, check);
     let gtts2 =
-        crate::track_func::track_status_to_track_bits(crate::movement::get_tile_track_status(
-            w.shared,
+        crate::track_func::track_status_to_track_bits(movement.get_tile_track_status_in_world(
+            w,
             t2,
             TransportType::TRANSPORT_WATER,
             0,
