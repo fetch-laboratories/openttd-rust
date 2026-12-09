@@ -415,6 +415,10 @@ impl<I: PoolId, R, S> TypedPool<I, R, S> {
     }
     /// `Pool::Get`: returns the record at index `id`, which must be below the pool's live
     /// extent. The extent assertion takes the native path; the slot load follows it.
+    ///
+    /// # Safety
+    /// The view's descriptor is live; `id` is below its slot count, as the original's
+    /// precondition has it.
     pub unsafe fn get(&self, id: I) -> *mut R {
         let index = id.index();
         // SAFETY: The view's live descriptor.
