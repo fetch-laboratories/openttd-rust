@@ -570,17 +570,5 @@
   "existing_alternatives": "Hand-written declarations with no layout check, which the storage-port rule forbids.",
   "retiring_owner": "#734",
   "retirement_condition": "Retires with the records and the leaf table, when the native ScriptList facade and VMControl go."
- },
- {
-  "kind": "growth",
-  "counter": "tools_cpp",
-  "added": {
-   "tools/migration/script-list-comparison.cpp": 20,
-   "tools/migration/windows-abi.cpp": 11
-  },
-  "reason": "Plan #1152 part 2 decisions 2 and 8: the comparison fixture binds the Rust debug table so ScriptList::Next's and IsEnd's diagnostics, now printed by Rust, still reach its DebugPrint; the Windows ABI probe steps the by-value control and calls `_get` through recording stand-in leaves.",
-  "existing_alternatives": "Leaving the two diagnostics in the native facade behind a status byte (a carrier per message), or dropping the ABI probe's `_get` observation.",
-  "retiring_owner": "#734",
-  "retirement_condition": "Retires with the kept fixtures, when the native ScriptList facade goes."
  }
 ]
