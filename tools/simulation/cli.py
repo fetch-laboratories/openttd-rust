@@ -311,7 +311,7 @@ def run_simulation(
             binaries["candidate"] = copy_runtime(
                 candidate.parent, candidate, builds["candidate"], candidate=True
             )
-    check_counted_build(args, binaries["candidate"], parser)
+            check_counted_build(args, binaries["candidate"], parser)
     # Freeze the two scenario AIs before workers launch; both roles install the
     # same immutable script bytes while command parameters remain per-run.
     for module in scenario_modules():
