@@ -1,0 +1,14 @@
+[
+  {
+    "retires": [
+      "source:src/tests/history_func.cpp",
+      "ctest:History Rotation and Reporting tests"
+    ],
+    "oracle": "No capture: the expectations are the closed forms the original test states in src/tests/history_func.cpp (the pinned original's test of misc/history_func.hpp), carried into the Rust test with the same series, ranges and ages. The test's native UpdateValidHistory, RotateHistory and GetHistory branch were its only callers and leave with it (#1101 part 3).",
+    "observations": {
+      "24 years of a decreasing series rotated monthly through HISTORY_YEAR, then every month, quarter and year value at ages 0 to 23 against the triangle-number closed forms, and each quarter and year against the sum of its parts": [
+        "rust:lib:history::comparison_tests::rotation_and_reporting_match_the_original_test"
+      ]
+    }
+  }
+]

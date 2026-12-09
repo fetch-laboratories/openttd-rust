@@ -65,6 +65,7 @@ rust/openttd-kernels/src/genland.rs
 rust/openttd-kernels/src/ground_vehicle.rs
 rust/openttd-kernels/src/ground.rs
 rust/openttd-kernels/src/heightmap.rs
+rust/openttd-kernels/src/history.rs
 rust/openttd-kernels/src/house_definition.rs
 rust/openttd-kernels/src/house.rs
 rust/openttd-kernels/src/industry/commands.rs
@@ -90,6 +91,7 @@ rust/openttd-kernels/src/linkgraph.rs
 rust/openttd-kernels/src/linkgraph/job.rs
 rust/openttd-kernels/src/linkgraph/live.rs
 rust/openttd-kernels/src/linkgraph/refresh.rs
+rust/openttd-kernels/src/linkgraph_schedule.rs
 rust/openttd-kernels/src/livery.rs
 rust/openttd-kernels/src/map_func.rs
 rust/openttd-kernels/src/math.rs
@@ -136,6 +138,7 @@ rust/openttd-kernels/src/node_hash.rs
 rust/openttd-kernels/src/objectives.rs
 rust/openttd-kernels/src/objectives/evidence_tests.rs
 rust/openttd-kernels/src/objects.rs
+rust/openttd-kernels/src/openttd.rs
 rust/openttd-kernels/src/order_func.rs
 rust/openttd-kernels/src/orders.rs
 rust/openttd-kernels/src/orders/tests.rs

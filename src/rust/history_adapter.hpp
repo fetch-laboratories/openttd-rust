@@ -28,9 +28,7 @@ struct TownOperations {
 template <typename T>
 bool Get(const HistoryData<T> &history, ValidHistoryMask mask, const HistoryRange &hr, uint age, T &result)
 {
-	auto query = Operations<T>::Get(reinterpret_cast<const typename Operations<T>::Element *>(history.data()), mask, &hr, age, reinterpret_cast<typename Operations<T>::Element *>(&result));
-	if (!query.in_range) NOT_REACHED();
-	return query.is_valid;
+	return Operations<T>::Get(reinterpret_cast<const typename Operations<T>::Element *>(history.data()), mask, &hr, age, reinterpret_cast<typename Operations<T>::Element *>(&result)) != 0;
 }
 
 } // namespace RustHistory

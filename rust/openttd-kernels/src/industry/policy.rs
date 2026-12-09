@@ -327,32 +327,24 @@ pub(crate) fn removal_cost(removal_cost_multiplier: u32) -> i64 {
         .saturating_mul(i64::from(removal_cost_multiplier as i32))
         >> 8
 }
-/// # Safety
-/// Nonempty readable native span of layout-checked industry history pairs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_sum_history(
-    history: *const Pair,
-    count: usize,
-) -> Pair {
-    // SAFETY: The caller supplies the original nonempty initialized canonical pair span.
-    sum_history(unsafe { std::slice::from_raw_parts(history, count) })
-}
 /// The `SumHistory` specialisations for `Industry::ProducedHistory` and
 /// `Industry::AcceptedHistory`: average each field, clamped to `uint16_t`.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "SumHistory keeps the original's implicit C++ integer conversions"
-)]
-pub(crate) fn sum_history(history: &[Pair]) -> Pair {
-    let count = history.len();
-    let a = history
-        .iter()
-        .fold(0u32, |sum, pair| sum.wrapping_add(u32::from(pair.first)));
-    let b = history
-        .iter()
-        .fold(0u32, |sum, pair| sum.wrapping_add(u32::from(pair.second)));
-    Pair {
-        first: (a as usize / count).min(usize::from(u16::MAX)) as u16,
-        second: (b as usize / count).min(usize::from(u16::MAX)) as u16,
+impl crate::history::HistoryElement for Pair {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "SumHistory keeps the original's implicit C++ integer conversions"
+    )]
+    fn sum_history(history: &[Self]) -> Self {
+        let count = history.len();
+        let a = history
+            .iter()
+            .fold(0u32, |sum, pair| sum.wrapping_add(u32::from(pair.first)));
+        let b = history
+            .iter()
+            .fold(0u32, |sum, pair| sum.wrapping_add(u32::from(pair.second)));
+        Pair {
+            first: (a as usize / count).min(usize::from(u16::MAX)) as u16,
+            second: (b as usize / count).min(usize::from(u16::MAX)) as u16,
+        }
     }
 }

@@ -524,20 +524,6 @@ void GenerateIndustries()
 	if (!openttd_rust_industry_generate(RustIndustryBuilderState(), &context, &GetIndustryRustServices(), &GetIndustryGenerationServices())) std::rethrow_exception(context.cancellation);
 }
 
-template <>
-Industry::ProducedHistory SumHistory(std::span<const Industry::ProducedHistory> history)
-{
-	const auto sum = openttd_rust_industry_sum_history(reinterpret_cast<const OpenTTDIndustryPair *>(history.data()), history.size());
-	return {.production = sum.first, .transported = sum.second};
-}
-
-template <>
-Industry::AcceptedHistory SumHistory(std::span<const Industry::AcceptedHistory> history)
-{
-	const auto sum = openttd_rust_industry_sum_history(reinterpret_cast<const OpenTTDIndustryPair *>(history.data()), history.size());
-	return {.accepted = sum.first, .waiting = sum.second};
-}
-
 /**
  * Monthly update of industry statistics.
  * @param i Industry to update.

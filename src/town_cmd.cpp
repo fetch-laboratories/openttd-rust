@@ -903,13 +903,6 @@ CommandCost CheckforTownRating(DoCommandFlags flags, Town *t, TownRatingCheckTyp
 	return result;
 }
 
-template <>
-Town::SuppliedHistory SumHistory(std::span<const Town::SuppliedHistory> history)
-{
-	const auto sum = openttd_rust_town_sum_history(reinterpret_cast<const OpenTTDTownSuppliedHistory *>(history.data()), history.size());
-	return {.production = sum.production, .transported = sum.transported};
-}
-
 static const OpenTTDClockTown clock_town{&GetRustTownServices(), &GetRustSharedServices()};
 static const IntervalTimer<TimerGameEconomy> _economy_towns_monthly({TimerGameEconomy::MONTH, TimerGameEconomy::Priority::TOWN}, RustClockCallback{openttd_rust_clock_town_monthly, &clock_town});
 

@@ -57,7 +57,7 @@ impl NetworkJoinStatus {
 /// `ShowNetworkError` (`network.cpp`): there was a non-recoverable error, drop back to the main
 /// menu with a nice error.
 pub(crate) fn show_network_error(error_string: StringID) {
-    crate::session::set_pending(SwitchMode::MENU);
+    crate::session::set_pending(SwitchMode::SM_MENU);
     show_error_message(
         &get_encoded_string(error_string, &[]),
         &EncodedString::default(),
@@ -159,12 +159,12 @@ mod tests {
     fn show_network_error_switches_to_the_menu_and_shows_a_critical_message() {
         take();
         let saved = crate::session::pending();
-        crate::session::set_pending(SwitchMode::NONE);
+        crate::session::set_pending(SwitchMode::SM_NONE);
         on_error_message(Some(observe_pending));
         super::show_network_error(STR_NETWORK_ERROR_DESYNC);
         on_error_message(None);
         crate::session::set_pending(saved);
-        assert_eq!(PENDING_AT_MESSAGE.get(), Some(SwitchMode::MENU));
+        assert_eq!(PENDING_AT_MESSAGE.get(), Some(SwitchMode::SM_MENU));
         assert_eq!(
             take(),
             [error_message(

@@ -358,6 +358,11 @@ impl LinkGraph {
         }
     }
 
+    /// `LinkGraph::Cargo`: get the cargo type this component's link graph refers to.
+    pub(crate) const fn cargo(&self) -> CargoType {
+        self.cargo
+    }
+
     /// `LinkGraph()`: bare constructor, only for save/load.
     pub(crate) fn new_empty() -> Self {
         Self {

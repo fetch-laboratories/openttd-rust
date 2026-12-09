@@ -77,6 +77,12 @@ pub const HISTORY_MAX_DIVISION: u8 = {
 /// Native `HISTORY_RECORDS`: total number of records require for all history data.
 pub const HISTORY_RECORDS: usize = HISTORY_YEAR.last as usize;
 
+/// Native `ValidHistoryMask`: mask of valid history records.
+pub type ValidHistoryMask = u64;
+
+/// Native `HistoryData<T>`: container type for storing history data.
+pub type HistoryData<T> = [T; HISTORY_RECORDS];
+
 /// Native `THIS_MONTH`: the history record being accumulated.
 pub const THIS_MONTH: u8 = 0;
 /// Native `LAST_MONTH`: the most recently completed month.

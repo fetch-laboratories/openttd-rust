@@ -252,10 +252,10 @@ pub unsafe extern "C" fn openttd_rust_world_handle_abort_abi(
     s: &WorldServices,
     frame: *mut Frame,
 ) -> u8 {
-    crate::session::set_pending(if crate::session::mode() == GameMode::EDITOR {
-        SwitchMode::EDITOR
+    crate::session::set_pending(if crate::session::mode() == GameMode::GM_EDITOR {
+        SwitchMode::SM_EDITOR
     } else {
-        SwitchMode::MENU
+        SwitchMode::SM_MENU
     });
     if let Some(callback) = read_field!(INFO.get(), abort_callback) {
         return u8::from((s.callback)(frame, Some(callback)));
@@ -300,7 +300,7 @@ pub(crate) unsafe fn setup(
     let settings = unsafe { (*(*s.landscape).shared).settings() };
     if unsafe { settings.height_limit.read() } == 0 {
         let mode = read_field!(INFO.get(), mode);
-        let height = if mode == GWM_EMPTY && crate::session::mode() != GameMode::MENU {
+        let height = if mode == GWM_EMPTY && crate::session::mode() != GameMode::GM_MENU {
             u32::from(unsafe { settings.se_flat_world_height.read() })
         } else if mode == Mode::GWM_HEIGHTMAP {
             u32::from(unsafe { settings.heightmap_height.read() })
@@ -548,7 +548,7 @@ impl World<'_> {
                     crate::void_map::make_void_raw(&view, map.tile_xy(0, y).0, freeform);
                 }
             }
-            if crate::session::mode() != GameMode::MENU {
+            if crate::session::mode() != GameMode::GM_MENU {
                 let settings = shared.settings();
                 unsafe {
                     landscape_generation::flat_empty_world(
@@ -566,7 +566,7 @@ impl World<'_> {
         } else {
             self.clear_tiles()?;
             (s.count_land)();
-            if crate::session::mode() != GameMode::EDITOR {
+            if crate::session::mode() != GameMode::GM_EDITOR {
                 self.populate()?;
             }
         }
@@ -589,7 +589,7 @@ impl World<'_> {
                 (s.advance_tick)();
                 self.increase(GWP_RUNTILELOOP)?;
             }
-            if crate::session::mode() != GameMode::EDITOR && (s.script_exists)() {
+            if crate::session::mode() != GameMode::GM_EDITOR && (s.script_exists)() {
                 self.set_progress(GWP_RUNSCRIPT, 2500)?;
                 write_field!(INFO.get(), generating, true);
                 for _ in 0..2500 {
@@ -613,7 +613,7 @@ impl World<'_> {
         let lc = read_field!(INFO.get(), local_company);
         (company.shared.set_local_company_id)(lc.0);
         (company.finance.set_current_company)(lc.0);
-        if crate::session::mode() != GameMode::MENU {
+        if crate::session::mode() != GameMode::GM_MENU {
             (s.show_windows)();
         }
         self.set_progress(GWP_GAME_START, 1)?;
