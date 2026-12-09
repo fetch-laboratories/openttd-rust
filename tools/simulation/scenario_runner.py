@@ -119,7 +119,10 @@ def run_scenario(
                     env,
                     desync,
                     isolate=bool(benchmark_repetitions),
-                    **({"instructions": instructions} if instructions else {}),
+                    **cast(
+                        dict[str, Any],
+                        {"instructions": instructions} if instructions else {},
+                    ),
                 )
                 for role in ROLES
             }

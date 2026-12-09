@@ -18,7 +18,7 @@ import unittest.mock
 from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -1974,6 +1974,8 @@ class PassCountTests(unittest.TestCase):
             (registry, "scenario_modules", lambda: []),
             (scenario_runner, "save_moment", lambda path: (1, 0, 74)),
             (scenario_runner, "compare_saves", lambda *args: self.differences),
+            (game_module, "execute_game", self.execute),
+            (game_module, "read_game", lambda executed: executed),
         ):
             patcher = patch.object(target, name, value)
             patcher.start()
@@ -1997,43 +1999,28 @@ class PassCountTests(unittest.TestCase):
             self.preparation.append(plan["command"])
             return scenario
 
-        adapter = ModuleType("adapter")
-        adapter.prepare = prepare
-        return [adapter] if hook == "prepare" else []
+        return [SimpleNamespace(prepare=prepare)] if hook == "prepare" else []
 
-    def game(
-        self,
-        scenario: simulate.Scenario,
-        binary: Path,
-        build: Path,
-        run_dir: Path,
-        *args: object,
-        **options: object,
-    ) -> simulate.Run:
-        """The runner's game: the real prepared command, a recorded profile."""
-        run_dir.mkdir(parents=True, exist_ok=True)
-        plan = game_module.prepare_game(
-            scenario, binary, build, run_dir, *args, **options
-        )
+    def execute(self, plan: simulate.Plan) -> dict[str, Any]:
+        """The game run_game launches: its prepared command, a recorded profile."""
+        run_dir = plan["dir"]
         self.commands[run_dir.name] = plan["command"]
         if "--tool=callgrind" in plan["command"]:
             total = self.totals[run_dir.name]
+            run_dir.mkdir(parents=True, exist_ok=True)
             (run_dir / "callgrind.out").write_text(
                 PROFILE.format(total) if total else ""
             )
-        return cast(
-            simulate.Run,
-            {
-                "exit": 0,
-                "dir": run_dir,
-                "instructions": plan["instructions"],
-                "seconds": 1.0,
-                "command": plan["command"],
-                "snapshots": [run_dir / "exit.sav"],
-                "log": [],
-                "stdout": "",
-            },
-        )
+        return {
+            "exit": 0,
+            "dir": run_dir,
+            "instructions": plan["instructions"],
+            "seconds": 1.0,
+            "command": plan["command"],
+            "snapshots": [run_dir / "exit.sav"],
+            "log": [],
+            "stdout": "",
+        }
 
     def count(
         self, name: str, mode: ir.Profiling, *, prepared: bool = True
@@ -2041,9 +2028,7 @@ class PassCountTests(unittest.TestCase):
         scenario = cast(
             simulate.Scenario, {"name": name, "kind": "play", "seed": 1, "ticks": 74}
         )
-        roles = cast(
-            dict[str, Path], {role: Path(role) for role in ("reference", "candidate")}
-        )
+        roles = {role: Path(role) for role in ("reference", "candidate")}
         return simulate.run_scenario(
             scenario,
             roles,
@@ -2053,7 +2038,6 @@ class PassCountTests(unittest.TestCase):
             10,
             {"OPENTTD_WITNESS": "1"},
             instructions=mode,
-            game_runner=self.game,
             prepared=prepared,
         )
 
