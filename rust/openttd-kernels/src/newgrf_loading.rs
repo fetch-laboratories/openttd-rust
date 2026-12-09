@@ -1617,9 +1617,10 @@ fn safe_param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteRead
         return Ok(());
     }
 
-    // GRM could be unsafe, but as here it can only happen after other GRFs are loaded, it
-    // should be okay. If the GRF tried to use the slots it reserved, it would be marked unsafe
-    // anyway. GRM for (e.g. bridge) sprites is considered safe.
+    // GRM could be unsafe, but as here it can only happen after other GRFs
+    // are loaded, it should be okay. If the GRF tried to use the slots it
+    // reserved, it would be marked unsafe anyway. GRM for (e.g. bridge)
+    // sprites  is considered safe.
     grf_unsafe(s);
     Ok(())
 }
@@ -2682,13 +2683,15 @@ fn load_new_grf_file(
     subdir: u8,
     temporary: *mut c_void,
 ) {
-    // A .grf file is activated only if it was active when the game was started.  If a game is
-    // loaded, only its active .grfs will be reactivated, unless "loadallgraphics on" is used.
-    // A .grf file is considered active if its action 8 has been processed, i.e. its action 8
-    // hasn't been skipped using an action 7.
+    // A .grf file is activated only if it was active when the game was
+    // started.  If a game is loaded, only its active .grfs will be
+    // reactivated, unless "loadallgraphics on" is used.  A .grf file is
+    // considered active if its action 8 has been processed, i.e. its
+    // action 8 hasn't been skipped using an action 7.
     //
-    // During activation, only actions 0, 1, 2, 3, 4, 5, 7, 8, 9, 0A and 0B are carried out.
-    // All others are ignored, because they only need to be processed once at initialization.
+    // During activation, only actions 0, 1, 2, 3, 4, 5, 7, 8, 9, 0A and 0B are
+    // carried out.  All others are ignored, because they only need to be
+    // processed once at initialization.
     if stage != GrfLoadingStage::GLS_FILESCAN
         && stage != GrfLoadingStage::GLS_SAFETYSCAN
         && stage != GrfLoadingStage::GLS_LABELSCAN
@@ -2912,9 +2915,10 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     use crate::timer_game_common as timer;
     let gps = cur_gps();
 
-    // In case of networking we need to "sync" the start values so all NewGRFs are loaded
-    // equally. For this we use the start date of the game and we set the counters, etc. to 0
-    // so they're the same too.
+    // In case of networking we need to "sync" the start values
+    // so all NewGRFs are loaded equally. For this we use the
+    // start date of the game and we set the counters, etc. to
+    // 0 so they're the same too.
     let date: CalendarDate = timer::calendar_date();
     let year: CalendarYear = timer::calendar_year();
     let date_fract = timer::calendar_date_fract();
@@ -2952,9 +2956,10 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
 
     reset_new_grf_data(s);
 
-    // Reset the status of all files, so we can 'retry' to load them. This is needed when one
-    // for example rearranges the NewGRFs in-game and a previously disabled NewGRF becomes
-    // usable. If it would not be reset, the NewGRF would remain disabled even though it should
+    // Reset the status of all files, so we can 'retry' to load them.
+    // This is needed when one for example rearranges the NewGRFs in-game
+    // and a previously disabled NewGRF becomes usable. If it would not
+    // be reset, the NewGRF would remain disabled even though it should
     // have been enabled.
     let mut i = 0;
     loop {
@@ -2971,8 +2976,9 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     // SAFETY: The module's contract; each access ends with its statement.
     unsafe { (*gps).spriteid = load_index };
 
-    // Load newgrf sprites in each loading stage, (try to) open each file specified in the
-    // config and load information from it.
+    // Load newgrf sprites
+    // in each loading stage, (try to) open each file specified in the config
+    // and load information from it.
     let mut stage = GrfLoadingStage::GLS_LABELSCAN;
     while stage <= GrfLoadingStage::GLS_ACTIVATION {
         // Set activated grfs back to will-be-activated between reservation- and
