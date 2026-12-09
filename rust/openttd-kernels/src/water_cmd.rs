@@ -31,6 +31,7 @@ use crate::slope_func::{
     get_inclined_slope_direction, is_inclined_slope, is_slope_with_one_corner_raised,
 };
 use crate::slope_type::Slope;
+use crate::spiral::spiral_tile_sequence;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_BRIDGE_TOO_LOW_FOR_LOCK,
@@ -738,29 +739,11 @@ impl<'a> Ctx<'a> {
         self.mark_tile_dirty_by_tile(tile);
 
         /* Remove desert directly around the river tile. */
-        self.remove_desert_around(tile);
-    }
-
-    /// `for (auto t : SpiralTileSequence(tile, RIVER_OFFSET_DESERT_DISTANCE)) if
-    /// (GetTropicZone(t) == TROPICZONE_DESERT) SetTropicZone(t, TROPICZONE_NORMAL);`, which
-    /// `MakeRiverAndModifyDesertZoneAround` and `CmdBuildCanal` each write out.
-    fn remove_desert_around(&self, tile: TileIndex) {
-        let map = self.map();
-        let (size_x, size_y) = (map.size_x(), self.world.size_y());
-        let mut it = crate::spiral::square(
-            map.tile_x(tile),
-            map.tile_y(tile),
-            RIVER_OFFSET_DESERT_DISTANCE,
-            size_x,
-            size_y,
-        );
-        while !it.is_end() {
-            let t = map.tile_xy(it.x, it.y);
+        for t in spiral_tile_sequence(&self.world, tile, RIVER_OFFSET_DESERT_DISTANCE) {
             if self.get_tropic_zone(t) == TropicZone::TROPICZONE_DESERT {
                 self.set_tropic_zone(t, TropicZone::TROPICZONE_NORMAL);
                 w::hit(w::WATER_CMD_DESERT);
             }
-            it = it.advance(size_x, size_y);
         }
     }
 
@@ -837,7 +820,12 @@ impl<'a> Ctx<'a> {
                             self.make_river(current_tile, self.random());
                             if Self::game_mode_editor() {
                                 /* Remove desert directly around the river tile. */
-                                self.remove_desert_around(current_tile);
+                                for t in spiral_tile_sequence(&self.world, current_tile, RIVER_OFFSET_DESERT_DISTANCE) {
+                                    if self.get_tropic_zone(t) == TropicZone::TROPICZONE_DESERT {
+                                        self.set_tropic_zone(t, TropicZone::TROPICZONE_NORMAL);
+                                        w::hit(w::WATER_CMD_DESERT);
+                                    }
+                                }
                             }
                         }
 
