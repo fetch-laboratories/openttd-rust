@@ -76,8 +76,8 @@
     "kind": "suppression",
     "operation": "landscape_generation::insert",
     "reason": "Plan #1109 part 3 decision 6: `_Prime_rehash_policy` computes the bucket threshold in double and floors it back to size_t; the model performs the same conversions.",
-    "retirement_condition": "Retires when the user's answer on #1137 replaces the libstdc++ model.",
-    "retiring_owner": "#1137",
+    "retirement_condition": "Retires with the lint's item at #734's closure sweep; the libstdc++ model is the specified order (ADR 0055).",
+    "retiring_owner": "#734",
     "site": "rust/openttd-kernels/src/landscape_generation.rs | impl SeaSet > fn insert | allow clippy::cast_precision_loss",
     "source_contract": "`std::unordered_set<TileIndex>::insert` (libstdc++ bits/hashtable.h, hashtable_policy.h)",
     "tool": "rust"

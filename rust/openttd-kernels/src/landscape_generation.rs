@@ -1776,7 +1776,7 @@ impl World<'_> {
 /// `std::unordered_set<TileIndex>`, the original's sea set, in libstdc++'s iteration
 /// order: `CountConnectedSeaTiles` inserts and looks up, and `FlowRiver` terraforms its
 /// tiles twice each in that order. The Rust build follows libstdc++'s order on every
-/// platform (#1137).
+/// platform (ADR 0055).
 ///
 /// A node is a tile whose `std::hash` is the tile's index. A rehash may grow the bucket
 /// count past what an iterated set can reach: a search that passes its limit goes on
