@@ -102,3 +102,4 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | [0052](0052-speed-on-the-merged-branch-and-per-pass-counts.md) | Speed is judged on the merged branch, and a pass on a hot path compares instruction counts at its base and head (superseded by 0054) |
 | [0053](0053-a-fathom-takes-no-slot.md) | A fathom agent and the pull request it opens take no implementer slot |
 | [0054](0054-per-pass-counts-run-beside-review.md) | A pass's instruction count runs beside its review, and a rise is explained before merge |
+| [0055](0055-linux-order-where-the-original-differs-by-platform.md) | Where the original's map generation differs by platform, Linux's result is the specification |
