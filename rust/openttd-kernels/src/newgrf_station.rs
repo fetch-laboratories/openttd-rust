@@ -1966,12 +1966,12 @@ pub(crate) fn trigger_station_randomisation(
     /* Check the cached cargo trigger bitmask to see if we need
      * to bother with any further processing.
      * Note: cached_cargo_triggers must be non-zero even for cargo-independent triggers. */
-    if CargoTypes((s.cached_cargo_triggers)(st)) == CargoTypes(0) {
+    // `st->cached_cargo_triggers`, read once for both tests: nothing between them writes it.
+    let cached_cargo_triggers = CargoTypes((s.cached_cargo_triggers)(st));
+    if cached_cargo_triggers == CargoTypes(0) {
         return;
     }
-    if is_valid_cargo_type(cargo_type.0)
-        && !CargoTypes((s.cached_cargo_triggers)(st)).has_bit(cargo_type)
-    {
+    if is_valid_cargo_type(cargo_type.0) && !cached_cargo_triggers.has_bit(cargo_type) {
         return;
     }
 
