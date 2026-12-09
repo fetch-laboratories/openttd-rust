@@ -63,10 +63,10 @@ impl PostedCommand for CmdPause {
 }
 
 /// `Command<CMD_SET_COMPANY_COLOUR>::Post(LS_DEFAULT, primary, colour)`.
+#[allow(unsafe_code, reason = "the process-lifetime company table")]
 pub(crate) fn colour(shared: &crate::services::Services, primary: bool, colour: Colours) -> bool {
     let p = (shared.command_post)();
     // SAFETY: The getter returns the process-lifetime company table.
-    #[allow(unsafe_code, reason = "the process-lifetime company table")]
     let company = unsafe { &*((p.command)().company)() };
     crate::command::internal_post(
         p,

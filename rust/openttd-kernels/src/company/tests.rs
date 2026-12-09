@@ -3266,3 +3266,124 @@ mod evidence_tests {
         drop(world);
     }
 }
+
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+mod cash_error_tests {
+    use crate::company::{Finances, check_company_has_money};
+    use crate::control_codes::{SCC_ENCODED_INTERNAL, SCC_ENCODED_NUMERIC, SCC_RECORD_SEPARATOR};
+    use crate::services::{ByteSpan, CommandCost, Cost};
+    use crate::table::strings::STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY;
+    use std::cell::{Cell, RefCell};
+
+    /// The fixture's `CommandCost`: success and money.
+    struct Result {
+        ok: bool,
+        money: i64,
+    }
+    thread_local! {
+        static LOCAL: Cell<u8> = const { Cell::new(0) };
+        static OWNER: Cell<*mut Finances> = const { Cell::new(std::ptr::null_mut()) };
+        static ERRORS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+        static MESSAGES: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+    }
+    #[allow(unsafe_code, reason = "every fixture cost is a `Result`")]
+    fn of<'a>(cost: *const CommandCost) -> &'a mut Result {
+        // SAFETY: Every fixture cost is a live `Result` of the test.
+        unsafe { &mut *cost.cast_mut().cast::<Result>() }
+    }
+    extern "C" fn money(cost: *const CommandCost) -> i64 {
+        of(cost).money
+    }
+    unsafe extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
+        ERRORS.with_borrow_mut(|e| e.push(message));
+        of(cost).ok = false;
+    }
+    #[allow(unsafe_code, reason = "the encoded bytes, live for the call")]
+    extern "C" fn set_encoded_message(_: *mut CommandCost, message: ByteSpan) {
+        // SAFETY: The caller's live encoded bytes.
+        let bytes = unsafe { message.bytes() }.to_vec();
+        MESSAGES.with_borrow_mut(|m| m.push(bytes));
+    }
+    extern "C" fn current_company() -> u8 {
+        0
+    }
+    extern "C" fn local_company() -> u8 {
+        LOCAL.get()
+    }
+    extern "C" fn company_finances(id: u8) -> *mut Finances {
+        if id == 0 {
+            OWNER.get()
+        } else {
+            std::ptr::null_mut()
+        }
+    }
+    fn utf8(codepoint: u32) -> Vec<u8> {
+        let mut buffer = [0; 4];
+        char::from_u32(codepoint)
+            .unwrap()
+            .encode_utf8(&mut buffer)
+            .as_bytes()
+            .to_vec()
+    }
+
+    /// `CheckCompanyHasMoney` on a cost of 21 for company 0, which holds 20: the cash error,
+    /// and for the local company its encoded message, `GetEncodedString(..,
+    /// cost.GetCost())`, written out from `GetEncodedStringWithArgs`: `SCC_ENCODED_INTERNAL`,
+    /// the string ID in lowercase hexadecimal, a record separator, `SCC_ENCODED_NUMERIC` and
+    /// the cost in hexadecimal. Another local company gets no message.
+    #[test]
+    #[allow(unsafe_code, reason = "the zeroed finance record")]
+    fn cash_error_encodes_only_for_the_local_company() {
+        static FINITE: bool = false;
+        let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
+            current_company,
+            local_company,
+            settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
+                infinite_money: &raw const FINITE,
+                ..crate::settings_type::SettingAddresses::NULL
+            })),
+            ..crate::test_tables::SHARED
+        }));
+        let finance = crate::company::FinanceServices {
+            company_finances,
+            ..crate::test_tables::FINANCE
+        };
+        let costs = crate::services::CommandCostServices {
+            money,
+            make_error,
+            set_encoded_message,
+            ..crate::test_tables::COMMAND_COSTS
+        };
+        // SAFETY: Plain integer record.
+        let mut owner: Box<Finances> = Box::new(unsafe { std::mem::zeroed() });
+        owner.money = 20;
+        OWNER.set(&raw mut *owner);
+        let mut expected = utf8(SCC_ENCODED_INTERNAL);
+        expected.extend(format!("{:x}", STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0).bytes());
+        expected.extend(utf8(SCC_RECORD_SEPARATOR));
+        expected.extend(utf8(SCC_ENCODED_NUMERIC));
+        expected.extend(b"15");
+        for (local, messages) in [(0, vec![expected]), (1, vec![])] {
+            LOCAL.set(local);
+            ERRORS.with_borrow_mut(Vec::clear);
+            MESSAGES.with_borrow_mut(Vec::clear);
+            let mut result = Result {
+                ok: true,
+                money: 21,
+            };
+            let cost = Cost(std::ptr::from_mut(&mut result).cast(), &costs);
+            assert!(!check_company_has_money(shared, &finance, cost));
+            assert!(!result.ok);
+            assert_eq!(
+                ERRORS.with_borrow(Clone::clone),
+                [STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0]
+            );
+            assert_eq!(
+                MESSAGES.with_borrow(Clone::clone),
+                messages,
+                "local {local}"
+            );
+        }
+        OWNER.set(std::ptr::null_mut());
+    }
+}

@@ -77,9 +77,22 @@ static COUNTER: GameState<i32> = GameState::new(0);
 /// `RecursiveCommandCounter`: helper class to keep track of command nesting level.
 pub(crate) struct RecursiveCommandCounter(());
 impl RecursiveCommandCounter {
+    #[allow(unsafe_code, reason = "a serialised store of the game-state counter")]
     fn new() -> Self {
-        enter();
+        // SAFETY: The module contract: the game-state mutex is held.
+        unsafe {
+            *COUNTER.get() = (*COUNTER.get()).wrapping_add(1);
+        }
         Self(())
+    }
+}
+impl Drop for RecursiveCommandCounter {
+    #[allow(unsafe_code, reason = "a serialised store of the game-state counter")]
+    fn drop(&mut self) {
+        // SAFETY: The module contract: the game-state mutex is held.
+        unsafe {
+            *COUNTER.get() = (*COUNTER.get()).wrapping_sub(1);
+        }
     }
 }
 
@@ -89,44 +102,22 @@ fn is_top_level() -> bool {
     // SAFETY: The module contract: the game-state mutex is held.
     unsafe { *COUNTER.get() == 1 }
 }
-impl Drop for RecursiveCommandCounter {
-    fn drop(&mut self) {
-        leave();
-    }
-}
 
-/// `_counter++`.
-#[allow(unsafe_code, reason = "a serialised store of the game-state counter")]
-fn enter() {
-    // SAFETY: The module contract: the game-state mutex is held.
-    unsafe {
-        *COUNTER.get() = (*COUNTER.get()).wrapping_add(1);
-    }
-}
-
-/// `_counter--`.
-#[allow(unsafe_code, reason = "a serialised store of the game-state counter")]
-fn leave() {
-    // SAFETY: The module contract: the game-state mutex is held.
-    unsafe {
-        *COUNTER.get() = (*COUNTER.get()).wrapping_sub(1);
-    }
-}
-
-/// `RecursiveCommandCounter` construction in a native template; returns `IsTopLevel()`.
+/// `RecursiveCommandCounter` construction in a native template, which holds the counter until
+/// [`openttd_rust_command_leave`]; returns `IsTopLevel()`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // The native export.
 pub extern "C" fn openttd_rust_command_enter() -> u8 {
-    enter();
+    std::mem::forget(RecursiveCommandCounter::new());
     u8::from(is_top_level())
 }
 
 /// `RecursiveCommandCounter` destruction in a native template, also while an exception
-/// unwinds.
+/// unwinds: the end of the counter [`openttd_rust_command_enter`] began.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // The native export.
 pub extern "C" fn openttd_rust_command_leave() {
-    leave();
+    drop(RecursiveCommandCounter(()));
 }
 
 /// Do not even think about executing out-of-bounds tile-commands: the test of `Do` and
@@ -1339,5 +1330,77 @@ mod money_tests {
         );
         assert_eq!(owner.money, 16);
         OWNER.set(std::ptr::null_mut());
+    }
+}
+
+/// The desync log line and the pause test's assertion, which no scenario observes.
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    extern "C" fn company_three() -> u8 {
+        3
+    }
+    extern "C" fn invalid(_: u8) -> bool {
+        false
+    }
+
+    /// `LogCommandExecution` at desync level 2 writes the original's line, written out from
+    /// its format string `"{}: {:08x}; {:02x}; {:02x}; {:08x}; {:08x}; {} ({})"`: `cmd` or
+    /// `cmdf`, the economy date and fraction, `_current_company`, the command, the error
+    /// message, the arguments as uppercase hexadecimal and the command's name.
+    #[test]
+    fn log_command_execution_writes_the_original_line() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        crate::debug::tests::take();
+        let saved = (
+            crate::timer_game_common::economy_date(),
+            crate::timer_game_common::economy_date_fract(),
+        );
+        crate::timer_game_common::set_economy_date(crate::timer_game_economy::EconomyDate(0x1234));
+        crate::timer_game_common::set_economy_date_fract(0x1A);
+        let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
+            current_company: company_three,
+            ..crate::test_tables::SHARED
+        }));
+        let s = CommandServices {
+            shared,
+            ..crate::test_tables::COMMANDS
+        };
+        log_command_execution(
+            &s,
+            Commands::CMD_PAUSE,
+            StringID(0xBEEF),
+            &[0x01, 0xAB],
+            false,
+        );
+        log_command_execution(&s, Commands::CMD_PAUSE, StringID(0), &[], true);
+        crate::timer_game_common::set_economy_date(saved.0);
+        crate::timer_game_common::set_economy_date_fract(saved.1);
+        let line = |text: &str| ("desync".to_owned(), 1, text.as_bytes().to_vec());
+        assert_eq!(
+            crate::debug::tests::take(),
+            [
+                line("cmd: 00001234; 1a; 03; 00000047; 0000beef; 01AB (CmdFixture)"),
+                line("cmdf: 00001234; 1a; 03; 00000047; 00000000;  (CmdFixture)"),
+            ]
+        );
+    }
+
+    /// `IsCommandAllowedWhilePaused` asserts `IsValidCommand(cmd)` before it reads the game
+    /// mode: the child ends at that assertion.
+    #[test]
+    fn allowed_while_paused_asserts_a_valid_command() {
+        if crate::services_assert::isolate_test_exit(
+            "command::lifecycle_tests::allowed_while_paused_asserts_a_valid_command",
+        ) {
+            return;
+        }
+        let s = CommandServices {
+            command_valid: invalid,
+            ..crate::test_tables::COMMANDS
+        };
+        is_command_allowed_while_paused(&s, Commands::CMD_END);
+        unreachable!("CMD_END is not a valid command");
     }
 }
