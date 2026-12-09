@@ -1,9 +1,15 @@
 [
   {
-    "kind": "carry",
+    "kind": "suppression",
     "tool": "rust",
-    "from": "rust/openttd-kernels/src/landscape_generation.rs | impl<'a> World<'a> > fn make_river_and_modify_desert_zone_around | allow unsafe_code",
-    "to": "rust/openttd-kernels/src/landscape_generation.rs | impl<'a> World<'a> > fn water_commands | allow unsafe_code"
+    "site": "rust/openttd-kernels/src/landscape_generation.rs | impl<'a> World<'a> > fn water_commands | allow unsafe_code",
+    "operation": "landscape_generation::World::water_commands",
+    "source_contract": "`MakeRiverAndModifyDesertZoneAround(TileIndex tile)` (src/water_cmd.cpp), called by `MakeLake`, `RiverMakeWider`, `MakeWetlands` and `YapfRiverBuilder::BuildRiver`",
+    "reason": "Plan #1132 part 2 decision 5: #1140's wrapper over the river export goes and its callers call water_cmd's typed entry, which takes the water command table; this getter dereferences the generation table's native pointer to that process-lifetime table and lends it for the synchronous call.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the water command table is Rust-owned or the generation context holds it as a reference.",
+    "before": 0,
+    "after": 1
   },
   {
     "kind": "carry",
