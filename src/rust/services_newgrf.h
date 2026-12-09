@@ -161,12 +161,6 @@ inline void RustSpecCallbackError(const Handle *handle, uint16_t callback, uint1
 	const Spec *spec = reinterpret_cast<const Spec *>(handle);
 	RustUnknownCallbackResult(spec->grf_prop.grfid, callback, result);
 }
-template <typename Spec, typename Handle, typename Result, typename Cost, StringID Error>
-inline void RustLocationCallbackError(Cost *out, const Result *result, const Handle *handle) noexcept
-{
-	const Spec *spec = reinterpret_cast<const Spec *>(handle);
-	*reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(result->callback, result->registers, RustSpecGRFFile(spec), Error);
-}
 /** `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile, Error)` of a body that
  * read the callback, its sixteen registers and the file itself, stored in the result. */
 template <StringID Error>
