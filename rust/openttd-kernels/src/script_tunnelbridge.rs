@@ -24,7 +24,7 @@ use crate::tunnelbridge_cmd::TunnelBridgeServices;
 /// available by the current calendar year.
 fn valid_bridge(tb: &TunnelBridgeServices, bridge_type: u32) -> bool {
     bridge_type < crate::bridge::MAX_BRIDGES
-        && (tb.availability)(bridge_type).year <= crate::timer_game_common::calendar_year().0
+        && (tb.availability)(bridge_type).avail_year <= crate::timer_game_common::calendar_year().0
 }
 
 fn bridge_tile(s: &Services, tile: u32) -> bool {
@@ -85,7 +85,7 @@ fn max_length(s: &Services, tb: &TunnelBridgeServices, bridge_type: u32) -> i64 
     }
     // SAFETY: the canonical setting outlives the entry.
     let limit = unsafe { s.command.shared.settings().max_bridge_length.read() };
-    i64::from((tb.availability)(bridge_type).max.min(limit)) + 2
+    i64::from((tb.availability)(bridge_type).max_length.min(limit)) + 2
 }
 
 /// `ScriptBridge::GetMinLength`.
@@ -93,7 +93,7 @@ fn min_length(tb: &TunnelBridgeServices, bridge_type: u32) -> i64 {
     if !valid_bridge(tb, bridge_type) {
         return -1;
     }
-    i64::from((tb.availability)(bridge_type).min) + 2
+    i64::from((tb.availability)(bridge_type).min_length) + 2
 }
 
 /// `ScriptBridge::GetMaxLength`.

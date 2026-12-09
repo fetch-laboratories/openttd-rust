@@ -13,8 +13,6 @@
 #include "map_func.h"
 #include "tile_map.h"
 
-void MarkBridgeDirty(TileIndex begin, TileIndex end, DiagDirection direction, uint bridge_height);
-void MarkBridgeDirty(TileIndex tile);
 
 /**
  * Calculates the length of a tunnel or a bridge (without end tiles)

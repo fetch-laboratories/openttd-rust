@@ -56,8 +56,6 @@ pub struct LandscapeServices {
     pub shared: *const Services,
     /// The tables of the tile type procs the two dispatches call.
     pub tile_procs: *const TileServices,
-    /// Native `IsTunnelInWay(tile, z)`.
-    pub tunnel_in_way: extern "C" fn(u32, i32) -> bool,
 }
 /// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
 #[repr(C)]
@@ -370,12 +368,12 @@ impl<'a> World<'a> {
                     procs.industry_generation,
                 ),
                 TileType::MP_TUNNELBRIDGE => with_cost(self.c, |ret| {
-                    crate::tunnelbridge_cmd::openttd_rust_tunnelbridge_clear(
-                        owners.tunnel_bridge,
+                    crate::tunnelbridge_cmd::clear_tile_tunnel_bridge(
+                        &*owners.tunnel_bridge,
                         cost.0,
                         ret.0,
-                        tile.0,
-                        flags.0,
+                        tile,
+                        flags,
                     );
                 }),
                 TileType::MP_OBJECT => with_cost(self.c, |ret| {
@@ -469,15 +467,15 @@ impl<'a> World<'a> {
                         costs: &*procs.industry_costs,
                     },
                 ),
-                TileType::MP_TUNNELBRIDGE => with_cost(self.c, |ret| {
-                    crate::tunnelbridge_cmd::openttd_rust_tunnelbridge_terraform(
-                        owners.tunnel_bridge,
+                TileType::MP_TUNNELBRIDGE => with_cost(self.c, |res| {
+                    crate::tunnelbridge_cmd::terraform_tile_tunnel_bridge(
+                        &*owners.tunnel_bridge,
                         cost.0,
-                        ret.0,
-                        tile.0,
-                        flags.0,
+                        res.0,
+                        tile,
+                        flags,
                         z_new,
-                        tileh_new.0,
+                        tileh_new,
                     );
                 }),
                 TileType::MP_OBJECT => crate::objects::terraform_tile_object_entry(
@@ -917,7 +915,7 @@ impl<'a> World<'a> {
                         }
                     }
                     /* Check if tunnel would take damage */
-                    if direction == -1 && (self.a.tunnel_in_way)(t.0, z_min) {
+                    if direction == -1 && self.map.is_tunnel_in_way(t, z_min) {
                         total_cost.error(STR_ERROR_EXCAVATION_WOULD_DAMAGE.0);
                         return t; // highlight the tile above the tunnel
                     }
@@ -1176,16 +1174,6 @@ pub(crate) fn clear_command(
     let world = unsafe { World::new(&*(commands.landscape_commands)()) };
     world.do_landscape_clear(world.cost(out), flags, tile);
 }
-/// Raw adapter of [`clear_command`] for `objects.rs`, `tunnelbridge_cmd.rs`, `water.rs` and
-/// `water_cmd.rs` until their passes.
-pub(crate) fn clear_command_raw(
-    commands: &CommandServices,
-    out: *mut CommandCost,
-    tile: u32,
-    flags: u16,
-) {
-    clear_command(commands, out, TileIndex(tile), DoCommandFlags(flags));
-}
 
 /// `Command<CMD_TERRAFORM_LAND>::Do(flags, tile, slope, dir_up)` for every Rust owner,
 /// returning the command's error tile.
@@ -1436,7 +1424,6 @@ crate::abi::layouts! {
         mark_dirty_height,
         shared,
         tile_procs,
-        tunnel_in_way,
     };
     "OpenTTDLandscapeTileServices" ["landscape"] => crate::landscape_cmd::TileServices {
         industry_costs,

@@ -90,12 +90,12 @@ pub(crate) unsafe fn change_tile_owner(
                 industry::change_tile_owner_industry(owner, old_owner, new_owner);
             }
             TileType::MP_TUNNELBRIDGE => {
-                crate::tunnelbridge_cmd::change_owner(
-                    s.tunnel_bridge,
+                crate::tunnelbridge_cmd::change_tile_owner_tunnel_bridge(
+                    &*s.tunnel_bridge,
                     context.cost,
-                    tile,
-                    old,
-                    new,
+                    TileIndex(tile),
+                    old_owner,
+                    new_owner,
                 );
             }
             TileType::MP_OBJECT => {

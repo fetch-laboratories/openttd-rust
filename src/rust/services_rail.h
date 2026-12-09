@@ -81,6 +81,5 @@ Result OpenTTDLegacyMapQuery(Handle, Args... args) noexcept
 {
 	return static_cast<Result>(Query(args...));
 }
-inline bool RustIsTunnel(uint32_t tile) noexcept { return IsTunnel(TileIndex{tile}); }
 static_assert(TRACK_END == 6);
 #endif /* RUST_SERVICES_RAIL_H */

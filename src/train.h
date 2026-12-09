@@ -61,8 +61,6 @@ uint8_t FreightWagonMult(CargoType cargo);
 
 void CheckTrainsLengths();
 
-void FreeTrainTrackReservation(const Train *v);
-bool TryPathReserve(Train *v, bool mark_as_stuck = false, bool first_tile_okay = false);
 
 
 void GetTrainSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);

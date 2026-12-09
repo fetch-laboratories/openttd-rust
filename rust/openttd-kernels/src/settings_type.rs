@@ -21,7 +21,8 @@ crate::abi::shared_records! {
         pub build_object_per_64k_frames: u32,
         pub build_object_frame_burst: u16,
     }
-    /// Process-lifetime addresses of canonical settings, shared by simulation owners.
+    /// Process-lifetime addresses of canonical settings and the cheats Rust reads, shared by
+    /// simulation owners.
     "OpenTTDSettingAddresses" ["setting_addresses"] => pub struct SettingAddresses {
         pub ai_disable_veh_aircraft: *const bool,
         pub ai_disable_veh_roadveh: *const bool,
@@ -36,6 +37,7 @@ crate::abi::shared_records! {
         pub competitor_interval: *const u16,
         pub construction_cost: *const u8,
         pub construction_limits: *const ConstructionLimits,
+        pub crossing_tunnels: *const bool,
         pub custom_industry_number: *const u16,
         pub custom_sea_level: *const u8,
         pub custom_terrain_type: *const u8,
@@ -78,6 +80,7 @@ crate::abi::shared_records! {
         pub max_ships: *const u16,
         pub max_train_length: *const u8,
         pub max_trains: *const u16,
+        pub max_tunnel_length: *const u16,
         pub maximum_go_to_depot_penalty: *const u32,
         pub min_river_length: *const u8,
         pub minutes_per_calendar_year: *const u16,
@@ -304,6 +307,21 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.max_bridge_height.read() }
     }
+    /// `_cheats.crossing_tunnels.value`; one field-sized load.
+    pub(crate) fn crossing_tunnels(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.crossing_tunnels.read() }
+    }
+    /// `_settings_game.construction.max_bridge_length`; one field-sized load.
+    pub(crate) fn max_bridge_length(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_bridge_length.read() }
+    }
+    /// `_settings_game.construction.max_tunnel_length`; one field-sized load.
+    pub(crate) fn max_tunnel_length(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_tunnel_length.read() }
+    }
     /// `_settings_game.construction.freeform_edges`; one field-sized load.
     pub(crate) fn freeform_edges(&self) -> bool {
         // SAFETY: As `road_side`.
@@ -516,6 +534,7 @@ impl SettingAddresses {
         competitor_interval: std::ptr::null(),
         construction_cost: std::ptr::null(),
         construction_limits: std::ptr::null(),
+        crossing_tunnels: std::ptr::null(),
         custom_industry_number: std::ptr::null(),
         custom_sea_level: std::ptr::null(),
         custom_terrain_type: std::ptr::null(),
@@ -558,6 +577,7 @@ impl SettingAddresses {
         max_ships: std::ptr::null(),
         max_train_length: std::ptr::null(),
         max_trains: std::ptr::null(),
+        max_tunnel_length: std::ptr::null(),
         maximum_go_to_depot_penalty: std::ptr::null(),
         min_river_length: std::ptr::null(),
         minutes_per_calendar_year: std::ptr::null(),
