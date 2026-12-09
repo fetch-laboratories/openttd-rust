@@ -64,24 +64,24 @@ pub struct WaterServices {
     pub company: *const crate::company::Services,
     /// The command result table.
     pub cost: *const CommandCostServices,
+    /// `MakeSea`.
+    pub make_sea: extern "C" fn(u32),
     /// The rail map leaves, for `SetRailGroundType`.
     pub rail: *const RailServices,
     /// The rail command table, for `FloodHalftile`.
     pub rail_commands: *const crate::rail_cmd::RailCommandServices,
     /// The road vehicle table, for `RoadVehicle::Crash`.
     pub road: *const crate::road::Leaves,
-    /// The train table, for `Train::Crash`.
-    pub train: *const crate::train::Leaves,
-    /// The vehicle table, for `SndPlayVehicleFx` and `Vehicle::index`.
-    pub vehicles: *const VehicleServices,
-    /// `MakeSea`.
-    pub make_sea: extern "C" fn(u32),
     /// `SetNonFloodingWaterTile`.
     pub set_non_flooding: extern "C" fn(u32, bool),
     /// `SetTreeGroundDensity`.
     pub set_tree_ground: extern "C" fn(u32, TreeGround, u32),
     /// The signal update context, for `UpdateSignalsInBuffer`.
     pub signal_context: extern "C" fn() -> crate::signal::Context,
+    /// The train table, for `Train::Crash`.
+    pub train: *const crate::train::Leaves,
+    /// The vehicle table, for `SndPlayVehicleFx` and `Vehicle::index`.
+    pub vehicles: *const VehicleServices,
     /// The current map's water region owner.
     pub water_regions: extern "C" fn() -> *mut crate::water_regions::Regions,
 }
@@ -156,13 +156,10 @@ impl WaterServices {
             })
         }
     }
-    /// `st->airport`, the airport tile area of the live station `st`
-    /// (`Station::GetTileArea(StationType::Airport)`).
+    /// `st->airport`, the airport tile area of the live station `st`.
     fn airport_area(s: &Services, st: *mut crate::station::Station) -> crate::tilearea::TileArea {
-        // SAFETY: the getter lends the process-lifetime station table; the leaf reads the
-        // live station's area.
-        let commands = unsafe { &*(s.station_commands)() };
-        (commands.tile_area)(st.cast(), crate::station_type::StationType::Airport.0)
+        // SAFETY: the getter lends the process-lifetime station table.
+        unsafe { &*(s.station_commands)() }.airport(st.cast())
     }
     /// `CheckPossibleDocking(tile)`.
     fn check_possible_docking(s: &Services, tile: TileIndex) {
@@ -824,15 +821,15 @@ crate::abi::layouts! {
         commands,
         company,
         cost,
+        make_sea,
         rail,
         rail_commands,
         road,
-        train,
-        vehicles,
-        make_sea,
         set_non_flooding,
         set_tree_ground,
         signal_context,
+        train,
+        vehicles,
         water_regions,
     };
     "OpenTTDWaterRestorationServices" ["common"] => RestorationServices {

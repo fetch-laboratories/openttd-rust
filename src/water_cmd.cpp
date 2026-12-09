@@ -503,15 +503,15 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 		.commands = &GetRustCommandServices(),
 		.company = &GetRustCompanyServices(),
 		.cost = &GetRustCommandCostServices(),
+		.make_sea = [](uint32_t t) noexcept { MakeSea(TileIndex{t}); },
 		.rail = &GetRustRailGroundServices(),
 		.rail_commands = &GetRustRailCommandServices(),
 		.road = &GetRustRoadLeaves(),
-		.train = &GetTrainServices(),
-		.vehicles = &GetRustVehicleServices(),
-		.make_sea = [](uint32_t t) noexcept { MakeSea(TileIndex{t}); },
 		.set_non_flooding = [](uint32_t t, bool value) noexcept { SetNonFloodingWaterTile(TileIndex{t}, value); },
 		.set_tree_ground = RustSetTreeGroundDensity,
 		.signal_context = GetRustSignalContext,
+		.train = &GetTrainServices(),
+		.vehicles = &GetRustVehicleServices(),
 		.water_regions = GetRustWaterRegions,
 	};
 	return services;

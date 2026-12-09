@@ -227,9 +227,7 @@ impl DiagDirections {
 impl Directions {
     /// `for (Direction dir : set)`: the set's directions in ascending order.
     pub fn iter(self) -> impl Iterator<Item = Direction> {
-        (Direction::DIR_BEGIN.0..Direction::DIR_END.0)
-            .map(Direction)
-            .filter(move |&dir| self.test(dir))
+        crate::bitmath_func::SetBitIterator::new(u64::from(self.0)).map(Direction)
     }
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
