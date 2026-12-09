@@ -660,8 +660,8 @@ impl List {
     /// `ScriptList::CopyList`: copy the content of a list into this list. `None` is this
     /// list itself, which the assignments leave as it is.
     fn copy_list(&mut self, list: Option<&Self>) {
-        let (sorter_type, sort_ascending) =
-            list.map_or((self.sorter_type, self.sort_ascending), |list| {
+        let (sorter_type, sort_ascending) = list
+            .map_or((self.sorter_type, self.sort_ascending), |list| {
                 (list.sorter_type, list.sort_ascending)
             });
         self.sort(sorter_type, sort_ascending);
@@ -749,7 +749,10 @@ pub unsafe extern "C" fn openttd_rust_list_destroy(list: *mut List) {
 /// The list's modification count, for the comparison fixture and the ABI probe.
 /// # Safety
 /// Module contract.
-#[allow(unsafe_code, reason = "the native fixtures read the counter of the list they own")]
+#[allow(
+    unsafe_code,
+    reason = "the native fixtures read the counter of the list they own"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_list_token(list: *const List) -> i32 {
     // SAFETY: module contract.
@@ -879,7 +882,10 @@ pub unsafe extern "C" fn openttd_rust_list_sort(list: *mut List, sorter: i32, as
 /// `ScriptList::AddList`.
 /// # Safety
 /// Module contract; `list` may be `this`.
-#[allow(unsafe_code, reason = "the native facade's export and its two list borrows")]
+#[allow(
+    unsafe_code,
+    reason = "the native facade's export and its two list borrows"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_list_add_list(this: *mut List, list: *const List) {
     // SAFETY: module contract; the second borrow exists only for another list.
@@ -891,7 +897,10 @@ pub unsafe extern "C" fn openttd_rust_list_add_list(this: *mut List, list: *cons
 /// `ScriptList::SwapList`.
 /// # Safety
 /// Module contract; `list` may be `this`.
-#[allow(unsafe_code, reason = "the native facade's export and its two list borrows")]
+#[allow(
+    unsafe_code,
+    reason = "the native facade's export and its two list borrows"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_list_swap_list(this: *mut List, list: *mut List) {
     // SAFETY: module contract; the second borrow exists only for another list.
@@ -967,7 +976,10 @@ pub unsafe extern "C" fn openttd_rust_list_remove_bottom(list: *mut List, count:
 /// `ScriptList::RemoveList`.
 /// # Safety
 /// Module contract; `list` may be `this`.
-#[allow(unsafe_code, reason = "the native facade's export and its two list borrows")]
+#[allow(
+    unsafe_code,
+    reason = "the native facade's export and its two list borrows"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_list_remove_list(this: *mut List, list: *const List) {
     // SAFETY: module contract; the second borrow exists only for another list.
@@ -1043,7 +1055,10 @@ pub unsafe extern "C" fn openttd_rust_list_keep_bottom(list: *mut List, count: i
 /// `ScriptList::KeepList`.
 /// # Safety
 /// Module contract; `list` may be `this`.
-#[allow(unsafe_code, reason = "the native facade's export and its two list borrows")]
+#[allow(
+    unsafe_code,
+    reason = "the native facade's export and its two list borrows"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_list_keep_list(this: *mut List, list: *const List) {
     // SAFETY: module contract; the second borrow exists only for another list.
@@ -1055,7 +1070,10 @@ pub unsafe extern "C" fn openttd_rust_list_keep_list(this: *mut List, list: *con
 /// `ScriptList::CopyList`.
 /// # Safety
 /// Module contract; `list` may be `this`.
-#[allow(unsafe_code, reason = "the native facade's export and its two list borrows")]
+#[allow(
+    unsafe_code,
+    reason = "the native facade's export and its two list borrows"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_list_copy_list(this: *mut List, list: *const List) {
     // SAFETY: module contract; the second borrow exists only for another list.

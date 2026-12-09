@@ -124,7 +124,10 @@ fn next_entry(control: &Control, list: &List) -> Option<(SQInteger, SQInteger)> 
 }
 
 /// `ScriptList::Valuate`: give all items a value defined by the valuator you give.
-#[allow(clippy::too_many_lines, reason = "one phase per VM call of the original body")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one phase per VM call of the original body"
+)]
 fn valuate(control: &mut Control, list: &mut List, input: Input) -> Action {
     // VM stack slots take at least 8 bytes and the script's memory is capped, so `nparam`
     // plus the small constants below stays below `i32::MAX`.
@@ -214,7 +217,11 @@ fn valuate(control: &mut Control, list: &mut List, input: Input) -> Action {
 
                 // Call the function. Squirrel pops all parameters and pushes the return
                 // value.
-                return at(control, 9, action(CALL, SQInteger::from(control.nparam + 1)));
+                return at(
+                    control,
+                    9,
+                    action(CALL, SQInteger::from(control.nparam + 1)),
+                );
             }
             9 => {
                 if input.flag == 0 {
@@ -229,7 +236,11 @@ fn valuate(control: &mut Control, list: &mut List, input: Input) -> Action {
                 SQObjectType::OT_BOOL => return at(control, 12, action(GET_BOOL, -1)),
                 _ => {
                     // See below for explanation. The extra pop is the return value.
-                    return at(control, 13, action(POP, SQInteger::from(control.nparam + 4)));
+                    return at(
+                        control,
+                        13,
+                        action(POP, SQInteger::from(control.nparam + 4)),
+                    );
                 }
             },
             11 => {
@@ -251,7 +262,11 @@ fn valuate(control: &mut Control, list: &mut List, input: Input) -> Action {
                 // Was something changed?
                 if control.previous_modification_count != list.modifications {
                     // See below for explanation. The extra pop is the return value.
-                    return at(control, 15, action(POP, SQInteger::from(control.nparam + 4)));
+                    return at(
+                        control,
+                        15,
+                        action(POP, SQInteger::from(control.nparam + 4)),
+                    );
                 }
 
                 list.set_value(control.item, control.value);
@@ -363,7 +378,11 @@ fn fill_list(control: &mut Control, list: &mut List, input: Input) -> Action {
 
                 // Call the function. Squirrel pops all parameters and pushes the return
                 // value.
-                return at(control, 12, action(CALL, SQInteger::from(control.nparam + 1)));
+                return at(
+                    control,
+                    12,
+                    action(CALL, SQInteger::from(control.nparam + 1)),
+                );
             }
             12 => {
                 if input.flag == 0 {
@@ -405,9 +424,17 @@ fn save_object(control: &mut Control, list: &List) -> Action {
     match control.phase {
         0 => at(control, 1, text(PUSH_STRING, 0, "List")),
         1 => at(control, 2, action(NEW_ARRAY, 0)),
-        2 => at(control, 3, action(PUSH_INT, SQInteger::from(list.sorter_type.0))),
+        2 => at(
+            control,
+            3,
+            action(PUSH_INT, SQInteger::from(list.sorter_type.0)),
+        ),
         3 => at(control, 4, action(APPEND, -2)),
-        4 => at(control, 5, action(PUSH_BOOL, i64::from(list.sort_ascending))),
+        4 => at(
+            control,
+            5,
+            action(PUSH_BOOL, i64::from(list.sort_ascending)),
+        ),
         5 => at(control, 6, action(APPEND, -2)),
         6 => at(control, 7, action(NEW_TABLE, 0)),
         7 => {
@@ -428,7 +455,10 @@ fn save_object(control: &mut Control, list: &List) -> Action {
 
 /// `ScriptList::LoadObject`. `control.value` is the original's `type` and `control.order`
 /// its `order`.
-#[allow(clippy::too_many_lines, reason = "one phase per VM call of the original body")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one phase per VM call of the original body"
+)]
 fn load_object(control: &mut Control, list: &mut List, input: Input) -> Action {
     match control.phase {
         0 => at(control, 1, action(TYPE, -1)),
@@ -716,8 +746,13 @@ pub unsafe extern "C" fn openttd_rust_list__set_step(
     action: *mut Action,
 ) {
     // SAFETY: caller contract.
-    #[allow(clippy::used_underscore_items, reason = "the original metamethod's name")]
-    unsafe { step(_set, control, list, input, action) };
+    #[allow(
+        clippy::used_underscore_items,
+        reason = "the original metamethod's name"
+    )]
+    unsafe {
+        step(_set, control, list, input, action)
+    };
 }
 
 /// `ScriptList::_get`.
@@ -731,7 +766,10 @@ pub unsafe extern "C" fn openttd_rust_list__get(
     list: *const List,
 ) -> SQInteger {
     // SAFETY: caller contract.
-    #[allow(clippy::used_underscore_items, reason = "the original metamethod's name")]
+    #[allow(
+        clippy::used_underscore_items,
+        reason = "the original metamethod's name"
+    )]
     _get(s, vm, unsafe { &*list })
 }
 
@@ -746,6 +784,9 @@ pub unsafe extern "C" fn openttd_rust_list__nexti(
     list: *mut List,
 ) -> SQInteger {
     // SAFETY: caller contract.
-    #[allow(clippy::used_underscore_items, reason = "the original metamethod's name")]
+    #[allow(
+        clippy::used_underscore_items,
+        reason = "the original metamethod's name"
+    )]
     _nexti(s, vm, unsafe { &mut *list })
 }
