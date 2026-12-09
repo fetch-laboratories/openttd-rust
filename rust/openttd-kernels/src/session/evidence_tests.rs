@@ -219,11 +219,11 @@ extern "C" fn load_failed(
     _: *mut super::Load,
 ) -> crate::saveload::SaveOrLoadResult {
     *SAVING.lock().unwrap() = false;
-    crate::saveload::SaveOrLoadResult(1)
+    crate::saveload::SaveOrLoadResult::SL_ERROR
 }
 extern "C" fn save_failed(_: *mut super::Frame) -> crate::saveload::SaveOrLoadResult {
     *SAVING.lock().unwrap() = true;
-    crate::saveload::SaveOrLoadResult(1)
+    crate::saveload::SaveOrLoadResult::SL_ERROR
 }
 extern "C" fn social(_: crate::openttd::GameMode) {}
 const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
@@ -241,7 +241,7 @@ extern "C" fn world() -> *const crate::genworld::WorldServices {
 /// extra message or face (`openttd.cpp:1104`, `:1146`, `:1181`).
 #[test]
 fn failed_switch_loads_and_saves_show_the_save_load_error() {
-    use crate::news_func::testing::{Effect, take};
+    use crate::news_func::testing::take;
     use crate::openttd::{GameMode, SwitchMode};
     let _lock = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses::NULL));
@@ -278,14 +278,19 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     }
     let shown = take();
     super::set_game_mode(saved_mode);
-    let error = |saving: bool, wl: u8| Effect::ShowErrorMessage {
-        summary_msg: error_title(saving),
-        detailed_msg: error_detail(),
-        wl,
-        x: 0,
-        y: 0,
-        extra_msg: Vec::new(),
-        company: crate::company_type::CompanyID::INVALID.0,
+    let error = |saving: bool, wl: crate::error::WarningLevel| {
+        crate::news_func::testing::error_message(error_title(saving), error_detail(), wl.0)
     };
-    assert_eq!(shown, [error(false, 3), error(false, 3), error(true, 2)]);
+    let (critical, error_level) = (
+        crate::error::WarningLevel::WL_CRITICAL,
+        crate::error::WarningLevel::WL_ERROR,
+    );
+    assert_eq!(
+        shown,
+        [
+            error(false, critical),
+            error(false, critical),
+            error(true, error_level)
+        ]
+    );
 }
