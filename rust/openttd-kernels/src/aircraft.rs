@@ -557,9 +557,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `Station::Get(id)`, with its pool assertion.
     fn station_get(id: StationID) -> *const Station {
         Self::station_call(|| {
-            crate::station_base::station_get(id, crate::newgrf_airport::runtime())
-                .cast_const()
-                .cast()
+            crate::station_base::station_get(id, crate::newgrf_airport::runtime()).cast_const()
         })
     }
     fn airport_tile(&self, st: *const Station) -> TileIndex {

@@ -638,7 +638,8 @@ pub(crate) fn get_order_station_location(
     }
 
     let runtime = crate::newgrf_airport::runtime();
-    let st = crate::station_base::station_get(station, runtime);
+    let st =
+        crate::station_base::station_get(station, runtime).cast::<crate::station::BaseStation>();
     if crate::vehicle_func::can_vehicle_use_station(v.v, st, runtime) {
         crate::base_station_base::xy(st)
     } else {
@@ -1195,7 +1196,8 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                             let st = crate::station_base::station_get(
                                 v.v.current_order().destination().to_station_id(),
                                 runtime,
-                            );
+                            )
+                            .cast::<crate::station::BaseStation>();
                             let index = runtime.station_index(st);
                             // SAFETY: The live station's docking area, read in place.
                             let docking_station = unsafe { *(runtime.commands().docking_area)(st) };

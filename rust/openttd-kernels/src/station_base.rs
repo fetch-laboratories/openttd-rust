@@ -106,7 +106,7 @@ pub(crate) fn has_vehicle_ever_tried_loading(last_speed: u8) -> bool {
 pub(crate) fn station_get(
     index: StationID,
     s: &crate::newgrf_airport::Services,
-) -> *mut crate::station::BaseStation {
+) -> *mut crate::station::Station {
     (s.get_station)(index.0)
 }
 
