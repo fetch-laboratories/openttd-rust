@@ -18,6 +18,7 @@
 #include "../rust/vehicle_properties_ffi.h"
 #include "../newgrf/newgrf_internal_vehicle.h"
 
+#include "../rust/company_identity_ffi.h"
 #include "../rust/engine_services.h"
 #include "../rust/type_availability_ffi.h"
 #include "../rust/type_definitions_ffi.h"
@@ -87,8 +88,12 @@ TEST_CASE("Engine type availability returns canonical booleans for sparse masks"
 	shared.type_availability = []() noexcept -> const OpenTTDTypeAvailabilityServices * { return &types; };
 	static const OpenTTDEnvironmentServices environment{.editor = []() noexcept { return false; }};
 	types.environment = &environment;
-	types.avail_roadtypes = [](uint8_t) noexcept { return available; };
-	types.avail_railtypes = [](uint8_t) noexcept { return available; };
+	/* The masks ignore the company record, so the lookup need not resolve one. */
+	static OpenTTDCompanyIdentityServices identity{};
+	identity.company = [](uint8_t) noexcept -> Company * { return nullptr; };
+	types.identity = &identity;
+	types.avail_roadtypes = [](Company *) noexcept { return available; };
+	types.avail_railtypes = [](Company *) noexcept { return available; };
 	Backup<uint64_t> road_hidden(*openttd_rust_road_hidden_mask(), 0);
 	Backup<uint64_t> rail_hidden(*openttd_rust_rail_hidden_mask(), 0);
 	for (uint64_t hidden : {UINT64_C(0), UINT64_C(1) << 61}) {
