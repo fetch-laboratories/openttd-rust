@@ -59,6 +59,7 @@ def pbs_reference(folder: Path) -> None:
         "IsSafeWaitingPosition",
         "IsWaitingPositionFree",
         "HasReservedTracks",
+        "MarkBridgeDirty",
     )
     body = "".join(f"#define {name} PbsOriginal{name}\n" for name in names)
     body += "TrackBits PbsOriginalGetReservedTrackbits(TileIndex);\nbool PbsOriginalIsSafeWaitingPosition(const Train *, TileIndex, Trackdir, bool, bool);\n"
@@ -105,6 +106,14 @@ def pbs_reference(folder: Path) -> None:
         )
         + "\n"
     )
+    # The fork's MarkBridgeDirty is Rust; the oracle keeps both pinned overloads.
+    commands = subprocess.check_output(
+        ["git", "show", f"{baseline}:src/tunnelbridge_cmd.cpp"], cwd=ROOT, text=True
+    )
+    dirty = commands[commands.index("void MarkBridgeDirty(TileIndex begin") :]
+    end = dirty.index("void MarkBridgeDirty(TileIndex tile)")
+    dirty = dirty[: end + dirty[end:].index("\n}") + 2]
+    body += re.sub(r"(?m)^void ", "inline void ", dirty) + "\n"
     body += (
         original[original.index("TrackBits GetReservedTrackbits") :]
         .replace(

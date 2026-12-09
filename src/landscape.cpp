@@ -661,7 +661,6 @@ const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcep
 		.mark_dirty_height = RustMarkTileDirtyAtHeight,
 		.shared = &GetRustSharedServices(),
 		.tile_procs = &tiles,
-		.tunnel_in_way = [](uint32_t t, int32_t z) noexcept { return IsTunnelInWay(TileIndex{t}, z); },
 	};
 	return services;
 }

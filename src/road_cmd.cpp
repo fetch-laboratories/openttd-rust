@@ -871,8 +871,6 @@ const OpenTTDRoadGroundServices &GetRustRoadGroundServices() noexcept
 	static const OpenTTDRoadGroundServices services{
 		.snow_or_desert = RustRoadSnowOrDesert,
 		.toggle_snow_or_desert = [](uint32_t t) noexcept { ToggleSnowOrDesert(TileIndex{t}); },
-		.roadside = [](uint32_t t) noexcept { return GetRoadside(TileIndex{t}); },
-		.set_roadside = [](uint32_t t, Roadside side) noexcept { SetRoadside(TileIndex{t}, side); },
 		.all_bits = [](uint32_t t) noexcept { return GetAllRoadBits(TileIndex{t}); },
 		.town = &GetRustTownServices(),
 	};
@@ -1006,10 +1004,6 @@ const OpenTTDRoadCommandServices &GetRustRoadCommandServices() noexcept
 		.physics = &GetRustGroundPhysicsServices(),
 		.rail_commands = &GetRustRailCommandServices(), .town = &GetRustTownServices(), .authority = &GetRustTownAuthorityServices(),
 		.town_valid = [](uint16_t town) noexcept { return Town::IsValidID(TownID(town)); },
-		.town_edge = [](const OpenTTDTownHandle *handle) noexcept -> OpenTTDRoadTownEdge {
-			const Town *town = reinterpret_cast<const Town *>(handle);
-			return {.tile = town->xy.base(), .radius = town->cache.squared_town_zone_radius[to_underlying(HouseZone::TownEdge)]};
-		},
 		.set_town = RustSetTownIndex,
 
 		.extra_dynamite = RustExtraDynamite,

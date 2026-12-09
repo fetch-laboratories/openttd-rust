@@ -129,10 +129,6 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
         crate::water_regions::invalidate_water_region(&mut *(water.water_regions)(), s, tile);
     }
 }
-/// Raw adapter of [`do_clear_square`] for callers in files no pass has finished.
-pub(crate) fn do_clear_square_raw(tile: u32, s: &Services) {
-    do_clear_square(TileIndex(tile), s);
-}
 
 /// # Safety
 /// The table and its native map services stay live under the game-state mutex.
@@ -218,10 +214,6 @@ pub struct RoadServices {
     pub snow_or_desert: extern "C" fn(u32) -> bool,
     /// `ToggleSnowOrDesert`.
     pub toggle_snow_or_desert: extern "C" fn(u32),
-    /// `GetRoadside`.
-    pub roadside: extern "C" fn(u32) -> Roadside,
-    /// `SetRoadside`.
-    pub set_roadside: extern "C" fn(u32, Roadside),
     /// `GetAllRoadBits`.
     pub all_bits: extern "C" fn(u32) -> RoadBits,
     pub town: *const crate::town::Leaves,
@@ -999,8 +991,6 @@ crate::abi::layouts! {
     "OpenTTDRoadGroundServices" ["landscape"] => RoadServices {
         snow_or_desert,
         toggle_snow_or_desert,
-        roadside,
-        set_roadside,
         all_bits,
         town,
     };

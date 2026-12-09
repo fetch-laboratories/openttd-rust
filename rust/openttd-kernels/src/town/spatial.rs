@@ -86,14 +86,6 @@ pub(crate) fn calc_closest_town_from_tile(
         ptr::null()
     }
 }
-/// Raw adapter for `calc_closest_town_from_tile`, retained for callers outside this pass.
-pub(crate) fn calc_closest(
-    s: &Services,
-    tile: u32,
-    threshold: u32,
-) -> *const crate::services::TownHandle {
-    calc_closest_town_from_tile(s, TileIndex(tile), threshold)
-}
 /// Return the town closest (in distance or ownership) to a given tile, within a
 /// given threshold (`ClosestTownFromTile`), or null if there is no such town.
 /// If you only care about distance, use `calc_closest_town_from_tile`.

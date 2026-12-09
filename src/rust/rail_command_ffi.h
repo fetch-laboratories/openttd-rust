@@ -32,7 +32,6 @@ struct OpenTTDRailCommandServices {
 	const OpenTTDSignalServices *signal;
 	const OpenTTDTrainServices *train;
 	bool (*crossing_with_competitor)() noexcept OPENTTD_SERVICE_DEFAULT(crossing_with_competitor);
-	void (*layout_changed)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(layout_changed);
 	void (*make_crossing)(uint32_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(make_crossing);
 	void (*make_road)(uint32_t, OpenTTDCrossingRoad) noexcept OPENTTD_SERVICE_DEFAULT(make_road);
 	bool (*depot_available)() noexcept OPENTTD_SERVICE_DEFAULT(depot_available);
