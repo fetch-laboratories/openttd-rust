@@ -773,7 +773,7 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
                 & !Slope::SLOPE_HALFTILE_MASK
                 & !Slope::SLOPE_STEEP;
             let from = FLOOD_FROM_DIRS[usize::from(slope_here.0)];
-            for dir in all_directions().filter(|&dir| from.test(dir)) {
+            for dir in from.iter() {
                 let dest = map.add_tile_index_diff_c_wrap(
                     tile,
                     tile_index_diff_c_by_dir(dir, c.check()),

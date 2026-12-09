@@ -13,7 +13,7 @@
 use crate::clear_map::{ClearGround, ClearTile};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::direction_func::{change_diag_dir, diag_dir_to_axis, reverse_diag_dir};
-use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, Direction};
+use crate::direction_type::{Axis, DiagDirDiff, DiagDirection};
 use crate::fileio_type::DetailedFileType;
 use crate::genworld::{
     CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, GWP_LANDSCAPE, GWP_RIVER, LandscapeGenerator, Mode,
@@ -1758,7 +1758,7 @@ impl World<'_> {
                         // `_flood_from_dirs[slope & ~SLOPE_STEEP]`, in direction order.
                         let dirs = crate::water::FLOOD_FROM_DIRS
                             [usize::from((slope & !Slope::SLOPE_STEEP).0)];
-                        for dir in (0..8).map(Direction).filter(|&dir| dirs.test(dir)) {
+                        for dir in dirs.iter() {
                             let dest = map.tile_add_by_dir(tile, dir, native_check);
                             let slope_dest = view.tile_slope(dest) & !Slope::SLOPE_STEEP;
                             if slope_dest == Slope::SLOPE_FLAT
