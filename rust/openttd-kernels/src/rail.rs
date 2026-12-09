@@ -335,12 +335,12 @@ impl World<'_> {
 /// `HasRailTypeAvail`: finds out if a company has a certain buildable rail type available.
 pub(crate) fn has_rail_type_avail(s: &Services, company: CompanyID, railtype: RailType) -> bool {
     !railtypes_hidden_mask().test(railtype)
-        && RailTypes((s.avail_railtypes)(company.0)).test(railtype)
+        && (s.avail_railtypes)((s.identity().company)(company)).test(railtype)
 }
 
 /// `HasAnyRailTypesAvail`: test if any buildable rail type is available for a company.
 pub(crate) fn has_any_rail_types_avail(s: &Services, company: CompanyID) -> bool {
-    let mut avail = RailTypes((s.avail_railtypes)(company.0));
+    let mut avail = (s.avail_railtypes)((s.identity().company)(company));
     avail = avail.reset(railtypes_hidden_mask());
     avail.any()
 }
@@ -362,24 +362,9 @@ fn shared_of(s: &Services) -> &Shared {
     unsafe { &*s.shared }
 }
 
-/// `Engine::IterateType(VEH_TRAIN)`: each train engine in ascending ID order, with its
-/// lifecycle for the company availability gate.
-#[allow(unsafe_code)]
-fn train_engines(s: &Services) -> impl Iterator<Item = crate::engine::EngineRef> + '_ {
-    let mut from = 0;
-    std::iter::from_fn(move || {
-        loop {
-            // SAFETY: Native pool leaves resolve one live shell; no borrow crosses calls.
-            let e = unsafe { (s.next)(from) };
-            if e.shell.is_null() {
-                return None;
-            }
-            from = u32::from(e.id) + 1;
-            if e.kind == VehicleType::TRAIN {
-                return Some(e);
-            }
-        }
-    })
+/// `Engine::IterateType(VEH_TRAIN)`: each train engine in ascending ID order.
+fn train_engines(s: &Services) -> impl Iterator<Item = crate::vehicle::EngineRef> + '_ {
+    crate::engine_capabilities::iterate_type(s.capabilities(), VehicleType::TRAIN)
 }
 
 /// `AddDateIntroducedRailTypes`: add the rail types that are to be introduced at the given
@@ -446,13 +431,12 @@ pub(crate) fn get_company_rail_types(
     introduces: bool,
 ) -> RailTypes {
     let mut rts = RailTypes::EMPTY;
-    for e in train_engines(s) {
-        let engine = crate::vehicle::EngineRef::of(e.shell);
+    for engine in train_engines(s) {
         if engine
             .info()
             .climates()
             .test(shared_of(s).settings().landscape())
-            && company_available(e, company)
+            && company_available(engine, company)
             && engine.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
         {
             rts = rts.with(engine_rail_types(
@@ -472,8 +456,7 @@ pub(crate) fn get_company_rail_types(
 /// `GetRailTypes`: get list of rail types, regardless of company availability.
 pub(crate) fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
     let mut rts = RailTypes::EMPTY;
-    for e in train_engines(s) {
-        let engine = crate::vehicle::EngineRef::of(e.shell);
+    for engine in train_engines(s) {
         if !engine
             .info()
             .climates()
@@ -546,15 +529,11 @@ pub fn val_param_rail_type_raw(shared: &Shared, rt: u8) -> bool {
 pub(crate) fn is_compatible_rail_raw(shared: &Shared, engine: u8, tile: u8) -> bool {
     is_compatible_rail(shared, RailType(engine), RailType(tile))
 }
-/// Raw adapter: `GetAllIntroducesRailTypes`.
-pub fn get_all_introduces_rail_types_raw(shared: &Shared, types: u64) -> u64 {
-    get_all_introduces_rail_types(shared, RailTypes(types)).0
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::{EngineRef, Lifecycle};
+    use crate::engine::Lifecycle;
     use std::cell::RefCell;
 
     /// One fixture rail type's members.
@@ -611,31 +590,27 @@ mod tests {
     extern "C" fn flags(rti: *const RailTypeInfo) -> u8 {
         read(rti, 'f').flags
     }
-    /// The fixture engines in order, each its own shell and lifecycle.
-    extern "C" fn next(from: u32) -> EngineRef {
+    /// The fixture engines in order: the record at or after `from`.
+    extern "C" fn next(from: u32) -> *const Lifecycle {
         ENGINES.with(|e| {
-            let engines = e.borrow();
-            match engines.get(from as usize) {
-                Some(record) => {
-                    let record: *const Lifecycle = &raw const *record;
-                    EngineRef {
-                        shell: record,
-                        state: record.cast_mut(),
-                        id: u16::try_from(from).unwrap(),
-                        kind: VehicleType::TRAIN,
-                    }
-                }
-                None => EngineRef {
-                    shell: std::ptr::null(),
-                    state: std::ptr::null_mut(),
-                    id: 0,
-                    kind: VehicleType::TRAIN,
-                },
-            }
+            e.borrow()
+                .get(from as usize)
+                .map_or(std::ptr::null(), |record| &raw const *record)
         })
     }
-    extern "C" fn avail_railtypes(_: u8) -> u64 {
-        u64::MAX
+    /// The fixture engine's index: its position in the list.
+    extern "C" fn id(record: *const Lifecycle) -> u16 {
+        ENGINES.with(|e| {
+            let engines = e.borrow();
+            let index = engines
+                .iter()
+                .position(|r| std::ptr::eq(r, record))
+                .unwrap();
+            u16::try_from(index).unwrap()
+        })
+    }
+    extern "C" fn avail_railtypes(_: *mut crate::company_type::OpenTTDCompany) -> RailTypes {
+        RailTypes(u64::MAX)
     }
 
     /// The shared table over the fixture rail types, and an availability table over it and
@@ -665,10 +640,13 @@ mod tests {
             rail_type_powered_railtypes: powered,
             ..crate::test_tables::SHARED
         }));
+        let mut capabilities = crate::engine_capabilities::TEST_TABLE;
+        capabilities.next = next;
+        capabilities.id = id;
+        let capabilities = Box::leak(Box::new(capabilities));
         Box::leak(Box::new(Services {
-            assertions: true,
             avail_railtypes,
-            next,
+            capabilities,
             shared,
             ..crate::test_tables::TYPE_AVAILABILITY
         }))

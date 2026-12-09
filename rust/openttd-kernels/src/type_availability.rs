@@ -4,33 +4,32 @@
 //! that keeps a company's available types (`engine.rs`, `engine_loading.rs`), with the
 //! engine test both `GetCompanyRailTypes` and `GetCompanyRoadTypes` write.
 //!
-//! The table is C++'s process-lifetime `GetRustTypeAvailabilityServices()`. The engines `next`
-//! returns live in C++'s engine pool, and the `RoadTypeInfo` records `road_info` returns in
-//! `_roadtypes`; both are read only by the call that resolved them, under the game-state
-//! mutex, and no read of either lasts across a call.
-use crate::company_type::{CompanyID, CompanyMask};
-use crate::engine::EngineRef;
-use crate::raw_field::read_field;
+//! The table is C++'s process-lifetime `GetRustTypeAvailabilityServices()`. The companies
+//! the slots take live in C++'s company pool, and the `RoadTypeInfo` records `road_info`
+//! returns in `_roadtypes`; both are read only by the call that resolved them, under the
+//! game-state mutex, and no read of either lasts across a call.
+use crate::company_type::{CompanyID, OpenTTDCompany};
+use crate::rail_type::RailTypes;
 use crate::road::{RoadTypeFlags, RoadTypeInfo};
 use crate::road_type::{RoadType, RoadTypeLabel, RoadTypes};
 use crate::services::Services as Shared;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::calendar_date;
+use crate::vehicle::EngineRef;
 
 /// The availability table.
 #[repr(C)]
 pub struct Services {
-    /// `WITH_ASSERT`, for the two hand-written assertions of `engine.rs`.
-    pub assertions: bool,
-    /// `Company::Get(company)->avail_railtypes`.
-    pub avail_railtypes: extern "C" fn(u8) -> u64,
-    /// `Company::Get(company)->avail_roadtypes`.
-    pub avail_roadtypes: extern "C" fn(u8) -> u64,
+    /// `Company::avail_railtypes` of a live company.
+    pub avail_railtypes: extern "C" fn(*mut OpenTTDCompany) -> RailTypes,
+    /// `Company::avail_roadtypes` of a live company.
+    pub avail_roadtypes: extern "C" fn(*mut OpenTTDCompany) -> RoadTypes,
+    /// The engine table: the engine pool's lookups and `Engine::Iterate`.
+    pub capabilities: *const crate::engine_capabilities::Services,
     /// The environment table, for `_game_mode == GM_EDITOR`.
     pub environment: *const crate::services::EnvironmentServices,
-    /// The engine at or after the given ID, in ascending ID order (`Engine::Iterate`), or a
-    /// null shell past the end.
-    pub next: unsafe extern "C" fn(u32) -> EngineRef,
+    /// The company identity table, for `Company::Get` and `Company::GetIfValid`.
+    pub identity: *const crate::company_identity::Services,
     /// `RoadTypeInfo::cost_multiplier`.
     pub road_cost_multiplier: extern "C" fn(*const RoadTypeInfo) -> u16,
     /// `RoadTypeInfo::flags`.
@@ -47,10 +46,8 @@ pub struct Services {
     pub road_label: extern "C" fn(*const RoadTypeInfo) -> RoadTypeLabel,
     /// `RoadTypeInfo::maintenance_multiplier`.
     pub road_maintenance_multiplier: extern "C" fn(*const RoadTypeInfo) -> u16,
-    /// Store `Company::Get(company)->avail_railtypes`.
-    pub set_company_railtypes: extern "C" fn(u8, u64),
-    /// Store `Company::Get(company)->avail_roadtypes`.
-    pub set_company_roadtypes: extern "C" fn(u8, u64),
+    /// `RoadTypeInfo::powered_roadtypes`.
+    pub road_powered_roadtypes: extern "C" fn(*const RoadTypeInfo) -> RoadTypes,
     /// The shared table.
     pub shared: *const Shared,
 }
@@ -65,36 +62,43 @@ pub fn services(shared: &Shared) -> &Services {
     unsafe { &*(shared.type_availability)() }
 }
 
+#[allow(unsafe_code, reason = "borrows of the process-lifetime tables")]
 impl Services {
     /// The environment table.
-    #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
     pub(crate) fn environment(&self) -> &crate::services::EnvironmentServices {
         // SAFETY: C++ fills the field with the process-lifetime environment table.
         unsafe { &*self.environment }
+    }
+
+    /// The engine table.
+    pub(crate) fn capabilities(&self) -> &crate::engine_capabilities::Services {
+        // SAFETY: C++ fills the field with the process-lifetime engine table.
+        unsafe { &*self.capabilities }
+    }
+
+    /// The company identity table.
+    pub(crate) fn identity(&self) -> &crate::company_identity::Services {
+        // SAFETY: C++ fills the field with the process-lifetime company identity table.
+        unsafe { &*self.identity }
     }
 }
 
 /// `e->company_avail.Test(company) || TimerGameCalendar::date >= e->intro_date +
 /// CalendarTime::DAYS_IN_YEAR`, the engine test of `GetCompanyRailTypes` and
-/// `GetCompanyRoadTypes`, on an engine `next` returned.
-#[allow(
-    unsafe_code,
-    reason = "field-sized reads of the engine lifecycle `next` resolved"
-)]
+/// `GetCompanyRoadTypes`.
 pub(crate) fn company_available(e: EngineRef, company: CompanyID) -> bool {
-    CompanyMask(read_field!(e.state, company_avail)).test(company)
-        || calendar_date()
-            >= CalendarDate(read_field!(e.state, intro_date)) + CalendarTime::DAYS_IN_YEAR
+    e.company_avail().test(company)
+        || calendar_date() >= e.intro_date() + CalendarTime::DAYS_IN_YEAR
 }
 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTypeAvailabilityServices" ["engine"] => Services {
-        assertions,
         avail_railtypes,
         avail_roadtypes,
+        capabilities,
         environment,
-        next,
+        identity,
         road_cost_multiplier,
         road_flags,
         road_info,
@@ -103,8 +107,7 @@ crate::abi::layouts! {
         road_introduction_required_roadtypes,
         road_label,
         road_maintenance_multiplier,
-        set_company_railtypes,
-        set_company_roadtypes,
+        road_powered_roadtypes,
         shared,
     };
 }

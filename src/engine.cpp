@@ -42,6 +42,7 @@ void ShowEnginePreviewWindow(EngineID engine);
 #include "rust/engine_capabilities_services.hpp"
 
 #include "rust/engine_loading_ffi.h"
+#include "rust/command_cost_services.h"
 
 #include "rust/clock_ffi.h"
 
@@ -278,7 +279,7 @@ StringID Engine::GetAircraftTypeText() const
  */
 bool Engine::IsVariantHidden(CompanyID c) const
 {
-	return openttd_rust_engine_variant_hidden(&EngineServices(), EngineRef(this), c.base());
+	return openttd_rust_engine_variant_hidden(&EngineServices(), RustEngine(this), c.base());
 }
 
 /**
@@ -333,7 +334,7 @@ void SetupEngines()
  */
 void CalcEngineReliability(Engine *e, bool new_month)
 {
-	openttd_rust_engine_reliability(&EngineServices(), EnginePrototype(e), new_month);
+	openttd_rust_engine_reliability(&EngineServices(), RustEngine(e), new_month);
 }
 
 /** Compute the value for #_year_engine_aging_stops. */
@@ -350,7 +351,7 @@ void SetYearEngineAgingStops()
  */
 void StartupOneEngine(Engine *e, const TimerGameCalendar::YearMonthDay &aging_ymd, uint32_t seed)
 {
-	openttd_rust_engine_start_one(&EngineServices(), EnginePrototype(e), {.year = aging_ymd.year.base(), .month = aging_ymd.month, .day = aging_ymd.day}, seed);
+	openttd_rust_engine_start_one(&EngineServices(), RustEngine(e), {.year = aging_ymd.year.base(), .month = aging_ymd.month, .day = aging_ymd.day}, seed);
 }
 
 /**
@@ -384,7 +385,9 @@ void ClearEnginesHiddenFlagOfCompany(CompanyID cid)
  */
 CommandCost CmdSetVehicleVisibility(DoCommandFlags flags, EngineID engine_id, bool hide)
 {
-	return openttd_rust_engine_visibility(&EngineServices(), Engine_resolve(engine_id.base()), hide, flags.Test(DoCommandFlag::Execute)) == 0 ? CommandCost() : CMD_ERROR;
+	CommandCost cost;
+	openttd_rust_engine_visibility(&EngineServices(), RustCommandCost(&cost), flags.base(), engine_id.base(), hide);
+	return cost;
 }
 
 /**
@@ -396,7 +399,9 @@ CommandCost CmdSetVehicleVisibility(DoCommandFlags flags, EngineID engine_id, bo
  */
 CommandCost CmdWantEnginePreview(DoCommandFlags flags, EngineID engine_id)
 {
-	return openttd_rust_engine_want_preview(&EngineServices(), Engine_resolve(engine_id.base()), flags.Test(DoCommandFlag::Execute)) == 0 ? CommandCost() : CMD_ERROR;
+	CommandCost cost;
+	openttd_rust_engine_want_preview(&EngineServices(), RustCommandCost(&cost), flags.base(), engine_id.base());
+	return cost;
 }
 
 /**
@@ -409,7 +414,9 @@ CommandCost CmdWantEnginePreview(DoCommandFlags flags, EngineID engine_id)
  */
 CommandCost CmdEngineCtrl(DoCommandFlags flags, EngineID engine_id, CompanyID company_id, bool allow)
 {
-	return openttd_rust_engine_control(&EngineServices(), Engine_resolve(engine_id.base()), company_id.base(), allow, flags.Test(DoCommandFlag::Execute)) == 0 ? CommandCost() : CMD_ERROR;
+	CommandCost cost;
+	openttd_rust_engine_control(&EngineServices(), RustCommandCost(&cost), flags.base(), engine_id.base(), company_id.base(), allow);
+	return cost;
 }
 
 
@@ -431,8 +438,9 @@ static const IntervalTimer<TimerGameCalendar> _calendar_engines_monthly({TimerGa
  */
 CommandCost CmdRenameEngine(DoCommandFlags flags, EngineID engine_id, const std::string &text)
 {
-	uint8_t result = openttd_rust_engine_rename(&EngineServices(), Engine_resolve(engine_id.base()), {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.Test(DoCommandFlag::Execute));
-	return result == 0 ? CommandCost() : result == 2 ? CommandCost(STR_ERROR_NAME_MUST_BE_UNIQUE) : CMD_ERROR;
+	CommandCost cost;
+	openttd_rust_engine_rename(&EngineServices(), RustCommandCost(&cost), flags.base(), engine_id.base(), {reinterpret_cast<const uint8_t *>(text.data()), text.size()});
+	return cost;
 }
 
 

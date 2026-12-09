@@ -40,12 +40,11 @@ public:
 	void SetName(std::string_view text) { RustBytesAssign(this->Record().name, text); }
 
 	EngineDisplayFlags display_flags{}; ///< NOSAVE client-side-only display flags for build engine list.
-	EngineID display_last_variant = EngineID::Invalid(); ///< NOSAVE client-side-only last variant selected.
 
 
 	Engine() {}
 	Engine(Engine &&other) noexcept
-		: rust_lifecycle(std::move(other.rust_lifecycle)), display_flags(other.display_flags), display_last_variant(other.display_last_variant)
+		: rust_lifecycle(std::move(other.rust_lifecycle)), display_flags(other.display_flags)
 	{
 		this->Record().shell = this;
 	}
@@ -108,16 +107,6 @@ public:
 	inline bool IsHidden(CompanyID c) const
 	{
 		return c < MAX_COMPANIES && this->Record().company_hidden.Test(c);
-	}
-
-	/**
-	 * Get the last display variant for an engine.
-	 * @return Engine's last display variant or engine itself if no last display variant is set.
-	 */
-	const Engine *GetDisplayVariant() const
-	{
-		if (this->display_last_variant == this->index || this->display_last_variant == EngineID::Invalid()) return this;
-		return Engine::Get(this->display_last_variant);
 	}
 
 	bool IsVariantHidden(CompanyID c) const;

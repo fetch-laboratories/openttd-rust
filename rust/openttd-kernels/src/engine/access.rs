@@ -8,21 +8,23 @@
 //! and each reader is one field-sized load at its call; none keeps a reference into the
 //! record across a callback, a mutation or the record's destruction.
 use crate::cargo_type::{CargoType, CargoTypes};
-use crate::company_type::CompanyMask;
+use crate::company_type::{CompanyID, CompanyMask};
 use crate::economy_type::Price;
 use crate::engine::Lifecycle;
 use crate::engine::records::{
     AircraftVehicleInfo, EngineInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo,
 };
-use crate::engine_type::{EngineClass, EngineFlags, EngineMiscFlags, RailVehicleTypes};
+use crate::engine_type::{
+    EngineClass, EngineFlags, EngineID, EngineMiscFlags, ExtraEngineFlags, RailVehicleTypes,
+};
 use crate::landscape_type::LandscapeTypes;
 use crate::newgrf_callbacks::VehicleCallbackMasks;
 use crate::rail_type::RailTypes;
-use crate::raw_field::read_field;
+use crate::raw_field::{read_field, write_field};
 use crate::road_type::RoadType;
 use crate::sound_type::SoundID;
 use crate::strings_type::StringID;
-use crate::timer_game_calendar::CalendarYear;
+use crate::timer_game_calendar::{CalendarDate, CalendarYear};
 use crate::vehicle::{EngineRef, VehicleType};
 use std::ptr::NonNull;
 
@@ -118,7 +120,166 @@ impl EngineRef {
     }
 }
 
+/// The members `engine.cpp`'s bodies read and store, each a field-sized load or store at
+/// its call through the record's pointer.
+#[allow(
+    unsafe_code,
+    reason = "field-sized loads, stores and the name's address of the live record"
+)]
 impl EngineRef {
+    /// `Engine::company_hidden`: bit for each company whether the engine is normally hidden
+    /// in the build gui for that company.
+    pub(crate) fn company_hidden(self) -> CompanyMask {
+        CompanyMask(read_field!(self.0.as_ptr(), company_hidden))
+    }
+    /// `Engine::preview_asked`: bit for each company which has already been offered a
+    /// preview.
+    pub(crate) fn preview_asked(self) -> CompanyMask {
+        CompanyMask(read_field!(self.0.as_ptr(), preview_asked))
+    }
+    /// `Engine::preview_company`: company which is currently being offered a preview
+    /// `CompanyID::Invalid()` means no company.
+    pub(crate) fn preview_company(self) -> CompanyID {
+        CompanyID(read_field!(self.0.as_ptr(), preview_company))
+    }
+    /// `Engine::preview_wait`: daily countdown timer for timeout of offering the engine to
+    /// the `preview_company` company.
+    pub(crate) fn preview_wait(self) -> u8 {
+        read_field!(self.0.as_ptr(), preview_wait)
+    }
+    /// `Engine::intro_date`: date of introduction of the engine.
+    pub(crate) fn intro_date(self) -> CalendarDate {
+        CalendarDate(read_field!(self.0.as_ptr(), intro_date))
+    }
+    /// `Engine::age`: age of the engine in months.
+    pub(crate) fn age(self) -> i32 {
+        read_field!(self.0.as_ptr(), age)
+    }
+    /// `Engine::reliability_start`: initial reliability of the engine.
+    pub(crate) fn reliability_start(self) -> u16 {
+        read_field!(self.0.as_ptr(), reliability_start)
+    }
+    /// `Engine::reliability_max`: maximal reliability of the engine.
+    pub(crate) fn reliability_max(self) -> u16 {
+        read_field!(self.0.as_ptr(), reliability_max)
+    }
+    /// `Engine::reliability_final`: final reliability of the engine.
+    pub(crate) fn reliability_final(self) -> u16 {
+        read_field!(self.0.as_ptr(), reliability_final)
+    }
+    /// `Engine::duration_phase_1`: first reliability phase in months, increasing reliability
+    /// from `reliability_start` to `reliability_max`.
+    pub(crate) fn duration_phase_1(self) -> u16 {
+        read_field!(self.0.as_ptr(), duration_phase_1)
+    }
+    /// `Engine::duration_phase_2`: second reliability phase in months, keeping
+    /// `reliability_max`.
+    pub(crate) fn duration_phase_2(self) -> u16 {
+        read_field!(self.0.as_ptr(), duration_phase_2)
+    }
+    /// `Engine::duration_phase_3`: third reliability phase in months, decaying to
+    /// `reliability_final`.
+    pub(crate) fn duration_phase_3(self) -> u16 {
+        read_field!(self.0.as_ptr(), duration_phase_3)
+    }
+    /// `Engine::display_last_variant`: NOSAVE client-side-only last variant selected.
+    pub(crate) fn display_last_variant(self) -> EngineID {
+        EngineID(read_field!(self.0.as_ptr(), display_last_variant))
+    }
+    /// `e->name == name`: whether the custom name of engine is `name`. The name is borrowed
+    /// only for the comparison, so no view of it outlives this call.
+    pub(crate) fn has_name(self, name: &[u8]) -> bool {
+        // SAFETY: The record is live (the type's contract) and its name vector Rust-owned; no
+        // borrow of it can be held by the caller, since none leaves this module.
+        unsafe { (*self.0.as_ptr()).name.as_slice() == name }
+    }
+
+    /// `e->age = age`.
+    pub(crate) fn set_age(self, age: i32) {
+        write_field!(self.0.as_ptr(), age, age);
+    }
+    /// `e->flags = flags`.
+    pub(crate) fn set_flags(self, flags: EngineFlags) {
+        write_field!(self.0.as_ptr(), flags, flags.0);
+    }
+    /// `e->company_avail = company_avail`.
+    pub(crate) fn set_company_avail(self, company_avail: CompanyMask) {
+        write_field!(self.0.as_ptr(), company_avail, company_avail.0);
+    }
+    /// `e->company_hidden = company_hidden`.
+    pub(crate) fn set_company_hidden(self, company_hidden: CompanyMask) {
+        write_field!(self.0.as_ptr(), company_hidden, company_hidden.0);
+    }
+    /// `e->preview_asked = preview_asked`.
+    pub(crate) fn set_preview_asked(self, preview_asked: CompanyMask) {
+        write_field!(self.0.as_ptr(), preview_asked, preview_asked.0);
+    }
+    /// `e->preview_company = preview_company`.
+    pub(crate) fn set_preview_company(self, preview_company: CompanyID) {
+        write_field!(self.0.as_ptr(), preview_company, preview_company.0);
+    }
+    /// `e->preview_wait = preview_wait`.
+    pub(crate) fn set_preview_wait(self, preview_wait: u8) {
+        write_field!(self.0.as_ptr(), preview_wait, preview_wait);
+    }
+    /// `e->intro_date = intro_date`.
+    pub(crate) fn set_intro_date(self, intro_date: CalendarDate) {
+        write_field!(self.0.as_ptr(), intro_date, intro_date.base());
+    }
+    /// `e->reliability = reliability`.
+    pub(crate) fn set_reliability(self, reliability: u16) {
+        write_field!(self.0.as_ptr(), reliability, reliability);
+    }
+    /// `e->reliability_spd_dec = reliability_spd_dec`.
+    pub(crate) fn set_reliability_spd_dec(self, reliability_spd_dec: u16) {
+        write_field!(self.0.as_ptr(), reliability_spd_dec, reliability_spd_dec);
+    }
+    /// `e->reliability_start = reliability_start`.
+    pub(crate) fn set_reliability_start(self, reliability_start: u16) {
+        write_field!(self.0.as_ptr(), reliability_start, reliability_start);
+    }
+    /// `e->reliability_max = reliability_max`.
+    pub(crate) fn set_reliability_max(self, reliability_max: u16) {
+        write_field!(self.0.as_ptr(), reliability_max, reliability_max);
+    }
+    /// `e->reliability_final = reliability_final`.
+    pub(crate) fn set_reliability_final(self, reliability_final: u16) {
+        write_field!(self.0.as_ptr(), reliability_final, reliability_final);
+    }
+    /// `e->duration_phase_1 = duration_phase_1`.
+    pub(crate) fn set_duration_phase_1(self, duration_phase_1: u16) {
+        write_field!(self.0.as_ptr(), duration_phase_1, duration_phase_1);
+    }
+    /// `e->duration_phase_2 = duration_phase_2`.
+    pub(crate) fn set_duration_phase_2(self, duration_phase_2: u16) {
+        write_field!(self.0.as_ptr(), duration_phase_2, duration_phase_2);
+    }
+    /// `e->duration_phase_3 = duration_phase_3`.
+    pub(crate) fn set_duration_phase_3(self, duration_phase_3: u16) {
+        write_field!(self.0.as_ptr(), duration_phase_3, duration_phase_3);
+    }
+    /// `e->display_last_variant = display_last_variant`.
+    pub(crate) fn set_display_last_variant(self, display_last_variant: EngineID) {
+        write_field!(
+            self.0.as_ptr(),
+            display_last_variant,
+            display_last_variant.0
+        );
+    }
+    /// `e->name = text`: the record takes the owned bytes, so the old name is dropped with no
+    /// borrow of it live.
+    pub(crate) fn set_name(self, text: Vec<u8>) {
+        // SAFETY: The record is live (the type's contract) and its name vector Rust-owned.
+        unsafe { (*self.0.as_ptr()).name = crate::industrytype::NativeVec::from_vec(text) };
+    }
+}
+
+impl EngineRef {
+    /// `Engine::IsHidden`: check whether the engine is hidden in the GUI for the given
+    /// company.
+    pub(crate) fn is_hidden(self, c: CompanyID) -> bool {
+        c < CompanyID::MAX_COMPANIES && self.company_hidden().test(c)
+    }
     /// The handle of a record the original tests for null (`Engine::GetIfValid`), or
     /// `None` for a null record.
     pub(crate) fn new(record: *const Lifecycle) -> Option<Self> {
@@ -235,6 +396,32 @@ impl EngineInfoRef {
     /// `EngineInfo::cargo_age_period`: number of ticks before carried cargo is aged.
     pub(crate) fn cargo_age_period(self) -> u16 {
         read_field!(self.0, cargo_age_period)
+    }
+    /// `EngineInfo::base_intro`: basic date of engine introduction (without random parts).
+    pub(crate) fn base_intro(self) -> CalendarDate {
+        CalendarDate(read_field!(self.0, base_intro))
+    }
+    /// `EngineInfo::base_life`: basic duration of engine availability (without random
+    /// parts). `0xFF` = infinite life.
+    pub(crate) fn base_life(self) -> CalendarYear {
+        CalendarYear(read_field!(self.0, base_life))
+    }
+    /// `EngineInfo::decay_speed`.
+    pub(crate) fn decay_speed(self) -> u8 {
+        read_field!(self.0, decay_speed)
+    }
+    /// `EngineInfo::retire_early`: vehicle will be retired this many years early.
+    pub(crate) fn retire_early(self) -> i8 {
+        read_field!(self.0, retire_early)
+    }
+    /// `EngineInfo::extra_flags`.
+    pub(crate) fn extra_flags(self) -> ExtraEngineFlags {
+        ExtraEngineFlags(read_field!(self.0, extra_flags))
+    }
+    /// `EngineInfo::variant_id`: engine variant ID. If set, will be treated specially in
+    /// purchase lists.
+    pub(crate) fn variant_id(self) -> EngineID {
+        read_field!(self.0, variant_id)
     }
 }
 

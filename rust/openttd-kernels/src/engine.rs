@@ -5,26 +5,79 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Engine lifecycle state. Native shells own this allocation through ordinary and indexed
-//! construction, temporary staging and vector relocation. Both languages read the generated
-//! record in place, and views end before mutation or callbacks.
-#![allow(
-    unsafe_code,
-    clippy::cast_ptr_alignment,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::struct_field_names,
-    clippy::struct_excessive_bools,
-    clippy::fn_params_excessive_bools
-)]
+//! The engine record and the bodies of `engine.cpp`: reliability, start-up, previews,
+//! availability, the four engine commands and the daily and monthly engine timers, with
+//! `Engine::IsEnabled`, `Engine::IsVariantHidden` and `engine_base.h`'s
+//! `Engine::GetDisplayVariant`.
+//!
+//! Native shells own each record through ordinary and indexed construction, temporary
+//! staging and vector relocation; both languages read it in place. An engine handle names a
+//! live record of the engine pool, or the detached record `StartupOneEngine` and
+//! `CalcEngineReliability` may be given, which they read only where the original does; a
+//! company pointer names a live record of the company pool. All entries run serialized by
+//! the game-state mutex, and every field access is one field-sized load or store at its
+//! observation point that ends before the next callback.
 pub(crate) mod access;
 pub(crate) mod bindings;
 pub(crate) mod records;
+#[cfg(test)]
+mod tests;
+
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::company::CompanyRef;
+use crate::company_type::{CompanyID, CompanyMask, OpenTTDCompany};
+use crate::engine_capabilities::{
+    can_carry_cargo, get, get_if_valid, get_union_of_articulated_refit_masks, index, is_valid_id,
+    iterate, iterate_type,
+};
+use crate::engine_type::{
+    EngineFlag, EngineFlags, EngineID, EngineNameContext, ExtraEngineFlag,
+    MAX_LENGTH_ENGINE_NAME_CHARS, RailVehicleTypes, pack_engine_name_d_param,
+};
+use crate::error::{WarningLevel, show_error_message};
+use crate::group_type::GroupID;
 use crate::industrytype::NativeVec;
+use crate::news_func::{AddNewsItemArgs, add_news_item};
+use crate::news_type::{NewsFlags, NewsReference, NewsStyle, NewsType};
+use crate::rail::{
+    add_date_introduced_rail_types, get_all_compatible_rail_types, get_all_introduces_rail_types,
+    get_company_rail_types,
+};
+use crate::rail_type::RailTypes;
 use crate::raw_field::{read_field, write_field};
-use crate::services::ByteSpan;
-use crate::timer_game_calendar::{CalendarTime, CalendarYear};
+use crate::road::availability::{add_date_introduced_road_types, get_company_road_types};
+use crate::road::get_road_type_info;
+use crate::road_type::RoadType;
+use crate::script_event_types::ScriptEvent;
+use crate::services::{ByteSpan, CalendarYmd, CommandCost, Cost, RandomServices};
+use crate::services_assert::{assert_with, not_reached};
+use crate::strings_func::get_encoded_string;
+use crate::strings_type::StringParameterData::Integer;
+use crate::strings_type::{EncodedString, StringID};
+use crate::table::strings::{
+    STR_ERROR_NAME_MUST_BE_UNIQUE, STR_ERROR_NO_VEHICLES_AVAILABLE_AT_ALL,
+    STR_ERROR_NO_VEHICLES_AVAILABLE_AT_ALL_EXPLANATION, STR_ERROR_NO_VEHICLES_AVAILABLE_YET,
+    STR_ERROR_NO_VEHICLES_AVAILABLE_YET_EXPLANATION, STR_NEWGRF_INVALID_ENGINE,
+    STR_NEWS_NEW_VEHICLE_NOW_AVAILABLE_WITH_TYPE,
+};
+use crate::timer_game_calendar::{
+    CalendarDate, CalendarTime, CalendarYear, YearMonthDay, convert_date_to_ymd,
+    convert_ymd_to_date,
+};
+use crate::timer_game_common::{calendar_date, calendar_year};
+use crate::transport_type::TransportType;
+use crate::vehicle::{EngineRef, OpenTTDEngine, VehicleRef, VehicleType};
+use crate::window_func::{
+    close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
+    set_window_classes_dirty,
+};
+use crate::window_type::{WindowClass, WindowNumber};
+use crate::witness::{
+    ENGINE_ACCEPT, ENGINE_CONTROL, ENGINE_CUTOFF, ENGINE_ENTRIES, ENGINE_JOIN, ENGINE_NEVER_EXPIRE,
+    ENGINE_OFFER, ENGINE_PENALTY, ENGINE_RENAME, ENGINE_RETIRE, ENGINE_SYNC, ENGINE_VISIBILITY,
+    hit,
+};
+
 crate::abi::shared_records! {
     fn abi_record;
     /// Canonical lifecycle and name, stable through temporary shell relocation.
@@ -53,6 +106,8 @@ crate::abi::shared_records! {
         pub original_image_index: u8,
         pub r#type: VehicleType => "VehicleType",
         pub list_position: u16,
+        /// `Engine::display_last_variant`: NOSAVE client-side-only last variant selected.
+        pub display_last_variant: u16 => "EngineID",
         pub bindings: bindings::Bindings,
     }
 }
@@ -80,1245 +135,1385 @@ impl Default for Lifecycle {
             duration_phase_2: 0,
             duration_phase_3: 0,
             flags: 0,
-            preview_company: 255,
+            preview_company: CompanyID::INVALID.0,
             preview_wait: 0,
             name: NativeVec::new(),
             info: records::EngineInfo::default(),
             vehicle_info: records::VehicleInfo::default(),
-            vehicle_info_type: VehicleType(crate::vehicle_type::VEH_INVALID),
+            vehicle_info_type: VehicleType::VEH_INVALID,
             original_image_index: 0,
-            r#type: VehicleType(crate::vehicle_type::VEH_INVALID),
+            r#type: VehicleType::VEH_INVALID,
             list_position: 0,
+            display_last_variant: EngineID::INVALID.0,
             bindings: bindings::Bindings::default(),
         }
     }
 }
+/// The shell's allocation of its record.
+#[allow(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_new() -> *mut Lifecycle {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
+    hit(ENGINE_ENTRIES);
     Box::into_raw(Box::new(Lifecycle::default()))
 }
+/// The shell's release of its record.
+///
+/// # Safety
+/// The shell transfers its sole live allocation at destruction.
+#[allow(unsafe_code, reason = "the exported symbol and the shell's allocation")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_engine_destroy(state: *mut Lifecycle) {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
+    hit(ENGINE_ENTRIES);
     // SAFETY: The shell transfers its sole live allocation at destruction.
     drop(unsafe { Box::from_raw(state) });
 }
-unsafe fn set_name(state: *mut Lifecycle, text: ByteSpan) {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    // SAFETY: The live owner's byte vector is Rust-owned and serialized. The
-    // shared assignment copies aliased input before replacing that allocation.
-    unsafe {
-        crate::owned_bytes::openttd_rust_owned_bytes_assign(
-            std::ptr::addr_of_mut!((*state).name),
-            text,
-        );
-    }
-}
 
-use crate::company::OpenTTDCompany;
-use crate::services::{RandomServices, Services as SharedServices};
-use crate::vehicle::{OpenTTDEngine, OpenTTDVehicle, RailVehicleTypes, VehicleType};
-use std::ffi::c_uint;
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct EngineRef {
-    pub shell: *const OpenTTDEngine,
-    pub state: *mut Lifecycle,
-    pub id: u16,
-    pub kind: VehicleType,
-}
-pub use crate::services::CalendarYmd as Ymd;
-#[repr(C)]
-pub struct StartSettings {
-    pub starting_year: i32,
-    pub date: i32,
-}
-#[repr(C)]
-pub struct Company {
-    pub shell: *const OpenTTDCompany,
-    pub id: u8,
-}
-#[repr(C)]
-pub struct Vehicle {
-    pub shell: *mut OpenTTDVehicle,
-    pub id: u32,
-    pub owner: u8,
-    pub kind: VehicleType,
-}
-#[repr(C)]
-pub struct VehicleCargo {
-    pub engine: *const OpenTTDEngine,
-    pub cargo: u8,
-}
+/// The tables and the unported GUI callees the engine bodies use.
 #[repr(C)]
 pub struct Services {
-    pub shared: *const SharedServices,
-    /// Canonical company finance records (`Company::Finances()`).
-    pub finance: *const crate::company::FinanceServices,
-    pub rng: *const RandomServices,
-    pub types: *const crate::type_availability::Services,
-    pub resolve: unsafe extern "C" fn(u16) -> EngineRef,
-    pub display_variant: unsafe extern "C" fn(*const OpenTTDEngine) -> u16,
-    pub engine_id: unsafe extern "C" fn(*const OpenTTDEngine) -> u16,
-    pub start_settings: unsafe extern "C" fn() -> StartSettings,
-    pub road_limit: unsafe extern "C" fn() -> u16,
-    pub ship_limit: unsafe extern "C" fn() -> u16,
-    pub aircraft_limit: unsafe extern "C" fn() -> u16,
-    pub ai_train_disabled: unsafe extern "C" fn() -> bool,
-    pub ai_road_disabled: unsafe extern "C" fn() -> bool,
-    pub ai_ship_disabled: unsafe extern "C" fn() -> bool,
-    pub ai_aircraft_disabled: unsafe extern "C" fn() -> bool,
-    pub clear_last_variant: unsafe extern "C" fn(*const OpenTTDEngine),
-    pub refresh_type: unsafe extern "C" fn(VehicleType),
-    pub refresh_lists: unsafe extern "C" fn(bool),
-    pub company_next: unsafe extern "C" fn(u32) -> Company,
-    pub vehicle_next: unsafe extern "C" fn(u32) -> Vehicle,
-    pub vehicle_cargo: unsafe extern "C" fn(*mut OpenTTDVehicle) -> VehicleCargo,
-    pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    pub company_engine_count: unsafe extern "C" fn(u8, u16) -> c_uint,
-    pub toolbar_enable: unsafe extern "C" fn(VehicleType),
-    pub toolbar_release: unsafe extern "C" fn(VehicleType),
-    pub close_preview: unsafe extern "C" fn(u16),
-    pub invalidate_preview: unsafe extern "C" fn(u16),
-    pub offer_preview: unsafe extern "C" fn(u16, u8, bool),
-    pub available_event: unsafe extern "C" fn(u16),
-    pub available_news: unsafe extern "C" fn(u16),
-    pub no_engines: unsafe extern "C" fn(i32),
+    /// `AddRemoveEngineFromAutoreplaceAndBuildWindows(type)` (`autoreplace_gui.cpp`).
+    pub add_remove_engine_from_autoreplace_and_build_windows: extern "C" fn(VehicleType),
+    /// The engine table: the engine pool's lookups and its walk.
+    pub capabilities: &'static crate::engine_capabilities::Services,
+    /// The company table: the company pool, its members and the command result table.
+    pub company: &'static crate::company::Services,
+    /// `GetEngineCategoryName(engine)` (`engine_gui.cpp`).
+    pub get_engine_category_name: extern "C" fn(EngineID) -> StringID,
+    /// The shared random table: `SaveRandomSeeds`, `SetRandomSeed` and `RestoreRandomSeeds`.
+    pub rng: &'static RandomServices,
+    /// The shared table. Only [`Services::shared`] dereferences it.
+    pub shared: *const crate::services::Services,
+    /// `ShowEnginePreviewWindow(engine)` (`engine_gui.cpp`).
+    pub show_engine_preview_window: extern "C" fn(EngineID),
+    /// The rail and road type availability table.
+    pub types: &'static crate::type_availability::Services,
 }
 
-const AVAILABLE: u8 = 1;
-const EXCLUSIVE: u8 = 2;
-use crate::company_type::{CompanyID, OWNER_DEITY};
-use crate::engine_type::INVALID_ENGINE as INVALID;
-// Original static year is process-wide; all engine entries run serialized by
-// the game-state mutex, including main-thread GUI commands and game timers.
-static mut AGING_STOPS: i32 = 0;
-macro_rules! call {
-    ($s:expr, $field:ident $(, $arg:expr)* $(,)?) => {
-        crate::witness::counted!(ENGINE_SERVICES, ENGINE_BYTES, ($s.$field)($($arg),*))
-    };
-}
-/// `Company::Get(company)->Finances()`, the canonical record of a live company.
-/// # Safety
-/// `company` names a live company; the immutable finance table outlives the call.
-unsafe fn finances(s: &Services, company: u8) -> *mut crate::company::Finances {
-    unsafe { ((*s.finance).company_finances)(company) }
-}
-unsafe fn parent(s: &Services, mut e: EngineRef) -> EngineRef {
-    loop {
-        let parent = read_field!(e.state, info.variant_id).0;
-        let sync = read_field!(e.state, info.extra_flags) & (1 << 3) != 0;
-        if parent == INVALID || !sync {
-            return e;
-        }
-        crate::witness::hit(crate::witness::ENGINE_SYNC);
-        e = unsafe { call!(s, resolve, parent) };
+impl Services {
+    /// The shared table.
+    #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
+    fn shared(&self) -> &crate::services::Services {
+        // SAFETY: C++ fills the field with the process-lifetime shared table.
+        unsafe { &*self.shared }
+    }
+
+    /// The company identity table.
+    fn identity(&self) -> &crate::company_identity::Services {
+        self.company.identity
     }
 }
-unsafe fn clear_last_variant(s: &Services, e: EngineRef) {
-    unsafe {
-        call!(s, clear_last_variant, e.shell);
-    }
+
+/// `_year_engine_aging_stops`: year that engine aging stops. Engines will not reduce in
+/// reliability and no more engines will be introduced.
+///
+/// The original's static is process-wide; every engine entry runs serialized by the
+/// game-state mutex, main-thread GUI commands and the game loop's timers alike.
+static mut YEAR_ENGINE_AGING_STOPS: CalendarYear = CalendarYear(0);
+
+/// `_year_engine_aging_stops`.
+#[allow(
+    unsafe_code,
+    reason = "a load of the process-wide static the mutex serializes"
+)]
+fn year_engine_aging_stops() -> CalendarYear {
+    // SAFETY: Every access runs serialized by the game-state mutex.
+    unsafe { YEAR_ENGINE_AGING_STOPS }
 }
-unsafe fn never_expire(s: &Services) -> bool {
-    let enabled = unsafe { (*s.shared).settings().never_expire_vehicles.read() };
+
+/// `_year_engine_aging_stops = year`.
+#[allow(
+    unsafe_code,
+    reason = "a store to the process-wide static the mutex serializes"
+)]
+fn set_year_engine_aging_stops_value(year: CalendarYear) {
+    // SAFETY: Every access runs serialized by the game-state mutex.
+    unsafe { YEAR_ENGINE_AGING_STOPS = year };
+}
+
+/// `for (Company *c : Company::Iterate())`. The next company is looked up after `body`
+/// returns, from the index after the visited one, as the pool's iterator steps.
+fn companies(s: &Services, mut body: impl FnMut(CompanyRef)) {
+    let identity = s.identity();
+    crate::company_identity::companies(identity, |c| {
+        body(CompanyRef::new(identity, c));
+        true
+    });
+}
+
+/// `Company::Get(company)`.
+fn company_get(s: &Services, company: CompanyID) -> *mut OpenTTDCompany {
+    (s.identity().company)(company)
+}
+
+/// `for (const Vehicle *v : Vehicle::Iterate())`. The next vehicle is looked up when the
+/// caller asks for it, from the index after the visited one, as the pool's iterator steps.
+fn vehicles(s: &Services) -> impl Iterator<Item = VehicleRef> + '_ {
+    let r = s.capabilities.vehicles.newgrf();
+    let mut from = 0_u32;
+    std::iter::from_fn(move || {
+        let v = (s.shared().vehicle_next)(from)?;
+        from = v.index(r).0 + 1;
+        Some(v)
+    })
+}
+
+/// `_settings_game.vehicle.never_expire_vehicles`.
+fn never_expire_vehicles(s: &Services) -> bool {
+    let enabled = s.shared().settings().never_expire_vehicles();
     if enabled {
-        crate::witness::hit(crate::witness::ENGINE_NEVER_EXPIRE);
+        hit(ENGINE_NEVER_EXPIRE);
     }
     enabled
 }
-unsafe fn reliability(s: &Services, e: EngineRef, month: bool) {
-    let re = unsafe { parent(s, e) };
-    let mut age = read_field!(re.state, age) as u32;
-    if month
-        && unsafe { call!(s, engine_id, re.shell) > call!(s, engine_id, e.shell) }
-        && age != i32::MAX as u32
+
+/// `_settings_game.game_creation.landscape`.
+fn landscape(s: &Services) -> crate::landscape_type::LandscapeType {
+    s.shared().settings().landscape()
+}
+
+/// The window number of an engine.
+fn engine_window(engine: EngineID) -> WindowNumber {
+    WindowNumber(i32::from(engine.0))
+}
+
+/// The window number of a transport type.
+fn transport_window(transport: TransportType) -> WindowNumber {
+    WindowNumber(i32::from(transport.0))
+}
+
+/// `IsInteractiveCompany`: is the user representing `company`?
+fn is_interactive_company(s: &Services, company: CompanyID) -> bool {
+    company.0 == (s.shared().local_company)()
+}
+
+/// `Engine::IsEnabled`: checks whether the engine is a valid (non-articulated part of an)
+/// engine.
+pub(crate) fn is_enabled(s: &Services, e: EngineRef) -> bool {
+    e.info().string_id() != STR_NEWGRF_INVALID_ENGINE && e.info().climates().test(landscape(s))
+}
+
+/// `Engine::GetDisplayVariant`: get the last display variant for an engine.
+fn get_display_variant(s: &Services, e: EngineRef) -> EngineRef {
+    let display_last_variant = e.display_last_variant();
+    if display_last_variant == index(s.capabilities, e) || display_last_variant == EngineID::INVALID
     {
-        age = age.wrapping_add(1);
+        return e;
     }
-    let phase1 = u32::from(read_field!(e.state, duration_phase_1));
-    let phase2 = u32::from(read_field!(e.state, duration_phase_2));
-    let phase3 = u32::from(read_field!(e.state, duration_phase_3));
-    if read_field!(e.state, company_avail) != 0
-        && !unsafe { never_expire(s) }
-        && read_field!(e.state, info.base_life) != 255
-    {
-        let early = i32::from(read_field!(e.state, info.retire_early));
-        let max_age = ((phase1 + phase2) as i32 - early * 12).max(0) as u32;
-        if early != 0 && age >= max_age {
-            write_field!(e.state, company_avail, 0);
-            unsafe {
-                clear_last_variant(s, e);
-                call!(s, refresh_type, e.kind);
-            }
+    get(s.capabilities, display_last_variant)
+}
+
+/// `Engine::IsVariantHidden`: check whether the engine variant chain is hidden in the GUI for
+/// the given company.
+pub(crate) fn is_variant_hidden(s: &Services, e: EngineRef, c: CompanyID) -> bool {
+    /* In case company is spectator. */
+    if c >= CompanyID::MAX_COMPANIES {
+        return false;
+    }
+
+    /* Shortcut if this engine is explicitly hidden. */
+    if e.is_hidden(c) {
+        return true;
+    }
+
+    /* Check for hidden parent variants. This is a bit convoluted as we must check hidden status of
+     * the last display variant rather than the actual parent variant. */
+    let mut re = e;
+    let mut ve = get_display_variant(s, re);
+    while !ve.is_hidden(c) && re.info().variant_id() != EngineID::INVALID {
+        re = get(s.capabilities, re.info().variant_id());
+        ve = get_display_variant(s, re);
+    }
+
+    ve.is_hidden(c)
+}
+
+/// `IsWagon`: determine whether an engine type is a wagon (and not a loco).
+fn is_wagon(s: &Services, index: EngineID) -> bool {
+    let e = get(s.capabilities, index);
+    e.r#type() == VehicleType::TRAIN
+        && e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
+}
+
+/// `ClearLastVariant`: ensure engine is not set as the last used variant for any other
+/// engine.
+fn clear_last_variant(s: &Services, engine_id: EngineID, r#type: VehicleType) {
+    for e in iterate_type(s.capabilities, r#type) {
+        if e.display_last_variant() == engine_id {
+            e.set_display_last_variant(EngineID::INVALID);
         }
     }
-    let value;
-    if age < phase1 {
-        let start = u32::from(read_field!(e.state, reliability_start));
-        value = age
-            .wrapping_mul(u32::from(read_field!(e.state, reliability_max)).wrapping_sub(start))
-            / phase1
-            + start;
+}
+
+/// `CalcEngineReliability`: update `Engine::reliability` and (if needed) update the engine
+/// GUIs.
+#[allow(
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_possible_truncation,
+    reason = "the original's `uint32_t age = re->age`, its `int` casts and its `uint16_t` store of `reliability`"
+)]
+pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: bool) {
+    /* Get source engine for reliability age. This is normally our engine unless variant reliability syncing is requested. */
+    let mut re = e;
+    while re.info().variant_id() != EngineID::INVALID
+        && re
+            .info()
+            .extra_flags()
+            .test(ExtraEngineFlag::SyncReliability)
+    {
+        hit(ENGINE_SYNC);
+        re = get(s.capabilities, re.info().variant_id());
+    }
+
+    let mut age = re.age() as u32;
+    if new_month && index(s.capabilities, re) > index(s.capabilities, e) && age != i32::MAX as u32 {
+        age = age.wrapping_add(1); /* parent variant's age has not yet updated. */
+    }
+
+    /* Check for early retirement */
+    if e.company_avail().any()
+        && !never_expire_vehicles(s)
+        && e.info().base_life() != CalendarYear(0xFF)
+    {
+        let retire_early = i32::from(e.info().retire_early());
+        let retire_early_max_age = 0_i32.max(
+            i32::from(e.duration_phase_1()) + i32::from(e.duration_phase_2()) - retire_early * 12,
+        ) as u32;
+        if retire_early != 0 && age >= retire_early_max_age {
+            /* Early retirement is enabled and we're past the date... */
+            e.set_company_avail(CompanyMask::default());
+            clear_last_variant(s, index(s.capabilities, e), e.r#type());
+            (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+        }
+    }
+
+    if age < u32::from(e.duration_phase_1()) {
+        let start = u32::from(e.reliability_start());
+        e.set_reliability(
+            (age.wrapping_mul(u32::from(e.reliability_max()).wrapping_sub(start))
+                / u32::from(e.duration_phase_1()))
+            .wrapping_add(start) as u16,
+        );
     } else {
-        age = age.wrapping_sub(phase1);
-        if age < phase2 || unsafe { never_expire(s) } || read_field!(e.state, info.base_life) == 255
+        age = age.wrapping_sub(u32::from(e.duration_phase_1()));
+        if age < u32::from(e.duration_phase_2())
+            || never_expire_vehicles(s)
+            || e.info().base_life() == CalendarYear(0xFF)
         {
-            value = u32::from(read_field!(e.state, reliability_max));
+            /* We are at the peak of this engines life. It will have max reliability.
+             * This is also true if the engines never expire. They will not go bad over time */
+            e.set_reliability(e.reliability_max());
         } else {
-            age = age.wrapping_sub(phase2);
-            if age < phase3 {
-                let max = u32::from(read_field!(e.state, reliability_max));
-                let delta =
-                    u32::from(read_field!(e.state, reliability_final)).wrapping_sub(max) as i32;
-                value = ((age as i32).wrapping_mul(delta) / phase3 as i32) as u32;
-                write_field!(e.state, reliability, value.wrapping_add(max) as u16);
-                return;
+            age = age.wrapping_sub(u32::from(e.duration_phase_2()));
+            if age < u32::from(e.duration_phase_3()) {
+                let max = u32::from(e.reliability_max());
+                e.set_reliability(
+                    ((age as i32)
+                        .wrapping_mul(u32::from(e.reliability_final()).wrapping_sub(max) as i32)
+                        / i32::from(e.duration_phase_3()))
+                    .cast_unsigned()
+                    .wrapping_add(max) as u16,
+                );
+            } else {
+                /* time's up for this engine.
+                 * We will now completely retire this design */
+                hit(ENGINE_RETIRE);
+                e.set_company_avail(CompanyMask::default());
+                e.set_reliability(e.reliability_final());
+                /* Kick this engine out of the lists */
+                clear_last_variant(s, index(s.capabilities, e), e.r#type());
+                (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
             }
-            crate::witness::hit(crate::witness::ENGINE_RETIRE);
-            write_field!(e.state, company_avail, 0);
-            write_field!(
-                e.state,
-                reliability,
-                read_field!(e.state, reliability_final)
-            );
-            unsafe {
-                clear_last_variant(s, e);
-                call!(s, refresh_type, e.kind);
-            }
-            return;
         }
     }
-    write_field!(e.state, reliability, value as u16);
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_reliability(
-    s: *const Services,
-    e: EngineRef,
-    month: bool,
-) {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    // SAFETY: Entry borrows its immutable native table; state accesses are raw,
-    // field-sized and end before every possibly reentrant callback.
-    unsafe {
-        reliability(&*s, e, month);
+
+/// `SetYearEngineAgingStops`: compute the value for `_year_engine_aging_stops`.
+pub(crate) fn set_year_engine_aging_stops(s: &Services) {
+    /* Determine last engine aging year, default to 2050 as previously. */
+    set_year_engine_aging_stops_value(CalendarYear(2050));
+
+    for e in iterate(s.capabilities) {
+        let ei = e.info();
+
+        /* Exclude certain engines */
+        if !ei.climates().test(landscape(s)) {
+            continue;
+        }
+        if e.r#type() == VehicleType::TRAIN
+            && e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
+        {
+            continue;
+        }
+
+        /* Base year ending date on half the model life */
+        let ymd = convert_date_to_ymd(
+            ei.base_intro()
+                + ei.lifelength()
+                    .base()
+                    .wrapping_mul(CalendarTime::DAYS_IN_LEAP_YEAR)
+                    / 2,
+        );
+
+        set_year_engine_aging_stops_value(year_engine_aging_stops().max(ymd.year));
     }
 }
-#[allow(clippy::too_many_lines)]
-unsafe fn start_one(s: &Services, e: EngineRef, aging: Ymd, seed: u32) {
-    let climate = unsafe { climate(s, e.shell) };
-    let settings = unsafe { call!(s, start_settings) };
-    write_field!(e.state, age, 0);
-    write_field!(e.state, flags, 0);
-    write_field!(e.state, company_avail, 0);
-    write_field!(e.state, company_hidden, 0);
-    let rng = unsafe { &*s.rng };
-    let shared = unsafe { &*s.shared };
-    let saved = unsafe { call!(rng, save) };
-    let intro_seed = unsafe { shared.settings().generation_seed.read() }
-        ^ seed
-        ^ read_field!(e.state, info.base_intro) as u32
-        ^ u32::from(e.kind.0)
-        ^ crate::engine_capabilities::get_grfid(
-            s.capabilities,
-            crate::vehicle::EngineRef::of(e.shell),
+
+/// `StartupOneEngine`: start/initialise one engine; `aging_ymd` is the date used for age
+/// calculations.
+#[allow(
+    unsafe_code,
+    reason = "the shared random table's `SaveRandomSeeds`, `SetRandomSeed` and \
+              `RestoreRandomSeeds` leaves"
+)]
+#[allow(
+    clippy::cast_sign_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "the original's `uint32_t` seed terms, its `int` and `TimerGameCalendar::Date` casts of `GB` and its `uint16_t` stores of the reliability members"
+)]
+pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMonthDay, seed: u32) {
+    /* Base reliability defined as a percentage of UINT16_MAX. The original declares these
+     * before its second `Random()` draw; Rust items precede the statements. */
+    const RELIABILITY_START: u16 = (u16::MAX as u32 * 48 / 100) as u16;
+    const RELIABILITY_MAX: u16 = (u16::MAX as u32 * 75 / 100) as u16;
+    const RELIABILITY_FINAL: u16 = (u16::MAX as u32 * 25 / 100) as u16;
+
+    const _: () = assert!(RELIABILITY_START == 0x7AE0);
+    const _: () = assert!(RELIABILITY_MAX == 0xBFFF);
+    const _: () = assert!(RELIABILITY_FINAL == 0x3FFF);
+
+    let ei = e.info();
+    let shared = s.shared();
+
+    e.set_age(0);
+    e.set_flags(EngineFlags::EMPTY);
+    e.set_company_avail(CompanyMask::default());
+    e.set_company_hidden(CompanyMask::default());
+
+    /* Vehicles with the same base_intro date shall be introduced at the same time.
+     * Make sure they use the same randomisation of the date. */
+    // SAFETY: The shared random table's leaves; no Rust borrow spans them.
+    let saved_seeds = unsafe { (s.rng.save)() };
+    // SAFETY: As above.
+    unsafe {
+        (s.rng.set_seed)(
+            shared.settings().generation_seed()
+                ^ seed
+                ^ ei.base_intro().base() as u32
+                ^ u32::from(e.r#type().0)
+                ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
         );
-    unsafe { call!(rng, set_seed, intro_seed) };
-    let r = call!(shared, random, shared.context);
-    let cutoff = crate::timer_game_calendar::convert_ymd_to_date(
-        CalendarYear(settings.starting_year.wrapping_add(2)),
-        0,
-        1,
-    )
-    .base();
-    let base_intro = read_field!(e.state, info.base_intro);
-    let intro = if base_intro <= cutoff {
-        base_intro
-    } else {
-        base_intro.wrapping_add((r & 511) as i32)
-    };
-    write_field!(e.state, intro_date, intro);
-    if intro <= settings.date {
-        let ymd = crate::timer_game_calendar::convert_date_to_ymd(
-            crate::timer_game_calendar::CalendarDate(intro),
-        );
-        let aging_months = aging
-            .year
-            .wrapping_mul(12)
-            .wrapping_add(i32::from(aging.month));
-        let intro_months = ymd
+    }
+    let mut r = shared.random();
+
+    /* Don't randomise the start-date in the first two years after gamestart to ensure availability
+     * of engines in early starting games.
+     * Note: TTDP uses fixed 1922 */
+    e.set_intro_date(
+        if ei.base_intro() <= convert_ymd_to_date(shared.settings().starting_year() + 2, 0, 1) {
+            ei.base_intro()
+        } else {
+            ei.base_intro() + crate::bitmath_func::gb(r, 0, 9) as i32
+        },
+    );
+    if e.intro_date() <= calendar_date() {
+        let intro_ymd = convert_date_to_ymd(e.intro_date());
+        let aging_months = aging_ymd
             .year
             .base()
             .wrapping_mul(12)
-            .wrapping_add(i32::from(ymd.month))
-            .wrapping_add(i32::from(ymd.day > 1));
-        write_field!(e.state, age, aging_months.wrapping_sub(intro_months));
-        write_field!(e.state, company_avail, u16::MAX);
-        write_field!(e.state, flags, read_field!(e.state, flags) | AVAILABLE);
-    }
-    let re = unsafe { parent(s, e) };
-    let reliability_seed = unsafe { shared.settings().generation_seed.read() }
-        ^ seed
-        ^ (u32::from(unsafe { call!(s, engine_id, re.shell) }) << 16)
-        ^ (read_field!(re.state, info.base_intro) as u32).wrapping_shl(12)
-        ^ (u32::from(read_field!(re.state, info.decay_speed)) << 8)
-        ^ (read_field!(re.state, info.lifelength) as u32).wrapping_shl(4)
-        ^ (i32::from(read_field!(re.state, info.retire_early)) as u32)
-        ^ u32::from(e.kind.0)
-        ^ crate::engine_capabilities::get_grfid(
-            s.capabilities,
-            crate::vehicle::EngineRef::of(e.shell),
-        );
-    unsafe { call!(rng, set_seed, reliability_seed) };
-    let r = call!(shared, random, shared.context);
-    write_field!(
-        e.state,
-        reliability_start,
-        ((r >> 16) & 16383) as u16 + 0x7ae0
-    );
-    write_field!(e.state, reliability_max, (r & 16383) as u16 + 0xbfff);
-    let r = call!(shared, random, shared.context);
-    write_field!(
-        e.state,
-        reliability_final,
-        ((r >> 16) & 16383) as u16 + 0x3fff
-    );
-    write_field!(e.state, duration_phase_1, (r & 31) as u16 + 7);
-    write_field!(
-        e.state,
-        duration_phase_2,
-        read_field!(e.state, info.base_life)
-            .wrapping_mul(12)
-            .wrapping_add(((r >> 5) & 15) as i32)
-            .wrapping_sub(96)
-            .max(0) as u16
-    );
-    write_field!(e.state, duration_phase_3, ((r >> 9) & 127) as u16 + 120);
-    unsafe {
-        call!(rng, restore, saved);
-    }
-    write_field!(
-        e.state,
-        reliability_spd_dec,
-        u16::from(read_field!(e.state, info.decay_speed)) << 2
-    );
-    if !climate {
-        write_field!(e.state, flags, read_field!(e.state, flags) | AVAILABLE);
-        write_field!(e.state, company_avail, 0);
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_start_one(
-    s: *const Services,
-    e: EngineRef,
-    aging: Ymd,
-    seed: u32,
-) {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    unsafe {
-        start_one(&*s, e, aging, seed);
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_aging_stops(s: *const Services) {
-    set_year_engine_aging_stops(unsafe { &*s });
-}
-/// `SetYearEngineAgingStops`: compute the year in which engine aging stops.
-fn set_year_engine_aging_stops(s: &Services) {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    let mut year = 2050;
-    let mut from = 0;
-    loop {
-        let e = unsafe { call!((*s.types), next, from) };
-        if e.shell.is_null() {
-            break;
-        }
-        from = u32::from(e.id) + 1;
-        if !unsafe { climate(s, e.shell) } || unsafe { wagon(e) } {
-            continue;
-        }
-        let date = read_field!(e.state, info.base_intro).wrapping_add(
-            read_field!(e.state, info.lifelength).wrapping_mul(CalendarTime::DAYS_IN_LEAP_YEAR) / 2,
-        );
-        year = year.max(
-            crate::timer_game_calendar::convert_date_to_ymd(
-                crate::timer_game_calendar::CalendarDate(date),
-            )
+            .wrapping_add(i32::from(aging_ymd.month));
+        let mut intro_months = intro_ymd
             .year
-            .base(),
-        );
+            .base()
+            .wrapping_mul(12)
+            .wrapping_add(i32::from(intro_ymd.month));
+        if intro_ymd.day > 1 {
+            intro_months = intro_months.wrapping_add(1); // Engines are introduced at the first month start at/after intro date.
+        }
+        e.set_age(aging_months.wrapping_sub(intro_months));
+        e.set_company_avail(*CompanyMask::default().set_all());
+        e.set_flags(e.flags() | EngineFlags::from_element(EngineFlag::Available));
     }
-    unsafe {
-        AGING_STOPS = year;
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_start_all(s: *const Services) {
-    unsafe { startup_engines(&*s) };
-}
-/// `StartupEngines`: start/initialise all our engines.
-/// # Safety
-/// The immutable tables and the engine records they reach stay live for the call.
-pub(crate) unsafe fn startup_engines(s: &Services) {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    let date = crate::timer_game_common::calendar_date().0.min(
-        crate::timer_game_calendar::convert_ymd_to_date(CalendarYear(unsafe { AGING_STOPS }), 0, 1)
-            .base(),
-    );
-    let aging = crate::timer_game_calendar::convert_date_to_ymd(
-        crate::timer_game_calendar::CalendarDate(date),
-    );
-    let aging = Ymd {
-        year: aging.year.base(),
-        month: aging.month,
-        day: aging.day,
-    };
-    let shared = unsafe { &*s.shared };
-    let seed = call!(shared, random, shared.context);
-    let mut from = 0;
-    loop {
-        let e = unsafe { call!((*s.types), next, from) };
-        if e.shell.is_null() {
-            break;
-        }
-        from = u32::from(e.id) + 1;
-        unsafe {
-            start_one(s, e, aging, seed);
-        }
-    }
-    from = 0;
-    loop {
-        let e = unsafe { call!((*s.types), next, from) };
-        if e.shell.is_null() {
-            break;
-        }
-        from = u32::from(e.id) + 1;
-        unsafe {
-            reliability(s, e, false);
-        }
-    }
-    from = 0;
-    loop {
-        let c = unsafe { call!(s, company_next, from) };
-        if c.id == 255 {
-            break;
-        }
-        from = u32::from(c.id) + 1;
-        unsafe {
-            ((&*s.types).set_company_railtypes)(
-                c.id,
-                crate::rail::openttd_rust_company_rail_types(&*s.types, c.id, true),
-            );
-            ((&*s.types).set_company_roadtypes)(
-                c.id,
-                crate::road::openttd_rust_company_road_types(&*s.types, c.id, true),
-            );
-        }
-    }
-    unsafe {
-        call!(s, refresh_lists, true);
-    }
-}
-unsafe fn wagon(e: EngineRef) -> bool {
-    e.kind == VehicleType::TRAIN
-        && read_field!(Lifecycle::rail(e.shell), railveh_type) == RailVehicleTypes::WAGON.0
-}
-unsafe fn disabled(s: &Services, kind: VehicleType, ai: bool) -> bool {
-    match kind {
-        VehicleType::TRAIN => unsafe {
-            (*s.shared).settings().max_trains.read() == 0 || (ai && call!(s, ai_train_disabled))
-        },
-        VehicleType::ROAD => unsafe {
-            call!(s, road_limit) == 0 || (ai && call!(s, ai_road_disabled))
-        },
-        VehicleType::SHIP => unsafe {
-            call!(s, ship_limit) == 0 || (ai && call!(s, ai_ship_disabled))
-        },
-        VehicleType::AIRCRAFT => unsafe {
-            call!(s, aircraft_limit) == 0 || (ai && call!(s, ai_aircraft_disabled))
-        },
-        _ => unreachable!(),
-    }
-}
-unsafe fn enable(s: &Services, e: EngineRef, company: u8) {
-    write_field!(
-        e.state,
-        company_avail,
-        read_field!(e.state, company_avail) | (1u16 << company)
-    );
-    unsafe {
-        if e.kind == VehicleType::TRAIN {
-            ((&*s.types).set_company_railtypes)(
-                company,
-                crate::rail::openttd_rust_company_rail_types(&*s.types, company, true),
-            );
-        } else if e.kind == VehicleType::ROAD {
-            ((&*s.types).set_company_roadtypes)(
-                company,
-                crate::road::openttd_rust_company_road_types(&*s.types, company, true),
-            );
-        }
-    }
-    if company == unsafe { call!(&*s.shared, local_company) } {
-        unsafe {
-            call!(s, refresh_type, e.kind);
-            call!(s, toolbar_enable, e.kind);
-        }
-    }
-}
-unsafe fn disable(s: &Services, e: EngineRef, company: u8) {
-    write_field!(
-        e.state,
-        company_avail,
-        read_field!(e.state, company_avail) & !(1u16 << company)
-    );
-    unsafe {
-        if e.kind == VehicleType::TRAIN {
-            ((&*s.types).set_company_railtypes)(
-                company,
-                crate::rail::openttd_rust_company_rail_types(&*s.types, company, true),
-            );
-        } else if e.kind == VehicleType::ROAD {
-            ((&*s.types).set_company_roadtypes)(
-                company,
-                crate::road::openttd_rust_company_road_types(&*s.types, company, true),
-            );
-        }
-    }
-    if company == unsafe { call!(&*s.shared, local_company) } {
-        unsafe {
-            clear_last_variant(s, e);
-            call!(s, refresh_type, e.kind);
-        }
-    }
-}
-unsafe fn accept(s: &Services, e: EngineRef, company: u8, depth: i32) {
-    crate::witness::hit(if depth == 0 {
-        crate::witness::ENGINE_ACCEPT
-    } else {
-        crate::witness::ENGINE_JOIN
-    });
-    write_field!(e.state, preview_company, 255);
-    write_field!(e.state, preview_asked, u16::MAX);
-    unsafe {
-        enable(s, e, company);
-        call!(s, invalidate_preview, e.id);
-    }
-    if depth >= 10 {
-        return;
-    }
-    let mut from = 0;
-    loop {
-        let ve = unsafe { call!((*s.types), next, from) };
-        if ve.shell.is_null() {
-            break;
-        }
-        from = u32::from(ve.id) + 1;
-        if ve.kind != e.kind {
-            continue;
-        }
-        let parent = read_field!(ve.state, info.variant_id).0;
-        let join = read_field!(ve.state, info.extra_flags) & (1 << 2) != 0;
-        if ve.id != e.id && parent == e.id && join {
-            unsafe {
-                accept(s, ve, company, depth + 1);
-            }
-        }
-    }
-}
-unsafe fn preview_company(s: &Services, e: EngineRef) -> u8 {
-    let mask = if e.kind == VehicleType::TRAIN {
-        u64::MAX
-    } else {
-        crate::engine_capabilities::get_union_of_articulated_refit_masks(
-            s.capabilities,
-            crate::engine_type::EngineID(unsafe { (s.engine_id)(e.shell) }),
-            true,
-        )
-        .0
-    };
-    let mut best = 255;
-    let mut performance = -1;
-    let mut from = 0;
-    loop {
-        let c = unsafe { call!(s, company_next, from) };
-        if c.id == 255 {
-            break;
-        }
-        from = u32::from(c.id) + 1;
-        let finances = unsafe { finances(s, c.id) };
-        if read_field!(finances, block_preview) != 0
-            || read_field!(e.state, preview_asked) & (1 << c.id) != 0
-            || read_field!(finances, old_economy[0].performance_history) <= performance
-        {
-            continue;
-        }
-        let mut veh_from = 0;
-        loop {
-            let v = unsafe { call!(s, vehicle_next, veh_from) };
-            if v.shell.is_null() {
-                break;
-            }
-            veh_from = v.id + 1;
-            if v.owner != c.id || v.kind != e.kind {
-                continue;
-            }
-            let cargo = unsafe { call!(s, vehicle_cargo, v.shell) };
-            if !crate::engine_capabilities::can_carry_cargo(crate::vehicle::EngineRef::of(
-                cargo.engine,
-            )) || mask & 1u64.wrapping_shl(u32::from(cargo.cargo)) == 0
-            {
-                continue;
-            }
-            performance = read_field!(finances, old_economy[0].performance_history);
-            best = c.id;
-            break;
-        }
-    }
-    best
-}
-pub(crate) unsafe fn openttd_rust_engine_daily(s: *const Services) {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    let s = unsafe { &*s };
-    let date = crate::timer_game_common::calendar_date().0;
-    let mut from = 0;
-    loop {
-        let c = unsafe { call!(s, company_next, from) };
-        if c.id == 255 {
-            break;
-        }
-        from = u32::from(c.id) + 1;
-        unsafe {
-            let types = &*s.types;
-            (types.set_company_railtypes)(
-                c.id,
-                crate::rail::openttd_rust_add_date_rail_types(
-                    types,
-                    call!((*s.types), avail_railtypes, c.id),
-                    date,
-                ),
-            );
-            (types.set_company_roadtypes)(
-                c.id,
-                crate::road::openttd_rust_add_date_road_types(
-                    types,
-                    call!((*s.types), avail_roadtypes, c.id),
-                    date,
-                ),
-            );
-        }
-    }
-    if crate::timer_game_common::calendar_year().0 >= unsafe { AGING_STOPS } {
-        crate::witness::hit(crate::witness::ENGINE_CUTOFF);
-        return;
-    }
-    from = 0;
-    loop {
-        let e = unsafe { call!((*s.types), next, from) };
-        if e.shell.is_null() {
-            break;
-        }
-        from = u32::from(e.id) + 1;
-        if read_field!(e.state, flags) & EXCLUSIVE == 0 {
-            continue;
-        }
-        if read_field!(e.state, preview_company) != 255 {
-            let wait = read_field!(e.state, preview_wait).wrapping_sub(1);
-            write_field!(e.state, preview_wait, wait);
-            if wait == 0 {
-                unsafe {
-                    call!(s, close_preview, e.id);
-                }
-                write_field!(e.state, preview_company, 255);
-            }
-        } else if read_field!(e.state, preview_asked).count_ones() < 15 {
-            let company = unsafe { preview_company(s, e) };
-            write_field!(e.state, preview_company, company);
-            if company == 255 {
-                write_field!(e.state, preview_asked, u16::MAX);
-                continue;
-            }
-            write_field!(
-                e.state,
-                preview_asked,
-                read_field!(e.state, preview_asked) | (1 << company)
-            );
-            write_field!(e.state, preview_wait, 20);
-            let ai = !unsafe { disabled(s, e.kind, true) };
-            unsafe {
-                crate::witness::hit(crate::witness::ENGINE_OFFER);
-                call!(s, offer_preview, e.id, company, ai);
-            }
-        }
-    }
-}
-unsafe fn available(s: &Services, e: EngineRef, date: i32) {
-    if read_field!(e.state, flags) & EXCLUSIVE != 0 {
-        let mut from = 0;
-        loop {
-            let c = unsafe { call!(s, company_next, from) };
-            if c.id == 255 {
-                break;
-            }
-            from = u32::from(c.id) + 1;
-            if read_field!(e.state, company_avail) & (1 << c.id) == 0 {
-                continue;
-            }
-            if unsafe { call!(s, company_engine_count, c.id, e.id) } == 0 {
-                crate::witness::hit(crate::witness::ENGINE_PENALTY);
-                let finances = unsafe { finances(s, c.id) };
-                write_field!(finances, block_preview, 20);
-            }
-        }
-    }
-    write_field!(
-        e.state,
-        flags,
-        (read_field!(e.state, flags) & !EXCLUSIVE) | AVAILABLE
-    );
-    unsafe {
-        call!(s, refresh_type, e.kind);
-    }
-    write_field!(e.state, company_avail, u16::MAX);
-    if unsafe { wagon(e) } {
-        return;
-    }
-    if e.kind == VehicleType::TRAIN {
-        let types = unsafe { &*s.types };
-        let rails = crate::vehicle::EngineRef::of(e.shell)
-            .rail_veh_info()
-            .railtypes()
-            .0;
-        if types.assertions {
-            assert_ne!(rails, 0);
-        }
-        let introduced =
-            crate::rail::get_all_introduces_rail_types_raw(unsafe { &*types.shared }, rails);
-        let mut from = 0;
-        loop {
-            let c = unsafe { call!(s, company_next, from) };
-            if c.id == 255 {
-                break;
-            }
-            from = u32::from(c.id) + 1;
-            let types = unsafe { call!((*s.types), avail_railtypes, c.id) } | introduced;
-            unsafe {
-                ((&*s.types).set_company_railtypes)(
-                    c.id,
-                    crate::rail::openttd_rust_add_date_rail_types(&*s.types, types, date),
-                );
-            }
-        }
-    } else if e.kind == VehicleType::ROAD {
-        let types = unsafe { &*s.types };
-        let rt = crate::vehicle::EngineRef::of(e.shell)
-            .road_veh_info()
-            .roadtype()
-            .0;
-        if types.assertions {
-            assert!(rt < crate::road_type::ROADTYPE_END);
-        }
-        let introduced = crate::road::get_road_type_info(types, crate::road_type::RoadType(rt))
-            .introduces_roadtypes()
-            .0;
-        let mut from = 0;
-        loop {
-            let c = unsafe { call!(s, company_next, from) };
-            if c.id == 255 {
-                break;
-            }
-            from = u32::from(c.id) + 1;
-            let types = unsafe { call!((*s.types), avail_roadtypes, c.id) } | introduced;
-            unsafe {
-                ((&*s.types).set_company_roadtypes)(
-                    c.id,
-                    crate::road::openttd_rust_add_date_road_types(&*s.types, types, date),
-                );
-            }
-        }
-    }
-    if !unsafe { disabled(s, e.kind, true) } {
-        unsafe {
-            call!(s, available_event, e.id);
-        }
-    }
-    if !unsafe { disabled(s, e.kind, false) } && read_field!(e.state, info.extra_flags) & 1 == 0 {
-        unsafe {
-            call!(s, available_news, e.id);
-        }
-    }
-    unsafe {
-        call!(s, toolbar_release, e.kind);
-        call!(s, close_preview, e.id);
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_monthly(s: *const Services) {
-    unsafe { calendar_engines_monthly_loop(&*s) };
-}
-/// `CalendarEnginesMonthlyLoop`: monthly update of the availability, reliability and
-/// preview of engines.
-/// # Safety
-/// The immutable tables and the engine records they reach stay live for the call.
-pub(crate) unsafe fn calendar_engines_monthly_loop(s: &Services) {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    if crate::timer_game_common::calendar_year().0 >= unsafe { AGING_STOPS } {
-        crate::witness::hit(crate::witness::ENGINE_CUTOFF);
-        return;
-    }
-    let date = crate::timer_game_common::calendar_date().0;
-    let mut refresh = false;
-    let mut from = 0;
-    loop {
-        let e = unsafe { call!((*s.types), next, from) };
-        if e.shell.is_null() {
-            break;
-        }
-        from = u32::from(e.id) + 1;
-        if read_field!(e.state, flags) & AVAILABLE != 0 && read_field!(e.state, age) != i32::MAX {
-            write_field!(e.state, age, read_field!(e.state, age).wrapping_add(1));
-            unsafe {
-                reliability(s, e, true);
-            }
-            refresh = true;
-        }
-        if !unsafe { openttd_rust_engine_enabled_abi(s, e.shell) != 0 } {
-            continue;
-        }
-        if read_field!(e.state, flags) & AVAILABLE == 0
-            && date >= read_field!(e.state, intro_date).wrapping_add(CalendarTime::DAYS_IN_YEAR)
-        {
-            unsafe {
-                available(s, e, date);
-            }
-        } else if read_field!(e.state, flags) & (AVAILABLE | EXCLUSIVE) == 0
-            && date >= read_field!(e.state, intro_date)
-        {
-            if unsafe { disabled(s, e.kind, false) }
-                || unsafe { wagon(e) }
-                || read_field!(e.state, info.extra_flags) & 2 != 0
-            {
-                continue;
-            }
-            write_field!(e.state, flags, read_field!(e.state, flags) | EXCLUSIVE);
-            write_field!(e.state, preview_company, 255);
-            write_field!(e.state, preview_asked, 0);
-        }
-    }
-    unsafe {
-        call!(s, refresh_lists, refresh);
-    }
-}
-/// `ClearEnginesHiddenFlagOfCompany`, for the engines scenario console, which calls the
-/// original's function directly.
-///
-/// # Safety
-/// `s` is the process-lifetime engine table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_clear_hidden(s: *const Services, company: u8) {
-    clear_engines_hidden_flag_of_company(unsafe { &*s }, CompanyID(company));
-}
-/// `ClearEnginesHiddenFlagOfCompany`: clear the 'hidden' flag for all engines of a new
-/// company.
-pub(crate) fn clear_engines_hidden_flag_of_company(s: &Services, cid: CompanyID) {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    let company = cid.0;
-    let mut from = 0;
-    loop {
-        let e = unsafe { call!((*s.types), next, from) };
-        if e.shell.is_null() {
-            break;
-        }
-        from = u32::from(e.id) + 1;
-        write_field!(
-            e.state,
-            company_hidden,
-            read_field!(e.state, company_hidden) & !company_mask(company)
-        );
-    }
-}
-fn company_mask(company: u8) -> u16 {
-    if company < 16 { 1 << company } else { 0 }
-}
-unsafe fn buildable(s: &Services, e: EngineRef, kind: VehicleType, company: u8) -> bool {
-    if e.shell.is_null() || e.kind != kind {
-        return false;
-    }
-    if company == OWNER_DEITY {
-        if read_field!(e.state, flags) & AVAILABLE == 0 || read_field!(e.state, company_avail) == 0
-        {
-            return false;
-        }
-    } else if read_field!(e.state, company_avail) & company_mask(company) == 0 {
-        return false;
-    }
-    if !unsafe { openttd_rust_engine_enabled_abi(s, e.shell) != 0 } {
-        return false;
-    }
-    if company != OWNER_DEITY {
-        if kind == VehicleType::TRAIN
-            && unsafe {
-                crate::rail::get_all_compatible_rail_types(
-                    &*s.shared,
-                    crate::vehicle::EngineRef::of(e.shell)
-                        .rail_veh_info()
-                        .railtypes(),
-                )
-                .0 & call!((*s.types), avail_railtypes, company)
-            } == 0
-        {
-            return false;
-        }
-        if kind == VehicleType::ROAD
-            && unsafe {
-                ((*s.shared).powered_roadtypes)(
-                    crate::vehicle::EngineRef::of(e.shell)
-                        .road_veh_info()
-                        .roadtype(),
-                ) & call!((*s.types), avail_roadtypes, company)
-            } == 0
-        {
-            return false;
-        }
-    }
-    true
-}
-/// `IsEngineBuildable`: check if an engine is buildable by a company of the given vehicle
-/// type, resolving the engine as `Engine::GetIfValid`.
-pub(crate) fn is_engine_buildable(
-    s: &Services,
-    engine: crate::engine_type::EngineID,
-    kind: VehicleType,
-    company: crate::company_type::CompanyID,
-) -> bool {
-    // SAFETY: The process-lifetime engine table; the resolved record is live for the call.
-    unsafe { buildable(s, call!(s, resolve, engine.0), kind, company.0) }
-}
-/// [`is_engine_buildable`], for `IsEngineBuildable`'s C++ callers.
-/// # Safety
-/// `s` is the live engine table.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_buildable_abi(
-    s: *const Services,
-    engine: u16,
-    kind: VehicleType,
-    company: u8,
-) -> u8 {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    u8::from(is_engine_buildable(
-        unsafe { &*s },
-        crate::engine_type::EngineID(engine),
-        kind,
-        crate::company_type::CompanyID(company),
-    ))
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_variant_hidden_abi(
-    s: *const Services,
-    e: EngineRef,
-    company: u8,
-) -> u8 {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    if company >= 15 {
-        return u8::from(false);
-    }
-    if read_field!(e.state, company_hidden) & (1 << company) != 0 {
-        return u8::from(true);
-    }
-    let s = unsafe { &*s };
+
+    /* Get parent variant index for syncing reliability via random seed. */
     let mut re = e;
-    loop {
-        let parent = read_field!(re.state, info.variant_id).0;
-        let display = unsafe { call!(s, display_variant, re.shell) };
-        let ve = if display == re.id || display == INVALID {
-            re
-        } else {
-            unsafe { call!(s, resolve, display) }
-        };
-        let hidden = read_field!(ve.state, company_hidden) & (1 << company) != 0;
-        if hidden || parent == INVALID {
-            return u8::from(hidden);
-        }
-        re = unsafe { call!(s, resolve, parent) };
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_visibility(
-    s: *const Services,
-    e: EngineRef,
-    hide: bool,
-    execute: bool,
-) -> u8 {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    let s = unsafe { &*s };
-    let company = unsafe { call!(&*s.shared, current_company) };
-    if e.shell.is_null() || company >= 15 || !unsafe { buildable(s, e, e.kind, company) } {
-        return 1;
-    }
-    if execute {
-        crate::witness::hit(crate::witness::ENGINE_VISIBILITY);
-        let mask = 1 << company;
-        write_field!(
-            e.state,
-            company_hidden,
-            if hide {
-                read_field!(e.state, company_hidden) | mask
-            } else {
-                read_field!(e.state, company_hidden) & !mask
-            }
-        );
-        unsafe {
-            call!(s, refresh_type, e.kind);
-        }
-    }
-    0
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_want_preview(
-    s: *const Services,
-    e: EngineRef,
-    execute: bool,
-) -> u8 {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    let s = unsafe { &*s };
-    let company = unsafe { call!(&*s.shared, current_company) };
-    if e.shell.is_null()
-        || read_field!(e.state, flags) & EXCLUSIVE == 0
-        || read_field!(e.state, preview_company) != company
+    while re.info().variant_id() != EngineID::INVALID
+        && re
+            .info()
+            .extra_flags()
+            .test(ExtraEngineFlag::SyncReliability)
     {
-        return 1;
+        hit(ENGINE_SYNC);
+        re = get(s.capabilities, re.info().variant_id());
     }
-    if execute {
-        unsafe {
-            accept(s, e, company, 0);
+
+    // SAFETY: As above.
+    unsafe {
+        (s.rng.set_seed)(
+            shared.settings().generation_seed()
+                ^ seed
+                ^ (u32::from(index(s.capabilities, re).0) << 16)
+                ^ ((re.info().base_intro().base() as u32) << 12)
+                ^ (u32::from(re.info().decay_speed()) << 8)
+                ^ ((re.info().lifelength().base() as u32) << 4)
+                ^ i32::from(re.info().retire_early()) as u32
+                ^ u32::from(e.r#type().0)
+                ^ crate::engine_capabilities::get_grfid(s.capabilities, e),
+        );
+    }
+
+    r = shared.random();
+    /* 14 bits gives a value between 0 and 16383, which is up to an additional 25%p reliability on top of the base reliability. */
+    e.set_reliability_start(crate::bitmath_func::gb(r, 16, 14) as u16 + RELIABILITY_START);
+    e.set_reliability_max(crate::bitmath_func::gb(r, 0, 14) as u16 + RELIABILITY_MAX);
+
+    r = shared.random();
+    e.set_reliability_final(crate::bitmath_func::gb(r, 16, 14) as u16 + RELIABILITY_FINAL);
+
+    e.set_duration_phase_1(crate::bitmath_func::gb(r, 0, 5) as u16 + 7);
+    e.set_duration_phase_2(
+        0_i32.max(
+            (crate::bitmath_func::gb(r, 5, 4) as i32)
+                .wrapping_add(ei.base_life().base().wrapping_mul(12))
+                .wrapping_sub(96),
+        ) as u16,
+    );
+    e.set_duration_phase_3(crate::bitmath_func::gb(r, 9, 7) as u16 + 120);
+
+    // SAFETY: As above.
+    unsafe { (s.rng.restore)(saved_seeds) };
+
+    e.set_reliability_spd_dec(u16::from(ei.decay_speed()) << 2);
+
+    /* prevent certain engines from ever appearing. */
+    if !ei.climates().test(landscape(s)) {
+        e.set_flags(e.flags() | EngineFlags::from_element(EngineFlag::Available));
+        e.set_company_avail(CompanyMask::default());
+    }
+}
+
+/// `StartupEngines`: start/initialise all our engines. Must be called whenever there are
+/// changes to the `NewGRF` config.
+pub(crate) fn startup_engines(s: &Services) {
+    /* Aging of vehicles stops, so account for that when starting late */
+    let aging_date = calendar_date().min(convert_ymd_to_date(year_engine_aging_stops(), 0, 1));
+    let aging_ymd = convert_date_to_ymd(aging_date);
+    let seed = s.shared().random();
+
+    for e in iterate(s.capabilities) {
+        startup_one_engine(s, e, aging_ymd, seed);
+    }
+    for e in iterate(s.capabilities) {
+        calc_engine_reliability(s, e, false);
+    }
+
+    /* Update the bitmasks for the vehicle lists */
+    companies(s, |c| {
+        (s.company.set_avail_railtypes)(c.company, get_company_rail_types(s.types, c.index, true));
+        (s.company.set_avail_roadtypes)(c.company, get_company_road_types(s.types, c.index, true));
+    });
+
+    /* Invalidate any open purchase lists */
+    invalidate_window_classes_data(WindowClass::WC_BUILD_VEHICLE, 0, false);
+
+    set_window_classes_dirty(WindowClass::WC_BUILD_VEHICLE);
+    set_window_classes_dirty(WindowClass::WC_REPLACE_VEHICLE);
+}
+
+/// The toolbar update of `EnableEngineForCompany` and `NewVehicleAvailable`.
+fn invalidate_build_toolbar(r#type: VehicleType) {
+    if r#type == VehicleType::ROAD {
+        invalidate_window_data(
+            WindowClass::WC_BUILD_TOOLBAR,
+            transport_window(TransportType::TRANSPORT_ROAD),
+            0,
+            false,
+        );
+    }
+    if r#type == VehicleType::SHIP {
+        invalidate_window_data(
+            WindowClass::WC_BUILD_TOOLBAR,
+            transport_window(TransportType::TRANSPORT_WATER),
+            0,
+            false,
+        );
+    }
+    if r#type == VehicleType::AIRCRAFT {
+        invalidate_window_data(
+            WindowClass::WC_BUILD_TOOLBAR,
+            transport_window(TransportType::TRANSPORT_AIR),
+            0,
+            false,
+        );
+    }
+}
+
+/// `EnableEngineForCompany`: allows engine `eid` to be used by a company `company`.
+fn enable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
+    let e = get(s.capabilities, eid);
+    let c = CompanyRef::get(s.identity(), company);
+
+    e.set_company_avail(*e.company_avail().set(company));
+    if e.r#type() == VehicleType::TRAIN {
+        (s.company.set_avail_railtypes)(c.company, get_company_rail_types(s.types, c.index, true));
+    } else if e.r#type() == VehicleType::ROAD {
+        (s.company.set_avail_roadtypes)(c.company, get_company_road_types(s.types, c.index, true));
+    }
+
+    if company.0 == (s.shared().local_company)() {
+        (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+
+        /* Update the toolbar. */
+        invalidate_window_data(WindowClass::WC_MAIN_TOOLBAR, WindowNumber(0), 0, false);
+        invalidate_build_toolbar(e.r#type());
+    }
+}
+
+/// `DisableEngineForCompany`: forbids engine `eid` to be used by a company `company`.
+fn disable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
+    let e = get(s.capabilities, eid);
+    let c = CompanyRef::get(s.identity(), company);
+
+    e.set_company_avail(*e.company_avail().reset(company));
+    if e.r#type() == VehicleType::TRAIN {
+        (s.company.set_avail_railtypes)(c.company, get_company_rail_types(s.types, c.index, true));
+    } else if e.r#type() == VehicleType::ROAD {
+        (s.company.set_avail_roadtypes)(c.company, get_company_road_types(s.types, c.index, true));
+    }
+
+    if company.0 == (s.shared().local_company)() {
+        clear_last_variant(s, index(s.capabilities, e), e.r#type());
+        (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+    }
+}
+
+/// `AcceptEnginePreview`: company `company` accepts engine `eid` for preview;
+/// `recursion_depth` avoids an infinite loop (the original's default is 0).
+fn accept_engine_preview(s: &Services, eid: EngineID, company: CompanyID, recursion_depth: i32) {
+    hit(if recursion_depth == 0 {
+        ENGINE_ACCEPT
+    } else {
+        ENGINE_JOIN
+    });
+    let e = get(s.capabilities, eid);
+
+    e.set_preview_company(CompanyID::INVALID);
+    e.set_preview_asked(*e.preview_asked().set_all());
+
+    enable_engine_for_company(s, eid, company);
+
+    /* Notify preview window, that it might want to close.
+     * Note: We cannot directly close the window.
+     *       In singleplayer this function is called from the preview window, so
+     *       we have to use the GUI-scope scheduling of InvalidateWindowData.
+     */
+    invalidate_window_data(WindowClass::WC_ENGINE_PREVIEW, engine_window(eid), 0, false);
+
+    /* Don't search for variants to include if we are 10 levels deep already. */
+    if recursion_depth >= 10 {
+        return;
+    }
+
+    /* Find variants to be included in preview. */
+    for ve in iterate_type(s.capabilities, e.r#type()) {
+        if index(s.capabilities, ve) != eid
+            && ve.info().variant_id() == eid
+            && ve.info().extra_flags().test(ExtraEngineFlag::JoinPreview)
+        {
+            accept_engine_preview(s, index(s.capabilities, ve), company, recursion_depth + 1);
         }
     }
-    0
 }
+
+/// `GetPreviewCompany`: get the best company for an engine preview, or
+/// `CompanyID::Invalid()` if none exists.
+#[allow(
+    unsafe_code,
+    reason = "field-sized loads of the visited company's finance record"
+)]
+fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
+    let mut best_company = CompanyID::INVALID;
+
+    /* For trains the cargomask has no useful meaning, since you can attach other wagons */
+    let cargomask = if e.r#type() == VehicleType::TRAIN {
+        crate::cargo_type::CargoTypes::ALL_CARGOTYPES
+    } else {
+        get_union_of_articulated_refit_masks(s.capabilities, index(s.capabilities, e), true)
+    };
+
+    let r = s.capabilities.vehicles.newgrf();
+    let mut best_hist: i32 = -1;
+    companies(s, |c| {
+        if read_field!(c.finances, block_preview) == 0
+            && !e.preview_asked().test(c.index)
+            && read_field!(c.finances, old_economy[0].performance_history) > best_hist
+        {
+            /* Check whether the company uses similar vehicles */
+            for v in vehicles(s) {
+                if v.owner() != c.index || v.vehicle_type() != e.r#type() {
+                    continue;
+                }
+                if !can_carry_cargo((s.capabilities.vehicles.engine)(v))
+                    || !cargomask.has_bit(v.cargo_type(r))
+                {
+                    continue;
+                }
+
+                best_hist = read_field!(c.finances, old_economy[0].performance_history);
+                best_company = c.index;
+                break;
+            }
+        }
+    });
+
+    best_company
+}
+
+/// `IsVehicleTypeDisabled`: checks if a vehicle type is disabled for all/ai companies. If
+/// `ai`, check if the type is disabled for AI companies, otherwise check if the vehicle type
+/// is disabled for human companies.
+fn is_vehicle_type_disabled(s: &Services, r#type: VehicleType, ai: bool) -> bool {
+    let settings = s.shared().settings();
+    match r#type {
+        VehicleType::TRAIN => settings.max_trains() == 0 || (ai && settings.ai_disable_veh_train()),
+        VehicleType::ROAD => {
+            settings.max_roadveh() == 0 || (ai && settings.ai_disable_veh_roadveh())
+        }
+        VehicleType::SHIP => settings.max_ships() == 0 || (ai && settings.ai_disable_veh_ship()),
+        VehicleType::AIRCRAFT => {
+            settings.max_aircraft() == 0 || (ai && settings.ai_disable_veh_aircraft())
+        }
+
+        _ => not_reached(),
+    }
+}
+
+/// `_calendar_engines_daily`'s callback: daily check to offer an exclusive engine preview to
+/// the companies.
+pub(crate) fn calendar_engines_daily(s: &Services) {
+    hit(ENGINE_ENTRIES);
+    companies(s, |c| {
+        (s.company.set_avail_railtypes)(
+            c.company,
+            add_date_introduced_rail_types(
+                s.types,
+                (s.types.avail_railtypes)(c.company),
+                calendar_date(),
+            ),
+        );
+        (s.company.set_avail_roadtypes)(
+            c.company,
+            add_date_introduced_road_types(
+                s.types,
+                (s.types.avail_roadtypes)(c.company),
+                calendar_date(),
+            ),
+        );
+    });
+
+    if calendar_year() >= year_engine_aging_stops() {
+        hit(ENGINE_CUTOFF);
+        return;
+    }
+
+    for e in iterate(s.capabilities) {
+        let i = index(s.capabilities, e);
+        if e.flags().test(EngineFlag::ExclusivePreview) {
+            if e.preview_company() != CompanyID::INVALID {
+                e.set_preview_wait(e.preview_wait().wrapping_sub(1));
+                if e.preview_wait() == 0 {
+                    close_window_by_id(WindowClass::WC_ENGINE_PREVIEW, engine_window(i), true, 0);
+                    e.set_preview_company(CompanyID::INVALID);
+                }
+            } else if e.preview_asked().count() < u32::from(CompanyID::MAX_COMPANIES.0) {
+                e.set_preview_company(get_preview_company(s, e));
+
+                if e.preview_company() == CompanyID::INVALID {
+                    e.set_preview_asked(*e.preview_asked().set_all());
+                    continue;
+                }
+
+                e.set_preview_asked(*e.preview_asked().set(e.preview_company()));
+                e.set_preview_wait(20);
+                hit(ENGINE_OFFER);
+                /* AIs are intentionally not skipped for preview even if they cannot build a certain
+                 * vehicle type. This is done to not give poor performing human companies an "unfair"
+                 * boost that they wouldn't have gotten against other human companies. The check on
+                 * the line below is just to make AIs not notice that they have a preview if they
+                 * cannot build the vehicle. */
+                if !is_vehicle_type_disabled(s, e.r#type(), true) {
+                    crate::ai::new_event(e.preview_company(), &ScriptEvent::engine_preview(i));
+                }
+                if is_interactive_company(s, e.preview_company()) {
+                    (s.show_engine_preview_window)(i);
+                }
+            }
+        }
+    }
+}
+
+/// `ClearEnginesHiddenFlagOfCompany`: clear the 'hidden' flag for all engines of a new
+/// company; `cid` is the company being created.
+pub(crate) fn clear_engines_hidden_flag_of_company(s: &Services, cid: CompanyID) {
+    for e in iterate(s.capabilities) {
+        e.set_company_hidden(*e.company_hidden().reset(cid));
+    }
+}
+
+/// `CmdSetVehicleVisibility`'s arguments.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdSetVehicleVisibility {
+    /// Engine id..
+    pub(crate) engine_id: EngineID,
+    /// Set for hidden, unset for visible.
+    pub(crate) hide: bool,
+}
+
+/// `CmdSetVehicleVisibility`: set the visibility of an engine.
+fn cmd_set_vehicle_visibility(
+    s: &Services,
+    out: Cost<'_>,
+    flags: DoCommandFlags,
+    cmd: CmdSetVehicleVisibility,
+) {
+    let CmdSetVehicleVisibility { engine_id, hide } = cmd;
+    let current_company = CompanyID((s.shared().current_company)());
+    let Some(e) = get_if_valid(s.capabilities, engine_id) else {
+        return crate::command_func::cmd_error(out);
+    };
+    if current_company >= CompanyID::MAX_COMPANIES {
+        return crate::command_func::cmd_error(out);
+    }
+    if !is_engine_buildable(s, index(s.capabilities, e), e.r#type(), current_company) {
+        return crate::command_func::cmd_error(out);
+    }
+
+    if flags.test(DoCommandFlag::Execute) {
+        hit(ENGINE_VISIBILITY);
+        e.set_company_hidden(*e.company_hidden().set_to(current_company, hide));
+        (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+    }
+}
+
+/// `CmdWantEnginePreview`'s arguments.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdWantEnginePreview {
+    /// Engine-prototype offered.
+    pub(crate) engine_id: EngineID,
+}
+
+/// `CmdWantEnginePreview`: accept an engine prototype. XXX - it is possible that the
+/// top-company changes while you are waiting to accept the offer? Then it becomes invalid
+fn cmd_want_engine_preview(
+    s: &Services,
+    out: Cost<'_>,
+    flags: DoCommandFlags,
+    cmd: CmdWantEnginePreview,
+) {
+    let CmdWantEnginePreview { engine_id } = cmd;
+    let current_company = CompanyID((s.shared().current_company)());
+    let Some(e) = get_if_valid(s.capabilities, engine_id) else {
+        return crate::command_func::cmd_error(out);
+    };
+    if !e.flags().test(EngineFlag::ExclusivePreview) || e.preview_company() != current_company {
+        return crate::command_func::cmd_error(out);
+    }
+
+    if flags.test(DoCommandFlag::Execute) {
+        accept_engine_preview(s, engine_id, current_company, 0);
+    }
+}
+
 /// `CmdEngineCtrl`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdEngineCtrl {
-    /// Engine id, resolved by the caller (a null shell for an invalid id).
-    engine_id: EngineRef,
+pub(crate) struct CmdEngineCtrl {
+    /// Engine id.
+    pub(crate) engine_id: EngineID,
     /// Company to allow/forbid the use of an engine.
-    company_id: CompanyID,
+    pub(crate) company_id: CompanyID,
     /// false to forbid, true to allow.
-    allow: bool,
+    pub(crate) allow: bool,
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_control(
-    s: *const Services,
-    e: EngineRef,
-    company: u8,
-    allow: bool,
-    execute: bool,
-) -> u8 {
-    cmd_engine_ctrl(
-        unsafe { &*s },
-        execute,
-        CmdEngineCtrl {
-            engine_id: e,
-            company_id: CompanyID(company),
-            allow,
-        },
-    )
-}
-/// `CmdEngineCtrl`: allow or forbid a specific company to use an engine. Returns 0 on
-/// success and 1 for the command error.
-fn cmd_engine_ctrl(s: &Services, execute: bool, args: CmdEngineCtrl) -> u8 {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    let (e, company) = (args.engine_id, args.company_id.0);
-    if unsafe { call!(&*s.shared, current_company) } != OWNER_DEITY
-        || e.shell.is_null()
-        || !unsafe { call!((*s.shared), company_valid, company) }
-    {
-        return 1;
+
+/// `CmdEngineCtrl`: allow or forbid a specific company to use an engine.
+fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdEngineCtrl) {
+    let CmdEngineCtrl {
+        engine_id,
+        company_id,
+        allow,
+    } = cmd;
+    if CompanyID((s.shared().current_company)()) != CompanyID::DEITY {
+        return crate::command_func::cmd_error(out);
     }
-    if execute {
-        crate::witness::hit(crate::witness::ENGINE_CONTROL);
-        if args.allow {
-            unsafe {
-                enable(s, e, company);
-            }
+
+    if !is_valid_id(s.capabilities, engine_id) || !(s.shared().company_valid)(company_id.0) {
+        return crate::command_func::cmd_error(out);
+    }
+
+    if flags.test(DoCommandFlag::Execute) {
+        hit(ENGINE_CONTROL);
+        if allow {
+            enable_engine_for_company(s, engine_id, company_id);
         } else {
-            unsafe {
-                disable(s, e, company);
-            }
+            disable_engine_for_company(s, engine_id, company_id);
         }
     }
-    0
 }
+
+/// `NewVehicleAvailable`: an engine has become available for general use. Also handle the
+/// exclusive engine preview contract.
+#[allow(
+    unsafe_code,
+    reason = "a field-sized store to the visited company's finance record"
+)]
+fn new_vehicle_available(s: &Services, e: EngineRef) {
+    let index = index(s.capabilities, e);
+
+    /* In case the company didn't build the vehicle during the intro period,
+     * prevent that company from getting future intro periods for a while. */
+    if e.flags().test(EngineFlag::ExclusivePreview) {
+        companies(s, |c| {
+            if !e.company_avail().test(c.index) {
+                return;
+            }
+
+            /* Check the company's 'ALL_GROUP' group statistics. This only includes countable vehicles, which is fine
+             * as those are the only engines that can be given exclusive previews. */
+            if crate::fleet::get_group_num_engines(
+                s.identity().groups,
+                c.index,
+                GroupID::ALL_GROUP,
+                crate::engine_capabilities::index(s.capabilities, e),
+            ) == 0
+            {
+                /* The company did not build this engine during preview. */
+                hit(ENGINE_PENALTY);
+                write_field!(c.finances, block_preview, 20);
+            }
+        });
+    }
+
+    e.set_flags(
+        (e.flags() & !EngineFlags::from_element(EngineFlag::ExclusivePreview))
+            | EngineFlags::from_element(EngineFlag::Available),
+    );
+    (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+
+    /* Now available for all companies */
+    e.set_company_avail(*e.company_avail().set_all());
+
+    /* Do not introduce new rail wagons */
+    if is_wagon(s, index) {
+        return;
+    }
+
+    if e.r#type() == VehicleType::TRAIN {
+        /* maybe make another rail type available */
+        assert_with(|| e.rail_veh_info().railtypes() != RailTypes::EMPTY);
+        let introduced = get_all_introduces_rail_types(s.shared(), e.rail_veh_info().railtypes());
+        companies(s, |c| {
+            (s.company.set_avail_railtypes)(
+                c.company,
+                add_date_introduced_rail_types(
+                    s.types,
+                    (s.types.avail_railtypes)(c.company) | introduced,
+                    calendar_date(),
+                ),
+            );
+        });
+    } else if e.r#type() == VehicleType::ROAD {
+        /* maybe make another road type available */
+        assert_with(|| e.road_veh_info().roadtype() < RoadType::ROADTYPE_END);
+        companies(s, |c| {
+            (s.company.set_avail_roadtypes)(
+                c.company,
+                add_date_introduced_road_types(
+                    s.types,
+                    (s.types.avail_roadtypes)(c.company)
+                        | get_road_type_info(s.types, e.road_veh_info().roadtype())
+                            .introduces_roadtypes(),
+                    calendar_date(),
+                ),
+            );
+        });
+    }
+
+    /* Only broadcast event if AIs are able to build this vehicle type. */
+    if !is_vehicle_type_disabled(s, e.r#type(), true) {
+        crate::ai::broadcast_new_event(&ScriptEvent::engine_available(index), CompanyID::INVALID);
+    }
+
+    /* Only provide the "New Vehicle available" news paper entry, if engine can be built. */
+    if !is_vehicle_type_disabled(s, e.r#type(), false)
+        && !e.info().extra_flags().test(ExtraEngineFlag::NoNews)
+    {
+        let headline = get_encoded_string(
+            STR_NEWS_NEW_VEHICLE_NOW_AVAILABLE_WITH_TYPE,
+            &[
+                Integer(u64::from((s.get_engine_category_name)(index).0)),
+                Integer(pack_engine_name_d_param(
+                    index,
+                    EngineNameContext::PreviewNews,
+                    0,
+                )),
+            ],
+        );
+        add_news_item(&AddNewsItemArgs {
+            ref1: NewsReference::Engine(index).record(),
+            ..AddNewsItemArgs::new(
+                &headline,
+                NewsType::NewVehicles,
+                NewsStyle::Vehicle,
+                NewsFlags::default(),
+            )
+        });
+    }
+
+    /* Update the toolbar. */
+    invalidate_build_toolbar(e.r#type());
+
+    /* Close pending preview windows */
+    close_window_by_id(
+        WindowClass::WC_ENGINE_PREVIEW,
+        engine_window(index),
+        true,
+        0,
+    );
+}
+
+/// `CalendarEnginesMonthlyLoop`: monthly update of the availability, reliability, and preview
+/// offers of the engines.
+pub(crate) fn calendar_engines_monthly_loop(s: &Services) {
+    hit(ENGINE_ENTRIES);
+    if calendar_year() < year_engine_aging_stops() {
+        let mut refresh = false;
+        for e in iterate(s.capabilities) {
+            /* Age the vehicle */
+            if e.flags().test(EngineFlag::Available) && e.age() != i32::MAX {
+                e.set_age(e.age() + 1);
+                calc_engine_reliability(s, e, true);
+                refresh = true;
+            }
+
+            /* Do not introduce invalid engines */
+            if !is_enabled(s, e) {
+                continue;
+            }
+
+            if !e.flags().test(EngineFlag::Available)
+                && calendar_date() >= e.intro_date() + CalendarTime::DAYS_IN_YEAR
+            {
+                /* Introduce it to all companies */
+                new_vehicle_available(s, e);
+            } else if (e.flags()
+                & (EngineFlags::from_element(EngineFlag::Available)
+                    | EngineFlags::from_element(EngineFlag::ExclusivePreview)))
+                == EngineFlags::EMPTY
+                && calendar_date() >= e.intro_date()
+            {
+                /* Introduction date has passed...
+                 * Check if it is allowed to build this vehicle type at all
+                 * based on the current game settings. If not, it does not
+                 * make sense to show the preview dialog to any company. */
+                if is_vehicle_type_disabled(s, e.r#type(), false) {
+                    continue;
+                }
+
+                /* Do not introduce new rail wagons */
+                if is_wagon(s, index(s.capabilities, e)) {
+                    continue;
+                }
+
+                /* Engine has no preview */
+                if e.info().extra_flags().test(ExtraEngineFlag::NoPreview) {
+                    continue;
+                }
+
+                /* Show preview dialog to one of the companies. */
+                e.set_flags(e.flags() | EngineFlags::from_element(EngineFlag::ExclusivePreview));
+                e.set_preview_company(CompanyID::INVALID);
+                e.set_preview_asked(CompanyMask::default());
+            }
+        }
+
+        invalidate_window_classes_data(WindowClass::WC_BUILD_VEHICLE, 0, false); // rebuild the purchase list (esp. when sorted by reliability)
+
+        if refresh {
+            set_window_classes_dirty(WindowClass::WC_BUILD_VEHICLE);
+            set_window_classes_dirty(WindowClass::WC_REPLACE_VEHICLE);
+        }
+    } else {
+        hit(ENGINE_CUTOFF);
+    }
+}
+
+/// `IsUniqueEngineName`: is `name` still free as name for an engine?
+fn is_unique_engine_name(s: &Services, name: &[u8]) -> bool {
+    for e in iterate(s.capabilities) {
+        if !e.has_name(&[]) && e.has_name(name) {
+            return false;
+        }
+    }
+
+    true
+}
+
 /// `CmdRenameEngine`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdRenameEngine {
-    /// Engine ID to rename, resolved by the caller (a null shell for an invalid id).
-    engine_id: EngineRef,
+pub(crate) struct CmdRenameEngine<'a> {
+    /// Engine ID to rename.
+    pub(crate) engine_id: EngineID,
     /// The new name or an empty string when resetting to the default.
-    text: ByteSpan,
+    pub(crate) text: &'a [u8],
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_rename(
-    s: *const Services,
-    e: EngineRef,
-    name: ByteSpan,
-    execute: bool,
-) -> u8 {
-    cmd_rename_engine(
-        unsafe { &*s },
-        execute,
-        CmdRenameEngine {
-            engine_id: e,
-            text: name,
-        },
-    )
-}
-/// `CmdRenameEngine`: rename an engine. Returns 0 on success, 1 for an invalid engine or
-/// too long a name and 2 for a name that is not unique.
-fn cmd_rename_engine(s: &Services, execute: bool, args: CmdRenameEngine) -> u8 {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    let (e, name) = (args.engine_id, args.text);
-    if e.shell.is_null() {
-        return 1;
-    }
-    if name.size != 0 {
-        if unsafe { call!((*s.shared), utf8_length, name.data, name.size) }
-            >= crate::engine_type::MAX_LENGTH_ENGINE_NAME_CHARS as usize
+
+/// `CmdRenameEngine`: rename an engine.
+fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdRenameEngine<'_>) {
+    let CmdRenameEngine { engine_id, text } = cmd;
+    let Some(e) = get_if_valid(s.capabilities, engine_id) else {
+        return crate::command_func::cmd_error(out);
+    };
+
+    let reset = text.is_empty();
+
+    if !reset {
+        if (s.shared().utf8_length)(text.as_ptr(), text.len())
+            >= MAX_LENGTH_ENGINE_NAME_CHARS as usize
         {
-            return 1;
+            return crate::command_func::cmd_error(out);
         }
-        let bytes = unsafe { std::slice::from_raw_parts(name.data, name.size) };
-        let mut from = 0;
-        loop {
-            let other = unsafe { call!((*s.types), next, from) };
-            if other.shell.is_null() {
-                break;
-            }
-            from = u32::from(other.id) + 1;
-            let old = unsafe { &(*other.state).name };
-            if !old.is_empty() && old.as_slice() == bytes {
-                return 2;
-            }
+        if !is_unique_engine_name(s, text) {
+            return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE.0);
         }
     }
-    if execute {
-        crate::witness::hit(crate::witness::ENGINE_RENAME);
-        unsafe {
-            set_name(e.state, name);
-            call!(&*s.shared, screen_dirty);
+
+    if flags.test(DoCommandFlag::Execute) {
+        hit(ENGINE_RENAME);
+        if reset {
+            e.set_name(Vec::new());
+        } else {
+            e.set_name(text.to_vec());
+        }
+
+        (s.shared().screen_dirty)();
+    }
+}
+
+/// `IsEngineBuildable`: check if an engine is buildable: true if an engine is valid, of the
+/// specified type, and buildable by the given company.
+pub(crate) fn is_engine_buildable(
+    s: &Services,
+    engine: EngineID,
+    r#type: VehicleType,
+    company: CompanyID,
+) -> bool {
+    let e = get_if_valid(s.capabilities, engine);
+
+    /* check if it's an engine that is in the engine array */
+    let Some(e) = e else {
+        return false;
+    };
+
+    /* check if it's an engine of specified type */
+    if e.r#type() != r#type {
+        return false;
+    }
+
+    /* check if it's available ... */
+    if company == CompanyID::DEITY {
+        /* ... for any company (preview does not count) */
+        if !e.flags().test(EngineFlag::Available) || e.company_avail().none() {
+            return false;
+        }
+    } else {
+        /* ... for this company */
+        if !e.company_avail().test(company) {
+            return false;
         }
     }
-    0
+
+    if !is_enabled(s, e) {
+        return false;
+    }
+
+    if r#type == VehicleType::TRAIN && company != CompanyID::DEITY {
+        /* Check if the rail type is available to this company */
+        let c = company_get(s, company);
+        if !get_all_compatible_rail_types(s.shared(), e.rail_veh_info().railtypes()).any_of((s
+            .types
+            .avail_railtypes)(
+            c
+        )) {
+            return false;
+        }
+    }
+    if r#type == VehicleType::ROAD && company != CompanyID::DEITY {
+        /* Check if the road type is available to this company */
+        let c = company_get(s, company);
+        if !get_road_type_info(s.types, e.road_veh_info().roadtype())
+            .powered_roadtypes()
+            .any((s.types.avail_roadtypes)(c))
+        {
+            return false;
+        }
+    }
+
+    true
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_check(s: *const Services) {
-    check_engines(unsafe { &*s });
-}
+
 /// `CheckEngines`: check for engines that have an appropriate availability.
-fn check_engines(s: &Services) {
-    crate::witness::hit(crate::witness::ENGINE_ENTRIES);
-    let mut min = i32::MAX;
-    let mut from = 0;
-    loop {
-        let e = unsafe { call!((*s.types), next, from) };
-        if e.shell.is_null() {
-            break;
-        }
-        from = u32::from(e.id) + 1;
-        if !unsafe { openttd_rust_engine_enabled_abi(s, e.shell) != 0 } || unsafe { wagon(e) } {
+pub(crate) fn check_engines(s: &Services) {
+    let mut min_date = CalendarDate(i32::MAX);
+
+    for e in iterate(s.capabilities) {
+        if !is_enabled(s, e) {
             continue;
         }
-        if read_field!(e.state, flags) & AVAILABLE != 0 && read_field!(e.state, company_avail) != 0
+
+        /* Don't consider train wagons, we need a powered engine available. */
+        if e.r#type() == VehicleType::TRAIN
+            && e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
         {
+            continue;
+        }
+
+        /* We have an available engine... yay! */
+        if e.flags().test(EngineFlag::Available) && e.company_avail().any() {
             return;
         }
-        min = min.min(read_field!(e.state, info.base_intro));
+
+        /* Okay, try to find the earliest date. */
+        min_date = min_date.min(e.info().base_intro());
     }
-    unsafe {
-        call!(s, no_engines, min);
+
+    if min_date < CalendarDate(i32::MAX) {
+        show_error_message(
+            &get_encoded_string(STR_ERROR_NO_VEHICLES_AVAILABLE_YET, &[]),
+            &get_encoded_string(
+                STR_ERROR_NO_VEHICLES_AVAILABLE_YET_EXPLANATION,
+                &[Integer(i64::from(min_date.base()).cast_unsigned())],
+            ),
+            WarningLevel::WL_WARNING,
+            0,
+            0,
+            &EncodedString::default(),
+            CompanyID::INVALID,
+        );
+    } else {
+        show_error_message(
+            &get_encoded_string(STR_ERROR_NO_VEHICLES_AVAILABLE_AT_ALL, &[]),
+            &get_encoded_string(STR_ERROR_NO_VEHICLES_AVAILABLE_AT_ALL_EXPLANATION, &[]),
+            WarningLevel::WL_WARNING,
+            0,
+            0,
+            &EncodedString::default(),
+            CompanyID::INVALID,
+        );
     }
+}
+
+/* Shims for `src/engine.cpp`'s members and functions, over base integers. */
+
+/// `Engine::IsEnabled`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_enabled_abi(s: &Services, e: *const OpenTTDEngine) -> u8 {
+    u8::from(is_enabled(s, EngineRef::of(e)))
+}
+
+/// `Engine::IsVariantHidden`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_variant_hidden_abi(
+    s: &Services,
+    e: *const OpenTTDEngine,
+    c: u8,
+) -> u8 {
+    hit(ENGINE_ENTRIES);
+    u8::from(is_variant_hidden(s, EngineRef::of(e), CompanyID(c)))
+}
+
+/// `CalcEngineReliability`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_reliability(
+    s: &Services,
+    e: *const OpenTTDEngine,
+    new_month: bool,
+) {
+    hit(ENGINE_ENTRIES);
+    calc_engine_reliability(s, EngineRef::of(e), new_month);
+}
+
+/// `SetYearEngineAgingStops`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_aging_stops(s: &Services) {
+    hit(ENGINE_ENTRIES);
+    set_year_engine_aging_stops(s);
+}
+
+/// `StartupOneEngine`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_start_one(
+    s: &Services,
+    e: *const OpenTTDEngine,
+    aging_ymd: CalendarYmd,
+    seed: u32,
+) {
+    hit(ENGINE_ENTRIES);
+    let aging_ymd = YearMonthDay {
+        year: CalendarYear(aging_ymd.year),
+        month: aging_ymd.month,
+        day: aging_ymd.day,
+    };
+    startup_one_engine(s, EngineRef::of(e), aging_ymd, seed);
+}
+
+/// `StartupEngines`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_start_all(s: &Services) {
+    hit(ENGINE_ENTRIES);
+    startup_engines(s);
+}
+
+/// `CalendarEnginesMonthlyLoop`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_monthly(s: &Services) {
+    calendar_engines_monthly_loop(s);
+}
+
+/// `ClearEnginesHiddenFlagOfCompany`, for the engines scenario console, which calls the
+/// original's function directly.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_clear_hidden(s: &Services, cid: u8) {
+    hit(ENGINE_ENTRIES);
+    clear_engines_hidden_flag_of_company(s, CompanyID(cid));
+}
+
+/// `CmdSetVehicleVisibility`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_visibility(
+    s: &Services,
+    out: *mut CommandCost,
+    flags: u16,
+    engine_id: u16,
+    hide: bool,
+) {
+    hit(ENGINE_ENTRIES);
+    let cmd = CmdSetVehicleVisibility {
+        engine_id: EngineID(engine_id),
+        hide,
+    };
+    cmd_set_vehicle_visibility(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
+}
+
+/// `CmdWantEnginePreview`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_want_preview(
+    s: &Services,
+    out: *mut CommandCost,
+    flags: u16,
+    engine_id: u16,
+) {
+    hit(ENGINE_ENTRIES);
+    let cmd = CmdWantEnginePreview {
+        engine_id: EngineID(engine_id),
+    };
+    cmd_want_engine_preview(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
+}
+
+/// `CmdEngineCtrl`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_control(
+    s: &Services,
+    out: *mut CommandCost,
+    flags: u16,
+    engine_id: u16,
+    company_id: u8,
+    allow: bool,
+) {
+    hit(ENGINE_ENTRIES);
+    let cmd = CmdEngineCtrl {
+        engine_id: EngineID(engine_id),
+        company_id: CompanyID(company_id),
+        allow,
+    };
+    cmd_engine_ctrl(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
+}
+
+/// `CmdRenameEngine`.
+///
+/// # Safety
+/// `text` is readable for its length, and may be null only when empty.
+#[allow(unsafe_code, reason = "the exported symbol and its borrowed text")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_engine_rename(
+    s: &Services,
+    out: *mut CommandCost,
+    flags: u16,
+    engine_id: u16,
+    text: ByteSpan,
+) {
+    hit(ENGINE_ENTRIES);
+    let text: &[u8] = if text.size == 0 {
+        &[]
+    } else {
+        // SAFETY: The caller's contract: the command's string, live for the call.
+        unsafe { std::slice::from_raw_parts(text.data, text.size) }
+    };
+    let cmd = CmdRenameEngine {
+        engine_id: EngineID(engine_id),
+        text,
+    };
+    cmd_rename_engine(s, Cost(out, s.company.cost), DoCommandFlags(flags), cmd);
+}
+
+/// `IsEngineBuildable`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_buildable_abi(
+    s: &Services,
+    engine: u16,
+    r#type: VehicleType,
+    company: u8,
+) -> u8 {
+    hit(ENGINE_ENTRIES);
+    u8::from(is_engine_buildable(
+        s,
+        EngineID(engine),
+        r#type,
+        CompanyID(company),
+    ))
+}
+
+/// `CheckEngines`.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_engine_check(s: &Services) {
+    hit(ENGINE_ENTRIES);
+    check_engines(s);
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDEngineRef" ["engine"] => EngineRef {
-        shell,
-        state,
-        id,
-        kind => type,
-    };
-    "OpenTTDEngineYMD" ["engine"] => Ymd {
-        year,
-        month,
-        day,
-    };
-    "OpenTTDEngineStartSettings" ["engine"] => StartSettings {
-        starting_year,
-        date,
-    };
-    "OpenTTDEngineCompany" ["engine"] => Company {
-        shell,
-        id,
-    };
-    "OpenTTDEngineVehicle" ["engine"] => Vehicle {
-        shell,
-        id,
-        owner,
-        kind => type,
-    };
-    "OpenTTDEngineVehicleCargo" ["engine"] => VehicleCargo {
-        engine,
-        cargo,
-    };
     "OpenTTDEngineServices" ["engine"] => Services {
-        shared,
-        finance,
-        rng,
-        types,
-        resolve,
-        display_variant,
-        engine_id,
-        start_settings,
-        road_limit,
-        ship_limit,
-        aircraft_limit,
-        ai_train_disabled,
-        ai_road_disabled,
-        ai_ship_disabled,
-        ai_aircraft_disabled,
-        clear_last_variant,
-        refresh_type,
-        refresh_lists,
-        company_next,
-        vehicle_next,
-        vehicle_cargo,
+        add_remove_engine_from_autoreplace_and_build_windows,
         capabilities,
-        company_engine_count,
-        toolbar_enable,
-        toolbar_release,
-        close_preview,
-        invalidate_preview,
-        offer_preview,
-        available_event,
-        available_news,
-        no_engines,
+        company,
+        get_engine_category_name,
+        rng,
+        shared,
+        show_engine_preview_window,
+        types,
     };
-}
-
-unsafe fn climate(s: &Services, e: *const OpenTTDEngine) -> bool {
-    let climate = unsafe { (*s.shared).settings().climate.read() };
-    read_field!(e, info.climates) & (1 << climate) != 0
-}
-
-/// Original invalid-string short circuit precedes the climate observation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_engine_enabled_abi(
-    s: &Services,
-    e: *const OpenTTDEngine,
-) -> u8 {
-    u8::from(unsafe {
-        crate::vehicle::EngineRef::of(e).info().string_id()
-            != crate::table::strings::STR_NEWGRF_INVALID_ENGINE
-            && climate(s, e)
-    })
 }

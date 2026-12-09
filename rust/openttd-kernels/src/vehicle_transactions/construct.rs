@@ -64,12 +64,12 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     let e = crate::vehicle::EngineRef::of(e);
     /* Check that the vehicle can drive on the road in question */
     let rt = e.road_veh_info().roadtype();
-    // `GetRoadTypeInfo(rt)->powered_roadtypes`.
-    let powered_roadtypes = (b.shared.powered_roadtypes)(rt);
-    if !crate::map_func::World::new(b.shared).has_tile_any_road_type(
-        TileIndex(tile),
-        crate::road_type::RoadTypes(powered_roadtypes),
-    ) {
+    let powered_roadtypes =
+        crate::road::get_road_type_info(crate::type_availability::services(b.shared), rt)
+            .powered_roadtypes();
+    if !crate::map_func::World::new(b.shared)
+        .has_tile_any_road_type(TileIndex(tile), powered_roadtypes)
+    {
         (b.cost.error)(out, STR_ERROR_DEPOT_WRONG_DEPOT_TYPE.0);
         return ptr::null_mut();
     }
@@ -108,7 +108,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     (k.service_dates)(v, b.interval_default(company, VehicleType::ROAD) as u16);
     (k.build_stamp)(v);
     (a.random_bits)(v, b.shared.random() as u16);
-    (k.road_front)(v, rt, powered_roadtypes);
+    (k.road_front)(v, rt, powered_roadtypes.0);
     (k.service_flags)(
         v,
         engine

@@ -5,23 +5,34 @@
 use crate::industrytype::NativeVec;
 use crate::services::ByteSpan;
 
-/// Replace the bytes, permitting the input to alias the existing allocation.
+/// `std::string::operator=`: replace the bytes with a copy of `text`, which may alias the
+/// existing allocation. `text` stays a raw span, so no Rust borrow of the old allocation is
+/// live when it is dropped; the copy is complete before the replacement.
 ///
 /// # Safety
 /// `bytes` is live Rust-owned storage; accesses hold the game-state mutex or
-/// serialized startup/load. `text` is readable for its length, may alias the
-/// destination and may be null only when empty. Assignment invalidates old views.
+/// serialized startup/load. Assignment invalidates old views. `text` is readable for its
+/// length, and may be null only when empty.
+pub(crate) unsafe fn assign(bytes: *mut NativeVec<u8>, text: ByteSpan) {
+    let value = if text.size == 0 {
+        Vec::new()
+    } else {
+        // SAFETY: The caller's contract; the borrow ends with the copy, before the drop.
+        unsafe { std::slice::from_raw_parts(text.data, text.size) }.to_vec()
+    };
+    unsafe { *bytes = NativeVec::from_vec(value) };
+}
+
+/// [`assign`] for C++.
+///
+/// # Safety
+/// As [`assign`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_owned_bytes_assign(
     bytes: *mut NativeVec<u8>,
     text: ByteSpan,
 ) {
-    let value = if text.size == 0 {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(text.data, text.size).to_vec() }
-    };
-    unsafe { *bytes = NativeVec::from_vec(value) };
+    unsafe { assign(bytes, text) };
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ struct OpenTTDEngineCapabilitiesServices {
 	uint16_t (*id)(const OpenTTDEngine *) noexcept OPENTTD_SERVICE_DEFAULT(id);
 	const OpenTTDEngineLoadingServices *(*loading)() noexcept OPENTTD_SERVICE_DEFAULT(loading);
 	OpenTTDVehicle *(*new_temporary)() noexcept OPENTTD_SERVICE_DEFAULT(new_temporary);
+	const OpenTTDEngine *(*next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next);
 	const OpenTTDSharedServices *shared;
 };
 const OpenTTDEngineCapabilitiesServices &GetRustEngineCapabilitiesServices() noexcept;

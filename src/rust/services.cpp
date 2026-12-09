@@ -264,7 +264,12 @@ static_assert(std::is_same_v<std::underlying_type_t<EconomyType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<ParticipateSurvey>, uint8_t>);
 static_assert(LS_DEFAULT == 0);
 static_assert(sizeof(BorderFlags) == sizeof(uint8_t));
+static_assert(sizeof(TimerGameCalendar::Year) == sizeof(int32_t));
 static const OpenTTDSettingAddresses _rust_setting_addresses{
+	.ai_disable_veh_aircraft = &_settings_game.ai.ai_disable_veh_aircraft,
+	.ai_disable_veh_roadveh = &_settings_game.ai.ai_disable_veh_roadveh,
+	.ai_disable_veh_ship = &_settings_game.ai.ai_disable_veh_ship,
+	.ai_disable_veh_train = &_settings_game.ai.ai_disable_veh_train,
 	.allow_town_level_crossings = &_settings_game.economy.allow_town_level_crossings,
 	.allow_town_roads = &_settings_game.economy.allow_town_roads,
 	.ambient = &_settings_client.sound.ambient,
@@ -378,6 +383,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.snow_coverage = &_settings_game.game_creation.snow_coverage,
 	.snow_line_height = &_settings_game.game_creation.snow_line_height,
 	.starting_colour = reinterpret_cast<const uint8_t *>(&_settings_client.gui.starting_colour),
+	.starting_year = reinterpret_cast<const int32_t *>(&_settings_game.game_creation.starting_year),
 	.station_noise = &_settings_game.economy.station_noise_level,
 	.terrain_type = &_settings_game.difficulty.terrain_type,
 	.tgen_smoothness = &_settings_game.game_creation.tgen_smoothness,
@@ -601,7 +607,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.no_jetcrash = SharedNoJetcrash,
 	.plane_crashes = SharedPlaneCrashes,
 	.plane_speed = SharedPlaneSpeed,
-	.powered_roadtypes = RustRoadTypePoweredRoadTypes,
 	.random = SharedRandom,
 	.road_bits = Shared_road_bits,
 	.road_type = Shared_road_type,
@@ -995,6 +1000,7 @@ static const OpenTTDNewsServices _rust_news_services{
 #include "abi-visit-OpenTTDNewsServices.hpp"
 
 static_assert(ScriptEvent::ET_SUBSIDY_OFFER == 2 && ScriptEvent::ET_SUBSIDY_OFFER_EXPIRED == 3 && ScriptEvent::ET_SUBSIDY_AWARDED == 4 && ScriptEvent::ET_SUBSIDY_EXPIRED == 5);
+static_assert(ScriptEvent::ET_ENGINE_PREVIEW == 6 && ScriptEvent::ET_ENGINE_AVAILABLE == 18);
 static_assert(ScriptEvent::ET_VEHICLE_CRASHED == 12 && ScriptEvent::ET_VEHICLE_WAITING_IN_DEPOT == 14 && ScriptEvent::ET_INDUSTRY_OPEN == 16 && ScriptEvent::ET_INDUSTRY_CLOSE == 17 && ScriptEvent::ET_STATION_FIRST_VEHICLE == 19);
 static_assert(ScriptEvent::ET_DISASTER_ZEPPELINER_CRASHED == 20 && ScriptEvent::ET_DISASTER_ZEPPELINER_CLEARED == 21);
 static_assert(ScriptEvent::ET_TOWN_FOUNDED == 22 && ScriptEvent::ET_AIRCRAFT_DEST_TOO_FAR == 23 && ScriptEvent::ET_EXCLUSIVE_TRANSPORT_RIGHTS == 27 && ScriptEvent::ET_ROAD_RECONSTRUCTION == 28);
@@ -1011,6 +1017,7 @@ static ScriptEvent *RustScriptEvent(const OpenTTDScriptEvent &e) noexcept
 		case ScriptEvent::ET_SUBSIDY_OFFER_EXPIRED: return new ScriptEventSubsidyOfferExpired(SubsidyID{e.subsidy});
 		case ScriptEvent::ET_SUBSIDY_AWARDED: return new ScriptEventSubsidyAwarded(SubsidyID{e.subsidy});
 		case ScriptEvent::ET_SUBSIDY_EXPIRED: return new ScriptEventSubsidyExpired(SubsidyID{e.subsidy});
+		case ScriptEvent::ET_ENGINE_PREVIEW: return new ScriptEventEnginePreview(EngineID{e.engine});
 		case ScriptEvent::ET_COMPANY_NEW: return new ScriptEventCompanyNew(CompanyID{e.company});
 		case ScriptEvent::ET_COMPANY_IN_TROUBLE: return new ScriptEventCompanyInTrouble(CompanyID{e.company});
 		case ScriptEvent::ET_COMPANY_ASK_MERGER: return new ScriptEventCompanyAskMerger(CompanyID{e.company}, Money{e.value});
@@ -1020,6 +1027,7 @@ static ScriptEvent *RustScriptEvent(const OpenTTDScriptEvent &e) noexcept
 		case ScriptEvent::ET_VEHICLE_WAITING_IN_DEPOT: return new ScriptEventVehicleWaitingInDepot(VehicleID{e.vehicle});
 		case ScriptEvent::ET_INDUSTRY_OPEN: return new ScriptEventIndustryOpen(IndustryID{e.industry});
 		case ScriptEvent::ET_INDUSTRY_CLOSE: return new ScriptEventIndustryClose(IndustryID{e.industry});
+		case ScriptEvent::ET_ENGINE_AVAILABLE: return new ScriptEventEngineAvailable(EngineID{e.engine});
 		case ScriptEvent::ET_STATION_FIRST_VEHICLE: return new ScriptEventStationFirstVehicle(StationID{e.station}, VehicleID{e.vehicle});
 		case ScriptEvent::ET_DISASTER_ZEPPELINER_CRASHED: return new ScriptEventDisasterZeppelinerCrashed(StationID{e.station});
 		case ScriptEvent::ET_DISASTER_ZEPPELINER_CLEARED: return new ScriptEventDisasterZeppelinerCleared(StationID{e.station});
@@ -1050,6 +1058,7 @@ static_assert(WC_GOAL_QUESTION == 13 && WC_TOWN_AUTHORITY == 22 && WC_VEHICLE_DE
 static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRECTORY == 32 && WC_SIGN_LIST == 36 && WC_GOALS_LIST == 38 && WC_STORY_BOOK == 39);
 static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);
 static_assert(WC_VEHICLE_VIEW == 46 && WC_STATION_VIEW == 47 && WC_VEHICLE_DEPOT == 48 && WC_INDUSTRY_VIEW == 50 && WC_COMPANY == 51 && WC_BUILD_VEHICLE == 54);
+static_assert(WC_BUILD_TOOLBAR == 3 && WC_REPLACE_VEHICLE == 26);
 static_assert(WC_MAIN_TOOLBAR == 1 && WC_BUILD_INDUSTRY == 62 && WC_CLIENT_LIST == 68 && WC_NETWORK_STATUS_WINDOW == 69 && WC_SEND_NETWORK_MSG == 72 && WC_COMPANY_LEAGUE == 81);
 static_assert(WC_INDUSTRY_PRODUCTION == 84 && WC_TOWN_CARGO_GRAPH == 85 && WC_ENGINE_PREVIEW == 88 && WC_GAME_OPTIONS == 91 && WN_NETWORK_STATUS_WINDOW_JOIN == 0);
 static_assert(WC_SMALLMAP == 8 && WC_INCOME_GRAPH == 76 && WC_OPERATING_PROFIT == 77 && WC_DELIVERED_CARGO == 78 && WC_PERFORMANCE_HISTORY == 79 && WC_COMPANY_VALUE == 80 && WC_LINKGRAPH_LEGEND == 102);

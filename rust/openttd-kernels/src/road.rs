@@ -181,6 +181,12 @@ impl<'a> RoadTypeInfoRef<'a> {
     pub(crate) fn introduces_roadtypes(self) -> RoadTypes {
         (self.types.road_introduces_roadtypes)(self.rti)
     }
+    /// `RoadTypeInfo::powered_roadtypes`: bitmask to the OTHER roadtypes on which a vehicle of
+    /// THIS roadtype generates power.
+    #[inline]
+    pub(crate) fn powered_roadtypes(self) -> RoadTypes {
+        (self.types.road_powered_roadtypes)(self.rti)
+    }
     /// `RoadTypeInfo::introduction_date`: introduction date. When `INVALID_DATE` or a vehicle
     /// using this roadtype gets introduced earlier, the vehicle's introduction date will be
     /// used instead for this roadtype.

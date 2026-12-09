@@ -72,21 +72,6 @@ fn seed_rule() {
     RENEWALS.set(ptr::from_mut(rule).cast());
 }
 
-// The engine table, over the same engine pool as the capability table.
-extern "C" fn resolve(id: u16) -> crate::engine::EngineRef {
-    call(format!("resolve {id}"));
-    let e = engine_record(id);
-    crate::engine::EngineRef {
-        shell: e,
-        state: e.cast_mut(),
-        id,
-        kind: if e.is_null() {
-            VehicleType::VEH_INVALID
-        } else {
-            crate::vehicle::EngineRef::of(e).r#type()
-        },
-    }
-}
 fn engine_shared() -> &'static crate::services::Services {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
@@ -107,7 +92,7 @@ fn engine_table() -> &'static crate::engine::Services {
         static TABLE: &'static crate::engine::Services =
             Box::leak(Box::new(crate::engine::Services {
                 shared: engine_shared(),
-                resolve,
+                capabilities: capabilities_table(),
                 ..crate::test_tables::ENGINE
             }));
     }
@@ -179,6 +164,21 @@ extern "C" fn invalidate_autoreplace_window(e: u16, id_g: u16) {
     call(format!("invalidate_autoreplace_window {e} {id_g}"));
 }
 
+/// The capability table over the engine pool.
+fn capabilities_table() -> &'static crate::engine_capabilities::Services {
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static TABLE: &'static crate::engine_capabilities::Services = {
+            let mut capabilities = crate::engine_capabilities::TEST_TABLE;
+            capabilities.engine = engine;
+            capabilities.engine_if_valid = engine_if_valid;
+            capabilities.shared = engine_shared();
+            Box::leak(Box::new(capabilities))
+        };
+    }
+    TABLE.with(|t| *t)
+}
+
 /// The transaction table over the fixture's tables.
 fn services() -> Services {
     let commands: &'static crate::services::CommandServices =
@@ -189,12 +189,8 @@ fn services() -> Services {
             shared: &SHARED_TABLE,
             ..crate::test_tables::COMMANDS
         }));
-    let mut capabilities = crate::engine_capabilities::TEST_TABLE;
-    capabilities.engine = engine;
-    capabilities.engine_if_valid = engine_if_valid;
-    capabilities.shared = engine_shared();
     Services {
-        capabilities: Box::leak(Box::new(capabilities)),
+        capabilities: capabilities_table(),
         commands,
         invalidate_autoreplace_window,
         ..crate::test_tables::FLEET_TRANSACTIONS
@@ -322,7 +318,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
             "engine_if_valid 2",
             "engine 1",
             "engine 2",
-            "resolve 2"
+            "engine_if_valid 2"
         ]
     );
     assert!(RENEWALS.get().is_null());
@@ -334,7 +330,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
         VehicleType::VEH_AIRCRAFT,
         CompanyID(0)
     ));
-    assert_eq!(calls(), ["resolve 2"]);
+    assert_eq!(calls(), ["engine_if_valid 2"]);
 
     // `EngineID::INVALID` removes the rule through the company's renewal list.
     let aircraft = WindowNumber(i32::from(VehicleType::VEH_AIRCRAFT.0));

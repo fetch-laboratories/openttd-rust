@@ -35,26 +35,4 @@ inline void RustVehicleUseCurrentUnit(void *shell) noexcept
 	Vehicle *v = static_cast<Vehicle *>(shell);
 	RustCompanyUseVehicleUnit(v->GetOwner(), v->GetType(), RustVehicleUnitNumber(v));
 }
-inline OpenTTDEngineCompany Engine_company_next(uint32_t from) noexcept
-{
-	Company *c = RustCompanyNext(from);
-	return c == nullptr ? OpenTTDEngineCompany{nullptr, CompanyID::Invalid().base()} : OpenTTDEngineCompany{c, c->index.base()};
-}
-inline OpenTTDEngineVehicle Engine_vehicle_next(uint32_t from) noexcept
-{
-	const Vehicle *v = VehicleOf(RustNextVehicle(from));
-	return v == nullptr ? OpenTTDEngineVehicle{nullptr, UINT32_MAX, 0, VEH_INVALID} : OpenTTDEngineVehicle{RustVehicle(v), RustVehicleIndexOpaque(v), RustVehicleOwner(v), RustVehicleVehicleType(v)};
-}
-inline OpenTTDEngineRef EngineRef(const Engine *e) noexcept
-{
-	if (e == nullptr) return {.shell = nullptr, .state = nullptr, .id = EngineID::Invalid().base(), .type = VEH_INVALID};
-	return {.shell = RustEngine(e), .state = e->rust_lifecycle.state, .id = e->index.base(), .type = RustEngineType(RustEngine(e))};
-}
-inline OpenTTDEngineRef Engine_next(uint32_t from) noexcept
-{
-	for (Engine *e : Engine::Iterate(from)) return EngineRef(e);
-	return EngineRef(nullptr);
-}
-inline OpenTTDEngineRef Engine_resolve_strict(uint16_t id) noexcept { return EngineRef(EngineOf(RustEngineByID(id))); }
-inline OpenTTDEngineRef Engine_resolve(uint16_t id) noexcept { return EngineRef(EngineOf(RustEngineByIDIfValid(id))); }
 #endif /* RUST_ENGINE_SERVICES_H */

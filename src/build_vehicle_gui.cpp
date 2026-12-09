@@ -1126,8 +1126,8 @@ void GUIEngineListAddChildren(GUIEngineList &dst, const GUIEngineList &src, Engi
 
 		const Engine *e = Engine::Get(item.engine_id);
 		EngineDisplayFlags flags = item.flags;
-		if (e->display_last_variant != EngineID::Invalid()) flags.Reset(EngineDisplayFlag::Shaded);
-		dst.emplace_back(e->display_last_variant == EngineID::Invalid() ? item.engine_id : e->display_last_variant, item.engine_id, flags, indent);
+		if (e->Record().display_last_variant != EngineID::Invalid()) flags.Reset(EngineDisplayFlag::Shaded);
+		dst.emplace_back(e->Record().display_last_variant == EngineID::Invalid() ? item.engine_id : e->Record().display_last_variant, item.engine_id, flags, indent);
 
 		/* Add variants if not folded */
 		if (item.flags.Test(EngineDisplayFlag::HasVariants) && !item.flags.Test(EngineDisplayFlag::IsFolded)) {
@@ -1637,8 +1637,8 @@ struct BuildVehicleWindow : Window {
 		EngineID parent = sel_eng;
 		while (parent != EngineID::Invalid()) {
 			Engine *e = Engine::Get(parent);
-			refresh |= (e->display_last_variant != sel_eng);
-			e->display_last_variant = sel_eng;
+			refresh |= (e->Record().display_last_variant != sel_eng);
+			e->Record().display_last_variant = sel_eng;
 			parent = e->Record().info.variant_id;
 		}
 

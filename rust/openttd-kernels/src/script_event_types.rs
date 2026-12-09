@@ -12,6 +12,7 @@
 //! fills the fields that class takes.
 
 use crate::company_type::CompanyID;
+use crate::engine_type::EngineID;
 use crate::industry_type::IndustryID;
 use crate::script_event::ScriptEventType;
 use crate::script_goal::QuestionButton;
@@ -67,6 +68,8 @@ crate::abi::shared_records! {
         pub subsidy: u16,
         /// An industry.
         pub industry: u16,
+        /// An engine.
+        pub engine: u16,
         /// A town.
         pub town: u16,
         /// The unique ID of a goal question.
@@ -114,6 +117,7 @@ impl ScriptEvent {
             station: 0,
             subsidy: 0,
             industry: 0,
+            engine: 0,
             town: 0,
             unique_id: 0,
             page: 0,
@@ -198,6 +202,24 @@ impl ScriptEvent {
         Self {
             subsidy: subsidy_id.0,
             ..Self::of(ScriptEventType::ET_SUBSIDY_EXPIRED)
+        }
+    }
+
+    /// `ScriptEventEnginePreview(engine)`: an engine was offered to test.
+    #[must_use]
+    pub const fn engine_preview(engine: EngineID) -> Self {
+        Self {
+            engine: engine.0,
+            ..Self::of(ScriptEventType::ET_ENGINE_PREVIEW)
+        }
+    }
+
+    /// `ScriptEventEngineAvailable(engine)`: an engine is available.
+    #[must_use]
+    pub const fn engine_available(engine: EngineID) -> Self {
+        Self {
+            engine: engine.0,
+            ..Self::of(ScriptEventType::ET_ENGINE_AVAILABLE)
         }
     }
 

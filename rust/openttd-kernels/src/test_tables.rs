@@ -229,7 +229,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     no_jetcrash: unreachable0,
     plane_crashes: unreachable0,
     plane_speed: unreachable0,
-    powered_roadtypes: unreachable1,
     random: unreachable1,
     road_bits: unreachable3,
     road_type: unreachable1,
@@ -2090,49 +2089,33 @@ pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visi
     station: &STATION_WORLD,
 };
 
+/// `crate::services::RandomServices` with every entry unreachable.
+pub(crate) const RANDOM: crate::services::RandomServices = crate::services::RandomServices {
+    save: unreachable0,
+    restore: unreachable1,
+    set_seed: unreachable1,
+};
+
 /// `crate::engine::Services` with every entry unreachable.
 pub(crate) const ENGINE: crate::engine::Services = crate::engine::Services {
-    shared: ptr::null(),
-    finance: ptr::null(),
-    rng: ptr::null(),
-    types: ptr::null(),
-    resolve: unreachable1,
-    display_variant: unreachable1,
-    engine_id: unreachable1,
-    start_settings: unreachable0,
-    road_limit: unreachable0,
-    ship_limit: unreachable0,
-    aircraft_limit: unreachable0,
-    ai_train_disabled: unreachable0,
-    ai_road_disabled: unreachable0,
-    ai_ship_disabled: unreachable0,
-    ai_aircraft_disabled: unreachable0,
-    clear_last_variant: unreachable1,
-    refresh_type: unreachable1,
-    refresh_lists: unreachable1,
-    company_next: unreachable1,
-    vehicle_next: unreachable1,
-    vehicle_cargo: unreachable1,
+    add_remove_engine_from_autoreplace_and_build_windows: unreachable1,
     capabilities: &crate::engine_capabilities::TEST_TABLE,
-    company_engine_count: unreachable2,
-    toolbar_enable: unreachable1,
-    toolbar_release: unreachable1,
-    close_preview: unreachable1,
-    invalidate_preview: unreachable1,
-    offer_preview: unreachable3,
-    available_event: unreachable1,
-    available_news: unreachable1,
-    no_engines: unreachable1,
+    company: &COMPANY,
+    get_engine_category_name: unreachable1,
+    rng: &RANDOM,
+    shared: ptr::null(),
+    show_engine_preview_window: unreachable1,
+    types: &TYPE_AVAILABILITY,
 };
 
 /// `crate::type_availability::Services` with every entry unreachable.
 pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =
     crate::type_availability::Services {
-        assertions: false,
         avail_railtypes: unreachable1,
         avail_roadtypes: unreachable1,
+        capabilities: ptr::null(),
         environment: ptr::null(),
-        next: unreachable1,
+        identity: ptr::null(),
         road_cost_multiplier: unreachable1,
         road_flags: unreachable1,
         road_info: unreachable1,
@@ -2141,8 +2124,7 @@ pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =
         road_introduction_required_roadtypes: unreachable1,
         road_label: unreachable1,
         road_maintenance_multiplier: unreachable1,
-        set_company_railtypes: unreachable2,
-        set_company_roadtypes: unreachable2,
+        road_powered_roadtypes: unreachable1,
         shared: ptr::null(),
     };
 
