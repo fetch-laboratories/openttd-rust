@@ -41,7 +41,8 @@ inline uint8_t RustTownHousePopulation(const HouseSpec *spec) noexcept { return 
 inline uint16_t RustHouseAvailability(const HouseSpec *spec) noexcept { return spec->building_availability.base(); }
 inline int32_t RustHouseMinYear(const HouseSpec *spec) noexcept { return spec->min_year.base(); }
 inline uint8_t RustTownHouseFlags(const HouseSpec *spec) noexcept { return spec->building_flags.base(); }
-inline uint16_t RustTownHouseCallbacks(const HouseSpec *spec) noexcept { return spec->callback_mask.base(); }
+/** `spec->callback_mask`, its storage widened to `uint16_t`. */
+template <typename Spec> inline uint16_t RustSpecCallbackMask(const Spec *spec) noexcept { return spec->callback_mask.base(); }
 inline uint64_t RustHouseWatched(const HouseSpec *spec) noexcept { return spec->watched_cargoes; }
 inline uint64_t RustHouseWatchedByID(uint16_t house) noexcept { return RustHouseWatched(RustHouseSpec(house)); }
 inline uint16_t RustTownHouseClass(const HouseSpec *spec) noexcept { return spec->class_id; }

@@ -13,7 +13,7 @@
 #include <type_traits>
 template <typename Spec>
 inline constexpr OpenTTDSpecAnimatedServices<Spec> _rust_spec_animated{
-	.callback_mask = [](const Spec *spec) noexcept -> uint16_t { return spec->callback_mask.base(); },
+	.callback_mask = RustSpecCallbackMask<Spec>,
 	.frames = [](const Spec *spec) noexcept -> uint8_t { return spec->animation.frames; },
 	.speed = [](const Spec *spec) noexcept -> uint8_t { return spec->animation.speed; },
 	.status = [](const Spec *spec) noexcept { return spec->animation.status; },

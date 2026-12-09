@@ -188,13 +188,24 @@ pub(crate) fn delete_animated_tile(tile: TileIndex, immediate: bool) {
         if (a.state)(tile) == AnimatedTileState::NONE {
             return;
         }
+
+        /* The tile may be switched to a non-animatable tile soon, so we should remove it from the
+         * animated tile list early. */
         (a.set_state)(tile, AnimatedTileState::NONE);
+
+        /* To avoid having to move everything after this tile in the animated tile list, look for this tile
+         * in the animated tile list and replace with last entry if not last. */
         queue(|q| {
             if let Some(i) = q.iter().position(|t| *t == tile) {
                 q.swap_remove(i);
             }
         });
-    } else if (a.state)(tile) == AnimatedTileState::ANIMATED {
+
+        return;
+    }
+
+    /* If the tile was animated, mark it for deletion from the tile list on the next animation loop. */
+    if (a.state)(tile) == AnimatedTileState::ANIMATED {
         (a.set_state)(tile, AnimatedTileState::DELETED);
     }
 }
@@ -355,7 +366,7 @@ pub extern "C" fn openttd_rust_animate_airport(tile: u32) {
 
     AirportTileAnimationBase::animate_tile(
         ats,
-        (runtime.by_tile)(tile.0),
+        crate::station_map::station_get_by_tile(tile, runtime),
         tile,
         (unsafe { &*a.airport }.random_animation)(ats),
         0,

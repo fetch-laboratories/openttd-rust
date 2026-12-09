@@ -638,7 +638,7 @@ fn get_anim_road_stop_callback(
     _: i32,
 ) -> u16 {
     let s = unsafe { &*crate::animated_tile::roadstop_resolver_services() };
-    let shared = s.shared();
+    let world = crate::map_func::World::new(s.shared());
     get_road_stop_callback(
         &RoadStopCallbackArgs {
             callback,
@@ -648,8 +648,8 @@ fn get_anim_road_stop_callback(
             st,
             tile,
             roadtype: RoadType::INVALID_ROADTYPE,
-            r#type: (shared.station_type)(tile.0),
-            view: (shared.station_gfx)(tile.0),
+            r#type: world.asserted(|m| crate::station_map::get_station_type(m, tile)),
+            view: world.get_station_gfx(tile).0,
         },
         RegisterSpan::EMPTY,
         s,

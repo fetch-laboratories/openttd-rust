@@ -94,7 +94,7 @@ pub struct ResolverServices {
     nearby_spec: extern "C" fn(u16) -> NearbySpec,
     file_identity: extern "C" fn(u16) -> FileIdentity,
     badges: extern "C" fn(u16) -> crate::newgrf_specs::BadgeSpan,
-    pub(crate) spec_house: extern "C" fn(*const c_void) -> u16,
+    pub(crate) spec_house: extern "C" fn(*const HouseSpec) -> u16,
     /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
     pub(crate) common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
 }
@@ -1483,7 +1483,7 @@ pub(crate) unsafe fn get_simple_house_callback(
     tile: TileIndex,
     extra_data: CargoTypes,
 ) -> u16 {
-    let house = (services().spec_house)(spec.cast());
+    let house = (services().spec_house)(spec);
     get_house_callback_args(
         &CallbackArgs {
             watched_cargo_triggers: extra_data.0,

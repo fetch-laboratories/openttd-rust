@@ -615,7 +615,7 @@ macro_rules! callback_mask_set {
         impl base_bitset_type::BaseBitSet for $set {
             type Element = $element;
             fn test(self, value: $element) -> bool {
-                base_bitset_type::test(u64::from(self.0), value.0)
+                <$set>::test(self, value)
             }
         }
     };
