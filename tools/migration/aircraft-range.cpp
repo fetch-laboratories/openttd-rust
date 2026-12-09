@@ -113,6 +113,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	/* Part IDs come from the resolver: the aircraft is 17, its shadow 18. */
 	static OpenTTDVehicleResolverServices resolver{};
 	resolver.id = [](OpenTTDVehicle *v) noexcept -> uint32_t { return v == &fixture->record ? 17 : 18; };
+	resolver.capabilities = &AircraftTestCapabilities();
 	vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	static std::unique_ptr<OpenTTDEngine, decltype(&openttd_rust_engine_destroy)> engine{
 		[] {

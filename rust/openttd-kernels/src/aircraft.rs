@@ -411,6 +411,11 @@ impl Leaves {
         // SAFETY: The caller's live airport state machine; the leaf reads one field.
         unsafe { (self.airport_delta_z)(apc) }
     }
+    /// `AirportFTAClass::flags` of a live airport state machine.
+    pub(crate) fn airport_flags(&self, apc: *const c_void) -> crate::airport::AirportFTAClassFlags {
+        // SAFETY: As `airport_delta_z`.
+        crate::airport::AirportFTAClassFlags(unsafe { (self.airport_flags)(apc) })
+    }
     /// `st->airport.type` of a live station.
     pub(crate) fn airport_type(&self, st: *const Station) -> AirportTypes {
         // SAFETY: As `airport_tile`.

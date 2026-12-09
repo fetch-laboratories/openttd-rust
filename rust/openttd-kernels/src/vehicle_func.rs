@@ -5,7 +5,7 @@
 //!
 //! The loops keep the native iterators' lifetime contract: a visitor may reenter owners but
 //! cannot delete the current shell, and no owner reference spans a visitor.
-use crate::airport::{AirportFTAClassFlag, AirportFTAClassFlags};
+use crate::airport::AirportFTAClassFlag;
 use crate::engine_type::{AIR_CTOL, EngineID};
 use crate::map_func::Map;
 use crate::station_type::{StationFacilities, StationFacility};
@@ -53,7 +53,7 @@ pub(crate) fn can_engine_use_station(
     st: *const crate::station::BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
-    let e = (s.engine_if_valid)(engine_type.0);
+    let e = (s.capabilities().engine_if_valid)(engine_type.0);
     crate::services_assert::assert_with(|| !e.is_null());
 
     match EngineRef::of(e).r#type() {
@@ -80,7 +80,7 @@ pub(crate) fn can_engine_use_station(
                 } else {
                     AirportFTAClassFlag::HELICOPTERS
                 };
-                AirportFTAClassFlags((s.fta_flags)(fta)).test(flag)
+                s.aircraft().airport_flags(fta).test(flag)
             }
         }
 

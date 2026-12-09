@@ -117,16 +117,10 @@ pub struct Services {
     pub(crate) dummy_fta: *const c_void,
     /// `&AirportSpec::dummy`.
     pub(crate) dummy_spec: *const AirportSpec,
-    /// `Engine::index`.
-    pub(crate) engine_id: extern "C" fn(*const crate::vehicle::OpenTTDEngine) -> u16,
-    /// `Engine::GetIfValid`.
-    pub(crate) engine_if_valid: extern "C" fn(u16) -> *const crate::vehicle::OpenTTDEngine,
     /// `AirportResolverObject::town_scope` of a C++ object: its scope, or null.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `AirportSpec::fsm`.
     pub(crate) fta: extern "C" fn(*const AirportSpec) -> *const c_void,
-    /// `AirportFTAClass::flags`.
-    pub(crate) fta_flags: extern "C" fn(*const c_void) -> u8,
     /// `AirportFTAClass::layout[index].heading`.
     pub(crate) fta_heading: extern "C" fn(*const c_void, u32) -> u8,
     /// `AirportFTAClass::layout[index].position`.
@@ -186,11 +180,8 @@ impl Services {
             depot_offset: unreachable2,
             dummy_fta: ptr::null(),
             dummy_spec: ptr::null(),
-            engine_id: unreachable1,
-            engine_if_valid: unreachable1,
             existing_town: unreachable1,
             fta: unreachable1,
-            fta_flags: unreachable1,
             fta_heading: unreachable2,
             fta_position: unreachable2,
             get_station: unreachable1,
@@ -256,6 +247,18 @@ impl Services {
     pub(crate) fn commands(&self) -> &crate::station_cmd::CommandServicesTable {
         // SAFETY: The shared table returns the process-lifetime command table.
         unsafe { &*(self.shared().station_commands)() }
+    }
+    /// The aircraft leaves, which the station command table names.
+    #[allow(unsafe_code, reason = "the process-lifetime aircraft leaves")]
+    pub(crate) fn aircraft(&self) -> &crate::aircraft::Leaves {
+        // SAFETY: The command table points at the process-lifetime aircraft leaves.
+        unsafe { &*self.commands().aircraft }
+    }
+    /// The engine capabilities, which the vehicle table's resolver table names.
+    #[allow(unsafe_code, reason = "the process-lifetime vehicle table")]
+    pub(crate) fn capabilities(&self) -> &'static crate::engine_capabilities::Services {
+        // SAFETY: C++ points it at the process-lifetime vehicle table.
+        unsafe { &*self.vehicles }.newgrf().capabilities
     }
     /// The sprite-group table.
     #[allow(unsafe_code, reason = "the process-lifetime sprite-group table")]
@@ -1359,11 +1362,8 @@ crate::abi::layouts! {
         depot_offset,
         dummy_fta,
         dummy_spec,
-        engine_id,
-        engine_if_valid,
         existing_town,
         fta,
-        fta_flags,
         fta_heading,
         fta_position,
         get_station,

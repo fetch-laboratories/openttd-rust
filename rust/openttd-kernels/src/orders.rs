@@ -3201,9 +3201,13 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                         && ((s.base.engine)(v).aircraft_veh_info().subtype()
                             & crate::engine_type::AIR_FAST)
                             != 0
-                        && (airports.fta_flags)(crate::station_base::station_airport_get_fta(
-                            st, airports,
-                        )) & crate::airport::FTA_SHORT_STRIP
+                        && airports
+                            .aircraft()
+                            .airport_flags(crate::station_base::station_airport_get_fta(
+                                st, airports,
+                            ))
+                            .0
+                            & crate::airport::FTA_SHORT_STRIP
                             != 0
                         && !(s.shared().no_jetcrash)()
                         && message == StringID::INVALID_STRING_ID
