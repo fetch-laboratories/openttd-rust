@@ -212,8 +212,6 @@ inline uint8_t Aircraft_station_owner(const OpenTTDStation *s) noexcept
 }
 
 
-inline uint16_t RustStationAirportWidth(const Station *station) noexcept { return station->airport.w; }
-inline uint16_t RustStationAirportHeight(const Station *station) noexcept { return station->airport.h; }
 inline uint8_t RustAirportDeltaZ(const AirportFTAClass *airport) noexcept { return airport->delta_z; }
 
 /* The existing aircraft table retains its opaque pointers and return widths. */

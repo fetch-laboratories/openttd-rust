@@ -217,7 +217,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     industry_gfx: unreachable1,
     is_bay_stop: unreachable1,
     is_drive_through_stop: unreachable1,
-    is_plain_rail: unreachable1,
     local_company: unreachable0,
     set_local_company_id: unreachable1,
     map: ptr::null(),

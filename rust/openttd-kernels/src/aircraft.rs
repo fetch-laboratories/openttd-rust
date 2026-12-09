@@ -406,6 +406,17 @@ impl Leaves {
         // SAFETY: The caller's live station; the leaf reads one field.
         TileIndex(unsafe { (self.airport_tile)(st) })
     }
+    /// `st->airport`, the airport tile area of a live station.
+    pub(crate) fn airport(&self, st: *const Station) -> crate::tilearea::TileArea {
+        // SAFETY: As `airport_tile`.
+        let (w, h) = unsafe { ((self.airport_width)(st), (self.airport_height)(st)) };
+        crate::tilearea::TileArea::new(self.airport_tile(st), u16::from(w), u16::from(h))
+    }
+    /// `AirportFTAClass::delta_z` of a live airport state machine.
+    pub(crate) fn airport_delta_z(&self, apc: *const c_void) -> u8 {
+        // SAFETY: The caller's live airport state machine; the leaf reads one field.
+        unsafe { (self.airport_delta_z)(apc) }
+    }
     /// `st->airport.type` of a live station.
     pub(crate) fn airport_type(&self, st: *const Station) -> AirportTypes {
         // SAFETY: As `airport_tile`.
@@ -3517,6 +3528,12 @@ pub unsafe extern "C" fn openttd_rust_aircraft_crash(
     flooded: bool,
 ) -> u32 {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
+    with_world!(leaves, |w| { w.crash(id, flooded) })
+}
+/// `Aircraft::Crash(flooded)`, for Rust callers.
+pub(crate) fn crash(leaves: &Leaves, id: Vehicle, flooded: bool) -> u32 {
+    crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
+    let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| { w.crash(id, flooded) })
 }
 /// `AircraftNextAirportPos_and_Order`.

@@ -486,14 +486,15 @@ fn tile_loop_industry_bubble_generator(tile: TileIndex, s: &Services, map: crate
 pub(crate) unsafe fn tile_loop(
     tile: TileIndex,
     map: crate::services::Map,
-    call: *mut crate::ground::Call,
     services: &crate::tile_loop::IndustryServices,
 ) {
     let (prod, cons) = unsafe { (&*services.production, &*services.construction) };
     let (life, tiles) = unsafe { (&*services.lifecycle, &*services.tiles) };
     let generation = unsafe { &*services.generation };
-    if crate::map_func::World::new(prod.shared()).is_tile_on_water(tile) {
-        unsafe { crate::water::tree_industry_water_loop(tile.0, call, prod.shared()) };
+    let world = crate::map_func::World::new(prod.shared());
+    if world.is_tile_on_water(tile) {
+        let water = unsafe { &*(prod.shared().water_services)() };
+        crate::water::tile_loop_water_at(&crate::water::Flood::new(&world, water), tile);
     }
     // Normally this doesn't happen, but if an industry NewGRF is removed an industry that
     // was previously build on water can now be flooded. If this happens the tile is no

@@ -50,8 +50,9 @@ use crate::services::{
 use crate::signal_func::{signal_against_trackdir, signal_along_trackdir, signal_on_track};
 use crate::signal_type::{SignalType, SignalVariant};
 use crate::slope_func::{
-    is_slope_with_one_corner_raised, is_special_rail_foundation, is_steep_slope,
-    remove_halftile_slope,
+    get_highest_slope_corner, is_non_continuous_foundation, is_slope_with_one_corner_raised,
+    is_slope_with_three_corners_raised, is_special_rail_foundation, is_steep_slope,
+    opposite_corner, remove_halftile_slope,
 };
 use crate::slope_type::{Corner, Foundation, Slope, VALID_LEVEL_CROSSING_SLOPES};
 use crate::strings_type::INVALID_STRING_ID;
@@ -68,10 +69,11 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{
-    diag_dir_to_diag_track, is_diagonal_trackdir, is_valid_track, remove_first_track,
-    remove_first_trackdir, reverse_trackdir, track_bits_to_track, track_status_to_trackdir_bits,
-    track_to_track_bits, track_to_trackdir, trackdir_bits_to_track_bits,
-    trackdir_reaches_trackdirs, trackdir_to_exitdir, trackdir_to_track, tracks_overlap,
+    corner_to_track_bits, diag_dir_to_diag_track, find_first_track, is_diagonal_trackdir,
+    is_valid_track, remove_first_track, remove_first_trackdir, reverse_trackdir,
+    track_bits_to_track, track_status_to_trackdir_bits, track_to_track_bits, track_to_trackdir,
+    trackdir_bits_to_track_bits, trackdir_reaches_trackdirs, trackdir_to_exitdir,
+    trackdir_to_track, tracks_overlap,
 };
 use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
 use crate::train::{CCF_TRACK, Handle};
@@ -379,6 +381,16 @@ impl<'a> Ctx<'a> {
     fn check(&self) -> impl Fn(bool) + Copy + '_ {
         move |ok| self.world.check(ok)
     }
+    /// A native `CommandCost` local to the call of `body`.
+    fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
+        // SAFETY: the result lives only for the synchronous body.
+        unsafe { crate::command::with_cost(self.cost, body) }
+    }
+    /// The company table.
+    fn company(&self) -> &crate::company::Services {
+        // SAFETY: the command table lends the immutable process-lifetime company table.
+        unsafe { &*(self.command.company)() }
+    }
     fn map(&self) -> Map {
         self.world.dimensions
     }
@@ -551,10 +563,8 @@ impl<'a> Ctx<'a> {
         tile: TileIndex,
     ) {
         /* don't allow building on the lower side of a coast */
-        // SAFETY: Immutable shared tables outlive this synchronous command entry.
-        if unsafe {
-            crate::water::get_flooding_behaviour(tile, (self.shared.water_services)(), self.shared)
-        } != crate::water::FloodingBehaviour::FLOOD_NONE
+        if crate::water::get_flooding_behaviour(&self.world, tile)
+            != crate::water::FloodingBehaviour::FLOOD_NONE
             && !is_steep_slope(tileh)
             && (!VALID_TRACKS_ON_LEVELED_FOUNDATION[usize::from(tileh.0)] & (rail_bits | existing))
                 != TrackBits::TRACK_BIT_NONE
@@ -3000,6 +3010,89 @@ impl<'a> Ctx<'a> {
         w::hit(w::RAIL_CMD_BUILD_ABOVE_CLEAR);
         self.landscape_clear(cost, flags, tile);
     }
+
+    /// `FloodHalftile`: called from `water_cmd` if a non-flat rail-tile gets flooded and
+    /// should be converted to shore. The function floods the lower halftile, if the tile has
+    /// a halftile foundation. Returns true if something was flooded.
+    fn flood_halftile(&self, t: TileIndex) -> bool {
+        self.world.assert_with(|| self.world.is_plain_rail_tile(t));
+
+        let mut flooded = false;
+        if self.world.get_rail_ground_type(t) == RailGroundType::HalfTileWater {
+            return flooded;
+        }
+
+        let tileh = self.world.tile_slope(t);
+        let mut rail_bits = self.world.get_track_bits(t);
+
+        if is_slope_with_one_corner_raised(tileh) {
+            let lower_track = corner_to_track_bits(
+                opposite_corner(get_highest_slope_corner(tileh, || {
+                    crate::services_assert::not_reached()
+                })),
+                self.check(),
+            );
+
+            let to_remove = lower_track & rail_bits;
+            if to_remove != TrackBits::TRACK_BIT_NONE {
+                let company = self.company();
+                let cur_company = self.current_company();
+                (company.finance.set_current_company)(Owner::WATER.0);
+                flooded = self.with_cost(|ret| {
+                    self.remove_single_rail_command(
+                        ret,
+                        DoCommandFlags::from_element(DoCommandFlag::Execute),
+                        CmdRemoveSingleRail {
+                            tile: t,
+                            track: find_first_track(to_remove),
+                        },
+                    );
+                    ret.ok()
+                });
+                (company.finance.set_current_company)(cur_company.0);
+                if !flooded {
+                    return flooded; // not yet floodable
+                }
+                crate::ground::hit(crate::ground::Witness::HalfRailRemove);
+                rail_bits &= !to_remove;
+                if rail_bits == TrackBits::TRACK_BIT_NONE {
+                    (self.shared.make_shore)(t.0);
+                    self.mark_tile_dirty_by_tile(t);
+                    return flooded;
+                }
+            }
+
+            if is_non_continuous_foundation(get_rail_foundation(tileh, rail_bits, self.check())) {
+                flooded = true;
+                (self.ground.set_ground)(t.0, RailGroundType::HalfTileWater);
+                self.mark_tile_dirty_by_tile(t);
+                crate::ground::hit(crate::ground::Witness::HalfRail);
+            }
+        } else {
+            /* Make shore on steep slopes and 'three-corners-raised'-slopes. */
+            let applied = (self.shared.apply_foundation)(
+                get_rail_foundation(tileh, rail_bits, self.check()),
+                tileh,
+            );
+            if applied.z == 0 {
+                let tileh = applied.slope;
+                if is_steep_slope(tileh) || is_slope_with_three_corners_raised(tileh) {
+                    flooded = true;
+                    (self.ground.set_ground)(t.0, RailGroundType::HalfTileWater);
+                    self.mark_tile_dirty_by_tile(t);
+                    crate::ground::hit(crate::ground::Witness::HalfRail);
+                }
+            }
+        }
+        flooded
+    }
+}
+
+/// `FloodHalftile`: floods the lower halftile of the plain rail tile `t`, if it has a
+/// halftile foundation; true if something was flooded.
+pub(crate) fn flood_halftile(s: &RailCommandServices, t: TileIndex) -> bool {
+    // SAFETY: the table and its nested tables are immutable and live for the process.
+    unsafe { Ctx::new(s) }.flood_halftile(t)
 }
 
 /// `Command<CMD_REMOVE_SINGLE_RAIL>::Do(flags, ...)` into `out`, for the station commands.

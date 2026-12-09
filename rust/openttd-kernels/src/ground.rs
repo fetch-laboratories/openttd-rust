@@ -121,15 +121,10 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
         unsafe { crate::station_cmd::remove_docking_tile((s.station_commands)(), tile) };
     }
 
-    // SAFETY: the tables address the current serialized map; no region borrow crosses a leaf.
+    crate::water::Flood::new(&World::new(s), water).clear_neighbour_non_flooding_states(tile);
+    // SAFETY: the table addresses the current serialized map's region owner; no region
+    // borrow crosses a leaf.
     unsafe {
-        crate::water::clear_neighbour_non_flooding_states(
-            tile,
-            (s.map_max_x)() + 1,
-            (s.map_max_y)() + 1,
-            water,
-            s,
-        );
         crate::water_regions::invalidate_water_region(&mut *(water.water_regions)(), s, tile);
     }
 }
@@ -214,18 +209,6 @@ pub struct TunnelServices {
     pub snow_or_desert: extern "C" fn(u32) -> bool,
     /// `SetTunnelBridgeSnowOrDesert`.
     pub set_snow_or_desert: extern "C" fn(u32, bool),
-}
-#[repr(C)]
-pub struct Call {
-    _private: [u8; 0],
-}
-#[repr(C)]
-pub struct CostServices {
-    pub commands: *const crate::services::CommandServices,
-    pub costs: *const crate::services::CommandCostServices,
-    // Caller provides the facade's live context; release follows its last result access.
-    pub prepare: unsafe extern "C" fn(*mut Call) -> *mut crate::services::CommandCost,
-    pub release: unsafe extern "C" fn(*mut Call),
 }
 /// Native road map leaves and the town table.
 #[repr(C)]
@@ -623,21 +606,16 @@ pub(crate) fn tile_loop_track(c: &TileLoop<'_>, tile: TileIndex) {
     let old_ground = w.get_rail_ground_type(tile);
 
     if old_ground == RailGroundType::HalfTileWater {
-        // SAFETY: the batch owns an independent native result context; no result is live
-        // before this early return.
-        unsafe {
-            crate::water::water_tile_loop(
-                tile.0,
-                TileType::MP_RAILWAY.0,
-                false,
-                w.dimensions.size_x(),
-                c.size_y,
-                c.ground.call,
-                c.ground.water,
-                c.s(),
-                &w.types,
-            );
-        }
+        // The tile's type is `MP_RAILWAY`, read by the scheduler before this call, and the
+        // `GetRailGroundType` read above writes nothing.
+        // SAFETY: the batch's water table is immutable and lives for the process.
+        let water = unsafe { &*c.ground.water };
+        crate::water::tile_loop_water(
+            &crate::water::Flood::new(w, water),
+            tile,
+            TileType::MP_RAILWAY,
+            false,
+        );
         return;
     }
 
@@ -966,7 +944,6 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
 #[repr(C)]
 pub struct ABICalls {
     pub foundation: extern "C" fn() -> FoundationSlope,
-    pub airport: extern "C" fn() -> crate::water::AirportGround,
     pub enums: extern "C" fn(
         ClearGround,
         RailGroundType,
@@ -993,14 +970,9 @@ pub(crate) unsafe fn abi_calls(calls: *const ABICalls) -> u8 {
     // SAFETY: Caller provides actual typed native functions for this fixture.
     let c = unsafe { &*calls };
     let foundation = (c.foundation)();
-    let airport = (c.airport)();
     u8::from(
         foundation.z == 123_456
             && foundation.slope.0 == 234
-            && airport.station.is_null()
-            && airport.tile == 0x1234_5678
-            && airport.width == 0xabcd
-            && airport.height == 0xdcba
             && (c.enums)(
                 ClearGround(240),
                 RailGroundType(239),
@@ -1023,12 +995,6 @@ pub(crate) unsafe fn abi_calls(calls: *const ABICalls) -> u8 {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDGroundCostServices" ["landscape"] => CostServices {
-        commands,
-        costs,
-        prepare,
-        release,
-    };
     "OpenTTDRoadGroundServices" ["landscape"] => RoadServices {
         snow_or_desert,
         toggle_snow_or_desert,
@@ -1056,7 +1022,6 @@ crate::abi::layouts! {
     };
     "OpenTTDGroundABICalls" ["landscape"] => ABICalls {
         foundation,
-        airport,
         enums,
     };
 }
@@ -1140,7 +1105,6 @@ mod tests {
         road_command: std::ptr::null(),
         tunnel: std::ptr::null(),
         water: std::ptr::null(),
-        call: std::ptr::null_mut(),
         climate: LandscapeType::Temperate,
         editor: false,
         rebuild: false,

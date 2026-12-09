@@ -202,7 +202,7 @@ impl ByteSpan {
 }
 
 pub use crate::map_func::TileTypeAllocation;
-pub(crate) use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAccess};
+pub(crate) use crate::map_func::{BaseTileLayout, ExtendedTileLayout};
 
 /// Opaque native `Train` shell; never dereferenced in Rust.
 #[repr(C)]
@@ -314,8 +314,6 @@ pub struct Services {
     pub is_bay_stop: extern "C" fn(u32) -> bool,
     /// Original native `is_drive_through_stop` map observation.
     pub is_drive_through_stop: extern "C" fn(u32) -> bool,
-    /// Original native `is_plain_rail` map observation.
-    pub is_plain_rail: extern "C" fn(u32) -> bool,
     /// `_local_company`, read at the original's observation point.
     pub local_company: extern "C" fn() -> u8,
     /// `_local_company = company`.
@@ -799,7 +797,6 @@ crate::abi::layouts! {
         industry_gfx,
         is_bay_stop,
         is_drive_through_stop,
-        is_plain_rail,
         local_company,
         set_local_company_id,
         map,
@@ -1246,7 +1243,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         industry_gfx: unused_industry_gfx,
         is_bay_stop: flag,
         is_drive_through_stop: flag,
-        is_plain_rail: flag,
         local_company: unused_current_company,
         set_local_company_id: unused_set_local_company_id,
         map: crate::map_func::fixture::statics(),

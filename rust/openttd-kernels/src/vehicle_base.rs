@@ -329,7 +329,6 @@ pub(crate) fn is_ground_vehicle(kind: VehicleType) -> bool {
 
 /// Raw compatibility names for files no pass has finished; #734's closure removes them.
 pub const VS_HIDDEN: u8 = VehStates::from_element(VehState::Hidden).0;
-pub const VS_CRASHED: u8 = VehStates::from_element(VehState::Crashed).0;
 pub const NCVV_POSITION_CONSIST_LENGTH: u8 = NewGRFCacheValidValues::NCVV_POSITION_CONSIST_LENGTH.0;
 pub const NCVV_POSITION_SAME_ID_LENGTH: u8 = NewGRFCacheValidValues::NCVV_POSITION_SAME_ID_LENGTH.0;
 pub const NCVV_CONSIST_CARGO_INFORMATION: u8 =

@@ -795,10 +795,6 @@ pub fn vehicle_exit_dir(
 pub fn diag_dir_to_diag_track_raw(direction: u8, check: impl Fn(bool) + Copy) -> u8 {
     diag_dir_to_diag_track(DiagDirection(direction), check).0
 }
-/// Raw adapter: `CornerToTrackBits`.
-pub fn corner_to_track_bits_raw(c: u8, check: impl Fn(bool) + Copy) -> u8 {
-    corner_to_track_bits(Corner(c), check).0
-}
 /// Raw adapter: `TrackToTrackBits`.
 pub fn track_to_track_bits_raw(track: u8, check: impl Fn(bool) + Copy) -> u8 {
     track_to_track_bits(Track(track), check).0

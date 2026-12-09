@@ -103,8 +103,16 @@ impl LockPart {
     /// Middle part of a lock.
     pub const Middle: Self = Self(0);
     /// Lower part of a lock.
+    #[allow(
+        dead_code,
+        reason = "water_map.h's whole enum; Rust code steps from Middle"
+    )]
     pub const Lower: Self = Self(1);
     /// Upper part of a lock.
+    #[allow(
+        dead_code,
+        reason = "water_map.h's whole enum; Rust code steps from Middle"
+    )]
     pub const Upper: Self = Self(2);
     /// End marker.
     pub const End: Self = Self(3);

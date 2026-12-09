@@ -238,10 +238,10 @@ impl World<'_> {
             } else if is_slope_with_one_corner_raised_raw(slope.0) {
                 (self.s.make_shore)(tile);
             } else {
-                let mask = crate::water::FLOOD_FROM
+                let mask = crate::water::FLOOD_FROM_DIRS
                     [usize::from((slope & crate::slope_type::Slope(!SLOPE_STEEP)).0)];
                 for dir in 0..8 {
-                    if mask & (1 << dir) == 0 {
+                    if !mask.test(Direction(dir)) {
                         continue;
                     }
                     let dest = self
@@ -430,9 +430,11 @@ impl World<'_> {
         g.climate == TROPIC && (self.s.tropic_zone)(tile) == TROPICZONE_DESERT
     }
     fn river_tile(&self, tile: u32) {
-        // `MakeRiverAndModifyDesertZoneAround` in `water_cmd.rs`.
         unsafe {
-            crate::water_cmd::openttd_rust_water_make_river(self.a.water_commands, tile);
+            crate::water_cmd::make_river_and_modify_desert_zone_around(
+                &*self.a.water_commands,
+                TileIndex(tile),
+            );
         }
     }
     fn terraform(&self, tile: u32, slope: u8, up: bool, flags: u16) {
@@ -698,9 +700,7 @@ impl World<'_> {
         if g.climate == TROPIC && (self.s.tropic_zone)(tile) != TROPICZONE_RAINFOREST {
             return false;
         }
-        let freeform = (unsafe { &*self.a.water_commands }
-            .environment
-            .freeform_edges)();
+        let freeform = self.s.settings().freeform_edges();
         let mut count = 0;
         for dx in -1..=1 {
             for dy in -1..=1 {

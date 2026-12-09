@@ -24,7 +24,7 @@ struct OpenTTDIndustryLoopServices {
 	const OpenTTDIndustryGenerationServices *generation;
 };
 /* Configuration is invariant under the same serialized callback proof as the
- * existing tree settings. The native result context is independent on reentry. */
+ * existing tree settings. */
 struct OpenTTDGroundLoopServices {
 	const OpenTTDClearServices *clear;
 	const OpenTTDRailServices *rail;
@@ -32,7 +32,6 @@ struct OpenTTDGroundLoopServices {
 	const OpenTTDRoadCommandContext *road_command;
 	const OpenTTDTunnelServices *tunnel;
 	const OpenTTDWaterGroundServices *water;
-	OpenTTDGroundCall *call;
 	LandscapeType climate;
 	bool editor;
 	bool rebuild;

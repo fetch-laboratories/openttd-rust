@@ -4422,6 +4422,10 @@ pub unsafe extern "C" fn openttd_rust_train_crash(
 ) -> u32 {
     entry_game!(leaves, services).crash(v, flooded != 0)
 }
+/// `Train::Crash(flooded)`, for Rust callers.
+pub(crate) fn crash(leaves: &Leaves, services: &Services, v: Handle, flooded: bool) -> u32 {
+    Game::new(leaves, services).crash(v, flooded)
+}
 /// `Train::FindClosestDepot`.
 /// # Safety
 /// As [`openttd_rust_train_consist_changed`].

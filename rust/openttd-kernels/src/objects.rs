@@ -654,7 +654,7 @@ pub unsafe extern "C" fn openttd_rust_object_available_abi(
 /// slope and clearness of tiles are checked.
 #[allow(
     unsafe_code,
-    reason = "the unfinished water and station callees, with the module's live tables"
+    reason = "the water table and the station callees, with the module's live tables"
 )]
 pub(crate) fn build_object(
     s: &ObjectServices,
@@ -726,20 +726,13 @@ pub(crate) fn build_object(
 
     let map = c.map();
     for t in ta.tiles(map.dimensions) {
-        // SAFETY: The module's live tables, under the game-state mutex.
-        unsafe {
-            if map.is_water_tile(t) {
-                crate::water::clear_neighbour_non_flooding_states(
-                    t,
-                    map.dimensions.size_x(),
-                    map.size_y(),
-                    (c.shared.water_services)(),
-                    c.shared,
-                );
-            }
-            if map.has_tile_water_ground(t) {
-                (*(c.shared.water_services)()).invalidate_region(t.0, c.shared);
-            }
+        // SAFETY: the getter lends the process-lifetime water table.
+        let water = unsafe { &*(c.shared.water_services)() };
+        if map.is_water_tile(t) {
+            crate::water::Flood::new(&map, water).clear_neighbour_non_flooding_states(t);
+        }
+        if map.has_tile_water_ground(t) {
+            water.invalidate_water_region(c.shared, t);
         }
         let wc = if map.is_water_tile(t) {
             map.get_water_class(t)
@@ -1500,10 +1493,7 @@ pub(crate) fn get_foundation_object(
 }
 
 /// `ReallyClearObjectTile`: perform the actual removal of the object from the map.
-#[allow(
-    unsafe_code,
-    reason = "the unfinished water callee, with the module's live tables"
-)]
+#[allow(unsafe_code, reason = "the water table, with the module's live tables")]
 fn really_clear_object_tile(c: Ctx<'_>, o: *mut Object) {
     dec_type_count(load((c.s.r#type)(o)));
     let map = c.map();
@@ -1513,16 +1503,15 @@ fn really_clear_object_tile(c: Ctx<'_>, o: *mut Object) {
             tile_cur.0,
         );
 
-        // SAFETY: The module's live tables, under the game-state mutex.
-        unsafe {
-            crate::water::restore(
-                tile_cur.0,
-                map.owner(tile_cur).0,
-                c.shared,
-                &*(c.shared.water_services)(),
-                table(c.s.restoration),
-            );
-        }
+        // SAFETY: the getter lends the process-lifetime water table.
+        let water = unsafe { &*(c.shared.water_services)() };
+        crate::water::make_water_keeping_class(
+            c.shared,
+            water,
+            table(c.s.restoration),
+            tile_cur,
+            map.owner(tile_cur),
+        );
     }
     (c.s.delete_object)(o);
     crate::witness::hit(crate::witness::OBJECT_REMOVE);
@@ -1782,13 +1771,9 @@ pub unsafe extern "C" fn openttd_rust_object_produced_cargo(
 /// `TileLoop_Object`.
 #[allow(
     unsafe_code,
-    reason = "the unfinished water and station callees, with the module's live tables"
+    reason = "the water table and the station callees, with the module's live tables"
 )]
-pub(crate) fn tile_loop_object(
-    s: &ObjectServices,
-    call: *mut crate::ground::Call,
-    tile: TileIndex,
-) {
+pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     let c = Ctx::new(s);
     let spec = (s.spec_get_by_tile)(tile);
     if load((s.flags)(spec)).test(ObjectFlag::Animation) {
@@ -1799,9 +1784,11 @@ pub(crate) fn tile_loop_object(
         }
     }
 
-    if c.map().is_tile_on_water(tile) {
-        // SAFETY: The caller's live ground context and the module's live tables.
-        unsafe { crate::water::tree_industry_water_loop(tile.0, call, c.shared) };
+    let map = c.map();
+    if map.is_tile_on_water(tile) {
+        // SAFETY: the getter lends the process-lifetime water table.
+        let water = unsafe { &*(c.shared.water_services)() };
+        crate::water::tile_loop_water_at(&crate::water::Flood::new(&map, water), tile);
     }
 
     if !is_object_type(c, tile, ObjectType::OBJECT_HQ) {
@@ -1887,13 +1874,9 @@ pub(crate) fn tile_loop_object(
     unsafe_code,
     reason = "the exported symbol and the caller's live table"
 )]
-pub unsafe extern "C" fn openttd_rust_object_tile_loop(
-    s: *const ObjectServices,
-    call: *mut crate::ground::Call,
-    tile: TileIndex,
-) {
-    // SAFETY: The caller passes the installed table and its live ground context.
-    tile_loop_object(unsafe { &*s }, call, tile);
+pub unsafe extern "C" fn openttd_rust_object_tile_loop(s: *const ObjectServices, tile: TileIndex) {
+    // SAFETY: The caller passes the installed table.
+    tile_loop_object(unsafe { &*s }, tile);
 }
 
 /// Whether an object of `type` stands within the 9x9 spiral around `tile`:

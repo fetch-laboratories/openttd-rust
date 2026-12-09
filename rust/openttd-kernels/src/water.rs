@@ -5,820 +5,843 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Flooding, including live vehicle-hash traversal and nested command results. Native
-//! traversal advances after each callback.
-#![allow(
-    unsafe_code,
-    missing_docs,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_possible_wrap,
-    clippy::collapsible_match
-)]
+//! The flooding half of `water_cmd.cpp`: `MakeWaterKeepingClass`, `TileLoop_Water` with
+//! the flooding and drying of its neighbours, the flooding of vehicles, and the dirty and
+//! non-flooding marks around a water tile. Map writers without a Rust port, the pools and
+//! every `CommandCost` stay native; nested commands run under `command::with_cost` and may
+//! reenter any owner.
+//!
+//! Every entry holds the game-state mutex and is given the water table, whose nested tables
+//! are immutable and live for the process. Rust holds no reference to native state across a
+//! call: map reads are field-sized loads through the entry's `map_func::World`, and the
+//! vehicle hash is read for the next vehicle only after the flooding of the current one
+//! returns.
+use crate::company::CompanyRef;
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::CompanyID;
-use crate::services::TileTypeAccess;
-use crate::slope_func::{
-    is_inclined_slope_raw, is_slope_with_one_corner_raised_raw,
-    is_slope_with_three_corners_raised_raw, is_steep_slope_raw,
-};
-use crate::tile_type::TileIndex;
-use crate::tile_type::TileType;
+use crate::company_type::{CompanyID, Owner};
+use crate::direction_func::reverse_dir;
+use crate::direction_type::{DiagDirection, Direction, Directions};
+use crate::effect::create_effect_vehicle_rel;
+use crate::effectvehicle_func::EffectVehicleType;
+use crate::ground::{ClearServices, RailServices, Witness, hit};
+use crate::map_func::{World, tile_index_diff_c_by_dir};
+use crate::news_func::add_tile_news_item;
+use crate::news_type::NewsType;
+use crate::rail_map::RailGroundType;
+use crate::script_event_types::{CrashReason, ScriptEvent};
+use crate::services::{CommandCostServices, CommandServices, Services};
+use crate::slope_func::{get_inclined_slope_direction, is_slope_with_one_corner_raised};
+use crate::slope_type::Slope;
+use crate::sound_type::{SoundFx, SoundID};
+use crate::station_type::StationID;
+use crate::strings_func::get_encoded_string;
+use crate::strings_type::StringParameterData::Integer;
+use crate::table::strings::STR_NEWS_DISASTER_FLOOD_VEHICLE;
+use crate::tile_type::{TileIndex, TileType};
+use crate::track_type::TrackBits;
+use crate::tree_map::{TreeGround, get_tree_ground};
+use crate::vehicle::{VehicleRef, VehicleServices};
+use crate::vehicle_base::VehState;
+use crate::vehicle_func::vehicles_on_tile;
+use crate::vehicle_type::VehicleType;
+use crate::water_map::{WaterClass, is_non_flooding_water_tile};
+use crate::witness as w;
 
 /// `RIVER_OFFSET_DESERT_DISTANCE`: diameter of the non-desert search around a river tile.
 pub const RIVER_OFFSET_DESERT_DISTANCE: u32 = 5;
-use crate::{
-    ground::{Call, ClearServices, CostServices, RailServices},
-    services::{
-        self, ClearGroundType, Foundation, RailGroundType, Services, Slope, Track, TreeGround,
-    },
-    vehicle::{VehicleRef, VehicleServices},
-};
 
-#[repr(C)]
-pub struct AirportGround {
-    pub station: *const crate::station::Station,
-    pub tile: u32,
-    pub width: u16,
-    pub height: u16,
-}
+/// The native leaves and tables of the flooding bodies.
 #[repr(C)]
 pub struct WaterServices {
+    /// The rail map leaves, for `SetRailGroundType`.
     pub rail: *const RailServices,
+    /// The clear map leaves, for `MakeClear`.
     pub clear: *const ClearServices,
+    /// The vehicle table, for `SndPlayVehicleFx` and `Vehicle::index`.
     pub vehicles: *const VehicleServices,
-    pub costs: *const CostServices,
+    /// The command table, for `Command<CMD_LANDSCAPE_CLEAR>::Do` and
+    /// `DirtyCompanyInfrastructureWindows`.
+    pub commands: *const CommandServices,
+    /// The command result table.
+    pub cost: *const CommandCostServices,
+    /// The company table, for `_current_company`'s backups and `Company::GetIfValid`.
     pub company: *const crate::company::Services,
+    /// The rail command table, for `FloodHalftile`.
+    pub rail_commands: *const crate::rail_cmd::RailCommandServices,
+    /// The train table, for `Train::Crash`.
+    pub train: *const crate::train::Leaves,
+    /// The road vehicle table, for `RoadVehicle::Crash`.
+    pub road: *const crate::road::Leaves,
+    /// The aircraft table, for `Aircraft::Crash`, `st->airport` and
+    /// `AirportFTAClass::delta_z`.
+    pub aircraft: *const crate::aircraft::Leaves,
+    /// The signal update context, for `UpdateSignalsInBuffer`.
     pub signal_context: extern "C" fn() -> crate::signal::Context,
+    /// `SetNonFloodingWaterTile`.
     pub set_non_flooding: extern "C" fn(u32, bool),
+    /// `SetTreeGroundDensity`.
     pub set_tree_ground: extern "C" fn(u32, TreeGround, u32),
+    /// `MakeSea`.
     pub make_sea: extern "C" fn(u32),
-    pub buoy_or_dock: extern "C" fn(u32) -> bool,
+    /// The current map's water region owner.
     pub water_regions: extern "C" fn() -> *mut crate::water_regions::Regions,
-    pub remove_rail: unsafe extern "C" fn(*mut services::CommandCost, u32, Track),
-    pub airport_tile: extern "C" fn(u32) -> bool,
-    pub airport: extern "C" fn(u32) -> AirportGround,
-    pub airport_member: unsafe extern "C" fn(*const crate::station::Station, u32) -> bool,
-    pub airport_z: extern "C" fn(*const std::ffi::c_void) -> i32,
-    pub crash: extern "C" fn(VehicleRef) -> u32,
-    pub ai_event: extern "C" fn(VehicleRef, u32),
-    pub game_event: extern "C" fn(VehicleRef, u32),
-    pub news: extern "C" fn(VehicleRef, u32),
 }
+
+/// The nested tables of the water table, each immutable and live for the process.
+#[allow(
+    unsafe_code,
+    reason = "the water table's nested process-lifetime tables and the water region owner"
+)]
 impl WaterServices {
+    fn rail(&self) -> &RailServices {
+        // SAFETY: the native table names its immutable process-lifetime tables.
+        unsafe { &*self.rail }
+    }
+    fn clear(&self) -> &ClearServices {
+        // SAFETY: as `rail`.
+        unsafe { &*self.clear }
+    }
+    fn vehicles(&self) -> &VehicleServices {
+        // SAFETY: as `rail`.
+        unsafe { &*self.vehicles }
+    }
+    fn commands(&self) -> &CommandServices {
+        // SAFETY: as `rail`.
+        unsafe { &*self.commands }
+    }
+    fn cost(&self) -> &CommandCostServices {
+        // SAFETY: as `rail`.
+        unsafe { &*self.cost }
+    }
+    fn company(&self) -> &crate::company::Services {
+        // SAFETY: as `rail`.
+        unsafe { &*self.company }
+    }
+    fn rail_commands(&self) -> &crate::rail_cmd::RailCommandServices {
+        // SAFETY: as `rail`.
+        unsafe { &*self.rail_commands }
+    }
+    fn train(&self) -> &crate::train::Leaves {
+        // SAFETY: as `rail`.
+        unsafe { &*self.train }
+    }
+    fn road(&self) -> &crate::road::Leaves {
+        // SAFETY: as `rail`.
+        unsafe { &*self.road }
+    }
+    fn aircraft(&self) -> &crate::aircraft::Leaves {
+        // SAFETY: as `rail`.
+        unsafe { &*self.aircraft }
+    }
     /// `InvalidateWaterRegion`.
-    /// # Safety
-    /// The service returns the current map's region owner, exclusively for this call.
-    pub(crate) unsafe fn invalidate_region(&self, tile: u32, s: &Services) {
+    pub(crate) fn invalidate_water_region(&self, s: &Services, tile: TileIndex) {
         let regions = (self.water_regions)();
-        crate::water_regions::invalidate_water_region(
-            unsafe { &mut *regions },
-            s,
-            crate::tile_type::TileIndex(tile),
-        );
+        // SAFETY: the service returns the current map's region owner, exclusively for this
+        // call.
+        crate::water_regions::invalidate_water_region(unsafe { &mut *regions }, s, tile);
+    }
+    /// `Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Succeeded()`.
+    fn landscape_clear_succeeded(&self, tile: TileIndex) -> bool {
+        // SAFETY: the result lives only for the synchronous command.
+        unsafe {
+            crate::command::with_cost(self.cost(), |ret| {
+                crate::landscape_cmd::clear_command(
+                    self.commands(),
+                    ret.0,
+                    tile,
+                    crate::command_type::DoCommandFlags::from_element(
+                        crate::command_type::DoCommandFlag::Execute,
+                    ),
+                );
+                ret.ok()
+            })
+        }
+    }
+    /// `CheckForDockingTile(tile)`.
+    fn check_for_docking_tile(s: &Services, tile: TileIndex) {
+        // SAFETY: the getter lends the process-lifetime station table; docking runs
+        // synchronously and borrows no water state.
+        unsafe { crate::station_cmd::check_for_docking_tile((s.station_commands)(), tile) };
+    }
+    /// `c->infrastructure.water += delta` of the live company `c`.
+    fn add_water_infrastructure(s: &Services, c: CompanyID, delta: u32) {
+        // SAFETY: the company is live and serialized; one field-sized update.
+        unsafe { CompanyInfrastructure::add_water(CompanyInfrastructure::get(s, c), delta) };
     }
 }
-/// Native packed-map/storage leaves for water class restoration.
+
+/// Native packed-map leaves of the restored water classes.
 #[repr(C)]
 pub struct RestorationServices {
+    /// `MakeCanal(tile, owner, random_bits)`.
     pub make_canal: extern "C" fn(u32, u8, u8),
+    /// `MakeRiver(tile, random_bits)`.
     pub make_river: extern "C" fn(u32, u8),
 }
-/// # Safety
-/// All tables refer to the current live serialized map; callbacks retain no owner borrow.
-pub(crate) unsafe fn restore(
+
+/// `MakeWaterKeepingClass`: makes a tile canal or water depending on the surroundings.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "MakeCanal and MakeRiver take Random() as uint8_t random_bits"
+)]
+pub(crate) fn make_water_keeping_class(
+    s: &Services,
+    water: &WaterServices,
+    r: &RestorationServices,
+    tile: TileIndex,
+    o: Owner,
+) {
+    let world = World::new(s);
+    let mut wc = world.get_water_class(tile);
+
+    /* Autoslope might turn an originally canal or river tile into land */
+    let (slope, z) = world.tile_slope_z(tile);
+
+    if slope != Slope::SLOPE_FLAT {
+        if wc == WaterClass::Canal {
+            /* If we clear the canal, we have to remove it from the infrastructure count as well. */
+            if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
+                WaterServices::add_water_infrastructure(s, c.index, u32::MAX);
+                (water.commands().infrastructure_dirty)(c.index.0);
+            }
+            /* Sloped canals are locks and no natural water remains whatever the slope direction */
+            wc = WaterClass::Invalid;
+        }
+
+        /* Only river water should be restored on appropriate slopes. Other water would be invalid on slopes */
+        if wc != WaterClass::River
+            || get_inclined_slope_direction(slope) == DiagDirection::INVALID_DIAGDIR
+        {
+            wc = WaterClass::Invalid;
+        }
+    }
+
+    if wc == WaterClass::Sea && z > 0 {
+        /* Update company infrastructure count. */
+        if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
+            WaterServices::add_water_infrastructure(s, c.index, 1);
+            (water.commands().infrastructure_dirty)(c.index.0);
+        }
+
+        wc = WaterClass::Canal;
+    }
+
+    /* Zero map array and terminate animation */
+    crate::ground::do_clear_square(tile, s);
+
+    /* Maybe change to water */
+    match wc {
+        WaterClass::Sea => (water.make_sea)(tile.0),
+        WaterClass::Canal => (r.make_canal)(tile.0, o.0, s.random() as u8),
+        WaterClass::River => (r.make_river)(tile.0, s.random() as u8),
+        _ => {}
+    }
+
+    if wc != WaterClass::Invalid {
+        WaterServices::check_for_docking_tile(s, tile);
+    }
+    (s.mark_dirty)(tile.0);
+    w::hit(w::WATER_CMD_RESTORE);
+}
+
+/// `MakeWaterKeepingClass(tile, owner)` for the native facade.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_water_restore(
     tile: u32,
     owner: u8,
     s: &Services,
     water: &WaterServices,
     r: &RestorationServices,
 ) {
-    let map = crate::map_func::World::new(s);
-    let mut class = map.get_water_class(TileIndex(tile)).0;
-    /* Autoslope might turn an originally canal or river tile into land */
-    let (slope, z) = map.tile_slope_z(TileIndex(tile));
-    if slope != crate::slope_type::Slope::SLOPE_FLAT {
-        if class == 1 {
-            /* If we clear the canal, we have to remove it from the infrastructure count as well. */
-            if (s.company_valid)(owner) {
-                let infrastructure = CompanyInfrastructure::get(s, CompanyID(owner));
-                unsafe {
-                    CompanyInfrastructure::add_water(infrastructure, u32::MAX);
+    make_water_keeping_class(s, water, r, TileIndex(tile), CompanyID(owner));
+}
+
+/// The directions of `_flood_from_dirs`' initializer lists.
+const fn directions(elements: &[Direction]) -> Directions {
+    let mut set = Directions::EMPTY;
+    let mut i = 0;
+    while i < elements.len() {
+        set = set.with(Directions::from_element(elements[i]));
+        i += 1;
+    }
+    set
+}
+
+/// `_flood_from_dirs`: describes from which directions a specific slope can be flooded (if
+/// the tile is floodable at all).
+pub(crate) const FLOOD_FROM_DIRS: [Directions; 15] = [
+    directions(&[
+        Direction::DIR_NW,
+        Direction::DIR_SW,
+        Direction::DIR_SE,
+        Direction::DIR_NE,
+    ]), // SLOPE_FLAT
+    directions(&[Direction::DIR_NE, Direction::DIR_SE]), // SLOPE_W
+    directions(&[Direction::DIR_NW, Direction::DIR_NE]), // SLOPE_S
+    directions(&[Direction::DIR_NE]),                    // SLOPE_SW
+    directions(&[Direction::DIR_NW, Direction::DIR_SW]), // SLOPE_E
+    directions(&[]),                                     // SLOPE_EW
+    directions(&[Direction::DIR_NW]),                    // SLOPE_SE
+    directions(&[Direction::DIR_N, Direction::DIR_NW, Direction::DIR_NE]), // SLOPE_WSE, SLOPE_STEEP_S
+    directions(&[Direction::DIR_SW, Direction::DIR_SE]),                   // SLOPE_N
+    directions(&[Direction::DIR_SE]),                                      // SLOPE_NW
+    directions(&[]),                                                       // SLOPE_NS
+    directions(&[Direction::DIR_E, Direction::DIR_NE, Direction::DIR_SE]), // SLOPE_NWS, SLOPE_STEEP_W
+    directions(&[Direction::DIR_SW]),                                      // SLOPE_NE
+    directions(&[Direction::DIR_S, Direction::DIR_SW, Direction::DIR_SE]), // SLOPE_ENW, SLOPE_STEEP_N
+    directions(&[Direction::DIR_W, Direction::DIR_SW, Direction::DIR_NW]), // SLOPE_SEN, SLOPE_STEEP_E
+];
+
+/// `for (Direction dir = DIR_BEGIN; dir < DIR_END; dir++)`.
+fn all_directions() -> impl Iterator<Item = Direction> {
+    (Direction::DIR_BEGIN.0..Direction::DIR_END.0).map(Direction)
+}
+
+/// `GetFloodingBehaviour`: returns the behaviour of a tile during flooding. Always inlined:
+/// the tile loop calls it for each drying neighbour.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+pub(crate) fn get_flooding_behaviour(world: &World<'_>, tile: TileIndex) -> FloodingBehaviour {
+    /* FLOOD_ACTIVE:  'single-corner-raised'-coast, sea, sea-shipdepots, sea-buoys, sea-docks (water part), rail with flooded halftile, sea-water-industries, sea-oilrigs
+     * FLOOD_DRYUP:   coast with more than one corner raised, coast with rail-track, coast with trees
+     * FLOOD_PASSIVE: (not used)
+     * FLOOD_NONE:    canals, rivers, everything else
+     */
+    match world.kind(tile) {
+        TileType::MP_WATER if world.is_coast(tile) => {
+            let tileh = world.tile_slope(tile);
+            if is_slope_with_one_corner_raised(tileh) {
+                FloodingBehaviour::FLOOD_ACTIVE
+            } else {
+                FloodingBehaviour::FLOOD_DRYUP
+            }
+        }
+        TileType::MP_WATER | TileType::MP_STATION | TileType::MP_INDUSTRY | TileType::MP_OBJECT => {
+            if world.get_water_class(tile) == WaterClass::Sea {
+                FloodingBehaviour::FLOOD_ACTIVE
+            } else {
+                FloodingBehaviour::FLOOD_NONE
+            }
+        }
+
+        TileType::MP_RAILWAY => {
+            if world.get_rail_ground_type(tile) == RailGroundType::HalfTileWater {
+                return if is_slope_with_one_corner_raised(world.tile_slope(tile)) {
+                    FloodingBehaviour::FLOOD_ACTIVE
+                } else {
+                    FloodingBehaviour::FLOOD_DRYUP
                 };
-                // SAFETY: Shared command tables are immutable and live for this call.
-                unsafe { ((*(*(s.station_commands)()).command).infrastructure_dirty)(owner) };
             }
-            /* Sloped canals are locks and no natural water remains whatever the slope direction */
-            class = 3;
+            FloodingBehaviour::FLOOD_NONE
         }
-        /* Only river water should be restored on appropriate slopes. Other water would be invalid on slopes */
-        if class != crate::water_map::WaterClass::River.0 || !is_inclined_slope_raw(slope.0) {
-            class = 3;
-        }
-    }
-    if class == 0 && z > 0 {
-        /* Update company infrastructure count. */
-        if (s.company_valid)(owner) {
-            let infrastructure = CompanyInfrastructure::get(s, CompanyID(owner));
-            unsafe { CompanyInfrastructure::add_water(infrastructure, 1) };
-            // SAFETY: Shared command tables are immutable and live for this call.
-            unsafe { ((*(*(s.station_commands)()).command).infrastructure_dirty)(owner) };
-        }
-        class = 1;
-    }
-    crate::ground::do_clear_square_raw(tile, s);
-    match class {
-        0 => (water.make_sea)(tile),
-        1 => (r.make_canal)(tile, owner, s.random() as u8),
-        2 => (r.make_river)(tile, s.random() as u8),
-        _ => (),
-    }
-    if class != 3 {
-        unsafe {
-            crate::station_cmd::openttd_rust_station_check_docking((s.station_commands)(), tile);
-        }
-    }
-    (s.mark_dirty)(tile);
-}
-/// # Safety
-/// Tables and map are live throughout this serialized native call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_water_restore(
-    tile: u32,
-    owner: u8,
-    s: *const Services,
-    water: *const WaterServices,
-    r: *const RestorationServices,
-) {
-    unsafe {
-        restore(tile, owner, &*s, &*water, &*r);
-    }
-    crate::witness::hit(crate::witness::WATER_CMD_RESTORE);
-}
-const OFFSETS: [(i32, i32); 8] = [
-    (-1, -1),
-    (-1, 0),
-    (-1, 1),
-    (0, 1),
-    (1, 1),
-    (1, 0),
-    (1, -1),
-    (0, -1),
-];
-pub(crate) const FLOOD_FROM: [u8; 15] = [
-    0b1010_1010,
-    0b0000_1010,
-    0b1000_0010,
-    0b0000_0010,
-    0b1010_0000,
-    0,
-    0b1000_0000,
-    0b1000_0011,
-    0b0010_1000,
-    0b0000_1000,
-    0,
-    0b0000_1110,
-    0b0010_0000,
-    0b0011_1000,
-    0b1110_0000,
-];
-fn offset(tile: u32, direction: usize, size_x: u32) -> u32 {
-    let (dx, dy) = OFFSETS[direction];
-    tile.wrapping_add_signed(dx)
-        .wrapping_add(size_x.wrapping_mul(dy as u32))
-}
-fn wrap(tile: u32, direction: usize, size_x: u32, size_y: u32) -> u32 {
-    let (dx, dy) = OFFSETS[direction];
-    // Native map dimensions are powers of two (TileX/TileY use mask/shift).
-    let x = (tile & (size_x - 1)).wrapping_add_signed(dx);
-    let y = (tile >> size_x.trailing_zeros()).wrapping_add_signed(dy);
-    if x >= size_x || y >= size_y {
-        u32::MAX
-    } else {
-        y * size_x + x
-    }
-}
-struct World<'a> {
-    w: &'a WaterServices,
-    s: &'a Services,
-    types: &'a TileTypeAccess,
-    size_x: u32,
-    size_y: u32,
-}
-impl<'a> World<'a> {
-    unsafe fn new(
-        w: *const WaterServices,
-        s: *const Services,
-        types: &'a TileTypeAccess,
-        size_x: u32,
-        size_y: u32,
-    ) -> Self {
-        // SAFETY: Entry contract supplies immutable live nested tables.
-        unsafe {
-            Self {
-                w: &*w,
-                s: &*s,
-                types,
-                size_x,
-                size_y,
+
+        TileType::MP_TREES => {
+            if world.asserted(|m| get_tree_ground(m, tile)) == TreeGround::TREE_GROUND_SHORE {
+                FloodingBehaviour::FLOOD_DRYUP
+            } else {
+                FloodingBehaviour::FLOOD_NONE
             }
         }
+
+        TileType::MP_VOID => FloodingBehaviour::FLOOD_ACTIVE,
+
+        _ => FloodingBehaviour::FLOOD_NONE,
     }
-    fn r(&self) -> &RailServices {
-        // SAFETY: Entry supplies this immutable nested table when its branch consumes it.
-        unsafe { &*self.w.rail }
+}
+
+/// One flooding entry: the caller's map descriptor and the water table.
+pub(crate) struct Flood<'a> {
+    world: &'a World<'a>,
+    water: &'a WaterServices,
+}
+
+impl<'a> Flood<'a> {
+    /// The entry's context over `world` and the water table.
+    pub(crate) fn new(world: &'a World<'a>, water: &'a WaterServices) -> Self {
+        Self { world, water }
     }
-    fn c(&self) -> &ClearServices {
-        // SAFETY: Entry supplies this immutable nested table when its branch consumes it.
-        unsafe { &*self.w.clear }
+    fn shared(&self) -> &'a Services {
+        self.world.shared
     }
-    fn v(&self) -> &VehicleServices {
-        // SAFETY: Entry supplies this immutable nested table when its branch consumes it.
-        unsafe { &*self.w.vehicles }
+    /// The native assertion of the shared header helpers.
+    fn check(&self) -> impl Fn(bool) + Copy + '_ {
+        move |ok| self.world.check(ok)
     }
-    fn costs(&self) -> &CostServices {
-        // SAFETY: Entry supplies this immutable nested table when its branch consumes it.
-        unsafe { &*self.w.costs }
+    /// `MarkTileDirtyByTile`.
+    fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
+        (self.shared().mark_dirty)(tile.0);
     }
-    fn co(&self) -> &crate::company::Services {
-        // SAFETY: Entry supplies this immutable nested table when its branch consumes it.
-        unsafe { &*self.w.company }
+    /// `Backup<CompanyID> cur_company(_current_company, company)`: the company it saved.
+    fn backup_current_company(&self, company: CompanyID) -> CompanyID {
+        let saved = CompanyID((self.shared().current_company)());
+        (self.water.company().finance.set_current_company)(company.0);
+        saved
     }
-    fn tile_type(&self, tile: u32) -> u8 {
-        self.types.read(TileIndex(tile)).0
+    /// `cur_company.Restore()`.
+    fn restore_current_company(&self, saved: CompanyID) {
+        (self.water.company().finance.set_current_company)(saved.0);
     }
-    /// Original `IsValidTile`: `tile < Map::Size() && !IsTileType(tile, MP_VOID)`.
-    /// Legal map dimensions are powers of two whose product fits in u32.
-    fn valid(&self, tile: u32) -> bool {
-        tile < self.size_x * self.size_y && self.tile_type(tile) != 7
-    }
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    fn behaviour(&self, tile: u32) -> u8 {
-        match self.tile_type(tile) {
-            6 => {
-                if self
-                    .types
-                    .asserted(self.s, |m| crate::water_map::is_coast(m, TileIndex(tile)))
-                {
-                    return if is_slope_with_one_corner_raised_raw(
-                        (self.types.asserted(self.s, |m| {
-                            crate::tile_map::get_tile_slope(
-                                m,
-                                TileIndex(tile),
-                                self.size_x,
-                                self.size_y,
-                            )
-                        }))
-                        .0,
-                    ) {
-                        1
-                    } else {
-                        3
-                    };
-                }
-                u8::from(
-                    self.types.asserted(self.s, |m| {
-                        crate::water_map::get_water_class(m, TileIndex(tile))
-                    }) == crate::water_map::WaterClass::Sea,
-                )
-            }
-            5 | 8 | 10 => u8::from(
-                self.types.asserted(self.s, |m| {
-                    crate::water_map::get_water_class(m, TileIndex(tile))
-                }) == crate::water_map::WaterClass::Sea,
-            ),
-            1 => {
-                if self.types.asserted(self.s, |m| {
-                    crate::rail_map::get_rail_ground_type_raw(m, tile)
-                }) == crate::rail_map::RAIL_GROUND_HALF_TILE_WATER
-                {
-                    if is_slope_with_one_corner_raised_raw(
-                        (self.types.asserted(self.s, |m| {
-                            crate::tile_map::get_tile_slope(
-                                m,
-                                TileIndex(tile),
-                                self.size_x,
-                                self.size_y,
-                            )
-                        }))
-                        .0,
-                    ) {
-                        1
-                    } else {
-                        3
-                    }
-                } else {
-                    0
-                }
-            }
-            4 => {
-                if self
-                    .types
-                    .asserted(self.s, |m| crate::tree_map::get_tree_ground_raw(m, tile))
-                    == 3
-                {
-                    3
-                } else {
-                    0
-                }
-            }
-            7 => 1,
-            _ => 0,
-        }
-    }
-    fn result(&self, call: *mut Call, out: *const services::CommandCost) -> bool {
-        // SAFETY: prepare constructed this result; release ends its native lifetime.
-        let success = unsafe { ((*self.costs().costs).success)(out) };
-        // SAFETY: The live result is not read again, ending its native lifetime.
-        unsafe { (self.costs().release)(call) };
-        success
-    }
-    fn clear(&self, tile: u32, call: *mut Call) -> bool {
-        // SAFETY: Each native entry owns this live independent stack context.
-        let out = unsafe { (self.costs().prepare)(call) };
-        // SAFETY: Immutable shared table; native storage outlives command/reentry.
-        unsafe {
-            crate::landscape_cmd::clear_command_raw(&*self.costs().commands, out, tile, 1);
-        }
-        self.result(call, out)
-    }
-    fn half_flood(&self, tile: u32, call: *mut Call) -> bool {
-        let mut flooded = false;
-        if self.types.asserted(self.s, |m| {
-            crate::rail_map::get_rail_ground_type_raw(m, tile)
-        }) == crate::rail_map::RAIL_GROUND_HALF_TILE_WATER
+
+    /// `MarkTileDirtyIfCanalOrRiver`: marks tile dirty if it is a canal or river tile.
+    /// Called to avoid glitches when flooding tiles next to canal tile.
+    fn mark_tile_dirty_if_canal_or_river(&self, tile: TileIndex) {
+        if self.world.is_valid_tile(tile)
+            && self.world.is_tile_type(tile, TileType::MP_WATER)
+            && (self.world.is_canal(tile) || self.world.is_river(tile))
         {
-            return false;
+            self.mark_tile_dirty_by_tile(tile);
         }
-        let slope = self.types.asserted(self.s, |m| {
-            crate::tile_map::get_tile_slope(m, TileIndex(tile), self.size_x, self.size_y)
-        });
-        let mut tracks = (self.r().tracks)(tile).0;
-        if is_slope_with_one_corner_raised_raw(slope.0) {
-            let corner = (slope.0.trailing_zeros() ^ 2) as usize;
-            let lower = crate::track_func::corner_to_track_bits_raw(corner as u8, |ok| {
-                crate::movement::native_assert(self.s, ok);
-            });
-            let remove = lower & tracks;
-            if remove != 0 {
-                let company = (self.s.current_company)();
-                (self.co().finance.set_current_company)(17);
-                // SAFETY: Each native entry owns this live independent stack context.
-                let out = unsafe { (self.costs().prepare)(call) };
-                // SAFETY: prepare constructed out, and no owner borrow spans the command.
-                unsafe { (self.w.remove_rail)(out, tile, Track(remove.trailing_zeros() as u8)) };
-                flooded = self.result(call, out);
-                (self.co().finance.set_current_company)(company);
-                if !flooded {
-                    return false;
-                }
-                crate::ground::hit(crate::ground::Witness::HalfRailRemove);
-                tracks &= !remove;
-                if tracks == 0 {
-                    (self.s.make_shore)(tile);
-                    (self.s.mark_dirty)(tile);
-                    return true;
-                }
-            }
-            if (5..10).contains(&crate::movement::rail_foundation(slope.0, tracks, |ok| {
-                crate::movement::native_assert(self.s, ok);
-            })) {
-                flooded = true;
-                (self.r().set_ground)(tile, RailGroundType(13));
-                (self.s.mark_dirty)(tile);
-                crate::ground::hit(crate::ground::Witness::HalfRail);
-            }
-        } else {
-            let foundation = (self.s.apply_foundation)(
-                Foundation(crate::movement::rail_foundation(slope.0, tracks, |ok| {
-                    crate::movement::native_assert(self.s, ok);
-                })),
-                Slope(slope.0),
+    }
+
+    /// `MarkCanalsAndRiversAroundDirty`: marks the tiles around a tile as dirty, if they are
+    /// canals or rivers.
+    pub(crate) fn mark_canals_and_rivers_around_dirty(&self, tile: TileIndex) {
+        for dir in all_directions() {
+            self.mark_tile_dirty_if_canal_or_river(
+                tile + self.world.dimensions.tile_offs_by_dir(dir, self.check()),
             );
-            if foundation.z == 0
-                && (is_steep_slope_raw(foundation.slope.0)
-                    || is_slope_with_three_corners_raised_raw(foundation.slope.0))
-            {
-                flooded = true;
-                (self.r().set_ground)(tile, RailGroundType(13));
-                (self.s.mark_dirty)(tile);
-                crate::ground::hit(crate::ground::Witness::HalfRail);
+        }
+    }
+
+    /// `ClearNeighbourNonFloodingStates`: clear non-flooding state of the tiles around a
+    /// tile.
+    pub(crate) fn clear_neighbour_non_flooding_states(&self, tile: TileIndex) {
+        for dir in all_directions() {
+            let dest = tile + self.world.dimensions.tile_offs_by_dir(dir, self.check());
+            if self.world.is_valid_tile(dest) && self.world.is_tile_type(dest, TileType::MP_WATER) {
+                (self.water.set_non_flooding)(dest.0, false);
+                hit(Witness::Wakeup);
             }
         }
-        flooded
     }
-    fn crash(&self, v: VehicleRef) {
-        let victims = (self.w.crash)(v);
-        (self.w.ai_event)(v, victims);
-        (self.w.game_event)(v, victims);
-        (self.w.news)(v, victims);
-        let _ = crate::effect::create_effect_vehicle_rel(
-            v,
-            4,
-            4,
-            8,
-            crate::effectvehicle_func::EffectVehicleType::EV_EXPLOSION_LARGE,
+
+    /// `FloodVehicle`: handle the flooding of a vehicle. This sets the vehicle state to
+    /// crashed, creates a newsitem and dirties the necessary windows. `crash` is the body
+    /// `v->Crash(flooded)` reaches for the vehicle's type.
+    fn flood_vehicle(&self, v: VehicleRef, crash: impl FnOnce(bool) -> u32) {
+        let victims = crash(true);
+
+        let newgrf = self.water.vehicles().newgrf();
+        crate::ai::new_event(
+            v.owner(),
+            &ScriptEvent::vehicle_crashed(
+                v.index(newgrf),
+                v.tile(),
+                CrashReason::CRASH_FLOODED,
+                victims,
+                v.owner(),
+            ),
         );
-        if (self.s.disaster_sound)() {
-            (self.v().play_sound)(v, 16);
+        crate::game::new_event(&ScriptEvent::vehicle_crashed(
+            v.index(newgrf),
+            v.tile(),
+            CrashReason::CRASH_FLOODED,
+            victims,
+            v.owner(),
+        ));
+        add_tile_news_item(
+            &get_encoded_string(
+                STR_NEWS_DISASTER_FLOOD_VEHICLE,
+                &[Integer(u64::from(victims))],
+            ),
+            NewsType::Accident,
+            v.tile(),
+            StationID::INVALID,
+        );
+        let _ = create_effect_vehicle_rel(v, 4, 4, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
+        if (self.shared().disaster_sound)() {
+            (self.water.vehicles().play_sound)(v, SoundID::from(SoundFx::SND_12_EXPLOSION).0);
         }
-        crate::ground::hit(crate::ground::Witness::VehicleCrash);
+        hit(Witness::VehicleCrash);
     }
-    fn victim(&self, v: VehicleRef, z: i32) {
-        // Fields are read at the source's points; no callback intervenes before Crash.
-        if v.vehstatus_raw() & crate::vehicle_base::VS_CRASHED != 0 {
-            crate::ground::hit(crate::ground::Witness::CrashedSkip);
+
+    /// `FloodVehicleProc`: flood a vehicle if we are allowed to flood it, i.e. when it is on
+    /// the ground. `z` is the z of level to flood.
+    fn flood_vehicle_proc(&self, v: VehicleRef, z: i32) {
+        if v.vehstatus().test(VehState::Crashed) {
+            hit(Witness::CrashedSkip);
             return;
         }
-        match v.vehicle_type_raw() {
-            3 => {
-                let tile = v.tile_raw();
-                if !(self.w.airport_tile)(tile) || (self.s.tile_max_z)(tile) != 0 {
+
+        match v.vehicle_type() {
+            VehicleType::VEH_AIRCRAFT => {
+                if !self.world.is_airport_tile(v.tile()) || self.world.tile_max_z(v.tile()) != 0 {
                     return;
                 }
                 if v.subtype() == crate::aircraft::AIR_SHADOW {
                     return;
                 }
-                if v.z_pos()
-                    != (self.w.airport_z)(crate::newgrf_airport::station_fta(
-                        crate::station_map::station_by_tile(tile, crate::newgrf_airport::runtime()),
-                        crate::newgrf_airport::runtime(),
-                    ))
-                {
+
+                /* We compare v->z_pos against delta_z + 1 because the shadow
+                 * is at delta_z and the actual aircraft at delta_z + 1. */
+                let runtime = crate::newgrf_airport::runtime();
+                let st = crate::station_map::station_get_by_tile(v.tile(), runtime);
+                let airport = crate::newgrf_airport::station_fta(st.cast(), runtime);
+                if v.z_pos() != i32::from(self.water.aircraft().airport_delta_z(airport)) + 1 {
                     return;
                 }
-                self.crash(v);
+
+                self.flood_vehicle(v, |flooded| {
+                    let newgrf = self.water.vehicles().newgrf();
+                    crate::aircraft::crash(
+                        self.water.aircraft(),
+                        crate::aircraft::Vehicle::of(v, v.index(newgrf)),
+                        flooded,
+                    )
+                });
             }
-            0 | 1 => {
-                if v.z_pos() <= z {
-                    // Source dereferences First only after this z test.
-                    self.crash(v.first());
+
+            kind @ (VehicleType::VEH_TRAIN | VehicleType::VEH_ROAD) => {
+                if v.z_pos() > z {
+                    return;
+                }
+                let first = v.first();
+                if kind == VehicleType::VEH_TRAIN {
+                    self.flood_vehicle(first, |flooded| {
+                        crate::train::crash(
+                            self.water.train(),
+                            self.shared(),
+                            crate::train::Handle::from_vehicle(first),
+                            flooded,
+                        )
+                    });
+                } else {
+                    self.flood_vehicle(first, |flooded| {
+                        // SAFETY: `first` is a live road vehicle and its record names its
+                        // road owner.
+                        #[allow(unsafe_code, reason = "the live road vehicle's owner")]
+                        unsafe {
+                            crate::road::crash(self.water.road(), first, first.road(), flooded)
+                        }
+                    });
                 }
             }
+
             _ => {}
         }
     }
-    fn vehicles_on_tile(&self, tile: u32, z: i32) {
-        // Original traversal reads hash_tile_next only after Crash, event queues,
-        // news and explosion creation return. Crash preserves the current shell.
-        crate::vehicle_func::vehicles_on_tile_raw(self.s.map(), tile, |v| {
-            self.victim(v, z);
+
+    /// `FloodVehiclesOnTile`. The vehicle hash is read for the next vehicle only after the
+    /// flooding of the current one returns.
+    fn flood_vehicles_on_tile(&self, tile: TileIndex, z: i32) {
+        vehicles_on_tile(self.world.dimensions, tile, |v| {
+            self.flood_vehicle_proc(v, z);
         });
     }
-    fn flood_vehicles(&self, tile: u32) {
-        if (self.w.airport_tile)(tile) {
-            let airport = (self.w.airport)(tile);
-            for y in 0..u32::from(airport.height) {
-                for x in 0..u32::from(airport.width) {
-                    let target = airport.tile.wrapping_add(y * self.size_x).wrapping_add(x);
-                    // SAFETY: Flood/crash callbacks cannot delete this live station or reset pools.
-                    if unsafe { (self.w.airport_member)(airport.station, target) } {
-                        crate::ground::hit(crate::ground::Witness::AirportMember);
-                        self.vehicles_on_tile(target, 0);
-                    }
+
+    /// `FloodVehicles`: finds a vehicle to flood. It does not find vehicles that are already
+    /// crashed on bridges, i.e. flooded.
+    fn flood_vehicles(&self, tile: TileIndex) {
+        if self.world.is_airport_tile(tile) {
+            let runtime = crate::newgrf_airport::runtime();
+            let st = crate::station_map::station_get_by_tile(tile, runtime);
+            let index = runtime.station_index(st.cast());
+            for airport_tile in self
+                .water
+                .aircraft()
+                .airport(st)
+                .tiles(self.world.dimensions)
+            {
+                if crate::station_base::tile_belongs_to_airport(self.shared(), index, airport_tile)
+                {
+                    hit(Witness::AirportMember);
+                    self.flood_vehicles_on_tile(airport_tile, 0);
                 }
             }
+
+            /* No vehicle could be flooded on this airport anymore */
             return;
         }
-        let world = crate::map_func::World::new(self.s);
-        if !world.is_bridge_tile(TileIndex(tile)) {
-            self.vehicles_on_tile(tile, 0);
+
+        if !self.world.is_bridge_tile(tile) {
+            self.flood_vehicles_on_tile(tile, 0);
             return;
         }
-        let end = world.get_other_bridge_end(TileIndex(tile)).0;
-        let z = world.get_bridge_pixel_height(TileIndex(tile));
-        crate::ground::hit(crate::ground::Witness::BridgeStart);
-        self.vehicles_on_tile(tile, z);
-        crate::ground::hit(crate::ground::Witness::BridgeEnd);
-        self.vehicles_on_tile(end, z);
+
+        let end = self.world.get_other_bridge_end(tile);
+        let z = self.world.get_bridge_pixel_height(tile);
+
+        hit(Witness::BridgeStart);
+        self.flood_vehicles_on_tile(tile, z);
+        hit(Witness::BridgeEnd);
+        self.flood_vehicles_on_tile(end, z);
     }
-    /// `IsCanal(t) || IsRiver(t)`, with the canal test first.
-    fn canal_or_river(&self, t: u32) -> bool {
-        self.types
-            .asserted(self.s, |m| crate::water_map::is_canal(m, TileIndex(t)))
-            || self
-                .types
-                .asserted(self.s, |m| crate::water_map::is_river(m, TileIndex(t)))
-    }
-    fn dirty_neighbours(&self, tile: u32) {
-        for direction in 0..8 {
-            let target = offset(tile, direction, self.size_x);
-            if self.valid(target) && self.tile_type(target) == 6 && self.canal_or_river(target) {
-                (self.s.mark_dirty)(target);
-            }
-        }
-    }
-    fn flood(&self, tile: u32, call: *mut Call) {
-        let company = (self.s.current_company)();
-        (self.co().finance.set_current_company)(17);
-        let slope = self.types.asserted(self.s, |m| {
-            crate::tile_map::get_tile_slope(m, TileIndex(tile), self.size_x, self.size_y)
-        });
-        let flooded = if slope == crate::slope_type::Slope::SLOPE_FLAT {
+
+    /// `DoFloodTile`: floods a tile.
+    fn do_flood_tile(&self, target: TileIndex) {
+        self.world
+            .assert_with(|| !self.world.is_tile_type(target, TileType::MP_WATER));
+
+        let mut flooded = false; // Will be set to true if something is changed.
+
+        let cur_company = self.backup_current_company(Owner::WATER);
+
+        let tileh = self.world.tile_slope(target);
+        if tileh == Slope::SLOPE_FLAT {
             /* Flood vehicles */
-            self.flood_vehicles(tile);
+            self.flood_vehicles(target);
+
             /* flood flat tile */
-            if self.clear(tile, call) {
-                (self.w.make_sea)(tile);
-                (self.s.mark_dirty)(tile);
-                true
-            } else {
-                false
+            if self.water.landscape_clear_succeeded(target) {
+                (self.water.make_sea)(target.0);
+                self.mark_tile_dirty_by_tile(target);
+                flooded = true;
             }
         } else {
             /* make coast.. */
-            match self.tile_type(tile) {
-                crate::tile_type::MP_RAILWAY => {
-                    if (self.s.is_plain_rail)(tile) {
-                        self.flood_vehicles(tile);
-                        self.half_flood(tile, call)
-                    } else {
-                        false
+            match self.world.kind(target) {
+                TileType::MP_RAILWAY => {
+                    if self.world.is_plain_rail(target) {
+                        self.flood_vehicles(target);
+                        flooded =
+                            crate::rail_cmd::flood_halftile(self.water.rail_commands(), target);
                     }
                 }
-                crate::tile_type::MP_TREES if !is_slope_with_one_corner_raised_raw(slope.0) => {
-                    (self.w.set_tree_ground)(tile, TreeGround::TREE_GROUND_SHORE, 3);
-                    (self.s.mark_dirty)(tile);
-                    true
+
+                TileType::MP_TREES if !is_slope_with_one_corner_raised(tileh) => {
+                    (self.water.set_tree_ground)(target.0, TreeGround::TREE_GROUND_SHORE, 3);
+                    self.mark_tile_dirty_by_tile(target);
+                    flooded = true;
                 }
-                crate::tile_type::MP_CLEAR | crate::tile_type::MP_TREES => {
-                    if self.clear(tile, call) {
-                        (self.s.make_shore)(tile);
-                        (self.s.mark_dirty)(tile);
-                        true
-                    } else {
-                        false
+
+                TileType::MP_TREES | TileType::MP_CLEAR => {
+                    flooded = self.water.landscape_clear_succeeded(target);
+                    if flooded {
+                        (self.shared().make_shore)(target.0);
+                        self.mark_tile_dirty_by_tile(target);
                     }
                 }
-                _ => false,
+
+                _ => {}
             }
-        };
+        }
+
         if flooded {
-            self.dirty_neighbours(tile);
-            crate::signal::acquire_context(self.w.signal_context).flush();
-            let stations = (self.s.station_commands)();
-            // SAFETY: the getter supplies the borrowed process-lifetime table;
-            // docking runs synchronously without a live owner borrow.
-            unsafe { crate::station_cmd::check_possible_docking_raw(stations, tile) };
+            /* Mark surrounding canal tiles dirty too to avoid glitches */
+            self.mark_canals_and_rivers_around_dirty(target);
+
+            /* update signals if needed */
+            crate::signal::acquire_context(self.water.signal_context).update_signals_in_buffer();
+
+            // SAFETY: the getter lends the process-lifetime station table; docking runs
+            // synchronously and borrows no water state.
+            #[allow(unsafe_code, reason = "the process-lifetime station table")]
             unsafe {
-                self.w.invalidate_region(tile, self.s);
+                crate::station_cmd::check_possible_docking(
+                    (self.shared().station_commands)(),
+                    target,
+                );
             }
-            crate::ground::hit(crate::ground::Witness::FloodSuccess);
+            self.water.invalidate_water_region(self.shared(), target);
+            hit(Witness::FloodSuccess);
         } else {
-            crate::ground::hit(crate::ground::Witness::FloodFail);
+            hit(Witness::FloodFail);
         }
-        (self.co().finance.set_current_company)(company);
+
+        self.restore_current_company(cur_company);
     }
-    fn dry(&self, tile: u32, call: *mut Call) {
-        let company = (self.s.current_company)();
-        (self.co().finance.set_current_company)(17);
-        match self.tile_type(tile) {
-            1 => {
-                let ground = match (self.r().tracks)(tile).0 {
-                    4 => 10,
-                    8 => 11,
-                    16 => 8,
-                    32 => 9,
-                    _ => unreachable!("original drying rail track"),
+
+    /// `DoDryUp`: drys a tile up.
+    fn do_dry_up(&self, tile: TileIndex) {
+        let cur_company = self.backup_current_company(Owner::WATER);
+
+        match self.world.kind(tile) {
+            TileType::MP_RAILWAY => {
+                self.world.assert_with(|| self.world.is_plain_rail(tile));
+                self.world.assert_with(|| {
+                    self.world.get_rail_ground_type(tile) == RailGroundType::HalfTileWater
+                });
+
+                let new_ground = match self.world.get_track_bits(tile) {
+                    TrackBits::TRACK_BIT_UPPER => RailGroundType::FenceHoriz1,
+                    TrackBits::TRACK_BIT_LOWER => RailGroundType::FenceHoriz2,
+                    TrackBits::TRACK_BIT_LEFT => RailGroundType::FenceVert1,
+                    TrackBits::TRACK_BIT_RIGHT => RailGroundType::FenceVert2,
+                    _ => crate::services_assert::not_reached(),
                 };
-                (self.r().set_ground)(tile, RailGroundType(ground));
-                (self.s.mark_dirty)(tile);
-                crate::ground::hit(crate::ground::Witness::DryRail);
+                (self.water.rail().set_ground)(tile.0, new_ground);
+                self.mark_tile_dirty_by_tile(tile);
+                hit(Witness::DryRail);
             }
-            4 => {
-                (self.w.set_tree_ground)(tile, TreeGround(0), 3);
-                (self.s.mark_dirty)(tile);
-                crate::ground::hit(crate::ground::Witness::DryTree);
+
+            TileType::MP_TREES => {
+                (self.water.set_tree_ground)(tile.0, TreeGround::TREE_GROUND_GRASS, 3);
+                self.mark_tile_dirty_by_tile(tile);
+                hit(Witness::DryTree);
             }
-            6 => {
-                if self.clear(tile, call) {
-                    (self.c().make_clear)(tile, ClearGroundType(0), 3);
-                    (self.s.mark_dirty)(tile);
-                    crate::ground::hit(crate::ground::Witness::DryCoast);
+
+            TileType::MP_WATER => {
+                self.world.assert_with(|| self.world.is_coast(tile));
+
+                if self.water.landscape_clear_succeeded(tile) {
+                    (self.water.clear().make_clear)(
+                        tile.0,
+                        crate::clear_map::ClearGround::CLEAR_GRASS,
+                        3,
+                    );
+                    self.mark_tile_dirty_by_tile(tile);
+                    hit(Witness::DryCoast);
                 }
             }
-            _ => unreachable!("original drying tile type"),
+
+            _ => crate::services_assert::not_reached(),
         }
-        (self.co().finance.set_current_company)(company);
+
+        self.restore_current_company(cur_company);
     }
-    fn tile_loop(&self, tile: u32, call: *mut Call) {
-        match self.behaviour(tile) {
-            1 => {
+
+    /// `TileLoop_Water` after its `IsNonFloodingWaterTile` return: the flooding or drying of
+    /// the tile's neighbours.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    fn flood_or_dry(&self, tile: TileIndex) {
+        let map = self.world.dimensions;
+        let size_y = self.world.size_y();
+        match get_flooding_behaviour(self.world, tile) {
+            FloodingBehaviour::FLOOD_ACTIVE => {
                 let mut continue_flooding = false;
-                for direction in 0..8 {
-                    let target = wrap(tile, direction, self.size_x, self.size_y);
-                    if !self.valid(target) {
+                for dir in all_directions() {
+                    let dest = map.add_tile_index_diff_c_wrap(
+                        tile,
+                        tile_index_diff_c_by_dir(dir, self.check()),
+                        size_y,
+                    );
+                    /* Contrary to drying up, flooding does not consider MP_VOID tiles. */
+                    if !self.world.is_valid_tile(dest) {
                         continue;
                     }
-                    let kind = self.tile_type(target);
-                    if kind == 6 {
+                    /* do not try to flood water tiles - increases performance a lot */
+                    if self.world.is_tile_type(dest, TileType::MP_WATER) {
                         continue;
                     }
-                    if kind == 5 && (self.w.buoy_or_dock)(target) {
-                        continue;
-                    }
-                    continue_flooding = true;
-                    if kind == 4
-                        && self
-                            .types
-                            .asserted(self.s, |m| crate::tree_map::get_tree_ground_raw(m, target))
-                            == 3
+
+                    /* Buoys and docks cannot be flooded, and when removed turn into flooding water. */
+                    if self.world.is_tile_type(dest, TileType::MP_STATION)
+                        && (self.world.is_buoy(dest) || self.world.is_dock(dest))
                     {
                         continue;
                     }
-                    let foundation = crate::movement::foundation_slope(self.s, target);
-                    if foundation.z > 0 {
+
+                    /* This neighbour tile might be floodable later if the tile is cleared, so allow flooding to continue. */
+                    continue_flooding = true;
+
+                    /* TREE_GROUND_SHORE is the sign of a previous flood. */
+                    if self.world.is_tile_type(dest, TileType::MP_TREES)
+                        && self.world.asserted(|m| get_tree_ground(m, dest))
+                            == TreeGround::TREE_GROUND_SHORE
+                    {
                         continue;
                     }
-                    let mask = FLOOD_FROM[usize::from(foundation.slope.0 & 15)];
-                    if mask & (1 << ((direction + 4) & 7)) == 0 {
+
+                    let (slope_dest, z_dest) =
+                        crate::movement::get_foundation_slope(self.shared(), dest);
+                    if z_dest > 0 {
                         continue;
                     }
-                    self.flood(target, call);
+
+                    if !FLOOD_FROM_DIRS[usize::from(
+                        (slope_dest & !Slope::SLOPE_HALFTILE_MASK & !Slope::SLOPE_STEEP).0,
+                    )]
+                    .test(reverse_dir(dir, self.check()))
+                    {
+                        continue;
+                    }
+
+                    self.do_flood_tile(dest);
                 }
-                if !continue_flooding && self.tile_type(tile) == 6 {
-                    (self.w.set_non_flooding)(tile, true);
+                if !continue_flooding && self.world.is_tile_type(tile, TileType::MP_WATER) {
+                    (self.water.set_non_flooding)(tile.0, true);
                 }
             }
-            3 => {
-                let mask = FLOOD_FROM
-                    [usize::from(crate::movement::foundation_slope(self.s, tile).slope.0 & 15)];
-                for direction in 0..8 {
-                    if mask & (1 << direction) == 0 {
+
+            FloodingBehaviour::FLOOD_DRYUP => {
+                let slope_here = crate::movement::get_foundation_slope(self.shared(), tile).0
+                    & !Slope::SLOPE_HALFTILE_MASK
+                    & !Slope::SLOPE_STEEP;
+                let from = FLOOD_FROM_DIRS[usize::from(slope_here.0)];
+                for dir in all_directions().filter(|&dir| from.test(dir)) {
+                    let dest = map.add_tile_index_diff_c_wrap(
+                        tile,
+                        tile_index_diff_c_by_dir(dir, self.check()),
+                        size_y,
+                    );
+                    /* Contrary to flooding, drying up does consider MP_VOID tiles. */
+                    if dest == TileIndex::INVALID {
                         continue;
                     }
-                    let target = wrap(tile, direction, self.size_x, self.size_y);
-                    if target == u32::MAX {
-                        continue;
-                    }
-                    if matches!(self.behaviour(target), 1 | 2) {
+
+                    let dest_behaviour = get_flooding_behaviour(self.world, dest);
+                    if dest_behaviour == FloodingBehaviour::FLOOD_ACTIVE
+                        || dest_behaviour == FloodingBehaviour::FLOOD_PASSIVE
+                    {
                         return;
                     }
                 }
-                self.dry(tile, call);
+                self.do_dry_up(tile);
             }
+
             _ => {}
-        }
-    }
-}
-/// # Safety
-/// Live immutable service tables and an independent native lazy-result context.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_water_tile_loop(
-    tile: u32,
-    size_x: u32,
-    size_y: u32,
-    call: *mut Call,
-    w: *const WaterServices,
-    s: *const Services,
-) {
-    // SAFETY: Same synchronous table contract as the in-crate scheduler entry;
-    // the descriptor ends before this synchronous native entry returns.
-    unsafe {
-        let shared = &*s;
-        let map = crate::map_func::World::new(shared);
-        let types = &map.types;
-        let tile_type = types.read(TileIndex(tile));
-        let ambient = tile_type == TileType::MP_WATER
-            && crate::newgrf::has_grf_misc_bit(
-                crate::newgrf_generic::services().global(),
-                crate::newgrf::GrfMiscBit::AmbientSoundCallback,
-            );
-        water_tile_loop(
-            tile,
-            tile_type.0,
-            ambient,
-            size_x,
-            size_y,
-            call,
-            w,
-            s,
-            types,
-        );
-    };
-}
-/// Original `TileLoop_Water` after its caller has read `GetTileType(tile)`; `ambient` is
-/// the caller's observation of the `AmbientSoundEffect` gate, used only on water tiles.
-#[allow(clippy::inline_always, clippy::too_many_arguments)]
-#[inline(always)]
-pub(crate) unsafe fn water_tile_loop(
-    tile: u32,
-    tile_type: u8,
-    ambient: bool,
-    size_x: u32,
-    size_y: u32,
-    call: *mut Call,
-    w: *const WaterServices,
-    s: *const Services,
-    types: &TileTypeAccess,
-) {
-    if tile_type == 6 {
-        // SAFETY: Live immutable tables; no owner access spans ambient sound.
-        crate::newgrf_generic::ambient_sound_effect(ambient, TileIndex(tile));
-        if types.asserted(unsafe { &*s }, |m| {
-            crate::water_map::is_non_flooding_water_tile(m, TileIndex(tile))
-        }) {
-            return;
-        }
-    }
-    // SAFETY: Resolve only the tables reached after the original early return.
-    unsafe { World::new(w, s, types, size_x, size_y) }.tile_loop(tile, call);
-}
-/// `GetFloodingBehaviour`: returns the behaviour of a tile during flooding.
-/// # Safety
-/// Live immutable service tables; valid original tile argument.
-pub(crate) unsafe fn get_flooding_behaviour(
-    tile: crate::tile_type::TileIndex,
-    w: *const WaterServices,
-    s: *const Services,
-) -> FloodingBehaviour {
-    // SAFETY: Serialized native entry; scalar reads end before callbacks.
-    let map = crate::map_func::World::new(unsafe { &*s });
-    FloodingBehaviour(
-        unsafe { World::new(w, s, &map.types, map.dimensions.size_x(), map.size().1) }
-            .behaviour(tile.0),
-    )
-}
-/// # Safety
-/// Live immutable service tables for the synchronous no-unwind invocation.
-pub(crate) unsafe fn dirty_water_neighbours(
-    tile: u32,
-    size_x: u32,
-    size_y: u32,
-    w: &WaterServices,
-    s: &Services,
-) {
-    // SAFETY: Serialized native entry; no map references are formed.
-    let map = crate::map_func::World::new(s);
-    unsafe { World::new(w, s, &map.types, size_x, size_y) }.dirty_neighbours(tile);
-}
-/// `ClearNeighbourNonFloodingStates`, over the map dimensions `size_x` by `size_y`.
-/// # Safety
-/// Live immutable service tables for the synchronous no-unwind invocation.
-pub(crate) unsafe fn clear_neighbour_non_flooding_states(
-    tile: crate::tile_type::TileIndex,
-    size_x: u32,
-    size_y: u32,
-    w: *const WaterServices,
-    s: *const Services,
-) {
-    // SAFETY: Serialized native entry; no map references are formed.
-    let shared = unsafe { &*s };
-    let map = crate::map_func::World::new(shared);
-    let world = unsafe { World::new(w, s, &map.types, size_x, size_y) };
-    for direction in 0..8 {
-        let target = offset(tile.0, direction, size_x);
-        if world.valid(target) && world.tile_type(target) == 6 {
-            (world.w.set_non_flooding)(target, false);
-            crate::ground::hit(crate::ground::Witness::Wakeup);
         }
     }
 }
 
-/// Direct water call from a tree/industry tile loop. Both callers have just read
-/// their own tile type through pure observations, so the water-only ambient and
-/// non-flooding prelude is inactive. Nested commands use the native caller's stack.
-/// # Safety
-/// Live immutable tables and independent lazy-result context, serialized with map reset.
-pub(crate) unsafe fn tree_industry_water_loop(tile: u32, call: *mut Call, s: &Services) {
-    let size_x = (s.map_max_x)().wrapping_add(1);
-    let size_y = (s.map_max_y)().wrapping_add(1);
-    // SAFETY: Same serialized table/context contract as the native water entry.
-    unsafe {
-        openttd_rust_water_tile_loop(tile, size_x, size_y, call, (s.water_services)(), s);
+/// `TileLoop_Water`: let a water tile flood its diagonal adjoining tiles, called from
+/// `tunnelbridge_cmd`, and by `TileLoop_Industry()` and `TileLoop_Track()`.
+///
+/// `tile_type` is `GetTileType(tile)` and `ambient` the `AmbientSoundEffect` gate, each read
+/// by a caller with no write, call or random draw between its read and this call. Always
+/// inlined: the scheduler dispatches each water tile here.
+#[allow(clippy::inline_always)]
+#[inline(always)]
+pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileType, ambient: bool) {
+    if tile_type == TileType::MP_WATER {
+        crate::newgrf_generic::ambient_sound_effect(ambient, tile);
+        if c.world.asserted(|m| is_non_flooding_water_tile(m, tile)) {
+            return;
+        }
     }
+
+    c.flood_or_dry(tile);
+}
+
+/// `TileLoop_Water(tile)` for a caller that has not read the tile's type: reads
+/// `GetTileType(tile)` and, on a water tile, the `AmbientSoundEffect` gate.
+pub(crate) fn tile_loop_water_at(c: &Flood<'_>, tile: TileIndex) {
+    let tile_type = c.world.kind(tile);
+    let ambient = tile_type == TileType::MP_WATER
+        && crate::newgrf::has_grf_misc_bit(
+            crate::newgrf_generic::services().global(),
+            crate::newgrf::GrfMiscBit::AmbientSoundCallback,
+        );
+    tile_loop_water(c, tile, tile_type, ambient);
+}
+
+/// `TileLoop_Water` for the native facade.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_water_tile_loop(tile: u32, w: &WaterServices, s: &Services) {
+    tile_loop_water_at(&Flood::new(&World::new(s), w), TileIndex(tile));
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDAirportGround" ["landscape"] => AirportGround {
-        station,
-        tile,
-        width,
-        height,
-    };
     "OpenTTDWaterGroundServices" ["landscape"] => WaterServices {
         rail,
         clear,
         vehicles,
-        costs,
+        commands,
+        cost,
         company,
+        rail_commands,
+        train,
+        road,
+        aircraft,
         signal_context,
         set_non_flooding,
         set_tree_ground,
         make_sea,
-        buoy_or_dock,
         water_regions,
-        remove_rail,
-        airport_tile,
-        airport,
-        airport_member,
-        airport_z,
-        crash,
-        ai_event,
-        game_event,
-        news,
     };
     "OpenTTDWaterRestorationServices" ["common"] => RestorationServices {
         make_canal,
@@ -844,23 +867,18 @@ pub(crate) fn fixture() -> WaterServices {
         rail: std::ptr::null(),
         clear: std::ptr::null(),
         vehicles: std::ptr::null(),
-        costs: std::ptr::null(),
+        commands: std::ptr::null(),
+        cost: std::ptr::null(),
         company: std::ptr::null(),
+        rail_commands: std::ptr::null(),
+        train: std::ptr::null(),
+        road: std::ptr::null(),
+        aircraft: std::ptr::null(),
         signal_context: unused0,
         set_non_flooding: unused2,
         set_tree_ground: unused3,
         make_sea: unused1,
-        buoy_or_dock: unused1,
         water_regions: fixture_water_regions,
-        remove_rail: unused3,
-        airport_tile: unused1,
-        airport: unused1,
-        airport_member: unused2,
-        airport_z: unused1,
-        crash: unused1,
-        ai_event: unused2,
-        game_event: unused2,
-        news: unused2,
     }
 }
 
@@ -868,6 +886,10 @@ pub(crate) fn fixture() -> WaterServices {
 /// invalidates a valid tile reaches an owner for that map: one per thread,
 /// replaced when the installed map's dimensions change.
 #[cfg(test)]
+#[allow(
+    unsafe_code,
+    reason = "the fixture statics of this thread's installed map"
+)]
 extern "C" fn fixture_water_regions() -> *mut crate::water_regions::Regions {
     use std::cell::Cell;
     thread_local! {
@@ -887,7 +909,7 @@ extern "C" fn fixture_water_regions() -> *mut crate::water_regions::Regions {
     regions
 }
 
-/// Native `FloodingBehaviour` representation; every byte pattern is retained.
+/// `FloodingBehaviour`: describes the behaviour of a tile during flooding.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FloodingBehaviour(pub u8);

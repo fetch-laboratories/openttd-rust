@@ -123,12 +123,6 @@ pub(crate) fn get_tree_growth(m: &TileTypeAccess, t: TileIndex) -> Option<TreeGr
     Some(TreeGrowthStage(fields.m5() & 7))
 }
 
-/// Raw adapter: `GetTreeGround` over base values, for files no pass has finished yet.
-#[inline]
-pub(crate) fn get_tree_ground_raw(m: &TileTypeAccess, t: u32) -> Option<u8> {
-    get_tree_ground(m, TileIndex(t)).map(|v| v.0)
-}
-
 /// Native `TreeGround` representation; every byte pattern is retained.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

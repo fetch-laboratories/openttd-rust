@@ -50,7 +50,7 @@
 #include "rust/company_adapter.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
-#include "rust/ground_services.h"
+#include "rust/ground_ffi.h"
 #include "rust/services_landscape.h"
 #include "rust/services_object.h"
 #include "rust/object_resolver_table.h"
@@ -255,8 +255,7 @@ static void GetTileDesc_Object(TileIndex tile, TileDesc &td)
 
 static void TileLoop_Object(uint32_t tile_index) noexcept
 {
-	OpenTTDGroundCall call;
-	openttd_rust_object_tile_loop(&GetRustObjectServices(), &call, tile_index);
+	openttd_rust_object_tile_loop(&GetRustObjectServices(), tile_index);
 }
 
 

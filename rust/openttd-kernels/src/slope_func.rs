@@ -200,6 +200,15 @@ pub fn special_rail_foundation(corner: Corner, check: impl Fn(bool)) -> Foundati
     }
     Foundation(Foundation::FOUNDATION_RAIL_W.0.wrapping_add(corner.0))
 }
+/// `IsNonContinuousFoundation`: tests if a foundation is a non-continuous foundation, i.e.
+/// halftile-foundation or `FOUNDATION_STEEP_BOTH`.
+pub const fn is_non_continuous_foundation(f: Foundation) -> bool {
+    crate::math::is_inside_mm(
+        f.0 as usize,
+        Foundation::FOUNDATION_STEEP_BOTH.0 as usize,
+        Foundation::FOUNDATION_HALFTILE_N.0 as usize + 1,
+    )
+}
 /// `IsSpecialRailFoundation`: tests if a foundation is a special rail foundation for single
 /// horizontal/vertical track.
 pub const fn is_special_rail_foundation(f: Foundation) -> bool {

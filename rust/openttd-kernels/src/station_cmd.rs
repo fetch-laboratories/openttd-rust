@@ -5218,14 +5218,13 @@ impl Ctx<'_> {
         if flags.test(DoCommandFlag::Execute) {
             crate::ground::do_clear_square(tile1, self.shared);
             (self.shared.mark_dirty)(tile1.0);
-            // `MakeWaterKeepingClass`.
             unsafe {
-                crate::water::restore(
-                    tile2.0,
-                    owner.0,
+                crate::water::make_water_keeping_class(
                     self.shared,
                     &*(self.shared.water_services)(),
                     &*self.s.restoration,
+                    tile2,
+                    owner,
                 );
             }
             self.after_remove_tile(st, tile1);
@@ -5346,14 +5345,13 @@ impl Ctx<'_> {
     fn delete_oil_rig(&self, tile: TileIndex) {
         crate::witness::hit(crate::witness::STATION_CMD_DELETE_OILRIG);
         let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
-        // `MakeWaterKeepingClass(tile, OWNER_NONE)`.
         unsafe {
-            crate::water::restore(
-                tile.0,
-                CompanyID::NONE.0,
+            crate::water::make_water_keeping_class(
                 self.shared,
                 &*(self.shared.water_services)(),
                 &*self.s.restoration,
+                tile,
+                CompanyID::NONE,
             );
         }
         /* The oil rig station is not supposed to be shared with anything else */
@@ -5466,12 +5464,13 @@ pub(crate) unsafe fn check_possible_docking(s: *const CommandServicesTable, tile
         c.check_for_docking_tile(tile);
     }
 }
-/// Raw adapter for `water.rs` and `rail_cmd.rs`, outside this pass; delegates
-/// to `check_possible_docking`.
+/// `CheckForDockingTile`: mark the supplied tile as a docking tile if it is suitable for
+/// docking. Tiles surrounding the tile are tested to be docks with correct orientation.
 /// # Safety
 /// As `check_possible_docking`.
-pub(crate) unsafe fn check_possible_docking_raw(s: *const CommandServicesTable, tile: u32) {
-    unsafe { check_possible_docking(s, TileIndex(tile)) };
+pub(crate) unsafe fn check_for_docking_tile(s: *const CommandServicesTable, t: TileIndex) {
+    // SAFETY: the caller supplies the process-lifetime tables under the game-state mutex.
+    unsafe { Ctx::new(s) }.check_for_docking_tile(t);
 }
 /// # Safety
 /// Tables and the original valid tile remain live for this call.

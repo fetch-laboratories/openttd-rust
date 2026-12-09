@@ -38,7 +38,7 @@
 #include "table/railtypes.h"
 #include "table/track_land.h"
 
-#include "rust/ground_services.h"
+#include "rust/ground_ffi.h"
 #include "rust/services_assert.h"
 #include "rust/services_landscape.h"
 #include "rust/environment_services.h"

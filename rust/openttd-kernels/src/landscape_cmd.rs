@@ -356,15 +356,9 @@ impl<'a> World<'a> {
                         );
                     });
                 }),
-                TileType::MP_WATER => with_cost(self.c, |ret| {
-                    crate::water_cmd::openttd_rust_water_clear(
-                        owners.water,
-                        cost.0,
-                        ret.0,
-                        flags.0,
-                        tile.0,
-                    );
-                }),
+                TileType::MP_WATER => {
+                    crate::water_cmd::clear_tile_water(&*owners.water, cost.0, tile, flags);
+                }
                 TileType::MP_VOID => crate::void_cmd::clear_tile_void(cost, tile, flags),
                 TileType::MP_INDUSTRY => crate::industry::clear_tile_industry(
                     cost.0.cast(),
@@ -456,12 +450,9 @@ impl<'a> World<'a> {
                     z_new,
                     tileh_new,
                 ),
-                TileType::MP_WATER => crate::water_cmd::openttd_rust_water_terraform(
-                    owners.water,
-                    cost.0,
-                    flags.0,
-                    tile.0,
-                ),
+                TileType::MP_WATER => {
+                    crate::water_cmd::terraform_tile_water(&*owners.water, cost.0, tile, flags);
+                }
                 TileType::MP_VOID => {
                     crate::void_cmd::terraform_tile_void(cost, tile, flags, z_new, tileh_new);
                 }
@@ -642,17 +633,10 @@ impl<'a> World<'a> {
                     }
                 }
                 crate::ground::do_clear_square(tile, self.s);
-                // SAFETY: The native getter supplies the immutable process-lifetime table;
-                // the map is the entry's.
-                unsafe {
-                    crate::water::clear_neighbour_non_flooding_states(
-                        tile,
-                        self.map.dimensions.size_x(),
-                        self.map.size_y(),
-                        (self.s.water_services)(),
-                        self.s,
-                    );
-                }
+                // SAFETY: The native getter supplies the immutable process-lifetime table.
+                let water = unsafe { &*(self.s.water_services)() };
+                crate::water::Flood::new(&self.map, water)
+                    .clear_neighbour_non_flooding_states(tile);
             }
         }
     }

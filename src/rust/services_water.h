@@ -13,8 +13,6 @@
 #include "../track_func.h"
 #include "../landscape.h"
 
-inline WaterTileType RustWaterTileType(uint32_t tile) noexcept { return GetWaterTileType(TileIndex{tile}); }
-inline LockPart RustLockPart(uint32_t tile) noexcept { return GetLockPart(TileIndex{tile}); }
 inline void OpenTTDMakeShore(uint32_t tile) noexcept { MakeShore(TileIndex(tile)); }
 inline void OpenTTDSetDockingTile(uint32_t tile, bool docking) noexcept { SetDockingTile(TileIndex{tile}, docking); }
 inline void RustMakeCanal(uint32_t tile, uint8_t owner, uint8_t random) noexcept { MakeCanal(TileIndex{tile}, Owner(owner), random); }

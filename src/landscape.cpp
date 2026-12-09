@@ -54,7 +54,7 @@
 #include "rust/services_object.h"
 #include "rust/tile_owner_services.h"
 #include "rust/road_command_services.h"
-#include "rust/ground_services.h"
+#include "rust/ground_ffi.h"
 #include "rust/environment_services.h"
 #include "rust/services_landscape.h"
 #include "rust/town_ffi.h"
@@ -666,7 +666,7 @@ const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcep
 	return services;
 }
 
-OpenTTDLandscapeLoopServices RustLandscapeLoopServices(OpenTTDGroundCall *call, const OpenTTDRoadCommandContext *road) noexcept
+OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandContext *road) noexcept
 {
 	static_assert(MIN_MAP_SIZE_BITS == 6 && MAX_MAP_SIZE_BITS == 12 && TILE_UPDATE_FREQUENCY_LOG == 8);
 	static_assert(MP_CLEAR == 0 && MP_RAILWAY == 1 && MP_ROAD == 2 && MP_HOUSE == 3 && MP_TREES == 4 && MP_STATION == 5 && MP_WATER == 6 && MP_VOID == 7 && MP_INDUSTRY == 8 && MP_TUNNELBRIDGE == 9 && MP_OBJECT == 10);
@@ -674,7 +674,7 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(OpenTTDGroundCall *call, 
 		.shared = &GetRustSharedServices(),
 		.trees = &GetRustTreeServices(),
 		.industry = GetRustIndustryLoopServices(),
-		.ground = {.clear = &GetRustClearServices(), .rail = &GetRustRailGroundServices(), .road = &GetRustRoadGroundServices(), .road_command = road, .tunnel = &GetRustTunnelGroundServices(), .water = &GetRustWaterGroundServices(), .call = call, .climate = OpenTTDLandscape(), .editor = OpenTTDEditor(), .rebuild = _settings_game.economy.mod_road_rebuild},
+		.ground = {.clear = &GetRustClearServices(), .rail = &GetRustRailGroundServices(), .road = &GetRustRoadGroundServices(), .road_command = road, .tunnel = &GetRustTunnelGroundServices(), .water = &GetRustWaterGroundServices(), .climate = OpenTTDLandscape(), .editor = OpenTTDEditor(), .rebuild = _settings_game.economy.mod_road_rebuild},
 		.town = &GetRustTownServices(),
 		.station = &GetRustStationLifecycleServices(),
 		.objects = &GetRustObjectServices(),
@@ -762,7 +762,6 @@ OpenTTDLandscapeGenerationCall::OpenTTDLandscapeGenerationCall()
 #include "abi-visit-OpenTTDRoadGroundServices.hpp"
 #include "abi-visit-OpenTTDTunnelServices.hpp"
 #include "abi-visit-OpenTTDWaterGroundServices.hpp"
-#include "abi-visit-OpenTTDGroundCostServices.hpp"
 bool CheckAbi_landscape()
 {
 	RustHeightmapInput heightmap;
@@ -770,7 +769,7 @@ bool CheckAbi_landscape()
 		AbiServicesComplete(GetRustTileOwnerServices()) &&
 		AbiServicesComplete(GetRustClearServices()) && AbiServicesComplete(GetRustRailGroundServices()) &&
 		AbiServicesComplete(GetRustRoadGroundServices()) && AbiServicesComplete(GetRustTunnelGroundServices()) &&
-		AbiServicesComplete(GetRustWaterGroundServices()) && AbiServicesComplete(GetRustGroundCostServices()) &&
+		AbiServicesComplete(GetRustWaterGroundServices()) &&
 		AbiServicesComplete(GetRustMovementServices());
 }
 

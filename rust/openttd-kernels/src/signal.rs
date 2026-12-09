@@ -1220,11 +1220,6 @@ impl Context {
     pub(crate) fn add_side(self, tile: u32, side: u8, owner: u8) {
         self.add_side_to_signal_buffer(TileIndex(tile), DiagDirection(side), CompanyID(owner));
     }
-    /// Temporary raw adapter of [`Self::update_signals_in_buffer`] for `water.rs` until its
-    /// pass.
-    pub(crate) fn flush(self) {
-        self.update_signals_in_buffer();
-    }
 }
 /// The signal update context of the shared table: the rail map and signal tables the
 /// command services name, as `GetRustSignalContext` assembles them.

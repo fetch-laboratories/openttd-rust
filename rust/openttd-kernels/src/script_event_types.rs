@@ -37,6 +37,8 @@ impl CrashReason {
     pub const CRASH_PLANE_LANDING: Self = Self(3);
     /// Aircraft crashed after it found not a single airport for landing
     pub const CRASH_AIRCRAFT_NO_AIRPORT: Self = Self(4);
+    /// Vehicle was flooded
+    pub const CRASH_FLOODED: Self = Self(5);
 }
 
 crate::abi::shared_records! {

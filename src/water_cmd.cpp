@@ -43,13 +43,14 @@
 
 #include "table/strings.h"
 
+#include "rust/aircraft_ffi.h"
 #include "rust/station_command_ffi.h"
-#include "rust/ground_services.h"
+#include "rust/ground_ffi.h"
+#include "rust/road_ffi.h"
 #include "rust/services_landscape.h"
-#include "rust/environment_services.h"
 #include "rust/company_adapter.h"
+#include "rust/train_ffi.h"
 #include "rust/vehicle_services.h"
-#include "rust/services_station.h"
 #include "rail_cmd.h"
 #include "rust/water_command_ffi.h"
 #include "rust/rail_command_ffi.h"
@@ -69,8 +70,8 @@
  */
 CommandCost CmdBuildShipDepot(DoCommandFlags flags, TileIndex tile, Axis axis)
 {
-	CommandCost cost, ret;
-	openttd_rust_water_build_depot(&GetRustWaterCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), axis);
+	CommandCost cost;
+	openttd_rust_water_build_depot(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base(), axis);
 	return cost;
 }
 
@@ -96,19 +97,14 @@ void MakeWaterKeepingClass(TileIndex tile, Owner owner)
 }
 CommandCost CmdBuildLock(DoCommandFlags flags, TileIndex tile)
 {
-	CommandCost cost, ret;
-	openttd_rust_water_build_lock(&GetRustWaterCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base());
+	CommandCost cost;
+	openttd_rust_water_build_lock(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base());
 	return cost;
 }
 void MakeRiverAndModifyDesertZoneAround(TileIndex tile)
 {
 	openttd_rust_water_make_river(&GetRustWaterCommandServices(), tile.base());
 }
-/* The selected command owns traversal; the established map iterator stays a
- * call-local native value. Variant construction has no per-command allocation. */
-// Direct Rust economy reads use these source Price indices.
-static_assert(PR_BUILD_DEPOT_SHIP == 7 && PR_CLEAR_DEPOT_SHIP == 32 && PR_BUILD_LOCK == 64 && PR_CLEAR_LOCK == 65);
-static_assert(PR_BUILD_CANAL == 60 && PR_CLEAR_CANAL == 61 && PR_CLEAR_WATER == 34 && PR_CLEAR_ROUGH == 23);
 /* Rust water.rs and water_cmd.rs keep these water.h values and the three-part lock table. */
 static_assert(RIVER_OFFSET_DESERT_DISTANCE == 5 && to_underlying(LockPart::End) == 3);
 const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
@@ -116,27 +112,22 @@ const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
 	static const OpenTTDWaterCommandServices services{
 		.shared = &GetRustSharedServices(), .cost = &GetRustCommandCostServices(), .command = &GetRustCommandServices(), .water = &GetRustWaterGroundServices(),
 		.rail = &GetRustRailCommandServices(),
-		.water_type = RustWaterTileType,
-		.lock_part = RustLockPart,
-		.lock_direction = [](uint32_t t) noexcept { return GetLockDirection(TileIndex{t}); },
-		.other_depot_tile = [](uint32_t t) noexcept { return GetOtherShipDepotTile(TileIndex{t}).base(); },
 		.restoration = GetRustWaterRestorationServices(),
-		.environment = GetRustEnvironmentServices(),
 		.make_depot = [](uint32_t t, uint8_t o, uint16_t id, DepotPart part, Axis axis, WaterClass wc) noexcept { MakeShipDepot(TileIndex{t}, Owner{o}, DepotID{id}, part, axis, wc); },
-		.make_lock_tile = [](uint32_t t, uint8_t o, LockPart part, DiagDirection dir, WaterClass wc) noexcept { MakeLockTile(TileIndex{t}, Owner{o}, part, dir, wc); },
+		.make_lock = [](uint32_t t, uint8_t o, DiagDirection d, WaterClass wc_lower, WaterClass wc_upper, WaterClass wc_middle) noexcept { MakeLock(TileIndex{t}, Owner{o}, d, wc_lower, wc_upper, wc_middle); },
 	};
 	return services;
 }
 CommandCost CmdBuildCanal(DoCommandFlags flags, TileIndex tile, TileIndex start_tile, WaterClass wc, bool diagonal)
 {
-	CommandCost cost, ret;
-	openttd_rust_water_build_canal(&GetRustWaterCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base(), start_tile.base(), wc, diagonal);
+	CommandCost cost;
+	openttd_rust_water_build_canal(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base(), start_tile.base(), wc, diagonal);
 	return cost;
 }
 static CommandCost ClearTile_Water(TileIndex tile, DoCommandFlags flags)
 {
-	CommandCost cost, ret;
-	openttd_rust_water_clear(&GetRustWaterCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), flags.base(), tile.base());
+	CommandCost cost;
+	openttd_rust_water_clear(&GetRustWaterCommandServices(), RustCommandCost(&cost), flags.base(), tile.base());
 	return cost;
 }
 
@@ -503,36 +494,23 @@ static void GetTileDesc_Water(TileIndex tile, TileDesc &td)
 }
 
 
-/* Only leaves remain native. Virtual Crash and event insertion can reenter Rust,
- * but queueing AI/Game events never executes a script VM; allocation exceptions
- * terminate under noexcept. Commands use independent lazy stack result contexts. */
+/* Only leaves remain native. */
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 {
-	static_assert(AIR_SHADOW == 4 && to_underlying(VehState::Crashed) == 7 && SND_12_EXPLOSION == 16 && OWNER_WATER.base() == 17 && VEH_AIRCRAFT == 3 && TREE_GROUND_SHORE == 3);
 	static const OpenTTDWaterGroundServices services{
-		.rail = &GetRustRailGroundServices(), .clear = &GetRustClearServices(), .vehicles = &GetRustVehicleServices(), .costs = &GetRustGroundCostServices(), .company = &GetRustCompanyServices(),
+		.rail = &GetRustRailGroundServices(), .clear = &GetRustClearServices(), .vehicles = &GetRustVehicleServices(), .commands = &GetRustCommandServices(), .cost = &GetRustCommandCostServices(), .company = &GetRustCompanyServices(),
+		.rail_commands = &GetRustRailCommandServices(), .train = &GetTrainServices(), .road = &GetRustRoadLeaves(), .aircraft = &GetRustAircraftLeaves(),
 		.signal_context = GetRustSignalContext,
 		.set_non_flooding = [](uint32_t t, bool value) noexcept { SetNonFloodingWaterTile(TileIndex{t}, value); },
 		.set_tree_ground = RustSetTreeGroundDensity,
 		.make_sea = [](uint32_t t) noexcept { MakeSea(TileIndex{t}); },
-		.buoy_or_dock = [](uint32_t t) noexcept { return IsBuoy(TileIndex{t}) || IsDock(TileIndex{t}); },
 		.water_regions = GetRustWaterRegions,
-		.remove_rail = [](OpenTTDCommandCost *out, uint32_t t, Track track) noexcept { *NativeGroundCost(out) = Command<CMD_REMOVE_SINGLE_RAIL>::Do(DoCommandFlag::Execute, TileIndex{t}, track); },
-		.airport_tile = RustAirportTile,
-		.airport = [](uint32_t t) noexcept { const Station *st = RustStationByTile(t); return OpenTTDAirportGround{.station = st, .tile = RustStationAirportTile(st), .width = RustStationAirportWidth(st), .height = RustStationAirportHeight(st)}; },
-		.airport_member = RustStationAirportMember,
-		.airport_z = [](const AirportFTAClass *fta) noexcept { return int32_t{RustAirportDeltaZ(fta)} + 1; },
-		.crash = [](OpenTTDVehicle *v) noexcept { return VehicleOf(v)->Crash(true); },
-		.ai_event = [](OpenTTDVehicle *v, uint32_t victims) noexcept { Vehicle *u = VehicleOf(v); AI::NewEvent(u->GetOwner(), new ScriptEventVehicleCrashed(u->index, u->GetTile(), ScriptEventVehicleCrashed::CRASH_FLOODED, victims, u->GetOwner())); },
-		.game_event = [](OpenTTDVehicle *v, uint32_t victims) noexcept { Vehicle *u = VehicleOf(v); Game::NewEvent(new ScriptEventVehicleCrashed(u->index, u->GetTile(), ScriptEventVehicleCrashed::CRASH_FLOODED, victims, u->GetOwner())); },
-		.news = [](OpenTTDVehicle *v, uint32_t victims) noexcept { AddTileNewsItem(GetEncodedString(STR_NEWS_DISASTER_FLOOD_VEHICLE, victims), NewsType::Accident, TileIndex{RustVehicleTile(VehicleOf(v))}); },
 	};
 	return services;
 }
 void TileLoop_Water(uint32_t tile) noexcept
 {
-	OpenTTDGroundCall call;
-	openttd_rust_water_tile_loop(tile, Map::SizeX(), Map::SizeY(), &call, &GetRustWaterGroundServices(), &GetRustSharedServices());
+	openttd_rust_water_tile_loop(tile, &GetRustWaterGroundServices(), &GetRustSharedServices());
 }
 
 
@@ -579,9 +557,8 @@ extern const TileTypeProcs _tile_type_water_procs = {
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDWaterCommandServices.hpp"
-#include "abi-visit-OpenTTDEnvironmentServices.hpp"
 #include "abi-visit-OpenTTDWaterRestorationServices.hpp"
 bool CheckAbi_water_cmd()
 {
-	return AbiServicesComplete(GetRustWaterCommandServices().restoration) && AbiServicesComplete(GetRustWaterCommandServices()) && AbiServicesComplete(GetRustWaterCommandServices().environment);
+	return AbiServicesComplete(GetRustWaterCommandServices().restoration) && AbiServicesComplete(GetRustWaterCommandServices());
 }

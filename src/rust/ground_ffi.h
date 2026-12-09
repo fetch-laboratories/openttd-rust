@@ -51,13 +51,6 @@ struct OpenTTDTunnelServices {
 	void (*set_snow_or_desert)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_snow_or_desert);
 };
 extern "C" void openttd_rust_clear_tile(OpenTTDCommandCost *, uint32_t, uint16_t, const OpenTTDCommandCostServices *, const OpenTTDSharedServices *);
-struct OpenTTDGroundCall; // Native optional CommandCost, independently owned by each facade invocation.
-struct OpenTTDGroundCostServices {
-	const OpenTTDCommandServices *commands;
-	const OpenTTDCommandCostServices *costs;
-	OpenTTDCommandCost *(*prepare)(OpenTTDGroundCall *) noexcept OPENTTD_SERVICE_DEFAULT(prepare);
-	void (*release)(OpenTTDGroundCall *) noexcept OPENTTD_SERVICE_DEFAULT(release);
-};
 struct OpenTTDTownLeaves;
 struct OpenTTDRoadCommandContext;
 struct OpenTTDRoadGroundServices {
@@ -68,7 +61,6 @@ struct OpenTTDRoadGroundServices {
 	RoadBits (*all_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(all_bits);
 	const OpenTTDTownLeaves *town;
 };
-const OpenTTDGroundCostServices &GetRustGroundCostServices() noexcept;
 const OpenTTDRoadGroundServices &GetRustRoadGroundServices() noexcept;
 const OpenTTDClearServices &GetRustClearServices() noexcept;
 const OpenTTDRailServices &GetRustRailGroundServices() noexcept;
@@ -81,39 +73,36 @@ const OpenTTDWaterRestorationServices &GetRustWaterRestorationServices() noexcep
 struct OpenTTDWaterGroundServices;
 struct OpenTTDVehicle;
 struct OpenTTDVehicleServices;
-struct OpenTTDAirportGround { const OpenTTDStation *station; uint32_t tile; uint16_t width; uint16_t height; };
 struct OpenTTDCompanyServices;
+struct OpenTTDRailCommandServices;
+struct OpenTTDTrainServices;
+struct OpenTTDRoadLeaves;
+struct OpenTTDAircraftLeaves;
 struct OpenTTDWaterGroundServices {
 	const OpenTTDRailServices *rail;
 	const OpenTTDClearServices *clear;
 	const OpenTTDVehicleServices *vehicles;
-	const OpenTTDGroundCostServices *costs;
+	const OpenTTDCommandServices *commands;
+	const OpenTTDCommandCostServices *cost;
 	const OpenTTDCompanyServices *company; ///< Current-company exchange.
+	const OpenTTDRailCommandServices *rail_commands;
+	const OpenTTDTrainServices *train;
+	const OpenTTDRoadLeaves *road;
+	const OpenTTDAircraftLeaves *aircraft;
 	OpenTTDSignalContext (*signal_context)() noexcept OPENTTD_SERVICE_DEFAULT(signal_context);
 	void (*set_non_flooding)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_non_flooding);
 	void (*set_tree_ground)(uint32_t, TreeGround, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_tree_ground);
 	void (*make_sea)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(make_sea);
-	bool (*buoy_or_dock)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(buoy_or_dock);
 	OpenTTDWaterRegions *(*water_regions)() noexcept OPENTTD_SERVICE_DEFAULT(water_regions);
-	void (*remove_rail)(OpenTTDCommandCost *, uint32_t, Track) noexcept OPENTTD_SERVICE_DEFAULT(remove_rail);
-	bool (*airport_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(airport_tile);
-	OpenTTDAirportGround (*airport)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(airport);
-	bool (*airport_member)(const OpenTTDStation *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(airport_member);
-	int32_t (*airport_z)(const AirportFTAClass *) noexcept OPENTTD_SERVICE_DEFAULT(airport_z);
-	uint32_t (*crash)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(crash);
-	void (*ai_event)(OpenTTDVehicle *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(ai_event);
-	void (*game_event)(OpenTTDVehicle *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(game_event);
-	void (*news)(OpenTTDVehicle *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(news);
 };
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept;
 extern "C" {
-void openttd_rust_water_tile_loop(uint32_t, uint32_t, uint32_t, OpenTTDGroundCall *, const OpenTTDWaterGroundServices *, const OpenTTDSharedServices *);
+void openttd_rust_water_tile_loop(uint32_t, const OpenTTDWaterGroundServices *, const OpenTTDSharedServices *);
 }
 /* Default native and Windows ABI call fixture: actual record returns and enum
  * parameters, including all-byte values, not just size/offset metadata. */
 struct OpenTTDGroundABICalls {
 	OpenTTDFoundationSlope (*foundation)() noexcept OPENTTD_SERVICE_DEFAULT(foundation);
-	OpenTTDAirportGround (*airport)() noexcept OPENTTD_SERVICE_DEFAULT(airport);
 	bool (*enums)(ClearGround, RailGroundType, Slope, TrackBits, Track, Foundation, Roadside, RoadBits, RoadType, TreeGround, WaterClass, FloodingBehaviour, DiagDirection, LandscapeType, VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(enums);
 };
 extern "C" uint8_t openttd_test_ground_abi_calls(const OpenTTDGroundABICalls *);

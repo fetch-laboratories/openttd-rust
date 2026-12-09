@@ -285,16 +285,9 @@ fn plant_trees_on_tile(
     match w.kind(tile) {
         TileType::MP_WATER => {
             ground = TreeGround::TREE_GROUND_SHORE;
-            // SAFETY: Live immutable tables; flooding state writes cannot reset the map.
-            unsafe {
-                crate::water::clear_neighbour_non_flooding_states(
-                    tile,
-                    w.dimensions.size_x(),
-                    w.size_y(),
-                    (c.s.water_services)(),
-                    c.s,
-                );
-            }
+            // SAFETY: the getter lends the process-lifetime water table.
+            let water = unsafe { &*(c.s.water_services)() };
+            crate::water::Flood::new(w, water).clear_neighbour_non_flooding_states(tile);
         }
         TileType::MP_CLEAR => {
             let clearground = w.asserted(|m| get_clear_ground(m, tile));
@@ -1238,8 +1231,7 @@ fn trees_on_tile_can_spread(w: &World, tile: TileIndex, settings: &LoopSettings)
     settings.extra == ExtraTreePlacement::ETP_SPREAD_ALL
 }
 
-/// `TileLoop_Trees`. `types` is the tile-loop batch's map descriptor; `call` is the native
-/// lazy-result context of the flooding it may run.
+/// `TileLoop_Trees`. `types` is the tile-loop batch's map descriptor.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "the uint32_t cycle of a uint64_t sum"
@@ -1249,7 +1241,6 @@ pub(crate) fn tile_loop_trees(
     types: &TileTypeAccess,
     tile: TileIndex,
     settings: &LoopSettings,
-    call: *mut crate::ground::Call,
 ) {
     /// How many tile updates happen for one tree update
     const TREE_UPDATE_FREQUENCY: u32 = 16;
@@ -1262,21 +1253,17 @@ pub(crate) fn tile_loop_trees(
     let mut tile = tile;
 
     if w.asserted(|m| get_tree_ground(m, tile)) == TreeGround::TREE_GROUND_SHORE {
-        // SAFETY: The native caller owns an independent stack result context; flooding may
-        // reenter trees but cannot reset the map, and no owner state is borrowed here.
-        unsafe {
-            crate::water::water_tile_loop(
-                tile.0,
-                TileType::MP_TREES.0,
-                false,
-                settings.size_x,
-                w.size_y(),
-                call,
-                (c.s.water_services)(),
-                c.s,
-                &w.types,
-            );
-        }
+        // The tile's type is `MP_TREES`, read by the scheduler before this call, and the
+        // `GetTreeGround` read above writes nothing.
+        // SAFETY: the getter lends the process-lifetime water table; flooding may reenter
+        // trees but cannot reset the map, and no owner state is borrowed here.
+        let water = unsafe { &*(c.s.water_services)() };
+        crate::water::tile_loop_water(
+            &crate::water::Flood::new(&w, water),
+            tile,
+            TileType::MP_TREES,
+            false,
+        );
     } else {
         match settings.climate {
             LandscapeType::Tropic => tile_loop_trees_desert(c, &w, tile, settings),
@@ -2225,13 +2212,7 @@ mod tests {
         );
         let c = trees();
         let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL);
-        tile_loop_trees(
-            &c,
-            &World::new(c.s).types,
-            TileIndex(0),
-            &s,
-            std::ptr::null_mut(),
-        );
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(0), &s);
         assert_eq!(events(), []);
     }
 
@@ -2250,13 +2231,7 @@ mod tests {
             tick_counter: 2304, // Tile 2: cycle 31.
             ..loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_NO_SPREAD)
         };
-        tile_loop_trees(
-            &c,
-            &World::new(c.s).types,
-            TileIndex(2),
-            &s,
-            std::ptr::null_mut(),
-        );
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(2), &s);
         assert_eq!(events(), [Event::Write("add_growth", 2), Event::Dirty(2)]);
         assert_eq!(growth(TileIndex(2)), TreeGrowthStage::Growing1);
     }
@@ -2278,13 +2253,7 @@ mod tests {
         let c = trees();
         let s = loop_settings(LandscapeType::Arctic, ExtraTreePlacement::ETP_SPREAD_ALL);
         // Height 8 above snow line 4 is full density: the snow sound is the only effect.
-        tile_loop_trees(
-            &c,
-            &World::new(c.s).types,
-            TileIndex(65),
-            &s,
-            std::ptr::null_mut(),
-        );
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s);
         assert_eq!(
             events(),
             [
@@ -2294,13 +2263,7 @@ mod tests {
         );
         // Below the snow line, snow turns back into grass.
         SNOW_LINE.set(10);
-        tile_loop_trees(
-            &c,
-            &World::new(c.s).types,
-            TileIndex(65),
-            &s,
-            std::ptr::null_mut(),
-        );
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s);
         assert_eq!(events(), [Event::Write("ground", 65), Event::Dirty(65)]);
         assert_eq!(tree_ground(TileIndex(65)), TreeGround::TREE_GROUND_GRASS);
         SNOW_LINE.set(4);
