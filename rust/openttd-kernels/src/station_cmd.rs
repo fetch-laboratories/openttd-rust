@@ -4250,12 +4250,13 @@ impl Ctx<'_> {
         let rotation = Direction((self.s.airport_rotation)(st));
         let id = (self.links().graphs.station_id)(st);
         // `AirportTileIterator(st)`: the airport area's tiles that belong to it.
+        let world = crate::map_func::World::new(self.shared);
         self.airport_get_nearest_town(
             crate::newgrf_airport::station_spec(st, unsafe { &*self.s.airport_runtime }),
             rotation,
             airport.tile,
             airport.tiles(self.map()).filter(|&t| {
-                crate::station_base::tile_belongs_to_airport(self.shared, StationID(id), t)
+                crate::station_base::tile_belongs_to_airport(&world, StationID(id), t)
             }),
         )
     }
@@ -4648,12 +4649,9 @@ impl Ctx<'_> {
             }
         }
         let airport = Self::area((self.s.airport_area)(st));
+        let world = crate::map_func::World::new(self.shared);
         for tile_cur in airport.tiles(self.map()) {
-            if !crate::station_base::tile_belongs_to_airport(
-                self.shared,
-                StationID(index),
-                tile_cur,
-            ) {
+            if !crate::station_base::tile_belongs_to_airport(&world, StationID(index), tile_cur) {
                 continue;
             }
             self.command.no_vehicle(ret.0, tile_cur);

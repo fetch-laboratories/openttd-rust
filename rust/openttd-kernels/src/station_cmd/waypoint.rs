@@ -977,17 +977,17 @@ impl Ctx<'_> {
         if (self.s.station_town)(wp).is_null() {
             (self.s.waypoint_default_name)(wp);
         }
+        let world = crate::map_func::World::new(self.shared);
         (self.s.make_buoy)(
             tile.0,
             (self.links().graphs.station_id)(wp),
-            crate::map_func::World::new(self.shared).get_water_class(tile),
+            world.get_water_class(tile),
         );
         self.check_for_docking_tile(tile);
         (self.shared.mark_dirty)(tile.0);
         // SAFETY: the getter lends the process-lifetime water table.
         let water = unsafe { &*(self.shared.water_services)() };
-        crate::water::Flood::new(&crate::map_func::World::new(self.shared), water)
-            .clear_neighbour_non_flooding_states(tile);
+        crate::water::Flood::new(&world, water).clear_neighbour_non_flooding_states(tile);
         (self.s.virtual_coord)(wp);
         (self.s.waypoint_view_invalidate)(wp);
     }

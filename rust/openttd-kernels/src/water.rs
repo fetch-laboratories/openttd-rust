@@ -554,8 +554,7 @@ impl<'a> Flood<'a> {
             for airport_tile in
                 WaterServices::airport_area(self.shared(), st).tiles(self.world.dimensions)
             {
-                if crate::station_base::tile_belongs_to_airport(self.shared(), index, airport_tile)
-                {
+                if crate::station_base::tile_belongs_to_airport(self.world, index, airport_tile) {
                     hit(Witness::AirportMember);
                     self.flood_vehicles_on_tile(airport_tile, 0);
                 }

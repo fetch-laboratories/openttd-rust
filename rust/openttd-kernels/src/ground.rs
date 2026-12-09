@@ -105,7 +105,8 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
         crate::animated_tile::openttd_rust_animation_delete(tile.0, true);
     }
 
-    let remove = World::new(s).is_docking_tile(tile);
+    let world = World::new(s);
+    let remove = world.is_docking_tile(tile);
     // SAFETY: the native getter supplies immutable process-lifetime service tables.
     let water = unsafe { &*(s.water_services)() };
     // SAFETY: as above.
@@ -121,7 +122,7 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
         unsafe { crate::station_cmd::remove_docking_tile((s.station_commands)(), tile) };
     }
 
-    crate::water::Flood::new(&World::new(s), water).clear_neighbour_non_flooding_states(tile);
+    crate::water::Flood::new(&world, water).clear_neighbour_non_flooding_states(tile);
     // SAFETY: the table addresses the current serialized map's region owner; no region
     // borrow crosses a leaf.
     unsafe {
