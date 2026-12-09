@@ -745,7 +745,7 @@ impl<'a> World<'a> {
                 /* draw explosion animation...
                  * Disable explosions when game is paused. Looks silly and blocks the view. */
                 if (t == tile || t == start_tile)
-                    && PauseModes(crate::session::pause()) == PauseModes::EMPTY
+                    && PauseModes(crate::session::pause()).none()
                 {
                     /* big explosion in two corners, or small explosion for single tiles */
                     let _ = crate::effect::create_effect_vehicle_above(

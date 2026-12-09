@@ -14,10 +14,8 @@ use crate::bitmath_func::{gb, has_bit, sb};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::company_type::{CompanyID, Owner};
 use crate::economy_type::EconomyType;
-use crate::history::{
-    get_and_reset_accumulated_average, rotate_history_year, update_valid_history_year,
-};
-use crate::history_type::{LAST_MONTH, THIS_MONTH};
+use crate::history::{get_and_reset_accumulated_average, rotate_history, update_valid_history};
+use crate::history_type::{HISTORY_YEAR, LAST_MONTH, THIS_MONTH};
 use crate::industry_type::{
     IndustryAnimationTrigger, IndustryID, IndustryRandomTrigger, IndustryType,
 };
@@ -910,7 +908,7 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
             }
         }
     }
-    if crate::session::mode() == crate::openttd::GameMode::EDITOR {
+    if crate::session::mode() == crate::openttd::GameMode::GM_EDITOR {
         return;
     }
     let mut from = u32::from(IndustryID::BEGIN.0);
@@ -1049,7 +1047,7 @@ fn update_industry_statistics(owner: *mut Industry) {
     let f = fields(owner);
     let month = u32::from(crate::timer_game_common::economy_month());
     unsafe {
-        (*f).valid_history = update_valid_history_year((*f).valid_history, month);
+        (*f).valid_history = update_valid_history((*f).valid_history, &HISTORY_YEAR, month);
     }
     for n in 0..produced_count(owner) {
         let p = produced(owner, n);
@@ -1060,7 +1058,7 @@ fn update_industry_statistics(owner: *mut Industry) {
             if (*p).history[usize::from(THIS_MONTH)].first != 0 {
                 (*f).last_prod_year = crate::timer_game_common::economy_year().0;
             }
-            rotate_history_year(&mut (*p).history, (*f).valid_history, month);
+            rotate_history(&mut (*p).history, (*f).valid_history, &HISTORY_YEAR, month);
         }
     }
     for n in 0..accepted_count(owner) {
@@ -1070,11 +1068,9 @@ fn update_industry_statistics(owner: *mut Industry) {
                 continue;
             }
             let history = (*a).history;
-            (*history)[usize::from(THIS_MONTH)].second = get_and_reset_accumulated_average(
-                &mut (*a).accumulated_waiting,
-                crate::timer_game_common::days_since_last_month(),
-            );
-            rotate_history_year(&mut *history, (*f).valid_history, month);
+            (*history)[usize::from(THIS_MONTH)].second =
+                get_and_reset_accumulated_average(&mut (*a).accumulated_waiting);
+            rotate_history(&mut *history, (*f).valid_history, &HISTORY_YEAR, month);
         }
     }
 }

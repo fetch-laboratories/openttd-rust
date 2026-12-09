@@ -122,7 +122,7 @@ fn trains(s: &Services, mut each: impl FnMut(VehicleRef, u8)) {
 }
 
 fn menu() -> bool {
-    crate::session::mode() == GameMode::MENU
+    crate::session::mode() == GameMode::GM_MENU
 }
 
 /// The original's `vds` choice: client defaults in the menu or without a valid company.
@@ -351,7 +351,7 @@ fn road_slope_steepness_changed(s: &Services) {
 }
 
 fn difficulty_noise_change(s: &Services) {
-    if crate::session::mode() == GameMode::NORMAL {
+    if crate::session::mode() == GameMode::GM_NORMAL {
         hit(witness::SETTINGS_NOISE);
         let commands = (s.shared.station_commands)();
         // SAFETY: The shared registry returns the process-lifetime station command table.
@@ -485,10 +485,10 @@ fn check_dynamic_engines(s: &Services) -> bool {
 
 fn check_max_height_level(s: &Services, new_value: i32) -> bool {
     let mode = crate::session::mode();
-    if mode == GameMode::NORMAL {
+    if mode == GameMode::GM_NORMAL {
         return false;
     }
-    if mode != GameMode::EDITOR {
+    if mode != GameMode::GM_EDITOR {
         return true;
     }
     let w = World::new(s.shared);
@@ -521,7 +521,7 @@ fn change_timekeeping_units(s: &Services) {
     }
     invalidate_window_classes_data(WindowClass::WC_GAME_OPTIONS, 0, false);
 
-    if crate::session::mode() == GameMode::EDITOR {
+    if crate::session::mode() == GameMode::GM_EDITOR {
         hit(witness::SETTINGS_TIMEKEEPING_EDITOR);
         let (date, fraction) = if (s.clock.using_wallclock_units)(false) {
             (
@@ -543,7 +543,10 @@ fn change_timekeeping_units(s: &Services) {
             date.0
                 .wrapping_sub(crate::timer_game_common::economy_date().0)
         };
-        crate::linkgraph_schedule::openttd_rust_schedule_shift(s.schedule, interval());
+        crate::linkgraph_schedule::shift_dates(
+            s.schedule,
+            crate::timer_game_economy::EconomyDate(interval()),
+        );
         for v in vehicles(s) {
             (s.clock.vehicle_shift_dates)(v, interval());
         }

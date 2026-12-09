@@ -27,14 +27,15 @@ use crate::linkgraph::{
 };
 use crate::linkgraph_type::DistributionType;
 use crate::linkgraph_type::LinkGraphID;
-use crate::openttd::PauseMode;
-use crate::pool::{PoolDescriptor, PoolSlot};
+use crate::openttd::{PauseMode, PauseModes};
+use crate::pool::{NativeOps, PoolConfig, PoolCore, PoolDescriptor, PoolSlot};
 use crate::services::{CommandCost, CommandCostStorage, CommandServices};
 use crate::settings_type::LinkGraphSettings;
 use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
 use crate::timer_game_economy::EconomyDate;
 use std::ffi::c_void;
 use std::ptr::null_mut;
+use std::sync::atomic::Ordering;
 
 /// The fixture's `LinkGraph` shell: its pool index and the tag its trace entries name.
 struct GraphShell {
@@ -57,6 +58,8 @@ struct Fixture {
     trace: Vec<[i32; 3]>,
     graphs: *mut PoolDescriptor,
     jobs: *mut PoolDescriptor,
+    /// The job pool's owner, whose descriptor is `jobs`.
+    job_pool: *mut PoolCore,
     /// Whether a job's destruction recycles graph ID 1, as the fixture's `Recycle` does.
     recycle: bool,
     /// The fixture's static `replacement` graph, emplaced by each recycle.
@@ -75,6 +78,7 @@ static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     trace: Vec::new(),
     graphs: null_mut(),
     jobs: null_mut(),
+    job_pool: null_mut(),
     recycle: false,
     replacement: null_mut(),
     services: std::ptr::null(),
@@ -100,13 +104,18 @@ fn jobs() -> *mut PoolDescriptor {
 fn observe(entry: [i32; 3]) {
     with(|f| f.trace.push(entry));
 }
-fn new_pool() -> *mut PoolDescriptor {
+/// `SLOTS` empty slots, all below the live extent.
+fn empty_slots() -> NativeVec<PoolSlot> {
     let empty = PoolSlot {
         shell: null_mut(),
         record: null_mut(),
     };
+    NativeVec::from_vec(vec![empty; SLOTS])
+}
+/// The graph pool, a bare descriptor: the scheduler reads it only in place.
+fn new_pool() -> *mut PoolDescriptor {
     Box::into_raw(Box::new(PoolDescriptor {
-        slots: NativeVec::from_vec(vec![empty; SLOTS]),
+        slots: empty_slots(),
         used_bitmap: NativeVec::new(),
         first_free: 0,
         first_unused: SLOTS,
@@ -115,6 +124,55 @@ fn new_pool() -> *mut PoolDescriptor {
         cleaning: false,
         alloc_cache: null_mut(),
     }))
+}
+/// The job pool's leaves: the fixture publishes its jobs in the slots itself, so the scheduler
+/// reaches the owner only for its allocation check, which calls none of them.
+unsafe extern "C" fn unused_allocate(_: *mut c_void, _: usize) -> *mut c_void {
+    unreachable!("the fixture publishes its jobs itself")
+}
+unsafe extern "C" fn unused_deallocate(_: *mut c_void, _: *mut c_void, _: usize) {
+    unreachable!("the fixture deletes its jobs itself")
+}
+unsafe extern "C" fn unused_set_index(_: *mut c_void, _: *mut c_void, _: usize) {
+    unreachable!("the fixture publishes its jobs itself")
+}
+unsafe extern "C" fn unused_destroy(_: *mut c_void, _: *mut c_void) {
+    unreachable!("the fixture deletes its jobs itself")
+}
+unsafe extern "C" fn unused_post_destructor(_: *mut c_void, _: usize) {
+    unreachable!("the fixture deletes its jobs itself")
+}
+unsafe extern "C" fn unused_assertion(_: *mut c_void, _: bool) {
+    unreachable!("the allocation check asserts nothing")
+}
+/// The job pool, `LinkGraphJobPool` with the fixture's `SLOTS` items, as a Rust pool owner, so
+/// that the production allocation check runs on it.
+fn new_job_pool() -> *mut PoolCore {
+    let core = Box::into_raw(PoolCore::new(
+        PoolConfig {
+            max_size: SLOTS,
+            growth_step: SLOTS,
+            cache: false,
+            item_size: 0,
+            assertions: false,
+        },
+        NativeOps {
+            context: null_mut(),
+            allocate: unused_allocate,
+            deallocate: unused_deallocate,
+            set_index: unused_set_index,
+            destroy: unused_destroy,
+            post_destructor: unused_post_destructor,
+            assertion: unused_assertion,
+        },
+    ));
+    // SAFETY: The fresh owner's descriptor, which nothing else borrows.
+    unsafe {
+        let view = PoolCore::descriptor(core);
+        (*view).slots = empty_slots();
+        (*view).first_unused = SLOTS;
+    }
+    core
 }
 // SAFETY (the slot helpers): `pool` is a live fixture pool and `index` below `SLOTS`; each
 // copies one slot in or out, so no borrow outlives the call.
@@ -206,7 +264,7 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
     // SAFETY: The fresh, uniquely owned record.
     unsafe {
         (*record).shell = shell.cast::<NativeJob>();
-        (*record).join_date = EconomyDate(i32::MAX);
+        (*record).join_date.store(i32::MAX, Ordering::Relaxed);
     }
     set_slot(
         jobs(),
@@ -251,7 +309,11 @@ fn recycle() {
 }
 fn set_due(job: *mut JobShell, due: bool) {
     // SAFETY: A live fixture job and its record.
-    unsafe { (*(*job).record).join_date = EconomyDate(if due { 0 } else { i32::MAX }) };
+    unsafe {
+        (*(*job).record)
+            .join_date
+            .store(if due { 0 } else { i32::MAX }, Ordering::Relaxed);
+    }
 }
 fn set_completed(job: *mut JobShell, completed: bool) {
     // SAFETY: A live fixture job and its record.
@@ -262,15 +324,10 @@ fn set_completed(job: *mut JobShell, completed: bool) {
     }
 }
 
-extern "C" fn allocation_failure() {
-    unreachable!("the fixture can always allocate a job");
-}
-extern "C" fn assert_graph(graph: *const Graph) {
+/// `lg->index`, the fixture graph shell's pool index.
+extern "C" fn graph_index(graph: *const Graph) -> u16 {
     // SAFETY: Production passes a live record whose shell is a fixture graph.
-    let shell = unsafe { (*graph).shell.cast::<GraphShell>() };
-    // SAFETY: As above.
-    let index = unsafe { (*shell).index };
-    assert_eq!(slot(graphs(), index).shell, shell.cast::<c_void>());
+    unsafe { (*(*graph).shell.cast::<GraphShell>()).index }
 }
 /// `PerformanceMeasurer::SetInactive` (0) or the construction (1) and destruction (2) of the
 /// client's `PerformanceMeasurer` around the join.
@@ -281,9 +338,6 @@ fn linkgraph_framerate(effect: Effect) {
         Effect::MeasurerEnd(PerformanceElement::PFE_GL_LINKGRAPH) => observe([9, 2, 0]),
         _ => {}
     }
-}
-extern "C" fn can_allocate() -> bool {
-    true
 }
 extern "C" fn destroy_job(job: *mut Job) {
     // SAFETY: Production passes a live record whose shell is a fixture job.
@@ -401,10 +455,10 @@ extern "C" fn session() -> &'static crate::session::Services {
 extern "C" fn pause_change(_: u8, mode: PauseMode) {
     assert_eq!(
         mode,
-        PauseMode::LINK_GRAPH,
+        PauseMode::LinkGraph,
         "the scheduler posts only link graph pauses"
     );
-    let paused = crate::session::pause() & PauseMode::LINK_GRAPH.bit() != 0;
+    let paused = PauseModes(crate::session::pause()).test(PauseMode::LinkGraph);
     observe([7, paused.into(), 0]);
 }
 extern "C" fn nothing() {}
@@ -461,7 +515,7 @@ fn capture() {
 }
 fn queue(graph: *mut GraphShell) {
     // SAFETY: A live fixture graph.
-    openttd_rust_schedule_queue(services(), unsafe { (*graph).owner });
+    super::queue(services(), unsafe { (*graph).owner });
 }
 /// `OnTick_LinkGraph` at `date` and `fract`; `client` sets `_networking` without a server.
 fn tick(date: i32, fract: u16, client: bool) {
@@ -470,7 +524,7 @@ fn tick(date: i32, fract: u16, client: bool) {
     with(|f| f.networking = client);
     // SAFETY: Installed by the test for its whole run.
     let company = unsafe { &*session().company };
-    super::tick(services(), services().shared, company);
+    on_tick_link_graph(services(), company);
     with(|f| f.networking = false);
 }
 /// The session's state loop on day 1, fraction 19, in a modal editor frame under pause
@@ -479,18 +533,18 @@ fn tick(date: i32, fract: u16, client: bool) {
 fn pause(bits: u8, load: bool) {
     set_economy_date(EconomyDate(1));
     set_economy_date_fract(19);
-    let mut modes = 0;
+    let mut modes = PauseModes(0);
     if bits & 1 != 0 {
-        modes |= PauseMode::LINK_GRAPH.bit();
+        modes.set(PauseMode::LinkGraph);
     }
     if bits & 2 != 0 {
-        modes |= PauseMode::NORMAL.bit();
+        modes.set(PauseMode::Normal);
     }
-    crate::session::set_pause(modes);
+    crate::session::set_pause(modes.0);
     if load {
         crate::session::set_pause(0);
         openttd_rust_schedule_after_load();
-        if crate::session::pause() & crate::openttd::PauseMode::LINK_GRAPH.bit() != 0 {
+        if PauseModes(crate::session::pause()).test(PauseMode::LinkGraph) {
             observe([8, 1, 0]);
         }
     } else {
@@ -530,14 +584,18 @@ fn install() -> &'static Services {
         map: crate::map_func::fixture::statics(),
         ..crate::test_tables::SHARED
     }));
-    let (graph_pool, job_pool) = (new_pool(), new_pool());
+    let (graph_pool, job_pool) = (new_pool(), new_job_pool());
+    // SAFETY: The fresh owner.
+    let jobs = unsafe { PoolCore::descriptor(job_pool) };
+    let graphs: &'static _ = Box::leak(Box::new(crate::linkgraph::live::Services {
+        pool: Box::leak(Box::new(graph_pool.cast_const())),
+        index: graph_index,
+        ..crate::test_tables::LINK_GRAPHS
+    }));
     let schedule: &'static Services = Box::leak(Box::new(Services {
-        allocation_failure,
-        assert_graph,
-        can_allocate,
         destroy_job,
-        graph_pool: Box::leak(Box::new(graph_pool.cast_const())),
-        job_pool: Box::leak(Box::new(job_pool.cast_const())),
+        graphs,
+        job_pool: Box::leak(Box::new(job_pool)),
         new_job: new_job_record,
         shared,
         start_thread,
@@ -546,7 +604,8 @@ fn install() -> &'static Services {
     with(|f| {
         f.trace.clear();
         f.graphs = graph_pool;
-        f.jobs = job_pool;
+        f.jobs = jobs;
+        f.job_pool = job_pool;
         f.services = schedule;
     });
     install_session(shared, schedule);
@@ -642,7 +701,7 @@ fn observe_dates() {
             let record = (*job).record;
             (
                 (*job).index,
-                (*record).join_date.base(),
+                (*record).join_date.load(Ordering::Relaxed),
                 (*record).aborted.load(Ordering::Acquire),
             )
         };
@@ -706,9 +765,9 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     let listed = new_job(small);
     let unlisted = new_job(unqueued);
     import(&[small], &[listed]);
-    openttd_rust_schedule_spawn_all(schedule);
-    openttd_rust_schedule_shift(schedule, -17);
-    openttd_rust_schedule_clear();
+    spawn_all(schedule);
+    shift_dates(schedule, EconomyDate(-17));
+    clear();
     observe_dates();
     capture();
     // Clear must not delete the jobs.

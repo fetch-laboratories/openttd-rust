@@ -12,7 +12,7 @@
 #include "../rust/services_linkgraph.h"
 #include "linkgraphschedule.h"
 #include "../rust/linkgraph_ffi.h"
-#include "../rust/linkgraph_schedule_ffi.h"
+#include "../rust/linkgraph_schedule_table.h"
 #include "../timer/timer_game_tick.h"
 
 #include "../safeguards.h"

@@ -3,7 +3,6 @@
 #ifndef RUST_LINKGRAPH_SCHEDULE_FFI_H
 #define RUST_LINKGRAPH_SCHEDULE_FFI_H
 #include "linkgraph_ffi.h"
-enum class PauseMode : uint8_t;
 struct OpenTTDLiveGraph;
 class LinkGraphJob;
 struct OpenTTDScheduleQueues {
@@ -14,24 +13,9 @@ struct OpenTTDScheduleQueues {
 /* Game-state mutex serializes queue entries; workers never access the queues.
  * The worker entry uses only its private job and immutable services.
  * Queue record pointers retain the native index + 1 encoding during load fixup.
- * No queue borrow spans a callback. Leaves are noexcept; panics abort.
  * Exported spans live only until the next owner mutation; copy in native code
  * before SlObject. Native staging publishes partial state on return and unwind, including recursive null cleanup. */
-struct OpenTTDSharedServices;
-struct OpenTTDVehicleServices;
-struct OpenTTDScheduleServices {
-	void (OPENTTD_RUST_CALL *allocation_failure)() noexcept;
-	void (OPENTTD_RUST_CALL *assert_graph)(const OpenTTDLiveGraph *) noexcept;
-	bool (OPENTTD_RUST_CALL *can_allocate)() noexcept;
-	void (OPENTTD_RUST_CALL *destroy_job)(OpenTTDLinkGraphJobRecord *) noexcept;
-	/* Constant-initialized addresses; access only in live game/fixture entries. */
-	const RustPoolDescriptor *const *graph_pool;
-	const RustPoolDescriptor *const *job_pool;
-	OpenTTDLinkGraphJobRecord *(OPENTTD_RUST_CALL *new_job)(const OpenTTDLiveGraph *) noexcept;
-	const OpenTTDSharedServices *shared;
-	bool (OPENTTD_RUST_CALL *start_thread)(OpenTTDLinkGraphJobRecord *) noexcept;
-	const OpenTTDVehicleServices *vehicle;
-};
+struct OpenTTDScheduleServices;
 extern "C" {
 void openttd_rust_schedule_run(const OpenTTDScheduleServices *, OpenTTDLinkGraphJobRecord *);
 void openttd_rust_schedule_queue(const OpenTTDScheduleServices *, OpenTTDLiveGraph *);

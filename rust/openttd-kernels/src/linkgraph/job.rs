@@ -18,7 +18,7 @@ use crate::settings_type::LinkGraphSettings;
 use crate::timer_game_common::economy_date;
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 /// Opaque native job shell, which holds the platform thread handle.
 #[repr(C)]
@@ -48,8 +48,10 @@ crate::abi::shared_records! {
         pub settings: LinkGraphSettings,
         /// The index of the link graph the job copied.
         pub graph_index: LinkGraphID,
-        /// Date when the job is to be joined.
-        pub join_date: EconomyDate => "int32_t",
+        /// Date when the job is to be joined. The date cheat can shift it while the worker
+        /// runs, so every Rust access is atomic; C++ accesses it as the plain `int32_t` it was,
+        /// under the game-state mutex or before the worker exists.
+        pub join_date: AtomicI32 => "int32_t",
         /// Each node's planned flows, published after the last handler.
         pub nodes: NativeVec<JobNode> => "RustVector<OpenTTDLinkGraphJobNode>",
         /// Each edge's planned flow, in node and edge order, published after the last handler.
@@ -115,12 +117,86 @@ impl LinkGraphJob {
             graph: Box::into_raw(Box::new(link_graph)),
             settings,
             graph_index,
-            join_date,
+            join_date: AtomicI32::new(join_date.base()),
             nodes: NativeVec::new(),
             edge_flows: NativeVec::new(),
             completed: AtomicBool::new(false),
             aborted: AtomicBool::new(false),
         }
+    }
+}
+
+/// The members the scheduler and the worker call. Each takes the job as a raw pointer and
+/// projects the one member it touches: the worker writes `nodes` and `edge_flows` of the same
+/// record, so no reference to the whole record is formed while a worker may hold it. The
+/// join date's load and store are relaxed: the original gives the member no ordering, and a
+/// relaxed load is a plain load on every target.
+impl LinkGraphJob {
+    /// `LinkGraphJob::IsJobCompleted`: check if job has actually finished.
+    /// This is allowed to spuriously return an incorrect value.
+    #[allow(unsafe_code, reason = "projects one member of a live job record")]
+    pub(crate) fn is_job_completed(job: *const Self) -> bool {
+        // SAFETY: The module's contract: a live job; only its atomic member is referenced.
+        unsafe { &(*job).completed }.load(Ordering::Acquire)
+    }
+
+    /// `LinkGraphJob::IsJobAborted`: check if job has been aborted.
+    /// This is allowed to spuriously return false incorrectly, but is not allowed to
+    /// incorrectly return true.
+    #[allow(unsafe_code, reason = "projects one member of a live job record")]
+    pub(crate) fn is_job_aborted(job: *const Self) -> bool {
+        // SAFETY: As in `is_job_completed`.
+        unsafe { &(*job).aborted }.load(Ordering::Acquire)
+    }
+
+    /// `LinkGraphJob::AbortJob`: abort job.
+    /// The job may exit early at the next available opportunity.
+    /// After this method has been called the state of the job is undefined, and the only valid
+    /// operation is to join the thread and discard the job data.
+    #[allow(unsafe_code, reason = "projects one member of a live job record")]
+    pub(crate) fn abort_job(job: *const Self) {
+        // SAFETY: As in `is_job_completed`.
+        unsafe { &(*job).aborted }.store(true, Ordering::Release);
+    }
+
+    /// `LinkGraphJob::IsScheduledToBeJoined`: check if job is supposed to be finished.
+    /// Returns true if job should be finished by now, false if not.
+    pub(crate) fn is_scheduled_to_be_joined(job: *const Self) -> bool {
+        Self::join_date(job) <= economy_date()
+    }
+
+    /// `LinkGraphJob::JoinDate`: get the date when the job should be finished.
+    #[allow(unsafe_code, reason = "projects one member of a live job record")]
+    pub(crate) fn join_date(job: *const Self) -> EconomyDate {
+        // SAFETY: As in `is_job_completed`.
+        EconomyDate(unsafe { &(*job).join_date }.load(Ordering::Relaxed))
+    }
+
+    /// `LinkGraphJob::ShiftJoinDate`: change the join date on date cheating.
+    /// `interval` is the number of days to add. Every writer holds the game-state mutex, so
+    /// nothing is lost between the load and the store.
+    #[allow(unsafe_code, reason = "projects one member of a live job record")]
+    pub(crate) fn shift_join_date(job: *const Self, interval: EconomyDate) {
+        // SAFETY: As in `is_job_completed`.
+        let join_date = unsafe { &(*job).join_date };
+        join_date.store(
+            (EconomyDate(join_date.load(Ordering::Relaxed)) + interval).base(),
+            Ordering::Relaxed,
+        );
+    }
+
+    /// `LinkGraphJob::Cargo`: get the cargo of the underlying link graph.
+    #[allow(unsafe_code, reason = "reads the job's private graph snapshot")]
+    pub(crate) fn cargo(job: *const Self) -> crate::cargo_type::CargoType {
+        // SAFETY: The module's contract: the snapshot is live and nothing writes it.
+        unsafe { (*(&raw const (*job).graph).read()).cargo }
+    }
+
+    /// `LinkGraphJob::LinkGraphIndex`: get the ID of the underlying link graph.
+    #[allow(unsafe_code, reason = "projects one member of a live job record")]
+    pub(crate) fn link_graph_index(job: *const Self) -> LinkGraphID {
+        // SAFETY: The module's contract: one field-sized load of a member nothing writes.
+        unsafe { (&raw const (*job).graph_index).read() }
     }
 }
 
@@ -483,8 +559,8 @@ pub(crate) struct Job<'g> {
     pub(crate) nodes: Vec<NodeAnnotation<'g>>,
     /// The paths the handlers allocate.
     pub(crate) paths: Paths,
-    /// `job_aborted`.
-    aborted: &'g AtomicBool,
+    /// The job record, whose abort flag the handlers test.
+    record: *const LinkGraphJob,
 }
 
 impl<'g> Job<'g> {
@@ -506,7 +582,7 @@ impl<'g> Job<'g> {
     /// This is allowed to spuriously return false incorrectly, but is not allowed to
     /// incorrectly return true.
     pub(crate) fn is_job_aborted(&self) -> bool {
-        self.aborted.load(Ordering::Acquire)
+        LinkGraphJob::is_job_aborted(self.record)
     }
 
     /// `LinkGraphJob::JoinDate`: get the date when the job should be finished.
@@ -585,22 +661,18 @@ pub(crate) unsafe fn run(
 ) {
     // SAFETY: The module's contract: the snapshot, the settings and the atomic flag stay
     // unchanged and live until the join, and the worker borrows nothing else of the record.
-    let (link_graph, settings, aborted) = unsafe {
+    let (link_graph, settings) = unsafe {
         (
             &*(&raw const (*job).graph).read(),
             (&raw const (*job).settings).read(),
-            &(*job).aborted,
         )
     };
     // The test before the first handler, `Init`; the worker's date load follows it.
-    if aborted.load(Ordering::Acquire) {
+    if LinkGraphJob::is_job_aborted(job) {
         return;
     }
-    // FlowMapper reads `JoinDate()` for each node; the worker loads it once here. The date
-    // cheat's `ShiftDates` can write it while a job runs, and the original's result then
-    // depends on thread timing (#1101's part 3 settles the member's form).
-    // SAFETY: One field-sized load.
-    let join_date = unsafe { (&raw const (*job).join_date).read() };
+    // FlowMapper reads `JoinDate()` for each node; the worker loads it once here.
+    let join_date = LinkGraphJob::join_date(job);
     let mut job_view = Job {
         link_graph,
         settings,
@@ -610,7 +682,7 @@ pub(crate) unsafe fn run(
         map_max_y,
         nodes: Vec::new(),
         paths: Paths::new(),
-        aborted,
+        record: job,
     };
     job_view.init();
     let handlers: [fn(&mut Job); 5] = [
@@ -703,7 +775,7 @@ mod tests {
                 settings,
             )));
             unsafe {
-                (*job).join_date = EconomyDate(59);
+                (*job).join_date.store(59, Ordering::Relaxed);
                 (*job).aborted.store(abort, Ordering::Release);
             }
             // Live graph growth/destruction and later settings changes cannot invalidate a

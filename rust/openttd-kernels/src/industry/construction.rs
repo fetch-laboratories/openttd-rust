@@ -19,8 +19,8 @@ use crate::water_map::WaterClass;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 
-use crate::history::update_valid_history_year;
-use crate::history_type::LAST_MONTH;
+use crate::history::update_valid_history;
+use crate::history_type::{HISTORY_YEAR, LAST_MONTH};
 use crate::industry_type::{
     INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS, INDUSTRY_ORIGINAL_NUM_INPUTS,
     INDUSTRY_ORIGINAL_NUM_OUTPUTS, IndustryAnimationTrigger, IndustryGfx, IndustryID, IndustryType,
@@ -451,7 +451,7 @@ pub(crate) unsafe fn do_create_new_industry(
         let month = crate::timer_game_common::economy_month();
         unsafe {
             (*state).valid_history =
-                update_valid_history_year((*state).valid_history, u32::from(month));
+                update_valid_history((*state).valid_history, &HISTORY_YEAR, u32::from(month));
         }
     }
     if callbacks.test(IndustryCallbackMask::DecideColour) {

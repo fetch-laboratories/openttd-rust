@@ -3255,27 +3255,22 @@ pub(crate) unsafe fn get_town_road_type(
 ) -> RoadType {
     engine(leaves, services).get_town_road_type()
 }
-// Original std::accumulate's literal 0 deduces an int accumulator. Each lambda
-// result narrows to int, then the final int sign-extends to the uint64 destination.
-pub(crate) fn sum_history(history: &[SuppliedHistory]) -> SuppliedHistory {
-    let production = history.iter().fold(0_i32, |sum, h| {
-        (sum as u64).wrapping_add(u64::from(h.production)) as i32
-    }) as u64;
-    let transported = history.iter().fold(0_i32, |sum, h| {
-        (sum as u64).wrapping_add(u64::from(h.transported)) as i32
-    }) as u64;
-    SuppliedHistory {
-        production: clamp_to_u32(production / history.len() as u64),
-        transported: clamp_to_u32(transported / history.len() as u64),
+/// The `SumHistory` specialisation for `Town::SuppliedHistory`.
+impl crate::history::HistoryElement for SuppliedHistory {
+    // Original std::accumulate's literal 0 deduces an int accumulator. Each lambda
+    // result narrows to int, then the final int sign-extends to the uint64 destination.
+    fn sum_history(history: &[Self]) -> Self {
+        let production = history.iter().fold(0_i32, |sum, h| {
+            (sum as u64).wrapping_add(u64::from(h.production)) as i32
+        }) as u64;
+        let transported = history.iter().fold(0_i32, |sum, h| {
+            (sum as u64).wrapping_add(u64::from(h.transported)) as i32
+        }) as u64;
+        SuppliedHistory {
+            production: clamp_to_u32(production / history.len() as u64),
+            transported: clamp_to_u32(transported / history.len() as u64),
+        }
     }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_sum_history(
-    history: *const SuppliedHistory,
-    len: usize,
-) -> SuppliedHistory {
-    // SAFETY: Native supplied-history layout is checked; original nonempty range.
-    sum_history(unsafe { std::slice::from_raw_parts(history, len) })
 }
 /// The monthly town loop (`town_cmd.cpp`'s economy monthly timer).
 impl Engine<'_> {
@@ -3311,15 +3306,17 @@ impl Engine<'_> {
         }
         // SAFETY: Reacquire only after traversal; no callback spans history writes.
         let state = unsafe { &mut *self.owner };
-        state.simulation.valid_history = crate::history::update_valid_history_year(
+        state.simulation.valid_history = crate::history::update_valid_history(
             state.simulation.valid_history,
+            &crate::history_type::HISTORY_YEAR,
             u32::from(month),
         );
         /* Update cargo statistics. */
         for supplied in &mut state.supplied {
-            crate::history::rotate_history_year(
+            crate::history::rotate_history(
                 &mut supplied.history,
                 state.simulation.valid_history,
+                &crate::history_type::HISTORY_YEAR,
                 u32::from(month),
             );
         }
@@ -4048,7 +4045,8 @@ mod policy_tests {
             let transported = [0_u32, 1, 0x7fff_ffff, 0x8000_0000, u32::MAX][(case / 4) % 5];
             let stride = [0_u32, 17, 0x4000_0000, 0x8000_0000][case % 4];
             let history = supplied_history(count, production, transported, stride);
-            let result = sum_history(&history);
+            let result =
+                <SuppliedHistory as crate::history::HistoryElement>::sum_history(&history);
             rows.push(format!(
                 "H {count} {production} {transported} {stride} {} {}",
                 result.production, result.transported

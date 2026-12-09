@@ -532,7 +532,7 @@ pub(crate) fn receive_server_map_done(
     (s.map_load_prepare)(socket::shell(game), load);
 
     let Ok(load_success) =
-        crate::session::safe_load(session, frame, load, crate::openttd::GameMode::NORMAL)
+        crate::session::safe_load(session, frame, load, crate::openttd::GameMode::GM_NORMAL)
     else {
         let work = unsafe {
             crate::network_action::Actions::from_storage((session.network_actions)(frame))
@@ -909,8 +909,8 @@ pub(crate) fn client_error(
         0,
     );
 
-    if crate::session::mode() != GameMode::MENU {
-        crate::session::set_pending(SwitchMode::MENU);
+    if crate::session::mode() != GameMode::GM_MENU {
+        crate::session::set_pending(SwitchMode::SM_MENU);
     }
     (f.lifecycle.set_networking)(false);
 }

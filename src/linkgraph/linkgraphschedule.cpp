@@ -13,8 +13,7 @@
 #include "../command_func.h"
 #include "../network/network.h"
 #include "../misc_cmd.h"
-#include "../rust/linkgraph_schedule_ffi.h"
-#include "../rust/command_services.h"
+#include "../rust/linkgraph_schedule_table.h"
 #include "../rust/services_ffi.h"
 #include "../rust/vehicle_ffi.h"
 #include "../rust/services_linkgraph.h"
@@ -29,13 +28,10 @@
 /* static */ LinkGraphSchedule LinkGraphSchedule::instance;
 
 static_assert(LinkGraphSchedule::SPAWN_JOIN_TICK == 21 && EconomyTime::SECONDS_PER_DAY == 2);
-constinit const OpenTTDScheduleServices LinkGraphSchedule::services = {
-	.allocation_failure = +[]() noexcept { NOT_REACHED(); },
-	.assert_graph = +[]([[maybe_unused]] const OpenTTDLiveGraph *g) noexcept { assert(g->shell == LinkGraph::Get(g->shell->index)); },
-	.can_allocate = +[]() noexcept { return LinkGraphJob::CanAllocateItem(); },
+const OpenTTDScheduleServices LinkGraphSchedule::services = {
 	.destroy_job = +[](OpenTTDLinkGraphJobRecord *j) noexcept { delete j->shell; },
-	.graph_pool = &_link_graph_pool.descriptor,
-	.job_pool = &_link_graph_job_pool.descriptor,
+	.graphs = &GetRustLiveGraphServices(),
+	.job_pool = &_link_graph_job_pool.owner,
 	.new_job = +[](const OpenTTDLiveGraph *g) noexcept { return &(new LinkGraphJob(*g->shell))->Record(); },
 	.shared = &_rust_shared_services,
 	.start_thread = +[](OpenTTDLinkGraphJobRecord *j) noexcept { return j->shell->StartThread(); },

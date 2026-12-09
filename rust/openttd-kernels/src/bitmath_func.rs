@@ -77,6 +77,13 @@ pub fn sb_u16(value: &mut u16, start: u8, length: u8, data: u16) {
     *value = promoted as u16;
 }
 
+/// `SB<uint64_t>`: set `length` bits of a 64-bit value at `start` to `data`, in its own
+/// width. Preconditions: `length < 64` and `start + length <= 64`.
+pub fn sb_u64(value: &mut u64, start: u8, length: u8, data: u64) {
+    *value &= !((1_u64.wrapping_shl(u32::from(length)) - 1).wrapping_shl(u32::from(start)));
+    *value |= data.wrapping_shl(u32::from(start));
+}
+
 /// `AB`: add `i` to the `n`-bit window of `x` starting at bit `s`. An overflow does not
 /// affect the following bits of the window and is simply ignored. For uint32 fields.
 /// Preconditions: `n < 32` and `s + n <= 32`.

@@ -1,5 +1,5 @@
 #pragma once
-#include "rust/linkgraph_schedule_ffi.h"
+#include "rust/linkgraph_schedule_table.h"
 #include "rust/newgrf_vehicle_ffi.h"
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_services_table.h"
@@ -24,11 +24,8 @@ static void LinkGraphJob()
 		.snow_line_support = {},
 	};
 	static const OpenTTDScheduleServices services{
-		.allocation_failure = nullptr,
-		.assert_graph = nullptr,
-		.can_allocate = nullptr,
 		.destroy_job = nullptr,
-		.graph_pool = nullptr,
+		.graphs = nullptr,
 		.job_pool = nullptr,
 		.new_job = nullptr,
 		.shared = &shared,

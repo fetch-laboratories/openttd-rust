@@ -5,301 +5,247 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Direct history operations on canonical town/industry records and immutable native ranges.
+//! `misc/history.cpp` and `misc/history_func.hpp`: functions for storing historical data.
+//!
+//! Safety contract: a query reads an initialized `HistoryData` array and writes one result,
+//! which may be an element of that array, under the original range's index preconditions.
 
-/// Scalar range fields shared by monthly mask updates and immutable query arithmetic.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Descriptor {
-    /// Previous subdivision present when nonzero.
-    pub child: usize,
-    /// Number of reportable periods.
-    pub periods: u8,
-    /// Number of stored records.
-    pub records: u8,
-    /// First stored index.
-    pub first: u8,
-    /// Exclusive last stored index.
-    pub last: u8,
-    /// Number of child records in one period.
-    pub division: u8,
-    /// Number of initial periods in one period.
-    pub total_division: u8,
-    /// Child period count, zero when absent.
-    pub child_periods: u8,
-    /// Child division, zero when absent.
-    pub child_division: u8,
-}
-
-/// `HasBit(mask, slot)`, whose C++ `uint8_t` parameter narrows the unsigned index.
-fn has_bit(mask: u64, slot: u32) -> bool {
-    crate::bitmath_func::has_bit64(mask, slot.to_le_bytes()[0])
-}
-
-fn aggregate(d: Descriptor, age: u32) -> bool {
-    // C++ first subtracts promoted signed ints, then converts to native uint.
-    let threshold = (i32::from(d.child_periods) - i32::from(d.division)).to_ne_bytes();
-    d.child != 0 && age.wrapping_mul(u32::from(d.division)) < u32::from_ne_bytes(threshold)
-}
-
-fn start(d: Descriptor, age: u32, month: u32) -> u32 {
-    age.wrapping_mul(u32::from(d.division))
-        .wrapping_add((month / u32::from(d.child_division)) % u32::from(d.division))
-}
-
-fn slot(d: Descriptor, age: u32) -> u32 {
-    let offset = if d.child == 0 {
-        0
-    } else {
-        (u32::from(d.child_periods) / u32::from(d.division)).wrapping_sub(1)
-    };
-    u32::from(d.first).wrapping_add(age).wrapping_sub(offset)
-}
-
-pub(crate) fn update(mask: u64, d: Descriptor, month: u32) -> u64 {
-    if has_bit(mask, u32::from(d.last).wrapping_sub(1))
-        || !month.is_multiple_of(u32::from(d.total_division))
-        || (d.division != 1
-            && !has_bit(mask, u32::from(d.first).wrapping_sub(u32::from(d.division))))
-    {
-        return mask;
-    }
-    let window = (1_u64 << d.records) - 1;
-    // GB returns uint (32 bits) even when its input is uint64; retain truncation.
-    let extracted = (mask >> d.first) & window;
-    let low = extracted.to_le_bytes();
-    let extracted = u32::from_le_bytes([low[0], low[1], low[2], low[3]]);
-    let shifted = (u64::from(extracted) << 1) | 1;
-    // SB clears the window, then ORs the supplied bits without a second mask.
-    (mask & !(window << d.first)) | (shifted << d.first)
-}
+use crate::bitmath_func::{gb_u64, has_bit64, sb_u64};
+use crate::history_type::{HISTORY_MAX_DIVISION, HistoryData, HistoryRange, ValidHistoryMask};
 
 crate::abi::layouts! {
     fn abi_layout;
     "HistoryRange" ["probe"] => crate::history_type::HistoryRange {
         hr, periods, records, first, last, division, total_division,
     };
-    "OpenTTDRustHistoryQuery" ["probe"] => HistoryQuery { is_valid, in_range };
 
 }
 
-/// Native fatal handling and data validity are separate query outcomes.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HistoryQuery {
-    /// Whether any queried child has valid data.
-    pub is_valid: bool,
-    /// Whether the original query returns rather than reaching `NOT_REACHED`.
-    pub in_range: bool,
-}
-
-impl From<Option<bool>> for HistoryQuery {
-    fn from(value: Option<bool>) -> Self {
-        Self {
-            is_valid: value.unwrap_or(false),
-            in_range: value.is_some(),
-        }
-    }
-}
-
-use crate::history_type::{
-    HISTORY_MAX_DIVISION, HISTORY_MONTH, HISTORY_QUARTER, HISTORY_RECORDS, HISTORY_YEAR,
-    HistoryRange,
-};
-
+/// `SumHistory<T>`: sum history data elements.
+/// The summation should prevent overflowing, and perform transformations relevant to the type
+/// of data.
 pub(crate) trait HistoryElement: Copy + Default {
-    fn sum(history: &[Self]) -> Self;
+    /// `SumHistory<T>(history)`: the sum of `history`'s elements.
+    fn sum_history(history: &[Self]) -> Self;
 }
 
-impl HistoryElement for crate::industry::Pair {
-    fn sum(history: &[Self]) -> Self {
-        crate::industry::policy::sum_history(history)
-    }
-}
-
-impl HistoryElement for crate::town::SuppliedHistory {
-    fn sum(history: &[Self]) -> Self {
-        crate::town::sum_history(history)
-    }
-}
-
-/// The scalar fields of `HISTORY_MONTH`, `HISTORY_QUARTER` and `HISTORY_YEAR`, in the
-/// subdivision-first order of the original recursion over `HISTORY_YEAR`. Only the
-/// mask update and rotation fields are used; the query-only child fields stay zero.
-const HISTORY_YEAR_RANGES: [Descriptor; 3] = {
-    const fn range(hr: &HistoryRange) -> Descriptor {
-        Descriptor {
-            child: 0,
-            periods: hr.periods,
-            records: hr.records,
-            first: hr.first,
-            last: hr.last,
-            division: hr.division,
-            total_division: hr.total_division,
-            child_periods: 0,
-            child_division: 0,
-        }
-    }
-    [
-        range(&HISTORY_MONTH),
-        range(&HISTORY_QUARTER),
-        range(&HISTORY_YEAR),
-    ]
-};
-
-/// `UpdateValidHistory(valid_history, HISTORY_YEAR, cur_month)`: subdivisions update
-/// first, as the original recursion.
-pub(crate) fn update_valid_history_year(valid_history: u64, cur_month: u32) -> u64 {
-    HISTORY_YEAR_RANGES
-        .into_iter()
-        .fold(valid_history, |mask, hr| update(mask, hr, cur_month))
-}
-
-/// `GetAndResetAccumulatedAverage<uint16_t>`: get an average value for the previous month,
-/// as reset for the next month. `total` is the accrued total to average and is reset to zero;
-/// `days_since_last_month` is `TimerGameEconomy::days_since_last_month`.
+/// `UpdateValidHistory`: update mask of valid records for a historical data.
+/// Call only for the largest history range sub-division. Takes the valid history records,
+/// the history range to update mask for and the current economy month; returns the updated
+/// records.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "ClampTo<uint16_t> narrows the clamped average"
+    reason = "HasBit's uint8_t parameter narrows the int bit index (core/bitmath_func.hpp)"
 )]
-pub(crate) fn get_and_reset_accumulated_average(
-    total: &mut u32,
-    days_since_last_month: u32,
-) -> u16 {
-    let result = (*total / days_since_last_month.max(1)).min(u32::from(u16::MAX)) as u16;
+pub(crate) fn update_valid_history(
+    mut valid_history: ValidHistoryMask,
+    hr: &HistoryRange,
+    cur_month: u32,
+) -> ValidHistoryMask {
+    /* Update for subdivisions first. */
+    if let Some(sub) = hr.hr {
+        valid_history = update_valid_history(valid_history, sub, cur_month);
+    }
+
+    /* No need to update if our last entry is marked valid. */
+    if has_bit64(valid_history, (i32::from(hr.last) - 1) as u8) {
+        return valid_history;
+    }
+    /* Is it the right time for this history range? */
+    if !cur_month.is_multiple_of(u32::from(hr.total_division)) {
+        return valid_history;
+    }
+    /* Is the previous history range valid yet? */
+    if hr.division != 1
+        && !has_bit64(
+            valid_history,
+            (i32::from(hr.first) - i32::from(hr.division)) as u8,
+        )
+    {
+        return valid_history;
+    }
+
+    // `GB` returns `uint`, so the shift is at 32 bits and drops bit 31; only `| 1ULL` widens.
+    let records = gb_u64(valid_history, hr.first, hr.records).wrapping_shl(1);
+    sb_u64(&mut valid_history, hr.first, hr.records, u64::from(records) | 1);
+    valid_history
+}
+
+/// `IsValidHistory`: test if history data is valid, without extracting data. Takes the mask
+/// of valid history records, the history range to test and the age of data to test; returns
+/// true iff the data for history range and age is valid.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "HasBit's uint8_t parameter narrows the uint slot (core/bitmath_func.hpp)"
+)]
+pub(crate) fn is_valid_history(valid_history: ValidHistoryMask, hr: &HistoryRange, age: u32) -> bool {
+    match hr.hr {
+        None => {
+            if age < u32::from(hr.periods) {
+                let slot = u32::from(hr.first).wrapping_add(age);
+                return has_bit64(valid_history, slot as u8);
+            }
+        }
+        Some(sub) => {
+            if age.wrapping_mul(u32::from(hr.division))
+                < (i32::from(sub.periods) - i32::from(hr.division)).cast_unsigned()
+            {
+                let start = age.wrapping_mul(u32::from(hr.division)).wrapping_add(
+                    (u32::from(crate::timer_game_common::economy_month()) / u32::from(sub.division))
+                        % u32::from(hr.division),
+                );
+                return is_valid_history(valid_history, sub, start);
+            }
+            if age < u32::from(hr.periods) {
+                let slot = u32::from(hr.first)
+                    .wrapping_add(age)
+                    .wrapping_sub((u32::from(sub.periods) / u32::from(hr.division)).wrapping_sub(1));
+                return has_bit64(valid_history, slot as u8);
+            }
+        }
+    }
+    false
+}
+
+/// `RotateHistory`: rotate historical data.
+/// Call only for the largest history range sub-division. Takes the historical data to rotate,
+/// the mask of valid history records, the history range to rotate and the current economy
+/// month.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "HasBit's uint8_t parameter narrows the int bit index (core/bitmath_func.hpp)"
+)]
+pub(crate) fn rotate_history<T: HistoryElement>(
+    history: &mut HistoryData<T>,
+    valid_history: ValidHistoryMask,
+    hr: &HistoryRange,
+    cur_month: u32,
+) {
+    if let Some(sub) = hr.hr {
+        rotate_history(history, valid_history, sub, cur_month);
+    }
+    if !cur_month.is_multiple_of(u32::from(hr.total_division)) {
+        return;
+    }
+
+    let (first, last) = (usize::from(hr.first), usize::from(hr.last));
+    history.copy_within(first..last - 1, first + 1);
+
+    if hr.total_division == 1 {
+        history[first] = history[first - 1];
+        history[0] = T::default();
+    } else if has_bit64(
+        valid_history,
+        (i32::from(hr.first) - i32::from(hr.division)) as u8,
+    ) {
+        let sum_first = first - usize::from(hr.division);
+        let sum_last = sum_first + usize::from(hr.division);
+        history[first] = T::sum_history(&history[sum_first..sum_last]);
+    }
+}
+
+/// `GetAndResetAccumulatedAverage<uint16_t>`: get an average value for the previous month, as
+/// reset for the next month. `total` is the accrued total to average, and is reset to zero.
+pub(crate) fn get_and_reset_accumulated_average(total: &mut u32) -> u16 {
+    let result = crate::math::clamp_to_u16(i64::from(
+        *total / 1.max(crate::timer_game_common::days_since_last_month()),
+    ));
     *total = 0;
     result
 }
 
-/// `RotateHistory(history, valid_history, HISTORY_YEAR, cur_month)`: subdivisions
-/// rotate first, as the original recursion.
-pub(crate) fn rotate_history_year<T: HistoryElement>(
-    history: &mut [T; HISTORY_RECORDS],
-    valid_history: u64,
-    cur_month: u32,
-) {
-    for hr in HISTORY_YEAR_RANGES {
-        if !cur_month.is_multiple_of(u32::from(hr.total_division)) {
-            continue;
-        }
-        let (first, last, division) = (
-            usize::from(hr.first),
-            usize::from(hr.last),
-            usize::from(hr.division),
-        );
-        history.copy_within(first..last - 1, first + 1);
-        if hr.total_division == 1 {
-            history[first] = history[first - 1];
-            history[0] = T::default();
-        } else if has_bit(valid_history, u32::from(hr.first - hr.division)) {
-            history[first] = T::sum(&history[first - division..first]);
-        }
-    }
-}
-
-// All raw accesses are bounded by the original history/range preconditions. The range
-// chain is immutable; history/result may alias, so no history reference spans a store.
-#[allow(unsafe_code)]
-impl HistoryRange {
-    unsafe fn descriptor(&self) -> Descriptor {
-        let child = self.hr;
-        Descriptor {
-            child: usize::from(child.is_some()),
-            periods: self.periods,
-            records: self.records,
-            first: self.first,
-            last: self.last,
-            division: self.division,
-            total_division: self.total_division,
-            child_periods: child.map_or(0, |hr| hr.periods),
-            child_division: child.map_or(0, |hr| hr.division),
-        }
-    }
-
-    unsafe fn is_valid(&self, mask: u64, age: u32) -> bool {
-        // SAFETY: The immutable native range chain is live.
-        let descriptor = unsafe { self.descriptor() };
-        if aggregate(descriptor, age) {
-            // SAFETY: Aggregation requires the previous subdivision.
-            let child = unsafe { self.hr.unwrap_unchecked() };
-            let month = u32::from(crate::timer_game_common::economy_month());
-            // SAFETY: The child retains the enclosing chain's lifetime/preconditions.
-            return unsafe { child.is_valid(mask, start(descriptor, age, month)) };
-        }
-        age < u32::from(self.periods) && has_bit(mask, slot(descriptor, age))
-    }
-
-    unsafe fn get<T: HistoryElement>(
-        &self,
-        history: *const T,
-        mask: u64,
-        age: u32,
-        result: *mut T,
-    ) -> Option<bool> {
-        // SAFETY: The immutable native range chain is live.
-        let descriptor = unsafe { self.descriptor() };
-        if aggregate(descriptor, age) {
-            let mut is_valid = false;
-            // No need to clear as we fill every element we use. These concrete types
-            // default-construct all four elements without callbacks or side effects.
-            let mut tmp_result = [T::default(); HISTORY_MAX_DIVISION as usize];
-            let month = u32::from(crate::timer_game_common::economy_month());
-            let start = start(descriptor, age, month);
-            // SAFETY: Aggregation requires the previous subdivision.
-            let child = unsafe { self.hr.unwrap_unchecked() };
-            for i in 0..self.division {
-                // SAFETY: Each scratch target is distinct; original child ages and slots apply.
-                is_valid |= unsafe {
-                    child.get(
-                        history,
-                        mask,
-                        start.wrapping_add(u32::from(i)),
-                        &raw mut tmp_result[usize::from(i)],
-                    )
-                }?;
-            }
-            let sum = T::sum(&tmp_result[..usize::from(self.division)]);
-            // SAFETY: Scratch reads have ended; result can alias any live history element.
-            unsafe { result.write(sum) };
-            return Some(is_valid);
-        }
-        if age < u32::from(self.periods) {
-            let index = slot(descriptor, age) as usize;
-            // SAFETY: The original range/age select a live initialized history slot.
-            let source = unsafe { history.add(index) };
-            // SAFETY: The selected source is an initialized history element.
-            let source = unsafe { source.read() };
-            // SAFETY: Read completes before the potentially aliasing result write.
-            unsafe { result.write(source) };
-            return Some(has_bit(mask, slot(descriptor, age)));
-        }
-        None
-    }
-}
-
-/// Test first-child validity without extracting data.
+/// `GetHistory`: get historical data. Takes the history data to extract from, the mask of
+/// valid history records, the history range and the age of data to get; writes the extracted
+/// historical data to `result` and returns whether the data for this history range and age
+/// is valid, or `None` where the original reaches `NOT_REACHED()`.
+///
+/// `history` and `result` are raw pointers because `result` may be an element of `history`.
 ///
 /// # Safety
-/// `hr` meets the immutable range-chain and original index/divisor/shift contract.
-#[allow(unsafe_code)]
+/// The module's contract: `history` is an initialized `HistoryData<T>` and `result` is
+/// writable.
+#[allow(
+    unsafe_code,
+    reason = "reads the history array and writes a result that may alias it"
+)]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "HasBit's uint8_t parameter narrows the uint slot (core/bitmath_func.hpp)"
+)]
+pub(crate) unsafe fn get_history<T: HistoryElement>(
+    history: *const T,
+    valid_history: ValidHistoryMask,
+    hr: &HistoryRange,
+    age: u32,
+    result: *mut T,
+) -> Option<bool> {
+    match hr.hr {
+        None => {
+            if age < u32::from(hr.periods) {
+                let slot = u32::from(hr.first).wrapping_add(age);
+                // SAFETY: This function's contract; the read ends before the aliasing write.
+                unsafe { result.write(history.add(slot as usize).read()) };
+                return Some(has_bit64(valid_history, slot as u8));
+            }
+        }
+        Some(sub) => {
+            if age.wrapping_mul(u32::from(hr.division))
+                < (i32::from(sub.periods) - i32::from(hr.division)).cast_unsigned()
+            {
+                let mut is_valid = false;
+                // No need to clear as we fill every element we use.
+                let mut tmp_result = [T::default(); HISTORY_MAX_DIVISION as usize];
+                let start = age.wrapping_mul(u32::from(hr.division)).wrapping_add(
+                    (u32::from(crate::timer_game_common::economy_month()) / u32::from(sub.division))
+                        % u32::from(hr.division),
+                );
+                let mut i = start;
+                while i != start.wrapping_add(u32::from(hr.division)) {
+                    let element = &raw mut tmp_result[i.wrapping_sub(start) as usize];
+                    // SAFETY: This function's contract; each scratch element is distinct.
+                    is_valid |= unsafe { get_history(history, valid_history, sub, i, element) }?;
+                    i = i.wrapping_add(1);
+                }
+                let sum = T::sum_history(&tmp_result[..usize::from(hr.division)]);
+                // SAFETY: This function's contract.
+                unsafe { result.write(sum) };
+                return Some(is_valid);
+            }
+            if age < u32::from(hr.periods) {
+                let slot = u32::from(hr.first)
+                    .wrapping_add(age)
+                    .wrapping_sub((u32::from(sub.periods) / u32::from(hr.division)).wrapping_sub(1));
+                // SAFETY: This function's contract; the read ends before the aliasing write.
+                unsafe { result.write(history.add(slot as usize).read()) };
+                return Some(has_bit64(valid_history, slot as u8));
+            }
+        }
+    }
+    None
+}
+
+/// `IsValidHistory` for C++.
+///
+/// # Safety
+/// `hr` is a live range.
+#[allow(unsafe_code, reason = "reads the range C++ passes")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_history_is_valid(
     mask: u64,
     hr: *const HistoryRange,
     age: u32,
 ) -> u8 {
-    // SAFETY: Caller grants the native range chain's lifetime.
-    let hr = unsafe { &*hr };
-    // SAFETY: Caller grants the original range and bit-index preconditions.
-    u8::from(unsafe { hr.is_valid(mask, age) })
+    // SAFETY: This function's contract.
+    u8::from(is_valid_history(mask, unsafe { &*hr }, age))
 }
 
-/// Query industry produced/accepted history, preserving nested reduction rounding.
+/// `GetHistory<Industry::ProducedHistory>` and `GetHistory<Industry::AcceptedHistory>` for
+/// C++; an age past the range takes the native `NOT_REACHED()`.
 ///
 /// # Safety
-/// `history` is the original initialized array, `result` a writable canonical pair
-/// (possibly an array element); `hr` meets the immutable range-chain contract.
-#[allow(unsafe_code)]
+/// `history` is an initialized `HistoryData`, `result` writable (possibly an element of
+/// `history`) and `hr` a live range.
+#[allow(unsafe_code, reason = "reads the history and range C++ passes")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_history_get_industry(
     history: *const crate::industry::Pair,
@@ -307,19 +253,20 @@ pub unsafe extern "C" fn openttd_rust_history_get_industry(
     hr: *const HistoryRange,
     age: u32,
     result: *mut crate::industry::Pair,
-) -> HistoryQuery {
-    // SAFETY: Caller grants the native range chain's lifetime.
-    let hr = unsafe { &*hr };
-    // SAFETY: Caller grants the initialized array/result and original range preconditions.
-    unsafe { hr.get(history, mask, age, result) }.into()
+) -> u8 {
+    // SAFETY: This function's contract.
+    match unsafe { get_history(history, mask, &*hr, age, result) } {
+        Some(is_valid) => u8::from(is_valid),
+        None => crate::services_assert::not_reached(),
+    }
 }
 
-/// Query town supplied history, preserving nested reduction and aliasing order.
+/// `GetHistory<Town::SuppliedHistory>` for C++; an age past the range takes the native
+/// `NOT_REACHED()`.
 ///
 /// # Safety
-/// `history` is the original initialized array, `result` a writable canonical element
-/// (possibly an array element); `hr` meets the immutable range-chain contract.
-#[allow(unsafe_code)]
+/// As [`openttd_rust_history_get_industry`].
+#[allow(unsafe_code, reason = "reads the history and range C++ passes")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_history_get_town(
     history: *const crate::town::SuppliedHistory,
@@ -327,19 +274,21 @@ pub unsafe extern "C" fn openttd_rust_history_get_town(
     hr: *const HistoryRange,
     age: u32,
     result: *mut crate::town::SuppliedHistory,
-) -> HistoryQuery {
-    // SAFETY: Caller grants the native range chain's lifetime.
-    let hr = unsafe { &*hr };
-    // SAFETY: Caller grants the initialized array/result and original range preconditions.
-    unsafe { hr.get(history, mask, age, result) }.into()
+) -> u8 {
+    // SAFETY: This function's contract.
+    match unsafe { get_history(history, mask, &*hr, age, result) } {
+        Some(is_valid) => u8::from(is_valid),
+        None => crate::services_assert::not_reached(),
+    }
 }
 
 #[cfg(test)]
 mod comparison_tests {
     //! Original-only `history-comparison.cpp` observations (#736 U); see the oracle header.
-    //! `IsValidHistory` and the industry/town `GetHistory` queries call the production Rust
-    //! bodies; the uint16 queries reuse the same generic Rust `get` with the probe's reducer.
-    use super::{Descriptor, HistoryElement, HistoryRange, update};
+    //! `UpdateValidHistory`, `RotateHistory`, `IsValidHistory` and the industry/town
+    //! `GetHistory` queries call the production Rust bodies; the uint16 queries reuse the same
+    //! generic `get_history` with the probe's reducer.
+    use super::{HistoryElement, HistoryRange, is_valid_history, rotate_history, update_valid_history};
     use crate::industry::Pair;
     use crate::oracle;
     use crate::town::SuppliedHistory;
@@ -350,7 +299,7 @@ mod comparison_tests {
 
     /// The probe's `SumHistory<uint16_t>`: `ClampTo<uint16_t>` of the plain total.
     impl HistoryElement for u16 {
-        fn sum(history: &[Self]) -> Self {
+        fn sum_history(history: &[Self]) -> Self {
             let total: u32 = history.iter().map(|&v| u32::from(v)).sum();
             u16::try_from(total).unwrap_or(u16::MAX)
         }
@@ -366,69 +315,17 @@ mod comparison_tests {
         Box::leak(Box::new(HistoryRange::subdividing(hr, division, periods)))
     }
 
-    /// The test's only unsafe calls: the production chain queries, over range chains that
-    /// each test keeps live for its whole run.
-    struct Live;
-
-    #[allow(unsafe_code)]
-    impl Live {
-        fn child(hr: &HistoryRange) -> Option<&HistoryRange> {
-            hr.hr
-        }
-
-        fn descriptor(hr: &HistoryRange) -> Descriptor {
-            // SAFETY: Live chain for the descriptor read.
-            unsafe { hr.descriptor() }
-        }
-
-        fn is_valid(hr: &HistoryRange, mask: u64, age: u32) -> bool {
-            // SAFETY: Every chain built here stays live for the test.
-            unsafe { hr.is_valid(mask, age) }
-        }
-
-        fn get<T: HistoryElement>(
-            history: &[T; RECORDS],
-            mask: u64,
-            hr: &HistoryRange,
-            age: u32,
-            result: &mut T,
-        ) -> Option<bool> {
-            // SAFETY: Live chain, initialized array and a distinct writable result.
-            unsafe { hr.get(history.as_ptr(), mask, age, result) }
-        }
-    }
-
-    /// Subdivisions update first, as the original `UpdateValidHistory` recursion.
-    fn update_chain(mask: u64, hr: &HistoryRange, month: u32) -> u64 {
-        let mask = Live::child(hr).map_or(mask, |child| update_chain(mask, child, month));
-        update(mask, Live::descriptor(hr), month)
-    }
-
-    /// The original `RotateHistory` template (unchanged C++), with the production reducers.
-    fn rotate<T: HistoryElement>(
-        history: &mut [T; RECORDS],
+    /// The production `GetHistory` over an array and a distinct result.
+    #[allow(unsafe_code, reason = "queries a live array into a distinct result")]
+    fn get<T: HistoryElement>(
+        history: &[T; RECORDS],
         mask: u64,
         hr: &HistoryRange,
-        month: u32,
-    ) {
-        if let Some(child) = Live::child(hr) {
-            rotate(history, mask, child, month);
-        }
-        if !month.is_multiple_of(u32::from(hr.total_division)) {
-            return;
-        }
-        let (first, last, division) = (
-            usize::from(hr.first),
-            usize::from(hr.last),
-            usize::from(hr.division),
-        );
-        history.copy_within(first..last - 1, first + 1);
-        if hr.total_division == 1 {
-            history[first] = history[first - 1];
-            history[0] = T::default();
-        } else if super::has_bit(mask, u32::from(hr.first - hr.division)) {
-            history[first] = T::sum(&history[first - division..first]);
-        }
+        age: u32,
+        result: &mut T,
+    ) -> Option<bool> {
+        // SAFETY: An initialized array and a distinct writable result.
+        unsafe { super::get_history(history.as_ptr(), mask, hr, age, result) }
     }
 
     fn set_month(month: u32) {
@@ -466,9 +363,9 @@ mod comparison_tests {
         ];
         ages.into_iter()
             .map(|age| {
-                let first = u8::from(Live::is_valid(hr, mask, age));
+                let first = u8::from(is_valid_history(mask, hr, age));
                 let mut result = 999_u16;
-                let output = match Live::get(history, mask, hr, age, &mut result) {
+                let output = match get(history, mask, hr, age, &mut result) {
                     Some(valid) => format!("{first} {} {result}", u8::from(valid)),
                     None => format!("{first} fatal {result}"),
                 };
@@ -527,7 +424,7 @@ mod comparison_tests {
             let (hr, mask) = (ranges[index], masks[mask_index]);
             set_month((month + 5) % 12);
             let inputs = format!("range {index} month {month} mask {mask_index}");
-            updates.push((inputs.clone(), update_chain(mask, hr, month).to_string()));
+            updates.push((inputs.clone(), update_valid_history(mask, hr, month).to_string()));
             queries.extend(query_ages(&history, mask, hr, &inputs));
         }
         oracle::check(o, "update", updates);
@@ -541,7 +438,7 @@ mod comparison_tests {
         let wrapped = (0..12).map(|month| {
             set_month(month);
             let mut result = 999_u16;
-            let valid = Live::get(&plain, u64::MAX, quarter, 0x5555_5556, &mut result);
+            let valid = get(&plain, u64::MAX, quarter, 0x5555_5556, &mut result);
             let output = valid.map_or_else(
                 || "fatal".to_owned(),
                 |v| format!("{} {result}", u8::from(v)),
@@ -576,9 +473,9 @@ mod comparison_tests {
             for age in [0, 1, 4, 5, 23] {
                 let (mut p, mut a, mut t) =
                     (Pair::default(), Pair::default(), SuppliedHistory::default());
-                let vp = u8::from(Live::get(&produced, 4, year, age, &mut p).expect("in range"));
-                let va = u8::from(Live::get(&accepted, 4, year, age, &mut a).expect("in range"));
-                let vt = u8::from(Live::get(&supplied, 4, year, age, &mut t).expect("in range"));
+                let vp = u8::from(get(&produced, 4, year, age, &mut p).expect("in range"));
+                let va = u8::from(get(&accepted, 4, year, age, &mut a).expect("in range"));
+                let vt = u8::from(get(&supplied, 4, year, age, &mut t).expect("in range"));
                 production.push((
                     format!("month {month} age {age}"),
                     format!(
@@ -588,9 +485,9 @@ mod comparison_tests {
                 ));
             }
             let (mut p, mut a, mut t) = (produced, accepted, supplied);
-            rotate(&mut p, u64::MAX, year, month);
-            rotate(&mut a, u64::MAX, year, month);
-            rotate(&mut t, u64::MAX, year, month);
+            rotate_history(&mut p, u64::MAX, year, month);
+            rotate_history(&mut a, u64::MAX, year, month);
+            rotate_history(&mut t, u64::MAX, year, month);
             let fields: Vec<String> = [0, 1, 24, 25, 41, 42, 60]
                 .iter()
                 .map(|&i| {
@@ -613,8 +510,8 @@ mod comparison_tests {
         }
         set_month(0);
         let mut nested = Pair::default();
-        Live::get(&grouped, u64::MAX, year, 0, &mut nested).expect("in range");
-        let flattened = crate::industry::policy::sum_history(&grouped[1..13]);
+        get(&grouped, u64::MAX, year, 0, &mut nested).expect("in range");
+        let flattened = <Pair as HistoryElement>::sum_history(&grouped[1..13]);
         let grouping = format!("{} {}", nested.first, flattened.first);
         oracle::check(o, "grouping", [("nested year 0".to_owned(), grouping)]);
     }
@@ -632,10 +529,10 @@ mod comparison_tests {
             let age = 5 - i;
             let event = match (
                 present,
-                present && Live::get(filled, mask, quarter, age, &mut result).expect("in range"),
+                present && get(filled, mask, quarter, age, &mut result).expect("in range"),
             ) {
                 (true, true) => format!("F:{result}"),
-                (false, _) if Live::is_valid(quarter, mask, age) => "Z".to_owned(),
+                (false, _) if is_valid_history(mask, quarter, age) => "Z".to_owned(),
                 _ => "I".to_owned(),
             };
             events.push(format!("1:{i}:{event}"));
