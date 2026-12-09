@@ -291,6 +291,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.freeform_edges = &_settings_game.construction.freeform_edges,
 	.generation_seed = &_settings_game.game_creation.generation_seed,
 	.give_money = &_settings_game.economy.give_money,
+	.has_2cc = &_loaded_newgrf_features.has_2CC,
 	.height_limit = &_settings_game.construction.map_height_limit,
 	.heightmap_height = &_settings_game.game_creation.heightmap_height,
 	.heightmap_rotation = &_settings_game.game_creation.heightmap_rotation,
@@ -489,6 +490,10 @@ static_assert(to_underlying(CommandFlag::Server) == 0 && to_underlying(CommandFl
 static_assert(to_underlying(CommandType::ServerSetting) == 7 && to_underlying(CommandType::End) == 9);
 static_assert(to_underlying(CommandPauseLevel::NoActions) == 0 && to_underlying(CommandPauseLevel::NoConstruction) == 1 && to_underlying(CommandPauseLevel::NoLandscaping) == 2 && to_underlying(CommandPauseLevel::AllActions) == 3);
 static_assert(AIR_HELICOPTER == 0 && AIR_AIRCRAFT == 2 && AIR_CTOL == 1 && HANGAR == 1);
+static_assert(AIR_HELI == 0 && EC_DIESEL == 1 && EC_ELECTRIC == 2 && EC_MAGLEV == 4);
+static_assert(RAILVEH_SINGLEHEAD == 0 && RAILVEH_MULTIHEAD == 1 && RAILVEH_WAGON == 2);
+static_assert(RAILTYPE_LABEL_RAIL == 0x5241494c && RAILTYPE_LABEL_ELECTRIC == 0x454c524c && RAILTYPE_LABEL_MONO == 0x4d4f4e4f && RAILTYPE_LABEL_MAGLEV == 0x4d474c56);
+static_assert(to_underlying(EngineMiscFlag::Uses2CC) == 1);
 static_assert(OT_NOTHING == 0 && OT_GOTO_STATION == 1 && OT_GOTO_DEPOT == 2 && OT_LOADING == 3 && OT_LEAVESTATION == 4 && OT_DUMMY == 5 && OT_GOTO_WAYPOINT == 6 && OT_CONDITIONAL == 7 && OT_IMPLICIT == 8 && CO_SHARE == 0 && CO_COPY == 1 && CO_UNSHARE == 2);
 static_assert(INVALID_VEH_ORDER_ID == 0xFF && to_underlying(OrderLoadType::NoLoad) == 4 && to_underlying(OrderUnloadType::Unload) == 1 && to_underlying(OrderUnloadType::Transfer) == 2 && to_underlying(OrderUnloadType::NoUnload) == 4);
 static_assert(to_underlying(StationType::Truck) == 2 && to_underlying(StationType::Bus) == 3);
@@ -665,6 +670,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.make_shore = OpenTTDMakeShore,
 	.make_snow = RustMakeSnow,
 	.play_sound = RustPlayTileSound,
+	.play_tile_sound = RustGRFPlayTileSound,
 	.set_fence = RustSetFieldFence,
 	.tree_ground = OpenTTDTreeGround,
 	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },
@@ -715,6 +721,12 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_airtspec_shrink_to_fit = [](GRFFile *file) noexcept { file->airtspec.shrink_to_fit(); },
 	.grf_file_airtspec_size = [](const GRFFile *file) noexcept { return file->airtspec.size(); },
 	.grf_file_at_or_null = RustGRFFileAtOrNull,
+	.grf_file_housespec_clear = [](GRFFile *file) noexcept { file->housespec.clear(); },
+	.grf_file_housespec_get = [](const GRFFile *file, size_t id) noexcept { return file->housespec[id].get(); },
+	.grf_file_housespec_make_unique = [](GRFFile *file, size_t id, const HouseSpec *source) noexcept { file->housespec[id] = std::make_unique<HouseSpec>(*source); return file->housespec[id].get(); },
+	.grf_file_housespec_resize = [](GRFFile *file, size_t size) noexcept { file->housespec.resize(size); },
+	.grf_file_housespec_shrink_to_fit = [](GRFFile *file) noexcept { file->housespec.shrink_to_fit(); },
+	.grf_file_housespec_size = [](const GRFFile *file) noexcept { return file->housespec.size(); },
 	.grf_file_id = RustGRFFileID,
 	.grf_file_name = RustGRFFileName,
 	.grf_file_traininfo_vehicle_pitch = RustGRFTrainPitch,
@@ -808,6 +820,11 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDObjectSpecServices.hpp"
 #include "abi-visit-OpenTTDRoadStopSpecServices.hpp"
 #include "abi-visit-OpenTTDStationSpecServices.hpp"
+#include "abi-visit-OpenTTDAirportTileSpecAnimated.hpp"
+#include "abi-visit-OpenTTDHouseSpecAnimated.hpp"
+#include "abi-visit-OpenTTDObjectSpecAnimated.hpp"
+#include "abi-visit-OpenTTDRoadStopSpecAnimated.hpp"
+#include "abi-visit-OpenTTDStationSpecAnimated.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecAnimation.hpp"
 #include "abi-visit-OpenTTDRoadStopSpecAnimation.hpp"
 #include "abi-visit-OpenTTDStationSpecAnimation.hpp"
@@ -824,11 +841,11 @@ static bool NewGRFSpecsComplete()
 	const OpenTTDNewGRFSpecs &s = _rust_newgrf_specs;
 	auto complete = [](const auto *table) { return table != nullptr && AbiServicesComplete(*table); };
 	return complete(s.airport) && complete(s.airport->standard) && complete(s.airport->substitute) &&
-		complete(s.airport_tile) && complete(s.airport_tile->animation) && complete(s.airport_tile->standard) && complete(s.airport_tile->substitute) &&
-		complete(s.house) && complete(s.house->standard) && complete(s.house->substitute) &&
-		complete(s.object) && complete(s.object->standard) &&
-		complete(s.road_stop) && complete(s.road_stop->animation) &&
-		complete(s.station) && complete(s.station->animation);
+		complete(s.airport_tile) && complete(s.airport_tile->animated) && complete(s.airport_tile->animation) && complete(s.airport_tile->standard) && complete(s.airport_tile->substitute) &&
+		complete(s.house) && complete(s.house->animated) && complete(s.house->standard) && complete(s.house->substitute) &&
+		complete(s.object) && complete(s.object->animated) && complete(s.object->standard) &&
+		complete(s.road_stop) && complete(s.road_stop->animated) && complete(s.road_stop->animation) &&
+		complete(s.station) && complete(s.station->animated) && complete(s.station->animation);
 }
 bool CheckAbi_services()
 {

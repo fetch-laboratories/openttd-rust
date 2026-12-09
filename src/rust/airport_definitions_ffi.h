@@ -20,7 +20,6 @@ struct OpenTTDAirportDefinitionServices {
 	void (*airport_name)(AirportSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_name);
 	void (*airport_noise)(AirportSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_noise);
 	void (*airport_publish)(uint8_t id, AirportSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(airport_publish);
-	void (*airport_set_substitute)(AirportSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_set_substitute);
 	void (*airport_size_x)(AirportSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_size_x);
 	void (*airport_size_y)(AirportSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_size_y);
 	void (*airport_ttdp_type)(AirportSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_ttdp_type);
@@ -34,7 +33,6 @@ struct OpenTTDAirportDefinitionServices {
 	void (*tile_clear_animation)(AirportTileSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(tile_clear_animation);
 	void (*tile_default)(uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(tile_default);
 	void (*tile_publish)(StationGfx id, AirportTileSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(tile_publish);
-	void (*tile_set_substitute)(AirportTileSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(tile_set_substitute);
 };
 void RustAirportTileDefault(uint16_t id) noexcept;
 const OpenTTDAirportDefinitionServices &GetAirportDefinitionServices() noexcept;

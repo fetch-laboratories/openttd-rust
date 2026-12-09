@@ -37,7 +37,6 @@ struct OpenTTDObjectServices {
 	const OpenTTDTownAuthorityServices *authority;
 	const uint8_t *(*build_cost_multiplier)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(build_cost_multiplier);
 	int32_t *(*build_date)(Object *) noexcept OPENTTD_SERVICE_DEFAULT(build_date);
-	const uint8_t *(*callback_mask)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(callback_mask);
 	bool (*can_allocate_item)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate_item);
 	const OpenTTDCargoStorageServices *cargo;
 	const uint8_t *(*clear_cost_multiplier)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(clear_cost_multiplier);

@@ -463,11 +463,9 @@ bool IsEngineRefittable(EngineID engine)
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDEngineServices.hpp"
-#include "rust/vehicle_properties_ffi.h"
 #include "abi-visit-OpenTTDEngineLoadingServices.hpp"
-#include "abi-visit-OpenTTDVehicleProperties.hpp"
 #include "abi-visit-OpenTTDTypeAvailabilityServices.hpp"
-bool CheckAbi_engine() { return AbiServicesComplete(GetRustVehicleProperties()) && AbiServicesComplete(GetRustEngineLoadingServices()) && AbiServicesComplete(EngineServices()) && AbiServicesComplete(GetRustTypeAvailabilityServices()); }
+bool CheckAbi_engine() { return AbiServicesComplete(GetRustEngineLoadingServices()) && AbiServicesComplete(EngineServices()) && AbiServicesComplete(GetRustTypeAvailabilityServices()); }
 
 std::span<const EngineIDMapping> EngineOverrideManager::Mappings(VehicleType type) const
 {

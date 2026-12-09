@@ -50,7 +50,6 @@ uint32_t openttd_rust_station_random_bits(const OpenTTDStationScopeResolver *);
 uint32_t openttd_rust_station_random_triggers(const OpenTTDStationScopeResolver *);
 void openttd_rust_station_randomisation(BaseStation *, uint32_t, uint8_t, uint8_t);
 uint16_t openttd_rust_station_callback(uint16_t, uint32_t, uint32_t, const StationSpec *, BaseStation *, uint32_t, int32_t *, size_t);
-uint16_t openttd_rust_station_animation_callback(uint16_t, uint32_t, uint32_t, const StationSpec *, BaseStation *, uint32_t, int) noexcept;
 void openttd_rust_station_slope_check(OpenTTDCommandCost *, uint32_t, uint32_t, const StationSpec *, uint8_t, uint8_t, uint8_t);
 }
 #endif

@@ -58,6 +58,8 @@ rust/openttd-kernels/src/engine/bindings.rs
 rust/openttd-kernels/src/engine/records.rs
 rust/openttd-kernels/src/engine_capabilities.rs
 rust/openttd-kernels/src/engine_loading.rs
+rust/openttd-kernels/src/engine_loading/properties.rs
+rust/openttd-kernels/src/engine_loading/properties/tests.rs
 rust/openttd-kernels/src/engine_loading/tests.rs
 rust/openttd-kernels/src/engine_loading/tests/mappings.rs
 rust/openttd-kernels/src/error_func.rs
@@ -123,6 +125,7 @@ rust/openttd-kernels/src/network_socket.rs
 rust/openttd-kernels/src/network_tcp.rs
 rust/openttd-kernels/src/newgrf.rs
 rust/openttd-kernels/src/newgrf_airport.rs
+rust/openttd-kernels/src/newgrf_animation_base.rs
 rust/openttd-kernels/src/newgrf_bytereader.rs
 rust/openttd-kernels/src/newgrf_callbacks.rs
 rust/openttd-kernels/src/newgrf_class.rs

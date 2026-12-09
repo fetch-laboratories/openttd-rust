@@ -15,7 +15,6 @@
 #include "../table/strings.h"
 #include "../rust/engine_ffi.h"
 #include "../rust/engine_loading_ffi.h"
-#include "../rust/vehicle_properties_ffi.h"
 #include "../newgrf/newgrf_internal_vehicle.h"
 
 #include "../rust/company_identity_ffi.h"

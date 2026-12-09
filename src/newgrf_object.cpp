@@ -22,7 +22,7 @@
 #include "town.h"
 #include "water.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_binding.hpp"
+#include "rust/animation_ffi.h"
 #include "rust/services_object.h"
 
 #include "table/strings.h"
@@ -294,13 +294,13 @@ void DrawNewObjectTileInGUI(int x, int y, const ObjectSpec *spec, uint8_t view)
 }
 
 
-/** Helper class for animation control. */
+/** The entry and random-animation reads of AnimateNewObjectTile. */
 const OpenTTDObjectAnimation &GetObjectAnimationBinding() noexcept
 {
-	static const auto binding = MakeRustAnimationBindingDirect<ObjectSpec, Object, int>(
-		[](uint32_t t) noexcept -> OpenTTDObjectAnimationEntry { const auto *s = ObjectSpec::GetByTile(TileIndex{t}); if (s == nullptr || !s->flags.Test(ObjectFlag::Animation)) return {nullptr, nullptr}; return {s, Object::GetByTile(TileIndex{t})}; },
-		[](const ObjectSpec *s) noexcept -> OpenTTDAnimationInfo { return {s->animation.speed, s->animation.frames, s->animation.status == AnimationStatus::Looping, s->callback_mask.Test(ObjectCallbackMask::AnimationSpeed), s->callback_mask.Test(ObjectCallbackMask::AnimationNextFrame), s->flags.Test(ObjectFlag::AnimRandomBits), true}; },
-		openttd_rust_object_animation_callback);
+	static const OpenTTDObjectAnimation binding{
+		.entry = [](uint32_t t) noexcept -> OpenTTDObjectAnimationEntry { const auto *s = ObjectSpec::GetByTile(TileIndex{t}); if (s == nullptr || !s->flags.Test(ObjectFlag::Animation)) return {nullptr, nullptr}; return {s, Object::GetByTile(TileIndex{t})}; },
+		.random_animation = [](const ObjectSpec *s) noexcept { return s->flags.Test(ObjectFlag::AnimRandomBits); },
+	};
 	return binding;
 }
 

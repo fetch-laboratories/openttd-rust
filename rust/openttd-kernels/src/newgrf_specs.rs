@@ -9,6 +9,7 @@
 //! table per spec type, reached through `Services::newgrf_specs`. Specs stay
 //! native and live for each synchronous call; every table is process-lifetime.
 use crate::house::HouseSpec;
+use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_bytereader::BadgeList;
 use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
 use crate::{animated_tile::AirportSpec as AirportTileSpec, objects::ObjectSpec};
@@ -75,8 +76,24 @@ pub struct SubstituteServices<S> {
     pub set_enabled: extern "C" fn(*mut S, bool),
     /// Store `grf_prop.override_id`.
     pub set_override_id: extern "C" fn(*mut S, u16),
+    /// Store `grf_prop.subst_id`.
+    pub set_subst_id: extern "C" fn(*mut S, u16),
     /// `grf_prop.subst_id`.
     pub subst_id: extern "C" fn(*const S) -> u16,
+}
+
+/// Reads of specs carrying an `AnimationInfo` with `frames` and a `callback_mask`, which
+/// `AnimationBase` makes.
+#[repr(C)]
+pub struct AnimatedServices<S> {
+    /// `callback_mask`, its storage widened to `uint16_t`; each caller wraps it in its set.
+    pub callback_mask: extern "C" fn(*const S) -> u16,
+    /// `animation.frames`.
+    pub frames: extern "C" fn(*const S) -> u8,
+    /// `animation.speed`.
+    pub speed: extern "C" fn(*const S) -> u8,
+    /// `animation.status`.
+    pub status: extern "C" fn(*const S) -> AnimationStatus,
 }
 
 /// `AnimationInfo` stores of specs carrying one; `T` is the trigger storage type.
@@ -96,11 +113,12 @@ pub struct AnimationServices<S, T> {
     pub set_triggers: extern "C" fn(*mut S, T),
 }
 
-/// Leaves of every spec. A capability table (`animation`, `standard`, `substitute`) is
+/// Leaves of every spec. A capability table (`animated`, `animation`, `standard`, `substitute`) is
 /// null for a spec type without that capability, and a caller names only spec types
 /// that have it; every table is process-lifetime.
 #[repr(C)]
 pub struct SpecServices<S, T> {
+    animated: *const AnimatedServices<S>,
     animation: *const AnimationServices<S, T>,
     /// `&badges`, the spec's native badge list, which `assign_badge_list` assigns.
     pub badge_list: extern "C" fn(*mut S) -> *mut BadgeList,
@@ -129,6 +147,11 @@ pub struct SpecServices<S, T> {
     reason = "the capability tables, under the type's contract"
 )]
 impl<S, T> SpecServices<S, T> {
+    /// Animation and callback-mask reads, of a spec with `animation.frames` and `callback_mask`.
+    pub fn animated(&self) -> &AnimatedServices<S> {
+        // SAFETY: the type's contract: the caller names a spec type with both.
+        unsafe { &*self.animated }
+    }
     /// Animation stores, of a spec with `AnimationInfo`.
     pub fn animation(&self) -> &AnimationServices<S, T> {
         // SAFETY: the type's contract: the caller names a spec type with animation.
@@ -194,6 +217,7 @@ pub(crate) fn house_test_specs(
         get_sprite_group,
     }));
     let house = Box::leak(Box::new(SpecServices {
+        animated: std::ptr::null(),
         animation: std::ptr::null(),
         badge_list: unreachable1,
         badges: unreachable1,
@@ -224,6 +248,7 @@ pub(crate) fn airport_tile_test_specs(
 ) -> &'static Specs {
     use crate::test_tables::{unreachable1, unreachable2};
     let airport_tile = Box::leak(Box::new(SpecServices {
+        animated: std::ptr::null(),
         animation: std::ptr::null(),
         badge_list: unreachable1,
         badges,
@@ -250,12 +275,17 @@ pub(crate) fn airport_tile_test_specs(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDNewGRFSpecs" ["probe"] => Specs { airport, airport_tile, house, object, road_stop, station };
-    "OpenTTDAirportSpecServices" ["probe"] => SpecServices<AirportSpec, u8> { animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDAirportTileSpecServices" ["probe"] => SpecServices<AirportTileSpec, u8> { animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDHouseSpecServices" ["probe"] => SpecServices<HouseSpec, u8> { animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDObjectSpecServices" ["probe"] => SpecServices<ObjectSpec, u16> { animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDRoadStopSpecServices" ["probe"] => SpecServices<RoadSpec, u16> { animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
-    "OpenTTDStationSpecServices" ["probe"] => SpecServices<RailSpec, u16> { animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
+    "OpenTTDAirportSpecServices" ["probe"] => SpecServices<AirportSpec, u8> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
+    "OpenTTDAirportTileSpecServices" ["probe"] => SpecServices<AirportTileSpec, u8> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
+    "OpenTTDHouseSpecServices" ["probe"] => SpecServices<HouseSpec, u8> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
+    "OpenTTDObjectSpecServices" ["probe"] => SpecServices<ObjectSpec, u16> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
+    "OpenTTDRoadStopSpecServices" ["probe"] => SpecServices<RoadSpec, u16> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
+    "OpenTTDStationSpecServices" ["probe"] => SpecServices<RailSpec, u16> { animated, animation, badge_list, badges, grffile, grfid, has_grf_file, local_id, name, set_grf_file, set_local_id, standard, substitute };
+    "OpenTTDAirportTileSpecAnimated" ["probe"] => AnimatedServices<AirportTileSpec> { callback_mask, frames, speed, status };
+    "OpenTTDHouseSpecAnimated" ["probe"] => AnimatedServices<HouseSpec> { callback_mask, frames, speed, status };
+    "OpenTTDObjectSpecAnimated" ["probe"] => AnimatedServices<ObjectSpec> { callback_mask, frames, speed, status };
+    "OpenTTDRoadStopSpecAnimated" ["probe"] => AnimatedServices<RoadSpec> { callback_mask, frames, speed, status };
+    "OpenTTDStationSpecAnimated" ["probe"] => AnimatedServices<RailSpec> { callback_mask, frames, speed, status };
     "OpenTTDAirportTileSpecAnimation" ["probe"] => AnimationServices<AirportTileSpec, u8> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDRoadStopSpecAnimation" ["probe"] => AnimationServices<RoadSpec, u16> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDStationSpecAnimation" ["probe"] => AnimationServices<RailSpec, u16> { set_frames, set_speed, set_status, set_triggers };
@@ -263,7 +293,7 @@ crate::abi::layouts! {
     "OpenTTDAirportTileSpecStandard" ["probe"] => StandardServices<AirportTileSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
     "OpenTTDHouseSpecStandard" ["probe"] => StandardServices<HouseSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
     "OpenTTDObjectSpecStandard" ["probe"] => StandardServices<ObjectSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };
-    "OpenTTDAirportSpecSubstitute" ["probe"] => SubstituteServices<AirportSpec> { enabled, override_id, set_enabled, set_override_id, subst_id };
-    "OpenTTDAirportTileSpecSubstitute" ["probe"] => SubstituteServices<AirportTileSpec> { enabled, override_id, set_enabled, set_override_id, subst_id };
-    "OpenTTDHouseSpecSubstitute" ["probe"] => SubstituteServices<HouseSpec> { enabled, override_id, set_enabled, set_override_id, subst_id };
+    "OpenTTDAirportSpecSubstitute" ["probe"] => SubstituteServices<AirportSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
+    "OpenTTDAirportTileSpecSubstitute" ["probe"] => SubstituteServices<AirportTileSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
+    "OpenTTDHouseSpecSubstitute" ["probe"] => SubstituteServices<HouseSpec> { enabled, override_id, set_enabled, set_override_id, set_subst_id, subst_id };
 }

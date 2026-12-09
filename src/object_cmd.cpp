@@ -328,7 +328,6 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 		.authority = &GetRustTownAuthorityServices(),
 		.build_cost_multiplier = [](const ObjectSpec *spec) noexcept { return &spec->build_cost_multiplier; },
 		.build_date = [](Object *o) noexcept { return reinterpret_cast<int32_t *>(&o->build_date); },
-		.callback_mask = [](const ObjectSpec *spec) noexcept { return reinterpret_cast<const uint8_t *>(&spec->callback_mask); },
 		.can_allocate_item = []() noexcept { return Object::CanAllocateItem(); },
 		.cargo = CargoStorageServices(),
 		.clear_cost_multiplier = [](const ObjectSpec *spec) noexcept { return &spec->clear_cost_multiplier; },

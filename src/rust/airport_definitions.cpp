@@ -21,7 +21,6 @@ const OpenTTDAirportDefinitionServices &GetAirportDefinitionServices() noexcept
 		.airport_name = RustSpecRegisterName<AirportSpec>,
 		.airport_noise = [](AirportSpec *spec, uint8_t value) noexcept -> void { spec->noise_level = value; },
 		.airport_publish = [](uint8_t id, AirportSpec *spec) noexcept -> void { *AirportSpec::RustRawSpec(id) = std::move(*spec); },
-		.airport_set_substitute = RustSpecSetSubstitute<AirportSpec>,
 		.airport_size_x = [](AirportSpec *spec, uint8_t value) noexcept -> void { spec->size_x = value; },
 		.airport_size_y = [](AirportSpec *spec, uint8_t value) noexcept -> void { spec->size_y = value; },
 		.airport_ttdp_type = [](AirportSpec *spec, uint8_t value) noexcept -> void { spec->ttd_airport_type = static_cast<TTDPAirportType>(value); },
@@ -35,7 +34,6 @@ const OpenTTDAirportDefinitionServices &GetAirportDefinitionServices() noexcept
 		.tile_clear_animation = RustSpecClearAnimation<AirportTileSpec>,
 		.tile_default = RustAirportTileDefault,
 		.tile_publish = [](StationGfx id, AirportTileSpec *spec) noexcept -> void { *const_cast<AirportTileSpec *>(AirportTileSpec::Get(id)) = std::move(*spec); },
-		.tile_set_substitute = RustSpecSetSubstitute<AirportTileSpec>,
 	};
 	return services;
 }

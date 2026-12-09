@@ -18,7 +18,7 @@
 #include "newgrf_internal.h"
 #include "newgrf_stringmapping.h"
 
-#include "../rust/vehicle_properties_ffi.h"
+#include "../rust/engine_loading_ffi.h"
 #include "../rust/newgrf_bytereader_services.h"
 
 #include "../safeguards.h"
@@ -33,7 +33,7 @@
  */
 static ChangeInfoResult ShipVehicleChangeInfo(uint first, uint last, int prop, ByteReader &buf)
 {
-	int32_t result = openttd_rust_vehicle_properties(&GetRustVehicleProperties(), &GetRustByteReaderServices(), _cur_gps.grffile, VEH_SHIP, first, last, prop, &buf);
+	int32_t result = openttd_rust_ship_vehicle_change_info(&GetRustEngineLoadingServices(), &GetRustByteReaderServices(), _cur_gps.grffile, first, last, prop, &buf);
 	if (result < 0) RustGRFRethrowReadError();
 	return static_cast<ChangeInfoResult>(result);
 }

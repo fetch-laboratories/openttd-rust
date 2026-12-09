@@ -19,14 +19,5 @@ impl ChangeInfoResult {
     pub const CIR_INVALID_ID: Self = Self(4);
 }
 
-// Raw values for the exports of `engine_loading/properties.rs`, which no pass has
-// finished; #734's closure removes them.
-/// `CIR_SUCCESS`.
-pub const CIR_SUCCESS: i32 = ChangeInfoResult::CIR_SUCCESS.0 as i32;
-/// `CIR_UNKNOWN`.
-pub const CIR_UNKNOWN: i32 = ChangeInfoResult::CIR_UNKNOWN.0 as i32;
-/// `CIR_INVALID_ID`.
-pub const CIR_INVALID_ID: i32 = ChangeInfoResult::CIR_INVALID_ID.0 as i32;
-
 /// `MAX_SPRITEGROUP`: maximum GRF-local ID for a spritegroup.
 pub const MAX_SPRITEGROUP: u32 = u8::MAX as u32;

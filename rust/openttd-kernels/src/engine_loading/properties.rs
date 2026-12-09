@@ -1,999 +1,1461 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Complete vehicle Action0 property interpretation. Canonical Rust records are read and mutated directly.
-//! Entries run under serialized loading; no TEMP, native storage or queue borrow spans a callback.
-//! Checked reads return to the original native exception frame before it throws.
-#![allow(
-    unsafe_code,
-    missing_docs,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::too_many_lines
-)]
-use super::{GRFTempEngineData, Services, alter_vehicle_list_order, get_new_engine, gted};
-use crate::cargo_registry::get_cargo_translation;
-use crate::cargo_type::{CT_INVALID, CargoType, CargoTypes, is_valid_cargo_type};
-use crate::cargotype::CargoClasses;
-use crate::engine_type::{EngineID, RailVehicleTypes};
-use crate::rail_type::RailTypeLabel;
-use crate::vehicle_type::{VEH_AIRCRAFT, VEH_ROAD, VEH_SHIP, VEH_TRAIN};
-/// The engine record, as the handlers write it.
-type E = *const OpenTTDEngine;
-/// The `NewGRF` file being loaded, `_cur_gps.grffile`.
-type File = *const std::ffi::c_void;
-/// `_cur_gps.grffile` as a file handle.
-///
-/// # Safety
-/// The loading table is bound, and `file` is the loader's live current file.
-unsafe fn grf_file(s: &Properties, file: File) -> crate::newgrf::GRFFileRef<'_> {
-    // SAFETY: The caller's contract: the loading table is bound and `file` is live.
-    unsafe { crate::newgrf::GRFFileRef::of((*s.loading).shared(), file.cast()) }
-}
-/// `&_gted[id]`.
-fn temp(id: u16) -> *mut GRFTempEngineData {
-    gted(EngineID(id))
-}
-use crate::bitmath_func::{assign_bit, has_bit, sb};
-use crate::debug::grf_msg;
-use crate::engine_type::{
-    AIR_CTOL, AIR_HELI, EC_DIESEL, EC_ELECTRIC, EC_MAGLEV, EC_MONORAIL, EC_STEAM, VE_DEFAULT,
-    VE_DISABLE_EFFECT, VE_TYPE_COUNT, VE_TYPE_START,
+//! `NewGRF` Action 0x00 handlers for vehicles: `newgrf_act0_trains.cpp`'s
+//! `RailVehicleChangeInfo`, `newgrf_act0_roadvehs.cpp`'s `RoadVehicleChangeInfo`,
+//! `newgrf_act0_ships.cpp`'s `ShipVehicleChangeInfo` and `newgrf_act0_aircraft.cpp`'s
+//! `AircraftVehicleChangeInfo`.
+//!
+//! The handlers run in the loader's serialized steps, under [`super`]'s contract: each engine
+//! [`get_new_engine`] returns is a live engine of the pool, `_gted` holds an element for it,
+//! and a pointer from [`gted`] is used only at its statement, as no handler resizes or clears
+//! `_gted`. A `GRFFile::railtype_list` span is read where the original reads the member and
+//! indexed only below its size, before any call that can change it. The settings catalog's
+//! `has_2cc` names the process-lifetime `_loaded_newgrf_features.has_2CC`.
+//!
+//! A read that fails returns [`OTTDByteReaderSignal`] through the handler at the point the
+//! original's read throws, leaving what the case stored before it; the export returns -1 and
+//! its C++ handler rethrows the reader's error.
+use super::{
+    Services, alter_vehicle_list_order, common_vehicle_change_info, convert_ttd_base_price,
+    get_new_engine, gted, is_valid_newgrf_image_index, translate_refit_mask,
 };
+use crate::bitmath_func::{assign_bit8, has_bit, sb_u8, sb_u16};
+use crate::cargo_registry::get_cargo_translation;
+use crate::cargo_type::{CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
+use crate::cargotype::CargoClasses;
+use crate::debug::grf_msg;
+use crate::engine_capabilities;
+use crate::engine_type::{
+    AIR_HELI, EngineClass, EngineID, EngineMiscFlag, EngineMiscFlags, ExtraEngineFlags,
+    RailVehicleTypes, VE_DEFAULT, VE_DISABLE_EFFECT, VE_TYPE_COUNT, VE_TYPE_START,
+};
+use crate::newgrf::{CargoLabelChoice, GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_bytereader::{
     ByteReaderRef, NativeByteReader, OTTDByteReaderSignal, Read, Services as ReaderServices,
 };
-use crate::newgrf_internal::{CIR_INVALID_ID, CIR_SUCCESS, CIR_UNKNOWN};
-use crate::newgrf_properties::{
-    PROP_AIRCRAFT_CARGO_AGE_PERIOD, PROP_AIRCRAFT_COST_FACTOR, PROP_AIRCRAFT_MAIL_CAPACITY,
-    PROP_AIRCRAFT_PASSENGER_CAPACITY, PROP_AIRCRAFT_RANGE, PROP_AIRCRAFT_RUNNING_COST_FACTOR,
-    PROP_AIRCRAFT_SPEED, PROP_ROADVEH_CARGO_AGE_PERIOD, PROP_ROADVEH_CARGO_CAPACITY,
-    PROP_ROADVEH_COST_FACTOR, PROP_ROADVEH_POWER, PROP_ROADVEH_RUNNING_COST_FACTOR,
-    PROP_ROADVEH_SHORTEN_FACTOR, PROP_ROADVEH_SPEED, PROP_ROADVEH_TRACTIVE_EFFORT,
-    PROP_ROADVEH_WEIGHT, PROP_SHIP_CARGO_AGE_PERIOD, PROP_SHIP_CARGO_CAPACITY,
-    PROP_SHIP_COST_FACTOR, PROP_SHIP_RUNNING_COST_FACTOR, PROP_SHIP_SPEED,
-    PROP_TRAIN_CARGO_AGE_PERIOD, PROP_TRAIN_CARGO_CAPACITY, PROP_TRAIN_COST_FACTOR,
-    PROP_TRAIN_CURVE_SPEED_MOD, PROP_TRAIN_POWER, PROP_TRAIN_RUNNING_COST_FACTOR,
-    PROP_TRAIN_SHORTEN_FACTOR, PROP_TRAIN_SPEED, PROP_TRAIN_TRACTIVE_EFFORT, PROP_TRAIN_USER_DATA,
-    PROP_TRAIN_WEIGHT, PROP_VEHICLE_LOAD_AMOUNT,
-};
-use crate::raw_field::{read_field, write_field};
-use crate::vehicle::OpenTTDEngine;
-use crate::vehicle_func::CUSTOM_VEHICLE_SPRITENUM;
-#[repr(C)]
-pub struct Properties {
-    loading: *const Services,
-    id: extern "C" fn(E) -> u16,
-    sound: extern "C" fn(File, u16) -> u16,
-    train_image_valid: extern "C" fn(u8) -> bool,
-    road_image_valid: extern "C" fn(u8) -> bool,
-    ship_image_valid: extern "C" fn(u8) -> bool,
-    aircraft_image_valid: extern "C" fn(u8) -> bool,
-    uses_2cc: extern "C" fn(bool),
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDVehicleProperties" ["engine_loading"] => Properties { loading, id, sound, train_image_valid, road_image_valid, ship_image_valid, aircraft_image_valid, uses_2cc };
-}
+use crate::newgrf_callbacks::VehicleCallbackMasks;
+use crate::newgrf_internal::ChangeInfoResult;
+use crate::newgrf_properties::PropertyID;
+use crate::rail_type::RailTypeLabel;
+use crate::services_assert::assert_with;
+use crate::sound_type::SoundID;
+use crate::timer_game_calendar::CalendarDate;
+use crate::vehicle::VehicleType;
+use crate::vehicle_func::CustomVehicleSpriteNum;
 
-fn common(
-    _s: &Properties,
-    e: E,
+/// `RailVehicleChangeInfo`: define properties for rail vehicles. `grffile` is
+/// `_cur_gps.grffile`, `first` the local ID of the first vehicle, `last` the local ID of the
+/// last vehicle, `prop` the property to change and `buf` the property value.
+#[allow(
+    unsafe_code,
+    reason = "elements of `_gted`, the file's rail type list and `has_2CC` under the module's contract"
+)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "`RailVehicleChangeInfo` is one original body, its switch read case by case beside the original"
+)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "`GetNewEngine`'s `uint16_t internal_id` of the `uint id`, `retire_early`'s `int8_t` of the byte, `TimerGameCalendar::Date` of the dword, `curve_speed_mod`'s `int16_t` of the word and `static_cast<ExtraEngineFlags>` of the dword to the set's `uint8_t`"
+)]
+pub(crate) fn rail_vehicle_change_info(
+    s: &Services,
+    grffile: GRFFileRef<'_>,
+    first: u32,
+    last: u32,
     prop: i32,
-    r: &mut ByteReaderRef<'_>,
-) -> Result<i32, OTTDByteReaderSignal> {
-    match prop {
-        0x00 => write_field!(
-            e.cast_mut(),
-            info.base_intro,
-            crate::timer_game_common::DAYS_TILL_ORIGINAL_BASE_YEAR + i32::from(r.read_word()?)
-        ),
-        0x02 => write_field!(e.cast_mut(), info.decay_speed, r.read_byte()?),
-        0x03 => write_field!(e.cast_mut(), info.lifelength, i32::from(r.read_byte()?)),
-        0x04 => write_field!(e.cast_mut(), info.base_life, i32::from(r.read_byte()?)),
-        0x06 => write_field!(e.cast_mut(), info.climates, r.read_byte()?),
-        p if p == i32::from(PROP_VEHICLE_LOAD_AMOUNT) => {
-            write_field!(e.cast_mut(), info.load_amount, r.read_byte()?);
-        }
-        _ => return Ok(CIR_UNKNOWN),
-    }
-    Ok(CIR_SUCCESS)
-}
-fn base_price(pointer: u32) -> Option<u8> {
-    const START: u32 = 0x4b34;
-    const SIZE: u32 = 6;
-    if pointer == 0 {
-        return Some(crate::economy_type::INVALID_PRICE);
-    }
-    if pointer < START
-        || !(pointer - START).is_multiple_of(SIZE)
-        || (pointer - START) / SIZE >= u32::from(crate::economy_type::PR_END)
-    {
-        None
-    } else {
-        Some(((pointer - START) / SIZE) as u8)
-    }
-}
-fn price(_s: &Properties, e: E, kind: u8, value: u32) {
-    if let Some(index) = base_price(value) {
-        if kind == VEH_TRAIN {
-            write_field!(OpenTTDEngine::rail(e), running_cost_class, index);
-        } else {
-            write_field!(OpenTTDEngine::road(e), running_cost_class, index);
-        }
-    } else {
-        let name = if kind == VEH_TRAIN {
-            "RailVehicleChangeInfo"
-        } else {
-            "RoadVehicleChangeInfo"
+    buf: &mut ByteReaderRef<'_>,
+) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
+    let mut ret = ChangeInfoResult::CIR_SUCCESS;
+
+    for id in first..last {
+        let Some(e) = get_new_engine(s, grffile, VehicleType::VEH_TRAIN, id as u16, false) else {
+            return Ok(ChangeInfoResult::CIR_INVALID_ID); // No engine could be allocated, so neither can any next vehicles
         };
-        grf_msg!(
-            1,
-            "{}: Unsupported running cost base 0x{:04X}, ignoring",
-            name,
-            value
-        );
-    }
-}
-/// Change-info handler names by vehicle type, as the messages name them.
-const PROPERTY_LOCATIONS: [&str; 4] = [
-    "RailVehicleChangeInfo",
-    "RoadVehicleChangeInfo",
-    "ShipVehicleChangeInfo",
-    "AircraftVehicleChangeInfo",
-];
-fn image(s: &Properties, kind: u8, value: u8) -> u8 {
-    let mut index = value;
-    if kind != VEH_TRAIN && index == 255 {
-        index = CUSTOM_VEHICLE_SPRITENUM;
-    }
-    if index < CUSTOM_VEHICLE_SPRITENUM {
-        index >>= 1;
-    }
-    let valid = match kind {
-        VEH_TRAIN => (s.train_image_valid)(index),
-        VEH_ROAD => (s.road_image_valid)(index),
-        VEH_SHIP => (s.ship_image_valid)(index),
-        _ => (s.aircraft_image_valid)(index),
-    };
-    if valid {
-        index
-    } else {
-        grf_msg!(
-            1,
-            "{}: Invalid Sprite {} specified, ignoring",
-            PROPERTY_LOCATIONS[usize::from(kind)],
-            value
-        );
-        0
-    }
-}
-fn visual(s: &Properties, value: u8) -> u8 {
-    let mut effect = u32::from(value);
-    if value == VE_DEFAULT {
-        crate::movement::native_assert(
-            unsafe { &*(*s.loading).shared },
-            has_bit(effect, VE_DISABLE_EFFECT),
-        );
-        sb(&mut effect, VE_TYPE_START, VE_TYPE_COUNT, 0);
-    }
-    effect as u8
-}
-fn callbacks(
-    _s: &Properties,
-    e: E,
-    r: &mut ByteReaderRef<'_>,
-    high: bool,
-) -> Result<(), OTTDByteReaderSignal> {
-    let mut mask = u32::from(read_field!(e, info.callback_mask));
-    sb(
-        &mut mask,
-        if high { 8 } else { 0 },
-        8,
-        u32::from(r.read_byte()?),
-    );
-    write_field!(e.cast_mut(), info.callback_mask, mask as u16);
-    Ok(())
-}
-fn misc(s: &Properties, e: E, value: u8) {
-    write_field!(e.cast_mut(), info.misc_flags, value);
-    (s.uses_2cc)(value & crate::engine_type::USES_2CC != 0);
-}
-unsafe fn default_cargo(
-    s: &Properties,
-    e: E,
-    id: u16,
-    file: File,
-    kind: u8,
-    r: &mut ByteReaderRef<'_>,
-) -> Result<(), OTTDByteReaderSignal> {
-    unsafe {
-        (*temp(id)).defaultcargo_grf = file.cast();
-    }
-    let value = r.read_byte()?;
-    let cargo = if value == 255 {
-        CargoType::INVALID_CARGO
-    } else {
-        // SAFETY: The loading table names the shared table, and `file` is the loader's live
-        // current file.
-        let cargo = get_cargo_translation(value, unsafe { grf_file(s, file) }, false);
-        if cargo == CargoType::INVALID_CARGO {
-            grf_msg!(
-                2,
-                "{}: Invalid cargo type {}, using first refittable",
-                PROPERTY_LOCATIONS[usize::from(kind)],
-                value
-            );
-        }
-        cargo
-    };
-    write_field!(e.cast_mut(), info.cargo_type, cargo.0);
-    write_field!(
-        e.cast_mut(),
-        info.cargo_label,
-        crate::newgrf::CargoLabelChoice {
-            value: CT_INVALID,
-            mixed: false
-        }
-    );
-    Ok(())
-}
-unsafe fn refit(s: &Properties, e: E, id: u16, file: File, value: u32) {
-    unsafe {
-        (*temp(id)).update_refittability(value != 0);
-    }
-    write_field!(
-        e.cast_mut(),
-        info.refit_mask,
-        super::translate_refit_mask(value, unsafe {
-            crate::newgrf::GRFFileRef::of((*s.loading).shared(), file.cast())
-        })
-        .0
-    );
-    unsafe {
-        (*temp(id)).defaultcargo_grf = file.cast();
-    }
-}
-unsafe fn allowed(id: u16, file: File, value: u16) {
-    unsafe {
-        (*temp(id)).cargo_allowed = CargoClasses(value);
-        (*temp(id)).update_refittability(value != 0);
-        (*temp(id)).defaultcargo_grf = file.cast();
-    }
-}
-unsafe fn disallowed(id: u16, value: u16) {
-    unsafe {
-        (*temp(id)).cargo_disallowed = CargoClasses(value);
-        (*temp(id)).update_refittability(false);
-    }
-}
-unsafe fn cargo_list(
-    s: &Properties,
-    id: u16,
-    file: File,
-    include: bool,
-    r: &mut ByteReaderRef<'_>,
-) -> Result<(), OTTDByteReaderSignal> {
-    let count = r.read_byte()?;
-    unsafe {
-        (*temp(id)).update_refittability(include && count != 0);
-        if include {
-            (*temp(id)).defaultcargo_grf = file.cast();
-        }
-        if include {
-            (*temp(id)).ctt_include_mask = CargoTypes(0);
-        } else {
-            (*temp(id)).ctt_exclude_mask = CargoTypes(0);
-        }
-    }
-    for _ in 0..count {
-        let value = r.read_byte()?;
-        // SAFETY: As in `default_cargo`.
-        let cargo = get_cargo_translation(value, unsafe { grf_file(s, file) }, false);
-        if is_valid_cargo_type(cargo.0) {
-            unsafe {
-                if include {
-                    (*temp(id)).ctt_include_mask.set_bit(cargo);
-                } else {
-                    (*temp(id)).ctt_exclude_mask.set_bit(cargo);
+
+        let ei = e.info();
+        let rvi = e.rail_veh_info();
+
+        match prop {
+            // Track type
+            0x05 => {
+                let tracktype = buf.read_byte()?;
+
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).railtypelabels.clear() };
+                let railtype_list = grffile.railtype_list();
+                if usize::from(tracktype) < railtype_list.len() {
+                    // SAFETY: Below the list's size, read with no call between.
+                    let label = unsafe { railtype_list.at(usize::from(tracktype)) };
+                    // SAFETY: The module's contract.
+                    unsafe { (*gted(index)).railtypelabels.push(label) };
+                    continue;
                 }
-            }
-        }
-    }
-    Ok(())
-}
-unsafe fn train(
-    s: &Properties,
-    e: E,
-    id: u16,
-    file: File,
-    prop: i32,
-    r: &mut ByteReaderRef<'_>,
-) -> Result<i32, OTTDByteReaderSignal> {
-    match prop {
-        0x05 => {
-            let track = r.read_byte()?;
-            unsafe {
-                (*temp(id)).railtypelabels.clear();
-            }
-            let list = crate::type_registry::railtype_list_raw(file);
-            if usize::from(track) < list.len() {
-                let label = unsafe { list.at(usize::from(track)) }.0;
-                unsafe {
-                    (*temp(id)).railtypelabels.push(RailTypeLabel(label));
-                }
-            } else {
-                use crate::rail_type::{
-                    RAILTYPE_LABEL_ELECTRIC, RAILTYPE_LABEL_MAGLEV, RAILTYPE_LABEL_MONO,
-                    RAILTYPE_LABEL_RAIL,
-                };
-                let label = match track {
-                    0 => Some(
-                        if read_field!(OpenTTDEngine::rail(e), engclass) >= EC_ELECTRIC {
-                            RAILTYPE_LABEL_ELECTRIC
+
+                match tracktype {
+                    0 => {
+                        let label = if rvi.engclass().0 >= 2 {
+                            RailTypeLabel::RAILTYPE_LABEL_ELECTRIC
                         } else {
-                            RAILTYPE_LABEL_RAIL
-                        },
+                            RailTypeLabel::RAILTYPE_LABEL_RAIL
+                        };
+                        // SAFETY: The module's contract.
+                        unsafe { (*gted(index)).railtypelabels.push(label) };
+                    }
+                    1 => {
+                        // SAFETY: The module's contract.
+                        unsafe {
+                            (*gted(index))
+                                .railtypelabels
+                                .push(RailTypeLabel::RAILTYPE_LABEL_MONO);
+                        }
+                    }
+                    2 => {
+                        // SAFETY: The module's contract.
+                        unsafe {
+                            (*gted(index))
+                                .railtypelabels
+                                .push(RailTypeLabel::RAILTYPE_LABEL_MAGLEV);
+                        }
+                    }
+                    _ => grf_msg!(
+                        1,
+                        "RailVehicleChangeInfo: Invalid track type {} specified, ignoring",
+                        tracktype
                     ),
-                    1 => Some(RAILTYPE_LABEL_MONO),
-                    2 => Some(RAILTYPE_LABEL_MAGLEV),
-                    _ => {
-                        grf_msg!(
-                            1,
-                            "RailVehicleChangeInfo: Invalid track type {} specified, ignoring",
-                            track
-                        );
-                        None
-                    }
-                };
-                if let Some(label) = label {
-                    unsafe {
-                        (*temp(id)).railtypelabels.push(RailTypeLabel(label));
-                    }
                 }
             }
-        }
-        0x08 => write_field!(OpenTTDEngine::rail(e), ai_passenger_only, r.read_byte()?),
-        p if p == i32::from(PROP_TRAIN_SPEED) => {
-            let speed = r.read_word()?;
-            write_field!(
-                OpenTTDEngine::rail(e),
-                max_speed,
-                if speed == 0xffff { 0 } else { speed }
-            );
-        }
-        p if p == i32::from(PROP_TRAIN_POWER) => {
-            let power = r.read_word()?;
-            write_field!(OpenTTDEngine::rail(e), power, power);
-            if power != 0 {
-                if RailVehicleTypes(read_field!(OpenTTDEngine::rail(e), railveh_type))
-                    == RailVehicleTypes::WAGON
-                {
-                    write_field!(
-                        OpenTTDEngine::rail(e),
-                        railveh_type,
-                        (RailVehicleTypes::SINGLEHEAD).0
-                    );
-                }
-            } else {
-                write_field!(
-                    OpenTTDEngine::rail(e),
-                    railveh_type,
-                    (RailVehicleTypes::WAGON).0
-                );
+
+            // AI passenger service
+            0x08 => {
+                // Tells the AI that this engine is designed for passenger services and
+                // shouldn't be used for freight.
+                rvi.set_ai_passenger_only(buf.read_byte()?);
             }
-        }
-        p if p == i32::from(PROP_TRAIN_RUNNING_COST_FACTOR) => {
-            write_field!(OpenTTDEngine::rail(e), running_cost, r.read_byte()?);
-        }
-        0x0e => price(s, e, VEH_TRAIN, r.read_dword()?),
-        0x12 => write_field!(
-            OpenTTDEngine::rail(e),
-            image_index,
-            image(s, VEH_TRAIN, r.read_byte()?)
-        ),
-        0x13 => {
-            let dual = r.read_byte()?;
-            let kind = if dual != 0 {
-                RailVehicleTypes::MULTIHEAD
-            } else if read_field!(OpenTTDEngine::rail(e), power) == 0 {
-                RailVehicleTypes::WAGON
-            } else {
-                RailVehicleTypes::SINGLEHEAD
-            };
-            write_field!(OpenTTDEngine::rail(e), railveh_type, (kind).0);
-        }
-        p if p == i32::from(PROP_TRAIN_CARGO_CAPACITY) => {
-            write_field!(OpenTTDEngine::rail(e), capacity, r.read_byte()?);
-        }
-        0x15 => unsafe {
-            default_cargo(s, e, id, file, VEH_TRAIN, r)?;
-        },
-        p if p == i32::from(PROP_TRAIN_WEIGHT) => {
-            let low = r.read_byte()?;
-            let mut weight = u32::from(read_field!(OpenTTDEngine::rail(e), weight));
-            sb(&mut weight, 0, 8, u32::from(low));
-            write_field!(OpenTTDEngine::rail(e), weight, weight as u16);
-        }
-        p if p == i32::from(PROP_TRAIN_COST_FACTOR) => {
-            write_field!(OpenTTDEngine::rail(e), cost_factor, r.read_byte()?);
-        }
-        0x18 => {
-            grf_msg!(
-                2,
-                "RailVehicleChangeInfo: Property 0x18 'AI rank' not used by NoAI, ignored."
-            );
-            r.read_byte()?;
-        }
-        0x19 => {
-            let traction = r.read_byte()?;
-            let class = match traction {
-                0..=7 => EC_STEAM,
-                8..=0x27 => EC_DIESEL,
-                0x28..=0x31 => EC_ELECTRIC,
-                0x32..=0x37 => EC_MONORAIL,
-                0x38..=0x41 => EC_MAGLEV,
-                _ => return Ok(CIR_SUCCESS),
-            };
-            if crate::type_registry::railtype_list_raw(file).len() == 0 {
-                use crate::rail_type::{RAILTYPE_LABEL_ELECTRIC, RAILTYPE_LABEL_RAIL};
-                if let Some(label) = unsafe { &mut (*temp(id)).railtypelabels }.first_mut() {
-                    if label.0 == RAILTYPE_LABEL_RAIL && class >= EC_ELECTRIC {
-                        *label = RailTypeLabel(RAILTYPE_LABEL_ELECTRIC);
+
+            // 0x09 Speed (1 unit is 1 km-ish/h)
+            p if p == i32::from(PropertyID::PROP_TRAIN_SPEED.0) => {
+                let mut speed = buf.read_word()?;
+                if speed == 0xFFFF {
+                    speed = 0;
+                }
+
+                rvi.set_max_speed(speed);
+            }
+
+            // 0x0B Power
+            p if p == i32::from(PropertyID::PROP_TRAIN_POWER.0) => {
+                rvi.set_power(buf.read_word()?);
+
+                // Set engine / wagon state based on power
+                if rvi.power() != 0 {
+                    if rvi.railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
+                        rvi.set_railveh_type(RailVehicleTypes::RAILVEH_SINGLEHEAD);
                     }
-                    if label.0 == RAILTYPE_LABEL_ELECTRIC && class < EC_ELECTRIC {
-                        *label = RailTypeLabel(RAILTYPE_LABEL_RAIL);
-                    }
+                } else {
+                    rvi.set_railveh_type(RailVehicleTypes::RAILVEH_WAGON);
                 }
             }
-            write_field!(OpenTTDEngine::rail(e), engclass, class);
-        }
-        0x1a => alter_vehicle_list_order(EngineID(id), r.read_extended_byte()?),
-        0x1b => write_field!(OpenTTDEngine::rail(e), pow_wag_power, r.read_word()?),
-        0x1c => write_field!(e.cast_mut(), info.refit_cost, r.read_byte()?),
-        0x1d => unsafe {
-            refit(s, e, id, file, r.read_dword()?);
-        },
-        0x1e => callbacks(s, e, r, false)?,
-        p if p == i32::from(PROP_TRAIN_TRACTIVE_EFFORT) => {
-            write_field!(OpenTTDEngine::rail(e), tractive_effort, r.read_byte()?);
-        }
-        0x20 => write_field!(OpenTTDEngine::rail(e), air_drag, r.read_byte()?),
-        p if p == i32::from(PROP_TRAIN_SHORTEN_FACTOR) => {
-            write_field!(OpenTTDEngine::rail(e), shorten_factor, r.read_byte()?);
-        }
-        0x22 => write_field!(
-            OpenTTDEngine::rail(e),
-            visual_effect,
-            visual(s, r.read_byte()?)
-        ),
-        0x23 => write_field!(OpenTTDEngine::rail(e), pow_wag_weight, r.read_byte()?),
-        0x24 => {
-            let high = r.read_byte()?;
-            if high > 4 {
-                grf_msg!(
-                    2,
-                    "RailVehicleChangeInfo: Nonsensical weight of {} tons, ignoring",
-                    u32::from(high) << 8
-                );
-            } else {
-                let mut weight = u32::from(read_field!(OpenTTDEngine::rail(e), weight));
-                sb(&mut weight, 8, 8, u32::from(high));
-                write_field!(OpenTTDEngine::rail(e), weight, weight as u16);
+
+            // 0x0D Running cost factor
+            p if p == i32::from(PropertyID::PROP_TRAIN_RUNNING_COST_FACTOR.0) => {
+                rvi.set_running_cost(buf.read_byte()?);
             }
-        }
-        p if p == i32::from(PROP_TRAIN_USER_DATA) => {
-            write_field!(OpenTTDEngine::rail(e), user_def_data, r.read_byte()?);
-        }
-        0x26 => write_field!(e.cast_mut(), info.retire_early, (r.read_byte()?) as i8),
-        0x27 => misc(s, e, r.read_byte()?),
-        0x28 => unsafe {
-            allowed(id, file, r.read_word()?);
-        },
-        0x29 => unsafe {
-            disallowed(id, r.read_word()?);
-        },
-        0x2a => write_field!(e.cast_mut(), info.base_intro, r.read_dword()? as i32),
-        p if p == i32::from(PROP_TRAIN_CARGO_AGE_PERIOD) => {
-            write_field!(e.cast_mut(), info.cargo_age_period, r.read_word()?);
-        }
-        0x2c | 0x2d => unsafe {
-            cargo_list(s, id, file, prop == 0x2c, r)?;
-        },
-        p if p == i32::from(PROP_TRAIN_CURVE_SPEED_MOD) => {
-            write_field!(
-                OpenTTDEngine::rail(e),
-                curve_speed_mod,
-                r.read_word()? as i16
-            );
-        }
-        0x2f => write_field!(
-            e.cast_mut(),
-            info.variant_id,
-            crate::engine_type::EngineID(r.read_word()?)
-        ),
-        0x30 => write_field!(e.cast_mut(), info.extra_flags, (r.read_dword()?) as u8),
-        0x31 => callbacks(s, e, r, true)?,
-        0x32 => unsafe {
-            (*temp(id)).cargo_allowed_required = CargoClasses(r.read_word()?);
-        },
-        0x33 => unsafe {
-            let badges = r.read_badge_list(crate::newgrf::GrfSpecFeature::GSF_TRAINS)?;
-            (*e.cast_mut()).bindings.badges = crate::industrytype::NativeVec::from_vec(
-                badges.into_iter().map(|id| id.0).collect(),
-            );
-        },
-        0x34 => {
-            let count = r.read_byte()?;
-            unsafe {
-                (*temp(id)).railtypelabels.clear();
-            }
-            for _ in 0..count {
-                let track = r.read_byte()?;
-                let list = crate::type_registry::railtype_list_raw(file);
-                if usize::from(track) < list.len() {
-                    let label = unsafe { list.at(usize::from(track)) }.0;
-                    unsafe {
-                        (*temp(id)).railtypelabels.push(RailTypeLabel(label));
-                    }
+
+            // Running cost base
+            0x0E => convert_ttd_base_price(buf.read_dword()?, "RailVehicleChangeInfo", |price| {
+                rvi.set_running_cost_class(price);
+            }),
+
+            // Sprite ID
+            0x12 => {
+                let mut spriteid = buf.read_byte()?;
+                let orig_spriteid = spriteid;
+
+                // TTD sprite IDs point to a location in a 16bit array, but we use it as an
+                // array index, so we need it to be half the original value.
+                if u32::from(spriteid) < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 {
+                    spriteid >>= 1;
+                }
+
+                if is_valid_newgrf_image_index(spriteid, s.is_valid_image_index_train) {
+                    rvi.set_image_index(spriteid);
                 } else {
                     grf_msg!(
                         1,
-                        "RailVehicleChangeInfo: Invalid track type {} specified, ignoring",
-                        track
+                        "RailVehicleChangeInfo: Invalid Sprite {} specified, ignoring",
+                        orig_spriteid
                     );
+                    rvi.set_image_index(0);
                 }
             }
+
+            // Dual-headed
+            0x13 => {
+                let dual = buf.read_byte()?;
+
+                if dual != 0 {
+                    rvi.set_railveh_type(RailVehicleTypes::RAILVEH_MULTIHEAD);
+                } else {
+                    rvi.set_railveh_type(if rvi.power() == 0 {
+                        RailVehicleTypes::RAILVEH_WAGON
+                    } else {
+                        RailVehicleTypes::RAILVEH_SINGLEHEAD
+                    });
+                }
+            }
+
+            // 0x14 Cargo capacity
+            p if p == i32::from(PropertyID::PROP_TRAIN_CARGO_CAPACITY.0) => {
+                rvi.set_capacity(buf.read_byte()?);
+            }
+
+            // Cargo type
+            0x15 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).defaultcargo_grf = grffile.as_ptr() };
+                let ctype = buf.read_byte()?;
+
+                if ctype == 0xFF {
+                    // 0xFF is specified as 'use first refittable'
+                    ei.set_cargo_type(CargoType::INVALID_CARGO);
+                } else {
+                    // Use translated cargo. Might result in INVALID_CARGO (first refittable),
+                    // if cargo is not defined.
+                    ei.set_cargo_type(get_cargo_translation(ctype, grffile, false));
+                    if ei.cargo_type() == CargoType::INVALID_CARGO {
+                        grf_msg!(
+                            2,
+                            "RailVehicleChangeInfo: Invalid cargo type {}, using first refittable",
+                            ctype
+                        );
+                    }
+                }
+                ei.set_cargo_label(CargoLabelChoice {
+                    value: CargoLabel::CT_INVALID.0,
+                    mixed: false,
+                });
+            }
+
+            // 0x16 Weight
+            p if p == i32::from(PropertyID::PROP_TRAIN_WEIGHT.0) => {
+                let byte = buf.read_byte()?;
+                let mut weight = rvi.weight();
+                sb_u16(&mut weight, 0, 8, u16::from(byte));
+                rvi.set_weight(weight);
+            }
+
+            // 0x17 Cost factor
+            p if p == i32::from(PropertyID::PROP_TRAIN_COST_FACTOR.0) => {
+                rvi.set_cost_factor(buf.read_byte()?);
+            }
+
+            // AI rank
+            0x18 => {
+                grf_msg!(
+                    2,
+                    "RailVehicleChangeInfo: Property 0x18 'AI rank' not used by NoAI, ignored."
+                );
+                buf.read_byte()?;
+            }
+
+            // Engine traction type
+            0x19 => {
+                // What do the individual numbers mean?
+                // 0x00 .. 0x07: Steam
+                // 0x08 .. 0x27: Diesel
+                // 0x28 .. 0x31: Electric
+                // 0x32 .. 0x37: Monorail
+                // 0x38 .. 0x41: Maglev
+                let traction = buf.read_byte()?;
+                let engclass = if traction <= 0x07 {
+                    EngineClass::EC_STEAM
+                } else if traction <= 0x27 {
+                    EngineClass::EC_DIESEL
+                } else if traction <= 0x31 {
+                    EngineClass::EC_ELECTRIC
+                } else if traction <= 0x37 {
+                    EngineClass::EC_MONORAIL
+                } else if traction <= 0x41 {
+                    EngineClass::EC_MAGLEV
+                } else {
+                    continue;
+                };
+
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                if grffile.railtype_list().is_empty()
+                    && !unsafe { (*gted(index)).railtypelabels.is_empty() }
+                {
+                    // Use traction type to select between normal and electrified rail only
+                    // when no translation list is in place.
+                    // SAFETY: The module's contract; the list is not empty.
+                    unsafe {
+                        if (&(*gted(index)).railtypelabels)[0] == RailTypeLabel::RAILTYPE_LABEL_RAIL
+                            && engclass >= EngineClass::EC_ELECTRIC
+                        {
+                            (&mut (*gted(index)).railtypelabels)[0] =
+                                RailTypeLabel::RAILTYPE_LABEL_ELECTRIC;
+                        }
+                        if (&(*gted(index)).railtypelabels)[0]
+                            == RailTypeLabel::RAILTYPE_LABEL_ELECTRIC
+                            && engclass < EngineClass::EC_ELECTRIC
+                        {
+                            (&mut (*gted(index)).railtypelabels)[0] =
+                                RailTypeLabel::RAILTYPE_LABEL_RAIL;
+                        }
+                    }
+                }
+
+                rvi.set_engclass(engclass);
+            }
+
+            // Alter purchase list sort order
+            0x1A => alter_vehicle_list_order(
+                engine_capabilities::index(s.capabilities, e),
+                buf.read_extended_byte()?,
+            ),
+
+            // Powered wagons power bonus
+            0x1B => rvi.set_pow_wag_power(buf.read_word()?),
+
+            // Refit cost
+            0x1C => ei.set_refit_cost(buf.read_byte()?),
+
+            // Refit cargo
+            0x1D => {
+                let mask = buf.read_dword()?;
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).update_refittability(mask != 0) };
+                ei.set_refit_mask(translate_refit_mask(mask, grffile));
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).defaultcargo_grf = grffile.as_ptr() };
+            }
+
+            // Callback
+            0x1E => {
+                let mut mask = ei.callback_mask().0;
+                sb_u16(&mut mask, 0, 8, u16::from(buf.read_byte()?));
+                ei.set_callback_mask(VehicleCallbackMasks(mask));
+            }
+
+            // 0x1F Tractive effort coefficient
+            p if p == i32::from(PropertyID::PROP_TRAIN_TRACTIVE_EFFORT.0) => {
+                rvi.set_tractive_effort(buf.read_byte()?);
+            }
+
+            // Air drag
+            0x20 => rvi.set_air_drag(buf.read_byte()?),
+
+            // 0x21 Shorter vehicle
+            p if p == i32::from(PropertyID::PROP_TRAIN_SHORTEN_FACTOR.0) => {
+                rvi.set_shorten_factor(buf.read_byte()?);
+            }
+
+            // Visual effect
+            0x22 => {
+                rvi.set_visual_effect(buf.read_byte()?);
+                // Avoid accidentally setting visual_effect to the default value
+                // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
+                if rvi.visual_effect() == VE_DEFAULT {
+                    assert_with(|| has_bit(rvi.visual_effect(), VE_DISABLE_EFFECT));
+                    let mut visual_effect = rvi.visual_effect();
+                    sb_u8(&mut visual_effect, VE_TYPE_START, VE_TYPE_COUNT, 0);
+                    rvi.set_visual_effect(visual_effect);
+                }
+            }
+
+            // Powered wagons weight bonus
+            0x23 => rvi.set_pow_wag_weight(buf.read_byte()?),
+
+            // High byte of vehicle weight
+            0x24 => {
+                let weight = buf.read_byte()?;
+
+                if weight > 4 {
+                    grf_msg!(
+                        2,
+                        "RailVehicleChangeInfo: Nonsensical weight of {} tons, ignoring",
+                        u32::from(weight) << 8
+                    );
+                } else {
+                    let mut rvi_weight = rvi.weight();
+                    sb_u16(&mut rvi_weight, 8, 8, u16::from(weight));
+                    rvi.set_weight(rvi_weight);
+                }
+            }
+
+            // 0x25 User-defined bit mask to set when checking veh. var. 42
+            p if p == i32::from(PropertyID::PROP_TRAIN_USER_DATA.0) => {
+                rvi.set_user_def_data(buf.read_byte()?);
+            }
+
+            // Retire vehicle early
+            0x26 => ei.set_retire_early(buf.read_byte()? as i8),
+
+            // Miscellaneous flags
+            0x27 => {
+                ei.set_misc_flags(EngineMiscFlags(buf.read_byte()?));
+                let has_2cc = s.shared().settings().has_2cc;
+                // SAFETY: The module's contract.
+                unsafe {
+                    has_2cc.write(has_2cc.read() | ei.misc_flags().test(EngineMiscFlag::Uses2CC));
+                }
+            }
+
+            // Cargo classes allowed
+            0x28 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; each statement ends its access.
+                unsafe {
+                    (*gted(index)).cargo_allowed = CargoClasses(buf.read_word()?);
+                    let any = !(*gted(index)).cargo_allowed.none();
+                    (*gted(index)).update_refittability(any);
+                    (*gted(index)).defaultcargo_grf = grffile.as_ptr();
+                }
+            }
+
+            // Cargo classes disallowed
+            0x29 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; each statement ends its access.
+                unsafe {
+                    (*gted(index)).cargo_disallowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).update_refittability(false);
+                }
+            }
+
+            // Long format introduction date (days since year 0)
+            0x2A => ei.set_base_intro(CalendarDate(buf.read_dword()? as i32)),
+
+            // 0x2B Cargo aging period
+            p if p == i32::from(PropertyID::PROP_TRAIN_CARGO_AGE_PERIOD.0) => {
+                ei.set_cargo_age_period(buf.read_word()?);
+            }
+
+            // CTT refit include list
+            // CTT refit exclude list
+            0x2C | 0x2D => {
+                let count = buf.read_byte()?;
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; `ctt` is used before any resize of `_gted`,
+                // as the original's reference is.
+                unsafe {
+                    (*gted(index)).update_refittability(prop == 0x2C && count != 0);
+                    if prop == 0x2C {
+                        (*gted(index)).defaultcargo_grf = grffile.as_ptr();
+                    }
+                    let ctt: *mut CargoTypes = if prop == 0x2C {
+                        &raw mut (*gted(index)).ctt_include_mask
+                    } else {
+                        &raw mut (*gted(index)).ctt_exclude_mask
+                    };
+                    *ctt = CargoTypes(0);
+                    for _ in 0..count {
+                        let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
+                        if is_valid_cargo_type(ctype.0) {
+                            (*ctt).set_bit(ctype);
+                        }
+                    }
+                }
+            }
+
+            // 0x2E Curve speed modifier
+            p if p == i32::from(PropertyID::PROP_TRAIN_CURVE_SPEED_MOD.0) => {
+                rvi.set_curve_speed_mod(buf.read_word()? as i16);
+            }
+
+            // Engine variant
+            0x2F => ei.set_variant_id(EngineID(buf.read_word()?)),
+
+            // Extra miscellaneous flags
+            0x30 => ei.set_extra_flags(ExtraEngineFlags(buf.read_dword()? as u8)),
+
+            // Callback additional mask
+            0x31 => {
+                let mut mask = ei.callback_mask().0;
+                sb_u16(&mut mask, 8, 8, u16::from(buf.read_byte()?));
+                ei.set_callback_mask(VehicleCallbackMasks(mask));
+            }
+
+            // Cargo classes required for a refit.
+            0x32 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).cargo_allowed_required = CargoClasses(buf.read_word()?) };
+            }
+
+            // Badge list
+            0x33 => e.set_badges(buf.read_badge_list(GrfSpecFeature::GSF_TRAINS)?),
+
+            // List of track types
+            0x34 => {
+                let count = buf.read_byte()?;
+
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).railtypelabels.clear() };
+                for _ in 0..count {
+                    let tracktype = buf.read_byte()?;
+
+                    let railtype_list = grffile.railtype_list();
+                    if usize::from(tracktype) < railtype_list.len() {
+                        // SAFETY: Below the list's size, read with no call between; then the
+                        // module's contract.
+                        unsafe {
+                            let label = railtype_list.at(usize::from(tracktype));
+                            (*gted(index)).railtypelabels.push(label);
+                        }
+                    } else {
+                        grf_msg!(
+                            1,
+                            "RailVehicleChangeInfo: Invalid track type {} specified, ignoring",
+                            tracktype
+                        );
+                    }
+                }
+            }
+
+            _ => ret = common_vehicle_change_info(ei, prop, buf)?,
         }
-        _ => return common(s, e, prop, r),
     }
-    Ok(CIR_SUCCESS)
+
+    Ok(ret)
 }
-unsafe fn road(
-    s: &Properties,
-    e: E,
-    id: u16,
-    file: File,
+
+/// `RoadVehicleChangeInfo`: define properties for road vehicles. `grffile` is
+/// `_cur_gps.grffile`, `first` the local ID of the first vehicle, `last` the local ID of the
+/// last vehicle, `prop` the property to change and `buf` the property value.
+#[allow(
+    unsafe_code,
+    reason = "elements of `_gted` and `has_2CC` under the module's contract"
+)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "`RoadVehicleChangeInfo` is one original body, its switch read case by case beside the original"
+)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "`GetNewEngine`'s `uint16_t internal_id` of the `uint id`, `CUSTOM_VEHICLE_SPRITENUM` stored in the `uint8_t spriteid`, `retire_early`'s `int8_t` of the byte, `TimerGameCalendar::Date` of the dword and `static_cast<ExtraEngineFlags>` of the dword to the set's `uint8_t`"
+)]
+pub(crate) fn road_vehicle_change_info(
+    s: &Services,
+    grffile: GRFFileRef<'_>,
+    first: u32,
+    last: u32,
     prop: i32,
-    r: &mut ByteReaderRef<'_>,
-) -> Result<i32, OTTDByteReaderSignal> {
-    match prop {
-        0x05 => unsafe {
-            (*temp(id)).roadtramtype = r.read_byte()?.wrapping_add(1);
-        },
-        0x08 => write_field!(OpenTTDEngine::road(e), max_speed, u16::from(r.read_byte()?)),
-        p if p == i32::from(PROP_ROADVEH_RUNNING_COST_FACTOR) => {
-            write_field!(OpenTTDEngine::road(e), running_cost, r.read_byte()?);
+    buf: &mut ByteReaderRef<'_>,
+) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
+    let mut ret = ChangeInfoResult::CIR_SUCCESS;
+
+    for id in first..last {
+        let Some(e) = get_new_engine(s, grffile, VehicleType::VEH_ROAD, id as u16, false) else {
+            return Ok(ChangeInfoResult::CIR_INVALID_ID); // No engine could be allocated, so neither can any next vehicles
+        };
+
+        let ei = e.info();
+        let rvi = e.road_veh_info();
+
+        match prop {
+            // Road/tram type
+            0x05 => {
+                // RoadTypeLabel is looked up later after the engine's road/tram flag is set,
+                // however 0 means the value has not been set.
+                let roadtramtype = buf.read_byte()?.wrapping_add(1);
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).roadtramtype = roadtramtype };
+            }
+
+            // Speed (1 unit is 0.5 kmh)
+            0x08 => rvi.set_max_speed(u16::from(buf.read_byte()?)),
+
+            // 0x09 Running cost factor
+            p if p == i32::from(PropertyID::PROP_ROADVEH_RUNNING_COST_FACTOR.0) => {
+                rvi.set_running_cost(buf.read_byte()?);
+            }
+
+            // Running cost base
+            0x0A => convert_ttd_base_price(buf.read_dword()?, "RoadVehicleChangeInfo", |price| {
+                rvi.set_running_cost_class(price);
+            }),
+
+            // Sprite ID
+            0x0E => {
+                let mut spriteid = buf.read_byte()?;
+                let orig_spriteid = spriteid;
+
+                // cars have different custom id in the GRF file
+                if spriteid == 0xFF {
+                    spriteid = CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 as u8;
+                }
+
+                if u32::from(spriteid) < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 {
+                    spriteid >>= 1;
+                }
+
+                if is_valid_newgrf_image_index(spriteid, s.is_valid_image_index_road) {
+                    rvi.set_image_index(spriteid);
+                } else {
+                    grf_msg!(
+                        1,
+                        "RoadVehicleChangeInfo: Invalid Sprite {} specified, ignoring",
+                        orig_spriteid
+                    );
+                    rvi.set_image_index(0);
+                }
+            }
+
+            // 0x0F Cargo capacity
+            p if p == i32::from(PropertyID::PROP_ROADVEH_CARGO_CAPACITY.0) => {
+                rvi.set_capacity(buf.read_byte()?);
+            }
+
+            // Cargo type
+            0x10 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).defaultcargo_grf = grffile.as_ptr() };
+                let ctype = buf.read_byte()?;
+
+                if ctype == 0xFF {
+                    // 0xFF is specified as 'use first refittable'
+                    ei.set_cargo_type(CargoType::INVALID_CARGO);
+                } else {
+                    // Use translated cargo. Might result in INVALID_CARGO (first refittable),
+                    // if cargo is not defined.
+                    ei.set_cargo_type(get_cargo_translation(ctype, grffile, false));
+                    if ei.cargo_type() == CargoType::INVALID_CARGO {
+                        grf_msg!(
+                            2,
+                            "RoadVehicleChangeInfo: Invalid cargo type {}, using first refittable",
+                            ctype
+                        );
+                    }
+                }
+                ei.set_cargo_label(CargoLabelChoice {
+                    value: CargoLabel::CT_INVALID.0,
+                    mixed: false,
+                });
+            }
+
+            // 0x11 Cost factor
+            p if p == i32::from(PropertyID::PROP_ROADVEH_COST_FACTOR.0) => {
+                rvi.set_cost_factor(buf.read_byte()?);
+            }
+
+            // SFX
+            0x12 => {
+                rvi.set_sfx(s.get_new_grf_sound_id(grffile, SoundID(u16::from(buf.read_byte()?))));
+            }
+
+            // Power in units of 10 HP.
+            p if p == i32::from(PropertyID::PROP_ROADVEH_POWER.0) => {
+                rvi.set_power(buf.read_byte()?);
+            }
+
+            // Weight in units of 1/4 tons.
+            p if p == i32::from(PropertyID::PROP_ROADVEH_WEIGHT.0) => {
+                rvi.set_weight(buf.read_byte()?);
+            }
+
+            // Speed in mph/0.8
+            p if p == i32::from(PropertyID::PROP_ROADVEH_SPEED.0) => {
+                let rv_max_speed = buf.read_byte()?;
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).rv_max_speed = rv_max_speed };
+            }
+
+            // Cargoes available for refitting
+            0x16 => {
+                let mask = buf.read_dword()?;
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).update_refittability(mask != 0) };
+                ei.set_refit_mask(translate_refit_mask(mask, grffile));
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).defaultcargo_grf = grffile.as_ptr() };
+            }
+
+            // Callback mask
+            0x17 => {
+                let mut mask = ei.callback_mask().0;
+                sb_u16(&mut mask, 0, 8, u16::from(buf.read_byte()?));
+                ei.set_callback_mask(VehicleCallbackMasks(mask));
+            }
+
+            // Tractive effort coefficient in 1/256.
+            p if p == i32::from(PropertyID::PROP_ROADVEH_TRACTIVE_EFFORT.0) => {
+                rvi.set_tractive_effort(buf.read_byte()?);
+            }
+
+            // Air drag
+            0x19 => rvi.set_air_drag(buf.read_byte()?),
+
+            // Refit cost
+            0x1A => ei.set_refit_cost(buf.read_byte()?),
+
+            // Retire vehicle early
+            0x1B => ei.set_retire_early(buf.read_byte()? as i8),
+
+            // Miscellaneous flags
+            0x1C => {
+                ei.set_misc_flags(EngineMiscFlags(buf.read_byte()?));
+                let has_2cc = s.shared().settings().has_2cc;
+                // SAFETY: The module's contract.
+                unsafe {
+                    has_2cc.write(has_2cc.read() | ei.misc_flags().test(EngineMiscFlag::Uses2CC));
+                }
+            }
+
+            // Cargo classes allowed
+            0x1D => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; each statement ends its access.
+                unsafe {
+                    (*gted(index)).cargo_allowed = CargoClasses(buf.read_word()?);
+                    let any = !(*gted(index)).cargo_allowed.none();
+                    (*gted(index)).update_refittability(any);
+                    (*gted(index)).defaultcargo_grf = grffile.as_ptr();
+                }
+            }
+
+            // Cargo classes disallowed
+            0x1E => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; each statement ends its access.
+                unsafe {
+                    (*gted(index)).cargo_disallowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).update_refittability(false);
+                }
+            }
+
+            // Long format introduction date (days since year 0)
+            0x1F => ei.set_base_intro(CalendarDate(buf.read_dword()? as i32)),
+
+            // Alter purchase list sort order
+            0x20 => alter_vehicle_list_order(
+                engine_capabilities::index(s.capabilities, e),
+                buf.read_extended_byte()?,
+            ),
+
+            // Visual effect
+            0x21 => {
+                rvi.set_visual_effect(buf.read_byte()?);
+                // Avoid accidentally setting visual_effect to the default value
+                // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
+                if rvi.visual_effect() == VE_DEFAULT {
+                    assert_with(|| has_bit(rvi.visual_effect(), VE_DISABLE_EFFECT));
+                    let mut visual_effect = rvi.visual_effect();
+                    sb_u8(&mut visual_effect, VE_TYPE_START, VE_TYPE_COUNT, 0);
+                    rvi.set_visual_effect(visual_effect);
+                }
+            }
+
+            // 0x22 Cargo aging period
+            p if p == i32::from(PropertyID::PROP_ROADVEH_CARGO_AGE_PERIOD.0) => {
+                ei.set_cargo_age_period(buf.read_word()?);
+            }
+
+            // 0x23 Shorter vehicle
+            p if p == i32::from(PropertyID::PROP_ROADVEH_SHORTEN_FACTOR.0) => {
+                rvi.set_shorten_factor(buf.read_byte()?);
+            }
+
+            // CTT refit include list
+            // CTT refit exclude list
+            0x24 | 0x25 => {
+                let count = buf.read_byte()?;
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; `ctt` is used before any resize of `_gted`,
+                // as the original's reference is.
+                unsafe {
+                    (*gted(index)).update_refittability(prop == 0x24 && count != 0);
+                    if prop == 0x24 {
+                        (*gted(index)).defaultcargo_grf = grffile.as_ptr();
+                    }
+                    let ctt: *mut CargoTypes = if prop == 0x24 {
+                        &raw mut (*gted(index)).ctt_include_mask
+                    } else {
+                        &raw mut (*gted(index)).ctt_exclude_mask
+                    };
+                    *ctt = CargoTypes(0);
+                    for _ in 0..count {
+                        let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
+                        if is_valid_cargo_type(ctype.0) {
+                            (*ctt).set_bit(ctype);
+                        }
+                    }
+                }
+            }
+
+            // Engine variant
+            0x26 => ei.set_variant_id(EngineID(buf.read_word()?)),
+
+            // Extra miscellaneous flags
+            0x27 => ei.set_extra_flags(ExtraEngineFlags(buf.read_dword()? as u8)),
+
+            // Callback additional mask
+            0x28 => {
+                let mut mask = ei.callback_mask().0;
+                sb_u16(&mut mask, 8, 8, u16::from(buf.read_byte()?));
+                ei.set_callback_mask(VehicleCallbackMasks(mask));
+            }
+
+            // Cargo classes required for a refit.
+            0x29 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).cargo_allowed_required = CargoClasses(buf.read_word()?) };
+            }
+
+            // Badge list
+            0x2A => e.set_badges(buf.read_badge_list(GrfSpecFeature::GSF_ROADVEHICLES)?),
+
+            _ => ret = common_vehicle_change_info(ei, prop, buf)?,
         }
-        0x0a => price(s, e, VEH_ROAD, r.read_dword()?),
-        0x0e => write_field!(
-            OpenTTDEngine::road(e),
-            image_index,
-            image(s, VEH_ROAD, r.read_byte()?)
-        ),
-        p if p == i32::from(PROP_ROADVEH_CARGO_CAPACITY) => {
-            write_field!(OpenTTDEngine::road(e), capacity, r.read_byte()?);
-        }
-        0x10 => unsafe {
-            default_cargo(s, e, id, file, VEH_ROAD, r)?;
-        },
-        p if p == i32::from(PROP_ROADVEH_COST_FACTOR) => {
-            write_field!(OpenTTDEngine::road(e), cost_factor, r.read_byte()?);
-        }
-        0x12 => write_field!(
-            OpenTTDEngine::road(e),
-            sfx,
-            (s.sound)(file, u16::from(r.read_byte()?))
-        ),
-        p if p == i32::from(PROP_ROADVEH_POWER) => {
-            write_field!(OpenTTDEngine::road(e), power, r.read_byte()?);
-        }
-        p if p == i32::from(PROP_ROADVEH_WEIGHT) => {
-            write_field!(OpenTTDEngine::road(e), weight, r.read_byte()?);
-        }
-        p if p == i32::from(PROP_ROADVEH_SPEED) => unsafe {
-            (*temp(id)).rv_max_speed = r.read_byte()?;
-        },
-        0x16 => unsafe {
-            refit(s, e, id, file, r.read_dword()?);
-        },
-        0x17 => callbacks(s, e, r, false)?,
-        p if p == i32::from(PROP_ROADVEH_TRACTIVE_EFFORT) => {
-            write_field!(OpenTTDEngine::road(e), tractive_effort, r.read_byte()?);
-        }
-        0x19 => write_field!(OpenTTDEngine::road(e), air_drag, r.read_byte()?),
-        0x1a => write_field!(e.cast_mut(), info.refit_cost, r.read_byte()?),
-        0x1b => write_field!(e.cast_mut(), info.retire_early, (r.read_byte()?) as i8),
-        0x1c => misc(s, e, r.read_byte()?),
-        0x1d => unsafe {
-            allowed(id, file, r.read_word()?);
-        },
-        0x1e => unsafe {
-            disallowed(id, r.read_word()?);
-        },
-        0x1f => write_field!(e.cast_mut(), info.base_intro, r.read_dword()? as i32),
-        0x20 => alter_vehicle_list_order(EngineID(id), r.read_extended_byte()?),
-        0x21 => write_field!(
-            OpenTTDEngine::road(e),
-            visual_effect,
-            visual(s, r.read_byte()?)
-        ),
-        p if p == i32::from(PROP_ROADVEH_CARGO_AGE_PERIOD) => {
-            write_field!(e.cast_mut(), info.cargo_age_period, r.read_word()?);
-        }
-        p if p == i32::from(PROP_ROADVEH_SHORTEN_FACTOR) => {
-            write_field!(OpenTTDEngine::road(e), shorten_factor, r.read_byte()?);
-        }
-        0x24 | 0x25 => unsafe {
-            cargo_list(s, id, file, prop == 0x24, r)?;
-        },
-        0x26 => write_field!(
-            e.cast_mut(),
-            info.variant_id,
-            crate::engine_type::EngineID(r.read_word()?)
-        ),
-        0x27 => write_field!(e.cast_mut(), info.extra_flags, (r.read_dword()?) as u8),
-        0x28 => callbacks(s, e, r, true)?,
-        0x29 => unsafe {
-            (*temp(id)).cargo_allowed_required = CargoClasses(r.read_word()?);
-        },
-        0x2a => unsafe {
-            let badges = r.read_badge_list(crate::newgrf::GrfSpecFeature::GSF_ROADVEHICLES)?;
-            (*e.cast_mut()).bindings.badges = crate::industrytype::NativeVec::from_vec(
-                badges.into_iter().map(|id| id.0).collect(),
-            );
-        },
-        _ => return common(s, e, prop, r),
     }
-    Ok(CIR_SUCCESS)
+
+    Ok(ret)
 }
-unsafe fn ship(
-    s: &Properties,
-    e: E,
-    id: u16,
-    file: File,
+
+/// `ShipVehicleChangeInfo`: define properties for ships. `grffile` is `_cur_gps.grffile`,
+/// `first` the local ID of the first vehicle, `last` the local ID of the last vehicle, `prop`
+/// the property to change and `buf` the property value.
+#[allow(
+    unsafe_code,
+    reason = "elements of `_gted` and `has_2CC` under the module's contract"
+)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "`ShipVehicleChangeInfo` is one original body, its switch read case by case beside the original"
+)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "`GetNewEngine`'s `uint16_t internal_id` of the `uint id`, `CUSTOM_VEHICLE_SPRITENUM` stored in the `uint8_t spriteid`, `retire_early`'s `int8_t` of the byte, `TimerGameCalendar::Date` of the dword and `static_cast<ExtraEngineFlags>` of the dword to the set's `uint8_t`"
+)]
+pub(crate) fn ship_vehicle_change_info(
+    s: &Services,
+    grffile: GRFFileRef<'_>,
+    first: u32,
+    last: u32,
     prop: i32,
-    r: &mut ByteReaderRef<'_>,
-) -> Result<i32, OTTDByteReaderSignal> {
-    match prop {
-        0x08 => write_field!(
-            OpenTTDEngine::ship(e),
-            image_index,
-            image(s, VEH_SHIP, r.read_byte()?)
-        ),
-        0x09 => write_field!(OpenTTDEngine::ship(e), old_refittable, r.read_byte()? != 0),
-        p if p == i32::from(PROP_SHIP_COST_FACTOR) => {
-            write_field!(OpenTTDEngine::ship(e), cost_factor, r.read_byte()?);
+    buf: &mut ByteReaderRef<'_>,
+) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
+    let mut ret = ChangeInfoResult::CIR_SUCCESS;
+
+    for id in first..last {
+        let Some(e) = get_new_engine(s, grffile, VehicleType::VEH_SHIP, id as u16, false) else {
+            return Ok(ChangeInfoResult::CIR_INVALID_ID); // No engine could be allocated, so neither can any next vehicles
+        };
+
+        let ei = e.info();
+        let svi = e.ship_veh_info();
+
+        match prop {
+            // Sprite ID
+            0x08 => {
+                let mut spriteid = buf.read_byte()?;
+                let orig_spriteid = spriteid;
+
+                // ships have different custom id in the GRF file
+                if spriteid == 0xFF {
+                    spriteid = CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 as u8;
+                }
+
+                if u32::from(spriteid) < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 {
+                    spriteid >>= 1;
+                }
+
+                if is_valid_newgrf_image_index(spriteid, s.is_valid_image_index_ship) {
+                    svi.set_image_index(spriteid);
+                } else {
+                    grf_msg!(
+                        1,
+                        "ShipVehicleChangeInfo: Invalid Sprite {} specified, ignoring",
+                        orig_spriteid
+                    );
+                    svi.set_image_index(0);
+                }
+            }
+
+            // Refittable
+            0x09 => svi.set_old_refittable(buf.read_byte()? != 0),
+
+            // 0x0A Cost factor
+            p if p == i32::from(PropertyID::PROP_SHIP_COST_FACTOR.0) => {
+                svi.set_cost_factor(buf.read_byte()?);
+            }
+
+            // 0x0B Speed (1 unit is 0.5 km-ish/h). Use 0x23 to achieve higher speeds.
+            p if p == i32::from(PropertyID::PROP_SHIP_SPEED.0) => {
+                svi.set_max_speed(u16::from(buf.read_byte()?));
+            }
+
+            // Cargo type
+            0x0C => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).defaultcargo_grf = grffile.as_ptr() };
+                let ctype = buf.read_byte()?;
+
+                if ctype == 0xFF {
+                    // 0xFF is specified as 'use first refittable'
+                    ei.set_cargo_type(CargoType::INVALID_CARGO);
+                } else {
+                    // Use translated cargo. Might result in INVALID_CARGO (first refittable),
+                    // if cargo is not defined.
+                    ei.set_cargo_type(get_cargo_translation(ctype, grffile, false));
+                    if ei.cargo_type() == CargoType::INVALID_CARGO {
+                        grf_msg!(
+                            2,
+                            "ShipVehicleChangeInfo: Invalid cargo type {}, using first refittable",
+                            ctype
+                        );
+                    }
+                }
+                ei.set_cargo_label(CargoLabelChoice {
+                    value: CargoLabel::CT_INVALID.0,
+                    mixed: false,
+                });
+            }
+
+            // 0x0D Cargo capacity
+            p if p == i32::from(PropertyID::PROP_SHIP_CARGO_CAPACITY.0) => {
+                svi.set_capacity(buf.read_word()?);
+            }
+
+            // 0x0F Running cost factor
+            p if p == i32::from(PropertyID::PROP_SHIP_RUNNING_COST_FACTOR.0) => {
+                svi.set_running_cost(buf.read_byte()?);
+            }
+
+            // SFX
+            0x10 => {
+                svi.set_sfx(s.get_new_grf_sound_id(grffile, SoundID(u16::from(buf.read_byte()?))));
+            }
+
+            // Cargoes available for refitting
+            0x11 => {
+                let mask = buf.read_dword()?;
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).update_refittability(mask != 0) };
+                ei.set_refit_mask(translate_refit_mask(mask, grffile));
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).defaultcargo_grf = grffile.as_ptr() };
+            }
+
+            // Callback mask
+            0x12 => {
+                let mut mask = ei.callback_mask().0;
+                sb_u16(&mut mask, 0, 8, u16::from(buf.read_byte()?));
+                ei.set_callback_mask(VehicleCallbackMasks(mask));
+            }
+
+            // Refit cost
+            0x13 => ei.set_refit_cost(buf.read_byte()?),
+
+            // Ocean speed fraction
+            0x14 => svi.set_ocean_speed_frac(buf.read_byte()?),
+
+            // Canal speed fraction
+            0x15 => svi.set_canal_speed_frac(buf.read_byte()?),
+
+            // Retire vehicle early
+            0x16 => ei.set_retire_early(buf.read_byte()? as i8),
+
+            // Miscellaneous flags
+            0x17 => {
+                ei.set_misc_flags(EngineMiscFlags(buf.read_byte()?));
+                let has_2cc = s.shared().settings().has_2cc;
+                // SAFETY: The module's contract.
+                unsafe {
+                    has_2cc.write(has_2cc.read() | ei.misc_flags().test(EngineMiscFlag::Uses2CC));
+                }
+            }
+
+            // Cargo classes allowed
+            0x18 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; each statement ends its access.
+                unsafe {
+                    (*gted(index)).cargo_allowed = CargoClasses(buf.read_word()?);
+                    let any = !(*gted(index)).cargo_allowed.none();
+                    (*gted(index)).update_refittability(any);
+                    (*gted(index)).defaultcargo_grf = grffile.as_ptr();
+                }
+            }
+
+            // Cargo classes disallowed
+            0x19 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; each statement ends its access.
+                unsafe {
+                    (*gted(index)).cargo_disallowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).update_refittability(false);
+                }
+            }
+
+            // Long format introduction date (days since year 0)
+            0x1A => ei.set_base_intro(CalendarDate(buf.read_dword()? as i32)),
+
+            // Alter purchase list sort order
+            0x1B => alter_vehicle_list_order(
+                engine_capabilities::index(s.capabilities, e),
+                buf.read_extended_byte()?,
+            ),
+
+            // Visual effect
+            0x1C => {
+                svi.set_visual_effect(buf.read_byte()?);
+                // Avoid accidentally setting visual_effect to the default value
+                // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
+                if svi.visual_effect() == VE_DEFAULT {
+                    assert_with(|| has_bit(svi.visual_effect(), VE_DISABLE_EFFECT));
+                    let mut visual_effect = svi.visual_effect();
+                    sb_u8(&mut visual_effect, VE_TYPE_START, VE_TYPE_COUNT, 0);
+                    svi.set_visual_effect(visual_effect);
+                }
+            }
+
+            // 0x1D Cargo aging period
+            p if p == i32::from(PropertyID::PROP_SHIP_CARGO_AGE_PERIOD.0) => {
+                ei.set_cargo_age_period(buf.read_word()?);
+            }
+
+            // CTT refit include list
+            // CTT refit exclude list
+            0x1E | 0x1F => {
+                let count = buf.read_byte()?;
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; `ctt` is used before any resize of `_gted`,
+                // as the original's reference is.
+                unsafe {
+                    (*gted(index)).update_refittability(prop == 0x1E && count != 0);
+                    if prop == 0x1E {
+                        (*gted(index)).defaultcargo_grf = grffile.as_ptr();
+                    }
+                    let ctt: *mut CargoTypes = if prop == 0x1E {
+                        &raw mut (*gted(index)).ctt_include_mask
+                    } else {
+                        &raw mut (*gted(index)).ctt_exclude_mask
+                    };
+                    *ctt = CargoTypes(0);
+                    for _ in 0..count {
+                        let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
+                        if is_valid_cargo_type(ctype.0) {
+                            (*ctt).set_bit(ctype);
+                        }
+                    }
+                }
+            }
+
+            // Engine variant
+            0x20 => ei.set_variant_id(EngineID(buf.read_word()?)),
+
+            // Extra miscellaneous flags
+            0x21 => ei.set_extra_flags(ExtraEngineFlags(buf.read_dword()? as u8)),
+
+            // Callback additional mask
+            0x22 => {
+                let mut mask = ei.callback_mask().0;
+                sb_u16(&mut mask, 8, 8, u16::from(buf.read_byte()?));
+                ei.set_callback_mask(VehicleCallbackMasks(mask));
+            }
+
+            // Speed (1 unit is 0.5 km-ish/h)
+            0x23 => svi.set_max_speed(buf.read_word()?),
+
+            // Acceleration (1 unit is 0.5 km-ish/h per tick)
+            0x24 => svi.set_acceleration(1.max(buf.read_byte()?)),
+
+            // Cargo classes required for a refit.
+            0x25 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).cargo_allowed_required = CargoClasses(buf.read_word()?) };
+            }
+
+            // Badge list
+            0x26 => e.set_badges(buf.read_badge_list(GrfSpecFeature::GSF_SHIPS)?),
+
+            _ => ret = common_vehicle_change_info(ei, prop, buf)?,
         }
-        p if p == i32::from(PROP_SHIP_SPEED) => {
-            write_field!(OpenTTDEngine::ship(e), max_speed, u16::from(r.read_byte()?));
-        }
-        0x0c => unsafe {
-            default_cargo(s, e, id, file, VEH_SHIP, r)?;
-        },
-        p if p == i32::from(PROP_SHIP_CARGO_CAPACITY) => {
-            write_field!(OpenTTDEngine::ship(e), capacity, r.read_word()?);
-        }
-        p if p == i32::from(PROP_SHIP_RUNNING_COST_FACTOR) => {
-            write_field!(OpenTTDEngine::ship(e), running_cost, r.read_byte()?);
-        }
-        0x10 => write_field!(
-            OpenTTDEngine::ship(e),
-            sfx,
-            (s.sound)(file, u16::from(r.read_byte()?))
-        ),
-        0x11 => unsafe {
-            refit(s, e, id, file, r.read_dword()?);
-        },
-        0x12 => callbacks(s, e, r, false)?,
-        0x13 => write_field!(e.cast_mut(), info.refit_cost, r.read_byte()?),
-        0x14 => write_field!(OpenTTDEngine::ship(e), ocean_speed_frac, r.read_byte()?),
-        0x15 => write_field!(OpenTTDEngine::ship(e), canal_speed_frac, r.read_byte()?),
-        0x16 => write_field!(e.cast_mut(), info.retire_early, (r.read_byte()?) as i8),
-        0x17 => misc(s, e, r.read_byte()?),
-        0x18 => unsafe {
-            allowed(id, file, r.read_word()?);
-        },
-        0x19 => unsafe {
-            disallowed(id, r.read_word()?);
-        },
-        0x1a => write_field!(e.cast_mut(), info.base_intro, r.read_dword()? as i32),
-        0x1b => alter_vehicle_list_order(EngineID(id), r.read_extended_byte()?),
-        0x1c => write_field!(
-            OpenTTDEngine::ship(e),
-            visual_effect,
-            visual(s, r.read_byte()?)
-        ),
-        p if p == i32::from(PROP_SHIP_CARGO_AGE_PERIOD) => {
-            write_field!(e.cast_mut(), info.cargo_age_period, r.read_word()?);
-        }
-        0x1e | 0x1f => unsafe {
-            cargo_list(s, id, file, prop == 0x1e, r)?;
-        },
-        0x20 => write_field!(
-            e.cast_mut(),
-            info.variant_id,
-            crate::engine_type::EngineID(r.read_word()?)
-        ),
-        0x21 => write_field!(e.cast_mut(), info.extra_flags, (r.read_dword()?) as u8),
-        0x22 => callbacks(s, e, r, true)?,
-        0x23 => write_field!(OpenTTDEngine::ship(e), max_speed, r.read_word()?),
-        0x24 => write_field!(OpenTTDEngine::ship(e), acceleration, r.read_byte()?.max(1)),
-        0x25 => unsafe {
-            (*temp(id)).cargo_allowed_required = CargoClasses(r.read_word()?);
-        },
-        0x26 => unsafe {
-            let badges = r.read_badge_list(crate::newgrf::GrfSpecFeature::GSF_SHIPS)?;
-            (*e.cast_mut()).bindings.badges = crate::industrytype::NativeVec::from_vec(
-                badges.into_iter().map(|id| id.0).collect(),
-            );
-        },
-        _ => return common(s, e, prop, r),
     }
-    Ok(CIR_SUCCESS)
+
+    Ok(ret)
 }
-unsafe fn aircraft(
-    s: &Properties,
-    e: E,
-    id: u16,
-    file: File,
+
+/// `AircraftVehicleChangeInfo`: define properties for aircraft. `grffile` is
+/// `_cur_gps.grffile`, `first` the local ID of the first vehicle, `last` the local ID of the
+/// last vehicle, `prop` the property to change and `buf` the property value.
+#[allow(
+    unsafe_code,
+    reason = "elements of `_gted` and `has_2CC` under the module's contract"
+)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "`AircraftVehicleChangeInfo` is one original body, its switch read case by case beside the original"
+)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "`GetNewEngine`'s `uint16_t internal_id` of the `uint id`, `CUSTOM_VEHICLE_SPRITENUM` stored in the `uint8_t spriteid`, `retire_early`'s `int8_t` of the byte, `TimerGameCalendar::Date` of the dword and `static_cast<ExtraEngineFlags>` of the dword to the set's `uint8_t`"
+)]
+pub(crate) fn aircraft_vehicle_change_info(
+    s: &Services,
+    grffile: GRFFileRef<'_>,
+    first: u32,
+    last: u32,
     prop: i32,
-    r: &mut ByteReaderRef<'_>,
-) -> Result<i32, OTTDByteReaderSignal> {
-    match prop {
-        0x08 => write_field!(
-            OpenTTDEngine::aircraft(e),
-            image_index,
-            image(s, VEH_AIRCRAFT, r.read_byte()?)
-        ),
-        0x09 => {
-            let value = r.read_byte()?;
-            let subtype = if value == 0 {
-                AIR_HELI
-            } else {
-                let mut subtype = u32::from(read_field!(OpenTTDEngine::aircraft(e), subtype));
-                sb(&mut subtype, 0, 1, u32::from(AIR_CTOL));
-                subtype as u8
-            };
-            write_field!(OpenTTDEngine::aircraft(e), subtype, subtype);
+    buf: &mut ByteReaderRef<'_>,
+) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
+    let mut ret = ChangeInfoResult::CIR_SUCCESS;
+
+    for id in first..last {
+        let Some(e) = get_new_engine(s, grffile, VehicleType::VEH_AIRCRAFT, id as u16, false)
+        else {
+            return Ok(ChangeInfoResult::CIR_INVALID_ID); // No engine could be allocated, so neither can any next vehicles
+        };
+
+        let ei = e.info();
+        let avi = e.aircraft_veh_info();
+
+        match prop {
+            // Sprite ID
+            0x08 => {
+                let mut spriteid = buf.read_byte()?;
+                let orig_spriteid = spriteid;
+
+                // aircraft have different custom id in the GRF file
+                if spriteid == 0xFF {
+                    spriteid = CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 as u8;
+                }
+
+                if u32::from(spriteid) < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 {
+                    spriteid >>= 1;
+                }
+
+                if is_valid_newgrf_image_index(spriteid, s.is_valid_image_index_aircraft) {
+                    avi.set_image_index(spriteid);
+                } else {
+                    grf_msg!(
+                        1,
+                        "AircraftVehicleChangeInfo: Invalid Sprite {} specified, ignoring",
+                        orig_spriteid
+                    );
+                    avi.set_image_index(0);
+                }
+            }
+
+            // Helicopter
+            0x09 => {
+                if buf.read_byte()? == 0 {
+                    avi.set_subtype(AIR_HELI);
+                } else {
+                    let mut subtype = avi.subtype();
+                    sb_u8(&mut subtype, 0, 1, 1); // AIR_CTOL
+                    avi.set_subtype(subtype);
+                }
+            }
+
+            // Large
+            0x0A => {
+                let large = buf.read_byte()? != 0;
+                let mut subtype = avi.subtype();
+                assign_bit8(&mut subtype, 1, large); // AIR_FAST
+                avi.set_subtype(subtype);
+            }
+
+            // 0x0B Cost factor
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_COST_FACTOR.0) => {
+                avi.set_cost_factor(buf.read_byte()?);
+            }
+
+            // 0x0C Speed (1 unit is 8 mph, we translate to 1 unit is 1 km-ish/h)
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_SPEED.0) => {
+                avi.set_max_speed((u16::from(buf.read_byte()?) * 128) / 10);
+            }
+
+            // Acceleration
+            0x0D => avi.set_acceleration(buf.read_byte()?),
+
+            // 0x0E Running cost factor
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_RUNNING_COST_FACTOR.0) => {
+                avi.set_running_cost(buf.read_byte()?);
+            }
+
+            // 0x0F Passenger capacity
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_PASSENGER_CAPACITY.0) => {
+                avi.set_passenger_capacity(buf.read_word()?);
+            }
+
+            // 0x11 Mail capacity
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_MAIL_CAPACITY.0) => {
+                avi.set_mail_capacity(buf.read_byte()?);
+            }
+
+            // SFX
+            0x12 => {
+                avi.set_sfx(s.get_new_grf_sound_id(grffile, SoundID(u16::from(buf.read_byte()?))));
+            }
+
+            // Cargoes available for refitting
+            0x13 => {
+                let mask = buf.read_dword()?;
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).update_refittability(mask != 0) };
+                ei.set_refit_mask(translate_refit_mask(mask, grffile));
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).defaultcargo_grf = grffile.as_ptr() };
+            }
+
+            // Callback mask
+            0x14 => {
+                let mut mask = ei.callback_mask().0;
+                sb_u16(&mut mask, 0, 8, u16::from(buf.read_byte()?));
+                ei.set_callback_mask(VehicleCallbackMasks(mask));
+            }
+
+            // Refit cost
+            0x15 => ei.set_refit_cost(buf.read_byte()?),
+
+            // Retire vehicle early
+            0x16 => ei.set_retire_early(buf.read_byte()? as i8),
+
+            // Miscellaneous flags
+            0x17 => {
+                ei.set_misc_flags(EngineMiscFlags(buf.read_byte()?));
+                let has_2cc = s.shared().settings().has_2cc;
+                // SAFETY: The module's contract.
+                unsafe {
+                    has_2cc.write(has_2cc.read() | ei.misc_flags().test(EngineMiscFlag::Uses2CC));
+                }
+            }
+
+            // Cargo classes allowed
+            0x18 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; each statement ends its access.
+                unsafe {
+                    (*gted(index)).cargo_allowed = CargoClasses(buf.read_word()?);
+                    let any = !(*gted(index)).cargo_allowed.none();
+                    (*gted(index)).update_refittability(any);
+                    (*gted(index)).defaultcargo_grf = grffile.as_ptr();
+                }
+            }
+
+            // Cargo classes disallowed
+            0x19 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; each statement ends its access.
+                unsafe {
+                    (*gted(index)).cargo_disallowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).update_refittability(false);
+                }
+            }
+
+            // Long format introduction date (days since year 0)
+            0x1A => ei.set_base_intro(CalendarDate(buf.read_dword()? as i32)),
+
+            // Alter purchase list sort order
+            0x1B => alter_vehicle_list_order(
+                engine_capabilities::index(s.capabilities, e),
+                buf.read_extended_byte()?,
+            ),
+
+            // 0x1C Cargo aging period
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD.0) => {
+                ei.set_cargo_age_period(buf.read_word()?);
+            }
+
+            // CTT refit include list
+            // CTT refit exclude list
+            0x1D | 0x1E => {
+                let count = buf.read_byte()?;
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract; `ctt` is used before any resize of `_gted`,
+                // as the original's reference is.
+                unsafe {
+                    (*gted(index)).update_refittability(prop == 0x1D && count != 0);
+                    if prop == 0x1D {
+                        (*gted(index)).defaultcargo_grf = grffile.as_ptr();
+                    }
+                    let ctt: *mut CargoTypes = if prop == 0x1D {
+                        &raw mut (*gted(index)).ctt_include_mask
+                    } else {
+                        &raw mut (*gted(index)).ctt_exclude_mask
+                    };
+                    *ctt = CargoTypes(0);
+                    for _ in 0..count {
+                        let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
+                        if is_valid_cargo_type(ctype.0) {
+                            (*ctt).set_bit(ctype);
+                        }
+                    }
+                }
+            }
+
+            // 0x1F Max aircraft range
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_RANGE.0) => {
+                avi.set_max_range(buf.read_word()?);
+            }
+
+            // Engine variant
+            0x20 => ei.set_variant_id(EngineID(buf.read_word()?)),
+
+            // Extra miscellaneous flags
+            0x21 => ei.set_extra_flags(ExtraEngineFlags(buf.read_dword()? as u8)),
+
+            // Callback additional mask
+            0x22 => {
+                let mut mask = ei.callback_mask().0;
+                sb_u16(&mut mask, 8, 8, u16::from(buf.read_byte()?));
+                ei.set_callback_mask(VehicleCallbackMasks(mask));
+            }
+
+            // Cargo classes required for a refit.
+            0x23 => {
+                let index = engine_capabilities::index(s.capabilities, e);
+                // SAFETY: The module's contract.
+                unsafe { (*gted(index)).cargo_allowed_required = CargoClasses(buf.read_word()?) };
+            }
+
+            // Badge list
+            0x24 => e.set_badges(buf.read_badge_list(GrfSpecFeature::GSF_AIRCRAFT)?),
+
+            _ => ret = common_vehicle_change_info(ei, prop, buf)?,
         }
-        0x0a => {
-            let large = r.read_byte()? != 0;
-            let mut subtype = u32::from(read_field!(OpenTTDEngine::aircraft(e), subtype));
-            assign_bit(&mut subtype, 1, large);
-            write_field!(OpenTTDEngine::aircraft(e), subtype, subtype as u8);
-        }
-        p if p == i32::from(PROP_AIRCRAFT_COST_FACTOR) => {
-            write_field!(OpenTTDEngine::aircraft(e), cost_factor, r.read_byte()?);
-        }
-        p if p == i32::from(PROP_AIRCRAFT_SPEED) => {
-            write_field!(
-                OpenTTDEngine::aircraft(e),
-                max_speed,
-                u16::from(r.read_byte()?) * 128 / 10
-            );
-        }
-        0x0d => write_field!(OpenTTDEngine::aircraft(e), acceleration, r.read_byte()?),
-        p if p == i32::from(PROP_AIRCRAFT_RUNNING_COST_FACTOR) => {
-            write_field!(OpenTTDEngine::aircraft(e), running_cost, r.read_byte()?);
-        }
-        p if p == i32::from(PROP_AIRCRAFT_PASSENGER_CAPACITY) => {
-            write_field!(
-                OpenTTDEngine::aircraft(e),
-                passenger_capacity,
-                r.read_word()?
-            );
-        }
-        p if p == i32::from(PROP_AIRCRAFT_MAIL_CAPACITY) => {
-            write_field!(OpenTTDEngine::aircraft(e), mail_capacity, r.read_byte()?);
-        }
-        0x12 => write_field!(
-            OpenTTDEngine::aircraft(e),
-            sfx,
-            (s.sound)(file, u16::from(r.read_byte()?))
-        ),
-        0x13 => unsafe {
-            refit(s, e, id, file, r.read_dword()?);
-        },
-        0x14 => callbacks(s, e, r, false)?,
-        0x15 => write_field!(e.cast_mut(), info.refit_cost, r.read_byte()?),
-        0x16 => write_field!(e.cast_mut(), info.retire_early, (r.read_byte()?) as i8),
-        0x17 => misc(s, e, r.read_byte()?),
-        0x18 => unsafe {
-            allowed(id, file, r.read_word()?);
-        },
-        0x19 => unsafe {
-            disallowed(id, r.read_word()?);
-        },
-        0x1a => write_field!(e.cast_mut(), info.base_intro, r.read_dword()? as i32),
-        0x1b => alter_vehicle_list_order(EngineID(id), r.read_extended_byte()?),
-        p if p == i32::from(PROP_AIRCRAFT_CARGO_AGE_PERIOD) => {
-            write_field!(e.cast_mut(), info.cargo_age_period, r.read_word()?);
-        }
-        0x1d | 0x1e => unsafe {
-            cargo_list(s, id, file, prop == 0x1d, r)?;
-        },
-        p if p == i32::from(PROP_AIRCRAFT_RANGE) => {
-            write_field!(OpenTTDEngine::aircraft(e), max_range, r.read_word()?);
-        }
-        0x20 => write_field!(
-            e.cast_mut(),
-            info.variant_id,
-            crate::engine_type::EngineID(r.read_word()?)
-        ),
-        0x21 => write_field!(e.cast_mut(), info.extra_flags, (r.read_dword()?) as u8),
-        0x22 => callbacks(s, e, r, true)?,
-        0x23 => unsafe {
-            (*temp(id)).cargo_allowed_required = CargoClasses(r.read_word()?);
-        },
-        0x24 => unsafe {
-            let badges = r.read_badge_list(crate::newgrf::GrfSpecFeature::GSF_AIRCRAFT)?;
-            (*e.cast_mut()).bindings.badges = crate::industrytype::NativeVec::from_vec(
-                badges.into_iter().map(|id| id.0).collect(),
-            );
-        },
-        _ => return common(s, e, prop, r),
     }
-    Ok(CIR_SUCCESS)
+
+    Ok(ret)
 }
+
+/// A handler's result for its C++ caller: the `ChangeInfoResult`, or -1 where a read failed,
+/// which the caller rethrows as the reader's error.
+fn change_info_result(result: Result<ChangeInfoResult, OTTDByteReaderSignal>) -> i32 {
+    match result {
+        Ok(ret) => i32::from(ret.0),
+        Err(OTTDByteReaderSignal) => -1,
+    }
+}
+
+/// [`rail_vehicle_change_info`] for `RailVehicleChangeInfo`'s C++ caller.
+///
 /// # Safety
-/// The services and native reader remain valid for one serialized property range.
+/// `file` is the loader's live current file, and `native` a live reader that `reads`
+/// accepts, exclusively borrowed for the call.
+#[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_properties(
-    s: &Properties,
+pub unsafe extern "C" fn openttd_rust_rail_vehicle_change_info(
+    s: &Services,
     reads: &ReaderServices,
-    file: File,
-    kind: u8,
+    file: *const GRFFile,
     first: u32,
     last: u32,
     prop: i32,
     native: *mut NativeByteReader,
 ) -> i32 {
-    let mut r = unsafe { ByteReaderRef::new(native, reads) };
-    let mut result = CIR_SUCCESS;
-    for local in first..last {
-        let e = unsafe {
-            get_new_engine(
-                &*s.loading,
-                crate::newgrf::GRFFileRef::of((*s.loading).shared(), file.cast()),
-                crate::vehicle_type::VehicleType(kind),
-                local as u16,
-                false,
-            )
-        }
-        .map_or(std::ptr::null(), crate::vehicle::EngineRef::as_ptr);
-        if e.is_null() {
-            return CIR_INVALID_ID;
-        }
-        let id = (s.id)(e);
-        let changed = unsafe {
-            match kind {
-                VEH_TRAIN => train(s, e, id, file, prop, &mut r),
-                VEH_ROAD => road(s, e, id, file, prop, &mut r),
-                VEH_SHIP => ship(s, e, id, file, prop, &mut r),
-                _ => aircraft(s, e, id, file, prop, &mut r),
-            }
-        };
-        match changed {
-            Ok(value) => result = value,
-            Err(OTTDByteReaderSignal) => return -1,
-        }
-    }
-    result
+    // SAFETY: The caller's contract.
+    let (grffile, mut buf) = unsafe {
+        (
+            GRFFileRef::of(s.shared(), file),
+            ByteReaderRef::new(native, reads),
+        )
+    };
+    change_info_result(rail_vehicle_change_info(
+        s, grffile, first, last, prop, &mut buf,
+    ))
+}
+
+/// [`road_vehicle_change_info`] for `RoadVehicleChangeInfo`'s C++ caller.
+///
+/// # Safety
+/// As [`openttd_rust_rail_vehicle_change_info`].
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_road_vehicle_change_info(
+    s: &Services,
+    reads: &ReaderServices,
+    file: *const GRFFile,
+    first: u32,
+    last: u32,
+    prop: i32,
+    native: *mut NativeByteReader,
+) -> i32 {
+    // SAFETY: The caller's contract.
+    let (grffile, mut buf) = unsafe {
+        (
+            GRFFileRef::of(s.shared(), file),
+            ByteReaderRef::new(native, reads),
+        )
+    };
+    change_info_result(road_vehicle_change_info(
+        s, grffile, first, last, prop, &mut buf,
+    ))
+}
+
+/// [`ship_vehicle_change_info`] for `ShipVehicleChangeInfo`'s C++ caller.
+///
+/// # Safety
+/// As [`openttd_rust_rail_vehicle_change_info`].
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_ship_vehicle_change_info(
+    s: &Services,
+    reads: &ReaderServices,
+    file: *const GRFFile,
+    first: u32,
+    last: u32,
+    prop: i32,
+    native: *mut NativeByteReader,
+) -> i32 {
+    // SAFETY: The caller's contract.
+    let (grffile, mut buf) = unsafe {
+        (
+            GRFFileRef::of(s.shared(), file),
+            ByteReaderRef::new(native, reads),
+        )
+    };
+    change_info_result(ship_vehicle_change_info(
+        s, grffile, first, last, prop, &mut buf,
+    ))
+}
+
+/// [`aircraft_vehicle_change_info`] for `AircraftVehicleChangeInfo`'s C++ caller.
+///
+/// # Safety
+/// As [`openttd_rust_rail_vehicle_change_info`].
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_aircraft_vehicle_change_info(
+    s: &Services,
+    reads: &ReaderServices,
+    file: *const GRFFile,
+    first: u32,
+    last: u32,
+    prop: i32,
+    native: *mut NativeByteReader,
+) -> i32 {
+    // SAFETY: The caller's contract.
+    let (grffile, mut buf) = unsafe {
+        (
+            GRFFileRef::of(s.shared(), file),
+            ByteReaderRef::new(native, reads),
+        )
+    };
+    change_info_result(aircraft_vehicle_change_info(
+        s, grffile, first, last, prop, &mut buf,
+    ))
 }
 
 #[cfg(test)]
-pub(super) unsafe fn partial_read_tests() {
-    extern "C" fn unused1<A, R>(_: A) -> R {
-        panic!("unused property service")
-    }
-    extern "C" fn unused2<A, B, R>(_: A, _: B) -> R {
-        panic!("unused property service")
-    }
-    extern "C" fn unused5<A, B, C, D, E, R>(_: A, _: B, _: C, _: D, _: E) -> R {
-        unreachable!()
-    }
-    extern "C" fn unused3<A, B, C, R>(_: A, _: B, _: C) -> R {
-        panic!("unused property service")
-    }
-    unsafe extern "C" fn byte(reader: *mut NativeByteReader, out: *mut u8) -> bool {
-        let cursor = unsafe { &mut *reader.cast::<crate::newgrf_bytereader::ByteReader>() };
-        match cursor.read_byte() {
-            Ok(value) => {
-                unsafe {
-                    *out = value;
-                }
-                true
-            }
-            Err(_) => false,
-        }
-    }
-    unsafe extern "C" fn word(reader: *mut NativeByteReader, out: *mut u16) -> bool {
-        let cursor = unsafe { &mut *reader.cast::<crate::newgrf_bytereader::ByteReader>() };
-        match cursor.read_word() {
-            Ok(value) => {
-                unsafe {
-                    *out = value;
-                }
-                true
-            }
-            Err(_) => false,
-        }
-    }
-    let services = Properties {
-        loading: std::ptr::null(),
-        id: unused1,
-        sound: unused2,
-        train_image_valid: unused1,
-        road_image_valid: unused1,
-        ship_image_valid: unused1,
-        aircraft_image_valid: unused1,
-        uses_2cc: unused1,
-    };
-    let reads = ReaderServices {
-        has_data: unused2,
-        peek_dword: unused2,
-        read_bytes: unused3,
-        read_byte: byte,
-        read_word: word,
-        read_dword: unused2,
-        skip: unused2,
-        assign_badges: unused3,
-        read_badge_ids: unused5,
-        skip_badges: unused1,
-    };
-    let file = std::ptr::dangling::<std::ffi::c_void>();
-    for include in [false, true] {
-        for bytes in [&[][..], &[2][..]] {
-            unsafe {
-                (*temp(1)).ctt_include_mask = CargoTypes(17);
-                (*temp(1)).ctt_exclude_mask = CargoTypes(23);
-                (*temp(1)).defaultcargo_grf = std::ptr::null();
-                let mut cursor =
-                    crate::newgrf_bytereader::ByteReader::new(bytes.as_ptr(), bytes.len());
-                let mut reader = ByteReaderRef::new((&raw mut cursor).cast(), &reads);
-                assert!(cargo_list(&services, 1, file, include, &mut reader).is_err());
-                assert_eq!(
-                    (*temp(1)).ctt_include_mask.0,
-                    if include && !bytes.is_empty() { 0 } else { 17 }
-                );
-                assert_eq!(
-                    (*temp(1)).ctt_exclude_mask.0,
-                    if !include && !bytes.is_empty() { 0 } else { 23 }
-                );
-                assert_eq!(
-                    (*temp(1)).defaultcargo_grf.cast(),
-                    if include && !bytes.is_empty() {
-                        file
-                    } else {
-                        std::ptr::null()
-                    }
-                );
-                assert_eq!(cursor.remaining(), 0);
-            }
-        }
-    }
-    unsafe {
-        let bytes = [255, 1];
-        let mut cursor = crate::newgrf_bytereader::ByteReader::new(bytes.as_ptr(), bytes.len());
-        let mut reader = ByteReaderRef::new((&raw mut cursor).cast(), &reads);
-        assert!(reader.read_extended_byte().is_err());
-        assert_eq!(cursor.remaining(), 1);
-        let mut cursor = crate::newgrf_bytereader::ByteReader::new(bytes.as_ptr(), 0);
-        let mut reader = ByteReaderRef::new((&raw mut cursor).cast(), &reads);
-        (*temp(1)).defaultcargo_grf = std::ptr::null();
-        assert!(
-            default_cargo(&services, std::ptr::null(), 1, file, VEH_TRAIN, &mut reader).is_err()
-        );
-        assert_eq!((*temp(1)).defaultcargo_grf.cast(), file);
-        for bytes in [&[][..], &[2][..]] {
-            (*temp(1)).railtypelabels = vec![RailTypeLabel(crate::rail_type::RAILTYPE_LABEL_RAIL)];
-            let mut cursor = crate::newgrf_bytereader::ByteReader::new(bytes.as_ptr(), bytes.len());
-            let mut reader = ByteReaderRef::new((&raw mut cursor).cast(), &reads);
-            assert!(train(&services, std::ptr::null(), 1, file, 0x34, &mut reader).is_err());
-            assert_eq!(
-                (*temp(1)).railtypelabels.len(),
-                usize::from(bytes.is_empty())
-            );
-            assert_eq!(cursor.remaining(), 0);
-        }
-    }
-}
+mod tests;

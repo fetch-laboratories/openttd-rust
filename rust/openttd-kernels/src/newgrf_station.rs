@@ -28,7 +28,9 @@ use crate::game_state::GameState;
 use crate::map_func::World;
 use crate::math::clamp;
 use crate::newgrf::GRFFileRef;
-use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
+use crate::newgrf_callbacks::{
+    CALLBACK_FAILED, CallbackID, StationCallbackMask, StationCallbackMasks,
+};
 use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::{CargoGRFFileProps, get_nearby_tile};
 use crate::newgrf_specs::{SpecServices, Specs};
@@ -1822,46 +1824,65 @@ pub unsafe extern "C" fn openttd_rust_station_callback(
     )
 }
 
-/// `GetAnimStationCallback`: wrapper for animation control, see `GetStationCallback`.
-fn get_anim_station_callback(
-    callback: CallbackID,
-    param1: u32,
-    param2: u32,
-    statspec: *const RailSpec,
-    st: *mut BaseStation,
-    tile: TileIndex,
-) -> u16 {
-    get_station_callback(
-        callback,
-        param1,
-        param2,
-        statspec,
-        st,
-        tile,
-        RegisterSpan::EMPTY,
-    )
-}
+/// Helper class for animation control.
+pub(crate) struct StationAnimationBase;
 
-/// `GetAnimStationCallback`, for the station animation binding.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_station_animation_callback(
-    callback: u16,
-    param1: u32,
-    param2: u32,
-    statspec: *const RailSpec,
-    st: *mut BaseStation,
-    tile: u32,
-    _: i32,
-) -> u16 {
-    get_anim_station_callback(
-        CallbackID(callback),
-        param1,
-        param2,
-        statspec,
-        st,
-        TileIndex(tile),
-    )
+impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
+    type Tspec = RailSpec;
+    type Tobj = BaseStation;
+    type Textra = i32;
+    type Tframehelper = crate::newgrf_animation_base::TileAnimationFrameAnimationHelper;
+    type CallbackMasks = StationCallbackMasks;
+
+    const CB_ANIMATION_SPEED: CallbackID = CallbackID::CBID_STATION_ANIMATION_SPEED;
+    const CB_ANIMATION_NEXT_FRAME: CallbackID = CallbackID::CBID_STATION_ANIMATION_NEXT_FRAME;
+
+    const CBM_ANIMATION_SPEED: StationCallbackMask = StationCallbackMask::AnimationSpeed;
+    const CBM_ANIMATION_NEXT_FRAME: StationCallbackMask = StationCallbackMask::AnimationNextFrame;
+
+    /// `GetAnimStationCallback`: wrapper for animation control, see `GetStationCallback`.
+    fn get_callback(
+        callback: CallbackID,
+        param1: u32,
+        param2: u32,
+        statspec: *const RailSpec,
+        st: *mut BaseStation,
+        tile: TileIndex,
+        _: i32,
+    ) -> u16 {
+        get_station_callback(
+            callback,
+            param1,
+            param2,
+            statspec,
+            st,
+            tile,
+            RegisterSpan::EMPTY,
+        )
+    }
+    fn animation_speed(spec: *const RailSpec) -> u8 {
+        (services().shared().specs().station().animated().speed)(spec)
+    }
+    fn animation_frames(spec: *const RailSpec) -> u8 {
+        (services().shared().specs().station().animated().frames)(spec)
+    }
+    fn animation_status(spec: *const RailSpec) -> crate::newgrf_animation_type::AnimationStatus {
+        (services().shared().specs().station().animated().status)(spec)
+    }
+    fn callback_mask(spec: *const RailSpec) -> StationCallbackMasks {
+        StationCallbackMasks((services()
+            .shared()
+            .specs()
+            .station()
+            .animated()
+            .callback_mask)(spec))
+    }
+    fn grffile(spec: *const RailSpec) -> *const crate::newgrf::GRFFile {
+        (services().shared().specs().station().grffile)(spec)
+    }
+    fn grfid(spec: *const RailSpec) -> u32 {
+        (services().shared().specs().station().grfid)(spec)
+    }
 }
 
 /// `PerformStationTileSlopeCheck`: check the slope of a tile of a new station. `north_tile` is

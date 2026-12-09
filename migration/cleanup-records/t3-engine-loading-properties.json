@@ -1,0 +1,231 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn aircraft_vehicle_change_info | allow clippy::too_many_lines",
+    "operation": "engine_loading::properties::aircraft_vehicle_change_info",
+    "source_contract": "`AircraftVehicleChangeInfo` (src/newgrf/newgrf_act0_aircraft.cpp), one original body",
+    "reason": "Plan #1120 part 3b decision 2: the handler is one original body whose switch is written case by case with its comments; splitting it would separate operations the source review compares with the original and bring back the shared helpers the plan removes.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires if the function-length lint is dropped from the lint set (ADR 0024 does not measure length) or the original body is split.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn aircraft_vehicle_change_info | allow unsafe_code",
+    "operation": "engine_loading::properties::aircraft_vehicle_change_info",
+    "source_contract": "`AircraftVehicleChangeInfo` (src/newgrf/newgrf_act0_aircraft.cpp) over `_gted[e->index]` and `_loaded_newgrf_features.has_2CC`",
+    "reason": "Plan #1120 part 3b: properties.rs has no file-level unsafe_code allow; the item reaches the original's process-wide static, the file's rail type list or a catalog address under the module's stated contract, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the engine pool and NewGRF loader storage ports (#637/#497, #1064) give the state a safe owner.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn openttd_rust_aircraft_vehicle_change_info | allow unsafe_code",
+    "operation": "engine_loading::properties::openttd_rust_aircraft_vehicle_change_info",
+    "source_contract": "`AircraftVehicleChangeInfo` (src/newgrf/newgrf_act0_aircraft.cpp), its C++ handler's call",
+    "reason": "Plan #1120 part 3b decision 1: properties.rs has no file-level unsafe_code allow; this export's `#[unsafe(no_mangle)]` is the C++ handler's shim over the typed body, scoped to the item.",
+    "retiring_owner": "#1064",
+    "retirement_condition": "Retires when #1064's part 5 ports Action 0's dispatch to Rust and the C++ handler loses its last caller.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn openttd_rust_rail_vehicle_change_info | allow unsafe_code",
+    "operation": "engine_loading::properties::openttd_rust_rail_vehicle_change_info",
+    "source_contract": "`RailVehicleChangeInfo` (src/newgrf/newgrf_act0_trains.cpp), its C++ handler's call",
+    "reason": "Plan #1120 part 3b decision 1: properties.rs has no file-level unsafe_code allow; this export's `#[unsafe(no_mangle)]` is the C++ handler's shim over the typed body, scoped to the item.",
+    "retiring_owner": "#1064",
+    "retirement_condition": "Retires when #1064's part 5 ports Action 0's dispatch to Rust and the C++ handler loses its last caller.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn openttd_rust_road_vehicle_change_info | allow unsafe_code",
+    "operation": "engine_loading::properties::openttd_rust_road_vehicle_change_info",
+    "source_contract": "`RoadVehicleChangeInfo` (src/newgrf/newgrf_act0_roadvehs.cpp), its C++ handler's call",
+    "reason": "Plan #1120 part 3b decision 1: properties.rs has no file-level unsafe_code allow; this export's `#[unsafe(no_mangle)]` is the C++ handler's shim over the typed body, scoped to the item.",
+    "retiring_owner": "#1064",
+    "retirement_condition": "Retires when #1064's part 5 ports Action 0's dispatch to Rust and the C++ handler loses its last caller.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn openttd_rust_ship_vehicle_change_info | allow unsafe_code",
+    "operation": "engine_loading::properties::openttd_rust_ship_vehicle_change_info",
+    "source_contract": "`ShipVehicleChangeInfo` (src/newgrf/newgrf_act0_ships.cpp), its C++ handler's call",
+    "reason": "Plan #1120 part 3b decision 1: properties.rs has no file-level unsafe_code allow; this export's `#[unsafe(no_mangle)]` is the C++ handler's shim over the typed body, scoped to the item.",
+    "retiring_owner": "#1064",
+    "retirement_condition": "Retires when #1064's part 5 ports Action 0's dispatch to Rust and the C++ handler loses its last caller.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn rail_vehicle_change_info | allow clippy::too_many_lines",
+    "operation": "engine_loading::properties::rail_vehicle_change_info",
+    "source_contract": "`RailVehicleChangeInfo` (src/newgrf/newgrf_act0_trains.cpp), one original body",
+    "reason": "Plan #1120 part 3b decision 2: the handler is one original body whose switch is written case by case with its comments; splitting it would separate operations the source review compares with the original and bring back the shared helpers the plan removes.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires if the function-length lint is dropped from the lint set (ADR 0024 does not measure length) or the original body is split.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn rail_vehicle_change_info | allow unsafe_code",
+    "operation": "engine_loading::properties::rail_vehicle_change_info",
+    "source_contract": "`RailVehicleChangeInfo` (src/newgrf/newgrf_act0_trains.cpp) over `_gted[e->index]`, `_cur_gps.grffile->railtype_list` and `_loaded_newgrf_features.has_2CC`",
+    "reason": "Plan #1120 part 3b: properties.rs has no file-level unsafe_code allow; the item reaches the original's process-wide static, the file's rail type list or a catalog address under the module's stated contract, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the engine pool and NewGRF loader storage ports (#637/#497, #1064) give the state a safe owner.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn road_vehicle_change_info | allow clippy::too_many_lines",
+    "operation": "engine_loading::properties::road_vehicle_change_info",
+    "source_contract": "`RoadVehicleChangeInfo` (src/newgrf/newgrf_act0_roadvehs.cpp), one original body",
+    "reason": "Plan #1120 part 3b decision 2: the handler is one original body whose switch is written case by case with its comments; splitting it would separate operations the source review compares with the original and bring back the shared helpers the plan removes.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires if the function-length lint is dropped from the lint set (ADR 0024 does not measure length) or the original body is split.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn road_vehicle_change_info | allow unsafe_code",
+    "operation": "engine_loading::properties::road_vehicle_change_info",
+    "source_contract": "`RoadVehicleChangeInfo` (src/newgrf/newgrf_act0_roadvehs.cpp) over `_gted[e->index]` and `_loaded_newgrf_features.has_2CC`",
+    "reason": "Plan #1120 part 3b: properties.rs has no file-level unsafe_code allow; the item reaches the original's process-wide static, the file's rail type list or a catalog address under the module's stated contract, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the engine pool and NewGRF loader storage ports (#637/#497, #1064) give the state a safe owner.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn ship_vehicle_change_info | allow clippy::too_many_lines",
+    "operation": "engine_loading::properties::ship_vehicle_change_info",
+    "source_contract": "`ShipVehicleChangeInfo` (src/newgrf/newgrf_act0_ships.cpp), one original body",
+    "reason": "Plan #1120 part 3b decision 2: the handler is one original body whose switch is written case by case with its comments; splitting it would separate operations the source review compares with the original and bring back the shared helpers the plan removes.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires if the function-length lint is dropped from the lint set (ADR 0024 does not measure length) or the original body is split.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties.rs | fn ship_vehicle_change_info | allow unsafe_code",
+    "operation": "engine_loading::properties::ship_vehicle_change_info",
+    "source_contract": "`ShipVehicleChangeInfo` (src/newgrf/newgrf_act0_ships.cpp) over `_gted[e->index]` and `_loaded_newgrf_features.has_2CC`",
+    "reason": "Plan #1120 part 3b: properties.rs has no file-level unsafe_code allow; the item reaches the original's process-wide static, the file's rail type list or a catalog address under the module's stated contract, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the engine pool and NewGRF loader storage ports (#637/#497, #1064) give the state a safe owner.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties/tests.rs | fn a_failed_read_leaves_what_its_case_stored_before_it | allow unsafe_code",
+    "operation": "engine_loading::properties::tests::a_failed_read_leaves_what_its_case_stored_before_it",
+    "source_contract": "Test fixture over the handlers' production path (plan #1120 part 3b Evidence)",
+    "reason": "Plan #1120 part 3b: the test module has no file-level unsafe_code allow; the item reaches elements of `_gted` the test sets and reads, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the engine pool and NewGRF loader storage ports (#637/#497, #1064) give the state a safe owner.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties/tests.rs | fn reads > fn byte | allow unsafe_code",
+    "operation": "engine_loading::properties::tests::byte",
+    "source_contract": "Test fixture over the handlers' production path (plan #1120 part 3b Evidence)",
+    "reason": "Plan #1120 part 3b: the test module has no file-level unsafe_code allow; the item reaches the test's own byte cursor behind the native reader stand-in, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the engine pool and NewGRF loader storage ports (#637/#497, #1064) give the state a safe owner.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties/tests.rs | fn reads > fn word | allow unsafe_code",
+    "operation": "engine_loading::properties::tests::word",
+    "source_contract": "Test fixture over the handlers' production path (plan #1120 part 3b Evidence)",
+    "reason": "Plan #1120 part 3b: the test module has no file-level unsafe_code allow; the item reaches the test's own byte cursor behind the native reader stand-in, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the engine pool and NewGRF loader storage ports (#637/#497, #1064) give the state a safe owner.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties/tests.rs | fn reset | allow unsafe_code",
+    "operation": "engine_loading::properties::tests::reset",
+    "source_contract": "Test fixture over the handlers' production path (plan #1120 part 3b Evidence)",
+    "reason": "Plan #1120 part 3b: the test module has no file-level unsafe_code allow; the item reaches `_list_order_changes`, emptied under the test lock, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the engine pool and NewGRF loader storage ports (#637/#497, #1064) give the state a safe owner.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/engine_loading/properties/tests.rs | fn run | allow unsafe_code",
+    "operation": "engine_loading::properties::tests::run",
+    "source_contract": "Test fixture over the handlers' production path (plan #1120 part 3b Evidence)",
+    "reason": "Plan #1120 part 3b: the test module has no file-level unsafe_code allow; the item reaches the test's own cursor and the stand-in `GRFFile`, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the engine pool and NewGRF loader storage ports (#637/#497, #1064) give the state a safe owner.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_aircraft_vehicle_change_info": 1,
+      "rust/expanded.rs | openttd_rust_rail_vehicle_change_info": 1,
+      "rust/expanded.rs | openttd_rust_road_vehicle_change_info": 1,
+      "rust/expanded.rs | openttd_rust_ship_vehicle_change_info": 1
+    },
+    "reason": "Plan #1120 part 3b decision 1: one export per original handler (RailVehicleChangeInfo, RoadVehicleChangeInfo, ShipVehicleChangeInfo, AircraftVehicleChangeInfo), each a seven-parameter shim over its own body, in place of openttd_rust_vehicle_properties, whose VehicleType argument chose among the four (opcode dispatch). Exports rise by three net; the OpenTTDVehicleProperties table's eight slots go and the loading table gains five, so callback slots fall.",
+    "existing_alternatives": "One export with a VehicleType is the dispatch the pass removes; the station handlers' output-pointer form changes four C++ bodies for no fewer parameters.",
+    "retiring_owner": "#1064",
+    "retirement_condition": "#1064's part 5 (newgrf_loading.rs) ports Action 0's dispatch to Rust, which then calls the four handlers directly; the four exports and the four C++ handler bodies go."
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-setting_addresses.h": 1
+    },
+    "reason": "Plan #1120 part 3b decision 6: `_loaded_newgrf_features.has_2CC` joins the settings catalog's addresses beside `used_liveries`, so the misc-flags cases write the original's `has_2CC |= ...` in place; the one-call `uses_2cc` slot of the deleted OpenTTDVehicleProperties goes.",
+    "existing_alternatives": "The settings catalog is the one typed table of process-lifetime addresses Rust reads in place; `used_liveries` of the same struct is already there.",
+    "retiring_owner": "settings storage owner (settings catalog)",
+    "retirement_condition": "Retires with the settings storage port, or when `_loaded_newgrf_features` moves to Rust with #1064's loader state."
+  }
+]

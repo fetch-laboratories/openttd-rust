@@ -64,7 +64,7 @@ fn reservation_replacement_and_serialized_threads_match_original() {
         writeln!(observed, "{} {}", entry.trim_end(), u8::from(sorted)).unwrap();
     }
     // All worker threads have joined and registry views are owned snapshots.
-    openttd_rust_engine_mapping_clear();
+    clear_mapping();
     assert_eq!(
         observed,
         include_str!("mapping-oracle.txt").replace("\r\n", "\n")

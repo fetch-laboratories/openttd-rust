@@ -407,22 +407,22 @@ static uint8_t RustHouseProcessingTime(const HouseSpec *spec) noexcept { return 
 static OpenTTDHouseLoopSpec RustHouseLoopSpec(uint16_t house) noexcept
 {
 	const HouseSpec *spec = HouseSpec::Get(house);
-	return {.callbacks = RustTownHouseCallbacks(spec), .flags = RustTownHouseFlags(spec), .population = RustTownHousePopulation(spec), .mail = RustHouseMail(spec), .minimum_life = RustHouseMinimumLife(spec)};
+	return {.callbacks = RustSpecCallbackMask(spec), .flags = RustTownHouseFlags(spec), .population = RustTownHousePopulation(spec), .mail = RustHouseMail(spec), .minimum_life = RustHouseMinimumLife(spec)};
 }
 static OpenTTDHouseAnimationSpec RustHouseAnimationSpec(uint16_t house) noexcept
 {
 	const HouseSpec *spec = HouseSpec::Get(house);
-	return {.callbacks = RustTownHouseCallbacks(spec), .extra_flags = RustTownHouseExtraFlags(spec)};
+	return {.callbacks = RustSpecCallbackMask(spec), .extra_flags = RustTownHouseExtraFlags(spec)};
 }
 static OpenTTDHouseNewSpec RustHouseNewSpec(uint16_t house) noexcept
 {
 	const HouseSpec *spec = HouseSpec::Get(house);
-	return {.callbacks = RustTownHouseCallbacks(spec), .flags = RustTownHouseFlags(spec), .processing_time = RustHouseProcessingTime(spec)};
+	return {.callbacks = RustSpecCallbackMask(spec), .flags = RustTownHouseFlags(spec), .processing_time = RustHouseProcessingTime(spec)};
 }
 static OpenTTDHouseProduction RustHouseProduction(uint16_t house) noexcept
 {
 	const HouseSpec *spec = HouseSpec::Get(house);
-	return {.callbacks = RustTownHouseCallbacks(spec), .population = RustTownHousePopulation(spec), .mail = RustHouseMail(spec)};
+	return {.callbacks = RustSpecCallbackMask(spec), .population = RustTownHousePopulation(spec), .mail = RustHouseMail(spec)};
 }
 static OpenTTDHouseAcceptance RustHouseAcceptance(uint16_t house) noexcept
 {
@@ -492,7 +492,7 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.house_population = [](uint16_t house) noexcept -> uint8_t { return RustTownHousePopulation(HouseSpec::Get(house)); },
 		.house_flags = [](uint16_t house) noexcept -> uint8_t { return RustTownHouseFlags(HouseSpec::Get(house)); },
 		.house_extra_flags = [](uint16_t house) noexcept -> uint8_t { return RustTownHouseExtraFlags(HouseSpec::Get(house)); },
-		.house_callbacks = [](uint16_t house) noexcept -> uint16_t { return RustTownHouseCallbacks(HouseSpec::Get(house)); },
+		.house_callbacks = [](uint16_t house) noexcept -> uint16_t { return RustSpecCallbackMask(HouseSpec::Get(house)); },
 		.road_info = RustTownRoadInfo,
 		.resolve_owner = OpenTTDTownOwnerByID,
 		.dirty_authority = RustTownDirtyAuthority,
