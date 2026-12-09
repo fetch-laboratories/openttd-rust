@@ -69,13 +69,16 @@ static void PrintFunc(bool error_msg, std::string_view message)
 void ScriptInstance::HostDeleter::operator()(OpenTTDScriptHost *host) const
 {
 	/* ScriptStorage::~ScriptStorage is defaulted: its ScriptEventQueue releases the events
-	 * still queued in the order the platform's std::queue destructor destroys them. Move
-	 * them into such a queue, which adds a reference to each, release the reference the
-	 * Rust queue held, free the owner and let the queue go out of scope. */
-	std::queue<ScriptObjectRef<ScriptEvent>> event_queue;
-	while (ScriptEvent *event = openttd_rust_script_event_pop(host)) {
-		event_queue.emplace(event);
-		event->Release();
+	 * still queued in the order the platform's std::queue destructor destroys them, before
+	 * the members declared ahead of it (the command data and callback values). Move the
+	 * events into such a queue, which adds a reference to each, release the reference the
+	 * Rust queue held, let the queue go out of scope, then free the owner. */
+	{
+		std::queue<ScriptObjectRef<ScriptEvent>> event_queue;
+		while (ScriptEvent *event = openttd_rust_script_event_pop(host)) {
+			event_queue.emplace(event);
+			event->Release();
+		}
 	}
 	openttd_rust_script_host_free(host);
 }
