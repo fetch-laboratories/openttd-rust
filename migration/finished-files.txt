@@ -251,6 +251,8 @@ rust/openttd-kernels/src/vehiclelist.rs
 rust/openttd-kernels/src/viewport_func.rs
 rust/openttd-kernels/src/void_cmd.rs
 rust/openttd-kernels/src/void_map.rs
+rust/openttd-kernels/src/water.rs
+rust/openttd-kernels/src/water_cmd.rs
 rust/openttd-kernels/src/water_map.rs
 rust/openttd-kernels/src/water_regions.rs
 rust/openttd-kernels/src/widget_parser.rs
