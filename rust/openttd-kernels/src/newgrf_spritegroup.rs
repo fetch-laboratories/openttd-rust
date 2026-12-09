@@ -14,16 +14,15 @@
 //!
 //! The scope and resolver classes come in three forms:
 //! - **Converted** (generic, cargo, house, town, industry, industry tile, object, station,
-//!   airport, airport tile): the feature's function takes the record and its own Rust state.
-//!   The same body serves a Rust-built and a C++-built object. An industries, object or
-//!   station resolver's town scope is built on first use: a Rust-built object holds it in its
-//!   own member, which `scopes.state` reaches; a C++-built one in its
+//!   road stop, airport, airport tile): the feature's function takes the record and its own
+//!   Rust state. The same body serves a Rust-built and a C++-built object. An industries,
+//!   object, station or road stop resolver's town scope is built on first use: a Rust-built
+//!   object holds it in its own member, which `scopes.state` reaches; a C++-built one in its
 //!   `std::optional<TownScopeResolver>`, through `existing_town` and `make_town`. Only C++
 //!   builds an airport resolver, so its town scope is always the C++ object's.
-//! - **Not yet converted** (vehicle, road stop): only C++
-//!   builds these objects. Their arms call the feature's
-//!   function with the C++ object, and turn a C++ scope address into a value through
-//!   `scope_binding`. Each moves to the first form in its own file's pass.
+//! - **Not yet converted** (vehicle): only C++ builds these objects. Their arms call the
+//!   feature's function with the C++ object, and turn a C++ scope address into a value
+//!   through `scope_binding`. The vehicle moves to the first form in its own file's pass.
 //! - **Unported** (canals, rail and road types, badges and the fixtures' own classes): the
 //!   `scope`, `variable`, `random_bits`, `random_triggers` and `store_psa` slots call the C++
 //!   virtuals. They leave with those classes (#669's `NewGRF` line).
@@ -517,7 +516,7 @@ pub union ScopeData {
     /// `HouseScopeResolver`.
     pub house: *const crate::town::resolver::HouseScope,
     /// `RoadStopScopeResolver`.
-    pub roadstop: *const crate::newgrf_roadstop::State,
+    pub roadstop: *mut crate::newgrf_roadstop::RoadStopScopeResolver,
     /// `GenericScopeResolver`.
     pub generic: *const crate::newgrf_generic::GenericScopeResolver,
 }
@@ -629,7 +628,7 @@ impl ScopeResolver {
                     crate::objects::get_random_bits(&*s.object, &*self.data.object)
                 }
                 ScopeClass::ROAD_STOP => {
-                    crate::newgrf_roadstop::scope_random(self.data.roadstop, false, s.roadstop)
+                    crate::newgrf_roadstop::get_random_bits(self.data.roadstop)
                 }
                 ScopeClass::HOUSE => {
                     crate::town::resolver::house_get_random_bits(&*s.house, self.data.house)
@@ -671,7 +670,7 @@ impl ScopeResolver {
                     (*self.data.industry).tile_random_triggers(&*s.industry)
                 }
                 ScopeClass::ROAD_STOP => {
-                    crate::newgrf_roadstop::scope_random(self.data.roadstop, true, s.roadstop)
+                    crate::newgrf_roadstop::get_random_triggers(self.data.roadstop)
                 }
                 ScopeClass::HOUSE => {
                     crate::town::resolver::house_get_random_triggers(&*s.house, self.data.house)
@@ -768,14 +767,12 @@ impl ScopeResolver {
                     parameter,
                     available,
                 ),
-                ScopeClass::ROAD_STOP => crate::newgrf_roadstop::variable(
-                    *self.data.roadstop,
-                    native,
-                    (*ro).grffile.cast(),
+                ScopeClass::ROAD_STOP => crate::newgrf_roadstop::get_variable(
+                    self.data.roadstop,
+                    ro,
                     variable,
                     parameter,
                     available,
-                    &*s.roadstop,
                 ),
                 ScopeClass::AIRPORT => crate::newgrf_airport::AirportScopeResolver::get_variable(
                     &*s.airport,
@@ -1080,7 +1077,7 @@ impl ResolverObject {
         unsafe {
             let scopes = &raw const (*ro).scopes;
             let native = (*ro).native;
-            let bound = match (*scopes).resolver_class {
+            let bound: *mut NativeScopeResolver = match (*scopes).resolver_class {
                 ResolverClass::OBJECT => return Self::object_scope(s, ro, scope),
                 ResolverClass::INDUSTRIES => {
                     let context = (*scopes).self_scope.data.industry;
@@ -1143,14 +1140,15 @@ impl ResolverObject {
                         _ => (*scopes).default_scope,
                     };
                 }
-                ResolverClass::ROAD_STOP => crate::newgrf_roadstop::get_scope(
-                    (*scopes).state.cast(),
-                    native.cast(),
-                    (*scopes).self_scope.native.cast(),
-                    scope,
-                    relative,
-                    s.roadstop,
-                ),
+                ResolverClass::ROAD_STOP => {
+                    let roadstop_scope = (*scopes).self_scope.data.roadstop;
+                    return crate::newgrf_roadstop::road_stop_get_scope(
+                        scope,
+                        (*scopes).self_scope,
+                        || Self::roadstop_town(s, ro, roadstop_scope),
+                        (*scopes).default_scope,
+                    );
+                }
                 ResolverClass::AIRPORT => {
                     let airport_scope = (*scopes).self_scope.data.airport;
                     return crate::newgrf_airport::airport_get_scope(
@@ -1262,6 +1260,36 @@ impl ResolverObject {
             } else {
                 let holder = station::native_town_holder(native.cast());
                 station::get_town(station_scope, holder).map(|town| {
+                    let mut value = ScopeResolver::base(ptr::null_mut());
+                    (s.scope_binding)(town.cast(), &raw mut value);
+                    value
+                })
+            }
+        }
+    }
+
+    /// `RoadStopResolverObject::GetTown` of the evaluating object, whose road stop scope is
+    /// `roadstop_scope`: the town scope held by a Rust-built object, or the C++ object's, as a
+    /// value.
+    ///
+    /// # Safety
+    /// The module's contract.
+    #[allow(unsafe_code, reason = "the module's contract")]
+    unsafe fn roadstop_town(
+        s: &Services,
+        ro: *mut Self,
+        roadstop_scope: *const crate::newgrf_roadstop::RoadStopScopeResolver,
+    ) -> Option<ScopeResolver> {
+        use crate::newgrf_roadstop as roadstop;
+        // SAFETY: The module's contract.
+        unsafe {
+            let native = (*ro).native;
+            if native.is_null() {
+                let holder = roadstop::rust_town_holder((*ro).scopes.state);
+                roadstop::get_town(roadstop_scope, holder)
+            } else {
+                let holder = roadstop::native_town_holder(native.cast());
+                roadstop::get_town(roadstop_scope, holder).map(|town| {
                     let mut value = ScopeResolver::base(ptr::null_mut());
                     (s.scope_binding)(town.cast(), &raw mut value);
                     value
@@ -1474,16 +1502,6 @@ impl RegisterSpan {
     /// The span over a C++ caller's `data()` and `size()`.
     pub(crate) const fn from_raw(data: *mut i32, len: usize) -> Self {
         Self { data, len }
-    }
-
-    /// `data()`, for a C++ leaf that takes the span.
-    pub(crate) const fn data(self) -> *mut i32 {
-        self.data
-    }
-
-    /// `size()`, for a C++ leaf that takes the span.
-    pub(crate) const fn size(self) -> usize {
-        self.len
     }
 }
 
@@ -2135,8 +2153,6 @@ pub struct Services {
     resolver_binding: unsafe extern "C" fn(*mut NativeResolverObject, *mut ResolverScopes),
     /// `CallbackResultSpriteGroup::result`.
     result: unsafe extern "C" fn(*const SpriteGroup) -> u16,
-    /// The road stop resolver table.
-    roadstop: *const crate::newgrf_roadstop::Services,
     /// The virtual `ResolverObject::GetScope` of an unported class.
     scope: unsafe extern "C" fn(*mut NativeResolverObject, u8, u8) -> *mut NativeScopeResolver,
     /// The class and state of a C++ scope that a C++ `GetScope` returned.
@@ -2370,7 +2386,7 @@ crate::abi::layouts! {
     "DeterministicSpriteGroupRange" ["storage"] => DeterministicSpriteGroupRange { result, low, high };
     "DeterministicSpriteGroupResult" ["storage"] => DeterministicSpriteGroupResult { calculated_result, group };
     "OpenTTDResolverResult" ["storage"] => ResultValue { group, callback, kind };
-    "OpenTTDSpriteGroupServices" ["storage"] => Services { active_profiler, add_output, adjusts, again, airport, begin_resolve, cargo_input, cargo_output, cmp_mode, count, default_result, deterministic_var_scope, end_resolve, error_group, global, groups, house, industry, industry_builder, kind, loaded, loading, lowest_randbit, native, num_input, num_output, object, randomized_var_scope, random_bits, random_triggers, ranges, recursive_resolve, resolver_binding, result, roadstop, scope, scope_binding, size, storage, store_psa, subtract_input, triggers, variable, vehicle, version };
+    "OpenTTDSpriteGroupServices" ["storage"] => Services { active_profiler, add_output, adjusts, again, airport, begin_resolve, cargo_input, cargo_output, cmp_mode, count, default_result, deterministic_var_scope, end_resolve, error_group, global, groups, house, industry, industry_builder, kind, loaded, loading, lowest_randbit, native, num_input, num_output, object, randomized_var_scope, random_bits, random_triggers, ranges, recursive_resolve, resolver_binding, result, scope, scope_binding, size, storage, store_psa, subtract_input, triggers, variable, vehicle, version };
 }
 
 /// Serializes the tests that resolve through `DoResolve`, which writes the process-wide
@@ -2427,7 +2443,6 @@ pub(crate) const TEST_TABLE: Services = {
         recursive_resolve: unreachable1,
         resolver_binding: unreachable2,
         result: unreachable1,
-        roadstop: ptr::null(),
         scope: unreachable3,
         scope_binding: unreachable2,
         size: unreachable1,

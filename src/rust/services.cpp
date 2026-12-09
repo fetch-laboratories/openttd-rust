@@ -511,12 +511,10 @@ static_assert(to_underlying(SourceType::Town) == 1 && to_underlying(SourceType::
 static_assert(AT_OILRIG == 9 && OBJECT_STATUE == 2 && EXPENSES_CONSTRUCTION == 0 && EXPENSES_OTHER == 12 && COMPANY_SPECTATOR.base() == 0xFF && MP_INDUSTRY == 8 && MP_OBJECT == 10);
 static_assert(RATING_MINIMUM == -1000 && RATING_MAXIMUM == 1000 && RATING_BRIBE_UP_STEP == 200 && RATING_BRIBE_MAXIMUM == 800 && RATING_BRIBE_DOWN_TO == -50);
 static uint8_t Shared_drive_through_axis(uint32_t tile) noexcept { return GetDriveThroughStopAxis(TileIndex{tile}); }
-static uint8_t Shared_road_type(uint32_t tile) noexcept { return GetRoadTypeRoad(TileIndex{tile}); }
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 static void SharedUpdateLevelCrossing(uint32_t tile, bool sound) noexcept { UpdateLevelCrossing(TileIndex{tile}, sound); }
 static Trackdir SharedTrainTrackdir(const Train *v) noexcept { return v->GetVehicleTrackdir(); }
-static RoadType SharedTramType(uint32_t tile) noexcept { return GetRoadTypeTram(TileIndex{tile}); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
 static uint32_t SharedMapMaxY() noexcept { return Map::MaxY(); }
 static uint8_t SharedPlaneSpeed() noexcept { return RustPlaneSpeed(); }
@@ -609,7 +607,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.plane_speed = SharedPlaneSpeed,
 	.random = SharedRandom,
 	.road_bits = Shared_road_bits,
-	.road_type = Shared_road_type,
 	.crossing_reserved = RustCrossingReserved,
 	.set_crossing_reserved = RustSetCrossingReserved,
 	.may_have_road = Shared_may_have_road,
@@ -657,7 +654,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.town_index = Shared_town_index,
 	.town_owner = SharedTownOwner,
 	.train_trackdir = SharedTrainTrackdir,
-	.tram_type = SharedTramType,
 	.tropic_zone = SharedTropicZone,
 	.update_level_crossing = SharedUpdateLevelCrossing,
 	.recession = SharedRecession,
@@ -743,7 +739,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.newgrf_specs = &_rust_newgrf_specs,
 	.resolver_grf_file = RustResolverGRFFile,
 	.get_badge_variable_result = [](const GRFFile *grffile, const BadgeID *badges, size_t count, uint32_t parameter) noexcept { return GetBadgeVariableResult(*grffile, std::span{badges, count}, parameter); },
-	.resolver_grf_version = RustResolverGRFVersion,
 	.yapf_rail_dump_state = YapfRailDumpState,
 	.bad_variant_access = RustBadVariantAccess,
 	.not_reached = RustNotReached,

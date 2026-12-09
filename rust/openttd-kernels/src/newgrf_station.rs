@@ -466,20 +466,23 @@ pub struct Services {
     common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     /// `GetCompanyInfo(owner, l)`: company information like in vehicle var 43 or station var
     /// 43, for `owner` and its livery `l`, or its default livery where `l` is null.
-    company: extern "C" fn(u8, *const c_void) -> u32,
+    pub(crate) company: extern "C" fn(u8, *const c_void) -> u32,
     /// `StationResolverObject::town_scope` of a C++ object: its scope, or null.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `StationSpec::flags`.
     flags: extern "C" fn(*const RailSpec) -> u8,
     /// `StationSpec::grf_prop.GetSpriteGroup(cargo)`.
     get_sprite_group: extern "C" fn(*const RailSpec, u8) -> *const SpriteGroup,
+    /// `GetStationTileRandomBits`.
+    pub(crate) get_station_tile_random_bits: extern "C" fn(u32) -> u8,
     /// `StationResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
     make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
-    /// Store `BaseStation::random_bits`. The name is the slot's while the road-stop table
-    /// binds the same leaf (#734).
-    set_random: extern "C" fn(*mut BaseStation, u16),
-    /// Store `BaseStation::waiting_random_triggers`, named as `set_random`.
-    set_waiting: extern "C" fn(*mut BaseStation, u8),
+    /// `BaseStation::random_bits`.
+    pub(crate) random_bits: extern "C" fn(*mut BaseStation) -> u16,
+    /// Store `BaseStation::random_bits`.
+    pub(crate) set_random_bits: extern "C" fn(*mut BaseStation, u16),
+    /// Store `BaseStation::waiting_random_triggers`.
+    pub(crate) set_waiting_random_triggers: extern "C" fn(*mut BaseStation, u8),
     /// The shared table.
     shared: *const Shared,
     /// `BaseStation::speclist[index].grfid`.
@@ -490,12 +493,8 @@ pub struct Services {
     spritegroups_cargo: extern "C" fn(*const RailSpec, usize) -> u8,
     /// `StationSpec::grf_prop.spritegroups.size()`.
     spritegroups_size: extern "C" fn(*const RailSpec) -> usize,
-    /// `BaseStation::random_bits`, named as `set_random`.
-    pub(crate) station_random: extern "C" fn(*mut BaseStation) -> u16,
-    /// `GetStationTileRandomBits`, named as `set_random`.
-    pub(crate) tile_random: extern "C" fn(u32) -> u8,
-    /// `BaseStation::waiting_random_triggers`, named as `set_random`.
-    waiting: extern "C" fn(*mut BaseStation) -> u8,
+    /// `BaseStation::waiting_random_triggers`.
+    pub(crate) waiting_random_triggers: extern "C" fn(*mut BaseStation) -> u8,
 }
 
 #[cfg(test)]
@@ -522,17 +521,17 @@ impl Services {
             existing_town: unreachable1,
             flags: unreachable1,
             get_sprite_group: unreachable2,
+            get_station_tile_random_bits: unreachable1,
             make_town: unreachable3,
-            set_random: unreachable2,
-            set_waiting: unreachable2,
+            random_bits: unreachable1,
+            set_random_bits: unreachable2,
+            set_waiting_random_triggers: unreachable2,
             shared: ptr::null(),
             speclist_grfid: unreachable2,
             speclist_localidx: unreachable2,
             spritegroups_cargo: unreachable2,
             spritegroups_size: unreachable1,
-            station_random: unreachable1,
-            tile_random: unreachable1,
-            waiting: unreachable1,
+            waiting_random_triggers: unreachable1,
         }
     }
 }
@@ -586,14 +585,14 @@ impl Services {
 
 /// The station command table.
 #[allow(unsafe_code, reason = "the process-lifetime station command table")]
-fn commands(shared: &Shared) -> &crate::station_cmd::CommandServicesTable {
+pub(crate) fn commands(shared: &Shared) -> &crate::station_cmd::CommandServicesTable {
     // SAFETY: The shared table returns the process-lifetime command table.
     unsafe { &*(shared.station_commands)() }
 }
 
 /// The station records' table (`Station::IsExpected`, the goods and the owner).
 #[allow(unsafe_code, reason = "the process-lifetime station table")]
-fn stations(shared: &Shared) -> &crate::station_service::World {
+pub(crate) fn stations(shared: &Shared) -> &crate::station_service::World {
     // SAFETY: The command table points at the process-lifetime station table.
     unsafe { &*commands(shared).station }
 }
@@ -710,11 +709,11 @@ pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 
     (if st.is_null() {
         0
     } else {
-        u32::from((s.station_random)(st))
+        u32::from((s.random_bits)(st))
     }) | if tile == TileIndex::INVALID {
         0
     } else {
-        u32::from((s.tile_random)(tile.0)) << 16
+        u32::from((s.get_station_tile_random_bits)(tile.0)) << 16
     }
 }
 
@@ -742,7 +741,7 @@ pub(crate) unsafe fn get_random_triggers(scope: *const StationScopeResolver) -> 
     if st.is_null() {
         0
     } else {
-        u32::from((services().waiting)(st))
+        u32::from((services().waiting_random_triggers)(st))
     }
 }
 
@@ -984,7 +983,7 @@ pub(crate) unsafe fn get_variable(
                 | u32::from(same_station) << 10;
 
             if is_custom_station_spec_index(shared, nearby_tile) {
-                let base = base_station_get_by_tile(shared, nearby_tile);
+                let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
                 let index = usize::from(get_custom_station_spec_index(shared, nearby_tile));
                 let sm_grfid = (s.speclist_grfid)(base, index);
                 let sm_localidx = (s.speclist_localidx)(base, index);
@@ -1006,7 +1005,7 @@ pub(crate) unsafe fn get_variable(
                 return 0;
             }
 
-            let base = base_station_get_by_tile(shared, nearby_tile);
+            let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
             (s.speclist_grfid)(
                 base,
                 usize::from(get_custom_station_spec_index(shared, nearby_tile)),
@@ -1030,7 +1029,7 @@ pub(crate) unsafe fn get_variable(
                 usize::from(get_custom_station_spec_index(shared, this_tile)),
             );
 
-            let base = base_station_get_by_tile(shared, nearby_tile);
+            let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
             let index = usize::from(get_custom_station_spec_index(shared, nearby_tile));
             if (s.speclist_grfid)(base, index) == grfid {
                 return u32::from((s.speclist_localidx)(base, index));
@@ -1057,11 +1056,6 @@ pub(crate) unsafe fn get_variable(
             base_station_get_newgrf_variable(st, ro, variable, parameter as u8, available)
         },
     }
-}
-
-/// `BaseStation::GetByTile`.
-fn base_station_get_by_tile(shared: &Shared, tile: TileIndex) -> *mut BaseStation {
-    (crate::pbs::Pbs::acquire(shared).0.station)(tile.0)
 }
 
 /// `StationScopeResolver::GetVariable`, for the C++ scope.
@@ -1116,27 +1110,6 @@ pub(crate) unsafe fn base_station_get_newgrf_variable(
         } else {
             waypoint_get_newgrf_variable(st, object, variable, parameter, available)
         }
-    }
-}
-
-/// [`base_station_get_newgrf_variable`] for `newgrf_roadstop.rs`, whose resolver holds the
-/// file and no record: a record over `file` stands for the object,
-/// whose file is all the variables read.
-///
-/// # Safety
-/// As [`base_station_get_newgrf_variable`], with `file` the resolver's file.
-#[allow(unsafe_code, reason = "the module's contract")]
-pub(crate) unsafe fn base_station_get_newgrf_variable_raw(
-    st: *mut BaseStation,
-    file: *const c_void,
-    variable: u8,
-    parameter: u8,
-    available: *mut bool,
-) -> u32 {
-    let object = ResolverObject::new(file.cast(), CallbackID::CBID_NO_CALLBACK, 0, 0);
-    // SAFETY: The caller's contract.
-    unsafe {
-        base_station_get_newgrf_variable(st, &raw const object, variable, parameter, available)
     }
 }
 
@@ -2029,9 +2002,9 @@ pub(crate) fn trigger_station_randomisation(
     }
 
     /* Store triggers now for var 5F */
-    let mut waiting_random_triggers = StationRandomTriggers((s.waiting)(st));
+    let mut waiting_random_triggers = StationRandomTriggers((s.waiting_random_triggers)(st));
     waiting_random_triggers.set(trigger);
-    (s.set_waiting)(st, waiting_random_triggers.0);
+    (s.set_waiting_random_triggers)(st, waiting_random_triggers.0);
     let mut used_random_triggers = StationRandomTriggers::EMPTY;
 
     /* Check all tiles over the station to check if the specindex is still in use */
@@ -2059,7 +2032,10 @@ pub(crate) fn trigger_station_randomisation(
             {
                 let mut object =
                     StationResolverObject::new(ss, st, tile, CallbackID::CBID_RANDOM_TRIGGER, 0, 0);
-                object.set_waiting_random_triggers(StationRandomTriggers((s.waiting)(st)));
+                object.set_waiting_random_triggers(StationRandomTriggers((s
+                    .waiting_random_triggers)(
+                    st
+                )));
 
                 object.resolve_rerandomisation();
 
@@ -2071,7 +2047,7 @@ pub(crate) fn trigger_station_randomisation(
                     reseed >>= 16;
 
                     /* Set individual tile random bits */
-                    let mut random_bits = (s.tile_random)(tile.0);
+                    let mut random_bits = (s.get_station_tile_random_bits)(tile.0);
                     random_bits &= !reseed as u8;
                     random_bits |= (shared.random() & reseed) as u8;
                     (commands(shared).set_random_bits)(tile.0, random_bits);
@@ -2083,13 +2059,13 @@ pub(crate) fn trigger_station_randomisation(
     }
 
     /* Update whole station random bits */
-    let mut waiting_random_triggers = StationRandomTriggers((s.waiting)(st));
+    let mut waiting_random_triggers = StationRandomTriggers((s.waiting_random_triggers)(st));
     waiting_random_triggers.reset(used_random_triggers);
-    (s.set_waiting)(st, waiting_random_triggers.0);
+    (s.set_waiting_random_triggers)(st, waiting_random_triggers.0);
     if (whole_reseed & 0xFFFF) != 0 {
-        (s.set_random)(st, (s.station_random)(st) & !whole_reseed as u16);
+        (s.set_random_bits)(st, (s.random_bits)(st) & !whole_reseed as u16);
         let random = shared.random() & whole_reseed;
-        (s.set_random)(st, (s.station_random)(st) | random as u16);
+        (s.set_random_bits)(st, (s.random_bits)(st) | random as u16);
     }
 }
 
@@ -2127,17 +2103,17 @@ crate::abi::layouts! {
         existing_town,
         flags,
         get_sprite_group,
+        get_station_tile_random_bits,
         make_town,
-        set_random,
-        set_waiting,
+        random_bits,
+        set_random_bits,
+        set_waiting_random_triggers,
         shared,
         speclist_grfid,
         speclist_localidx,
         spritegroups_cargo,
         spritegroups_size,
-        station_random,
-        tile_random,
-        waiting,
+        waiting_random_triggers,
     };
 }
 

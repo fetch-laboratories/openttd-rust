@@ -1,632 +1,1044 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Road-stop invocation and spec-association policy. Shells and vectors stay native; element
-//! observations end before resize or Action2 evaluation. Resolver invocations cannot reset
-//! the map or yield the game-state mutex.
-// Casts preserve the native uint8/uint16 assignments and accessor narrowing.
-#![allow(
-    unsafe_code,
-    missing_docs,
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss
-)]
-use crate::cargo_type::{CargoType, NUM_CARGO};
+//! `newgrf_roadstop.h` and `newgrf_roadstop.cpp`: handling of `NewGRF` road stops, without the
+//! drawing functions (`DrawRoadStopTile`, `GetRoadStopLayout`) and the build-menu filters
+//! (`GetIfClassHasNewStopsByType`, `GetIfStopIsForType`), which stay C++.
+//!
+//! # The resolver
+//!
+//! [`RoadStopScopeResolver`] is the original's scope as one record that both languages use in
+//! place: a Rust caller builds it inside its own [`RoadStopResolverObject`], and the C++
+//! `RoadStopScopeResolver` embeds it for the drawing callers, the debug window and the fixtures
+//! that still build the C++ object. The scope's functions take the record on either path; the
+//! town scope is built on first use, in the Rust object's own member or in the C++ object's
+//! `std::optional`.
+//!
+//! # Contract
+//!
+//! Every entry holds the game-state mutex, and the road-stop table is installed before any
+//! entry, from game start. A scope's station is null or a live `BaseStation`, and its spec is
+//! live: specs live while their `GRFFile` does, which outlives every game. A scope's record is
+//! live for its object's evaluation, which may reenter a scope function with the same record,
+//! so the record is read through its pointer, field by field, and no Rust reference to it lives
+//! across a call.
+use crate::base_station_base;
+use crate::cargo_type::{CargoType, CargoTypes, NUM_CARGO, is_valid_cargo_type};
 use crate::game_state::GameState;
+use crate::house::HouseZone;
+use crate::map_func::World;
+use crate::math::{clamp_to_u8, clamp_to_u16};
+use crate::newgrf::GRFFileRef;
 use crate::newgrf_callbacks::{CallbackID, RoadStopCallbackMask, RoadStopCallbackMasks};
 use crate::newgrf_class::{ClassSpec, Registry};
+use crate::newgrf_commons::{CargoGRFFileProps, get_nearby_tile};
 use crate::newgrf_specs::{SpecServices, Specs};
-use crate::newgrf_spritegroup::RegisterSpan;
-use crate::road_type::RoadType;
-use crate::station_type::StationType;
+use crate::newgrf_spritegroup::{
+    RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass, ScopeData,
+    ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
+};
+use crate::newgrf_station::{clamp_build_date, commands, stations};
+use crate::road_type::{RoadTramType, RoadType};
+use crate::services::{Services as Shared, TownHandle};
+use crate::station::BaseStation;
+use crate::station_cmd::RoadSpec;
 use crate::station_type::{
-    ROAD_WAYPOINT, SRT_CARGO_TAKEN, SRT_NEW_CARGO, STATION_BUS, STATION_TRUCK,
+    StationAnimationTrigger, StationAnimationTriggers, StationID, StationRandomTrigger,
+    StationRandomTriggers, StationType,
 };
 use crate::table::strings::{STR_STATION_CLASS_DFLT, STR_STATION_CLASS_WAYP};
-use crate::tile_type::INVALID_TILE;
 use crate::tile_type::TileIndex;
-use crate::{
-    services::{Services as Shared, TownHandle},
-    station::BaseStation,
-    station_cmd::RoadSpec,
-};
+use crate::timer_game_calendar::CalendarDate;
+use crate::timer_game_common::calendar_date;
+use crate::town::resolver::{NativeTownHolder, RustTownHolder, TownHolder, TownScope};
 use std::{ffi::c_void, ptr};
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct State {
-    pub station: *mut BaseStation,
-    pub spec: *const RoadSpec,
-    pub root: *const c_void,
-    pub town_scope: *mut c_void,
-    pub tile: u32,
-    pub roadtype: u8,
-    pub kind: u8,
-    pub view: u8,
-    pub cargo: u8,
+
+/// Maximum number of parts per station.
+pub(crate) const NUM_ROADSTOPSPECS_PER_STATION: u32 = 63;
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `RoadStopScopeResolver`: scope resolver for road stops. The C++ `RoadStopScopeResolver`
+    /// embeds it.
+    #[derive(Clone, Copy)]
+    "OpenTTDRoadStopScopeResolver" ["roadstop_resolver"] => pub struct RoadStopScopeResolver {
+        /// %Tile of the station.
+        pub tile: TileIndex => "TileIndex",
+        /// Instance of the station.
+        pub st: *mut BaseStation => "BaseStation *",
+        /// Station (type) specification.
+        pub roadstopspec: *const RoadSpec => "const RoadStopSpec *",
+        /// Type of cargo of the station.
+        pub cargo_type: CargoType => "CargoType",
+        /// Station type.
+        pub r#type: StationType => "StationType",
+        /// Station axis.
+        pub view: u8 => "uint8_t",
+        /// Road type (used when no tile)
+        pub roadtype: RoadType => "RoadType",
+    }
 }
-#[repr(C)]
-pub struct SpecKey {
-    pub grfid: u32,
-    pub local_id: u16,
-}
-#[repr(C)]
-pub struct SpecVacancy {
-    pub spec: *const RoadSpec,
-    pub grfid: u32,
-}
-#[repr(C)]
-pub struct SpecTriggers {
-    pub animation: u16,
-    pub cargo: u64,
-}
-#[repr(C)]
-pub struct Reseed {
-    pub reseed: u32,
-    pub used: u8,
-}
+
+/// The road-stop table, which C++ fills.
 #[repr(C)]
 pub struct Services {
-    pub rebind: unsafe extern "C" fn(*mut BaseStation, usize, *const RoadSpec),
-    pub base_scope: unsafe extern "C" fn(*mut c_void, u8, u8) -> *mut c_void,
-    pub build_date: unsafe extern "C" fn(*const BaseStation) -> i32,
-    pub by_tile: unsafe extern "C" fn(u32) -> *mut BaseStation,
-    pub cached_cargo: unsafe extern "C" fn(*const BaseStation) -> u64,
-    pub clear: unsafe extern "C" fn(*mut BaseStation) -> (),
-    pub company: unsafe extern "C" fn(u8, *const c_void) -> u32,
-    pub custom: unsafe extern "C" fn(u32) -> bool,
-    pub facilities: unsafe extern "C" fn(*const BaseStation) -> u8,
-    pub frame: unsafe extern "C" fn(*mut BaseStation, u32) -> u8,
-    pub group: unsafe extern "C" fn(*const RoadSpec, u8) -> *const c_void,
-    pub group_cargo: unsafe extern "C" fn(*const RoadSpec, usize) -> u8,
-    pub group_count: unsafe extern "C" fn(*const RoadSpec) -> usize,
-    pub index: unsafe extern "C" fn(u32) -> u32,
-    pub is_station: unsafe extern "C" fn(*mut BaseStation) -> bool,
-    pub make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
-    pub owner: unsafe extern "C" fn(*mut BaseStation) -> u8,
-    pub random_bits: unsafe extern "C" fn(*const BaseStation) -> u16,
-    pub resize: unsafe extern "C" fn(*mut BaseStation, usize) -> (),
-    pub resolve_callback: unsafe extern "C" fn(*const State, u16, u32, u32, *mut i32, usize) -> u16,
-    pub resolve_reseed: unsafe extern "C" fn(*const State, u8) -> Reseed,
-    pub set_cached: unsafe extern "C" fn(*mut BaseStation, u16, u64) -> (),
-    pub set_random_bits: unsafe extern "C" fn(*mut BaseStation, u16) -> (),
-    pub set_slot: unsafe extern "C" fn(*mut BaseStation, u8, *const RoadSpec, u32, u16) -> (),
-    pub set_tile_random: unsafe extern "C" fn(*mut BaseStation, u32, u8) -> (),
-    pub set_waiting: unsafe extern "C" fn(*mut BaseStation, u8) -> (),
-    pub shared: *const Shared,
-    pub slot_grfid: unsafe extern "C" fn(*const BaseStation, usize) -> u32,
-    pub slot_key: unsafe extern "C" fn(*const BaseStation, usize) -> SpecKey,
-    pub slot_spec: unsafe extern "C" fn(*const BaseStation, usize) -> *const RoadSpec,
-    pub slot_vacancy: unsafe extern "C" fn(*const BaseStation, usize) -> SpecVacancy,
-    pub spec_cargo: unsafe extern "C" fn(*const RoadSpec) -> u64,
-    pub spec_count: unsafe extern "C" fn(*const BaseStation) -> usize,
-    pub spec_triggers: unsafe extern "C" fn(*const RoadSpec) -> SpecTriggers,
-    pub station_id: unsafe extern "C" fn(*mut BaseStation) -> u16,
-    pub tile: unsafe extern "C" fn(*mut BaseStation, usize) -> u32,
-    pub tile_count: unsafe extern "C" fn(*mut BaseStation) -> usize,
-    pub tile_random: unsafe extern "C" fn(*const BaseStation, u32) -> u8,
-    pub town: unsafe extern "C" fn(*const BaseStation) -> *mut TownHandle,
-    pub town_tile: unsafe extern "C" fn(*const TownHandle) -> u32,
-    pub waiting: unsafe extern "C" fn(*const BaseStation) -> u8,
+    /// `RoadStopSpec::animation.triggers`.
+    pub(crate) animation_triggers: extern "C" fn(*const RoadSpec) -> u16,
+    /// `RoadStopSpec::build_cost_multiplier`.
+    pub(crate) build_cost_multiplier: extern "C" fn(*const RoadSpec) -> u8,
+    /// `BaseStation::cached_roadstop_anim_triggers`.
+    pub(crate) cached_roadstop_anim_triggers: extern "C" fn(*mut BaseStation) -> u16,
+    /// `BaseStation::cached_roadstop_cargo_triggers`.
+    pub(crate) cached_roadstop_cargo_triggers: extern "C" fn(*mut BaseStation) -> u64,
+    /// `RoadStopSpec::cargo_triggers`.
+    pub(crate) cargo_triggers: extern "C" fn(*const RoadSpec) -> u64,
+    /// `RoadStopSpec::clear_cost_multiplier`.
+    pub(crate) clear_cost_multiplier: extern "C" fn(*const RoadSpec) -> u8,
+    /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
+    pub(crate) common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
+    /// `BaseStation::custom_roadstop_tile_data.size()`.
+    pub(crate) custom_roadstop_tile_data_size: extern "C" fn(*mut BaseStation) -> usize,
+    /// `BaseStation::custom_roadstop_tile_data[index].tile`.
+    pub(crate) custom_roadstop_tile_data_tile: extern "C" fn(*mut BaseStation, usize) -> u32,
+    /// `RoadStopResolverObject::town_scope` of a C++ object: its scope, or null.
+    pub(crate) existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    /// `RoadStopSpec::flags`.
+    pub(crate) flags: extern "C" fn(*const RoadSpec) -> u8,
+    /// `BaseStation::GetRoadStopAnimationFrame`.
+    pub(crate) get_road_stop_animation_frame: extern "C" fn(*mut BaseStation, u32) -> u8,
+    /// `BaseStation::GetRoadStopRandomBits`.
+    pub(crate) get_road_stop_random_bits: extern "C" fn(*mut BaseStation, u32) -> u8,
+    /// `RoadStopSpec::grf_prop.GetSpriteGroup(cargo)`.
+    pub(crate) get_sprite_group: extern "C" fn(*const RoadSpec, u8) -> *const SpriteGroup,
+    /// `IsCustomRoadStopSpecIndex`.
+    pub(crate) is_custom_road_stop_spec_index: extern "C" fn(u32) -> bool,
+    /// `RoadStopResolverObject::town_scope.emplace(*this, t, readonly)` of a C++ object.
+    pub(crate) make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
+    /// `BaseStation::roadstop_speclist.clear()`.
+    pub(crate) roadstop_speclist_clear: extern "C" fn(*mut BaseStation),
+    /// `BaseStation::roadstop_speclist[index].grfid`.
+    pub(crate) roadstop_speclist_grfid: extern "C" fn(*mut BaseStation, usize) -> u32,
+    /// `BaseStation::roadstop_speclist[index].localidx`.
+    pub(crate) roadstop_speclist_localidx: extern "C" fn(*mut BaseStation, usize) -> u16,
+    /// `BaseStation::roadstop_speclist.resize(size)`.
+    pub(crate) roadstop_speclist_resize: extern "C" fn(*mut BaseStation, usize),
+    /// `BaseStation::roadstop_speclist.size()`.
+    pub(crate) roadstop_speclist_size: extern "C" fn(*mut BaseStation) -> usize,
+    /// `BaseStation::roadstop_speclist[index].spec`.
+    pub(crate) roadstop_speclist_spec: extern "C" fn(*mut BaseStation, usize) -> *const RoadSpec,
+    /// Store `BaseStation::cached_roadstop_anim_triggers`.
+    pub(crate) set_cached_roadstop_anim_triggers: extern "C" fn(*mut BaseStation, u16),
+    /// Store `BaseStation::cached_roadstop_cargo_triggers`.
+    pub(crate) set_cached_roadstop_cargo_triggers: extern "C" fn(*mut BaseStation, u64),
+    /// `BaseStation::SetRoadStopAnimationFrame`: whether the frame changed.
+    pub(crate) set_road_stop_animation_frame: extern "C" fn(*mut BaseStation, u32, u8) -> bool,
+    /// `BaseStation::SetRoadStopRandomBits`.
+    pub(crate) set_road_stop_random_bits: extern "C" fn(*mut BaseStation, u32, u8),
+    /// Store the members `spec`, `grfid` and `localidx` of `BaseStation::roadstop_speclist[index]`,
+    /// in that order.
+    pub(crate) set_roadstop_speclist:
+        extern "C" fn(*mut BaseStation, usize, *const RoadSpec, u32, u16),
+    /// Store `BaseStation::roadstop_speclist[index].spec`.
+    pub(crate) set_roadstop_speclist_spec: extern "C" fn(*mut BaseStation, usize, *const RoadSpec),
+    /// The shared table.
+    pub(crate) shared: *const Shared,
+    /// The cargo of `RoadStopSpec::grf_prop.spritegroups[index]`.
+    pub(crate) spritegroups_cargo: extern "C" fn(*const RoadSpec, usize) -> u8,
+    /// `RoadStopSpec::grf_prop.spritegroups.size()`.
+    pub(crate) spritegroups_size: extern "C" fn(*const RoadSpec) -> usize,
 }
+
+static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());
+
+/// Install the road-stop table, returning the previous one.
+///
+/// # Safety
+/// `native` is null or a table that lives until it is exchanged again.
+#[allow(unsafe_code, reason = "installs the caller's process-lifetime table")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_roadstop_resolver_exchange(
+    native: *const Services,
+) -> *const Services {
+    REGISTRY.exchange(native)
+}
+
+/// The road-stop table.
+#[allow(
+    unsafe_code,
+    reason = "the installed table, under the module's contract"
+)]
+pub(crate) fn services<'a>() -> &'a Services {
+    // SAFETY: The module's contract: the table is installed before any entry.
+    unsafe { REGISTRY.table() }
+}
+
 impl Services {
-    fn shared(&self) -> &Shared {
+    /// The shared table.
+    #[allow(unsafe_code, reason = "the process-lifetime shared table")]
+    pub(crate) fn shared(&self) -> &Shared {
+        // SAFETY: C++ points it at the process-lifetime shared table.
         unsafe { &*self.shared }
     }
-    fn map(&self) -> crate::map_func::Map {
-        self.shared().map()
+    /// The sprite-group table.
+    #[allow(unsafe_code, reason = "the process-lifetime sprite-group table")]
+    fn common(&self) -> &crate::newgrf_spritegroup::Services {
+        // SAFETY: C++ returns the process-lifetime sprite-group table.
+        unsafe { &*(self.common)() }
     }
-    fn random(&self) -> u32 {
-        (self.shared().random)(self.shared().context)
+    /// `RoadStopSpec::flags`.
+    fn flags(&self, roadstopspec: *const RoadSpec) -> RoadStopSpecFlags {
+        RoadStopSpecFlags((self.flags)(roadstopspec))
+    }
+    /// `RoadStopSpec::grf_prop.grffile`.
+    fn grffile(&self, roadstopspec: *const RoadSpec) -> *const crate::newgrf::GRFFile {
+        (self.shared().specs().road_stop().grffile)(roadstopspec)
+    }
+    /// `BaseStation::cached_roadstop_anim_triggers`.
+    pub(crate) fn cached_roadstop_anim_triggers(
+        &self,
+        st: *mut BaseStation,
+    ) -> StationAnimationTriggers {
+        StationAnimationTriggers((self.cached_roadstop_anim_triggers)(st))
+    }
+    /// Store `BaseStation::cached_roadstop_anim_triggers`.
+    pub(crate) fn set_cached_roadstop_anim_triggers(
+        &self,
+        st: *mut BaseStation,
+        triggers: StationAnimationTriggers,
+    ) {
+        (self.set_cached_roadstop_anim_triggers)(st, triggers.0);
+    }
+    /// `RoadStopSpec::animation.triggers`.
+    pub(crate) fn animation_triggers(
+        &self,
+        roadstopspec: *const RoadSpec,
+    ) -> StationAnimationTriggers {
+        StationAnimationTriggers((self.animation_triggers)(roadstopspec))
     }
 }
-unsafe fn init(c: *mut State, s: &Services) {
-    let st = unsafe { (*c).station };
-    let spec = unsafe { (*c).spec };
-    let mut cargo = crate::newgrf_commons::SG_DEFAULT_NA;
+
+/// `IsCustomRoadStopSpecIndex`: is there a custom road stop spec on this tile?
+fn is_custom_road_stop_spec_index(t: TileIndex) -> bool {
+    (services().is_custom_road_stop_spec_index)(t.0)
+}
+
+/// `GetCustomRoadStopSpecIndex`: the index of the custom road stop spec of a road stop tile,
+/// through the station command table.
+fn get_custom_road_stop_spec_index(shared: &Shared, t: TileIndex) -> u32 {
+    (commands(shared).custom_road_index)(t.0)
+}
+
+impl RoadStopScopeResolver {
+    /// `RoadStopScopeResolver::RoadStopScopeResolver`: `st` is the instance of the station,
+    /// `roadstopspec` the station (type) specification, `tile` the %Tile of the station,
+    /// `roadtype` the road type (used when no tile), `r#type` the station type and `view` the
+    /// station axis. The caller writes the original's default view, `0`.
+    pub(crate) const fn new(
+        st: *mut BaseStation,
+        roadstopspec: *const RoadSpec,
+        tile: TileIndex,
+        roadtype: RoadType,
+        r#type: StationType,
+        view: u8,
+    ) -> Self {
+        Self {
+            tile,
+            st,
+            roadstopspec,
+            cargo_type: CargoType(0),
+            r#type,
+            view,
+            roadtype,
+        }
+    }
+}
+
+/// `RoadStopScopeResolver::GetRandomBits`.
+///
+/// # Safety
+/// `scope` is a live record.
+#[allow(unsafe_code, reason = "the module's contract")]
+pub(crate) unsafe fn get_random_bits(scope: *const RoadStopScopeResolver) -> u32 {
+    // SAFETY: The caller's contract.
+    let (st, tile) = unsafe { ((*scope).st, (*scope).tile) };
     if st.is_null() {
-        cargo = crate::newgrf_commons::SG_PURCHASE;
-    } else if unsafe { (s.is_station)(st) } {
-        for i in 0..unsafe { (s.group_count)(spec) } {
-            let candidate = unsafe { (s.group_cargo)(spec, i) };
-            if candidate < NUM_CARGO
-                && crate::newgrf_station::cargo_count(st, CargoType(candidate)) > 0
-            {
-                cargo = candidate;
-                break;
-            }
-        }
+        return 0;
     }
-    let mut root = unsafe { (s.group)(spec, cargo) };
-    if root.is_null() {
-        cargo = crate::newgrf_commons::SG_DEFAULT;
-        root = unsafe { (s.group)(spec, cargo) };
+
+    let shared = services().shared();
+    let mut bits = u32::from((crate::newgrf_station::services().random_bits)(st));
+    if tile != TileIndex::INVALID && (stations(shared).is_station)(st) {
+        bits |= u32::from((services().get_road_stop_random_bits)(st, tile.0)) << 16;
     }
-    unsafe {
-        (*c).cargo = cargo;
-        (*c).root = root;
-    }
+    bits
 }
-fn state(
-    spec: *const RoadSpec,
-    station: *mut BaseStation,
-    tile: u32,
-    roadtype: u8,
-    kind: u8,
-    view: u8,
-    s: &Services,
-) -> State {
-    let mut c = State {
-        station,
-        spec,
-        root: ptr::null(),
-        town_scope: ptr::null_mut(),
-        tile,
-        roadtype,
-        kind,
-        view,
-        cargo: 0,
-    };
-    unsafe {
-        init(&raw mut c, s);
-    }
-    c
+
+/// `RoadStopScopeResolver::GetRandomBits`, for the C++ scope.
+///
+/// # Safety
+/// As [`get_random_bits`].
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_roadstop_random_bits(
+    scope: *const RoadStopScopeResolver,
+) -> u32 {
+    // SAFETY: The caller's contract.
+    unsafe { get_random_bits(scope) }
 }
-unsafe fn town(c: State, s: &Services) -> *mut TownHandle {
-    if c.station.is_null() {
-        crate::town::spatial::closest(s.shared(), c.tile, u32::MAX).cast_mut()
+
+/// `RoadStopScopeResolver::GetRandomTriggers`.
+///
+/// # Safety
+/// `scope` is a live record.
+#[allow(unsafe_code, reason = "the module's contract")]
+pub(crate) unsafe fn get_random_triggers(scope: *const RoadStopScopeResolver) -> u32 {
+    // SAFETY: The caller's contract.
+    let st = unsafe { (*scope).st };
+    if st.is_null() {
+        0
     } else {
-        unsafe { (s.town)(c.station) }
+        u32::from((crate::newgrf_station::services().waiting_random_triggers)(
+            st,
+        ))
     }
 }
-unsafe fn town_scope(c: *mut State, ro: *mut c_void, s: &Services) -> *mut c_void {
-    let current = unsafe { *c };
-    if current.town_scope.is_null() {
-        let t = unsafe { town(current, s) };
-        if t.is_null() {
-            return ptr::null_mut();
-        }
-        let scope = unsafe { (s.make_town)(ro, t, current.station.is_null()) };
-        unsafe {
-            (*c).town_scope = scope;
-        }
-    }
-    unsafe { (*c).town_scope }
+
+/// `RoadStopScopeResolver::GetRandomTriggers`, for the C++ scope.
+///
+/// # Safety
+/// As [`get_random_triggers`].
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_roadstop_random_triggers(
+    scope: *const RoadStopScopeResolver,
+) -> u32 {
+    // SAFETY: The caller's contract.
+    unsafe { get_random_triggers(scope) }
 }
-pub(crate) unsafe fn variable(
-    c: State,
-    ro: *mut c_void,
-    file: *const c_void,
+
+/// `st->town`, or `ClosestTownFromTile(tile, UINT_MAX)` where there is no station: the town
+/// variables `0x45` and `0x46` read.
+fn variable_town(shared: &Shared, st: *mut BaseStation, tile: TileIndex) -> *const TownHandle {
+    if st.is_null() {
+        crate::town::spatial::closest_town_from_tile(shared, tile, u32::MAX)
+    } else {
+        (commands(shared).station_town)(st)
+    }
+}
+
+/// `RoadStopScopeResolver::GetVariable`: the variable `variable` with `parameter` of the scope
+/// `scope` of the object `ro`; `available` is set to false where the variable does not exist.
+///
+/// # Safety
+/// `scope` and `ro` are the evaluating object's live records and `available` is writable.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each variable of the original's switch"
+)]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "GetNearbyTile(parameter, ...) keeps the original's implicit uint32_t to uint8_t conversion"
+)]
+pub(crate) unsafe fn get_variable(
+    scope: *mut RoadStopScopeResolver,
+    ro: *mut ResolverObject,
     variable: u8,
     parameter: u32,
     available: *mut bool,
-    s: &Services,
 ) -> u32 {
+    let s = services();
     let shared = s.shared();
+    let world = World::new(shared);
+    // SAFETY: The caller's contract; the record's fields are read at each use below.
+    let (this_tile, st, roadstopspec, this_type, view, this_roadtype) = unsafe {
+        (
+            (*scope).tile,
+            (*scope).st,
+            (*scope).roadstopspec,
+            (*scope).r#type,
+            (*scope).view,
+            (*scope).roadtype,
+        )
+    };
+    // SAFETY: The caller's contract: a resolver's file is live while it resolves.
+    let grffile = || unsafe { GRFFileRef::of(shared, (*ro).grffile) };
+    let station_index = || StationID((stations(shared).graphs.station_id)(st));
+
+    let get_road_type_variable = |rtt: RoadTramType| -> u32 {
+        let rt = if this_tile == TileIndex::INVALID {
+            if crate::road::get_road_tram_type(this_roadtype) == rtt {
+                this_roadtype
+            } else {
+                RoadType::INVALID_ROADTYPE
+            }
+        } else {
+            world.get_road_type(this_tile, rtt)
+        };
+        if rt == RoadType::INVALID_ROADTYPE {
+            0xFFFF_FFFF
+        } else {
+            u32::from(crate::type_registry::get_reverse_road_type_translation(
+                rt,
+                // SAFETY: A spec's file is live while the spec is.
+                unsafe { GRFFileRef::new(shared, s.grffile(roadstopspec)) },
+            ))
+        }
+    };
+
     match variable {
-        0x40 => return u32::from(c.view),
+        /* View/rotation */
+        0x40 => return u32::from(view),
+
+        /* Stop type: 0: bus, 1: truck, 2: waypoint */
         0x41 => {
-            return if c.kind == STATION_BUS {
-                0
-            } else if c.kind == STATION_TRUCK {
-                1
-            } else {
-                2
-            };
-        }
-        0x42 => {
-            return if c.tile == INVALID_TILE {
-                0
-            } else {
-                (u32::from(
-                    crate::map_func::World::new(shared)
-                        .tile_slope(TileIndex(c.tile))
-                        .0,
-                ) << 8)
-                    | (shared.terrain_type)(c.tile)
-            };
-        }
-        0x43 | 0x44 => {
-            let tram = variable == 0x44;
-            let rt = if c.tile == INVALID_TILE {
-                if crate::road::get_road_tram_type_raw(c.roadtype).0 == tram {
-                    c.roadtype
-                } else {
-                    crate::road_type::INVALID_ROADTYPE
-                }
-            } else {
-                if tram {
-                    (shared.tram_type)(c.tile).0
-                } else {
-                    (shared.road_type)(c.tile)
-                }
-            };
-            return if rt == crate::road_type::INVALID_ROADTYPE {
-                u32::MAX
-            } else {
-                u32::from(crate::type_registry::openttd_rust_road_reverse(
-                    rt,
-                    (s.shared().specs().road_stop().grffile)(c.spec).cast(),
-                ))
-            };
-        }
-        0x45 | 0x46 => {
-            let edge = if variable == 0x45 {
-                u32::from(crate::house::HOUSE_ZONE_TOWN_EDGE) << 16
-            } else {
-                0
-            };
-            if c.tile == INVALID_TILE {
-                return edge;
-            }
-            let t = unsafe { town(c, s) };
-            if t.is_null() {
-                return edge;
-            }
-            let xy = unsafe { (s.town_tile)(t) };
-            return if variable == 0x45 {
-                (u32::from(unsafe { crate::town::radius_from_shell(s.shared(), t, c.tile) }) << 16)
-                    | s.map()
-                        .distance_manhattan(TileIndex(c.tile), TileIndex(xy))
-                        .min(65535)
-            } else {
-                s.map().distance_square(TileIndex(c.tile), TileIndex(xy))
-            };
-        }
-        0x47 => {
-            return unsafe {
-                (s.company)(
-                    if c.station.is_null() {
-                        (shared.current_company)()
-                    } else {
-                        (s.owner)(c.station)
-                    },
-                    ptr::null(),
-                )
-            };
-        }
-        0x49 => {
-            return if c.tile == INVALID_TILE {
-                0
-            } else {
-                u32::from(unsafe { (s.frame)(c.station, c.tile) })
-            };
-        }
-        0x50 => return if c.tile == INVALID_TILE { 1 << 4 } else { 0 },
-        0x66 => {
-            if c.tile == INVALID_TILE {
-                return u32::MAX;
-            }
-            let tile = if parameter == 0 {
-                c.tile
-            } else {
-                (shared.nearby_tile)(parameter as u8, c.tile)
-            };
-            return if crate::map_func::World::new(shared).any_road_stop_tile(tile)
-                && (shared.station_index)(tile) == unsafe { (s.station_id)(c.station) }
-            {
-                u32::from(unsafe { (s.frame)(c.station, tile) })
-            } else {
-                u32::MAX
-            };
-        }
-        0x67 => {
-            if c.tile == INVALID_TILE {
+            if this_type == StationType::Bus {
                 return 0;
             }
-            let tile = if parameter == 0 {
-                c.tile
+            if this_type == StationType::Truck {
+                return 1;
+            }
+            return 2;
+        }
+
+        /* Terrain type */
+        0x42 => {
+            return if this_tile == TileIndex::INVALID {
+                0
             } else {
-                (shared.nearby_tile)(parameter as u8, c.tile)
+                u32::from(world.tile_slope(this_tile).0) << 8 | (shared.terrain_type)(this_tile.0)
             };
-            return (shared.nearby_tile_information)(
-                tile,
-                (s.shared().resolver_grf_version)(ro) >= 8,
+        }
+
+        /* Road type */
+        0x43 => return get_road_type_variable(RoadTramType::RTT_ROAD),
+
+        /* Tram type */
+        0x44 => return get_road_type_variable(RoadTramType::RTT_TRAM),
+
+        /* Town zone and Manhattan distance of closest town */
+        0x45 => {
+            if this_tile == TileIndex::INVALID {
+                return u32::from(HouseZone::TownEdge.0) << 16;
+            }
+            let t = variable_town(shared, st, this_tile);
+            if t.is_null() {
+                return u32::from(HouseZone::TownEdge.0) << 16;
+            }
+            let town = (shared.town_owner)(t);
+            // SAFETY: A station's town and the closest town are live towns.
+            return unsafe {
+                u32::from(crate::town::get_town_radius_group(town, this_tile, shared.map()).0) << 16
+                    | u32::from(clamp_to_u16(i64::from(
+                        shared
+                            .map()
+                            .distance_manhattan(this_tile, crate::town::position(town)),
+                    )))
+            };
+        }
+
+        /* Get square of Euclidean distance of closest town */
+        0x46 => {
+            if this_tile == TileIndex::INVALID {
+                return 0;
+            }
+            let t = variable_town(shared, st, this_tile);
+            if t.is_null() {
+                return 0;
+            }
+            let town = (shared.town_owner)(t);
+            // SAFETY: As `0x45`.
+            return shared
+                .map()
+                .distance_square(this_tile, unsafe { crate::town::position(town) });
+        }
+
+        /* Company information */
+        0x47 => {
+            return (crate::newgrf_station::services().company)(
+                if st.is_null() {
+                    (shared.current_company)()
+                } else {
+                    (stations(shared).station_owner)(st)
+                },
+                ptr::null(),
             );
         }
-        0x68 | 0x6a | 0x6b => {
-            if c.tile == INVALID_TILE {
+
+        /* Animation frame */
+        0x49 => {
+            return if this_tile == TileIndex::INVALID {
+                0
+            } else {
+                u32::from((s.get_road_stop_animation_frame)(st, this_tile.0))
+            };
+        }
+
+        /* Misc info */
+        0x50 => {
+            let mut result: u32 = 0;
+            if this_tile == TileIndex::INVALID {
+                crate::bitmath_func::set_bit(&mut result, 4);
+            }
+            return result;
+        }
+
+        /* Variables which use the parameter */
+        /* Variables 0x60 to 0x65 and 0x69 are handled separately below */
+
+        /* Animation frame of nearby tile */
+        0x66 => {
+            if this_tile == TileIndex::INVALID {
                 return u32::MAX;
             }
-            let tile = (shared.nearby_tile)(parameter as u8, c.tile);
-            if !crate::map_func::World::new(shared).any_road_stop_tile(tile) {
-                return u32::MAX;
+            let mut tile = this_tile;
+            if parameter != 0 {
+                tile = get_nearby_tile(
+                    &world,
+                    parameter as u8,
+                    tile,
+                    true,
+                    crate::direction_type::Axis::INVALID_AXIS,
+                );
             }
-            if variable == 0x6a {
-                return if unsafe { (s.custom)(tile) } {
-                    unsafe { (s.slot_grfid)((s.by_tile)(tile), (s.index)(tile) as usize) }
-                } else {
-                    0
-                };
+            return if world.is_any_road_stop_tile(tile)
+                && world.get_station_index(tile) == station_index()
+            {
+                u32::from((s.get_road_stop_animation_frame)(st, tile.0))
+            } else {
+                u32::MAX
+            };
+        }
+
+        /* Land info of nearby tile */
+        0x67 => {
+            if this_tile == TileIndex::INVALID {
+                return 0;
             }
-            if variable == 0x6b && !unsafe { (s.custom)(tile) } {
-                return 0xfffe;
+            let mut tile = this_tile;
+            if parameter != 0 {
+                // only perform if it is required
+                tile = get_nearby_tile(
+                    &world,
+                    parameter as u8,
+                    tile,
+                    true,
+                    crate::direction_type::Axis::INVALID_AXIS,
+                );
             }
-            let grfid = unsafe { (s.slot_grfid)(c.station, (s.index)(c.tile) as usize) };
-            if variable == 0x6b {
-                let slot = unsafe { (s.slot_key)((s.by_tile)(tile), (s.index)(tile) as usize) };
-                return if slot.grfid == grfid {
-                    u32::from(slot.local_id)
-                } else {
-                    0xfffe
-                };
+            return (shared.nearby_tile_information)(tile.0, grffile().grf_version() >= 8);
+        }
+
+        /* Road stop info of nearby tiles */
+        0x68 => {
+            if this_tile == TileIndex::INVALID {
+                return 0xFFFF_FFFF;
             }
-            let mut res = (u32::from((shared.station_gfx)(tile)) << 12)
-                | (u32::from((shared.station_gfx)(c.tile) != (shared.station_gfx)(tile)) << 11)
-                | (u32::from((shared.station_index)(tile) == unsafe { (s.station_id)(c.station) })
-                    << 10);
-            let kind = (shared.station_type)(tile).0;
-            if kind == STATION_TRUCK {
+            let nearby_tile = get_nearby_tile(
+                &world,
+                parameter as u8,
+                this_tile,
+                true,
+                crate::direction_type::Axis::INVALID_AXIS,
+            );
+
+            if !world.is_any_road_stop_tile(nearby_tile) {
+                return 0xFFFF_FFFF;
+            }
+
+            let grfid = (s.roadstop_speclist_grfid)(
+                st,
+                get_custom_road_stop_spec_index(shared, this_tile) as usize,
+            );
+            let same_orientation =
+                world.get_station_gfx(this_tile) == world.get_station_gfx(nearby_tile);
+            let same_station = world.get_station_index(nearby_tile) == station_index();
+            let mut res = u32::from(world.get_station_gfx(nearby_tile).0) << 12
+                | u32::from(!same_orientation) << 11
+                | u32::from(same_station) << 10;
+            let r#type = world.asserted(|m| crate::station_map::get_station_type(m, nearby_tile));
+            if r#type == StationType::Truck {
                 res |= 1 << 16;
             }
-            if kind == ROAD_WAYPOINT {
+            if r#type == StationType::RoadWaypoint {
                 res |= 2 << 16;
             }
-            if kind == c.kind {
-                res |= 1 << 20;
+            if r#type == this_type {
+                crate::bitmath_func::set_bit(&mut res, 20);
             }
-            if unsafe { (s.custom)(tile) } {
-                let slot = unsafe { (s.slot_key)((s.by_tile)(tile), (s.index)(tile) as usize) };
-                res |= (1 << if slot.grfid == grfid { 8 } else { 9 })
-                    | u32::from(slot.local_id.min(255));
+
+            if is_custom_road_stop_spec_index(nearby_tile) {
+                let base = base_station_base::get_by_tile(shared, nearby_tile);
+                let index = get_custom_road_stop_spec_index(shared, nearby_tile) as usize;
+                let sm_grfid = (s.roadstop_speclist_grfid)(base, index);
+                let sm_localidx = (s.roadstop_speclist_localidx)(base, index);
+                res |= 1 << if sm_grfid != grfid { 9 } else { 8 }
+                    | u32::from(clamp_to_u8(i64::from(sm_localidx)));
             }
             return res;
         }
-        0x7a => {
-            return (s.shared().specs().road_stop().badges)(c.spec).get_badge_variable_result_raw(
-                s.shared(),
-                ro,
+
+        /* GRFID of nearby road stop tiles */
+        0x6A => {
+            if this_tile == TileIndex::INVALID {
+                return 0xFFFF_FFFF;
+            }
+            let nearby_tile = get_nearby_tile(
+                &world,
+                parameter as u8,
+                this_tile,
+                true,
+                crate::direction_type::Axis::INVALID_AXIS,
+            );
+
+            if !world.is_any_road_stop_tile(nearby_tile) {
+                return 0xFFFF_FFFF;
+            }
+            if !is_custom_road_stop_spec_index(nearby_tile) {
+                return 0;
+            }
+
+            let base = base_station_base::get_by_tile(shared, nearby_tile);
+            return (s.roadstop_speclist_grfid)(
+                base,
+                get_custom_road_stop_spec_index(shared, nearby_tile) as usize,
+            );
+        }
+
+        /* 16 bit road stop ID of nearby tiles */
+        0x6B => {
+            if this_tile == TileIndex::INVALID {
+                return 0xFFFF_FFFF;
+            }
+            let nearby_tile = get_nearby_tile(
+                &world,
+                parameter as u8,
+                this_tile,
+                true,
+                crate::direction_type::Axis::INVALID_AXIS,
+            );
+
+            if !world.is_any_road_stop_tile(nearby_tile) {
+                return 0xFFFF_FFFF;
+            }
+            if !is_custom_road_stop_spec_index(nearby_tile) {
+                return 0xFFFE;
+            }
+
+            let grfid = (s.roadstop_speclist_grfid)(
+                st,
+                get_custom_road_stop_spec_index(shared, this_tile) as usize,
+            );
+
+            let base = base_station_base::get_by_tile(shared, nearby_tile);
+            let index = get_custom_road_stop_spec_index(shared, nearby_tile) as usize;
+            if (s.roadstop_speclist_grfid)(base, index) == grfid {
+                return u32::from((s.roadstop_speclist_localidx)(base, index));
+            }
+
+            return 0xFFFE;
+        }
+
+        0x7A => {
+            return (shared.specs().road_stop().badges)(roadstopspec).get_badge_variable_result(
+                shared,
+                grffile(),
                 parameter,
             );
         }
-        0xf0 => {
-            return if c.station.is_null() {
+
+        // facilities
+        0xF0 => {
+            return if st.is_null() {
                 0
             } else {
-                u32::from(unsafe { (s.facilities)(c.station) })
+                u32::from((stations(shared).facilities)(st))
             };
         }
-        0xfa => {
-            let date = if c.station.is_null() {
-                crate::timer_game_common::calendar_date().0
+
+        // build date
+        0xFA => {
+            return clamp_build_date(if st.is_null() {
+                calendar_date()
             } else {
-                unsafe { (s.build_date)(c.station) }
-            };
-            return date
-                .wrapping_sub(crate::timer_game_common::DAYS_TILL_ORIGINAL_BASE_YEAR)
-                .clamp(0, 65535) as u32;
+                CalendarDate((crate::newgrf_station::services().build_date)(st))
+            });
         }
+
         _ => {}
     }
-    if !c.station.is_null() {
+
+    if !st.is_null() {
+        // SAFETY: The caller's contract.
         return unsafe {
-            crate::newgrf_station::base_station_get_newgrf_variable_raw(
-                c.station,
-                file,
+            crate::newgrf_station::base_station_get_newgrf_variable(
+                st,
+                ro,
                 variable,
                 parameter as u8,
                 available,
             )
         };
     }
-    unsafe {
-        *available = false;
-    }
+
+    // SAFETY: The caller's contract.
+    unsafe { available.write(false) };
     u32::MAX
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_init(c: *mut State, s: *const Services) {
-    unsafe {
-        init(c, &*s);
-    }
-}
+
+/// `RoadStopScopeResolver::GetVariable`, for the C++ scope.
+///
+/// # Safety
+/// As [`get_variable`].
+#[allow(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_roadstop_variable(
-    c: *const State,
-    ro: *mut c_void,
-    file: *const c_void,
-    var: u8,
-    param: u32,
+    scope: *mut RoadStopScopeResolver,
+    ro: *mut ResolverObject,
+    variable: u8,
+    parameter: u32,
     available: *mut bool,
-    s: *const Services,
 ) -> u32 {
-    unsafe { variable(*c, ro, file, var, param, available, &*s) }
+    // SAFETY: The caller's contract.
+    unsafe { get_variable(scope, ro, variable, parameter, available) }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_random(
-    c: *const State,
-    triggers: bool,
-    s: *const Services,
-) -> u32 {
-    unsafe { scope_random(c, triggers, s) }
+
+/// `RoadStopResolverObject`: road stop resolver.
+pub(crate) struct RoadStopResolverObject {
+    /// The base resolver.
+    base: SpecializedResolverObject<StationRandomTriggers>,
+    /// The stop scope resolver.
+    roadstop_scope: RoadStopScopeResolver,
+    /// The town scope resolver (created on the first call).
+    town_scope: Option<TownScope>,
 }
-/// `RoadStopScopeResolver::GetRandomBits`, or `GetRandomTriggers` for `triggers`.
-///
-/// # Safety
-/// The evaluating C++ object's live state, under the serialized resolver contract.
-pub(crate) unsafe fn scope_random(c: *const State, triggers: bool, s: *const Services) -> u32 {
-    let c = unsafe { *c };
-    let s = unsafe { &*s };
-    if c.station.is_null() {
-        return 0;
+
+impl RoadStopResolverObject {
+    /// `RoadStopResolverObject::RoadStopResolverObject`: the object over `roadstop_scope`,
+    /// which the caller builds with the original's scope arguments, for the callback
+    /// `callback` with `param1` and `param2`. The caller writes the original's defaults,
+    /// `CBID_NO_CALLBACK`, `0` and `0`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn new(
+        roadstop_scope: RoadStopScopeResolver,
+        callback: CallbackID,
+        param1: u32,
+        param2: u32,
+    ) -> Self {
+        let mut object = Self {
+            base: SpecializedResolverObject::new(ResolverObject::new(
+                services().grffile(roadstop_scope.roadstopspec),
+                callback,
+                param1,
+                param2,
+            )),
+            roadstop_scope,
+            town_scope: None,
+        };
+        // SAFETY: The object's own records; the caller's station is null or live.
+        unsafe {
+            road_stop_resolver_object_body(
+                &raw mut object.base.base,
+                &raw mut object.roadstop_scope,
+            );
+        }
+        object
     }
-    if triggers {
-        return u32::from(unsafe { (s.waiting)(c.station) });
+
+    /// The record, with the road stop's scope bound where the object is now.
+    fn bind(&mut self) -> *mut ResolverObject {
+        let state = (&raw mut *self).cast::<c_void>();
+        self.base.base.scopes = ResolverScopes {
+            self_scope: ScopeResolver::new(
+                ScopeClass::ROAD_STOP,
+                ScopeData {
+                    roadstop: &raw mut self.roadstop_scope,
+                },
+            ),
+            ..ResolverScopes::of(ResolverClass::ROAD_STOP, state)
+        };
+        &raw mut self.base.base
     }
-    let mut bits = u32::from(unsafe { (s.random_bits)(c.station) });
-    if c.tile != INVALID_TILE && unsafe { (s.is_station)(c.station) } {
-        bits |= u32::from(unsafe { (s.tile_random)(c.station, c.tile) }) << 16;
+
+    /// `ResolverObject::ResolveCallback`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
+        let common = services().common();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
+        // span is the caller's.
+        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
     }
-    bits
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_town(
-    c: *mut State,
-    ro: *mut c_void,
-    s: *const Services,
-) -> *mut c_void {
-    unsafe { town_scope(c, ro, &*s) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_scope(
-    c: *mut State,
-    ro: *mut c_void,
-    own: *mut c_void,
-    scope: u8,
-    relative: u8,
-    s: *const Services,
-) -> *mut c_void {
-    unsafe {
-        get_scope(
-            c,
-            ro,
-            own,
-            crate::newgrf_spritegroup::VarSpriteGroupScope(scope),
-            relative,
-            s,
-        )
-    }
-}
-/// `RoadStopResolverObject::GetScope`.
-///
-/// # Safety
-/// The evaluating C++ object's live state, under the serialized resolver contract.
-pub(crate) unsafe fn get_scope(
-    c: *mut State,
-    ro: *mut c_void,
-    own: *mut c_void,
-    scope: crate::newgrf_spritegroup::VarSpriteGroupScope,
-    relative: u8,
-    s: *const Services,
-) -> *mut c_void {
-    if scope == crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_SELF {
-        return own;
-    }
-    let s = unsafe { &*s };
-    if scope == crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_PARENT {
-        let town = unsafe { town_scope(c, ro, s) };
-        if !town.is_null() {
-            return town;
+
+    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn set_waiting_random_triggers(&mut self, triggers: StationRandomTriggers) {
+        // SAFETY: The object's own record.
+        unsafe {
+            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
         }
     }
-    unsafe { (s.base_scope)(ro, scope.0, relative) }
+
+    /// `ResolverObject::ResolveRerandomisation`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn resolve_rerandomisation(&mut self) {
+        let common = services().common();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, and its spec's file and groups are live.
+        unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
+    }
+
+    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn get_used_random_triggers(&self) -> StationRandomTriggers {
+        // SAFETY: The object's own record.
+        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
+    }
+
+    /// `ResolverObject::GetReseedSum`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn get_reseed_sum(&self) -> u32 {
+        // SAFETY: The object's own record.
+        unsafe { ResolverObject::get_reseed_sum(&raw const self.base.base) }
+    }
 }
+
+/// `RoadStopResolverObject::RoadStopResolverObject`'s body, after the base and the stop scope
+/// are built: choose the root sprite group of the record `ro` by the cargo waiting at the
+/// station of `roadstop_scope`, and remember the cargo type picked.
+///
+/// # Safety
+/// `ro` and `roadstop_scope` are the object's live records, whose station is null or live.
+#[allow(unsafe_code, reason = "the module's contract")]
+unsafe fn road_stop_resolver_object_body(
+    ro: *mut ResolverObject,
+    roadstop_scope: *mut RoadStopScopeResolver,
+) {
+    let s = services();
+    let mut ctype = CargoGRFFileProps::SG_DEFAULT_NA;
+    // SAFETY: The caller's contract.
+    let (st, roadstopspec) = unsafe { ((*roadstop_scope).st, (*roadstop_scope).roadstopspec) };
+
+    if st.is_null() {
+        /* No station, so we are in a purchase list */
+        ctype = CargoGRFFileProps::SG_PURCHASE;
+    } else if (stations(s.shared()).is_station)(st) {
+        // `const Station *station = Station::From(st);`
+        /* Pick the first cargo that we have waiting */
+        for i in 0..(s.spritegroups_size)(roadstopspec) {
+            let cargo = (s.spritegroups_cargo)(roadstopspec, i);
+            if cargo < NUM_CARGO && crate::newgrf_station::cargo_count(st, CargoType(cargo)) > 0 {
+                ctype = CargoType(cargo);
+                // SAFETY: The caller's contract; a field-sized store to the record.
+                unsafe { (*ro).root_spritegroup = (s.get_sprite_group)(roadstopspec, cargo) };
+                break;
+            }
+        }
+    }
+
+    // SAFETY: The caller's contract; field-sized stores to the records.
+    unsafe {
+        (*ro).root_spritegroup = (s.get_sprite_group)(roadstopspec, ctype.0);
+        if (*ro).root_spritegroup.is_null() {
+            ctype = CargoGRFFileProps::SG_DEFAULT;
+            (*ro).root_spritegroup = (s.get_sprite_group)(roadstopspec, ctype.0);
+        }
+
+        /* Remember the cargo type we've picked */
+        (*roadstop_scope).cargo_type = ctype;
+    }
+}
+
+/// `RoadStopResolverObject::RoadStopResolverObject`'s body, for the C++ object's constructor.
+///
+/// # Safety
+/// As [`road_stop_resolver_object_body`].
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_roadstop_resolver_object(
+    ro: *mut ResolverObject,
+    roadstop_scope: *mut RoadStopScopeResolver,
+) {
+    // SAFETY: The caller's contract.
+    unsafe { road_stop_resolver_object_body(ro, roadstop_scope) };
+}
+
+/// `RoadStopResolverObject::town_scope` of the Rust-built object `state`, which `bind` stored
+/// in the record's scopes.
+///
+/// # Safety
+/// `state` is a live `RoadStopResolverObject`.
+#[allow(unsafe_code, reason = "the module's contract")]
+pub(crate) unsafe fn rust_town_holder(state: *mut c_void) -> RustTownHolder {
+    // SAFETY: The caller's contract.
+    RustTownHolder::new(unsafe { &raw mut (*state.cast::<RoadStopResolverObject>()).town_scope })
+}
+
+/// The holder of the C++ `RoadStopResolverObject` `ro`'s town scope.
+pub(crate) fn native_town_holder(ro: *mut c_void) -> NativeTownHolder {
+    let s = services();
+    NativeTownHolder::new(ro, s.existing_town, s.make_town)
+}
+
+/// `RoadStopResolverObject::GetTown`: get the town scope associated with a road stop, if it
+/// exists. On the first call, the town scope is created (if possible), in `holder`.
+///
+/// # Safety
+/// `roadstop_scope` is the object's live scope, whose station is null or live.
+#[allow(unsafe_code, reason = "the module's contract")]
+pub(crate) unsafe fn get_town<H: TownHolder>(
+    roadstop_scope: *const RoadStopScopeResolver,
+    mut holder: H,
+) -> Option<H::Scope> {
+    if let Some(town) = holder.existing() {
+        return Some(town);
+    }
+    let shared = services().shared();
+    // SAFETY: The caller's contract.
+    let (st, tile) = unsafe { ((*roadstop_scope).st, (*roadstop_scope).tile) };
+    let t: *mut TownHandle = if st.is_null() {
+        crate::town::spatial::closest_town_from_tile(shared, tile, u32::MAX).cast_mut()
+    } else {
+        (commands(shared).station_town)(st).cast_mut()
+    };
+    if t.is_null() {
+        return None;
+    }
+    Some(holder.emplace(t, st.is_null()))
+}
+
+/// `RoadStopResolverObject::GetTown`, for the C++ object.
+///
+/// # Safety
+/// Live C++ road stop resolver `ro` whose scope's record is `roadstop_scope`.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_roadstop_town_scope(
+    roadstop_scope: *const RoadStopScopeResolver,
+    ro: *mut c_void,
+) -> *mut c_void {
+    // SAFETY: The caller's contract.
+    unsafe { get_town(roadstop_scope, native_town_holder(ro)) }.unwrap_or(ptr::null_mut())
+}
+
+/// `RoadStopResolverObject::GetScope`'s choice: `roadstop_scope` for `VSG_SCOPE_SELF`,
+/// `GetTown`'s scope for `VSG_SCOPE_PARENT` where there is a town, else
+/// `ResolverObject::GetScope`'s `default_scope`.
+pub(crate) fn road_stop_get_scope<T>(
+    scope: VarSpriteGroupScope,
+    roadstop_scope: T,
+    get_town: impl FnOnce() -> Option<T>,
+    default_scope: T,
+) -> T {
+    match scope {
+        VarSpriteGroupScope::VSG_SCOPE_SELF => roadstop_scope,
+        VarSpriteGroupScope::VSG_SCOPE_PARENT => get_town().unwrap_or(default_scope),
+        _ => default_scope,
+    }
+}
+
+/// `RoadStopResolverObject::GetScope`, for the C++ object's override.
+///
+/// # Safety
+/// Live C++ road stop resolver `ro`, whose scope is `own` with the record `roadstop_scope`.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_roadstop_scope(
+    roadstop_scope: *const RoadStopScopeResolver,
+    ro: *mut c_void,
+    own: *mut c_void,
+    default_scope: *mut c_void,
+    scope: u8,
+) -> *mut c_void {
+    road_stop_get_scope(
+        VarSpriteGroupScope(scope),
+        own,
+        // SAFETY: The caller's contract.
+        || unsafe { get_town(roadstop_scope, native_town_holder(ro)) },
+        default_scope,
+    )
+}
+
 /// The parameters of `GetRoadStopCallback` but its registers, under their names and in their
 /// order.
 pub(crate) struct RoadStopCallbackArgs {
+    /// The callback to perform.
     pub(crate) callback: CallbackID,
+    /// The first parameter (var 10) of the callback.
     pub(crate) param1: u32,
+    /// The second parameter (var 18) of the callback.
     pub(crate) param2: u32,
+    /// The road stop's spec.
     pub(crate) roadstopspec: *const RoadSpec,
+    /// The station, or null in the GUI.
     pub(crate) st: *mut BaseStation,
+    /// The tile of the road stop.
     pub(crate) tile: TileIndex,
+    /// The road type, used when there is no tile.
     pub(crate) roadtype: RoadType,
+    /// The station type.
     pub(crate) r#type: StationType,
+    /// The station axis.
     pub(crate) view: u8,
 }
-/// `GetRoadStopCallback`: the road stop callback `args`, whose registers from 100 go to
-/// `regs100`. `s` is the road-stop resolver table, which each caller passes.
-pub(crate) fn get_road_stop_callback(
-    args: &RoadStopCallbackArgs,
-    regs100: RegisterSpan,
-    s: &Services,
-) -> u16 {
-    let c = state(
-        args.roadstopspec,
-        args.st,
-        args.tile.0,
-        args.roadtype.0,
-        args.r#type.0,
-        args.view,
-        s,
+
+/// `GetRoadStopCallback`: perform the road stop callback `args`; `regs100` receives the
+/// additional result values from registers 100+.
+pub(crate) fn get_road_stop_callback(args: &RoadStopCallbackArgs, regs100: RegisterSpan) -> u16 {
+    let mut object = RoadStopResolverObject::new(
+        RoadStopScopeResolver::new(
+            args.st,
+            args.roadstopspec,
+            args.tile,
+            args.roadtype,
+            args.r#type,
+            args.view,
+        ),
+        args.callback,
+        args.param1,
+        args.param2,
     );
-    unsafe {
-        (s.resolve_callback)(
-            &raw const c,
-            args.callback.0,
-            args.param1,
-            args.param2,
-            regs100.data(),
-            regs100.size(),
-        )
-    }
+    object.resolve_callback(regs100)
 }
+
 /// [`get_road_stop_callback`], for the C++ facade.
+///
+/// # Safety
+/// `roadstopspec` is live, `st` null or live, and `regs` holds `size` writable values or is
+/// null with `size` zero.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the C++ facade passes GetRoadStopCallback's ten parameters with the span as two"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_roadstop_callback(
-    cb: u16,
-    p1: u32,
-    p2: u32,
-    spec: *const RoadSpec,
+    callback: u16,
+    param1: u32,
+    param2: u32,
+    roadstopspec: *const RoadSpec,
     st: *mut BaseStation,
     tile: u32,
     roadtype: u8,
-    kind: u8,
+    r#type: u8,
     view: u8,
     regs: *mut i32,
     size: usize,
-    s: *const Services,
 ) -> u16 {
     get_road_stop_callback(
         &RoadStopCallbackArgs {
-            callback: CallbackID(cb),
-            param1: p1,
-            param2: p2,
-            roadstopspec: spec,
+            callback: CallbackID(callback),
+            param1,
+            param2,
+            roadstopspec,
             st,
             tile: TileIndex(tile),
             roadtype: RoadType(roadtype),
-            r#type: StationType(kind),
+            r#type: StationType(r#type),
             view,
         },
         RegisterSpan::from_raw(regs, size),
-        unsafe { &*s },
     )
 }
-unsafe fn spec_entry(
-    tile: u32,
-    s: &Services,
-) -> crate::animated_tile::Entry<RoadSpec, BaseStation> {
-    let mut entry = crate::animated_tile::Entry {
-        spec: ptr::null(),
-        object: ptr::null_mut(),
-    };
-    if !unsafe { (s.custom)(tile) } {
-        return entry;
-    }
-    let st = unsafe { (s.by_tile)(tile) };
-    let index = unsafe { (s.index)(tile) } as usize;
-    if index < unsafe { (s.spec_count)(st) } {
-        entry.spec = unsafe { (s.slot_spec)(st, index) };
-        if !entry.spec.is_null() {
-            entry.object = st;
-        }
-    }
-    entry
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_spec(
-    tile: u32,
-    s: *const Services,
-) -> *const RoadSpec {
-    unsafe { spec_entry(tile, &*s).spec }
-}
-/// Direct animation binding: the registry is installed before synchronous play;
-/// native spec/pool handles remain live until this entry returns.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_animation_entry(
-    tile: u32,
-    out: *mut crate::animated_tile::Entry<RoadSpec, BaseStation>,
-) {
-    // SAFETY: the synchronous native adapter supplies aligned stack output that
-    // remains valid until this call returns; spec_entry initializes both handles.
-    unsafe {
-        out.write(spec_entry(
-            tile,
-            &*crate::animated_tile::roadstop_resolver_services(),
-        ));
-    }
-}
+
 /// `GetAnimRoadStopCallback`: wrapper for animation control, see `GetRoadStopCallback`.
 fn get_anim_road_stop_callback(
     callback: CallbackID,
@@ -637,8 +1049,7 @@ fn get_anim_road_stop_callback(
     tile: TileIndex,
     _: i32,
 ) -> u16 {
-    let s = unsafe { &*crate::animated_tile::roadstop_resolver_services() };
-    let world = crate::map_func::World::new(s.shared());
+    let world = World::new(services().shared());
     get_road_stop_callback(
         &RoadStopCallbackArgs {
             callback,
@@ -652,23 +1063,26 @@ fn get_anim_road_stop_callback(
             view: world.get_station_gfx(tile).0,
         },
         RegisterSpan::EMPTY,
-        s,
     )
 }
+
 /// `RoadStopAnimationFrameAnimationHelper`: the frame is the road stop's in its station.
 pub(crate) struct RoadStopAnimationFrameAnimationHelper;
+
 impl crate::newgrf_animation_base::AnimationFrameHelper<BaseStation>
     for RoadStopAnimationFrameAnimationHelper
 {
     fn get(st: *mut BaseStation, tile: TileIndex) -> u8 {
-        (crate::animated_tile::services().road_frame)(st, tile.0)
+        (services().get_road_stop_animation_frame)(st, tile.0)
     }
     fn set(st: *mut BaseStation, tile: TileIndex, frame: u8) -> bool {
-        (crate::animated_tile::services().set_road_frame)(st, tile.0, frame)
+        (services().set_road_stop_animation_frame)(st, tile.0, frame)
     }
 }
+
 /// Helper class for animation control.
 pub(crate) struct RoadStopAnimationBase;
+
 impl crate::newgrf_animation_base::AnimationBase for RoadStopAnimationBase {
     type Tspec = RoadSpec;
     type Tobj = BaseStation;
@@ -702,264 +1116,539 @@ impl crate::newgrf_animation_base::AnimationBase for RoadStopAnimationBase {
     fn animation_status(spec: *const RoadSpec) -> crate::newgrf_animation_type::AnimationStatus {
         (specs().road_stop().animated().status)(spec)
     }
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "RoadStopCallbackMasks is EnumBitSet<RoadStopCallbackMask, uint8_t>; the shared reader widens it"
+    )]
     fn callback_mask(spec: *const RoadSpec) -> RoadStopCallbackMasks {
         RoadStopCallbackMasks((specs().road_stop().animated().callback_mask)(spec) as u8)
     }
     fn grffile(spec: *const RoadSpec) -> *const crate::newgrf::GRFFile {
-        (specs().road_stop().grffile)(spec)
+        services().grffile(spec)
     }
     fn grfid(spec: *const RoadSpec) -> u32 {
         (specs().road_stop().grfid)(spec)
     }
 }
-/// The spec tables, through the animation table's road-stop resolver table.
+
+/// The spec tables.
 fn specs<'a>() -> &'a Specs {
-    unsafe { (*crate::animated_tile::roadstop_resolver_services()).shared() }.specs()
+    services().shared().specs()
 }
+
+/// `AnimateRoadStopTile`: animate the road stop tile `tile`.
+pub(crate) fn animate_road_stop_tile(tile: TileIndex) {
+    let ss = get_road_stop_spec(tile);
+    if ss.is_null() {
+        return;
+    }
+
+    let s = services();
+    use crate::newgrf_animation_base::AnimationBase;
+    RoadStopAnimationBase::animate_tile(
+        ss,
+        base_station_base::get_by_tile(s.shared(), tile),
+        tile,
+        s.flags(ss).test(RoadStopSpecFlag::Cb141RandomBits),
+        0,
+    );
+}
+
+/// [`animate_road_stop_tile`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_allocate(
+pub extern "C" fn openttd_rust_animate_roadstop(tile: u32) {
+    animate_road_stop_tile(TileIndex(tile));
+}
+
+/// `TriggerRoadStopAnimation`: trigger the animation of the road stops of `st` that `trigger`
+/// with `cargo_type` reaches: every custom road stop tile of the station for the cargo and
+/// acceptance triggers, else `trigger_tile`.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "uint16_t random_bits = Random() and var18_extra |= cargo_map[cargo_type] << 8 keep the original's implicit narrowing"
+)]
+pub(crate) fn trigger_road_stop_animation(
+    st: *mut BaseStation,
+    trigger_tile: TileIndex,
+    trigger: StationAnimationTrigger,
+    cargo_type: CargoType,
+) {
+    crate::services_assert::assert_with(|| !st.is_null());
+
+    let s = services();
+    let shared = s.shared();
+
+    /* Check the cached animation trigger bitmask to see if we need
+     * to bother with any further processing. */
+    if !s.cached_roadstop_anim_triggers(st).test(trigger) {
+        return;
+    }
+
+    let random_bits = shared.random() as u16;
+    let process_tile = |cur_tile: TileIndex| {
+        let ss = get_road_stop_spec(cur_tile);
+        if !ss.is_null() && s.animation_triggers(ss).test(trigger) {
+            let mut var18_extra: u8 = 0;
+            if is_valid_cargo_type(cargo_type.0) {
+                // SAFETY: A spec with Action 3 sprites has its live file.
+                let grffile = unsafe { GRFFileRef::of(shared, s.grffile(ss)) };
+                var18_extra |= (u32::from(grffile.cargo_map(cargo_type)) << 8) as u8;
+            }
+            use crate::newgrf_animation_base::AnimationBase;
+            RoadStopAnimationBase::change_animation_frame(
+                CallbackID::CBID_STATION_ANIMATION_TRIGGER,
+                ss,
+                st,
+                cur_tile,
+                (u32::from(random_bits) << 16) | crate::bitmath_func::gb(shared.random(), 0, 16),
+                u32::from(trigger.0) | u32::from(var18_extra),
+                0,
+            );
+        }
+    };
+
+    if trigger == StationAnimationTrigger::NewCargo
+        || trigger == StationAnimationTrigger::CargoTaken
+        || trigger == StationAnimationTrigger::AcceptanceTick
+    {
+        for i in 0..(s.custom_roadstop_tile_data_size)(st) {
+            process_tile(TileIndex((s.custom_roadstop_tile_data_tile)(st, i)));
+        }
+    } else {
+        process_tile(trigger_tile);
+    }
+}
+
+/// [`trigger_road_stop_animation`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_trigger_roadstop(
+    st: *mut BaseStation,
+    trigger_tile: u32,
+    trigger: u8,
+    cargo_type: u8,
+) {
+    trigger_road_stop_animation(
+        st,
+        TileIndex(trigger_tile),
+        StationAnimationTrigger(trigger),
+        CargoType(cargo_type),
+    );
+}
+
+/// `TriggerRoadStopRandomisation`: trigger road stop randomisation. `st` is the station being
+/// triggered, `tile` the exact tile of the station that should be triggered, `trigger` the
+/// trigger type and `cargo_type` the cargo type causing the trigger.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "random_bits &= ~reseed and st->random_bits &= ~whole_reseed keep the original's implicit narrowing"
+)]
+pub(crate) fn trigger_road_stop_randomisation(
+    st: *mut BaseStation,
+    tile: TileIndex,
+    trigger: StationRandomTrigger,
+    cargo_type: CargoType,
+) {
+    crate::services_assert::assert_with(|| !st.is_null());
+
+    let s = services();
+    let station = crate::newgrf_station::services();
+    let shared = s.shared();
+
+    /* Check the cached cargo trigger bitmask to see if we need
+     * to bother with any further processing.
+     * Note: cached_roadstop_cargo_triggers must be non-zero even for cargo-independent triggers. */
+    // `st->cached_roadstop_cargo_triggers`, read once for both tests: nothing between them
+    // writes it.
+    let cached_roadstop_cargo_triggers = CargoTypes((s.cached_roadstop_cargo_triggers)(st));
+    if cached_roadstop_cargo_triggers == CargoTypes(0) {
+        return;
+    }
+    if is_valid_cargo_type(cargo_type.0) && !cached_roadstop_cargo_triggers.has_bit(cargo_type) {
+        return;
+    }
+
+    let mut waiting_random_triggers = StationRandomTriggers((station.waiting_random_triggers)(st));
+    waiting_random_triggers.set(trigger);
+    (station.set_waiting_random_triggers)(st, waiting_random_triggers.0);
+
+    let mut whole_reseed: u32 = 0;
+
+    /* Bitmask of completely empty cargo types to be matched. */
+    let mut empty_mask = CargoTypes(0);
+    if trigger == StationRandomTrigger::CargoTaken {
+        empty_mask = crate::newgrf_station::get_empty_mask(st);
+    }
+
+    let mut used_random_triggers = StationRandomTriggers::EMPTY;
+    let mut process_tile = |cur_tile: TileIndex| {
+        let ss = get_road_stop_spec(cur_tile);
+        if ss.is_null() {
+            return;
+        }
+
+        /* Cargo taken "will only be triggered if all of those
+         * cargo types have no more cargo waiting." */
+        if trigger == StationRandomTrigger::CargoTaken
+            && (CargoTypes((s.cargo_triggers)(ss)) & !empty_mask) != CargoTypes(0)
+        {
+            return;
+        }
+
+        if !is_valid_cargo_type(cargo_type.0)
+            || CargoTypes((s.cargo_triggers)(ss)).has_bit(cargo_type)
+        {
+            let world = World::new(shared);
+            let mut object = RoadStopResolverObject::new(
+                RoadStopScopeResolver::new(
+                    st,
+                    ss,
+                    cur_tile,
+                    RoadType::INVALID_ROADTYPE,
+                    world.asserted(|m| crate::station_map::get_station_type(m, cur_tile)),
+                    world.get_station_gfx(cur_tile).0,
+                ),
+                CallbackID::CBID_NO_CALLBACK,
+                0,
+                0,
+            );
+            object.set_waiting_random_triggers(StationRandomTriggers((station
+                .waiting_random_triggers)(
+                st
+            )));
+
+            object.resolve_rerandomisation();
+
+            used_random_triggers = used_random_triggers.with(object.get_used_random_triggers());
+
+            let mut reseed = object.get_reseed_sum();
+            if reseed != 0 {
+                whole_reseed |= reseed;
+                reseed >>= 16;
+
+                /* Set individual tile random bits */
+                let mut random_bits = (s.get_road_stop_random_bits)(st, cur_tile.0);
+                random_bits &= !reseed as u8;
+                random_bits |= (shared.random() & reseed) as u8;
+                (s.set_road_stop_random_bits)(st, cur_tile.0, random_bits);
+
+                (shared.mark_dirty)(cur_tile.0);
+            }
+        }
+    };
+    if trigger == StationRandomTrigger::NewCargo || trigger == StationRandomTrigger::CargoTaken {
+        for i in 0..(s.custom_roadstop_tile_data_size)(st) {
+            process_tile(TileIndex((s.custom_roadstop_tile_data_tile)(st, i)));
+        }
+    } else {
+        process_tile(tile);
+    }
+
+    /* Update whole station random bits */
+    let mut waiting_random_triggers = StationRandomTriggers((station.waiting_random_triggers)(st));
+    waiting_random_triggers.reset(used_random_triggers);
+    (station.set_waiting_random_triggers)(st, waiting_random_triggers.0);
+    if (whole_reseed & 0xFFFF) != 0 {
+        (station.set_random_bits)(st, (station.random_bits)(st) & !whole_reseed as u16);
+        let random = shared.random() & whole_reseed;
+        (station.set_random_bits)(st, (station.random_bits)(st) | random as u16);
+    }
+}
+
+/// [`trigger_road_stop_randomisation`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_roadstop_randomise(
+    st: *mut BaseStation,
+    tile: u32,
+    trigger: u8,
+    cargo_type: u8,
+) {
+    trigger_road_stop_randomisation(
+        st,
+        TileIndex(tile),
+        StationRandomTrigger(trigger),
+        CargoType(cargo_type),
+    );
+}
+
+/// `GetRoadStopSpec`: the road stop spec of the tile `t`, or null where it has none.
+pub(crate) fn get_road_stop_spec(t: TileIndex) -> *const RoadSpec {
+    if !is_custom_road_stop_spec_index(t) {
+        return ptr::null();
+    }
+
+    let s = services();
+    let shared = s.shared();
+    let st = base_station_base::get_by_tile(shared, t);
+    let specindex = get_custom_road_stop_spec_index(shared, t) as usize;
+    if specindex < (s.roadstop_speclist_size)(st) {
+        (s.roadstop_speclist_spec)(st, specindex)
+    } else {
+        ptr::null()
+    }
+}
+
+/// [`get_road_stop_spec`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_roadstop_spec(t: u32) -> *const RoadSpec {
+    get_road_stop_spec(TileIndex(t))
+}
+
+/// `AllocateSpecToRoadStop`: allocate a `RoadStopSpec` to a station. This is called once per
+/// build operation. `spec` is the spec to allocate and `st` the station to allocate it to.
+/// Returns the index within the station's road stop spec list, or `None` if the allocation
+/// failed.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "return i converts the original's uint to the std::optional<uint8_t>"
+)]
+pub(crate) fn allocate_spec_to_road_stop(
     spec: *const RoadSpec,
     st: *mut BaseStation,
-    s: *const Services,
-) -> i16 {
+) -> Option<u8> {
+    let mut i: u32;
+
     if spec.is_null() {
-        return 0;
+        return Some(0);
     }
+
+    /* If station doesn't exist yet then the first slot is available. */
     if st.is_null() {
-        return 1;
+        return Some(1);
     }
-    let s = unsafe { &*s };
-    let count = unsafe { (s.spec_count)(st) };
-    let limit = crate::newgrf_roadstop::NUM_ROADSTOPSPECS_PER_STATION;
-    for i in 1..count.min(limit) {
-        if unsafe { (s.slot_spec)(st, i) } == spec {
-            return i as i16;
+
+    let s = services();
+
+    /* Try to find the same spec and return that one */
+    i = 1;
+    while (i as usize) < (s.roadstop_speclist_size)(st) && i < NUM_ROADSTOPSPECS_PER_STATION {
+        if (s.roadstop_speclist_spec)(st, i as usize) == spec {
+            return Some(i as u8);
         }
+        i += 1;
     }
-    let mut i = 1;
-    while i < count && i < limit {
-        let slot = unsafe { (s.slot_vacancy)(st, i) };
-        if slot.spec.is_null() && slot.grfid == 0 {
+
+    /* Try to find an unused spec slot */
+    i = 1;
+    while (i as usize) < (s.roadstop_speclist_size)(st) && i < NUM_ROADSTOPSPECS_PER_STATION {
+        if (s.roadstop_speclist_spec)(st, i as usize).is_null()
+            && (s.roadstop_speclist_grfid)(st, i as usize) == 0
+        {
             break;
         }
         i += 1;
     }
-    if i == limit { -1 } else { i as i16 }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_cache(st: *mut BaseStation, s: *const Services) {
-    let s = unsafe { &*s };
-    let mut animation = 0;
-    let mut cargo = 0;
-    unsafe {
-        (s.set_cached)(st, 0, 0);
+
+    if i == NUM_ROADSTOPSPECS_PER_STATION {
+        /* Full, give up */
+        return None;
     }
-    for i in 0..unsafe { (s.spec_count)(st) } {
-        let spec = unsafe { (s.slot_spec)(st, i) };
+
+    Some(i as u8)
+}
+
+/// [`allocate_spec_to_road_stop`], for the C++ facade: the index, or `-1` for none.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_roadstop_allocate(
+    spec: *const RoadSpec,
+    st: *mut BaseStation,
+) -> i16 {
+    allocate_spec_to_road_stop(spec, st).map_or(-1, i16::from)
+}
+
+/// `AssignSpecToRoadStop`: assign a previously allocated `RoadStopSpec` specindex to a
+/// station. `spec` is the spec to assign, `st` the station to allocate it to and `specindex`
+/// the spec index of the allocation.
+pub(crate) fn assign_spec_to_road_stop(spec: *const RoadSpec, st: *mut BaseStation, specindex: u8) {
+    if specindex == 0 {
+        return;
+    }
+    let s = services();
+    if usize::from(specindex) >= (s.roadstop_speclist_size)(st) {
+        (s.roadstop_speclist_resize)(st, usize::from(specindex) + 1);
+    }
+
+    let road_stop = s.shared().specs().road_stop();
+    (s.set_roadstop_speclist)(
+        st,
+        usize::from(specindex),
+        spec,
+        (road_stop.grfid)(spec),
+        (road_stop.local_id)(spec),
+    );
+
+    road_stop_update_cached_triggers(st);
+}
+
+/// [`assign_spec_to_road_stop`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_roadstop_assign(
+    spec: *const RoadSpec,
+    st: *mut BaseStation,
+    specindex: u8,
+) {
+    assign_spec_to_road_stop(spec, st, specindex);
+}
+
+/// `DeallocateSpecFromRoadStop`: deallocate a `RoadStopSpec` from a station. Called when
+/// removing a single roadstop tile. `st` is the station to work with and `specindex` the index
+/// of the custom roadstop within the station's roadstop spec list.
+pub(crate) fn deallocate_spec_from_road_stop(st: *mut BaseStation, specindex: u8) {
+    /* specindex of 0 (default) is never freeable */
+    if specindex == 0 {
+        return;
+    }
+
+    let s = services();
+    let shared = s.shared();
+
+    /* Check custom road stop tiles if the specindex is still in use */
+    for i in 0..(s.custom_roadstop_tile_data_size)(st) {
+        let tile = TileIndex((s.custom_roadstop_tile_data_tile)(st, i));
+        if get_custom_road_stop_spec_index(shared, tile) == u32::from(specindex) {
+            return;
+        }
+    }
+
+    /* This specindex is no longer in use, so deallocate it */
+    (s.set_roadstop_speclist)(st, usize::from(specindex), ptr::null(), 0, 0);
+
+    /* If this was the highest spec index, reallocate */
+    if usize::from(specindex) == (s.roadstop_speclist_size)(st).wrapping_sub(1) {
+        let mut num_specs = (s.roadstop_speclist_size)(st).wrapping_sub(1);
+        while num_specs > 0 {
+            if (s.roadstop_speclist_grfid)(st, num_specs) != 0 {
+                break;
+            }
+            num_specs -= 1;
+        }
+
+        if num_specs > 0 {
+            (s.roadstop_speclist_resize)(st, num_specs + 1);
+        } else {
+            (s.roadstop_speclist_clear)(st);
+            s.set_cached_roadstop_anim_triggers(st, StationAnimationTriggers::EMPTY);
+            (s.set_cached_roadstop_cargo_triggers)(st, 0);
+            return;
+        }
+    }
+
+    road_stop_update_cached_triggers(st);
+}
+
+/// [`deallocate_spec_from_road_stop`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_roadstop_deallocate(st: *mut BaseStation, specindex: u8) {
+    deallocate_spec_from_road_stop(st, specindex);
+}
+
+/// `RoadStopUpdateCachedTriggers`: update the cached animation trigger bitmask for the station
+/// `st`.
+pub(crate) fn road_stop_update_cached_triggers(st: *mut BaseStation) {
+    let s = services();
+    s.set_cached_roadstop_anim_triggers(st, StationAnimationTriggers::EMPTY);
+    (s.set_cached_roadstop_cargo_triggers)(st, 0);
+
+    /* Combine animation trigger bitmask for all road stop specs
+     * of this station. */
+    for i in 0..(s.roadstop_speclist_size)(st) {
+        let spec = (s.roadstop_speclist_spec)(st, i);
         if spec.is_null() {
             continue;
         }
-        let triggers = unsafe { (s.spec_triggers)(spec) };
-        animation |= triggers.animation;
-        cargo |= triggers.cargo;
-        unsafe {
-            (s.set_cached)(st, animation, cargo);
-        }
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_assign(
-    spec: *const RoadSpec,
-    st: *mut BaseStation,
-    index: u8,
-    s: *const Services,
-) {
-    if index == 0 {
-        return;
-    }
-    let services = unsafe { &*s };
-    if usize::from(index) >= unsafe { (services.spec_count)(st) } {
-        unsafe {
-            (services.resize)(st, usize::from(index) + 1);
-        }
-    }
-    unsafe {
-        (services.set_slot)(
+        s.set_cached_roadstop_anim_triggers(
             st,
-            index,
-            spec,
-            (services.shared().specs().road_stop().grfid)(spec),
-            (services.shared().specs().road_stop().local_id)(spec),
+            s.cached_roadstop_anim_triggers(st)
+                .with(s.animation_triggers(spec)),
         );
-        openttd_rust_roadstop_cache(st, s);
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_deallocate(
-    st: *mut BaseStation,
-    index: u8,
-    s: *const Services,
-) {
-    if index == 0 {
-        return;
-    }
-    let services = unsafe { &*s };
-    for i in 0..unsafe { (services.tile_count)(st) } {
-        let tile = unsafe { (services.tile)(st, i) };
-        if unsafe { (services.index)(tile) } == u32::from(index) {
-            return;
-        }
-    }
-    unsafe {
-        (services.set_slot)(st, index, ptr::null(), 0, 0);
-    }
-    let count = unsafe { (services.spec_count)(st) };
-    if usize::from(index) == count - 1 {
-        let mut num = count - 1;
-        while num > 0 {
-            if unsafe { (services.slot_grfid)(st, num) } != 0 {
-                break;
-            }
-            num -= 1;
-        }
-        if num > 0 {
-            unsafe {
-                (services.resize)(st, num + 1);
-            }
-        } else {
-            unsafe {
-                (services.clear)(st);
-                (services.set_cached)(st, 0, 0);
-            }
-            return;
-        }
-    }
-    unsafe {
-        openttd_rust_roadstop_cache(st, s);
-    }
-}
-pub const NUM_ROADSTOPSPECS_PER_STATION: usize = 63;
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_randomise(
-    st: *mut BaseStation,
-    tile: u32,
-    trigger: u8,
-    cargo: u8,
-    s: *const Services,
-) {
-    let s = unsafe { &*s };
-    let cached = unsafe { (s.cached_cargo)(st) };
-    if cached == 0 || (cargo < NUM_CARGO && cached & (1u64 << cargo) == 0) {
-        return;
-    }
-    let waiting = unsafe { (s.waiting)(st) } | (1 << trigger);
-    unsafe {
-        (s.set_waiting)(st, waiting);
-    }
-    let empty_mask = if trigger == SRT_CARGO_TAKEN {
-        crate::newgrf_station::get_empty_mask(st).0
-    } else {
-        0
-    };
-    let mut whole_reseed = 0;
-    let mut used = 0;
-    let mut process = |tile| {
-        let spec = unsafe { openttd_rust_roadstop_spec(tile, s) };
-        if spec.is_null() {
-            return;
-        }
-        let triggers = unsafe { (s.spec_cargo)(spec) };
-        if trigger == SRT_CARGO_TAKEN && triggers & !empty_mask != 0 {
-            return;
-        }
-        if cargo < NUM_CARGO && triggers & (1u64 << cargo) == 0 {
-            return;
-        }
-        let c = state(
-            spec,
+        (s.set_cached_roadstop_cargo_triggers)(
             st,
-            tile,
-            crate::road_type::INVALID_ROADTYPE,
-            (s.shared().station_type)(tile).0,
-            (s.shared().station_gfx)(tile),
-            s,
+            (s.cached_roadstop_cargo_triggers)(st) | (s.cargo_triggers)(spec),
         );
-        let reseed = unsafe { (s.resolve_reseed)(&raw const c, (s.waiting)(st)) };
-        used |= reseed.used;
-        if reseed.reseed != 0 {
-            whole_reseed |= reseed.reseed;
-            let mask = reseed.reseed >> 16;
-            let bits = u32::from(unsafe { (s.tile_random)(st, tile) });
-            let bits = (bits & !mask) | (s.random() & mask);
-            unsafe {
-                (s.set_tile_random)(st, tile, bits as u8);
-            }
-            (s.shared().mark_dirty)(tile);
-        }
-    };
-    if trigger == SRT_NEW_CARGO || trigger == SRT_CARGO_TAKEN {
-        for i in 0..unsafe { (s.tile_count)(st) } {
-            process(unsafe { (s.tile)(st, i) });
-        }
-    } else {
-        process(tile);
     }
-    unsafe {
-        (s.set_waiting)(st, (s.waiting)(st) & !used);
-    }
-    if whole_reseed & 0xffff != 0 {
-        let bits = u32::from(unsafe { (s.random_bits)(st) }) & !whole_reseed;
-        unsafe {
-            (s.set_random_bits)(st, bits as u16);
-        }
-        unsafe {
-            (s.set_random_bits)(st, (bits | (s.random() & whole_reseed)) as u16);
-        }
-    }
+}
+
+/// [`road_stop_update_cached_triggers`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_roadstop_cache(st: *mut BaseStation) {
+    road_stop_update_cached_triggers(st);
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDRoadStopResolverState" ["station_service"] => State { station, spec, root, town_scope, tile, roadtype, kind => type, view, cargo, };
-    "OpenTTDRoadStopSpecKey" ["station_service"] => SpecKey { grfid, local_id, };
-    "OpenTTDRoadStopSpecVacancy" ["station_service"] => SpecVacancy { spec, grfid, };
-    "OpenTTDRoadStopSpecTriggers" ["station_service"] => SpecTriggers { animation, cargo, };
-    "OpenTTDRoadStopReseed" ["station_service"] => Reseed { reseed, used, };
-    "OpenTTDRoadStopResolverServices" ["station_service"] => Services { rebind, base_scope, build_date, by_tile, cached_cargo, clear, company, custom, facilities, frame, group, group_cargo, group_count, index, is_station, make_town, owner, random_bits, resize, resolve_callback, resolve_reseed, set_cached, set_random_bits, set_slot, set_tile_random, set_waiting, shared, slot_grfid, slot_key, slot_spec, slot_vacancy, spec_cargo, spec_count, spec_triggers, station_id, tile, tile_count, tile_random, town, town_tile, waiting, };
+    "OpenTTDRoadStopResolverServices" ["roadstop_resolver"] => Services {
+        animation_triggers,
+        build_cost_multiplier,
+        cached_roadstop_anim_triggers,
+        cached_roadstop_cargo_triggers,
+        cargo_triggers,
+        clear_cost_multiplier,
+        common,
+        custom_roadstop_tile_data_size,
+        custom_roadstop_tile_data_tile,
+        existing_town,
+        flags,
+        get_road_stop_animation_frame,
+        get_road_stop_random_bits,
+        get_sprite_group,
+        is_custom_road_stop_spec_index,
+        make_town,
+        roadstop_speclist_clear,
+        roadstop_speclist_grfid,
+        roadstop_speclist_localidx,
+        roadstop_speclist_resize,
+        roadstop_speclist_size,
+        roadstop_speclist_spec,
+        set_cached_roadstop_anim_triggers,
+        set_cached_roadstop_cargo_triggers,
+        set_road_stop_animation_frame,
+        set_road_stop_random_bits,
+        set_roadstop_speclist,
+        set_roadstop_speclist_spec,
+        shared,
+        spritegroups_cargo,
+        spritegroups_size,
+    };
 }
 
-/// Per-file definition limit from `newgrf_roadstop.h`.
+/// The maximum amount of roadstops a single GRF is allowed to add
 pub(crate) const NUM_ROADSTOPS_PER_GRF: u32 = u16::MAX as u32 - 1;
 
-/// Native road-stop class index, retaining every original uint16 value.
+/// `RoadStopClassID`, retaining every original uint16 value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopClassID(pub u16);
 impl RoadStopClassID {
-    /// Lowest valid class index.
+    /// The lowest valid value
     pub const ROADSTOP_CLASS_BEGIN: Self = Self(0);
-    /// Default road-stop class.
+    /// Default road stop class.
     pub const ROADSTOP_CLASS_DFLT: Self = Self(0);
     /// Waypoint class.
     pub const ROADSTOP_CLASS_WAYP: Self = Self(1);
     /// Maximum number of classes.
     pub const ROADSTOP_CLASS_MAX: Self = Self(u16::MAX);
 }
-/// Default road-stop class label.
+/// The label of the default road stop class.
 pub const ROADSTOP_CLASS_LABEL_DEFAULT: u32 = u32::from_be_bytes(*b"DFLT");
-/// Waypoint road-stop class label.
+/// The label of the waypoint road stop class.
 pub const ROADSTOP_CLASS_LABEL_WAYPOINT: u32 = u32::from_be_bytes(*b"WAYP");
 
 /// `RoadStopClass`: the class registry of the road stop specs.
-pub(crate) type RoadStopClass = crate::newgrf_class::NewGRFClass<crate::station_cmd::RoadSpec>;
+pub(crate) type RoadStopClass = crate::newgrf_class::NewGRFClass<RoadSpec>;
 
-static ROADSTOP_REGISTRY: GameState<Registry<crate::station_cmd::RoadSpec>> =
-    GameState::new(Registry::new());
-static ROADSTOP_SERVICES: GameState<
-    *const crate::newgrf_class::Services<crate::station_cmd::RoadSpec>,
-> = GameState::new(std::ptr::null());
-impl ClassSpec for crate::station_cmd::RoadSpec {
-    type Index = crate::newgrf_roadstop::RoadStopClassID;
+static ROADSTOP_REGISTRY: GameState<Registry<RoadSpec>> = GameState::new(Registry::new());
+static ROADSTOP_SERVICES: GameState<*const crate::newgrf_class::Services<RoadSpec>> =
+    GameState::new(std::ptr::null());
+impl ClassSpec for RoadSpec {
+    type Index = RoadStopClassID;
     type Triggers = u16;
     const SPEC_SERVICES: fn(&Specs) -> &SpecServices<Self, Self::Triggers> = Specs::road_stop;
     fn registry() -> *mut Registry<Self> {
@@ -973,6 +1662,7 @@ impl ClassSpec for crate::station_cmd::RoadSpec {
         true
     }
     /// `RoadStopClass::InsertDefaults`.
+    #[allow(unsafe_code, reason = "inserts the original's null default specs")]
     fn insert_defaults() {
         const MAX: RoadStopClassID = RoadStopClassID::ROADSTOP_CLASS_MAX;
         /* Set up initial data */
@@ -993,51 +1683,65 @@ impl ClassSpec for crate::station_cmd::RoadSpec {
     }
 }
 
-/// Availability restriction in a road-stop spec; distinct from `RoadStopType`.
+/// `RoadStopAvailabilityType`: various different options for availability, restricting the
+/// roadstop to be only for busses or for trucks.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopAvailabilityType(pub u8);
 impl RoadStopAvailabilityType {
-    /// Passenger (bus) stops only.
+    /// This RoadStop is for passenger (bus) stops.
     pub const ROADSTOPTYPE_PASSENGER: Self = Self(0);
-    /// Freight (truck) stops only.
+    /// This RoadStop is for freight (truck) stops.
     pub const ROADSTOPTYPE_FREIGHT: Self = Self(1);
-    /// Both types of station road stop.
+    /// This RoadStop is for both types of station road stops.
     pub const ROADSTOPTYPE_ALL: Self = Self(2);
-    /// End of the valid availability range.
+    /// The end of the availability types.
     pub const ROADSTOPTYPE_END: Self = Self(3);
 }
 
-/// Native road-stop draw mode bit position.
+/// `RoadStopDrawMode`: different draw modes to disallow rendering of some parts of the stop or
+/// road.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopDrawMode(pub u8);
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of the original enum class RoadStopDrawMode"
+)]
 impl RoadStopDrawMode {
-    /// Bay stops: draw the road itself.
+    /// Bay stops: Draw the road itself
     pub const Road: Self = Self(0);
-    /// Drive-through stops: draw the road overlay, e.g. pavement.
+    /// Drive-through stops: Draw the road overlay, e.g. pavement
     pub const Overlay: Self = Self(1);
-    /// Waypoints: draw the sprite-layout ground tile on top of the road.
+    /// Waypoints: Draw the sprite layout ground tile (on top of the road)
     pub const WaypGround: Self = Self(2);
 }
-/// Native road-stop draw mode set, retaining all byte values.
+/// `RoadStopDrawModes`, `EnumBitSet<RoadStopDrawMode, uint8_t>`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopDrawModes(pub u8);
 impl RoadStopDrawModes {
-    /// Native `EnumBitSet::Test`.
+    /// `BaseBitSet::Test`: whether the element is set.
     #[must_use]
     pub const fn test(self, mode: RoadStopDrawMode) -> bool {
-        (self.0 as u64) & (1_u64 << mode.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, mode.0)
+    }
+}
+impl crate::base_bitset_type::BaseBitSet for RoadStopDrawModes {
+    type Element = RoadStopDrawMode;
+    fn test(self, value: RoadStopDrawMode) -> bool {
+        Self::test(self, value)
     }
 }
 
-/// Native road-stop specification flag bit position.
+/// `RoadStopSpecFlag`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopSpecFlag(pub u8);
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of the original enum class RoadStopSpecFlag"
+)]
 impl RoadStopSpecFlag {
     /// Callback 141 needs random bits.
     pub const Cb141RandomBits: Self = Self(0);
@@ -1045,76 +1749,115 @@ impl RoadStopSpecFlag {
     pub const NoCatenary: Self = Self(2);
     /// Stop is drive-through only.
     pub const DriveThroughOnly: Self = Self(3);
-    /// No automatic road connection.
+    /// No auto road connection.
     pub const NoAutoRoadConnection: Self = Self(4);
-    /// Only show in the road build menu.
+    /// Only show in the road build menu (not tram).
     pub const RoadOnly: Self = Self(5);
-    /// Only show in the tram build menu.
+    /// Only show in the tram build menu (not road).
     pub const TramOnly: Self = Self(6);
     /// Read draw mode from register 0x100.
     pub const DrawModeRegister: Self = Self(8);
 }
-/// Native uint8 specification flags, including unnamed bits.
+/// `RoadStopSpecFlags`, `EnumBitSet<RoadStopSpecFlag, uint8_t>`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopSpecFlags(pub u8);
 impl RoadStopSpecFlags {
-    /// Native `EnumBitSet::Test`.
+    /// `BaseBitSet::Test`: whether the element is set.
     #[must_use]
     pub const fn test(self, flag: RoadStopSpecFlag) -> bool {
-        (self.0 as u64) & (1_u64 << flag.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, flag.0)
+    }
+}
+impl crate::base_bitset_type::BaseBitSet for RoadStopSpecFlags {
+    type Element = RoadStopSpecFlag;
+    fn test(self, value: RoadStopSpecFlag) -> bool {
+        Self::test(self, value)
     }
 }
 
-/// Native road-stop view, retaining every original byte value.
+/// `RoadStopView`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopView(pub u8);
 impl RoadStopView {
-    /// Bay road stop facing northeast.
+    /// Bay road stop, facing Northeast
     pub const RSV_BAY_NE: Self = Self(0);
-    /// Bay road stop facing southeast.
+    /// Bay road stop, facing Southeast
     pub const RSV_BAY_SE: Self = Self(1);
-    /// Bay road stop facing southwest.
+    /// Bay road stop, facing Southwest
     pub const RSV_BAY_SW: Self = Self(2);
-    /// Bay road stop facing northwest.
+    /// Bay road stop, facing Northwest
     pub const RSV_BAY_NW: Self = Self(3);
-    /// Drive-through stop on the X axis.
+    /// Drive through road stop, X axis
     pub const RSV_DRIVE_THROUGH_X: Self = Self(4);
-    /// Drive-through stop on the Y axis.
+    /// Drive through road stop, Y axis
     pub const RSV_DRIVE_THROUGH_Y: Self = Self(5);
 }
 
-/// `RoadStopSpec::GetBuildCost`: get the cost for building a road stop of
-/// this type. The command table reads the spec's `build_cost_multiplier` and
-/// its GRF file's price shift.
-pub(crate) fn get_build_cost(
-    s: &crate::station_cmd::CommandServicesTable,
-    spec: *const RoadSpec,
-    category: crate::economy_type::Price,
-) -> i64 {
-    let cost = (s.road_spec_build_cost)(spec, category.0);
-    crate::economy_func::get_price_raw(
-        u32::from(category.0),
-        u32::from(cost.multiplier),
-        cost.shift,
+/// `RoadStopSpec::GetBuildCost`: get the cost for building a road stop of this type.
+#[allow(unsafe_code, reason = "the module's contract")]
+pub(crate) fn get_build_cost(spec: *const RoadSpec, category: crate::economy_type::Price) -> i64 {
+    let s = services();
+    let shared = s.shared();
+    crate::economy_func::get_price(
+        shared,
+        category,
+        u32::from((s.build_cost_multiplier)(spec)),
+        // SAFETY: A spec's file is live while the spec is.
+        unsafe { GRFFileRef::new(shared, s.grffile(spec)) },
         -4,
     )
 }
 
-/// `RoadStopSpec::GetClearCost`: get the cost for clearing a road stop of
-/// this type. The command table reads the spec's `clear_cost_multiplier` and
-/// its GRF file's price shift.
-pub(crate) fn get_clear_cost(
-    s: &crate::station_cmd::CommandServicesTable,
-    spec: *const RoadSpec,
-    category: crate::economy_type::Price,
-) -> i64 {
-    let cost = (s.road_spec_clear_cost)(spec, category.0);
-    crate::economy_func::get_price_raw(
-        u32::from(category.0),
-        u32::from(cost.multiplier),
-        cost.shift,
+/// `RoadStopSpec::GetClearCost`: get the cost for clearing a road stop of this type.
+#[allow(unsafe_code, reason = "the module's contract")]
+pub(crate) fn get_clear_cost(spec: *const RoadSpec, category: crate::economy_type::Price) -> i64 {
+    let s = services();
+    let shared = s.shared();
+    crate::economy_func::get_price(
+        shared,
+        category,
+        u32::from((s.clear_cost_multiplier)(spec)),
+        // SAFETY: A spec's file is live while the spec is.
+        unsafe { GRFFileRef::new(shared, s.grffile(spec)) },
         -4,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `assert(st != nullptr)` is `TriggerRoadStopRandomisation`'s first statement.
+    #[test]
+    fn trigger_road_stop_randomisation_with_a_null_station_ends_at_the_native_assertion() {
+        if crate::services_assert::isolate_test_exit(
+            "newgrf_roadstop::tests::trigger_road_stop_randomisation_with_a_null_station_ends_at_the_native_assertion",
+        ) {
+            return;
+        }
+        trigger_road_stop_randomisation(
+            ptr::null_mut(),
+            TileIndex(5),
+            StationRandomTrigger::NewCargo,
+            CargoType(0),
+        );
+    }
+
+    /// `assert(st != nullptr)` is `TriggerRoadStopAnimation`'s first statement.
+    #[test]
+    fn trigger_road_stop_animation_with_a_null_station_ends_at_the_native_assertion() {
+        if crate::services_assert::isolate_test_exit(
+            "newgrf_roadstop::tests::trigger_road_stop_animation_with_a_null_station_ends_at_the_native_assertion",
+        ) {
+            return;
+        }
+        trigger_road_stop_animation(
+            ptr::null_mut(),
+            TileIndex(5),
+            StationAnimationTrigger::NewCargo,
+            CargoType(0),
+        );
+    }
 }

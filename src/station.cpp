@@ -31,7 +31,6 @@
 #include "table/strings.h"
 #include "rust/services_station.h"
 #include "rust/station_lifecycle_ffi.h"
-#include "rust/roadstop_resolver_ffi.h"
 #include "rust/station_command_ffi.h"
 #include "rust/services_assert.h"
 #include "rust/services_cargo.h"
@@ -240,7 +239,6 @@ const OpenTTDStationLifecycleServices &GetRustStationLifecycleServices() noexcep
 
 		.industry_type = RustStationIndustryType,
 		.set_industry_type = RustStationSetIndustryType,
-		.roadstop = &GetRoadStopResolverServices(),
 		.cleaning_pool = []() noexcept { return Station::CleaningPool(); },
 		.sign_valid = RustStationSignValid,
 		.remove_sign = [](uint16_t id) noexcept { _viewport_sign_kdtree.Remove(ViewportSignKdtreeItem::MakeStation(StationID{id})); },

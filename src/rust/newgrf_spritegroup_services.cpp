@@ -181,7 +181,6 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 		.recursive_resolve = [](NewGRFProfiler *p) noexcept { p->RecursiveResolve(); },
 		.resolver_binding = ResolverBinding,
 		.result = [](const SpriteGroup *g) noexcept { return static_cast<const CallbackResultSpriteGroup *>(g)->result; },
-		.roadstop = &GetRoadStopResolverServices(),
 		.scope = [](ResolverObject *ro, uint8_t scope, uint8_t relative) noexcept { return ro->GetScope(static_cast<VarSpriteGroupScope>(scope), relative); },
 		.scope_binding = ScopeBinding,
 		.size = [](const SpriteGroup *g) noexcept -> uint8_t { return Deterministic(g).size; },

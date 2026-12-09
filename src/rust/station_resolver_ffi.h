@@ -26,17 +26,17 @@ struct OpenTTDStationResolverServices {
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	uint8_t (*flags)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(flags);
 	const SpriteGroup *(*get_sprite_group)(const StationSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sprite_group);
+	uint8_t (*get_station_tile_random_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_station_tile_random_bits);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
-	void (*set_random)(BaseStation *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_random);
-	void (*set_waiting)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_waiting);
+	uint16_t (*random_bits)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
+	void (*set_random_bits)(BaseStation *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_random_bits);
+	void (*set_waiting_random_triggers)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_waiting_random_triggers);
 	const OpenTTDSharedServices *shared;
 	uint32_t (*speclist_grfid)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_grfid);
 	uint16_t (*speclist_localidx)(const BaseStation *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(speclist_localidx);
 	uint8_t (*spritegroups_cargo)(const StationSpec *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(spritegroups_cargo);
 	size_t (*spritegroups_size)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spritegroups_size);
-	uint16_t (*station_random)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_random);
-	uint8_t (*tile_random)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_random);
-	uint8_t (*waiting)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(waiting);
+	uint8_t (*waiting_random_triggers)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(waiting_random_triggers);
 };
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept;
 extern "C" {

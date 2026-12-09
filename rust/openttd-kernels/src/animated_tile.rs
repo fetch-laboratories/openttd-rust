@@ -12,7 +12,7 @@
 #![allow(unsafe_code, missing_docs, clippy::cast_possible_truncation)]
 use crate::animated_tile_map::AnimatedTileState;
 use crate::base_station_base;
-use crate::cargo_type::{INVALID_CARGO, NUM_CARGO};
+use crate::cargo_type::{CargoType, INVALID_CARGO, NUM_CARGO};
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::game_state::GameState;
 use crate::house::HouseSpec;
@@ -23,12 +23,12 @@ use crate::newgrf_callbacks::{
     CBID_AIRPTILE_ANIMATION_TRIGGER, CBID_INDTILE_ANIMATION_TRIGGER, CBID_OBJECT_ANIMATION_TRIGGER,
     CBID_STATION_ANIMATION_TRIGGER,
 };
-use crate::newgrf_roadstop::RoadStopAnimationBase;
 use crate::newgrf_station::StationAnimationBase;
 use crate::objects::ObjectAnimationBase;
-use crate::station_cmd::{RailSpec, RoadSpec};
+use crate::station_cmd::RailSpec;
 use crate::station_type::{
-    AAT_ACCEPTANCE_TICK, AAT_BUILT, SAT_ACCEPTANCE_TICK, SAT_CARGO_TAKEN, SAT_NEW_CARGO,
+    AAT_ACCEPTANCE_TICK, AAT_BUILT, SAT_ACCEPTANCE_TICK, StationAnimationTrigger,
+    StationRandomTrigger,
 };
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
@@ -76,7 +76,6 @@ pub struct Services {
     pub shared: *const Shared,
     pub as_station: extern "C" fn(*mut BaseStation) -> *mut Station,
     pub is_station: extern "C" fn(*mut BaseStation) -> bool,
-    pub roadstop_resolver: *const crate::newgrf_roadstop::Services,
     pub town: *const Leaves,
     pub industries: *const Industries,
     pub construction: *const ConstructionServices,
@@ -87,24 +86,17 @@ pub struct Services {
     pub airport: *const AirportBinding,
     pub airport_runtime: *const crate::newgrf_airport::Services,
     pub object: *const Binding<ObjectSpec, Object>,
-    pub roadstop: *const Binding<RoadSpec, BaseStation>,
     pub state: extern "C" fn(u32) -> AnimatedTileState,
     pub set_state: extern "C" fn(u32, AnimatedTileState),
     pub house_spec: extern "C" fn(u16) -> *const HouseSpec,
-    pub road_frame: extern "C" fn(*mut BaseStation, u32) -> u8,
-    pub set_road_frame: extern "C" fn(*mut BaseStation, u32, u8) -> bool,
     pub rail_belongs: extern "C" fn(*mut BaseStation, u32) -> bool,
     pub station_triggers: extern "C" fn(*mut BaseStation, u8) -> bool,
-    pub road_triggers: extern "C" fn(*mut BaseStation, u8) -> bool,
     pub rail_spec: extern "C" fn(u32) -> *const RailSpec,
     pub industry_object: extern "C" fn(u32) -> *mut IndustryShell,
     pub rail_spec_triggers: extern "C" fn(*const RailSpec) -> u16,
-    pub road_spec_triggers: extern "C" fn(*const RoadSpec) -> u16,
     pub airport_spec_triggers: extern "C" fn(*const AirportSpec) -> u8,
     pub airport_area: extern "C" fn(*mut Station) -> TileArea,
     pub airport_belongs: extern "C" fn(*const Station, u32) -> bool,
-    pub road_count: extern "C" fn(*mut BaseStation) -> usize,
-    pub road_tile: extern "C" fn(*mut BaseStation, usize) -> u32,
 }
 static REGISTRY: GameState<*const Services> = GameState::new(std::ptr::null());
 /// Install the immutable native table at `InitializeAnimatedTiles`, before play.
@@ -267,7 +259,7 @@ pub(crate) fn animate_tile(tile: crate::tile_type::TileIndex) {
             } else if crate::station_map::is_airport(tile, s) {
                 openttd_rust_animate_airport(index);
             } else if crate::map_func::World::new(s).any_road_stop_tile(index) {
-                openttd_rust_animate_roadstop(index);
+                crate::newgrf_roadstop::animate_road_stop_tile(tile);
             }
         }
         _ => crate::movement::native_assert(s, false),
@@ -346,12 +338,6 @@ animate!(
     0
 );
 animate!(openttd_rust_animate_object, object, ObjectAnimationBase, 0);
-animate!(
-    openttd_rust_animate_roadstop,
-    roadstop,
-    RoadStopAnimationBase,
-    0
-);
 /// `AnimateAirportTile`: the tile's spec, the null test, and only then its station.
 #[inline(never)]
 #[unsafe(no_mangle)]
@@ -509,58 +495,6 @@ pub(crate) fn trigger_station_animation(
         }
     });
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_trigger_roadstop(
-    st: *mut BaseStation,
-    tile: u32,
-    trigger: u8,
-    cargo: u8,
-) {
-    let a = services();
-    if !(a.road_triggers)(st, trigger) {
-        return;
-    }
-    let random = a.shared().random() as u16;
-    let process = |t| {
-        let spec =
-            unsafe { crate::newgrf_roadstop::openttd_rust_roadstop_spec(t, a.roadstop_resolver) };
-        if !spec.is_null() && (a.road_spec_triggers)(spec) & (1 << trigger) != 0 {
-            let extra = if cargo < NUM_CARGO {
-                {
-                    // SAFETY: a spec with Action 3 sprites has its live file.
-                    let grffile = unsafe {
-                        crate::newgrf::GRFFileRef::of(
-                            a.shared(),
-                            (a.shared().specs().road_stop().grffile)(spec).cast(),
-                        )
-                    };
-                    (u16::from(grffile.cargo_map(crate::cargo_type::CargoType(cargo))) << 8) as u8
-                }
-            } else {
-                0
-            };
-            RoadStopAnimationBase::change_animation_frame(
-                CBID_STATION_ANIMATION_TRIGGER,
-                spec,
-                st,
-                TileIndex(t),
-                (u32::from(random) << 16) | (a.shared().random() & 0xFFFF),
-                u32::from(trigger) | u32::from(extra),
-                0,
-            );
-        }
-    };
-    if matches!(
-        trigger,
-        SAT_NEW_CARGO | SAT_CARGO_TAKEN | SAT_ACCEPTANCE_TICK
-    ) {
-        for i in 0..(a.road_count)(st) {
-            process((a.road_tile)(st, i));
-        }
-    } else {
-        process(tile);
-    }
-}
 fn airport_trigger(
     a: &Services,
     st: *mut Station,
@@ -658,7 +592,6 @@ crate::abi::layouts! {
         shared,
         as_station,
         is_station,
-        roadstop_resolver,
         town,
         industries,
         construction,
@@ -669,23 +602,16 @@ crate::abi::layouts! {
         airport,
         airport_runtime,
         object,
-        roadstop,
         state,
         set_state,
         house_spec,
-        road_frame,
-        set_road_frame,
         rail_belongs,
         station_triggers,
-        road_triggers,
         rail_spec, industry_object,
         rail_spec_triggers,
-        road_spec_triggers,
         airport_spec_triggers,
         airport_area,
         airport_belongs,
-        road_count,
-        road_tile,
     };
     "OpenTTDAnimationArea" ["probe"] => TileArea { tile, w => width, h => height };
     "OpenTTDHouseAnimation" ["probe"] => Binding<HouseSpec, TownHandle> { entry, random_animation };
@@ -693,12 +619,10 @@ crate::abi::layouts! {
     "OpenTTDStationAnimation" ["probe"] => Binding<RailSpec, BaseStation> { entry, random_animation };
     "OpenTTDAirportAnimation" ["probe"] => AirportBinding { random_animation };
     "OpenTTDObjectAnimation" ["probe"] => Binding<ObjectSpec, Object> { entry, random_animation };
-    "OpenTTDRoadStopAnimation" ["probe"] => Binding<RoadSpec, BaseStation> { entry, random_animation };
     "OpenTTDHouseAnimationEntry" ["probe"] => Entry<HouseSpec, TownHandle> { spec, object };
     "OpenTTDIndustryAnimationEntry" ["probe"] => Entry<IndustrySpec, IndustryShell> { spec, object };
     "OpenTTDStationAnimationEntry" ["probe"] => Entry<RailSpec, BaseStation> { spec, object };
     "OpenTTDObjectAnimationEntry" ["probe"] => Entry<ObjectSpec, Object> { spec, object };
-    "OpenTTDRoadStopAnimationEntry" ["probe"] => Entry<RoadSpec, BaseStation> { spec, object };
 }
 
 pub(crate) fn rail_event(st: *mut BaseStation, tile: u32, trigger: u8, random_trigger: u8) {
@@ -711,16 +635,18 @@ pub(crate) fn rail_event(st: *mut BaseStation, tile: u32, trigger: u8, random_tr
     openttd_rust_trigger_station(st, tile, trigger, INVALID_CARGO);
 }
 pub(crate) fn road_event(st: *mut BaseStation, tile: u32, trigger: u8, random_trigger: u8) {
-    unsafe {
-        crate::newgrf_roadstop::openttd_rust_roadstop_randomise(
-            st,
-            tile,
-            random_trigger,
-            INVALID_CARGO,
-            services().roadstop_resolver,
-        );
-    }
-    openttd_rust_trigger_roadstop(st, tile, trigger, INVALID_CARGO);
+    crate::newgrf_roadstop::trigger_road_stop_randomisation(
+        st,
+        TileIndex(tile),
+        StationRandomTrigger(random_trigger),
+        CargoType::INVALID_CARGO,
+    );
+    crate::newgrf_roadstop::trigger_road_stop_animation(
+        st,
+        TileIndex(tile),
+        StationAnimationTrigger(trigger),
+        CargoType::INVALID_CARGO,
+    );
 }
 pub(crate) fn cargo_event(
     st: *mut BaseStation,
@@ -734,31 +660,33 @@ pub(crate) fn cargo_event(
     crate::newgrf_station::openttd_rust_station_randomisation(st, tile.0, random_trigger, cargo);
     openttd_rust_trigger_station(st, tile.0, trigger, cargo);
     openttd_rust_trigger_airport_abi((a.as_station)(st), airport_trigger, cargo);
-    unsafe {
-        crate::newgrf_roadstop::openttd_rust_roadstop_randomise(
-            st,
-            tile.0,
-            random_trigger,
-            cargo,
-            a.roadstop_resolver,
-        );
-    }
-    openttd_rust_trigger_roadstop(st, tile.0, trigger, cargo);
+    crate::newgrf_roadstop::trigger_road_stop_randomisation(
+        st,
+        tile,
+        StationRandomTrigger(random_trigger),
+        CargoType(cargo),
+    );
+    crate::newgrf_roadstop::trigger_road_stop_animation(
+        st,
+        tile,
+        StationAnimationTrigger(trigger),
+        CargoType(cargo),
+    );
 }
 pub(crate) fn acceptance(st: *mut BaseStation) {
     let a = services();
     let tile = base_station_base::xy(st);
     openttd_rust_trigger_station(st, tile.0, SAT_ACCEPTANCE_TICK, INVALID_CARGO);
-    openttd_rust_trigger_roadstop(st, tile.0, SAT_ACCEPTANCE_TICK, INVALID_CARGO);
+    crate::newgrf_roadstop::trigger_road_stop_animation(
+        st,
+        tile,
+        StationAnimationTrigger::AcceptanceTick,
+        CargoType::INVALID_CARGO,
+    );
     if (a.is_station)(st) {
         openttd_rust_trigger_airport_abi((a.as_station)(st), AAT_ACCEPTANCE_TICK, INVALID_CARGO);
     }
 }
 pub(crate) fn airport_built(st: *mut BaseStation, tile: u32) {
     openttd_rust_trigger_airport_tile_abi((services().as_station)(st), tile, AAT_BUILT);
-}
-
-/// Borrow the immutable road-stop leaf table installed before animation/gameplay.
-pub(crate) fn roadstop_resolver_services() -> *const crate::newgrf_roadstop::Services {
-    services().roadstop_resolver
 }

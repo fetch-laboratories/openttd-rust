@@ -14,7 +14,7 @@
 #include "../water_map.h"
 #include "../rust/landscape_loop_ffi.h"
 #include "../rust/station_lifecycle_ffi.h"
-#include "../rust/roadstop_resolver_ffi.h"
+#include "../rust/pbs_ffi.h"
 #include "../rust/tile_owner_ffi.h"
 #include "../rust/abi_ffi.h"
 #include "../rust/shared_services_table.h"
@@ -56,12 +56,12 @@ template<typename Check> void Run(Check check)
 	auto shared = OpenTTDSharedServices{};
 	shared.map = &tiles.statics;
 	shared.station_type = [](uint32_t) noexcept { return StationType::End; };
-	/* The Rust station loop's first native call is GetByTile. */
-	OpenTTDRoadStopResolverServices roadstops{};
-	roadstops.by_tile = [](uint32_t tile) noexcept -> BaseStation * { Visit<5>(tile); return nullptr; };
+	/* The Rust station loop's first native call is GetByTile, through the PBS table. */
+	static OpenTTDPbsServices pbs{};
+	pbs.station = [](uint32_t tile) noexcept -> BaseStation * { Visit<5>(tile); return nullptr; };
+	shared.pbs_services = [](const OpenTTDSharedServices *) noexcept -> const OpenTTDPbsServices * { return &pbs; };
 	auto station = OpenTTDStationLifecycleServices{};
 	station.shared = &shared;
-	station.roadstop = &roadstops;
 	auto objects = OpenTTDObjectServices{};
 	objects.shared = &shared;
 	objects.spec_get_by_tile = ProbeObjectSpec;
