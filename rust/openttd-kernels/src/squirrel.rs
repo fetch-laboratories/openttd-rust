@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `SQObjectType`, `SQVM`, the scalar typedefs and `SQ_ERROR` from `3rdparty/squirrel/include/squirrel.h`.
 
-/// `SQInteger`: the VM's integer, `long long` on every platform the game builds for.
+/// `SQInteger`: the VM's integer, `squirrel.h`'s `int64_t` typedef.
 pub type SQInteger = i64;
 /// `SQBool`: the VM's boolean, a full-width `SQUnsignedInteger`.
 pub type SQBool = u64;
