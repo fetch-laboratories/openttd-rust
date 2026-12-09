@@ -207,8 +207,10 @@ pub(crate) fn command_do<T: Default>(
     let _counter = RecursiveCommandCounter::new();
 
     /* Only execute the test call if it's toplevel, or we're not execing. */
-    if is_top_level() || !flags.test(DoCommandFlag::Execute) {
-        internal_do_before(s, is_top_level(), true);
+    // The two `IsTopLevel()` reads have no call between them, so they share one load.
+    let top_level = is_top_level();
+    if top_level || !flags.test(DoCommandFlag::Execute) {
+        internal_do_before(s, top_level, true);
         let res = body(flags.reset(DoCommandFlag::Execute));
         internal_do_after(s, out, flags, is_top_level(), true); // Can modify res.
 
