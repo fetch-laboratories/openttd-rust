@@ -490,5 +490,97 @@
   "retirement_condition": "Retires with the native ScriptList facade, when the phase-3 script API reader calls the Rust bodies directly.",
   "before": 0,
   "after": 1
+ },
+ {
+  "kind": "growth",
+  "counter": "callback_slots",
+  "added": {
+   "rust/expanded.rs | script_list::control::Services.getinteger": 1,
+   "rust/expanded.rs | script_list::control::Services.gettype": 1,
+   "rust/expanded.rs | script_list::control::Services.pushinteger": 1,
+   "rust/expanded.rs | script_list::control::Services.pushnull": 1
+  },
+  "reason": "Plan #1152 part 2 decision 4: `_get` and `_nexti` call the Squirrel VM directly through four typed noexcept leaves (`sq_getinteger`, `sq_gettype`, `sq_pushinteger`, `sq_pushnull`) in `src/rust/script_list_table.h`, because no exception unwinds through them; root kept LoadObject on the action protocol, so the plan's seven leaves are four.",
+  "existing_alternatives": "The action protocol on the two bodies, which the boundary rule allows only where an exception can unwind through the call in ordinary play.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires with the native Squirrel VM, when the script VM moves to Rust."
+ },
+ {
+  "kind": "growth",
+  "counter": "exports",
+  "added": {
+   "rust/expanded.rs | openttd_rust_list__get": 1,
+   "rust/expanded.rs | openttd_rust_list__nexti": 1,
+   "rust/expanded.rs | openttd_rust_list__set_step": 1,
+   "rust/expanded.rs | openttd_rust_list_add_item": 1,
+   "rust/expanded.rs | openttd_rust_list_add_list": 1,
+   "rust/expanded.rs | openttd_rust_list_begin": 1,
+   "rust/expanded.rs | openttd_rust_list_copy_list": 1,
+   "rust/expanded.rs | openttd_rust_list_fill_list_step": 1,
+   "rust/expanded.rs | openttd_rust_list_get_value": 1,
+   "rust/expanded.rs | openttd_rust_list_has_item": 1,
+   "rust/expanded.rs | openttd_rust_list_is_empty": 1,
+   "rust/expanded.rs | openttd_rust_list_is_end": 1,
+   "rust/expanded.rs | openttd_rust_list_keep_above_value": 1,
+   "rust/expanded.rs | openttd_rust_list_keep_below_value": 1,
+   "rust/expanded.rs | openttd_rust_list_keep_between_value": 1,
+   "rust/expanded.rs | openttd_rust_list_keep_bottom": 1,
+   "rust/expanded.rs | openttd_rust_list_keep_list": 1,
+   "rust/expanded.rs | openttd_rust_list_keep_top": 1,
+   "rust/expanded.rs | openttd_rust_list_keep_value": 1,
+   "rust/expanded.rs | openttd_rust_list_load_object_step": 1,
+   "rust/expanded.rs | openttd_rust_list_next": 1,
+   "rust/expanded.rs | openttd_rust_list_remove_above_value": 1,
+   "rust/expanded.rs | openttd_rust_list_remove_below_value": 1,
+   "rust/expanded.rs | openttd_rust_list_remove_between_value": 1,
+   "rust/expanded.rs | openttd_rust_list_remove_bottom": 1,
+   "rust/expanded.rs | openttd_rust_list_remove_item": 1,
+   "rust/expanded.rs | openttd_rust_list_remove_list": 1,
+   "rust/expanded.rs | openttd_rust_list_remove_top": 1,
+   "rust/expanded.rs | openttd_rust_list_remove_value": 1,
+   "rust/expanded.rs | openttd_rust_list_save_object_step": 1,
+   "rust/expanded.rs | openttd_rust_list_set_value": 1,
+   "rust/expanded.rs | openttd_rust_list_swap_list": 1,
+   "rust/expanded.rs | openttd_rust_list_valuate_step": 1
+  },
+  "reason": "Plan #1152 part 2 decision 2: one export per ScriptList method (29 list bodies), five step exports for the protocol bodies (Valuate, FillList, SaveObject, LoadObject, _set) and two direct exports (_get, _nexti) replace the byte-selected `openttd_rust_list_iter`, `_filter`, `_rank`, `_combine`, `_get`, `_add`, `_remove`, `_set` and the boxed control's `_control_new`, `_destroy` and `_step`; the net growth is 22 exports.",
+  "existing_alternatives": "The byte selectors and the operation-numbered boxed control, the opcode dispatch and per-call allocation the design-fault rules forbid.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires with the native ScriptList facade, when the phase-3 script API reader calls the Rust bodies directly."
+ },
+ {
+  "kind": "growth",
+  "counter": "generated_records",
+  "added": {
+   "abi-record-script_list.h": 25
+  },
+  "reason": "Plan #1152 part 2 decision 5: `OpenTTDListControlInput` and `OpenTTDListControlAction` move from hand-written declarations to shared_records, and the control becomes the by-value `OpenTTDListControl` record the native VMControl holds, replacing its per-call box.",
+  "existing_alternatives": "The hand-written declarations with no generated layout, and the boxed control the design-fault rule forbids (allocation per call where the original has none).",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires with the native VMControl driver, when the phase-3 script API reader runs the bodies in Rust."
+ },
+ {
+  "kind": "growth",
+  "counter": "outside_cpp",
+  "added": {
+   "generated/abi-layout-script_list.inc": 4,
+   "generated/abi-visit-OpenTTDScriptListServices.hpp": 8
+  },
+  "reason": "Plan #1152 part 2 decisions 4 and 5: the generated layout probe checks the three control records and the VM leaf table at build, and the generator emits the table's field visitor.",
+  "existing_alternatives": "Hand-written declarations with no layout check, which the storage-port rule forbids.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires with the records and the leaf table, when the native ScriptList facade and VMControl go."
+ },
+ {
+  "kind": "growth",
+  "counter": "tools_cpp",
+  "added": {
+   "tools/migration/script-list-comparison.cpp": 20,
+   "tools/migration/windows-abi.cpp": 11
+  },
+  "reason": "Plan #1152 part 2 decisions 2 and 8: the comparison fixture binds the Rust debug table so ScriptList::Next's and IsEnd's diagnostics, now printed by Rust, still reach its DebugPrint; the Windows ABI probe steps the by-value control and calls `_get` through recording stand-in leaves.",
+  "existing_alternatives": "Leaving the two diagnostics in the native facade behind a status byte (a carrier per message), or dropping the ABI probe's `_get` observation.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires with the kept fixtures, when the native ScriptList facade goes."
  }
 ]
