@@ -17,15 +17,6 @@
 #include "newgrf_commons.h"
 #include "timer/timer_game_calendar.h"
 
-/** Flags used client-side in the purchase/autorenew engine list. */
-enum class EngineDisplayFlag : uint8_t {
-	HasVariants, ///< Set if engine has variants.
-	IsFolded, ///< Set if display of variants should be folded (hidden).
-	Shaded, ///< Set if engine should be masked.
-};
-
-using EngineDisplayFlags = EnumBitSet<EngineDisplayFlag, uint8_t>;
-
 #include "rust/engine_lifecycle.hpp"
 #include "rust/owned_bytes.h"
 
