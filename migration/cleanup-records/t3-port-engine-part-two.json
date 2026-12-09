@@ -350,12 +350,12 @@
   },
   {
     "added": {
-      "src/tests/engine.cpp": 3
+      "src/tests/engine.cpp": 5
     },
     "counter": "tests_cpp",
     "existing_alternatives": "The native sparse-mask test is the existing check that the availability exports return canonical booleans; it must build the table the exports now read, and no Rust test covers the C++ ABI side of those exports.",
     "kind": "growth",
-    "reason": "Plan #1120 part 2 decision 3: the availability table's `avail_*` slots take the company record and the company lookup goes through the table's `identity`, so the native test gives the table an identity table whose `company` the mask stubs ignore.",
+    "reason": "Plan #1120 part 2 decision 3: the availability table's `avail_*` slots take the company record and both company lookups (`company` for rail, `company_if_valid` for road) go through the table's `identity`, so the native test gives the table an identity table resolving every company to one placeholder record the mask stubs never read.",
     "retirement_condition": "Retires with the native test when the availability exports lose their C++ callers.",
     "retiring_owner": "#734"
   }
