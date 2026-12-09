@@ -4310,9 +4310,9 @@ mod policy_tests {
             money: unexpected_money,
             expense: unexpected_expense,
             make_error: unexpected_make_error,
-            set_encoded_message: crate::test_tables::unreachable2,
             encode_owned_by: unexpected_encode_owned_by,
             error_owner: unexpected_error_owner,
+            set_encoded_message: crate::test_tables::unreachable2,
         }
     }
 

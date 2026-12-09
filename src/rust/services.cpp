@@ -176,7 +176,12 @@ static int64_t CostMoney(const OpenTTDCommandCost *cost) noexcept { return Nativ
 static ExpensesType CostExpense(const OpenTTDCommandCost *cost) noexcept { return NativeCost(cost)->GetExpensesType(); }
 static void CostMakeError(OpenTTDCommandCost *cost, uint32_t message) noexcept { NativeCost(cost)->MakeError(message); }
 EncodedString RustEncodedString(std::string_view bytes);
-static void CostSetEncodedMessage(OpenTTDCommandCost *cost, OpenTTDByteSpan message) noexcept { NativeCost(cost)->SetEncodedMessage(RustEncodedString({reinterpret_cast<const char *>(message.data), message.size})); }
+/** The EncodedString whose bytes a Rust span borrows. */
+static EncodedString RustEncodedString(OpenTTDByteSpan bytes) noexcept
+{
+	return RustEncodedString({reinterpret_cast<const char *>(bytes.data), bytes.size});
+}
+static void CostSetEncodedMessage(OpenTTDCommandCost *cost, OpenTTDByteSpan message) noexcept { NativeCost(cost)->SetEncodedMessage(RustEncodedString(message)); }
 static void CostEncodeOwnedBy(OpenTTDCommandCost *out, uint8_t owner, uint32_t tile) noexcept { RustEncodeOwnedBy(*NativeCost(out), Owner(owner), TileIndex(tile)); }
 static void CostErrorOwner(OpenTTDCommandCost *out, uint8_t owner) noexcept { NativeCost(out)->SetErrorOwner(Owner(owner)); }
 const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
@@ -201,7 +206,7 @@ const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 static bool CommandShiftPressed() noexcept { return _shift_pressed; }
 static void CommandErrorMessage(OpenTTDByteSpan summary_msg, int32_t x, int32_t y, const OpenTTDCommandCost *res) noexcept
 {
-	ShowErrorMessage(RustEncodedString({reinterpret_cast<const char *>(summary_msg.data), summary_msg.size}), x, y, *const_cast<CommandCost *>(NativeCost(res)));
+	ShowErrorMessage(RustEncodedString(summary_msg), x, y, *const_cast<CommandCost *>(NativeCost(res)));
 }
 static void CommandEstimate(int64_t cost, int32_t x, int32_t y) noexcept { ShowEstimatedCostOrIncome(cost, x, y); }
 
@@ -936,12 +941,6 @@ static StringParameter RustStringParameter(const OpenTTDRustEncodedParameter &pa
 static void RustSinkString(OpenTTDRustStringSink sink, void *target, std::string_view string) noexcept
 {
 	sink(target, reinterpret_cast<const uint8_t *>(string.data()), string.size());
-}
-
-/** The EncodedString whose bytes a Rust span borrows. */
-static EncodedString RustEncodedString(OpenTTDByteSpan bytes) noexcept
-{
-	return RustEncodedString({reinterpret_cast<const char *>(bytes.data), bytes.size});
 }
 
 static_assert(WL_INFO == 0 && WL_WARNING == 1 && WL_ERROR == 2 && WL_CRITICAL == 3);

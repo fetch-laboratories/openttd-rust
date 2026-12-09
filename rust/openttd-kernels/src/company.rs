@@ -825,7 +825,7 @@ pub(crate) fn check_company_has_money(
 
 /// `IsLocalCompany`: is the current company the local company?
 pub(crate) fn is_local_company(shared: &crate::services::Services) -> bool {
-    (shared.local_company)() == (shared.current_company)()
+    CompanyID((shared.local_company)()) == CompanyID((shared.current_company)())
 }
 
 /// `SubtractMoneyFromCompanyFract`: subtract money from a company, including the money

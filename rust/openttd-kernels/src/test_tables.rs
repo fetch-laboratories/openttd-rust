@@ -386,9 +386,9 @@ pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
         money: unreachable1,
         expense: unreachable1,
         make_error: unreachable2,
-        set_encoded_message: unreachable2,
         encode_owned_by: unreachable3,
         error_owner: unreachable2,
+        set_encoded_message: unreachable2,
     };
 
 /// `crate::town::Leaves` with every entry unreachable.

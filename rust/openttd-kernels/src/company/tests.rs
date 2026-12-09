@@ -3286,17 +3286,16 @@ mod cash_error_tests {
         static ERRORS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
         static MESSAGES: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
     }
-    #[allow(unsafe_code, reason = "every fixture cost is a `Result`")]
-    fn of<'a>(cost: *const CommandCost) -> &'a mut Result {
-        // SAFETY: Every fixture cost is a live `Result` of the test.
-        unsafe { &mut *cost.cast_mut().cast::<Result>() }
-    }
+    #[allow(unsafe_code, reason = "a load of the fixture's own result")]
     extern "C" fn money(cost: *const CommandCost) -> i64 {
-        of(cost).money
+        // SAFETY: Every fixture cost is a live `Result` of the test.
+        unsafe { (&raw const (*cost.cast::<Result>()).money).read() }
     }
+    #[allow(unsafe_code, reason = "a store to the fixture's own result")]
     unsafe extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
         ERRORS.with_borrow_mut(|e| e.push(message));
-        of(cost).ok = false;
+        // SAFETY: Every fixture cost is a live `Result` of the test.
+        unsafe { (&raw mut (*cost.cast::<Result>()).ok).write(false) };
     }
     #[allow(unsafe_code, reason = "the encoded bytes, live for the call")]
     extern "C" fn set_encoded_message(_: *mut CommandCost, message: ByteSpan) {

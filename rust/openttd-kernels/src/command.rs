@@ -126,8 +126,8 @@ fn tile_rejected(shared: &crate::services::Services, tile: TileIndex, all_tiles:
     if tile == TileIndex(0) {
         return false;
     }
-    let world = crate::map_func::World::new(shared);
-    tile.0 >= world.types.count() || (!world.is_valid_tile(tile) && !all_tiles)
+    tile.0 >= shared.map_size()
+        || (!crate::map_func::World::new(shared).is_valid_tile(tile) && !all_tiles)
 }
 
 /// [`tile_rejected`] for the native templates.
@@ -361,7 +361,7 @@ impl CompanyBackup {
     /// `Verify`: check whether the variable is currently equals the backup.
     fn verify(&self, s: &CommandServices) -> bool {
         assert_with(|| self.valid != 0);
-        self.original_value.0 == (s.shared.current_company)()
+        self.original_value == CompanyID((s.shared.current_company)())
     }
 }
 
@@ -512,9 +512,10 @@ fn internal_execute_process_result(
         /* It could happen we removed rail, thus gained money, and deleted something else.
          * So make sure the signal buffer is empty even in this case */
         update_signals_in_buffer(s);
-        (res_exec.1.error_param)(
-            res_exec.0,
-            STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0,
+        command_cost_with_param(
+            s.shared,
+            res_exec,
+            STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
             extra_cash as u64,
         );
         return;
@@ -543,6 +544,32 @@ fn internal_execute_process_result(
 
     /* update signals if needed */
     update_signals_in_buffer(s);
+}
+
+/// `CommandCostWithParam`: return an error status, with string and parameter. `str` is the
+/// `StringID` of the error and `value` the single parameter for the error; the
+/// `CommandCost` representing the error is written to `out`.
+pub(crate) fn command_cost_with_param(
+    shared: &crate::services::Services,
+    out: Cost<'_>,
+    str: StringID,
+    value: u64,
+) {
+    out.error(str.0);
+    if is_local_company(shared) {
+        let message = crate::strings_func::get_encoded_string(
+            str,
+            &[crate::strings_type::StringParameterData::Integer(value)],
+        );
+        let message = message.as_bytes();
+        (out.1.set_encoded_message)(
+            out.0,
+            ByteSpan {
+                data: message.as_ptr(),
+                size: message.len(),
+            },
+        );
+    }
 }
 
 /// `Execute` in a native template up to its test call: `Backup<CompanyID>
@@ -1060,10 +1087,6 @@ fn execute<C: PostedCommand>(
 /// Command money short circuits, the cash error and executed subtraction through `Do`'s steps.
 /// Unread finance and money entries stay unreachable, so a skipped read fails.
 #[cfg(test)]
-#[allow(
-    unsafe_code,
-    reason = "the fixture's results and finance record, read in place"
-)]
 mod money_tests {
     use super::*;
     use crate::company::Finances;
@@ -1081,8 +1104,9 @@ mod money_tests {
     fn cost(result: &mut Result) -> *mut CommandCost {
         std::ptr::from_mut(result).cast()
     }
+    #[allow(unsafe_code, reason = "a load of the fixture's own result")]
     fn of(cost: *const CommandCost) -> Result {
-        // SAFETY: Every fixture cost is a `Result`.
+        // SAFETY: Every fixture cost is a live `Result` of the test.
         unsafe { cost.cast::<Result>().read() }
     }
     extern "C" fn success(cost: *const CommandCost) -> bool {
@@ -1094,10 +1118,11 @@ mod money_tests {
     extern "C" fn expense(cost: *const CommandCost) -> ExpensesType {
         of(cost).expense
     }
+    #[allow(unsafe_code, reason = "a store to the fixture's own result")]
     unsafe extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
         CASH_ERROR.set(Some(message));
-        // SAFETY: Every fixture cost is a `Result`.
-        unsafe { (*cost.cast::<Result>()).ok = false };
+        // SAFETY: Every fixture cost is a live `Result` of the test.
+        unsafe { (&raw mut (*cost.cast::<Result>()).ok).write(false) };
     }
     static FINITE: bool = false;
     static INFINITE: bool = true;
@@ -1148,7 +1173,8 @@ mod money_tests {
         command.cost = costs;
         command
     }
-    /// `Do`'s steps: entry into test or execution, then reconciliation of that result.
+    /// `Do`'s steps around a procedure that wrote `result`: `InternalDoBefore`, then
+    /// `InternalDoAfter`'s reconciliation of that result.
     fn run(
         command: &CommandServices,
         result: &mut Result,
@@ -1156,23 +1182,8 @@ mod money_tests {
         top: bool,
         test: bool,
     ) {
-        let entry = openttd_rust_command_do_test(
-            command,
-            false,
-            if test { 0 } else { DoCommandFlag::EXECUTE },
-        );
-        assert_eq!(entry != 0, test);
-        // SAFETY: The fixture's live result.
-        unsafe {
-            if test {
-                assert_eq!(
-                    openttd_rust_command_do_tested(command, cost(result), flags.0, top),
-                    0
-                );
-            } else {
-                openttd_rust_command_do_executed(command, cost(result), flags.0, top);
-            }
-        }
+        internal_do_before(command, false, test);
+        internal_do_after(command, Cost(cost(result), command.cost), flags, top, test);
     }
 
     /// A failed result, a nested call, bankruptcy and a cost query read no money.
@@ -1236,6 +1247,7 @@ mod money_tests {
     }
 
     #[test]
+    #[allow(unsafe_code, reason = "the zeroed finance record")]
     fn money_short_circuits_and_cash_error() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let mut costs_table = COMMAND_COSTS;
@@ -1396,6 +1408,8 @@ mod lifecycle_tests {
         ) {
             return;
         }
+        // In the editor the mode test alone would allow the command: the assertion comes first.
+        crate::session::set_mode(GameMode::GM_EDITOR);
         let s = CommandServices {
             command_valid: invalid,
             ..crate::test_tables::COMMANDS

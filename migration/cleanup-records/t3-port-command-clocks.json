@@ -1,11 +1,5 @@
 [
   {
-    "from": "rust/openttd-kernels/src/command.rs | module | allow unsafe_code",
-    "kind": "carry",
-    "to": "rust/openttd-kernels/src/command.rs | mod money_tests | allow unsafe_code",
-    "tool": "rust"
-  },
-  {
     "kind": "suppression",
     "tool": "rust",
     "site": "rust/openttd-kernels/src/command.rs | fn command_do_discard | allow unsafe_code",
@@ -344,18 +338,6 @@
   {
     "kind": "suppression",
     "tool": "rust",
-    "site": "rust/openttd-kernels/src/company/tests.rs | mod cash_error_tests > fn of | allow unsafe_code",
-    "operation": "company::tests::cash_error_tests",
-    "source_contract": "test fixture of `CheckCompanyHasMoney` (src/company_cmd.cpp)",
-    "reason": "Plan #1101 part 4 Evidence: the fixture's cost callbacks read and write the test's own `Result` through the native result pointer.",
-    "retiring_owner": "#734",
-    "retirement_condition": "Retires with the test when `CommandCost` is a Rust-owned record.",
-    "before": 0,
-    "after": 1
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
     "site": "rust/openttd-kernels/src/company/tests.rs | mod cash_error_tests > fn set_encoded_message | allow unsafe_code",
     "operation": "company::tests::cash_error_tests",
     "source_contract": "test fixture of `CheckCompanyHasMoney` (src/company_cmd.cpp)",
@@ -388,5 +370,65 @@
     "existing_alternatives": "A record both languages use is defined once in Rust (porting, storage ports); the hand-written OpenTTDCommandAdmission and OpenTTDCommandTested were second definitions, and a process-wide static backup is one slot for every invocation.",
     "retiring_owner": "#734",
     "retirement_condition": "Retires with the native CommandHelper templates that hold the Execution record and read the Admission and Validation results, when every procedure is Rust; the setting address retires when the game settings are Rust-owned."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/command.rs | mod money_tests > fn of | allow unsafe_code",
+    "operation": "command::money_tests",
+    "source_contract": "test fixture of `CheckCompanyHasMoney` and `SubtractMoneyFromCompany` (src/company_cmd.cpp) through `InternalDoAfter` (src/command.cpp)",
+    "reason": "The fixture's cost callbacks load the test's own `Result` through the native result pointer, for one call.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the test when `CommandCost` is a Rust-owned record.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/command.rs | mod money_tests > fn make_error | allow unsafe_code",
+    "operation": "command::money_tests",
+    "source_contract": "test fixture of `CheckCompanyHasMoney` (src/company_cmd.cpp)",
+    "reason": "The recording `MakeError` stores the failure into the test's own `Result` through the native result pointer, for one call.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the test when `CommandCost` is a Rust-owned record.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/command.rs | mod money_tests > fn money_short_circuits_and_cash_error | allow unsafe_code",
+    "operation": "command::money_tests",
+    "source_contract": "test fixture of `CheckCompanyHasMoney` and `SubtractMoneyFromCompany` (src/company_cmd.cpp)",
+    "reason": "The test zero-initialises the plain integer finance record it lends the bodies.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the test when the company finances are Rust-owned.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/company/tests.rs | mod cash_error_tests > fn money | allow unsafe_code",
+    "operation": "company::tests::cash_error_tests",
+    "source_contract": "test fixture of `CheckCompanyHasMoney` (src/company_cmd.cpp)",
+    "reason": "The recording cost table loads the test's own `Result` money through the native result pointer, for one call.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the test when `CommandCost` is a Rust-owned record.",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/company/tests.rs | mod cash_error_tests > fn make_error | allow unsafe_code",
+    "operation": "company::tests::cash_error_tests",
+    "source_contract": "test fixture of `CheckCompanyHasMoney` (src/company_cmd.cpp)",
+    "reason": "The recording `MakeError` stores the failure into the test's own `Result` through the native result pointer, for one call.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the test when `CommandCost` is a Rust-owned record.",
+    "before": 0,
+    "after": 1
   }
 ]

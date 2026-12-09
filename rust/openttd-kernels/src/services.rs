@@ -743,7 +743,10 @@ crate::abi::layouts! {
         make_rail_depot,
     };
     "OpenTTDCommandServices" ["probe"] => crate::services::CommandServices {
-        command_flags, command_name, command_type, command_valid,
+        command_flags,
+        command_name,
+        command_type,
+        command_valid,
         finance,
         infrastructure_dirty,
         landscape_commands,
