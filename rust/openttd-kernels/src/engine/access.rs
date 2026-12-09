@@ -474,7 +474,7 @@ impl EngineInfoRef {
     pub(crate) fn set_variant_id(self, variant_id: EngineID) {
         write_field!(self.0.cast_mut(), variant_id, variant_id);
     }
-    /// `ei->base_intro = base_intro`.
+    /// `ei->base_intro = base_intro`: basic date of engine introduction (without random parts).
     pub(crate) fn set_base_intro(self, base_intro: CalendarDate) {
         write_field!(self.0.cast_mut(), base_intro, base_intro.base());
     }
@@ -482,11 +482,12 @@ impl EngineInfoRef {
     pub(crate) fn set_decay_speed(self, decay_speed: u8) {
         write_field!(self.0.cast_mut(), decay_speed, decay_speed);
     }
-    /// `ei->lifelength = lifelength`.
+    /// `ei->lifelength = lifelength`: lifetime of a single vehicle.
     pub(crate) fn set_lifelength(self, lifelength: CalendarYear) {
         write_field!(self.0.cast_mut(), lifelength, lifelength.base());
     }
-    /// `ei->base_life = base_life`.
+    /// `ei->base_life = base_life`: basic duration of engine availability (without random parts).
+    /// `0xFF` means infinite life.
     pub(crate) fn set_base_life(self, base_life: CalendarYear) {
         write_field!(self.0.cast_mut(), base_life, base_life.base());
     }
@@ -502,19 +503,19 @@ impl EngineInfoRef {
     pub(crate) fn set_refit_cost(self, refit_cost: u8) {
         write_field!(self.0.cast_mut(), refit_cost, refit_cost);
     }
-    /// `ei->callback_mask = callback_mask`.
+    /// `ei->callback_mask = callback_mask`: bitmask of vehicle callbacks that have to be called.
     pub(crate) fn set_callback_mask(self, callback_mask: VehicleCallbackMasks) {
         write_field!(self.0.cast_mut(), callback_mask, callback_mask.0);
     }
-    /// `ei->retire_early = retire_early`.
+    /// `ei->retire_early = retire_early`: number of years early to retire vehicle.
     pub(crate) fn set_retire_early(self, retire_early: i8) {
         write_field!(self.0.cast_mut(), retire_early, retire_early);
     }
-    /// `ei->misc_flags = misc_flags`.
+    /// `ei->misc_flags = misc_flags`: miscellaneous flags. @see `EngineMiscFlags`
     pub(crate) fn set_misc_flags(self, misc_flags: EngineMiscFlags) {
         write_field!(self.0.cast_mut(), misc_flags, misc_flags.0);
     }
-    /// `ei->cargo_age_period = cargo_age_period`.
+    /// `ei->cargo_age_period = cargo_age_period`: number of ticks before carried cargo is aged.
     pub(crate) fn set_cargo_age_period(self, cargo_age_period: u16) {
         write_field!(self.0.cast_mut(), cargo_age_period, cargo_age_period);
     }
@@ -624,15 +625,17 @@ impl RailVehicleInfoRef {
     pub(crate) fn set_intended_railtypes(self, intended_railtypes: RailTypes) {
         write_field!(self.0.cast_mut(), intended_railtypes, intended_railtypes.0);
     }
-    /// `rvi->ai_passenger_only = ai_passenger_only`.
+    /// `rvi->ai_passenger_only = ai_passenger_only`: bit value to tell AI that this engine is for
+    /// passenger use only.
     pub(crate) fn set_ai_passenger_only(self, ai_passenger_only: u8) {
         write_field!(self.0.cast_mut(), ai_passenger_only, ai_passenger_only);
     }
-    /// `rvi->max_speed = max_speed`.
+    /// `rvi->max_speed = max_speed`: maximum speed (1 unit = 1/1.6 mph = 1 km-ish/h).
     pub(crate) fn set_max_speed(self, max_speed: u16) {
         write_field!(self.0.cast_mut(), max_speed, max_speed);
     }
-    /// `rvi->power = power`.
+    /// `rvi->power = power`: power of engine (hp); for multiheaded engines the sum of both engine
+    /// powers.
     pub(crate) fn set_power(self, power: u16) {
         write_field!(self.0.cast_mut(), power, power);
     }
@@ -640,7 +643,8 @@ impl RailVehicleInfoRef {
     pub(crate) fn set_railveh_type(self, railveh_type: RailVehicleTypes) {
         write_field!(self.0.cast_mut(), railveh_type, railveh_type.0);
     }
-    /// `rvi->running_cost = running_cost`.
+    /// `rvi->running_cost = running_cost`: running cost of engine; for multiheaded engines the sum
+    /// of both running costs.
     pub(crate) fn set_running_cost(self, running_cost: u8) {
         write_field!(self.0.cast_mut(), running_cost, running_cost);
     }
@@ -652,51 +656,59 @@ impl RailVehicleInfoRef {
     pub(crate) fn set_image_index(self, image_index: u8) {
         write_field!(self.0.cast_mut(), image_index, image_index);
     }
-    /// `rvi->capacity = capacity`.
+    /// `rvi->capacity = capacity`: cargo capacity of vehicle; for multiheaded engines the capacity
+    /// of each single engine.
     pub(crate) fn set_capacity(self, capacity: u8) {
         write_field!(self.0.cast_mut(), capacity, capacity);
     }
-    /// `rvi->weight = weight`.
+    /// `rvi->weight = weight`: weight of vehicle (tons); for multiheaded engines the weight of each
+    /// single engine.
     pub(crate) fn set_weight(self, weight: u16) {
         write_field!(self.0.cast_mut(), weight, weight);
     }
-    /// `rvi->cost_factor = cost_factor`.
+    /// `rvi->cost_factor = cost_factor`: purchase cost factor; for multiheaded engines the sum of
+    /// both engine prices.
     pub(crate) fn set_cost_factor(self, cost_factor: u8) {
         write_field!(self.0.cast_mut(), cost_factor, cost_factor);
     }
-    /// `rvi->engclass = engclass`.
+    /// `rvi->engclass = engclass`: class of engine for this vehicle.
     pub(crate) fn set_engclass(self, engclass: EngineClass) {
         write_field!(self.0.cast_mut(), engclass, engclass.0);
     }
-    /// `rvi->pow_wag_power = pow_wag_power`.
+    /// `rvi->pow_wag_power = pow_wag_power`: extra power applied to consist if wagon should be
+    /// powered.
     pub(crate) fn set_pow_wag_power(self, pow_wag_power: u16) {
         write_field!(self.0.cast_mut(), pow_wag_power, pow_wag_power);
     }
-    /// `rvi->tractive_effort = tractive_effort`.
+    /// `rvi->tractive_effort = tractive_effort`: tractive effort coefficient.
     pub(crate) fn set_tractive_effort(self, tractive_effort: u8) {
         write_field!(self.0.cast_mut(), tractive_effort, tractive_effort);
     }
-    /// `rvi->air_drag = air_drag`.
+    /// `rvi->air_drag = air_drag`: coefficient of air drag.
     pub(crate) fn set_air_drag(self, air_drag: u8) {
         write_field!(self.0.cast_mut(), air_drag, air_drag);
     }
-    /// `rvi->shorten_factor = shorten_factor`.
+    /// `rvi->shorten_factor = shorten_factor`: length on main map for this type is 8 -
+    /// `shorten_factor`.
     pub(crate) fn set_shorten_factor(self, shorten_factor: u8) {
         write_field!(self.0.cast_mut(), shorten_factor, shorten_factor);
     }
-    /// `rvi->visual_effect = visual_effect`.
+    /// `rvi->visual_effect = visual_effect`: bitstuffed `NewGRF` visual effect data.
     pub(crate) fn set_visual_effect(self, visual_effect: u8) {
         write_field!(self.0.cast_mut(), visual_effect, visual_effect);
     }
-    /// `rvi->pow_wag_weight = pow_wag_weight`.
+    /// `rvi->pow_wag_weight = pow_wag_weight`: extra weight applied to consist if wagon should be
+    /// powered.
     pub(crate) fn set_pow_wag_weight(self, pow_wag_weight: u8) {
         write_field!(self.0.cast_mut(), pow_wag_weight, pow_wag_weight);
     }
-    /// `rvi->user_def_data = user_def_data`.
+    /// `rvi->user_def_data = user_def_data`: property 0x25, "User-defined bit mask". Used only for
+    /// (very few) `NewGRF` vehicles.
     pub(crate) fn set_user_def_data(self, user_def_data: u8) {
         write_field!(self.0.cast_mut(), user_def_data, user_def_data);
     }
-    /// `rvi->curve_speed_mod = curve_speed_mod`.
+    /// `rvi->curve_speed_mod = curve_speed_mod`: modifier to maximum speed in curves (fixed-point
+    /// binary with 8 fractional bits).
     pub(crate) fn set_curve_speed_mod(self, curve_speed_mod: i16) {
         write_field!(self.0.cast_mut(), curve_speed_mod, curve_speed_mod);
     }
@@ -797,27 +809,28 @@ impl RoadVehicleInfoRef {
     pub(crate) fn set_sfx(self, sfx: SoundID) {
         write_field!(self.0.cast_mut(), sfx, sfx.0);
     }
-    /// `rvi->power = power`.
+    /// `rvi->power = power`: power in 10hp units.
     pub(crate) fn set_power(self, power: u8) {
         write_field!(self.0.cast_mut(), power, power);
     }
-    /// `rvi->weight = weight`.
+    /// `rvi->weight = weight`: weight in 1/4t units.
     pub(crate) fn set_weight(self, weight: u8) {
         write_field!(self.0.cast_mut(), weight, weight);
     }
-    /// `rvi->tractive_effort = tractive_effort`.
+    /// `rvi->tractive_effort = tractive_effort`: coefficient of tractive effort.
     pub(crate) fn set_tractive_effort(self, tractive_effort: u8) {
         write_field!(self.0.cast_mut(), tractive_effort, tractive_effort);
     }
-    /// `rvi->air_drag = air_drag`.
+    /// `rvi->air_drag = air_drag`: coefficient of air drag.
     pub(crate) fn set_air_drag(self, air_drag: u8) {
         write_field!(self.0.cast_mut(), air_drag, air_drag);
     }
-    /// `rvi->visual_effect = visual_effect`.
+    /// `rvi->visual_effect = visual_effect`: bitstuffed `NewGRF` visual effect data.
     pub(crate) fn set_visual_effect(self, visual_effect: u8) {
         write_field!(self.0.cast_mut(), visual_effect, visual_effect);
     }
-    /// `rvi->shorten_factor = shorten_factor`.
+    /// `rvi->shorten_factor = shorten_factor`: length on main map for this type is 8 -
+    /// `shorten_factor`.
     pub(crate) fn set_shorten_factor(self, shorten_factor: u8) {
         write_field!(self.0.cast_mut(), shorten_factor, shorten_factor);
     }
@@ -883,7 +896,7 @@ impl ShipVehicleInfoRef {
     pub(crate) fn set_cost_factor(self, cost_factor: u8) {
         write_field!(self.0.cast_mut(), cost_factor, cost_factor);
     }
-    /// `svi->max_speed = max_speed`.
+    /// `svi->max_speed = max_speed`: maximum speed (1 unit = 1/3.2 mph = 0.5 km-ish/h).
     pub(crate) fn set_max_speed(self, max_speed: u16) {
         write_field!(self.0.cast_mut(), max_speed, max_speed);
     }
@@ -899,19 +912,20 @@ impl ShipVehicleInfoRef {
     pub(crate) fn set_sfx(self, sfx: SoundID) {
         write_field!(self.0.cast_mut(), sfx, sfx.0);
     }
-    /// `svi->ocean_speed_frac = ocean_speed_frac`.
+    /// `svi->ocean_speed_frac = ocean_speed_frac`: fraction of maximum speed for ocean tiles.
     pub(crate) fn set_ocean_speed_frac(self, ocean_speed_frac: u8) {
         write_field!(self.0.cast_mut(), ocean_speed_frac, ocean_speed_frac);
     }
-    /// `svi->canal_speed_frac = canal_speed_frac`.
+    /// `svi->canal_speed_frac = canal_speed_frac`: fraction of maximum speed for canal/river tiles.
     pub(crate) fn set_canal_speed_frac(self, canal_speed_frac: u8) {
         write_field!(self.0.cast_mut(), canal_speed_frac, canal_speed_frac);
     }
-    /// `svi->visual_effect = visual_effect`.
+    /// `svi->visual_effect = visual_effect`: bitstuffed `NewGRF` visual effect data.
     pub(crate) fn set_visual_effect(self, visual_effect: u8) {
         write_field!(self.0.cast_mut(), visual_effect, visual_effect);
     }
-    /// `svi->acceleration = acceleration`.
+    /// `svi->acceleration = acceleration`: acceleration (1 unit = 1/3.2 mph per tick = 0.5 km-ish/h
+    /// per tick).
     pub(crate) fn set_acceleration(self, acceleration: u8) {
         write_field!(self.0.cast_mut(), acceleration, acceleration);
     }
@@ -967,7 +981,7 @@ impl AircraftVehicleInfoRef {
     pub(crate) fn set_image_index(self, image_index: u8) {
         write_field!(self.0.cast_mut(), image_index, image_index);
     }
-    /// `avi->subtype = subtype`.
+    /// `avi->subtype = subtype`: type of aircraft. @see `AircraftSubTypeBits`
     pub(crate) fn set_subtype(self, subtype: u8) {
         write_field!(self.0.cast_mut(), subtype, subtype);
     }
@@ -975,7 +989,7 @@ impl AircraftVehicleInfoRef {
     pub(crate) fn set_cost_factor(self, cost_factor: u8) {
         write_field!(self.0.cast_mut(), cost_factor, cost_factor);
     }
-    /// `avi->max_speed = max_speed`.
+    /// `avi->max_speed = max_speed`: maximum speed (1 unit = 8 mph = 12.8 km-ish/h).
     pub(crate) fn set_max_speed(self, max_speed: u16) {
         write_field!(self.0.cast_mut(), max_speed, max_speed);
     }
@@ -987,11 +1001,11 @@ impl AircraftVehicleInfoRef {
     pub(crate) fn set_running_cost(self, running_cost: u8) {
         write_field!(self.0.cast_mut(), running_cost, running_cost);
     }
-    /// `avi->passenger_capacity = passenger_capacity`.
+    /// `avi->passenger_capacity = passenger_capacity`: passenger capacity (persons).
     pub(crate) fn set_passenger_capacity(self, passenger_capacity: u16) {
         write_field!(self.0.cast_mut(), passenger_capacity, passenger_capacity);
     }
-    /// `avi->mail_capacity = mail_capacity`.
+    /// `avi->mail_capacity = mail_capacity`: mail capacity (bags).
     pub(crate) fn set_mail_capacity(self, mail_capacity: u8) {
         write_field!(self.0.cast_mut(), mail_capacity, mail_capacity);
     }
@@ -999,7 +1013,7 @@ impl AircraftVehicleInfoRef {
     pub(crate) fn set_sfx(self, sfx: SoundID) {
         write_field!(self.0.cast_mut(), sfx, sfx.0);
     }
-    /// `avi->max_range = max_range`.
+    /// `avi->max_range = max_range`: maximum range of this aircraft.
     pub(crate) fn set_max_range(self, max_range: u16) {
         write_field!(self.0.cast_mut(), max_range, max_range);
     }
