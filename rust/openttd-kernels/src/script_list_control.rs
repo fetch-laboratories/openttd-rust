@@ -77,6 +77,9 @@ pub struct Services {
     pub pushnull: extern "C" fn(*mut SqVm),
 }
 
+/// The error `Valuate` and the filtered `FillList` raise for a non-function valuator.
+const INVALID_FUNCTION: &str = "parameter 1 has an invalid type (expected function)";
+
 /// An action with an integer operand.
 fn action(kind: u32, a: SQInteger) -> Action {
     Action {
@@ -160,11 +163,7 @@ fn valuate(control: &mut Control, list: &mut List, input: Input) -> Action {
                 if valuator_type != SQObjectType::OT_CLOSURE
                     && valuator_type != SQObjectType::OT_NATIVECLOSURE
                 {
-                    return text(
-                        ERROR,
-                        0,
-                        "parameter 1 has an invalid type (expected function)",
-                    );
+                    return text(ERROR, 0, INVALID_FUNCTION);
                 }
 
                 // Don't allow docommand from a Valuator, as we can't resume in
@@ -313,11 +312,7 @@ fn fill_list(control: &mut Control, list: &mut List, input: Input) -> Action {
                 if valuator_type != SQObjectType::OT_CLOSURE
                     && valuator_type != SQObjectType::OT_NATIVECLOSURE
                 {
-                    return text(
-                        THROW_ERROR,
-                        0,
-                        "parameter 1 has an invalid type (expected function)",
-                    );
+                    return text(THROW_ERROR, 0, INVALID_FUNCTION);
                 }
 
                 // Push the function to call.
