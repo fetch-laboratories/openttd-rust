@@ -110,7 +110,6 @@ pub struct VehicleServices {
     pub set_max_age: extern "C" fn(VehicleRef, i32),
     /// `ShowNewGrfVehicleError(engine, part1, part2, bug, critical)`.
     pub show_newgrf_vehicle_error: extern "C" fn(u16, u32, u32, crate::newgrf_config::GRFBug, bool),
-    pub start_stop_dirty: extern "C" fn(VehicleRef),
     /// Virtual `UpdateDeltaXY()`.
     pub update_delta: extern "C" fn(VehicleRef),
     /// The static station and depot visit table (`vehicle/visits.rs`), resolved on use.
@@ -335,7 +334,6 @@ crate::abi::layouts! {
         set_colourmap,
         set_max_age,
         show_newgrf_vehicle_error,
-        start_stop_dirty,
         update_delta,
         visits,
         write_breakdowns,

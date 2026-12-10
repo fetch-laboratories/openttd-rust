@@ -263,20 +263,17 @@ fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
     use crate::script_event_types::ScriptEvent;
     use crate::table::strings::STR_NEWS_AIRCRAFT_DEST_TOO_FAR;
     use crate::vehicle_type::VehicleID;
-    extern "C" fn dirty(_: crate::vehicle::VehicleRef) {}
     extern "C" fn local() -> u8 {
         3
     }
-    let mut leaves = leaves(crate::vehicle::VehicleServices {
-        start_stop_dirty: dirty,
-        ..crate::test_tables::VEHICLE
-    });
+    let mut leaves = leaves(crate::test_tables::VEHICLE);
     let mut shared = *shared();
     shared.local_company = local;
     leaves.shared = Box::leak(Box::new(shared));
     // SAFETY: The leaked tables outlive the test.
     let w = unsafe { World::<false>::new(&raw const leaves) };
     take();
+    crate::window_func::testing::take();
     for owner in [3, 4] {
         let v = aircraft();
         v.base().set_owner(crate::company_type::CompanyID(owner));
@@ -306,6 +303,17 @@ fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
             AdviceType::AircraftDestinationTooFar.0,
         ));
         assert_eq!(take(), expected, "owner {owner}");
+        // Each report and each clearance marks the start/stop button of the vehicle's view.
+        let start_stop = crate::window_func::testing::Effect::SetWindowWidgetDirty(
+            crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+            crate::window_type::WindowNumber(17),
+            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+        );
+        assert_eq!(
+            crate::window_func::testing::take(),
+            [start_stop, start_stop],
+            "owner {owner}"
+        );
     }
 }
 

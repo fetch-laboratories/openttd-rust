@@ -877,7 +877,11 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
                 crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
                 crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
             );
-            (s.vehicle.start_stop_dirty)(v);
+            crate::window_func::set_window_widget_dirty(
+                crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+                crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
+                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+            );
         }
 
         write_field!(o.state, cache.cached_max_track_speed, max_track_speed);
@@ -1314,7 +1318,11 @@ pub(crate) fn set_last_speed(s: &Services, v: VehicleRef) {
 #[inline]
 pub(crate) fn set_last_speed_owned(s: &Services, v: VehicleRef, o: Owner) {
     if v.cur_speed() != read_field!(o.state, cache.last_speed) {
-        (s.vehicle.start_stop_dirty)(v);
+        crate::window_func::set_window_widget_dirty(
+            crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+            crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
+            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+        );
         write_field!(o.state, cache.last_speed, v.cur_speed());
     }
 }

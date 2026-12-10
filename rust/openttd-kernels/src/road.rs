@@ -2039,7 +2039,12 @@ impl<'a> Game<'a> {
         self.update_position(v.v);
         self.update_inclination(v, true, true);
 
-        (self.movement.get().depot_invalidate)(v.v);
+        crate::window_func::invalidate_window_data(
+            crate::window_type::WindowClass::WC_VEHICLE_DEPOT,
+            crate::window_type::WindowNumber::from(v.v.tile()),
+            0,
+            false,
+        );
 
         true
     }
@@ -2788,7 +2793,11 @@ impl<'a> Game<'a> {
             }
 
             self.start_road_veh_sound(v.v);
-            service!(self.vs.start_stop_dirty)(v.v);
+            crate::window_func::set_window_widget_dirty(
+                crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+                crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+            );
         }
 
         /* Check tile position conditions - i.e. stop position in depot,
@@ -2995,7 +3004,11 @@ impl<'a> Game<'a> {
                  * suddenly moved farther away, we continue our normal
                  * schedule? */
                 crate::orders::make_dummy(v.v);
-                service!(self.vs.start_stop_dirty)(v.v);
+                crate::window_func::set_window_widget_dirty(
+                    crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+                    crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+                    crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+                );
             }
             return;
         }
@@ -3026,7 +3039,11 @@ impl<'a> Game<'a> {
             crate::cargo_type::CargoType::CARGO_NO_REFIT,
         );
         set_dest_tile(v, rfdd.tile);
-        service!(self.vs.start_stop_dirty)(v.v);
+        crate::window_func::set_window_widget_dirty(
+            crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+            crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
+            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+        );
     }
 
     /// Calendar day handler.

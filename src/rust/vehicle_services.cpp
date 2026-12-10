@@ -36,7 +36,6 @@
 #include "../tile_cmd.h"
 #include "../track_type.h"
 #include "../window_func.h"
-#include "../widgets/vehicle_widget.h"
 #include "../sound_type.h"
 #include "../aircraft.h"
 #include "../ship.h"
@@ -111,7 +110,6 @@ static const OpenTTDOrdersLeaves *VehicleOrders() noexcept { return &GetRustOrde
 static void OPENTTD_RUST_CALL VehicleSvcLengthChanged(OpenTTDVehicle *v) noexcept { VehicleLengthChanged(VehicleOf(v)); }
 static bool OPENTTD_RUST_CALL VehicleSvcPlayVehicleSound(OpenTTDVehicle *v, VehicleSoundEvent event) noexcept { return PlayVehicleSound(VehicleOf(v), event); }
 static void OPENTTD_RUST_CALL VehicleSvcPlaySound(OpenTTDVehicle *v, uint16_t sound) noexcept { SndPlayVehicleFx(static_cast<SoundID>(sound), VehicleOf(v)); }
-static void OPENTTD_RUST_CALL VehicleSvcStartStopDirty(OpenTTDVehicle *v) noexcept { SetWindowWidgetDirty(WC_VEHICLE_VIEW, VehicleOf(v)->index, WID_VV_START_STOP); }
 static void OPENTTD_RUST_CALL VehicleSvcDestroy(OpenTTDVehicle *v) noexcept { delete VehicleOf(v); }
 /* Legacy orders context adapters; the native operations have shared definitions. */
 
@@ -153,7 +151,6 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.set_colourmap = [](OpenTTDVehicle *v, uint32_t colourmap) noexcept { VehicleOf(v)->colourmap = static_cast<PaletteID>(colourmap); },
 	.set_max_age = RustVehicleSetMaxAge,
 	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, GRFBug bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), bug, critical); },
-	.start_stop_dirty = VehicleSvcStartStopDirty,
 	.update_delta = RustVehicleUpdateDelta<OpenTTDVehicle *>,
 	.visits = RustVehicleVisits,
 	.write_breakdowns = VehicleSvcWriteBreakdowns,

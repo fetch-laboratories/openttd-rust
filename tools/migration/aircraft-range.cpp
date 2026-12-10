@@ -20,6 +20,7 @@
 #include "rust/news_ffi.h"
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_services_table.h"
+#include "rust/window_ffi.h"
 
 static constexpr uint32_t INVALID_TILE = UINT32_MAX;
 static constexpr uint8_t ENDTAKEOFF = 12, HELIENDLANDING = 18;
@@ -90,7 +91,11 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	range_orders->vehicle->current_order = openttd_rust_order_vector_data(range_orders->vector.get())[0];
 	vehicle.orders = []() noexcept -> const OpenTTDOrdersLeaves * { return &range_orders->services; };
 	vehicle.visits = []() noexcept -> const OpenTTDVehicleVisits * { return nullptr; };
-	vehicle.start_stop_dirty = [](OpenTTDVehicle *) noexcept { fixture->messages[0]++; };
+	/* SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP) reaches the window
+	 * table; this standalone probe binds its own, which counts as the reference's leaf does. */
+	static OpenTTDWindowServices windows{};
+	windows.set_window_widget_dirty = [](uint16_t, int32_t, int32_t) noexcept { fixture->messages[0]++; };
+	openttd_rust_window_bind(&windows);
 	static const OpenTTDNewsServices news{
 		.add_news_item = [](const OpenTTDAddNewsItemArgs *) noexcept { fixture->messages[2]++; },
 		.delete_vehicle_news = [](uint32_t, uint8_t) noexcept { fixture->messages[3]++; },

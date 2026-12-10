@@ -186,7 +186,6 @@ pub struct MovementServices {
     pub road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
     pub road_kind: extern "C" fn(VehicleRef) -> crate::road_type::RoadTramType,
     pub resolve: extern "C" fn(crate::vehicle::VehicleRef) -> MovementVehicle,
-    pub depot_invalidate: extern "C" fn(crate::vehicle::VehicleRef),
     pub native_assert: extern "C" fn(bool),
     pub objects: *const crate::objects::ObjectServices,
     pub town: *const crate::town::Leaves,
@@ -1262,7 +1261,12 @@ impl MovementServices {
             }
             v.set_tile(tile);
 
-            (self.depot_invalidate)(v);
+            crate::window_func::invalidate_window_data(
+                crate::window_type::WindowClass::WC_VEHICLE_DEPOT,
+                crate::window_type::WindowNumber::from(v.tile()),
+                0,
+                false,
+            );
             return VehicleEnterTileStates::from_element(VehicleEnterTileState::EnteredWormhole);
         }
 
@@ -1297,7 +1301,12 @@ impl MovementServices {
                     }
                     v.set_tile(tile);
 
-                    (self.depot_invalidate)(v);
+                    crate::window_func::invalidate_window_data(
+                        crate::window_type::WindowClass::WC_VEHICLE_DEPOT,
+                        crate::window_type::WindowNumber::from(v.tile()),
+                        0,
+                        false,
+                    );
                     return VehicleEnterTileStates::from_element(
                         VehicleEnterTileState::EnteredWormhole,
                     );
@@ -1805,7 +1814,6 @@ crate::abi::layouts! {
         road_type_speed,
         road_kind,
         resolve,
-        depot_invalidate,
         native_assert,
         objects,
         town,

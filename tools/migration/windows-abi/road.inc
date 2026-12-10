@@ -141,6 +141,7 @@ static void RoadBoundary()
 	static OpenTTDEngineLoadingServices loading{};
 	resolver.capabilities = &capabilities;
 	resolver.roadtype = [](OpenTTDVehicle *) noexcept { return RoadType{0}; }; // A road, not a tram.
+	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; }; // The view window's number.
 	capabilities.shared = &t.shared;
 	loading.shared = &t.shared;
 	t.shared.grf_file_id = [](const GRFFile *file) noexcept -> uint32_t { CHECK(file == reinterpret_cast<const GRFFile *>(&road_abi_grf)); return 0; };
@@ -251,7 +252,7 @@ static void RoadBoundary()
 
 	probe.stop->status = 0xFF; // Entering the bay frees its entrance, then the bay tile marks it busy again.
 	t.vehicle.play_vehicle_sound = [](OpenTTDVehicle *, VehicleSoundEvent event) noexcept { CHECK(event == 1); return true; };
-	t.vehicle.start_stop_dirty = [](OpenTTDVehicle *) noexcept {};
+	_vehicle_start_stop_dirty = [](int32_t number) noexcept { CHECK(number == 0); };
 	static OpenTTDFixtureMap map{6, 4096};
 	/* Movement sees every tile, the bay included, as a tunnel/bridge in its own
 	 * map; VehicleEnterTile reads the bay's type from the other. */
@@ -323,9 +324,9 @@ static void RoadBoundary()
 	// speed 2/distance 1; realistic kickoff gives speed 4/distance 3.
 	static OpenTTDVehicleResolverServices physics_resolver{};
 	physics_resolver.roadtype = [](OpenTTDVehicle *) noexcept { return RoadType{0}; };
+	physics_resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; }; // The view window's number.
 	t.physics_vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &physics_resolver; };
 	probe.ground.state->cache.cached_weight = 1;
-	t.physics_vehicle.start_stop_dirty = [](OpenTTDVehicle *) noexcept {};
 	t.physics.viewport = [](OpenTTDVehicle *part, bool force, bool delta) noexcept {
 		auto *front = RoadAbiHandle();
 		CHECK(part == RoadAbiHandle() && front == part && !force && !delta);
@@ -350,9 +351,10 @@ static void RoadBoundary()
 	CHECK(probe.nested == 3 && probe.dest == 100 && probe.order_time == INT32_MIN && probe.running == 0 && probe.progress == 7 && world.draws == 0);
 
 	/* Stopped parts preserve running ticks; later status resets must survive the entry. */
-	const auto last_speed_dirty = t.physics_vehicle.start_stop_dirty;
+	const auto last_speed_dirty = _vehicle_start_stop_dirty;
 	probe.ground.state->cache.last_speed = UINT16_MAX;
-	t.physics_vehicle.start_stop_dirty = [](OpenTTDVehicle *) noexcept {
+	_vehicle_start_stop_dirty = [](int32_t number) noexcept {
+		CHECK(number == 0);
 		road_abi_probe->status = 0;
 	};
 	probe.status = 2;
@@ -361,7 +363,7 @@ static void RoadBoundary()
 	probe.progress = 0;
 	CHECK(openttd_rust_road_tick(v, probe.state, &t.leaves, nullptr));
 	CHECK(probe.running == UINT8_MAX && probe.order_time == INT32_MIN && probe.status == 0);
-	t.physics_vehicle.start_stop_dirty = last_speed_dirty;
+	_vehicle_start_stop_dirty = last_speed_dirty;
 
 	/* Skip effects with no lookup; realistic UpdateSpeed still observes post-effect inputs. */
 	probe.visual_eligible = false; probe.smoke_amount = 0; probe.acceleration_model = 1;
@@ -432,6 +434,7 @@ static void RoadBoundary()
 	openttd_rust_airport_exchange(previous_airports);
 	openttd_rust_effect_bind(previous_creation);
 	openttd_rust_effect_destroy(emission_owner);
+	_vehicle_start_stop_dirty = nullptr;
 	std::printf("road_native_typed_reentry_path_and_owner_destruction passed\n");
 	t.vehicle.engine = nullptr;
 	openttd_rust_engine_destroy(std::exchange(road_abi_new_engine, nullptr));
@@ -521,7 +524,9 @@ static void RoadServiceBoundary()
 	service_capabilities.shared = &t.shared;
 	t.physics.capabilities = &service_capabilities;
 	t.shared.depot_index = [](uint32_t tile) noexcept -> uint16_t { CHECK(tile == road_service_probe->tile); return 55; };
-	t.vehicle.start_stop_dirty = [](OpenTTDVehicle *v) noexcept {
+	_vehicle_start_stop_dirty = [](int32_t number) noexcept {
+		CHECK(number == 0);
+		const OpenTTDVehicle *v = RoadServiceHandle(0);
 		CHECK((v->ground->flags & (1 << GVF_SUPPRESS_IMPLICIT_ORDERS)) != 0);
 		CHECK((v->orders->current_order.type & 15) == OT_GOTO_DEPOT && v->orders->current_order.dest == 55 && v->orders->current_order.refit_cargo == CARGO_NO_REFIT);
 		++road_service_probe->depot_orders;
@@ -555,6 +560,7 @@ static void RoadServiceBoundary()
 	openttd_rust_road_destroy(probe.tail);
 	t.vehicle.engine = nullptr;
 	openttd_rust_engine_destroy(std::exchange(service_engine, nullptr));
+	_vehicle_start_stop_dirty = nullptr;
 	std::printf("road_service_moving_partial_and_parked_branches passed\n");
 }
 ABI_PROBE(RoadBoundary);

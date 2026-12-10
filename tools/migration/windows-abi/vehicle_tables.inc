@@ -3,6 +3,7 @@
 #include "rust/vehicle_services_table.h"
 #include "rust/window_ffi.h"
 #include "window_type.h"
+#include "widgets/vehicle_widget.h"
 /* Complete typed tables exercise road cdecl calls without importing game globals.
  * These are boundary/lifetime checks, not a second simulation oracle. */
 template <typename Function> struct VehicleUnused;
@@ -20,9 +21,17 @@ static OpenTTDVehicleMaintenanceServices _vehicle_maintenance_probe;
  * process, so each probe binds this one table: details dirties are counted, and the vehicle
  * list classes ProcessOrders dirties for ships and aircraft are ignored. */
 static size_t _vehicle_maintenance_details_dirty;
+/* SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP), which a case expects:
+ * it receives the window number. Each case sets it and clears it at its end; a call no case
+ * expects fails. */
+static void (*_vehicle_start_stop_dirty)(int32_t number) noexcept = nullptr;
 static void BindVehicleWindows()
 {
 	static OpenTTDWindowServices windows{};
+	windows.set_window_widget_dirty = [](uint16_t cls, int32_t number, int32_t widget) noexcept {
+		CHECK(cls == WC_VEHICLE_VIEW && widget == WID_VV_START_STOP && _vehicle_start_stop_dirty != nullptr);
+		_vehicle_start_stop_dirty(number);
+	};
 	windows.set_window_dirty = [](uint16_t cls, int32_t) noexcept {
 		if (cls == WC_VEHICLE_DETAILS) ++_vehicle_maintenance_details_dirty;
 	};
@@ -49,7 +58,6 @@ struct RoadTestTables {
 		VEHICLE_UNUSED(vehicle, profit);
 		VEHICLE_UNUSED(vehicle, record_from_shell);
 		VEHICLE_UNUSED(vehicle, set_max_age);
-		VEHICLE_UNUSED(vehicle, start_stop_dirty);
 		VEHICLE_UNUSED(vehicle, visits);
 		VEHICLE_UNUSED(vehicle, write_breakdowns);
 		VEHICLE_UNUSED(vehicle, write_calendar_service);

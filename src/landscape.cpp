@@ -757,7 +757,6 @@ const OpenTTDMovementServices _rust_movement_services{
 	.road_type_speed = RustRoadTypeMaxSpeed,
 	.road_kind = RustMovementRoadKind,
 	.resolve = RustMovementResolve,
-	.depot_invalidate = RustMovementDepotInvalidate,
 	.native_assert = RustAssertCondition,
 	.objects = &GetRustObjectServices(),
 	.town = &GetRustTownServices(),
