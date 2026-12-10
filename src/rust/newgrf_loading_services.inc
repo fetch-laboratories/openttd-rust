@@ -1,13 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file newgrf_loading_services.inc Typed native loading services. */
 #include "newgrf_loading_ffi.h"
-#include "grf_bindings_table.h"
 #include "newgrf_text_table.h"
 #include "newgrf_bytereader_services.h"
 #include "clock_ffi.h"
 #include "engine_ffi.h"
 #include "company_adapter.h"
-#include "newgrf_act2_ffi.h"
+#include "newgrf_act2_table.h"
 #include "industry_definition_ffi.h"
 #include "airport_definitions_ffi.h"
 #include "type_registry_ffi.h"
@@ -41,7 +40,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.action2 = &GetRustAction2Services(),
 		.airport_classes = &AirportClass::GetServices(),
 		.airports = &GetAirportDefinitionServices(),
-		.bindings = &GetRustGrfBindingServices(),
 		.cargo = &GetRustCargoRegistryServices(),
 		.clocks = &GetRustClockServices(),
 		.engine = &GetRustEngineLoadingServices(),
@@ -151,7 +149,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 	return services;
 }
 #include "abi-visit-OpenTTDAirportDefinitionServices.hpp"
-#include "abi-visit-OpenTTDGrfBindingServices.hpp"
 #include "abi-visit-OpenTTDGrfLoadingServices.hpp"
 #include "abi-visit-OpenTTDGrfTextServices.hpp"
 #include "abi-visit-OpenTTDAction2Services.hpp"
@@ -163,5 +160,5 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 bool CheckAbi_grf_loading()
 {
 	const auto &s = GetRustGrfLoadingServices();
-	return AbiServicesComplete(GetRustAction2Services()) && AbiServicesComplete(s) && AbiServicesComplete(*s.bindings) && AbiServicesComplete(*s.text) && AbiServicesComplete(*s.houses) && AbiServicesComplete(*s.airports) && AbiServicesComplete(*s.station_classes) && AbiServicesComplete(*s.roadstop_classes) && AbiServicesComplete(*s.airport_classes) && AbiServicesComplete(*s.object_classes);
+	return AbiServicesComplete(GetRustAction2Services()) && AbiServicesComplete(s) && AbiServicesComplete(*s.text) && AbiServicesComplete(*s.houses) && AbiServicesComplete(*s.airports) && AbiServicesComplete(*s.station_classes) && AbiServicesComplete(*s.roadstop_classes) && AbiServicesComplete(*s.airport_classes) && AbiServicesComplete(*s.object_classes);
 }

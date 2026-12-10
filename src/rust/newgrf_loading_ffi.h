@@ -37,7 +37,6 @@ extern "C++" inline bool openttd_rust_grf_has_set(uint8_t a0, uint32_t a1) { ret
 uint32_t openttd_rust_grf_set_sprite(uint8_t, uint32_t);
 uint32_t openttd_rust_grf_set_size(uint8_t, uint32_t);
 }
-struct OpenTTDGrfBindingServices;
 struct OpenTTDGrfTextServices;
 struct OpenTTDHouseDefinitionServices;
 struct OpenTTDEngineLoadingServices;
@@ -54,7 +53,6 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDAction2Services *action2;
 	const OpenTTDAirportClassServices *airport_classes;
 	const OpenTTDAirportDefinitionServices *airports;
-	const OpenTTDGrfBindingServices *bindings;
 	const OpenTTDCargoRegistryServices *cargo;
 	const OpenTTDClockServices *clocks;
 	const OpenTTDEngineLoadingServices *engine;

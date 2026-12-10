@@ -2,7 +2,9 @@
 //! `newgrf_badge.h`'s `Badge` and `GetBadge`. The badges are C++ records the shared table
 //! reaches, elements of `_badges.specs`: a badge `GetBadge` returns is live until the badges
 //! are reset or `GetOrCreateBadge` grows the vector, and no caller keeps one across either.
+use crate::newgrf::{GRFFile, GrfSpecFeature};
 use crate::newgrf_badge_type::BadgeID;
+use crate::newgrf_spritegroup::SpriteGroup;
 use crate::services::Services as Shared;
 use crate::strings_type::StringID;
 
@@ -23,6 +25,21 @@ impl BadgeRef<'_> {
     /// `Badge::name`: short name.
     pub(crate) fn set_name(self, name: StringID) {
         (self.shared.badge_set_name)(self.badge, name.0);
+    }
+
+    /// `Badge::grf_prop.SetSpriteGroup(feature, group)`.
+    pub(crate) fn set_sprite_group(self, feature: GrfSpecFeature, group: *const SpriteGroup) {
+        (self.shared.badge_set_sprite_group)(self.badge, feature.0, group);
+    }
+
+    /// `Badge::grf_prop.SetGRFFile(grffile)`.
+    pub(crate) fn set_grf_file(self, grffile: *const GRFFile) {
+        (self.shared.badge_set_grf_file)(self.badge, grffile);
+    }
+
+    /// Store `Badge::grf_prop.local_id`.
+    pub(crate) fn set_local_id(self, local_id: u16) {
+        (self.shared.badge_set_local_id)(self.badge, local_id);
     }
 }
 

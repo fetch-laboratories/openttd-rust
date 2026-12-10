@@ -189,9 +189,6 @@ impl RailTypeSpriteGroup {
     pub const RTSG_END: Self = Self(13);
 }
 
-/// `RailTypeSpriteGroup::RTSG_END`, for the files no pass has finished.
-pub const RTSG_END: u8 = RailTypeSpriteGroup::RTSG_END.0;
-
 /// `GetAllCompatibleRailTypes`: returns all compatible rail types for a set of rail types.
 pub(crate) fn get_all_compatible_rail_types(shared: &Shared, railtypes: RailTypes) -> RailTypes {
     let mut compatible = RailTypes::EMPTY;

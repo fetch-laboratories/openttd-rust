@@ -178,6 +178,11 @@ impl<'a> CargoSpecRef<'a> {
         (self.s.set_grffile)(self.spec_mut(), grffile);
     }
 
+    /// Store `CargoSpec::group`.
+    pub(crate) fn set_group(self, group: *const crate::newgrf_spritegroup::SpriteGroup) {
+        (self.s.set_group)(self.spec_mut(), group);
+    }
+
     /// Store `CargoSpec::town_production_effect`: the effect on town cargo production.
     pub(crate) fn set_town_production_effect(self, effect: TownProductionEffect) {
         (self.s.set_town_production_effect)(self.spec_mut(), effect.0);

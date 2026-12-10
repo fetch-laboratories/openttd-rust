@@ -30,8 +30,7 @@ const INVALID_LABEL: crate::newgrf::CargoLabelChoice = crate::newgrf::CargoLabel
 };
 /// `GRFFilePropsBase::SetGRFFile` with the loader's non-null current file.
 fn set_grf_file(props: &mut industrytype::SubstituteProps, grffile: GRFFileRef<'_>) {
-    props.grffile = grffile.as_ptr().cast_mut().cast();
-    props.grfid = grffile.grfid();
+    props.set_grf_file(Some(grffile));
 }
 /// `GRFFile::industryspec[id]`, or null.
 fn file_industry(file: *const GRFFile, id: u32) -> *mut IndustrySpec {

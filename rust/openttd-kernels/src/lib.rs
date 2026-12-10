@@ -113,6 +113,7 @@ mod newgrf_badge;
 pub mod newgrf_badge_type;
 pub mod newgrf_bytereader;
 pub mod newgrf_callbacks;
+mod newgrf_canal;
 pub mod newgrf_commons;
 mod newgrf_config;
 mod newgrf_debug;

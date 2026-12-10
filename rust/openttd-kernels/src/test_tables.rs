@@ -305,7 +305,10 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     screen_dirty: unreachable0,
     string_data: unreachable2,
     terrain_type: unreachable1,
+    badge_set_grf_file: unreachable2,
+    badge_set_local_id: unreachable2,
     badge_set_name: unreachable2,
+    badge_set_sprite_group: unreachable3,
     copyable_badges: unreachable4,
     get_badge: unreachable1,
     grf_file_badge_list: unreachable2,
@@ -362,6 +365,8 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_file_set_traininfo_vehicle_width: unreachable2,
     grf_file_traininfo_vehicle_pitch: unreachable1,
     grf_file_traininfo_vehicle_width: unreachable1,
+    grf_file_objectspec_get: unreachable2,
+    grf_file_objectspec_size: unreachable1,
     grf_file_roadstops_get: unreachable2,
     grf_file_roadstops_make_unique: unreachable2,
     grf_file_roadstops_resize: unreachable2,
@@ -378,6 +383,9 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     bad_variant_access: unreachable0,
     not_reached: unreachable0,
     fatal_error: unreachable2,
+    water_feature: unreachable1,
+    water_feature_set_grffile: unreachable2,
+    water_feature_set_group: unreachable2,
 };
 
 /// `crate::rail_cmd::RailCommandServices` with every callback unreachable.

@@ -486,8 +486,19 @@ pub struct Services {
     pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
     /// `GetTerrainType`.
     pub terrain_type: extern "C" fn(u32) -> u32,
+    /// `badge->grf_prop.SetGRFFile(grffile)` of a badge `GetBadge` returned.
+    pub badge_set_grf_file:
+        extern "C" fn(*mut crate::newgrf_badge::Badge, *const crate::newgrf::GRFFile),
+    /// `badge->grf_prop.local_id = local_id` of a badge `GetBadge` returned.
+    pub badge_set_local_id: extern "C" fn(*mut crate::newgrf_badge::Badge, u16),
     /// `badge->name = name` of a badge `GetBadge` returned.
     pub badge_set_name: extern "C" fn(*mut crate::newgrf_badge::Badge, u32),
+    /// `badge->grf_prop.SetSpriteGroup(feature, group)` of a badge `GetBadge` returned.
+    pub badge_set_sprite_group: extern "C" fn(
+        *mut crate::newgrf_badge::Badge,
+        u8,
+        *const crate::newgrf_spritegroup::SpriteGroup,
+    ),
     /// `AppendCopyableBadgeList` over readable spans; output holds their combined capacity.
     pub copyable_badges: extern "C" fn(
         crate::newgrf_specs::BadgeSpan,
@@ -635,6 +646,11 @@ pub struct Services {
     pub grf_file_traininfo_vehicle_pitch: extern "C" fn(*const c_void) -> i32,
     /// `GRFFile::traininfo_vehicle_width` of a non-null file.
     pub grf_file_traininfo_vehicle_width: extern "C" fn(*const c_void) -> u32,
+    /// `GRFFile::objectspec[id].get()` of a non-null file, unchecked.
+    pub grf_file_objectspec_get:
+        extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::objects::ObjectSpec,
+    /// `GRFFile::objectspec.size()` of a non-null file.
+    pub grf_file_objectspec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// `GRFFile::roadstops[id].get()` of a non-null file, unchecked.
     pub grf_file_roadstops_get:
         extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::RoadSpec,
@@ -674,6 +690,16 @@ pub struct Services {
     pub not_reached: extern "C" fn(),
     /// Native `FatalErrorI` of a formatted message; it does not return.
     pub fatal_error: extern "C" fn(*const u8, usize),
+    /// `&_water_feature[feature]`.
+    pub water_feature: extern "C" fn(u8) -> *mut crate::newgrf_canal::WaterFeature,
+    /// Store `WaterFeature::grffile`.
+    pub water_feature_set_grffile:
+        extern "C" fn(*mut crate::newgrf_canal::WaterFeature, *const crate::newgrf::GRFFile),
+    /// Store `WaterFeature::group`.
+    pub water_feature_set_group: extern "C" fn(
+        *mut crate::newgrf_canal::WaterFeature,
+        *const crate::newgrf_spritegroup::SpriteGroup,
+    ),
 }
 /// Station visitor: context, station, its service owner and its index.
 pub type StationVisitor = unsafe extern "C" fn(
@@ -976,7 +1002,10 @@ crate::abi::layouts! {
         screen_dirty,
         string_data,
         terrain_type,
+        badge_set_grf_file,
+        badge_set_local_id,
         badge_set_name,
+        badge_set_sprite_group,
         copyable_badges,
         get_badge,
         grf_file_badge_list,
@@ -1033,6 +1062,8 @@ crate::abi::layouts! {
         grf_file_set_traininfo_vehicle_width,
         grf_file_traininfo_vehicle_pitch,
         grf_file_traininfo_vehicle_width,
+        grf_file_objectspec_get,
+        grf_file_objectspec_size,
         grf_file_roadstops_get,
         grf_file_roadstops_make_unique,
         grf_file_roadstops_resize,
@@ -1049,6 +1080,9 @@ crate::abi::layouts! {
         bad_variant_access,
         not_reached,
         fatal_error,
+        water_feature,
+        water_feature_set_grffile,
+        water_feature_set_group,
     };
     "OpenTTDByteSpan" ["industry"] => ByteSpan {
         data,
@@ -1350,7 +1384,10 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         std::process::abort()
     }
     Services {
+        badge_set_grf_file: crate::test_tables::unreachable2,
+        badge_set_local_id: crate::test_tables::unreachable2,
         badge_set_name: unexpected_badge_set_name,
+        badge_set_sprite_group: crate::test_tables::unreachable3,
         copyable_badges: unexpected_copyable,
         get_badge: unexpected_get_badge,
         grf_file_badge_map_find: unexpected_badge_map_find,
@@ -1421,6 +1458,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_set_traininfo_vehicle_width: crate::test_tables::unreachable2,
         grf_file_traininfo_vehicle_pitch: unexpected_pitch,
         grf_file_traininfo_vehicle_width: unexpected_width,
+        grf_file_objectspec_get: crate::test_tables::unreachable2,
+        grf_file_objectspec_size: crate::test_tables::unreachable1,
         grf_file_roadstops_get: unexpected_spec_get,
         grf_file_roadstops_make_unique: unexpected_spec_make_unique,
         grf_file_roadstops_resize: unexpected_spec_resize,
@@ -1444,6 +1483,9 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         bad_variant_access: unexpected_path,
         not_reached: unexpected_path,
         fatal_error: unexpected_fatal,
+        water_feature: crate::test_tables::unreachable1,
+        water_feature_set_grffile: crate::test_tables::unreachable2,
+        water_feature_set_group: crate::test_tables::unreachable2,
         movement: std::ptr::null(),
         set_tile_owner: zone,
         autoslope: flag0,

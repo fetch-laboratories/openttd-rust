@@ -1,66 +1,93 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Shared Action3 `TranslateCargo`, retaining the station-specific special cargos.
-#![allow(
-    unsafe_code,
-    missing_docs,
-    clippy::missing_safety_doc,
-    clippy::cast_possible_truncation
-)]
+//! `newgrf/newgrf_act3.cpp`: `NewGRF` Action 0x03 handler. Its `TranslateCargo` is here, which
+//! the station handlers of `station_definitions.rs` call too; the action's reader is in
+//! [`loading`].
 pub(crate) mod loading;
-use crate::cargo_registry::{get_cargo_translation_table_raw, get_cargo_type_by_label};
-use crate::cargo_type::{INVALID_CARGO, is_valid_cargo_type};
+use crate::bitmath_func::gb;
+use crate::cargo_registry::{get_cargo_translation_table, get_cargo_type_by_label};
+use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
 use crate::debug::{Char, grf_msg};
-use crate::newgrf_commons::{SG_DEFAULT_NA, SG_PURCHASE};
-use std::ffi::c_void;
-pub(crate) fn translate_cargo(feature: u8, cargo: u8, file: *const c_void) -> u8 {
-    if (feature == crate::newgrf::GSF_STATIONS || feature == crate::newgrf::GSF_ROADSTOPS)
-        && cargo == 0xfe
+use crate::newgrf::{GRFFileRef, GrfSpecFeature};
+use crate::newgrf_commons::CargoGRFFileProps;
+
+/// `GB(cl.base(), start, 8)`: one character of a cargo label, as `{:c}` prints it.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "GB(cl.base(), start, 8) fits the char that fmt's {:c} formats"
+)]
+fn label_char(cl: CargoLabel, start: u8) -> Char {
+    Char(gb(cl.base(), start, 8) as u8)
+}
+
+/// `TranslateCargo`. `grffile` is `_cur_gps.grffile`, which the station handlers pass from
+/// the file they already hold.
+pub(crate) fn translate_cargo(
+    feature: GrfSpecFeature,
+    ctype: u8,
+    grffile: GRFFileRef<'_>,
+) -> CargoType {
+    // Special cargo types for purchase list and stations
+    if (feature == GrfSpecFeature::GSF_STATIONS || feature == GrfSpecFeature::GSF_ROADSTOPS)
+        && ctype == 0xFE
     {
-        return SG_DEFAULT_NA;
+        return CargoGRFFileProps::SG_DEFAULT_NA;
     }
-    if cargo == 0xff {
-        return SG_PURCHASE;
+    if ctype == 0xFF {
+        return CargoGRFFileProps::SG_PURCHASE;
     }
-    let table = get_cargo_translation_table_raw(file);
-    if usize::from(cargo) >= table.size {
+
+    let cargo_list = get_cargo_translation_table(grffile);
+
+    // Check if the cargo type is out of bounds of the cargo translation table
+    if usize::from(ctype) >= cargo_list.size {
+        // The maximum is the file's own list, which is not the table tested when the file
+        // installed none; with an empty list it wraps.
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "(unsigned int)_cur_gps.grffile->cargo_list.size() - 1"
+        )]
+        let max = (grffile.cargo_list().size as u32).wrapping_sub(1);
         grf_msg!(
             1,
             "TranslateCargo: Cargo type {} out of range (max {}), skipping.",
-            cargo,
-            (crate::cargo_registry::file_cargo_count_raw(file) as u32).wrapping_sub(1)
+            ctype,
+            max
         );
-        return INVALID_CARGO;
+        return CargoType::INVALID_CARGO;
     }
-    let cl = table.as_slice()[usize::from(cargo)];
-    if cl == crate::cargo_type::CargoLabel::CT_INVALID {
+
+    // Look up the cargo label from the translation table
+    let cl = cargo_list.as_slice()[usize::from(ctype)];
+    if cl == CargoLabel::CT_INVALID {
         grf_msg!(
             5,
             "TranslateCargo: Cargo type {} not available in this climate, skipping.",
-            cargo
+            ctype
         );
-        return INVALID_CARGO;
+        return CargoType::INVALID_CARGO;
     }
-    let label = cl.0;
-    let result = get_cargo_type_by_label(cl).0;
-    if !is_valid_cargo_type(result) {
+
+    let cargo_type = get_cargo_type_by_label(cl);
+    if !is_valid_cargo_type(cargo_type.0) {
         grf_msg!(
             5,
             "TranslateCargo: Cargo '{}{}{}{}' unsupported, skipping.",
-            Char(label.to_be_bytes()[0]),
-            Char(label.to_be_bytes()[1]),
-            Char(label.to_be_bytes()[2]),
-            Char(label.to_be_bytes()[3])
+            label_char(cl, 24),
+            label_char(cl, 16),
+            label_char(cl, 8),
+            label_char(cl, 0)
         );
-        return INVALID_CARGO;
+        return CargoType::INVALID_CARGO;
     }
+
     grf_msg!(
         6,
         "TranslateCargo: Cargo '{}{}{}{}' mapped to cargo type {}.",
-        Char(label.to_be_bytes()[0]),
-        Char(label.to_be_bytes()[1]),
-        Char(label.to_be_bytes()[2]),
-        Char(label.to_be_bytes()[3]),
-        result
+        label_char(cl, 24),
+        label_char(cl, 16),
+        label_char(cl, 8),
+        label_char(cl, 0),
+        cargo_type.0
     );
-    result
+    cargo_type
 }

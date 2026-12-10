@@ -1,512 +1,826 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Action 3 dispatch and ordered sprite bindings. Engine history is process-wide
-//! and survives loader resets. No history borrow spans native engine operations.
-#![allow(clippy::cast_possible_truncation, clippy::too_many_lines)]
+//! `newgrf/newgrf_act3.cpp`'s reader: `IsValidGroupID`, `VehicleMapSpriteGroup`, the
+//! `MapSpriteGroupHandler`s, `MapSpriteGroup` and `FeatureMapSpriteGroup`.
+//!
+//! # Contract
+//!
+//! The loader runs Action 3 under the game-state mutex, with `_cur_gps` naming a live file.
+//! `last_engines` is process-wide and survives loader resets. Its borrows end before each
+//! engine lookup, and the one a wagon override lends to `SetWagonOverrideSprites` spans only
+//! that Rust body, which copies the list into the engine's record without reaching the
+//! static. Each spec a handler writes is resolved once, and a Rust-owned industry record is
+//! borrowed only for the stores of one handler call.
+use crate::bitmath_func::{gb, has_bit};
+use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::cargotype::cargo_spec_get;
 use crate::debug::grf_msg;
+use crate::engine::bindings::{
+    set_custom_engine_sprites, set_engine_grf, set_wagon_override_sprites,
+};
+use crate::engine_capabilities;
+use crate::engine_loading::get_new_engine;
 use crate::engine_type::EngineID;
 use crate::game_state::GameState;
-use crate::industrytype;
-use crate::newgrf::{
-    CF_END, GSF_AIRCRAFT, GSF_AIRPORTS, GSF_AIRPORTTILES, GSF_BADGES, GSF_CANALS, GSF_CARGOES,
-    GSF_DEFAULT, GSF_END, GSF_HOUSES, GSF_INDUSTRIES, GSF_INDUSTRYTILES, GSF_OBJECTS,
-    GSF_RAILTYPES, GSF_ROADSTOPS, GSF_ROADTYPES, GSF_ROADVEHICLES, GSF_SHIPS, GSF_STATIONS,
-    GSF_TRAINS, GSF_TRAMTYPES,
-};
+use crate::house::HouseSpec;
+use crate::industrytype::{self, IndustrySpec, IndustryTileSpec};
+use crate::newgrf::{CanalFeature, GRFFileRef, GrfSpecFeature};
+use crate::newgrf_act0::handle_change_info_result;
+use crate::newgrf_airport::AirportTileSpec;
+use crate::newgrf_badge::get_badge;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_canal::water_feature;
 use crate::newgrf_commons::{CargoGRFFileProps, StandardSpriteGroup};
-use crate::newgrf_loading::{self as loading, Services};
+use crate::newgrf_generic::add_generic_callback;
+use crate::newgrf_internal::{ChangeInfoResult, MAX_SPRITEGROUP};
+use crate::newgrf_loading::{Services, cur_gps, cur_grffile};
 use crate::newgrf_specs::SpecServices;
-use std::ffi::c_void;
+use crate::newgrf_spritegroup::SpriteGroup;
+use crate::objects::ObjectSpec;
+use crate::rail::RailTypeSpriteGroup;
+use crate::rail_type::RailType;
+use crate::road::RoadTypeSpriteGroup;
+use crate::road_type::{RoadTramType, RoadType};
+use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
+use crate::station_definitions;
+use crate::vehicle_type::VehicleType;
+use std::marker::PhantomData;
+use std::ptr;
 
-/// The native binding operations of Action 3's spec and engine bindings.
-#[repr(C)]
-pub struct BindingServices {
-    pub(crate) badge_bind: unsafe extern "C" fn(*mut c_void, u16, u8, *const c_void) -> bool,
-    pub(crate) canal_bind: unsafe extern "C" fn(u8, *const c_void, *const c_void),
-    pub(crate) cargo_bind: unsafe extern "C" fn(u8, *const c_void, *const c_void),
-    pub(crate) object_spec:
-        unsafe extern "C" fn(*mut c_void, u16) -> *mut crate::objects::ObjectSpec,
-    pub(crate) rail_bind: unsafe extern "C" fn(u8, u8, *const c_void, *const c_void),
-    pub(crate) road_bind: unsafe extern "C" fn(u8, u8, *const c_void, *const c_void),
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDGrfBindingServices" ["grf_loading"] => BindingServices { badge_bind, canal_bind, cargo_bind, object_spec, rail_bind, road_bind };
-}
-
-static LAST_ENGINES: GameState<Vec<EngineID>> = GameState::new(Vec::new());
-unsafe fn resize_last(count: u8) {
-    unsafe { &mut *LAST_ENGINES.get() }.resize(usize::from(count), EngineID(0));
-}
-unsafe fn remember_last(index: usize, engine: EngineID) {
-    unsafe {
-        (&mut *LAST_ENGINES.get())[index] = engine;
-    }
-}
-unsafe fn group(id: u16) -> *const c_void {
-    unsafe { (*loading::cur_gps()).spritegroups[usize::from(id)].cast() }
-}
-unsafe fn valid_group(id: u16, function: &str) -> bool {
-    if u32::from(id) > crate::newgrf_internal::MAX_SPRITEGROUP || unsafe { group(id) }.is_null() {
+/// `IsValidGroupID`.
+#[allow(unsafe_code, reason = "a read of `_cur_gps`")]
+fn is_valid_group_id(groupid: u16, function: &str) -> bool {
+    // SAFETY: The module's contract; the read ends with the expression.
+    if u32::from(groupid) > MAX_SPRITEGROUP
+        || unsafe { (*cur_gps()).spritegroups[usize::from(groupid)] }.is_null()
+    {
         grf_msg!(
             1,
-            "{function}: Spritegroup 0x{id:04X} out of range or empty, skipping."
+            "{}: Spritegroup 0x{:04X} out of range or empty, skipping.",
+            function,
+            groupid
         );
-        false
-    } else {
-        true
+        return false;
     }
+
+    true
 }
-unsafe fn vehicle_map(
+
+/// `_cur_gps.spritegroups[groupid]` of a valid group ID.
+#[allow(unsafe_code, reason = "a read of `_cur_gps`")]
+fn spritegroup(groupid: u16) -> *const SpriteGroup {
+    // SAFETY: The module's contract; the read ends with the expression.
+    unsafe { (*cur_gps()).spritegroups[usize::from(groupid)] }
+}
+
+/// `VehicleMapSpriteGroup`'s `last_engines`: Engine IDs are remembered in case the next action
+/// is a wagon override.
+static LAST_ENGINES: GameState<Vec<EngineID>> = GameState::new(Vec::new());
+
+/// `VehicleMapSpriteGroup`.
+#[allow(unsafe_code, reason = "the serialized loader's static")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "idcount = GB(idcount, 0, 7) stores to the uint8_t"
+)]
+fn vehicle_map_sprite_group(
     s: &Services,
     buf: &mut ByteReader,
-    feature: u8,
-    mut count: u8,
+    feature: GrfSpecFeature,
+    mut idcount: u8,
 ) -> Result<(), OTTDByteReaderSignal> {
-    unsafe {
-        let override_wagon = count & 0x80 != 0;
-        if override_wagon {
-            count &= 0x7f;
-            let size = (&*LAST_ENGINES.get()).len();
-            if size == 0 {
-                grf_msg!(
-                    0,
-                    "VehicleMapSpriteGroup: WagonOverride: No engine to do override with"
-                );
-                return Ok(());
-            }
+    let mut wagover = false;
+
+    // Test for 'wagon override' flag
+    if has_bit(idcount, 7) {
+        wagover = true;
+        // Strip off the flag
+        idcount = gb(u32::from(idcount), 0, 7) as u8;
+
+        // SAFETY: The module's contract; the borrow ends with the statement.
+        let size = unsafe { &*LAST_ENGINES.get() }.len();
+        if size == 0 {
             grf_msg!(
-                6,
-                "VehicleMapSpriteGroup: WagonOverride: {size} engines, {count} wagons"
-            );
-        } else {
-            resize_last(count);
-        }
-        let file = (*loading::cur_gps()).grffile.cast::<c_void>();
-        let mut engines = Vec::with_capacity(usize::from(count));
-        for i in 0..count {
-            let local = buf.read_extended_byte()?;
-            let Some(e) = crate::engine_loading::get_new_engine(
-                &*s.engine,
-                crate::newgrf::GRFFileRef::of((*s.engine).shared(), file.cast()),
-                crate::vehicle_type::VehicleType(feature),
-                local,
-                false,
-            ) else {
-                loading::disable_grf(s, crate::table::strings::STR_NEWGRF_ERROR_INVALID_ID, None);
-                return Ok(());
-            };
-            let engine = e.as_ptr();
-            let id = crate::engine_capabilities::index((*s.engine).capabilities, e);
-            engines.push((id, engine));
-            if !override_wagon {
-                remember_last(usize::from(i), id);
-            }
-        }
-        let cargos = buf.read_byte()?;
-        for cargo_index in 0..cargos {
-            let cargo = buf.read_byte()?;
-            let id = buf.read_word()?;
-            if !valid_group(id, "VehicleMapSpriteGroup") {
-                continue;
-            }
-            grf_msg!(
-                8,
-                "VehicleMapSpriteGroup: * [{cargo_index}] Cargo type 0x{cargo:X}, group id 0x{id:02X}"
-            );
-            let cargo = super::translate_cargo(feature, cargo, file);
-            if !crate::cargo_type::is_valid_cargo_type(cargo) {
-                continue;
-            }
-            for (i, (engine, record)) in engines.iter().enumerate() {
-                grf_msg!(7, "VehicleMapSpriteGroup: [{i}] Engine {}...", engine.0);
-                if override_wagon {
-                    let last = (&*LAST_ENGINES.get()).clone();
-                    crate::engine::bindings::set_wagon_override_sprites(
-                        crate::vehicle::EngineRef::of(*record),
-                        crate::cargo_type::CargoType(cargo),
-                        group(id).cast(),
-                        &last,
-                    );
-                } else {
-                    crate::engine::bindings::set_custom_engine_sprites(
-                        crate::vehicle::EngineRef::of(*record),
-                        *engine,
-                        crate::cargo_type::CargoType(cargo),
-                        group(id).cast(),
-                    );
-                }
-            }
-        }
-        let id = buf.read_word()?;
-        if !valid_group(id, "VehicleMapSpriteGroup") {
-            return Ok(());
-        }
-        grf_msg!(8, "-- Default group id 0x{id:04X}");
-        for (engine, record) in engines {
-            if override_wagon {
-                let last = (&*LAST_ENGINES.get()).clone();
-                crate::engine::bindings::set_wagon_override_sprites(
-                    crate::vehicle::EngineRef::of(record),
-                    CargoGRFFileProps::SG_DEFAULT,
-                    group(id).cast(),
-                    &last,
-                );
-            } else {
-                crate::engine::bindings::set_custom_engine_sprites(
-                    crate::vehicle::EngineRef::of(record),
-                    engine,
-                    CargoGRFFileProps::SG_DEFAULT,
-                    group(id).cast(),
-                );
-                crate::engine::bindings::set_engine_grf(
-                    s.shared(),
-                    crate::vehicle::EngineRef::of(record),
-                    file.cast(),
-                );
-            }
-        }
-        Ok(())
-    }
-}
-fn bind_standard<S, T>(
-    table: &SpecServices<S, T>,
-    spec: *mut S,
-    local: u16,
-    cargo: Option<u8>,
-    group: *const c_void,
-) {
-    if spec.is_null() {
-        grf_msg!(1, "MapSpriteGroup: {local} undefined, skipping.");
-    } else if cargo.is_some() {
-        (table.standard().set_sprite_group)(spec, StandardSpriteGroup::Purchase.0 as u8, group);
-    } else {
-        (table.standard().set_sprite_group)(spec, StandardSpriteGroup::Default.0 as u8, group);
-        (table.set_grf_file)(spec, unsafe { (*loading::cur_gps()).grffile }.cast());
-        (table.set_local_id)(spec, local);
-    }
-}
-/// `bind_standard` for a Rust-owned record's `SubstituteGRFFileProps`.
-unsafe fn bind_record(
-    props: Option<*mut industrytype::SubstituteProps>,
-    local: u16,
-    cargo: Option<u8>,
-    group: *const c_void,
-    shared: &crate::services::Services,
-) {
-    let Some(props) = props else {
-        grf_msg!(1, "MapSpriteGroup: {local} undefined, skipping.");
-        return;
-    };
-    unsafe {
-        if cargo.is_some() {
-            (*props).spritegroups[StandardSpriteGroup::Purchase.0 as usize] = group;
-        } else {
-            (*props).spritegroups[StandardSpriteGroup::Default.0 as usize] = group;
-            // GRFFilePropsBase::SetGRFFile.
-            let file = (*loading::cur_gps()).grffile.cast::<c_void>();
-            (*props).grffile = file;
-            (*props).grfid = if file.is_null() {
-                0
-            } else {
-                (shared.grf_file_id)(file)
-            };
-            (*props).local_id = local;
-        }
-    }
-}
-unsafe fn map_binding(
-    s: &Services,
-    feature: u8,
-    local: u16,
-    cargo: Option<u8>,
-    group: *const c_void,
-) {
-    unsafe {
-        let file = (*loading::cur_gps()).grffile.cast::<c_void>();
-        let bindings = &*s.bindings;
-        let specs = s.shared().specs();
-        if matches!(
-            feature,
-            GSF_HOUSES
-                | GSF_INDUSTRIES
-                | GSF_INDUSTRYTILES
-                | GSF_AIRPORTS
-                | GSF_AIRPORTTILES
-                | GSF_OBJECTS
-        ) && cargo.is_some_and(|c| c != 0xff)
-        {
-            grf_msg!(
-                1,
-                "MapSpriteGroup: Invalid cargo bitnum {}, skipping.",
-                cargo.unwrap()
-            );
-            return;
-        }
-        match feature {
-            GSF_HOUSES => {
-                let grffile = crate::newgrf::GRFFileRef::of(s.shared(), file.cast());
-                let spec = if usize::from(local) >= grffile.housespec_size() {
-                    std::ptr::null_mut()
-                } else {
-                    grffile.housespec_get(usize::from(local))
-                };
-                bind_standard(specs.house(), spec, local, cargo, group);
-            }
-            GSF_INDUSTRIES => {
-                let specs = industrytype::file_specs(file.cast());
-                let spec = specs.industries.get_mut(usize::from(local));
-                let props = spec
-                    .and_then(|spec| spec.as_deref_mut())
-                    .map(|spec| &raw mut spec.grf_prop);
-                bind_record(props, local, cargo, group, s.shared());
-            }
-            GSF_INDUSTRYTILES => {
-                let specs = industrytype::file_specs(file.cast());
-                let spec = specs.tiles.get_mut(usize::from(local));
-                let props = spec
-                    .and_then(|spec| spec.as_deref_mut())
-                    .map(|spec| &raw mut spec.grf_prop);
-                bind_record(props, local, cargo, group, s.shared());
-            }
-            GSF_AIRPORTS => {
-                let grffile = crate::newgrf::GRFFileRef::of(s.shared(), file.cast());
-                let spec = if usize::from(local) >= grffile.airportspec_size() {
-                    std::ptr::null_mut()
-                } else {
-                    grffile.airportspec_get(usize::from(local))
-                };
-                bind_standard(specs.airport(), spec, local, cargo, group);
-            }
-            GSF_AIRPORTTILES => {
-                let grffile = crate::newgrf::GRFFileRef::of(s.shared(), file.cast());
-                let spec = if usize::from(local) >= grffile.airtspec_size() {
-                    std::ptr::null_mut()
-                } else {
-                    grffile.airtspec_get(usize::from(local))
-                };
-                bind_standard(specs.airport_tile(), spec, local, cargo, group);
-            }
-            GSF_OBJECTS => bind_standard(
-                specs.object(),
-                (bindings.object_spec)(file, local),
-                local,
-                cargo,
-                group,
-            ),
-            GSF_STATIONS => {
-                let grffile = crate::newgrf::GRFFileRef::of((*s.stations).shared(), file.cast());
-                if let Some(cargo) = cargo {
-                    crate::station_definitions::station_map_specific(
-                        s.stations, grffile, local, cargo, group,
-                    );
-                } else {
-                    crate::station_definitions::station_map_default(
-                        s.stations, grffile, local, group,
-                    );
-                }
-            }
-            GSF_ROADSTOPS => {
-                let grffile = crate::newgrf::GRFFileRef::of((*s.stations).shared(), file.cast());
-                if let Some(cargo) = cargo {
-                    crate::station_definitions::roadstop_map_specific(
-                        s.stations, grffile, local, cargo, group,
-                    );
-                } else {
-                    crate::station_definitions::roadstop_map_default(
-                        s.stations, grffile, local, group,
-                    );
-                }
-            }
-            GSF_CANALS => {
-                if cargo.is_none() {
-                    if local >= CF_END {
-                        grf_msg!(
-                            1,
-                            "CanalMapSpriteGroup: Canal subset {local} out of range, skipping"
-                        );
-                    } else {
-                        (bindings.canal_bind)(local as u8, file, group);
-                    }
-                }
-            }
-            GSF_CARGOES => {
-                if cargo.is_none() {
-                    if local >= u16::from(crate::cargo_type::NUM_CARGO) {
-                        grf_msg!(
-                            1,
-                            "CargoMapSpriteGroup: Cargo type {local} out of range, skipping"
-                        );
-                    } else {
-                        (bindings.cargo_bind)(local as u8, file, group);
-                    }
-                }
-            }
-            GSF_RAILTYPES => {
-                if let Some(cargo) = cargo {
-                    if cargo >= crate::rail::RTSG_END {
-                        return;
-                    }
-                    let map = crate::newgrf::GRFFileRef::of(s.shared(), file.cast()).railtype_map();
-                    let railtype = if usize::from(local) < map.size() {
-                        map.at(usize::from(local)).0
-                    } else {
-                        crate::rail_type::INVALID_RAILTYPE
-                    };
-                    if railtype != crate::rail_type::INVALID_RAILTYPE {
-                        (bindings.rail_bind)(railtype, cargo, file, group);
-                    }
-                }
-            }
-            GSF_ROADTYPES | GSF_TRAMTYPES => {
-                if let Some(cargo) = cargo {
-                    if cargo >= crate::road::ROTSG_END {
-                        return;
-                    }
-                    let grffile = crate::newgrf::GRFFileRef::of(s.shared(), file.cast());
-                    let map = if feature == GSF_TRAMTYPES {
-                        grffile.tramtype_map()
-                    } else {
-                        grffile.roadtype_map()
-                    };
-                    let roadtype = if usize::from(local) < map.size() {
-                        map.at(usize::from(local)).0
-                    } else {
-                        crate::road_type::INVALID_ROADTYPE
-                    };
-                    if roadtype != crate::road_type::INVALID_ROADTYPE {
-                        (bindings.road_bind)(roadtype, cargo, file, group);
-                    }
-                }
-            }
-            GSF_BADGES => {
-                if cargo.is_some_and(|c| c >= GSF_END) {
-                    return;
-                }
-                if !(bindings.badge_bind)(file, local, cargo.unwrap_or(GSF_DEFAULT), group) {
-                    grf_msg!(1, "BadgeMapSpriteGroup: Badge {local} undefined, skipping");
-                }
-            }
-            _ => unreachable!(),
-        }
-    }
-}
-unsafe fn map_sprite_group(
-    s: &Services,
-    buf: &mut ByteReader,
-    feature: u8,
-    count: u8,
-) -> Result<(), OTTDByteReaderSignal> {
-    unsafe {
-        let mut ids = [0; 256];
-        for id in &mut ids[..usize::from(count)] {
-            *id = buf.read_extended_byte()?;
-        }
-        let ids = &ids[..usize::from(count)];
-        let cargos = buf.read_byte()?;
-        for _ in 0..cargos {
-            let cargo = buf.read_byte()?;
-            let id = buf.read_word()?;
-            if !valid_group(id, "MapSpriteGroup") {
-                continue;
-            }
-            for &local in ids {
-                map_binding(s, feature, local, Some(cargo), group(id));
-            }
-        }
-        let id = buf.read_word()?;
-        if valid_group(id, "MapSpriteGroup") {
-            for &local in ids {
-                map_binding(s, feature, local, None, group(id));
-            }
-        }
-        Ok(())
-    }
-}
-pub(crate) unsafe fn feature_map_sprite_group(
-    s: &Services,
-    buf: &mut ByteReader,
-) -> Result<(), OTTDByteReaderSignal> {
-    unsafe {
-        let feature = buf.read_byte()?;
-        let count = buf.read_byte()?;
-        if feature >= GSF_END {
-            grf_msg!(
-                1,
-                "FeatureMapSpriteGroup: Unsupported feature 0x{feature:02X}, skipping"
+                0,
+                "VehicleMapSpriteGroup: WagonOverride: No engine to do override with"
             );
             return Ok(());
         }
-        if count == 0 {
-            buf.read_byte()?;
-            let id = buf.read_word()?;
-            if !valid_group(id, "FeatureMapSpriteGroup") {
-                return Ok(());
-            }
-            grf_msg!(
-                6,
-                "FeatureMapSpriteGroup: Adding generic feature callback for feature 0x{feature:02X}"
-            );
-            crate::newgrf_generic::add_generic_callback(
-                crate::newgrf::GrfSpecFeature(feature),
-                (*loading::cur_gps()).grffile.cast(),
-                group(id),
-            );
-            return Ok(());
-        }
-        loading::cur_grffile(s).grf_features_set(crate::newgrf::GrfSpecFeature(feature));
+
         grf_msg!(
             6,
-            "FeatureMapSpriteGroup: Feature 0x{feature:02X}, {count} ids"
+            "VehicleMapSpriteGroup: WagonOverride: {} engines, {} wagons",
+            size,
+            idcount
         );
-        match feature {
-            GSF_TRAINS | GSF_ROADVEHICLES | GSF_SHIPS | GSF_AIRCRAFT => {
-                vehicle_map(s, buf, feature, count)
+    } else {
+        // SAFETY: As above.
+        unsafe { &mut *LAST_ENGINES.get() }.resize(usize::from(idcount), EngineID(0));
+    }
+
+    let grffile = cur_grffile(s);
+    let mut engines = Vec::with_capacity(usize::from(idcount));
+    for i in 0..usize::from(idcount) {
+        let Some(e) = get_new_engine(
+            s.engine(),
+            grffile,
+            VehicleType(feature.0),
+            buf.read_extended_byte()?,
+            false,
+        ) else {
+            // No engine could be allocated?!? Deal with it. Okay,
+            // this might look bad. Also make sure this NewGRF
+            // gets disabled, as a half loaded one is bad.
+            handle_change_info_result(
+                s,
+                "VehicleMapSpriteGroup",
+                ChangeInfoResult::CIR_INVALID_ID,
+                feature,
+                0,
+            );
+            return Ok(());
+        };
+
+        engines.push((e, engine_capabilities::index(s.engine().capabilities, e)));
+        if !wagover {
+            // SAFETY: As above; the borrow ends with the statement.
+            let last_engines = unsafe { &mut *LAST_ENGINES.get() };
+            last_engines[i] = engines[i].1;
+        }
+    }
+
+    let cidcount = buf.read_byte()?;
+    for c in 0..cidcount {
+        let ctype = buf.read_byte()?;
+        let groupid = buf.read_word()?;
+        if !is_valid_group_id(groupid, "VehicleMapSpriteGroup") {
+            continue;
+        }
+
+        grf_msg!(
+            8,
+            "VehicleMapSpriteGroup: * [{}] Cargo type 0x{:X}, group id 0x{:02X}",
+            c,
+            ctype,
+            groupid
+        );
+
+        let cargo_type = super::translate_cargo(feature, ctype, grffile);
+        if !is_valid_cargo_type(cargo_type.0) {
+            continue;
+        }
+
+        for (i, &(e, engine)) in engines.iter().enumerate() {
+            grf_msg!(7, "VehicleMapSpriteGroup: [{}] Engine {}...", i, engine.0);
+
+            if wagover {
+                // SAFETY: As above; the callee copies the list and does not reach the static.
+                let last_engines = unsafe { &*LAST_ENGINES.get() };
+                set_wagon_override_sprites(e, cargo_type, spritegroup(groupid), last_engines);
+            } else {
+                set_custom_engine_sprites(e, engine, cargo_type, spritegroup(groupid));
             }
-            GSF_CANALS | GSF_STATIONS | GSF_HOUSES | GSF_INDUSTRIES | GSF_INDUSTRYTILES
-            | GSF_CARGOES | GSF_AIRPORTS | GSF_OBJECTS | GSF_RAILTYPES | GSF_ROADTYPES
-            | GSF_TRAMTYPES | GSF_AIRPORTTILES | GSF_ROADSTOPS | GSF_BADGES => {
-                map_sprite_group(s, buf, feature, count)
+        }
+    }
+
+    let groupid = buf.read_word()?;
+    if !is_valid_group_id(groupid, "VehicleMapSpriteGroup") {
+        return Ok(());
+    }
+
+    grf_msg!(8, "-- Default group id 0x{:04X}", groupid);
+
+    for &(e, engine) in &engines {
+        if wagover {
+            // SAFETY: As above.
+            let last_engines = unsafe { &*LAST_ENGINES.get() };
+            set_wagon_override_sprites(
+                e,
+                CargoGRFFileProps::SG_DEFAULT,
+                spritegroup(groupid),
+                last_engines,
+            );
+        } else {
+            set_custom_engine_sprites(
+                e,
+                engine,
+                CargoGRFFileProps::SG_DEFAULT,
+                spritegroup(groupid),
+            );
+            set_engine_grf(s.shared(), e, grffile.as_ptr());
+        }
+    }
+    Ok(())
+}
+
+/// `MapSpriteGroupHandler`: handler interface for mapping sprite groups.
+trait MapSpriteGroupHandler {
+    /// `MapSpecific`.
+    fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup);
+    /// `MapDefault`.
+    fn map_default(&self, local_id: u16, group: *const SpriteGroup);
+}
+
+/// `GetSpec<T>`, specializable function to retrieve a `NewGRF` spec of a particular type, and the
+/// members of its `grf_prop` that `PurchaseDefaultMapSpriteGroupHandler` writes.
+trait PurchaseDefaultSpec {
+    /// `GetSpec<T>`: the spec of `local_id` in `grffile`, or null.
+    fn get_spec(s: &Services, grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self;
+    /// `spec->grf_prop.SetSpriteGroup(index, group)`.
+    fn set_sprite_group(
+        s: &Services,
+        spec: *mut Self,
+        index: StandardSpriteGroup,
+        group: *const SpriteGroup,
+    );
+    /// `spec->grf_prop.SetGRFFile(grffile)`.
+    fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>);
+    /// `spec->grf_prop.local_id = local_id`.
+    fn set_local_id(s: &Services, spec: *mut Self, local_id: u16);
+}
+
+/// [`PurchaseDefaultSpec`]'s `grf_prop` writers of a C++ spec, through its shared accessors.
+macro_rules! native_purchase_default_spec {
+    ($($spec:ty: $table:ident, $size:ident, $get:ident;)*) => {$(
+        impl PurchaseDefaultSpec for $spec {
+            fn get_spec(_: &Services, grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
+                if usize::from(local_id) < grffile.$size() {
+                    grffile.$get(usize::from(local_id))
+                } else {
+                    ptr::null_mut()
+                }
             }
-            _ => {
-                grf_msg!(
-                    1,
-                    "FeatureMapSpriteGroup: Unsupported feature 0x{feature:02X}, skipping"
-                );
-                Ok(())
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the StandardSpriteGroup enum class's int, passed as its uint8_t index"
+            )]
+            fn set_sprite_group(
+                s: &Services,
+                spec: *mut Self,
+                index: StandardSpriteGroup,
+                group: *const SpriteGroup,
+            ) {
+                let table: &SpecServices<$spec, _> = s.shared().specs().$table();
+                (table.standard().set_sprite_group)(spec, index.0 as u8, group.cast());
+            }
+            fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
+                (s.shared().specs().$table().set_grf_file)(spec, grffile.as_ptr());
+            }
+            fn set_local_id(s: &Services, spec: *mut Self, local_id: u16) {
+                (s.shared().specs().$table().set_local_id)(spec, local_id);
+            }
+        }
+    )*};
+}
+native_purchase_default_spec! {
+    HouseSpec: house, housespec_size, housespec_get;
+    AirportSpec: airport, airportspec_size, airportspec_get;
+    AirportTileSpec: airport_tile, airtspec_size, airtspec_get;
+    ObjectSpec: object, objectspec_size, objectspec_get;
+}
+
+/// [`PurchaseDefaultSpec`] of a Rust-owned spec: `GetSpec` over the file's records.
+macro_rules! rust_purchase_default_spec {
+    ($($spec:ty: $field:ident;)*) => {$(
+        #[allow(
+            unsafe_code,
+            reason = "the loader's file and a Rust-owned spec of it, borrowed for one store"
+        )]
+        impl PurchaseDefaultSpec for $spec {
+            fn get_spec(_: &Services, grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
+                // SAFETY: The module's contract: the file is live, and the borrow of its
+                // records ends with the expression.
+                unsafe { industrytype::file_specs(grffile.as_ptr()) }
+                    .$field
+                    .get_mut(usize::from(local_id))
+                    .and_then(|spec| spec.as_deref_mut())
+                    .map_or(ptr::null_mut(), ptr::from_mut)
+            }
+            fn set_sprite_group(
+                _: &Services,
+                spec: *mut Self,
+                index: StandardSpriteGroup,
+                group: *const SpriteGroup,
+            ) {
+                // SAFETY: The module's contract: `spec` is a live record of the file's specs.
+                unsafe { (*spec).grf_prop.set_sprite_group(index, group) };
+            }
+            fn set_grf_file(_: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
+                // SAFETY: As above.
+                unsafe { (*spec).grf_prop.set_grf_file(Some(grffile)) };
+            }
+            fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
+                // SAFETY: As above.
+                unsafe { (*spec).grf_prop.local_id = local_id };
+            }
+        }
+    )*};
+}
+rust_purchase_default_spec! {
+    IndustrySpec: industries;
+    IndustryTileSpec: tiles;
+}
+
+/// `PurchaseDefaultMapSpriteGroupHandler<T>`: common handler for mapping sprite groups for
+/// features which only support "Purchase" and "Default" sprites.
+struct PurchaseDefaultMapSpriteGroupHandler<'a, T> {
+    s: &'a Services,
+    spec: PhantomData<T>,
+}
+
+impl<'a, T> PurchaseDefaultMapSpriteGroupHandler<'a, T> {
+    fn new(s: &'a Services) -> Self {
+        Self {
+            s,
+            spec: PhantomData,
+        }
+    }
+}
+
+impl<T: PurchaseDefaultSpec> MapSpriteGroupHandler for PurchaseDefaultMapSpriteGroupHandler<'_, T> {
+    fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
+        let s = self.s;
+        if cid != 0xFF {
+            grf_msg!(1, "MapSpriteGroup: Invalid cargo bitnum {}, skipping.", cid);
+            return;
+        }
+        let spec = T::get_spec(s, cur_grffile(s), local_id);
+        if spec.is_null() {
+            grf_msg!(1, "MapSpriteGroup: {} undefined, skipping.", local_id);
+        } else {
+            T::set_sprite_group(s, spec, StandardSpriteGroup::Purchase, group);
+        }
+    }
+
+    fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
+        let s = self.s;
+        let grffile = cur_grffile(s);
+        let spec = T::get_spec(s, grffile, local_id);
+        if spec.is_null() {
+            grf_msg!(1, "MapSpriteGroup: {} undefined, skipping.", local_id);
+        } else {
+            T::set_sprite_group(s, spec, StandardSpriteGroup::Default, group);
+            T::set_grf_file(s, spec, grffile);
+            T::set_local_id(s, spec, local_id);
+        }
+    }
+}
+
+/// `CargoTypeMapSpriteGroupHandler<T, Tclass>`: common handler for mapping sprite groups for
+/// features which support cargo-type specific sprites. Its two bodies for stations and road
+/// stops are `station_definitions.rs`'s.
+struct CargoTypeMapSpriteGroupHandler<'a, T> {
+    s: &'a Services,
+    spec: PhantomData<T>,
+}
+
+impl<'a, T> CargoTypeMapSpriteGroupHandler<'a, T> {
+    fn new(s: &'a Services) -> Self {
+        Self {
+            s,
+            spec: PhantomData,
+        }
+    }
+}
+
+#[allow(unsafe_code, reason = "the loader's station table")]
+impl MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandler<'_, RailSpec> {
+    fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
+        // SAFETY: The loader's station table is process-lifetime.
+        unsafe {
+            station_definitions::station_map_specific(
+                self.s.stations,
+                cur_grffile(self.s),
+                local_id,
+                cid,
+                group.cast(),
+            );
+        }
+    }
+
+    fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
+        // SAFETY: As above.
+        unsafe {
+            station_definitions::station_map_default(
+                self.s.stations,
+                cur_grffile(self.s),
+                local_id,
+                group.cast(),
+            );
+        }
+    }
+}
+
+#[allow(unsafe_code, reason = "the loader's station table")]
+impl MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandler<'_, RoadSpec> {
+    fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
+        // SAFETY: The loader's station table is process-lifetime.
+        unsafe {
+            station_definitions::roadstop_map_specific(
+                self.s.stations,
+                cur_grffile(self.s),
+                local_id,
+                cid,
+                group.cast(),
+            );
+        }
+    }
+
+    fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
+        // SAFETY: As above.
+        unsafe {
+            station_definitions::roadstop_map_default(
+                self.s.stations,
+                cur_grffile(self.s),
+                local_id,
+                group.cast(),
+            );
+        }
+    }
+}
+
+/// `StationMapSpriteGroupHandler`.
+type StationMapSpriteGroupHandler<'a> = CargoTypeMapSpriteGroupHandler<'a, RailSpec>;
+/// `TownHouseMapSpriteGroupHandler`.
+type TownHouseMapSpriteGroupHandler<'a> = PurchaseDefaultMapSpriteGroupHandler<'a, HouseSpec>;
+/// `IndustryMapSpriteGroupHandler`.
+type IndustryMapSpriteGroupHandler<'a> = PurchaseDefaultMapSpriteGroupHandler<'a, IndustrySpec>;
+/// `IndustryTileMapSpriteGroupHandler`.
+type IndustryTileMapSpriteGroupHandler<'a> =
+    PurchaseDefaultMapSpriteGroupHandler<'a, IndustryTileSpec>;
+/// `ObjectMapSpriteGroupHandler`.
+type ObjectMapSpriteGroupHandler<'a> = PurchaseDefaultMapSpriteGroupHandler<'a, ObjectSpec>;
+/// `AirportMapSpriteGroupHandler`.
+type AirportMapSpriteGroupHandler<'a> = PurchaseDefaultMapSpriteGroupHandler<'a, AirportSpec>;
+/// `AirportTileMapSpriteGroupHandler`.
+type AirportTileMapSpriteGroupHandler<'a> =
+    PurchaseDefaultMapSpriteGroupHandler<'a, AirportTileSpec>;
+/// `RoadStopMapSpriteGroupHandler`.
+type RoadStopMapSpriteGroupHandler<'a> = CargoTypeMapSpriteGroupHandler<'a, RoadSpec>;
+
+/// `CanalMapSpriteGroupHandler`.
+struct CanalMapSpriteGroupHandler<'a> {
+    s: &'a Services,
+}
+
+impl MapSpriteGroupHandler for CanalMapSpriteGroupHandler<'_> {
+    fn map_specific(&self, _: u16, _: u8, _: *const SpriteGroup) {}
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "_water_feature[local_id] indexes the array below CF_END"
+    )]
+    fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
+        if local_id >= u16::from(CanalFeature::CF_END.0) {
+            grf_msg!(
+                1,
+                "CanalMapSpriteGroup: Canal subset {} out of range, skipping",
+                local_id
+            );
+        } else {
+            let wf = water_feature(self.s.shared(), CanalFeature(local_id as u8));
+            wf.set_grffile(cur_grffile(self.s).as_ptr());
+            wf.set_group(group);
+        }
+    }
+}
+
+/// `CargoMapSpriteGroupHandler`.
+struct CargoMapSpriteGroupHandler<'a> {
+    s: &'a Services,
+}
+
+impl MapSpriteGroupHandler for CargoMapSpriteGroupHandler<'_> {
+    fn map_specific(&self, _: u16, _: u8, _: *const SpriteGroup) {}
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "CargoSpec::Get(local_id) takes the size_t index below NUM_CARGO"
+    )]
+    fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
+        if local_id >= u16::from(CargoType::NUM_CARGO.0) {
+            grf_msg!(
+                1,
+                "CargoMapSpriteGroup: Cargo type {} out of range, skipping",
+                local_id
+            );
+        } else {
+            let cs = cargo_spec_get(self.s.cargo(), CargoType(local_id as u8));
+            cs.set_grffile(cur_grffile(self.s).as_ptr());
+            cs.set_group(group);
+        }
+    }
+}
+
+/// `RailTypeMapSpriteGroupHandler`.
+struct RailTypeMapSpriteGroupHandler<'a> {
+    s: &'a Services,
+}
+
+#[allow(unsafe_code, reason = "the file's rail type map, read in place")]
+impl MapSpriteGroupHandler for RailTypeMapSpriteGroupHandler<'_> {
+    fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
+        if cid >= RailTypeSpriteGroup::RTSG_END.0 {
+            return;
+        }
+
+        let grffile = cur_grffile(self.s);
+        let type_map = grffile.railtype_map();
+        let railtype = if usize::from(local_id) < type_map.size() {
+            // SAFETY: The index is below the map's size, and the map is live for the action.
+            unsafe { type_map.at(usize::from(local_id)) }
+        } else {
+            RailType::INVALID_RAILTYPE
+        };
+        if railtype == RailType::INVALID_RAILTYPE {
+            return;
+        }
+
+        let rail = self.s.types().rail();
+        let rti = (rail.spec)(railtype);
+        (rail.set_grffile)(rti, cid, grffile.as_ptr());
+        (rail.set_group)(rti, cid, group);
+    }
+
+    fn map_default(&self, _: u16, _: *const SpriteGroup) {}
+}
+
+/// `RoadTypeMapSpriteGroupHandler<TRoadTramType>`.
+struct RoadTypeMapSpriteGroupHandler<'a> {
+    s: &'a Services,
+    road_tram_type: RoadTramType,
+}
+
+#[allow(
+    unsafe_code,
+    reason = "the file's road or tram type map, read in place"
+)]
+impl MapSpriteGroupHandler for RoadTypeMapSpriteGroupHandler<'_> {
+    fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
+        if cid >= RoadTypeSpriteGroup::ROTSG_END.0 {
+            return;
+        }
+
+        let grffile = cur_grffile(self.s);
+        let type_map = if self.road_tram_type == RoadTramType::RTT_TRAM {
+            grffile.tramtype_map()
+        } else {
+            grffile.roadtype_map()
+        };
+        let roadtype = if usize::from(local_id) < type_map.size() {
+            // SAFETY: The index is below the map's size, and the map is live for the action.
+            unsafe { type_map.at(usize::from(local_id)) }
+        } else {
+            RoadType::INVALID_ROADTYPE
+        };
+        if roadtype == RoadType::INVALID_ROADTYPE {
+            return;
+        }
+
+        let road = self.s.types().road();
+        let rti = (road.spec)(roadtype);
+        (road.set_grffile)(rti, cid, grffile.as_ptr());
+        (road.set_group)(rti, cid, group);
+    }
+
+    fn map_default(&self, _: u16, _: *const SpriteGroup) {}
+}
+
+/// `BadgeMapSpriteGroupHandler`.
+struct BadgeMapSpriteGroupHandler<'a> {
+    s: &'a Services,
+}
+
+impl MapSpriteGroupHandler for BadgeMapSpriteGroupHandler<'_> {
+    fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
+        if cid >= GrfSpecFeature::GSF_END.0 {
+            return;
+        }
+
+        match cur_grffile(self.s).badge_map_find(local_id) {
+            None => grf_msg!(
+                1,
+                "BadgeMapSpriteGroup: Badge {} undefined, skipping",
+                local_id
+            ),
+            Some(found) => {
+                let badge = get_badge(self.s.shared(), found);
+                badge.set_sprite_group(GrfSpecFeature(cid), group);
+            }
+        }
+    }
+
+    fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
+        let grffile = cur_grffile(self.s);
+        match grffile.badge_map_find(local_id) {
+            None => grf_msg!(
+                1,
+                "BadgeMapSpriteGroup: Badge {} undefined, skipping",
+                local_id
+            ),
+            Some(found) => {
+                let badge = get_badge(self.s.shared(), found);
+                badge.set_sprite_group(GrfSpecFeature::GSF_DEFAULT, group);
+                badge.set_grf_file(grffile.as_ptr());
+                badge.set_local_id(local_id);
             }
         }
     }
 }
+
+/// `MapSpriteGroup`.
+fn map_sprite_group(
+    buf: &mut ByteReader,
+    idcount: u8,
+    handler: &impl MapSpriteGroupHandler,
+) -> Result<(), OTTDByteReaderSignal> {
+    // Read IDs to map into memory.
+    let mut local_ids_buffer = [0u16; 256];
+    for local_id in &mut local_ids_buffer[..usize::from(idcount)] {
+        *local_id = buf.read_extended_byte()?;
+    }
+    let local_ids = &local_ids_buffer[..usize::from(idcount)];
+
+    // Handle specific mappings.
+    let cidcount = buf.read_byte()?;
+    for _ in 0..cidcount {
+        let cid = buf.read_byte()?;
+        let groupid = buf.read_word()?;
+        if !is_valid_group_id(groupid, "MapSpriteGroup") {
+            continue;
+        }
+        for &local_id in local_ids {
+            handler.map_specific(local_id, cid, spritegroup(groupid));
+        }
+    }
+
+    // Handle default mapping.
+    let groupid = buf.read_word()?;
+    if !is_valid_group_id(groupid, "MapSpriteGroup") {
+        return Ok(());
+    }
+    for &local_id in local_ids {
+        handler.map_default(local_id, spritegroup(groupid));
+    }
+    Ok(())
+}
+
+/// `FeatureMapSpriteGroup`: Action 0x03.
+pub(crate) fn feature_map_sprite_group(
+    s: &Services,
+    buf: &mut ByteReader,
+) -> Result<(), OTTDByteReaderSignal> {
+    use GrfSpecFeature as F;
+    // <03> <feature> <n-id> <ids>... <num-cid> [<cargo-type> <cid>]... <def-cid>
+    // id-list    := [<id>] [id-list]
+    // cargo-list := <cargo-type> <cid> [cargo-list]
+    //
+    // B feature       see action 0
+    // B n-id          bits 0-6: how many IDs this definition applies to
+    //                 bit 7: if set, this is a wagon override definition (see below)
+    // E ids           the IDs for which this definition applies
+    // B num-cid       number of cargo IDs (sprite group IDs) in this definition
+    //                 can be zero, in that case the def-cid is used always
+    // B cargo-type    type of this cargo type (e.g. mail=2, wood=7, see below)
+    // W cid           cargo ID (sprite group ID) for this type of cargo
+    // W def-cid       default cargo ID (sprite group ID)
+
+    let feature = GrfSpecFeature(buf.read_byte()?);
+    let idcount = buf.read_byte()?;
+
+    if feature >= GrfSpecFeature::GSF_END {
+        grf_msg!(
+            1,
+            "FeatureMapSpriteGroup: Unsupported feature 0x{:02X}, skipping",
+            feature.0
+        );
+        return Ok(());
+    }
+
+    // If idcount is zero, this is a feature callback
+    if idcount == 0 {
+        // Skip number of cargo ids?
+        buf.read_byte()?;
+        let groupid = buf.read_word()?;
+        if !is_valid_group_id(groupid, "FeatureMapSpriteGroup") {
+            return Ok(());
+        }
+
+        grf_msg!(
+            6,
+            "FeatureMapSpriteGroup: Adding generic feature callback for feature 0x{:02X}",
+            feature.0
+        );
+
+        add_generic_callback(
+            feature,
+            cur_grffile(s).as_ptr(),
+            spritegroup(groupid).cast(),
+        );
+        return Ok(());
+    }
+
+    // Mark the feature as used by the grf (generic callbacks do not count)
+    cur_grffile(s).grf_features_set(feature);
+
+    grf_msg!(
+        6,
+        "FeatureMapSpriteGroup: Feature 0x{:02X}, {} ids",
+        feature.0,
+        idcount
+    );
+
+    match feature {
+        F::GSF_TRAINS | F::GSF_ROADVEHICLES | F::GSF_SHIPS | F::GSF_AIRCRAFT => {
+            vehicle_map_sprite_group(s, buf, feature, idcount)
+        }
+        F::GSF_CANALS => map_sprite_group(buf, idcount, &CanalMapSpriteGroupHandler { s }),
+        F::GSF_STATIONS => map_sprite_group(buf, idcount, &StationMapSpriteGroupHandler::new(s)),
+        F::GSF_HOUSES => map_sprite_group(buf, idcount, &TownHouseMapSpriteGroupHandler::new(s)),
+        F::GSF_INDUSTRIES => map_sprite_group(buf, idcount, &IndustryMapSpriteGroupHandler::new(s)),
+        F::GSF_INDUSTRYTILES => {
+            map_sprite_group(buf, idcount, &IndustryTileMapSpriteGroupHandler::new(s))
+        }
+        F::GSF_CARGOES => map_sprite_group(buf, idcount, &CargoMapSpriteGroupHandler { s }),
+        F::GSF_AIRPORTS => map_sprite_group(buf, idcount, &AirportMapSpriteGroupHandler::new(s)),
+        F::GSF_OBJECTS => map_sprite_group(buf, idcount, &ObjectMapSpriteGroupHandler::new(s)),
+        F::GSF_RAILTYPES => map_sprite_group(buf, idcount, &RailTypeMapSpriteGroupHandler { s }),
+        F::GSF_ROADTYPES => map_sprite_group(
+            buf,
+            idcount,
+            &RoadTypeMapSpriteGroupHandler {
+                s,
+                road_tram_type: RoadTramType::RTT_ROAD,
+            },
+        ),
+        F::GSF_TRAMTYPES => map_sprite_group(
+            buf,
+            idcount,
+            &RoadTypeMapSpriteGroupHandler {
+                s,
+                road_tram_type: RoadTramType::RTT_TRAM,
+            },
+        ),
+        F::GSF_AIRPORTTILES => {
+            map_sprite_group(buf, idcount, &AirportTileMapSpriteGroupHandler::new(s))
+        }
+        F::GSF_ROADSTOPS => map_sprite_group(buf, idcount, &RoadStopMapSpriteGroupHandler::new(s)),
+        F::GSF_BADGES => map_sprite_group(buf, idcount, &BadgeMapSpriteGroupHandler { s }),
+
+        _ => {
+            grf_msg!(
+                1,
+                "FeatureMapSpriteGroup: Unsupported feature 0x{:02X}, skipping",
+                feature.0
+            );
+            Ok(())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `last_engines`' resize keeps the leading IDs and fills new slots with zero, on
+    /// whichever serialized thread runs the loader.
+    #[allow(unsafe_code, reason = "the test holds the only users of the static")]
     #[test]
     fn last_engines_serialized_threads_and_resize() {
-        unsafe {
-            resize_last(0);
+        fn resize(count: u8) {
+            // SAFETY: The test threads run one at a time.
+            unsafe { &mut *LAST_ENGINES.get() }.resize(usize::from(count), EngineID(0));
         }
-        std::thread::spawn(|| unsafe {
-            resize_last(2);
-            remember_last(0, EngineID(42));
-            remember_last(1, EngineID(99));
+        fn store(index: usize, engine: EngineID) {
+            // SAFETY: As above.
+            let last_engines = unsafe { &mut *LAST_ENGINES.get() };
+            last_engines[index] = engine;
+        }
+        resize(0);
+        std::thread::spawn(|| {
+            resize(2);
+            store(0, EngineID(42));
+            store(1, EngineID(99));
         })
         .join()
         .unwrap();
-        std::thread::spawn(|| unsafe {
-            resize_last(3);
+        std::thread::spawn(|| {
+            resize(3);
+            // SAFETY: As above.
             assert_eq!(
-                &*LAST_ENGINES.get(),
+                unsafe { &*LAST_ENGINES.get() },
                 &[EngineID(42), EngineID(99), EngineID(0)]
             );
-            resize_last(1);
-            resize_last(2);
-            assert_eq!(&*LAST_ENGINES.get(), &[EngineID(42), EngineID(0)]);
+            resize(1);
+            resize(2);
+            // SAFETY: As above.
+            assert_eq!(
+                unsafe { &*LAST_ENGINES.get() },
+                &[EngineID(42), EngineID(0)]
+            );
         })
         .join()
         .unwrap();
-        unsafe {
-            resize_last(0);
-        }
+        resize(0);
     }
 }
