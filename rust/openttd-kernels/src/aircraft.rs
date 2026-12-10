@@ -707,7 +707,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         maintenance::vehicle_service_in_depot(v.base(), self.vs);
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn set_start_stop_dirty(&self, v: Vehicle) {
+    fn set_start_stop_dirty(v: Vehicle) {
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
             crate::window_type::WindowNumber::from(v.index()),
@@ -953,10 +953,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         /* only goto depot if the target airport has a depot */
         if Self::airport_has_hangar(st) && Self::can_vehicle_use_station(v, st) {
             Self::call(|| unsafe { (self.leaves.service_order)(v, destination.0) });
-            self.set_start_stop_dirty(v);
+            Self::set_start_stop_dirty(v);
         } else if Self::current_order_is_type(v, OrderType::OT_GOTO_DEPOT) {
             crate::orders::make_dummy(v.base());
-            self.set_start_stop_dirty(v);
+            Self::set_start_stop_dirty(v);
         }
     }
 
@@ -1267,7 +1267,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         /* updates statusbar only if speed have changed to save CPU time */
         if spd != u32::from(b.cur_speed()) {
             b.set_cur_speed(spd as u16);
-            self.set_start_stop_dirty(v);
+            Self::set_start_stop_dirty(v);
         }
 
         /* Adjust distance moved by plane speed setting */
@@ -3017,7 +3017,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if !has_bit(flags, AirVehicleFlags::VAF_DEST_TOO_FAR.0) {
                 set_bit8(&mut flags, AirVehicleFlags::VAF_DEST_TOO_FAR.0);
                 v.set_flags(flags);
-                self.set_start_stop_dirty(v);
+                Self::set_start_stop_dirty(v);
                 let owner = v.base().owner();
                 Self::call(|| {
                     crate::ai::new_event(owner, &ScriptEvent::aircraft_dest_too_far(v.index()));
@@ -3043,7 +3043,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             /* Not too far anymore, clear flag and message. */
             clr_bit8(&mut flags, AirVehicleFlags::VAF_DEST_TOO_FAR.0);
             v.set_flags(flags);
-            self.set_start_stop_dirty(v);
+            Self::set_start_stop_dirty(v);
             Self::call(|| delete_vehicle_news(v.index(), AdviceType::AircraftDestinationTooFar));
         }
     }
@@ -3191,7 +3191,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 && (!Self::airport_has_hangar(st) || !Self::can_vehicle_use_station(v, st))
             {
                 crate::orders::make_dummy(v.base());
-                self.set_start_stop_dirty(v);
+                Self::set_start_stop_dirty(v);
             }
             let pos = self.aircraft_get_entry_point(v, ap, rotation);
             v.set_previous_pos(pos);
