@@ -25,7 +25,7 @@ use crate::fleet::GroupServices;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
-use crate::order_type::{DestinationID, OrderDepotActionFlag, OrderType};
+use crate::order_type::{OrderDepotActionFlag, OrderType};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
 use crate::strings_type::INVALID_STRING_ID as ERROR;
 use crate::strings_type::StringID;
@@ -454,7 +454,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
                     (order.is_type(OrderType::OT_GOTO_STATION)
                         || order.is_type(OrderType::OT_GOTO_WAYPOINT)
                         || order.is_type(OrderType::OT_IMPLICIT))
-                        && order.destination() == DestinationID(vli.to_station_id().0)
+                        && order.destination() == vli.to_station_id()
                 },
                 &mut emit,
             );

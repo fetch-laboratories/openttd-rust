@@ -39,7 +39,7 @@ use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_roadstop::{RoadStopClass, RoadStopClassID};
 use crate::newgrf_station::{StationClass, StationClassID};
-use crate::order_type::{DestinationID, OrderType};
+use crate::order_type::OrderType;
 use crate::rail_type::RailType;
 use crate::road::{road_type_is_road, road_type_is_tram};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
@@ -3718,8 +3718,7 @@ impl Ctx<'_> {
                 self.links(),
                 |v| v.vehicle_type() == VehicleType::VEH_ROAD,
                 |order| {
-                    order.is_type(OrderType::OT_GOTO_STATION)
-                        && order.destination() == DestinationID(station_id.0)
+                    order.is_type(OrderType::OT_GOTO_STATION) && order.destination() == station_id
                 },
                 |v| {
                     if v.current_order().kind() == OrderType::OT_GOTO_STATION
