@@ -27,10 +27,14 @@ CLEAN = {
 T3 = {"T3CODE_THREAD_ID": "x"}
 
 
-def line(kind: str, content: object, moment: str = "", **message: object) -> str:
+def line(
+    kind: str, content: object, moment: str = "", origin: str = "", **message: object
+) -> str:
     record: dict[str, object] = {"type": kind}
     if moment:
         record["timestamp"] = moment
+    if origin:
+        record["origin"] = {"kind": origin}
     if kind == "queue-operation":
         record["operation"] = "enqueue"
         record["content"] = content
@@ -136,12 +140,15 @@ class UnheldJobsTests(unittest.TestCase):
         self.assertEqual(guard.unheld_jobs([*lines, *cleared]), ["b1"])
 
     def test_a_job_ends_with_a_queued_or_delivered_notice(self) -> None:
-        delivered = line(
-            "user",
-            "<task-notification><task-id>b2</task-id><status>failed</status></task-notification>",
-        )
+        text = "<task-notification><task-id>b2</task-id><status>failed</status>"
+        delivered = line("user", text, origin="task-notification")
         lines = [*started("b1"), *started("b2"), notice("b1"), delivered]
         self.assertEqual(guard.unheld_jobs(lines), [])
+
+    def test_a_notice_pasted_into_a_message_does_not_end_the_job(self) -> None:
+        text = "<task-notification><task-id>b1</task-id><status>killed</status>"
+        pasted = [line("user", text), line("user", [{"type": "text", "text": text}])]
+        self.assertEqual(guard.unheld_jobs([*started("b1"), *pasted]), ["b1"])
 
     def test_a_notice_queued_before_the_start_result_still_ends_the_job(self) -> None:
         request, reply = started("b1")
@@ -263,6 +270,36 @@ class AuditTests(unittest.TestCase):
         self.assertIn("1 turn ends left a job unheld, 0 of them refused", output)
         later = run([path, "--since", "2026-12-11", "--audit"], {}, {})
         self.assertIn("0 turn ends left a job unheld", later)
+        both = run(["--audit", path, "--since", "2026-12-10", path], {}, {})
+        self.assertIn("1 turn ends left a job unheld", both)
+
+    def test_each_host_stop_counts_once_and_only_after_a_let_through_end(self) -> None:
+        refusal = json.dumps(
+            {
+                "type": "attachment",
+                "attachment": {"type": "hook_blocking_error", "hookEvent": "Stop"},
+            }
+        )
+        killed = notice("b1", "killed", "2026-12-10T02:24:21Z")
+        let_through = self.session(
+            *started("b1"),
+            end("m1", "2026-12-10T02:23:40Z"),
+            refusal,
+            end("m2", "2026-12-10T02:23:43Z"),
+            killed,
+        )
+        output = run(["--audit", let_through], {}, {})
+        self.assertIn("refused by the hook; the host stopped 1 jobs", output)
+        held = self.session(
+            *started("b1"),
+            end("m1", "2026-12-10T02:23:40Z"),
+            refusal,
+            *waited("b1"),
+            end("m2", "2026-12-10T02:23:50Z"),
+            killed,
+        )
+        output = run(["--audit", held], {}, {})
+        self.assertIn("1 of them refused by the hook; the host stopped 0 jobs", output)
 
 
 if __name__ == "__main__":

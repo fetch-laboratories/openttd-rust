@@ -18,7 +18,8 @@ a row never comes, so the hook cannot trap an agent.
 The second form prints the unheld job IDs at a session's end. The third lists
 each turn end of a T3 child's session that left a job unheld, whether the hook
 refused it, and what became of the job: `host-stopped` when its first notice
-says killed or stopped and the agent stopped nothing. With no files it reads
+says killed or stopped and the agent stopped nothing. Its last line counts each
+host-stopped job once, and only after a turn end the hook let through. With no files it reads
 every Claude Code session of this project's checkouts and worktrees.
 """
 
@@ -101,6 +102,7 @@ class Entry:
     stop_reason: str = ""
     message: str = ""
     stop_refused: bool = False
+    notification: bool = False
 
     @classmethod
     def read(cls, line: str) -> Entry:
@@ -129,6 +131,8 @@ class Entry:
             blocks=tuple(Block.read(block) for block in blocks),
             stop_reason=str(message.get("stop_reason") or ""),
             message=str(message.get("id", "")),
+            notification=_mapping(record.get("origin")).get("kind")
+            == "task-notification",
         )
 
 
@@ -152,14 +156,14 @@ class Jobs:
         self.waits: dict[str, bool] = {}
 
     def feed(self, entry: Entry) -> None:
-        if entry.kind == "queue-operation" or (entry.kind == "user" and entry.text):
+        if entry.kind == "queue-operation" or entry.notification:
             self._notices(entry.text, entry.moment)
         for block in entry.blocks:
             if entry.kind == "assistant" and block.kind == "tool_use":
                 self._call(block)
             elif entry.kind == "user" and block.kind == "tool_result":
                 self._result(block, entry.moment)
-            elif entry.kind == "user" and block.kind == "text":
+            elif entry.notification and block.kind == "text":
                 self._notices(block.text, entry.moment)
 
     def _call(self, block: Block) -> None:
@@ -329,7 +333,7 @@ def hook(payload: HookInput) -> dict[str, str] | None:
 def print_audit(paths: list[str], since: str) -> None:
     ends: set[tuple[str, str]] = set()
     refused: set[tuple[str, str]] = set()
-    stopped = 0
+    stopped: set[tuple[str, str]] = set()
     for path in paths or sorted(glob.glob(os.path.expanduser(SESSIONS))):
         for row in audit(path, since):
             state = "refused" if row.refused else "ended"
@@ -337,10 +341,11 @@ def print_audit(paths: list[str], since: str) -> None:
             ends.add((row.session, row.moment))
             if row.refused:
                 refused.add((row.session, row.moment))
-            stopped += row.fate.startswith("host-stopped")
+            elif row.fate.startswith("host-stopped"):
+                stopped.add((row.session, row.job))
     print(
         f"{len(ends)} turn ends left a job unheld, {len(refused)} of them refused "
-        f"by the hook; the host stopped {stopped} such jobs"
+        f"by the hook; the host stopped {len(stopped)} jobs a turn end let through unheld"
     )
 
 
@@ -360,7 +365,7 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--since", default="", help="first day the audit counts")
     parser.add_argument("sessions", nargs="*", help="session files the audit reads")
-    args = parser.parse_args(argv)
+    args = parser.parse_intermixed_args(argv)
     if args.audit:
         print_audit(args.sessions, args.since)
         return 0
