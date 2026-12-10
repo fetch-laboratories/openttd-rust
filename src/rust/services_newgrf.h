@@ -132,12 +132,6 @@ inline bool RustHouseConvert8bitBoolean(uint16_t house, uint16_t callback, uint1
 inline void RustCloseNewGRFInspect(GrfSpecFeature feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(feature, index); }
 /* Typed adapters retain the existing per-component table signatures. */
 inline void RustUnknownCallbackResult(uint32_t grfid, uint16_t callback, uint16_t result) noexcept { ErrorUnknownCallbackResult(grfid, callback, result); }
-template <typename Spec, typename Handle>
-inline void RustSpecCallbackError(const Handle *handle, uint16_t callback, uint16_t result) noexcept
-{
-	const Spec *spec = reinterpret_cast<const Spec *>(handle);
-	RustUnknownCallbackResult(spec->grf_prop.grfid, callback, result);
-}
 /** `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile, Error)` of a body that
  * read the callback, its sixteen registers and the file itself, stored in the result. */
 template <StringID Error>

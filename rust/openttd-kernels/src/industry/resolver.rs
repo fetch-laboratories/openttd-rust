@@ -2,9 +2,7 @@
 //! Industry and industry-tile resolvers (`newgrf_industries.cpp`, `newgrf_industrytiles.cpp`).
 //! Contexts are stack values; industry state and the ordered registries are read directly,
 //! and Action2, town and storage calls can reenter.
-use super::{
-    Builder, Industry, LifecycleServices, ShellHandle, SpecHandle, TileServices, TownHandle,
-};
+use super::{Builder, Industry, LifecycleServices, ShellHandle, TileServices, TownHandle};
 use crate::bitmath_func::{gb, has_bit, set_bit};
 use crate::cargo_registry::get_cargo_translation;
 use crate::cargo_type::CargoType;
@@ -100,7 +98,6 @@ pub struct ResolverServices {
     pub make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
     /// `Industry::town`.
     pub town: unsafe extern "C" fn(*mut ShellHandle) -> *const TownHandle,
-    pub callback_error: unsafe extern "C" fn(*const SpecHandle, u16, u16),
     /// The sprite-group table.
     pub common: unsafe extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
 }
@@ -1877,7 +1874,11 @@ pub(crate) fn get_industry_probability_callback(
                 default_prob = u32::from(res);
             } else if res > 0x100 {
                 unsafe {
-                    (s.callback_error)(indspec, CallbackID::CBID_INDUSTRY_PROBABILITY.0, res);
+                    (s.shared().error_unknown_callback_result)(
+                        (*indspec).grf_prop.grfid,
+                        CallbackID::CBID_INDUSTRY_PROBABILITY,
+                        res,
+                    );
                 }
             }
         }
@@ -1971,7 +1972,6 @@ crate::abi::layouts! {
         existing_town,
         make_town,
         town,
-        callback_error,
         common,
     };
 }
@@ -2209,7 +2209,6 @@ mod tests {
             existing_town: unreachable1,
             make_town: unreachable3,
             town: unreachable1,
-            callback_error: unreachable3,
             common: unreachable0,
         };
         let context = |id: IndustryID| ResolverContext {

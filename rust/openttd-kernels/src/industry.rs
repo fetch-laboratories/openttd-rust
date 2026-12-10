@@ -2826,7 +2826,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryConstructionServices" ["industry"] => crate::industry::ConstructionServices {
         set_town,
-        callback_error,
         clear_tile,
         make_industry,
         set_construction_counter,
@@ -3347,7 +3346,6 @@ mod production_policy_tests {
             existing_town: unreachable1,
             make_town: unreachable3,
             town,
-            callback_error: unreachable3,
             common: crate::test_tables::unreachable0,
         }));
         s.transaction = Box::leak(Box::new(TransactionServices {

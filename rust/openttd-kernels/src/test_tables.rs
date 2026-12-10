@@ -1627,7 +1627,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         rail_spec_info: unreachable1,
         rail_layout: unreachable2,
         rail_boolean: unreachable3,
-        rail_callback_error: unreachable3,
         set_train_area: unreachable2,
         last_train: unreachable1,
         train: ptr::null(),
@@ -1787,7 +1786,6 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
         existing_town: unreachable1,
         make_town: unreachable3,
         town: unreachable1,
-        callback_error: unreachable3,
         common: unreachable0,
     };
 
@@ -1816,7 +1814,6 @@ pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
 pub(crate) const INDUSTRY_CONSTRUCTION: crate::industry::ConstructionServices =
     crate::industry::ConstructionServices {
         set_town: unreachable2,
-        callback_error: unreachable3,
         clear_tile: unreachable2,
         make_industry: unreachable5,
         set_construction_counter: unreachable2,

@@ -242,7 +242,6 @@ pub struct CommandServicesTable {
     pub rail_spec_info: extern "C" fn(*const RailSpec) -> RailSpecInfo,
     pub rail_layout: extern "C" fn(*const RailSpec, u16) -> crate::services::ByteSpan,
     pub rail_boolean: extern "C" fn(*const RailSpec, u16, u16) -> bool,
-    pub rail_callback_error: extern "C" fn(*const RailSpec, u16, u16),
     pub set_train_area: extern "C" fn(*mut BaseStation, TileArea),
     pub last_train:
         unsafe extern "C" fn(*mut crate::services::Train) -> *mut crate::services::Train,
@@ -2332,9 +2331,9 @@ impl Ctx<'_> {
                         if u8::try_from(callback).is_ok() {
                             (self.s.set_gfx)(tile.0, (callback as u8 & !1).wrapping_add(axis.0));
                         } else {
-                            (self.s.rail_callback_error)(
-                                statspec,
-                                CallbackID::CBID_STATION_BUILD_TILE_LAYOUT.0,
+                            (self.shared.error_unknown_callback_result)(
+                                (self.shared.specs().station().grfid)(statspec),
+                                CallbackID::CBID_STATION_BUILD_TILE_LAYOUT,
                                 callback,
                             );
                         }
@@ -6108,7 +6107,6 @@ crate::abi::layouts! {
         rail_spec_info,
         rail_layout,
         rail_boolean,
-        rail_callback_error,
         set_train_area,
         last_train,
         train,
