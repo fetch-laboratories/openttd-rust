@@ -758,26 +758,31 @@ mod tests {
     }
 
     thread_local! {
-        /// The padded tile the relabelling handler rewrites.
-        static PADDED: Cell<*mut BaseTileLayout> = const { Cell::new(std::ptr::null_mut()) };
+        /// The shared table whose map the relabelling handler rewrites.
+        static RELABELLED: Cell<Option<&'static crate::services::Services>> = const { Cell::new(None) };
         static RELABEL: crate::movement::MovementServices = {
             let mut movement = crate::test_tables::MOVEMENT;
             movement.native_assert = relabel_padded_tile;
             movement
         };
     }
+    /// Store `kind` in the high nibble of padded tile 4096's type byte, keeping its low bits.
+    fn set_padded_kind(shared: &crate::services::Services, kind: crate::tile_type::TileType) {
+        let world = World::new(shared);
+        let tile = TileIndex(4096);
+        let low = world.types.kind(tile).expect("padded tile") & 15;
+        world
+            .types
+            .set_kind(tile, (kind.0 << 4) | low)
+            .expect("padded tile");
+    }
     /// A returning native assertion that counts each failure and makes the padded tile an
     /// industry, so a read that precedes the assertion still sees a house.
-    #[allow(unsafe_code)] // The test's live padded tile, which no reader holds during the call.
     extern "C" fn relabel_padded_tile(ok: bool) {
         if !ok {
             ASSERTS.set(ASSERTS.get() + 1);
-            // SAFETY: As above.
-            unsafe {
-                let tile = PADDED.get();
-                (*tile).kind =
-                    (crate::tile_type::TileType::MP_INDUSTRY.0 << 4) | ((*tile).kind & 15);
-            }
+            let shared = RELABELLED.get().expect("relabelling fixture");
+            set_padded_kind(shared, crate::tile_type::TileType::MP_INDUSTRY);
         }
     }
 
@@ -788,34 +793,31 @@ mod tests {
     /// loop's and the tree loop's are, retries through the shared table's. A bare reader with
     /// neither panics on this read.
     #[test]
-    #[allow(unsafe_code)] // Writes to the test's live padded tile only.
     fn tile_type_past_the_map_asserts_then_reads_the_padded_tile() {
         use crate::tile_type::TileType;
+        // The handler writes through the allocation, so it is derived from a unique borrow.
         let (mut base, extended) = tiles();
-        PADDED.set(&raw mut base[4096]);
-        let shared = crate::services::Services {
-            movement: RELABEL.with(std::ptr::from_ref),
-            ..crate::services::fixture(std::ptr::null_mut(), no_random)
-        };
+        let shared: &'static crate::services::Services =
+            Box::leak(Box::new(crate::services::Services {
+                movement: RELABEL.with(std::ptr::from_ref),
+                ..crate::services::fixture(std::ptr::null_mut(), no_random)
+            }));
+        RELABELLED.set(Some(shared));
         for assertions in [true, false] {
             let allocation = TileTypeAllocation {
-                base: base.as_ptr(),
+                base: base.as_mut_ptr().cast_const(),
                 extended: extended.as_ptr(),
                 count: 4096,
                 assertions,
             };
             crate::map_func::fixture::set(allocation, 6);
             for stripped in [false, true] {
-                // SAFETY: The padded tile is live; no reader holds it.
-                unsafe {
-                    let tile = PADDED.get();
-                    (*tile).kind = (TileType::MP_HOUSE.0 << 4) | ((*tile).kind & 15);
-                }
-                let entry = World::new(&shared);
+                set_padded_kind(shared, TileType::MP_HOUSE);
+                let entry = World::new(shared);
                 let world = if stripped {
                     World {
                         types: entry.types.without_native_assert(),
-                        shared: &shared,
+                        shared,
                         dimensions: entry.dimensions,
                     }
                 } else {
@@ -832,7 +834,7 @@ mod tests {
                 assert_eq!(ASSERTS.get(), u32::from(assertions), "{case}");
             }
         }
-        PADDED.set(std::ptr::null_mut());
+        RELABELLED.set(None);
         reset_fixture_map();
     }
 
