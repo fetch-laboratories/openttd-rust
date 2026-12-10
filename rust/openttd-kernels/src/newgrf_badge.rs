@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_badge.h`'s `Badge` and `GetBadge`. The badges are C++ records the shared table
-//! reaches; a badge `GetBadge` returns is live until the badges are reset, which no caller
-//! spans.
+//! reaches, elements of `_badges.specs`: a badge `GetBadge` returns is live until the badges
+//! are reset or `GetOrCreateBadge` grows the vector, and no caller keeps one across either.
 use crate::newgrf_badge_type::BadgeID;
 use crate::services::Services as Shared;
 use crate::strings_type::StringID;

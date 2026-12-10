@@ -170,7 +170,8 @@ impl UnmappedChoiceList {
             let add_case = |builder: &mut Vec<u8>, str: &[u8]| {
                 // "<LENn>"
                 let len = clamp_to_u16(str.len() as i64);
-                builder.extend_from_slice(&len.to_le_bytes());
+                builder
+                    .extend_from_slice(&crate::builder::little_endian(u64::from(len)).bytes[..2]);
 
                 // "<STRINGn>"
                 builder.extend_from_slice(&str[..usize::from(len)]);

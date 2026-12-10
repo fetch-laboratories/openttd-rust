@@ -12,9 +12,12 @@ use crate::debug::{Bytes, grf_msg};
 use crate::math::is_inside_mm;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_class::{ClassIndex, ClassSpec, NewGRFClass};
 use crate::newgrf_config::{GRFConfigFlag, GRFStatus};
 use crate::newgrf_loading::{self as loading, Services, cur_grffile};
+use crate::newgrf_station::StationClassID;
 use crate::newgrf_text_type::GRFStringID;
+use crate::station_cmd::RailSpec;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::string_validation::make_valid;
 use crate::table::strings::{
@@ -288,33 +291,37 @@ pub(crate) fn feature_new_name(
                     match gb(u32::from(id), 8, 8) {
                         0xC4 => {
                             // Station class name
-                            if local >= grffile.stations_size()
-                                || grffile.stations_get(local).is_null()
-                            {
+                            let spec = if local < grffile.stations_size() {
+                                grffile.stations_get(local)
+                            } else {
+                                std::ptr::null_mut()
+                            };
+                            if spec.is_null() {
                                 grf_msg!(
                                     1,
                                     "FeatureNewName: Attempt to name undefined station 0x{:X}, ignoring",
                                     local
                                 );
                             } else {
-                                let class_spec = grffile.stations_get(local);
+                                // SAFETY: The module's contract: the spec is live, and so is its
+                                // class table.
+                                let class_index = StationClassID::from_index(unsafe {
+                                    (RailSpec::services().class_index)(spec)
+                                });
                                 let string =
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
-                                // SAFETY: The module's contract: the spec is live, and so is its class table.
-                                unsafe {
-                                    crate::newgrf_class::set_class_name(
-                                        class_spec.cast_const(),
-                                        string,
-                                    );
-                                }
+                                NewGRFClass::<RailSpec>::get(class_index).set_name(string);
                             }
                         }
 
                         0xC5 => {
                             // Station name
-                            if local >= grffile.stations_size()
-                                || grffile.stations_get(local).is_null()
-                            {
+                            let spec = if local < grffile.stations_size() {
+                                grffile.stations_get(local)
+                            } else {
+                                std::ptr::null_mut()
+                            };
+                            if spec.is_null() {
                                 grf_msg!(
                                     1,
                                     "FeatureNewName: Attempt to name undefined station 0x{:X}, ignoring",
@@ -325,17 +332,19 @@ pub(crate) fn feature_new_name(
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
                                 // SAFETY: The module's contract: the spec is live.
                                 unsafe {
-                                    (specs.station().name)(grffile.stations_get(local))
-                                        .write(string.0);
+                                    (specs.station().name)(spec).write(string.0);
                                 }
                             }
                         }
 
                         0xC7 => {
                             // Airporttile name
-                            if local >= grffile.airtspec_size()
-                                || grffile.airtspec_get(local).is_null()
-                            {
+                            let spec = if local < grffile.airtspec_size() {
+                                grffile.airtspec_get(local)
+                            } else {
+                                std::ptr::null_mut()
+                            };
+                            if spec.is_null() {
                                 grf_msg!(
                                     1,
                                     "FeatureNewName: Attempt to name undefined airport tile 0x{:X}, ignoring",
@@ -346,17 +355,19 @@ pub(crate) fn feature_new_name(
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
                                 // SAFETY: The module's contract: the spec is live.
                                 unsafe {
-                                    (specs.airport_tile().name)(grffile.airtspec_get(local))
-                                        .write(string.0);
+                                    (specs.airport_tile().name)(spec).write(string.0);
                                 }
                             }
                         }
 
                         0xC9 => {
                             // House name
-                            if local >= grffile.housespec_size()
-                                || grffile.housespec_get(local).is_null()
-                            {
+                            let spec = if local < grffile.housespec_size() {
+                                grffile.housespec_get(local)
+                            } else {
+                                std::ptr::null_mut()
+                            };
+                            if spec.is_null() {
                                 grf_msg!(
                                     1,
                                     "FeatureNewName: Attempt to name undefined house 0x{:X}, ignoring.",
@@ -367,8 +378,7 @@ pub(crate) fn feature_new_name(
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
                                 // SAFETY: The module's contract: the spec is live.
                                 unsafe {
-                                    (specs.house().name)(grffile.housespec_get(local))
-                                        .write(string.0);
+                                    (specs.house().name)(spec).write(string.0);
                                 }
                             }
                         }

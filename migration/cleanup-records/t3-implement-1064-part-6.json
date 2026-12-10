@@ -1,11 +1,5 @@
 [
  {
-  "from": "rust/openttd-kernels/src/newgrf_text.rs | module | allow unsafe_code",
-  "kind": "carry",
-  "to": "rust/openttd-kernels/src/newgrf_text.rs | mod tests | allow unsafe_code",
-  "tool": "rust"
- },
- {
   "kind": "suppression",
   "tool": "rust",
   "before": 0,
@@ -292,5 +286,41 @@
   "existing_alternatives": "Keeping `badge_name` leaves a one-call carrier in a finished file; writing `FeatureNewName`'s badge arm through a single `badge_set_name(id)` accessor resolves the badge per field and gives part 7's `badge_bind` nothing to share.",
   "retiring_owner": "#669",
   "retirement_condition": "The badge accessors retire when `GRFFile::badge_map` and the badge records move to Rust (#669's \"GRF configuration/common publication/actions\" line)."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_text.rs | mod tests > fn language_priority_and_process_state | allow unsafe_code",
+  "operation": "newgrf_text::tests::language_priority_and_process_state",
+  "source_contract": "`_grf_text` and `_current_lang_id` (src/newgrf_text.cpp), process-wide statics under the game-state mutex",
+  "reason": "#1064 part 6: The unit test seeds the process-wide table through the production path and calls the exports under test.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires if the process-wide text state moves from GameState to an explicitly borrowed game-state owner."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_text.rs | mod tests > fn returning_assert | allow unsafe_code",
+  "operation": "newgrf_text::tests::returning_assert",
+  "source_contract": "`_grf_text` and `_current_lang_id` (src/newgrf_text.cpp), process-wide statics under the game-state mutex",
+  "reason": "#1064 part 6: The returning assertion handler fills the table between `GetGRFStringPtr`'s two assertions as a stand-in the test builds, with no table borrow across the handler.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires if the process-wide text state moves from GameState to an explicitly borrowed game-state owner."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_text.rs | mod tests > fn returning_assertions_read_the_table_after_the_handler | allow unsafe_code",
+  "operation": "newgrf_text::tests::returning_assertions_read_the_table_after_the_handler",
+  "source_contract": "`_grf_text` and `_current_lang_id` (src/newgrf_text.cpp), process-wide statics under the game-state mutex",
+  "reason": "#1064 part 6: The isolated test calls the text lookup export under a returning assertion policy and reads the span it answers.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Retires if the process-wide text state moves from GameState to an explicitly borrowed game-state owner."
  }
 ]

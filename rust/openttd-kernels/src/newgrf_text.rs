@@ -348,15 +348,12 @@ fn get_grf_string_from_grf_text(langids: impl Iterator<Item = u8>) -> Option<usi
     unsafe_code,
     reason = "the process-wide text table (the module's contract)"
 )]
-fn get_grf_string_ptr(
-    shared: &crate::services::Services,
-    stringid: StringIndexInTab,
-) -> Result<ByteSpan, StringID> {
+fn get_grf_string_ptr(stringid: StringIndexInTab) -> Result<ByteSpan, StringID> {
     let index = stringid.0 as usize;
     // SAFETY: The module's contract; each read ends before the assertion handler, which may
     // return.
-    crate::movement::native_assert(shared, index < unsafe { &*GRF_TEXT.get() }.len());
-    crate::movement::native_assert(shared, unsafe {
+    crate::services_assert::assert_with(|| index < unsafe { &*GRF_TEXT.get() }.len());
+    crate::services_assert::assert_with(|| unsafe {
         (*(*GRF_TEXT.get()).as_ptr().add(index)).grfid != 0
     });
 
@@ -514,11 +511,11 @@ pub extern "C" fn openttd_rust_grf_text_id(grfid: u32, stringid: u32) -> u32 {
     reason = "export writing the caller's default string slot"
 )]
 pub unsafe extern "C" fn openttd_rust_grf_text_get(
-    shared: &crate::services::Services,
+    _shared: &crate::services::Services,
     stringid: usize,
     def_string: *mut u32,
 ) -> ByteSpan {
-    match get_grf_string_ptr(shared, string_index_in_tab(stringid)) {
+    match get_grf_string_ptr(string_index_in_tab(stringid)) {
         Ok(text) => text,
         Err(fallback) => {
             // SAFETY: The caller passes a live slot.
@@ -614,10 +611,6 @@ pub(crate) unsafe fn visit(
 }
 
 #[cfg(test)]
-#[allow(
-    unsafe_code,
-    reason = "the process-wide text table and the native exports under test"
-)]
 mod tests {
     use super::*;
     use crate::newgrf_stringmapping::map_grf_string_id;
@@ -648,6 +641,10 @@ mod tests {
     }
     /// A returning assertion handler that fills the table between the two assertions, as a
     /// stand-in the test builds, without a table borrow across the handler.
+    #[allow(
+        unsafe_code,
+        reason = "the process-wide text table and the native exports under test"
+    )]
     extern "C" fn returning_assert(condition: bool) {
         assert!(!condition);
         unsafe {
@@ -685,6 +682,10 @@ mod tests {
         opaque: [usize; 4],
     }
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "the process-wide text table and the native exports under test"
+    )]
     fn language_priority_and_process_state() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         assert_eq!(select(9, &[0, 1, 0x7f, 0x7f]), Some(3));
@@ -772,15 +773,31 @@ mod tests {
             assert_eq!(crate::utf8::borrow(text.data, text.size), b"Deutsch");
             clean_up_strings();
             assert_eq!(openttd_rust_grf_text_id(123, 0xd000), STR_UNDEFINED.0);
-            let mut movement = crate::test_tables::MOVEMENT;
-            movement.native_assert = returning_assert;
-            let mut shared = shared();
-            shared.movement = &raw const movement;
-            let text = openttd_rust_grf_text_get(&shared, 0, &raw mut default);
-            assert_eq!(crate::utf8::borrow(text.data, text.size), b"assertion");
-            assert_eq!(ASSERTIONS.load(Ordering::SeqCst), 2);
-            clean_up_strings();
             openttd_rust_grf_text_set_language(1);
         }
+    }
+
+    /// Where assertions return, `GetGRFStringPtr` reads the entry again after each of its two
+    /// assertions, and evaluates each operand only when the assertion is taken.
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "the process-wide text table and the native exports under test"
+    )]
+    fn returning_assertions_read_the_table_after_the_handler() {
+        const NAME: &str =
+            "newgrf_text::tests::returning_assertions_read_the_table_after_the_handler";
+        if crate::services_assert::isolate_test_check(NAME, returning_assert) {
+            return;
+        }
+        clean_up_strings();
+        let mut default = 0;
+        let text = unsafe { openttd_rust_grf_text_get(&shared(), 0, &raw mut default) };
+        assert_eq!(
+            unsafe { crate::utf8::borrow(text.data, text.size) },
+            b"assertion"
+        );
+        assert_eq!(ASSERTIONS.load(Ordering::SeqCst), 2);
+        clean_up_strings();
     }
 }
