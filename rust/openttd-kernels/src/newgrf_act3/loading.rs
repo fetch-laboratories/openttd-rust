@@ -33,7 +33,6 @@ use crate::newgrf_commons::{CargoGRFFileProps, StandardSpriteGroup};
 use crate::newgrf_generic::add_generic_callback;
 use crate::newgrf_internal::{ChangeInfoResult, MAX_SPRITEGROUP};
 use crate::newgrf_loading::{Services, cur_gps, cur_grffile};
-use crate::newgrf_specs::{SpecServices, Specs};
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::objects::ObjectSpec;
 use crate::rail::RailTypeSpriteGroup;
@@ -303,43 +302,7 @@ trait StandardGrfProps: GetSpec {
     fn set_local_id(s: &Services, spec: *mut Self, local_id: u16);
 }
 
-/// A spec stored in C++, whose `grf_prop` members its spec table's shared accessors write.
-trait NativeSpec: Sized {
-    /// The spec's animation trigger storage, which its table names.
-    type Triggers;
-    /// The spec type's table.
-    fn table(specs: &Specs) -> &SpecServices<Self, Self::Triggers>;
-}
-
-impl NativeSpec for HouseSpec {
-    type Triggers = u8;
-    fn table(specs: &Specs) -> &SpecServices<Self, u8> {
-        specs.house()
-    }
-}
-
-impl NativeSpec for ObjectSpec {
-    type Triggers = u16;
-    fn table(specs: &Specs) -> &SpecServices<Self, u16> {
-        specs.object()
-    }
-}
-
-impl NativeSpec for AirportSpec {
-    type Triggers = u8;
-    fn table(specs: &Specs) -> &SpecServices<Self, u8> {
-        specs.airport()
-    }
-}
-
-impl NativeSpec for AirportTileSpec {
-    type Triggers = u8;
-    fn table(specs: &Specs) -> &SpecServices<Self, u8> {
-        specs.airport_tile()
-    }
-}
-
-impl<T: GetSpec + NativeSpec> StandardGrfProps for T {
+impl StandardGrfProps for HouseSpec {
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -351,17 +314,83 @@ impl<T: GetSpec + NativeSpec> StandardGrfProps for T {
         index: StandardSpriteGroup,
         group: *const SpriteGroup,
     ) {
-        (T::table(s.shared().specs()).standard().set_sprite_group)(
-            spec,
-            index.0 as u8,
-            group.cast(),
-        );
+        let table = s.shared().specs().house();
+        (table.standard().set_sprite_group)(spec, index.0 as u8, group.cast());
     }
     fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
-        (T::table(s.shared().specs()).set_grf_file)(spec, grffile.as_ptr());
+        (s.shared().specs().house().set_grf_file)(spec, grffile.as_ptr());
     }
     fn set_local_id(s: &Services, spec: *mut Self, local_id: u16) {
-        (T::table(s.shared().specs()).set_local_id)(spec, local_id);
+        (s.shared().specs().house().set_local_id)(spec, local_id);
+    }
+}
+
+impl StandardGrfProps for AirportSpec {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the StandardSpriteGroup enum class's int, passed as its uint8_t index"
+    )]
+    fn set_sprite_group(
+        s: &Services,
+        spec: *mut Self,
+        index: StandardSpriteGroup,
+        group: *const SpriteGroup,
+    ) {
+        let table = s.shared().specs().airport();
+        (table.standard().set_sprite_group)(spec, index.0 as u8, group.cast());
+    }
+    fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
+        (s.shared().specs().airport().set_grf_file)(spec, grffile.as_ptr());
+    }
+    fn set_local_id(s: &Services, spec: *mut Self, local_id: u16) {
+        (s.shared().specs().airport().set_local_id)(spec, local_id);
+    }
+}
+
+impl StandardGrfProps for AirportTileSpec {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the StandardSpriteGroup enum class's int, passed as its uint8_t index"
+    )]
+    fn set_sprite_group(
+        s: &Services,
+        spec: *mut Self,
+        index: StandardSpriteGroup,
+        group: *const SpriteGroup,
+    ) {
+        let table = s.shared().specs().airport_tile();
+        (table.standard().set_sprite_group)(spec, index.0 as u8, group.cast());
+    }
+    fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
+        (s.shared().specs().airport_tile().set_grf_file)(spec, grffile.as_ptr());
+    }
+    fn set_local_id(s: &Services, spec: *mut Self, local_id: u16) {
+        (s.shared().specs().airport_tile().set_local_id)(spec, local_id);
+    }
+}
+
+impl StandardGrfProps for ObjectSpec {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the StandardSpriteGroup enum class's int, passed as its uint8_t index"
+    )]
+    fn set_sprite_group(
+        s: &Services,
+        spec: *mut Self,
+        index: StandardSpriteGroup,
+        group: *const SpriteGroup,
+    ) {
+        let table = s.shared().specs().object();
+        (table.standard().set_sprite_group)(spec, index.0 as u8, group.cast());
+    }
+    fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
+        (s.shared().specs().object().set_grf_file)(spec, grffile.as_ptr());
+    }
+    fn set_local_id(s: &Services, spec: *mut Self, local_id: u16) {
+        (s.shared().specs().object().set_local_id)(spec, local_id);
     }
 }
 
