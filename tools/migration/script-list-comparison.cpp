@@ -34,8 +34,9 @@ int _debug_script_level = 9;
 void DebugPrint(std::string_view category, int level, std::string &&message) { diagnostics.push_back(fmt::format("{}:{}:{}", category, level, message)); }
 #ifdef WITH_RUST
 /* The Rust ScriptList::Next and IsEnd print their level-0 script diagnostics through this
- * binding; a level-0 message reads no level, and no other category is used here. */
+ * binding; a level-0 message reads no level, and nothing here calls GrfMsg. */
 static const OpenTTDDebugServices rust_debug_services{
+	.grf_msg = [](int, const char *, size_t) noexcept { std::abort(); },
 	.print = [](const char *category, size_t category_size, int level, const char *message, size_t size) noexcept { DebugPrint({category, category_size}, level, std::string(message, size)); },
 	.script = &_debug_script_level,
 };
