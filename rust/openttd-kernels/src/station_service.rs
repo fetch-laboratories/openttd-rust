@@ -2939,14 +2939,14 @@ mod tests {
     extern "C" fn show_filling_percent(x: i32, y: i32, z: i32, percent: u8, colour: u32) -> u16 {
         CALLS.with(|c| {
             c.borrow_mut()
-                .push(Indicator::Show(x, y, z, percent, colour))
+                .push(Indicator::Show(x, y, z, percent, colour));
         });
         77
     }
     extern "C" fn update_filling_percent(te_id: TextEffectID, percent: u8, colour: u32) {
         CALLS.with(|c| {
             c.borrow_mut()
-                .push(Indicator::Update(te_id, percent, colour))
+                .push(Indicator::Update(te_id, percent, colour));
         });
     }
 
