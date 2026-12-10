@@ -20,13 +20,15 @@ pub type CargoArray = [u32; CargoType::NUM_CARGO.0 as usize];
     unsafe_code,
     reason = "reads the elements of a native CargoArray through its data() pointer"
 )]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "GetCount's conversion of a count of at most NUM_CARGO to uint"
+)]
 pub(crate) unsafe fn cargo_array_count(data: *const u32) -> u32 {
     (0..usize::from(CargoType::NUM_CARGO.0))
         // SAFETY: The module's contract: `data` has `NUM_CARGO` live elements.
         .filter(|i| unsafe { data.add(*i).read() != 0 })
-        .count()
-        .try_into()
-        .unwrap()
+        .count() as u32
 }
 
 /// `MixedCargoType`: mixed cargo types for definitions with cargo that can vary depending on

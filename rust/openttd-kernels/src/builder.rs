@@ -52,7 +52,11 @@ pub fn integer(bits: u64, negative: bool, base: i32) -> FormattedInteger {
             return FormattedInteger::default();
         }
         // The remainder is at most 35; the bounded length increment cannot overflow.
-        let digit = usize::try_from(magnitude % base).unwrap();
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "the original's conversion of a remainder below the base"
+        )]
+        let digit = (magnitude % base) as usize;
         result.bytes[result.length] = DIGITS[digit];
         result.length += 1;
         magnitude /= base;

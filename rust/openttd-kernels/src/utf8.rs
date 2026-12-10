@@ -36,27 +36,31 @@ pub fn is_utf8_part(byte: u8) -> bool {
 }
 
 /// `EncodeUtf8`: binary data and length; length is zero outside its range.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the original's implicit conversions of bounded parts to char"
+)]
 pub fn encode(codepoint: u32) -> Encoded {
     // Every conversion is bounded by the branch threshold or an explicit mask.
     let mut result = Encoded {
         bytes: [0; 4],
         length: 0,
     };
-    let part = |shift: u8| 0x80 + u8::try_from(gb(codepoint, shift, 6)).unwrap();
+    let part = |shift: u8| 0x80 + gb(codepoint, shift, 6) as u8;
     if codepoint < 0x80 {
-        result.bytes[0] = u8::try_from(codepoint).unwrap();
+        result.bytes[0] = codepoint as u8;
         result.length = 1;
     } else if codepoint < 0x800 {
-        result.bytes[0] = 0xc0 + u8::try_from(gb(codepoint, 6, 5)).unwrap();
+        result.bytes[0] = 0xc0 + gb(codepoint, 6, 5) as u8;
         result.bytes[1] = part(0);
         result.length = 2;
     } else if codepoint < 0x10000 {
-        result.bytes[0] = 0xe0 + u8::try_from(gb(codepoint, 12, 4)).unwrap();
+        result.bytes[0] = 0xe0 + gb(codepoint, 12, 4) as u8;
         result.bytes[1] = part(6);
         result.bytes[2] = part(0);
         result.length = 3;
     } else if codepoint < 0x0011_0000 {
-        result.bytes[0] = 0xf0 + u8::try_from(gb(codepoint, 18, 3)).unwrap();
+        result.bytes[0] = 0xf0 + gb(codepoint, 18, 3) as u8;
         result.bytes[1] = part(12);
         result.bytes[2] = part(6);
         result.bytes[3] = part(0);
