@@ -35,6 +35,7 @@
 #include "command_cost_native_services.h"
 #include "company_services.h"
 #include "company_adapter.h"
+#include "company_identity_ffi.h"
 #include "../object_base.h"
 #include "../strings_func.h"
 #include "../table/strings.h"
