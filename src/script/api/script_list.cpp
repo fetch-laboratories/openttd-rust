@@ -38,8 +38,12 @@ SQInteger ScriptList::VMControl::Drive(OpenTTDListControlInput input)
 			case LC_TOP: input.a = sq_gettop(this->vm); break;
 			case LC_TYPE: input.kind = static_cast<uint32_t>(sq_gettype(this->vm, action.a)); break;
 			case LC_GET_INT: {
+				/* Every body ignores the getter's result, as the original does. Only LoadObject
+				 * reaches a failure, on a table entry whose other side its type test accepted; it
+				 * then reads this local uninitialised, as the original reads its own. */
 				SQInteger value;
-				if (SQ_SUCCEEDED(sq_getinteger(this->vm, action.a, &value))) input.a = value;
+				sq_getinteger(this->vm, action.a, &value);
+				input.a = value;
 				break;
 			}
 			case LC_GET_BOOL: {
