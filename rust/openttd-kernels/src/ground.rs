@@ -932,6 +932,7 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
             }
         }
 
+        /* Adjust road ground type depending on 'grp' (grp is the distance to the center) */
         adjust_road_ground_type(c, tile, grp);
     } else if w.asserted(|m| crate::road_map::increase_road_works_counter(m, tile)) {
         terminate_town_road_works(c, tile);

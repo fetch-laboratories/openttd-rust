@@ -1132,6 +1132,10 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
         v: VehicleRef,
         o: Owner,
     ) {
+        // The original keeps, under `#if 0`, the per-direction switch this computes ("The
+        // following code does this"): gcc 4.4.5 isn't able to nicely optimise it, and the
+        // resulting code is full of conditional jumps.
+
         /* Vehicle's Z position can change only if it has GVF_GOINGUP_BIT or GVF_GOINGDOWN_BIT set.
          * Furthermore, if this function is called once every time the vehicle's position changes,
          * we know the Z position changes by +/-1 at certain moments - when x_pos, y_pos is odd/even,
