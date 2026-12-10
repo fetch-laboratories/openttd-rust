@@ -352,14 +352,9 @@ static const OpenTTDStationLoading _rust_station_loading = {
 		const Vehicle *front = VehicleOf(handle);
 		return _game_mode != GM_MENU && (_settings_client.gui.loading_indicators > (uint)(front->GetOwner() != _local_company && _local_company != COMPANY_SPECTATOR));
 	},
-	.show_indicator = [](OpenTTDVehicle *handle, uint8_t percent, uint32_t percent_up_down) noexcept -> void {
-		Vehicle *front = VehicleOf(handle);
-		if (front->fill_percent_te_id == INVALID_TE_ID) {
-			front->fill_percent_te_id = ShowFillingPercent(front->Record().x_pos, front->Record().y_pos, front->Record().z_pos + 20, percent, percent_up_down);
-		} else {
-			UpdateFillingPercent(front->fill_percent_te_id, percent, percent_up_down);
-		}
-	},
+	.fill_percent_te_id = [](OpenTTDVehicle *handle) noexcept -> TextEffectID * { return &VehicleOf(handle)->fill_percent_te_id; },
+	.show_filling_percent = [](int32_t x, int32_t y, int32_t z, uint8_t percent, uint32_t colour) noexcept -> TextEffectID { return ShowFillingPercent(x, y, z, percent, StringID{colour}); },
+	.update_filling_percent = [](TextEffectID te_id, uint8_t percent, uint32_t colour) noexcept { UpdateFillingPercent(te_id, percent, StringID{colour}); },
 	.get_payment = [](OpenTTDVehicle *handle) noexcept -> OpenTTDNativeCargoPayment * {
 		return VehicleOf(handle)->cargo_payment;
 	},

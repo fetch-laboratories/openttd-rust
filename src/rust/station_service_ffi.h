@@ -136,7 +136,9 @@ struct OpenTTDStationLoading {
 	void (*set_stop)(OpenTTDVehicle *, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_stop);
 	void (*set_load_ticks)(OpenTTDVehicle *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_load_ticks);
 	bool (*indicator)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(indicator);
-	void (*show_indicator)(OpenTTDVehicle *, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(show_indicator);
+	uint16_t *(*fill_percent_te_id)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(fill_percent_te_id);
+	uint16_t (*show_filling_percent)(int32_t, int32_t, int32_t, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(show_filling_percent);
+	void (*update_filling_percent)(uint16_t, uint8_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(update_filling_percent);
 	OpenTTDNativeCargoPayment * (*get_payment)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(get_payment);
 	OpenTTDNativeCargoPayment * (*create_payment)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(create_payment);
 	void (*delete_payment)(OpenTTDNativeCargoPayment *) noexcept OPENTTD_SERVICE_DEFAULT(delete_payment);

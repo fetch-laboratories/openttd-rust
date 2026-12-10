@@ -1595,7 +1595,13 @@ pub struct Loading {
     pub(crate) set_stop: extern "C" fn(VehicleRef, bool),
     pub(crate) set_load_ticks: extern "C" fn(VehicleRef, u16),
     pub(crate) indicator: extern "C" fn(VehicleRef) -> bool,
-    pub(crate) show_indicator: extern "C" fn(VehicleRef, u8, u32),
+    /// `&front->fill_percent_te_id`, for immediate access only.
+    pub(crate) fill_percent_te_id: extern "C" fn(VehicleRef) -> *mut crate::texteff::TextEffectID,
+    /// `ShowFillingPercent(x, y, z, percent, colour)`.
+    pub(crate) show_filling_percent:
+        extern "C" fn(i32, i32, i32, u8, u32) -> crate::texteff::TextEffectID,
+    /// `UpdateFillingPercent(te_id, percent, colour)`.
+    pub(crate) update_filling_percent: extern "C" fn(crate::texteff::TextEffectID, u8, u32),
     pub(crate) get_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
     pub(crate) create_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
     pub(crate) delete_payment: extern "C" fn(*mut NativePayment),
@@ -2611,7 +2617,23 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         let mut percent_up_down = STR_NULL;
         let percent =
             crate::vehicle::visits::percent_filled(front, Some(&mut percent_up_down), c.visits);
-        (l.show_indicator)(front, percent, percent_up_down.0);
+        let te_id = (l.fill_percent_te_id)(front);
+        // SAFETY: The live front's field, read and written with no call between the access
+        // and the native leaf that reads or replaces it.
+        if unsafe { te_id.read() } == crate::texteff::INVALID_TE_ID {
+            let id = (l.show_filling_percent)(
+                front.x_pos(),
+                front.y_pos(),
+                front.z_pos() + 20,
+                percent,
+                percent_up_down.0,
+            );
+            // SAFETY: As above; the leaf does not move the vehicle.
+            unsafe { te_id.write(id) };
+        } else {
+            // SAFETY: As above.
+            (l.update_filling_percent)(unsafe { te_id.read() }, percent, percent_up_down.0);
+        }
     }
     if completely_emptied {
         /* Make sure the vehicle is marked dirty, since we need to update the NewGRF
@@ -2872,7 +2894,9 @@ crate::abi::layouts! {
         set_stop,
         set_load_ticks,
         indicator,
-        show_indicator,
+        fill_percent_te_id,
+        show_filling_percent,
+        update_filling_percent,
         get_payment,
         create_payment,
         delete_payment,
