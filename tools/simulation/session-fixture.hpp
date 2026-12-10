@@ -6,7 +6,7 @@
 #include "../../src/rust/fleet_ffi.h"
 #include "../../src/rust/company_identity_ffi.h"
 #include "../../src/rust/station_lifecycle_ffi.h"
-#include "../../src/rust/roadstop_resolver_ffi.h"
+#include "../../src/rust/pbs_ffi.h"
 #include "../../src/rust/animation_save.hpp"
 #include "../../src/rust/newgrf_storage_ffi.h"
 #include "../../src/rust/engine_capabilities_ffi.h"
@@ -32,7 +32,7 @@ struct SessionFixture {
 	OpenTTDClockServices clock{};
 	OpenTTDLandscapeLoopServices tiles{};
 	OpenTTDStationLifecycleServices station_tiles{};
-	OpenTTDRoadStopResolverServices roadstops{};
+	OpenTTDPbsServices pbs{};
 	OpenTTDGenerationLoop loop{};
 	OpenTTDVehicleServices vehicles{};
 	OpenTTDVehicleSchedulerServices scheduler{};
@@ -99,9 +99,9 @@ struct SessionFixture {
 		tiles.shared = &shared;
 		/* Station tiles enter the Rust tile loop; its first native call is GetByTile. */
 		shared.station_type = [](uint32_t) noexcept { return StationType::End; };
-		roadstops.by_tile = [](uint32_t) noexcept -> BaseStation * { return nullptr; };
+		pbs.station = [](uint32_t) noexcept -> BaseStation * { return nullptr; };
+		shared.pbs_services = [](const OpenTTDSharedServices *) noexcept -> const OpenTTDPbsServices * { return &active->pbs; };
 		station_tiles.shared = &shared;
-		station_tiles.roadstop = &roadstops;
 		tiles.station = &station_tiles;
 		group.shared = &shared; shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
 		finance.set_current_company = [](uint8_t) noexcept {}; commands.finance = &finance; transaction.commands = &commands;

@@ -806,11 +806,11 @@ mod controller {
             FAILED_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
-    unsafe extern "C" fn no_cargo(_: *const crate::station::BaseStation) -> u64 {
+    extern "C" fn no_cargo(_: *mut crate::station::BaseStation) -> u64 {
         0
     }
-    extern "C" fn no_road_triggers(_: *mut crate::station::BaseStation, _: u8) -> bool {
-        false
+    extern "C" fn no_road_triggers(_: *mut crate::station::BaseStation) -> u16 {
+        0
     }
 
     /// `IndividualRoadVehicleController` at the stopping frame of a bus bay
@@ -870,15 +870,15 @@ mod controller {
         // SAFETY: Serialized by the game-state test lock; restored below.
         let previous_stations =
             unsafe { crate::newgrf_airport::openttd_rust_airport_exchange(stations) };
-        let resolver = Box::leak(Box::new(crate::newgrf_roadstop::Services {
-            cached_cargo: no_cargo,
+        let roadstops = Box::leak(Box::new(crate::newgrf_roadstop::Services {
+            cached_roadstop_anim_triggers: no_road_triggers,
+            cached_roadstop_cargo_triggers: no_cargo,
             ..crate::test_tables::ROAD_STOPS
         }));
-        let animation = Box::leak(Box::new(crate::animated_tile::Services {
-            roadstop_resolver: resolver,
-            road_triggers: no_road_triggers,
-            ..crate::test_tables::ANIMATION
-        }));
+        // SAFETY: As above.
+        let previous_roadstops =
+            unsafe { crate::newgrf_roadstop::openttd_rust_roadstop_resolver_exchange(roadstops) };
+        let animation = Box::leak(Box::new(crate::test_tables::ANIMATION));
         // SAFETY: As above.
         let previous_animation =
             unsafe { crate::animated_tile::openttd_rust_animation_exchange(animation) };
@@ -1094,6 +1094,7 @@ mod controller {
             crate::orders::openttd_rust_vehicle_orders_delete(bay_owners.orders);
             crate::orders::openttd_rust_consist_delete(bay_owners.consist);
             crate::animated_tile::openttd_rust_animation_exchange(previous_animation);
+            crate::newgrf_roadstop::openttd_rust_roadstop_resolver_exchange(previous_roadstops);
             crate::newgrf_airport::openttd_rust_airport_exchange(previous_stations);
         }
         BAY.set(std::ptr::null());

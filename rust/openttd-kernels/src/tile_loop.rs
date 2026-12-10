@@ -306,7 +306,7 @@ mod comparison_tests {
     use crate::framerate_type::testing::{self as framerate, Effect};
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::oracle;
-    use crate::test_tables::{OBJECTS, ROAD_STOPS, SHARED};
+    use crate::test_tables::{OBJECTS, SHARED};
     use std::cell::{Cell, RefCell};
     use std::ptr;
 
@@ -411,7 +411,21 @@ mod comparison_tests {
             unsafe { run(settings, services) };
         }
     }
-    unsafe extern "C" fn station_by_tile(tile: u32) -> *mut crate::station::BaseStation {
+    /// The PBS table whose `station`, `BaseStation::GetByTile`, records the visit.
+    extern "C" fn station_pbs(
+        _: *const crate::services::Services,
+    ) -> *const crate::pbs::PbsServices {
+        static PBS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        std::ptr::with_exposed_provenance_mut::<crate::pbs::PbsServices>(*PBS.get_or_init(|| {
+            std::ptr::from_mut(Box::leak(Box::new(crate::pbs::PbsServices {
+                station: station_by_tile,
+                ..crate::test_tables::PBS
+            })))
+            .expose_provenance()
+        }))
+        .cast_const()
+    }
+    extern "C" fn station_by_tile(tile: u32) -> *mut crate::station::BaseStation {
         visit(tile, visited_kind(tile));
         ptr::null_mut()
     }
@@ -452,6 +466,7 @@ mod comparison_tests {
         shared.tile_type = shared_tile_type;
         shared.tick_counter = tick_counter;
         shared.station_type = station_type;
+        shared.pbs_services = station_pbs;
         shared.map = crate::map_func::fixture::statics();
         let movement = crate::movement::MovementServices {
             native_assert: record_failed_check,
@@ -460,11 +475,8 @@ mod comparison_tests {
         shared.movement = Box::leak(Box::new(movement));
         // The station table holds `&'static` shared services, as the native facade does.
         let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
-        let mut roadstops = ROAD_STOPS;
-        roadstops.by_tile = station_by_tile;
         let mut station = crate::station_lifecycle::TEST_TABLE;
         station.shared = shared;
-        station.roadstop = &raw const roadstops;
         let mut objects = OBJECTS;
         objects.shared = shared;
         objects.spec_get_by_tile = object_spec_by_tile;

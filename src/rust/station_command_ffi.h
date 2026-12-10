@@ -28,7 +28,6 @@ struct Industry;
 struct OpenTTDTileOwnerContext;
 struct StationSpec;
 struct RoadStopSpec;
-struct OpenTTDRoadStopResolverServices;
 struct BridgeableTileInfo;
 struct OrthogonalTileArea;
 struct OpenTTDStationArea { uint32_t tile; uint16_t w, h; };
@@ -39,7 +38,6 @@ struct OpenTTDRailStationSpecInfo { uint8_t platforms, lengths; bool slope_callb
 struct OpenTTDWaypointLayout;
 struct RoadStop;
 struct OpenTTDRoadGroundServices;
-struct OpenTTDRoadStationSpecCost { uint8_t multiplier; int32_t shift; };
 struct OpenTTDRoadStationSpecInfo { uint8_t stop_type; bool drive_only, availability_callback; };
 struct OpenTTDAirportResolverServices;
 struct AirportSpec;
@@ -106,12 +104,8 @@ struct OpenTTDStationCommandServices {
 	bool (*stop_on_town_road)() noexcept OPENTTD_SERVICE_DEFAULT(stop_on_town_road);
 	bool (*stop_on_competitor_road)() noexcept OPENTTD_SERVICE_DEFAULT(stop_on_competitor_road);
 	OpenTTDRoadStationSpecInfo (*road_spec_info)(const RoadStopSpec *) noexcept OPENTTD_SERVICE_DEFAULT(road_spec_info);
-	OpenTTDRoadStationSpecCost (*road_spec_build_cost)(const RoadStopSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_spec_build_cost);
-	OpenTTDRoadStationSpecCost (*road_spec_clear_cost)(const RoadStopSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_spec_clear_cost);
 	bool (*stops_available)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(stops_available);
-	const OpenTTDRoadStopResolverServices *roadstop_resolver;
 	bool (*road_boolean)(const RoadStopSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(road_boolean);
-	void (*road_triggers)(BaseStation *, const RoadStopSpec *) noexcept OPENTTD_SERVICE_DEFAULT(road_triggers);
 	RoadStop *(*new_stop)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_stop);
 	void (*set_stop_head)(BaseStation *, bool, RoadStop *) noexcept OPENTTD_SERVICE_DEFAULT(set_stop_head);
 	void (*set_stop_next)(RoadStop *, RoadStop *) noexcept OPENTTD_SERVICE_DEFAULT(set_stop_next);

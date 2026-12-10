@@ -337,8 +337,6 @@ pub struct Services {
     pub random: extern "C" fn(*mut c_void) -> u32,
     /// Original `GetAnyRoadBits`, parameterized by `RoadTramType`.
     pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
-    /// Original native `road_type` map observation.
-    pub road_type: extern "C" fn(u32) -> u8,
     /// Canonical native `HasCrossingReservation`.
     pub crossing_reserved: extern "C" fn(u32) -> bool,
     /// Canonical native `SetCrossingReservation`.
@@ -394,8 +392,6 @@ pub struct Services {
     pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
     /// Canonical native station catchment table.
     pub station_catchment: extern "C" fn() -> *const crate::station::CatchmentServices,
-    /// Canonical shared `station_gfx` service.
-    pub station_gfx: extern "C" fn(u32) -> u8,
     /// Canonical shared `station_serve_neutral` service.
     pub station_serve_neutral: extern "C" fn() -> bool,
     /// Canonical shared `station_type` service.
@@ -434,8 +430,6 @@ pub struct Services {
     pub town_owner: extern "C" fn(*const TownHandle) -> *mut crate::town::State,
     /// Original train track direction, computed lazily at the consuming branch.
     pub train_trackdir: unsafe extern "C" fn(*const Train) -> Trackdir,
-    /// Original tram road type (including `INVALID_ROADTYPE`).
-    pub tram_type: extern "C" fn(u32) -> RoadType,
     /// `GetTropicZone`.
     pub tropic_zone: extern "C" fn(u32) -> u8,
     /// Original `UpdateLevelCrossing`; callers retain their original sound argument.
@@ -655,8 +649,6 @@ pub struct Services {
     pub resolver_grf_file: extern "C" fn(*const c_void) -> *const c_void,
     /// `GetBadgeVariableResult` for a non-null file and a badge list.
     pub get_badge_variable_result: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
-    /// `GRFFile::grf_version` of the resolver's non-null file.
-    pub resolver_grf_version: extern "C" fn(*const c_void) -> u8,
     /// The rail search's `DumpState`, from the words `rail_yapf.rs` encodes:
     /// the native `DumpTarget` and node and segment `Dump` templates, which
     /// #725 retires.
@@ -900,7 +892,6 @@ crate::abi::layouts! {
         plane_speed,
         random,
         road_bits,
-        road_type,
         crossing_reserved,
         set_crossing_reserved,
         may_have_road,
@@ -928,7 +919,6 @@ crate::abi::layouts! {
         kdtree_partition,
         station_commands,
         station_catchment,
-        station_gfx,
         station_serve_neutral,
         station_type,
 
@@ -947,7 +937,6 @@ crate::abi::layouts! {
         town_index,
         town_owner,
         train_trackdir,
-        tram_type,
         tropic_zone,
         update_level_crossing,
         recession,
@@ -1034,7 +1023,6 @@ crate::abi::layouts! {
         newgrf_specs,
         resolver_grf_file,
         get_badge_variable_result,
-        resolver_grf_version,
         yapf_rail_dump_state,
         bad_variant_access,
         not_reached,
@@ -1391,7 +1379,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         newgrf_specs: std::ptr::null(),
         resolver_grf_file: unexpected_file,
         get_badge_variable_result: unexpected_badges,
-        resolver_grf_version: unexpected_version,
         nearby_tile: unexpected_nearby,
         nearby_tile_information: unexpected_information,
         get_error_message_from_location_callback_result: unexpected_location_error,
@@ -1441,7 +1428,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         plane_speed: zero_byte,
         random,
         road_bits: bits,
-        road_type: byte,
         crossing_reserved: flag,
         set_crossing_reserved: set_reserved,
         may_have_road: flag,
@@ -1471,7 +1457,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         kdtree_partition: fixture_kdtree_partition,
         station_commands: fixture_station_commands,
         station_catchment: fixture_station_catchment,
-        station_gfx: byte,
         station_serve_neutral: flag0,
         station_type: fixture_station_type,
 
@@ -1490,7 +1475,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         town_index: index,
         town_owner: unused_town_owner,
         train_trackdir: fixture_train_trackdir,
-        tram_type: fixture_tram_type,
         tropic_zone: byte,
         update_level_crossing: fixture_crossing_update,
         recession: flag0,
@@ -1508,10 +1492,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         for_each_station: fixture_stations,
         road_stops: fixture_road_stops,
     }
-}
-#[cfg(test)]
-extern "C" fn fixture_tram_type(_: u32) -> RoadType {
-    RoadType(0)
 }
 #[cfg(test)]
 extern "C" fn fixture_crossing_update(_: u32, _: bool) {}

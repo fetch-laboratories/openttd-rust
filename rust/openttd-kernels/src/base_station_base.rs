@@ -83,6 +83,12 @@ pub(crate) fn xy(st: *const BaseStation) -> TileIndex {
     TileIndex((services().xy)(st))
 }
 
+/// `BaseStation::GetByTile`: get the base station belonging to the tile `tile`, through the
+/// PBS table's binding.
+pub(crate) fn get_by_tile(shared: &crate::services::Services, tile: TileIndex) -> *mut BaseStation {
+    (crate::pbs::Pbs::acquire(shared).0.station)(tile.0)
+}
+
 /// A test binding of the shared table: `xy` calls the reader the current thread registered.
 #[cfg(test)]
 pub(crate) mod testing {

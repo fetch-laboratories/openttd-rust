@@ -378,6 +378,10 @@ static void StationDefinitionFixture(TileIndex origin, DoCommandFlags test, DoCo
 		auto build_stop = [&](DoCommandFlags flags) { return Command<CMD_BUILD_ROAD_STOP>::Do(flags, at(12, 2), 1, 1, RoadStopType::Bus, false, DIAGDIR_NE, ROADTYPE_ROAD, road->class_index, road->index, NEW_STATION, true); };
 		price = checked("definition-road-test", build_stop(test)); StationNeed(price == checked("definition-road-exec", build_stop(exec)), __LINE__);
 		stop = Station::GetByTile(at(12, 2)); stop->name = "Definitions stop";
+		/* RoadStopSpec::GetClearCost with the clear multiplier the file loads (property 0x15), not the
+		 * default 16. The removal is tested only, so the stop stays for the lines below. */
+		StationNeed(road->clear_cost_multiplier != 16, __LINE__);
+		checked("definition-road-clear", Command<CMD_REMOVE_ROAD_STOP>::Do(test, at(12, 2), 1, 1, RoadStopType::Bus, false));
 		checked("definition-road-track", Command<CMD_BUILD_ROAD>::Do(exec, at(16, 2), ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
 		auto build_roadway = [&](DoCommandFlags flags) { return Command<CMD_BUILD_ROAD_WAYPOINT>::Do(flags, at(16, 2), AXIS_X, 1, 1, roadway->class_index, roadway->index, NEW_STATION, true); };
 		price = checked("definition-roadway-test", build_roadway(test)); StationNeed(price == checked("definition-roadway-exec", build_roadway(exec)), __LINE__);
