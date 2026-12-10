@@ -189,7 +189,7 @@ impl Engine {
                 return Some(self.action(INSPECT_IN, 0));
             }
             Control::RootInspected => {
-                if response == u64::from(json::value_t::OBJECT) {
+                if response == u64::from(json::ValueT::OBJECT.0) {
                     self.control = Control::TopSaved;
                     return Some(self.action(SAVE_TOP, 0));
                 }
@@ -271,11 +271,11 @@ impl Engine {
     /// The type switch: the exact raw type values the original's cases name.
     fn inspect(&mut self, slot: usize, response: u64) -> Option<Action> {
         let scalar = if self.incoming {
-            match u8::try_from(response) {
-                Ok(json::value_t::NULL) => Some(SCALAR_NULL),
-                Ok(json::value_t::BOOLEAN) => Some(SCALAR_BOOL),
-                Ok(json::value_t::STRING) => Some(SCALAR_STRING),
-                Ok(json::value_t::NUMBER_INTEGER | json::value_t::NUMBER_UNSIGNED) => {
+            match u8::try_from(response).map(json::ValueT) {
+                Ok(json::ValueT::NULL) => Some(SCALAR_NULL),
+                Ok(json::ValueT::BOOLEAN) => Some(SCALAR_BOOL),
+                Ok(json::ValueT::STRING) => Some(SCALAR_STRING),
+                Ok(json::ValueT::NUMBER_INTEGER | json::ValueT::NUMBER_UNSIGNED) => {
                     Some(SCALAR_INTEGER)
                 }
                 _ => None,
@@ -301,9 +301,9 @@ impl Engine {
             ));
         }
         let container = if self.incoming {
-            match u8::try_from(response) {
-                Ok(json::value_t::OBJECT) => Some(true),
-                Ok(json::value_t::ARRAY) => Some(false),
+            match u8::try_from(response).map(json::ValueT) {
+                Ok(json::ValueT::OBJECT) => Some(true),
+                Ok(json::ValueT::ARRAY) => Some(false),
                 _ => None,
             }
         } else {

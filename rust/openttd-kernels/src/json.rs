@@ -2,19 +2,23 @@
 //! `nlohmann::json::value_t` from `3rdparty/nlohmann/json.hpp`, as its underlying byte.
 
 /// The JSON value types, pinned by `admin_conversion.cpp`'s static assertions.
-pub mod value_t {
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ValueT(pub u8);
+
+impl ValueT {
     /// Null value.
-    pub const NULL: u8 = 0;
+    pub const NULL: Self = Self(0);
     /// Object (unordered set of name/value pairs).
-    pub const OBJECT: u8 = 1;
+    pub const OBJECT: Self = Self(1);
     /// Array (ordered collection of values).
-    pub const ARRAY: u8 = 2;
+    pub const ARRAY: Self = Self(2);
     /// String value.
-    pub const STRING: u8 = 3;
+    pub const STRING: Self = Self(3);
     /// Boolean value.
-    pub const BOOLEAN: u8 = 4;
+    pub const BOOLEAN: Self = Self(4);
     /// Number value (signed integer).
-    pub const NUMBER_INTEGER: u8 = 5;
+    pub const NUMBER_INTEGER: Self = Self(5);
     /// Number value (unsigned integer).
-    pub const NUMBER_UNSIGNED: u8 = 6;
+    pub const NUMBER_UNSIGNED: Self = Self(6);
 }
