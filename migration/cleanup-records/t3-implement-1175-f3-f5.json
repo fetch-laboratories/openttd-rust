@@ -8,8 +8,8 @@
     "operation": "bitmap_type::BitmapTileIterator::new",
     "source_contract": "A `BitmapTileArea` that its native facade or Rust owner keeps live; every borrow ends before the caller's next callback (bitmap_type.h)",
     "reason": "#1175: Was under the file-level allow. Reads the live bitmap's geometry and membership through the pointer the cursor's owner passes, as `BitmapTileIterator(const BitmapTileArea &)` does.",
-    "retiring_owner": "#906",
-    "retirement_condition": "Retires when the station pool's storage moves to Rust and its catchment bitmap is a Rust-owned field reached by reference, with no native facade."
+    "retiring_owner": "#634",
+    "retirement_condition": "Retires when the station pool's storage moves to Rust (#634) and `station.rs` reaches a station's catchment `BitmapTileArea` by reference, so the cursor takes `&BitmapTileArea` in place of the raw pointer it re-reads at each step."
   },
   {
     "kind": "suppression",
@@ -20,8 +20,8 @@
     "operation": "bitmap_type::BitmapTileIterator::advance",
     "source_contract": "A `BitmapTileArea` that its native facade or Rust owner keeps live; every borrow ends before the caller's next callback (bitmap_type.h)",
     "reason": "#1175: Was under the file-level allow. Reads the live bitmap's membership at each step, as the native `operator++` reads through its `const BitmapTileArea *`.",
-    "retiring_owner": "#906",
-    "retirement_condition": "Retires when the station pool's storage moves to Rust and its catchment bitmap is a Rust-owned field reached by reference, with no native facade."
+    "retiring_owner": "#634",
+    "retirement_condition": "Retires when the station pool's storage moves to Rust (#634) and `station.rs` reaches a station's catchment `BitmapTileArea` by reference, so the cursor takes `&BitmapTileArea` in place of the raw pointer it re-reads at each step."
   },
   {
     "kind": "suppression",
@@ -32,8 +32,8 @@
     "operation": "bitmap_type::openttd_rust_bitmap_new",
     "source_contract": "A `BitmapTileArea` that its native facade or Rust owner keeps live; every borrow ends before the caller's next callback (bitmap_type.h)",
     "reason": "#1175: Was under the file-level allow. Only the `unsafe(no_mangle)` attribute of the export the native facade's constructor calls; the body is safe.",
-    "retiring_owner": "#906",
-    "retirement_condition": "Retires when the station pool's storage moves to Rust and its catchment bitmap is a Rust-owned field reached by reference, with no native facade."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native `BitmapTileArea` facade (`src/bitmap_type.h`) has no C++ user: the script API's industry catchment and station coverage tile lists (`src/script/api/script_tilelist.cpp:73`, `:101`, `:138`) and `Station::catchment_tiles` (`src/station_base.h:397`). No open work order ports the script tile lists; #3 tracks the remaining modules."
   },
   {
     "kind": "suppression",
@@ -44,8 +44,8 @@
     "operation": "bitmap_type::openttd_rust_bitmap_destroy",
     "source_contract": "A `BitmapTileArea` that its native facade or Rust owner keeps live; every borrow ends before the caller's next callback (bitmap_type.h)",
     "reason": "#1175: Was under the file-level allow. Frees the box `openttd_rust_bitmap_new` allocated, at the native facade's destructor.",
-    "retiring_owner": "#906",
-    "retirement_condition": "Retires when the station pool's storage moves to Rust and its catchment bitmap is a Rust-owned field reached by reference, with no native facade."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native `BitmapTileArea` facade (`src/bitmap_type.h`) has no C++ user: the script API's industry catchment and station coverage tile lists (`src/script/api/script_tilelist.cpp:73`, `:101`, `:138`) and `Station::catchment_tiles` (`src/station_base.h:397`). No open work order ports the script tile lists; #3 tracks the remaining modules."
   },
   {
     "kind": "suppression",
@@ -56,8 +56,8 @@
     "operation": "bitmap_type::openttd_rust_bitmap_initialize",
     "source_contract": "A `BitmapTileArea` that its native facade or Rust owner keeps live; every borrow ends before the caller's next callback (bitmap_type.h)",
     "reason": "#1175: Was under the file-level allow. Writes the live bitmap for the native `Initialize(const TileArea &)`.",
-    "retiring_owner": "#906",
-    "retirement_condition": "Retires when the station pool's storage moves to Rust and its catchment bitmap is a Rust-owned field reached by reference, with no native facade."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native `BitmapTileArea` facade (`src/bitmap_type.h`) has no C++ user: the script API's industry catchment and station coverage tile lists (`src/script/api/script_tilelist.cpp:73`, `:101`, `:138`) and `Station::catchment_tiles` (`src/station_base.h:397`). No open work order ports the script tile lists; #3 tracks the remaining modules."
   },
   {
     "kind": "suppression",
@@ -68,8 +68,8 @@
     "operation": "bitmap_type::openttd_rust_bitmap_set",
     "source_contract": "A `BitmapTileArea` that its native facade or Rust owner keeps live; every borrow ends before the caller's next callback (bitmap_type.h)",
     "reason": "#1175: Was under the file-level allow. Reads the map size from the process-lifetime shared table and writes the live bitmap for the native `SetTile`.",
-    "retiring_owner": "#906",
-    "retirement_condition": "Retires when the station pool's storage moves to Rust and its catchment bitmap is a Rust-owned field reached by reference, with no native facade."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native `BitmapTileArea` facade (`src/bitmap_type.h`) has no C++ user: the script API's industry catchment and station coverage tile lists (`src/script/api/script_tilelist.cpp:73`, `:101`, `:138`) and `Station::catchment_tiles` (`src/station_base.h:397`). No open work order ports the script tile lists; #3 tracks the remaining modules."
   },
   {
     "kind": "suppression",
@@ -80,8 +80,8 @@
     "operation": "bitmap_type::openttd_rust_bitmap_has_abi",
     "source_contract": "A `BitmapTileArea` that its native facade or Rust owner keeps live; every borrow ends before the caller's next callback (bitmap_type.h)",
     "reason": "#1175: Was under the file-level allow. Reads the map size from the process-lifetime shared table and the live bitmap for the native `HasTile`.",
-    "retiring_owner": "#906",
-    "retirement_condition": "Retires when the station pool's storage moves to Rust and its catchment bitmap is a Rust-owned field reached by reference, with no native facade."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native `BitmapTileArea` facade (`src/bitmap_type.h`) has no C++ user: the script API's industry catchment and station coverage tile lists (`src/script/api/script_tilelist.cpp:73`, `:101`, `:138`) and `Station::catchment_tiles` (`src/station_base.h:397`). No open work order ports the script tile lists; #3 tracks the remaining modules."
   },
   {
     "kind": "suppression",
@@ -92,8 +92,8 @@
     "operation": "bitmap_type::tests::cursor_visits_set_tiles_row_major_and_sees_live_membership",
     "source_contract": "A `BitmapTileArea` that its native facade or Rust owner keeps live; every borrow ends before the caller's next callback (bitmap_type.h)",
     "reason": "#1175: Was under the file-level allow. A test that builds a cursor over a stack bitmap and writes it between steps through the same pointer, as the native caller does.",
-    "retiring_owner": "#906",
-    "retirement_condition": "Retires when the station pool's storage moves to Rust and its catchment bitmap is a Rust-owned field reached by reference, with no native facade."
+    "retiring_owner": "#634",
+    "retirement_condition": "Retires with the raw-pointer cursor: when `BitmapTileIterator::new` and `advance` take a reference after #634, the test builds its cursor without `unsafe`."
   },
   {
     "kind": "suppression",
@@ -104,8 +104,8 @@
     "operation": "bitmap_type::tests::default_empty_cursor_keeps_the_assertion_quirk",
     "source_contract": "A `BitmapTileArea` that its native facade or Rust owner keeps live; every borrow ends before the caller's next callback (bitmap_type.h)",
     "reason": "#1175: Was under the file-level allow. A test that builds a cursor over a stack bitmap.",
-    "retiring_owner": "#906",
-    "retirement_condition": "Retires when the station pool's storage moves to Rust and its catchment bitmap is a Rust-owned field reached by reference, with no native facade."
+    "retiring_owner": "#634",
+    "retirement_condition": "Retires with the raw-pointer cursor: when `BitmapTileIterator::new` and `advance` take a reference after #634, the test builds its cursor without `unsafe`."
   },
   {
     "kind": "suppression",
@@ -115,9 +115,9 @@
     "site": "rust/openttd-kernels/src/services_assert.rs | fn openttd_rust_assert_bind | allow unsafe_code",
     "operation": "services_assert::openttd_rust_assert_bind",
     "source_contract": "`SHARED` holds null or the process-lifetime shared table, whose map statics are immutable; `CHECK` holds only `extern \"C\" fn(bool)` functions (services_assert.rs, `RustAssertCondition` in src/rust/services.cpp)",
-    "reason": "#1175: Was under the file-level allow. The binding export: turns the native table pointer into the `&'static` the typed `bind` stores.",
-    "retiring_owner": "#1175",
-    "retirement_condition": "Retires when the assertion policy and the fatal paths are Rust-owned statics with no native table to bind, after the last C++ caller of `RustAssertCondition` goes."
+    "reason": "#1175: Was under the file-level allow. The binding export: turns the native table pointer into the `&'static` the unsafe table binder publishes, or binds only the callback for null.",
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native assertion policy, the map statics' `assertions` flag and the fatal paths (`NOT_REACHED`, `std::bad_variant_access`) are Rust-owned, so no native table is published to `SHARED`; #1175 keeps these slots and their native callers, and #3 tracks the remaining modules."
   },
   {
     "kind": "suppression",
@@ -128,8 +128,20 @@
     "operation": "services_assert::check",
     "source_contract": "`SHARED` holds null or the process-lifetime shared table, whose map statics are immutable; `CHECK` holds only `extern \"C\" fn(bool)` functions (services_assert.rs, `RustAssertCondition` in src/rust/services.cpp)",
     "reason": "#1175: Was under the file-level allow. Transmutes the type-erased `CHECK` back to the one signature it stores and calls it.",
-    "retiring_owner": "#1175",
-    "retirement_condition": "Retires when the assertion policy and the fatal paths are Rust-owned statics with no native table to bind, after the last C++ caller of `RustAssertCondition` goes."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the assertion callback is a Rust function with no native binder (the last C++ caller of `openttd_rust_assert_bind` and the test policies go), so `CHECK` stores no type-erased native pointer."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/services_assert.rs | fn bind | allow unsafe_code",
+    "operation": "services_assert::bind",
+    "source_contract": "`SHARED` holds null or the process-lifetime shared table, whose map statics are immutable; `CHECK` holds only `extern \"C\" fn(bool)` functions (services_assert.rs, `RustAssertCondition` in src/rust/services.cpp)",
+    "reason": "#1175: The typed table binder behind `openttd_rust_assert_bind` and `bind_test_policy`. It is `unsafe fn` because the `&'static` covers the table but not its raw `map` pointer, which every later `assert_with` dereferences; the callback-only path is the safe `bind_check`.",
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native assertion policy, the map statics' `assertions` flag and the fatal paths (`NOT_REACHED`, `std::bad_variant_access`) are Rust-owned, so no native table is published to `SHARED`; #1175 keeps these slots and their native callers, and #3 tracks the remaining modules."
   },
   {
     "kind": "suppression",
@@ -140,8 +152,8 @@
     "operation": "services_assert::assert_with",
     "source_contract": "`SHARED` holds null or the process-lifetime shared table, whose map statics are immutable; `CHECK` holds only `extern \"C\" fn(bool)` functions (services_assert.rs, `RustAssertCondition` in src/rust/services.cpp)",
     "reason": "#1175: Was under the file-level allow. Reads the native assertion policy from the bound table's map statics.",
-    "retiring_owner": "#1175",
-    "retirement_condition": "Retires when the assertion policy and the fatal paths are Rust-owned statics with no native table to bind, after the last C++ caller of `RustAssertCondition` goes."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native assertion policy, the map statics' `assertions` flag and the fatal paths (`NOT_REACHED`, `std::bad_variant_access`) are Rust-owned, so no native table is published to `SHARED`; #1175 keeps these slots and their native callers, and #3 tracks the remaining modules."
   },
   {
     "kind": "suppression",
@@ -152,8 +164,8 @@
     "operation": "services_assert::not_reached",
     "source_contract": "`SHARED` holds null or the process-lifetime shared table, whose map statics are immutable; `CHECK` holds only `extern \"C\" fn(bool)` functions (services_assert.rs, `RustAssertCondition` in src/rust/services.cpp)",
     "reason": "#1175: Was under the file-level allow. Calls the bound table's native `NOT_REACHED` slot.",
-    "retiring_owner": "#1175",
-    "retirement_condition": "Retires when the assertion policy and the fatal paths are Rust-owned statics with no native table to bind, after the last C++ caller of `RustAssertCondition` goes."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native assertion policy, the map statics' `assertions` flag and the fatal paths (`NOT_REACHED`, `std::bad_variant_access`) are Rust-owned, so no native table is published to `SHARED`; #1175 keeps these slots and their native callers, and #3 tracks the remaining modules."
   },
   {
     "kind": "suppression",
@@ -164,8 +176,8 @@
     "operation": "services_assert::bad_variant_access",
     "source_contract": "`SHARED` holds null or the process-lifetime shared table, whose map statics are immutable; `CHECK` holds only `extern \"C\" fn(bool)` functions (services_assert.rs, `RustAssertCondition` in src/rust/services.cpp)",
     "reason": "#1175: Was under the file-level allow. Calls the bound table's native `bad_variant_access` slot.",
-    "retiring_owner": "#1175",
-    "retirement_condition": "Retires when the assertion policy and the fatal paths are Rust-owned statics with no native table to bind, after the last C++ caller of `RustAssertCondition` goes."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native assertion policy, the map statics' `assertions` flag and the fatal paths (`NOT_REACHED`, `std::bad_variant_access`) are Rust-owned, so no native table is published to `SHARED`; #1175 keeps these slots and their native callers, and #3 tracks the remaining modules."
   },
   {
     "kind": "suppression",
@@ -175,9 +187,9 @@
     "site": "rust/openttd-kernels/src/services_assert.rs | fn bind_test_policy | allow unsafe_code",
     "operation": "services_assert::bind_test_policy",
     "source_contract": "`SHARED` holds null or the process-lifetime shared table, whose map statics are immutable; `CHECK` holds only `extern \"C\" fn(bool)` functions (services_assert.rs, `RustAssertCondition` in src/rust/services.cpp)",
-    "reason": "#1175: Was under the file-level allow. A test binder that stays `unsafe fn`: its caller keeps the table's map statics live through every assertion.",
-    "retiring_owner": "#1175",
-    "retirement_condition": "Retires when the assertion policy and the fatal paths are Rust-owned statics with no native table to bind, after the last C++ caller of `RustAssertCondition` goes."
+    "reason": "#1175: Was under the file-level allow. A test binder that stays `unsafe fn` and calls the unsafe table binder: its caller keeps the table's map statics live through every assertion.",
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires with the table binder's map-statics contract: when `SHARED` holds no native table (as for `bind`), the test binds without that obligation."
   },
   {
     "kind": "suppression",
@@ -188,8 +200,8 @@
     "operation": "services_assert::tests::binding_the_policy_in_the_parent_process_panics",
     "source_contract": "`SHARED` holds null or the process-lifetime shared table, whose map statics are immutable; `CHECK` holds only `extern \"C\" fn(bool)` functions (services_assert.rs, `RustAssertCondition` in src/rust/services.cpp)",
     "reason": "#1175: Was under the file-level allow. A test that calls the unsafe test binder, whose guard panics before anything is bound.",
-    "retiring_owner": "#1175",
-    "retirement_condition": "Retires when the assertion policy and the fatal paths are Rust-owned statics with no native table to bind, after the last C++ caller of `RustAssertCondition` goes."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires with the table binder's map-statics contract: when `SHARED` holds no native table (as for `bind`), the test binds without that obligation."
   },
   {
     "kind": "suppression",
@@ -234,10 +246,10 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/townname_type.rs | impl TownNameParams > fn new | allow unsafe_code",
     "operation": "townname_type::TownNameParams::new",
-    "source_contract": "The `NewGRF` town-name list and live town records, serialized by the game-state mutex; an export's `out` is a writable native `TownNameParams` (townname_type.h, townname.cpp)",
+    "source_contract": "The `NewGRF` town-name list, a Rust `GameState` static read under the game-state mutex the caller holds (newgrf_townname.rs, townname_type.h, townname.cpp)",
     "reason": "#1175: Was under the file-level allow. Calls `GetGRFTownNameId` and `GetGRFTownNameType`, which read the `NewGRF` town-name list, as `TownNameParams(uint8_t)` does.",
-    "retiring_owner": "#734",
-    "retirement_condition": "Retires when the `NewGRF` town-name list is Rust-owned and the native constructors' last C++ caller goes."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when `newgrf_townname`'s list accessors (`get_grf_town_name`, `get_grf_town_name_id`, `get_grf_town_name_type`) are safe functions, i.e. when its `GameState` list is reached through a Rust guard of the game-state mutex rather than the caller's promise to hold it. No open work order does this; #3 tracks it."
   },
   {
     "kind": "suppression",
@@ -246,10 +258,10 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/townname_type.rs | impl TownNameParams > fn from_town | allow unsafe_code",
     "operation": "townname_type::TownNameParams::from_town",
-    "source_contract": "The `NewGRF` town-name list and live town records, serialized by the game-state mutex; an export's `out` is a writable native `TownNameParams` (townname_type.h, townname.cpp)",
+    "source_contract": "The `NewGRF` town-name list, a Rust `GameState` static read under the game-state mutex the caller holds (newgrf_townname.rs, townname_type.h, townname.cpp)",
     "reason": "#1175: Was under the file-level allow. Calls `GetGRFTownName`, which reads the `NewGRF` town-name list, as `TownNameParams(const Town *)` does.",
-    "retiring_owner": "#734",
-    "retirement_condition": "Retires when the `NewGRF` town-name list is Rust-owned and the native constructors' last C++ caller goes."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when `newgrf_townname`'s list accessors (`get_grf_town_name`, `get_grf_town_name_id`, `get_grf_town_name_type`) are safe functions, i.e. when its `GameState` list is reached through a Rust guard of the game-state mutex rather than the caller's promise to hold it. No open work order does this; #3 tracks it."
   },
   {
     "kind": "suppression",
@@ -260,8 +272,8 @@
     "operation": "townname_type::openttd_rust_town_name_params",
     "source_contract": "The `NewGRF` town-name list and live town records, serialized by the game-state mutex; an export's `out` is a writable native `TownNameParams` (townname_type.h, townname.cpp)",
     "reason": "#1175: Was under the file-level allow. The export behind the native `TownNameParams(uint8_t)` constructor, writing its `this`.",
-    "retiring_owner": "#734",
-    "retirement_condition": "Retires when the `NewGRF` town-name list is Rust-owned and the native constructors' last C++ caller goes."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native `TownNameParams(uint8_t)` constructor (`src/townname_type.h`) has no C++ caller: `FoundTownWindow`'s `params` (`src/town_gui.cpp:1161`) and `GenerateTownName` in `townname.cpp`."
   },
   {
     "kind": "suppression",
@@ -272,7 +284,7 @@
     "operation": "townname_type::openttd_rust_town_name_params_for_town",
     "source_contract": "The `NewGRF` town-name list and live town records, serialized by the game-state mutex; an export's `out` is a writable native `TownNameParams` (townname_type.h, townname.cpp)",
     "reason": "#1175: Was under the file-level allow. The export behind the native `TownNameParams(const Town *)` constructor, writing its `this` from a live town.",
-    "retiring_owner": "#734",
-    "retirement_condition": "Retires when the `NewGRF` town-name list is Rust-owned and the native constructors' last C++ caller goes."
+    "retiring_owner": "#3",
+    "retirement_condition": "Retires when the native `TownNameParams(const Town *)` constructor (`src/townname.cpp:32`) has no C++ caller: `GetTownName(StringBuilder &, const Town *)` and `GetTownName(const Town *)` in `townname.cpp`."
   }
 ]
