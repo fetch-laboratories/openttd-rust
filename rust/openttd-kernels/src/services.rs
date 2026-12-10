@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Copied, synchronous shared-world leaves. C++ wrappers are noexcept: environmental
+//! Synchronous shared-world leaves. C++ wrappers are noexcept: environmental
 //! failures terminate there. No world reference or borrow crosses a leaf call.
 #![allow(unsafe_code, clippy::cast_possible_truncation)]
 use crate::company_type::Owner;
@@ -227,106 +227,108 @@ pub struct Services {
     pub rail_type_max_speed: extern "C" fn(*const crate::rail::RailTypeInfo) -> u16,
     /// `RailTypeInfo::powered_railtypes`.
     pub rail_type_powered_railtypes: extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
-    /// Typed Rust post lifecycles and native argument codecs.
+    /// `GetRustCommandPostServices`: the command post table.
     pub command_post: extern "C" fn() -> &'static crate::command_post::Services,
-    /// Complete synchronous movement owner; immutable process-lifetime table.
+    /// `_rust_movement_services`: the movement owner table.
     pub movement: *const crate::movement::MovementServices,
-    /// Canonical native tile owner write.
+    /// `SetTileOwner(tile, owner)`.
     pub set_tile_owner: extern "C" fn(u32, u8),
     /// `AutoslopeEnabled()`.
     pub autoslope: extern "C" fn() -> bool,
-    /// Original native `bay_stop_direction` map observation.
+    /// `GetBayRoadStopDir(tile)`.
     pub bay_stop_direction: extern "C" fn(u32) -> u8,
-    /// Bridge specification speed at this bridge tile.
+    /// `GetBridgeSpec(GetBridgeType(tile))->speed`.
     pub bridge_speed: extern "C" fn(u32) -> u16,
-    /// `construction.build_on_slopes`.
+    /// `_settings_game.construction.build_on_slopes`.
     pub build_on_slopes: extern "C" fn() -> bool,
     /// `CargoSpec::Get(cargo)->name`.
     pub cargo_name: extern "C" fn(u8) -> u32,
-    /// Whether this company pool ID is a live human company.
+    /// `Company::IsValidHumanID(company)`.
     pub company_human: extern "C" fn(u8) -> bool,
-    /// `GetRustCompanyIdentityServices`, resolved lazily to avoid native static-init cycles.
+    /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
+    /// native static-init cycles.
     pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
-    /// Whether this company pool ID is live.
+    /// `Company::IsValidID(company)`.
     pub company_valid: extern "C" fn(u8) -> bool,
     /// Opaque context for test fixtures; production leaves ignore it.
     pub context: *mut c_void,
-    /// Canonical `ShowCostOrIncomeAnimation` presentation leaf.
+    /// `ShowCostOrIncomeAnimation(x, y, z, cost)`.
     pub cost_animation: extern "C" fn(i32, i32, i32, i64),
-    /// Current native command actor, read at the original short-circuit point.
+    /// `_current_company`, read at the original's observation point.
     pub current_company: extern "C" fn() -> u8,
     /// `GetDepotIndex`.
     pub depot_index: extern "C" fn(u32) -> u16,
-    /// Shared live disaster sound setting.
+    /// `_settings_client.sound.disaster`.
     pub disaster_sound: extern "C" fn() -> bool,
-    /// Original native `drive_through_axis` map observation.
+    /// `GetDriveThroughStopAxis(tile)`.
     pub drive_through_axis: extern "C" fn(u32) -> u8,
-    /// Original pathfinding setting, observed at the calling branch.
+    /// `_settings_game.pf.forbid_90_deg`.
     pub forbid_90_deg: extern "C" fn() -> bool,
     /// `HouseSpec::Get`.
     pub house_spec_get: extern "C" fn(u16) -> *const crate::house::HouseSpec,
     /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
     /// industry tile overrides, which have no Rust port (#565).
     pub industry_gfx: extern "C" fn(u32) -> u16,
-    /// Original native `is_bay_stop` map observation.
+    /// `IsBayRoadStopTile(tile)`.
     pub is_bay_stop: extern "C" fn(u32) -> bool,
-    /// Original native `is_drive_through_stop` map observation.
+    /// `IsDriveThroughStopTile(tile)`.
     pub is_drive_through_stop: extern "C" fn(u32) -> bool,
     /// `_local_company`, read at the original's observation point.
     pub local_company: extern "C" fn() -> u8,
     /// `_local_company = company`.
     pub set_local_company_id: extern "C" fn(u8),
-    /// Canonical `Tile` and `Map` statics, loaded at each observation.
+    /// `_rust_map_statics`: the `Tile` and `Map` statics, loaded at each observation.
     pub map: *const crate::map_func::MapStatics,
-    /// Shared addresses of canonical settings; field values are loaded at their source branches.
+    /// `_rust_setting_addresses`: the settings' addresses; values are loaded at their
+    /// observation points.
     pub settings: *const crate::settings_type::SettingAddresses,
-    /// Shared live map max x observation.
+    /// `Map::MaxX()`.
     pub map_max_x: extern "C" fn() -> u32,
-    /// Shared live map max y observation.
+    /// `Map::MaxY()`.
     pub map_max_y: extern "C" fn() -> u32,
     /// `MarkTileDirtyByTile` with the default bridge offset.
     pub mark_dirty: extern "C" fn(u32),
     /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
     pub mark_dirty_height: extern "C" fn(u32, i32),
-    /// Next live company at or after this ID; 255 denotes end.
+    /// The ID of the first company of `Company::Iterate(from)`, or 255 past the end.
     pub next_company: extern "C" fn(u8) -> u8,
-    /// Shared live no jetcrash observation.
+    /// `_cheats.no_jetcrash.value`.
     pub no_jetcrash: extern "C" fn() -> bool,
-    /// Shared live plane crashes observation.
+    /// `_settings_game.vehicle.plane_crashes`.
     pub plane_crashes: extern "C" fn() -> u8,
-    /// Shared live plane speed observation.
+    /// `_settings_game.vehicle.plane_speed`.
     pub plane_speed: extern "C" fn() -> u8,
-    /// One shared game Random draw, including debug logging.
+    /// `Random()`, including its debug logging; the context is the fixtures'.
     pub random: extern "C" fn(*mut c_void) -> u32,
-    /// Original `GetAnyRoadBits`, parameterized by `RoadTramType`.
+    /// `GetAnyRoadBits(tile, rtt, straight_tunnel_bridge_entrance)`.
     pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
-    /// Canonical native `HasCrossingReservation`.
+    /// `HasCrossingReservation(tile)`.
     pub crossing_reserved: extern "C" fn(u32) -> bool,
-    /// Canonical native `SetCrossingReservation`.
+    /// `SetCrossingReservation(tile, b)`.
     pub set_crossing_reserved: extern "C" fn(u32, bool),
-    /// Original `MayHaveRoad`, including road-stop and transport guards.
+    /// `MayHaveRoad(tile)`.
     pub may_have_road: extern "C" fn(u32) -> bool,
-    /// Canonical native `set_road_bits` service.
+    /// `SetRoadBits(tile, r, rtt)`.
     pub set_road_bits: extern "C" fn(u32, u8, u8),
-    /// Canonical native `set_road_type` service.
+    /// `SetRoadType(tile, rtt, rt)`.
     pub set_road_type: extern "C" fn(u32, u8, u8),
-    /// Canonical native `set_road_owner` service.
+    /// `SetRoadOwner(tile, rtt, o)`.
     pub set_road_owner: extern "C" fn(u32, u8, u8),
-    /// Canonical native `set_road_directions` service.
+    /// `SetDisallowedRoadDirections(tile, drd)`.
     pub set_road_directions: extern "C" fn(u32, u8),
-    /// Canonical native `road_powered` service.
+    /// `HasPowerOnRoad(enginetype, tiletype)`.
     pub road_powered: extern "C" fn(u8, u8) -> bool,
-    /// Leaves for direct Rust type introduction and admission.
+    /// `GetRustTypeAvailabilityServices`: the type availability table.
     pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
-    /// Native leaves for direct calls to the shared Rust PBS owner.
+    /// `GetPbsServices`: the path reservation table.
     pub pbs_services: extern "C" fn(*const Services) -> *const crate::pbs::PbsServices,
-    /// Shared live service at helipad observation.
+    /// `_settings_game.order.serviceathelipad`.
     pub service_at_helipad: extern "C" fn() -> bool,
     /// `ClearBridgeMiddle`.
     pub clear_bridge_middle: extern "C" fn(u32),
     /// `SetTropicZone`.
     pub set_tropic_zone: extern "C" fn(u32, u8),
-    /// Native record deletion and canonical configured height address.
+    /// The snow line table: `DestroySnowLine`.
     pub snow_line_support: crate::snow_line::Support,
     /// `GetStationIndex`.
     pub station_index: extern "C" fn(u32) -> u16,
@@ -345,29 +347,29 @@ pub struct Services {
     pub base_station_xy: extern "C" fn(u16) -> u32,
     /// `Waypoint::Get(waypoint)->IsSingleTile()`.
     pub waypoint_is_single_tile: extern "C" fn(u16) -> bool,
-    /// Canonical shared `docking_tile` service.
+    /// `GetRustRoadCommandServices`: the road command table.
     pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
-    /// Stateless native STL median selection and strict partition over split keys.
+    /// `std::nth_element` and `std::partition` of the k-d tree's split keys about their median.
     pub kdtree_partition: extern "C" fn(*mut crate::kdtree::SplitKey<u16>, usize) -> usize,
-    /// Canonical native station command table.
+    /// `GetRustStationCommandServices`: the station command table.
     pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
-    /// Canonical native station catchment table.
+    /// `GetRustStationCatchmentServices`: the station catchment table.
     pub station_catchment: extern "C" fn() -> *const crate::station::CatchmentServices,
-    /// Canonical shared `station_serve_neutral` service.
+    /// `_settings_game.station.serve_neutral_industries`.
     pub station_serve_neutral: extern "C" fn() -> bool,
-    /// Canonical shared `station_type` service.
+    /// `GetStationType(tile)`.
     pub station_type: extern "C" fn(u32) -> crate::station_type::StationType,
-    /// Canonical shared `town_next_id` service.
+    /// The ID of the first town of `Town::Iterate(from)`, or `u32::MAX` past the end.
     pub town_next_id: extern "C" fn(u32) -> u32,
-    /// Canonical native town shell resolver.
+    /// `Town::Get(id)`, as its shell.
     pub town_by_id: extern "C" fn(u32) -> *mut crate::town_type::TownHandle,
-    /// Canonical shared `town_owner_by_id` service.
+    /// `Town::Get(id)`'s Rust owner.
     pub town_owner_by_id: extern "C" fn(u32) -> *mut crate::town::State,
-    /// Canonical shared `utf8_length` service.
+    /// `Utf8StringLength`.
     pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
-    /// Canonical shared `vehicle_next` service.
+    /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
     pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
-    /// Original native `tile_max_z` map observation.
+    /// `GetTileMaxZ(tile)`.
     pub tile_max_z: extern "C" fn(u32) -> i32,
     /// `GetTileOwner`.
     pub tile_owner: extern "C" fn(u32) -> u8,
@@ -375,21 +377,21 @@ pub struct Services {
     pub tile_slope: extern "C" fn(u32) -> u8,
     /// `GetTileType`.
     pub tile_type: extern "C" fn(u32) -> u8,
-    /// Original native `tile_valid` map observation.
+    /// `IsValidTile(tile)`.
     pub tile_valid: extern "C" fn(u32) -> bool,
     /// `GetTileZ`.
     pub tile_z: extern "C" fn(u32) -> i32,
-    /// Original native `town_index` map observation.
+    /// `GetTownIndex(tile)`.
     pub town_index: extern "C" fn(u32) -> u16,
-    /// Resolve the single Rust owner of a live native town shell.
+    /// The Rust owner of a live town shell.
     pub town_owner: extern "C" fn(*const crate::town_type::TownHandle) -> *mut crate::town::State,
     /// `GetTropicZone`.
     pub tropic_zone: extern "C" fn(u32) -> u8,
-    /// Whether the economy is in recession.
+    /// `EconomyIsInRecession()`.
     pub recession: extern "C" fn() -> bool,
-    /// Global game tick counter.
+    /// `TimerGameTick::counter`.
     pub tick_counter: extern "C" fn() -> u64,
-    /// Number of towns in the pool.
+    /// `Town::GetNumItems()`.
     pub town_count: extern "C" fn() -> usize,
     /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
     pub apply_foundation:
@@ -404,17 +406,18 @@ pub struct Services {
     pub play_sound: extern "C" fn(u32, u16),
     /// `PlayTileSound(file, sound_id, tile)`.
     pub play_tile_sound: extern "C" fn(*const crate::newgrf::GRFFile, u16, u32),
-    /// Canonical clear-field fence write, retaining native enum and integer widths.
+    /// `SetFence(t, side, h)`.
     pub set_fence: extern "C" fn(u32, crate::direction_type::DiagDirection, u32),
     /// `GetTreeGround`.
     pub tree_ground: extern "C" fn(u32) -> crate::tree_map::TreeGround,
-    /// Immutable water table, resolved lazily to avoid native static-init cycles.
+    /// `GetRustWaterGroundServices`: the water table, resolved lazily to avoid native
+    /// static-init cycles.
     pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
     /// `for (Station *st : Station::Iterate())`, visiting each station with its
     /// canonical service owner and index. Visits may reenter but never add or
     /// delete a station.
     pub for_each_station: extern "C" fn(*mut c_void, StationVisitor),
-    /// Native road stop shells and their vehicle reads.
+    /// `GetRustRoadStopServices`: the road stop table.
     pub road_stops: extern "C" fn() -> *const crate::road_stop::RoadStopServices,
     /// `GetNearbyTile` with signed offsets.
     pub nearby_tile: extern "C" fn(u8, u32) -> u32,
@@ -431,7 +434,7 @@ pub struct Services {
         *const crate::newgrf::GRFFile,
         crate::strings_type::StringID,
     ),
-    /// Native client-info pool lookup; null when the ID is unknown.
+    /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
     pub network_client_info: extern "C" fn(u32) -> *mut c_void,
     /// `MarkWholeScreenDirty`.
     pub screen_dirty: extern "C" fn(),
@@ -495,7 +498,7 @@ pub struct Services {
         extern "C" fn(*const c_void) -> crate::type_registry::RoadTypeLabels,
     /// `GRFFile::tramtype_map` of a non-null file, read and written in place.
     pub grf_file_tramtype_map: extern "C" fn(*mut c_void) -> crate::type_registry::RoadTypeMap,
-    /// `RustGRFPriceShift`: the live file multiplier, including its null-file default.
+    /// `GRFFile::price_base_multipliers[price]`, or zero for a null file.
     pub grf_price_shift: extern "C" fn(*const c_void, u32) -> i32,
     /// `GRFFile::cargo_map` entry of a non-null file.
     pub grf_cargo_map: extern "C" fn(*const c_void, u8) -> u8,
@@ -544,7 +547,7 @@ pub struct Services {
     pub grf_file_airtspec_shrink_to_fit: extern "C" fn(*mut crate::newgrf::GRFFile),
     /// `GRFFile::airtspec.size()` of a non-null file.
     pub grf_file_airtspec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
-    /// Loaded GRF file at an index, or null past the end.
+    /// `_grf_files[index]`, or null past the end.
     pub grf_file_at_or_null: extern "C" fn(usize) -> *mut c_void,
     /// `GRFFile::grf_features.Set(feature)` of a non-null file.
     pub grf_file_grf_features_set: extern "C" fn(*mut crate::newgrf::GRFFile, u8),
@@ -608,9 +611,9 @@ pub struct Services {
     pub grf_file_stations_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `GRFFile::stations.size()` of a non-null file.
     pub grf_file_stations_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
-    /// Canonical native `GRFFile::GetParam` shared by loaders and resolvers.
+    /// `GRFFile::GetParam(number)` of a non-null file.
     pub grf_parameter: extern "C" fn(*const c_void, u32) -> u32,
-    /// `_rust_newgrf_specs`; read through `specs`.
+    /// `_rust_newgrf_specs`: the `NewGRF` specification tables, read through `specs`.
     pub newgrf_specs: *const crate::newgrf_specs::Specs,
     /// `GetBadgeVariableResult` for a non-null file and a badge list.
     pub get_badge_variable_result: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,

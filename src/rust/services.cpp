@@ -522,11 +522,7 @@ static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
 static uint32_t SharedMapMaxY() noexcept { return Map::MaxY(); }
-static uint8_t SharedPlaneSpeed() noexcept { return RustPlaneSpeed(); }
 static bool SharedNoJetcrash() noexcept { return _cheats.no_jetcrash.value; }
-static uint8_t SharedPlaneCrashes() noexcept { return RustPlaneCrashes(); }
-static bool SharedServiceAtHelipad() noexcept { return RustServiceAtHelipad(); }
-static bool SharedDisasterSound() noexcept { return RustDisasterSound(); }
 
 static size_t SharedTownCount() noexcept { return Town::GetNumItems(); }
 static bool SharedRecession() noexcept { return EconomyIsInRecession(); }
@@ -589,7 +585,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.cost_animation = RustCostOrIncomeAnimation,
 	.current_company = RustCurrentCompanyID,
 	.depot_index = MapSvcDepotIndex,
-	.disaster_sound = SharedDisasterSound,
+	.disaster_sound = RustDisasterSound,
 	.drive_through_axis = Shared_drive_through_axis,
 	.forbid_90_deg = RustForbid90Deg,
 	.house_spec_get = RustHouseSpec,
@@ -606,8 +602,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.mark_dirty_height = RustMarkTileDirtyHeight,
 	.next_company = SharedNextCompany,
 	.no_jetcrash = SharedNoJetcrash,
-	.plane_crashes = SharedPlaneCrashes,
-	.plane_speed = SharedPlaneSpeed,
+	.plane_crashes = RustPlaneCrashes,
+	.plane_speed = RustPlaneSpeed,
 	.random = SharedRandom,
 	.road_bits = Shared_road_bits,
 	.crossing_reserved = RustCrossingReserved,
@@ -620,7 +616,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.road_powered = Shared_road_powered,
 	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
 	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
-	.service_at_helipad = SharedServiceAtHelipad,
+	.service_at_helipad = RustServiceAtHelipad,
 	.clear_bridge_middle = RustClearBridgeMiddle,
 	.set_tropic_zone = SharedSetTropicZone,
 
