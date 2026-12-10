@@ -695,20 +695,20 @@ fn build_replacement_vehicle(
             .test(crate::train::VehicleRailFlag::Flipped)
     {
         /* Only copy the reverse state if neither old or new vehicle implements reverse-on-build probability callback. */
-        if !crate::newgrf_vehicle::test_vehicle_build_probability(
+        if crate::newgrf_vehicle::test_vehicle_build_probability(
             w.vehicles.newgrf(),
             Some(old_veh),
             old_veh.engine_type(),
             crate::newgrf_vehicle::BuildProbabilityType::Reversed,
         )
-        .is_some()
-            && !crate::newgrf_vehicle::test_vehicle_build_probability(
+        .is_none()
+            && crate::newgrf_vehicle::test_vehicle_build_probability(
                 w.vehicles.newgrf(),
                 Some(new_veh),
                 new_veh.engine_type(),
                 crate::newgrf_vehicle::BuildProbabilityType::Reversed,
             )
-            .is_some()
+            .is_none()
         {
             let veh_id = new_veh.index(newgrf);
             let scheduler = groups.vehicles.orders().scheduler();

@@ -403,7 +403,7 @@ impl TTDPAircraftMovementStates {
     const AMS_TTDP_HELI_LAND_HELIPORT: Self = Self(28);
 }
 
-/// `MapAircraftMovementState`: map OTTD aircraft movement states to TTDPatch style movement
+/// `MapAircraftMovementState`: map OTTD aircraft movement states to `TTDPatch` style movement
 /// states (`VarAction` 2 Variable 0xE2).
 #[allow(
     unsafe_code,
@@ -584,7 +584,7 @@ impl TTDPAircraftMovementActions {
     const AMA_TTDP_IN_FLIGHT: Self = Self(18);
 }
 
-/// `MapAircraftMovementAction`: map OTTD aircraft movement states to TTDPatch style movement
+/// `MapAircraftMovementAction`: map OTTD aircraft movement states to `TTDPatch` style movement
 /// actions (`VarAction` 2 Variable 0xE6). This is not fully supported yet but it's enough for
 /// Planeset.
 #[allow(
@@ -669,6 +669,10 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
 /// # Safety
 /// The records are the object's live records.
 #[allow(unsafe_code, reason = "the module's contract")]
+#[allow(
+    clippy::match_same_arms,
+    reason = "the original's switch, whose default is the base class's scope"
+)]
 pub(crate) unsafe fn vehicle_get_scope(
     scope: VarSpriteGroupScope,
     relative: u8,
@@ -745,7 +749,6 @@ pub(crate) unsafe fn vehicle_get_scope(
 #[allow(unsafe_code, reason = "the livery slot reads the live vehicle's shell")]
 fn livery_helper(s: &Services, engine: EngineID, v: Option<VehicleRef>) -> *const c_void {
     let shared = s.shared;
-    let l;
 
     match v {
         None => {
@@ -754,35 +757,33 @@ fn livery_helper(s: &Services, engine: EngineID, v: Option<VehicleRef>) -> *cons
                 return ptr::null();
             }
             // SAFETY: The slot reads the engine and company the original passes.
-            l = unsafe {
+            unsafe {
                 (s.get_engine_livery)(engine.0, company, EngineID::INVALID.0, ptr::null_mut())
-            };
+            }
         }
         Some(v) if v.is_ground_vehicle() => {
             // SAFETY: As above; `v` is a live ground vehicle.
-            l = unsafe {
+            unsafe {
                 (s.get_engine_livery)(
                     v.engine_type().0,
                     v.owner().0,
                     v.gcache().first_engine().0,
                     v.0.as_ptr(),
                 )
-            };
+            }
         }
         Some(v) => {
             // SAFETY: As above; `v` is a live vehicle.
-            l = unsafe {
+            unsafe {
                 (s.get_engine_livery)(
                     v.engine_type().0,
                     v.owner().0,
                     EngineID::INVALID.0,
                     v.0.as_ptr(),
                 )
-            };
+            }
         }
     }
-
-    l
 }
 
 /// `PositionHelper`: helper to get the position of a vehicle within a chain of vehicles. `v`
@@ -844,7 +845,7 @@ fn cargo_classes(cargo_type: CargoType) -> u16 {
 /// # Safety
 /// `ro` is the evaluating object's live record, whose file is live.
 #[allow(unsafe_code, reason = "the module's contract")]
-unsafe fn ro_grffile<'a>(s: &'a Services, ro: *const ResolverObject) -> GRFFileRef<'a> {
+unsafe fn ro_grffile(s: &Services, ro: *const ResolverObject) -> GRFFileRef<'_> {
     // SAFETY: The caller's contract.
     unsafe { GRFFileRef::of(s.shared, (*ro).grffile) }
 }
@@ -854,10 +855,7 @@ unsafe fn ro_grffile<'a>(s: &'a Services, ro: *const ResolverObject) -> GRFFileR
 /// # Safety
 /// `ro` is the evaluating object's live record, whose file is null or live.
 #[allow(unsafe_code, reason = "the module's contract")]
-unsafe fn ro_grffile_or_none<'a>(
-    s: &'a Services,
-    ro: *const ResolverObject,
-) -> Option<GRFFileRef<'a>> {
+unsafe fn ro_grffile_or_none(s: &Services, ro: *const ResolverObject) -> Option<GRFFileRef<'_>> {
     // SAFETY: The caller's contract.
     unsafe { GRFFileRef::new(s.shared, (*ro).grffile) }
 }
@@ -900,6 +898,11 @@ fn years_since_original_base_year(year: crate::timer_game_calendar::CalendarYear
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     reason = "the original's conversions of the uint32_t return, the int8_t and uint8_t parameter casts and its int arithmetic"
+)]
+#[allow(
+    clippy::many_single_char_names,
+    clippy::match_same_arms,
+    reason = "the original's names, and its switch statements, which give each variable its own case and comment"
 )]
 unsafe fn vehicle_get_variable(
     s: &Services,
@@ -1361,7 +1364,7 @@ unsafe fn vehicle_get_variable(
             };
 
             /* Get direction difference. */
-            let prev = (parameter as i8) < 0;
+            let prev = (parameter as i8).is_negative();
             let check = services_assert::native_check;
             let mut ret = u32::from(
                 if prev {
@@ -1930,6 +1933,10 @@ unsafe fn vehicle_get_variable(
 #[allow(
     clippy::cast_sign_loss,
     reason = "the uint32_t return of the original's int32_t base()"
+)]
+#[allow(
+    clippy::match_same_arms,
+    reason = "the original's switch gives each variable its own case and comment"
 )]
 pub(crate) unsafe fn get_variable(
     s: &Services,
@@ -2728,6 +2735,7 @@ pub(crate) fn test_vehicle_build_probability(
     engine: EngineID,
     r#type: BuildProbabilityType,
 ) -> Option<bool> {
+    const PROBABILITY_RANGE: u16 = 100;
     let p = get_vehicle_callback(
         s,
         CallbackID::CBID_VEHICLE_BUILD_PROBABILITY,
@@ -2741,7 +2749,6 @@ pub(crate) fn test_vehicle_build_probability(
         return None;
     }
 
-    const PROBABILITY_RANGE: u16 = 100;
     Some(
         u32::from(p) + s.shared.random_range(u32::from(PROBABILITY_RANGE))
             >= u32::from(PROBABILITY_RANGE),
@@ -2772,6 +2779,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_build_probability(
 }
 
 /// `DoTriggerVehicleRandomisation`.
+#[allow(
+    clippy::match_same_arms,
+    reason = "the original's switch over the five triggers, each with its own comment"
+)]
 fn do_trigger_vehicle_randomisation(
     s: &Services,
     v: VehicleRef,
@@ -2922,16 +2933,6 @@ pub unsafe extern "C" fn openttd_rust_vehicle_randomise(
     reason = "the module's contract and the object's own records"
 )]
 pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
-    let mut ro = VehicleResolverObject::new(
-        s,
-        v.engine_type(),
-        Some(v),
-        WagonOverride::WO_NONE,
-        CallbackID::CBID_NO_CALLBACK,
-        0,
-        0,
-    );
-
     /* These variables we have to check; these are the ones with a cache. */
     const CACHE_ENTRIES: [(u8, NewGRFCacheValidValues); 5] = [
         (0x40, NewGRFCacheValidValues::NCVV_POSITION_CONSIST_LENGTH),
@@ -2941,6 +2942,16 @@ pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
         (0x4D, NewGRFCacheValidValues::NCVV_POSITION_IN_VEHICLE),
     ];
     const _: () = assert!(NewGRFCacheValidValues::NCVV_END.0 as usize == CACHE_ENTRIES.len());
+
+    let mut ro = VehicleResolverObject::new(
+        s,
+        v.engine_type(),
+        Some(v),
+        WagonOverride::WO_NONE,
+        CallbackID::CBID_NO_CALLBACK,
+        0,
+        0,
+    );
 
     /* Resolve all the variables, so their caches are set. */
     let grf_cache = v.grf_cache();
@@ -3144,9 +3155,9 @@ pub(crate) const fn test_table_with_members(
 ) -> Services {
     Services {
         cargo,
-        index,
-        cargo_type,
         cargo_subtype,
+        cargo_type,
+        index,
         ..TEST_TABLE
     }
 }

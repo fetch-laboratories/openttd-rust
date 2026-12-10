@@ -560,10 +560,6 @@ impl<'a> Game<'a> {
             false,
         )
     }
-    /// `v->InvalidateNewGRFCache()`.
-    fn invalidate_newgrf_cache(&self, v: Handle) {
-        crate::newgrf_vehicle::invalidate_newgrf_cache(v.vehicle());
-    }
     /// `v->UpdatePosition()`.
     fn update_position(&self, v: Handle) {
         crate::vehicle::occupancy::update_position(v.vehicle(), self.map());
@@ -855,8 +851,8 @@ impl Game<'_> {
 
             /* Set user defined data to its default value */
             u.set_user_def_data(rvi_u.rail_veh_info().user_def_data());
-            self.invalidate_newgrf_cache(this);
-            self.invalidate_newgrf_cache(u);
+            crate::newgrf_vehicle::invalidate_newgrf_cache(this.vehicle());
+            crate::newgrf_vehicle::invalidate_newgrf_cache(u.vehicle());
             u = u.next();
         }
 
@@ -868,8 +864,8 @@ impl Game<'_> {
                 PropertyID::PROP_TRAIN_USER_DATA,
                 i32::from(u.user_def_data()),
             ) as u8);
-            self.invalidate_newgrf_cache(this);
-            self.invalidate_newgrf_cache(u);
+            crate::newgrf_vehicle::invalidate_newgrf_cache(this.vehicle());
+            crate::newgrf_vehicle::invalidate_newgrf_cache(u.vehicle());
             u = u.next();
         }
 
@@ -1035,8 +1031,8 @@ impl Game<'_> {
                 this.cached_total_length()
                     .wrapping_add(u16::from(u.cached_veh_length()))
             );
-            self.invalidate_newgrf_cache(this);
-            self.invalidate_newgrf_cache(u);
+            crate::newgrf_vehicle::invalidate_newgrf_cache(this.vehicle());
+            crate::newgrf_vehicle::invalidate_newgrf_cache(u.vehicle());
             u = u.next();
         }
 

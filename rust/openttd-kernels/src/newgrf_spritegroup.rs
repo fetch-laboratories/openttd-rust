@@ -1058,6 +1058,10 @@ impl ResolverObject {
     /// # Safety
     /// The module's contract.
     #[allow(unsafe_code, reason = "the module's contract")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one arm for each original subclass, as one virtual has one override each"
+    )]
     unsafe fn get_scope(
         s: &Services,
         ro: *mut Self,
