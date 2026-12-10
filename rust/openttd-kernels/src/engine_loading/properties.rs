@@ -12,8 +12,8 @@
 //! `has_2cc` names the process-lifetime `_loaded_newgrf_features.has_2CC`.
 //!
 //! A read that fails returns [`OTTDByteReaderSignal`] through the handler at the point the
-//! original's read throws, leaving what the case stored before it; the export returns -1 and
-//! its C++ handler rethrows the reader's error.
+//! original's read throws, leaving what the case stored before it, and on through Action 0's
+//! dispatch.
 use super::{
     Services, alter_vehicle_list_order, common_vehicle_change_info, convert_ttd_base_price,
     get_new_engine, gted, is_valid_newgrf_image_index, translate_refit_mask,
@@ -28,10 +28,8 @@ use crate::engine_type::{
     AIR_HELI, EngineClass, EngineID, EngineMiscFlag, EngineMiscFlags, ExtraEngineFlags,
     RailVehicleTypes, VE_DEFAULT, VE_DISABLE_EFFECT, VE_TYPE_COUNT, VE_TYPE_START,
 };
-use crate::newgrf::{CargoLabelChoice, GRFFile, GRFFileRef, GrfSpecFeature};
-use crate::newgrf_bytereader::{
-    ByteReaderRef, NativeByteReader, OTTDByteReaderSignal, Read, Services as ReaderServices,
-};
+use crate::newgrf::{CargoLabelChoice, GRFFileRef, GrfSpecFeature};
+use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
 use crate::newgrf_callbacks::VehicleCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_properties::PropertyID;
@@ -1337,124 +1335,6 @@ pub(crate) fn aircraft_vehicle_change_info(
     }
 
     Ok(ret)
-}
-
-/// A handler's result for its C++ caller: the `ChangeInfoResult`, or -1 where a read failed,
-/// which the caller rethrows as the reader's error.
-fn change_info_result(result: Result<ChangeInfoResult, OTTDByteReaderSignal>) -> i32 {
-    match result {
-        Ok(ret) => i32::from(ret.0),
-        Err(OTTDByteReaderSignal) => -1,
-    }
-}
-
-/// [`rail_vehicle_change_info`] for `RailVehicleChangeInfo`'s C++ caller.
-///
-/// # Safety
-/// `file` is the loader's live current file, and `native` a live reader that `reads`
-/// accepts, exclusively borrowed for the call.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_rail_vehicle_change_info(
-    s: &Services,
-    reads: &ReaderServices,
-    file: *const GRFFile,
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-) -> i32 {
-    // SAFETY: The caller's contract.
-    let (grffile, mut buf) = unsafe {
-        (
-            GRFFileRef::of(s.shared(), file),
-            ByteReaderRef::new(native, reads),
-        )
-    };
-    change_info_result(rail_vehicle_change_info(
-        s, grffile, first, last, prop, &mut buf,
-    ))
-}
-
-/// [`road_vehicle_change_info`] for `RoadVehicleChangeInfo`'s C++ caller.
-///
-/// # Safety
-/// As [`openttd_rust_rail_vehicle_change_info`].
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_vehicle_change_info(
-    s: &Services,
-    reads: &ReaderServices,
-    file: *const GRFFile,
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-) -> i32 {
-    // SAFETY: The caller's contract.
-    let (grffile, mut buf) = unsafe {
-        (
-            GRFFileRef::of(s.shared(), file),
-            ByteReaderRef::new(native, reads),
-        )
-    };
-    change_info_result(road_vehicle_change_info(
-        s, grffile, first, last, prop, &mut buf,
-    ))
-}
-
-/// [`ship_vehicle_change_info`] for `ShipVehicleChangeInfo`'s C++ caller.
-///
-/// # Safety
-/// As [`openttd_rust_rail_vehicle_change_info`].
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_vehicle_change_info(
-    s: &Services,
-    reads: &ReaderServices,
-    file: *const GRFFile,
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-) -> i32 {
-    // SAFETY: The caller's contract.
-    let (grffile, mut buf) = unsafe {
-        (
-            GRFFileRef::of(s.shared(), file),
-            ByteReaderRef::new(native, reads),
-        )
-    };
-    change_info_result(ship_vehicle_change_info(
-        s, grffile, first, last, prop, &mut buf,
-    ))
-}
-
-/// [`aircraft_vehicle_change_info`] for `AircraftVehicleChangeInfo`'s C++ caller.
-///
-/// # Safety
-/// As [`openttd_rust_rail_vehicle_change_info`].
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_aircraft_vehicle_change_info(
-    s: &Services,
-    reads: &ReaderServices,
-    file: *const GRFFile,
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-) -> i32 {
-    // SAFETY: The caller's contract.
-    let (grffile, mut buf) = unsafe {
-        (
-            GRFFileRef::of(s.shared(), file),
-            ByteReaderRef::new(native, reads),
-        )
-    };
-    change_info_result(aircraft_vehicle_change_info(
-        s, grffile, first, last, prop, &mut buf,
-    ))
 }
 
 #[cfg(test)]

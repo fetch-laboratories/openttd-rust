@@ -302,6 +302,40 @@ static void Inspect(bool reload)
 	fmt::print(stderr, "LOADING state {} {} {} {} {}\n", id.base(), partial_id.base(), file->GetParam(3), broken->errors.front().nfo_line, broken->errors.front().param_value[0]);
 	fmt::print(stderr, "LOADING {} true\n", reload ? "reload" : "complete");
 }
+/** Action 0's dispatch: each file's status, error and features. */
+static void ChangeInfoCases(const char *phase)
+{
+	struct Case { const char *id; GRFStatus status; StringID message; uint32_t param; uint32_t features; };
+	static const Case cases[] = {
+		{"A0U5", GCS_DISABLED, STR_NEWGRF_ERROR_UNKNOWN_PROPERTY, 0x7F, 1U << GSF_SHIPS},
+		{"A0I5", GCS_DISABLED, STR_NEWGRF_ERROR_INVALID_ID, 0, 1U << GSF_AIRPORTS},
+		{"A0E5", GCS_ACTIVATED, STR_NULL, 0, 1U << GSF_CANALS},
+		{"A0S5", GCS_ACTIVATED, STR_NULL, 0, 1U << GSF_CANALS},
+		{"A0C5", GCS_ACTIVATED, STR_NULL, 0, 0},
+		{"A0N5", GCS_ACTIVATED, STR_NULL, 0, 1U << GSF_CANALS},
+		{"A0B5", GCS_DISABLED, STR_NEWGRF_ERROR_READ_BOUNDS, 0, 1U << GSF_CANALS},
+	};
+	for (const Case &expected : cases) {
+		const GRFConfig *config = GetGRFConfig(ID(expected.id));
+		const GRFFile *file = GetFileByGRFID(ID(expected.id));
+		Require(config != nullptr && file != nullptr && config->errors.size() == (expected.message == STR_NULL ? 0U : 1U), fmt::format("change-info-{}-errors", expected.id).c_str());
+		StringID message = config->errors.empty() ? STR_NULL : config->errors.front().message;
+		uint32_t param = config->errors.empty() ? 0 : config->errors.front().param_value[1];
+		fmt::print(stderr, "LOADING change-info {} {} {} {} {:X} {:X}\n", phase, expected.id, config->status, message, param, file->grf_features.base());
+		Require(config->status == expected.status && message == expected.message && param == expected.param && file->grf_features.base() == expected.features, fmt::format("change-info-{}", expected.id).c_str());
+	}
+}
+/** SafeChangeInfo through the static scan of three files that are not loaded. */
+static void SafetyScans(std::string_view folder)
+{
+	for (auto [name, safe] : {std::pair{"safety-bridge", true}, std::pair{"safety-source", false}, std::pair{"safety-property", false}}) {
+		GRFConfig config(fmt::format("{}/{}.grf", folder, name));
+		bool filled = FillGRFDetails(config, true, NO_DIRECTORY);
+		bool unsafe = config.flags.Test(GRFConfigFlag::Unsafe);
+		fmt::print(stderr, "LOADING safety {} {} {}\n", name, filled, unsafe);
+		Require(filled == safe && unsafe != safe, fmt::format("safety-scan-{}", name).c_str());
+	}
+}
 static void Action2Consumers()
 {
 	const GRFFile *file = GetFileByGRFID(ID("R471"));
@@ -376,7 +410,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	_grfconfig.clear();
 	bool strings = std::filesystem::exists(std::filesystem::path(args[2]) / "text-modern.grf");
 	if (strings) Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack");
-	std::vector<const char *> files{"main", "graph-broken", "broken", "victim", "fatal", "before", "after", "names-a", "names-bad", "names-b", "names-short", "snow", "snow-duplicate"};
+	std::vector<const char *> files{"main", "graph-broken", "broken", "victim", "fatal", "before", "after", "names-a", "names-bad", "names-b", "names-short", "snow", "snow-duplicate", "change-unknown", "change-invalid-id", "change-past-end", "change-signals", "change-cargo", "change-short", "change-bounds"};
 	if (strings) files.insert(files.end(), {"translation-before", "text-modern", "text-old", "text-translate", "text-translate7", "translation-bounds"});
 	if (strings) { files.insert(files.begin(), "bindings-empty"); files.insert(files.end(), {"bindings-main", "bindings-partial-ids", "bindings-after-ids", "bindings-partial-group", "bindings-after-group", "bindings-generic-a", "bindings-generic-b"}); }
 	for (const char *name : files) {
@@ -388,6 +422,8 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	auto missing = std::make_unique<GRFConfig>(std::string(args[2]) + "/absent.grf");
 	missing->ident.grfid = ID("MISS");
 	_grfconfig.push_back(std::move(missing));
+	/* The non-static source of a safety scan is a config of the list. */
+	SafetyScans(args[2]);
 	_settings_game.vehicle.dynamic_engines = false;
 	ReloadNewGRFData();
 	if (strings) Require(GetGRFConfig(ID("BE52"))->status == GCS_ACTIVATED, "binding-empty-predecessor");
@@ -397,11 +433,13 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	ReloadNewGRFData();
 	SeasonalSnow("reconstructed", true);
 	Inspect(false);
+	ChangeInfoCases("first");
 	GrfTownStyles("first", true);
 	GrfStrings("first");
 	GrfBindings("first");
 	ReloadNewGRFData();
 	Inspect(false);
+	ChangeInfoCases("reload");
 	GrfTownStyles("reload", true);
 	GrfStrings("reload");
 	GrfBindings("reload");

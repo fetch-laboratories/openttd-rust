@@ -2,7 +2,7 @@
 /** @file airport_definitions_ffi.h Canonical native airport definition payloads. */
 #ifndef RUST_AIRPORT_DEFINITIONS_FFI_H
 #define RUST_AIRPORT_DEFINITIONS_FFI_H
-#include "newgrf_bytereader_ffi.h"
+#include "service_defaults.hpp"
 #include "override_manager_ffi.h"
 #include "../newgrf_airport.h"
 struct AirportSpec;
@@ -25,7 +25,6 @@ struct OpenTTDAirportDefinitionServices {
 	void (*airport_ttdp_type)(AirportSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_ttdp_type);
 	void (*layout_assign)(AirportSpec *spec, size_t index, uint8_t rotation, const AirportTileTable *tiles, size_t count) noexcept OPENTTD_SERVICE_DEFAULT(layout_assign);
 	void (*layouts_resize)(AirportSpec *spec, size_t count) noexcept OPENTTD_SERVICE_DEFAULT(layouts_resize);
-	const OpenTTDByteReaderServices *reader;
 	const OpenTTDSharedServices *shared;
 	AirportTileSpec * (*tile_base)(uint8_t id) noexcept OPENTTD_SERVICE_DEFAULT(tile_base);
 	void (*tile_callbacks)(AirportTileSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(tile_callbacks);
@@ -36,10 +35,4 @@ struct OpenTTDAirportDefinitionServices {
 };
 void RustAirportTileDefault(uint16_t id) noexcept;
 const OpenTTDAirportDefinitionServices &GetAirportDefinitionServices() noexcept;
-extern "C" {
-uint8_t openttd_rust_airport_change_info_abi(const OpenTTDAirportDefinitionServices *, GRFFile *, uint32_t, uint32_t, uint32_t, ByteReader *, uint8_t *);
-extern "C++" inline bool openttd_rust_airport_change_info(const OpenTTDAirportDefinitionServices *a0, GRFFile *a1, uint32_t a2, uint32_t a3, uint32_t a4, ByteReader *a5, uint8_t *a6) { return openttd_rust_airport_change_info_abi(a0, a1, a2, a3, a4, a5, a6) != 0; }
-uint8_t openttd_rust_airport_tile_change_info_abi(const OpenTTDAirportDefinitionServices *, GRFFile *, uint32_t, uint32_t, uint32_t, ByteReader *, uint8_t *);
-extern "C++" inline bool openttd_rust_airport_tile_change_info(const OpenTTDAirportDefinitionServices *a0, GRFFile *a1, uint32_t a2, uint32_t a3, uint32_t a4, ByteReader *a5, uint8_t *a6) { return openttd_rust_airport_tile_change_info_abi(a0, a1, a2, a3, a4, a5, a6) != 0; }
-}
 #endif

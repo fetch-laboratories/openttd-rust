@@ -106,6 +106,7 @@ mod oracle;
 mod test_tables;
 /// Canonical native `NewGRF` feature identity.
 pub use newgrf::GrfSpecFeature;
+mod newgrf_act0;
 mod newgrf_act2;
 mod newgrf_animation_base;
 pub mod newgrf_badge_type;

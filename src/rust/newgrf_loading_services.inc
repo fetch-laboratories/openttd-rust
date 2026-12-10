@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file newgrf_loading_services.inc Typed native loading services. */
 #include "newgrf_loading_ffi.h"
+#include "newgrf_bytereader_services.h"
 #include "clock_ffi.h"
 #include "engine_ffi.h"
 #include "company_adapter.h"
@@ -26,6 +27,12 @@ static bool ParseGrfAction(const uint8_t *data, size_t size) noexcept
 	ByteReader reader(data, size);
 	try { Parser(reader); return true; } catch (...) { return false; }
 }
+/** An unported GrfChangeInfoHandler member, which returns false where it threw. */
+template <ChangeInfoResult (*Handler)(uint, uint, int, ByteReader &)>
+static bool ChangeInfoLeaf(uint32_t first, uint32_t last, int32_t prop, ByteReader *buf, ChangeInfoResult *result) noexcept
+{
+	try { *result = Handler(first, last, prop, *buf); return true; } catch (...) { return false; }
+}
 const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 {
 	static const OpenTTDGrfLoadingServices services{
@@ -43,6 +50,7 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.houses = &GetHouseDefinitionServices(),
 		.industry = &GetIndustryDefinitionServices(),
 		.object_classes = &ObjectClass::GetServices(),
+		.reads = &GetRustByteReaderServices(),
 		.roadstop_classes = &RoadStopClass::GetServices(),
 		.station_classes = &StationClass::GetServices(),
 		.stations = &GetStationDefinitionServices(),
@@ -96,20 +104,25 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.set_display_opt = [](uint8_t display_opt) noexcept { _display_opt = display_opt; },
 		.set_tick_counter = RustSetTickCounter,
 
-		.feature_change_info = ParseGrfAction<&GrfActionHandler<0x00>::Activation>,
+		.badge_change_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_BADGES>::Activation>,
+		.bridge_change_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_BRIDGES>::Activation>,
+		.canal_change_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_CANALS>::Activation>,
+		.cargo_reserve_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_CARGOES>::Reserve>,
+		.global_var_change_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_GLOBALVAR>::Activation>,
+		.global_var_reserve_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_GLOBALVAR>::Reserve>,
 		.graphics_new = ParseGrfAction<&GrfActionHandler<0x05>::Activation>,
 		.grf_comment = ParseGrfAction<&GrfActionHandler<0x0C>::Init>,
 		.grf_load_error = ParseGrfAction<&GrfActionHandler<0x0B>::Init>,
 		.grf_sound = ParseGrfAction<&GrfActionHandler<0x11>::Init>,
 		.load_font_glyph = ParseGrfAction<&GrfActionHandler<0x12>::Activation>,
 		.new_sprite_set = ParseGrfAction<&GrfActionHandler<0x01>::Activation>,
-		.reserve_change_info = ParseGrfAction<&GrfActionHandler<0x00>::Reserve>,
-		.safe_change_info = ParseGrfAction<&GrfActionHandler<0x00>::SafetyScan>,
+		.object_change_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_OBJECTS>::Activation>,
 		.skip_act1 = ParseGrfAction<&GrfActionHandler<0x01>::FileScan>,
 		.skip_act11 = ParseGrfAction<&GrfActionHandler<0x11>::FileScan>,
 		.skip_act12 = ParseGrfAction<&GrfActionHandler<0x12>::FileScan>,
 		.skip_act5 = ParseGrfAction<&GrfActionHandler<0x05>::FileScan>,
 		.skip_act_a = ParseGrfAction<&GrfActionHandler<0x0A>::FileScan>,
+		.sound_effect_change_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_SOUNDFX>::Activation>,
 		.sprite_replace = ParseGrfAction<&GrfActionHandler<0x0A>::Activation>,
 		.static_grf_info = ParseGrfAction<&GrfActionHandler<0x14>::FileScan>,
 

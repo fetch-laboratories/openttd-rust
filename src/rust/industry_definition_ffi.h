@@ -14,16 +14,7 @@ struct OpenTTDIndustryDefinitionServices {
 	const IndustryTileSpec *origin_tiles;
 };
 const OpenTTDIndustryDefinitionServices &GetIndustryDefinitionServices() noexcept;
-struct OpenTTDIndustryPropertyContext {
-	GRFFile *file;
-	uint32_t grfid;
-	uint8_t version, climate;
-};
 extern "C" {
-uint8_t openttd_rust_industry_properties_abi(uint32_t, uint32_t, int32_t, ByteReader *, const OpenTTDIndustryPropertyContext *, const OpenTTDByteReaderServices *, const OpenTTDGrfLoadingServices *, int32_t *);
-extern "C++" inline bool openttd_rust_industry_properties(uint32_t a0, uint32_t a1, int32_t a2, ByteReader *a3, const OpenTTDIndustryPropertyContext *a4, const OpenTTDByteReaderServices *a5, const OpenTTDGrfLoadingServices *a6, int32_t *a7) { return openttd_rust_industry_properties_abi(a0, a1, a2, a3, a4, a5, a6, a7) != 0; }
-uint8_t openttd_rust_industry_tile_properties_abi(uint32_t, uint32_t, int32_t, ByteReader *, const OpenTTDIndustryPropertyContext *, const OpenTTDByteReaderServices *, const OpenTTDGrfLoadingServices *, int32_t *);
-extern "C++" inline bool openttd_rust_industry_tile_properties(uint32_t a0, uint32_t a1, int32_t a2, ByteReader *a3, const OpenTTDIndustryPropertyContext *a4, const OpenTTDByteReaderServices *a5, const OpenTTDGrfLoadingServices *a6, int32_t *a7) { return openttd_rust_industry_tile_properties_abi(a0, a1, a2, a3, a4, a5, a6, a7) != 0; }
 uint8_t openttd_rust_industry_file_badge_abi(const GRFFile *, bool, uint32_t);
 extern "C++" inline bool openttd_rust_industry_file_badge(const GRFFile *a0, bool a1, BadgeID a2) { return openttd_rust_industry_file_badge_abi(a0, a1, a2.base()) != 0; }
 }

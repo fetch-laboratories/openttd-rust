@@ -324,6 +324,44 @@ def fixtures(folder: Path, version: int) -> None:
         ),
     ):
         (folder / f"{name}.grf").write_bytes(grf(actions, version))
+    # Action 0's dispatch, one file per case: <00> <feature> <num-props> <num-info> <id>.
+    for name, identifier, changes in (
+        # A ship property no handler knows disables the file with the property's number.
+        ("change-unknown", b"A0U5", [bytes((0, 2, 1, 1, 0, 0x7F))]),
+        # Airports 127 and 128 pass the 128 a file may define: an invalid ID.
+        ("change-invalid-id", b"A0I5", [bytes((0, 13, 1, 2, 127, 8, 0))]),
+        # A feature past GSF_END is skipped; the canal property after it is read.
+        (
+            "change-past-end",
+            b"A0E5",
+            [bytes((0, 0x30, 1, 1, 0, 8, 0)), bytes((0, 5, 1, 1, 0, 8, 0))],
+        ),
+        # GSF_SIGNALS has no handler and is skipped likewise.
+        (
+            "change-signals",
+            b"A0S5",
+            [bytes((0, 14, 1, 1, 0, 8, 0)), bytes((0, 5, 1, 1, 1, 8, 0))],
+        ),
+        # Cargoes leave activation unhandled before their feature is marked.
+        ("change-cargo", b"A0C5", [bytes((0, 11, 0, 1, 0))]),
+        # Three properties announced, one present: the loop ends at the sprite's end.
+        ("change-short", b"A0N5", [bytes((0, 5, 3, 1, 0, 8, 0))]),
+        # The canal handler, still C++, reads past the sprite.
+        ("change-bounds", b"A0B5", [bytes((0, 5, 1, 1, 0, 8))]),
+        # The safety scan: bridge property 0x0D and an absent source are safe ...
+        (
+            "safety-bridge",
+            b"A0F5",
+            [
+                bytes((0, 6, 1, 1, 0, 0x0D, 0)),
+                bytes((0, 8, 1, 1, 0, 0x11)) + b"NONEDEST",
+            ],
+        ),
+        # ... a non-static source and any other property are not.
+        ("safety-source", b"A0G5", [bytes((0, 8, 1, 1, 0, 0x11)) + b"R471DEST"]),
+        ("safety-property", b"A0H5", [bytes((0, 1, 1, 1, 0, 8, 0))]),
+    ):
+        (folder / f"{name}.grf").write_bytes(grf([info(identifier), *changes], version))
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:

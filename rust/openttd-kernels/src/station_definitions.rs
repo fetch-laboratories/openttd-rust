@@ -2,7 +2,7 @@
 //! Station and road-stop Action0 definitions and cargo group publication.
 //! Native GRF/spec shells and payload containers stay canonical. Each entry borrows
 //! a live reader under the game-state mutex. No spec borrow crosses layout parsing:
-//! disabling a GRF may destroy it. Read failures return before the decoder rethrows.
+//! disabling a GRF may destroy it. A failed read returns through Action 0's dispatch.
 #![allow(
     unsafe_code,
     missing_docs,
@@ -18,9 +18,9 @@ use crate::cargo_type::{CargoType, CargoTypes};
 use crate::debug::grf_msg;
 use crate::newgrf::{GRFFileRef, GrfSpecFeature};
 use crate::newgrf_act2::{self, Services as Action2Services};
-use crate::newgrf_bytereader::{ByteReaderRef, NativeByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
 use crate::newgrf_internal::ChangeInfoResult;
-use crate::newgrf_layout::{DrawTileSeqStruct, NewGRFSpriteLayout, Sequence};
+use crate::newgrf_layout::{DrawTileSeqStruct, NewGRFSpriteLayout, Sequence, SequenceStorage};
 use crate::newgrf_loading::Services as LoadingServices;
 use crate::newgrf_roadstop::{RoadStopAvailabilityType, RoadStopClassID, RoadStopDrawModes};
 use crate::newgrf_station::{StationClassID, StationSpecFlags};
@@ -32,7 +32,6 @@ use std::ptr;
 const NUM_STATIONS_PER_GRF: u32 = u16::MAX as u32 - 1;
 #[repr(C)]
 pub struct Services {
-    reader: *const crate::newgrf_bytereader::Services,
     shared: *const crate::services::Services,
     station_class: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
     station_name: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
@@ -61,7 +60,8 @@ pub struct Services {
     station_render_append: unsafe extern "C" fn(*mut RailSpec) -> *mut NewGRFSpriteLayout,
     station_render_pop: unsafe extern "C" fn(*mut RailSpec) -> (),
     station_render_copy_append: unsafe extern "C" fn(*mut RailSpec, *const RailSpec, usize) -> (),
-    sequence_reset: unsafe extern "C" fn(*mut Sequence),
+    sequence_construct: unsafe extern "C" fn(*mut SequenceStorage) -> *mut Sequence,
+    sequence_destroy: unsafe extern "C" fn(*mut Sequence),
     sequence_append: unsafe extern "C" fn(*mut Sequence) -> *mut DrawTileSeqStruct,
     layout_sequence_move: unsafe extern "C" fn(*mut NewGRFSpriteLayout, *mut Sequence),
     layout_original: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32) -> (),
@@ -90,31 +90,55 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDStationDefinitionServices" ["station_service"] => Services { reader, shared, station_class, station_name, station_class_name, station_cargo_triggers, station_callback_mask, station_flags, station_set_group, road_class, road_name, road_class_name, road_cargo_triggers, road_callback_mask, road_flags, road_set_group, station_disallowed_platforms, station_disallowed_lengths, station_cargo_threshold, road_stop_type, road_draw_mode, road_build_cost, road_clear_cost, station_render_clear, station_render_reserve, station_render_size, station_render_append, station_render_pop, station_render_copy_append, sequence_reset, sequence_append, layout_sequence_move, layout_original, station_custom_assign, station_custom_tile, station_custom_copy, station_tileflags_size, station_tileflags_resize, station_pylons, station_wires, station_blocked, station_tileflags_assign, station_bridge_size, station_bridge_resize, road_bridge_size, station_bridge_height, station_bridge_pillars, road_bridge_height, road_bridge_pillars };
+    "OpenTTDStationSequenceStorage" ["station_service"] => SequenceStorage { storage };
+    "OpenTTDStationDefinitionServices" ["station_service"] => Services { shared, station_class, station_name, station_class_name, station_cargo_triggers, station_callback_mask, station_flags, station_set_group, road_class, road_name, road_class_name, road_cargo_triggers, road_callback_mask, road_flags, road_set_group, station_disallowed_platforms, station_disallowed_lengths, station_cargo_threshold, road_stop_type, road_draw_mode, road_build_cost, road_clear_cost, station_render_clear, station_render_reserve, station_render_size, station_render_append, station_render_pop, station_render_copy_append, sequence_construct, sequence_destroy, sequence_append, layout_sequence_move, layout_original, station_custom_assign, station_custom_tile, station_custom_copy, station_tileflags_size, station_tileflags_resize, station_pylons, station_wires, station_blocked, station_tileflags_assign, station_bridge_size, station_bridge_resize, road_bridge_size, station_bridge_height, station_bridge_pillars, road_bridge_height, road_bridge_pillars };
 }
 
 /// The `_cur_gps` loading state that `StationChangeInfo` reads, with the
 /// native tables it writes through.
-struct StationChangeCtx<'a> {
-    s: &'a Services,
-    action2: &'a Action2Services,
-    loading: &'a LoadingServices,
+pub(crate) struct StationChangeCtx<'a> {
+    pub(crate) s: &'a Services,
+    pub(crate) action2: &'a Action2Services,
+    pub(crate) loading: &'a LoadingServices,
     /// `_cur_gps.grffile`.
-    grffile: GRFFileRef<'a>,
-    /// Scratch `std::vector<DrawTileSeqStruct> tmp_layout` of property 0x09.
+    pub(crate) grffile: GRFFileRef<'a>,
+}
+
+/// `std::vector<DrawTileSeqStruct> tmp_layout` of property 0x09, constructed in its storage
+/// and destroyed when the guard leaves scope, as the original's local is. The guard borrows
+/// the storage for its lifetime, so the vector stays at one address and is never moved.
+struct TmpLayout<'a> {
+    s: &'a Services,
     sequence: *mut Sequence,
+    storage: std::marker::PhantomData<&'a mut SequenceStorage>,
+}
+impl<'a> TmpLayout<'a> {
+    fn new(s: &'a Services, storage: &'a mut SequenceStorage) -> Self {
+        // SAFETY: The storage stays borrowed while the guard lives.
+        let sequence = unsafe { (s.sequence_construct)(storage) };
+        Self {
+            s,
+            sequence,
+            storage: std::marker::PhantomData,
+        }
+    }
+}
+impl Drop for TmpLayout<'_> {
+    fn drop(&mut self) {
+        // SAFETY: The vector `new` constructed, destroyed once.
+        unsafe { (self.s.sequence_destroy)(self.sequence) };
+    }
 }
 
 /// `StationChangeInfo`: define properties for stations.
-unsafe fn station_change_info(
+pub(crate) unsafe fn station_change_info(
     c: &StationChangeCtx<'_>,
     first: u32,
     last: u32,
-    prop: u32,
+    prop: i32,
     reader: &mut ByteReaderRef<'_>,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
-    let (s, action2, loading, grffile, sequence) =
-        (c.s, c.action2, c.loading, c.grffile, c.sequence);
+    let (s, action2, loading, grffile) = (c.s, c.action2, c.loading, c.grffile);
     unsafe {
         if last > NUM_STATIONS_PER_GRF {
             grf_msg!(
@@ -187,7 +211,9 @@ unsafe fn station_change_info(
                         if (*crate::newgrf_loading::cur_gps()).skip_sprites < 0 {
                             return Ok(ChangeInfoResult::CIR_DISABLED);
                         }
-                        (s.sequence_reset)(sequence);
+                        let mut tmp_layout_storage = SequenceStorage::new();
+                        let tmp_layout = TmpLayout::new(s, &mut tmp_layout_storage);
+                        let sequence = tmp_layout.sequence;
                         loop {
                             let delta_x = reader.read_byte()?;
                             if delta_x == 0x80 {
@@ -220,7 +246,6 @@ unsafe fn station_change_info(
                             }
                         }
                         (s.layout_sequence_move)(layout, sequence);
-                        (s.sequence_reset)(sequence);
                     }
                     // Number of layouts must be even, alternating X and Y
                     if (s.station_render_size)(spec) & 1 != 0 {
@@ -442,7 +467,7 @@ unsafe fn station_change_info(
 }
 /// `IgnoreRoadStopProperty`: ignore properties for roadstops.
 fn ignore_road_stop_property(
-    prop: u32,
+    prop: i32,
     reader: &mut ByteReaderRef<'_>,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     match prop {
@@ -466,12 +491,12 @@ fn ignore_road_stop_property(
     Ok(ChangeInfoResult::CIR_SUCCESS)
 }
 /// `RoadStopChangeInfo`: define properties for road stops.
-unsafe fn road_stop_change_info(
+pub(crate) unsafe fn road_stop_change_info(
     s: &Services,
     grffile: GRFFileRef<'_>,
     first: u32,
     last: u32,
-    prop: u32,
+    prop: i32,
     reader: &mut ByteReaderRef<'_>,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     unsafe {
@@ -587,81 +612,6 @@ unsafe fn road_stop_change_info(
         Ok(result)
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_change_info_abi(
-    s: *const Services,
-    action2: *const Action2Services,
-    loading: *const LoadingServices,
-    file: *mut c_void,
-    first: u32,
-    last: u32,
-    prop: u32,
-    native: *mut NativeByteReader,
-    sequence: *mut Sequence,
-    output: *mut u8,
-) -> u8 {
-    let s = unsafe { &*s };
-    let mut reader = unsafe { ByteReaderRef::new(native, &*s.reader) };
-    u8::from(
-        match unsafe {
-            station_change_info(
-                &StationChangeCtx {
-                    s,
-                    action2: &*action2,
-                    loading: &*loading,
-                    grffile: GRFFileRef::of(s.shared(), file.cast()),
-                    sequence,
-                },
-                first,
-                last,
-                prop,
-                &mut reader,
-            )
-        } {
-            Ok(value) => {
-                unsafe {
-                    output.write(value.0);
-                }
-                true
-            }
-            Err(_) => false,
-        },
-    )
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_roadstop_change_info_abi(
-    s: *const Services,
-    file: *mut c_void,
-    first: u32,
-    last: u32,
-    prop: u32,
-    native: *mut NativeByteReader,
-    output: *mut u8,
-) -> u8 {
-    let s = unsafe { &*s };
-    let mut reader = unsafe { ByteReaderRef::new(native, &*s.reader) };
-    u8::from(
-        match unsafe {
-            road_stop_change_info(
-                s,
-                GRFFileRef::of(s.shared(), file.cast()),
-                first,
-                last,
-                prop,
-                &mut reader,
-            )
-        } {
-            Ok(value) => {
-                unsafe {
-                    output.write(value.0);
-                }
-                true
-            }
-            Err(_) => false,
-        },
-    )
-}
-
 /// `CargoTypeMapSpriteGroupHandler<GSF_STATIONS>::MapSpecific`.
 pub(crate) unsafe fn station_map_specific(
     s: *const Services,

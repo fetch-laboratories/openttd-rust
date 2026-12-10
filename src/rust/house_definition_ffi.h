@@ -33,8 +33,6 @@ struct OpenTTDHouseDefinitionServices {
 	void (*set_animation)(const HouseSpec *spec, uint8_t frames, AnimationStatus status) noexcept OPENTTD_SERVICE_DEFAULT(set_animation);
 	void (*resize_specs)(size_t count) noexcept OPENTTD_SERVICE_DEFAULT(resize_specs);
 	void (*move_spec)(const HouseSpec *spec, uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(move_spec);
-	void (*set_override)(const HouseSpec *spec, uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(set_override);
-	void (*set_enabled)(const HouseSpec *spec, bool value) noexcept OPENTTD_SERVICE_DEFAULT(set_enabled);
 	void (*set_flags)(const HouseSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_flags);
 	void (*set_min_year)(const HouseSpec *spec, int32_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_min_year);
 	void (*set_max_year)(const HouseSpec *spec, int32_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_max_year);
@@ -53,7 +51,4 @@ struct OpenTTDHouseDefinitionServices {
 	void (*set_watched)(const HouseSpec *spec, uint64_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_watched);
 };
 const OpenTTDHouseDefinitionServices &GetHouseDefinitionServices() noexcept;
-extern "C" {
-uint8_t openttd_rust_house_definition_property(const OpenTTDHouseDefinitionServices *, const OpenTTDByteReaderServices *, const OpenTTDGrfLoadingServices *, GRFFile *, uint32_t, uint32_t, int, ByteReader *);
-}
 #endif

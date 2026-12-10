@@ -16,7 +16,7 @@
 #include "../rust/industry_resolver_ffi.h"
 #include "../rust/override_manager_ffi.h"
 #include "../rust/industry_definition_ffi.h"
-#include "../rust/newgrf_bytereader_services.h"
+#include "../newgrf/newgrf_internal.h"
 #include "../rust/newgrf_loading_ffi.h"
 #include "../rust/movement_ffi.h"
 #include "../newgrf.h"
@@ -164,12 +164,14 @@ TEST_CASE("NewGRF - temporary managers preserve canonical tile owner")
 	/* Static: Rust keys per-file specs by the file's address, which must not alias a later test's file. */
 	static GRFFile file;
 	file.grfid = 0x475475;
-	const OpenTTDIndustryPropertyContext context{&file, file.grfid, 8, 0};
+	file.grf_version = 8;
 	const uint8_t substitute = 0;
 	auto define = [&](uint32_t id) {
 		ByteReader reader(&substitute, 1);
-		int32_t result = CIR_UNKNOWN;
-		CHECK(openttd_rust_industry_tile_properties(id, id + 1, 8, &reader, &context, &GetRustByteReaderServices(), &GetRustGrfLoadingServices(), &result));
+		GRFFile *saved_file = _cur_gps.grffile;
+		_cur_gps.grffile = &file;
+		ChangeInfoResult result = GrfChangeInfoHandler<GSF_INDUSTRYTILES>::Activation(id, id + 1, 8, reader);
+		_cur_gps.grffile = saved_file;
 		CHECK(result == CIR_SUCCESS);
 		CHECK(_industile_mngr.GetID(id, file.grfid) == NEW_INDUSTRYTILEOFFSET + id);
 	};

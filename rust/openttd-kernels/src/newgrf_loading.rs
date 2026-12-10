@@ -30,7 +30,9 @@ use crate::newgrf::{
     GRFFile, GRFFileRef, GrfLoadingStage, GrfMiscBit, GrfMiscBits, GrfSpecFeature,
     ShoreReplacement, TramReplacement,
 };
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{
+    ByteReader, ByteReaderRef, ByteReaderStorage, OTTDByteReaderSignal, Read,
+};
 use crate::newgrf_config::{
     GRFConfig, GRFConfigFlag, GRFConfigFlags, GRFError, GRFPalette, GRFStatus,
 };
@@ -101,8 +103,8 @@ crate::abi::layouts! {
     };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
         action2, airport_classes, airports, bindings, cargo, clocks, engine, engines, finance,
-        generic, global, houses, industry, object_classes, roadstop_classes, station_classes,
-        stations, text, types,
+        generic, global, houses, industry, object_classes, reads, roadstop_classes,
+        station_classes, stations, text, types,
         filename, flags, get_name, grfid, info, md5sum, name, set_flag, set_grfid, set_status,
         status, version,
         clear_errors, errors_emplace_back, errors_find, set_data, set_param_value,
@@ -112,9 +114,11 @@ crate::abi::layouts! {
         grf_files_clear, grf_files_reserve, grfconfig_size, init_file, open_cached,
         open_temporary, std_string_view, user_error,
         display_opt, set_display_opt, set_tick_counter,
-        feature_change_info, graphics_new, grf_comment, grf_load_error, grf_sound,
-        load_font_glyph, new_sprite_set, reserve_change_info, safe_change_info, skip_act1,
-        skip_act11, skip_act12, skip_act5, skip_act_a, sprite_replace, static_grf_info,
+        badge_change_info, bridge_change_info, canal_change_info, cargo_reserve_info,
+        global_var_change_info, global_var_reserve_info, graphics_new, grf_comment,
+        grf_load_error, grf_sound, load_font_glyph, new_sprite_set, object_change_info,
+        skip_act1, skip_act11, skip_act12, skip_act5, skip_act_a, sound_effect_change_info,
+        sprite_replace, static_grf_info,
         activate_shore, activate_tram_depot, clean_spritegroups, finalise_badges,
         finalise_canals, finalise_objects, finalise_prices, finalise_strings, industry_legend,
         initialize_sounds, linkstats_legend, reset_badges, reset_bridges, reset_currencies,
@@ -333,6 +337,16 @@ static GRM_SPRITES: GameState<BTreeMap<GRFLocation, (SpriteID, u16)>> =
 static GRF_LINE_TO_ACTION6_SPRITE_OVERRIDE: GameState<BTreeMap<GRFLocation, Vec<u8>>> =
     GameState::new(BTreeMap::new());
 
+/// An unported `GrfChangeInfoHandler` member: `(first, last, prop, buf)` writes the
+/// `ChangeInfoResult` and returns true, or returns false where the handler threw.
+pub(crate) type ChangeInfoLeaf = extern "C" fn(
+    u32,
+    u32,
+    i32,
+    *mut crate::newgrf_bytereader::NativeByteReader,
+    *mut crate::newgrf_internal::ChangeInfoResult,
+) -> bool;
+
 /// The loader table: the tables the loader's bodies reach, one leaf for each member of a
 /// C++ record the loader reads or writes, and one for each C++ body it calls.
 #[repr(C)]
@@ -365,6 +379,8 @@ pub struct Services {
     pub(crate) industry: *const crate::industry::definitions::Services,
     /// `ObjectClass`'s table.
     object_classes: *const crate::newgrf_class::Services<crate::objects::ObjectSpec>,
+    /// The C++ `ByteReader`'s table, over which Action 0's dispatch builds its reader.
+    reads: *const crate::newgrf_bytereader::Services,
     /// `RoadStopClass`'s table.
     roadstop_classes: *const crate::newgrf_class::Services<crate::station_cmd::RoadSpec>,
     /// `StationClass`'s table.
@@ -470,8 +486,18 @@ pub struct Services {
     /// Store `TimerGameTick::counter`.
     set_tick_counter: extern "C" fn(u64),
 
-    /// `GrfActionHandler<0x00>::Activation`: `FeatureChangeInfo` (part 5b ports it).
-    feature_change_info: extern "C" fn(*const u8, usize) -> bool,
+    /// `GrfChangeInfoHandler<GSF_BADGES>::Activation`.
+    pub(crate) badge_change_info: ChangeInfoLeaf,
+    /// `GrfChangeInfoHandler<GSF_BRIDGES>::Activation`.
+    pub(crate) bridge_change_info: ChangeInfoLeaf,
+    /// `GrfChangeInfoHandler<GSF_CANALS>::Activation`.
+    pub(crate) canal_change_info: ChangeInfoLeaf,
+    /// `GrfChangeInfoHandler<GSF_CARGOES>::Reserve`.
+    pub(crate) cargo_reserve_info: ChangeInfoLeaf,
+    /// `GrfChangeInfoHandler<GSF_GLOBALVAR>::Activation`.
+    pub(crate) global_var_change_info: ChangeInfoLeaf,
+    /// `GrfChangeInfoHandler<GSF_GLOBALVAR>::Reserve`.
+    pub(crate) global_var_reserve_info: ChangeInfoLeaf,
     /// `GrfActionHandler<0x05>::Activation`.
     graphics_new: extern "C" fn(*const u8, usize) -> bool,
     /// `GrfActionHandler<0x0C>::Init`.
@@ -484,10 +510,8 @@ pub struct Services {
     load_font_glyph: extern "C" fn(*const u8, usize) -> bool,
     /// `GrfActionHandler<0x01>::Activation`.
     new_sprite_set: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x00>::Reserve`: `ReserveChangeInfo` (part 5b ports it).
-    reserve_change_info: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x00>::SafetyScan`: `SafeChangeInfo` (part 5b ports it).
-    safe_change_info: extern "C" fn(*const u8, usize) -> bool,
+    /// `GrfChangeInfoHandler<GSF_OBJECTS>::Activation`.
+    pub(crate) object_change_info: ChangeInfoLeaf,
     /// `GrfActionHandler<0x01>::FileScan`.
     skip_act1: extern "C" fn(*const u8, usize) -> bool,
     /// `GrfActionHandler<0x11>::FileScan`.
@@ -498,6 +522,8 @@ pub struct Services {
     skip_act5: extern "C" fn(*const u8, usize) -> bool,
     /// `GrfActionHandler<0x0A>::FileScan`.
     skip_act_a: extern "C" fn(*const u8, usize) -> bool,
+    /// `GrfChangeInfoHandler<GSF_SOUNDFX>::Activation`.
+    pub(crate) sound_effect_change_info: ChangeInfoLeaf,
     /// `GrfActionHandler<0x0A>::Activation`.
     sprite_replace: extern "C" fn(*const u8, usize) -> bool,
     /// `GrfActionHandler<0x14>::FileScan`.
@@ -559,12 +585,32 @@ impl Services {
         unsafe { &*(*self.engine).shared }
     }
 
+    /// Action 2's table.
+    #[allow(
+        unsafe_code,
+        reason = "the process-lifetime table the loader table names"
+    )]
+    pub(crate) fn action2(&self) -> &crate::newgrf_act2::Services {
+        // SAFETY: The module's contract: the table is process-lifetime.
+        unsafe { &*self.action2 }
+    }
+
+    /// The C++ `ByteReader`'s table.
+    #[allow(
+        unsafe_code,
+        reason = "the process-lifetime table the loader table names"
+    )]
+    pub(crate) fn reads(&self) -> &crate::newgrf_bytereader::Services {
+        // SAFETY: The module's contract: the table is process-lifetime.
+        unsafe { &*self.reads }
+    }
+
     /// The engine loading table.
     #[allow(
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
-    fn engine(&self) -> &crate::engine_loading::Services {
+    pub(crate) fn engine(&self) -> &crate::engine_loading::Services {
         // SAFETY: The module's contract: the table is process-lifetime.
         unsafe { &*self.engine }
     }
@@ -574,7 +620,7 @@ impl Services {
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
-    fn global(&self) -> &crate::newgrf::Services {
+    pub(crate) fn global(&self) -> &crate::newgrf::Services {
         // SAFETY: The module's contract: the table is process-lifetime.
         unsafe { &*self.global }
     }
@@ -1082,7 +1128,7 @@ pub(crate) fn get_param_val(s: &Services, param: u8, cond_val: Option<&mut u32>)
 
 /// The current file of an action, which the original dereferences untested.
 #[allow(unsafe_code, reason = "a field of `_cur_gps` (the module's contract)")]
-fn cur_grffile(s: &Services) -> GRFFileRef<'_> {
+pub(crate) fn cur_grffile(s: &Services) -> GRFFileRef<'_> {
     // SAFETY: The module's contract: the loader runs an action only with a live current file.
     unsafe { GRFFileRef::of(s.shared(), (*cur_gps()).grffile) }
 }
@@ -2416,9 +2462,20 @@ fn invoke_grf_action_handler(
         stage.0
     );
     match (action, stage) {
-        (0x00, G::GLS_SAFETYSCAN) => parse(s.safe_change_info, buf),
-        (0x00, G::GLS_RESERVE) => parse(s.reserve_change_info, buf),
-        (0x00, G::GLS_ACTIVATION) => parse(s.feature_change_info, buf),
+        (0x00, G::GLS_SAFETYSCAN) => crate::newgrf_act0::safe_change_info(s, buf),
+        (0x00, G::GLS_RESERVE) => {
+            let mut storage = ByteReaderStorage::new();
+            // SAFETY: The tail is the pseudo sprite's, live until `decode_special_sprite`
+            // returns.
+            let mut reader = unsafe { ByteReaderRef::over(&mut storage, buf.tail(), s.reads()) };
+            crate::newgrf_act0::reserve_change_info(s, &mut reader)
+        }
+        (0x00, G::GLS_ACTIVATION) => {
+            let mut storage = ByteReaderStorage::new();
+            // SAFETY: As for `GLS_RESERVE`.
+            let mut reader = unsafe { ByteReaderRef::over(&mut storage, buf.tail(), s.reads()) };
+            crate::newgrf_act0::feature_change_info(s, &mut reader)
+        }
         (0x01, G::GLS_ACTIVATION) => parse(s.new_sprite_set, buf),
         (
             0x01,
@@ -2426,7 +2483,7 @@ fn invoke_grf_action_handler(
         ) => parse(s.skip_act1, buf),
         (0x02, G::GLS_ACTIVATION) => {
             // SAFETY: The module's contract.
-            if unsafe { crate::newgrf_act2::parse_action(&*s.action2, s, buf) } {
+            if unsafe { crate::newgrf_act2::parse_action(s.action2(), s, buf) } {
                 Ok(())
             } else {
                 Err(OTTDByteReaderSignal)
@@ -3192,6 +3249,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     houses: std::ptr::null(),
     industry: std::ptr::null(),
     object_classes: std::ptr::null(),
+    reads: std::ptr::null(),
     roadstop_classes: std::ptr::null(),
     station_classes: std::ptr::null(),
     stations: std::ptr::null(),
@@ -3245,20 +3303,25 @@ pub(crate) const TEST_TABLE: Services = Services {
     set_display_opt: crate::test_tables::unreachable1,
     set_tick_counter: crate::test_tables::unreachable1,
 
-    feature_change_info: crate::test_tables::unreachable2,
+    badge_change_info: crate::test_tables::unreachable5,
+    bridge_change_info: crate::test_tables::unreachable5,
+    canal_change_info: crate::test_tables::unreachable5,
+    cargo_reserve_info: crate::test_tables::unreachable5,
+    global_var_change_info: crate::test_tables::unreachable5,
+    global_var_reserve_info: crate::test_tables::unreachable5,
     graphics_new: crate::test_tables::unreachable2,
     grf_comment: crate::test_tables::unreachable2,
     grf_load_error: crate::test_tables::unreachable2,
     grf_sound: crate::test_tables::unreachable2,
     load_font_glyph: crate::test_tables::unreachable2,
     new_sprite_set: crate::test_tables::unreachable2,
-    reserve_change_info: crate::test_tables::unreachable2,
-    safe_change_info: crate::test_tables::unreachable2,
+    object_change_info: crate::test_tables::unreachable5,
     skip_act1: crate::test_tables::unreachable2,
     skip_act11: crate::test_tables::unreachable2,
     skip_act12: crate::test_tables::unreachable2,
     skip_act5: crate::test_tables::unreachable2,
     skip_act_a: crate::test_tables::unreachable2,
+    sound_effect_change_info: crate::test_tables::unreachable5,
     sprite_replace: crate::test_tables::unreachable2,
     static_grf_info: crate::test_tables::unreachable2,
 

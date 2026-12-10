@@ -5,13 +5,11 @@
 //! Each body reads the loader's current file (`_cur_gps.grffile`) through its handle and writes
 //! the type it resolves through the type registry's table (`type_registry.rs`). A property is
 //! stored as soon as it is read, so a read error part way through a property keeps every
-//! store before it; only the C++ caller rethrows the error.
+//! store before it, and the error returns through Action 0's dispatch.
 use crate::debug::grf_msg;
 use crate::engine_type::VehicleAccelerationModel;
-use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
-use crate::newgrf_bytereader::{
-    ByteReaderRef, NativeByteReader, OTTDByteReaderSignal, Read, Services as ReaderServices,
-};
+use crate::newgrf::{GRFFileRef, GrfSpecFeature};
+use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_text_type::GRFStringID;
 use crate::rail::RailTypeFlags;
@@ -580,122 +578,11 @@ pub(crate) fn road_type_reserve_info(
     Ok(ret)
 }
 
-/// The export's result: the `ChangeInfoResult`, or -1 for a read error the C++ caller
-/// rethrows.
-fn change_info_result(result: Result<ChangeInfoResult, OTTDByteReaderSignal>) -> i32 {
-    result.map_or(-1, |result| i32::from(result.0))
-}
-
-/* Shims for `GrfChangeInfoHandler<GSF_RAILTYPES>`, `<GSF_ROADTYPES>` and `<GSF_TRAMTYPES>`,
- * which pass the loader's reader table, its current file and its reader. */
-
-/// Shim for `RailTypeChangeInfo`.
-///
-/// # Safety
-/// `reads` and `native` are the loader's live reader table and reader, and `file` is
-/// `_cur_gps.grffile`, live while the loader reads the file's properties.
-#[allow(
-    unsafe_code,
-    reason = "export; the loader's live reader and current file"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_rail_change(
-    reads: *const ReaderServices,
-    file: *mut GRFFile,
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-) -> i32 {
-    // SAFETY: The loader passes its live reader with the reader table, and its current file,
-    // live while it reads the file's properties.
-    let mut buf = unsafe { ByteReaderRef::new(native, &*reads) };
-    let grffile = unsafe { GRFFileRef::of(services().shared(), file.cast_const()) };
-    change_info_result(rail_type_change_info(grffile, first, last, prop, &mut buf))
-}
-
-/// Shim for `RailTypeReserveInfo`.
-///
-/// # Safety
-/// `reads` and `native` are the loader's live reader table and reader, and `file` is
-/// `_cur_gps.grffile`, live while the loader reads the file's properties.
-#[allow(
-    unsafe_code,
-    reason = "export; the loader's live reader and current file"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_rail_reserve(
-    reads: *const ReaderServices,
-    file: *mut GRFFile,
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-) -> i32 {
-    // SAFETY: As for `openttd_rust_rail_change`.
-    let mut buf = unsafe { ByteReaderRef::new(native, &*reads) };
-    let grffile = unsafe { GRFFileRef::of(services().shared(), file.cast_const()) };
-    change_info_result(rail_type_reserve_info(grffile, first, last, prop, &mut buf))
-}
-
-/// Shim for `RoadTypeChangeInfo`.
-///
-/// # Safety
-/// `reads` and `native` are the loader's live reader table and reader, and `file` is
-/// `_cur_gps.grffile`, live while the loader reads the file's properties.
-#[allow(
-    unsafe_code,
-    reason = "export; the loader's live reader and current file"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_change(
-    reads: *const ReaderServices,
-    file: *mut GRFFile,
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-    rtt: RoadTramType,
-) -> i32 {
-    // SAFETY: As for `openttd_rust_rail_change`.
-    let mut buf = unsafe { ByteReaderRef::new(native, &*reads) };
-    let grffile = unsafe { GRFFileRef::of(services().shared(), file.cast_const()) };
-    change_info_result(road_type_change_info(
-        grffile, first, last, prop, &mut buf, rtt,
-    ))
-}
-
-/// Shim for `RoadTypeReserveInfo`.
-///
-/// # Safety
-/// `reads` and `native` are the loader's live reader table and reader, and `file` is
-/// `_cur_gps.grffile`, live while the loader reads the file's properties.
-#[allow(
-    unsafe_code,
-    reason = "export; the loader's live reader and current file"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_reserve(
-    reads: *const ReaderServices,
-    file: *mut GRFFile,
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-    rtt: RoadTramType,
-) -> i32 {
-    // SAFETY: As for `openttd_rust_rail_change`.
-    let mut buf = unsafe { ByteReaderRef::new(native, &*reads) };
-    let grffile = unsafe { GRFFileRef::of(services().shared(), file.cast_const()) };
-    change_info_result(road_type_reserve_info(
-        grffile, first, last, prop, &mut buf, rtt,
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::newgrf_bytereader::ByteReader;
+    use crate::newgrf::GRFFile;
+    use crate::newgrf_bytereader::{ByteReader, NativeByteReader, Services as ReaderServices};
     use crate::rail::RailTypeInfo;
     use crate::road::RoadTypeInfo;
     use crate::services::Services as Shared;
@@ -926,6 +813,7 @@ mod tests {
             rail, road, shared,
         )));
         let reads = ReaderServices {
+            construct: crate::test_tables::unreachable3,
             has_data: unreachable_reader,
             peek_dword: unreachable_reader,
             read_bytes: unreachable_reader3,

@@ -2,18 +2,23 @@
 //! `NewGRF` buffer reader (`newgrf/newgrf_bytereader.h`, `.cpp`), twice.
 //!
 //! [`ByteReader`] reads the pseudo-sprite buffer of an action Rust interprets.
-//! [`ByteReaderRef`] reads through a C++ `ByteReader` ([`NativeByteReader`]), which an
-//! unported handler builds from the bytes [`ByteReader::tail`] hands it and which the
-//! Action 0 handlers pass back to the Rust property parsers. A failed read is
-//! [`OTTDByteReaderSignal`]: Rust returns it to the native caller, which rethrows the
-//! C++ signal in its own exception frame. The C++ view and `tail` leave when #669's
-//! "`NewGRF` configuration/common publication/actions delivery" line ports those handlers.
+//! [`ByteReaderRef`] reads through a C++ `ByteReader` ([`NativeByteReader`]). Action 0's
+//! dispatch constructs that reader in a [`ByteReaderStorage`] over the bytes
+//! [`ByteReader::tail`] hands it, and passes the view to the Rust property parsers and to the
+//! leaves of the unported handlers. A failed read is [`OTTDByteReaderSignal`], which returns
+//! through Rust to `DecodeSpecialSprite`; only an unported handler's leaf, the fixtures'
+//! `GrfChangeInfoHandler` members and `openttd_rust_load_translation` hand it back to a C++
+//! frame, which throws the C++ signal. The C++ reader and `tail` leave when #669's "`NewGRF`
+//! configuration/common publication/actions delivery" line ports those handlers.
 //!
 //! Both readers meet one contract, which their constructors take. For [`ByteReader`], the
 //! buffer stays readable and its bytes unchanged for the reader's lifetime. For
 //! [`ByteReaderRef`], the native reader stays live and exclusively borrowed, and its
 //! input bytes and the table of its operations unchanged, for the view's lifetime; the
-//! read and skip operations advance that reader's cursor.
+//! read and skip operations advance that reader's cursor. A view over a
+//! [`ByteReaderStorage`] borrows the storage mutably for its whole lifetime, so the native
+//! reader stays at the address it was constructed at and is never moved or copied; the C++
+//! reader has no destructor, so the storage is released without one.
 
 use crate::consumer::{self, SeparatorUsage};
 use crate::newgrf::GrfSpecFeature;
@@ -104,6 +109,22 @@ pub struct NativeByteReader {
     _opaque: [u8; 0],
 }
 
+/// Uninitialized storage for a C++ `ByteReader`, which `construct` begins in place. C++
+/// asserts that the reader fits it in size and alignment and is trivially destructible.
+#[repr(C, align(8))]
+pub struct ByteReaderStorage {
+    /// Uninterpreted capacity lent to the native constructor.
+    pub storage: [std::mem::MaybeUninit<u8>; 32],
+}
+impl ByteReaderStorage {
+    /// Storage for one reader, uninitialized.
+    pub(crate) const fn new() -> Self {
+        Self {
+            storage: [std::mem::MaybeUninit::uninit(); 32],
+        }
+    }
+}
+
 /// C++ `std::vector<BadgeID>`, a spec's `badges`.
 #[repr(C)]
 pub struct BadgeList {
@@ -115,6 +136,9 @@ pub struct BadgeList {
 /// throws, with the reader's position and partial effects left as they are.
 #[repr(C)]
 pub struct Services {
+    /// `ByteReader(data, len)`, constructed in the storage: the reader.
+    pub construct:
+        unsafe extern "C" fn(*mut ByteReaderStorage, *const u8, usize) -> *mut NativeByteReader,
     /// `ByteReader::HasData`.
     pub has_data: unsafe extern "C" fn(*mut NativeByteReader, usize) -> bool,
     /// `ByteReader::PeekDWord`.
@@ -142,6 +166,8 @@ pub struct Services {
 pub struct ByteReaderRef<'a> {
     native: *mut NativeByteReader,
     services: &'a Services,
+    /// The storage a view over a constructed reader borrows for its lifetime.
+    storage: std::marker::PhantomData<&'a mut ByteReaderStorage>,
 }
 #[allow(
     unsafe_code,
@@ -152,7 +178,36 @@ impl<'a> ByteReaderRef<'a> {
     /// The native reader stays valid and exclusively borrowed for this lifetime, and
     /// every operation of `services` accepts it and its declared output storage.
     pub(crate) unsafe fn new(native: *mut NativeByteReader, services: &'a Services) -> Self {
-        Self { native, services }
+        Self {
+            native,
+            services,
+            storage: std::marker::PhantomData,
+        }
+    }
+
+    /// A C++ `ByteReader` over the bytes `tail` names, constructed in `storage`.
+    ///
+    /// # Safety
+    /// The bytes stay readable and unchanged for this lifetime, and `services` accepts the
+    /// reader `construct` returns and its declared output storage.
+    pub(crate) unsafe fn over(
+        storage: &'a mut ByteReaderStorage,
+        tail: (*const u8, usize),
+        services: &'a Services,
+    ) -> Self {
+        // SAFETY: the caller's contract; `storage` stays borrowed, so the reader stays at the
+        // address it is constructed at.
+        let native = unsafe { (services.construct)(storage, tail.0, tail.1) };
+        Self {
+            native,
+            services,
+            storage: std::marker::PhantomData,
+        }
+    }
+
+    /// The native reader, which an unported handler's leaf reads.
+    pub(crate) const fn native(&self) -> *mut NativeByteReader {
+        self.native
     }
 
     /// `HasData(count)`.
@@ -253,7 +308,8 @@ impl<'a> ByteReaderRef<'a> {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDByteReaderServices" ["services"] => Services { has_data, peek_dword, read_bytes, read_byte, read_word, read_dword, skip, assign_badges, read_badge_ids, skip_badges };
+    "OpenTTDByteReaderStorage" ["services"] => ByteReaderStorage { storage };
+    "OpenTTDByteReaderServices" ["services"] => Services { construct, has_data, peek_dword, read_bytes, read_byte, read_word, read_dword, skip, assign_badges, read_badge_ids, skip_badges };
 }
 
 /// The reads both readers share, with `ReadExtendedByte` and `ReadVarSize` written

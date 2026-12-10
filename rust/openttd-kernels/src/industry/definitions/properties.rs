@@ -14,10 +14,8 @@ use crate::industrytype::{
     self, CheckProc, IndustrySpec, IndustryTileSpec, LayoutTile, NativeVec, get_industry_spec,
     get_industry_tile_spec,
 };
-use crate::newgrf::{GRFFile, GrfSpecFeature};
-use crate::newgrf_bytereader::{
-    ByteReaderRef, NativeByteReader, OTTDByteReaderSignal, Read, Services as ReaderServices,
-};
+use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
+use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_text_type::GRFStringID;
 use crate::table::strings::{
@@ -25,29 +23,15 @@ use crate::table::strings::{
 };
 use crate::{newgrf_loading, override_manager};
 use std::ptr;
-#[repr(C)]
-pub struct Context {
-    pub file: *mut GRFFile,
-    pub grfid: u32,
-    pub version: u8,
-    pub climate: u8,
-}
-impl Context {
-    /// The handle of the context's file, the loader's `_cur_gps.grffile`.
-    fn grffile<'a>(&self, shared: &'a crate::services::Services) -> crate::newgrf::GRFFileRef<'a> {
-        // SAFETY: The loader's current file is live while it reads the file's properties.
-        unsafe { crate::newgrf::GRFFileRef::of(shared, self.file) }
-    }
-}
 /// `CT_INVALID` as a default cargo label.
 const INVALID_LABEL: crate::newgrf::CargoLabelChoice = crate::newgrf::CargoLabelChoice {
     value: CT_INVALID,
     mixed: false,
 };
-/// `GRFFilePropsBase::SetGRFFile` with the context's non-null file.
-fn set_grf_file(props: &mut industrytype::SubstituteProps, c: &Context) {
-    props.grffile = c.file.cast();
-    props.grfid = c.grfid;
+/// `GRFFilePropsBase::SetGRFFile` with the loader's non-null current file.
+fn set_grf_file(props: &mut industrytype::SubstituteProps, grffile: GRFFileRef<'_>) {
+    props.grffile = grffile.as_ptr().cast_mut().cast();
+    props.grfid = grffile.grfid();
 }
 /// `GRFFile::industryspec[id]`, or null.
 fn file_industry(file: *const GRFFile, id: u32) -> *mut IndustrySpec {
@@ -167,7 +151,7 @@ fn validate_industry_layout(layout: &[LayoutTile]) -> bool {
 unsafe fn read_industry_layouts(
     id: u32,
     indsp: *mut IndustrySpec,
-    c: &Context,
+    grffile: GRFFileRef<'_>,
     buf: &mut ByteReaderRef<'_>,
     s: &Services,
     loading: &newgrf_loading::Services,
@@ -243,7 +227,7 @@ unsafe fn read_industry_layouts(
                 bytes_read = bytes_read.wrapping_add(2);
                 // Read the ID from the _industile_mngr.
                 let tempid = IndustryGfx(unsafe {
-                    (*override_manager::industile_mngr()).get_id(local_tile_id, c.grfid)
+                    (*override_manager::industile_mngr()).get_id(local_tile_id, grffile.grfid())
                 });
                 if tempid == IndustryGfx::INVALID_INDUSTRYTILE {
                     grf_msg!(
@@ -265,7 +249,7 @@ unsafe fn read_industry_layouts(
                 //   x = -1, y = 1 -> x = 255, y = 0
                 // Since GRF version 8 the position is interpreted as pair of independent int8.
                 // For GRF version < 8 we need to emulate the old shifting behaviour.
-                if c.version < 8 && it.ti.x < 0 {
+                if grffile.grf_version() < 8 && it.ti.x < 0 {
                     it.ti.y = it.ti.y.wrapping_add(1);
                 }
             }
@@ -298,14 +282,14 @@ unsafe fn read_industry_layouts(
     clippy::too_many_lines,
     reason = "IndustrytilesChangeInfo is ported as the original's single body; its length is tracked in the Clippy debt ledger"
 )]
-unsafe fn industrytiles_change_info(
-    ids: std::ops::Range<u32>,
+pub(crate) unsafe fn industrytiles_change_info(
+    grffile: GRFFileRef<'_>,
+    first: u32,
+    last: u32,
     prop: i32,
-    c: &Context,
     buf: &mut ByteReaderRef<'_>,
     loading: &newgrf_loading::Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
-    let last = ids.end;
     if last > u32::from(IndustryGfx::NUM_INDUSTRYTILES_PER_GRF.0) {
         grf_msg!(
             1,
@@ -316,13 +300,13 @@ unsafe fn industrytiles_change_info(
         return Ok(ChangeInfoResult::CIR_INVALID_ID);
     }
     // Allocate industry tile specs if they haven't been allocated already.
-    let specs = unsafe { industrytype::file_specs(c.file) };
+    let specs = unsafe { industrytype::file_specs(grffile.as_ptr()) };
     if specs.tiles.len() < last as usize {
         specs.tiles.resize_with(last as usize, || None);
     }
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
-    for id in ids {
-        let mut tsp = file_tile(c.file, id);
+    for id in first..last {
+        let mut tsp = file_tile(grffile.as_ptr(), id);
         if prop != 0x08 && tsp.is_null() {
             // `if (cir > ret) ret = cir;`
             ret = ret.max(ignore_industry_tile_property(prop, buf)?);
@@ -356,16 +340,16 @@ unsafe fn industrytiles_change_info(
                     tile.anim_next = IndustryGfx::INDUSTRYTILE_NOANIM.0 as u8;
                     tile.grf_prop.local_id = id as u16;
                     tile.grf_prop.subst_id = u16::from(subs_id);
-                    set_grf_file(&mut tile.grf_prop, c);
-                    unsafe { industrytype::file_specs(c.file) }.tiles[id as usize] =
+                    set_grf_file(&mut tile.grf_prop, grffile);
+                    unsafe { industrytype::file_specs(grffile.as_ptr()) }.tiles[id as usize] =
                         Some(Box::new(tile));
-                    tsp = file_tile(c.file, id);
+                    tsp = file_tile(grffile.as_ptr(), id);
                     // pre-reserve the tile slot
                     unsafe {
                         override_manager::industry_tile_add_entity_id(
                             override_manager::industile_mngr(),
                             id as u16,
-                            c.grfid,
+                            grffile.grfid(),
                             u16::from(subs_id),
                         );
                     }
@@ -385,18 +369,18 @@ unsafe fn industrytiles_change_info(
                     continue;
                 }
                 unsafe {
-                    (*override_manager::industile_mngr()).add(id as u16, c.grfid, u32::from(ovrid));
+                    (*override_manager::industile_mngr()).add(
+                        id as u16,
+                        grffile.grfid(),
+                        u32::from(ovrid),
+                    );
                 }
             }
             // Tile acceptance
             0x0A..=0x0C => {
                 let acctp = u32::from(buf.read_word()?);
                 let slot = (prop - 0x0A) as usize;
-                let cargo = get_cargo_translation(
-                    gb(acctp, 0, 8) as u8,
-                    c.grffile(loading.shared()),
-                    false,
-                );
+                let cargo = get_cargo_translation(gb(acctp, 0, 8) as u8, grffile, false);
                 unsafe {
                     (*tsp).accepts_cargo[slot] = cargo.0;
                     (*tsp).acceptance[slot] = gb(acctp, 8, 8).clamp(0, 16) as i8;
@@ -442,11 +426,7 @@ unsafe fn industrytiles_change_info(
                 }
                 for i in 0..INDUSTRY_NUM_INPUTS {
                     if i < num_cargoes {
-                        let cargo = get_cargo_translation(
-                            buf.read_byte()?,
-                            c.grffile(loading.shared()),
-                            false,
-                        );
+                        let cargo = get_cargo_translation(buf.read_byte()?, grffile, false);
                         unsafe { (*tsp).accepts_cargo[i] = cargo.0 };
                         // Tile acceptance can be negative to counteract the
                         // IndustryTileSpecialFlag::AcceptsAllCargo flag
@@ -485,14 +465,14 @@ unsafe fn industrytiles_change_info(
     clippy::too_many_lines,
     reason = "IndustriesChangeInfo is ported as the original's single body; its length is tracked in the Clippy debt ledger"
 )]
-unsafe fn industries_change_info(
-    ids: std::ops::Range<u32>,
+pub(crate) unsafe fn industries_change_info(
+    grffile: GRFFileRef<'_>,
+    first: u32,
+    last: u32,
     prop: i32,
-    c: &Context,
     buf: &mut ByteReaderRef<'_>,
     loading: &newgrf_loading::Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
-    let last = ids.end;
     if last > u32::from(IndustryType::NUM_INDUSTRYTYPES_PER_GRF.0) {
         grf_msg!(
             1,
@@ -505,13 +485,13 @@ unsafe fn industries_change_info(
     let s = unsafe { &*loading.industry };
     let shared = loading.shared();
     // Allocate industry specs if they haven't been allocated already.
-    let specs = unsafe { industrytype::file_specs(c.file) };
+    let specs = unsafe { industrytype::file_specs(grffile.as_ptr()) };
     if specs.industries.len() < last as usize {
         specs.industries.resize_with(last as usize, || None);
     }
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
-    for id in ids {
-        let mut indsp = file_industry(c.file, id);
+    for id in first..last {
+        let mut indsp = file_industry(grffile.as_ptr(), id);
         if prop != 0x08 && indsp.is_null() {
             // `if (cir > ret) ret = cir;`
             ret = ret.max(ignore_industry_property(prop, buf)?);
@@ -545,13 +525,13 @@ unsafe fn industries_change_info(
                     industry.enabled = true;
                     industry.grf_prop.local_id = id as u16;
                     industry.grf_prop.subst_id = u16::from(subs_id);
-                    set_grf_file(&mut industry.grf_prop, c);
+                    set_grf_file(&mut industry.grf_prop, grffile);
                     // If the grf industry needs to check its surrounding upon creation, it should
                     // rely on callbacks, not on the original placement functions
                     industry.check_proc = CheckProc::CHECK_NOTHING.0;
-                    unsafe { industrytype::file_specs(c.file) }.industries[id as usize] =
+                    unsafe { industrytype::file_specs(grffile.as_ptr()) }.industries[id as usize] =
                         Some(Box::new(industry));
-                    indsp = file_industry(c.file, id);
+                    indsp = file_industry(grffile.as_ptr(), id);
                 }
             }
             // Industry type override
@@ -569,12 +549,16 @@ unsafe fn industries_change_info(
                 }
                 unsafe {
                     (*indsp).grf_prop.override_id = u16::from(ovrid);
-                    (*override_manager::industry_mngr()).add(id as u16, c.grfid, u32::from(ovrid));
+                    (*override_manager::industry_mngr()).add(
+                        id as u16,
+                        grffile.grfid(),
+                        u32::from(ovrid),
+                    );
                 }
             }
             // Set industry layout(s)
             0x0A => {
-                let status = unsafe { read_industry_layouts(id, indsp, c, buf, s, loading) }?;
+                let status = unsafe { read_industry_layouts(id, indsp, grffile, buf, s, loading) }?;
                 if status == ChangeInfoResult::CIR_DISABLED {
                     return Ok(status);
                 }
@@ -617,7 +601,7 @@ unsafe fn industries_change_info(
                     INDUSTRY_ORIGINAL_NUM_INPUTS
                 };
                 for j in 0..count {
-                    let cargo = get_cargo_translation(buf.read_byte()?, c.grffile(shared), false);
+                    let cargo = get_cargo_translation(buf.read_byte()?, grffile, false);
                     if produced {
                         unsafe {
                             (*indsp).produced_cargo[j] = cargo.0;
@@ -660,11 +644,13 @@ unsafe fn industries_change_info(
             }
             // Probability in random game
             0x17 => unsafe {
-                (*indsp).appear_creation[usize::from(c.climate)] = buf.read_byte()?;
+                (*indsp).appear_creation[usize::from(shared.settings().landscape().0)] =
+                    buf.read_byte()?;
             },
             // Probability during gameplay
             0x18 => unsafe {
-                (*indsp).appear_ingame[usize::from(c.climate)] = buf.read_byte()?;
+                (*indsp).appear_ingame[usize::from(shared.settings().landscape().0)] =
+                    buf.read_byte()?;
             },
             // Map colour
             0x19 => unsafe {
@@ -755,7 +741,7 @@ unsafe fn industries_change_info(
                 };
                 for i in 0..size {
                     let cargo = if i < num_cargoes {
-                        get_cargo_translation(buf.read_byte()?, c.grffile(shared), false)
+                        get_cargo_translation(buf.read_byte()?, grffile, false)
                     } else {
                         CargoType::INVALID_CARGO
                     };
@@ -825,59 +811,4 @@ unsafe fn industries_change_info(
         }
     }
     Ok(ret)
-}
-/// Store a completed property's `ChangeInfoResult`; a short read reports failure.
-fn finish(status: &Result<ChangeInfoResult, OTTDByteReaderSignal>, result: *mut i32) -> bool {
-    match status {
-        Ok(value) => {
-            unsafe {
-                ptr::write(result, i32::from(value.0));
-            }
-            true
-        }
-        Err(OTTDByteReaderSignal) => false,
-    }
-}
-/// `GrfChangeInfoHandler<GSF_INDUSTRIES>::Activation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_properties_abi(
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-    c: *const Context,
-    reads: *const ReaderServices,
-    loading: *const newgrf_loading::Services,
-    result: *mut i32,
-) -> u8 {
-    let (c, reads, loading) = unsafe { (&*c, &*reads, &*loading) };
-    let mut reader = unsafe { ByteReaderRef::new(native, reads) };
-    u8::from(finish(
-        &unsafe { industries_change_info(first..last, prop, c, &mut reader, loading) },
-        result,
-    ))
-}
-/// `GrfChangeInfoHandler<GSF_INDUSTRYTILES>::Activation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_tile_properties_abi(
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-    c: *const Context,
-    reads: *const ReaderServices,
-    loading: *const newgrf_loading::Services,
-    result: *mut i32,
-) -> u8 {
-    let (c, reads, loading) = unsafe { (&*c, &*reads, &*loading) };
-    let mut reader = unsafe { ByteReaderRef::new(native, reads) };
-    u8::from(finish(
-        &unsafe { industrytiles_change_info(first..last, prop, c, &mut reader, loading) },
-        result,
-    ))
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDIndustryPropertyContext" ["industry"] => Context { file, grfid, version, climate };
 }
