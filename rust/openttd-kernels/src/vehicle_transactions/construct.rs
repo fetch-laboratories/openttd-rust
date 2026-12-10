@@ -287,13 +287,13 @@ pub(crate) unsafe fn cmd_build_aircraft(
         let w_shell = (k.new_aircraft)();
         (k.rotor)(w_shell, v_shell, u_shell);
         let w = unsafe { vehicle_ref(w_shell, c.vehicles) };
-        // SAFETY: The shadow and the new rotor records are live.
-        unsafe { crate::vehicle_base::set_next(u.0.as_ptr(), w.0.as_ptr()) };
         (a.random_bits)(w_shell, b.shared.random() as u16);
         let hw = crate::aircraft::Vehicle::of(w, w.index(c.vehicles.newgrf()));
         /* Use rotor's air.state to store the rotor animation frame */
         hw.set_state(HRS_ROTOR_STOPPED);
         (c.vehicles.update_delta)(w);
+        // SAFETY: The shadow and the new rotor records are live.
+        unsafe { crate::vehicle_base::set_next(u.0.as_ptr(), w.0.as_ptr()) };
         a.position(w);
     }
     v_shell
