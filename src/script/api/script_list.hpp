@@ -90,8 +90,8 @@ protected:
 		 * item's index at each point the original reads it. */
 		for (const T *item : T::Iterate()) {
 			if (!item_valid(item)) continue;
-			SQInteger needs_index = control.Drive({.flag = 1});
-			while (needs_index != 0) needs_index = control.Drive({.a = static_cast<SQInteger>(GetRawIndex(item->index))});
+			SQInteger needs_index = control.Drive({.a = 0, .flag = 1, .kind = 0});
+			while (needs_index != 0) needs_index = control.Drive({.a = static_cast<SQInteger>(GetRawIndex(item->index)), .flag = 0, .kind = 0});
 		}
 		control.Drive();
 	}
