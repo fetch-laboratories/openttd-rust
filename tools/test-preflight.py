@@ -734,6 +734,65 @@ class RunTests(unittest.TestCase):
                 ["python3", "tools/compile-check.py", "--base", "sha"], commands
             )
 
+    def test_a_stale_build_refuses_the_run_before_any_step(self) -> None:
+        quick = workflow({"name": "Only", "run": "true"})
+        popen, commands = fake_popen()
+        stale = Mock(return_value="build-rust predates the base merge abc")
+        for argv, refused in (
+            (["preflight.py"], True),
+            (["preflight.py", "--step", "probes"], True),
+            (["preflight.py", "--stale-build"], False),
+            (["preflight.py", "--step", "only"], False),
+        ):
+            commands.clear()
+            stale.reset_mock()
+            with (
+                self.subTest(argv=argv),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(preflight, "hooks_checkout", return_value=Path("/h")),
+                patch.object(preflight, "git", return_value="sha"),
+                patch.object(preflight, "stale", stale),
+                patch.object(preflight.yaml, "safe_load", return_value=quick),
+                patch.object(preflight.migration, "LOCAL", Path(directory)),
+                patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+                patch.object(preflight.subprocess, "Popen", popen),
+                patch.object(sys, "argv", argv),
+                patch("builtins.print") as printed,
+            ):
+                self.assertEqual(preflight.main(), int(refused))
+                self.assertEqual(not commands, refused)
+                self.assertEqual(
+                    stale.called, "--stale-build" not in argv and argv[-1] != "only"
+                )
+                if refused:
+                    self.assertIn("refused before any step", printed.call_args.args[0])
+                    self.assertFalse(
+                        (Path(directory) / preflight.RUNS).exists(),
+                        "a refusal is no run",
+                    )
+
+    def test_the_stale_check_reads_the_compile_checks_verdict(self) -> None:
+        for code, out, expected in (
+            (
+                1,
+                "build-rust predates the base merge abc\n",
+                "build-rust predates the base merge abc",
+            ),
+            (0, "", ""),
+            (1, "", ""),
+            (2, "", ""),
+        ):
+            done = CompletedProcess([], code, out, "Traceback")
+            with (
+                self.subTest(code=code, out=out),
+                patch.object(preflight.subprocess, "run", return_value=done) as ran,
+                patch("builtins.print"),
+            ):
+                self.assertEqual(preflight.stale("base"), expected)
+                self.assertEqual(
+                    ran.call_args.args[0][-3:], ["--base", "base", "--stale"]
+                )
+
     def test_selected_steps_skip_the_commit_checker(self) -> None:
         quick = workflow({"name": "Only", "run": "true"})
         with (
@@ -1906,6 +1965,61 @@ class CompileCheckTests(unittest.TestCase):
             ):
                 paths = ["src/engine.cpp", "src/old.cpp", "docs/x.md"]
                 self.assertEqual(check.newer_than_build(paths), ["src/engine.cpp"])
+
+    def test_a_build_older_than_the_latest_base_merge_is_stale(self) -> None:
+        # #1170: 5 runs on 2026-12-09/10 failed the probe step after 273 to
+        # 880 s, each on a merge of the base newer than the build.
+        check = tool("compile-check")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build = root / "build-rust"
+            ids = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid"}
+            ids |= {
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@example.invalid",
+            }
+
+            def at(when: int, *arguments: str) -> None:
+                date = f"@{when} +0000"
+                env = {"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date}
+                with patch.dict(os.environ, ids | env):
+                    vcs.git(*arguments, cwd=root)
+
+            at(100, "init", "-q", "-b", "base")
+            at(100, "commit", "-q", "--allow-empty", "-m", "Base")
+            at(200, "checkout", "-q", "-b", "work")
+            at(200, "commit", "-q", "--allow-empty", "-m", "Work")
+            at(300, "checkout", "-q", "base")
+            at(300, "commit", "-q", "--allow-empty", "-m", "Base moves")
+            at(400, "checkout", "-q", "work")
+            build.mkdir()
+            (build / "compile_commands.json").write_text("[]")
+            (build / "openttd-rust").write_text("")
+            os.utime(build / "openttd-rust", (250, 250))
+            differ = ["abi-record-vehicle.h"]
+            with (
+                patch.object(check, "ROOT", root),
+                patch.object(check, "BUILD", build),
+                patch.object(check, "generated_abi_changed", return_value=differ),
+            ):
+                # No merge on the branch yet: the check decides as before.
+                self.assertEqual(check.stale_build("base"), "")
+                at(500, "merge", "-q", "--no-edit", "base")
+                merge = vcs.git("rev-parse", "--short", "HEAD", cwd=root).strip()
+                reason = check.stale_build("base")
+                self.assertIn(f"base merge {merge}", reason)
+                self.assertIn("abi-record-vehicle.h", reason)
+                self.assertIn("python3 tools/migration.py build", reason)
+                # An ABI the merge left alone links as before.
+                differ.clear()
+                self.assertEqual(check.stale_build("base"), "")
+                differ.append("abi-record-vehicle.h")
+                # A build after the merge is current.
+                os.utime(build / "openttd-rust", (600, 600))
+                self.assertEqual(check.stale_build("base"), "")
+                # No linked game: nothing to judge.
+                (build / "openttd-rust").unlink()
+                self.assertEqual(check.stale_build("base"), "")
 
     def test_skips_with_a_notice_without_a_configured_build(self) -> None:
         check = tool("compile-check")

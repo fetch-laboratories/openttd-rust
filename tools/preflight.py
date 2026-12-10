@@ -641,6 +641,14 @@ def arguments() -> argparse.Namespace:
         action="store_true",
         help=f"run every step after {RUST_CHECKS!r} fails, instead of stopping",
     )
+    parser.add_argument(
+        "--stale-build",
+        action="store_true",
+        help=(
+            "run although build-rust predates the latest base merge; the probe "
+            "step then links the adapters against the old build"
+        ),
+    )
     parser.add_argument("--list", action="store_true", help="list the steps and exit")
     parser.add_argument(
         "--runs",
@@ -752,6 +760,24 @@ def fast(options: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def stale(base: str) -> str:
+    """The compile check's reason that build-rust predates the latest base
+    merge (#1170), or nothing. A check that cannot tell is left to the step."""
+    result = subprocess.run(
+        ["python3", "tools/compile-check.py", "--base", base, "--stale"],
+        cwd=migration.ROOT,
+        env=environment(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode == 1 and result.stdout.strip():
+        return result.stdout.strip()
+    if result.returncode:
+        print(f"stale-build check failed; the probe step decides: {result.stderr}")
+    return ""
+
+
 def execute(
     options: argparse.Namespace,
     chosen: list[Step],
@@ -818,6 +844,9 @@ def check(options: argparse.Namespace) -> int:
             for name, reason in SKIPPED.items():
                 print(f"skipped: {name} ({reason})")
             return 0
+        if PROBES in names and not options.stale_build and (reason := stale(base)):
+            print(f"refused before any step: {reason}; --stale-build runs anyway")
+            return 1
         if COMMITS in names:
             hooks = hooks_checkout(options.hooks.resolve() if options.hooks else None)
             steps.insert(0, commit_step(base, head, hooks))

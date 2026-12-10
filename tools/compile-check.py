@@ -43,6 +43,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
@@ -91,6 +92,43 @@ def generated_abi_changed(fresh: Path) -> list[str]:
     common = comparison.common_files
     differ = filecmp.cmpfiles(fresh, built, common, shallow=False)[1]
     return comparison.left_only + comparison.right_only + differ
+
+
+def stale_build(base: str) -> str:
+    """Why build-rust predates this tree's base, or nothing (#1170).
+
+    A base merge newer than the candidate game, with the build's generated ABI
+    unlike the tree's, leaves the adapters to compile and link against the
+    pre-merge build: on 2026-12-08 to 10, 8 of the 20 first runs after such a
+    merge failed this check after 273 to 1041 s and passed on the same head
+    once built. Any other state, including no configured build, is left to
+    the check.
+    """
+    game = BUILD / "openttd-rust"
+    if not (BUILD / "compile_commands.json").is_file() or not game.is_file():
+        return ""
+    merge_base = migration.git("merge-base", base, "HEAD", cwd=ROOT)
+    merge = migration.git(
+        "log",
+        "-1",
+        "--first-parent",
+        "--merges",
+        "--format=%ct %h",
+        f"{merge_base}..HEAD",
+        cwd=ROOT,
+    )
+    if not merge or int(merge.split()[0]) <= game.stat().st_mtime:
+        return ""
+    with tempfile.TemporaryDirectory() as directory:
+        differ = generated_abi_changed(Path(directory) / "generated-abi")
+    if not differ:
+        return ""
+    return (
+        f"build-rust predates the base merge {merge.split()[1]}, and "
+        f"{len(differ)} of its generated ABI headers, such as {differ[0]}, differ "
+        "from this tree's, so the adapters would compile and link against the "
+        "old build. Run python3 tools/migration.py build, then preflight again"
+    )
 
 
 # Comparisons that compile no fixture: they run built tools or Rust tests only.
@@ -464,7 +502,16 @@ def main() -> int:
     parser.add_argument(
         "--role", choices=ROLES, default="candidate", help=argparse.SUPPRESS
     )
+    parser.add_argument(
+        "--stale",
+        action="store_true",
+        help="exit 1, saying why, when build-rust predates the latest base merge",
+    )
     args = parser.parse_args()
+    if args.stale:
+        if reason := stale_build(args.base):
+            print(reason)
+        return int(bool(reason))
     if args.adapter or args.comparison or args.probes:
         return child(args.comparison, args.adapter, args.role, args.probes)
     return check(args.base)
