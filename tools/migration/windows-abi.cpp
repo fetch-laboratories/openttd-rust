@@ -444,35 +444,35 @@ static void ScriptListControl()
 	OpenTTDListControl control{};
 	OpenTTDListControlInput input{};
 	OpenTTDListControlAction action{};
-	OpenTTDListControlStep body = openttd_rust_list__set_step;
+	OpenTTDListControlStep body = nullptr;
+	auto start = [&](OpenTTDListControlStep next) { body = next; control = {}; };
 	auto step = [&] { body(&control, list, &input, &action); input = {}; };
-	step(); CHECK(action.kind == LC_TYPE && action.a == 2);
-	input.kind = 0x05000002; step(); CHECK(action.kind == LC_GET_INT);
-	input.a = INT64_MIN; step(); CHECK(action.kind == LC_TYPE && action.a == 3);
-	input.kind = 0x01000008; step(); CHECK(action.kind == LC_GET_BOOL);
-	input.flag = UINT64_MAX; step(); CHECK(action.kind == LC_RETURN && action.a == 0);
-	CHECK(openttd_rust_list_has_item(list, INT64_MIN) == 1 && openttd_rust_list_get_value(list, INT64_MIN) == 1);
 	const OpenTTDScriptListServices services{
 		.getinteger = [](SQVM *, int64_t idx, int64_t *i) noexcept -> int64_t { CHECK(idx == 2); *i = INT64_MIN; return 0; },
 		.gettype = [](SQVM *, int64_t idx) noexcept { CHECK(idx == 2); return uint32_t{0x05000002}; },
 		.pushinteger = [](SQVM *, int64_t n) noexcept { abi_list_pushed = n; },
 	};
+	CHECK(openttd_rust_list__get(&services, nullptr, list) == -1);
+	start(openttd_rust_list__set_step); step(); CHECK(action.kind == LC_TYPE && action.a == 2);
+	input.kind = 0x05000002; step(); CHECK(action.kind == LC_GET_INT);
+	input.a = INT64_MIN; step(); CHECK(action.kind == LC_TYPE && action.a == 3);
+	input.kind = 0x01000008; step(); CHECK(action.kind == LC_GET_BOOL);
+	input.flag = UINT64_MAX; step(); CHECK(action.kind == LC_RETURN && action.a == 0);
+	CHECK(openttd_rust_list_has_item(list, INT64_MIN) == 1 && openttd_rust_list_get_value(list, INT64_MIN) == 1);
 	CHECK(openttd_rust_list__get(&services, nullptr, list) == 1 && abi_list_pushed == 1);
-	control = {};
-	body = openttd_rust_list_fill_list_step;
-	step(); CHECK(action.kind == LC_TOP);
+	start(openttd_rust_list_fill_list_step); step(); CHECK(action.kind == LC_TOP);
 	input.a = 1; step(); CHECK(action.kind == LC_DISABLE);
 	step(); CHECK(action.kind == LC_ITEM);
 	input.flag = 1; step(); CHECK(action.kind == LC_INDEX);
 	input.a = INT64_MAX; step(); CHECK(action.kind == LC_ITEM);
 	step(); CHECK(action.kind == LC_RETURN && action.a == 0);
 	CHECK(openttd_rust_list_has_item(list, INT64_MAX) == 1 && openttd_rust_list_get_value(list, INT64_MAX) == 0);
-	control = {};
-	body = openttd_rust_list_load_object_step;
-	step(); CHECK(action.kind == LC_TYPE && action.a == -1);
+	start(openttd_rust_list_load_object_step); step(); CHECK(action.kind == LC_TYPE && action.a == -1);
 	input.kind = 0x01000001; step(); CHECK(action.kind == LC_RETURN && action.a == 0);
+	start(openttd_rust_list_valuate_step); step(); CHECK(action.kind == LC_TOP);
+	input.a = 1; step(); CHECK(action.kind == LC_ERROR && std::string_view(reinterpret_cast<const char *>(action.message), action.message_size) == "You need to give at least a Valuator as parameter to ScriptList::Valuate");
 	openttd_rust_list_destroy(list);
-	std::printf("script_list control high-bit bool/key, direct _get leaves, typed filtering and load rejection passed\n");
+	std::printf("script_list control high-bit bool/key, signed missing-key and found _get, typed filtering, load rejection and error text passed\n");
 }
 
 /* Each component keeps its probes in windows-abi/NAME.inc; the generator lists every
