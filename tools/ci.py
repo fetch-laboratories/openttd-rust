@@ -2356,24 +2356,26 @@ def checked(
 # The repository this checkout holds, where base updates are classified.
 CHECKOUT = Path(__file__).resolve().parents[1]
 BASE_REF = f"origin/{PROTECTED_REF}"
-TRAILER = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*:\s")
 
 
 def has_found_by(message: str) -> bool:
-    """Whether a commit message's trailer block holds a `Found-by:` trailer: its
-    last paragraph, after comment lines are dropped, when every line of it is a
-    trailer or a trailer's indented continuation, as `git interpret-trailers`
-    reads a block with no trailer of Git's own. A `Found-by:` line in the body
-    with prose after it is no trailer."""
-    # `git commit --verbose` appends the diff below a scissors line.
+    """Whether a commit message's trailers, as `git interpret-trailers --parse`
+    reads them, hold `Found-by:`. A `Found-by:` line in the body with prose
+    after it is no trailer. Comment lines and a `--verbose` diff below the
+    scissors line are dropped first, as `git commit` drops them."""
     message = message.split("# ------------------------ >8 ------------------------")[0]
-    lines = [line for line in message.splitlines() if not line.startswith("#")]
-    paragraphs = "\n".join(lines).strip().split("\n\n")
-    block = paragraphs[-1].splitlines() if len(paragraphs) > 1 else []
-    return (
-        bool(block)
-        and all(TRAILER.match(line) or line[:1] in " \t" for line in block)
-        and any(line.startswith("Found-by:") for line in block)
+    text = "".join(
+        line for line in message.splitlines(keepends=True) if not line.startswith("#")
+    )
+    parsed = subprocess.run(
+        ["git", "interpret-trailers", "--parse", "--no-divider"],
+        input=text,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return any(
+        line.lower().startswith("found-by:") for line in parsed.stdout.splitlines()
     )
 
 

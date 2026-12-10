@@ -7004,6 +7004,8 @@ class FoundByReviewTests(unittest.TestCase):
             ("Fix: X\n\nFound-by: review\nand a prose line\n", False),
             ("Found-by: review\n", False),
             ("Fix: X\n\nFound-by: review\n# Please enter the message\n", True),
+            ("Fix: X\n\nFound-by:review\n", True),
+            ("Fix: X\n\n  indented prose\nFound-by: review\n", False),
         ):
             with self.subTest(message=message):
                 self.assertEqual(ci.has_found_by(message), found)

@@ -50,10 +50,11 @@ SERVICE_TABLE = re.compile(
 )
 # The same where a declaration may be indented, as inside a namespace: what the
 # placement check reads, which a table nested anywhere must not escape.
+# Its body ends at the brace that matches its own, past nested declarations.
 INDENTED_TABLE = re.compile(
     r"^[ \t]*(?:typedef\s+)?(?:template\s*<[^>\n]*>\s*)?struct\s+"
-    r"(OpenTTD\w*(?:Services|Leaves))\s*\{[^\n]*\n(.*?)^[ \t]*\}[^;\n]*;",
-    re.M | re.S,
+    r"(OpenTTD\w*(?:Services|Leaves))\s*\{",
+    re.M,
 )
 # A function pointer member's name, past a calling-convention macro.
 POINTER_NAME = re.compile(r"\(\s*(?:\w+\s+)?\*\s*(\w+)\s*\)")
@@ -215,23 +216,39 @@ def service_tables(
     }
 
 
+def table_bodies(text: str, nested: bool) -> Iterator[tuple[str, str]]:
+    """Each service table's name and body in a header's comment-free text: as
+    the sort check has always read them, or, `nested`, indented and to the
+    brace matching the table's own."""
+    if not nested:
+        for match in SERVICE_TABLE.finditer(text):
+            yield match.group(1), match.group(2)
+        return
+    for match in INDENTED_TABLE.finditer(text):
+        depth, end = 1, match.end()
+        while depth and end < len(text):
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        yield match.group(1), text[match.end() : end - 1]
+
+
 def declared_tables(
-    files: Mapping[PurePosixPath, str], pattern: re.Pattern[str] = SERVICE_TABLE
+    files: Mapping[PurePosixPath, str], nested: bool = False
 ) -> Iterator[tuple[str, PurePosixPath, Groups]]:
     """Each service table in any header: its name, header and members in groups."""
     for path in sorted(files):
         if path.suffix not in HEADER_SUFFIXES:
             continue
         text = COMMENT.sub(lambda c: "\n" * c.group(0).count("\n"), files[path])
-        for match in pattern.finditer(text):
+        for name, body in table_bodies(text, nested):
             groups: Groups = [[]]
-            for line in match.group(2).split("\n"):
+            for line in body.split("\n"):
                 names = members(line)
                 if names:
                     groups[-1].append(names)
                 elif groups[-1]:
                     groups.append([])
-            yield match.group(1), path, [group for group in groups if group]
+            yield name, path, [group for group in groups if group]
 
 
 def grown(
@@ -245,7 +262,7 @@ def grown(
     ) -> dict[tuple[str, PurePosixPath], set[str]]:
         return {
             (name, path): {n for group in groups for line in group for n in line}
-            for name, path, groups in declared_tables(files, INDENTED_TABLE)
+            for name, path, groups in declared_tables(files, nested=True)
         }
 
     before = names(base)

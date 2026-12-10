@@ -975,6 +975,20 @@ class UnsafeAllowTests(unittest.TestCase):
             self.rows(source), [("unsafe_code allow on a safe item", "inner::safe")]
         )
 
+    def test_a_macro_name_an_alias_can_supply_does_not_count(self) -> None:
+        source = (
+            "macro_rules! m { ($e:expr) => { unsafe { *$e } }; }\n"
+            "macro_rules! safe_m { ($e:expr) => { $e }; }\n"
+            "mod inner {\n"
+            "    use crate::safe_m as m;\n"
+            "    #[allow(unsafe_code)]\n"
+            "    fn safe(x: u8) -> u8 { self::m!(x) }\n"
+            "}\n"
+        )
+        self.assertEqual(
+            self.rows(source), [("unsafe_code allow on a safe item", "inner::safe")]
+        )
+
     def test_unsafe_in_a_comment_or_string_needs_no_allow(self) -> None:
         source = (
             "#[allow(unsafe_code)]\n"

@@ -1671,17 +1671,20 @@ def macro_name(node: Node, data: bytes) -> str:
 
 def unsafe_macros(rust: dict[str, str]) -> frozenset[str]:
     """The crate's `macro_rules!` names whose every definition holds an `unsafe`
-    token. A name that also has a definition without one is left out: a call
-    is not resolved to its definition, so it keeps its candidate row."""
-    unsafe, safe = set(), set()
+    token. A name that also has a definition without one, or that a `use ... as
+    NAME` gives another item, is left out: a call is not resolved to its
+    definition, so where another callee is possible it keeps its candidate row."""
+    unsafe, other = set(), set()
     for source in rust.values():
         data = source.encode()
         for node in walk(PARSERS["rust"].parse(data).root_node):
             if node.type == "macro_definition":
                 name = text(node.child_by_field_name("name"), data)
                 found = any(inner.type == "unsafe" for inner in walk(node))
-                (unsafe if found else safe).add(name)
-    return frozenset(unsafe - safe)
+                (unsafe if found else other).add(name)
+            elif node.type == "use_as_clause":
+                other.add(text(node.child_by_field_name("alias"), data))
+    return frozenset(unsafe - other)
 
 
 def needs_unsafe(node: Node, data: bytes, macros: frozenset[str]) -> bool:

@@ -152,9 +152,10 @@ class Scanner:
 
     def token(self, level: Level) -> None:
         """Read a here-document redirection, an operator or one part of a word."""
-        if self.text.startswith("<<", self.i) and not self.text.startswith(
-            "<<<", self.i
-        ):
+        if self.text.startswith("<<<", self.i):
+            level.part().append("<<<")  # a here-string: its word follows
+            self.i += 3
+        elif self.text.startswith("<<", self.i):
             level.finish_word()
             self.here_document(level)
         elif (operator := self.operator()) is not None:
@@ -177,7 +178,8 @@ class Scanner:
         start, word = self.i, []
         while self.i < len(self.text) and self.peek() not in " \t\n;&|<>()":
             self.word_part(word, Command())
-        raw = self.text[start : self.i]
+        # A continuation inside the delimiter joins it and quotes nothing.
+        raw = self.text[start : self.i].replace("\\\n", "")
         if not raw:
             raise Unreadable("a here-document without its delimiter")
         quoted = any(mark in raw for mark in "'\"\\")

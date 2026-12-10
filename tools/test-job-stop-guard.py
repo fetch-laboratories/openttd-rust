@@ -54,6 +54,8 @@ class JobStopGuardTests(unittest.TestCase):
             "cat <<'EOF'\nit's text\nEOF\npkill -f x",
             "cat <<EOF\n$(pkill x)\nEOF",
             "cat <<-EOF\n\tbody\n\tEOF\npkill x",
+            "cat <<< 'text'\npkill -f x",
+            "cat <<EO\\\nF\n$(pkill x)\nEOF",
         ):
             with self.subTest(command=command):
                 code, reason = run(bash(command))

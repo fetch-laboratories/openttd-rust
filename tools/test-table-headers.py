@@ -459,6 +459,20 @@ class GrowthTests(unittest.TestCase):
             hits, [f"{CORE}: OpenTTDDemoServices gains b (reached by {CORE})"]
         )
 
+    def test_a_member_after_a_nested_declaration_is_read(self) -> None:
+        def header(*names: str) -> str:
+            body = "".join(f"\t\t{member(name)}\n" for name in names)
+            nested = "\t\tstruct {\n\t\t\tint depth;\n\t\t} opts;\n"
+            return (
+                f"namespace demo {{\n\tstruct OpenTTDDemoServices {{\n"
+                f"{nested}{body}\t}};\n}}\n"
+            )
+
+        hits = self.hits({CORE: header("a", "b")}, {CORE: header("a")})
+        self.assertEqual(
+            hits, [f"{CORE}: OpenTTDDemoServices gains b (reached by {CORE})"]
+        )
+
     def test_the_tree_has_not_grown_against_its_base(self) -> None:
         self.assertEqual(
             checker.table_growth_hits(checker.ROOT, "origin/rust-migration"), []
