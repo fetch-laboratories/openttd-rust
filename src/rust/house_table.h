@@ -34,7 +34,7 @@ struct OpenTTDHouseServices {
 	OpenTTDHouseNewSpec (*new_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(new_spec);
 	OpenTTDHouseProduction (*production)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(production);
 
-	const OpenTTDHouseDefinitionServices *definitions;
+	const OpenTTDHouseDefinitionServices *(*definitions)() noexcept OPENTTD_SERVICE_DEFAULT(definitions);
 
 	OpenTTDHouseRemoval (*removal)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(removal);
 	OpenTTDHouseAcceptance (*acceptance)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(acceptance);
