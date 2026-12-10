@@ -273,6 +273,10 @@ pub(crate) struct ReadSpriteLayoutSprite<'a> {
     clippy::cast_possible_truncation,
     reason = "(TileLayoutFlags)buf.ReadWord(), and GetNumEnts's uint stored to uint16_t"
 )]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one original body, ReadSpriteLayoutSprite (newgrf/newgrf_act2.cpp)"
+)]
 pub(crate) fn read_sprite_layout_sprite<R: Read>(
     s: &LoadingServices,
     buf: &mut R,

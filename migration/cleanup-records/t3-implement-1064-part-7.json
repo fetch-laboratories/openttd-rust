@@ -124,6 +124,18 @@
     "tool": "rust",
     "before": 0,
     "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act2.rs | fn read_sprite_layout_sprite | allow clippy::too_many_lines",
+    "operation": "newgrf_act2::read_sprite_layout_sprite",
+    "retiring_owner": "#734",
+    "source_contract": "`ReadSpriteLayoutSprite` (src/newgrf/newgrf_act2.cpp) is one function",
+    "reason": "#1064 part 7 decision 3 and the porting review's finding 3: the original body is one function, and its `PalSpriteID` members are edited by field-sized load and store, which lengthens it past the threshold.",
+    "retirement_condition": "Retires if the original body is split; the original's length is the specification (ADR 0024)."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
     "site": "rust/openttd-kernels/src/newgrf_act2.rs | fn read_sprite_layout | allow unsafe_code",
     "operation": "newgrf_act2::read_sprite_layout",
     "retiring_owner": "#669",
