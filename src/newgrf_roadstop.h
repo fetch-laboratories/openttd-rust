@@ -85,10 +85,12 @@ enum RoadStopView : uint8_t {
 
 /** Scope resolver for road stops. */
 struct RoadStopScopeResolver : public ScopeResolver {
-	mutable OpenTTDRoadStopResolverState state;
-	RoadStopScopeResolver(ResolverObject &ro, BaseStation *st, const RoadStopSpec *spec, TileIndex tile, RoadType roadtype, StationType type, uint8_t view = 0)
-		: ScopeResolver(ro), state{st, spec, nullptr, nullptr, tile.base(), roadtype, to_underlying(type), view, 0} {}
-	RoadStopScopeResolver(ResolverObject &ro, const OpenTTDRoadStopResolverState &state) : ScopeResolver(ro), state(state) {}
+	mutable OpenTTDRoadStopScopeResolver state; ///< The Rust scope record, which holds the scope's members.
+
+	RoadStopScopeResolver(ResolverObject &ro, BaseStation *st, const RoadStopSpec *roadstopspec, TileIndex tile, RoadType roadtype, StationType type, uint8_t view = 0)
+		: ScopeResolver(ro), state{tile, st, roadstopspec, CargoType{}, type, view, roadtype}
+	{
+	}
 
 	uint32_t GetRandomBits() const override;
 	uint32_t GetRandomTriggers() const override;
@@ -103,7 +105,6 @@ struct RoadStopResolverObject : public SpecializedResolverObject<StationRandomTr
 
 	RoadStopResolverObject(const RoadStopSpec *roadstopspec, BaseStation *st, TileIndex tile, RoadType roadtype, StationType type, uint8_t view, CallbackID callback = CBID_NO_CALLBACK, uint32_t param1 = 0, uint32_t param2 = 0);
 
-	RoadStopResolverObject(const OpenTTDRoadStopResolverState &state, CallbackID callback = CBID_NO_CALLBACK, uint32_t param1 = 0, uint32_t param2 = 0);
 	ScopeResolver *GetScope(VarSpriteGroupScope scope = VSG_SCOPE_SELF, uint8_t relative = 0) override;
 
 	TownScopeResolver *GetTown();

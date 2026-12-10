@@ -9,7 +9,7 @@ use crate::engine::records::{
     AircraftVehicleInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo, VehicleInfo,
 };
 use crate::engine_loading::tests::{FILE, Settings, engine, fixture, lock};
-use crate::engine_loading::{LIST_ORDER_CHANGES, clear_gted, clear_mapping, resize_gted};
+use crate::engine_loading::{GTED, LIST_ORDER_CHANGES, clear_mapping, resize_gted};
 use crate::newgrf_bytereader::ByteReader;
 use std::sync::Mutex;
 
@@ -63,9 +63,11 @@ fn pool() -> (&'static Services, &'static Settings) {
 /// Empties what the handlers write to the loader's statics.
 #[allow(unsafe_code)] // The serialized loader's static.
 fn reset() {
-    clear_gted();
-    // SAFETY: The test holds the lock, and no pointer into the queue is held.
-    unsafe { (*LIST_ORDER_CHANGES.get()).clear() };
+    // SAFETY: The test holds the lock, and no pointer into `_gted` or the queue is held.
+    unsafe {
+        (*GTED.get()).clear();
+        (*LIST_ORDER_CHANGES.get()).clear();
+    }
     clear_mapping();
 }
 

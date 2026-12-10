@@ -63,33 +63,19 @@ impl GRFPalette {
     pub const GRFP_USE_MASK: Self = Self(0x1);
 }
 
-// Raw values of the typed constants for `newgrf_loading.rs`, which no pass has finished; they
-// go with its pass (#734's residue).
+/// `GRFError`: information about why GRF had problems during initialisation. A C++ record in
+/// `GRFConfig::errors`, opaque to Rust.
+#[repr(C)]
+pub struct GRFError {
+    _private: [u8; 0],
+}
 
-/// `GRFStatus::GCS_UNKNOWN`.
-pub const GCS_UNKNOWN: u8 = GRFStatus::GCS_UNKNOWN.0;
-/// `GRFStatus::GCS_DISABLED`.
-pub const GCS_DISABLED: u8 = GRFStatus::GCS_DISABLED.0;
-/// `GRFStatus::GCS_NOT_FOUND`.
-pub const GCS_NOT_FOUND: u8 = GRFStatus::GCS_NOT_FOUND.0;
-/// `GRFStatus::GCS_INITIALISED`.
-pub const GCS_INITIALISED: u8 = GRFStatus::GCS_INITIALISED.0;
-/// `GRFStatus::GCS_ACTIVATED`.
-pub const GCS_ACTIVATED: u8 = GRFStatus::GCS_ACTIVATED.0;
-/// `GRFConfigFlag::System`.
-pub const SYSTEM: u8 = GRFConfigFlag::System.0;
-/// `GRFConfigFlag::Unsafe`.
-pub const UNSAFE: u8 = GRFConfigFlag::Unsafe.0;
-/// `GRFConfigFlag::Static`.
-pub const STATIC: u8 = GRFConfigFlag::Static.0;
-/// `GRFConfigFlag::InitOnly`.
-pub const INIT_ONLY: u8 = GRFConfigFlag::InitOnly.0;
-/// `GRFConfigFlag::Reserved`.
-pub const RESERVED: u8 = GRFConfigFlag::Reserved.0;
-/// `GRFConfigFlag::Invalid`.
-pub const INVALID: u8 = GRFConfigFlag::Invalid.0;
-/// `GRFPalette::GRFP_USE_MASK`.
-pub const GRFP_USE_MASK: u8 = GRFPalette::GRFP_USE_MASK.0;
+/// `GRFConfig`: information about GRF, used in the game and (part of it) in savegames. A C++
+/// record in `_grfconfig`, opaque to Rust.
+#[repr(C)]
+pub struct GRFConfig {
+    _private: [u8; 0],
+}
 
 /// `GRFIdentifier`: basic data to distinguish a GRF. Used in the server list window
 pub(crate) struct GRFIdentifier {

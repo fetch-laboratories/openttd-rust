@@ -26,7 +26,6 @@ pub struct Services {
     /// The rail resolver services, for the cached and spec cargo triggers.
     resolver: *const crate::newgrf_station::Services,
     shared: *const crate::services::Services,
-    roadstop: *const crate::newgrf_roadstop::Services,
     count: unsafe extern "C" fn(*const BaseStation) -> usize,
     vacancy: unsafe extern "C" fn(*const BaseStation, usize) -> Vacancy,
     spec: unsafe extern "C" fn(*const BaseStation, usize) -> *const RailSpec,
@@ -239,20 +238,21 @@ pub unsafe extern "C" fn openttd_rust_station_spec_rebind(
             (s.rebind)(st, i, spec);
         }
     }
-    let road = unsafe { &*s.roadstop };
-    for i in 0..unsafe { (road.spec_count)(st) } {
-        let key = unsafe { (road.slot_key)(st, i) };
-        if key.grfid == 0 {
+    let road = crate::newgrf_roadstop::services();
+    for i in 0..(road.roadstop_speclist_size)(st) {
+        let grfid = (road.roadstop_speclist_grfid)(st, i);
+        if grfid == 0 {
             continue;
         }
-        let spec = crate::newgrf_roadstop::RoadStopClass::get_by_grf(key.grfid, key.local_id);
-        unsafe {
-            (road.rebind)(st, i, spec);
-        }
+        let spec = crate::newgrf_roadstop::RoadStopClass::get_by_grf(
+            grfid,
+            (road.roadstop_speclist_localidx)(st, i),
+        );
+        (road.set_roadstop_speclist_spec)(st, i, spec);
     }
 }
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationSpecVacancy" ["station_service"] => Vacancy { spec, grfid };
-    "OpenTTDStationAssociationServices" ["station_service"] => Services { rail_triggers, resolver, shared, roadstop, count, vacancy, spec, resize, clear, set_slot, rebind, set_cached, set_cached_cargo };
+    "OpenTTDStationAssociationServices" ["station_service"] => Services { rail_triggers, resolver, shared, count, vacancy, spec, resize, clear, set_slot, rebind, set_cached, set_cached_cargo };
 }

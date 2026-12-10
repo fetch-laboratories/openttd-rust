@@ -289,12 +289,15 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.extra_tree_placement = &_settings_game.construction.extra_tree_placement,
 	.feeder_payment_share = &_settings_game.economy.feeder_payment_share,
 	.freeform_edges = &_settings_game.construction.freeform_edges,
+	.freight_trains = &_settings_game.vehicle.freight_trains,
 	.generation_seed = &_settings_game.game_creation.generation_seed,
 	.give_money = &_settings_game.economy.give_money,
+	.gradual_loading = &_settings_game.order.gradual_loading,
 	.has_2cc = &_loaded_newgrf_features.has_2CC,
 	.height_limit = &_settings_game.construction.map_height_limit,
 	.heightmap_height = &_settings_game.game_creation.heightmap_height,
 	.heightmap_rotation = &_settings_game.game_creation.heightmap_rotation,
+	.improved_load = &_settings_game.order.improved_load,
 	.industry_cargo_scale = &_settings_game.economy.industry_cargo_scale,
 	.industry_density = &_settings_game.difficulty.industry_density,
 	.industry_platform = &_settings_game.construction.industry_platform,
@@ -378,6 +381,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.select_goods = &_settings_game.order.selectgoods,
 	.ship_curve45_penalty = &_settings_game.pf.yapf.ship_curve45_penalty,
 	.ship_curve90_penalty = &_settings_game.pf.yapf.ship_curve90_penalty,
+	.shore = reinterpret_cast<uint8_t *>(&_loaded_newgrf_features.shore),
 	.show_finances = &_settings_client.gui.show_finances,
 	.smoke_amount = &_settings_game.vehicle.smoke_amount,
 	.snow_coverage = &_settings_game.game_creation.snow_coverage,
@@ -391,6 +395,8 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.town_council_tolerance = &_settings_game.difficulty.town_council_tolerance,
 	.town_growth_rate = &_settings_game.economy.town_growth_rate,
 	.train_acceleration_model = &_settings_game.vehicle.train_acceleration_model,
+	.train_signal_side = &_settings_game.construction.train_signal_side,
+	.tram = reinterpret_cast<uint8_t *>(&_loaded_newgrf_features.tram),
 	.tree_placer = &_settings_game.game_creation.tree_placer,
 	.used_liveries = &_loaded_newgrf_features.used_liveries,
 	.variety = &_settings_game.game_creation.variety,
@@ -511,12 +517,10 @@ static_assert(to_underlying(SourceType::Town) == 1 && to_underlying(SourceType::
 static_assert(AT_OILRIG == 9 && OBJECT_STATUE == 2 && EXPENSES_CONSTRUCTION == 0 && EXPENSES_OTHER == 12 && COMPANY_SPECTATOR.base() == 0xFF && MP_INDUSTRY == 8 && MP_OBJECT == 10);
 static_assert(RATING_MINIMUM == -1000 && RATING_MAXIMUM == 1000 && RATING_BRIBE_UP_STEP == 200 && RATING_BRIBE_MAXIMUM == 800 && RATING_BRIBE_DOWN_TO == -50);
 static uint8_t Shared_drive_through_axis(uint32_t tile) noexcept { return GetDriveThroughStopAxis(TileIndex{tile}); }
-static uint8_t Shared_road_type(uint32_t tile) noexcept { return GetRoadTypeRoad(TileIndex{tile}); }
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 static void SharedUpdateLevelCrossing(uint32_t tile, bool sound) noexcept { UpdateLevelCrossing(TileIndex{tile}, sound); }
 static Trackdir SharedTrainTrackdir(const Train *v) noexcept { return v->GetVehicleTrackdir(); }
-static RoadType SharedTramType(uint32_t tile) noexcept { return GetRoadTypeTram(TileIndex{tile}); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
 static uint32_t SharedMapMaxY() noexcept { return Map::MaxY(); }
 static uint8_t SharedPlaneSpeed() noexcept { return RustPlaneSpeed(); }
@@ -609,7 +613,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.plane_speed = SharedPlaneSpeed,
 	.random = SharedRandom,
 	.road_bits = Shared_road_bits,
-	.road_type = Shared_road_type,
 	.crossing_reserved = RustCrossingReserved,
 	.set_crossing_reserved = RustSetCrossingReserved,
 	.may_have_road = Shared_may_have_road,
@@ -638,7 +641,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.kdtree_partition = RustKdtreePartition,
 	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
 	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
-	.station_gfx = [](uint32_t tile) noexcept { return GetStationGfx(TileIndex{tile}); },
 	.station_serve_neutral = RustServeNeutralIndustries,
 	.station_type = [](uint32_t tile) noexcept { return GetStationType(TileIndex{tile}); },
 
@@ -657,7 +659,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.town_index = Shared_town_index,
 	.town_owner = SharedTownOwner,
 	.train_trackdir = SharedTrainTrackdir,
-	.tram_type = SharedTramType,
 	.tropic_zone = SharedTropicZone,
 	.update_level_crossing = SharedUpdateLevelCrossing,
 	.recession = SharedRecession,
@@ -729,6 +730,13 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_housespec_size = [](const GRFFile *file) noexcept { return file->housespec.size(); },
 	.grf_file_id = RustGRFFileID,
 	.grf_file_name = RustGRFFileName,
+	.grf_file_param_resize = [](GRFFile *file, size_t size) noexcept { file->param.resize(size); },
+	.grf_file_param_size = [](const GRFFile *file) noexcept { return file->param.size(); },
+	.grf_file_set_grf_version = [](GRFFile *file, uint8_t grf_version) noexcept { file->grf_version = grf_version; },
+	.grf_file_set_grfid = [](GRFFile *file, uint32_t grfid) noexcept { file->grfid = grfid; },
+	.grf_file_set_param = [](GRFFile *file, size_t index, uint32_t value) noexcept { file->param[index] = value; },
+	.grf_file_set_traininfo_vehicle_pitch = [](GRFFile *file, int32_t traininfo_vehicle_pitch) noexcept { file->traininfo_vehicle_pitch = traininfo_vehicle_pitch; },
+	.grf_file_set_traininfo_vehicle_width = [](GRFFile *file, uint32_t traininfo_vehicle_width) noexcept { file->traininfo_vehicle_width = traininfo_vehicle_width; },
 	.grf_file_traininfo_vehicle_pitch = RustGRFTrainPitch,
 	.grf_file_traininfo_vehicle_width = RustGRFTrainWidth,
 	.grf_file_roadstops_get = [](const GRFFile *file, size_t id) noexcept { return file->roadstops[id].get(); },
@@ -743,7 +751,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.newgrf_specs = &_rust_newgrf_specs,
 	.resolver_grf_file = RustResolverGRFFile,
 	.get_badge_variable_result = [](const GRFFile *grffile, const BadgeID *badges, size_t count, uint32_t parameter) noexcept { return GetBadgeVariableResult(*grffile, std::span{badges, count}, parameter); },
-	.resolver_grf_version = RustResolverGRFVersion,
 	.yapf_rail_dump_state = YapfRailDumpState,
 	.bad_variant_access = RustBadVariantAccess,
 	.not_reached = RustNotReached,

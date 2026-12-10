@@ -52,12 +52,15 @@ crate::abi::shared_records! {
         pub extra_tree_placement: *const u8,
         pub feeder_payment_share: *const u8,
         pub freeform_edges: *const bool,
+        pub freight_trains: *const u8,
         pub generation_seed: *const u32,
         pub give_money: *const bool,
+        pub gradual_loading: *const bool,
         pub has_2cc: *mut bool,
         pub height_limit: *const u8,
         pub heightmap_height: *const u8,
         pub heightmap_rotation: *const u8,
+        pub improved_load: *const bool,
         pub industry_cargo_scale: *const u16,
         pub industry_density: *const u8,
         pub industry_platform: *const u8,
@@ -141,6 +144,7 @@ crate::abi::shared_records! {
         pub select_goods: *const bool,
         pub ship_curve45_penalty: *const u32,
         pub ship_curve90_penalty: *const u32,
+        pub shore: *mut u8,
         pub show_finances: *const bool,
         pub smoke_amount: *const u8,
         pub snow_coverage: *const u8,
@@ -154,6 +158,8 @@ crate::abi::shared_records! {
         pub town_council_tolerance: *const u8,
         pub town_growth_rate: *const u8,
         pub train_acceleration_model: *const u8,
+        pub train_signal_side: *const u8,
+        pub tram: *mut u8,
         pub tree_placer: *const u8,
         pub used_liveries: *mut u64,
         pub variety: *const u8,
@@ -393,6 +399,36 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.map_y.read() }
     }
+    /// `_settings_client.gui.pause_on_newgame`; one field-sized load.
+    pub(crate) fn pause_on_newgame(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.pause_on_newgame.read() }
+    }
+    /// `_settings_client.gui.starting_colour`; one field-sized load.
+    pub(crate) fn starting_colour(&self) -> crate::gfx_type::Colours {
+        // SAFETY: As `road_side`.
+        crate::gfx_type::Colours(unsafe { self.starting_colour.read() })
+    }
+    /// `_settings_client.gui.starting_colour_secondary`; one field-sized load.
+    pub(crate) fn starting_colour_secondary(&self) -> crate::gfx_type::Colours {
+        // SAFETY: As `road_side`.
+        crate::gfx_type::Colours(unsafe { self.secondary_colour.read() })
+    }
+    /// `_loaded_newgrf_features.used_liveries`; one field-sized load.
+    pub(crate) fn used_liveries(&self) -> u64 {
+        // SAFETY: As `road_side`.
+        unsafe { self.used_liveries.read() }
+    }
+    /// `_settings_client.network.reload_cfg`; one field-sized load.
+    pub(crate) fn reload_cfg(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.reload_cfg.read() }
+    }
+    /// `_settings_client.network.participate_survey`; one field-sized load.
+    pub(crate) fn participate_survey(&self) -> ParticipateSurvey {
+        // SAFETY: As `road_side`.
+        ParticipateSurvey(unsafe { self.participate_survey.read() })
+    }
     /// `_settings_game.difficulty.quantity_sea_lakes`; one field-sized load.
     pub(crate) fn quantity_sea_lakes(&self) -> u8 {
         // SAFETY: As `road_side`.
@@ -520,12 +556,15 @@ impl SettingAddresses {
         extra_tree_placement: std::ptr::null(),
         feeder_payment_share: std::ptr::null(),
         freeform_edges: std::ptr::null(),
+        freight_trains: std::ptr::null(),
         generation_seed: std::ptr::null(),
         give_money: std::ptr::null(),
+        gradual_loading: std::ptr::null(),
         has_2cc: std::ptr::null_mut(),
         height_limit: std::ptr::null(),
         heightmap_height: std::ptr::null(),
         heightmap_rotation: std::ptr::null(),
+        improved_load: std::ptr::null(),
         industry_cargo_scale: std::ptr::null(),
         industry_density: std::ptr::null(),
         industry_platform: std::ptr::null(),
@@ -609,6 +648,7 @@ impl SettingAddresses {
         select_goods: std::ptr::null(),
         ship_curve45_penalty: std::ptr::null(),
         ship_curve90_penalty: std::ptr::null(),
+        shore: std::ptr::null_mut(),
         show_finances: std::ptr::null(),
         smoke_amount: std::ptr::null(),
         snow_coverage: std::ptr::null(),
@@ -622,6 +662,8 @@ impl SettingAddresses {
         town_council_tolerance: std::ptr::null(),
         town_growth_rate: std::ptr::null(),
         train_acceleration_model: std::ptr::null(),
+        train_signal_side: std::ptr::null(),
+        tram: std::ptr::null_mut(),
         tree_placer: std::ptr::null(),
         used_liveries: std::ptr::null_mut(),
         variety: std::ptr::null(),

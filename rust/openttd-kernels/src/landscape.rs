@@ -275,6 +275,49 @@ pub(crate) const TILE_UPDATE_FREQUENCY_LOG: u32 = 8;
 /// power of 2).
 pub(crate) const TILE_UPDATE_FREQUENCY: u32 = 1 << TILE_UPDATE_FREQUENCY_LOG;
 
+/// `CallLandscapeTick`, in the state loop's `session`: the road context of `OnTick_Town` is
+/// built in its native frame, and the `CCA_NEW_AI` post of `OnTick_Companies` can unwind.
+/// The session's tables live for the process, and the ticks run serialized by the game-state
+/// mutex.
+#[allow(
+    unsafe_code,
+    reason = "the ticks over the session's process-lifetime tables"
+)]
+pub(crate) fn call_landscape_tick(
+    session: &crate::session::Session<'_>,
+) -> crate::session::Outcome {
+    use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
+    let s = session.services();
+    {
+        let mut storage = std::mem::MaybeUninit::uninit();
+        // SAFETY: The game loop runs serialized by the game-state mutex; the guard drops at
+        // the end of this block.
+        let _framerate = unsafe {
+            PerformanceAccumulator::new(&mut storage, PerformanceElement::PFE_GL_LANDSCAPE)
+        };
+
+        let road = session.road_begin();
+        // SAFETY: The session's tables and the frame's road context are live.
+        unsafe {
+            crate::town::tick_all(s.town, s.shared, road);
+        }
+        session.road_end();
+        // SAFETY: The session's tables are live for the process.
+        unsafe {
+            crate::trees::tick(s.trees, s.shared);
+            crate::station_service::on_tick_station(&*s.station, &*s.links, &*s.visits);
+            crate::industry::on_tick_industry(s.industry_builder, session.world().industry);
+        }
+    }
+
+    let mut companies = crate::company::Tick::default();
+    while crate::company::on_tick_companies(s.company(), &mut companies) {
+        session.post_ai()?;
+    }
+    crate::linkgraph_schedule::on_tick_link_graph(s.schedule(), s.company());
+    Ok(())
+}
+
 #[cfg(test)]
 mod water_edges_tests {
     #[test]

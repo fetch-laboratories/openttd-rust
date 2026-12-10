@@ -880,7 +880,7 @@ impl<'a> Ctx<'a> {
 
                 /* Do not replace town bridges with lower speed bridges, unless in scenario editor. */
                 if self.world.is_tile_owner(tile_start, Owner::TOWN)
-                    && crate::session::mode() != GameMode::GM_EDITOR
+                    && crate::session::game_mode() != GameMode::GM_EDITOR
                 {
                     let t = self.closest_town_from_tile(tile_start, u32::MAX);
                     if t.is_null() {
@@ -1509,7 +1509,9 @@ impl<'a> Ctx<'a> {
     /// or bridge may be removed, a failed command otherwise, into `out`.
     fn check_allow_remove_tunnel_bridge(&self, out: Cost<'_>, tile: TileIndex) {
         /* Floods can remove anything as well as the scenario editor */
-        if self.current_company() == Owner::WATER || crate::session::mode() == GameMode::GM_EDITOR {
+        if self.current_company() == Owner::WATER
+            || crate::session::game_mode() == GameMode::GM_EDITOR
+        {
             return out.zero();
         }
 
@@ -1598,7 +1600,7 @@ impl<'a> Ctx<'a> {
         let mut t = std::ptr::null();
         let town_owner = TownOwner::new();
         if self.world.is_tile_owner(tile, Owner::TOWN)
-            && crate::session::mode() != GameMode::GM_EDITOR
+            && crate::session::game_mode() != GameMode::GM_EDITOR
         {
             t = self.closest_town_from_tile(tile, u32::MAX); // town penalty rating
 
@@ -1619,7 +1621,7 @@ impl<'a> Ctx<'a> {
         /* checks if the owner is town then decrease town rating by RATING_TUNNEL_BRIDGE_DOWN_STEP until
          * you have a "Poor" (0) town rating */
         if self.world.is_tile_owner(tile, Owner::TOWN)
-            && crate::session::mode() != GameMode::GM_EDITOR
+            && crate::session::game_mode() != GameMode::GM_EDITOR
         {
             self.change_town_rating(
                 t,
@@ -1732,7 +1734,7 @@ impl<'a> Ctx<'a> {
         let mut t = std::ptr::null();
         let town_owner = TownOwner::new();
         if self.world.is_tile_owner(tile, Owner::TOWN)
-            && crate::session::mode() != GameMode::GM_EDITOR
+            && crate::session::game_mode() != GameMode::GM_EDITOR
         {
             t = self.closest_town_from_tile(tile, u32::MAX); // town penalty rating
 
@@ -1753,7 +1755,7 @@ impl<'a> Ctx<'a> {
         /* checks if the owner is town then decrease town rating by RATING_TUNNEL_BRIDGE_DOWN_STEP until
          * you have a "Poor" (0) town rating */
         if self.world.is_tile_owner(tile, Owner::TOWN)
-            && crate::session::mode() != GameMode::GM_EDITOR
+            && crate::session::game_mode() != GameMode::GM_EDITOR
         {
             self.change_town_rating(
                 t,

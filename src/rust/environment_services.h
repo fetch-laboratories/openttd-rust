@@ -27,6 +27,7 @@ inline bool RustNetworkDedicated() noexcept { return _network_dedicated; }
 inline bool RustNetworkAvailable() noexcept { return _network_available; }
 inline bool RustExitGame() noexcept { return _exit_game; }
 inline void RustSetExitGame() noexcept { _exit_game = true; }
+inline void RustSetTickCounter(uint64_t counter) noexcept { TimerGameTick::counter = counter; }
 inline bool RustHasModalProgress() noexcept { return HasModalProgress(); }
 inline uint32_t OpenTTDMapLogX() noexcept { return Map::LogX(); }
 inline bool OpenTTDFreeformEdges() noexcept { return _settings_game.construction.freeform_edges; }

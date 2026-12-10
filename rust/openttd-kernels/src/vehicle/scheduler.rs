@@ -215,7 +215,7 @@ fn on_new_economy_day(s: &SchedulerServices, v: VehicleRef, id: VehicleID) {
 /// `TimerGameCalendar::date_fract`.
 #[allow(unsafe_code)]
 fn run_vehicle_calendar_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
-    if session::mode() != GameMode::GM_NORMAL {
+    if session::game_mode() != GameMode::GM_NORMAL {
         return;
     }
 
@@ -246,7 +246,7 @@ fn run_vehicle_calendar_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
     reason = "RunEconomyVehicleDayProc's (v->day_counter & 0x1F) == 0"
 )]
 fn run_economy_vehicle_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
-    if session::mode() != GameMode::GM_NORMAL {
+    if session::game_mode() != GameMode::GM_NORMAL {
         return;
     }
 
@@ -1921,7 +1921,7 @@ mod tests {
         }
         /// Run the day procedures in normal play, starting at day fraction `fraction`.
         fn in_normal_play(fraction: u16) {
-            session::set_mode(GameMode::GM_NORMAL);
+            session::set_game_mode(GameMode::GM_NORMAL);
             timer_game_common::set_economy_date_fract(fraction);
             timer_game_common::set_calendar_date_fract(fraction);
             ENGINE.set(crate::engine::openttd_rust_engine_new().cast());
@@ -1957,7 +1957,7 @@ mod tests {
             );
             run_vehicle_calendar_day_proc::<false>(&scheduler);
             assert_eq!(take_days(), Vec::<Day>::new());
-            session::set_mode(GameMode::GM_EDITOR);
+            session::set_game_mode(GameMode::GM_EDITOR);
             run_economy_vehicle_day_proc::<false>(&scheduler);
             run_vehicle_calendar_day_proc::<false>(&scheduler);
             assert_eq!(take_days(), Vec::<Day>::new());

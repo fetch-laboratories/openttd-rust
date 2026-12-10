@@ -589,12 +589,6 @@ void InitializeIndustries()
 	_industry_builder.Reset();
 }
 
-/** Verify whether the generated industries are complete, and warn the user if not. */
-void CheckIndustries()
-{
-	openttd_rust_industry_check(RustIndustryBuilderState(), &GetIndustryRustServices(), &GetIndustryGenerationServices());
-}
-
 /**
  * Is an industry with the spec a raw industry?
  * @return true if it should be handled as a raw industry

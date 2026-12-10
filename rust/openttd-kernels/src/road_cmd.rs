@@ -684,7 +684,7 @@ impl<'a> Ctx<'a> {
             rtt,
             town_check,
         } = args;
-        if crate::session::mode() == GameMode::GM_EDITOR || remove == RoadBits::ROAD_NONE {
+        if crate::session::game_mode() == GameMode::GM_EDITOR || remove == RoadBits::ROAD_NONE {
             return out.zero();
         }
 

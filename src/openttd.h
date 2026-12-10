@@ -76,16 +76,16 @@ enum class PauseMode : uint8_t {
 using PauseModes = EnumBitSet<PauseMode, uint8_t>;
 
 /** The current pause mode */
-struct OpenTTDSessionState { GameMode mode; SwitchMode switch_mode; PauseModes pause; };
+struct OpenTTDSessionState { GameMode game_mode; SwitchMode switch_mode; PauseModes pause_mode; };
 extern "C" OpenTTDSessionState *openttd_rust_session_storage();
 inline OpenTTDSessionState &GetRustSessionState() noexcept
 {
 	static auto *state = new (openttd_rust_session_storage()) OpenTTDSessionState{};
 	return *state;
 }
-inline GameMode &_game_mode = GetRustSessionState().mode;
+inline GameMode &_game_mode = GetRustSessionState().game_mode;
 inline SwitchMode &_switch_mode = GetRustSessionState().switch_mode;
-inline PauseModes &_pause_mode = GetRustSessionState().pause;
+inline PauseModes &_pause_mode = GetRustSessionState().pause_mode;
 
 void AskExitGame();
 void AskExitToGameMenu();

@@ -115,6 +115,7 @@ private:
 
 	friend EncodedString GetEncodedStringWithArgs(StringID str, std::span<const StringParameter> params);
 	friend EncodedString RustEncodedString(std::string_view bytes);
+	friend std::string_view RustEncodedBytes(const EncodedString &string) noexcept;
 
 	template <typename Tcont, typename Titer>
 	friend class EndianBufferWriter;

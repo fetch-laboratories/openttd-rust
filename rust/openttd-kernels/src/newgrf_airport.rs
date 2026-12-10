@@ -590,9 +590,7 @@ impl AirportScopeResolver {
         if st.is_null() {
             0
         } else {
-            u32::from((crate::newgrf_station::services().station_random)(
-                st.cast(),
-            ))
+            u32::from((crate::newgrf_station::services().random_bits)(st.cast()))
         }
     }
 
@@ -1077,11 +1075,11 @@ impl AirportTileScopeResolver {
         (if st.is_null() {
             0
         } else {
-            u32::from((station.station_random)(st.cast()))
+            u32::from((station.random_bits)(st.cast()))
         }) | if tile == TileIndex::INVALID {
             0
         } else {
-            u32::from((station.tile_random)(tile.0)) << 16
+            u32::from((station.get_station_tile_random_bits)(tile.0)) << 16
         }
     }
 }

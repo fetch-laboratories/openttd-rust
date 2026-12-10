@@ -184,7 +184,7 @@ unsafe fn station_change_info(
                             std::ptr::null_mut(),
                         )?;
                         // On error, bail out immediately. Temporary GRF data was already freed
-                        if crate::newgrf_loading::is_disabled() {
+                        if (*crate::newgrf_loading::cur_gps()).skip_sprites < 0 {
                             return Ok(ChangeInfoResult::CIR_DISABLED);
                         }
                         (s.sequence_reset)(sequence);
@@ -215,7 +215,7 @@ unsafe fn station_change_info(
                                 std::ptr::null_mut(),
                             )?;
                             // On error, bail out immediately. Temporary GRF data was already freed
-                            if crate::newgrf_loading::is_disabled() {
+                            if (*crate::newgrf_loading::cur_gps()).skip_sprites < 0 {
                                 return Ok(ChangeInfoResult::CIR_DISABLED);
                             }
                         }

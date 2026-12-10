@@ -257,18 +257,21 @@ impl Actions {
                     crate::network_lifecycle::reconnect_end(network.lifecycle, frame);
                 }
                 Resume::SwitchNetwork(mode) => {
-                    let _ =
-                        crate::session::resume_switch_network(session.unwrap(), frame, mode, self);
+                    let _ = crate::session::Session::new(session.unwrap(), frame)
+                        .switch_to_mode_server(mode, self);
                 }
                 Resume::SwitchStartup(mode) => {
-                    let _ = crate::session::resume_switch_startup(session.unwrap(), frame, mode);
+                    let _ = crate::session::Session::new(session.unwrap(), frame)
+                        .switch_to_mode_game(mode);
                 }
                 Resume::LoadRestore(mode) => {
-                    let _ = crate::session::resume_load_restore(session.unwrap(), frame, mode);
+                    let _ = crate::session::Session::new(session.unwrap(), frame)
+                        .safe_load_restore(mode);
                 }
                 Resume::JoiningSocial => (session.unwrap().joining_social)(),
                 Resume::SwitchLoad(mode) => {
-                    crate::session::resume_switch_load(session.unwrap(), mode);
+                    crate::session::Session::new(session.unwrap(), frame)
+                        .switch_to_mode_load_failed(mode);
                 }
                 Resume::MapLoaded(game) => {
                     let status = crate::network_client::map_loaded(
@@ -281,12 +284,15 @@ impl Actions {
                     self.set_status(status);
                 }
                 Resume::LoopSwitch => {
-                    let _ = crate::session::resume_loop_switch(session.unwrap(), frame, self);
+                    let _ =
+                        crate::session::Session::new(session.unwrap(), frame).game_loop_switched();
                 }
                 Resume::LoopState => {
-                    let _ = crate::session::resume_loop_state(session.unwrap(), frame);
+                    let _ = crate::session::Session::new(session.unwrap(), frame).game_loop_state();
                 }
-                Resume::LoopEnd => crate::session::resume_loop_end(session.unwrap()),
+                Resume::LoopEnd => {
+                    crate::session::Session::new(session.unwrap(), frame).game_loop_end();
+                }
                 Resume::FrameReceived => {
                     let _ = crate::network_frame::game_loop_received(
                         session.unwrap(),

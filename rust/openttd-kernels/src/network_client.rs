@@ -531,8 +531,8 @@ pub(crate) fn receive_server_map_done(
     /* Set the abstract filetype. This is read during savegame load. */
     (s.map_load_prepare)(socket::shell(game), load);
 
-    let Ok(load_success) =
-        crate::session::safe_load(session, frame, load, crate::openttd::GameMode::GM_NORMAL)
+    let Ok(load_success) = crate::session::Session::new(session, frame)
+        .safe_load(load, crate::openttd::GameMode::GM_NORMAL)
     else {
         let work = unsafe {
             crate::network_action::Actions::from_storage((session.network_actions)(frame))
@@ -909,8 +909,8 @@ pub(crate) fn client_error(
         0,
     );
 
-    if crate::session::mode() != GameMode::GM_MENU {
-        crate::session::set_pending(SwitchMode::SM_MENU);
+    if crate::session::game_mode() != GameMode::GM_MENU {
+        crate::session::set_switch_mode(SwitchMode::SM_MENU);
     }
     (f.lifecycle.set_networking)(false);
 }

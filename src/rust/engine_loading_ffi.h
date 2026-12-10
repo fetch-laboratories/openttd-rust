@@ -19,6 +19,7 @@ struct OpenTTDEngineLoadingServices {
 	const OpenTTDSharedServices *shared;
 
 	const uint8_t *engine_counts;
+	const uint8_t *engine_offsets;
 
 	bool (*can_allocate_item)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate_item);
 	void (*clean_pool)() noexcept OPENTTD_SERVICE_DEFAULT(clean_pool);

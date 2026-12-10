@@ -1133,7 +1133,7 @@ pub extern "C" fn openttd_rust_company_startup_abi(s: &Services, frame: &mut Sta
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
 pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     let settings = s.shared.settings();
-    if crate::session::mode() == GameMode::GM_MENU || !(s.ai_can_start_new)() {
+    if crate::session::game_mode() == GameMode::GM_MENU || !(s.ai_can_start_new)() {
         return false;
     }
     // SAFETY: The catalog's addresses of live settings, here and below.
@@ -1328,7 +1328,7 @@ pub(crate) struct Tick {
 pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
     let settings = s.shared.settings();
     if t.stage == TICK_BEGIN {
-        if crate::session::mode() == GameMode::GM_EDITOR {
+        if crate::session::game_mode() == GameMode::GM_EDITOR {
             return false;
         }
 
@@ -1345,7 +1345,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
 
         t.stage = TICK_END;
         if (s.new_competitor_timeout_has_fired)()
-            && crate::session::mode() != GameMode::GM_MENU
+            && crate::session::game_mode() != GameMode::GM_MENU
             && (s.ai_can_start_new)()
         {
             // SAFETY: The catalog's address of a live setting, here and below.

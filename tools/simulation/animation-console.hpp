@@ -290,7 +290,8 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 				}
 				else {
 #ifdef WITH_RUST
-					t = TileIndex{static_cast<RoadStopResolverObject &>(ro).roadstop_scope.state.tile};
+					/* The object is Rust-built: its bound self scope is the road stop scope record. */
+					t = static_cast<const OpenTTDRoadStopScopeResolver *>(ro.CommonState()->scopes.self_scope.data)->tile;
 #else
 					t = static_cast<RoadStopResolverObject &>(ro).roadstop_scope.tile;
 #endif

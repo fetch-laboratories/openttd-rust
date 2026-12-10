@@ -71,10 +71,6 @@ impl LiveryScheme {
     pub const LS_END: Self = Self(23);
 }
 
-// Raw adapter of `LiveryScheme` for the unfinished `session.rs`.
-/// Raw compatibility view of `LiveryScheme::LS_DEFAULT`.
-pub const LS_DEFAULT: u8 = LiveryScheme::LS_DEFAULT.0;
-
 /// `Livery::Flag`: the colours a livery sets.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

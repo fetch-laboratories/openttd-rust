@@ -84,8 +84,17 @@ void GRFConfig::CopyParams(const GRFConfig &src)
  */
 std::string GRFConfig::GetName() const
 {
+	return std::string(this->GetNameView());
+}
+
+/**
+ * GetName's result borrowed from the config, for the Rust loader's error data.
+ * @return The name or filename of this grf, live while the config is unchanged.
+ */
+std::string_view GRFConfig::GetNameView() const
+{
 	auto name = GetGRFStringFromGRFText(this->name);
-	return name.has_value() && !name->empty() ? std::string(*name) : this->filename;
+	return name.has_value() && !name->empty() ? *name : std::string_view{this->filename};
 }
 
 /**
