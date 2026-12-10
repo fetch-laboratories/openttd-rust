@@ -4418,10 +4418,11 @@ mod policy_tests {
         let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
         let mut town = State::default();
         OWNER.set(&raw mut town);
-        // A 64 by 64 map with assertions off; each case writes tile 129's type.
+        // A 64 by 64 map of houses with assertions off; each case writes tile 129's
+        // type, so a lookup of any other tile reaches `index`'s tile check.
         let mut base: Vec<_> = (0..4096)
             .map(|_| crate::map_func::BaseTileLayout {
-                kind: 0,
+                kind: crate::tile_type::TileType::MP_HOUSE.0 << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,

@@ -471,9 +471,13 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	tile_spec->grf_prop.grffile = &tile_file;
 	commands.owner = RustIndustryCanonicalOwner<Industry *>;
 	construction.set_town = [](void *shell, const OpenTTDTownHandle *town) noexcept { CHECK(town == nullptr); static_cast<Industry *>(shell)->town = nullptr; };
-	/* Tile 123 is clear, so ClosestTownFromTile counts the towns once. */
+	/* Tile 123 is the map's only clear tile, so ClosestTownFromTile counts the towns once
+	 * there; a lookup of any other tile takes the house branch, which the fixture refuses. */
 	const OpenTTDFixtureMap map{Map::LogX(), Map::Size()};
+	for (uint32_t t = 0; t < map.size; t++) map.base[t].type = MP_HOUSE << 4;
+	map.base[123].type = MP_CLEAR << 4;
 	shared.map = &map.statics;
+	shared.town_index = [](uint32_t) noexcept -> uint16_t { CHECK(false); return 0; };
 	static const OpenTTDMovementServices movement{};
 	shared.movement = &movement;
 	shared.town_count = []() noexcept -> size_t { CHECK(openttd_rust_industry_metadata(active_owner)->tile == 123); CHECK(openttd_rust_industry_metadata(active_owner)->random == 0); trace.push_back(2); return 0; };
