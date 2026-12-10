@@ -854,6 +854,37 @@ RESIDUE = (
     "long command",
 )
 FINISHED = "migration/finished-files.txt"
+
+
+@dataclass(frozen=True)
+class KeptFixtureCall:
+    """An export call a finished file keeps because a kept native fixture observes the
+    callee only through the export's symbol."""
+
+    path: str
+    callee: str
+    fixture: str
+    owner: str
+
+
+# docs/porting.md#design-faults: where a kept native fixture supplies a callee only through
+# a duplicate, the call stays on it and is residue for the pass that owns the fixture. Each
+# entry is keyed by file and callee, never by line. The gate fails on an entry that matches
+# no call or whose fixture is gone, so the fixture's owner deletes it with the fixture.
+KEPT_FIXTURE_CALLS = (
+    KeptFixtureCall(
+        f"{RUST}/pbs.rs",
+        "openttd_rust_station_randomisation",
+        "tools/simulation/pbs-console.cpp",
+        "#725",
+    ),
+    KeptFixtureCall(
+        f"{RUST}/pbs.rs",
+        "openttd_rust_trigger_station",
+        "tools/simulation/pbs-console.cpp",
+        "#725",
+    ),
+)
 # Standard-library calls named like raw adapters, which no pass can retire.
 STD_RAW = re.compile(r"(?:std::boxed::)?Box::(?:into|from)_raw")
 
@@ -1017,21 +1048,46 @@ def gate(base_ref: str, head: str) -> int:
     missing = [path for path in files if show(head, path) is None]
     for path in missing:
         print(f"{FINISHED}: listed file is missing at {head}: {path}")
+    kept = {(call.path, call.callee) for call in KEPT_FIXTURE_CALLS}
     failures = [
         site
         for path in files
         if (after := show(head, path)) is not None
         for site in growth(path, show(base, renames.get(path, path)) or "", after)
+        if site.kind != "export call" or (site.path, site.detail) not in kept
     ]
     for site in failures:
         print(
             f"{site.path}:{site.line}: new {site.kind} in a finished file: {site.detail}"
         )
+    expired = kept_fixture_problems(head, files)
+    for problem in expired:
+        print(problem)
     print(
         f"Finished-file residue gate: {len(files)} finished files, "
-        f"{len(failures)} new residue sites"
+        f"{len(failures)} new residue sites, {len(expired)} expired kept-fixture calls"
     )
-    return int(bool(failures or missing))
+    return int(bool(failures or missing or expired))
+
+
+def kept_fixture_problems(head: str, files: list[str]) -> list[str]:
+    """Each kept-fixture entry of a finished file whose fixture is gone or that matches
+    no export call at head."""
+    problems = []
+    for call in KEPT_FIXTURE_CALLS:
+        if call.path not in files:
+            continue
+        where = f"{FINISHED}: kept-fixture call {call.path} -> {call.callee} ({call.owner})"
+        if show(head, call.fixture) is None:
+            problems.append(f"{where}: fixture {call.fixture} is gone; delete the entry")
+            continue
+        source = show(head, call.path) or ""
+        if not any(
+            site.kind == "export call" and site.detail == call.callee
+            for site in residue(call.path, source)
+        ):
+            problems.append(f"{where}: matches no call; delete the entry")
+    return problems
 
 
 WORKSETS = "docs/worksets.md"

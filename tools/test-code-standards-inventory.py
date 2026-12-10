@@ -278,6 +278,46 @@ mod tests {
         self.assertEqual(self.gate(True, typed, long), 1)
         self.assertEqual(self.gate(False, typed, long), 0)
 
+    def kept_gate(self, head: str, fixture: bool) -> tuple[int, list[str]]:
+        """The gate over RUST with one kept-fixture entry for `openttd_rust_kept`."""
+        entry = INVENTORY.KeptFixtureCall(
+            RUST, "openttd_rust_kept", "tools/simulation/kept.cpp", "#725"
+        )
+
+        def show(revision: str, path: str) -> str | None:
+            if path == INVENTORY.FINISHED:
+                return RUST + "\n"
+            if path == entry.fixture:
+                return "// fixture\n" if fixture else None
+            if path != RUST:
+                return None
+            return FINISHED_BASE if revision == "base" else head
+
+        with (
+            patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", (entry,)),
+            patch.object(INVENTORY, "show", side_effect=show),
+            patch.object(INVENTORY, "renamed_from", return_value={}),
+            patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
+            patch("builtins.print") as printed,
+        ):
+            result = INVENTORY.gate("origin/rust-migration", "head")
+        return result, [str(call.args[0]) for call in printed.call_args_list]
+
+    def test_a_kept_fixture_call_passes_and_expires_with_its_fixture_or_call(self) -> None:
+        kept = FINISHED_BASE.replace(
+            "    slope_raw(tile);\n",
+            "    slope_raw(tile);\n    unsafe { openttd_rust_kept(tile) };\n",
+        )
+        other = kept.replace("openttd_rust_kept", "openttd_rust_other")
+        self.assertEqual(self.kept_gate(kept, fixture=True)[0], 0)
+        self.assertEqual(self.kept_gate(other, fixture=True)[0], 1)
+        stale, lines = self.kept_gate(FINISHED_BASE, fixture=True)
+        self.assertEqual(stale, 1)
+        self.assertTrue(any("matches no call" in line for line in lines))
+        gone, lines = self.kept_gate(kept, fixture=False)
+        self.assertEqual(gone, 1)
+        self.assertTrue(any("is gone" in line for line in lines))
+
     def test_existing_and_renamed_occurrences_pass(self) -> None:
         self.assertEqual(self.gate(True, FINISHED_BASE, FINISHED_BASE), 0)
         moved = (
