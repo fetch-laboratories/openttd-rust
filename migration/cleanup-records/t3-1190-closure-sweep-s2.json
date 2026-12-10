@@ -10,5 +10,16 @@
   "reason": "#1190 S2 Evidence: #892's NOT_REACHED case is observed through the shared table's native unreachable binding, which the test binds for the isolated child, as road_yapf.rs's test of the same path does.",
   "retiring_owner": "#892",
   "retirement_condition": "Retires when the native assertion and unreachable bindings are bound through a safe test entry, or when GetClimateMaskForLandscape's NOT_REACHED no longer crosses to native code."
+ },
+ {
+  "kind": "growth",
+  "counter": "generated_records",
+  "added": {
+   "abi-record-setting_addresses.h": 1
+  },
+  "reason": "#1190 S2, the porting review's finding 4: LoadUnloadVehicle's indicator visibility test moves from a one-use lambda of the loading table into Rust, which reads _settings_client.gui.loading_indicators through one new field of the setting address catalog, as the other client GUI settings are read. The loading table's indicator slot goes, so callback slots fall.",
+  "existing_alternatives": "Keeping the indicator lambda, a one-use carrier that bundles original operations the porting review asks to move.",
+  "retiring_owner": "#3",
+  "retirement_condition": "Retires with the setting catalog's addresses when the client settings move to Rust (phases 4 and 5, #3)."
  }
 ]
