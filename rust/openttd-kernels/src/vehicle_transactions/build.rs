@@ -37,7 +37,6 @@ pub struct Services {
     pub rail: &'static rail::Services,
     pub new_ship: extern "C" fn() -> *mut (),
     pub set_purchase: extern "C" fn(*mut (), u16, i64),
-    pub is_engine: extern "C" fn(*mut ()) -> bool,
     pub presentation: extern "C" fn(*mut (), VehicleType),
     pub use_unit: extern "C" fn(*mut ()),
 }
@@ -297,7 +296,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             if kind == VehicleType::VEH_TRAIN
                 && cmd.use_free_vehicles
                 && !flags.test(DoCommandFlag::AutoReplace)
-                && (s.is_engine)(v)
+                && crate::train::Handle::from_vehicle(record()).is_engine()
             {
                 /* Move any free wagons to the new vehicle. */
                 // The speculative-build result in `temporary` was consumed above.
@@ -391,6 +390,6 @@ crate::abi::layouts! {
     "OpenTTDVehicleBuildServices" ["probe"] => Services {
         refit, mass, random,
         free_unit, construct, rail, new_ship, set_purchase,
-        is_engine, presentation, use_unit,
+        presentation, use_unit,
     };
 }

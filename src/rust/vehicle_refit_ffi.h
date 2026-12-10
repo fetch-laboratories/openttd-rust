@@ -29,14 +29,11 @@ struct OpenTTDVehicleRefitServices {
 	const OpenTTDShipLeaves *ship;
 	const OpenTTDGroundServices *road_ground;
 	const OpenTTDEngineCapabilitiesServices *capabilities;
-	void (*invalidate_chain)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_chain);
 };
 struct OpenTTDVehicleArticulatedServices {
 	const OpenTTDVehicleRefitServices *refit;
-	void *(*prepare_previous)(void *) noexcept OPENTTD_SERVICE_DEFAULT(prepare_previous);
 	void *(*new_train)() noexcept OPENTTD_SERVICE_DEFAULT(new_train);
 	void *(*new_road)() noexcept OPENTTD_SERVICE_DEFAULT(new_road);
-	void (*road_length)(void *) noexcept OPENTTD_SERVICE_DEFAULT(road_length);
 	void (*copy_roadtype)(void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(copy_roadtype);
 	void (*mark_train)(void *) noexcept OPENTTD_SERVICE_DEFAULT(mark_train);
 	void (*mark_road)(void *) noexcept OPENTTD_SERVICE_DEFAULT(mark_road);
@@ -56,7 +53,6 @@ struct OpenTTDVehicleConstructServices {
 	void (*aircraft_place)(void *, void *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_place);
 	void (*aircraft_properties)(void *, void *, uint8_t, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_properties);
 	void (*rotor)(void *, void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(rotor);
-	void (*road_capacity)(void *, void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(road_capacity);
 	void (*service_dates)(void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(service_dates);
 	void (*build_stamp)(void *) noexcept OPENTTD_SERVICE_DEFAULT(build_stamp);
 	void (*service_flags)(void *, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(service_flags);
@@ -84,7 +80,6 @@ struct OpenTTDVehicleBuildServices {
 	const OpenTTDRailConstructionServices *rail;
 	void *(*new_ship)() noexcept OPENTTD_SERVICE_DEFAULT(new_ship);
 	void (*set_purchase)(void *, uint16_t, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_purchase);
-	bool (*is_engine)(void *) noexcept OPENTTD_SERVICE_DEFAULT(is_engine);
 	void (*presentation)(void *, VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(presentation);
 	void (*use_unit)(void *) noexcept OPENTTD_SERVICE_DEFAULT(use_unit);
 };

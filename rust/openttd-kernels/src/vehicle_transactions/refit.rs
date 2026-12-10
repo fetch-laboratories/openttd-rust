@@ -49,7 +49,6 @@ pub struct Services {
     pub ship: &'static crate::ship_control::Leaves,
     pub road_ground: &'static crate::vehicle::GroundServices,
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    pub invalidate_chain: extern "C" fn(*mut VehicleRecord),
 }
 // Canonical vehicle-table slots for refit callers; no refit copy is bound.
 impl Services {
@@ -243,16 +242,14 @@ unsafe fn refit_vehicle(
             handle,
             if count == 0 { u8::MAX } else { count },
             |id| {
-                if !vehicles_to_refit.contains(&id) {
-                    vehicles_to_refit.push(id);
-                }
+                crate::container_func::include(&mut vehicles_to_refit, &id);
             },
         );
         /* In this case, we need to check the whole chain. */
         v = v.first();
     }
     let mut refit_result: Vec<RefitResult> = Vec::new();
-    (s.invalidate_chain)(v.0.as_ptr());
+    crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     let mut actual_subtype = subtype;
     let mut visit = Some(v);
     while let Some(v) = visit {
@@ -557,14 +554,18 @@ pub(crate) unsafe fn cmd_refit_vehicle(
                 }
             }
             VehicleType::VEH_SHIP => {
-                (s.invalidate_chain)(record.0.as_ptr());
+                crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(record);
                 crate::ship_control::update_cache(
                     &crate::ship_control::Tables::new(s.ship, b.shared),
                     crate::ship_control::Ship::from_vehicle(record),
                 );
             }
             VehicleType::VEH_AIRCRAFT => {
-                (s.invalidate_chain)(record.0.as_ptr());
+                crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(record);
+                // `Aircraft::From(v)`'s type assertion.
+                crate::services_assert::assert_with(|| {
+                    record.vehicle_type() == VehicleType::VEH_AIRCRAFT
+                });
                 unsafe {
                     crate::aircraft::update_aircraft_cache(
                         s.aircraft,
@@ -595,7 +596,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         );
     } else {
         /* Always invalidate the cache; querycost might have filled it. */
-        (s.invalidate_chain)(record.0.as_ptr());
+        crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(record);
     }
     result
 }
@@ -638,6 +639,6 @@ crate::abi::layouts! {
         total, mail, cargo,
     };
     "OpenTTDVehicleRefitServices" ["probe"] => Services {
-        common, selection, cargo, train, road, aircraft, ship, road_ground, capabilities, invalidate_chain,
+        common, selection, cargo, train, road, aircraft, ship, road_ground, capabilities,
     };
 }

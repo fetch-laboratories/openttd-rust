@@ -21,7 +21,6 @@ const OpenTTDVehicleRefitServices &GetRustVehicleRefitServices() noexcept
 		.ship = &GetRustShipServices(),
 		.road_ground = &_rust_ground_services,
 		.capabilities = &GetRustEngineCapabilitiesServices(),
-		.invalidate_chain = RustVehicleInvalidateChain,
 	};
 	return services;
 }

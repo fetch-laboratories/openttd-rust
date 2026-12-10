@@ -24,7 +24,6 @@
 struct OpenTTDAircraftState;
 OpenTTDAircraftState *RustVehicleAircraftOwner(const Vehicle *v) noexcept;
 
-bool RustTrainIsEngine(const Vehicle *v) noexcept;
 Train *RustTrainGetIfValid(uint32_t id) noexcept;
 /** Strict Ship::Get lookup, preserving source pool assertions. */
 uint64_t RustTrainRailTypes(const Vehicle *v) noexcept;
@@ -132,7 +131,6 @@ inline const OpenTTDEngine *RustVehicleGetEngine(OpenTTDVehicle *v) noexcept { r
 void RustVehicleSetCargoCap(OpenTTDVehicle *v, uint16_t cap) noexcept;
 void RustVehicleSetCargoType(OpenTTDVehicle *v, uint8_t cargo) noexcept;
 void RustVehicleSetCargoSubtype(OpenTTDVehicle *v, uint8_t subtype) noexcept;
-void RustVehicleInvalidateChain(OpenTTDVehicle *v) noexcept;
 
 inline void RustWriteVehicleX(Vehicle *v, int32_t x) noexcept { v->Record().x_pos = x; }
 inline void RustWriteVehicleY(Vehicle *v, int32_t y) noexcept { v->Record().y_pos = y; }

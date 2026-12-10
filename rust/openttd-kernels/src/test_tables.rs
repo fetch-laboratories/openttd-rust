@@ -2001,7 +2001,6 @@ pub(crate) const REFIT: crate::vehicle_transactions::refit::Services =
         ship: &SHIP_LEAVES,
         road_ground: &ROAD_GROUND,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
-        invalidate_chain: unreachable1,
     };
 
 /// `crate::vehicle::visits::Services` with every callback unreachable.
