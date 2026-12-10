@@ -1305,7 +1305,7 @@ pub(crate) fn new_sprite_group(
                             for i in 0..production.num_input() {
                                 let rawcargo = buf.read_byte()?;
                                 let cargo = get_cargo_translation(rawcargo, cur_grffile(s), false);
-                                if !is_valid_cargo_type(cargo.0) {
+                                if !is_valid_cargo_type(cargo) {
                                     // The mapped cargo is invalid. This is permitted at this point,
                                     // as long as the result is not used. Mark it invalid so this
                                     // can be tested later.
@@ -1331,7 +1331,7 @@ pub(crate) fn new_sprite_group(
                             for i in 0..production.num_output() {
                                 let rawcargo = buf.read_byte()?;
                                 let cargo = get_cargo_translation(rawcargo, cur_grffile(s), false);
-                                if !is_valid_cargo_type(cargo.0) {
+                                if !is_valid_cargo_type(cargo) {
                                     // Mark this result as invalid to use
                                     production.set_version(0xFF);
                                 } else if (0..i).any(|j| production.cargo_output(j) == cargo) {

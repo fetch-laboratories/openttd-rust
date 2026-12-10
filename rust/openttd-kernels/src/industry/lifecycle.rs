@@ -214,7 +214,7 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
             0,
         );
         delete_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRIES, u32::from(id.0));
-        (&*(w.subsidies)()).delete_with(crate::subsidy::Source::industry(id.0));
+        (&*(w.subsidies)()).delete_with(crate::source_type::Source::industry(id));
         (w.invalidate_cargo)(id.0);
     }
     let c = crate::station::Ctx::from_shared(s.shared());

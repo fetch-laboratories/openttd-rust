@@ -215,7 +215,7 @@ impl Trees<'_> {
                 self.s,
                 crate::town::RatedTown {
                     state: (self.s.town_owner)(t),
-                    id: crate::town_type::TownId((authority.town_index)(t)),
+                    id: crate::town_type::TownID((authority.town_index)(t)),
                     shell: t,
                 },
                 crate::town::RatingChange {
@@ -2275,7 +2275,7 @@ mod tests {
         // start at 1.
         plant(
             &trees(),
-            DoCommandFlags(DoCommandFlag::EXECUTE),
+            DoCommandFlags::from_element(DoCommandFlag::Execute),
             TileIndex(2),
             TileIndex(1),
             TreeType(20),
@@ -2445,7 +2445,7 @@ mod tests {
         assert_eq!(company.tree_limit, 3 << 16);
         plant(
             &trees(),
-            DoCommandFlags(DoCommandFlag::EXECUTE),
+            DoCommandFlags::from_element(DoCommandFlag::Execute),
             TileIndex(3),
             TileIndex(1),
             TreeType(0),
@@ -2464,7 +2464,7 @@ mod tests {
         assert_eq!(company.tree_limit, 1 << 16);
         plant(
             &trees(),
-            DoCommandFlags(DoCommandFlag::EXECUTE),
+            DoCommandFlags::from_element(DoCommandFlag::Execute),
             TileIndex(3),
             TileIndex(3),
             TreeType(0),
@@ -2527,7 +2527,7 @@ mod tests {
         cmd_plant_tree(
             &c,
             commands,
-            DoCommandFlags(DoCommandFlag::EXECUTE),
+            DoCommandFlags::from_element(DoCommandFlag::Execute),
             &args,
             Cost(std::ptr::null_mut(), commands.cost),
         );
@@ -2535,7 +2535,10 @@ mod tests {
         assert_eq!(
             events(),
             [
-                Event::Expense(crate::economy_type::EXPENSES_CONSTRUCTION, 0),
+                Event::Expense(
+                    crate::economy_type::ExpensesType::EXPENSES_CONSTRUCTION.0,
+                    0
+                ),
                 Event::Error(STR_ERROR_CLEARING_LIMIT_REACHED.0)
             ]
         );
@@ -2640,7 +2643,7 @@ mod tests {
             let cost = clear_tile_trees(
                 &trees(),
                 TileIndex(1),
-                DoCommandFlags(DoCommandFlag::EXECUTE),
+                DoCommandFlags::from_element(DoCommandFlag::Execute),
             );
             assert_eq!(cost, price);
             assert_eq!(events(), [Event::Write("clear_square", 1), Event::Dirty(1)]);

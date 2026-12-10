@@ -820,7 +820,7 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
                     crate::road_cmd::RemoveRoad {
                         tile,
                         pieces: old_rb ^ new_rb,
-                        rtt: crate::road_type::RTT_ROAD,
+                        rtt: crate::road_type::RoadTramType::RTT_ROAD,
                         town_check: true,
                     },
                 );

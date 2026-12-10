@@ -183,17 +183,17 @@ mod controller {
         }
     }
 
-    extern "C" fn id(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    extern "C" fn id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         VEHICLE_ID.0
     }
     /// Serviced on day 0 with no interval: due from day 1, since the zero interval has passed.
-    extern "C" fn service_interval(_: *mut crate::vehicle::OpenTTDVehicle) -> u16 {
+    extern "C" fn service_interval(_: *mut crate::vehicle_base::VehicleRecord) -> u16 {
         0
     }
-    extern "C" fn last_service(_: *mut crate::vehicle::OpenTTDVehicle) -> i32 {
+    extern "C" fn last_service(_: *mut crate::vehicle_base::VehicleRecord) -> i32 {
         0
     }
-    extern "C" fn roadtype(_: *mut crate::vehicle::OpenTTDVehicle) -> RoadType {
+    extern "C" fn roadtype(_: *mut crate::vehicle_base::VehicleRecord) -> RoadType {
         ROADTYPE.get()
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
@@ -708,7 +708,7 @@ mod controller {
     }
     extern "C" fn record_from_shell(
         shell_ptr: *mut std::ffi::c_void,
-    ) -> *mut crate::vehicle::OpenTTDVehicle {
+    ) -> *mut crate::vehicle_base::VehicleRecord {
         assert_eq!(shell_ptr, shell());
         RECORD.get().cast()
     }
@@ -796,7 +796,7 @@ mod controller {
     extern "C" fn last_loading_tick(_: VehicleRef) -> u64 {
         0
     }
-    extern "C" fn vehicle_index(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    extern "C" fn vehicle_index(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         7
     }
     /// `BeginLoading`'s `Station::MarkTilesDirty`, after its orders, unload preparation and
@@ -915,7 +915,7 @@ mod controller {
                     r#type: OrderType::OT_GOTO_STATION.0,
                     flags: 0,
                     dest: STATION.0,
-                    refit_cargo: crate::cargo_type::CARGO_NO_REFIT,
+                    refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.0,
                     wait_time: 0,
                     travel_time: 0,
                     max_speed: u16::MAX,
@@ -1262,7 +1262,10 @@ mod controller {
                 m8: 0,
             })
             .collect();
-        road(&mut base[VEHICLE_TILE.0 as usize], crate::road_type::ROAD_X);
+        road(
+            &mut base[VEHICLE_TILE.0 as usize],
+            crate::road_type::RoadBits::ROAD_X.0,
+        );
         road(&mut base[VEHICLE_TILE.0 as usize - 1], depot);
         let install = |base: &[crate::map_func::BaseTileLayout]| {
             SERVICE_MAP.set(base.as_ptr());
@@ -1412,11 +1415,11 @@ mod controller {
         /* The depot three tiles on costs 300. */
         road(
             &mut base[VEHICLE_TILE.0 as usize - 1],
-            crate::road_type::ROAD_X,
+            crate::road_type::RoadBits::ROAD_X.0,
         );
         road(
             &mut base[VEHICLE_TILE.0 as usize - 2],
-            crate::road_type::ROAD_X,
+            crate::road_type::RoadBits::ROAD_X.0,
         );
         road(&mut base[VEHICLE_TILE.0 as usize - 3], depot);
         install(&base);

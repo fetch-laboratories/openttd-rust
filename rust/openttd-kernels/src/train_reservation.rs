@@ -1500,7 +1500,7 @@ mod tests {
                 record: unsafe {
                     Box::from_raw(crate::vehicle_base::openttd_rust_vehicle_record_new(
                         std::ptr::null_mut(),
-                        crate::vehicle::VehicleType::TRAIN,
+                        crate::vehicle::VehicleType::VEH_TRAIN,
                     ))
                 },
                 state: State::default(),

@@ -159,7 +159,7 @@ fn translate(label: CargoLabelChoice) -> CargoType {
 /// Apply default cargo translation map for unset cargo slots
 fn translate_cargo(cargo: &mut [u8], labels: &[CargoLabelChoice]) {
     for (cargo, label) in cargo.iter_mut().zip(labels) {
-        if !is_valid_cargo_type(*cargo) {
+        if !is_valid_cargo_type(CargoType(*cargo)) {
             *cargo = translate(*label).0;
         }
     }

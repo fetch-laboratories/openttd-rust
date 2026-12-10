@@ -6,38 +6,8 @@
  */
 
 //! Shared `station_type.h` constants, asserted by native compilation.
-/// Native `NEW_STATION`.
-pub const NEW_STATION: u16 = StationID::NEW.0;
-/// Native `INVALID_STATION`.
-pub const INVALID_STATION: u16 = StationID::INVALID.0;
-/// Native `RAIL_WAYPOINT`.
-pub const RAIL_WAYPOINT: u8 = StationType::RailWaypoint.0;
-/// Native `ROAD_WAYPOINT`.
-pub const ROAD_WAYPOINT: u8 = StationType::RoadWaypoint.0;
-/// Native `BUOY`.
-pub const BUOY: u8 = StationType::Buoy.0;
-/// Native `FACILITY_TRAIN`.
-pub const FACILITY_TRAIN: u8 = StationFacilities::from_element(StationFacility::Train).0;
-/// Native `FACILITY_TRUCK`.
-pub const FACILITY_TRUCK: u8 = StationFacilities::from_element(StationFacility::TruckStop).0;
-/// Native `FACILITY_BUS`.
-pub const FACILITY_BUS: u8 = StationFacilities::from_element(StationFacility::BusStop).0;
-/// Native `FACILITY_AIRPORT`.
-pub const FACILITY_AIRPORT: u8 = StationFacilities::from_element(StationFacility::Airport).0;
-/// Native `FACILITY_DOCK`.
-pub const FACILITY_DOCK: u8 = StationFacilities::from_element(StationFacility::Dock).0;
 /// Native `MAX_LENGTH_STATION_NAME_CHARS`.
 pub const MAX_LENGTH_STATION_NAME_CHARS: usize = 32;
-
-/// `StationType::Truck`.
-pub const STATION_TRUCK: u8 = StationType::Truck.0;
-/// `StationType::Airport`.
-pub const STATION_AIRPORT: u8 = StationType::Airport.0;
-/// `StationType::Bus`.
-pub const STATION_BUS: u8 = StationType::Bus.0;
-
-/// `StationHadVehicleOfType::HVOT_WAYPOINT`.
-pub const HVOT_WAYPOINT: u8 = StationHadVehicleOfType::HVOT_WAYPOINT.0;
 
 /// Opaque native `BaseStation`; valid only while its native pool shell lives.
 #[repr(C)]
@@ -65,7 +35,9 @@ pub struct Station {
     _private: [u8; 0],
 }
 
-/// Maximum modified airport catchment.
+/// `MAX_CATCHMENT`: maximum catchment for airports with "modified catchment" enabled. The pin's
+/// `uint`, held as `u8` for the `uint8_t` airport catchment it clamps; the station scan widens it
+/// to the `uint` by which it expands its search area.
 pub const MAX_CATCHMENT: u8 = 10;
 /// `CA_NONE`: catchment without facilities.
 pub const CA_NONE: u32 = 0;
@@ -79,12 +51,6 @@ pub const CA_TRAIN: u32 = 4;
 pub const CA_DOCK: u32 = 5;
 /// `CA_UNMODIFIED`: every facility without modified catchment.
 pub const CA_UNMODIFIED: u32 = 4;
-/// `StationType::Rail`.
-pub const STATION_RAIL: u8 = StationType::Rail.0;
-/// `StationType::Oilrig`.
-pub const STATION_OILRIG: u8 = StationType::Oilrig.0;
-/// `StationType::Dock`.
-pub const STATION_DOCK: u8 = StationType::Dock.0;
 
 /// Native station tile kind (uint8).
 #[repr(transparent)]
@@ -96,7 +62,10 @@ pub struct StationType(pub u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadStopType(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class StationType` (station_type.h)"
+)]
 impl StationType {
     /// Native `Rail`.
     pub const Rail: Self = Self(0);
@@ -125,7 +94,10 @@ impl StationType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationFacility(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class StationFacility` (station_type.h)"
+)]
 impl StationFacility {
     /// Station with train station
     pub const Train: Self = Self(0);
@@ -168,7 +140,10 @@ impl StationHadVehicleOfType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationRandomTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class StationRandomTrigger` (station_type.h)"
+)]
 impl StationRandomTrigger {
     /// Trigger station on new cargo arrival.
     pub const NewCargo: Self = Self(0);
@@ -189,7 +164,10 @@ impl StationRandomTrigger {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationAnimationTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class StationAnimationTrigger` (station_type.h)"
+)]
 impl StationAnimationTrigger {
     /// Trigger tile when built.
     pub const Built: Self = Self(0);
@@ -218,7 +196,10 @@ impl StationAnimationTrigger {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportAnimationTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class AirportAnimationTrigger` (station_type.h)"
+)]
 impl AirportAnimationTrigger {
     /// Triggered when the airport is built (for all tiles at the same time).
     pub const Built: Self = Self(0);
@@ -244,9 +225,8 @@ impl StationFacilities {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: StationFacility) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -260,9 +240,8 @@ impl StationRandomTriggers {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: StationRandomTrigger) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -276,9 +255,8 @@ impl StationAnimationTriggers {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: StationAnimationTrigger) -> Self {
-        Self((1_u64 << element.0) as u16)
+        Self(crate::base_bitset_type::set_u16(0, element.0))
     }
 }
 
@@ -292,9 +270,8 @@ impl AirportAnimationTriggers {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: AirportAnimationTrigger) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -321,7 +298,7 @@ impl StationFacilities {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: StationFacility) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -339,7 +316,7 @@ impl StationRandomTriggers {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: StationRandomTrigger) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -348,7 +325,7 @@ impl StationRandomTriggers {
     }
     /// Native `BaseBitSet::Set(element)`.
     pub const fn set(&mut self, element: StationRandomTrigger) {
-        self.0 |= Self::from_element(element).0;
+        self.0 = crate::base_bitset_type::set_u8(self.0, element.0);
     }
     /// Native `BaseBitSet::Reset(other)`: clear every element of `other`.
     pub const fn reset(&mut self, other: Self) {
@@ -360,7 +337,7 @@ impl StationAnimationTriggers {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: StationAnimationTrigger) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -373,7 +350,7 @@ impl AirportAnimationTriggers {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: AirportAnimationTrigger) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -393,7 +370,10 @@ crate::base_bitset_type::impl_bitset_ops!(StationAnimationTriggers);
 crate::base_bitset_type::impl_bitset_ops!(AirportAnimationTriggers);
 crate::base_bitset_type::impl_bitset_ops!(StationHadVehicleOfType);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class RoadStopType` (station_type.h)"
+)]
 impl RoadStopType {
     /// A standard stop for buses.
     pub const Bus: Self = Self(0);

@@ -22,7 +22,7 @@
 //! record is read through its pointer and no Rust reference to it lives across a call; a body
 //! that no reentry writes may copy the fields it reads once at its start.
 use crate::base_station_base;
-use crate::cargo_type::{CargoType, CargoTypes, NUM_CARGO, is_valid_cargo_type};
+use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
 use crate::game_state::GameState;
 use crate::house::HouseZone;
 use crate::map_func::World;
@@ -822,7 +822,9 @@ unsafe fn road_stop_resolver_object_body(
         /* Pick the first cargo that we have waiting */
         for i in 0..(station.spritegroups_size)(grf_prop) {
             let cargo = (station.spritegroups_cargo)(grf_prop, i);
-            if cargo < NUM_CARGO && crate::newgrf_station::cargo_count(st, CargoType(cargo)) > 0 {
+            if CargoType(cargo) < CargoType::NUM_CARGO
+                && crate::newgrf_station::cargo_count(st, CargoType(cargo)) > 0
+            {
                 ctype = CargoType(cargo);
                 // SAFETY: The caller's contract; a field-sized store to the record.
                 unsafe {
@@ -1179,7 +1181,7 @@ pub(crate) fn trigger_road_stop_animation(
         let ss = get_road_stop_spec(cur_tile);
         if !ss.is_null() && s.animation_triggers(ss).test(trigger) {
             let mut var18_extra: u8 = 0;
-            if is_valid_cargo_type(cargo_type.0) {
+            if is_valid_cargo_type(cargo_type) {
                 // SAFETY: A spec with Action 3 sprites has its live file.
                 let grffile = unsafe { GRFFileRef::of(shared, s.grffile(ss)) };
                 var18_extra |= (u32::from(grffile.cargo_map(cargo_type)) << 8) as u8;
@@ -1251,7 +1253,7 @@ pub(crate) fn trigger_road_stop_randomisation(
     if cached_roadstop_cargo_triggers == CargoTypes(0) {
         return;
     }
-    if is_valid_cargo_type(cargo_type.0) && !cached_roadstop_cargo_triggers.has_bit(cargo_type) {
+    if is_valid_cargo_type(cargo_type) && !cached_roadstop_cargo_triggers.has_bit(cargo_type) {
         return;
     }
 
@@ -1284,7 +1286,7 @@ pub(crate) fn trigger_road_stop_randomisation(
             return;
         }
 
-        if !is_valid_cargo_type(cargo_type.0)
+        if !is_valid_cargo_type(cargo_type)
             || CargoTypes((s.cargo_triggers)(ss)).has_bit(cargo_type)
         {
             let world = World::new(shared);

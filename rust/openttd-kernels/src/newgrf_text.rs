@@ -16,7 +16,8 @@ use crate::debug::{Bytes, grf_msg};
 use crate::game_state::GameState;
 use crate::newgrf_text_type::{GRFStringID, LanguageMap};
 use crate::services::ByteSpan;
-use crate::strings_type::{StringID, StringIndexInTab, TAB_SIZE_NEWGRF, grf_string_id};
+use crate::strings_func::make_string_id;
+use crate::strings_type::{StringID, StringIndexInTab, StringTab, TAB_SIZE_NEWGRF};
 use crate::table::strings::{STR_EMPTY, STR_UNDEFINED};
 use std::ptr::NonNull;
 #[cfg(test)]
@@ -250,7 +251,7 @@ pub(crate) fn add_grf_string(s: &Services, args: &AddGRFString<'_>) -> StringID 
             it
         } else {
             // Too many strings allocated, return empty.
-            if grf_text.len() == TAB_SIZE_NEWGRF {
+            if grf_text.len() == TAB_SIZE_NEWGRF as usize {
                 return STR_EMPTY;
             }
 
@@ -264,7 +265,6 @@ pub(crate) fn add_grf_string(s: &Services, args: &AddGRFString<'_>) -> StringID 
             grf_text.len() - 1
         }
     };
-    let id = StringID(grf_string_id(it));
 
     let newtext = translate_ttdpatch_codes(
         s,
@@ -282,6 +282,7 @@ pub(crate) fn add_grf_string(s: &Services, args: &AddGRFString<'_>) -> StringID 
         &newtext,
     );
 
+    let id = make_string_id(StringTab::TEXT_TAB_NEWGRF_START, string_index_in_tab(it));
     grf_msg!(
         3,
         "Added 0x{:X} grfid {:08X} string 0x{:X} lang 0x{:X} string '{}' ({:X})",
@@ -308,7 +309,7 @@ pub(crate) fn get_grf_string_id(grfid: u32, stringid: GRFStringID) -> StringID {
         .iter()
         .position(|grf_text| grf_text.grfid == grfid && grf_text.stringid == stringid)
     {
-        return StringID(grf_string_id(it));
+        return make_string_id(StringTab::TEXT_TAB_NEWGRF_START, string_index_in_tab(it));
     }
 
     STR_UNDEFINED
@@ -423,10 +424,13 @@ const fn string_control_code(byte80: u32) -> crate::control_codes::StringControl
     crate::control_codes::StringControlCode(byte80 as u16)
 }
 
-/// The `StringIndexInTab` whose `uint32_t` base the C++ facade widens to the export's `size_t`.
+/// A `StringIndexInTab` from a `usize`: the `uint32_t` base the C++ facade widens to the export's
+/// `size_t`, or a text's position in `_grf_text` (`StringIndexInTab id(it -
+/// std::begin(_grf_text))`), below `TAB_SIZE_NEWGRF` since `AddGRFString` allocates no entry
+/// beyond it.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "GetGRFStringPtr's StringIndexInTab, whose uint32_t base the facade widens to size_t"
+    reason = "GetGRFStringPtr's StringIndexInTab, whose uint32_t base the facade widens to size_t, and AddGRFString's `StringIndexInTab id(it - std::begin(_grf_text))`"
 )]
 const fn string_index_in_tab(stringid: usize) -> StringIndexInTab {
     StringIndexInTab(stringid as u32)
@@ -601,7 +605,7 @@ pub(crate) unsafe fn visit(
                     stringid.0,
                     langid,
                     def_string.0,
-                    grf_string_id(index),
+                    make_string_id(StringTab::TEXT_TAB_NEWGRF_START, string_index_in_tab(index)).0,
                     bytes,
                 );
             };
@@ -623,6 +627,10 @@ mod tests {
     }
     fn shared() -> crate::services::Services {
         crate::services::fixture(std::ptr::null_mut(), unused_random)
+    }
+    /// `MakeStringID(TEXT_TAB_NEWGRF_START, index)`.
+    fn newgrf_string_id(index: u32) -> StringID {
+        make_string_id(StringTab::TEXT_TAB_NEWGRF_START, StringIndexInTab(index))
     }
     /// Seeds the table through the production path.
     fn add(s: &Services, grfid: u32, stringid: u32, langid: u8, text: &[u8], def: u32) -> StringID {
@@ -697,14 +705,14 @@ mod tests {
         unsafe {
             clean_up_strings();
             let first = add(&services, 123, 0xd000, 1, b"English", 42);
-            assert_eq!(first.0, grf_string_id(0));
+            assert_eq!(first, newgrf_string_id(0));
             // The same language replaces its text, and the first default stays.
             assert_eq!(add(&services, 123, 0xd000, 1, b"Replaced", 99), first);
             assert_eq!((&*GRF_TEXT.get())[0].textholder.len(), 1);
             assert_eq!((&*GRF_TEXT.get())[0].def_string, StringID(42));
             for (local, expected) in [
-                (0xd000, grf_string_id(0)),
-                (0xd400, grf_string_id(0)),
+                (0xd000, newgrf_string_id(0).0),
+                (0xd400, newgrf_string_id(0).0),
                 (0xd800, STR_UNDEFINED.0),
                 (0xffff, STR_UNDEFINED.0),
                 (0x10000, 0x30000),

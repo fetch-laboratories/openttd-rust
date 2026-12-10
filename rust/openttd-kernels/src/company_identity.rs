@@ -34,7 +34,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::OpenTTDVehicle;
+use crate::vehicle_base::VehicleRecord;
 use crate::window_type::{WindowClass, WindowNumber};
 
 /// The tables and the native `Company` members the identity bodies use.
@@ -801,9 +801,7 @@ pub(crate) fn get_engine_livery_scheme(
     use crate::cargo_registry::get_cargo_type_by_label;
     use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
     use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
-    use crate::engine_type::{
-        AIR_CTOL, AIR_FAST, AIR_HELI, EngineClass, EngineMiscFlag, RailVehicleTypes,
-    };
+    use crate::engine_type::{AircraftSubTypeBits, EngineClass, EngineMiscFlag, RailVehicleTypes};
     use crate::vehicle::EngineRef;
     use crate::vehicle_type::VehicleType;
     let resolver = s.capabilities().vehicles.newgrf();
@@ -830,14 +828,14 @@ pub(crate) fn get_engine_livery_scheme(
                 // Note: Luckily cargo_type is not needed for engines
             }
 
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 cargo_type = EngineRef::of(e).get_default_cargo_type();
             }
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
-            assert_with(|| is_valid_cargo_type(cargo_type.0));
+            assert_with(|| is_valid_cargo_type(cargo_type));
             if EngineRef::of(e).rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
                 if (s.is_freight)(cargo_type) {
                     LiveryScheme::LS_FREIGHT_WAGON
@@ -905,14 +903,14 @@ pub(crate) fn get_engine_livery_scheme(
                 e = (s.capabilities().engine)(engine_type.0);
                 cargo_type = v.first().cargo_type(resolver);
             }
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 cargo_type = EngineRef::of(e).get_default_cargo_type();
             }
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
-            assert_with(|| is_valid_cargo_type(cargo_type.0));
+            assert_with(|| is_valid_cargo_type(cargo_type));
 
             // Important: Use Tram Flag of front part. Luckily engine_type refers to the front part here.
             if EngineRef::of(e)
@@ -937,14 +935,14 @@ pub(crate) fn get_engine_livery_scheme(
         }
 
         VehicleType::VEH_SHIP => {
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 cargo_type = EngineRef::of(e).get_default_cargo_type();
             }
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
-            assert_with(|| is_valid_cargo_type(cargo_type.0));
+            assert_with(|| is_valid_cargo_type(cargo_type));
             if is_passengers(cargo_type) {
                 LiveryScheme::LS_PASSENGER_SHIP
             } else {
@@ -952,12 +950,19 @@ pub(crate) fn get_engine_livery_scheme(
             }
         }
 
-        VehicleType::VEH_AIRCRAFT => match EngineRef::of(e).aircraft_veh_info().subtype() {
-            AIR_HELI => LiveryScheme::LS_HELICOPTER,
-            AIR_CTOL => LiveryScheme::LS_SMALL_PLANE,
-            x if x == AIR_CTOL | AIR_FAST => LiveryScheme::LS_LARGE_PLANE,
-            _ => not_reached(),
-        },
+        VehicleType::VEH_AIRCRAFT => {
+            match AircraftSubTypeBits(EngineRef::of(e).aircraft_veh_info().subtype()) {
+                AircraftSubTypeBits::AIR_HELI => LiveryScheme::LS_HELICOPTER,
+                AircraftSubTypeBits::AIR_CTOL => LiveryScheme::LS_SMALL_PLANE,
+                subtype
+                    if subtype.0
+                        == AircraftSubTypeBits::AIR_CTOL.0 | AircraftSubTypeBits::AIR_FAST.0 =>
+                {
+                    LiveryScheme::LS_LARGE_PLANE
+                }
+                _ => not_reached(),
+            }
+        }
 
         _ => not_reached(),
     }
@@ -1073,7 +1078,7 @@ pub extern "C" fn openttd_rust_engine_livery_scheme(
     s: &Services,
     engine_type: u16,
     parent_engine_type: u16,
-    v: *mut OpenTTDVehicle,
+    v: *mut VehicleRecord,
 ) -> u8 {
     get_engine_livery_scheme(
         s,

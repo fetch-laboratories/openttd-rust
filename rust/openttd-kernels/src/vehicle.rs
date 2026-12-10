@@ -20,16 +20,18 @@ pub(crate) mod visits;
 
 use crate::direction_func::{change_dir, dir_difference};
 use crate::direction_type::{DirDiff, Direction};
+use crate::engine::Lifecycle;
 use crate::gfx_type::SpriteID;
 use crate::map_func::Map;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_sound::VehicleSoundEvent;
+use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_func::GetNewVehiclePosResult;
 use std::ptr::NonNull;
 
 // Compatibility names for files no pass has finished; #734's closure removes them.
-pub use crate::engine_type::{OpenTTDEngine, RailVehicleTypes};
-pub use crate::vehicle_type::{OpenTTDVehicle, VehicleType};
+pub use crate::engine_type::RailVehicleTypes;
+pub use crate::vehicle_type::VehicleType;
 /// `VEHICLE_LENGTH`, as the byte its raw users store.
 #[allow(clippy::cast_possible_truncation)] // The native uint constant is 8.
 pub const VEHICLE_LENGTH: u8 = crate::vehicle_type::VEHICLE_LENGTH as u8;
@@ -37,7 +39,7 @@ pub const VEHICLE_LENGTH: u8 = crate::vehicle_type::VEHICLE_LENGTH as u8;
 /// Non-null live vehicle handle; `Option<VehicleRef>` crosses as a nullable pointer.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VehicleRef(pub NonNull<OpenTTDVehicle>);
+pub struct VehicleRef(pub NonNull<VehicleRecord>);
 
 impl VehicleRef {
     /// The record's native shell, the context its untyped services take.
@@ -47,13 +49,13 @@ impl VehicleRef {
     }
 
     /// The handle of a non-null record.
-    pub(crate) fn of(record: *mut OpenTTDVehicle) -> Self {
+    pub(crate) fn of(record: *mut VehicleRecord) -> Self {
         // A null record is a broken caller contract, as the native dereference would be.
         Self(NonNull::new(record).unwrap())
     }
 
     /// The native shell of a record, or null for a null record.
-    pub(crate) fn shell_from_record(record: *mut OpenTTDVehicle) -> *mut () {
+    pub(crate) fn shell_from_record(record: *mut VehicleRecord) -> *mut () {
         NonNull::new(record).map_or(std::ptr::null_mut(), |record| Self(record).shell().cast())
     }
 
@@ -73,7 +75,7 @@ impl VehicleRef {
 /// Non-null live engine handle.
 #[repr(transparent)]
 #[derive(Clone, Copy)]
-pub struct EngineRef(pub NonNull<OpenTTDEngine>);
+pub struct EngineRef(pub NonNull<Lifecycle>);
 
 /// Base `Vehicle` operations and writes shared by every vehicle type.
 #[repr(C)]
@@ -103,7 +105,7 @@ pub struct VehicleServices {
     /// `Vehicle::profit_last_year`.
     pub profit_last_year: extern "C" fn(VehicleRef) -> i64,
     /// The record of a native shell.
-    pub record_from_shell: extern "C" fn(*mut std::ffi::c_void) -> *mut OpenTTDVehicle,
+    pub record_from_shell: extern "C" fn(*mut std::ffi::c_void) -> *mut VehicleRecord,
     /// `v->cargo_subtype = subtype`.
     pub set_cargo_subtype: extern "C" fn(VehicleRef, u8),
     /// `v->cargo_type = cargo`.

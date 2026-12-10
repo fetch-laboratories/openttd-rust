@@ -6,16 +6,6 @@
  */
 
 //! Signal type values from `signal_type.h`.
-/// `SIGTYPE_BLOCK`.
-pub const SIGTYPE_BLOCK: u8 = SignalType::SIGTYPE_BLOCK.0;
-/// `SIGTYPE_PBS_ONEWAY`.
-pub const SIGTYPE_PBS_ONEWAY: u8 = SignalType::SIGTYPE_PBS_ONEWAY.0;
-/// `SIGTYPE_PBS`.
-pub const SIGTYPE_PBS: u8 = SignalType::SIGTYPE_PBS.0;
-/// `SIGNAL_STATE_RED`.
-pub const SIGNAL_STATE_RED: u8 = SignalState::SIGNAL_STATE_RED.0;
-/// `SIGNAL_STATE_GREEN`.
-pub const SIGNAL_STATE_GREEN: u8 = SignalState::SIGNAL_STATE_GREEN.0;
 
 /// Native `SignalVariant` with its unchanged uint8 representation.
 #[repr(transparent)]
@@ -55,9 +45,9 @@ impl SignalType {
     /// Native `SIGTYPE_END`.
     pub const SIGTYPE_END: Self = Self(6);
     /// Native `SIGTYPE_LAST`.
-    pub const SIGTYPE_LAST: Self = Self(5);
+    pub const SIGTYPE_LAST: Self = Self::SIGTYPE_PBS_ONEWAY;
     /// Native `SIGTYPE_LAST_NOPBS`.
-    pub const SIGTYPE_LAST_NOPBS: Self = Self(3);
+    pub const SIGTYPE_LAST_NOPBS: Self = Self::SIGTYPE_COMBO;
 }
 
 impl SignalState {

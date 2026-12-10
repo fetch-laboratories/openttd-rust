@@ -25,7 +25,7 @@ use crate::debug::debug;
 use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph::refresh::{RefreshFlag, RefreshFlags};
 use crate::linkgraph_schedule::{self, Services as ScheduleServices};
-use crate::linkgraph_type::{EdgeUpdateModes, INVALID_LINK_GRAPH, LinkGraphID, NodeID};
+use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
 use crate::newgrf_vehicle::trigger_vehicle_randomisation;
 use crate::news_func::add_vehicle_advice_news_item;
 use crate::news_type::AdviceType;
@@ -160,8 +160,8 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
     let first_id = (l.graphs.graph_id)(st, cargo);
     let second_id = (l.graphs.graph_id)(st2, cargo);
     let mut lg = std::ptr::null_mut();
-    if first_id == INVALID_LINK_GRAPH {
-        if second_id == INVALID_LINK_GRAPH {
+    if LinkGraphID(first_id) == LinkGraphID::INVALID {
+        if LinkGraphID(second_id) == LinkGraphID::INVALID {
             if (l.graphs.available)() {
                 witness::hit(witness::VISITS_GRAPH_NEW);
                 lg = (l.graphs.allocate)(cargo);
@@ -179,7 +179,7 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
             // SAFETY: As above.
             unsafe { live::join(lg, st, l.graphs) };
         }
-    } else if second_id == INVALID_LINK_GRAPH {
+    } else if LinkGraphID(second_id) == LinkGraphID::INVALID {
         lg = l.graphs.get(LinkGraphID(first_id));
         witness::hit(witness::VISITS_GRAPH_JOIN);
         // SAFETY: The station's live graph.
@@ -256,7 +256,7 @@ fn increase_vehicle_stats(
                     capacity: u32::from(v.refit_cap()),
                     usage: u32::from(v.refit_cap()).min(stored_count(v, r)),
                     time,
-                    modes: EdgeUpdateModes::INCREASE,
+                    modes: EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
                 },
             );
         }
@@ -574,9 +574,9 @@ impl Refresher {
             /* A link is at least partly restricted if a vehicle can't load at its source. */
             let restricted_mode =
                 if span.order(usize::from(cur.0)).view().load_type() == OrderLoadType::NoLoad {
-                    EdgeUpdateModes::RESTRICTED
+                    EdgeUpdateModes::from_element(EdgeUpdateMode::Restricted)
                 } else {
-                    EdgeUpdateModes::UNRESTRICTED
+                    EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted)
                 };
             /* This estimates the travel time of the link as the time needed
              * to travel between the stations at half the max speed of the consist.
@@ -616,7 +616,7 @@ impl Refresher {
                         stats(
                             effective_capacity / span.get_total_duration().cast_unsigned(),
                             0,
-                            EdgeUpdateModes::INCREASE,
+                            EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
                         ),
                     );
                 } else if s
@@ -625,18 +625,33 @@ impl Refresher {
                     < effective_capacity
                 {
                     witness::hit(witness::VISITS_FULL_LOAD_RANDOM);
-                    increase_stats(s, stats(1, 0, EdgeUpdateModes::INCREASE));
+                    increase_stats(
+                        s,
+                        stats(
+                            1,
+                            0,
+                            EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
+                        ),
+                    );
                 } else {
                     witness::hit(witness::VISITS_FULL_LOAD_REFRESH);
                     increase_stats(
                         s,
-                        stats(cargo_quantity, time_estimate, EdgeUpdateModes::REFRESH),
+                        stats(
+                            cargo_quantity,
+                            time_estimate,
+                            EdgeUpdateModes::from_element(EdgeUpdateMode::Refresh),
+                        ),
                     );
                 }
             } else {
                 increase_stats(
                     s,
-                    stats(cargo_quantity, time_estimate, EdgeUpdateModes::REFRESH),
+                    stats(
+                        cargo_quantity,
+                        time_estimate,
+                        EdgeUpdateModes::from_element(EdgeUpdateMode::Refresh),
+                    ),
                 );
             }
         }

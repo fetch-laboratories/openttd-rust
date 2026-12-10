@@ -11,8 +11,8 @@ use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileFields, TileTypeAccess, World};
 use crate::services::Services;
 use crate::station_type::{RoadStopType, StationID, StationType};
+use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
-use crate::tile_type::{MP_STATION, TileIndex};
 use crate::track_type::{Track, TrackBits};
 
 /// Native `StationGfx`: index of station graphics (`_station_display_datas`).
@@ -101,7 +101,8 @@ pub(crate) fn is_rail_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub(crate) fn is_road_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
-    (s.tile_type)(tile.0) == MP_STATION && (s.station_type)(tile.0) == StationType::RoadWaypoint
+    TileType((s.tile_type)(tile.0)) == TileType::MP_STATION
+        && (s.station_type)(tile.0) == StationType::RoadWaypoint
 }
 
 /// `GetAirportGfx`: get the station graphics of this airport tile.

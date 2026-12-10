@@ -626,7 +626,7 @@ pub(crate) unsafe fn station_map_specific(
     let s = unsafe { &*s };
     // CargoTypeMapSpriteGroupHandler uses GSF_STATIONS for both native spec types.
     let cargo = crate::newgrf_act3::translate_cargo(GrfSpecFeature::GSF_STATIONS, cid, grffile);
-    if !crate::cargo_type::is_valid_cargo_type(cargo.0) {
+    if !crate::cargo_type::is_valid_cargo_type(cargo) {
         return;
     }
     let spec = if usize::from(id) < grffile.stations_size() {
@@ -684,7 +684,7 @@ pub(crate) unsafe fn roadstop_map_specific(
     let s = unsafe { &*s };
     // CargoTypeMapSpriteGroupHandler uses GSF_STATIONS for both native spec types.
     let cargo = crate::newgrf_act3::translate_cargo(GrfSpecFeature::GSF_STATIONS, cid, grffile);
-    if !crate::cargo_type::is_valid_cargo_type(cargo.0) {
+    if !crate::cargo_type::is_valid_cargo_type(cargo) {
         return;
     }
     let spec = if usize::from(id) < grffile.roadstops_size() {

@@ -10,7 +10,7 @@
 //! and the three label tables in place, and the sorted lists through spans this module
 //! publishes after each change. No borrow of the state lasts across a service call.
 use crate::bitmath_func::{clr_bit64, set_bit64};
-use crate::cargo_type::{CargoLabel, CargoType, CargoTypes, NUM_CARGO};
+use crate::cargo_type::{CargoLabel, CargoType, CargoTypes};
 use crate::cargotype::{
     CargoClass, CargoSpec, CargoSpecRef, TownAcceptanceEffect, TownProductionEffect,
     cargo_spec_get, iterate,
@@ -204,7 +204,7 @@ struct Globals {
     /// present it will map to `CT_INVALID`.
     climate_independent_cargo_labels: [CargoLabel; 32],
     /// Sort order of cargoes by cargo type.
-    sorted_cargo_types: [u8; NUM_CARGO as usize],
+    sorted_cargo_types: [u8; CargoType::NUM_CARGO.0 as usize],
 }
 
 static GLOBALS: GameState<Globals> = GameState::new(Globals {
@@ -212,7 +212,7 @@ static GLOBALS: GameState<Globals> = GameState::new(Globals {
     standard_cargo_mask: CargoTypes(0),
     climate_dependent_cargo_labels: [CargoLabel(0); 12],
     climate_independent_cargo_labels: [CargoLabel(0); 32],
-    sorted_cargo_types: [0; NUM_CARGO as usize],
+    sorted_cargo_types: [0; CargoType::NUM_CARGO.0 as usize],
 });
 
 /// One published global, or one element of it: a field-sized place derived from the static's
@@ -376,7 +376,7 @@ pub(crate) fn standard_cargo_mask() -> CargoTypes {
 #[allow(unsafe_code, reason = "export; C++ binds a span to the global")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_reverse() -> *mut u8 {
-    global!(sorted_cargo_types: [u8; NUM_CARGO as usize])
+    global!(sorted_cargo_types: [u8; CargoType::NUM_CARGO.0 as usize])
         .0
         .cast()
 }
@@ -608,7 +608,7 @@ pub(crate) fn initialize_sorted_cargo_specs(s: &'static Services) {
     let sorted = |index: usize| CargoSpecRef::of(s, with_registry(|r| r.sorted_cargo_specs[index]));
     for it in 0..count {
         let cargo = sorted(it).index();
-        global!(sorted_cargo_types: [u8; NUM_CARGO as usize])
+        global!(sorted_cargo_types: [u8; CargoType::NUM_CARGO.0 as usize])
             .at(usize::from(cargo.0))
             .store(it as u8);
     }

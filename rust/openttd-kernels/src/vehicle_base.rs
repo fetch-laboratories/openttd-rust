@@ -642,7 +642,7 @@ fn record_of(v: Option<crate::vehicle::VehicleRef>) -> *mut VehicleRecord {
 
 /// `Vehicle::orders`: the native `OrderList` shell named by the live record's canonical order
 /// state, read at the caller's observation point.
-pub(crate) fn order_list(v: *mut crate::vehicle_type::OpenTTDVehicle) -> *mut std::ffi::c_void {
+pub(crate) fn order_list(v: *mut crate::vehicle_base::VehicleRecord) -> *mut std::ffi::c_void {
     let state = crate::raw_field::read_field!(v, orders);
     crate::raw_field::read_field!(state, orders)
 }
@@ -1370,7 +1370,7 @@ impl crate::vehicle::VehicleRef {
     /// `Vehicle::GetCargoTile`: the tile cargo is loaded or unloaded on, which is the vehicle's
     /// own tile; `Aircraft::GetCargoTile` overrides it with the first part's (`First()->tile`).
     pub(crate) fn get_cargo_tile(self) -> TileIndex {
-        if self.vehicle_type() == VehicleType::AIRCRAFT {
+        if self.vehicle_type() == VehicleType::VEH_AIRCRAFT {
             self.first().tile()
         } else {
             self.tile()
@@ -1382,7 +1382,7 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn get_expense_type(self, income: bool) -> ExpensesType {
         match self.vehicle_type() {
             // `Train::GetExpenseType`.
-            VehicleType::TRAIN => {
+            VehicleType::VEH_TRAIN => {
                 if income {
                     ExpensesType::EXPENSES_TRAIN_REVENUE
                 } else {
@@ -1390,7 +1390,7 @@ impl crate::vehicle::VehicleRef {
                 }
             }
             // `RoadVehicle::GetExpenseType`.
-            VehicleType::ROAD => {
+            VehicleType::VEH_ROAD => {
                 if income {
                     ExpensesType::EXPENSES_ROADVEH_REVENUE
                 } else {
@@ -1398,7 +1398,7 @@ impl crate::vehicle::VehicleRef {
                 }
             }
             // `Ship::GetExpenseType`.
-            VehicleType::SHIP => {
+            VehicleType::VEH_SHIP => {
                 if income {
                     ExpensesType::EXPENSES_SHIP_REVENUE
                 } else {
@@ -1406,7 +1406,7 @@ impl crate::vehicle::VehicleRef {
                 }
             }
             // `Aircraft::GetExpenseType`.
-            VehicleType::AIRCRAFT => {
+            VehicleType::VEH_AIRCRAFT => {
                 if income {
                     ExpensesType::EXPENSES_AIRCRAFT_REVENUE
                 } else {
@@ -1662,7 +1662,7 @@ mod record_tests {
         let records: Vec<_> = subtypes
             .iter()
             .map(|&subtype| {
-                let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::TRAIN);
+                let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN);
                 // SAFETY: Each record is privately owned through its test.
                 unsafe { (*record).subtype = subtype };
                 VehicleRef::of(record)
@@ -1798,7 +1798,7 @@ mod record_tests {
         ]
         .into_iter()
         .map(|subtype| {
-            let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::TRAIN);
+            let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN);
             // SAFETY: Each record is privately owned through this test.
             unsafe { (*record).subtype = subtype };
             VehicleRef::of(record)
@@ -1837,7 +1837,7 @@ mod record_tests {
     #[test]
     fn set_next_detaches_old_suffix_and_new_predecessor() {
         let records: Vec<_> = (0..5)
-            .map(|_| VehicleRecord::new(std::ptr::null_mut(), VehicleType::TRAIN))
+            .map(|_| VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN))
             .collect();
         let [head, old, tail, other, attached] = records[..] else {
             unreachable!()

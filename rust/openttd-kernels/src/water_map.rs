@@ -406,7 +406,7 @@ mod tests {
     use super::{WaterClass, get_water_class, has_tile_water_class};
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAccess, TileTypeAllocation};
     use crate::tile_type::TileIndex;
-    use crate::tile_type::{MP_CLEAR, MP_INDUSTRY, MP_OBJECT, MP_STATION, MP_TREES, MP_WATER};
+    use crate::tile_type::TileType;
     use std::cell::Cell;
 
     thread_local! {
@@ -428,7 +428,11 @@ mod tests {
         if !tile.is_null() {
             // SAFETY: The test supplies live backing, without a tile reference.
             unsafe {
-                (*tile).kind = if calls < 3 { MP_TREES } else { MP_INDUSTRY } << 4;
+                (*tile).kind = if calls < 3 {
+                    TileType::MP_TREES.0
+                } else {
+                    TileType::MP_INDUSTRY.0
+                } << 4;
                 (*tile).m1 = 2 << 5;
             }
         }
@@ -470,12 +474,12 @@ mod tests {
                 )
             };
             for (kind, checks) in [
-                (MP_WATER, 1),
-                (MP_STATION, 2),
-                (MP_INDUSTRY, 3),
-                (MP_OBJECT, 4),
-                (MP_TREES, 5),
-                (MP_CLEAR, 5),
+                (TileType::MP_WATER.0, 1),
+                (TileType::MP_STATION.0, 2),
+                (TileType::MP_INDUSTRY.0, 3),
+                (TileType::MP_OBJECT.0, 4),
+                (TileType::MP_TREES.0, 5),
+                (TileType::MP_CLEAR.0, 5),
             ] {
                 unsafe {
                     (*base_pointer.add(1)).kind = kind << 4;
@@ -487,7 +491,7 @@ mod tests {
                         m,
                         TileIndex(1)
                     )),
-                    Some(kind != MP_CLEAR)
+                    Some(TileType(kind) != TileType::MP_CLEAR)
                 );
                 assert_eq!(ASSERTS.get(), if assertions { checks } else { 0 });
                 ASSERTS.set(0);
@@ -498,14 +502,14 @@ mod tests {
                 assert_eq!(
                     ASSERTS.get(),
                     if assertions {
-                        checks + u32::from(kind == MP_CLEAR)
+                        checks + u32::from(TileType(kind) == TileType::MP_CLEAR)
                     } else {
                         0
                     }
                 );
             }
             if assertions {
-                unsafe { (*base_pointer.add(1)).kind = MP_STATION << 4 };
+                unsafe { (*base_pointer.add(1)).kind = TileType::MP_STATION.0 << 4 };
                 MUTATE.set(base_pointer.wrapping_add(1));
                 ASSERTS.set(0);
                 assert_eq!(

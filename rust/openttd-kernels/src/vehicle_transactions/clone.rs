@@ -192,7 +192,7 @@ unsafe fn cmd_clone_vehicle(
         return invalid;
     }
     /* Crashed trains can only be cloned before cleanup begins. */
-    if handle.vehicle_type() == VehicleType::TRAIN
+    if handle.vehicle_type() == VehicleType::VEH_TRAIN
         && (!handle.is_front_engine()
             || crate::train::Handle::from_vehicle(handle).crash_anim_pos() >= 4400)
     {
@@ -224,7 +224,7 @@ unsafe fn cmd_clone_vehicle(
     loop {
         /* we build the rear ends of multiheaded trains with the front ones */
         let source = crate::fleet::record(b.groups, v);
-        if source.vehicle_type() != VehicleType::TRAIN
+        if source.vehicle_type() != VehicleType::VEH_TRAIN
             || !crate::ground_vehicle::is_rear_dualheaded(source.subtype())
         {
             /* In case we're building a multi headed vehicle and the maximum number of
@@ -281,7 +281,7 @@ unsafe fn cmd_clone_vehicle(
                     crate::services_assert::not_reached()
                 };
                 w = new.shell().cast();
-                if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::TRAIN {
+                if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::VEH_TRAIN {
                     /* Only copy the reverse state if neither old or new vehicle implements reverse-on-build probability callback. */
                     let old = unsafe { super::vehicle_ref(v, c.vehicles) };
                     let old_train = crate::train::Handle::from_vehicle(old);
@@ -311,7 +311,7 @@ unsafe fn cmd_clone_vehicle(
                         );
                     }
                 }
-                if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::TRAIN
+                if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::VEH_TRAIN
                     && !crate::fleet::record(b.groups, v).is_front_engine()
                 {
                     /* this s a train car
@@ -350,7 +350,7 @@ unsafe fn cmd_clone_vehicle(
                 rear = Some(new); // trains needs to know the last car in the train, so they can add more in next loop
             }
         }
-        if crate::fleet::record(b.groups, v).vehicle_type() != VehicleType::TRAIN {
+        if crate::fleet::record(b.groups, v).vehicle_type() != VehicleType::VEH_TRAIN {
             break;
         }
         v = (s.next_vehicle)(v);
@@ -359,7 +359,7 @@ unsafe fn cmd_clone_vehicle(
         }
     }
     if flags.test(DoCommandFlag::Execute)
-        && crate::fleet::record(b.groups, original).vehicle_type() == VehicleType::TRAIN
+        && crate::fleet::record(b.groups, original).vehicle_type() == VehicleType::VEH_TRAIN
     {
         /* for trains this needs to be the front engine due to the callback function */
         new_id = crate::fleet::record(b.groups, front)
@@ -465,11 +465,11 @@ unsafe fn cmd_clone_vehicle(
             }
         }
         if flags.test(DoCommandFlag::Execute)
-            && crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::TRAIN
+            && crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::VEH_TRAIN
         {
             w = (s.next_vehicle)(w);
         }
-        if crate::fleet::record(b.groups, v).vehicle_type() != VehicleType::TRAIN {
+        if crate::fleet::record(b.groups, v).vehicle_type() != VehicleType::VEH_TRAIN {
             break;
         }
         v = (s.next_vehicle)(v);

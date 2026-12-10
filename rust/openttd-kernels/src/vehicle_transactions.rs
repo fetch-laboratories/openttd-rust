@@ -27,7 +27,6 @@ use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
-use crate::strings_type::INVALID_STRING_ID as ERROR;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_AIRCRAFT_IS_IN_FLIGHT, STR_ERROR_INCOMPATIBLE_RAIL_TYPES,
@@ -87,11 +86,11 @@ unsafe fn owned_primary(
     id: VehicleID,
 ) -> (*mut (), CompanyID, Option<VehicleRef>) {
     let Some(handle) = crate::orders::vehicle_get_if_valid(id, s.groups.vehicles.orders()) else {
-        (s.cost.error)(cost, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         return (std::ptr::null_mut(), CompanyID(0), None);
     };
     if !handle.is_primary_vehicle() {
-        (s.cost.error)(cost, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         return (std::ptr::null_mut(), CompanyID(0), None);
     }
     let owner = handle.owner();
@@ -128,7 +127,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
     let reset = text.size == 0;
     if !reset {
         if (s.shared.utf8_length)(text.data, text.size) >= s.max_name {
-            return (s.cost.error)(cost, ERROR);
+            return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         }
         if !flags.test(DoCommandFlag::AutoReplace) && !unsafe { unique_name(s, text) } {
             return (s.cost.error)(cost, STR_ERROR_NAME_MUST_BE_UNIQUE.0);
@@ -210,7 +209,7 @@ pub(crate) unsafe fn cmd_change_service_int(
     }
     if is_custom {
         if serv_int != (s.interval_clamp)(i32::from(serv_int), is_percent) {
-            return (s.cost.error)(cost, ERROR);
+            return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         }
     } else {
         serv_int = s.interval_default_of(company, handle.vehicle_type()) as u16;
@@ -268,7 +267,7 @@ fn vehicle_set(
     mut num_vehicles: u8,
     mut emit: impl FnMut(VehicleID),
 ) {
-    if v.vehicle_type() != VehicleType::TRAIN {
+    if v.vehicle_type() != VehicleType::VEH_TRAIN {
         return;
     }
     let newgrf = s.groups.vehicles.newgrf();
@@ -341,7 +340,7 @@ unsafe fn depot_list<F: FnMut(*mut (), bool)>(
         if handle.vehicle_type() != c.vehicle_type || !(c.s.in_depot)(v) {
             return;
         }
-        if c.vehicle_type == VehicleType::TRAIN {
+        if c.vehicle_type == VehicleType::VEH_TRAIN {
             if handle.is_articulated_part()
                 || crate::ground_vehicle::is_rear_dualheaded(handle.subtype())
             {
@@ -616,7 +615,7 @@ pub(crate) unsafe fn cmd_sell_vehicle(
     } = cmd;
     let b = s.base;
     let Some(v) = crate::orders::vehicle_get_if_valid(v_id, b.groups.vehicles.orders()) else {
-        return (b.cost.error)(cost, ERROR);
+        return crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
     };
     let front = v.first();
     unsafe { b.commands.ownership(cost, front.owner(), TileIndex(0)) };
@@ -634,7 +633,7 @@ pub(crate) unsafe fn cmd_sell_vehicle(
             STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT.0 + u32::from(front.vehicle_type().0),
         );
     }
-    if v.vehicle_type() == VehicleType::TRAIN {
+    if v.vehicle_type() == VehicleType::VEH_TRAIN {
         unsafe {
             rail::cmd_sell_rail_wagon(
                 root,
@@ -702,15 +701,15 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         return (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.0);
     }
     match handle.vehicle_type() {
-        VehicleType::TRAIN => {
+        VehicleType::VEH_TRAIN => {
             if status.test(VehState::Stopped)
                 && crate::raw_field::read_field!(handle.ground_cache(), cached_power) == 0
             {
                 return (b.cost.error)(cost, STR_ERROR_TRAIN_START_NO_POWER.0);
             }
         }
-        VehicleType::ROAD | VehicleType::SHIP => (),
-        VehicleType::AIRCRAFT => {
+        VehicleType::VEH_ROAD | VehicleType::VEH_SHIP => (),
+        VehicleType::VEH_AIRCRAFT => {
             /* cannot stop airplane when in flight, or when taking off / landing */
             let state = (s.aircraft_start)(v);
             if (state.state >= AirportMovementStates::STARTTAKEOFF.0
@@ -720,7 +719,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
                 return (b.cost.error)(cost, STR_ERROR_AIRCRAFT_IS_IN_FLIGHT.0);
             }
         }
-        _ => return (b.cost.error)(cost, ERROR),
+        _ => return crate::command_func::cmd_error(crate::services::Cost(cost, b.cost)),
     }
     if evaluate_startstop_cb {
         /* Check if this vehicle can be started/stopped. Failure means 'allow'. */
@@ -788,7 +787,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         }
         // The stopped bit is read again here, after the news and callback above.
         handle.set_vehstatus(handle.vehstatus().flip(VehState::Stopped));
-        if handle.vehicle_type() != VehicleType::TRAIN {
+        if handle.vehicle_type() != VehicleType::VEH_TRAIN {
             (handle).set_cur_speed(0); // trains can stop 'slowly'
         }
         /* Unbunching data is no longer valid. */

@@ -1084,7 +1084,7 @@ mod tests {
     use crate::linkgraph::job::{JobNode, LinkGraphJob};
     use crate::linkgraph::live::{self, LinkGraph};
     use crate::linkgraph_type::DistributionType;
-    use crate::linkgraph_type::{EdgeUpdateModes, LinkGraphID};
+    use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID};
     use crate::pool::{PoolDescriptor, PoolSlot};
     use crate::settings_type::LinkGraphSettings;
     use crate::station::BaseStation;
@@ -1389,7 +1389,13 @@ mod tests {
             for node in 0..NODES {
                 (&mut (*graph).nodes)[usize::from(node)].station = StationID(100 + node);
             }
-            (&mut (*graph).nodes)[0].add_edge(NodeID(2), 20, 0, 0, EdgeUpdateModes::UNRESTRICTED);
+            (&mut (*graph).nodes)[0].add_edge(
+                NodeID(2),
+                20,
+                0,
+                0,
+                EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted),
+            );
         }
         let job = Box::into_raw(Box::new(LinkGraphJob::new(
             unsafe { &*graph },

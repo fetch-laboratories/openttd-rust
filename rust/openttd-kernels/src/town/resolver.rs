@@ -18,7 +18,7 @@ use crate::newgrf_spritegroup::{
 };
 use crate::newgrf_storage::{self, PersistentStorageRef};
 use crate::services::Services;
-use crate::tile_type::{INVALID_TILE, TileIndex, TileType};
+use crate::tile_type::{TileIndex, TileType};
 use crate::town_type::TownHandle;
 use std::{cell::OnceCell, ffi::c_void};
 
@@ -641,7 +641,7 @@ pub(crate) unsafe fn house_get_variable(
     let scope = unsafe { *scope };
     let l = unsafe { &*s.towns };
     let shared = unsafe { &*s.shared };
-    if scope.tile == INVALID_TILE {
+    if TileIndex(scope.tile) == TileIndex::INVALID {
         // House does not yet exist, nor is it being planned to exist. Provide some default values instead.
         return match variable {
             // Construction stage.
@@ -869,7 +869,7 @@ unsafe fn acceptance_history(
         unsafe { s.resolver_grffile_of(ro) },
         false,
     );
-    if !is_valid_cargo_type(cargo.0) {
+    if !is_valid_cargo_type(cargo) {
         return 0;
     }
     // Extract tile offset. ResolverObject::GetRegister uses this process-wide canonical

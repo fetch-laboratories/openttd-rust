@@ -23,7 +23,7 @@ use crate::roadveh::{
 use crate::services::Services;
 use crate::station::BaseStation;
 use crate::station_type::{RoadStopID, RoadStopType};
-use crate::tile_type::{MP_STATION, TILE_SIZE, TileIndex};
+use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehState;
 use crate::vehicle_type::VehicleType;
@@ -237,7 +237,7 @@ pub(crate) fn is_drive_through_road_stop_continuation(
     rs: TileIndex,
     next: TileIndex,
 ) -> bool {
-    (s.tile_type)(next.0) == MP_STATION
+    TileType((s.tile_type)(next.0)) == TileType::MP_STATION
         && (s.station_index)(next.0) == (s.station_index)(rs.0)
         && (s.station_type)(next.0) == (s.station_type)(rs.0)
         && crate::map_func::World::new(s).is_drive_through_stop_tile(next)
@@ -505,7 +505,7 @@ fn rebuild_entry(s: &Services, xy: TileIndex, state: *mut State, east: bool, thi
         unsafe { (*this).length = (*this).length.wrapping_add(TILE_UNITS) };
         crate::vehicle_func::vehicles_on_tile(map(s), tile, |v| {
             // Not a RV or not in the right direction or crashed :(
-            if v.vehicle_type() != VehicleType::ROAD
+            if v.vehicle_type() != VehicleType::VEH_ROAD
                 || dir_to_diag_dir(v.direction(), |ok| {
                     crate::movement::native_assert(s, ok);
                 }) != entry_dir

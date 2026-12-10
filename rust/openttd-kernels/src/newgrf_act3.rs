@@ -68,7 +68,7 @@ pub(crate) fn translate_cargo(
     }
 
     let cargo_type = get_cargo_type_by_label(cl);
-    if !is_valid_cargo_type(cargo_type.0) {
+    if !is_valid_cargo_type(cargo_type) {
         grf_msg!(
             5,
             "TranslateCargo: Cargo '{}{}{}{}' unsupported, skipping.",

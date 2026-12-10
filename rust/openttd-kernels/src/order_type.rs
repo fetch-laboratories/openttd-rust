@@ -7,53 +7,6 @@
 
 //! `order_type.h` values. `services.cpp` asserts every value.
 
-/// `OT_NOTHING`.
-pub const OT_NOTHING: u8 = OrderType::OT_NOTHING.0;
-/// `OT_GOTO_STATION`.
-pub const OT_GOTO_STATION: u8 = OrderType::OT_GOTO_STATION.0;
-/// `OT_GOTO_DEPOT`.
-pub const OT_GOTO_DEPOT: u8 = OrderType::OT_GOTO_DEPOT.0;
-/// `OT_LOADING`.
-pub const OT_LOADING: u8 = OrderType::OT_LOADING.0;
-/// `OT_LEAVESTATION`.
-pub const OT_LEAVESTATION: u8 = OrderType::OT_LEAVESTATION.0;
-/// `OT_DUMMY`.
-pub const OT_DUMMY: u8 = OrderType::OT_DUMMY.0;
-/// `OT_GOTO_WAYPOINT`.
-pub const OT_GOTO_WAYPOINT: u8 = OrderType::OT_GOTO_WAYPOINT.0;
-/// `OT_CONDITIONAL`.
-pub const OT_CONDITIONAL: u8 = OrderType::OT_CONDITIONAL.0;
-/// `OT_IMPLICIT`.
-pub const OT_IMPLICIT: u8 = OrderType::OT_IMPLICIT.0;
-/// `INVALID_VEH_ORDER_ID`.
-pub const INVALID_VEH_ORDER_ID: u8 = VehicleOrderID::INVALID_VEH_ORDER_ID.0;
-/// `OrderLoadType::FullLoad` and `FullLoadAny`.
-pub const OLFB_FULL_LOAD: u8 = OrderLoadType::FullLoad.0;
-/// Native `OLFB_FULL_LOAD_ANY`.
-pub const OLFB_FULL_LOAD_ANY: u8 = OrderLoadType::FullLoadAny.0;
-/// `OrderDepotTypeFlag::PartOfOrders`.
-pub const ODTF_PART_OF_ORDERS: u8 =
-    OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders).0;
-/// `OrderDepotActionFlag::Halt`.
-pub const ODATF_HALT: u8 = OrderDepotActionFlags::from_element(OrderDepotActionFlag::Halt).0;
-/// `OrderDepotActionFlag::NearestDepot`.
-pub const ODATF_NEAREST_DEPOT: u8 =
-    OrderDepotActionFlags::from_element(OrderDepotActionFlag::NearestDepot).0;
-/// `OrderLoadType::NoLoad`.
-pub const OLFB_NO_LOAD: u8 = OrderLoadType::NoLoad.0;
-/// `OrderUnloadType::Unload`.
-pub const OUFB_UNLOAD: u8 = OrderUnloadType::Unload.0;
-/// `OrderUnloadType::Transfer`.
-pub const OUFB_TRANSFER: u8 = OrderUnloadType::Transfer.0;
-/// `OrderUnloadType::NoUnload`.
-pub const OUFB_NO_UNLOAD: u8 = OrderUnloadType::NoUnload.0;
-
-/// `OrderDepotTypeFlag::Service`.
-pub const ODTF_SERVICE: u8 = OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service).0;
-/// `OrderNonStopFlag::NoIntermediate`.
-pub const ONSF_NO_INTERMEDIATE: u8 =
-    OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate).0;
-
 /// Native `OrderType : uint8_t`, including every unnamed byte pattern.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -89,7 +42,10 @@ impl OrderType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderLoadType(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderLoadType` (order_type.h)"
+)]
 impl OrderLoadType {
     /// Load as long as there is cargo that fits in the train.
     pub const LoadIfPossible: Self = Self(0);
@@ -106,7 +62,10 @@ impl OrderLoadType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderUnloadType(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderUnloadType` (order_type.h)"
+)]
 impl OrderUnloadType {
     /// Unload all cargo that the station accepts.
     pub const UnloadIfPossible: Self = Self(0);
@@ -123,7 +82,10 @@ impl OrderUnloadType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderNonStopFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderNonStopFlag` (order_type.h)"
+)]
 impl OrderNonStopFlag {
     /// The vehicle will not stop at any stations it passes except the destination, aka non-stop.
     pub const NoIntermediate: Self = Self(0);
@@ -150,7 +112,10 @@ impl CloneOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderStopLocation(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderStopLocation` (order_type.h)"
+)]
 impl OrderStopLocation {
     /// Stop at the near end of the platform
     pub const NearEnd: Self = Self(0);
@@ -167,7 +132,10 @@ impl OrderStopLocation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotTypeFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderDepotTypeFlag` (order_type.h)"
+)]
 impl OrderDepotTypeFlag {
     /// This depot order is because of the servicing limit.
     pub const Service: Self = Self(0);
@@ -180,7 +148,10 @@ impl OrderDepotTypeFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotActionFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderDepotActionFlag` (order_type.h)"
+)]
 impl OrderDepotActionFlag {
     /// Service the vehicle and then halt it.
     pub const Halt: Self = Self(0);
@@ -200,9 +171,8 @@ impl OrderNonStopFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: OrderNonStopFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
     /// Native `BaseBitSet::Reset` of a set, as a new set.
     #[must_use]
@@ -221,9 +191,8 @@ impl OrderDepotTypeFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: OrderDepotTypeFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -237,9 +206,8 @@ impl OrderDepotActionFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: OrderDepotActionFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -302,7 +270,7 @@ impl OrderNonStopFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: OrderNonStopFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -315,7 +283,7 @@ impl OrderDepotTypeFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: OrderDepotTypeFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -328,7 +296,7 @@ impl OrderDepotActionFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: OrderDepotActionFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -346,12 +314,12 @@ impl OrderDepotTypeFlags {
     /// Native `BaseBitSet::Set` of one element, as a new set.
     #[must_use]
     pub const fn set(self, element: OrderDepotTypeFlag) -> Self {
-        Self(self.0 | (1 << element.0))
+        Self(crate::base_bitset_type::set_u8(self.0, element.0))
     }
     /// Native `BaseBitSet::Reset` of one element, as a new set.
     #[must_use]
     pub const fn reset(self, element: OrderDepotTypeFlag) -> Self {
-        Self(self.0 & !(1 << element.0))
+        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
     }
 }
 
@@ -369,12 +337,12 @@ impl OrderDepotActionFlags {
     /// Native `BaseBitSet::Set` of one element, as a new set.
     #[must_use]
     pub const fn set(self, element: OrderDepotActionFlag) -> Self {
-        Self(self.0 | (1 << element.0))
+        Self(crate::base_bitset_type::set_u8(self.0, element.0))
     }
     /// Native `BaseBitSet::Reset` of one element, as a new set.
     #[must_use]
     pub const fn reset(self, element: OrderDepotActionFlag) -> Self {
-        Self(self.0 & !(1 << element.0))
+        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
     }
     /// Native `BaseBitSet::Reset` of a set, as a new set.
     #[must_use]

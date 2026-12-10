@@ -763,7 +763,7 @@ fn dispatch(w: &GroupServices, cost: Cost<'_>, command: Command) {
 #[test]
 #[allow(clippy::too_many_lines, reason = "one table row for each guard")]
 fn group_command_guards() {
-    const ERROR: Option<u32> = Some(crate::strings_type::INVALID_STRING_ID);
+    const ERROR: Option<u32> = Some(crate::strings_type::StringID::INVALID_STRING_ID.0);
     const RECURSION: Option<u32> = Some(STR_ERROR_GROUP_CAN_T_SET_PARENT_RECURSION.0);
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let w = table();

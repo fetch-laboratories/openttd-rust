@@ -173,7 +173,7 @@ fn vehicle_map_sprite_group(
         );
 
         let cargo_type = super::translate_cargo(feature, ctype, grffile);
-        if !is_valid_cargo_type(cargo_type.0) {
+        if !is_valid_cargo_type(cargo_type) {
             continue;
         }
 

@@ -27,7 +27,7 @@ use crate::station_service::LoadingStation;
 use crate::station_type::{Station, StationID};
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::OpenTTDVehicle;
+use crate::vehicle_base::VehicleRecord;
 
 /// Opaque live native `CargoPayment`; never dereferenced by Rust.
 #[repr(C)]
@@ -40,7 +40,7 @@ pub struct NativePayment {
 #[derive(Clone, Copy, Default)]
 pub struct Fields {
     /// The front vehicle to do the payment of.
-    pub(crate) front: *mut OpenTTDVehicle,
+    pub(crate) front: *mut VehicleRecord,
     /// The amount of money to add/remove from the bank account.
     pub(crate) route_profit: i64,
     /// The visual profit to show.
@@ -54,7 +54,7 @@ pub struct Fields {
 pub struct Services {
     /// `this->front->cargo_payment = nullptr`: the store into the vehicle's C++ shell, whose
     /// pool #634 owns.
-    pub(crate) detach_payment: extern "C" fn(*mut OpenTTDVehicle),
+    pub(crate) detach_payment: extern "C" fn(*mut VehicleRecord),
     /// `ShowFeederIncomeAnimation`.
     pub(crate) feeder_animation: extern "C" fn(i32, i32, i32, i64, i64),
     pub(crate) finance: *const crate::company::FinanceServices,
@@ -291,7 +291,7 @@ fn deliver_goods_to_industry(
                 cargo_type,
                 company,
                 amount,
-                Source::industry(source.0),
+                Source::industry(source),
                 st,
                 i.id,
             );
@@ -356,7 +356,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
         st,
         cargo_type,
         num_pieces as u32,
-        if SourceType(src.kind) == SourceType::Industry {
+        if src.r#type == SourceType::Industry {
             src.to_industry_id()
         } else {
             IndustryID::INVALID
@@ -506,7 +506,10 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
         && crate::company::is_local_company(shared)
         && !(vehicles.play_vehicle_sound)(front, crate::newgrf_sound::VSE_LOAD_UNLOAD)
     {
-        (vehicles.play_sound)(front, crate::sound_type::SND_14_CASHTILL);
+        (vehicles.play_sound)(
+            front,
+            u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.0),
+        );
     }
 
     if visual_transfer != 0 {
@@ -659,7 +662,7 @@ pub(crate) unsafe fn pay_final_delivery(
 /// constructor the loader calls.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_cargo_payment_new(front: *mut OpenTTDVehicle) -> *mut CargoPayment {
+pub extern "C" fn openttd_rust_cargo_payment_new(front: *mut VehicleRecord) -> *mut CargoPayment {
     let payment = match std::ptr::NonNull::new(front) {
         Some(front) => CargoPayment::new(VehicleRef(front)),
         None => CargoPayment {
@@ -677,7 +680,7 @@ pub extern "C" fn openttd_rust_cargo_payment_new(front: *mut OpenTTDVehicle) -> 
 #[allow(unsafe_code, reason = "the exported symbol and the caller's payment")]
 pub unsafe extern "C" fn openttd_rust_cargo_payment_front(
     p: *const CargoPayment,
-) -> *mut OpenTTDVehicle {
+) -> *mut VehicleRecord {
     // SAFETY: The caller's live payment.
     unsafe { (*p).fields.front }
 }
@@ -1183,10 +1186,13 @@ mod settlement_tests {
         CUSTOM_SOUND.get()
     }
     extern "C" fn play_sound(_: VehicleRef, sound: u16) {
-        assert_eq!(sound, crate::sound_type::SND_14_CASHTILL);
+        assert_eq!(
+            sound,
+            u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.0)
+        );
         log(7, 0, 0);
     }
-    extern "C" fn detach_payment(_: *mut OpenTTDVehicle) {
+    extern "C" fn detach_payment(_: *mut VehicleRecord) {
         log(0, 0, 0);
     }
     /// `_local_company`: equal to `_current_company` exactly for a local case.
@@ -1285,7 +1291,7 @@ mod settlement_tests {
         VALID_COMPANY.set(valid);
         let front = crate::vehicle_base::openttd_rust_vehicle_record_new(
             ptr::null_mut(),
-            crate::vehicle_type::VehicleType::TRAIN,
+            crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
         // SAFETY: The record allocated above, released at the end of the case.
         unsafe {
@@ -1411,39 +1417,39 @@ mod expense_type_tests {
         // `roadveh.h`, `ship.h`, `aircraft.h` and, for the rest, `vehicle_base.h`.
         for (kind, expected) in [
             (
-                VehicleType::TRAIN,
+                VehicleType::VEH_TRAIN,
                 (
                     ExpensesType::EXPENSES_TRAIN_REVENUE,
                     ExpensesType::EXPENSES_TRAIN_RUN,
                 ),
             ),
             (
-                VehicleType::ROAD,
+                VehicleType::VEH_ROAD,
                 (
                     ExpensesType::EXPENSES_ROADVEH_REVENUE,
                     ExpensesType::EXPENSES_ROADVEH_RUN,
                 ),
             ),
             (
-                VehicleType::SHIP,
+                VehicleType::VEH_SHIP,
                 (
                     ExpensesType::EXPENSES_SHIP_REVENUE,
                     ExpensesType::EXPENSES_SHIP_RUN,
                 ),
             ),
             (
-                VehicleType::AIRCRAFT,
+                VehicleType::VEH_AIRCRAFT,
                 (
                     ExpensesType::EXPENSES_AIRCRAFT_REVENUE,
                     ExpensesType::EXPENSES_AIRCRAFT_RUN,
                 ),
             ),
             (
-                VehicleType::EFFECT,
+                VehicleType::VEH_EFFECT,
                 (ExpensesType::EXPENSES_OTHER, ExpensesType::EXPENSES_OTHER),
             ),
             (
-                VehicleType::DISASTER,
+                VehicleType::VEH_DISASTER,
                 (ExpensesType::EXPENSES_OTHER, ExpensesType::EXPENSES_OTHER),
             ),
         ] {

@@ -8,84 +8,10 @@
 //! `direction_type.h` values used by the shared helpers and ports.
 //! `services.cpp` asserts every value.
 
-/// `DIR_END`.
-pub const DIR_END: u8 = Direction::DIR_END.0;
-/// `DIR_N`.
-pub const DIR_N: u8 = Direction::DIR_N.0;
-/// `DIR_NE`.
-pub const DIR_NE: u8 = Direction::DIR_NE.0;
-/// `DIR_E`.
-pub const DIR_E: u8 = Direction::DIR_E.0;
-/// `DIR_SE`.
-pub const DIR_SE: u8 = Direction::DIR_SE.0;
-/// `DIR_S`.
-pub const DIR_S: u8 = Direction::DIR_S.0;
-/// `DIR_SW`.
-pub const DIR_SW: u8 = Direction::DIR_SW.0;
-/// `DIR_W`.
-pub const DIR_W: u8 = Direction::DIR_W.0;
-/// `DIR_NW`.
-pub const DIR_NW: u8 = Direction::DIR_NW.0;
-/// `DIAGDIR_NE`.
-pub const DIAGDIR_NE: u8 = DiagDirection::DIAGDIR_NE.0;
-/// `DIAGDIR_SE`.
-pub const DIAGDIR_SE: u8 = DiagDirection::DIAGDIR_SE.0;
-/// `DIAGDIR_SW`.
-pub const DIAGDIR_SW: u8 = DiagDirection::DIAGDIR_SW.0;
-/// `DIAGDIR_NW`.
-pub const DIAGDIR_NW: u8 = DiagDirection::DIAGDIR_NW.0;
-/// `DIAGDIR_BEGIN`.
-pub const DIAGDIR_BEGIN: u8 = DiagDirection::DIAGDIR_BEGIN.0;
-/// `DIAGDIR_END`.
-pub const DIAGDIR_END: u8 = DiagDirection::DIAGDIR_END.0;
-/// `INVALID_DIAGDIR`.
-pub const INVALID_DIAGDIR: u8 = DiagDirection::INVALID_DIAGDIR.0;
-
-/// `DIAGDIRDIFF_SAME`.
-pub const DIAGDIRDIFF_SAME: u8 = DiagDirDiff::DIAGDIRDIFF_SAME.0;
-/// `DIAGDIRDIFF_90RIGHT`.
-pub const DIAGDIRDIFF_90RIGHT: u8 = DiagDirDiff::DIAGDIRDIFF_90RIGHT.0;
-/// `DIAGDIRDIFF_REVERSE`.
-pub const DIAGDIRDIFF_REVERSE: u8 = DiagDirDiff::DIAGDIRDIFF_REVERSE.0;
-/// `DIAGDIRDIFF_90LEFT`.
-pub const DIAGDIRDIFF_90LEFT: u8 = DiagDirDiff::DIAGDIRDIFF_90LEFT.0;
-/// `DIAGDIRDIFF_END`.
-pub const DIAGDIRDIFF_END: u8 = DiagDirDiff::DIAGDIRDIFF_END.0;
-/// `AXIS_X`.
-pub const AXIS_X: u8 = Axis::AXIS_X.0;
-/// `AXIS_Y`.
-pub const AXIS_Y: u8 = Axis::AXIS_Y.0;
-/// `INVALID_AXIS`.
-pub const INVALID_AXIS: u8 = Axis::INVALID_AXIS.0;
-
-/// `AXIS_END`.
-pub const AXIS_END: u8 = Axis::AXIS_END.0;
-
-/// Native `DIRDIFF_REVERSE`.
-pub const DIRDIFF_REVERSE: u8 = DirDiff::DIRDIFF_REVERSE.0;
-/// Native `DIRDIFF_SAME`.
-pub const DIRDIFF_SAME: u8 = DirDiff::DIRDIFF_SAME.0;
-
-/// `DIRDIFF_90RIGHT`.
-pub const DIRDIFF_90RIGHT: u8 = DirDiff::DIRDIFF_90RIGHT.0;
-
-/// `DIRDIFF_90LEFT`.
-pub const DIRDIFF_90LEFT: u8 = DirDiff::DIRDIFF_90LEFT.0;
 /// Native `Axis`, including unnamed uint8 values.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Axis(pub u8);
-
-impl Axis {
-    /// Native `AXIS_X`.
-    pub const X: Self = Self::AXIS_X;
-    /// Native `AXIS_Y`.
-    pub const Y: Self = Self::AXIS_Y;
-    /// Native `AXIS_END`.
-    pub const END: Self = Self::AXIS_END;
-    /// Native `INVALID_AXIS`.
-    pub const INVALID: Self = Self::INVALID_AXIS;
-}
 
 /// Native byte enums use transparent carriers: every bit pattern remains valid
 /// across FFI, including source sentinels and values outside named variants.
@@ -202,9 +128,8 @@ impl Directions {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: Direction) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -218,9 +143,8 @@ impl DiagDirections {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: DiagDirection) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -232,7 +156,7 @@ impl Directions {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: Direction) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -245,7 +169,7 @@ impl DiagDirections {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: DiagDirection) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]

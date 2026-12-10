@@ -1563,7 +1563,7 @@ mod tests {
         let base = Box::leak(
             (0..64 * 64)
                 .map(|_| crate::map_func::BaseTileLayout {
-                    kind: crate::tile_type::MP_WATER << 4,
+                    kind: crate::tile_type::TileType::MP_WATER.0 << 4,
                     height: 0,
                     m2: 0,
                     m1: 0,
@@ -1635,7 +1635,7 @@ mod tests {
     extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {
         crate::vehicle::EngineRef::of(ENGINE.get())
     }
-    extern "C" fn unit(_: *mut crate::vehicle_type::OpenTTDVehicle) -> u16 {
+    extern "C" fn unit(_: *mut crate::vehicle_base::VehicleRecord) -> u16 {
         4242
     }
 
@@ -1670,7 +1670,7 @@ mod tests {
             ..shared(vehicles)
         };
         let mut lifecycle = crate::engine::Lifecycle::default();
-        lifecycle.vehicle_info_type = crate::vehicle_type::VehicleType::SHIP;
+        lifecycle.vehicle_info_type = crate::vehicle_type::VehicleType::VEH_SHIP;
         lifecycle.vehicle_info.ship = crate::engine::records::ShipVehicleInfo {
             max_speed: 301,
             ocean_speed_frac: 17,

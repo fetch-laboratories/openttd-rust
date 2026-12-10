@@ -968,7 +968,7 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::{BaseEdge, LinkGraph};
-    use crate::linkgraph_type::{EdgeUpdateModes, NodeID};
+    use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, NodeID};
     use crate::services_assert::isolate_test_exit;
 
     /// A graph of two nodes with an edge from the first to the second of the given capacity
@@ -976,7 +976,13 @@ mod tests {
     fn graph(capacity: u32, usage: u32) -> LinkGraph {
         let mut graph = LinkGraph::new_empty();
         graph.init(2);
-        graph.nodes[0].add_edge(NodeID(1), capacity, usage, 0, EdgeUpdateModes::UNRESTRICTED);
+        graph.nodes[0].add_edge(
+            NodeID(1),
+            capacity,
+            usage,
+            0,
+            EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted),
+        );
         graph
     }
 
@@ -987,7 +993,13 @@ mod tests {
         ) {
             return;
         }
-        graph(1, 0).nodes[0].update_edge(NodeID(1), 0, 0, 0, EdgeUpdateModes::INCREASE);
+        graph(1, 0).nodes[0].update_edge(
+            NodeID(1),
+            0,
+            0,
+            0,
+            EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
+        );
     }
 
     #[test]
@@ -1000,7 +1012,13 @@ mod tests {
         // No edge exists yet, so only `UpdateEdge`'s own assertion stands before `AddEdge`.
         let mut graph = LinkGraph::new_empty();
         graph.init(2);
-        graph.nodes[0].update_edge(NodeID(1), 1, 2, 0, EdgeUpdateModes::INCREASE);
+        graph.nodes[0].update_edge(
+            NodeID(1),
+            1,
+            2,
+            0,
+            EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
+        );
     }
 
     #[test]
@@ -1010,7 +1028,13 @@ mod tests {
         ) {
             return;
         }
-        graph(1, 0).nodes[0].add_edge(NodeID(1), 1, 0, 0, EdgeUpdateModes::INCREASE);
+        graph(1, 0).nodes[0].add_edge(
+            NodeID(1),
+            1,
+            0,
+            0,
+            EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
+        );
     }
 
     #[test]
@@ -1046,7 +1070,12 @@ mod tests {
         ) {
             return;
         }
-        BaseEdge::new(NodeID(1)).update(1, 0, 0, EdgeUpdateModes::INCREASE);
+        BaseEdge::new(NodeID(1)).update(
+            1,
+            0,
+            0,
+            EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
+        );
     }
 
     #[test]
@@ -1056,6 +1085,11 @@ mod tests {
         ) {
             return;
         }
-        graph(1, 0).nodes[0].edges[0].update(1, 2, 0, EdgeUpdateModes::INCREASE);
+        graph(1, 0).nodes[0].edges[0].update(
+            1,
+            2,
+            0,
+            EdgeUpdateModes::from_element(EdgeUpdateMode::Increase),
+        );
     }
 }

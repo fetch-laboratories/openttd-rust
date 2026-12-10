@@ -12,7 +12,7 @@ use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
 use crate::openttd::GameMode;
 use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::signs_type::{Sign, SignID};
-use crate::strings_type::INVALID_STRING_ID;
+use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::window_func::testing::Effect;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -539,7 +539,11 @@ fn span(text: &str) -> ByteSpan {
 }
 fn result(id: Option<SignID>) -> String {
     let error = ERROR.lock().unwrap().take();
-    let mut output = format!("{} {}", error.is_none(), error.unwrap_or(INVALID_STRING_ID));
+    let mut output = format!(
+        "{} {}",
+        error.is_none(),
+        error.unwrap_or(StringID::INVALID_STRING_ID.0)
+    );
     if let Some(id) = id {
         write!(output, " {}", id.0).unwrap();
     }

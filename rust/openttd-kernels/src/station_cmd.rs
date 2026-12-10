@@ -21,7 +21,6 @@ use crate::base_station_base::{self, StationRectMode};
 use crate::bitmath_func::find_first_bit;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
-use crate::cargo_type::NUM_CARGO;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_type::CompanyID;
@@ -934,7 +933,7 @@ impl Ctx<'_> {
         if !(self.world().is_station)(st) {
             return;
         }
-        for cargo in 0..NUM_CARGO {
+        for cargo in 0..CargoType::NUM_CARGO.0 {
             let lg = crate::linkgraph::live::station_graph(
                 st,
                 crate::cargo_type::CargoType(cargo),

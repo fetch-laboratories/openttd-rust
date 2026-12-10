@@ -21,7 +21,7 @@
 //! call.
 use crate::bitmath_func::{gb, has_bit, sb, set_bit};
 use crate::cargo_registry::get_cargo_translation;
-use crate::cargo_type::{CargoType, CargoTypes, INVALID_CARGO, NUM_CARGO, is_valid_cargo_type};
+use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
 use crate::debug::debug;
 use crate::direction_type::{Axis, DiagDirection, Direction};
 use crate::game_state::GameState;
@@ -40,7 +40,7 @@ use crate::newgrf_spritegroup::{
     ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
 };
 use crate::services::{CommandCost, Services as Shared};
-use crate::slope_type::{CORNER_E, CORNER_W, SLOPE_EW};
+use crate::slope_type::{Corner, Slope};
 use crate::station::BaseStation;
 use crate::station_cmd::RailSpec;
 use crate::station_type::{
@@ -664,7 +664,7 @@ impl<'w, 'a> RailStationTiles<'w, 'a> {
 /// `GetEmptyMask`: get a mask of the cargo types that are empty at the station.
 pub(crate) fn get_empty_mask(st: *mut BaseStation) -> CargoTypes {
     let mut mask = CargoTypes(0);
-    for cargo in 0..NUM_CARGO {
+    for cargo in 0..CargoType::NUM_CARGO.0 {
         if cargo_count(st, CargoType(cargo)) == 0 {
             mask.set_bit(CargoType(cargo));
         }
@@ -685,7 +685,7 @@ impl StationScopeResolver {
             tile,
             st,
             statspec,
-            cargo_type: CargoType(INVALID_CARGO),
+            cargo_type: CargoType::INVALID_CARGO,
             axis: Axis::INVALID_AXIS,
             cache: Cache {
                 v40: CachedVariable::NONE,
@@ -843,10 +843,15 @@ pub(crate) unsafe fn get_variable(
 
                     let tileh = world.tile_slope(tile);
                     let swap = axis == Axis::AXIS_Y
-                        && has_bit(tileh.0, CORNER_W) != has_bit(tileh.0, CORNER_E);
+                        && has_bit(tileh.0, Corner::CORNER_W.0)
+                            != has_bit(tileh.0, Corner::CORNER_E.0);
 
                     return (shared.nearby_tile_information)(tile.0, grffile().grf_version() >= 8)
-                        ^ if swap { u32::from(SLOPE_EW) } else { 0 };
+                        ^ if swap {
+                            u32::from(Slope::SLOPE_EW.0)
+                        } else {
+                            0
+                        };
                 }
             }
 
@@ -976,11 +981,15 @@ pub(crate) unsafe fn get_variable(
             }
 
             let tileh = world.tile_slope(tile);
-            let swap =
-                axis == Axis::AXIS_Y && has_bit(tileh.0, CORNER_W) != has_bit(tileh.0, CORNER_E);
+            let swap = axis == Axis::AXIS_Y
+                && has_bit(tileh.0, Corner::CORNER_W.0) != has_bit(tileh.0, Corner::CORNER_E.0);
 
             (shared.nearby_tile_information)(tile.0, grffile().grf_version() >= 8)
-                ^ if swap { u32::from(SLOPE_EW) } else { 0 }
+                ^ if swap {
+                    u32::from(Slope::SLOPE_EW.0)
+                } else {
+                    0
+                }
         }
 
         // Station info of nearby tiles
@@ -1205,7 +1214,7 @@ unsafe fn station_get_newgrf_variable(
             false,
         );
 
-        if !is_valid_cargo_type(cargo.0) {
+        if !is_valid_cargo_type(cargo) {
             return match variable {
                 0x62 => 0xFFFF_FFFF,
                 0x64 => 0xFF00,
@@ -1368,7 +1377,7 @@ unsafe fn waypoint_get_newgrf_variable(
     match variable {
         // Accepted cargo types
         0x48 => return 0,
-        0x8A => return u32::from(crate::station_type::HVOT_WAYPOINT),
+        0x8A => return u32::from(crate::station_type::StationHadVehicleOfType::HVOT_WAYPOINT.0),
         // airport type
         0xF1 => return 0,
         // truck stop status
@@ -1558,10 +1567,10 @@ impl StationResolverObject {
 
         match cargo_type {
             CargoGRFFileProps::SG_DEFAULT_NA | CargoGRFFileProps::SG_PURCHASE => cargo = 0,
-            _ if cargo_type.0 == INVALID_CARGO => cargo = 0,
+            _ if cargo_type == CargoType::INVALID_CARGO => cargo = 0,
 
             CargoGRFFileProps::SG_DEFAULT => {
-                for c in 0..NUM_CARGO {
+                for c in 0..CargoType::NUM_CARGO.0 {
                     cargo = cargo.wrapping_add(cargo_count(st, CargoType(c)));
                 }
             }
@@ -1630,7 +1639,7 @@ unsafe fn station_resolver_object_body(
         /* Pick the first cargo that we have waiting */
         for i in 0..(s.spritegroups_size)(grf_prop) {
             let cargo = (s.spritegroups_cargo)(grf_prop, i);
-            if cargo < NUM_CARGO && cargo_count(st, CargoType(cargo)) > 0 {
+            if CargoType(cargo) < CargoType::NUM_CARGO && cargo_count(st, CargoType(cargo)) > 0 {
                 ctype = CargoType(cargo);
                 break;
             }
@@ -1912,9 +1921,9 @@ pub(crate) fn perform_station_tile_slope_check(
         (u32::from(slope.0) << 4)
             | (u32::from(slope.0)
                 ^ if axis == Axis::AXIS_Y
-                    && has_bit(slope.0, CORNER_W) != has_bit(slope.0, CORNER_E)
+                    && has_bit(slope.0, Corner::CORNER_W.0) != has_bit(slope.0, Corner::CORNER_E.0)
                 {
-                    u32::from(SLOPE_EW)
+                    u32::from(Slope::SLOPE_EW.0)
                 } else {
                     0
                 }),
@@ -2056,7 +2065,7 @@ pub(crate) fn trigger_station_animation(
             let ss = get_station_spec(shared, tile);
             if !ss.is_null() && s.animation_triggers(ss).test(trigger) {
                 let mut var18_extra: u8 = 0;
-                if is_valid_cargo_type(cargo_type.0) {
+                if is_valid_cargo_type(cargo_type) {
                     // SAFETY: A spec with Action 3 sprites has its live file.
                     let grffile = unsafe { GRFFileRef::of(shared, s.grffile(ss)) };
                     var18_extra |= (u32::from(grffile.cargo_map(cargo_type)) << 8) as u8;
@@ -2131,7 +2140,7 @@ pub(crate) fn trigger_station_randomisation(
     if cached_cargo_triggers == CargoTypes(0) {
         return;
     }
-    if is_valid_cargo_type(cargo_type.0) && !cached_cargo_triggers.has_bit(cargo_type) {
+    if is_valid_cargo_type(cargo_type) && !cached_cargo_triggers.has_bit(cargo_type) {
         return;
     }
 
@@ -2168,7 +2177,7 @@ pub(crate) fn trigger_station_randomisation(
                 continue;
             }
 
-            if !is_valid_cargo_type(cargo_type.0)
+            if !is_valid_cargo_type(cargo_type)
                 || CargoTypes((s.cargo_triggers)(ss)).has_bit(cargo_type)
             {
                 let mut object =

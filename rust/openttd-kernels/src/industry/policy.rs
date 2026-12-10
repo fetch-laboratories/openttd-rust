@@ -41,7 +41,7 @@ fn can_cargo_service_industry(
     c_accepts: &mut bool,
     c_produces: &mut bool,
 ) {
-    if !is_valid_cargo_type(cargo.0) {
+    if !is_valid_cargo_type(cargo) {
         return;
     }
     // Check for acceptance of cargo
@@ -220,7 +220,7 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
     // Check for wood production
     (0..produced_count(ind)).any(|slot| {
         let cargo = CargoType(unsafe { (*produced(ind, slot)).cargo });
-        is_valid_cargo_type(cargo.0)
+        is_valid_cargo_type(cargo)
             && crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), cargo).label()
                 == CargoLabel::CT_WOOD
     })

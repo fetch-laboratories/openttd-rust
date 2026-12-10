@@ -22,7 +22,7 @@
 //! are read and written through their pointers, field by field, and no Rust reference into
 //! either lives across a call.
 use crate::bitmath_func::{gb, has_bit, set_bit8, set_bit16};
-use crate::cargo_type::{CargoType, INVALID_CARGO, NUM_CARGO, is_valid_cargo_type};
+use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::cargo_spec_get;
 use crate::debug::debug;
 use crate::direction_func::{change_dir_diff, dir_difference};
@@ -41,7 +41,8 @@ use crate::newgrf_spritegroup::{
 use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
 use crate::services_assert;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
-use crate::vehicle::{OpenTTDVehicle, VehicleRef, VehicleServices};
+use crate::vehicle::{VehicleRef, VehicleServices};
+use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_base::{NewGRFCacheValidValues, VehState};
 use crate::vehicle_type::{VehicleID, VehicleRandomTrigger, VehicleRandomTriggers, VehicleType};
 use std::ffi::c_void;
@@ -54,7 +55,7 @@ crate::abi::shared_records! {
     #[derive(Clone, Copy)]
     "OpenTTDVehicleScopeResolver" ["vehicle_resolver"] => pub struct VehicleScopeResolver {
         /// The vehicle being resolved.
-        pub v: *const OpenTTDVehicle => "const OpenTTDVehicle *",
+        pub v: *const VehicleRecord => "const OpenTTDVehicle *",
         /// Type of the vehicle.
         pub self_type: EngineID => "EngineID",
         /// Helicopter rotor is drawn in GUI.
@@ -115,76 +116,76 @@ struct VehicleCacheOwner {
 #[repr(C)]
 pub struct Services {
     /// `Vehicle::age`.
-    pub(crate) age: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
+    pub(crate) age: unsafe extern "C" fn(*mut VehicleRecord) -> i32,
     /// The aircraft table. C++ fills it at first use, since static initialisation order does
     /// not give the table's address at this table's.
     aircraft: unsafe extern "C" fn() -> *const crate::aircraft::Leaves,
     /// `Vehicle::breakdown_chance`.
-    pub(crate) breakdown_chance: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    pub(crate) breakdown_chance: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
     /// `Vehicle::breakdown_delay`.
-    pub(crate) breakdown_delay: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    pub(crate) breakdown_delay: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
     /// `Vehicle::breakdowns_since_last_service`.
-    pub(crate) breakdowns_since_last_service: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    pub(crate) breakdowns_since_last_service: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
     /// `Vehicle::build_year`.
-    pub(crate) build_year: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
+    pub(crate) build_year: unsafe extern "C" fn(*mut VehicleRecord) -> i32,
     /// `Train::tcache.cached_override`.
-    cached_override: unsafe extern "C" fn(*mut OpenTTDVehicle) -> *const SpriteGroup,
+    cached_override: unsafe extern "C" fn(*mut VehicleRecord) -> *const SpriteGroup,
     /// The engine table.
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
     /// `Vehicle::cargo`, the list the shell stores.
     pub(crate) cargo:
-        unsafe extern "C" fn(*mut OpenTTDVehicle) -> *const crate::cargo_storage::VehicleCargoList,
+        unsafe extern "C" fn(*mut VehicleRecord) -> *const crate::cargo_storage::VehicleCargoList,
     /// The cargo storage table. C++ fills it at first use, as `aircraft`.
     pub(crate) cargo_storage: unsafe extern "C" fn() -> *const crate::cargo_storage::Services,
     /// `Vehicle::cargo_subtype`.
-    pub(crate) cargo_subtype: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    pub(crate) cargo_subtype: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
     /// `Vehicle::cargo_type`.
-    pub(crate) cargo_type: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    pub(crate) cargo_type: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
     /// The sprite-group table. C++ fills it at first use, as `aircraft`.
     common: unsafe extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     /// `Vehicle::date_of_last_service`.
-    pub(crate) date_of_last_service: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
+    pub(crate) date_of_last_service: unsafe extern "C" fn(*mut VehicleRecord) -> i32,
     /// `Vehicle::date_of_last_service_newgrf`.
-    date_of_last_service_newgrf: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
+    date_of_last_service_newgrf: unsafe extern "C" fn(*mut VehicleRecord) -> i32,
     /// `GetEngineLivery(engine_type, company, parent_engine_type, v, LIT_ALL)`.
     get_engine_livery:
-        unsafe extern "C" fn(u16, u8, u16, *mut OpenTTDVehicle) -> *const crate::livery::Livery,
+        unsafe extern "C" fn(u16, u8, u16, *mut VehicleRecord) -> *const crate::livery::Livery,
     /// `Vehicle::GetServiceInterval`.
-    pub(crate) get_service_interval: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    pub(crate) get_service_interval: unsafe extern "C" fn(*mut VehicleRecord) -> u16,
     /// `Vehicle::index`.
-    pub(crate) index: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u32,
+    pub(crate) index: unsafe extern "C" fn(*mut VehicleRecord) -> u32,
     /// `Vehicle::load_unload_ticks`.
-    pub(crate) load_unload_ticks: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    pub(crate) load_unload_ticks: unsafe extern "C" fn(*mut VehicleRecord) -> u16,
     /// `Vehicle::max_age`.
-    pub(crate) max_age: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
+    pub(crate) max_age: unsafe extern "C" fn(*mut VehicleRecord) -> i32,
     /// `Vehicle::random_bits`.
-    random_bits: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    random_bits: unsafe extern "C" fn(*mut VehicleRecord) -> u16,
     /// `Vehicle::reliability`.
-    pub(crate) reliability: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    pub(crate) reliability: unsafe extern "C" fn(*mut VehicleRecord) -> u16,
     /// `Vehicle::reliability_spd_dec`.
-    pub(crate) reliability_spd_dec: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    pub(crate) reliability_spd_dec: unsafe extern "C" fn(*mut VehicleRecord) -> u16,
     /// `RoadVehicle::roadtype`.
-    pub(crate) roadtype: unsafe extern "C" fn(*mut OpenTTDVehicle) -> crate::road_type::RoadType,
+    pub(crate) roadtype: unsafe extern "C" fn(*mut VehicleRecord) -> crate::road_type::RoadType,
     /// Store `Train::tcache.cached_override`.
-    set_cached_override: unsafe extern "C" fn(*mut OpenTTDVehicle, *const SpriteGroup),
+    set_cached_override: unsafe extern "C" fn(*mut VehicleRecord, *const SpriteGroup),
     /// Store `Vehicle::random_bits`.
-    set_random_bits: unsafe extern "C" fn(*mut OpenTTDVehicle, u16),
+    set_random_bits: unsafe extern "C" fn(*mut VehicleRecord, u16),
     /// `Vehicle::SetServiceInterval`.
-    pub(crate) set_service_interval: unsafe extern "C" fn(*mut OpenTTDVehicle, u16),
+    pub(crate) set_service_interval: unsafe extern "C" fn(*mut VehicleRecord, u16),
     /// Store `Vehicle::waiting_random_triggers`.
-    set_waiting_random_triggers: unsafe extern "C" fn(*mut OpenTTDVehicle, u8),
+    set_waiting_random_triggers: unsafe extern "C" fn(*mut VehicleRecord, u8),
     /// The shared table.
     pub(crate) shared: &'static crate::services::Services,
     /// `Vehicle::spritenum`.
-    pub(crate) spritenum: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    pub(crate) spritenum: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
     /// `Vehicle::unitnumber`.
-    pub(crate) unitnumber: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    pub(crate) unitnumber: unsafe extern "C" fn(*mut VehicleRecord) -> u16,
     /// `Vehicle::value`.
-    pub(crate) value: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i64,
+    pub(crate) value: unsafe extern "C" fn(*mut VehicleRecord) -> i64,
     /// The vehicle table.
     pub(crate) vehicle: &'static VehicleServices,
     /// `Vehicle::waiting_random_triggers`.
-    waiting_random_triggers: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    waiting_random_triggers: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
 }
 
 impl Services {
@@ -303,7 +304,7 @@ fn scope_vehicle(scope: *const VehicleScopeResolver) -> Option<VehicleRef> {
 }
 
 /// The nullable record of an optional vehicle, as the original's `const Vehicle *`.
-fn record_of(v: Option<VehicleRef>) -> *const OpenTTDVehicle {
+fn record_of(v: Option<VehicleRef>) -> *const VehicleRecord {
     v.map_or(ptr::null(), |v| v.0.as_ptr().cast_const())
 }
 
@@ -313,7 +314,7 @@ impl VehicleScopeResolver {
     /// whether the helicopter rotor is drawn in GUI.
     pub(crate) const fn new(
         engine_type: EngineID,
-        v: *const OpenTTDVehicle,
+        v: *const VehicleRecord,
         rotor_in_gui: bool,
     ) -> Self {
         Self {
@@ -324,7 +325,7 @@ impl VehicleScopeResolver {
     }
 
     /// `VehicleScopeResolver::SetVehicle`.
-    pub(crate) fn set_vehicle(&mut self, v: *const OpenTTDVehicle) {
+    pub(crate) fn set_vehicle(&mut self, v: *const VehicleRecord) {
         self.v = v;
     }
 }
@@ -978,7 +979,7 @@ unsafe fn vehicle_get_variable(
                 )
             };
             if !valid {
-                let mut common_cargoes = [0_u8; NUM_CARGO as usize];
+                let mut common_cargoes = [0_u8; CargoType::NUM_CARGO.0 as usize];
                 let mut cargo_classes_bits: u8 = 0;
                 let mut user_def_data: u8 = 0;
 
@@ -1004,7 +1005,7 @@ unsafe fn vehicle_get_variable(
                 let cargo_it = max_element(&common_cargoes);
                 /* Return INVALID_CARGO if nothing is carried */
                 let common_cargo_type = if common_cargoes[cargo_it] == 0 {
-                    INVALID_CARGO
+                    CargoType::INVALID_CARGO.0
                 } else {
                     cargo_it as u8
                 };
@@ -1064,7 +1065,7 @@ unsafe fn vehicle_get_variable(
              */
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile_or_none(s, ro) };
-            let common_bitnum = if common_cargo_type == INVALID_CARGO {
+            let common_bitnum = if CargoType(common_cargo_type) == CargoType::INVALID_CARGO {
                 0xFF
             } else {
                 match grffile {
@@ -1981,7 +1982,7 @@ pub(crate) unsafe fn get_variable(
             0x47 => {
                 let e = engine();
                 let cargo_type = e.get_default_cargo_type();
-                if is_valid_cargo_type(cargo_type.0) {
+                if is_valid_cargo_type(cargo_type) {
                     let cs = cargo_spec(cargo_type);
                     // SAFETY: The module's contract.
                     let grffile = unsafe { ro_grffile(s, ro) };
@@ -2409,7 +2410,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_scope_set(
     scope: *mut VehicleScopeResolver,
-    v: *const OpenTTDVehicle,
+    v: *const VehicleRecord,
 ) {
     // SAFETY: The caller's contract.
     unsafe { (*scope).set_vehicle(v) };
@@ -2485,7 +2486,7 @@ pub(crate) fn invalidate_newgrf_cache_of_chain(v: VehicleRef) {
 /// `v` is a live record.
 #[allow(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_grf_invalidate(v: *mut OpenTTDVehicle, chain: bool) {
+pub unsafe extern "C" fn openttd_rust_vehicle_grf_invalidate(v: *mut VehicleRecord, chain: bool) {
     if chain {
         invalidate_newgrf_cache_of_chain(VehicleRef::of(v));
     } else {
@@ -2626,8 +2627,8 @@ pub unsafe extern "C" fn openttd_rust_vehicle_callback(
     param1: u32,
     param2: u32,
     engine: u16,
-    v: *mut OpenTTDVehicle,
-    parent: *mut OpenTTDVehicle,
+    v: *mut VehicleRecord,
+    parent: *mut VehicleRecord,
     has_parent: bool,
     regs: *mut i32,
     count: usize,
@@ -2714,7 +2715,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_property(
     engine: u16,
     property: u8,
     orig_value: i32,
-    v: *mut OpenTTDVehicle,
+    v: *mut VehicleRecord,
     is_signed: bool,
 ) -> i32 {
     get_engine_property(
@@ -2776,7 +2777,7 @@ pub(crate) fn test_vehicle_build_probability(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_build_probability(
     s: &Services,
-    v: *mut OpenTTDVehicle,
+    v: *mut VehicleRecord,
     engine: u16,
     r#type: u8,
 ) -> i8 {
@@ -2927,7 +2928,7 @@ pub(crate) fn trigger_vehicle_randomisation(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_randomise(
     s: &Services,
-    v: *mut OpenTTDVehicle,
+    v: *mut VehicleRecord,
     trigger: u8,
 ) {
     services_assert::native_check(!v.is_null());
@@ -2997,7 +2998,7 @@ pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
 /// `v` is a live record.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_grf_fill(s: &Services, v: *mut OpenTTDVehicle) {
+pub unsafe extern "C" fn openttd_rust_vehicle_grf_fill(s: &Services, v: *mut VehicleRecord) {
     fill_newgrf_vehicle_cache(s, VehicleRef::of(v));
 }
 
@@ -3102,27 +3103,27 @@ macro_rules! test_leaves {
 #[cfg(test)]
 test_leaves! {
     /// `Vehicle::age`.
-    with_age: age: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32;
+    with_age: age: unsafe extern "C" fn(*mut VehicleRecord) -> i32;
     /// The engine table.
     with_capabilities: capabilities: &'static crate::engine_capabilities::Services;
     /// `Vehicle::cargo`.
     with_cargo: cargo: unsafe extern "C" fn(
-        *mut OpenTTDVehicle,
+        *mut VehicleRecord,
     ) -> *const crate::cargo_storage::VehicleCargoList;
     /// The cargo storage table.
     with_cargo_storage: cargo_storage: unsafe extern "C" fn() -> *const crate::cargo_storage::Services;
     /// `Vehicle::cargo_type`.
-    with_cargo_type: cargo_type: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8;
+    with_cargo_type: cargo_type: unsafe extern "C" fn(*mut VehicleRecord) -> u8;
     /// The sprite-group table.
     with_common: common: unsafe extern "C" fn() -> *const crate::newgrf_spritegroup::Services;
     /// `Vehicle::index`.
-    with_index: index: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u32;
+    with_index: index: unsafe extern "C" fn(*mut VehicleRecord) -> u32;
     /// The shared table.
     with_shared: shared: &'static crate::services::Services;
     /// Store `Vehicle::waiting_random_triggers`.
-    with_set_waiting_random_triggers: set_waiting_random_triggers: unsafe extern "C" fn(*mut OpenTTDVehicle, u8);
+    with_set_waiting_random_triggers: set_waiting_random_triggers: unsafe extern "C" fn(*mut VehicleRecord, u8);
     /// `Vehicle::unitnumber`.
-    with_unitnumber: unitnumber: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16;
+    with_unitnumber: unitnumber: unsafe extern "C" fn(*mut VehicleRecord) -> u16;
 }
 
 #[cfg(test)]
@@ -3131,14 +3132,14 @@ impl Services {
     /// stores none, over a sprite-group table that resolves no group: the engines a test
     /// triggers have no sprite group, so the randomisation reseeds nothing.
     pub(crate) const fn with_inert_randomisation(self) -> Self {
-        extern "C" fn waiting_random_triggers(_: *mut OpenTTDVehicle) -> u8 {
+        extern "C" fn waiting_random_triggers(_: *mut VehicleRecord) -> u8 {
             0
         }
-        extern "C" fn set_waiting_random_triggers(_: *mut OpenTTDVehicle, _: u8) {}
-        extern "C" fn random_bits(_: *mut OpenTTDVehicle) -> u16 {
+        extern "C" fn set_waiting_random_triggers(_: *mut VehicleRecord, _: u8) {}
+        extern "C" fn random_bits(_: *mut VehicleRecord) -> u16 {
             0
         }
-        extern "C" fn set_random_bits(_: *mut OpenTTDVehicle, _: u16) {}
+        extern "C" fn set_random_bits(_: *mut VehicleRecord, _: u16) {}
         extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
             &crate::newgrf_spritegroup::TEST_TABLE
         }
@@ -3157,11 +3158,11 @@ impl Services {
 /// `cargo`, for tests outside this module.
 #[cfg(test)]
 pub(crate) const fn test_table_with_members(
-    index: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u32,
-    cargo_type: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
-    cargo_subtype: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    index: unsafe extern "C" fn(*mut VehicleRecord) -> u32,
+    cargo_type: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
+    cargo_subtype: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
     cargo: unsafe extern "C" fn(
-        *mut OpenTTDVehicle,
+        *mut VehicleRecord,
     ) -> *const crate::cargo_storage::VehicleCargoList,
 ) -> Services {
     Services {
@@ -3182,7 +3183,7 @@ static TEST_GROUP: u8 = 0;
 /// Give the test engine `engine` the stand-in default sprite group, so its vehicle callbacks
 /// resolve through the table's `common`, a `newgrf_spritegroup::native_table`.
 #[cfg(test)]
-pub(crate) fn give_test_group(engine: *const crate::engine_type::OpenTTDEngine) {
+pub(crate) fn give_test_group(engine: *const crate::engine::Lifecycle) {
     crate::vehicle::EngineRef::of(engine)
         .grf_prop()
         .set_sprite_group(
@@ -3208,7 +3209,7 @@ pub(crate) unsafe fn test_self_scope(ro: *const ResolverObject) -> VehicleScopeR
 #[cfg(test)]
 mod property_tests {
     use super::{Services, TEST_TABLE, get_vehicle_property, give_test_group};
-    use crate::engine_type::OpenTTDEngine;
+    use crate::engine::Lifecycle;
     use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
     use crate::newgrf_properties::PropertyID;
     use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
@@ -3217,15 +3218,15 @@ mod property_tests {
     use std::cell::Cell;
 
     thread_local! {
-        static ENGINE: Cell<*const OpenTTDEngine> = const { Cell::new(std::ptr::null()) };
+        static ENGINE: Cell<*const Lifecycle> = const { Cell::new(std::ptr::null()) };
         /// The callback's answer, and the property it was last asked for.
         static ANSWER: Cell<u16> = const { Cell::new(CALLBACK_FAILED) };
         static ASKED: Cell<Option<(u16, u32)>> = const { Cell::new(None) };
     }
-    extern "C" fn engine(_: u16) -> *const OpenTTDEngine {
+    extern "C" fn engine(_: u16) -> *const Lifecycle {
         ENGINE.get()
     }
-    extern "C" fn cargo_type(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
+    extern "C" fn cargo_type(_: *mut crate::vehicle_base::VehicleRecord) -> u8 {
         0
     }
     #[allow(unsafe_code, reason = "the evaluating record")]
@@ -3308,13 +3309,14 @@ mod assertion_tests {
         Services, TEST_TABLE, VehicleScopeResolver, WagonOverride,
         do_trigger_vehicle_randomisation, vehicle_resolver_object_body,
     };
-    use crate::engine_type::{EngineID, OpenTTDEngine};
+    use crate::engine::Lifecycle;
+    use crate::engine_type::EngineID;
     use crate::newgrf_callbacks::CallbackID;
     use crate::newgrf_spritegroup::ResolverObject;
     use crate::vehicle::VehicleRef;
     use crate::vehicle_type::{VehicleRandomTrigger, VehicleType};
 
-    extern "C" fn engine(_: u16) -> *const OpenTTDEngine {
+    extern "C" fn engine(_: u16) -> *const Lifecycle {
         crate::engine::openttd_rust_engine_new()
     }
     /// The marker each draw writes, so the isolated test can count the draws before the
@@ -3324,7 +3326,7 @@ mod assertion_tests {
         eprintln!("{DRAW_MARKER}");
         0x1234_5678
     }
-    extern "C" fn cargo_type(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
+    extern "C" fn cargo_type(_: *mut crate::vehicle_base::VehicleRecord) -> u8 {
         0
     }
 

@@ -6,72 +6,28 @@
  */
 
 //! Shared inline cargo identities from `cargo_type.h`.
-#![allow(unsafe_code)]
-/// Number of defined cargo slots.
-pub const NUM_CARGO: u8 = CargoType::NUM_CARGO.0;
-/// `INVALID_CARGO` sentinel.
-pub const INVALID_CARGO: u8 = CargoType::INVALID_CARGO.0;
-/// `CARGO_AUTO_REFIT`: automatically choose the cargo when auto-refitting.
-pub const CARGO_AUTO_REFIT: u8 = CargoType::CARGO_AUTO_REFIT.0;
-/// `CARGO_NO_REFIT`: preserve the current cargo type.
-pub const CARGO_NO_REFIT: u8 = CargoType::CARGO_NO_REFIT.0;
-/// Original `IsValidCargoType`; validity differs from cargo-spec validity.
-#[must_use]
-pub const fn is_valid_cargo_type(cargo: u8) -> bool {
-    cargo != INVALID_CARGO
-}
-
+//!
+//! A native `CargoArray` crosses as a pointer to its `data()`: the pointer names a live
+//! `CargoArray` of `NUM_CARGO` elements, and no callback runs while it is read.
 /// Native `CargoArray`: one amount per cargo type.
-pub type CargoArray = [u32; NUM_CARGO as usize];
+pub type CargoArray = [u32; CargoType::NUM_CARGO.0 as usize];
 
 /// Original `CargoArray::GetCount` over the native stack array's actual `data()`.
-/// SAFETY: The caller supplies `NUM_CARGO` live scalar elements; no callback runs.
+///
+/// # Safety
+/// `data` is a live `CargoArray`'s `data()`, as the module states.
+#[allow(
+    unsafe_code,
+    reason = "reads the elements of a native CargoArray through its data() pointer"
+)]
 pub(crate) unsafe fn cargo_array_count(data: *const u32) -> u32 {
-    (0..usize::from(NUM_CARGO))
+    (0..usize::from(CargoType::NUM_CARGO.0))
+        // SAFETY: The module's contract: `data` has `NUM_CARGO` live elements.
         .filter(|i| unsafe { data.add(*i).read() != 0 })
         .count()
         .try_into()
         .unwrap()
 }
-
-/// Native cargo labels, in their four-character wire encoding.
-pub const CT_PASSENGERS: u32 = CargoLabel::CT_PASSENGERS.0;
-/// Native `CT_MAIL`.
-pub const CT_MAIL: u32 = CargoLabel::CT_MAIL.0;
-/// `CT_COAL`.
-pub const CT_COAL: u32 = CargoLabel::CT_COAL.0;
-/// `CT_OIL`.
-pub const CT_OIL: u32 = CargoLabel::CT_OIL.0;
-/// `CT_LIVESTOCK`.
-pub const CT_LIVESTOCK: u32 = CargoLabel::CT_LIVESTOCK.0;
-/// `CT_GOODS`.
-pub const CT_GOODS: u32 = CargoLabel::CT_GOODS.0;
-/// `CT_GRAIN`.
-pub const CT_GRAIN: u32 = CargoLabel::CT_GRAIN.0;
-/// `CT_VALUABLES`.
-pub const CT_VALUABLES: u32 = CargoLabel::CT_VALUABLES.0;
-/// `CT_WHEAT`.
-pub const CT_WHEAT: u32 = CargoLabel::CT_WHEAT.0;
-/// `CT_GOLD`.
-pub const CT_GOLD: u32 = CargoLabel::CT_GOLD.0;
-/// `CT_FOOD`.
-pub const CT_FOOD: u32 = CargoLabel::CT_FOOD.0;
-/// `CT_FRUIT`.
-pub const CT_FRUIT: u32 = CargoLabel::CT_FRUIT.0;
-/// `CT_MAIZE`.
-pub const CT_MAIZE: u32 = CargoLabel::CT_MAIZE.0;
-/// `CT_COPPER_ORE`.
-pub const CT_COPPER_ORE: u32 = CargoLabel::CT_COPPER_ORE.0;
-/// `CT_DIAMONDS`.
-pub const CT_DIAMONDS: u32 = CargoLabel::CT_DIAMONDS.0;
-/// `CT_SUGAR`.
-pub const CT_SUGAR: u32 = CargoLabel::CT_SUGAR.0;
-/// `CT_CANDY`.
-pub const CT_CANDY: u32 = CargoLabel::CT_CANDY.0;
-/// `CT_COLA`.
-pub const CT_COLA: u32 = CargoLabel::CT_COLA.0;
-/// Invalid cargo label.
-pub const CT_INVALID: u32 = CargoLabel::CT_INVALID.0;
 
 /// `MixedCargoType`: mixed cargo types for definitions with cargo that can vary depending on
 /// climate.
@@ -86,18 +42,6 @@ impl MixedCargoType {
     /// Cargo can be valuables, gold or diamonds.
     pub const MCT_VALUABLES_GOLD_DIAMONDS: Self = Self(2);
 }
-
-/// Original cargo slot count.
-pub const NUM_ORIGINAL_CARGO: u8 = CargoType::NUM_ORIGINAL_CARGO.0;
-
-/// All cargo bits, including undefined cargo slots.
-pub const ALL_CARGOTYPES: u64 = CargoTypes::ALL_CARGOTYPES.0;
-
-/// `CT_FIZZY_DRINKS`.
-pub const CT_FIZZY_DRINKS: u32 = CargoLabel::CT_FIZZY_DRINKS.0;
-
-/// `CT_WOOD`.
-pub const CT_WOOD: u32 = CargoLabel::CT_WOOD.0;
 
 /// Native `CargoType`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -125,6 +69,13 @@ impl CargoType {
     pub const CARGO_NO_REFIT: Self = Self(0xFE);
     /// Invalid cargo slot.
     pub const INVALID_CARGO: Self = Self(u8::MAX);
+}
+
+/// Original `IsValidCargoType`: whether `cargo` is not `INVALID_CARGO`. Validity differs from
+/// cargo-spec validity.
+#[must_use]
+pub const fn is_valid_cargo_type(cargo: CargoType) -> bool {
+    !matches!(cargo, CargoType::INVALID_CARGO)
 }
 
 impl CargoTypes {
@@ -218,7 +169,8 @@ impl CargoLabel {
 }
 
 impl CargoLabel {
-    /// Dummy label for engines with no cargo (zero passengers).
+    /// Dummy label for engines with no cargo (zero passengers); the pin defines it as
+    /// `CT_PASSENGERS` (`cargo_type.h:68`).
     pub const CT_NONE: Self = Self::CT_PASSENGERS;
 
     /// `StrongType::Typedef::base()`: the label's underlying value.

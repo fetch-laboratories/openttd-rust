@@ -294,7 +294,7 @@ pub(crate) fn add_cargo_delivery(
 
     if src.is_valid() {
         /* Handle pickup update. */
-        match SourceType(src.kind) {
+        match src.r#type {
             SourceType::Industry => {
                 let num = encode_cargo_industry_monitor(company, cargo_type, src.to_industry_id());
                 add_amount(&CARGO_PICKUPS, num, amount);

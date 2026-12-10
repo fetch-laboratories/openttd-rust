@@ -122,6 +122,7 @@ mod map_func;
 mod map_type;
 mod math;
 mod md5;
+mod misc_cmd;
 mod movement;
 #[cfg(feature = "native-test-support")]
 mod native_test_support;

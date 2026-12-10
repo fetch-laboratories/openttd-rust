@@ -10,7 +10,7 @@ use crate::network_action::{Actions, Resume};
 use crate::network_command::next_client;
 use crate::network_frame::Services as FrameServices;
 use crate::network_socket as socket;
-use crate::network_type::{CLIENT_ID_SERVER, ClientID, NetworkRecvStatus, SERVER_GAME_TYPE_LOCAL};
+use crate::network_type::{ClientID, NetworkRecvStatus, ServerGameType};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::services::ByteSpan;
 use crate::session::Services as SessionServices;
@@ -436,11 +436,11 @@ pub(crate) fn server_start_after_close(
     (s.set_networking)(true);
     crate::network_frame::server_started();
     unsafe {
-        f.client.own_client_id.write(CLIENT_ID_SERVER);
+        f.client.own_client_id.write(ClientID::CLIENT_ID_SERVER.0);
         f.connection.clients_connected.write(0);
     }
     init_game_info(s, f, session);
-    if (s.server_game_type)() != SERVER_GAME_TYPE_LOCAL {
+    if ServerGameType((s.server_game_type)()) != ServerGameType::SERVER_GAME_TYPE_LOCAL {
         (s.coordinator_register)();
     }
     /* execute server initialization script */

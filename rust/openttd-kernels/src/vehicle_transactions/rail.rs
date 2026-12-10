@@ -4,11 +4,11 @@
 //! and moved fields; shells keep the rest. Rust owns control flow, the temporary backup lists
 //! and the free-wagon order.
 #![allow(clippy::many_single_char_names, clippy::too_many_lines)]
-use super::{CommonServices, ERROR, TransactionServices, build, construct, refit};
+use super::{CommonServices, TransactionServices, build, construct, refit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
+use crate::engine::Lifecycle;
 use crate::engine_type::EngineID;
-use crate::engine_type::OpenTTDEngine;
 use crate::engine_type::RailVehicleTypes;
 use crate::fleet::GroupServices;
 use crate::ground_vehicle as gv;
@@ -23,9 +23,9 @@ use crate::strings_type::StringID;
 use crate::tile_type::TILE_SIZE;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
+use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_base::{is_articulated_part, is_front_engine};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
-use crate::vehicle_type::OpenTTDVehicle;
 use crate::vehicle_type::VehicleID;
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
 use crate::window_func::{
@@ -36,14 +36,14 @@ use std::mem::MaybeUninit;
 use std::ptr;
 
 /// A nullable canonical record; native shell leaves receive `Ctx::sh`.
-type R = *mut OpenTTDVehicle;
+type R = *mut VehicleRecord;
 
 #[repr(C)]
 pub struct Services {
     pub train_if_valid: extern "C" fn(u32) -> *mut (),
-    pub new_wagon: extern "C" fn(u32, *const OpenTTDEngine) -> *mut (),
-    pub new_engine: extern "C" fn(u32, *const OpenTTDEngine) -> *mut (),
-    pub engine_dates: extern "C" fn(*mut (), *const OpenTTDEngine),
+    pub new_wagon: extern "C" fn(u32, *const Lifecycle) -> *mut (),
+    pub new_engine: extern "C" fn(u32, *const Lifecycle) -> *mut (),
+    pub engine_dates: extern "C" fn(*mut (), *const Lifecycle),
     pub new_rear: extern "C" fn(*mut ()) -> *mut (),
     pub invalidate_grf: extern "C" fn(*mut ()),
     pub unit: extern "C" fn(*mut ()) -> u16,
@@ -270,7 +270,7 @@ pub(crate) unsafe fn nested_move_rail_vehicle(
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRailWagon {
     pub tile: TileIndex,
-    pub e: *const OpenTTDEngine,
+    pub e: *const Lifecycle,
 }
 
 /// `CmdBuildRailWagon`: build a railroad wagon. `out` doubles as the scratch
@@ -287,7 +287,7 @@ unsafe fn cmd_build_rail_wagon(
     let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
     if !crate::rail::is_compatible_rail_types(x.t.shared, railtypes, tiletype) {
-        (x.t.cost.error)(out, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(out, x.t.cost));
         return ptr::null_mut();
     }
     let mut v = ptr::null_mut();
@@ -394,7 +394,7 @@ fn add_rear_engine_to_multiheaded_train(x: Ctx, v: R) {
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRailVehicle {
     pub tile: TileIndex,
-    pub e: *const OpenTTDEngine,
+    pub e: *const Lifecycle,
 }
 
 /// `CmdBuildRailVehicle`: build a railroad vehicle at the depot `tile`; returns
@@ -415,7 +415,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     let kind = crate::vehicle::EngineRef::of(e)
         .rail_veh_info()
         .railveh_type();
-    if kind == RailVehicleTypes::WAGON {
+    if kind == RailVehicleTypes::RAILVEH_WAGON {
         return Ctx::sh(unsafe {
             cmd_build_rail_wagon(x, out, flags, CmdBuildRailWagon { tile, e })
         });
@@ -425,7 +425,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
     if !crate::rail::has_power_on_rail_types(x.t.shared, railtypes, tiletype) {
-        (x.t.cost.error)(out, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(out, x.t.cost));
         return ptr::null_mut();
     }
     let mut v = ptr::null_mut();
@@ -459,7 +459,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         unsafe {
             a.position(Ctx::sh(v));
         }
-        if kind == RailVehicleTypes::MULTIHEAD {
+        if kind == RailVehicleTypes::RAILVEH_MULTIHEAD {
             crate::witness::hit(crate::witness::VT_RAIL_MULTIHEAD);
             add_rear_engine_to_multiheaded_train(x, v);
         } else {
@@ -616,7 +616,7 @@ fn check_new_train(x: Ctx, original_dst: R, dst: R, original_src: R, src: R) -> 
     /* Get a free unit number and check whether it's within the bounds.
      * There will always be a maximum of one new train. */
     // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-    if (x.b.free_unit)(crate::vehicle_type::VehicleType::TRAIN)
+    if (x.b.free_unit)(crate::vehicle_type::VehicleType::VEH_TRAIN)
         <= unsafe { x.t.shared.settings().max_trains.read() }
     {
         return None;
@@ -667,7 +667,7 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
             /* Back up and clear the first_engine data to avoid using wagon override group */
             let cache = Ctx::vref(t).ground_cache();
             let first_engine = read_field!(cache, first_engine);
-            write_field!(cache, first_engine, crate::engine_type::INVALID_ENGINE);
+            write_field!(cache, first_engine, crate::engine_type::EngineID::INVALID.0);
             /* We don't want the cache to interfere. head's cache is cleared before
              * the loop and after each callback does not need to be cleared here. */
             (x.s.invalidate_grf)(Ctx::sh(t));
@@ -846,7 +846,7 @@ fn normalise_train_head(x: Ctx, head: R) {
     }
     (x.s.use_unit)(
         Ctx::sh(head),
-        (x.b.free_unit)(crate::vehicle_type::VehicleType::TRAIN),
+        (x.b.free_unit)(crate::vehicle_type::VehicleType::VEH_TRAIN),
     );
 }
 /// `new_head->orders = old->orders`.
@@ -911,7 +911,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     let cost = x.t.cost;
     let mut src = x.train(src_veh);
     if src.is_null() {
-        return (cost.error)(out, ERROR);
+        return crate::command_func::cmd_error(crate::services::Cost(out, cost));
     }
     unsafe {
         x.t.commands
@@ -925,7 +925,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         .vehstatus()
         .test(crate::vehicle_base::VehState::Crashed)
     {
-        return (cost.error)(out, ERROR);
+        return crate::command_func::cmd_error(crate::services::Cost(out, cost));
     }
     /* if nothing is selected as destination, try and find a matching vehicle to drag to. */
     let mut dst;
@@ -938,7 +938,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     } else {
         dst = x.train(dest_veh);
         if dst.is_null() {
-            return (cost.error)(out, ERROR);
+            return crate::command_func::cmd_error(crate::services::Cost(out, cost));
         }
         unsafe {
             x.t.commands
@@ -952,7 +952,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
             .vehstatus()
             .test(crate::vehicle_base::VehState::Crashed)
         {
-            return (cost.error)(out, ERROR);
+            return crate::command_func::cmd_error(crate::services::Cost(out, cost));
         }
     }
     /* if an articulated part is being handled, deal with its parent vehicle */
@@ -972,7 +972,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     } else {
         dst_head = x.first(dst);
         if x.tile(dst_head) != x.tile(src_head) {
-            return (cost.error)(out, ERROR);
+            return crate::command_func::cmd_error(crate::services::Cost(out, cost));
         }
         /* Now deal with articulated part of destination wagon */
         dst = x.last_engine_part(dst);

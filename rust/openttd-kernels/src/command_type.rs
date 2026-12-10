@@ -8,61 +8,15 @@
 //! `command_type.h` command identifiers, flags, types and pause levels.
 //! `services.cpp` asserts every value.
 
-/// `Commands::CMD_COMPANY_ALLOW_LIST_CTRL`.
-pub const CMD_COMPANY_ALLOW_LIST_CTRL: u8 = Commands::CMD_COMPANY_ALLOW_LIST_CTRL.0;
-/// `Commands::CMD_RENAME_PRESIDENT`.
-pub const CMD_RENAME_PRESIDENT: u8 = Commands::CMD_RENAME_PRESIDENT.0;
-/// `Commands::CMD_END`.
-pub const CMD_END: u8 = Commands::CMD_END.0;
-
-/// Primitive mask adapters retained for existing consumers.
-impl CommandFlag {
-    /// `CommandFlag::Offline`.
-    pub const OFFLINE: u16 = CommandFlags::from_element(Self::Offline).0;
-    /// `CommandFlag::Auto`.
-    pub const AUTO: u16 = CommandFlags::from_element(Self::Auto).0;
-    /// `CommandFlag::NoWater`.
-    pub const NO_WATER: u16 = CommandFlags::from_element(Self::NoWater).0;
-    /// `CommandFlag::NoTest`.
-    pub const NO_TEST: u16 = CommandFlags::from_element(Self::NoTest).0;
-}
-
-/// Primitive mask adapters retained for existing consumers.
-impl DoCommandFlag {
-    /// `DoCommandFlag::Execute`.
-    pub const EXECUTE: u16 = DoCommandFlags::from_element(Self::Execute).0;
-    /// `DoCommandFlag::Auto`.
-    /// `CommandFlag::Auto`.
-    pub const AUTO: u16 = DoCommandFlags::from_element(Self::Auto).0;
-    /// `DoCommandFlag::QueryCost`.
-    pub const QUERY_COST: u16 = DoCommandFlags::from_element(Self::QueryCost).0;
-    /// `DoCommandFlag::NoWater`.
-    /// `CommandFlag::NoWater`.
-    pub const NO_WATER: u16 = DoCommandFlags::from_element(Self::NoWater).0;
-    /// `DoCommandFlag::NoTestTownRating`.
-    pub const NO_TEST_TOWN_RATING: u16 = DoCommandFlags::from_element(Self::NoTestTownRating).0;
-    /// `DoCommandFlag::Bankrupt`.
-    pub const BANKRUPT: u16 = DoCommandFlags::from_element(Self::Bankrupt).0;
-    /// `DoCommandFlag::AutoReplace`.
-    pub const AUTO_REPLACE: u16 = DoCommandFlags::from_element(Self::AutoReplace).0;
-    /// `DoCommandFlag::NoCargoCapacityCheck`.
-    pub const NO_CARGO_CAPACITY_CHECK: u16 =
-        DoCommandFlags::from_element(Self::NoCargoCapacityCheck).0;
-    /// `DoCommandFlag::AllTiles`.
-    /// `CommandFlag::AllTiles`.
-    pub const ALL_TILES: u16 = DoCommandFlags::from_element(Self::AllTiles).0;
-    /// `DoCommandFlag::NoModifyTownRating`.
-    pub const NO_MODIFY_TOWN_RATING: u16 = DoCommandFlags::from_element(Self::NoModifyTownRating).0;
-    /// `DoCommandFlag::ForceClearTile`.
-    pub const FORCE_CLEAR_TILE: u16 = DoCommandFlags::from_element(Self::ForceClearTile).0;
-}
-
 /// Native `DoCommandFlag`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DoCommandFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class DoCommandFlag` (command_type.h)"
+)]
 impl DoCommandFlag {
     /// execute the given command
     pub const Execute: Self = Self(0);
@@ -93,7 +47,10 @@ impl DoCommandFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class CommandFlag` (command_type.h)"
+)]
 impl CommandFlag {
     /// the command can only be initiated by the server
     pub const Server: Self = Self(0);
@@ -126,7 +83,10 @@ impl CommandFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandType(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class CommandType` (command_type.h)"
+)]
 impl CommandType {
     /// Construction and destruction of objects on the map.
     pub const LandscapeConstruction: Self = Self(0);
@@ -160,9 +120,8 @@ impl DoCommandFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: DoCommandFlag) -> Self {
-        Self((1_u64 << element.0) as u16)
+        Self(crate::base_bitset_type::set_u16(0, element.0))
     }
 }
 
@@ -176,9 +135,8 @@ impl CommandFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: CommandFlag) -> Self {
-        Self((1_u64 << element.0) as u16)
+        Self(crate::base_bitset_type::set_u16(0, element.0))
     }
 }
 
@@ -186,7 +144,7 @@ impl DoCommandFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: DoCommandFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -196,12 +154,12 @@ impl DoCommandFlags {
     /// Native `BaseBitSet::Reset`, with an element rather than a set mask.
     #[must_use]
     pub const fn reset(self, element: DoCommandFlag) -> Self {
-        Self(self.0 & !Self::from_element(element).0)
+        Self(crate::base_bitset_type::reset_u16(self.0, element.0))
     }
     /// Native `BaseBitSet::Set`, with an element rather than a set mask.
     #[must_use]
     pub const fn set(self, element: DoCommandFlag) -> Self {
-        Self(self.0 | Self::from_element(element).0)
+        Self(crate::base_bitset_type::set_u16(self.0, element.0))
     }
     /// Native `BaseBitSet::Any(other)`: whether any element of `other` is set.
     #[must_use]
@@ -214,7 +172,7 @@ impl CommandFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: CommandFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -533,7 +491,10 @@ impl Commands {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandPauseLevel(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class CommandPauseLevel` (command_type.h)"
+)]
 impl CommandPauseLevel {
     /// No user actions may be executed.
     pub const NoActions: Self = Self(0);

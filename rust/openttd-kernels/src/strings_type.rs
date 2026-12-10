@@ -7,9 +7,6 @@
 
 //! `strings_type.h` values. `services.cpp` asserts every value.
 
-/// `INVALID_STRING_ID`; `CMD_ERROR` is `CommandCost(INVALID_STRING_ID)`.
-pub const INVALID_STRING_ID: u32 = StringID::INVALID_STRING_ID.0;
-
 /// `BUILTIN_TOWNNAME_GENERATOR_COUNT`: the number of builtin generators for town names.
 pub const BUILTIN_TOWNNAME_GENERATOR_COUNT: u32 = 21;
 
@@ -29,21 +26,14 @@ pub const SPECSTR_ANDCO_NAME: StringID = StringID(0x70E6);
 /// `SPECSTR_PRESIDENT_NAME`: special string for the president's name.
 pub const SPECSTR_PRESIDENT_NAME: StringID = StringID(0x70E7);
 
-/// Bits per string tab (`TAB_SIZE_BITS`).
+/// `TAB_SIZE_BITS`: the number of bits for the string index within a string tab.
 pub const TAB_SIZE_BITS: u32 = 11;
-/// First tab of GRF strings (`TEXT_TAB_NEWGRF_START`).
-pub const TEXT_TAB_NEWGRF_START: u32 = StringTab::TEXT_TAB_NEWGRF_START.0 as u32;
-/// Maximum GRF text entries (`TAB_SIZE_NEWGRF`).
-pub const TAB_SIZE_NEWGRF: usize = (1 << TAB_SIZE_BITS) * 256;
-/// `MakeStringID(TEXT_TAB_NEWGRF_START, index)`.
-///
-/// # Panics
-/// The caller supplies a string-table index; an index above `u32::MAX` cannot
-/// be represented by the native string ID.
-#[must_use]
-pub fn grf_string_id(index: usize) -> u32 {
-    (TEXT_TAB_NEWGRF_START << TAB_SIZE_BITS) + u32::try_from(index).unwrap()
-}
+/// `TAB_SIZE`: the number of strings per string tab.
+pub const TAB_SIZE: u32 = 1 << TAB_SIZE_BITS;
+/// `TAB_SIZE_GAMESCRIPT`: the number of strings for `GameScripts`.
+pub const TAB_SIZE_GAMESCRIPT: u32 = TAB_SIZE * 32;
+/// `TAB_SIZE_NEWGRF`: the number of strings for `NewGRFs`.
+pub const TAB_SIZE_NEWGRF: u32 = TAB_SIZE * 256;
 
 /// Native `StringID`, retaining every underlying `u32` value.
 #[repr(transparent)]

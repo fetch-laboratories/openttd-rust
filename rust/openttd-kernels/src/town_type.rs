@@ -14,8 +14,10 @@ pub const RATING_TUNNEL_BRIDGE_UP_STEP: i32 = 50;
 pub const RATING_TUNNEL_BRIDGE_DOWN_STEP: i32 = -250;
 /// Minimum rating after removing a town tunnel or bridge.
 pub const RATING_TUNNEL_BRIDGE_MINIMUM: i32 = 0;
+/// `RATING_OUTSTANDING`: outstanding.
+pub const RATING_OUTSTANDING: i32 = 1000;
 /// Maximum town rating.
-pub const RATING_MAXIMUM: i32 = 1000;
+pub const RATING_MAXIMUM: i32 = RATING_OUTSTANDING;
 /// Minimum town rating.
 pub const RATING_MINIMUM: i32 = -1000;
 /// Rating decrease for removing trees (`RATING_TREE_DOWN_STEP`).
@@ -73,7 +75,7 @@ pub const RATING_ROAD_NEEDED_PERMISSIVE: i32 = RATING_MINIMUM;
 /// Native `TownID`; all uint16 values remain representable.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TownId(pub u16);
+pub struct TownID(pub u16);
 
 /// Opaque native `Town`; valid only while its native pool shell lives.
 #[repr(C)]
@@ -81,7 +83,7 @@ pub struct TownHandle {
     _private: [u8; 0],
 }
 
-impl TownId {
+impl TownID {
     /// Native `TownID::Invalid()`.
     pub const INVALID: Self = Self(u16::MAX);
 }
@@ -109,7 +111,7 @@ impl TownExpandModes {
     /// Native element-to-set conversion.
     #[must_use]
     pub const fn from_element(element: TownExpandMode) -> Self {
-        Self(1 << element.0)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
     /// Native set union.
     #[must_use]
@@ -119,7 +121,7 @@ impl TownExpandModes {
     /// Native `Test` of one element.
     #[must_use]
     pub const fn test(self, element: TownExpandMode) -> bool {
-        self.0 & Self::from_element(element).0 != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
 }
 crate::base_bitset_type::impl_bitset_ops!(TownExpandModes);
@@ -131,15 +133,12 @@ impl std::ops::BitOr for TownExpandMode {
     }
 }
 
-impl TownId {
+impl TownID {
     /// Native `PoolID::Begin()`.
     pub const BEGIN: Self = Self(0);
     /// Native `PoolID::End()`.
     pub const END: Self = Self(64000);
 }
-
-/// Original header spelling for the existing town identity.
-pub use TownId as TownID;
 
 /// The maximum length of a town name in characters including '\0'.
 pub const MAX_LENGTH_TOWN_NAME_CHARS: u32 = 32;

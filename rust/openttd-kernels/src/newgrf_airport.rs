@@ -353,7 +353,9 @@ pub(crate) fn airport_spec_is_within_map_bounds(
     let mut w = size.w;
     let mut h = size.h;
     let rotation = (c.airport_layout)(spec, table).rotation;
-    if rotation == crate::direction_type::DIR_E || rotation == crate::direction_type::DIR_W {
+    if crate::direction_type::Direction(rotation) == crate::direction_type::Direction::DIR_E
+        || crate::direction_type::Direction(rotation) == crate::direction_type::Direction::DIR_W
+    {
         std::mem::swap(&mut w, &mut h);
     }
 
@@ -1494,7 +1496,7 @@ pub(crate) fn trigger_airport_animation(
         }
 
         let mut var18_extra: u8 = 0;
-        if is_valid_cargo_type(cargo_type.0) {
+        if is_valid_cargo_type(cargo_type) {
             // SAFETY: A spec with a GRF file has its live file.
             let grffile = unsafe {
                 GRFFileRef::of(shared, (shared.specs().airport_tile().grffile)(ats).cast())
@@ -1647,7 +1649,7 @@ pub unsafe extern "C" fn openttd_rust_can_engine_use_station_abi(
 #[allow(unsafe_code, reason = "the caller's airport table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_can_vehicle_use_station_abi(
-    vehicle: *const crate::vehicle::OpenTTDVehicle,
+    vehicle: *const crate::vehicle_base::VehicleRecord,
     station: *const BaseStation,
     s: *const Services,
 ) -> u8 {

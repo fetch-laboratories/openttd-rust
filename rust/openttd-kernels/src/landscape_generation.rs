@@ -2146,7 +2146,7 @@ mod tests {
     #[test]
     fn sea_search_past_its_limit_goes_on_inserting_during_its_unwind() {
         use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
-        use crate::tile_type::{MP_CLEAR, MP_WATER};
+        use crate::tile_type::TileType;
         const LOG: u32 = 9;
         const SIZE: u32 = 1 << LOG;
         let mut base: Vec<BaseTileLayout> = (0..SIZE * SIZE)
@@ -2155,7 +2155,11 @@ mod tests {
                 let sea = (2..=129).contains(&x) && (2..=129).contains(&y);
                 BaseTileLayout {
                     // Sea: `MP_WATER`, `WATER_CLASS_SEA` and `WATER_TILE_CLEAR`.
-                    kind: if sea { MP_WATER } else { MP_CLEAR } << 4,
+                    kind: if sea {
+                        TileType::MP_WATER.0
+                    } else {
+                        TileType::MP_CLEAR.0
+                    } << 4,
                     height: 0,
                     m2: 0,
                     m1: 0,

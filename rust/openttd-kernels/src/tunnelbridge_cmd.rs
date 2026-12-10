@@ -76,8 +76,8 @@ pub(crate) const TUNNEL_SOUND_FRAME: u8 = 1;
 /// that direction, in this case, is the direction leading into the tunnel. When entering a
 /// tunnel, hide the vehicle when it reaches the given frame. When leaving a tunnel, show the
 /// vehicle when it is one frame further to the 'outside', i.e. at (TILE_SIZE-1) - (frame) + 1
-pub(crate) const TUNNEL_VISIBILITY_FRAME: [u8; crate::direction_type::DIAGDIR_END as usize] =
-    [12, 8, 8, 12];
+pub(crate) const TUNNEL_VISIBILITY_FRAME: [u8;
+    crate::direction_type::DiagDirection::DIAGDIR_END.0 as usize] = [12, 8, 8, 12];
 
 /// `_build_tunnel_endtile`: the end of a tunnel; as hidden return from the tunnel build
 /// command for GUI purposes. The GUI thread reads it under the game-state mutex, so it is a

@@ -36,7 +36,7 @@ use crate::tile_type::TileIndex;
 use crate::track_type::TrackBits;
 use crate::train_state::{State, openttd_rust_train_state_destroy, openttd_rust_train_state_new};
 use crate::vehicle::occupancy::openttd_rust_occupancy_update;
-use crate::vehicle::{OpenTTDVehicle, VehicleRef, VehicleServices};
+use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
 use crate::vehicle_type::VehicleType;
 use std::fmt::Write as _;
@@ -110,7 +110,7 @@ impl Draws {
 
 /// The probe's world: the recorded events, the live inputs of its leaves and the map.
 struct World {
-    records: [*mut OpenTTDVehicle; VEHICLES],
+    records: [*mut VehicleRecord; VEHICLES],
     /// Whether each vehicle was in the tile index at the last observation.
     indexed: [bool; VEHICLES],
     /// `(kind, vehicle)`: 1 `UpdatePosition`, 2 `UpdateViewport`, 3 `VehicleEnterTile`.
@@ -143,7 +143,7 @@ fn with<R>(f: impl FnOnce(&mut World) -> R) -> R {
     f(unsafe { &mut *WORLD.get() })
 }
 
-fn index(v: *const OpenTTDVehicle) -> usize {
+fn index(v: *const VehicleRecord) -> usize {
     with(|w| w.records.iter().position(|&r| ptr::eq(r, v))).expect("a fixture vehicle")
 }
 /// Record `UpdatePosition` for each vehicle that entered the tile index since the last
@@ -206,7 +206,7 @@ extern "C" fn resolve(v: VehicleRef) -> MovementVehicle {
 
 /// The 16 vehicle records with their ground and train states, and the service tables.
 struct Fixture {
-    records: [*mut OpenTTDVehicle; VEHICLES],
+    records: [*mut VehicleRecord; VEHICLES],
     grounds: [*mut GroundState; VEHICLES],
     states: [*mut State; VEHICLES],
     base: *mut [BaseTileLayout],

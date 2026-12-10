@@ -655,7 +655,7 @@ pub(crate) fn receive_client(
     frame: *mut crate::session::Frame,
     work: crate::network_action::Actions,
 ) -> NetworkRecvStatus {
-    use crate::company_type::{COMPANY_SPECTATOR, CompanyCtrlAction};
+    use crate::company_type::{CompanyCtrlAction, CompanyID};
     use crate::network_type::{ClientID, DestType, NetworkAction};
     let send_error = |error| {
         crate::network_connection::send_error(
@@ -768,7 +768,7 @@ pub(crate) fn receive_client(
     }
 
     if Commands(cp.cmd) == Commands::CMD_COMPANY_CTRL {
-        if cca != CompanyCtrlAction::CCA_NEW || cp.company != COMPANY_SPECTATOR {
+        if cca != CompanyCtrlAction::CCA_NEW || CompanyID(cp.company) != CompanyID::SPECTATOR {
             return send_error(NetworkErrorCode::NETWORK_ERROR_CHEATER);
         }
 
@@ -883,7 +883,7 @@ mod tests {
             true
         }
         extern "C" fn command_flags(_: u8) -> u16 {
-            CommandFlag::OFFLINE
+            CommandFlags::from_element(CommandFlag::Offline).0
         }
         const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
             command_flags,

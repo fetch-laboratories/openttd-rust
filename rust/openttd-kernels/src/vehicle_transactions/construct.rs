@@ -3,13 +3,13 @@
 //! `CmdBuildAircraft`. Native leaves allocate shells and store fields; Rust owns
 //! the checks, RNG draws, articulated assembly, capacities, caches and chain.
 #![allow(clippy::many_single_char_names)]
-use super::{ERROR, articulated, build, vehicle_ref};
+use super::{articulated, build, vehicle_ref};
 use crate::aircraft::{AIR_AIRCRAFT, AIR_HELICOPTER};
 use crate::airport::HANGAR;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
-use crate::engine_type::AIR_CTOL;
-use crate::engine_type::OpenTTDEngine;
+use crate::engine::Lifecycle;
+use crate::engine_type::AircraftSubTypeBits;
 use crate::services::CommandCost;
 use crate::station::Station;
 use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
@@ -41,7 +41,7 @@ pub struct Services {
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRoadVehicle {
     pub tile: TileIndex,
-    pub e: *const OpenTTDEngine,
+    pub e: *const Lifecycle,
 }
 
 /// `CmdBuildRoadVehicle`: build a road vehicle at the depot `tile`; returns the
@@ -105,7 +105,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
         unsafe { vehicle_ref(v, r.common.vehicles) },
         crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
     );
-    (k.service_dates)(v, b.interval_default(company, VehicleType::ROAD) as u16);
+    (k.service_dates)(v, b.interval_default(company, VehicleType::VEH_ROAD) as u16);
     (k.build_stamp)(v);
     (a.random_bits)(v, b.shared.random() as u16);
     (k.road_front)(v, rt, powered_roadtypes.0);
@@ -158,7 +158,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildAircraft {
     pub tile: TileIndex,
-    pub e: *const OpenTTDEngine,
+    pub e: *const Lifecycle,
 }
 
 /// `CmdBuildAircraft`: build an aircraft at the hangar `tile`, with its shadow
@@ -188,7 +188,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         st.cast(),
         crate::newgrf_airport::runtime(),
     ) {
-        (b.cost.error)(out, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(out, b.cost));
         return ptr::null_mut();
     }
     let spec = crate::station_base::station_airport_get_spec(
@@ -243,7 +243,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         unsafe { vehicle_ref(v, r.common.vehicles) },
         crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
     );
-    let subtype = if engine.aircraft_veh_info().subtype() & AIR_CTOL != 0 {
+    let subtype = if engine.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.0 != 0 {
         AIR_AIRCRAFT
     } else {
         AIR_HELICOPTER
@@ -278,7 +278,10 @@ pub(crate) unsafe fn cmd_build_aircraft(
         (*hv.state).previous_pos = pos;
         (*hv.state).targetairport = target;
     }
-    (k.service_dates)(v, b.interval_default(company, VehicleType::AIRCRAFT) as u16);
+    (k.service_dates)(
+        v,
+        b.interval_default(company, VehicleType::VEH_AIRCRAFT) as u16,
+    );
     (k.build_stamp)(v);
     (k.build_stamp)(u);
     (a.random_bits)(v, b.shared.random() as u16);
