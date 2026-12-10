@@ -589,11 +589,12 @@ mod comparison_tests {
                 // SAFETY: As above; an off-map tile or an empty allocation is never read.
                 unsafe { crate::map_func::TileTypeAccess::raw(allocation) }.read(TileIndex(tile))
             });
-            let message = read
-                .expect_err("no storage to read")
-                .downcast::<&str>()
-                .ok();
-            assert_eq!(message.as_deref(), Some(&"live map scalar"), "tile={tile}");
+            let payload = read.expect_err("no storage to read");
+            let message = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied());
+            assert_eq!(message, Some("live map scalar"), "tile={tile}");
         }
     }
 
