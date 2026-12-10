@@ -5,8 +5,15 @@
 #![allow(unsafe_code)]
 use crate::cargotype::{CargoClass, CargoClasses};
 use crate::linkgraph_type::DistributionType;
-/// `SettingsProfile::SP_CUSTOM`.
-pub const SP_CUSTOM: u32 = 3;
+/// Native `SettingsProfile : uint8_t`: settings profiles and highscore tables. Every underlying
+/// byte remains valid.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SettingsProfile(pub u8);
+impl SettingsProfile {
+    /// No profile, special "custom" highscore.
+    pub const SP_CUSTOM: Self = Self(3);
+}
 
 crate::abi::shared_records! {
     fn abi_record;

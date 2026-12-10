@@ -18,7 +18,7 @@ use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
 use crate::fileio_type::{
-    AbstractFileType, DetailedFileType, FT_HEIGHTMAP, FT_SAVEGAME, FT_SCENARIO, SaveLoadOperation,
+    AbstractFileType, DetailedFileType, SaveLoadOperation,
 };
 use crate::framerate_type::{
     PerformanceAccumulator, PerformanceElement, PerformanceMeasurer, PerformanceMeasurerStorage,
@@ -1029,8 +1029,8 @@ impl<'a> Session<'a> {
 
             SwitchMode::SM_RELOADGAME => {
                 // Reload with what-ever started the game
-                if s.file_to_saveload_abstract() == FT_SAVEGAME
-                    || s.file_to_saveload_abstract() == FT_SCENARIO
+                if s.file_to_saveload_abstract() == AbstractFileType::FT_SAVEGAME
+                    || s.file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO
                 {
                     /* Reload current savegame/scenario */
                     set_switch_mode(if game_mode() == GameMode::GM_EDITOR {
@@ -1039,7 +1039,7 @@ impl<'a> Session<'a> {
                         SwitchMode::SM_LOAD_GAME
                     });
                     return self.switch_to_mode(switch_mode());
-                } else if s.file_to_saveload_abstract() == FT_HEIGHTMAP {
+                } else if s.file_to_saveload_abstract() == AbstractFileType::FT_HEIGHTMAP {
                     /* Restart current heightmap */
                     set_switch_mode(if game_mode() == GameMode::GM_EDITOR {
                         SwitchMode::SM_LOAD_HEIGHTMAP
@@ -1076,7 +1076,7 @@ impl<'a> Session<'a> {
                 if !loaded {
                     self.show_save_load_error(WarningLevel::WL_CRITICAL);
                 } else {
-                    if s.file_to_saveload_abstract() == FT_SCENARIO {
+                    if s.file_to_saveload_abstract() == AbstractFileType::FT_SCENARIO {
                         self.on_start_scenario();
                     }
                     self.on_start_game((self.world().dedicated)())?;
