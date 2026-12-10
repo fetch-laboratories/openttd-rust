@@ -232,6 +232,7 @@ rust/openttd-kernels/src/string_validation.rs
 rust/openttd-kernels/src/subsidy_base.rs
 rust/openttd-kernels/src/subsidy.rs
 rust/openttd-kernels/src/tcp_game.rs
+rust/openttd-kernels/src/test_tables.rs
 rust/openttd-kernels/src/tgp.rs
 rust/openttd-kernels/src/tile_cmd.rs
 rust/openttd-kernels/src/tile_loop.rs
