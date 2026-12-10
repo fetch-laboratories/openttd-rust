@@ -568,10 +568,9 @@ struct Game<'a> {
     services: &'a Services,
     vs: &'a VehicleServices,
     movement: CachedTable<'a>,
-    /// The canonical map descriptor, loaded once at the entry.
-    world: World<'a>,
-    /// The path reservation context of the entry, which resolves the PBS routines and the
-    /// signal update context once, at their first use.
+    /// The path reservation context of the entry, which holds the canonical map descriptor
+    /// loaded once at the entry and resolves the PBS routines and the signal update context
+    /// once, at their first use.
     reservation: reservation::Game<'a>,
 }
 
@@ -583,13 +582,12 @@ impl<'a> Game<'a> {
             // SAFETY: The native table names the immutable process-wide base table.
             vs: unsafe { &*leaves.vehicle },
             movement: CachedTable::new(services),
-            world: World::new(services),
             reservation: reservation::Game::new(leaves, services),
         }
     }
     /// The canonical map descriptor of the entry.
     fn world(&self) -> &World<'a> {
-        &self.world
+        self.reservation.world()
     }
     /// The map dimensions.
     fn map(&self) -> Map {

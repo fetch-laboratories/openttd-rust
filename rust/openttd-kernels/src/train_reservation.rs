@@ -74,6 +74,10 @@ impl<'a> Game<'a> {
             signals: std::cell::OnceCell::new(),
         }
     }
+    /// The canonical map descriptor of the entry.
+    pub(crate) fn world(&self) -> &World<'a> {
+        &self.world
+    }
     /// The native assertion handler, as a header helper's precondition check.
     fn check(&self) -> impl Fn(bool) + Copy + '_ {
         |ok| crate::movement::native_assert(self.services, ok)
