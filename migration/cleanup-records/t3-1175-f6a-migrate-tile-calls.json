@@ -1,0 +1,13 @@
+[
+ {
+  "kind": "growth",
+  "counter": "tests_cpp",
+  "added": {
+   "src/tests/landscape_tile_loop.cpp": 6
+  },
+  "reason": "#1175 F6a, plan decision 5: the map-read probes compared Rust's in-place reads with the native accessors through eight shared-slot calls (tile_z, tropic_zone, clear_ground, tile_type, may_have_road, station_type). The slots go, so the probe's `observe` callback carries the native side instead: `MapLeafOracle` gains those six fields, which `ObserveMapLeaves` fills from the header accessors (five lines and the `station_map.h` include). The same pass removes four lines of native fixture stubs for the deleted slots (`follower_fixture.hpp` 1, `windows-abi/road.inc` 1 net, `windows-abi/vehicle_tables.inc` 2), so the counter's net growth is two lines.",
+  "existing_alternatives": "Keeping the slots for the probe alone, which the plan rejects: a calling-boundary probe would hold slots the game no longer calls.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires with the native map-read probe, when the map storage and its accessors are Rust's alone and no native accessor remains to compare against."
+ }
+]
