@@ -501,6 +501,16 @@ class BaseUpdateTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("pass the reviewed head of this branch", out)
 
+    def test_merges_since_reads_the_head_it_is_given(self) -> None:
+        reviewed = self.git("rev-parse", "HEAD")
+        self.on("base", {"docs/x.md": "a\nb\nc\nbase\n"}, "base docs")
+        merged = self.merge()
+        self.git("checkout", "-q", "-b", "elsewhere", reviewed)
+        self.assertEqual(base_update.merges_since(self.repo, reviewed), [])
+        self.assertEqual(
+            base_update.merges_since(self.repo, reviewed, "main"), [merged]
+        )
+
     def test_unparseable_or_unsupported_remerge_output_needs_review(self) -> None:
         self.conflict("tools/x.py")
         self.merge(resolved={"tools/x.py": "a\nMINE\nBASE\nc\n"})

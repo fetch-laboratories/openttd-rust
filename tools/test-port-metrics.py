@@ -23,6 +23,8 @@ METRICS: Any = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(METRICS)
 
 ORIGINAL = "int a = 1;\nint b = 2;\n\nint c = 3;\n"
+# A header long enough that Git pairs files sharing it at over 50% similarity.
+LICENCE = "".join(f"/* Licence line {n} of the shared header. */\n" for n in range(12))
 
 
 def counts(result: dict[str, int], *keys: str) -> tuple[int, ...]:
@@ -219,6 +221,65 @@ class PortMetricsTests(unittest.TestCase):
             counts(METRICS.metrics(portable, removed, all_lines=True), *keys),
             (0, 2, -2),
         )
+
+    def test_an_original_paired_with_a_rust_file_still_retires(self) -> None:
+        # Git pairs the deleted original with the added Rust file through the
+        # shared header; against the pin no rename is paired, so it retires.
+        self.write("src/ship_regions.h", LICENCE + "int ship = 1;\nint dock = 2;\n")
+        baseline = METRICS.BASELINE = self.commit()
+        (self.root / "src/ship_regions.h").unlink()
+        rust = self.root / "rust/openttd-kernels/src"
+        rust.mkdir(parents=True)
+        (rust / "console.rs").write_text(LICENCE + "fn console() {}\n")
+        head = self.commit()
+        self.assertIn("R", {status for status, *_ in METRICS.changes(baseline, head)})
+        self.assertEqual(METRICS.metrics(baseline, head)["retired"], 2)
+
+    def test_fork_tests_keep_their_count_when_a_pairing_moves(self) -> None:
+        # At the first commit Git pairs the deleted original with the fork
+        # test, sharing two of its lines; at the second an added copy takes
+        # the pairing. Against the pin the test counts 4 at both.
+        original = "int rail = 1;\nint road = 2;\nint tram = 3;\nint ship = 4;\n"
+        self.write("src/railtypelist.cpp", LICENCE + original)
+        METRICS.BASELINE = self.commit()
+        (self.root / "src/railtypelist.cpp").unlink()
+        (self.root / "src/tests").mkdir()
+        self.write(
+            "src/tests/water.cpp",
+            LICENCE + "int rail = 1;\nint road = 2;\nint w = 5;\nint x = 6;\n",
+        )
+        paired = self.commit()
+        (self.root / "docs").mkdir()
+        self.write("docs/railtypelist.txt", LICENCE + original)
+        moved = self.commit()
+        renamed = {
+            rev: {
+                old: new
+                for status, old, new in METRICS.changes(METRICS.BASELINE, rev)
+                if status == "R"
+            }
+            for rev in (paired, moved)
+        }
+        self.assertEqual(
+            [renamed[paired], renamed[moved]],
+            [
+                {"src/railtypelist.cpp": "src/tests/water.cpp"},
+                {"src/railtypelist.cpp": "docs/railtypelist.txt"},
+            ],
+        )
+        for rev in (paired, moved):
+            self.assertEqual(
+                METRICS.growth_inventory(rev)["tests_cpp"], {"src/tests/water.cpp": 4}
+            )
+
+    def test_a_rust_file_renamed_in_a_pr_adds_no_lines(self) -> None:
+        rust = self.root / "rust/openttd-kernels/src"
+        rust.mkdir(parents=True)
+        (rust / "old.rs").write_text(LICENCE + "fn kept() {}\n")
+        base = self.commit()
+        (rust / "old.rs").rename(rust / "new.rs")
+        head = self.commit()
+        self.assertEqual(METRICS.metrics(base, head)["rust"], 0)
 
     def test_conversion_counts_original_and_removed_glue(self) -> None:
         # A first port wraps two original lines; a second replaces its glue,

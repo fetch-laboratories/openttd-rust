@@ -2627,7 +2627,9 @@ class CommitMsgTests(unittest.TestCase):
             )
             runner.write_text(
                 f"import sys\nsys.path.insert(0, {str(REPO / 'tools')!r})\n"
-                "import git_hooks, preflight\n"
+                "import git_hooks, preflight, review_start\n"
+                # This checkout's own reviewer starts would add the Found-by notice.
+                f"review_start.LEDGER = review_start.Path({directory!r})\n"
                 + (gone if missing_checker else "")
                 + "sys.exit(git_hooks.main(['git_hooks.py', 'commit-msg', *sys.argv[1:]]))\n"
             )
@@ -2730,6 +2732,70 @@ class CommitMsgTests(unittest.TestCase):
             result = self.commit(repo, "Tools: Add a thing")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("pinned checker unavailable, not checked", result.stderr)
+
+    def notice(
+        self,
+        message: str,
+        ledger: str | None = None,
+        merging: bool = False,
+        verdict: int = 0,
+    ) -> tuple[int, str]:
+        """Run commit_msg on `message` with a checker that returns `verdict` and
+        this checkout's ledger for PR 170 holding `ledger`."""
+        with tempfile.TemporaryDirectory() as directory:
+            ledgers = Path(directory) / "reviewers"
+            ledgers.mkdir()
+            if ledger is not None:
+                (ledgers / "170.json").write_text(ledger)
+            path = Path(directory) / "COMMIT_EDITMSG"
+            path.write_text(message)
+            stderr = io.StringIO()
+            with (
+                patch.object(preflight, "hooks_checkout", return_value=Path("/hooks")),
+                patch.object(git_hooks, "run_checker", return_value=verdict),
+                patch.object(git_hooks, "message_remedies", return_value=[]),
+                patch.object(
+                    git_hooks, "merge_heads", return_value=["m"] if merging else []
+                ),
+                patch.object(git_hooks.review_start, "LEDGER", ledgers),
+                patch("sys.stderr", stderr),
+            ):
+                return git_hooks.commit_msg(path), stderr.getvalue()
+
+    START = json.dumps(
+        [{"name": "review-170-behaviour", "kind": "behaviour", "at": "t"}]
+    )
+
+    def test_a_started_review_brings_the_found_by_notice(self) -> None:
+        code, err = self.notice("Fix: A finding\n", self.START)
+        self.assertEqual(code, 0)
+        self.assertIn("no `Found-by:` trailer", err)
+        self.assertIn("`review`", err)
+        self.assertEqual(self.notice("Fix: A finding\n"), (0, ""))
+        self.assertEqual(self.notice("Fix: A finding\n", "[]"), (0, ""))
+
+    def test_a_merge_or_a_trailered_message_gets_no_notice(self) -> None:
+        marked = "Fix: A finding\n\nFound-by: review\n"
+        self.assertEqual(self.notice(marked, self.START), (0, ""))
+        prose = "Fix: A finding\n\nFound-by: review\n\nProse after it.\n"
+        self.assertIn("no `Found-by:` trailer", self.notice(prose, self.START)[1])
+        merge = "Update: Merge rust-migration into work\n"
+        self.assertEqual(self.notice(merge, self.START, merging=True), (0, ""))
+
+    def test_the_checker_decides_with_or_without_the_notice(self) -> None:
+        code, err = self.notice("Tools: A finding\n", self.START, verdict=1)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Found-by", err)
+        code, err = self.notice("Fix: A finding\n", self.START)
+        self.assertEqual(code, 0)
+
+    def test_a_corrupt_ledger_prints_nothing_and_the_verdict_stands(self) -> None:
+        for verdict in (0, 1):
+            with self.subTest(verdict=verdict):
+                self.assertEqual(
+                    self.notice("Fix: A finding\n", "{not json", verdict=verdict),
+                    (verdict, ""),
+                )
 
     def test_install_names_a_foreign_commit_msg_hook_and_keeps_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
