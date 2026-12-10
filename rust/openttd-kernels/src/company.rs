@@ -1597,10 +1597,11 @@ pub(crate) fn cmd_company_ctrl(
                     // We check for "ci != nullptr" as a client could have left by the time we
                     // execute this command.
                     if (s.network_server)() && !ci.is_null() {
-                        let lifecycle = network_frame(s).lifecycle;
+                        let f = network_frame(s);
+                        let lifecycle = f.lifecycle;
                         (lifecycle.set_info_company)(ci.as_ptr(), CompanyID::SPECTATOR.0);
                         // SAFETY: `ci` is not null here, and the pool's record of the client.
-                        let client_id = unsafe { ci.client_id(network_frame(s).connection) };
+                        let client_id = unsafe { ci.client_id(f.connection) };
                         (lifecycle.update_client_info)(client_id.0);
                     }
                 } else {
