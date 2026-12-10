@@ -299,12 +299,8 @@ impl EngineDisplayFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "`EngineDisplayFlags`' `uint8_t` storage (engine_base.h)"
-    )]
     pub const fn from_element(element: EngineDisplayFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 

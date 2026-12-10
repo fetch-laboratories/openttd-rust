@@ -95,12 +95,8 @@ impl IndustryRandomTriggers {
     }
     /// Native bit set containing one element.
     #[must_use]
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "EnumBitSet<IndustryRandomTrigger, uint8_t> stores the element bit in uint8_t"
-    )]
     pub const fn from_element(element: IndustryRandomTrigger) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
     /// Native bit-set union.
     #[must_use]

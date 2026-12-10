@@ -22,7 +22,8 @@ pub struct Slope(pub u8);
 pub struct Foundation(pub u8);
 
 /// `VALID_LEVEL_CROSSING_SLOPES`: constant bitset with safe slopes for building a level
-/// crossing.
+/// crossing. Each term is the original's `M(x)`, `1U << (x)` (`slope_type.h:84`), a bit the
+/// original writes by hand rather than through a `BaseBitSet`.
 pub const VALID_LEVEL_CROSSING_SLOPES: u32 = (1 << Slope::SLOPE_SEN.0)
     | (1 << Slope::SLOPE_ENW.0)
     | (1 << Slope::SLOPE_NWS.0)

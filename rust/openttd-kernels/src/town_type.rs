@@ -109,7 +109,7 @@ impl TownExpandModes {
     /// Native element-to-set conversion.
     #[must_use]
     pub const fn from_element(element: TownExpandMode) -> Self {
-        Self(1 << element.0)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
     /// Native set union.
     #[must_use]

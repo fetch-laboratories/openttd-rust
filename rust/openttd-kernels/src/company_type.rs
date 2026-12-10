@@ -47,22 +47,10 @@ pub struct CompanyMask(pub u16);
 impl CompanyMask {
     /// `BaseBitSet::MASK` of `CompanyMask`: every bit of its `uint16_t` storage.
     pub const MASK: u16 = u16::MAX;
-    /// The bit `BaseBitSet` shifts in for a company: `1ULL << value`, truncated to the
-    /// `uint16_t` storage, so an owner of 16 or more has no bit.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "`BaseBitSet`'s store of the shifted bit in its `uint16_t`"
-    )]
-    const fn bit(company: CompanyID) -> u16 {
-        match 1_u64.checked_shl(company.0 as u32) {
-            Some(bit) => bit as u16,
-            None => 0,
-        }
-    }
     /// `BaseBitSet::Test`.
     #[must_use]
     pub const fn test(self, company: CompanyID) -> bool {
-        self.0 & Self::bit(company) != 0
+        crate::base_bitset_type::test(self.0 as u64, company.0)
     }
     /// `BaseBitSet::All`: whether every company is in the set.
     #[must_use]
@@ -81,12 +69,12 @@ impl CompanyMask {
     }
     /// `BaseBitSet::Set`.
     pub const fn set(&mut self, company: CompanyID) -> &mut Self {
-        self.0 |= Self::bit(company);
+        self.0 = crate::base_bitset_type::set_u16(self.0, company.0);
         self
     }
     /// `BaseBitSet::Reset`.
     pub const fn reset(&mut self, company: CompanyID) -> &mut Self {
-        self.0 &= !Self::bit(company);
+        self.0 = crate::base_bitset_type::reset_u16(self.0, company.0);
         self
     }
     /// `BaseBitSet::Set()`: every company.

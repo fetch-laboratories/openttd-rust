@@ -73,6 +73,16 @@ pub const fn set_u16(data: u16, value: u8) -> u16 {
     set(data as u64, value) as u16
 }
 
+/// [`reset`] on a `uint16_t` storage.
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "BaseBitSet::Reset stores to a uint16_t Tstorage (core/base_bitset_type.hpp)"
+)]
+pub const fn reset_u16(data: u16, value: u8) -> u16 {
+    reset(data as u64, value) as u16
+}
+
 /// [`set`] on a `uint32_t` storage.
 #[must_use]
 #[allow(

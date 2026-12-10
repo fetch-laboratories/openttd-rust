@@ -115,7 +115,7 @@ impl RoadTypes {
     /// Set containing the named element (the element is a bit position).
     #[must_use]
     pub const fn from_element(element: RoadType) -> Self {
-        Self(1_u64 << element.0)
+        Self(crate::base_bitset_type::set(0, element.0))
     }
 }
 
@@ -123,7 +123,7 @@ impl RoadTypes {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: RoadType) -> bool {
-        self.0 & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -133,11 +133,10 @@ impl RoadTypes {
     /// Native `BaseBitSet::Set(value, set)`: set or reset `element` depending on `set`.
     #[must_use]
     pub const fn set(self, element: RoadType, set: bool) -> Self {
-        let bit = 1_u64.wrapping_shl(element.0 as u32);
         if set {
-            Self(self.0 | bit)
+            Self(crate::base_bitset_type::set(self.0, element.0))
         } else {
-            Self(self.0 & !bit)
+            Self(crate::base_bitset_type::reset(self.0, element.0))
         }
     }
     /// Native `BaseBitSet::Reset` of every element in `other`.

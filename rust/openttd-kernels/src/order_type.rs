@@ -296,12 +296,12 @@ impl OrderDepotTypeFlags {
     /// Native `BaseBitSet::Set` of one element, as a new set.
     #[must_use]
     pub const fn set(self, element: OrderDepotTypeFlag) -> Self {
-        Self(self.0 | (1 << element.0))
+        Self(crate::base_bitset_type::set_u8(self.0, element.0))
     }
     /// Native `BaseBitSet::Reset` of one element, as a new set.
     #[must_use]
     pub const fn reset(self, element: OrderDepotTypeFlag) -> Self {
-        Self(self.0 & !(1 << element.0))
+        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
     }
 }
 
@@ -319,12 +319,12 @@ impl OrderDepotActionFlags {
     /// Native `BaseBitSet::Set` of one element, as a new set.
     #[must_use]
     pub const fn set(self, element: OrderDepotActionFlag) -> Self {
-        Self(self.0 | (1 << element.0))
+        Self(crate::base_bitset_type::set_u8(self.0, element.0))
     }
     /// Native `BaseBitSet::Reset` of one element, as a new set.
     #[must_use]
     pub const fn reset(self, element: OrderDepotActionFlag) -> Self {
-        Self(self.0 & !(1 << element.0))
+        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
     }
     /// Native `BaseBitSet::Reset` of a set, as a new set.
     #[must_use]
