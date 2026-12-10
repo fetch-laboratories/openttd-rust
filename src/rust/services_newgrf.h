@@ -101,9 +101,6 @@ inline uint8_t RustGRFMiscBits() noexcept { extern GrfMiscBits _misc_grf_feature
 inline uint32_t RustNewGRFVersion() noexcept { return _openttd_newgrf_version; }
 
 /* Keep the native map wrapping, station-axis handling and signed-offset default. */
-inline uint32_t RustNearbyTileWithAxis(uint8_t parameter, uint32_t tile, bool signed_offsets, Axis axis) noexcept { return GetNearbyTile(parameter, TileIndex(tile), signed_offsets, axis).base(); }
-inline uint32_t RustNearbyTile(uint8_t parameter, uint32_t tile, bool signed_offsets) noexcept { return RustNearbyTileWithAxis(parameter, tile, signed_offsets, INVALID_AXIS); }
-inline uint32_t RustSignedNearbyTile(uint8_t parameter, uint32_t tile) noexcept { return RustNearbyTile(parameter, tile, true); }
 inline uint32_t RustNearbyTileInformation(uint32_t tile, bool version8) noexcept { return GetNearbyTileInformation(TileIndex(tile), version8); }
 inline uint32_t RustTerrainType(uint32_t tile) noexcept { return GetTerrainType(TileIndex(tile)); }
 template <typename Spec>

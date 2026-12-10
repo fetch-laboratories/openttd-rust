@@ -274,18 +274,14 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     set_road_type: unreachable3,
     // Stations and waypoints.
     base_station: unreachable1,
-    base_station_xy: unreachable1,
     bay_stop_direction: unreachable1,
     drive_through_axis: unreachable1,
     for_each_station: unreachable2,
     is_bay_stop: unreachable1,
     is_drive_through_stop: unreachable1,
-    station_add_vehicle_of_type: unreachable2,
-    station_had_vehicle_of_type: unreachable1,
     station_had_vehicle_of_type_field: unreachable1,
     station_index: unreachable1,
     station_type: unreachable1,
-    station_xy: unreachable1,
     waypoint_is_single_tile: unreachable1,
     // Towns.
     house_spec_get: unreachable1,
@@ -366,7 +362,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_file_version: unreachable1,
     grf_parameter: unreachable2,
     grf_price_shift: unreachable2,
-    nearby_tile: unreachable2,
     nearby_tile_information: unreachable2,
     terrain_type: unreachable1,
     // Native library operations.
@@ -574,7 +569,6 @@ pub(crate) const FINANCE: crate::company::FinanceServices = crate::company::Fina
 pub(crate) const RAIL_MAP: crate::services::RailMapServices = crate::services::RailMapServices {
     ground: ptr::null(),
     set_signal_state: unreachable3,
-    invalid_rail_type: unreachable0,
     set_rail_type: unreachable2,
     set_track_bits: unreachable2,
     set_present_signals: unreachable2,

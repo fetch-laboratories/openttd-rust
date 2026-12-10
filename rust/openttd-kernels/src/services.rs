@@ -49,42 +49,44 @@ pub struct CommandCostStorage {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CommandCostServices {
-    /// Add the moved native result, retaining first-error semantics.
+    /// `AddCost(CommandCost &&)`: add the moved result, keeping the first error.
     pub add: extern "C" fn(*mut CommandCost, *mut CommandCost),
-    /// Add native Money with its original saturation.
+    /// `AddCost(Money)`, with `Money`'s saturation.
     pub amount: extern "C" fn(*mut CommandCost, i64),
-    /// Start a native `CommandCost` lifetime in pinned opaque stack storage.
+    /// `std::construct_at` of a `CommandCost` in pinned opaque stack storage.
     pub construct: unsafe extern "C" fn(*mut CommandCostStorage) -> *mut CommandCost,
-    /// End exactly the native lifetime begun by construct.
+    /// `std::destroy_at` of the `CommandCost` `construct` began.
     pub destroy: unsafe extern "C" fn(*mut CommandCost),
-    /// Native owned-by parameter formatting after the local-company decision.
+    /// `RustEncodeOwnedBy`: `CheckOwnership`'s owned-by error parameters, after its
+    /// local-company decision.
     pub encode_owned_by:
         extern "C" fn(*mut CommandCost, crate::company_type::Owner, crate::tile_type::TileIndex),
-    /// Assign the native `StringID` error constructor, including `INVALID_STRING_ID`.
+    /// `CommandCost(msg)`, including `INVALID_STRING_ID`.
     pub error: extern "C" fn(*mut CommandCost, u32),
-    /// Assign the native `CommandCost(StringID msg, StringID extra_msg)` error constructor.
+    /// `CommandCost(msg, extra_msg)`.
     pub error_extra: extern "C" fn(*mut CommandCost, u32, u32),
-    /// Query native `GetErrorMessage()`.
+    /// `GetErrorMessage()`.
     pub error_message: extern "C" fn(*const CommandCost) -> u32,
-    /// Native error-owner metadata.
+    /// `SetErrorOwner(owner)`.
     pub error_owner: extern "C" fn(*mut CommandCost, crate::company_type::Owner),
-    /// Use native `CommandCostWithParam(StringID, uint64_t)` encoding.
+    /// `CommandCostWithParam(str, value)`.
     pub error_param: extern "C" fn(*mut CommandCost, u32, u64),
-    /// Original expense category; read only for a nonzero successful execution.
+    /// `GetExpensesType()`; read only for a nonzero successful execution.
     pub expense: extern "C" fn(*const CommandCost) -> crate::economy_type::ExpensesType,
-    /// Assign native `ExpensesType` and saturating `Money` value.
+    /// `CommandCost(ex_t, cst)`, with `Money`'s saturation.
     pub expense_money: extern "C" fn(*mut CommandCost, u8, i64),
-    /// Native `MakeError`, keeping owner and encoded message.
+    /// `MakeError(message)`.
     pub make_error: extern "C" fn(*mut CommandCost, u32),
-    /// Query native `GetCost()`.
+    /// `GetCost()`.
     pub money: extern "C" fn(*const CommandCost) -> i64,
-    /// Move-assign every native field, including encoded parameters.
+    /// `CommandCost &operator=(CommandCost &&)`: move every field, including encoded
+    /// parameters.
     pub move_cost: extern "C" fn(*mut CommandCost, *mut CommandCost),
-    /// Native `SetEncodedMessage` of the encoded bytes.
+    /// `SetEncodedMessage(message)` of the encoded bytes.
     pub set_encoded_message: extern "C" fn(*mut CommandCost, ByteSpan),
-    /// Query native `Succeeded()`.
+    /// `Succeeded()`.
     pub success: extern "C" fn(*const CommandCost) -> bool,
-    /// Assign native successful zero cost.
+    /// `CommandCost()`: a successful result of no cost.
     pub zero: extern "C" fn(*mut CommandCost),
 }
 
@@ -95,36 +97,36 @@ pub struct CommandCostServices {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CommandServices {
-    /// Shared command metadata from the native traits table.
+    /// `GetCommandFlags(cmd)`, as its base integer.
     pub command_flags: extern "C" fn(u8) -> u16,
     /// `GetCommandName`: the command's name in the native traits table.
     pub command_name: extern "C" fn(u8) -> ByteSpan,
-    /// Original command type for pause admission.
+    /// `GetCommandType(cmd)`.
     pub command_type: extern "C" fn(u8) -> u8,
-    /// Original command-range validation.
+    /// `IsValidCommand(cmd)`.
     pub command_valid: extern "C" fn(u8) -> bool,
-    /// Company owner for direct ownership checks.
+    /// `GetRustCompanyServices`: the company table.
     pub company: extern "C" fn() -> *const crate::company::Services,
-    /// Native result storage of every invocation.
+    /// `GetRustCommandCostServices()`: the `CommandCost` table.
     pub cost: &'static CommandCostServices,
     /// `ShowErrorMessage(summary_msg, x, y, cc)` for a failed result at pixel coordinates,
     /// with the encoded summary.
     pub error_message: extern "C" fn(ByteSpan, i32, i32, *const CommandCost),
     /// `ShowEstimatedCostOrIncome`.
     pub estimate: extern "C" fn(i64, i32, i32),
-    /// Canonical native finance owner resolution and presentation leaves.
+    /// `GetRustCompanyFinanceServices()`: the company finance table.
     pub finance: &'static crate::company::FinanceServices,
-    /// Canonical infrastructure window invalidation.
+    /// `DirtyCompanyInfrastructureWindows(company)`.
     pub infrastructure_dirty: extern "C" fn(u8),
-    /// Original `CMD_LANDSCAPE_CLEAR`, with actual `DoCommandFlags` width.
+    /// `GetRustLandscapeCommandServices`: the landscape command table.
     pub landscape_commands: extern "C" fn() -> *const crate::landscape_cmd::LandscapeServices,
-    /// Rail map table of the signal buffer owner for `UpdateSignalsInBuffer`.
+    /// `GetRustRailMapServices()`: the rail map table, for `UpdateSignalsInBuffer`.
     pub rail_map: &'static RailMapServices,
-    /// Shared map, company and generation observations of the invocation lifecycle.
+    /// `GetRustSharedServices()`: the shared table.
     pub shared: &'static Services,
     /// `_shift_pressed`.
     pub shift_pressed: extern "C" fn() -> bool,
-    /// Native signal leaves of the signal buffer owner.
+    /// `GetRustSignalServices()`: the signal table.
     pub signals: &'static crate::signal::SignalServices,
 }
 
@@ -388,8 +390,6 @@ pub struct Services {
     // Stations and waypoints.
     /// `BaseStation::Get(station)`.
     pub base_station: extern "C" fn(u16) -> *mut crate::station::BaseStation,
-    /// `BaseStation::Get(station)->xy`.
-    pub base_station_xy: extern "C" fn(u16) -> u32,
     /// `GetBayRoadStopDir(tile)`.
     pub bay_stop_direction: extern "C" fn(u32) -> u8,
     /// `GetDriveThroughStopAxis(tile)`.
@@ -402,19 +402,12 @@ pub struct Services {
     pub is_bay_stop: extern "C" fn(u32) -> bool,
     /// `IsDriveThroughStopTile(tile)`.
     pub is_drive_through_stop: extern "C" fn(u32) -> bool,
-    /// `Station::Get(station)->had_vehicle_of_type |= type`.
-    pub station_add_vehicle_of_type: extern "C" fn(u16, u8),
-    /// `Station::Get(station)->had_vehicle_of_type`, as its base byte.
-    pub station_had_vehicle_of_type: extern "C" fn(u16) -> u8,
     /// `&st->had_vehicle_of_type` of a resolved `Station *`, as its base byte's address.
-    /// The ID-based readers above delegate to it after `Station::Get`.
     pub station_had_vehicle_of_type_field: extern "C" fn(*mut crate::station::Station) -> *mut u8,
     /// `GetStationIndex`.
     pub station_index: extern "C" fn(u32) -> u16,
     /// `GetStationType(tile)`.
     pub station_type: extern "C" fn(u32) -> crate::station_type::StationType,
-    /// `Station::Get(station)->xy`.
-    pub station_xy: extern "C" fn(u16) -> u32,
     /// `Waypoint::Get(waypoint)->IsSingleTile()`.
     pub waypoint_is_single_tile: extern "C" fn(u16) -> bool,
     // Towns.
@@ -621,8 +614,6 @@ pub struct Services {
     pub grf_parameter: extern "C" fn(*const c_void, u32) -> u32,
     /// `GRFFile::price_base_multipliers[price]`, or zero for a null file.
     pub grf_price_shift: extern "C" fn(*const c_void, u32) -> i32,
-    /// `GetNearbyTile` with signed offsets.
-    pub nearby_tile: extern "C" fn(u8, u32) -> u32,
     /// `GetNearbyTileInformation`.
     pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
     /// `GetTerrainType`.
@@ -802,7 +793,6 @@ crate::abi::layouts! {
         cycle_signal_side,
         depot_reserved,
         ground,
-        invalid_rail_type,
         make_rail_depot,
         make_rail_normal,
         rail_reservation,
@@ -943,18 +933,14 @@ crate::abi::layouts! {
         set_road_type,
         // Stations and waypoints.
         base_station,
-        base_station_xy,
         bay_stop_direction,
         drive_through_axis,
         for_each_station,
         is_bay_stop,
         is_drive_through_stop,
-        station_add_vehicle_of_type,
-        station_had_vehicle_of_type,
         station_had_vehicle_of_type_field,
         station_index,
         station_type,
-        station_xy,
         waypoint_is_single_tile,
         // Towns.
         house_spec_get,
@@ -1035,7 +1021,6 @@ crate::abi::layouts! {
         grf_file_version,
         grf_parameter,
         grf_price_shift,
-        nearby_tile,
         nearby_tile_information,
         terrain_type,
         // Native library operations.
@@ -1242,18 +1227,14 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_road_type: set_three,
         // Stations and waypoints.
         base_station: crate::test_tables::unreachable1,
-        base_station_xy: crate::test_tables::unreachable1,
         bay_stop_direction: byte,
         drive_through_axis: byte,
         for_each_station,
         is_bay_stop: flag,
         is_drive_through_stop: flag,
-        station_add_vehicle_of_type: crate::test_tables::unreachable2,
-        station_had_vehicle_of_type: crate::test_tables::unreachable1,
         station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
         station_index: short,
         station_type: crate::test_tables::unreachable1,
-        station_xy: crate::test_tables::unreachable1,
         waypoint_is_single_tile: crate::test_tables::unreachable1,
         // Towns.
         house_spec_get: crate::test_tables::unreachable1,
@@ -1334,7 +1315,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_version: crate::test_tables::unreachable1,
         grf_parameter: crate::test_tables::unreachable2,
         grf_price_shift: crate::test_tables::unreachable2,
-        nearby_tile: crate::test_tables::unreachable2,
         nearby_tile_information: crate::test_tables::unreachable2,
         terrain_type: crate::test_tables::unreachable1,
         // Native library operations.
@@ -1381,41 +1361,39 @@ pub struct RandomServices {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct RailMapServices {
-    /// Native `CycleSignalSide`.
+    /// `CycleSignalSide(t, track)`.
     pub cycle_signal_side: extern "C" fn(u32, u8),
-    /// Native `HasDepotReservation`.
+    /// `HasDepotReservation(t)`.
     pub depot_reserved: extern "C" fn(u32) -> bool,
-    /// Canonical track bits and terrain leaves, shared with water and tile loops.
+    /// `GetRustRailGroundServices()`: the rail ground table.
     pub ground: *const crate::ground::RailServices,
-    /// Native `INVALID_RAILTYPE`.
-    pub invalid_rail_type: extern "C" fn() -> crate::rail_type::RailType,
-    /// Native `MakeRailDepot(tile, owner, depot, dir, railtype)`.
+    /// `MakeRailDepot(tile, owner, depot_id, dir, rail_type)`.
     pub make_rail_depot: extern "C" fn(u32, u8, u16, u8, u8),
-    /// Native `MakeRailNormal(tile, owner, bits, railtype)`.
+    /// `MakeRailNormal(t, o, b, r)`.
     pub make_rail_normal: extern "C" fn(u32, u8, u8, u8),
-    /// Native `GetRailReservationTrackBits`.
+    /// `GetRailReservationTrackBits(t)`.
     pub rail_reservation: extern "C" fn(u32) -> crate::track_type::TrackBits,
-    /// Native `SetRailDepotExitDirection`.
+    /// `SetRailDepotExitDirection(tile, dir)`.
     pub set_depot_exit: extern "C" fn(u32, u8),
-    /// Native `SetHasSignals`.
+    /// `SetHasSignals(tile, signals)`.
     pub set_has_signals: extern "C" fn(u32, bool),
-    /// Native `SetPresentSignals`.
+    /// `SetPresentSignals(tile, signals)`.
     pub set_present_signals: extern "C" fn(u32, u8),
-    /// Native `SetRailType`.
+    /// `SetRailType(t, r)`.
     pub set_rail_type: extern "C" fn(u32, u8),
-    /// Native `set_signal_state` map operation at the original observation point.
+    /// `SetSignalStateByTrackdir(tile, trackdir, state)`.
     pub set_signal_state: extern "C" fn(u32, u8, u8) -> (),
-    /// Native `SetSignalStates`.
+    /// `SetSignalStates(tile, state)`.
     pub set_signal_states: extern "C" fn(u32, u8),
-    /// Native `SetSignalType`.
+    /// `SetSignalType(t, track, s)`.
     pub set_signal_type: extern "C" fn(u32, u8, u8),
-    /// Native `SetSignalVariant`.
+    /// `SetSignalVariant(t, track, v)`.
     pub set_signal_variant: extern "C" fn(u32, u8, u8),
-    /// Native `SetTrackBits`.
+    /// `SetTrackBits(t, b)`.
     pub set_track_bits: extern "C" fn(u32, u8),
-    /// Native `SetTrackReservation`.
+    /// `SetTrackReservation(t, b)`.
     pub set_track_reservation: extern "C" fn(u32, u8),
-    /// Native `GetSignalVariant`.
+    /// `GetSignalVariant(t, track)`.
     pub signal_variant: extern "C" fn(u32, u8) -> crate::signal_type::SignalVariant,
 }
 
