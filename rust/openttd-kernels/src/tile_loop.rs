@@ -341,11 +341,6 @@ mod comparison_tests {
         TICK.get()
     }
 
-    /// The fixture tile's own kind: station (5) or object (10).
-    fn fixture_kind(tile: u32) -> u8 {
-        // SAFETY: The test's live allocation covers every visited tile.
-        unsafe { (*TILES.get().add(tile as usize)).kind >> 4 }
-    }
     /// The fixture's `NativeVisit`: hash, count, optional mutation, then one nested entry.
     fn visit(tile: u32, kind: u8) {
         let (mutate, feedback) = RUN.with(|run| {
@@ -399,7 +394,8 @@ mod comparison_tests {
         .cast_const()
     }
     extern "C" fn station_by_tile(tile: u32) -> *mut crate::station::BaseStation {
-        visit(tile, fixture_kind(tile));
+        // Each handler visits with the kind it handles, so a misdispatched tile changes the hash.
+        visit(tile, TileType::MP_STATION.0);
         ptr::null_mut()
     }
     /// `ObjectSpec::GetByTile`, the object tile loop's first native read: the visit.

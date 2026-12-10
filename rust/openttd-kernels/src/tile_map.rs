@@ -757,16 +757,44 @@ mod tests {
         reset_fixture_map();
     }
 
-    /// `GetTileType` asserts `tile < Map::Size()`: through the entry's handler, tile 4096 of
-    /// the 64 by 64 map calls the native assertion once and returns the padded tile's type,
-    /// and with assertions off it reads that type with no call. A bare reader with no handler
-    /// panics on this read, so the case runs through `World::new` alone.
+    thread_local! {
+        /// The padded tile the relabelling handler rewrites.
+        static PADDED: Cell<*mut BaseTileLayout> = const { Cell::new(std::ptr::null_mut()) };
+        static RELABEL: crate::movement::MovementServices = {
+            let mut movement = crate::test_tables::MOVEMENT;
+            movement.native_assert = relabel_padded_tile;
+            movement
+        };
+    }
+    /// A returning native assertion that counts each failure and makes the padded tile an
+    /// industry, so a read that precedes the assertion still sees a house.
+    #[allow(unsafe_code)] // The test's live padded tile, which no reader holds during the call.
+    extern "C" fn relabel_padded_tile(ok: bool) {
+        if !ok {
+            ASSERTS.set(ASSERTS.get() + 1);
+            // SAFETY: As above.
+            unsafe {
+                let tile = PADDED.get();
+                (*tile).kind =
+                    (crate::tile_type::TileType::MP_INDUSTRY.0 << 4) | ((*tile).kind & 15);
+            }
+        }
+    }
+
+    /// `GetTileType` asserts `tile < Map::Size()` and then reads: tile 4096 of the 64 by 64
+    /// map calls the native assertion once, whose returning handler makes the padded tile an
+    /// industry, and then reads that type. With assertions off it reads the house with no
+    /// call. `World::new`'s reader holds the handler; a reader stripped of it, as the tile
+    /// loop's and the tree loop's are, retries through the shared table's. A bare reader with
+    /// neither panics on this read.
     #[test]
+    #[allow(unsafe_code)] // Writes to the test's live padded tile only.
     fn tile_type_past_the_map_asserts_then_reads_the_padded_tile() {
+        use crate::tile_type::TileType;
         let (mut base, extended) = tiles();
-        base[4096].kind = (crate::tile_type::TileType::MP_HOUSE.0 << 4) | (base[4096].kind & 15);
+        PADDED.set(&raw mut base[4096]);
         let shared = crate::services::Services {
-            movement: MOVEMENT.with(std::ptr::from_ref),
+            movement: RELABEL.with(std::ptr::from_ref),
             ..crate::services::fixture(std::ptr::null_mut(), no_random)
         };
         for assertions in [true, false] {
@@ -777,19 +805,34 @@ mod tests {
                 assertions,
             };
             crate::map_func::fixture::set(allocation, 6);
-            ASSERTS.set(0);
-            let kind = World::new(&shared).kind(TileIndex(4096));
-            assert_eq!(
-                kind,
-                crate::tile_type::TileType::MP_HOUSE,
-                "assertions {assertions}"
-            );
-            assert_eq!(
-                ASSERTS.get(),
-                u32::from(assertions),
-                "assertions {assertions}"
-            );
+            for stripped in [false, true] {
+                // SAFETY: The padded tile is live; no reader holds it.
+                unsafe {
+                    let tile = PADDED.get();
+                    (*tile).kind = (TileType::MP_HOUSE.0 << 4) | ((*tile).kind & 15);
+                }
+                let entry = World::new(&shared);
+                let world = if stripped {
+                    World {
+                        types: entry.types.without_native_assert(),
+                        shared: &shared,
+                        dimensions: entry.dimensions,
+                    }
+                } else {
+                    entry
+                };
+                ASSERTS.set(0);
+                let expected = if assertions {
+                    TileType::MP_INDUSTRY
+                } else {
+                    TileType::MP_HOUSE
+                };
+                let case = format!("assertions {assertions}, stripped {stripped}");
+                assert_eq!(world.kind(TileIndex(4096)), expected, "{case}");
+                assert_eq!(ASSERTS.get(), u32::from(assertions), "{case}");
+            }
         }
+        PADDED.set(std::ptr::null_mut());
         reset_fixture_map();
     }
 
