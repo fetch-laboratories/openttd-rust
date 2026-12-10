@@ -42,7 +42,7 @@ impl VehicleType {
     /// Native `VEH_BEGIN`.
     pub const VEH_BEGIN: Self = Self(0);
     /// %Train vehicle type.
-    pub const VEH_TRAIN: Self = Self(0);
+    pub const VEH_TRAIN: Self = Self::VEH_BEGIN;
     /// Road vehicle type.
     pub const VEH_ROAD: Self = Self(1);
     /// %Ship vehicle type.
@@ -52,7 +52,7 @@ impl VehicleType {
     /// Last company-ownable type.
     pub const VEH_COMPANY_END: Self = Self(4);
     /// Effect vehicle type (smoke, explosions, sparks, bubbles)
-    pub const VEH_EFFECT: Self = Self(4);
+    pub const VEH_EFFECT: Self = Self::VEH_COMPANY_END;
     /// Disaster vehicle type.
     pub const VEH_DISASTER: Self = Self(5);
     /// Native `VEH_END`.

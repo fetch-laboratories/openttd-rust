@@ -66,47 +66,48 @@ impl Slope {
     /// indicates the slope is steep
     pub const SLOPE_STEEP: Self = Self(16);
     /// north and west corner are raised
-    pub const SLOPE_NW: Self = Self(9);
+    pub const SLOPE_NW: Self = Self(Self::SLOPE_N.0 | Self::SLOPE_W.0);
     /// south and west corner are raised
-    pub const SLOPE_SW: Self = Self(3);
+    pub const SLOPE_SW: Self = Self(Self::SLOPE_S.0 | Self::SLOPE_W.0);
     /// south and east corner are raised
-    pub const SLOPE_SE: Self = Self(6);
+    pub const SLOPE_SE: Self = Self(Self::SLOPE_S.0 | Self::SLOPE_E.0);
     /// north and east corner are raised
-    pub const SLOPE_NE: Self = Self(12);
+    pub const SLOPE_NE: Self = Self(Self::SLOPE_N.0 | Self::SLOPE_E.0);
     /// east and west corner are raised
-    pub const SLOPE_EW: Self = Self(5);
+    pub const SLOPE_EW: Self = Self(Self::SLOPE_E.0 | Self::SLOPE_W.0);
     /// north and south corner are raised
-    pub const SLOPE_NS: Self = Self(10);
+    pub const SLOPE_NS: Self = Self(Self::SLOPE_N.0 | Self::SLOPE_S.0);
     /// bit mask containing all 'simple' slopes
-    pub const SLOPE_ELEVATED: Self = Self(15);
+    pub const SLOPE_ELEVATED: Self =
+        Self(Self::SLOPE_N.0 | Self::SLOPE_E.0 | Self::SLOPE_S.0 | Self::SLOPE_W.0);
     /// north, west and south corner are raised
-    pub const SLOPE_NWS: Self = Self(11);
+    pub const SLOPE_NWS: Self = Self(Self::SLOPE_N.0 | Self::SLOPE_W.0 | Self::SLOPE_S.0);
     /// west, south and east corner are raised
-    pub const SLOPE_WSE: Self = Self(7);
+    pub const SLOPE_WSE: Self = Self(Self::SLOPE_W.0 | Self::SLOPE_S.0 | Self::SLOPE_E.0);
     /// south, east and north corner are raised
-    pub const SLOPE_SEN: Self = Self(14);
+    pub const SLOPE_SEN: Self = Self(Self::SLOPE_S.0 | Self::SLOPE_E.0 | Self::SLOPE_N.0);
     /// east, north and west corner are raised
-    pub const SLOPE_ENW: Self = Self(13);
+    pub const SLOPE_ENW: Self = Self(Self::SLOPE_E.0 | Self::SLOPE_N.0 | Self::SLOPE_W.0);
     /// a steep slope falling to east (from west)
-    pub const SLOPE_STEEP_W: Self = Self(27);
+    pub const SLOPE_STEEP_W: Self = Self(Self::SLOPE_STEEP.0 | Self::SLOPE_NWS.0);
     /// a steep slope falling to north (from south)
-    pub const SLOPE_STEEP_S: Self = Self(23);
+    pub const SLOPE_STEEP_S: Self = Self(Self::SLOPE_STEEP.0 | Self::SLOPE_WSE.0);
     /// a steep slope falling to west (from east)
-    pub const SLOPE_STEEP_E: Self = Self(30);
+    pub const SLOPE_STEEP_E: Self = Self(Self::SLOPE_STEEP.0 | Self::SLOPE_SEN.0);
     /// a steep slope falling to south (from north)
-    pub const SLOPE_STEEP_N: Self = Self(29);
+    pub const SLOPE_STEEP_N: Self = Self(Self::SLOPE_STEEP.0 | Self::SLOPE_ENW.0);
     /// one halftile is leveled (non continuous slope)
     pub const SLOPE_HALFTILE: Self = Self(32);
     /// three bits used for halftile slopes
     pub const SLOPE_HALFTILE_MASK: Self = Self(224);
     /// the west halftile is leveled (non continuous slope)
-    pub const SLOPE_HALFTILE_W: Self = Self(32);
+    pub const SLOPE_HALFTILE_W: Self = Self(Self::SLOPE_HALFTILE.0 | (Corner::CORNER_W.0 << 6));
     /// the south halftile is leveled (non continuous slope)
-    pub const SLOPE_HALFTILE_S: Self = Self(96);
+    pub const SLOPE_HALFTILE_S: Self = Self(Self::SLOPE_HALFTILE.0 | (Corner::CORNER_S.0 << 6));
     /// the east halftile is leveled (non continuous slope)
-    pub const SLOPE_HALFTILE_E: Self = Self(160);
+    pub const SLOPE_HALFTILE_E: Self = Self(Self::SLOPE_HALFTILE.0 | (Corner::CORNER_E.0 << 6));
     /// the north halftile is leveled (non continuous slope)
-    pub const SLOPE_HALFTILE_N: Self = Self(224);
+    pub const SLOPE_HALFTILE_N: Self = Self(Self::SLOPE_HALFTILE.0 | (Corner::CORNER_N.0 << 6));
 }
 
 impl Foundation {

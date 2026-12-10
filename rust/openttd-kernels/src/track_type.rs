@@ -47,33 +47,38 @@ impl TrackBits {
     /// No track
     pub const TRACK_BIT_NONE: Self = Self(0);
     /// X-axis track
-    pub const TRACK_BIT_X: Self = Self(1);
+    pub const TRACK_BIT_X: Self = Self(1 << Track::TRACK_X.0);
     /// Y-axis track
-    pub const TRACK_BIT_Y: Self = Self(2);
+    pub const TRACK_BIT_Y: Self = Self(1 << Track::TRACK_Y.0);
     /// Upper track
-    pub const TRACK_BIT_UPPER: Self = Self(4);
+    pub const TRACK_BIT_UPPER: Self = Self(1 << Track::TRACK_UPPER.0);
     /// Lower track
-    pub const TRACK_BIT_LOWER: Self = Self(8);
+    pub const TRACK_BIT_LOWER: Self = Self(1 << Track::TRACK_LOWER.0);
     /// Left track
-    pub const TRACK_BIT_LEFT: Self = Self(16);
+    pub const TRACK_BIT_LEFT: Self = Self(1 << Track::TRACK_LEFT.0);
     /// Right track
-    pub const TRACK_BIT_RIGHT: Self = Self(32);
+    pub const TRACK_BIT_RIGHT: Self = Self(1 << Track::TRACK_RIGHT.0);
     /// X-Y-axis cross
-    pub const TRACK_BIT_CROSS: Self = Self(3);
+    pub const TRACK_BIT_CROSS: Self = Self(Self::TRACK_BIT_X.0 | Self::TRACK_BIT_Y.0);
     /// Upper and lower track
-    pub const TRACK_BIT_HORZ: Self = Self(12);
+    pub const TRACK_BIT_HORZ: Self = Self(Self::TRACK_BIT_UPPER.0 | Self::TRACK_BIT_LOWER.0);
     /// Left and right track
-    pub const TRACK_BIT_VERT: Self = Self(48);
+    pub const TRACK_BIT_VERT: Self = Self(Self::TRACK_BIT_LEFT.0 | Self::TRACK_BIT_RIGHT.0);
     /// "Arrow" to the north-east
-    pub const TRACK_BIT_3WAY_NE: Self = Self(37);
+    pub const TRACK_BIT_3WAY_NE: Self =
+        Self(Self::TRACK_BIT_X.0 | Self::TRACK_BIT_UPPER.0 | Self::TRACK_BIT_RIGHT.0);
     /// "Arrow" to the south-east
-    pub const TRACK_BIT_3WAY_SE: Self = Self(42);
+    pub const TRACK_BIT_3WAY_SE: Self =
+        Self(Self::TRACK_BIT_Y.0 | Self::TRACK_BIT_LOWER.0 | Self::TRACK_BIT_RIGHT.0);
     /// "Arrow" to the south-west
-    pub const TRACK_BIT_3WAY_SW: Self = Self(25);
+    pub const TRACK_BIT_3WAY_SW: Self =
+        Self(Self::TRACK_BIT_X.0 | Self::TRACK_BIT_LOWER.0 | Self::TRACK_BIT_LEFT.0);
     /// "Arrow" to the north-west
-    pub const TRACK_BIT_3WAY_NW: Self = Self(22);
+    pub const TRACK_BIT_3WAY_NW: Self =
+        Self(Self::TRACK_BIT_Y.0 | Self::TRACK_BIT_UPPER.0 | Self::TRACK_BIT_LEFT.0);
     /// All possible tracks
-    pub const TRACK_BIT_ALL: Self = Self(63);
+    pub const TRACK_BIT_ALL: Self =
+        Self(Self::TRACK_BIT_CROSS.0 | Self::TRACK_BIT_HORZ.0 | Self::TRACK_BIT_VERT.0);
     /// Bitmask for the first 6 bits
     pub const TRACK_BIT_MASK: Self = Self(63);
     /// Bitflag for a wormhole (used for tunnels)
@@ -132,29 +137,29 @@ impl TrackdirBits {
     /// No track build
     pub const TRACKDIR_BIT_NONE: Self = Self(0);
     /// Track x-axis, direction north-east
-    pub const TRACKDIR_BIT_X_NE: Self = Self(1);
+    pub const TRACKDIR_BIT_X_NE: Self = Self(1 << Trackdir::TRACKDIR_X_NE.0);
     /// Track y-axis, direction south-east
-    pub const TRACKDIR_BIT_Y_SE: Self = Self(2);
+    pub const TRACKDIR_BIT_Y_SE: Self = Self(1 << Trackdir::TRACKDIR_Y_SE.0);
     /// Track upper, direction east
-    pub const TRACKDIR_BIT_UPPER_E: Self = Self(4);
+    pub const TRACKDIR_BIT_UPPER_E: Self = Self(1 << Trackdir::TRACKDIR_UPPER_E.0);
     /// Track lower, direction east
-    pub const TRACKDIR_BIT_LOWER_E: Self = Self(8);
+    pub const TRACKDIR_BIT_LOWER_E: Self = Self(1 << Trackdir::TRACKDIR_LOWER_E.0);
     /// Track left, direction south
-    pub const TRACKDIR_BIT_LEFT_S: Self = Self(16);
+    pub const TRACKDIR_BIT_LEFT_S: Self = Self(1 << Trackdir::TRACKDIR_LEFT_S.0);
     /// Track right, direction south
-    pub const TRACKDIR_BIT_RIGHT_S: Self = Self(32);
+    pub const TRACKDIR_BIT_RIGHT_S: Self = Self(1 << Trackdir::TRACKDIR_RIGHT_S.0);
     /// Track x-axis, direction south-west
-    pub const TRACKDIR_BIT_X_SW: Self = Self(256);
+    pub const TRACKDIR_BIT_X_SW: Self = Self(1 << Trackdir::TRACKDIR_X_SW.0);
     /// Track y-axis, direction north-west
-    pub const TRACKDIR_BIT_Y_NW: Self = Self(512);
+    pub const TRACKDIR_BIT_Y_NW: Self = Self(1 << Trackdir::TRACKDIR_Y_NW.0);
     /// Track upper, direction west
-    pub const TRACKDIR_BIT_UPPER_W: Self = Self(1024);
+    pub const TRACKDIR_BIT_UPPER_W: Self = Self(1 << Trackdir::TRACKDIR_UPPER_W.0);
     /// Track lower, direction west
-    pub const TRACKDIR_BIT_LOWER_W: Self = Self(2048);
+    pub const TRACKDIR_BIT_LOWER_W: Self = Self(1 << Trackdir::TRACKDIR_LOWER_W.0);
     /// Track left, direction north
-    pub const TRACKDIR_BIT_LEFT_N: Self = Self(4096);
+    pub const TRACKDIR_BIT_LEFT_N: Self = Self(1 << Trackdir::TRACKDIR_LEFT_N.0);
     /// Track right, direction north
-    pub const TRACKDIR_BIT_RIGHT_N: Self = Self(8192);
+    pub const TRACKDIR_BIT_RIGHT_N: Self = Self(1 << Trackdir::TRACKDIR_RIGHT_N.0);
     /// Bitmask for bit-operations
     pub const TRACKDIR_BIT_MASK: Self = Self(16191);
     /// Flag for an invalid trackdirbit value

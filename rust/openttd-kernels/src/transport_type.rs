@@ -16,7 +16,7 @@ impl TransportType {
     /// Begin of the iterator.
     pub const TRANSPORT_BEGIN: Self = Self(0);
     /// Transport by train
-    pub const TRANSPORT_RAIL: Self = Self(0);
+    pub const TRANSPORT_RAIL: Self = Self::TRANSPORT_BEGIN;
     /// Transport by road vehicle
     pub const TRANSPORT_ROAD: Self = Self(1);
     /// Transport over water

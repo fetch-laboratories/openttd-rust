@@ -52,9 +52,9 @@ pub struct RoadTramTypes(pub u8);
 
 impl RoadTramTypes {
     /// Road road type bit.
-    pub const RTTB_ROAD: Self = Self(1);
+    pub const RTTB_ROAD: Self = Self(1 << RoadTramType::RTT_ROAD.0 as u8);
     /// Tram road type bit.
-    pub const RTTB_TRAM: Self = Self(2);
+    pub const RTTB_TRAM: Self = Self(1 << RoadTramType::RTT_TRAM.0 as u8);
 }
 
 impl RoadBits {
@@ -69,21 +69,21 @@ impl RoadBits {
     /// North-east part
     pub const ROAD_NE: Self = Self(8);
     /// Full road along the x-axis (south-west + north-east)
-    pub const ROAD_X: Self = Self(10);
+    pub const ROAD_X: Self = Self(Self::ROAD_SW.0 | Self::ROAD_NE.0);
     /// Full road along the y-axis (north-west + south-east)
-    pub const ROAD_Y: Self = Self(5);
+    pub const ROAD_Y: Self = Self(Self::ROAD_NW.0 | Self::ROAD_SE.0);
     /// Road at the two northern edges
-    pub const ROAD_N: Self = Self(9);
+    pub const ROAD_N: Self = Self(Self::ROAD_NE.0 | Self::ROAD_NW.0);
     /// Road at the two eastern edges
-    pub const ROAD_E: Self = Self(12);
+    pub const ROAD_E: Self = Self(Self::ROAD_NE.0 | Self::ROAD_SE.0);
     /// Road at the two southern edges
-    pub const ROAD_S: Self = Self(6);
+    pub const ROAD_S: Self = Self(Self::ROAD_SE.0 | Self::ROAD_SW.0);
     /// Road at the two western edges
-    pub const ROAD_W: Self = Self(3);
+    pub const ROAD_W: Self = Self(Self::ROAD_NW.0 | Self::ROAD_SW.0);
     /// Full 4-way crossing
-    pub const ROAD_ALL: Self = Self(15);
+    pub const ROAD_ALL: Self = Self(Self::ROAD_X.0 | Self::ROAD_Y.0);
     /// Out-of-range roadbits, used for iterations
-    pub const ROAD_END: Self = Self(16);
+    pub const ROAD_END: Self = Self(Self::ROAD_ALL.0 + 1);
 }
 
 /// Native `DisallowedRoadDirections`, retaining every underlying `u8` value.

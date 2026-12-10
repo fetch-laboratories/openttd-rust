@@ -45,9 +45,9 @@ impl SignalType {
     /// Native `SIGTYPE_END`.
     pub const SIGTYPE_END: Self = Self(6);
     /// Native `SIGTYPE_LAST`.
-    pub const SIGTYPE_LAST: Self = Self(5);
+    pub const SIGTYPE_LAST: Self = Self::SIGTYPE_PBS_ONEWAY;
     /// Native `SIGTYPE_LAST_NOPBS`.
-    pub const SIGTYPE_LAST_NOPBS: Self = Self(3);
+    pub const SIGTYPE_LAST_NOPBS: Self = Self::SIGTYPE_COMBO;
 }
 
 impl SignalState {

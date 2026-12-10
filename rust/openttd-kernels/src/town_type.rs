@@ -14,8 +14,10 @@ pub const RATING_TUNNEL_BRIDGE_UP_STEP: i32 = 50;
 pub const RATING_TUNNEL_BRIDGE_DOWN_STEP: i32 = -250;
 /// Minimum rating after removing a town tunnel or bridge.
 pub const RATING_TUNNEL_BRIDGE_MINIMUM: i32 = 0;
+/// `RATING_OUTSTANDING`: outstanding.
+pub const RATING_OUTSTANDING: i32 = 1000;
 /// Maximum town rating.
-pub const RATING_MAXIMUM: i32 = 1000;
+pub const RATING_MAXIMUM: i32 = RATING_OUTSTANDING;
 /// Minimum town rating.
 pub const RATING_MINIMUM: i32 = -1000;
 /// Rating decrease for removing trees (`RATING_TREE_DOWN_STEP`).
