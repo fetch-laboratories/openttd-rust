@@ -693,8 +693,10 @@ mod control_tests {
     }
 
     /// "Company economy - special owners have no bankruptcy takeover offer": no current owner
-    /// at or above 16, which lies outside the 16-bit offer mask, can buy company 1, hostile or
-    /// not, whether no offer or every offer bit is set.
+    /// at or above 16 whose bit lies outside the 16-bit offer mask can buy company 1, hostile or
+    /// not, whether no offer or every offer bit is set. `BaseBitSet::Test` shifts `1ULL` by the
+    /// owner, a count the processor masks to six bits, so an owner whose count modulo 64 is below
+    /// 16 tests the mask's own bits and is left out.
     #[test]
     fn special_owners_have_no_takeover_offer() {
         let mut s = services();
@@ -721,7 +723,7 @@ mod control_tests {
         };
         for asked in [0, u16::MAX] {
             offered.bankrupt_asked = CompanyMask(asked);
-            for current in 16..=u8::MAX {
+            for current in (16..=u8::MAX).filter(|current| current % 64 >= 16) {
                 CURRENT.set(current);
                 for hostile in [false, true] {
                     ERRORS.with(|e| e.borrow_mut().clear());
