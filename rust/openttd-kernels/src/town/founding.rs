@@ -503,7 +503,7 @@ impl<'a> Founding<'a> {
     unsafe fn generate_town_name(
         &self,
         name_frame: *mut names::NameFrame,
-        scratch: *mut names::Names,
+        scratch: *mut crate::townname_type::TownNames,
         result: *mut u32,
     ) -> bool {
         let parameters =
@@ -856,7 +856,7 @@ pub(crate) unsafe fn generate_towns(
     }
     .clamp(1, u32::from(TownID::END.0));
     let mut townnameparts = 0;
-    let mut town_names = names::Names::new();
+    let mut town_names = crate::townname_type::TownNames::new();
     w::hit(w::TOWN_ENTRIES);
     if !observed!((f.s.set_progress)(frame, total)) {
         w::hit(w::TOWN_CANCELLED);

@@ -6,6 +6,9 @@
 //! `town` a live town.
 use crate::strings_type::{BUILTIN_TOWNNAME_GENERATOR_COUNT, SPECSTR_TOWNNAME_START};
 
+/// `TownNames`: the set of town names already in use, as `std::set<std::string>`.
+pub type TownNames = std::collections::BTreeSet<Vec<u8>>;
+
 /// Struct holding parameters used to generate town name.
 /// Speeds things up a bit because these values are computed only once per name generation.
 #[repr(C)]
