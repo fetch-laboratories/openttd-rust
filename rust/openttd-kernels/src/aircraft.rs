@@ -2202,14 +2202,18 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             return;
         }
 
-        /* Station::Get(v->targetairport) runs inside the had_vehicle_of_type services. */
         let st = v.targetairport();
+        let station = Self::station_get(st).cast_mut();
         v.base().set_last_station_visited(st);
 
         let hvot_aircraft = crate::station_type::StationHadVehicleOfType::HVOT_AIRCRAFT.0;
+        let had_vehicle_of_type =
+            Self::call(|| (self.ss.station_had_vehicle_of_type_field)(station));
         /* Check if station was ever visited before */
-        if Self::station_call(|| (self.ss.station_had_vehicle_of_type)(st.0)) & hvot_aircraft == 0 {
-            Self::call(|| (self.ss.station_add_vehicle_of_type)(st.0, hvot_aircraft));
+        // SAFETY: The field of the live station `Station::Get` resolved, read and written
+        // with no call between that could delete it.
+        if unsafe { *had_vehicle_of_type } & hvot_aircraft == 0 {
+            unsafe { *had_vehicle_of_type |= hvot_aircraft };
             /* show newsitem of celebrating citizens */
             let owner = v.base().owner();
             let local = owner.0 == Self::call(|| (self.ss.local_company)());
