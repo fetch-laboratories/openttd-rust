@@ -3073,17 +3073,17 @@ impl Ctx<'_> {
          * Station points to StationID::Invalid() if we can build on any station.
          * Or it points to a station if we're only allowed to build on exactly that station. */
         if world.is_tile_type(cur_tile, TileType::MP_STATION) {
-            if !world.any_road_stop_tile(cur_tile.0) {
+            if !world.is_any_road_stop_tile(cur_tile) {
                 return self.auto_clear(cost, cur_tile); // Get error message.
             }
             if station_type != world.get_station_type(cur_tile)
-                || is_drive_through != world.drive_through_stop_tile(cur_tile.0)
+                || is_drive_through != world.is_drive_through_stop_tile(cur_tile)
             {
                 return self.auto_clear(cost, cur_tile); // Get error message.
             }
             /* Drive-through station in the wrong direction. */
             if is_drive_through
-                && world.drive_through_stop_tile(cur_tile.0)
+                && world.is_drive_through_stop_tile(cur_tile)
                 && world.get_drive_through_stop_axis(cur_tile) != axis
             {
                 return cost.error(STR_ERROR_DRIVE_THROUGH_DIRECTION);
@@ -3188,7 +3188,7 @@ impl Ctx<'_> {
             cost.set(total);
             let world = crate::map_func::World::new(self.shared);
             let is_preexisting_roadstop = world.is_tile_type(cur_tile, TileType::MP_STATION)
-                && world.any_road_stop_tile(cur_tile.0);
+                && world.is_any_road_stop_tile(cur_tile);
             /* Only add costs if a stop doesn't already exist in the location */
             if !is_preexisting_roadstop {
                 cost.add_money(ret_cost);
@@ -3641,7 +3641,7 @@ impl Ctx<'_> {
             },
         );
         /* don't do the check for drive-through road stops when company bankrupts */
-        if world.drive_through_stop_tile(tile.0) && flags.test(DoCommandFlag::Bankrupt) {
+        if world.is_drive_through_stop_tile(tile) && flags.test(DoCommandFlag::Bankrupt) {
             /* remove the 'going through road stop' status from all vehicles on that tile */
             if flags.test(DoCommandFlag::Execute) {
                 crate::vehicle_func::vehicles_on_tile(self.map(), tile, |v| {
@@ -3712,7 +3712,7 @@ impl Ctx<'_> {
             (self.command.infrastructure_dirty)(owner.0);
             let specindex = (self.s.custom_road_index)(tile.0);
             (self.s.close_stop_inspect)(tile.0);
-            if world.drive_through_stop_tile(tile.0) {
+            if world.is_drive_through_stop_tile(tile) {
                 /* Clears the tile for us */
                 clear_drive_through(self.shared, tile, cur_stop_state);
                 crate::animated_tile::delete_animated_tile(tile, false);
@@ -3884,7 +3884,7 @@ impl Ctx<'_> {
         for cur_tile in roadstop_area.tiles(self.map()) {
             /* Make sure the specified tile is a road stop of the correct type */
             if !world.is_tile_type(cur_tile, TileType::MP_STATION)
-                || !world.any_road_stop_tile(cur_tile.0)
+                || !world.is_any_road_stop_tile(cur_tile)
                 || world.asserted(|m| crate::station_map::is_road_waypoint(m, cur_tile))
                     != road_waypoint
             {
@@ -3894,7 +3894,7 @@ impl Ctx<'_> {
             let mut road_bits = RoadBits::ROAD_NONE;
             let mut road_type = [RoadType::INVALID_ROADTYPE; 2];
             let mut road_owner = [CompanyID::NONE; 2];
-            if world.drive_through_stop_tile(cur_tile.0) {
+            if world.is_drive_through_stop_tile(cur_tile) {
                 for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {
                     let i = usize::from(rtt.0);
                     road_type[i] = world.get_road_type(cur_tile, rtt);
@@ -5664,7 +5664,7 @@ impl Ctx<'_> {
             }
             StationType::Airport => self.remove_airport(cost, ret, tile, flags),
             StationType::Truck | StationType::Bus => {
-                if crate::map_func::World::new(self.shared).drive_through_stop_tile(tile.0) {
+                if crate::map_func::World::new(self.shared).is_drive_through_stop_tile(tile) {
                     self.can_remove_road_with_stop(cost, tile, flags);
                     if !cost.ok() {
                         return;
@@ -5710,7 +5710,7 @@ impl Ctx<'_> {
                 ),
                 StationType::Airport => true,
                 StationType::Truck | StationType::Bus | StationType::RoadWaypoint => {
-                    if world.drive_through_stop_tile(tile.0) {
+                    if world.is_drive_through_stop_tile(tile) {
                         (self.s.autoslope_axis)(
                             tile.0,
                             z_new,
@@ -5801,7 +5801,7 @@ impl Ctx<'_> {
         } = context;
         crate::witness::hit(crate::witness::STATION_CMD_CHANGE_OWNER);
         let world = crate::map_func::World::new(self.shared);
-        if world.any_road_stop_tile(tile.0) {
+        if world.is_any_road_stop_tile(tile) {
             for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {
                 /* Update all roadtypes, no matter if they are present */
                 if world.get_road_owner(tile, rtt) == old_owner {
@@ -5908,7 +5908,7 @@ impl Ctx<'_> {
             /* for buoys, owner of tile is owner of water, st->owner == OWNER_NONE */
             (self.shared.set_tile_owner)(tile.0, new_owner.0);
             (self.s.station_list_classes_invalidate)();
-        } else if world.drive_through_stop_tile(tile.0) {
+        } else if world.is_drive_through_stop_tile(tile) {
             /* Remove the drive-through road stop */
             self.remove_drive_through_stop_for_bankrupt(cost, ret, error, tile);
             world.assert_with(|| world.is_tile_type(tile, TileType::MP_ROAD));

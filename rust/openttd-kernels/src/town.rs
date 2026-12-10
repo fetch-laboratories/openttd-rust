@@ -2140,7 +2140,7 @@ impl Engine<'_> {
                 continue;
             }
             if !(self.is_tile_type(cur_tile, TileType::MP_ROAD)
-                || crate::map_func::World::new(self.services).any_road_stop_tile(cur_tile.0))
+                || crate::map_func::World::new(self.services).is_any_road_stop_tile(cur_tile))
             {
                 continue;
             }

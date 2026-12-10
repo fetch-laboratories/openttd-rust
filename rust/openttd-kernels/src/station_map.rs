@@ -534,14 +534,3 @@ impl crate::map_func::World<'_> {
             && self.get_station_index(test_tile) == self.get_station_index(station_tile)
     }
 }
-
-/// Temporary raw adapters for callers outside workset 03; each delegates to
-/// the typed accessor named after the original.
-impl crate::map_func::World<'_> {
-    pub(crate) fn any_road_stop_tile(&self, t: u32) -> bool {
-        self.is_any_road_stop_tile(TileIndex(t))
-    }
-    pub(crate) fn drive_through_stop_tile(&self, t: u32) -> bool {
-        self.is_drive_through_stop_tile(TileIndex(t))
-    }
-}
