@@ -52,9 +52,14 @@ jobs:
       actions: write
     steps:
     # Writes only: the read job judged one attempt from the protected definition.
-    # Rerun only the macOS jobs it judged runnerless, by ID, and their dependents
-    # (the annotation checks and completion), never a run's other failed jobs; and
-    # only while the run is still at that attempt and has finished.
+    # Rerun the macOS jobs it judged runnerless, and their dependents (the
+    # annotation checks and completion), only while the run is still at that
+    # attempt and has finished; this step's read is that check, made just
+    # before the request. One job is rerun by its ID. GitHub has no request for
+    # several named jobs and refuses a second once the first starts the run, so
+    # two or more are rerun with the run's failed jobs: at the judged attempt
+    # those are exactly the runnerless jobs, the checks that failed on their
+    # annotation and completion (ci.py capacity_only).
     - uses: actions/github-script@v7
       env:
         RUN: ${{ needs.read.outputs.run }}
@@ -67,17 +72,13 @@ jobs:
           const jobs = (process.env.JOBS || '').split(',').filter(Boolean).map(Number);
           const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id});
           if (!jobs.length || run.run_attempt !== attempt || run.status !== 'completed' || run.conclusion === 'success') {
-            core.info(`Run ${run_id} is at attempt ${run.run_attempt} (${run.status}/${run.conclusion}), not the judged attempt ${attempt} of jobs [${jobs}]; nothing rerun`);
+            core.info(`Run ${run_id} is at attempt ${run.run_attempt} (${run.status}/${run.conclusion}), not the judged attempt ${attempt} of jobs [${jobs}]; nothing rerun, the next tick reads it again`);
             return;
           }
-          // Once the first rerun starts the run, GitHub may refuse the next: the
-          // next tick reads that job as runnerless again and reruns it then.
-          for (const [index, job_id] of jobs.entries()) {
-            try {
-              await github.rest.actions.reRunJobForWorkflowRun({...context.repo, job_id});
-              core.info(`Reran job ${job_id} of ${run.html_url} attempt ${attempt}`);
-            } catch (error) {
-              if (index === 0) throw error;
-              core.warning(`Job ${job_id} left for the next tick: ${error.message}`);
-            }
+          if (jobs.length === 1) {
+            await github.rest.actions.reRunJobForWorkflowRun({...context.repo, job_id: jobs[0]});
+            core.info(`Reran job ${jobs[0]} of ${run.html_url} attempt ${attempt}`);
+            return;
           }
+          await github.rest.actions.reRunWorkflowFailedJobs({...context.repo, run_id});
+          core.info(`Reran the failed jobs of ${run.html_url} attempt ${attempt}, runnerless jobs [${jobs}]`);

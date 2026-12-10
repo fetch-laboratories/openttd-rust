@@ -5287,6 +5287,8 @@ class EnqueueWorld:
     # of each job that has one, by job ID.
     jobs: list[ci_log.Job] | subprocess.CalledProcessError = field(default_factory=list)
     annotations: dict[int, str | ci.Annotation] = field(default_factory=dict)
+    # The jobs of run 8's earlier attempts, by attempt.
+    attempts: dict[int, list[ci_log.Job]] = field(default_factory=dict)
     retry: str | None = None
     entry: dict[str, object] | None = None
     armed: dict[str, object] | None = None
@@ -5439,6 +5441,10 @@ class EnqueueTests(unittest.TestCase):
             "actions/runs/8/jobs": world.jobs
             if isinstance(world.jobs, subprocess.CalledProcessError)
             else [{"jobs": world.jobs}],
+            **{
+                f"actions/runs/8/attempts/{attempt}/jobs": [{"jobs": jobs}]
+                for attempt, jobs in world.attempts.items()
+            },
         }
         calls: list[tuple[str, ...]] = []
         self.calls = calls
@@ -5803,6 +5809,14 @@ class EnqueueTests(unittest.TestCase):
         release = "Mac OS (arm64 - Release) / CI"
         unstarted = job(81, release, "cancelled", ran=False)
         debug = job(84, "Mac OS (arm64 - Debug) / CI", "success")
+        ended = "2026-11-12T05:30:00Z"
+        carried: ci_log.Job = {
+            **unstarted,
+            "id": 89,
+            "run_attempt": 2,
+            "runner_id": None,
+            "completed_at": ended,
+        }
         # As in cadence run 45689219061: the cancellation's annotation fails both
         # annotation checks, and completion needs macOS.
         downstream = [
@@ -5846,6 +5860,15 @@ class EnqueueTests(unittest.TestCase):
             ),
             # As in cadence run 48141638513: the job that ran carries the runner
             # image's notes at `.github`, which the annotation checks pass over.
+            # As cadence run 48273061552 attempt 2: a partial rerun carried the
+            # job no runner took into the attempt with no annotation.
+            (
+                "the runnerless job is a copy carried into a rerun",
+                {
+                    "jobs": [carried, debug, *downstream],
+                    "attempts": {1: [{**unstarted, "completed_at": ended}, debug]},
+                },
+            ),
             (
                 "the macOS job that ran has only runner image notes",
                 {
@@ -6893,6 +6916,10 @@ def cadence_run(run_id: int, attempt: int, **fields: object) -> ci_log.Run:
     return cast(ci_log.Run, {**run, **fields})
 
 
+# The newest completed push run of Quick on rust-migration, as `cadence` reads it.
+PUSH_QUICK = cadence_run(30, 1, conclusion="success", head_sha="5fde69e39b")
+
+
 @dataclass
 class CadenceRead:
     """What one `ci.py cadence` run printed, exited with, handed the catch-up
@@ -6902,6 +6929,16 @@ class CadenceRead:
     out: str
     handed: str
     paths: list[str]
+
+
+@dataclass
+class Catchup:
+    """What the catch-up's rerun script requested and logged, and the error it
+    failed with, if any."""
+
+    requests: list[dict[str, object]]
+    info: list[str]
+    failed: str | None
 
 
 class CadenceTests(unittest.TestCase):
@@ -6937,14 +6974,20 @@ class CadenceTests(unittest.TestCase):
         jobs: Mapping[str, list[ci_log.Job]],
         noted: Mapping[int, list[list[object]]] | None = None,
         *flags: str,
+        quick: list[ci_log.Run] | None = None,
     ) -> CadenceRead:
-        """Run `cadence` with `flags`; `jobs` is keyed `RUN/ATTEMPT`."""
+        """Run `cadence` with `flags`; `jobs` is keyed `RUN/ATTEMPT`, and `quick`
+        is the newest completed push Quick on rust-migration, a pass by default."""
         notes = self.NOTES if noted is None else noted
         paths: list[str] = []
 
         def gh(*args: str) -> str:
             path = args[-1]
             paths.append(path)
+            if "ci-quick.yml/runs?" in path:
+                return json.dumps(
+                    {"workflow_runs": [PUSH_QUICK] if quick is None else quick}
+                )
             if "/runs?event=" in path:
                 number = int(path.rsplit("&page=", 1)[1])
                 size = ci.CADENCE_PAGE
@@ -7021,6 +7064,106 @@ class CadenceTests(unittest.TestCase):
                     (read.code, json.loads(read.out)[0]["state"]), (0, "red")
                 )
 
+    def test_a_runnerless_job_carried_into_a_rerun_keeps_its_reading(self) -> None:
+        """A partial rerun carries a job it did not rerun into the new attempt
+        with no runner, no step and no annotation, the capacity annotation and a
+        hand cancel's alike (#1134). The copy reads as the job it copies: the job
+        of its name in the attempt before, completed at the same time."""
+        ended = "2026-12-09T09:59:38Z"
+
+        def copy(job: ci_log.Job, job_id: int, attempt: int = 2) -> ci_log.Job:
+            return {
+                **job,
+                "id": job_id,
+                "run_attempt": attempt,
+                "runner_id": None,
+                "completed_at": ended,
+            }
+
+        debug: ci_log.Job = {**self.DEBUG, "run_attempt": 1, "completed_at": ended}
+        release: ci_log.Job = {**self.RELEASE, "id": 22, "run_attempt": 2}
+        checks = self.UNBUILT[2:]
+        # As 48273061552 attempt 2: Release built, Debug is attempt 1's copy.
+        alone = {
+            "9/1": [debug, self.RELEASE, *checks],
+            "9/2": [copy(debug, 11), release, *checks],
+        }
+        read = self.read([cadence_run(9, 2)], alone)
+        self.assertEqual((read.code, read.out.split(":")[0]), (0, "unbuilt"))
+        self.assertEqual(read.handed, "run=9\nattempt=2\njobs=11\n")
+        # A copy of a copy reads back to the attempt with the annotation.
+        thrice = {**alone, "9/3": [copy(debug, 21, 3), release, *checks]}
+        read = self.read([cadence_run(9, 3)], thrice)
+        self.assertEqual(read.handed, "run=9\nattempt=3\njobs=21\n")
+        # As 48343539539 attempt 2: Debug got no runner again, beside Release's copy.
+        fresh: ci_log.Job = {**self.DEBUG, "id": 12, "run_attempt": 2}
+        unstarted: ci_log.Job = {
+            **self.RELEASE,
+            "conclusion": "cancelled",
+            "runner_id": 0,
+            "steps": [],
+            "run_attempt": 1,
+            "completed_at": ended,
+        }
+        beside = {
+            "9/1": [debug, unstarted, *checks],
+            "9/2": [fresh, copy(unstarted, 13), *checks],
+        }
+        notes = {**self.NOTES, 2: self.NOTES[1], 12: self.NOTES[1]}
+        read = self.read([cadence_run(9, 2)], beside, notes)
+        self.assertEqual(read.handed, "run=9\nattempt=2\njobs=12,13\n")
+        by_hand = {
+            **self.NOTES,
+            1: [[{"message": "The run was canceled by @someone."}]],
+        }
+        later: ci_log.Job = {**copy(debug, 11), "completed_at": "2026-12-09T15:31:00Z"}
+        for label, jobs, noted in (
+            ("the copy of a hand cancel", alone, by_hand),
+            (
+                "a job ended at another time",
+                {**alone, "9/2": [later, release, *checks]},
+                None,
+            ),
+            (
+                "no earlier attempt",
+                {"9/1": [copy(debug, 11, 1), self.RELEASE, *checks]},
+                None,
+            ),
+        ):
+            with self.subTest(label):
+                run = cadence_run(9, 1 if label == "no earlier attempt" else 2)
+                read = self.read([run], jobs, noted)
+                self.assertEqual(
+                    (read.code, read.out.split(":")[0], read.handed),
+                    (1, "red", NO_RERUN),
+                )
+
+    def test_a_red_base_quick_ends_the_reading(self) -> None:
+        """Root reads `cadence` at every cadence, so it names the newest
+        completed push Quick on rust-migration when it did not pass (run
+        48343039580), and exits 1 as for a red cadence."""
+        passed = [cadence_run(7, 1, conclusion="success")]
+        failed = cadence_run(30, 1, head_sha="5fde69e39b")
+        read = self.read(passed, {}, None, quick=[failed])
+        self.assertEqual(read.code, 1)
+        self.assertEqual(
+            read.out.splitlines()[1:],
+            [
+                "Quick validation failure on rust-migration: "
+                "https://github.com/example/fork/actions/runs/30 at 5fde69e39b. "
+                "A red base stops merges until root judges it"
+            ],
+        )
+        (path,) = [path for path in read.paths if "ci-quick.yml" in path]
+        self.assertIn("event=push&branch=rust-migration&status=completed", path)
+        for label, quick in (("it passed", [PUSH_QUICK]), ("no push run yet", [])):
+            with self.subTest(label):
+                read = self.read(passed, {}, None, quick=quick)
+                self.assertEqual((read.code, len(read.out.splitlines())), (0, 1))
+        read = self.read(passed, {}, None, "--json", quick=[failed])
+        self.assertEqual(read.code, 0)
+        self.assertFalse(any("ci-quick.yml" in path for path in read.paths))
+
     def test_a_cadence_past_the_platform_reference_is_stale(self) -> None:
         old = cadence_run(9, 1, created_at="2026-12-02T19:24:17Z")
         read = self.read([old], {"9/1": self.UNBUILT})
@@ -7076,9 +7219,12 @@ class CadenceTests(unittest.TestCase):
         self.assertEqual(read.code, 1)
         self.assertEqual(read.handed, "run=100\nattempt=1\njobs=1\n")
 
-    def catchup(self, handed: str, run: Mapping[str, object]) -> list[int] | None:
+    def catchup(
+        self, handed: str, run: Mapping[str, object], refuse: bool = False
+    ) -> Catchup | None:
         """Pass the CLI's handoff through the workflow's own output, condition and
-        environment expressions, then run its script; None when the job is skipped."""
+        environment expressions, then run its script; None when the job is
+        skipped. With `refuse`, GitHub refuses each rerun request."""
         outputs = dict(line.split("=", 1) for line in handed.splitlines())
         read = job("ci-macos-catchup.yml", "read")
         steps = {"cadence": {"outputs": outputs}}
@@ -7099,22 +7245,31 @@ class CadenceTests(unittest.TestCase):
             name: evaluate(value, interpolate=True, needs=needs)
             for name, value in step["env"].items()
         }
-        reruns = node(f"""
-const reruns = [], context = {{repo: {{owner: 'example', repo: 'fork'}}}};
-const core = {{info: () => {{}}, warning: () => {{}}}};
+        request = (
+            "async () => { throw new Error('already running'); }"
+            if refuse
+            else "async value => requests.push(value)"
+        )
+        done = node(f"""
+const requests = [], info = [], context = {{repo: {{owner: 'example', repo: 'fork'}}}};
+const core = {{info: line => info.push(line), warning: line => info.push(line)}};
 const process = {{env: {json.dumps(env)}}};
 const github = {{rest: {{actions: {{
   getWorkflowRun: async () => ({{data: {json.dumps(run)}}}),
-  reRunJobForWorkflowRun: async value => reruns.push(value.job_id),
-  reRunWorkflowFailedJobs: async () => reruns.push('all')
+  reRunJobForWorkflowRun: {request},
+  reRunWorkflowFailedJobs: {request}
 }}}}}};
-(async () => {{{step["with"]["script"]}}})().then(() => console.log(JSON.stringify(reruns)));
+(async () => {{{step["with"]["script"]}}})().then(
+  () => console.log(JSON.stringify({{requests, info, failed: null}})),
+  error => console.log(JSON.stringify({{requests, info, failed: error.message}})));
 """)
-        return cast(list[int], reruns)
+        return Catchup(**cast(dict[str, Any], done))
 
-    def test_the_catchup_reruns_only_the_judged_jobs_of_the_judged_attempt(
-        self,
-    ) -> None:
+    def test_the_catchup_reruns_only_the_judged_attempt(self) -> None:
+        """One runnerless job is rerun by its ID. Two or more are rerun in one
+        request for the run's failed jobs, since GitHub has no request for
+        several named jobs and refuses a second once the first starts the run
+        (runs 48330177921 and 48403675094)."""
         both: ci_log.Job = {
             **self.RELEASE,
             "conclusion": "cancelled",
@@ -7133,14 +7288,34 @@ const github = {{rest: {{actions: {{
             "conclusion": "failure",
         }
         run["html_url"] = "https://github.com/example/fork/actions/runs/9"
-        self.assertEqual(self.catchup(handed, run), [1, 2])
+        both_rerun = self.catchup(handed, run)
+        assert both_rerun
+        repo = {"owner": "example", "repo": "fork"}
+        self.assertEqual(
+            (both_rerun.requests, both_rerun.failed), ([{**repo, "run_id": 9}], None)
+        )
+        one = self.read([cadence_run(9, 3)], {"9/3": self.UNBUILT}).handed
+        self.assertEqual(one, "run=9\nattempt=3\njobs=1\n")
+        one_rerun = self.catchup(one, run)
+        assert one_rerun
+        self.assertEqual(one_rerun.requests, [{**repo, "job_id": 1}])
         for label, fields in (
             ("a newer attempt", {"run_attempt": 4}),
             ("still running", {"status": "in_progress", "conclusion": None}),
             ("passed", {"conclusion": "success"}),
         ):
             with self.subTest(label):
-                self.assertEqual(self.catchup(handed, {**run, **fields}), [])
+                dry = self.catchup(handed, {**run, **fields})
+                assert dry
+                self.assertEqual((dry.requests, dry.failed), ([], None))
+                (line,) = dry.info
+                self.assertIn("not the judged attempt 3", line)
+                self.assertTrue(line.endswith("the next tick reads it again"))
+        for label, refused_handoff in (("one job", one), ("two jobs", handed)):
+            with self.subTest(f"refused: {label}"):
+                refused = self.catchup(refused_handoff, run, refuse=True)
+                assert refused
+                self.assertEqual(refused.failed, "already running")
         red = self.read(
             [cadence_run(9, 3)], {"9/3": [*self.UNBUILT, self.WINDOWS]}
         ).handed

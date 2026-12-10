@@ -1864,17 +1864,29 @@ def counted(note: Annotation) -> bool:
 
 
 def capacity_cancelled(repository: str, job: ci_log.Job) -> bool:
-    """A macOS job GitHub cancelled because no hosted runner took it. A job
-    cancelled after a runner started it, or cancelled by hand, does not count."""
+    """A macOS job GitHub cancelled because no hosted runner took it: cancelled
+    with no runner and no step, and carrying UNACQUIRED. A partial rerun carries
+    such a job into the next attempt with no annotation (148396529092 in
+    48273061552 attempt 2), and drops a hand cancel's the same way, so a job with
+    none counts only as the copy of one that counts: the job of its name in the
+    attempt before, completed at the same time. A job cancelled after a runner
+    started it, or cancelled by hand, does not count, nor does its copy."""
     if not (
         job["conclusion"] == "cancelled"
         and not job.get("runner_id")
         and not job.get("steps")
     ):
         return False
+    if notes := annotations(repository, job):
+        return any(UNACQUIRED in (note.get("message") or "") for note in notes)
+    attempt = job.get("run_attempt", 1)
+    if attempt < 2 or not job.get("completed_at"):
+        return False
     return any(
-        UNACQUIRED in (note.get("message") or "")
-        for note in annotations(repository, job)
+        earlier["name"] == job["name"]
+        and earlier.get("completed_at") == job["completed_at"]
+        and capacity_cancelled(repository, earlier)
+        for earlier in run_jobs(repository, job["run_id"], attempt - 1)
     )
 
 
@@ -1949,7 +1961,9 @@ class Cadence:
     url: str
     created: str
     jobs: list[str]
-    # The jobs' IDs in this attempt: the catch-up reruns these and no others.
+    # The judged jobs' IDs in this attempt. The catch-up reruns one by its ID,
+    # and two or more with the run's failed jobs, which at this attempt are
+    # these and their dependents (ci-macos-catchup.yml).
     job_ids: list[int]
 
 
@@ -2018,12 +2032,26 @@ CADENCE_LINES = {
 }
 
 
+def base_quick(repository: str) -> ci_log.Run | None:
+    """The newest completed push run of Quick on PROTECTED_REF; a running one
+    is passed over, so the next push does not hide a red base."""
+    runs = api(
+        repository,
+        f"actions/workflows/{QUICK_WORKFLOW}/runs?event=push"
+        f"&branch={PROTECTED_REF}&status=completed&per_page=1",
+    )["workflow_runs"]
+    return cast(ci_log.Run, runs[0]) if runs else None
+
+
 def cadence_command(args: argparse.Namespace) -> None:
-    """Print each cadence back to the newest that passed; exit 1 when one is red,
-    unless --json, which the catch-up workflow reads. --output names the file
-    the catch-up's rerun job reads its `run`, `attempt` and `jobs` from
-    (GITHUB_OUTPUT); each is empty when there is nothing to rerun."""
-    found = cadences(repository_of(args.repo))
+    """Print each cadence back to the newest that passed, then the base's
+    newest completed push Quick when it did not pass; exit 1 when a cadence is
+    red or that Quick failed. --json, which the catch-up workflow reads, prints
+    the cadences alone and exits 0. --output names the file the catch-up's
+    rerun job reads its `run`, `attempt` and `jobs` from (GITHUB_OUTPUT); each
+    is empty when there is nothing to rerun."""
+    repository = repository_of(args.repo)
+    found = cadences(repository)
     if args.output:
         rerun = catchup(found)
         with Path(args.output).open("a") as output:
@@ -2042,7 +2070,15 @@ def cadence_command(args: argparse.Namespace) -> None:
                 url=cadence.url, jobs=", ".join(cadence.jobs)
             )
         )
-    if any(cadence.state == "red" for cadence in found):
+    quick = base_quick(repository)
+    red_base = quick is not None and quick["conclusion"] != "success"
+    if quick and red_base:
+        print(
+            f"Quick validation {quick['conclusion']} on {PROTECTED_REF}: "
+            f"{quick['html_url']} at {quick.get('head_sha', '')}. A red base "
+            "stops merges until root judges it"
+        )
+    if red_base or any(cadence.state == "red" for cadence in found):
         raise SystemExit(1)
 
 
