@@ -135,7 +135,11 @@ pub struct Services {
     num_orders: unsafe extern "C" fn(V) -> u8,
     real_order: unsafe extern "C" fn(V) -> u8,
     load_ticks: unsafe extern "C" fn(V) -> u16,
+
     pub(crate) service_interval: unsafe extern "C" fn(V) -> u16,
+    /// `Vehicle::SetServiceInterval`.
+    pub(crate) set_service_interval: unsafe extern "C" fn(V, u16),
+
     pub(crate) cargo_type: unsafe extern "C" fn(V) -> u8,
     pub(crate) cargo_subtype: unsafe extern "C" fn(V) -> u8,
     pub(crate) age: unsafe extern "C" fn(V) -> i32,
@@ -171,8 +175,6 @@ pub struct Services {
     aircraft_leaves: unsafe extern "C" fn() -> *const crate::aircraft::Leaves,
     ground: unsafe extern "C" fn() -> *const crate::ground_vehicle::Services,
     cargo_services: unsafe extern "C" fn() -> *const crate::cargo_storage::Services,
-    /// `Vehicle::SetServiceInterval`.
-    pub(crate) set_service_interval: unsafe extern "C" fn(V, u16),
 }
 
 impl Services {
@@ -405,7 +407,10 @@ pub(crate) const TEST_TABLE: Services = Services {
     num_orders: crate::test_tables::unreachable1,
     real_order: crate::test_tables::unreachable1,
     load_ticks: crate::test_tables::unreachable1,
+
     service_interval: crate::test_tables::unreachable1,
+    set_service_interval: crate::test_tables::unreachable2,
+
     cargo_type: crate::test_tables::unreachable1,
     cargo_subtype: crate::test_tables::unreachable1,
     age: crate::test_tables::unreachable1,
@@ -436,7 +441,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     aircraft_leaves: crate::test_tables::unreachable0,
     ground: crate::test_tables::unreachable0,
     cargo_services: crate::test_tables::unreachable0,
-    set_service_interval: crate::test_tables::unreachable2,
 };
 fn handle(v: V) -> VehicleRef {
     VehicleRef(std::ptr::NonNull::new(v).unwrap())
@@ -2179,7 +2183,10 @@ crate::abi::layouts! {
         num_orders,
         real_order,
         load_ticks,
+
         service_interval,
+        set_service_interval,
+
         cargo_type,
         cargo_subtype,
         age,
@@ -2210,7 +2217,6 @@ crate::abi::layouts! {
         aircraft_leaves,
         ground,
         cargo_services,
-        set_service_interval,
     };
     "NewGRFCache" ["vehicle_resolver"] => Cache { position_consist_length, position_same_id_length, consist_cargo_information, company_information, position_in_vehicle, cache_valid };
     "OpenTTDVehicleScopeState" ["vehicle_resolver"] => Scope { v, self_type, rotor_in_gui };
