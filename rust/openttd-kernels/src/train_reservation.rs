@@ -1104,13 +1104,13 @@ pub(crate) fn choose_train_track(
         let next_track = crate::rail_yapf::yapf_train_choose_track(
             g.services,
             v,
-            new_tile,
-            dest_enterdir,
-            tracks,
-            &mut path_found,
-            do_track_reservation,
-            Some(&mut res_dest),
-            Some(&mut final_dest),
+            crate::rail_yapf::ChooseTrackArgs {
+                tracks,
+                path_found: &mut path_found,
+                reserve_track: do_track_reservation,
+                target: Some(&mut res_dest),
+                dest: Some(&mut final_dest),
+            },
         );
         if new_tile == tile {
             best_track = next_track;
@@ -1188,13 +1188,13 @@ pub(crate) fn choose_train_track(
             crate::rail_yapf::yapf_train_choose_track(
                 g.services,
                 v,
-                next_tile,
-                exitdir,
-                reachable,
-                &mut path_found,
-                true,
-                Some(&mut cur_dest),
-                None,
+                crate::rail_yapf::ChooseTrackArgs {
+                    tracks: reachable,
+                    path_found: &mut path_found,
+                    reserve_track: true,
+                    target: Some(&mut cur_dest),
+                    dest: None,
+                },
             );
             if cur_dest.tile != TileIndex::INVALID {
                 res_dest = cur_dest;

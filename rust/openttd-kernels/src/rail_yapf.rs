@@ -2740,25 +2740,34 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnySafeTileRailT>> CYapfRailT<
     }
 }
 
+/// `YapfTrainChooseTrack`'s parameters after the train, in the original's order, without
+/// `tile` and `enterdir`, which the original does not read.
+pub(crate) struct ChooseTrackArgs<'a> {
+    /// Available tracks on the tile.
+    pub(crate) tracks: TrackBits,
+    /// Set to true if the pathfinder found a path.
+    pub(crate) path_found: &'a mut bool,
+    /// Whether to reserve the path the pathfinder finds.
+    pub(crate) reserve_track: bool,
+    /// The end of the reserved path, written where the original writes it.
+    pub(crate) target: Option<&'a mut PBSTileInfo>,
+    /// The final destination tile, written where the original writes it.
+    pub(crate) dest: Option<&'a mut TileIndex>,
+}
+
 /// `YapfTrainChooseTrack`: finds the best path for given train using YAPF.
-/// Its eight parameters after the service table are the original's list, the
-/// one place the seven-parameter bound yields to the original's signature.
-/// The tile and entry direction pass unused, as in the original.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "YapfTrainChooseTrack's eight parameters, plus the service table"
-)]
 pub(crate) fn yapf_train_choose_track(
     s: &Services,
     v: crate::train::Handle,
-    _tile: TileIndex,
-    _enterdir: DiagDirection,
-    tracks: TrackBits,
-    path_found: &mut bool,
-    reserve_track: bool,
-    target: Option<&mut PBSTileInfo>,
-    dest: Option<&mut TileIndex>,
+    args: ChooseTrackArgs<'_>,
 ) -> Track {
+    let ChooseTrackArgs {
+        tracks,
+        path_found,
+        reserve_track,
+        target,
+        dest,
+    } = args;
     let td_ret = if (s.forbid_90_deg)() {
         CYapfRailT::<CYapfRailNo90>::st_choose_rail_track(
             s,
