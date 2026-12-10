@@ -760,10 +760,10 @@ pub(crate) fn handle_generating_world_abortion(world: &GenWorld<'_>) -> Failure 
         SwitchMode::SM_MENU
     });
 
-    if let Some(abortp) = GenWorldInfo::get().abortp.get() {
-        if !(world.s.callback)(world.frame, abortp) {
-            return Failure::Native;
-        }
+    if let Some(abortp) = GenWorldInfo::get().abortp.get()
+        && !(world.s.callback)(world.frame, abortp)
+    {
+        return Failure::Native;
     }
 
     Failure::Abort
@@ -835,13 +835,13 @@ pub(crate) fn generate_world(
                 0
             };
 
-            settings.set_map_height_limit(std::cmp::max(
-                MAP_HEIGHT_LIMIT_AUTO_MINIMUM,
-                std::cmp::min(
-                    MAX_MAP_HEIGHT_LIMIT,
-                    estimated_height.wrapping_add(MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM),
-                ),
-            ) as u8);
+            // `std::max(MINIMUM, std::min(MAX, x))` with `MINIMUM <= MAX` is the clamp.
+            settings.set_map_height_limit(
+                estimated_height
+                    .wrapping_add(MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM)
+                    .clamp(MAP_HEIGHT_LIMIT_AUTO_MINIMUM, MAX_MAP_HEIGHT_LIMIT)
+                    as u8,
+            );
         }
 
         if settings.generation_seed() == GENERATE_NEW_SEED {
@@ -890,6 +890,10 @@ pub(crate) fn generate_world(
     };
     crate::session::complete((parent.world_setup_end)(session.frame()))?;
     if ready {
+        #[allow(
+            clippy::used_underscore_items,
+            reason = "the original's `_GenerateWorld`, the profiling entry"
+        )]
         _generate_world(session)?;
     }
     Ok(())

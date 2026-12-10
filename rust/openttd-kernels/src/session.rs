@@ -780,9 +780,8 @@ impl<'a> Session<'a> {
     }
 
     /// `MakeNewEditorWorldDone`.
-    pub(crate) fn make_new_editor_world_done(&self) -> Outcome {
+    pub(crate) fn make_new_editor_world_done(&self) {
         crate::company::set_local_company(self.s.company(), CompanyID::NONE);
-        Ok(())
     }
 
     /// `MakeNewGame`.
@@ -823,7 +822,8 @@ impl<'a> Session<'a> {
         (s.reset_grf)(true);
 
         crate::genworld::generate_world_set_callback(Some(GWDoneProc::Session(|session| {
-            session.make_new_editor_world_done()
+            session.make_new_editor_world_done();
+            Ok(())
         })));
         let settings = s.shared().settings();
         crate::genworld::generate_world(
