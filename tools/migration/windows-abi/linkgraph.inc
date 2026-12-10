@@ -1,5 +1,6 @@
 #pragma once
 #include "rust/cargo_registry_ffi.h"
+#include "rust/cargo_registry_table.h"
 #include "rust/linkgraph_schedule_table.h"
 #include "rust/shared_services_table.h"
 

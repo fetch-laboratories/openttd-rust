@@ -20,6 +20,7 @@
 #include "table/cargo_const.h"
 
 #include "rust/cargo_registry_ffi.h"
+#include "rust/cargo_registry_table.h"
 #include "rust/services_cargo.h"
 #include "newgrf.h"
 #include "newgrf_spritegroup.h"
