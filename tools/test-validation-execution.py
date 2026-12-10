@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import queue
+import shutil
 import signal
 import subprocess
 import sys
@@ -15,11 +16,11 @@ import tempfile
 import threading
 import time
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import IO, cast
+from typing import IO, Any, cast
 from unittest.mock import patch
 
 import validation_execution
@@ -440,7 +441,7 @@ class BuildSlotTests(unittest.TestCase):
         return process
 
     @staticmethod
-    def end(process: subprocess.Popen[str]) -> None:
+    def end(process: subprocess.Popen[Any]) -> None:
         if process.poll() is None:
             process.kill()
         process.wait()
@@ -453,11 +454,16 @@ class BuildSlotTests(unittest.TestCase):
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, number)
 
-    def line(self, process: subprocess.Popen[str]) -> str:
+    def line(self, process: subprocess.Popen[str], deadline: float = 0) -> str:
+        """The process's next line, by a deadline shared with the caller's
+        other reads, or LINE_SECONDS from now."""
+        deadline = deadline or time.monotonic() + LINE_SECONDS
         try:
-            return self.lines[process.pid].get(timeout=LINE_SECONDS)
+            return self.lines[process.pid].get(
+                timeout=max(0.0, deadline - time.monotonic())
+            )
         except queue.Empty:
-            self.fail(f"no line from process {process.pid} in {LINE_SECONDS}s")
+            self.fail(f"no line from process {process.pid} by its deadline")
 
     def locked(self, path: Path) -> bool:
         """Whether another process holds the lock file at path."""
@@ -495,9 +501,10 @@ class BuildSlotTests(unittest.TestCase):
         self.assertIsNone(third.poll())
         cast(IO[str], first.stdin).close()
         self.assertEqual(first.wait(timeout=10), 0)
-        lines = [self.line(third) for _ in range(2)]
+        deadline = time.monotonic() + LINE_SECONDS
+        lines = [self.line(third, deadline) for _ in range(2)]
         while lines[-1].startswith("third run: waiting"):
-            lines.append(self.line(third))
+            lines.append(self.line(third, deadline))
         self.assertTrue(any("third run: got build-slot-" in line for line in lines))
         self.assertTrue(lines[-1].startswith("held "))
 
@@ -532,11 +539,13 @@ class BuildSlotTests(unittest.TestCase):
         self.assertIn("killed", waiting)
         # The child holds the killed holder's slot; ending it frees the slot.
         os.kill(child, signal.SIGKILL)
-        line = self.line(third)
+        deadline = time.monotonic() + LINE_SECONDS
+        line = self.line(third, deadline)
         while line.startswith("third: waiting"):
-            line = self.line(third)
+            line = self.line(third, deadline)
         self.assertIn("third: got build-slot-", line)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "reads /proc")
     def test_a_supervised_command_keeps_its_killed_drivers_slot(self) -> None:
         log = self.slots / "build.log"
         driver = subprocess.Popen(
@@ -545,26 +554,33 @@ class BuildSlotTests(unittest.TestCase):
             env=self.environment,
             stdout=subprocess.DEVNULL,
         )
+        self.addCleanup(self.end, driver)
         deadline = time.monotonic() + LINE_SECONDS
         while not (log.exists() and log.read_text().strip()):
             self.assertLess(time.monotonic(), deadline, "the command never started")
             time.sleep(0.05)
         command = int(log.read_text().split()[0])
+        self.addCleanup(self.kill, command)
         supervisor = int(
             Path(f"/proc/{command}/stat").read_text().split(") ")[1].split()[1]
         )
-        self.addCleanup(self.kill, command)
         self.addCleanup(self.kill, supervisor)
-        self.addCleanup(self.kill, supervisor, signal.SIGCONT)
         slot = self.slots / "build-slot-1.lock"
         # Paused, the supervisor has not yet seen its driver end.
         os.kill(supervisor, signal.SIGSTOP)
         driver.kill()
         driver.wait()
         self.assertTrue(self.locked(slot), "the slot ended with its driver")
-        os.kill(supervisor, signal.SIGCONT)
+        # Killed, the supervisor never ends its command, which keeps the slot.
+        os.kill(supervisor, signal.SIGKILL)
+        deadline = time.monotonic() + LINE_SECONDS
+        while running(supervisor):
+            self.assertLess(time.monotonic(), deadline, "the supervisor lived on")
+            time.sleep(0.05)
+        self.assertTrue(running(command))
+        self.assertTrue(self.locked(slot), "the slot ended with its supervisor")
+        os.kill(command, signal.SIGKILL)
         self.until_free(slot)
-        self.assertFalse(running(command))
 
     def test_a_process_inside_a_slot_takes_none(self) -> None:
         first, second = self.holder("first"), self.holder("second")
@@ -682,7 +698,12 @@ class NarrowChecksTests(unittest.TestCase):
 class NativeJobLimitTests(unittest.TestCase):
     initialize_repo = RuntimeTests.initialize_repo
 
-    def test_cmake_child_cargo_inherits_driver_job_budget(self) -> None:
+    @contextlib.contextmanager
+    def build_fixture(
+        self, argv: list[str], *extra: contextlib.AbstractContextManager[object]
+    ) -> Generator[tuple[Path, dict[str, object]], None, None]:
+        """`migration.py ARGV` over fake cargo and cmake in a scratch repository:
+        its root and report. The shared reference caches stay as they were."""
         shared_caches = {
             migration.COMMON_LOCAL / f"build-reference{suffix}" / "CMakeCache.txt": None
             for suffix in ("", "-sanitized")
@@ -739,18 +760,26 @@ class NativeJobLimitTests(unittest.TestCase):
                 patch.object(migration, "rust_configuration", return_value={}),
                 patch.object(migration, "cmake_cache", return_value={}),
                 patch.object(migration, "supply_graphics"),
-                patch.object(
-                    sys, "argv", ["migration.py", "build", "--jobs", "2", "--no-ccache"]
-                ),
+                patch.object(sys, "argv", ["migration.py", *argv]),
                 contextlib.redirect_stdout(io.StringIO()),
+                contextlib.ExitStack() as stack,
             ):
+                for manager in extra:
+                    stack.enter_context(manager)
                 migration.main()
             report = json.loads(
                 next((root / ".local/verification").glob("*/report.json")).read_text()
             )
+            yield root, report
+        for cache, before in shared_caches.items():
+            self.assertEqual(cache.read_bytes() if cache.exists() else None, before)
+
+    def test_cmake_child_cargo_inherits_driver_job_budget(self) -> None:
+        with self.build_fixture(["build", "--jobs", "2", "--no-ccache"]) as (
+            root,
+            report,
+        ):
             self.assertTrue(report["passed"])
-            for cache, before in shared_caches.items():
-                self.assertEqual(cache.read_bytes() if cache.exists() else None, before)
             for role in ("reference", "candidate"):
                 build = root / (
                     "reference-build" if role == "reference" else "build-rust"
@@ -759,12 +788,58 @@ class NativeJobLimitTests(unittest.TestCase):
                     (build / "CMakeCache.txt").read_text(), "fixture configuration"
                 )
                 command = next(
-                    c for c in report["commands"] if c["name"] == f"{role}-build"
+                    c
+                    for c in cast(list[dict[str, Any]], report["commands"])
+                    if c["name"] == f"{role}-build"
                 )
                 self.assertEqual(command["argv"][-2:], ["--parallel", "2"])
                 self.assertIn(
                     "nested cargo jobs=2", (root / command["log"]).read_text()
                 )
+
+    def test_a_builds_cache_commands_run_inside_its_slot(self) -> None:
+        seen: list[str | None] = []
+
+        def settings(_executable: str, env: dict[str, str]) -> tuple[dict, str]:
+            seen.append(env.get(validation_execution.SLOT_VARIABLE))
+            return {}, ""
+
+        def statistics(_executable: str, env: dict[str, str]) -> dict[str, int]:
+            seen.append(env.get(validation_execution.SLOT_VARIABLE))
+            return {}
+
+        bin_dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, bin_dir)
+        ccache = bin_dir / "ccache"
+        ccache.write_text(f"#!{sys.executable}\nprint('ccache version 4.9')\n")
+        ccache.chmod(0o755)
+        path = str(bin_dir) + os.pathsep + os.environ["PATH"]
+        # Outside any preflight's slot, so this build takes its own.
+        outside = {
+            key: value
+            for key, value in os.environ.items()
+            if key != validation_execution.SLOT_VARIABLE
+        }
+        with (
+            patch.dict(os.environ, outside | {"PATH": path}, clear=True),
+            self.build_fixture(
+                ["build", "--jobs", "2", "--ccache"],
+                patch.object(migration, "compiler_cache_settings", settings),
+                patch.object(migration, "compiler_cache_statistics", statistics),
+                patch.object(
+                    migration,
+                    "compiler_cache_environment",
+                    lambda env, *_, **__: dict(env),
+                ),
+            ) as (root, report),
+        ):
+            self.assertTrue(report["passed"])
+        slots = str(root / ".local" / migration.BUILD_SLOTS)
+        # Each role's settings and first statistics run in the slot; the
+        # statistics after the builds run once it is released.
+        inside = [value for value in seen if value]
+        self.assertEqual(len(inside), 4, seen)
+        self.assertTrue(all(value.startswith(slots) for value in inside))
 
 
 if __name__ == "__main__":
