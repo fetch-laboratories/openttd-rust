@@ -98,12 +98,7 @@ fn change_info_leaf(
 }
 
 /// `InvokeGrfChangeInfoHandler::Invoke`: the `GrfChangeInfoHandler` member of `feature` for
-/// `stage`, `funcs` with each instantiation's `switch (stage)`. The members that only return
-/// `CIR_UNHANDLED` share the last arm.
-#[allow(
-    unsafe_code,
-    reason = "the loader's process-lifetime tables and the handlers' loader contract"
-)]
+/// `stage`, `funcs` with each instantiation's `switch (stage)`.
 pub(crate) fn invoke_grf_change_info_handler(
     s: &Services,
     feature: GrfSpecFeature,
@@ -113,211 +108,136 @@ pub(crate) fn invoke_grf_change_info_handler(
     buf: &mut ByteReaderRef<'_>,
     stage: GrfLoadingStage,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
-    use GrfLoadingStage as G;
-    use GrfSpecFeature as F;
     // `funcs` must be listed in feature order: it ends at `GSF_BADGES`, and `GSF_SIGNALS` has
     // no invoker.
-    if feature.0 > F::GSF_BADGES.0 || feature == F::GSF_SIGNALS {
+    if feature.0 > GrfSpecFeature::GSF_BADGES.0 || feature == GrfSpecFeature::GSF_SIGNALS {
         return Ok(ChangeInfoResult::CIR_UNKNOWN);
     }
-    if stage != G::GLS_RESERVE && stage != G::GLS_ACTIVATION {
-        crate::services_assert::not_reached();
+    match stage {
+        GrfLoadingStage::GLS_RESERVE => reserve(s, feature, first, last, prop, buf),
+        GrfLoadingStage::GLS_ACTIVATION => activation(s, feature, first, last, prop, buf),
+        _ => crate::services_assert::not_reached(),
     }
+}
 
+/// `GrfChangeInfoHandler<feature>::Reserve`. The members that only return `CIR_UNHANDLED`
+/// share the last arm.
+fn reserve(
+    s: &Services,
+    feature: GrfSpecFeature,
+    first: u32,
+    last: u32,
+    prop: i32,
+    buf: &mut ByteReaderRef<'_>,
+) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
+    use crate::type_definitions as types;
+    use GrfSpecFeature as F;
+    match feature {
+        F::GSF_GLOBALVAR => change_info_leaf(s.global_var_reserve_info, first, last, prop, buf),
+        F::GSF_CARGOES => change_info_leaf(s.cargo_reserve_info, first, last, prop, buf),
+        F::GSF_RAILTYPES => types::rail_type_reserve_info(cur_grffile(s), first, last, prop, buf),
+        F::GSF_ROADTYPES => types::road_type_reserve_info(
+            cur_grffile(s),
+            first,
+            last,
+            prop,
+            buf,
+            RoadTramType::RTT_ROAD,
+        ),
+        F::GSF_TRAMTYPES => types::road_type_reserve_info(
+            cur_grffile(s),
+            first,
+            last,
+            prop,
+            buf,
+            RoadTramType::RTT_TRAM,
+        ),
+        _ => Ok(ChangeInfoResult::CIR_UNHANDLED),
+    }
+}
+
+/// `GrfChangeInfoHandler<feature>::Activation`. Cargoes' member only returns `CIR_UNHANDLED`.
+#[allow(
+    unsafe_code,
+    reason = "the loader's process-lifetime tables and the handlers' loader contract"
+)]
+fn activation(
+    s: &Services,
+    feature: GrfSpecFeature,
+    first: u32,
+    last: u32,
+    prop: i32,
+    buf: &mut ByteReaderRef<'_>,
+) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
+    use crate::airport_definitions as airports;
+    use crate::engine_loading::properties as vehicles;
+    use crate::industry::definitions::properties as industries;
+    use crate::station_definitions as stations;
+    use crate::type_definitions as types;
+    use GrfSpecFeature as F;
+    let file = || cur_grffile(s);
     // SAFETY: The module's contract: the tables are process-lifetime, and the loader runs an
     // action only with a live current file.
     unsafe {
-        match (feature, stage) {
-            (F::GSF_TRAINS, G::GLS_ACTIVATION) => {
-                crate::engine_loading::properties::rail_vehicle_change_info(
-                    s.engine(),
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                )
+        match feature {
+            F::GSF_TRAINS => {
+                vehicles::rail_vehicle_change_info(s.engine(), file(), first, last, prop, buf)
             }
-            (F::GSF_ROADVEHICLES, G::GLS_ACTIVATION) => {
-                crate::engine_loading::properties::road_vehicle_change_info(
-                    s.engine(),
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                )
+            F::GSF_ROADVEHICLES => {
+                vehicles::road_vehicle_change_info(s.engine(), file(), first, last, prop, buf)
             }
-            (F::GSF_SHIPS, G::GLS_ACTIVATION) => {
-                crate::engine_loading::properties::ship_vehicle_change_info(
-                    s.engine(),
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                )
+            F::GSF_SHIPS => {
+                vehicles::ship_vehicle_change_info(s.engine(), file(), first, last, prop, buf)
             }
-            (F::GSF_AIRCRAFT, G::GLS_ACTIVATION) => {
-                crate::engine_loading::properties::aircraft_vehicle_change_info(
-                    s.engine(),
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                )
+            F::GSF_AIRCRAFT => {
+                vehicles::aircraft_vehicle_change_info(s.engine(), file(), first, last, prop, buf)
             }
-            (F::GSF_STATIONS, G::GLS_ACTIVATION) => {
-                crate::station_definitions::station_change_info(
-                    &crate::station_definitions::StationChangeCtx {
-                        s: &*s.stations,
-                        action2: s.action2(),
-                        loading: s,
-                        grffile: cur_grffile(s),
-                    },
-                    first,
-                    last,
-                    prop,
-                    buf,
-                )
+            F::GSF_STATIONS => {
+                let c = stations::StationChangeCtx {
+                    s: &*s.stations,
+                    action2: s.action2(),
+                    loading: s,
+                    grffile: file(),
+                };
+                stations::station_change_info(&c, first, last, prop, buf)
             }
-            (F::GSF_CANALS, G::GLS_ACTIVATION) => {
-                change_info_leaf(s.canal_change_info, first, last, prop, buf)
-            }
-            (F::GSF_BRIDGES, G::GLS_ACTIVATION) => {
-                change_info_leaf(s.bridge_change_info, first, last, prop, buf)
-            }
-            (F::GSF_HOUSES, G::GLS_ACTIVATION) => crate::house_definition::town_house_change_info(
+            F::GSF_CANALS => change_info_leaf(s.canal_change_info, first, last, prop, buf),
+            F::GSF_BRIDGES => change_info_leaf(s.bridge_change_info, first, last, prop, buf),
+            F::GSF_HOUSES => crate::house_definition::town_house_change_info(
                 &*s.houses,
                 s,
-                cur_grffile(s),
+                file(),
                 first,
                 last,
                 prop,
                 buf,
             ),
-            (F::GSF_GLOBALVAR, G::GLS_RESERVE) => {
-                change_info_leaf(s.global_var_reserve_info, first, last, prop, buf)
+            F::GSF_GLOBALVAR => change_info_leaf(s.global_var_change_info, first, last, prop, buf),
+            F::GSF_INDUSTRYTILES => {
+                industries::industrytiles_change_info(file(), first, last, prop, buf, s)
             }
-            (F::GSF_GLOBALVAR, G::GLS_ACTIVATION) => {
-                change_info_leaf(s.global_var_change_info, first, last, prop, buf)
+            F::GSF_INDUSTRIES => {
+                industries::industries_change_info(file(), first, last, prop, buf, s)
             }
-            (F::GSF_INDUSTRYTILES, G::GLS_ACTIVATION) => {
-                crate::industry::definitions::properties::industrytiles_change_info(
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                    s,
-                )
+            F::GSF_SOUNDFX => change_info_leaf(s.sound_effect_change_info, first, last, prop, buf),
+            F::GSF_AIRPORTS => {
+                airports::airport_change_info(&*s.airports, file(), first, last, prop, buf)
             }
-            (F::GSF_INDUSTRIES, G::GLS_ACTIVATION) => {
-                crate::industry::definitions::properties::industries_change_info(
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                    s,
-                )
+            F::GSF_OBJECTS => change_info_leaf(s.object_change_info, first, last, prop, buf),
+            F::GSF_RAILTYPES => types::rail_type_change_info(file(), first, last, prop, buf),
+            F::GSF_AIRPORTTILES => {
+                airports::airport_tiles_change_info(&*s.airports, file(), first, last, prop, buf)
             }
-            (F::GSF_CARGOES, G::GLS_RESERVE) => {
-                change_info_leaf(s.cargo_reserve_info, first, last, prop, buf)
+            F::GSF_ROADTYPES => {
+                types::road_type_change_info(file(), first, last, prop, buf, RoadTramType::RTT_ROAD)
             }
-            (F::GSF_SOUNDFX, G::GLS_ACTIVATION) => {
-                change_info_leaf(s.sound_effect_change_info, first, last, prop, buf)
+            F::GSF_TRAMTYPES => {
+                types::road_type_change_info(file(), first, last, prop, buf, RoadTramType::RTT_TRAM)
             }
-            (F::GSF_AIRPORTS, G::GLS_ACTIVATION) => {
-                crate::airport_definitions::airport_change_info(
-                    &*s.airports,
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                )
+            F::GSF_ROADSTOPS => {
+                stations::road_stop_change_info(&*s.stations, file(), first, last, prop, buf)
             }
-            (F::GSF_OBJECTS, G::GLS_ACTIVATION) => {
-                change_info_leaf(s.object_change_info, first, last, prop, buf)
-            }
-            (F::GSF_RAILTYPES, G::GLS_RESERVE) => crate::type_definitions::rail_type_reserve_info(
-                cur_grffile(s),
-                first,
-                last,
-                prop,
-                buf,
-            ),
-            (F::GSF_RAILTYPES, G::GLS_ACTIVATION) => {
-                crate::type_definitions::rail_type_change_info(
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                )
-            }
-            (F::GSF_AIRPORTTILES, G::GLS_ACTIVATION) => {
-                crate::airport_definitions::airport_tiles_change_info(
-                    &*s.airports,
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                )
-            }
-            (F::GSF_ROADTYPES, G::GLS_RESERVE) => crate::type_definitions::road_type_reserve_info(
-                cur_grffile(s),
-                first,
-                last,
-                prop,
-                buf,
-                RoadTramType::RTT_ROAD,
-            ),
-            (F::GSF_ROADTYPES, G::GLS_ACTIVATION) => {
-                crate::type_definitions::road_type_change_info(
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                    RoadTramType::RTT_ROAD,
-                )
-            }
-            (F::GSF_TRAMTYPES, G::GLS_RESERVE) => crate::type_definitions::road_type_reserve_info(
-                cur_grffile(s),
-                first,
-                last,
-                prop,
-                buf,
-                RoadTramType::RTT_TRAM,
-            ),
-            (F::GSF_TRAMTYPES, G::GLS_ACTIVATION) => {
-                crate::type_definitions::road_type_change_info(
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                    RoadTramType::RTT_TRAM,
-                )
-            }
-            (F::GSF_ROADSTOPS, G::GLS_ACTIVATION) => {
-                crate::station_definitions::road_stop_change_info(
-                    &*s.stations,
-                    cur_grffile(s),
-                    first,
-                    last,
-                    prop,
-                    buf,
-                )
-            }
-            (F::GSF_BADGES, G::GLS_ACTIVATION) => {
-                change_info_leaf(s.badge_change_info, first, last, prop, buf)
-            }
-            // The reserve stage of every other feature, and the activation stage of cargoes.
+            F::GSF_BADGES => change_info_leaf(s.badge_change_info, first, last, prop, buf),
             _ => Ok(ChangeInfoResult::CIR_UNHANDLED),
         }
     }

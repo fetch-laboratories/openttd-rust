@@ -14,9 +14,9 @@
   {
     "kind": "suppression",
     "tool": "rust",
-    "site": "rust/openttd-kernels/src/newgrf_act0.rs | fn invoke_grf_change_info_handler | allow unsafe_code",
-    "operation": "newgrf_act0::invoke_grf_change_info_handler",
-    "source_contract": "`InvokeGrfChangeInfoHandler::Invoke` (src/newgrf/newgrf_act0.cpp): each feature's handler over the loader's process-lifetime station, house and airport tables",
+    "site": "rust/openttd-kernels/src/newgrf_act0.rs | fn activation | allow unsafe_code",
+    "operation": "newgrf_act0::activation",
+    "source_contract": "`GrfChangeInfoHandler<F>::Activation` as `InvokeGrfChangeInfoHandler::Invoke` reaches it (src/newgrf/newgrf_act0.cpp): each feature's handler over the loader's process-lifetime station, house and airport tables",
     "reason": "Plan #1064 part 5b: the item borrows the tables the loader table names and calls the station, airport and industry handlers, which are unsafe fns under their modules' contracts, scoped to the item.",
     "retiring_owner": "#734",
     "retirement_condition": "Retires when the NewGRF loader's tables and GRFFile storage get a safe Rust owner (#669, #1064).",
