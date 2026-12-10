@@ -52,7 +52,6 @@ static void Trees()
 	map.base[2].type = MP_TREES << 4;
 	map.base[2].m5 = 3 << 6;
 	shared.map = &map.statics;
-	shared.tile_type = [](uint32_t tile) noexcept { return static_cast<uint8_t>(tile == 1 ? MP_CLEAR : tile == 2 ? MP_TREES : MP_STATION); };
 	static const uint8_t climate = 1, placer = 1, height_limit = 15;
 	static const bool freeform_edges = true;
 	OpenTTDSettingAddresses settings{};

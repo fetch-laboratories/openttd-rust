@@ -3840,6 +3840,8 @@ mod policy_tests {
         static CHEAT: Cell<bool> = const { Cell::new(false) };
         static ABSENT: Cell<bool> = const { Cell::new(false) };
         static OWNER: Cell<*mut State> = const { Cell::new(ptr::null_mut()) };
+        /// The corpus's 64 by 64 map, whose tile 129 is a house unless the town is absent.
+        static TILES: Cell<*mut crate::map_func::BaseTileLayout> = const { Cell::new(ptr::null_mut()) };
     }
     extern "C" fn valid(company: u8) -> bool {
         VALID.set(VALID.get() + 1);
@@ -3861,20 +3863,17 @@ mod policy_tests {
     extern "C" fn town_index(_: *const crate::town_type::TownHandle) -> u16 {
         17
     }
-    extern "C" fn tile_type(tile: u32) -> u8 {
-        assert_eq!(tile, 129);
-        CLOSEST.set(CLOSEST.get() + 1);
-        if ABSENT.get() {
-            0
-        } else {
-            crate::tile_type::TileType::MP_HOUSE.0
-        }
-    }
+    /// `CalcClosestTownFromTile`'s town count, which `ClosestTownFromTile` calls once on
+    /// the absent town's clear tile: one of its two counted calls.
     extern "C" fn no_towns() -> usize {
+        CLOSEST.set(CLOSEST.get() + 1);
         0
     }
+    /// `Town::GetByTile`'s town index, which `ClosestTownFromTile` calls once on the
+    /// house tile: the other of its two counted calls.
     extern "C" fn index(tile: u32) -> u16 {
         assert_eq!(tile, 129);
+        CLOSEST.set(CLOSEST.get() + 1);
         17
     }
     extern "C" fn by_id(id: u32) -> *mut crate::town_type::TownHandle {
@@ -3890,7 +3889,6 @@ mod policy_tests {
         let mut services = crate::services::fixture(ptr::null_mut(), unused_random);
         services.company_valid = valid;
         services.current_company = company;
-        services.tile_type = tile_type;
         services.town_count = no_towns;
         services.town_index = index;
         services.town_by_id = by_id;
@@ -4373,6 +4371,14 @@ mod policy_tests {
         COUNCIL.set(council);
         CHEAT.set(cheat);
         ABSENT.set(absent);
+        // SAFETY: Tile 129 of the test's live 64 by 64 map; no reader is live.
+        unsafe {
+            (*TILES.get().add(129)).kind = if absent {
+                crate::tile_type::TileType::MP_CLEAR.0 << 4
+            } else {
+                crate::tile_type::TileType::MP_HOUSE.0 << 4
+            };
+        }
         // SAFETY: Serialized local canonical owner; the field borrow ends here.
         unsafe {
             (*town).simulation.ratings.fill(rating);
@@ -4429,8 +4435,40 @@ mod policy_tests {
         let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
         let mut town = State::default();
         OWNER.set(&raw mut town);
-        // An unallocated descriptor uses the existing controlled tile-type service,
-        // just like the retiring native authority fixture's map descriptor.
+        // A 64 by 64 map of houses with assertions off; each case writes tile 129's
+        // type, so a lookup of any other tile reaches `index`'s tile check.
+        let mut base: Vec<_> = (0..4096)
+            .map(|_| crate::map_func::BaseTileLayout {
+                kind: crate::tile_type::TileType::MP_HOUSE.0 << 4,
+                height: 0,
+                m2: 0,
+                m1: 0,
+                m3: 0,
+                m4: 0,
+                m5: 0,
+            })
+            .collect();
+        let extended: Vec<_> = (0..4096)
+            .map(|_| crate::map_func::ExtendedTileLayout {
+                m6: 0,
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        TILES.set(base.as_mut_ptr());
+        crate::map_func::fixture::set(
+            crate::map_func::TileTypeAllocation {
+                base: TILES.get(),
+                extended: extended.as_ptr(),
+                count: 4096,
+                assertions: false,
+            },
+            6,
+        );
+        let mut rows = Vec::new();
+        for case in 0..4992 {
+            authority_case(&raw mut town, &mut rows, case);
+        }
         crate::map_func::fixture::set(
             crate::map_func::TileTypeAllocation {
                 base: ptr::null(),
@@ -4440,10 +4478,7 @@ mod policy_tests {
             },
             6,
         );
-        let mut rows = Vec::new();
-        for case in 0..4992 {
-            authority_case(&raw mut town, &mut rows, case);
-        }
+        TILES.set(ptr::null_mut());
         OWNER.set(ptr::null_mut());
         check_rows('A', &rows, 14976);
     }
@@ -4572,9 +4607,6 @@ mod tunnel_tests {
     extern "C" fn town_by_id(id: u32) -> *mut crate::town_type::TownHandle {
         assert_eq!(id, TOWN);
         ptr::NonNull::dangling().as_ptr()
-    }
-    extern "C" fn tile_type(id: u32) -> u8 {
-        at(id).kind as u8
     }
     extern "C" fn tile_valid(id: u32) -> bool {
         at(id).valid
@@ -4718,7 +4750,6 @@ mod tunnel_tests {
         }));
         services.random = random;
         services.town_by_id = town_by_id;
-        services.tile_type = tile_type;
         services.tile_valid = tile_valid;
         services.tile_slope = tile_slope;
         services.tile_z = tile_z;
@@ -5271,9 +5302,6 @@ mod protocol_tests {
     extern "C" fn no_road_bits(_: u32, _: u8, _: bool) -> u8 {
         0
     }
-    extern "C" fn clear_type(_: u32) -> u8 {
-        0
-    }
     extern "C" fn flat(_: u32) -> u8 {
         0
     }
@@ -5316,13 +5344,6 @@ mod protocol_tests {
     }
     extern "C" fn road_at_centre(tile: u32, _: u8, _: bool) -> u8 {
         u8::from(tile == 2080)
-    }
-    extern "C" fn road_tile_at_centre(tile: u32) -> u8 {
-        if tile == 2080 {
-            crate::tile_type::TileType::MP_ROAD.0
-        } else {
-            0
-        }
     }
 
     thread_local! {
@@ -5445,10 +5466,8 @@ mod protocol_tests {
         services.town_by_id = no_town_shell;
 
         services.road_bits = no_road_bits;
-        services.tile_type = clear_type;
         services.tile_slope = flat;
         let mut movement_world = SHARED;
-        movement_world.tile_type = clear_type;
         movement_world.map = crate::map_func::fixture::statics();
         let mut movement = MOVEMENT;
         movement.shared = leak(movement_world);
@@ -5906,7 +5925,6 @@ mod protocol_tests {
         // SAFETY: The test's own services; no table reads them during these writes.
         unsafe {
             (*services).road_bits = road_at_centre;
-            (*services).tile_type = road_tile_at_centre;
         }
         // The centre road of road type 0 the services report is also in the map the in-place
         // road readers see: `MP_ROAD`, `RoadTileType::Normal` and road type 0 in m4.

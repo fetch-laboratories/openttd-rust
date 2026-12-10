@@ -619,7 +619,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.set_tropic_zone = SharedSetTropicZone,
 	.tile_max_z = Shared_tile_max_z,
 	.tile_slope = SharedTileSlope,
-	.tile_type = SharedTileType,
 	.tile_valid = Shared_tile_valid,
 	.tile_z = SharedTileZ,
 	.town_index = Shared_town_index,
@@ -651,7 +650,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.base_station = [](uint16_t station) noexcept { return BaseStation::Get(StationID(station)); },
 	.for_each_station = SharedForEachStation,
 	.station_had_vehicle_of_type_field = StationHadVehicleOfTypeField,
-	.station_type = [](uint32_t tile) noexcept { return GetStationType(TileIndex{tile}); },
 	.waypoint_is_single_tile = RustWaypointSingleTile,
 	/* Towns. */
 	.house_spec_get = RustHouseSpec,

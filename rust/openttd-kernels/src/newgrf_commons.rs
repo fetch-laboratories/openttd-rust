@@ -246,9 +246,6 @@ mod tests {
     extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
         std::process::abort()
     }
-    extern "C" fn no_callback(_: u32) -> u8 {
-        std::process::abort()
-    }
 
     /// The four tiles of a 64 by 64 map: clear (10, 10), a rail station of axis X at (20, 20),
     /// a rail waypoint of axis Y at (30, 30) and clear (63, 63) at the map's edge.
@@ -329,7 +326,7 @@ mod tests {
         };
         let shared = crate::services::fixture(std::ptr::null_mut(), no_random);
         // SAFETY: Both arrays hold 4096 initialized tiles that outlive the reader.
-        let types = unsafe { crate::map_func::TileTypeAccess::raw(allocation, no_callback) };
+        let types = unsafe { crate::map_func::TileTypeAccess::raw(allocation) };
         let world = World {
             types,
             shared: &shared,
