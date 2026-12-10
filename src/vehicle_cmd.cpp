@@ -102,7 +102,6 @@ const OpenTTDVehicleCommonServices &GetRustVehicleCommonServices() noexcept
 		.vehicles = &GetRustVehicleServices(),
 		.orders = &GetRustOrdersLeaves(),
 		.aircraft_start = VehicleTransactionAircraftStart,
-		.grf_string = RustGRFString,
 		.value = RustOpaqueVehicleRead<int64_t, RustVehicleValue>,
 		.valid_cargo = OpenTTDIsValidCargo,
 	};

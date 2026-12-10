@@ -572,7 +572,6 @@ pub struct CommonServices {
     pub vehicles: &'static crate::vehicle::VehicleServices,
     pub orders: &'static crate::orders::Leaves,
     pub aircraft_start: extern "C" fn(*mut ()) -> AircraftStartState,
-    pub grf_string: extern "C" fn(u32, u32) -> u32,
     pub value: extern "C" fn(*mut ()) -> i64,
     pub valid_cargo: extern "C" fn(u8) -> bool,
 }
@@ -869,7 +868,6 @@ crate::abi::layouts! {
     };
     "OpenTTDVehicleCommonServices" ["probe"] => CommonServices {
         base, transactions, vehicles, orders, aircraft_start,
-        grf_string,
         value, valid_cargo,
     };
     "OpenTTDVehicleSelectionServices" ["probe"] => SelectionServices {
@@ -902,7 +900,7 @@ impl CommonServices {
             self.vehicles.newgrf().capabilities,
             (self.vehicles.engine)(v),
         );
-        StringID((self.grf_string)(grfid, string.0))
+        crate::newgrf_text::get_grf_string_id(grfid, string)
     }
 }
 

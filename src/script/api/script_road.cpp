@@ -36,7 +36,7 @@
 /* static */ bool ScriptRoad::ConvertRoadType(TileIndex start_tile, TileIndex end_tile, RoadType road_type)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_road_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<uint32_t>(road_type))) return false;
+	if (openttd_rust_script_road_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<int32_t>(road_type)) == 0) return false;
 
 	return ScriptObject::Command<CMD_CONVERT_ROAD>::Do(start_tile, end_tile, (::RoadType)road_type, false);
 }
@@ -84,10 +84,10 @@
 /* static */ bool ScriptRoad::_BuildRoadStationInternal(TileIndex tile, TileIndex front, RoadVehicleType road_veh_type, bool drive_through, StationID station_id)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_road_station_tiles(&GetRustScriptHostServices(), tile.base(), front.base())) return false;
-	EnforcePrecondition(false, station_id == ScriptStation::STATION_NEW || station_id == ScriptStation::STATION_JOIN_ADJACENT || ScriptStation::IsValidStation(station_id));
-	uint8_t entrance_dir = openttd_rust_script_road_station(&GetRustScriptHostServices(), tile.base(), front.base(), static_cast<uint32_t>(road_veh_type));
-	if (entrance_dir == 0xFF) return false;
+	/* The station_id precondition only reads; the Rust body enforces it at its original position. */
+	bool station_id_valid = station_id == ScriptStation::STATION_NEW || station_id == ScriptStation::STATION_JOIN_ADJACENT || ScriptStation::IsValidStation(station_id);
+	uint8_t entrance_dir = openttd_rust_script_road_station(&GetRustScriptHostServices(), tile.base(), front.base(), static_cast<uint32_t>(road_veh_type), station_id_valid);
+	if (entrance_dir == INVALID_DIAGDIR) return false;
 
 	RoadStopType stop_type = road_veh_type == ROADVEHTYPE_TRUCK ? RoadStopType::Truck : RoadStopType::Bus;
 	StationID to_join = ScriptStation::IsValidStation(station_id) ? station_id : StationID::Invalid();
@@ -115,7 +115,7 @@
 /* static */ bool ScriptRoad::RemoveRoadFull(TileIndex start, TileIndex end)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_road_remove(&GetRustScriptHostServices(), start.base(), end.base())) return false;
+	if (openttd_rust_script_road_remove_road_full(&GetRustScriptHostServices(), start.base(), end.base()) == 0) return false;
 
 	return ScriptObject::Command<CMD_REMOVE_LONG_ROAD>::Do(end, start, ScriptObject::GetRoadType(), ::TileY(start) != ::TileY(end) ? AXIS_Y : AXIS_X, start >= end, start < end);
 }
@@ -131,10 +131,10 @@
 /* static */ bool ScriptRoad::RemoveRoadStation(TileIndex tile)
 {
 	EnforceCompanyModeValid(false);
-	uint8_t stop_type = openttd_rust_script_road_remove_station(&GetRustScriptHostServices(), tile.base());
-	if (stop_type == 0xFF) return false;
+	RoadStopType stop_type = static_cast<RoadStopType>(openttd_rust_script_road_remove_station(&GetRustScriptHostServices(), tile.base()));
+	if (stop_type == RoadStopType::End) return false;
 
-	return ScriptObject::Command<CMD_REMOVE_ROAD_STOP>::Do(tile, 1, 1, static_cast<RoadStopType>(stop_type), false);
+	return ScriptObject::Command<CMD_REMOVE_ROAD_STOP>::Do(tile, 1, 1, stop_type, false);
 }
 
 /* static */ ScriptRoad::RoadTramTypes ScriptRoad::GetRoadTramType(RoadType roadtype)

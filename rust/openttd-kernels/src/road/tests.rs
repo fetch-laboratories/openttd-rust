@@ -1242,7 +1242,7 @@ mod controller {
             kind.kind = crate::tile_type::TileType::MP_ROAD.0 << 4;
             kind.m5 = m5;
         };
-        let depot = (crate::road_map::ROAD_TILE_DEPOT << 6)
+        let depot = (crate::road_map::RoadTileType::Depot.0 << 6)
             | crate::direction_type::DiagDirection::DIAGDIR_SW.0;
         let mut base: Vec<_> = (0..4096)
             .map(|_| crate::map_func::BaseTileLayout {

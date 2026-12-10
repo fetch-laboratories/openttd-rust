@@ -22,15 +22,3 @@ pub(crate) fn is_valid(shared: &Services) -> bool {
 pub(crate) fn is_deity() -> bool {
     script_host::get_company() == Owner::DEITY
 }
-
-/// Raw adapter of [`is_valid`] over the script host's table, for the files no pass has
-/// finished yet.
-pub(crate) fn company_mode_valid_raw(s: &script_host::Services) -> bool {
-    is_valid(s.command.shared)
-}
-
-/// Raw adapter of `ScriptCompanyMode::IsDeity() || ScriptCompanyMode::IsValid()` over the
-/// script host's table, for the files no pass has finished yet.
-pub(crate) fn deity_or_company_mode_valid_raw(s: &script_host::Services) -> bool {
-    is_deity() || is_valid(s.command.shared)
-}

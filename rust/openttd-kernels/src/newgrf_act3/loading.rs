@@ -18,6 +18,22 @@ use crate::newgrf_loading::{self as loading, Services};
 use crate::newgrf_specs::SpecServices;
 use std::ffi::c_void;
 
+/// The native binding operations of Action 3's spec and engine bindings.
+#[repr(C)]
+pub struct BindingServices {
+    pub(crate) badge_bind: unsafe extern "C" fn(*mut c_void, u16, u8, *const c_void) -> bool,
+    pub(crate) canal_bind: unsafe extern "C" fn(u8, *const c_void, *const c_void),
+    pub(crate) cargo_bind: unsafe extern "C" fn(u8, *const c_void, *const c_void),
+    pub(crate) object_spec:
+        unsafe extern "C" fn(*mut c_void, u16) -> *mut crate::objects::ObjectSpec,
+    pub(crate) rail_bind: unsafe extern "C" fn(u8, u8, *const c_void, *const c_void),
+    pub(crate) road_bind: unsafe extern "C" fn(u8, u8, *const c_void, *const c_void),
+}
+crate::abi::layouts! {
+    fn abi_layout;
+    "OpenTTDGrfBindingServices" ["grf_loading"] => BindingServices { badge_bind, canal_bind, cargo_bind, object_spec, rail_bind, road_bind };
+}
+
 static LAST_ENGINES: GameState<Vec<EngineID>> = GameState::new(Vec::new());
 unsafe fn resize_last(count: u8) {
     unsafe { &mut *LAST_ENGINES.get() }.resize(usize::from(count), EngineID(0));
@@ -438,7 +454,7 @@ pub(crate) unsafe fn feature_map_sprite_group(
             );
             return Ok(());
         }
-        ((*s.bindings).mark_feature)((*loading::cur_gps()).grffile.cast(), feature);
+        loading::cur_grffile(s).grf_features_set(crate::newgrf::GrfSpecFeature(feature));
         grf_msg!(
             6,
             "FeatureMapSpriteGroup: Feature 0x{feature:02X}, {count} ids"

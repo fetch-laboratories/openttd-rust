@@ -79,9 +79,10 @@ static void _DoCommandReturnBuildBridge1(class ScriptInstance &instance)
 	/* Build the piece of road on the 'start' side of the bridge */
 	TileIndex end(ScriptObject::GetCallbackVariable(0));
 	TileIndex start(ScriptObject::GetCallbackVariable(1));
-	auto piece = openttd_rust_script_tunnelbridge_road_piece(&GetRustScriptHostServices(), end.base(), start.base(), 1);
+	uint8_t road_bits = 0;
+	TileIndex road_tile(openttd_rust_script_bridge_build_bridge_road1(&GetRustScriptHostServices(), end.base(), start.base(), &road_bits));
 
-	return ScriptObject::Command<CMD_BUILD_ROAD>::Do(&::_DoCommandReturnBuildBridge2, TileIndex(piece.tile), static_cast<RoadBits>(piece.bits), (::RoadType)ScriptRoad::GetCurrentRoadType(), DRD_NONE, TownID::Invalid());
+	return ScriptObject::Command<CMD_BUILD_ROAD>::Do(&::_DoCommandReturnBuildBridge2, road_tile, static_cast<RoadBits>(road_bits), (::RoadType)ScriptRoad::GetCurrentRoadType(), DRD_NONE, TownID::Invalid());
 }
 
 /* static */ bool ScriptBridge::_BuildBridgeRoad2()
@@ -91,9 +92,10 @@ static void _DoCommandReturnBuildBridge1(class ScriptInstance &instance)
 	/* Build the piece of road on the 'end' side of the bridge */
 	TileIndex end(ScriptObject::GetCallbackVariable(0));
 	TileIndex start(ScriptObject::GetCallbackVariable(1));
-	auto piece = openttd_rust_script_tunnelbridge_road_piece(&GetRustScriptHostServices(), end.base(), start.base(), 0);
+	uint8_t road_bits = 0;
+	TileIndex road_tile(openttd_rust_script_bridge_build_bridge_road2(&GetRustScriptHostServices(), end.base(), start.base(), &road_bits));
 
-	return ScriptObject::Command<CMD_BUILD_ROAD>::Do(TileIndex(piece.tile), static_cast<RoadBits>(piece.bits), (::RoadType)ScriptRoad::GetCurrentRoadType(), DRD_NONE, TownID::Invalid());
+	return ScriptObject::Command<CMD_BUILD_ROAD>::Do(road_tile, static_cast<RoadBits>(road_bits), (::RoadType)ScriptRoad::GetCurrentRoadType(), DRD_NONE, TownID::Invalid());
 }
 
 /* static */ bool ScriptBridge::RemoveBridge(TileIndex tile)

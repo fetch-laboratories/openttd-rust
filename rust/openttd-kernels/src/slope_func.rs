@@ -224,19 +224,6 @@ pub const fn is_special_rail_foundation(f: Foundation) -> bool {
 pub fn is_steep_slope_raw(s: u8) -> bool {
     is_steep_slope(Slope(s))
 }
-/// Raw adapter: `GetInclinedSlopeDirection`.
-#[must_use]
-pub fn get_inclined_slope_direction_raw(s: u8) -> u8 {
-    get_inclined_slope_direction(Slope(s)).0
-}
-/// Raw adapter: `GetHighestSlopeCorner`.
-pub fn get_highest_slope_corner_raw(s: u8, not_reached: impl FnOnce()) -> u8 {
-    get_highest_slope_corner(Slope(s), not_reached).0
-}
-/// Raw adapter: `SlopeWithOneCornerRaised`.
-pub fn slope_with_one_corner_raised_raw(c: u8, check: impl Fn(bool)) -> u8 {
-    slope_with_one_corner_raised(Corner(c), check).0
-}
 
 #[cfg(test)]
 mod tests {

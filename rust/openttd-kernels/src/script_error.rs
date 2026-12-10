@@ -53,17 +53,3 @@ pub(crate) fn enforce_deity_or_company_mode_valid(shared: &Services) -> bool {
         ScriptErrorType::ERR_PRECONDITION_INVALID_COMPANY,
     )
 }
-
-/// Raw adapter of [`ScriptErrorType::ERR_PRECONDITION_FAILED`] for the files no pass has
-/// finished yet.
-pub(crate) const ERR_PRECONDITION_FAILED_RAW: u32 = ScriptErrorType::ERR_PRECONDITION_FAILED.0;
-/// Raw adapter of [`ScriptErrorType::ERR_PRECONDITION_INVALID_COMPANY`] for the files no pass
-/// has finished yet.
-pub(crate) const ERR_PRECONDITION_INVALID_COMPANY_RAW: u32 =
-    ScriptErrorType::ERR_PRECONDITION_INVALID_COMPANY.0;
-
-/// Raw adapter of [`enforce_precondition_custom_error`] for the files no pass has finished
-/// yet.
-pub(crate) fn enforce_precondition_custom_error_raw(condition: bool, error_code: u32) -> bool {
-    enforce_precondition_custom_error(condition, ScriptErrorType(error_code))
-}

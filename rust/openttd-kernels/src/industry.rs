@@ -1168,13 +1168,11 @@ fn change_industry_production(
             // Get the custom message if any
             if has_bit(res, 8) {
                 let grfid = unsafe { (*spec_of(owner)).grf_prop.grfid };
-                str = StringID(unsafe {
-                    crate::newgrf_text::openttd_rust_grf_text_map(
-                        &*svc.text,
-                        grfid,
-                        gb(reg[0] as u32, 0, 16),
-                    )
-                });
+                str = crate::newgrf_stringmapping::map_grf_string_id(
+                    unsafe { &*svc.text },
+                    grfid,
+                    crate::newgrf_text_type::GRFStringID(gb(reg[0] as u32, 0, 16)),
+                );
             }
             res = gb(res, 0, 4);
             match res {

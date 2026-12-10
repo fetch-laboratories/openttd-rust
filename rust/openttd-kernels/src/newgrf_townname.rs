@@ -7,13 +7,13 @@
 //! game-state mutex. Borrows of the lists end before each native string or log service, none
 //! of which reenters this module.
 use crate::bitmath_func::{clr_bit8, gb, has_bit};
-use crate::control_codes::SCC_NEWGRF_PRINT_WORD_STRING_ID;
+use crate::control_codes::StringControlCode;
 use crate::debug::{Bytes, grf_msg};
 use crate::game_state::GameState;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
 use crate::newgrf_loading::{self, Services};
-use crate::newgrf_text::{AddGRFString, add_grf_string};
+use crate::newgrf_text::{AddGRFString, add_grf_string, translate_ttdpatch_codes};
 use crate::newgrf_text_type::GRFStringID;
 use crate::services::ByteSpan;
 use crate::strings_type::{SPECSTR_TOWNNAME_START, StringID};
@@ -345,13 +345,13 @@ pub(crate) unsafe fn feature_town_name(
                 let name = buf.read_string();
                 let name = crate::utf8::borrow(name.0, name.1);
 
-                let lang_name = crate::newgrf_text::translate(
-                    &*s.text,
+                let lang_name = translate_ttdpatch_codes(
+                    s.text(),
                     grfid,
                     lang,
                     false,
                     name,
-                    SCC_NEWGRF_PRINT_WORD_STRING_ID,
+                    StringControlCode::SCC_NEWGRF_PRINT_WORD_STRING_ID,
                 );
                 grf_msg!(
                     6,
@@ -361,7 +361,7 @@ pub(crate) unsafe fn feature_town_name(
                 );
 
                 style = add_grf_string(
-                    &*s.text,
+                    s.text(),
                     &AddGRFString {
                         grfid,
                         stringid: GRFStringID(u32::from(id)),
@@ -435,13 +435,13 @@ pub(crate) unsafe fn feature_town_name(
                     );
                 } else {
                     let text = buf.read_string();
-                    (*part).text = crate::newgrf_text::translate(
-                        &*s.text,
+                    (*part).text = translate_ttdpatch_codes(
+                        s.text(),
                         grfid,
                         0,
                         false,
                         crate::utf8::borrow(text.0, text.1),
-                        SCC_NEWGRF_PRINT_WORD_STRING_ID,
+                        StringControlCode::SCC_NEWGRF_PRINT_WORD_STRING_ID,
                     );
                     let text = &raw const (*part).text;
                     grf_msg!(

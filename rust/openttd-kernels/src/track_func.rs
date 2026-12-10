@@ -17,7 +17,6 @@ use crate::direction_func::{
     change_diag_dir, dir_to_diag_dir, is_valid_axis, is_valid_diag_direction, is_valid_direction,
 };
 use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, Direction};
-use crate::services_assert::native_check;
 use crate::slope_func::{is_valid_corner, remove_halftile_slope};
 use crate::slope_type::{Corner, Slope};
 use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
@@ -790,23 +789,6 @@ pub fn vehicle_exit_dir(
 
 /* Raw adapters with integer signatures for callers in files no pass has finished. Each
  * wraps its arguments, calls the typed helper above and unwraps its result. */
-
-/// Raw adapter: `TrackToTrackBits`.
-pub fn track_to_track_bits_raw(track: u8, check: impl Fn(bool) + Copy) -> u8 {
-    track_to_track_bits(Track(track), check).0
-}
-/// Raw adapter: `AxisToTrackBits`.
-pub fn axis_to_track_bits_raw(axis: u8, check: impl Fn(bool) + Copy) -> u8 {
-    axis_to_track_bits(Axis(axis), check).0
-}
-/// Raw adapter: `FindFirstTrack`.
-pub const fn find_first_track_raw(tracks: u8) -> u8 {
-    find_first_track(TrackBits(tracks)).0
-}
-/// Raw adapter: `ReverseTrackdir`, on the process-wide native assertion policy.
-pub fn reverse_trackdir_raw(td: u8) -> u8 {
-    reverse_trackdir(Trackdir(td), native_check).0
-}
 
 #[cfg(test)]
 mod tests {

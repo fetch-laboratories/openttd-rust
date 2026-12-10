@@ -246,10 +246,6 @@ fn activation(
 }
 
 /// `FeatureChangeInfo`: Action 0x00.
-#[allow(
-    unsafe_code,
-    reason = "the loader's process-lifetime binding table (the module's contract)"
-)]
 pub(crate) fn feature_change_info(
     s: &Services,
     buf: &mut ByteReaderRef<'_>,
@@ -304,11 +300,7 @@ pub(crate) fn feature_change_info(
     }
 
     // Mark the feature as used by the grf
-    // SAFETY: The module's contract: the binding table is process-lifetime, and the current
-    // file is live.
-    unsafe {
-        ((*s.bindings).mark_feature)(cur_grffile(s).as_ptr().cast_mut().cast(), feature.0);
-    }
+    cur_grffile(s).grf_features_set(feature);
 
     while numprops != 0 && buf.has_data(1) {
         numprops -= 1;
