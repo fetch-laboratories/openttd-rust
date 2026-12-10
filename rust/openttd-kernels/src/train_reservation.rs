@@ -1713,6 +1713,8 @@ mod tests {
                     rail90: no_rail90,
                     blocking: no_signal,
                     has_pbs,
+                    // The rollback walks read the PBS assertion policy; the line runs without.
+                    assertions: false,
                     ..PBS
                 },
                 movement: MOVEMENT,
@@ -1939,7 +1941,7 @@ mod tests {
     /// entries: a nested direct entry on the same train sees and makes ordinary writes, and
     /// `ReserveTrackUnderConsist` continues on the state the nested entry left.
     #[test]
-    fn direct_station_reservation_can_reenter_the_same_owner() {
+    fn plain_rail_reservation_can_reenter_the_same_owner() {
         extern "C" fn nested(_: u32, _: u8) -> bool {
             let line_reverse = false;
             let settings = crate::settings_type::SettingAddresses {
@@ -1953,7 +1955,9 @@ mod tests {
             let h = TRAIN.get();
             h.set_track(TrackBits::TRACK_BIT_DEPOT);
             assert!(!check_reverse_train(&Game::new(&TRAIN_LEAVES, &shared), h));
-            h.set_flags(crate::train::VehicleRailFlags(1 << 8));
+            h.set_flags(crate::train::VehicleRailFlags::from_element(
+                VehicleRailFlag::Stuck,
+            ));
             h.set_flags(h.flags().reset(VehicleRailFlag::Stuck));
             h.set_wait_counter(0);
             h.set_flags(crate::train::VehicleRailFlags(7));
