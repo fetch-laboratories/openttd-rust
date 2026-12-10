@@ -130,6 +130,7 @@ rust/openttd-kernels/src/newgrf.rs
 rust/openttd-kernels/src/newgrf_act0.rs
 rust/openttd-kernels/src/newgrf_airport.rs
 rust/openttd-kernels/src/newgrf_animation_base.rs
+rust/openttd-kernels/src/newgrf_badge.rs
 rust/openttd-kernels/src/newgrf_bytereader.rs
 rust/openttd-kernels/src/newgrf_callbacks.rs
 rust/openttd-kernels/src/newgrf_class.rs
@@ -149,6 +150,10 @@ rust/openttd-kernels/src/newgrf_spritegroup/tests.rs
 rust/openttd-kernels/src/newgrf_station.rs
 rust/openttd-kernels/src/newgrf_storage.rs
 rust/openttd-kernels/src/newgrf_storage/evidence_tests.rs
+rust/openttd-kernels/src/newgrf_stringmapping.rs
+rust/openttd-kernels/src/newgrf_text.rs
+rust/openttd-kernels/src/newgrf_text/actions.rs
+rust/openttd-kernels/src/newgrf_text/translation.rs
 rust/openttd-kernels/src/newgrf_townname.rs
 rust/openttd-kernels/src/newgrf_translation.rs
 rust/openttd-kernels/src/newgrf_vehicle.rs
