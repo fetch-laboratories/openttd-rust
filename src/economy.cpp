@@ -348,10 +348,6 @@ static const OpenTTDStationLoading _rust_station_loading = {
 		Vehicle *front = VehicleOf(handle);
 		front->load_unload_ticks = value;
 	},
-	.subtract_profit = [](OpenTTDVehicle *handle, int64_t value) noexcept -> void {
-		Vehicle *front = VehicleOf(handle);
-		front->profit_this_year -= value;
-	},
 	.indicator = [](OpenTTDVehicle *handle) noexcept -> bool {
 		const Vehicle *front = VehicleOf(handle);
 		return _game_mode != GM_MENU && (_settings_client.gui.loading_indicators > (uint)(front->GetOwner() != _local_company && _local_company != COMPANY_SPECTATOR));

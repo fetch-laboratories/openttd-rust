@@ -30,7 +30,6 @@ pub struct GenerationContext {
 #[repr(C)]
 pub struct GenerationServices {
     pub environment: crate::services::EnvironmentServices,
-    pub scale_by_size_1d: unsafe extern "C" fn(u32) -> u32,
     pub scale_by_land_proportion: unsafe extern "C" fn(u32) -> u32,
     pub set_progress: unsafe extern "C" fn(*mut GenerationContext, bool, u32) -> bool,
     pub increase_progress: unsafe extern "C" fn(*mut GenerationContext, bool) -> bool,
@@ -85,7 +84,8 @@ fn get_scaled_industry_generation_probability(
         CheckProc(unsafe { (*ind_spc).check_proc }),
         CheckProc::CHECK_REFINERY | CheckProc::CHECK_OIL_RIG
     ) {
-        unsafe { (g.scale_by_size_1d)(chance) }
+        let world = crate::map_func::World::new(s.shared());
+        world.dimensions.scale_by_size_1d(world.size_y(), chance)
     } else {
         s.scale_by_map_size(chance)
     };

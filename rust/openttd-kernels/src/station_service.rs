@@ -1594,7 +1594,6 @@ pub struct Loading {
     pub(crate) set_loading_finished: extern "C" fn(VehicleRef, bool),
     pub(crate) set_stop: extern "C" fn(VehicleRef, bool),
     pub(crate) set_load_ticks: extern "C" fn(VehicleRef, u16),
-    pub(crate) subtract_profit: extern "C" fn(VehicleRef, i64),
     pub(crate) indicator: extern "C" fn(VehicleRef) -> bool,
     pub(crate) show_indicator: extern "C" fn(VehicleRef, u8, u32),
     pub(crate) get_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
@@ -2052,7 +2051,15 @@ fn handle_station_refit(
         );
         let cost = c.refit.cost().money();
         if c.refit.cost().ok() {
-            (l.subtract_profit)(v.first(), cost.wrapping_shl(8));
+            // SAFETY: The loading table's vehicle table is immutable and outlives the entry.
+            let vehicles = unsafe { &*l.vehicle };
+            let first = v.first();
+            first.set_profit_this_year(
+                vehicles,
+                first
+                    .profit_this_year(vehicles)
+                    .saturating_sub(cost.wrapping_shl(8)),
+            );
         }
     }
     /* Add new capacity to consist capacity and reserve cargo */
@@ -2864,7 +2871,6 @@ crate::abi::layouts! {
         set_loading_finished,
         set_stop,
         set_load_ticks,
-        subtract_profit,
         indicator,
         show_indicator,
         get_payment,

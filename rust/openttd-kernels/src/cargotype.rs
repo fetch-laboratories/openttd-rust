@@ -127,6 +127,16 @@ impl<'a> CargoSpecRef<'a> {
         (self.s.current_payment)(self.cs)
     }
 
+    /// `CargoSpec::initial_payment`.
+    pub(crate) fn initial_payment(self) -> i32 {
+        (self.s.initial_payment)(self.cs)
+    }
+
+    /// Store `CargoSpec::current_payment`.
+    pub(crate) fn set_current_payment(self, payment: i64) {
+        (self.s.set_current_payment)(self.spec_mut(), payment);
+    }
+
     /// `CargoSpec::transit_periods`.
     #[allow(
         unsafe_code,

@@ -50,5 +50,4 @@ inline bool RustIsTileFlat(uint32_t tile, int *height = nullptr) noexcept { retu
 bool OpenTTDIsTileFlat(uint32_t tile) noexcept;
 inline bool OpenTTDExchangeGeneratingWorld(bool value) noexcept { return std::exchange(_generating_world, value); }
 void OpenTTDAssertTownGenerationContext() noexcept;
-inline uint32_t OpenTTDMapScaleSize1D(uint32_t n) noexcept { return Map::ScaleBySize1D(n); }
 #endif /* RUST_ENVIRONMENT_SERVICES_H */

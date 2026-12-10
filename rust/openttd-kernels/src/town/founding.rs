@@ -94,7 +94,7 @@ pub struct FoundingServices {
     pub cached_name: extern "C" fn(*const TownHandle) -> ByteSpan,
     pub set_progress: extern "C" fn(*mut Frame, u32) -> bool,
     pub increase_progress: extern "C" fn(*mut Frame) -> bool,
-    pub random: *mut names::Randomizer,
+    pub random: *mut crate::random_func::Randomizer,
 }
 /// Arguments of `town_cmd.cpp::DoCreateTown` after the town itself.
 #[derive(Clone, Copy)]

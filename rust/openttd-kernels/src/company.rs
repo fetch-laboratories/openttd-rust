@@ -216,10 +216,6 @@ pub struct Services {
     pub allow_list_remove: extern "C" fn(*mut OpenTTDCompany, ByteSpan) -> bool,
     /// `Company::CanAllocateItem()`.
     pub can_allocate_company: extern "C" fn() -> bool,
-    /// `cs->initial_payment` of a cargo spec.
-    pub cargo_initial_payment: extern "C" fn(*const std::ffi::c_void) -> i64,
-    /// `cs->current_payment = payment` of a cargo spec.
-    pub cargo_set_current_payment: extern "C" fn(*const std::ffi::c_void, i64),
     /// `ChangeWindowOwner(old_owner, new_owner)`.
     pub change_window_owner: extern "C" fn(Owner, Owner),
     /// `CloseCompanyWindows(company)`.
@@ -3161,10 +3157,11 @@ pub(crate) fn recompute_prices(s: &Services) {
 
     // Setup cargo payment
     for cs in crate::cargotype::iterate(crate::cargo_registry::services()) {
-        let payment = (s.cargo_initial_payment)(cs.as_ptr().cast())
-            .saturating_mul(read_field!(e, inflation_payment).cast_signed())
-            >> 16;
-        (s.cargo_set_current_payment)(cs.as_ptr().cast(), payment);
+        cs.set_current_payment(
+            i64::from(cs.initial_payment())
+                .saturating_mul(read_field!(e, inflation_payment).cast_signed())
+                >> 16,
+        );
     }
 
     set_window_classes_dirty(WindowClass::WC_BUILD_VEHICLE);
@@ -3979,8 +3976,6 @@ crate::abi::layouts! {
         allow_list_add,
         allow_list_remove,
         can_allocate_company,
-        cargo_initial_payment,
-        cargo_set_current_payment,
         change_window_owner,
         close_company_windows,
         close_construction_windows,

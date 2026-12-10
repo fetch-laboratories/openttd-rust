@@ -294,7 +294,6 @@ struct IndustryGenerationFixture {
 	{
 		return {
 			.environment = {.editor = []() noexcept -> bool { return false; }, .freeform_edges = []() noexcept -> bool { return false; }},
-			.scale_by_size_1d = [](uint32_t n) noexcept -> uint32_t { return n; },
 			.scale_by_land_proportion = [](uint32_t n) noexcept -> uint32_t { return n; },
 			.set_progress = [](OpenTTDIndustryGenerationContext *, bool water, uint32_t total) noexcept -> bool { CHECK(company == 9); CHECK(total == 27); ++sets; return cancel_set != int(water); },
 			.increase_progress = [](OpenTTDIndustryGenerationContext *, bool) noexcept -> bool { CHECK(company == 255); return int(++increases) != cancel_increase; },

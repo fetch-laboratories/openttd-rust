@@ -53,7 +53,8 @@ pub struct LifecycleServices {
     pub disassociate_field: unsafe extern "C" fn(u32),
     pub delete_storage: unsafe extern "C" fn(*mut c_void),
     pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
-    pub invalidate_cargo: unsafe extern "C" fn(u16),
+    /// The cargo packet table, for `CargoPacket::InvalidateAllFrom`.
+    pub cargo: *const crate::cargo_storage::Services,
     pub randomisation_spec: unsafe extern "C" fn(u32) -> RandomisationSpec,
     pub random_triggers: unsafe extern "C" fn(u32) -> u8,
     pub set_random_triggers: unsafe extern "C" fn(u32, u8),
@@ -215,7 +216,10 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
         );
         delete_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRIES, u32::from(id.0));
         (&*(w.subsidies)()).delete_with(crate::source_type::Source::industry(id));
-        (w.invalidate_cargo)(id.0);
+        crate::cargo_storage::CargoPacket::invalidate_all_from_source(
+            &*w.cargo,
+            crate::source_type::Source::industry(id),
+        );
     }
     let c = crate::station::Ctx::from_shared(s.shared());
     // SAFETY: Live industry owner; the visits mutate only station delivery lists.

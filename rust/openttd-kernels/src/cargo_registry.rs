@@ -94,6 +94,8 @@ pub struct Services {
     pub(crate) group: extern "C" fn(*const CargoSpec) -> *const SpriteGroup,
     /// `CargoSpec::Index`.
     pub(crate) index: extern "C" fn(*const CargoSpec) -> u8,
+    /// `CargoSpec::initial_payment`.
+    pub(crate) initial_payment: extern "C" fn(*const CargoSpec) -> i32,
     /// `CargoSpec::label`.
     pub(crate) label: extern "C" fn(*const CargoSpec) -> u32,
     /// `CargoSpec::multiplier`.
@@ -111,6 +113,8 @@ pub struct Services {
 
     /// Store `CargoSpec::abbrev`.
     pub(crate) set_abbrev: extern "C" fn(*mut CargoSpec, u32),
+    /// Store `CargoSpec::current_payment`.
+    pub(crate) set_current_payment: extern "C" fn(*mut CargoSpec, i64),
     /// Store `CargoSpec::grffile`.
     pub(crate) set_grffile: extern "C" fn(*mut CargoSpec, *const GRFFile),
     /// Store `CargoSpec::group`.
@@ -159,6 +163,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     grffile: crate::test_tables::unreachable1,
     group: crate::test_tables::unreachable1,
     index: crate::test_tables::unreachable1,
+    initial_payment: crate::test_tables::unreachable1,
     label: crate::test_tables::unreachable1,
     multiplier: crate::test_tables::unreachable1,
     town_acceptance_effect: crate::test_tables::unreachable1,
@@ -168,6 +173,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     weight: crate::test_tables::unreachable1,
 
     set_abbrev: crate::test_tables::unreachable2,
+    set_current_payment: crate::test_tables::unreachable2,
     set_grffile: crate::test_tables::unreachable2,
     set_group: crate::test_tables::unreachable2,
     set_name: crate::test_tables::unreachable2,
@@ -911,6 +917,7 @@ crate::abi::layouts! {
         grffile,
         group,
         index,
+        initial_payment,
         label,
         multiplier,
         town_acceptance_effect,
@@ -920,6 +927,7 @@ crate::abi::layouts! {
         weight,
 
         set_abbrev,
+        set_current_payment,
         set_grffile,
         set_group,
         set_name,

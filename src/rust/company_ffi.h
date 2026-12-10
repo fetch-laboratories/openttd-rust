@@ -88,8 +88,6 @@ struct OpenTTDCompanyServices {
 	bool (OPENTTD_RUST_CALL *allow_list_add)(Company *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(allow_list_add);
 	bool (OPENTTD_RUST_CALL *allow_list_remove)(Company *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(allow_list_remove);
 	bool (OPENTTD_RUST_CALL *can_allocate_company)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate_company);
-	int64_t (OPENTTD_RUST_CALL *cargo_initial_payment)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_initial_payment);
-	void (OPENTTD_RUST_CALL *cargo_set_current_payment)(const void *, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(cargo_set_current_payment);
 	void (OPENTTD_RUST_CALL *change_window_owner)(uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(change_window_owner);
 	void (OPENTTD_RUST_CALL *close_company_windows)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(close_company_windows);
 	void (OPENTTD_RUST_CALL *close_construction_windows)() noexcept OPENTTD_SERVICE_DEFAULT(close_construction_windows);

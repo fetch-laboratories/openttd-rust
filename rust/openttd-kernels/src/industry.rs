@@ -2835,7 +2835,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryGenerationServices" ["industry"] => crate::industry::GenerationServices {
         environment,
-        scale_by_size_1d,
         scale_by_land_proportion,
         set_progress,
         increase_progress,
@@ -2878,7 +2877,7 @@ crate::abi::layouts! {
         disassociate_field,
         delete_storage,
         subsidies,
-        invalidate_cargo,
+        cargo,
         randomisation_spec,
         random_triggers,
         set_random_triggers,
@@ -3621,7 +3620,6 @@ mod production_policy_tests {
                 editor: yes,
                 freeform_edges: unreachable0,
             },
-            scale_by_size_1d: unreachable1,
             scale_by_land_proportion: unreachable1,
             set_progress: crate::test_tables::unreachable3,
             increase_progress: unreachable2,

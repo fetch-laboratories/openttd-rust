@@ -27,6 +27,7 @@ struct OpenTTDCargoRegistryServices {
 	const GRFFile *(*grffile)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(grffile);
 	const SpriteGroup *(*group)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(group);
 	uint8_t (*index)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(index);
+	int32_t (*initial_payment)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(initial_payment);
 	uint32_t (*label)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(label);
 	uint16_t (*multiplier)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(multiplier);
 	uint8_t (*town_acceptance_effect)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(town_acceptance_effect);
@@ -36,6 +37,7 @@ struct OpenTTDCargoRegistryServices {
 	uint8_t (*weight)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(weight);
 
 	void (*set_abbrev)(CargoSpec *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_abbrev);
+	void (*set_current_payment)(CargoSpec *, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_current_payment);
 	void (*set_grffile)(CargoSpec *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(set_grffile);
 	void (*set_group)(CargoSpec *, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(set_group);
 	void (*set_name)(CargoSpec *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_name);

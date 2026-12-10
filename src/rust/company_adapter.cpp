@@ -154,8 +154,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.allow_list_add = Co_allow_list_add,
 		.allow_list_remove = Co_allow_list_remove,
 		.can_allocate_company = []() noexcept { return Company::CanAllocateItem(); },
-		.cargo_initial_payment = RustCargoInitialPayment,
-		.cargo_set_current_payment = RustCargoSetCurrentPayment,
 		.change_window_owner = [](uint8_t old_owner, uint8_t new_owner) noexcept { ChangeWindowOwner(CompanyID(old_owner), CompanyID(new_owner)); },
 		.close_company_windows = [](uint8_t company) noexcept { CloseCompanyWindows(CompanyID(company)); },
 		.close_construction_windows = []() noexcept { CloseConstructionWindows(); },
