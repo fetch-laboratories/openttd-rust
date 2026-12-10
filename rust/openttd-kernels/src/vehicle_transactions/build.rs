@@ -107,7 +107,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
         return Result::default();
     }
     /* Validate the cargo type. */
-    if cargo >= CargoType::NUM_CARGO.0 && is_valid_cargo_type(CargoType(cargo)) {
+    if cmd.cargo >= CargoType::NUM_CARGO && is_valid_cargo_type(cmd.cargo) {
         value.error(StringID::INVALID_STRING_ID);
         return Result::default();
     }

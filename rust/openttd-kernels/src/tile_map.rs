@@ -85,21 +85,21 @@ fn get_tile_slope_given_height([n, w, e, s]: [i32; 4]) -> (Slope, i32) {
      */
     let low = n.min(w).min(e.min(s));
     let high = n.max(w).max(e.max(s));
-    let mut slope = Slope::SLOPE_FLAT.0;
+    let mut slope = Slope::SLOPE_FLAT;
     for (h, bit) in [
-        (n, Slope::SLOPE_N.0),
-        (w, Slope::SLOPE_W.0),
-        (e, Slope::SLOPE_E.0),
-        (s, Slope::SLOPE_S.0),
+        (n, Slope::SLOPE_N),
+        (w, Slope::SLOPE_W),
+        (e, Slope::SLOPE_E),
+        (s, Slope::SLOPE_S),
     ] {
         if h != low {
             slope |= bit;
         }
     }
     if high - low == 2 {
-        slope |= Slope::SLOPE_STEEP.0;
+        slope |= Slope::SLOPE_STEEP;
     }
-    (Slope(slope), low)
+    (slope, low)
 }
 #[allow(clippy::inline_always)]
 #[inline(always)]
