@@ -254,7 +254,37 @@ def steps_of(*pairs: tuple[str, str]) -> list[preflight.Step]:
     return [preflight.Step(name, [command]) for name, command in pairs]
 
 
+class StaleTests(unittest.TestCase):
+    def test_the_stale_check_reads_the_compile_checks_verdict(self) -> None:
+        for code, out, expected in (
+            (
+                1,
+                "build-rust predates the base merge abc\n",
+                "build-rust predates the base merge abc",
+            ),
+            (0, "", ""),
+            (1, "", ""),
+            (2, "", ""),
+        ):
+            done = CompletedProcess([], code, out, "Traceback")
+            with (
+                self.subTest(code=code, out=out),
+                patch.object(preflight.subprocess, "run", return_value=done) as ran,
+                patch("builtins.print"),
+            ):
+                self.assertEqual(preflight.stale("base"), expected)
+                self.assertEqual(
+                    ran.call_args.args[0][-3:], ["--base", "base", "--stale"]
+                )
+
+
 class RunTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # The stale-build check runs compile-check; a test of it patches it.
+        stale = patch.object(preflight, "stale", return_value="")
+        stale.start()
+        self.addCleanup(stale.stop)
+
     def test_steps_do_not_inherit_the_driver_target_folder(self) -> None:
         # #1138: run from a `migration.py env` shell, Quick's Python tests built
         # their scratch crates into the worktree's target folder.
@@ -770,28 +800,6 @@ class RunTests(unittest.TestCase):
                         (Path(directory) / preflight.RUNS).exists(),
                         "a refusal is no run",
                     )
-
-    def test_the_stale_check_reads_the_compile_checks_verdict(self) -> None:
-        for code, out, expected in (
-            (
-                1,
-                "build-rust predates the base merge abc\n",
-                "build-rust predates the base merge abc",
-            ),
-            (0, "", ""),
-            (1, "", ""),
-            (2, "", ""),
-        ):
-            done = CompletedProcess([], code, out, "Traceback")
-            with (
-                self.subTest(code=code, out=out),
-                patch.object(preflight.subprocess, "run", return_value=done) as ran,
-                patch("builtins.print"),
-            ):
-                self.assertEqual(preflight.stale("base"), expected)
-                self.assertEqual(
-                    ran.call_args.args[0][-3:], ["--base", "base", "--stale"]
-                )
 
     def test_selected_steps_skip_the_commit_checker(self) -> None:
         quick = workflow({"name": "Only", "run": "true"})
