@@ -189,7 +189,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         st.cast(),
         crate::newgrf_airport::runtime(),
     ) {
-        (b.cost.error)(out, StringID::INVALID_STRING_ID.0);
+        crate::services::Cost(out, b.cost).error(StringID::INVALID_STRING_ID);
         return ptr::null_mut();
     }
     let spec = crate::station_base::station_airport_get_spec(

@@ -781,7 +781,7 @@ pub(crate) fn cmd_change_setting(
     let CmdChangeSetting { name, value } = args;
     let cmd_error = || {
         hit(witness::SETTINGS_COMMAND_REFUSED);
-        (s.transactions.cost.error)(cost, StringID::INVALID_STRING_ID.0);
+        crate::services::Cost(cost, s.transactions.cost).error(StringID::INVALID_STRING_ID);
     };
     if name.size == 0 {
         return cmd_error();
@@ -829,7 +829,7 @@ pub(crate) fn cmd_change_company_setting(
     let CmdChangeCompanySetting { name, value } = args;
     let cmd_error = || {
         hit(witness::SETTINGS_COMMAND_REFUSED);
-        (s.transactions.cost.error)(cost, StringID::INVALID_STRING_ID.0);
+        crate::services::Cost(cost, s.transactions.cost).error(StringID::INVALID_STRING_ID);
     };
     if name.size == 0 {
         return cmd_error();

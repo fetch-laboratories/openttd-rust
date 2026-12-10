@@ -528,7 +528,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     let b = c.base;
     let Some(record) = crate::orders::vehicle_get_if_valid(veh_id, b.groups.vehicles.orders())
     else {
-        (b.cost.error)(cost, StringID::INVALID_STRING_ID.0);
+        crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
         return Capacity::default();
     };
     let v: *mut () = record.shell().cast();
@@ -536,7 +536,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
      * We cannot check for IsPrimaryVehicle as autoreplace also refits in free wagon chains. */
     let kind = record.vehicle_type();
     if !crate::vehicle_func::is_company_buildable_vehicle_type(kind) {
-        (b.cost.error)(cost, StringID::INVALID_STRING_ID.0);
+        crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
         return Capacity::default();
     }
     let front_handle = record.first();
@@ -553,7 +553,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         && crate::ground_vehicle::is_free_wagon(front_handle.subtype());
     /* Don't allow shadows and such to be refitted. */
     if v != front && matches!(kind, VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT) {
-        (b.cost.error)(cost, StringID::INVALID_STRING_ID.0);
+        crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
         return Capacity::default();
     }
     let loading = || {
@@ -588,7 +588,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     }
     /* Check cargo */
     if new_cargo_type >= CargoType::NUM_CARGO {
-        (b.cost.error)(cost, StringID::INVALID_STRING_ID.0);
+        crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
         return Capacity::default();
     }
     /* For ships and aircraft there is always only one. */

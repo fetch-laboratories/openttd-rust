@@ -1187,7 +1187,7 @@ impl<'a> House<'a> {
             && PlaceHouses((self.h.place_houses)()) == PlaceHouses::PH_FORBIDDEN
         {
             // CMD_ERROR.
-            (c.error)(call.result, StringID::INVALID_STRING_ID.0);
+            crate::services::Cost(call.result, c).error(StringID::INVALID_STRING_ID);
             return;
         }
         if (self.s.town_count)() == 0 {
@@ -1197,7 +1197,7 @@ impl<'a> House<'a> {
         if u32::from(house) >= (self.l.house_count)() || !(self.l.house_availability)(house).enabled
         {
             // CMD_ERROR.
-            (c.error)(call.result, StringID::INVALID_STRING_ID.0);
+            crate::services::Cost(call.result, c).error(StringID::INVALID_STRING_ID);
             return;
         }
         let maxz = (self.s.tile_max_z)(tile.0);

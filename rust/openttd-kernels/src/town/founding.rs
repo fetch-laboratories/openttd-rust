@@ -638,7 +638,7 @@ pub(crate) unsafe fn cmd_found_town(
     f.road = road;
     w::hit(w::TOWN_ENTRIES);
     let par = unsafe { crate::townname_type::TownNameParams::new(observed!((f.s.name_style)())) };
-    observed!((f.cost.error)(result, StringID::INVALID_STRING_ID.0));
+    observed!(crate::services::Cost(result, f.cost).error(StringID::INVALID_STRING_ID));
     if size.0 >= TownSize::TSZ_END.0 || layout.0 >= TownLayout::NUM_TLS.0 {
         w::hit(w::TOWN_INVALID);
         return;
@@ -989,7 +989,7 @@ pub(crate) unsafe fn cmd_rename_town(
     w::hit(w::TOWN_ENTRIES);
     w::hit(w::TOWN_RENAME);
     let town = observed!((f.s.resolve)(town_id));
-    observed!((f.cost.error)(result, StringID::INVALID_STRING_ID.0));
+    observed!(crate::services::Cost(result, f.cost).error(StringID::INVALID_STRING_ID));
     if town.shell.is_null() {
         return;
     }

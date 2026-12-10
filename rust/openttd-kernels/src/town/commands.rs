@@ -222,7 +222,7 @@ impl<'a> Commands<'a> {
         e
     }
     fn error(&self, out: *mut CommandCost) {
-        (self.cost.error)(out, StringID::INVALID_STRING_ID.0);
+        crate::services::Cost(out, self.cost).error(StringID::INVALID_STRING_ID);
     }
     fn deity(&self, out: *mut CommandCost, id: TownID) -> Option<TownRef> {
         if self.current_company() != CompanyID::DEITY {
