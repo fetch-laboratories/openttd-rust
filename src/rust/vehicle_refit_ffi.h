@@ -37,7 +37,7 @@ struct OpenTTDVehicleArticulatedServices {
 	void (*copy_roadtype)(void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(copy_roadtype);
 	void (*mark_train)(void *) noexcept OPENTTD_SERVICE_DEFAULT(mark_train);
 	void (*mark_road)(void *) noexcept OPENTTD_SERVICE_DEFAULT(mark_road);
-	void (*copy_common)(void *, void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(copy_common);
+	void (*build_year)(void *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(build_year);
 	void (*random_bits)(void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
 	void (*flip_image)(void *) noexcept OPENTTD_SERVICE_DEFAULT(flip_image);
 };

@@ -13,7 +13,7 @@ pub struct Services {
     pub copy_roadtype: extern "C" fn(*mut (), *mut ()),
     pub mark_train: extern "C" fn(*mut ()),
     pub mark_road: extern "C" fn(*mut ()),
-    pub copy_common: extern "C" fn(*mut (), *mut (), u16),
+    pub build_year: extern "C" fn(*mut (), i32),
     pub random_bits: extern "C" fn(*mut (), u16),
     pub flip_image: extern "C" fn(*mut ()),
 }
@@ -130,7 +130,29 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
             }
         }
         /* get common values from first engine */
-        (s.copy_common)(v.shell().cast(), first.shell().cast(), engine_type.0);
+        let vehicles = c.vehicles;
+        let newgrf = vehicles.newgrf();
+        v.set_direction(first.direction());
+        v.set_owner(first.owner());
+        v.set_tile(first.tile());
+        v.set_x_pos(first.x_pos());
+        v.set_y_pos(first.y_pos());
+        v.set_z_pos(first.z_pos());
+        v.set_date_of_last_service(vehicles, first.date_of_last_service(newgrf));
+        v.set_date_of_last_service_newgrf(vehicles, first.date_of_last_service_newgrf(newgrf));
+        (s.build_year)(v.shell().cast(), first.build_year(newgrf).0);
+        v.set_vehstatus(
+            first
+                .vehstatus()
+                .reset(crate::vehicle_base::VehState::Stopped),
+        );
+
+        v.set_cargo_subtype(vehicles, 0);
+        (vehicles.set_max_age)(v, crate::timer_game_calendar::CalendarTime::MIN_DATE.0);
+        v.set_engine_type(engine_type);
+        // SAFETY: The native maintenance table lives for the program.
+        v.set_value(unsafe { &*vehicles.maintenance }, 0);
+        (vehicles.write_sprite_seq)(v, crate::sprites::SPR_IMG_QUERY);
         (s.random_bits)(v.shell().cast(), c.base.shared.random() as u16);
         if flip_image {
             (s.flip_image)(v.shell().cast());
@@ -231,6 +253,6 @@ crate::abi::layouts! {
     "OpenTTDVehicleArticulatedServices" ["probe"] => Services {
         refit,
         new_train, new_road, copy_roadtype, mark_train,
-        mark_road, copy_common, random_bits, flip_image,
+        mark_road, build_year, random_bits, flip_image,
     };
 }

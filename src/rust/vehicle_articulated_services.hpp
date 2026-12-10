@@ -4,20 +4,7 @@
 template <class T> static void *VehicleArticNew() noexcept { return new T(); }
 static void VehicleArticCopyRoadtype(void *shell, void *head) noexcept { RoadVehicle *v = static_cast<RoadVehicle *>(shell); const auto *first = static_cast<const RoadVehicle *>(head); v->roadtype = RustRoadVehicleType(first); v->compatible_roadtypes = first->compatible_roadtypes; }
 template <class T> static void VehicleArticMark(void *v) noexcept { static_cast<T *>(v)->SetArticulatedPart(); }
-static void VehicleArticCopyCommon(void *shell, void *head, uint16_t engine) noexcept
-{
-	Vehicle *v = static_cast<Vehicle *>(shell);
-	const Vehicle *first = static_cast<Vehicle *>(head);
-	v->SetDirection(first->GetDirection()); RustVehicleSetOwner(RustVehicle(v), RustVehicleOwner(first)); RustWriteVehicleTile(v, first->GetTile());
-	RustWriteVehicleX(v, first->Record().x_pos); RustWriteVehicleY(v, first->Record().y_pos); RustWriteVehicleZ(v, first->Record().z_pos);
-	v->date_of_last_service = first->date_of_last_service;
-	v->date_of_last_service_newgrf = RustVehicleCalendarService(first);
-	v->build_year = RustVehicleBuildYear(first);
-	RustWriteVehicleStatus(v, first->GetVehStatus()); v->SetVehStatus(v->GetVehStatus().Reset(VehState::Stopped));
-	RustVehicleSetCargoSubtype(RustVehicle(v), 0);
-	v->max_age = CalendarTime::MIN_DATE; RustVehicleSetEngine(RustVehicle(v), engine); v->value = 0;
-	RustWriteVehicleSpriteSequence(v, SPR_IMG_QUERY);
-}
+static void VehicleArticBuildYear(void *shell, int32_t year) noexcept { static_cast<Vehicle *>(shell)->build_year = TimerGameCalendar::Year{year}; }
 const OpenTTDVehicleArticulatedServices &GetRustVehicleArticulatedServices() noexcept
 {
 	static const OpenTTDVehicleArticulatedServices services{
@@ -25,7 +12,7 @@ const OpenTTDVehicleArticulatedServices &GetRustVehicleArticulatedServices() noe
 		.new_train = VehicleArticNew<Train>, .new_road = VehicleArticNew<RoadVehicle>,
 		.copy_roadtype = VehicleArticCopyRoadtype,
 		.mark_train = VehicleArticMark<Train>, .mark_road = VehicleArticMark<RoadVehicle>,
-		.copy_common = VehicleArticCopyCommon, .random_bits = RustOpaqueVehicleInvoke<RustVehicleSetRandomBits, uint16_t>,
+		.build_year = VehicleArticBuildYear, .random_bits = RustOpaqueVehicleInvoke<RustVehicleSetRandomBits, uint16_t>,
 		.flip_image = RustOpaqueVehicleInvoke<RustVehicleFlipImage>,
 	};
 	return services;
