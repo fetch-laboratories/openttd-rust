@@ -897,40 +897,158 @@ mod tests {
         }
     }
 
-    /// The allow-list check reads the key as `EndianBufferReader` does and compares it in Rust
-    /// with each joined client's: no match drops the command, a match queues it. A key that
-    /// ends at the buffer's end has no NUL; command data that ends before the key reads the
-    /// empty key; a shorter or longer key is another key.
+    extern "C" fn allow_list_flags(_: u8) -> u16 {
+        CommandFlags::from_element(CommandFlag::Spectator).0
+    }
+    extern "C" fn any_command(cmd: u8) -> bool {
+        Commands(cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL
+    }
+    extern "C" fn sanitize(_: u8, data: ByteSpan) -> CommandData {
+        CommandData::from_vec(crate::news_func::testing::bytes(data))
+    }
+    extern "C" fn unpacks(_: u8, _: usize) -> bool {
+        true
+    }
+    extern "C" fn no_callback(_: usize) -> *const c_void {
+        std::ptr::null()
+    }
+    /// The sender's client info: client 7, playing as company 3.
+    extern "C" fn sender_info(_: *mut c_void) -> *mut c_void {
+        std::ptr::without_provenance_mut(0x70)
+    }
+    extern "C" fn sender_id(_: *const c_void) -> u32 {
+        7
+    }
+    extern "C" fn sender_playas(_: *const c_void) -> u8 {
+        3
+    }
+    extern "C" fn client_7(_: *mut socket::GameSocket) -> u32 {
+        7
+    }
+
+    /// `Receive_CLIENT_COMMAND`'s allow-list check, through the receiver: the key is read as
+    /// `EndianBufferReader` reads it and compared in Rust with each joined client's; a command
+    /// whose key matches no joined client is dropped and one that matches is queued. A key
+    /// that ends at the buffer's end has no NUL; command data that ends before the key reads
+    /// the empty key; a shorter or longer key is another key.
     #[test]
-    fn allow_list_key_is_compared_with_each_joined_clients_key() {
-        const COMMAND: crate::network_command::Services = crate::network_command::Services {
+    fn allow_list_command_is_queued_only_for_a_joined_clients_key() {
+        let commands = Box::leak(Box::new(crate::services::CommandServices {
+            command_flags: allow_list_flags,
+            command_valid: any_command,
+            ..crate::test_tables::COMMANDS
+        }));
+        let commands: &'static crate::services::CommandServices = commands;
+        thread_local! {
+            static TABLE: std::cell::Cell<*const crate::services::CommandServices> =
+                const { std::cell::Cell::new(std::ptr::null()) };
+        }
+        TABLE.with(|t| t.set(commands));
+        extern "C" fn command() -> &'static crate::services::CommandServices {
+            // SAFETY: The leaked table lives for the process.
+            TABLE.with(|t| unsafe { &*t.get() })
+        }
+        let post = Box::leak(Box::new(crate::command_post::Services {
+            command,
+            ..crate::test_tables::COMMAND_POST
+        }));
+        let post: &'static crate::command_post::Services = post;
+        thread_local! {
+            static POST: std::cell::Cell<*const crate::command_post::Services> =
+                const { std::cell::Cell::new(std::ptr::null()) };
+        }
+        POST.with(|t| t.set(post));
+        extern "C" fn command_post() -> &'static crate::command_post::Services {
+            // SAFETY: The leaked table lives for the process.
+            POST.with(|t| unsafe { &*t.get() })
+        }
+        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
+            max_commands_in_queue: Box::leak(Box::new(16_u16)),
+            ..crate::settings_type::SettingAddresses::NULL
+        }));
+        let shared = Box::leak(Box::new(crate::services::Services {
+            command_post,
+            settings,
+            ..crate::test_tables::SHARED
+        }));
+        let company = Box::leak(Box::new(crate::company::Services {
+            shared,
+            ..crate::test_tables::COMPANY
+        }));
+        let command = Box::leak(Box::new(Services {
+            callback: no_callback,
+            callback_count: 1,
+            company,
+            has_unpack: unpacks,
             next_info: next_joined,
+            sanitize_strings: sanitize,
             ..crate::test_tables::NETWORK_COMMAND
-        };
-        const CONNECTION: crate::network_connection::Services =
-            crate::network_connection::Services {
-                client_public_key: joined_key,
-                ..crate::test_tables::NETWORK_CONNECTION
-            };
+        }));
+        let connection = Box::leak(Box::new(crate::network_connection::Services {
+            client_id: sender_id,
+            client_playas: sender_playas,
+            client_public_key: joined_key,
+            info: sender_info,
+            ..crate::test_tables::NETWORK_CONNECTION
+        }));
+        let dispatch = Box::leak(Box::new(crate::network_dispatch::Services {
+            client_id: client_7,
+            ..crate::test_tables::NETWORK_DISPATCH
+        }));
         let f = crate::network_frame::Services {
-            command: &COMMAND,
-            connection: &CONNECTION,
+            command,
+            connection,
+            dispatch,
+            packet: crate::packet::test_services(),
             ..crate::test_tables::NETWORK_FRAME
         };
-        let joined = |keys: &'static [&'static [u8]], data: &[u8]| {
+        // Whether the command with these argument bytes is queued.
+        let queued = |keys: &'static [&'static [u8]], data: &[u8]| {
             JOINED_KEYS.with(|k| k.set(keys));
-            super::is_allow_list_key_joined(&f, data)
+            let mut queue = CommandQueue {
+                data: null_mut(),
+                size: 0,
+                capacity: 0,
+            };
+            let mut game = socket::GameSocket {
+                base: null_mut(),
+                game: null_mut(),
+                incoming: &raw mut queue,
+                last_packet_ns: 0,
+                outgoing: null_mut(),
+                pending: false,
+                role: 0,
+                server: null_mut(),
+                status: ClientStatus::STATUS_ACTIVE.0,
+                sync: null_mut(),
+                tcp: null_mut(),
+            };
+            let mut p = crate::packet::State::new(100, null_mut());
+            p.send_bytes(&[3]);
+            p.send_bytes(&u16::from(Commands::CMD_COMPANY_ALLOW_LIST_CTRL.0).to_le_bytes());
+            p.send_bytes(&0_u16.to_le_bytes());
+            p.send_bytes(&u16::try_from(data.len()).unwrap().to_le_bytes());
+            p.send_bytes(data);
+            p.send_bytes(&[0]);
+            // SAFETY: A null owner is never touched: no branch of this command errors.
+            let work = unsafe { crate::network_action::Actions::from_storage(null_mut()) };
+            let status = receive_client(&f, &raw mut game, &raw mut p, work);
+            assert_eq!(status, NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY);
+            let size = queue.size;
+            // SAFETY: The queue holds parts from this module.
+            unsafe { CommandQueue::edit(&raw mut queue, Vec::clear) };
+            size == 1
         };
         let keys: &[&[u8]] = &[b"AB12", b"CD34"];
-        assert!(!joined(keys, b"\x01EF56\0"));
-        assert!(joined(keys, b"\x01CD34\0"));
-        assert!(joined(keys, b"\x00AB12"));
-        assert!(!joined(keys, b"\x01AB1\0"));
-        assert!(!joined(keys, b"\x01AB123\0"));
-        assert!(!joined(keys, b"\x01"));
-        assert!(!joined(keys, b""));
-        assert!(joined(&[b"AB12", b""], b"\x01"));
-        assert!(joined(&[b""], b""));
+        assert!(!queued(keys, b"\x01EF56\0"));
+        assert!(queued(keys, b"\x01CD34\0"));
+        assert!(queued(keys, b"\x00AB12"));
+        assert!(!queued(keys, b"\x01AB1\0"));
+        assert!(!queued(keys, b"\x01AB123\0"));
+        assert!(!queued(keys, b"\x01"));
+        assert!(!queued(keys, b""));
+        assert!(queued(&[b"AB12", b""], b"\x01"));
+        assert!(queued(&[b""], b""));
     }
 
     /// Frame services whose one valid command, 0x34, is single-player only.
