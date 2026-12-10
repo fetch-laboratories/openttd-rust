@@ -919,14 +919,17 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// Original `Aircraft::FindClosestDepot`: the station of the closest hangar, which the
     /// shim turns into a `ClosestDepot`.
-    fn find_closest_depot(&self, v: Vehicle) -> StationID {
+    /// `Aircraft::FindClosestDepot`'s station: its ID, and the station when the target
+    /// airport was already resolved; null when the hangar search found the ID, for the
+    /// caller's `Station::Get`.
+    fn find_closest_depot(&self, v: Vehicle) -> (StationID, *const Station) {
         let st = self.get_target_airport_if_valid(v);
         /* If the station is not a valid airport or if it has no hangars */
         if st.is_null() || !Self::can_vehicle_use_station(v, st) || !Self::airport_has_hangar(st) {
             /* the aircraft has to search for a hangar on its own */
-            return self.find_nearest_hangar(v);
+            return (self.find_nearest_hangar(v), std::ptr::null());
         }
-        v.targetairport()
+        (v.targetairport(), st)
     }
 
     /// Original `CheckIfAircraftNeedsService`.
@@ -3622,10 +3625,11 @@ pub unsafe extern "C" fn openttd_rust_aircraft_closest_depot(
     id: Vehicle,
 ) -> u16 {
     // SAFETY: As this function's contract.
-    find_closest_depot(unsafe { &*leaves }, id).0
+    find_closest_depot(unsafe { &*leaves }, id).0.0
 }
-/// `Aircraft::FindClosestDepot`'s station, for the Rust dispatch of the virtual.
-pub(crate) fn find_closest_depot(leaves: &Leaves, id: Vehicle) -> StationID {
+/// `Aircraft::FindClosestDepot`'s station, for the Rust dispatch of the virtual: its ID,
+/// and the station when the target airport was already resolved.
+pub(crate) fn find_closest_depot(leaves: &Leaves, id: Vehicle) -> (StationID, *const Station) {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
     let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| { w.find_closest_depot(id) })

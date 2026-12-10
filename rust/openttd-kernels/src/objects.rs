@@ -2599,6 +2599,7 @@ fn get_object_id_at_offset(c: Ctx<'_>, tile: TileIndex, cur_grfid: u32) -> u32 {
 /// newgrf format.
 fn get_nearby_object_tile_information(
     c: Ctx<'_>,
+    map: &crate::map_func::World<'_>,
     parameter: u8,
     mut tile: TileIndex,
     index: ObjectID,
@@ -2607,7 +2608,7 @@ fn get_nearby_object_tile_information(
     if parameter != 0 {
         // only perform if it is required
         tile = crate::newgrf_commons::get_nearby_tile(
-            &c.map(),
+            map,
             parameter,
             tile,
             true,
@@ -2615,7 +2616,7 @@ fn get_nearby_object_tile_information(
         );
     }
     let is_same_object =
-        c.map().is_tile_type(tile, TileType::MP_OBJECT) && (c.s.get_object_index)(tile) == index;
+        map.is_tile_type(tile, TileType::MP_OBJECT) && (c.s.get_object_index)(tile) == index;
 
     (c.shared.nearby_tile_information)(tile.0, grf_version8) | u32::from(is_same_object) << 8
 }
@@ -2824,7 +2825,7 @@ pub(crate) unsafe fn get_variable(
         0x60 => get_object_id_at_offset(
             c,
             crate::newgrf_commons::get_nearby_tile(
-                &c.map(),
+                &map,
                 parameter as u8,
                 scope.tile,
                 true,
@@ -2836,7 +2837,7 @@ pub(crate) unsafe fn get_variable(
         // Get random tile bits at offset param
         0x61 => {
             let tile = crate::newgrf_commons::get_nearby_tile(
-                &c.map(),
+                &map,
                 parameter as u8,
                 scope.tile,
                 true,
@@ -2852,6 +2853,7 @@ pub(crate) unsafe fn get_variable(
         // Land info of nearby tiles
         0x62 => get_nearby_object_tile_information(
             c,
+            &map,
             parameter as u8,
             scope.tile,
             if scope.obj.is_null() {
@@ -2865,7 +2867,7 @@ pub(crate) unsafe fn get_variable(
         // Animation counter of nearby tile
         0x63 => {
             let tile = crate::newgrf_commons::get_nearby_tile(
-                &c.map(),
+                &map,
                 parameter as u8,
                 scope.tile,
                 true,
