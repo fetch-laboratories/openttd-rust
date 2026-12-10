@@ -30,12 +30,3 @@ pub(crate) fn make_void(
         m.set_m8(t, 0),
     );
 }
-
-/// Raw adapter: `MakeVoid` over a base tile, for files no pass has finished yet.
-pub(crate) fn make_void_raw(
-    w: &crate::map_func::World<'_>,
-    t: u32,
-    freeform_edges: impl FnOnce() -> bool,
-) {
-    make_void(w, crate::tile_type::TileIndex(t), freeform_edges);
-}

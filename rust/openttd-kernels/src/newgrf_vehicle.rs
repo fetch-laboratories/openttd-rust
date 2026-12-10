@@ -135,7 +135,11 @@ pub struct Services {
     num_orders: unsafe extern "C" fn(V) -> u8,
     real_order: unsafe extern "C" fn(V) -> u8,
     load_ticks: unsafe extern "C" fn(V) -> u16,
+
     pub(crate) service_interval: unsafe extern "C" fn(V) -> u16,
+    /// `Vehicle::SetServiceInterval`.
+    pub(crate) set_service_interval: unsafe extern "C" fn(V, u16),
+
     pub(crate) cargo_type: unsafe extern "C" fn(V) -> u8,
     pub(crate) cargo_subtype: unsafe extern "C" fn(V) -> u8,
     pub(crate) age: unsafe extern "C" fn(V) -> i32,
@@ -403,7 +407,10 @@ pub(crate) const TEST_TABLE: Services = Services {
     num_orders: crate::test_tables::unreachable1,
     real_order: crate::test_tables::unreachable1,
     load_ticks: crate::test_tables::unreachable1,
+
     service_interval: crate::test_tables::unreachable1,
+    set_service_interval: crate::test_tables::unreachable2,
+
     cargo_type: crate::test_tables::unreachable1,
     cargo_subtype: crate::test_tables::unreachable1,
     age: crate::test_tables::unreachable1,
@@ -2176,7 +2183,10 @@ crate::abi::layouts! {
         num_orders,
         real_order,
         load_ticks,
+
         service_interval,
+        set_service_interval,
+
         cargo_type,
         cargo_subtype,
         age,

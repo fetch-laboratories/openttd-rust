@@ -1858,7 +1858,7 @@ pub(crate) fn company_service_interval(
     kind: VehicleType,
 ) -> i32 {
     let vds = match c {
-        None => (settings.client_vehicle_defaults)(),
+        None => settings.client_vehicle_defaults,
         Some(c) => (identity.vehicle_defaults)(c),
     };
     i32::from(match kind {

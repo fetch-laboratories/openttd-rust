@@ -72,7 +72,10 @@ const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept
 		.num_orders = RustVehicleRead<uint8_t, RustVehicleNumOrders>,
 		.real_order = RustVehicleRead<uint8_t, RustVehicleRealOrderIndex>,
 		.load_ticks = RustVehicleLoadUnloadTicks,
+
 		.service_interval = RustVehicleRead<uint16_t, RustVehicleServiceInterval>,
+		.set_service_interval = RustVehicleInvoke<RustVehicleSetServiceInterval, uint16_t>,
+
 		.cargo_type = [](OpenTTDVehicle * v) noexcept -> uint8_t { return RustVehicleCargoType(v); },
 		.cargo_subtype = [](OpenTTDVehicle * v) noexcept -> uint8_t { return RustVehicleCargoSubtype(VehicleOf(v)); },
 		.age = RustVehicleRead<int32_t, RustVehicleAgeValue>,

@@ -1147,24 +1147,18 @@ mod controller {
         0
     }
     extern "C" fn service_vehicle_defaults(
-        _: crate::company_type::CompanyID,
+        _: *mut crate::company_type::OpenTTDCompany,
     ) -> *mut crate::settings_table::VehicleDefaults {
         SERVICE_DEFAULTS.with(Cell::as_ptr)
-    }
-    extern "C" fn service_settings() -> &'static crate::settings_table::Services {
-        thread_local! {
-            static SETTINGS: &'static crate::settings_table::Services =
-                Box::leak(Box::new(crate::settings_table::Services {
-                    company_vehicle_defaults: service_vehicle_defaults,
-                    ..crate::test_tables::SETTINGS
-                }));
-        }
-        SETTINGS.with(|s| *s)
     }
     extern "C" fn service_company() -> *const crate::company::Services {
         thread_local! {
             static COMPANY: crate::company::Services = crate::company::Services {
-                settings: service_settings,
+                identity: Box::leak(Box::new(crate::company_identity::Services {
+                    company: service_owner,
+                    vehicle_defaults: service_vehicle_defaults,
+                    ..crate::test_tables::COMPANY_IDENTITY
+                })),
                 ..crate::test_tables::COMPANY
             };
         }

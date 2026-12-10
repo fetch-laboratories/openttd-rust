@@ -178,10 +178,6 @@ static auto RustOpaqueVehicleInvoke(void *shell, Args... args) noexcept { return
 template <typename Source>
 static void RustOpaqueVehicleCopyName(void *shell, const void *source) noexcept { static_cast<Vehicle *>(shell)->name = static_cast<const Source *>(source)->name; }
 
-/** Indexed callback adapter for a canonical field setter. */
-template <typename Value, auto Write>
-static void RustIndexedVehicleWrite(uint32_t id, Value value) noexcept { Write(Vehicle::Get(VehicleID(id)), value); }
-
 /** Base vehicle cargo and articulated fields shared by loading and link refresh. */
 inline uint8_t RustVehicleCargoSubtype(const Vehicle *v) noexcept { return v->cargo_subtype; }
 inline uint8_t RustVehicleCargoType(OpenTTDVehicle *handle) noexcept { return VehicleOf(handle)->cargo_type; }
