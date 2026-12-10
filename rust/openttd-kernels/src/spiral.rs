@@ -8,13 +8,8 @@
 //! Complete scalar spiral traversal; map storage stays in C++.
 
 use crate::direction_type::{DiagDirection, Direction};
-use crate::map_func::{tile_index_diff_c_by_diag_dir, tile_index_diff_c_by_dir};
+use crate::map_func::{native_check, tile_index_diff_c_by_diag_dir, tile_index_diff_c_by_dir};
 use crate::map_type::TileIndexDiffC;
-
-/// The canonical native assertion, for the map helpers' preconditions.
-fn native_check(ok: bool) {
-    crate::services_assert::check(ok);
-}
 
 /// Copyable traversal state, with all original unsigned arithmetic at 32 bits.
 #[repr(C)]
@@ -86,14 +81,16 @@ impl SpiralState {
             native_check,
         ));
         self.position = self.position.wrapping_sub(1);
-        /* Corner reached, switch direction */
         if self.position > 0 {
             return;
         }
+
+        /* Corner reached, switch direction */
         // Valid directions are 0..3 before this increment.
         self.direction += 1;
-        /* Jump to next circle */
+
         if DiagDirection(self.direction) == DiagDirection::DIAGDIR_END {
+            /* Jump to next circle */
             self.west();
             self.cur_radius = self.cur_radius.wrapping_add(1);
             self.direction = DiagDirection::DIAGDIR_BEGIN.0;
