@@ -684,11 +684,7 @@ pub(crate) unsafe fn vehicle_get_scope(
     match scope {
         VarSpriteGroupScope::VSG_SCOPE_SELF | VarSpriteGroupScope::VSG_SCOPE_PARENT => scope,
         VarSpriteGroupScope::VSG_SCOPE_RELATIVE => {
-            #[allow(
-                clippy::cast_possible_wrap,
-                reason = "int32_t count = GB(relative, 0, 4) keeps the original's conversion"
-            )]
-            let mut count = gb(u32::from(relative), 0, 4) as i32;
+            let mut count = gb(u32::from(relative), 0, 4).cast_signed();
             let self_v = scope_vehicle(self_scope);
             // SAFETY: The caller's contract; one field-sized load.
             let cached = unsafe { *cached_relative_count };
@@ -2678,11 +2674,7 @@ pub(crate) fn get_engine_property(
     if callback != CALLBACK_FAILED {
         if is_signed {
             /* Sign extend 15 bit integer */
-            #[allow(
-                clippy::cast_possible_wrap,
-                reason = "static_cast<int16_t>(callback << 1) keeps the original's conversion"
-            )]
-            return i32::from((callback << 1) as i16) / 2;
+            return i32::from((callback << 1).cast_signed()) / 2;
         }
         return i32::from(callback);
     }

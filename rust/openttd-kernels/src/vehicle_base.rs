@@ -1029,12 +1029,8 @@ impl crate::vehicle::VehicleRef {
             VehicleType::VEH_ROAD => crate::road::current_max_speed(shared, self),
             VehicleType::VEH_SHIP => crate::ship_control::get_current_max_speed(self),
             // `Aircraft::GetCurrentMaxSpeed`: `GetSpeedOldUnits()`.
-            #[allow(
-                clippy::cast_possible_wrap,
-                reason = "the int return of the uint16_t speed in old units"
-            )]
             VehicleType::VEH_AIRCRAFT => {
-                crate::aircraft::speed_old_units(u32::from(self.cached_max_speed())) as i32
+                crate::aircraft::speed_old_units(u32::from(self.cached_max_speed())).cast_signed()
             }
             _ => 0,
         }
