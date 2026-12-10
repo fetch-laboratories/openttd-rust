@@ -529,6 +529,31 @@ def townname_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
     return names
 
 
+CHANGE_INFO_FILES = ("A0U5", "A0I5", "A0E5", "A0S5", "A0C5", "A0N5", "A0B5")
+SAFETY_FILES = ("safety-bridge", "safety-source", "safety-property")
+
+
+def change_info_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
+    """Require one Action 0 line per file and phase and one per safety scan."""
+    lines = [
+        line
+        for line in log
+        if line.startswith(("LOADING change-info ", "LOADING safety "))
+    ]
+    for phase in phases:
+        found = [
+            line.split()[3]
+            for line in lines
+            if line.startswith(f"LOADING change-info {phase} ")
+        ]
+        if sorted(found) != sorted(CHANGE_INFO_FILES):
+            raise RuntimeError("file-loaded Action 0 observation missing: " + phase)
+    scans = [line.split()[2] for line in lines if line.startswith("LOADING safety ")]
+    if sorted(scans) != sorted(SAFETY_FILES):
+        raise RuntimeError("file-loaded Action 0 safety scan missing")
+    return lines
+
+
 def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) -> None:
     if "newgrf_loading" not in scenario or run["exit"]:
         return
@@ -580,7 +605,14 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         if scenario["newgrf_loading"] in ("bindings", "reload")
         else []
     )
-    names = townname_observations(run["log"], phases) + snow + text + bindings
+    change_info = (
+        change_info_observations(run["log"], phases)
+        if scenario["newgrf_loading"] != "reload"
+        else []
+    )
+    names = (
+        townname_observations(run["log"], phases) + snow + text + bindings + change_info
+    )
     # Generated name bytes and style lookups are not saved; compare them across roles.
     key = (scenario["name"], mode)
     if role == "reference":
