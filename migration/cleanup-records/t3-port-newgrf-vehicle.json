@@ -787,9 +787,10 @@
       "tools/migration/vehicle-callbacks.hpp": 16,
       "tools/migration/windows-abi/aircraft.inc": 1,
       "tools/migration/windows-abi/road.inc": 4,
+      "tools/migration/windows-abi/ship.inc": 6,
       "tools/simulation/fleet-console.cpp": 4
     },
-    "reason": "#1062 part 4: the deleted resolve_callback slot answered the fixtures' property callbacks; they now run the production resolver over a native group installed on the engine, which the one shared header vehicle-callbacks.hpp builds (FixtureVehicleCallbacks), and the fleet console's resolver profile reads the scope through the new scope record. The header names the native group kind and the default cargo slot itself, since the standalone aircraft-range probe links no game header; production asserts the kind's value.",
+    "reason": "#1062 part 4: the deleted resolve_callback slot answered the fixtures' property callbacks; they now run the production resolver over a native group installed on the engine, which the one shared header vehicle-callbacks.hpp builds (FixtureVehicleCallbacks), and the fleet console's resolver profile reads the scope through the new scope record. The header names the native group kind and the default cargo slot itself, since the standalone aircraft-range probe links no game header; production asserts the kind's value. By the porting review, `ship.inc`'s resolver table names the fixture's vehicle, shared and capabilities tables, since Rust now borrows the whole table.",
     "existing_alternatives": "Each fixture building its own native group would repeat the twelve lines in four places; a Rust test cannot compare with the original game.",
     "retiring_owner": "#736",
     "retirement_condition": "Retires with the aircraft, road and fleet fixtures when the vehicle scenarios move to Rust-built fixtures."
