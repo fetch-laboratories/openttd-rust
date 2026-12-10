@@ -4,212 +4,265 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 GUARD = Path(__file__).with_name("background-wait-guard.py")
+SETTINGS = GUARD.parent.parent / ".claude" / "settings.json"
 SPEC = importlib.util.spec_from_file_location("background_wait_guard", GUARD)
 assert SPEC and SPEC.loader
 guard = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = guard
 SPEC.loader.exec_module(guard)
 
+CLEAN = {
+    key: value
+    for key, value in os.environ.items()
+    if key not in ("CLAUDE_CODE_ENTRYPOINT", "T3CODE_THREAD_ID")
+}
+T3 = {"T3CODE_THREAD_ID": "x"}
 
-def result(call: str, text: str) -> str:
-    block = {"type": "tool_result", "tool_use_id": call, "content": text}
-    return json.dumps({"type": "user", "message": {"role": "user", "content": [block]}})
+
+def line(kind: str, content: object, moment: str = "", **message: object) -> str:
+    record: dict[str, object] = {"type": kind}
+    if moment:
+        record["timestamp"] = moment
+    if kind == "queue-operation":
+        record["operation"] = "enqueue"
+        record["content"] = content
+    else:
+        record["message"] = {"role": kind, "content": content, **message}
+    return json.dumps(record)
 
 
-def bash(call: str, background: bool) -> str:
-    arguments = {"command": "sleep 600", "run_in_background": background}
-    block = {"type": "tool_use", "id": call, "name": "Bash", "input": arguments}
-    return json.dumps(
-        {"type": "assistant", "message": {"role": "assistant", "content": [block]}}
-    )
+def call(ident: str, name: str, arguments: dict[str, object]) -> str:
+    block = {"type": "tool_use", "id": ident, "name": name, "input": arguments}
+    return line("assistant", [block])
+
+
+def result(ident: str, text: str, error: bool = False) -> str:
+    block: dict[str, object] = {
+        "type": "tool_result",
+        "tool_use_id": ident,
+        "content": [{"type": "text", "text": text}],
+    }
+    if error:
+        block["is_error"] = True
+    return line("user", [block])
 
 
 def started(job: str) -> list[str]:
-    text = f"Command running in background with ID: {job}. Output is being written to: /tmp/{job}.output"
-    return [bash(f"call-{job}", True), result(f"call-{job}", text)]
+    text = f"Command running in background with ID: {job}. Output is being written to: /tmp/{job}"
+    arguments: dict[str, object] = {"command": "sleep 600", "run_in_background": True}
+    return [call(f"bash-{job}", "Bash", arguments), result(f"bash-{job}", text)]
 
 
-def waited(*jobs: str, waiting: bool | None = None) -> str:
+def waited(
+    *jobs: str, matched: list[str] | None = None, waiting: bool | None = None
+) -> list[str]:
     arguments: dict[str, object] = {"taskIds": list(jobs)}
     if waiting is not None:
         arguments["waiting"] = waiting
-    block = {
-        "type": "tool_use",
-        "id": "w",
-        "name": "mcp__t3-code__t3_background_wait",
-        "input": arguments,
-    }
-    return json.dumps(
-        {"type": "assistant", "message": {"role": "assistant", "content": [block]}}
-    )
+    confirmed = list(jobs) if matched is None else matched
+    unmatched = [job for job in jobs if job not in confirmed]
+    ident = "wait-" + "-".join(jobs) + str(waiting)
+    return [
+        call(ident, "mcp__t3-code__t3_background_wait", arguments),
+        result(ident, json.dumps({"matched": confirmed, "unmatched": unmatched})),
+    ]
 
 
-def notice(job: str, status: str = "completed", queued: bool = True) -> str:
+def notice(job: str, status: str = "completed", moment: str = "") -> str:
     text = f"<task-notification>\n<task-id>{job}</task-id>\n<status>{status}</status>\n</task-notification>"
-    if queued:
-        return json.dumps(
-            {"type": "queue-operation", "operation": "enqueue", "content": text}
-        )
-    return json.dumps({"type": "user", "message": {"role": "user", "content": text}})
+    return line("queue-operation", text, moment)
 
 
-def stopped(job: str) -> str:
-    result = json.dumps({"message": f"Successfully stopped task: {job} (sleep 600)"})
-    return json.dumps(
-        {
-            "type": "user",
-            "message": {
-                "role": "user",
-                "content": [
-                    {"type": "tool_result", "tool_use_id": "s", "content": result}
-                ],
-            },
-        }
+def stopped(job: str) -> list[str]:
+    text = json.dumps({"message": f"Successfully stopped task: {job} (sleep 600)"})
+    return [
+        call(f"stop-{job}", "TaskStop", {"task_id": job}),
+        result(f"stop-{job}", text),
+    ]
+
+
+def end(ident: str, moment: str) -> str:
+    block = {"type": "text", "text": "done"}
+    return line("assistant", [block], moment, id=ident, stop_reason="end_turn")
+
+
+def transcript(test: unittest.TestCase, *lines: str, name: str = "s.jsonl") -> str:
+    folder = tempfile.mkdtemp()
+    test.addCleanup(shutil.rmtree, folder)
+    path = os.path.join(folder, name)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
+    return path
+
+
+def run(arguments: list[str], payload: object, environment: dict[str, str]) -> str:
+    process = subprocess.run(
+        [sys.executable, str(GUARD), *arguments],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env={**CLEAN, **environment},
+        check=True,
     )
+    return process.stdout
 
 
 class UnheldJobsTests(unittest.TestCase):
     def test_a_started_job_with_nothing_after_it_is_unheld(self) -> None:
-        self.assertEqual(guard.unheld_jobs([*started("bvcyssvvk")]), ["bvcyssvvk"])
+        self.assertEqual(guard.unheld_jobs(started("bvcyssvvk")), ["bvcyssvvk"])
 
-    def test_a_registered_job_is_held(self) -> None:
-        self.assertEqual(guard.unheld_jobs([*started("b1"), waited("b1")]), [])
+    def test_a_job_the_wait_matched_is_held(self) -> None:
+        self.assertEqual(guard.unheld_jobs([*started("b1"), *waited("b1")]), [])
+
+    def test_a_rejected_or_unmatched_wait_holds_nothing(self) -> None:
+        request = call("w", "mcp__t3-code__t3_background_wait", {"taskIds": ["b1"]})
+        rejected = result("w", "task_not_found: b1", error=True)
+        self.assertEqual(guard.unheld_jobs([*started("b1"), request, rejected]), ["b1"])
+        partial = waited("b1", "b2", matched=["b2"])
+        lines = [*started("b1"), *started("b2"), *partial]
+        self.assertEqual(guard.unheld_jobs(lines), ["b1"])
+
+    def test_clearing_the_wait_unholds_only_what_it_matched(self) -> None:
+        lines = [*started("b1"), *started("b2"), *waited("b1", "b2")]
+        cleared = waited("b1", "b2", matched=["b1"], waiting=False)
+        self.assertEqual(guard.unheld_jobs([*lines, *cleared]), ["b1"])
 
     def test_a_job_ends_with_a_queued_or_delivered_notice(self) -> None:
-        self.assertEqual(
-            guard.unheld_jobs(
-                [
-                    *started("b1"),
-                    *started("b2"),
-                    notice("b1"),
-                    notice("b2", "failed", queued=False),
-                ]
-            ),
-            [],
+        delivered = line(
+            "user",
+            "<task-notification><task-id>b2</task-id><status>failed</status></task-notification>",
         )
-
-    def test_a_stopped_job_has_ended(self) -> None:
-        self.assertEqual(guard.unheld_jobs([*started("b1"), stopped("b1")]), [])
-
-    def test_clearing_the_wait_unholds_its_jobs(self) -> None:
-        lines = [
-            *started("b1"),
-            *started("b2"),
-            waited("b1", "b2"),
-            waited("b1", waiting=False),
-        ]
-        self.assertEqual(guard.unheld_jobs(lines), ["b1"])
-        self.assertEqual(
-            guard.unheld_jobs([*lines, waited(waiting=False)]), ["b1", "b2"]
-        )
-
-    def test_only_the_unregistered_job_of_several_is_named(self) -> None:
-        self.assertEqual(
-            guard.unheld_jobs([*started("b1"), *started("b2"), waited("b2")]), ["b1"]
-        )
-
-    def test_a_start_quoted_in_other_output_is_not_a_job(self) -> None:
-        quoted = "grep found: Command running in background with ID: bq56bn6iw."
-        lines = [bash("c1", False), result("c1", quoted), result("c2", quoted)]
+        lines = [*started("b1"), *started("b2"), notice("b1"), delivered]
         self.assertEqual(guard.unheld_jobs(lines), [])
 
+    def test_a_notice_queued_before_the_start_result_still_ends_the_job(self) -> None:
+        request, reply = started("b1")
+        self.assertEqual(guard.unheld_jobs([request, notice("b1"), reply]), [])
+
+    def test_a_task_stop_ends_its_job(self) -> None:
+        self.assertEqual(guard.unheld_jobs([*started("b1"), *stopped("b1")]), [])
+
+    def test_quoted_stops_starts_and_notices_are_not_events(self) -> None:
+        quoted = "<task-notification><task-id>b1</task-id><status>killed</status>"
+        text = f"Successfully stopped task: b1\nCommand running in background with ID: b9\n{quoted}"
+        lines = [
+            *started("b1"),
+            call("grep", "Bash", {"command": "grep -r task"}),
+            result("grep", text),
+            line("assistant", [{"type": "text", "text": quoted}]),
+        ]
+        self.assertEqual(guard.unheld_jobs(lines), ["b1"])
+
     def test_unreadable_lines_are_skipped(self) -> None:
-        self.assertEqual(guard.unheld_jobs(["not json", "[]", *started("b1")]), ["b1"])
+        lines = ["not json", "[]", *started("b1")]
+        self.assertEqual(guard.unheld_jobs(lines), ["b1"])
 
 
 class HookTests(unittest.TestCase):
-    def transcript(self, *lines: str) -> str:
-        handle = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
-        self.addCleanup(os.unlink, handle.name)
-        with handle:
-            handle.write("\n".join(lines) + "\n")
-        return handle.name
-
-    def run_hook(self, payload: dict[str, object], environment: dict[str, str]) -> str:
-        env = {
-            key: value
-            for key, value in os.environ.items()
-            if key not in ("CLAUDE_CODE_ENTRYPOINT", "T3CODE_THREAD_ID")
-        }
-        env.update(environment)
-        process = subprocess.run(
-            [sys.executable, str(GUARD)],
-            input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            env=env,
-            check=True,
-        )
-        return process.stdout
-
     def test_a_t3_turn_end_with_an_unheld_job_is_refused_naming_it(self) -> None:
-        path = self.transcript(*started("bvcyssvvk"))
-        output = json.loads(
-            self.run_hook(
-                {"transcript_path": path, "stop_hook_active": False},
-                {"T3CODE_THREAD_ID": "x"},
-            )
-        )
+        path = transcript(self, *started("bvcyssvvk"))
+        payload = {"transcript_path": path, "stop_hook_active": False}
+        output = json.loads(run([], payload, T3))
         self.assertEqual(output["decision"], "block")
         self.assertIn('{"taskIds": ["bvcyssvvk"]}', output["reason"])
         self.assertIn("select:mcp__t3-code__t3_background_wait", output["reason"])
 
     def test_the_second_turn_end_in_a_row_goes_through(self) -> None:
-        path = self.transcript(*started("b1"))
-        self.assertEqual(
-            self.run_hook(
-                {"transcript_path": path, "stop_hook_active": True},
-                {"CLAUDE_CODE_ENTRYPOINT": "t3-code"},
-            ),
-            "",
-        )
+        path = transcript(self, *started("b1"))
+        payload = {"transcript_path": path, "stop_hook_active": True}
+        self.assertEqual(run([], payload, {"CLAUDE_CODE_ENTRYPOINT": "t3-code"}), "")
 
     def test_outside_t3_nothing_is_refused(self) -> None:
-        path = self.transcript(*started("b1"))
-        self.assertEqual(self.run_hook({"transcript_path": path}, {}), "")
+        path = transcript(self, *started("b1"))
+        self.assertEqual(run([], {"transcript_path": path}, {}), "")
 
     def test_a_held_job_or_a_missing_transcript_is_not_refused(self) -> None:
-        held = self.transcript(*started("b1"), waited("b1"))
-        self.assertEqual(
-            self.run_hook({"transcript_path": held}, {"T3CODE_THREAD_ID": "x"}), ""
-        )
-        self.assertEqual(
-            self.run_hook(
-                {"transcript_path": "/nonexistent.jsonl"}, {"T3CODE_THREAD_ID": "x"}
-            ),
-            "",
-        )
+        held = transcript(self, *started("b1"), *waited("b1"))
+        self.assertEqual(run([], {"transcript_path": held}, T3), "")
+        self.assertEqual(run([], {"transcript_path": "/nonexistent.jsonl"}, T3), "")
 
     def test_bad_input_lets_the_turn_end(self) -> None:
-        with mock.patch.dict(os.environ, {"T3CODE_THREAD_ID": "x"}):
-            process = subprocess.run(
-                [sys.executable, str(GUARD)],
-                input="{",
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+        process = subprocess.run(
+            [sys.executable, str(GUARD)],
+            input="{",
+            capture_output=True,
+            text=True,
+            env={**CLEAN, **T3},
+            check=False,
+        )
         self.assertEqual((process.returncode, process.stdout), (0, ""))
 
-    def test_the_project_settings_run_this_hook_at_each_turn_end(self) -> None:
-        settings = json.loads(
-            (GUARD.parent.parent / ".claude" / "settings.json").read_text()
-        )
+    def test_the_project_settings_dispatch_this_hook_at_each_turn_end(self) -> None:
+        entries = json.loads(SETTINGS.read_text())["hooks"]["Stop"]
         commands = [
-            hook["command"]
-            for entry in settings["hooks"]["Stop"]
-            for hook in entry["hooks"]
+            handler["command"]
+            for entry in entries
+            for handler in entry["hooks"]
+            if handler.get("type") == "command"
         ]
-        self.assertIn(
-            'python3 "$CLAUDE_PROJECT_DIR/tools/background-wait-guard.py"', commands
+        self.assertEqual(len(commands), 1)
+        path = transcript(self, *started("b1"))
+        process = subprocess.run(
+            commands[0],
+            shell=True,
+            input=json.dumps({"transcript_path": path}),
+            capture_output=True,
+            text=True,
+            env={**CLEAN, **T3, "CLAUDE_PROJECT_DIR": str(SETTINGS.parent.parent)},
+            check=True,
         )
+        self.assertEqual(json.loads(process.stdout)["decision"], "block")
+
+
+class AuditTests(unittest.TestCase):
+    def session(self, *lines: str) -> str:
+        opening = line(
+            "user",
+            '[T3 Code: the agent in T3 thread "x" sent this message, not the user.]',
+        )
+        return transcript(self, opening, *lines, name="1c2cad83-test.jsonl")
+
+    def test_a_host_stop_after_an_unrefused_turn_end_is_counted(self) -> None:
+        path = self.session(
+            *started("bcw7vr2df"),
+            end("m1", "2026-12-09T09:40:34Z"),
+            notice("bcw7vr2df", "killed", "2026-12-09T09:41:02Z"),
+        )
+        rows = [(row.job, row.refused, row.fate) for row in guard.audit(path)]
+        self.assertEqual(rows, [("bcw7vr2df", False, "host-stopped at 09:41:02")])
+
+    def test_a_refused_turn_end_the_agent_then_held_is_marked_refused(self) -> None:
+        refusal = json.dumps(
+            {
+                "type": "attachment",
+                "attachment": {"type": "hook_blocking_error", "hookEvent": "Stop"},
+            }
+        )
+        path = self.session(
+            *started("b1"),
+            end("m1", "2026-12-10T02:23:40Z"),
+            refusal,
+            *waited("b1"),
+            end("m2", "2026-12-10T02:23:50Z"),
+        )
+        rows = [(row.moment, row.refused) for row in guard.audit(path)]
+        self.assertEqual(rows, [("2026-12-10T02:23:40", True)])
+
+    def test_the_audit_takes_a_day_and_session_files_in_any_order(self) -> None:
+        path = self.session(*started("b1"), end("m1", "2026-12-10T02:23:40Z"))
+        output = run(["--audit", "--since", "2026-12-10", path], {}, {})
+        self.assertIn("1c2cad83 2026-12-10T02:23:40 ended b1 no notice", output)
+        self.assertIn("1 turn ends left a job unheld, 0 of them refused", output)
+        later = run([path, "--since", "2026-12-11", "--audit"], {}, {})
+        self.assertIn("0 turn ends left a job unheld", later)
 
 
 if __name__ == "__main__":

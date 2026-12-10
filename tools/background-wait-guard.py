@@ -16,10 +16,10 @@ a row never comes, so the hook cannot trap an agent.
     python3 tools/background-wait-guard.py --audit [--since DAY] [SESSION.jsonl ...]
 
 The second form prints the unheld job IDs at a session's end. The third lists
-each turn end of a T3 child's session that left a job unheld, and what became
-of the job: `host-stopped` when its first notice says killed or stopped and the
-agent stopped nothing. With no files it reads every Claude Code session of this
-project's checkouts and worktrees.
+each turn end of a T3 child's session that left a job unheld, whether the hook
+refused it, and what became of the job: `host-stopped` when its first notice
+says killed or stopped and the agent stopped nothing. With no files it reads
+every Claude Code session of this project's checkouts and worktrees.
 """
 
 from __future__ import annotations
@@ -31,19 +31,113 @@ import os
 import re
 import sys
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 
-STARTED = re.compile(r"running in background with ID: (\w+)")
+STARTED = re.compile(r"^Command running in background with ID: (\w+)")
 NOTICE = re.compile(r"<task-id>(\w+)</task-id>.*?<status>(\w+)</status>", re.S)
-STOPPED = re.compile(r"Successfully stopped task: (\w+)")
+STOP_SUCCEEDED = "Successfully stopped task: "
 WAIT_TOOL = "t3_background_wait"
 CHILD = "[T3 Code: the agent in T3 thread"
 SESSIONS = "~/.claude/projects/*openttd-rust*/*.jsonl"
 
 
-def _text(content: object) -> str:
+def _mapping(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}
+
+
+def _content_text(content: object) -> str:
+    """A message's or tool result's text, whether a string or a list of text blocks."""
     if isinstance(content, str):
         return content
-    return json.dumps(content)
+    if isinstance(content, list):
+        return "\n".join(
+            str(_mapping(block).get("text", ""))
+            for block in content
+            if _mapping(block).get("type") == "text"
+        )
+    return ""
+
+
+@dataclass(frozen=True)
+class Block:
+    """One content block of a user or assistant message."""
+
+    kind: str
+    text: str = ""
+    call: str = ""
+    name: str = ""
+    arguments: dict[str, object] = field(default_factory=dict)
+    error: bool = False
+
+    @classmethod
+    def read(cls, value: object) -> Block:
+        block = _mapping(value)
+        kind = str(block.get("type", ""))
+        if kind == "tool_use":
+            return cls(
+                kind,
+                call=str(block.get("id", "")),
+                name=str(block.get("name", "")),
+                arguments=_mapping(block.get("input")),
+            )
+        if kind == "tool_result":
+            return cls(
+                kind,
+                text=_content_text(block.get("content")),
+                call=str(block.get("tool_use_id", "")),
+                error=block.get("is_error") is True,
+            )
+        return cls(kind, text=str(block.get("text", "")))
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One transcript line, reduced to what the guard reads."""
+
+    kind: str
+    moment: str = ""
+    text: str = ""
+    blocks: tuple[Block, ...] = ()
+    stop_reason: str = ""
+    message: str = ""
+    stop_refused: bool = False
+
+    @classmethod
+    def read(cls, line: str) -> Entry:
+        try:
+            record = _mapping(json.loads(line))
+        except ValueError:
+            return cls("")
+        kind = str(record.get("type", ""))
+        moment = str(record.get("timestamp") or "")
+        if kind == "queue-operation":
+            return cls(kind, moment, text=_content_text(record.get("content")))
+        if kind == "attachment":
+            attachment = _mapping(record.get("attachment"))
+            refused = (
+                attachment.get("type") == "hook_blocking_error"
+                and attachment.get("hookEvent") == "Stop"
+            )
+            return cls(kind, moment, stop_refused=refused)
+        message = _mapping(record.get("message"))
+        content = message.get("content")
+        blocks = content if isinstance(content, list) else []
+        return cls(
+            kind,
+            moment,
+            text=content if isinstance(content, str) else "",
+            blocks=tuple(Block.read(block) for block in blocks),
+            stop_reason=str(message.get("stop_reason") or ""),
+            message=str(message.get("id", "")),
+        )
+
+
+@dataclass(frozen=True)
+class Ending:
+    """When a job ended and how: a notice's status, or `stopped by the agent`."""
+
+    moment: str
+    status: str
 
 
 class Jobs:
@@ -51,119 +145,135 @@ class Jobs:
 
     def __init__(self) -> None:
         self.running: dict[str, None] = {}
+        self.ended: dict[str, Ending] = {}
         self.held: set[str] = set()
         self.starts: set[str] = set()
+        self.stops: dict[str, str] = {}
+        self.waits: dict[str, bool] = {}
 
-    def feed(self, line: str) -> None:
+    def feed(self, entry: Entry) -> None:
+        if entry.kind == "queue-operation" or (entry.kind == "user" and entry.text):
+            self._notices(entry.text, entry.moment)
+        for block in entry.blocks:
+            if entry.kind == "assistant" and block.kind == "tool_use":
+                self._call(block)
+            elif entry.kind == "user" and block.kind == "tool_result":
+                self._result(block, entry.moment)
+            elif entry.kind == "user" and block.kind == "text":
+                self._notices(block.text, entry.moment)
+
+    def _call(self, block: Block) -> None:
+        if block.name == "Bash" and block.arguments.get("run_in_background") is True:
+            self.starts.add(block.call)
+        elif block.name == "TaskStop":
+            task = block.arguments.get("task_id") or block.arguments.get("shell_id")
+            self.stops[block.call] = str(task)
+        elif block.name.endswith(WAIT_TOOL):
+            self.waits[block.call] = block.arguments.get("waiting") is not False
+
+    def _result(self, block: Block, moment: str) -> None:
+        if block.call in self.starts:
+            started = STARTED.match(block.text)
+            if started and started.group(1) not in self.ended:
+                self.running[started.group(1)] = None
+        elif block.call in self.stops and not block.error:
+            job = self.stops[block.call]
+            if STOP_SUCCEEDED + job in block.text:
+                self._end(job, Ending(moment, "stopped by the agent"))
+        elif block.call in self.waits and not block.error:
+            matched = self._matched(block.text)
+            if self.waits[block.call]:
+                self.held.update(matched)
+            else:
+                self.held.difference_update(matched)
+
+    @staticmethod
+    def _matched(text: str) -> list[str]:
+        """The IDs a `t3_background_wait` result confirms it matched."""
         try:
-            record = json.loads(line)
+            matched = _mapping(json.loads(text)).get("matched")
         except ValueError:
-            return
-        if not isinstance(record, dict):
-            return
-        kind = record.get("type")
-        if kind == "queue-operation":
-            self._notices(_text(record.get("content", "")))
-            return
-        message = record.get("message")
-        if kind not in ("user", "assistant") or not isinstance(message, dict):
-            return
-        content = message.get("content")
-        blocks = (
-            content
-            if isinstance(content, list)
-            else [{"type": "text", "text": content}]
-        )
-        for block in blocks:
-            if not isinstance(block, dict):
-                continue
-            if block.get("type") == "tool_result":
-                result = _text(block.get("content"))
-                if block.get("tool_use_id") in self.starts:
-                    for match in STARTED.finditer(result[:200]):
-                        self.running[match.group(1)] = None
-                for match in STOPPED.finditer(result):
-                    self.running.pop(match.group(1), None)
-            elif block.get("type") == "text" and kind == "user":
-                self._notices(_text(block.get("text", "")))
-            elif block.get("type") == "tool_use" and block.get("name") == "Bash":
-                if (block.get("input") or {}).get("run_in_background"):
-                    self.starts.add(str(block.get("id")))
-            elif block.get("type") == "tool_use" and str(
-                block.get("name", "")
-            ).endswith(WAIT_TOOL):
-                arguments = block.get("input") or {}
-                ids = [str(task) for task in arguments.get("taskIds") or []]
-                if arguments.get("waiting") is False:
-                    self.held.difference_update(ids or list(self.held))
-                else:
-                    self.held.update(ids)
+            return []
+        return [str(job) for job in matched] if isinstance(matched, list) else []
 
-    def _notices(self, text: str) -> None:
+    def _notices(self, text: str, moment: str) -> None:
+        if not text.lstrip().startswith("<task-notification>"):
+            return
         for match in NOTICE.finditer(text):
-            self.running.pop(match.group(1), None)
+            self._end(match.group(1), Ending(moment, match.group(2)))
+
+    def _end(self, job: str, ending: Ending) -> None:
+        self.ended.setdefault(job, ending)
+        self.running.pop(job, None)
 
     def unheld(self) -> list[str]:
         """Jobs still running and not held, in start order."""
         return [job for job in self.running if job not in self.held]
 
+    def fate(self, job: str) -> str:
+        ending = self.ended.get(job)
+        if ending is None:
+            return "no notice"
+        if ending.status in ("killed", "stopped"):
+            return f"host-stopped at {ending.moment[11:19]}"
+        return f"{ending.status} at {ending.moment[11:19]}"
+
 
 def unheld_jobs(lines: Iterable[str]) -> list[str]:
     jobs = Jobs()
     for line in lines:
-        jobs.feed(line)
+        jobs.feed(Entry.read(line))
     return jobs.unheld()
 
 
-def audit(path: str, since: str = "") -> list[tuple[str, str, str]]:
-    """(turn end, job, fate) for each job a T3 child's turn end left unheld."""
+@dataclass
+class TurnEnd:
+    """A turn end that left jobs unheld, and whether the hook refused it."""
+
+    moment: str
+    jobs: list[str]
+    refused: bool = False
+
+
+@dataclass(frozen=True)
+class Row:
+    session: str
+    moment: str
+    job: str
+    refused: bool
+    fate: str
+
+
+def audit(path: str, since: str = "") -> list[Row]:
+    """Each job a T3 child's turn end left unheld, with the turn end and the job's fate."""
     with open(path, encoding="utf-8", errors="replace") as transcript:
         lines = transcript.read().splitlines()
     if not any(CHILD in line for line in lines[:20]):
         return []
     jobs = Jobs()
-    ends: list[tuple[str, list[str]]] = []
+    ends: list[TurnEnd] = []
     seen: set[str] = set()
-    notices: dict[str, tuple[str, str]] = {}
-    stops: dict[str, str] = {}
+    last: TurnEnd | None = None
     for line in lines:
-        jobs.feed(line)
-        try:
-            record = json.loads(line)
-        except ValueError:
+        entry = Entry.read(line)
+        jobs.feed(entry)
+        if entry.stop_refused and last is not None:
+            last.refused = True
+        if entry.kind != "assistant":
             continue
-        if not isinstance(record, dict):
-            continue
-        moment = str(record.get("timestamp") or "")
-        if moment and "<task-id>" in line:
-            for match in NOTICE.finditer(line.replace("\\n", "\n")):
-                notices.setdefault(match.group(1), (moment, match.group(2)))
-        if moment and "Successfully stopped task: " in line:
-            for match in STOPPED.finditer(line):
-                stops.setdefault(match.group(1), moment)
-        message = record.get("message")
-        if record.get("type") != "assistant" or not isinstance(message, dict):
-            continue
-        if message.get("stop_reason") != "end_turn" or message.get("id") in seen:
-            continue
-        seen.add(str(message.get("id")))
-        unheld = jobs.unheld()
-        if unheld and moment >= since:
-            ends.append((moment, unheld))
-    rows = []
-    for moment, unheld in ends:
-        for job in unheld:
-            notice = notices.get(job)
-            if job in stops and stops[job] > moment:
-                fate = "stopped by the agent"
-            elif notice is None:
-                fate = "no notice"
-            elif notice[1] in ("killed", "stopped"):
-                fate = f"host-stopped at {notice[0][11:19]}"
-            else:
-                fate = f"{notice[1]} at {notice[0][11:19]}"
-            rows.append((moment[:19], job, fate))
-    return rows
+        last = None
+        if entry.stop_reason == "end_turn" and entry.message not in seen:
+            seen.add(entry.message)
+            unheld = jobs.unheld()
+            if unheld and entry.moment >= since:
+                last = TurnEnd(entry.moment, unheld)
+                ends.append(last)
+    session = os.path.basename(path)[:8]
+    return [
+        Row(session, end.moment[:19], job, end.refused, jobs.fate(job))
+        for end in ends
+        for job in end.jobs
+    ]
 
 
 def in_t3() -> bool:
@@ -185,57 +295,83 @@ def refusal(jobs: list[str]) -> str:
     )
 
 
-def hook(payload: dict[str, object]) -> dict[str, str] | None:
-    if payload.get("stop_hook_active") or not in_t3():
+@dataclass(frozen=True)
+class HookInput:
+    """The fields of Claude Code's Stop hook input that the guard reads."""
+
+    transcript_path: str
+    stop_hook_active: bool
+
+    @classmethod
+    def read(cls, value: object) -> HookInput:
+        payload = _mapping(value)
+        path = payload.get("transcript_path")
+        return cls(
+            path if isinstance(path, str) else "",
+            payload.get("stop_hook_active") is True,
+        )
+
+
+def hook(payload: HookInput) -> dict[str, str] | None:
+    if payload.stop_hook_active or not in_t3():
         return None
-    path = payload.get("transcript_path")
-    if not isinstance(path, str) or not os.path.isfile(path):
+    if not os.path.isfile(payload.transcript_path):
         return None
-    with open(path, encoding="utf-8", errors="replace") as transcript:
+    with open(
+        payload.transcript_path, encoding="utf-8", errors="replace"
+    ) as transcript:
         jobs = unheld_jobs(transcript)
     if not jobs:
         return None
     return {"decision": "block", "reason": refusal(jobs)}
 
 
+def print_audit(paths: list[str], since: str) -> None:
+    ends: set[tuple[str, str]] = set()
+    refused: set[tuple[str, str]] = set()
+    stopped = 0
+    for path in paths or sorted(glob.glob(os.path.expanduser(SESSIONS))):
+        for row in audit(path, since):
+            state = "refused" if row.refused else "ended"
+            print(f"{row.session} {row.moment} {state} {row.job} {row.fate}")
+            ends.add((row.session, row.moment))
+            if row.refused:
+                refused.add((row.session, row.moment))
+            stopped += row.fate.startswith("host-stopped")
+    print(
+        f"{len(ends)} turn ends left a job unheld, {len(refused)} of them refused "
+        f"by the hook; the host stopped {stopped} such jobs"
+    )
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--transcript",
         help="print the unheld jobs of this session file instead of acting as a hook",
     )
-    parser.add_argument(
+    mode.add_argument(
         "--audit",
-        nargs="*",
-        metavar="SESSION",
+        action="store_true",
         help="list the turn ends of T3 children's sessions that left a job unheld",
     )
     parser.add_argument("--since", default="", help="first day the audit counts")
+    parser.add_argument("sessions", nargs="*", help="session files the audit reads")
     args = parser.parse_args(argv)
-    if args.audit is not None:
-        paths = args.audit or sorted(glob.glob(os.path.expanduser(SESSIONS)))
-        ends = stopped = 0
-        for path in paths:
-            rows = audit(path, args.since)
-            for moment, job, fate in rows:
-                print(f"{os.path.basename(path)[:8]} {moment} {job} {fate}")
-            ends += len({moment for moment, _, _ in rows})
-            stopped += sum(fate.startswith("host-stopped") for _, _, fate in rows)
-        print(
-            f"{ends} turn ends left a job unheld; the host stopped {stopped} such jobs"
-        )
+    if args.audit:
+        print_audit(args.sessions, args.since)
         return 0
     if args.transcript:
         with open(args.transcript, encoding="utf-8", errors="replace") as transcript:
             for job in unheld_jobs(transcript):
                 print(job)
         return 0
-    try:
-        payload = json.load(sys.stdin)
-        decision = hook(payload if isinstance(payload, dict) else {})
     # A broken hook must never stop an agent's turn from ending.
+    try:
+        decision = hook(HookInput.read(json.load(sys.stdin)))
     except Exception as error:
         print(f"background-wait-guard: {error}", file=sys.stderr)
         return 0
