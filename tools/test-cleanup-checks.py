@@ -2199,7 +2199,7 @@ class TrackedRecordTests(unittest.TestCase):
             shim = Path(directory) / "git"
             count = Path(directory) / "shows"
             env = {**os.environ, "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}
-            path = "rust/openttd-kernels/src/lib.rs"
+            path = "rust/openttd-kernels/src/utf8.rs"
             present = next(
                 site
                 for site in POLICY.rust_suppressions(path, (REPO / path).read_text())
