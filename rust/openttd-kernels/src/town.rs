@@ -568,7 +568,8 @@ pub(crate) fn iterate_refs(mut next: impl FnMut(u32) -> TownRef) -> impl Iterato
 pub(crate) fn get_world_population(leaves: &Leaves) -> u32 {
     let mut total = 0_u32;
     for town in iterate(|from| leaves.next_town(from)) {
-        let owner = (leaves.resolve_owner)(u32::from(town.0));
+        // SAFETY: The leaves' immutable shared table.
+        let owner = (unsafe { &*leaves.shared }.town_owner_by_id)(u32::from(town.0));
         // SAFETY: Iterator supplied a live shell; copy read ends before next callback.
         total = total.wrapping_add(unsafe { population(owner) });
     }
@@ -1072,7 +1073,6 @@ pub struct Leaves {
     pub house_extra_flags: extern "C" fn(u16) -> u8,
     pub house_callbacks: extern "C" fn(u16) -> u16,
     pub road_info: extern "C" fn(u8) -> RoadChoice,
-    pub resolve_owner: extern "C" fn(u32) -> *mut State,
     pub dirty_authority: extern "C" fn(u32),
     pub dirty_town: extern "C" fn(u32),
     pub terraform_price: extern "C" fn() -> i64,
@@ -1241,7 +1241,7 @@ impl Engine<'_> {
             .get_or_init(|| (self.services.town_by_id)(u32::from(t.0)))
     }
     fn bind(mut self, town: TownID) -> Self {
-        self.owner = (self.leaves.resolve_owner)(u32::from(town.0));
+        self.owner = (self.services.town_owner_by_id)(u32::from(town.0));
         self
     }
     /// `Town::xy`.
@@ -3189,7 +3189,7 @@ impl Engine<'_> {
             // Each town starts with an empty map and shell cache.
             self.map.take();
             self.house_shell.take();
-            self.owner = (self.leaves.resolve_owner)(u32::from(id.0));
+            self.owner = (self.services.town_owner_by_id)(u32::from(id.0));
             self.town_tick_handler(id);
         }
     }
@@ -3690,7 +3690,6 @@ crate::abi::layouts! {
         house_extra_flags,
         house_callbacks,
         road_info,
-        resolve_owner,
         dirty_authority,
         dirty_town,
         terraform_price,
@@ -3935,9 +3934,6 @@ mod policy_tests {
     extern "C" fn unexpected_road_info(_: u8) -> RoadChoice {
         unreachable!("unexpected Leaves::road_info")
     }
-    extern "C" fn unexpected_resolve_owner(_: u32) -> *mut State {
-        unreachable!("unexpected Leaves::resolve_owner")
-    }
     extern "C" fn unexpected_dirty_town(_: u32) {
         unreachable!("unexpected Leaves::dirty_town")
     }
@@ -3988,7 +3984,6 @@ mod policy_tests {
             house_extra_flags: unexpected_house_extra_flags,
             house_callbacks: unexpected_house_callbacks,
             road_info: unexpected_road_info,
-            resolve_owner: unexpected_resolve_owner,
             dirty_authority: dirty,
             dirty_town: unexpected_dirty_town,
             terraform_price: unexpected_terraform_price,
@@ -4586,7 +4581,7 @@ mod tunnel_tests {
     thread_local! {
         static OWNER: RefCell<State> = RefCell::new(State::default());
     }
-    extern "C" fn resolve_owner(id: u32) -> *mut State {
+    extern "C" fn town_owner_by_id(id: u32) -> *mut State {
         assert_eq!(id, TOWN);
         OWNER.with(RefCell::as_ptr)
     }
@@ -4740,9 +4735,9 @@ mod tunnel_tests {
         let mut leaves = TOWN_LEAVES;
         leaves.map_log_x = map_log_x;
         leaves.road_info = road_info;
-        leaves.resolve_owner = resolve_owner;
         leaves.build_tunnel = build_tunnel;
         let mut services = SHARED;
+        services.town_owner_by_id = town_owner_by_id;
         services.map = crate::map_func::fixture::statics();
         services.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
             allow_town_level_crossings: Box::leak(Box::new(with(|w| w.allow_crossings))),
@@ -5019,7 +5014,7 @@ mod protocol_tests {
             town_build: false,
         }
     }
-    extern "C" fn resolve_owner(_: u32) -> *mut State {
+    extern "C" fn town_owner_by_id(_: u32) -> *mut State {
         with(|w| w.owner_reads += 1);
         owner()
     }
@@ -5324,9 +5319,6 @@ mod protocol_tests {
     extern "C" fn no_next_town(_: u32) -> u32 {
         u32::MAX
     }
-    extern "C" fn town_owner_by_id(_: u32) -> *mut State {
-        owner()
-    }
     extern "C" fn town_owner(_: *const TownHandle) -> *mut State {
         with(|w| w.owner_reads += 1);
         owner()
@@ -5483,6 +5475,7 @@ mod protocol_tests {
         services.town_count = no_towns;
         services.town_next_id = next_town;
         services.tile_valid = yes_tile;
+        services.town_owner_by_id = town_owner_by_id;
         let services = Box::into_raw(Box::new(services));
         SHARED_TABLE.set(services);
         // No stations exist, so placed houses find no nearby station.
@@ -5562,7 +5555,6 @@ mod protocol_tests {
         leaves.house_extra_flags = house_extra_flags;
         leaves.house_callbacks = house_callbacks;
         leaves.road_info = road_info;
-        leaves.resolve_owner = resolve_owner;
         leaves.dirty_authority = dirty;
         leaves.dirty_town = dirty;
         leaves.terraform_price = terraform_price;
@@ -5851,9 +5843,12 @@ mod protocol_tests {
                 false,
             );
         }
+        // One owner read for the placed house's town, and four by `ClosestTownFromTile`'s
+        // nearest-town search over the one town's position: `Town::Get(id)` through the one
+        // binding of `OpenTTDTownOwnerByID`, which the fixture counts.
         assert_eq!(
             with(|w| (w.owner_reads, w.map_reads)),
-            (1, 1),
+            (5, 1),
             "placement: reads"
         );
         assert_eq!(

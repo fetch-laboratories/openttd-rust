@@ -438,7 +438,6 @@ pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves {
     house_extra_flags: unreachable1,
     house_callbacks: unreachable1,
     road_info: unreachable1,
-    resolve_owner: unreachable1,
     dirty_authority: unreachable1,
     dirty_town: unreachable1,
     terraform_price: unreachable0,

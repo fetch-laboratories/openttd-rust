@@ -8,8 +8,6 @@ rebound | OpenTTDLargerTowns | src/newgrf_house.cpp | larger_towns
 rebound | OpenTTDLargerTowns | src/town_cmd.cpp | larger_towns
 rebound | OpenTTDMapScaleLandProportion | src/industry_cmd.cpp | scale_by_land_proportion
 rebound | OpenTTDMapScaleLandProportion | src/town_cmd.cpp | scale_land
-rebound | OpenTTDTownOwnerByID | src/rust/services.cpp | town_owner_by_id
-rebound | OpenTTDTownOwnerByID | src/town_cmd.cpp | resolve_owner
 rebound | OpenTTDTownTile | src/industry_cmd.cpp | town_position
 rebound | OpenTTDTownTile | src/newgrf_industries.cpp | town_tile
 rebound | RustAirportSpec | src/newgrf_airport.cpp | base_spec

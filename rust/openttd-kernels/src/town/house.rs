@@ -1526,7 +1526,7 @@ impl<'a> House<'a> {
     /// `Town::Iterate`.
     fn towns(&self, mut visit: impl FnMut(*mut State)) {
         for town in super::iterate(|from| self.l.next_town(from)) {
-            visit((self.l.resolve_owner)(u32::from(town.0)));
+            visit((self.s.town_owner_by_id)(u32::from(town.0)));
         }
     }
     /// `RebuildTownCaches`: rebuild all the cached variables of towns; canonical
@@ -1554,7 +1554,7 @@ impl<'a> House<'a> {
             }
             let rec = (self.h.cache)(t.0);
             let house_id = rec.house;
-            let town = (self.l.resolve_owner)(u32::from(rec.town));
+            let town = (self.s.town_owner_by_id)(u32::from(rec.town));
             let class = (self.l.house_class)(house_id);
             // SAFETY: Live owner; each access ends before the next spec query.
             unsafe { super::increase_building(town, house_id, class) };

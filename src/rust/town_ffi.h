@@ -63,7 +63,6 @@ struct OpenTTDTownLeaves {
 	uint8_t (*house_extra_flags)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_extra_flags);
 	uint16_t (*house_callbacks)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_callbacks);
 	OpenTTDTownRoadChoice (*road_info)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_info);
-	OpenTTDTownState *(*resolve_owner)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(resolve_owner);
 	void (*dirty_authority)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(dirty_authority);
 	void (*dirty_town)(uint32_t town) noexcept OPENTTD_SERVICE_DEFAULT(dirty_town);
 	int64_t (*terraform_price)() noexcept OPENTTD_SERVICE_DEFAULT(terraform_price);

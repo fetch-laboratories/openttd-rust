@@ -497,7 +497,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.house_extra_flags = [](uint16_t house) noexcept -> uint8_t { return RustTownHouseExtraFlags(HouseSpec::Get(house)); },
 		.house_callbacks = [](uint16_t house) noexcept -> uint16_t { return RustSpecCallbackMask(HouseSpec::Get(house)); },
 		.road_info = RustTownRoadInfo,
-		.resolve_owner = OpenTTDTownOwnerByID,
 		.dirty_authority = RustTownDirtyAuthority,
 		.dirty_town = RustTown_dirty_town,
 
