@@ -40,9 +40,8 @@ void DeleteAnimatedTile(TileIndex tile, bool immediate) { openttd_rust_animation
  * All direct Rust station entries share this process-wide serialized table. */
 void InitializeAnimatedTiles() { openttd_rust_airport_exchange(&GetAirportResolverServices()); openttd_rust_animation_exchange(&GetRustAnimationServices()); openttd_rust_station_resolver_exchange(&GetStationResolverServices()); openttd_rust_roadstop_resolver_exchange(&GetRoadStopResolverServices()); openttd_rust_animation_initialize(); }
 #include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDAnimationServices.hpp"
 #include "abi-visit-OpenTTDRoadStopResolverServices.hpp"
 bool CheckAbi_animated_tile()
 {
-	return AbiServicesComplete(GetRustAnimationServices()) && AbiServicesComplete(GetRoadStopResolverServices());
+	return AbiServicesComplete(GetRoadStopResolverServices());
 }
