@@ -406,6 +406,7 @@ impl GenWorld<'_> {
         &self,
         cls: GenWorldProgress,
     ) -> Result<(), Failure> {
+        /* In fact the param 'class' isn't needed.. but for some security reasons, we want it around */
         native((self.s.increase_progress)(self.frame, cls))
     }
 }
@@ -1069,4 +1070,147 @@ crate::abi::layouts! {
         trash_company,
         tree_end,
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        GENERATE_NEW_SEED, GenWorldInfo, GenWorldMode, SetupFrame, WorldServices, generate_world,
+    };
+    use crate::company_type::CompanyID;
+    use std::cell::Cell;
+
+    thread_local! {
+        static LOCAL: Cell<u8> = const { Cell::new(3) };
+        static CURRENT: Cell<u8> = const { Cell::new(3) };
+        static DRAWS: Cell<u32> = const { Cell::new(0) };
+        static INITIALIZED: Cell<Option<(GenWorldMode, u32, u32)>> = const { Cell::new(None) };
+    }
+    extern "C" fn no() -> bool {
+        false
+    }
+    extern "C" fn nothing() {}
+    extern "C" fn set_modal(_: bool) {}
+    extern "C" fn local_company() -> u8 {
+        LOCAL.get()
+    }
+    extern "C" fn current_company() -> u8 {
+        CURRENT.get()
+    }
+    extern "C" fn set_local_company_id(company: u8) {
+        LOCAL.set(company);
+    }
+    extern "C" fn set_current_company(company: u8) {
+        CURRENT.set(company);
+    }
+    extern "C" fn company_valid(_: u8) -> bool {
+        false
+    }
+    /// `InitializeGame`: records the `GenWorldInfo` it observes.
+    extern "C" fn initialize(_: *mut SetupFrame, size_x: u32, size_y: u32, _: bool) -> bool {
+        let info = GenWorldInfo::get();
+        assert_eq!((size_x, size_y), (info.size_x.get(), info.size_y.get()));
+        INITIALIZED.set(Some((info.mode.get(), size_x, size_y)));
+        true
+    }
+    extern "C" fn interactive_random() -> u32 {
+        DRAWS.set(DRAWS.get() + 1);
+        0x8765_4321
+    }
+    /// `GfxLoadSprites`, which threw: the front stops after both setting stores.
+    extern "C" fn load_sprites(_: *mut SetupFrame) -> bool {
+        false
+    }
+    extern "C" fn setup_begin(_: *mut crate::session::Frame) -> *mut SetupFrame {
+        std::ptr::null_mut()
+    }
+    extern "C" fn setup_end(_: *mut crate::session::Frame) -> bool {
+        true
+    }
+    const WORLD: WorldServices = WorldServices {
+        interactive_random,
+        modal: no,
+        prepare_progress: nothing,
+        set_modal,
+        initialize,
+        load_sprites,
+        ..crate::test_tables::WORLD
+    };
+    extern "C" fn world() -> *const WorldServices {
+        &WORLD
+    }
+
+    /// `GenerateWorld`'s two setting stores, which no scenario reaches since each fixes the
+    /// seed: with `map_height_limit` 0 the heightmap arm stores `max(30, min(255, estimate +
+    /// 15))`, and `GENERATE_NEW_SEED` takes one `InteractiveRandom` draw. `GenWorldInfo`'s mode
+    /// and sizes are written before `InitializeGame` runs, and `_local_company` becomes the
+    /// spectator after `GenWorldInfo::lc` keeps it.
+    #[test]
+    fn generate_world_stores_the_height_limit_and_a_new_seed() {
+        crate::window_func::testing::take();
+        for (estimate, limit) in [(7_u8, 30_u8), (100, 115), (250, 255)] {
+            LOCAL.set(3);
+            CURRENT.set(3);
+            DRAWS.set(0);
+            INITIALIZED.set(None);
+            let height_limit: &'static Cell<u8> = Box::leak(Box::new(Cell::new(0)));
+            let seed: &'static Cell<u32> = Box::leak(Box::new(Cell::new(GENERATE_NEW_SEED)));
+            let heightmap_height: &'static u8 = Box::leak(Box::new(estimate));
+            let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
+                height_limit: height_limit.as_ptr(),
+                generation_seed: seed.as_ptr(),
+                heightmap_height,
+                ..crate::settings_type::SettingAddresses::NULL
+            }));
+            let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
+                company_valid,
+                current_company,
+                local_company,
+                screen_dirty: nothing,
+                set_local_company_id,
+                settings,
+                ..crate::test_tables::SHARED
+            }));
+            let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
+                set_current_company,
+                ..crate::test_tables::FINANCE
+            }));
+            let identity: &'static _ = Box::leak(Box::new(crate::company_identity::Services {
+                reset_colourmap: nothing,
+                ..crate::test_tables::COMPANY_IDENTITY
+            }));
+            let company: &'static _ = Box::leak(Box::new(crate::company::Services {
+                close_construction_windows: nothing,
+                finance,
+                identity,
+                shared,
+                ..crate::test_tables::COMPANY
+            }));
+            let session = crate::session::Services {
+                company,
+                shared,
+                world,
+                world_setup_begin: setup_begin,
+                world_setup_end: setup_end,
+                ..crate::test_tables::SESSION
+            };
+
+            let outcome = generate_world(
+                &crate::session::Session::new(&session, std::ptr::null_mut()),
+                GenWorldMode::GWM_HEIGHTMAP,
+                64,
+                32,
+                true,
+            );
+
+            assert_eq!(outcome, Ok(()));
+            assert!(INITIALIZED.get() == Some((GenWorldMode::GWM_HEIGHTMAP, 64, 32)));
+            assert_eq!(height_limit.get(), limit, "estimate {estimate}");
+            assert_eq!(seed.get(), 0x8765_4321);
+            assert_eq!(DRAWS.get(), 1);
+            assert_eq!(GenWorldInfo::get().lc.get(), CompanyID(3));
+            assert_eq!(CompanyID(LOCAL.get()), CompanyID::SPECTATOR);
+        }
+        crate::window_func::testing::take();
+    }
 }
