@@ -178,5 +178,16 @@
   "reason": "#1174: Dereferences the vehicle table the links' resolver names, as station_service.rs's link refresh does, and takes a live order list's first shared vehicle with `unwrap_unchecked`, as the original passes `GetFirstSharedVehicle()` on unchecked.",
   "retiring_owner": "#906",
   "retirement_condition": "Retires when the order-list pool's storage moves to Rust (#906) and its iteration yields lists and their first shared vehicles by reference."
+ },
+ {
+  "kind": "growth",
+  "counter": "tests_cpp",
+  "added": {
+   "src/tests/water_regions.cpp": 2
+  },
+  "reason": "src/tests/water_regions.cpp is unchanged against the merge base. The census's rename detection against the pin (`git diff -M`) pairs the pin's src/script/api/script_railtypelist.cpp with src/tests/water_regions.cpp (R052) at the merge base 126ccd5f03, and with rust/openttd-kernels/src/widgets/station_widget.rs (R052), which this PR leaves unchanged, at its head, so water_regions.cpp counts as an added file. The fork C++ total is unchanged by it; the same pairing defect was recorded for PR #974's branch.",
+  "existing_alternatives": "None in this PR; the census's tie-break between equally similar rename candidates is a tools defect outside the pass.",
+  "retiring_owner": "#734",
+  "retirement_condition": "When the water-region tests retire with their native code, or the census stops pairing renames against the pin."
  }
 ]
