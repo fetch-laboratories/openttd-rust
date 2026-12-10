@@ -55,7 +55,6 @@ struct OpenTTDTownLeaves {
 	uint32_t (*map_log_x)() noexcept OPENTTD_SERVICE_DEFAULT(map_log_x);
 	OpenTTDEnvironmentServices environment;
 	uint8_t (*climate)() noexcept OPENTTD_SERVICE_DEFAULT(climate);
-	uint8_t (*road_flags)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_flags);
 	OpenTTDTownHouseAvailability (*house_availability)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_availability);
 	OpenTTDTownHousePlacement (*house_placement)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_placement);
 	uint8_t (*house_population)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_population);

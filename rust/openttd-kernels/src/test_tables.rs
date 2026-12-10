@@ -430,7 +430,6 @@ pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves {
         freeform_edges: unreachable0,
     },
     climate: unreachable0,
-    road_flags: unreachable1,
     house_availability: unreachable1,
     house_placement: unreachable1,
     house_population: unreachable1,

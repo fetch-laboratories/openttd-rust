@@ -54,7 +54,7 @@ use crate::map_type::TileIndexDiffC;
 use crate::math::{clamp_to_u8, clamp_to_u16, clamp_to_u32, round_div_su};
 use crate::newgrf_callbacks::{HouseCallbackMask, HouseCallbackMasks};
 use crate::random_func::chance16;
-use crate::road::{RoadTypeFlag, RoadTypeFlags};
+use crate::road::RoadTypeFlag;
 use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::services::Services;
@@ -1065,7 +1065,6 @@ pub struct Leaves {
     pub map_log_x: extern "C" fn() -> u32,
     pub environment: crate::services::EnvironmentServices,
     pub climate: extern "C" fn() -> u8,
-    pub road_flags: extern "C" fn(u8) -> u8,
     pub house_availability: extern "C" fn(u16) -> HouseAvailability,
     pub house_placement: extern "C" fn(u16) -> HousePlacement,
     pub house_population: extern "C" fn(u16) -> u8,
@@ -1209,10 +1208,6 @@ impl Engine<'_> {
     }
     fn get_tile_max_z(&self, tile: TileIndex) -> i32 {
         (self.services.tile_max_z)(tile.0)
-    }
-    /// `GetRoadTypeInfo(rt)->flags`.
-    fn road_type_flags(&self, rt: RoadType) -> RoadTypeFlags {
-        RoadTypeFlags((self.leaves.road_flags)(rt.0))
     }
     /// Return the `RoadBits` of a tile, ignoring depot and bay road stops (`GetTownRoadBits`).
     fn get_town_road_bits(&self, tile: TileIndex) -> RoadBits {
@@ -2142,7 +2137,12 @@ impl Engine<'_> {
             allow = true;
             let road_rt = crate::map_func::World::new(self.services).get_road_type_road(cur_tile);
             if road_rt != RoadType::INVALID_ROADTYPE
-                && !self.road_type_flags(road_rt).test(RoadTypeFlag::NoHouses)
+                && !crate::road::get_road_type_info(
+                    crate::type_availability::services(self.services),
+                    road_rt,
+                )
+                .flags()
+                .test(RoadTypeFlag::NoHouses)
             {
                 return true;
             }
@@ -2159,7 +2159,10 @@ impl Engine<'_> {
         }
         /* Allow extending on roadtypes which can be built by town, or if the road type matches the type the town will build. */
         let rt = crate::map_func::World::new(self.services).get_road_type_road(tile);
-        self.road_type_flags(rt).test(RoadTypeFlag::TownBuild) || self.get_town_road_type() == rt
+        crate::road::get_road_type_info(crate::type_availability::services(self.services), rt)
+            .flags()
+            .test(RoadTypeFlag::TownBuild)
+            || self.get_town_road_type() == rt
     }
     /// `CanFollowRoad`: whether a road can be followed or is a dead end that can
     /// not be extended to the next tile. This only checks trivial but often cases.
@@ -3682,7 +3685,6 @@ crate::abi::layouts! {
         environment,
         climate,
 
-        road_flags,
         house_availability,
         house_placement,
         house_population,
@@ -3910,9 +3912,6 @@ mod policy_tests {
     extern "C" fn unexpected_climate() -> u8 {
         unreachable!("unexpected Leaves::climate")
     }
-    extern "C" fn unexpected_road_flags(_: u8) -> u8 {
-        unreachable!("unexpected Leaves::road_flags")
-    }
     extern "C" fn unexpected_house_availability(_: u16) -> HouseAvailability {
         unreachable!("unexpected Leaves::house_availability")
     }
@@ -3976,7 +3975,6 @@ mod policy_tests {
                 freeform_edges: unexpected_generating_world,
             },
             climate: unexpected_climate,
-            road_flags: unexpected_road_flags,
             house_availability: unexpected_house_availability,
             house_placement: unexpected_house_placement,
             house_population: unexpected_house_population,
@@ -4977,9 +4975,6 @@ mod protocol_tests {
     extern "C" fn zero_byte() -> u8 {
         0
     }
-    extern "C" fn zero_flags(_: u8) -> u8 {
-        0
-    }
     extern "C" fn house_availability(_: u16) -> HouseAvailability {
         HouseAvailability {
             zones: 0xFFFF,
@@ -5468,6 +5463,7 @@ mod protocol_tests {
         services.tile_z = sea_level;
         services.mark_dirty = untouched;
         services.water_services = water_services;
+        services.type_availability = road_types;
         services.station_catchment = station_catchment;
         services.map = crate::map_func::fixture::statics();
         services.map_max_x = map_max;
@@ -5485,6 +5481,25 @@ mod protocol_tests {
         CATCHMENT_TABLE.set(leak(catchment));
 
         services
+    }
+
+    /// `GetRoadTypeInfo(rt)`: one stand-in road type, whose flags are empty.
+    extern "C" fn road_type_info(
+        _: crate::road_type::RoadType,
+    ) -> *const crate::road::RoadTypeInfo {
+        std::ptr::NonNull::dangling().as_ptr()
+    }
+    extern "C" fn no_road_type_flags(
+        _: *const crate::road::RoadTypeInfo,
+    ) -> crate::road::RoadTypeFlags {
+        crate::road::RoadTypeFlags(0)
+    }
+    extern "C" fn road_types() -> *const crate::type_availability::Services {
+        leak(crate::type_availability::Services {
+            road_info: road_type_info,
+            road_flags: no_road_type_flags,
+            ..crate::test_tables::TYPE_AVAILABILITY
+        })
     }
 
     /// The fixture's leaves, with the house services the rebuild and `CmdPlaceHouse` reach.
@@ -5547,7 +5562,6 @@ mod protocol_tests {
         leaves.environment.editor = no;
         leaves.environment.freeform_edges = no;
         leaves.climate = zero_byte;
-        leaves.road_flags = zero_flags;
         leaves.house_availability = house_availability;
         leaves.house_placement = house_placement;
         leaves.house_population = house_population;
