@@ -850,10 +850,5 @@
   "reason": "#1173: The test stores the train owner to the test's fresh record.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires with the test when the vehicle pool is Rust-owned and the test builds its records and map through safe accessors (#669's vehicle storage line)."
- },
- {
-  "kind": "refactor-proof",
-  "method": "archive",
-  "renames": {}
  }
 ]
