@@ -938,11 +938,12 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
         // The view lives until the next progress call, which can yield the game-state mutex.
         let view = crate::map_func::World::new(shared);
         let tile = map.random_tile_seed(size_y, shared.random());
-        let clear = ClearTile::new(&view, tile);
-        if view.is_tile_type(tile, TileType::MP_CLEAR)
-            && !clear.is_clear_ground(ClearGround::CLEAR_DESERT)
-        {
-            clear.set_clear_ground_density(ClearGround::CLEAR_ROUGH, 3);
+        if view.is_tile_type(tile, TileType::MP_CLEAR) {
+            // The proof is taken only on a clear tile: on another, it would assert.
+            let clear = ClearTile::new(&view, tile);
+            if !clear.is_clear_ground(ClearGround::CLEAR_DESERT) {
+                clear.set_clear_ground_density(ClearGround::CLEAR_ROUGH, 3);
+            }
         }
         i = i.wrapping_sub(1);
         if i == 0 {
