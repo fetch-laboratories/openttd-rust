@@ -250,6 +250,13 @@ impl HouseExtraFlags {
     }
 }
 
+impl HouseSpec {
+    /// `HouseSpec::Get`: get the spec for a house ID, through the shared table's one binding.
+    pub(crate) fn get(shared: &crate::services::Services, house_id: HouseID) -> *const Self {
+        (shared.house_spec_get)(house_id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{HouseZone, HouseZones};
@@ -268,12 +275,5 @@ mod tests {
                 "mask {mask:#06x}"
             );
         }
-    }
-}
-
-impl HouseSpec {
-    /// `HouseSpec::Get`: get the spec for a house ID, through the shared table's one binding.
-    pub(crate) fn get(shared: &crate::services::Services, house_id: HouseID) -> *const Self {
-        (shared.house_spec_get)(house_id)
     }
 }
