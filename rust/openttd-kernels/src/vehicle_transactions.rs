@@ -954,9 +954,4 @@ impl TransactionServices {
     pub(crate) fn interval_default(&self, owner: CompanyID, kind: VehicleType) -> i32 {
         self.interval_default_of(self.owner_company(owner), kind)
     }
-    /// Raw adapter: the service interval default over base values, for
-    /// `settings_table.rs` until its pass.
-    pub(crate) fn interval_default_raw(&self, owner: u8, kind: u8) -> i32 {
-        self.interval_default(CompanyID(owner), VehicleType(kind))
-    }
 }

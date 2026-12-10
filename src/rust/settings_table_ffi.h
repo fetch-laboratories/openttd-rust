@@ -8,38 +8,33 @@
 
 struct OpenTTDClockServices;
 struct OpenTTDCompanyServices;
-struct OpenTTDVehicleTransactionServices;
-struct OpenTTDVehicleRefitServices;
-struct OpenTTDScheduleServices;
 struct OpenTTDEngineLoadingServices;
+struct OpenTTDScheduleServices;
+struct OpenTTDVehicleTransactionServices;
 struct VehicleDefaultSettings;
 struct SettingDesc;
 struct OpenTTDCommandCost;
+enum TimekeepingUnits : uint8_t;
 struct OpenTTDSettingRange { int32_t min; uint32_t max; };
 struct OpenTTDSettingServices {
-	const OpenTTDSharedServices *shared;
 	const OpenTTDClockServices *clock;
 	const OpenTTDCompanyServices *company;
-	const OpenTTDVehicleTransactionServices *transactions;
-	const OpenTTDVehicleRefitServices *refit;
-	const OpenTTDScheduleServices *schedule;
 	const OpenTTDEngineLoadingServices *engines;
-	OpenTTDEnvironmentServices environment;
-	VehicleDefaultSettings *(*client_vehicle_defaults)() noexcept OPENTTD_SERVICE_DEFAULT(client_vehicle_defaults);
-	VehicleDefaultSettings *(*company_vehicle_defaults)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(company_vehicle_defaults);
-	void (*set_service_interval)(uint32_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_service_interval);
-	void (*set_service_interval_percent)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_service_interval_percent);
-	uint16_t (*newgame_minutes_per_year)() noexcept OPENTTD_SERVICE_DEFAULT(newgame_minutes_per_year);
-	void (*set_minutes_per_year)(bool, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_minutes_per_year);
-	void (*set_newgame_wallclock)() noexcept OPENTTD_SERVICE_DEFAULT(set_newgame_wallclock);
-	const SettingDesc *(*setting)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(setting);
-	const SettingDesc *(*company_setting)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(company_setting);
-	bool (*setting_current)(const SettingDesc *) noexcept OPENTTD_SERVICE_DEFAULT(setting_current);
-	bool (*setting_int)(const SettingDesc *) noexcept OPENTTD_SERVICE_DEFAULT(setting_int);
-	bool (*setting_editable)(const SettingDesc *) noexcept OPENTTD_SERVICE_DEFAULT(setting_editable);
-	void (*change_game_setting)(const SettingDesc *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(change_game_setting);
+	const OpenTTDScheduleServices *schedule;
+	const OpenTTDSharedServices *shared;
+	const OpenTTDVehicleTransactionServices *transactions;
+
+	VehicleDefaultSettings *client_vehicle_defaults;
+	uint16_t *newgame_minutes_per_calendar_year;
+	TimekeepingUnits *newgame_timekeeping_units;
+
 	void (*change_company_setting)(const SettingDesc *, uint8_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(change_company_setting);
-	void (*error_message)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(error_message);
+	void (*change_game_setting)(const SettingDesc *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(change_game_setting);
+	const SettingDesc *(*company_setting)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(company_setting);
+	const SettingDesc *(*setting)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(setting);
+	bool (*setting_current)(const SettingDesc *) noexcept OPENTTD_SERVICE_DEFAULT(setting_current);
+	bool (*setting_editable)(const SettingDesc *) noexcept OPENTTD_SERVICE_DEFAULT(setting_editable);
+	bool (*setting_int)(const SettingDesc *) noexcept OPENTTD_SERVICE_DEFAULT(setting_int);
 };
 const OpenTTDSettingServices &GetRustSettingServices() noexcept;
 extern "C" {

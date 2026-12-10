@@ -34,7 +34,6 @@ const OpenTTDClockServices &GetRustClockServices() noexcept
 		.scheduler = &GetRustVehicleSchedulerServices(),
 		.shared = &GetRustSharedServices(),
 		.using_wallclock_units = RustUsingWallclockUnits,
-		.vehicle_id = RustVehicleIndexOpaque,
 		.vehicle_shift_dates = RustVehicleShiftDates,
 	};
 	return services;

@@ -107,7 +107,6 @@ static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.backup_set_name = [](void *backup, const void *v) noexcept { static_cast<OrderBackup *>(backup)->name = static_cast<const Vehicle *>(v)->name; },
 	.backup_set_service_interval = [](void *backup, uint16_t interval) noexcept { static_cast<OrderBackup *>(backup)->service_interval = interval; },
 	.vehicle_set_name = RustOpaqueVehicleCopyName<OrderBackup>,
-	.vehicle_set_service_interval = RustOpaqueVehicleInvoke<RustVehicleSetServiceInterval, uint16_t>,
 	.base_station_get_if_valid = [](uint16_t index) noexcept { return BaseStation::GetIfValid(StationID(index)); },
 	.waypoint_get_if_valid = [](uint16_t index) noexcept -> BaseStation * { return Waypoint::GetIfValid(StationID(index)); },
 	.debug_check_sanity = RustOrderListDebugCheckSanity,

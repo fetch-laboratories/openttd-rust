@@ -236,6 +236,17 @@ impl SettingAddresses {
         // SAFETY: The catalog names the canonical setting for the process.
         unsafe { self.minutes_per_calendar_year.read() }
     }
+    /// `_settings_game.economy.minutes_per_calendar_year = minutes`; one field-sized store, as
+    /// `set_snow_line_height`.
+    pub(crate) fn set_minutes_per_calendar_year(&self, minutes: u16) {
+        // SAFETY: As `set_snow_line_height`.
+        unsafe { self.minutes_per_calendar_year.cast_mut().write(minutes) }
+    }
+    /// `_settings_game.economy.station_noise_level`; one field-sized load.
+    pub(crate) fn station_noise_level(&self) -> bool {
+        // SAFETY: The catalog names the canonical setting for the process.
+        unsafe { self.station_noise.read() }
+    }
 
     /// `_settings_client.sound.ambient`; one field-sized load.
     pub(crate) fn ambient(&self) -> bool {
@@ -687,6 +698,18 @@ impl PlaceHouses {
     pub const PH_FORBIDDEN: Self = Self(0);
     /// Placing houses is allowed; they are placed fully constructed.
     pub const PH_ALLOWED_CONSTRUCTED: Self = Self(2);
+}
+
+/// Native `settings_type.h::TimekeepingUnits`: possible values for the "timekeeping_units"
+/// setting.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TimekeepingUnits(pub u8);
+impl TimekeepingUnits {
+    /// `TKU_CALENDAR`.
+    pub const TKU_CALENDAR: Self = Self(0);
+    /// `TKU_WALLCLOCK`.
+    pub const TKU_WALLCLOCK: Self = Self(1);
 }
 
 /// Native `settings_type.h::TreePlacer`, retaining the full underlying integer domain.

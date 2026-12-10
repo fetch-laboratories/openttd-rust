@@ -1153,32 +1153,24 @@ pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
 
 /// `crate::settings_table::Services` with every entry unreachable.
 pub(crate) const SETTINGS: crate::settings_table::Services = crate::settings_table::Services {
-    shared: &SHARED,
     clock: &CLOCK,
     company: &COMPANY,
-    transactions: &VEHICLE_TRANSACTION,
-    refit: &REFIT,
-    schedule: &crate::linkgraph_schedule::TEST_TABLE,
     engines: &crate::engine_loading::TEST_TABLE,
-    environment: crate::services::EnvironmentServices {
-        editor: unreachable0,
-        freeform_edges: unreachable0,
-    },
-    client_vehicle_defaults: unreachable0,
-    company_vehicle_defaults: unreachable1,
-    set_service_interval: unreachable2,
-    set_service_interval_percent: unreachable2,
-    newgame_minutes_per_year: unreachable0,
-    set_minutes_per_year: unreachable2,
-    set_newgame_wallclock: unreachable0,
-    setting: unreachable1,
-    company_setting: unreachable1,
-    setting_current: unreachable1,
-    setting_int: unreachable1,
-    setting_editable: unreachable1,
-    change_game_setting: unreachable2,
+    schedule: &crate::linkgraph_schedule::TEST_TABLE,
+    shared: &SHARED,
+    transactions: &VEHICLE_TRANSACTION,
+
+    client_vehicle_defaults: ptr::null_mut(),
+    newgame_minutes_per_calendar_year: ptr::null_mut(),
+    newgame_timekeeping_units: ptr::null_mut(),
+
     change_company_setting: unreachable3,
-    error_message: unreachable1,
+    change_game_setting: unreachable2,
+    company_setting: unreachable1,
+    setting: unreachable1,
+    setting_current: unreachable1,
+    setting_editable: unreachable1,
+    setting_int: unreachable1,
 };
 
 /// `crate::timer_game_common::ClockServices` with every entry unreachable.
@@ -1188,7 +1180,6 @@ pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
         scheduler: ptr::null(),
         shared: ptr::null(),
         using_wallclock_units: unreachable1,
-        vehicle_id: unreachable1,
         vehicle_shift_dates: unreachable2,
     };
 
@@ -1917,7 +1908,6 @@ pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves {
     backup_set_name: unreachable2,
     backup_set_service_interval: unreachable2,
     vehicle_set_name: unreachable2,
-    vehicle_set_service_interval: unreachable2,
     base_station_get_if_valid: unreachable1,
     waypoint_get_if_valid: unreachable1,
     debug_check_sanity: unreachable1,

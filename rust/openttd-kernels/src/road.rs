@@ -2899,7 +2899,7 @@ impl<'a> Game<'a> {
     fn check_if_road_veh_needs_service(&self, v: Part) {
         // SAFETY: Base maintenance names the shared static command and company tables.
         let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
-        let defaults = ((company.settings)().company_vehicle_defaults)(v.v.owner());
+        let defaults = (company.identity.vehicle_defaults)((company.identity.company)(v.v.owner()));
         /* If we already got a slot at a stop, use that FIRST, and go to a depot later */
         if read_field!(defaults, servint_roadveh) == 0
             || !maintenance::needs_automatic_servicing(v.v, self.vs)

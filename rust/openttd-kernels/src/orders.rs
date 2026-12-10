@@ -548,8 +548,6 @@ pub struct Leaves {
     pub backup_set_service_interval: unsafe extern "C" fn(backup: *mut c_void, interval: u16),
     /// `v->name = ob->name`.
     pub vehicle_set_name: unsafe extern "C" fn(v: *mut c_void, backup: *const c_void),
-    /// `v->service_interval = interval`.
-    pub vehicle_set_service_interval: unsafe extern "C" fn(v: *mut c_void, interval: u16),
 
     // Lookups still stored in C++ pools (#634, #638).
     /// `BaseStation::GetIfValid(index)`, null where invalid.
@@ -6118,9 +6116,7 @@ fn copy_consist_properties_from_backup(v: VehicleRef, ob: OrderBackupRef, s: &Le
     unsafe { (s.vehicle_set_name)(v.shell(), ob.shell) };
     consist(v).copy_consist_properties_from(ob.consist, || {
         // SAFETY: As above.
-        unsafe {
-            (s.vehicle_set_service_interval)(v.shell(), (s.backup_service_interval)(ob.shell));
-        }
+        v.set_service_interval(s.newgrf(), unsafe { (s.backup_service_interval)(ob.shell) });
     });
 }
 
@@ -7101,7 +7097,6 @@ crate::abi::layouts! {
         backup_set_name,
         backup_set_service_interval,
         vehicle_set_name,
-        vehicle_set_service_interval,
         base_station_get_if_valid,
         waypoint_get_if_valid,
         debug_check_sanity,
