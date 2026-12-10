@@ -179,8 +179,8 @@ static void RoadBoundary()
 		CHECK(ro->callback == CBID_VEHICLE_MODIFY_PROPERTY);
 		return FixtureCallbackResult(answer(ro->callback_param1, const_cast<OpenTTDVehicle *>(static_cast<const OpenTTDVehicleScopeResolver *>(ro->scopes.self_scope.data)->v)));
 	};
-	FixtureVehicleCallbacks<cache_callbacks>(resolver, road_abi_engine);
-	FixtureVehicleCallbacks<cache_callbacks>(resolver, road_abi_new_engine);
+	FixtureVehicleCallbacks<cache_callbacks>(t.shared, road_abi_engine);
+	FixtureVehicleCallbacks<cache_callbacks>(t.shared, road_abi_new_engine);
 	/* The failed cargo-age callback stores the engine's period, its fallback. */
 	road_abi_engine->info.cargo_age_period = 29;
 	openttd_rust_road_update_cache(v, probe.state, false, &t.leaves);
@@ -217,7 +217,7 @@ static void RoadBoundary()
 		CHECK(ro->callback == CBID_VEHICLE_MODIFY_PROPERTY && static_cast<const OpenTTDVehicleScopeResolver *>(ro->scopes.self_scope.data)->v == RoadAbiHandle() && ro->callback_param1 == 9);
 		road_abi_probe->engine_replaced = true;
 		return FixtureCallbackResult(running_answer);
-	}>(resolver, road_abi_engine);
+	}>(t.shared, road_abi_engine);
 	road_abi_engine->vehicle_info.road.running_cost_class = static_cast<Price>(1);
 	road_abi_engine->vehicle_info.road.running_cost = 3;
 	road_abi_engine->bindings.grf_prop.grffile = reinterpret_cast<const GRFFile *>(&road_abi_grf);

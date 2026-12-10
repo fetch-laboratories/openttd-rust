@@ -40,6 +40,7 @@
 #include "../strings_func.h"
 #include "../table/strings.h"
 #include "newgrf_bytereader_services.h"
+#include "newgrf_spritegroup_ffi.h"
 #include "../aircraft.h"
 #include "../airport.h"
 #include "../engine_type.h"
@@ -735,6 +736,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_parameter = RustGRFParameter,
 	.grf_price_shift = RustGRFPriceShift,
 	.nearby_tile_information = RustNearbyTileInformation,
+	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	.terrain_type = RustTerrainType,
 	.water_feature = [](uint8_t feature) noexcept { return &_water_feature[feature]; },
 	.water_feature_set_grffile = [](WaterFeature *wf, const GRFFile *grffile) noexcept { wf->grffile = grffile; },

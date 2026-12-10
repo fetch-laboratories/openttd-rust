@@ -11,7 +11,6 @@ struct OpenTTDCargoList;
 struct OpenTTDCargoStorageServices;
 struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDSharedServices;
-struct OpenTTDSpriteGroupServices;
 struct OpenTTDVehicleServices;
 /* Each member reader is the one binding of a member of the vehicle shell. The aircraft, cargo
  * storage and sprite-group tables are filled at first use, since static initialisation order
@@ -29,7 +28,6 @@ struct OpenTTDVehicleResolverServices {
 	const OpenTTDCargoStorageServices *(*cargo_storage)() noexcept OPENTTD_SERVICE_DEFAULT(cargo_storage);
 	uint8_t (*cargo_subtype)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_subtype);
 	uint8_t (*cargo_type)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_type);
-	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
 	int32_t (*date_of_last_service)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(date_of_last_service);
 	int32_t (*date_of_last_service_newgrf)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(date_of_last_service_newgrf);
 	const Livery *(*get_engine_livery)(uint16_t, uint8_t, uint16_t, OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(get_engine_livery);

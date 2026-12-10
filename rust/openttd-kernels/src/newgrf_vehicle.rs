@@ -141,8 +141,6 @@ pub struct Services {
     pub(crate) cargo_subtype: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
     /// `Vehicle::cargo_type`.
     pub(crate) cargo_type: unsafe extern "C" fn(*mut VehicleRecord) -> u8,
-    /// The sprite-group table. C++ fills it at first use, as `aircraft`.
-    common: unsafe extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     /// `Vehicle::date_of_last_service`.
     pub(crate) date_of_last_service: unsafe extern "C" fn(*mut VehicleRecord) -> i32,
     /// `Vehicle::date_of_last_service_newgrf`.
@@ -208,13 +206,8 @@ impl Services {
         unsafe { &*(self.cargo_storage)() }
     }
     /// The sprite-group table.
-    #[allow(
-        unsafe_code,
-        reason = "the binding returns the immutable process-lifetime table"
-    )]
     fn common(&self) -> &crate::newgrf_spritegroup::Services {
-        // SAFETY: The binding returns the immutable process-lifetime table.
-        unsafe { &*(self.common)() }
+        self.shared.sprite_groups()
     }
 }
 
@@ -3026,7 +3019,6 @@ crate::abi::layouts! {
         cargo_storage,
         cargo_subtype,
         cargo_type,
-        common,
         date_of_last_service,
         date_of_last_service_newgrf,
         get_engine_livery,
@@ -3069,7 +3061,6 @@ pub(crate) const TEST_TABLE: Services = {
         cargo_storage: unreachable0,
         cargo_subtype: unreachable1,
         cargo_type: unreachable1,
-        common: unreachable0,
         date_of_last_service: unreachable1,
         date_of_last_service_newgrf: unreachable1,
         get_engine_livery: unreachable4,
@@ -3123,8 +3114,6 @@ test_leaves! {
     with_cargo_storage: cargo_storage: unsafe extern "C" fn() -> *const crate::cargo_storage::Services;
     /// `Vehicle::cargo_type`.
     with_cargo_type: cargo_type: unsafe extern "C" fn(*mut VehicleRecord) -> u8;
-    /// The sprite-group table.
-    with_common: common: unsafe extern "C" fn() -> *const crate::newgrf_spritegroup::Services;
     /// `Vehicle::index`.
     with_index: index: unsafe extern "C" fn(*mut VehicleRecord) -> u32;
     /// The shared table.
@@ -3137,10 +3126,22 @@ test_leaves! {
 
 #[cfg(test)]
 impl Services {
+    /// This table over a copy of its shared table whose sprite-group table is
+    /// `sprite_groups`'s.
+    pub(crate) fn with_sprite_groups(
+        self,
+        sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
+    ) -> Self {
+        let shared = Box::leak(Box::new(crate::services::Services {
+            sprite_groups,
+            ..*self.shared
+        }));
+        Self { shared, ..self }
+    }
     /// This table with a randomisation that reads no waiting trigger and no random bits, and
     /// stores none, over a sprite-group table that resolves no group: the engines a test
     /// triggers have no sprite group, so the randomisation reseeds nothing.
-    pub(crate) const fn with_inert_randomisation(self) -> Self {
+    pub(crate) fn with_inert_randomisation(self) -> Self {
         extern "C" fn waiting_random_triggers(_: *mut VehicleRecord) -> u8 {
             0
         }
@@ -3149,17 +3150,17 @@ impl Services {
             0
         }
         extern "C" fn set_random_bits(_: *mut VehicleRecord, _: u16) {}
-        extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
+        extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
             &crate::newgrf_spritegroup::TEST_TABLE
         }
         Self {
-            common,
             random_bits,
             set_random_bits,
             set_waiting_random_triggers,
             waiting_random_triggers,
             ..self
         }
+        .with_sprite_groups(sprite_groups)
     }
 }
 
@@ -3267,9 +3268,9 @@ mod property_tests {
         let s = Services {
             capabilities,
             cargo_type,
-            common,
             ..TEST_TABLE
-        };
+        }
+        .with_sprite_groups(common);
         let e = crate::engine::openttd_rust_engine_new();
         give_test_group(e);
         ENGINE.set(e);

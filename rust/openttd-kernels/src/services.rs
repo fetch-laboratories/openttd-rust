@@ -608,6 +608,8 @@ pub struct Services {
     pub grf_price_shift: extern "C" fn(*const c_void, u32) -> i32,
     /// `GetNearbyTileInformation`.
     pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
+    /// The sprite-group table, `GetRustSpriteGroupServices()`.
+    pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     /// `GetTerrainType`.
     pub terrain_type: extern "C" fn(u32) -> u32,
     /// `&_water_feature[feature]`.
@@ -690,6 +692,17 @@ impl Services {
     pub(crate) fn settings(&self) -> &crate::settings_type::SettingAddresses {
         // SAFETY: The module's contract: `settings` points at the process-lifetime catalog.
         unsafe { &*self.settings }
+    }
+
+    /// The sprite-group table.
+    #[allow(
+        unsafe_code,
+        reason = "a reference to the process-lifetime sprite-group table"
+    )]
+    pub(crate) fn sprite_groups(&self) -> &crate::newgrf_spritegroup::Services {
+        // SAFETY: C++ returns the process-lifetime sprite-group table; a test's stand-in
+        // lives for the test process.
+        unsafe { &*(self.sprite_groups)() }
     }
 
     /// Typed `NewGRF` specification leaves.
@@ -1017,6 +1030,7 @@ crate::abi::layouts! {
         grf_parameter,
         grf_price_shift,
         nearby_tile_information,
+        sprite_groups,
         terrain_type,
         water_feature,
         water_feature_set_grffile,
@@ -1301,6 +1315,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_parameter: crate::test_tables::unreachable2,
         grf_price_shift: crate::test_tables::unreachable2,
         nearby_tile_information: crate::test_tables::unreachable2,
+        sprite_groups: crate::test_tables::unreachable0,
         terrain_type: crate::test_tables::unreachable1,
         water_feature: crate::test_tables::unreachable1,
         water_feature_set_grffile: crate::test_tables::unreachable2,

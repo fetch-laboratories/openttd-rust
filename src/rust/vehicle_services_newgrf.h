@@ -40,7 +40,6 @@ const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept
 		.cargo_storage = []() noexcept { return CargoStorageServices(); },
 		.cargo_subtype = [](OpenTTDVehicle *v) noexcept -> uint8_t { return RustVehicleCargoSubtype(VehicleOf(v)); },
 		.cargo_type = [](OpenTTDVehicle *v) noexcept -> uint8_t { return RustVehicleCargoType(v); },
-		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
 		.date_of_last_service = RustVehicleLastServiceOf,
 		.date_of_last_service_newgrf = [](OpenTTDVehicle *v) noexcept -> int32_t { return RustVehicleCalendarService(VehicleOf(v)).base(); },
 		.get_engine_livery = [](uint16_t engine, uint8_t owner, uint16_t first, OpenTTDVehicle *v) noexcept { return GetEngineLivery(EngineID(engine), CompanyID(owner), EngineID(first), VehicleOf(v), LIT_ALL); },

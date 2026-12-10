@@ -356,6 +356,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_parameter: unreachable2,
     grf_price_shift: unreachable2,
     nearby_tile_information: unreachable2,
+    sprite_groups: unreachable0,
     terrain_type: unreachable1,
     water_feature: unreachable1,
     water_feature_set_grffile: unreachable2,
