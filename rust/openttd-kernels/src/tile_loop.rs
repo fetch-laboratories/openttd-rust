@@ -554,7 +554,8 @@ mod comparison_tests {
     }
 
     /// A tile type read with no storage panics, as `World::byte` does: no game reads an
-    /// empty allocation, or a tile off the map under assertions with no native handler.
+    /// empty allocation, or a tile off the map under assertions with no native handler,
+    /// whether the bare reader or `World::kind` reads it.
     /// On the map, the reader with no handler returns each tile's own type.
     #[test]
     fn tile_type_reader_without_storage_panics() {
@@ -580,17 +581,37 @@ mod comparison_tests {
                 NATIVE_TYPES[(tile % 4) as usize]
             );
         }
+        // `World::kind` retries a failed read through the shared table's movement table; a
+        // fixture with none has no handler either, and panics the same way.
+        let shared = SHARED;
+        assert!(shared.movement.is_null());
         for (allocation, tile) in [(allocation, 4096), (allocation, u32::MAX), (empty, 0)] {
-            let read = std::panic::catch_unwind(|| {
-                // SAFETY: As above; an off-map tile or an empty allocation is never read.
-                unsafe { crate::map_func::TileTypeAccess::raw(allocation) }.read(TileIndex(tile))
-            });
-            let payload = read.expect_err("no storage to read");
-            let message = payload
-                .downcast_ref::<String>()
-                .map(String::as_str)
-                .or_else(|| payload.downcast_ref::<&str>().copied());
-            assert_eq!(message, Some("live map scalar"), "tile={tile}");
+            for through_world in [false, true] {
+                let read = std::panic::catch_unwind(|| {
+                    // SAFETY: As above; an off-map tile or an empty allocation is never read.
+                    let types = unsafe { crate::map_func::TileTypeAccess::raw(allocation) };
+                    if through_world {
+                        crate::map_func::World {
+                            types,
+                            shared: &shared,
+                            dimensions: crate::map_func::Map::from_log_x(6),
+                        }
+                        .kind(TileIndex(tile))
+                    } else {
+                        types.read(TileIndex(tile))
+                    }
+                });
+                let payload = read.expect_err("no storage to read");
+                let message = payload
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| payload.downcast_ref::<&str>().copied());
+                assert_eq!(
+                    message,
+                    Some("live map scalar"),
+                    "tile={tile} through_world={through_world}"
+                );
+            }
         }
     }
 

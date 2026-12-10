@@ -850,9 +850,15 @@ impl<'a> World<'a> {
     #[cold]
     #[inline(never)]
     fn kind_through_native_assert(&self, t: TileIndex) -> TileType {
-        let native_assert = crate::movement::table(self.shared).native_assert;
-        self.types
-            .with_native_assert(native_assert, |m| crate::tile_map::get_tile_type(m, t))
+        // SAFETY: A non-null movement table is the immutable process-lifetime table; a
+        // fixture with none has no handler to retry with, as `World::new` allows.
+        let movement = unsafe { self.shared.movement.as_ref() };
+        movement
+            .and_then(|movement| {
+                self.types.with_native_assert(movement.native_assert, |m| {
+                    crate::tile_map::get_tile_type(m, t)
+                })
+            })
             .expect("live map scalar")
     }
     /// `Map::SizeY()`, derived from the descriptor's tile count.
