@@ -27,7 +27,6 @@ struct OpenTTDAction2Services {
 	void (*allocate)(NewGRFSpriteLayout *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate);
 	void (*allocate_registers)(NewGRFSpriteLayout *) noexcept OPENTTD_SERVICE_DEFAULT(allocate_registers);
 	const SpriteGroup *(*callback_result_sprite_group_new)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(callback_result_sprite_group_new);
-	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
 	DeterministicSpriteGroupAdjust *(*deterministic_adjusts_emplace_back)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(deterministic_adjusts_emplace_back);
 	DeterministicSpriteGroupRange *(*deterministic_ranges_emplace_back)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(deterministic_ranges_emplace_back);
 	void (*deterministic_set_error_group)(const SpriteGroup *, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(deterministic_set_error_group);

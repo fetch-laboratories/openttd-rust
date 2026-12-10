@@ -28,6 +28,7 @@ struct AirportSpec;
 class Badge;
 struct WaterFeature;
 struct SpriteGroup;
+struct OpenTTDSpriteGroupServices;
 struct ObjectSpec;
 struct AirportTileSpec;
 struct HouseSpec;
@@ -137,7 +138,6 @@ struct OpenTTDSharedServices {
 	uint16_t (*rail_type_max_speed)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_max_speed);
 	uint64_t (*rail_type_powered_railtypes)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_powered_railtypes);
 	/* Road. */
-	bool (*crossing_reserved)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(crossing_reserved);
 	uint8_t (*road_bits)(uint32_t, uint8_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(road_bits);
 	bool (*road_powered)(uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_powered);
 	void (*set_crossing_reserved)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_crossing_reserved);
@@ -235,6 +235,7 @@ struct OpenTTDSharedServices {
 	uint32_t (*grf_parameter)(const GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_parameter);
 	int32_t (*grf_price_shift)(const GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_price_shift);
 	uint32_t (*nearby_tile_information)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(nearby_tile_information);
+	const OpenTTDSpriteGroupServices *(*sprite_groups)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
 	uint32_t (*terrain_type)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(terrain_type);
 	WaterFeature *(*water_feature)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(water_feature);
 	void (*water_feature_set_grffile)(WaterFeature *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(water_feature_set_grffile);

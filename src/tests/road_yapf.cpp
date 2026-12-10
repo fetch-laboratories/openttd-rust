@@ -17,7 +17,6 @@
 #include "../rust/shared_services_table.h"
 #include "../tile_type.h"
 #include "../landscape.h"
-#include "../order_type.h"
 #include "reference-yapf_node_road.hpp"
 #include "../pathfinder/yapf/yapf_base.hpp"
 #include "../pathfinder/follow_track.hpp"
@@ -44,7 +43,6 @@ TEST_CASE("Road YAPF origin masks match shared track constants", "[road][rust]")
 			map.Tile(exit, MP_ROAD, ROAD_ALL);
 			OpenTTDRoadYapfInput input{};
 			input.dest_tile = exit;
-			input.order_type = OT_NOTHING;
 			auto result = openttd_rust_road_yapf_choose(state, &input, &map.shared, map.Vehicle(), start, entry, TRACKDIR_BIT_Y_NW, true);
 			bool reachable = ((1U << td) & DiagdirReachesTrackdirs(static_cast<DiagDirection>(entry))) != 0;
 			REQUIRE(result.direction == (reachable ? td : static_cast<uint8_t>(TRACKDIR_Y_NW)));

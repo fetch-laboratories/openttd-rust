@@ -109,7 +109,7 @@ struct SessionFixture {
 		group.shared = &shared; shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
 		finance.set_current_company = [](uint8_t) noexcept {}; commands.finance = &finance; transaction.commands = &commands;
 		shared.tick_counter = []() noexcept -> uint64_t { return 1; };
-		loop = {{.tick_counter = 0, .size_x = 64, .climate = 0, .extra = 0, .ambient = false, .ambient_callback = false}, &tiles};
+		loop = {{.size_x = 64, .climate = 0, .extra = 0, .ambient = false, .ambient_callback = false}, &tiles};
 		scheduler.pool = &empty_pool_address;
 		vehicles.newgrf = []() noexcept { return &resolver; };
 		scheduler.vehicle = &vehicles;

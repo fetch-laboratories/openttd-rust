@@ -258,7 +258,7 @@ extern "C" fn adjusts(
 extern "C" fn default_result(group: *const SpriteGroup) -> *const DeterministicSpriteGroupResult {
     deterministic_of(group).default_result.as_ptr()
 }
-/// The sprite-group table over the test's groups.
+/// The sprite-group table over the test's groups, through the shared table.
 const COMMON: newgrf_spritegroup::Services = construction_table(adjusts, default_result);
 extern "C" fn common() -> *const newgrf_spritegroup::Services {
     &COMMON
@@ -268,7 +268,6 @@ const SERVICES: Services = Services {
     allocate,
     allocate_registers: unreachable1,
     callback_result_sprite_group_new,
-    common,
     deterministic_adjusts_emplace_back,
     deterministic_ranges_emplace_back,
     deterministic_set_error_group,
@@ -338,18 +337,22 @@ struct Fixture {
     engine: crate::engine_loading::Services,
     loading: LoadingServices,
     file: Box<u8>,
+    /// The action `parse` runs: Action 2's `NewSpriteGroup`, or another action a test names.
+    action: fn(&LoadingServices, &mut ByteReader) -> Result<(), OTTDByteReaderSignal>,
 }
 impl Fixture {
     fn new() -> Box<Self> {
         let mut shared = SHARED;
         crate::cargo_registry::stub_test_label_file(&mut shared);
         shared.grf_file_version = grf_file_version;
+        shared.sprite_groups = common;
         let mut f = Box::new(Self {
             shared,
             global: crate::newgrf::TEST_TABLE,
             engine: crate::engine_loading::TEST_TABLE,
             loading: LOADING_TEST_TABLE,
             file: Box::new(0),
+            action: new_sprite_group,
         });
         f.global.shared = &raw const f.shared;
         f.engine.shared = &raw const f.shared;
@@ -378,7 +381,7 @@ impl Fixture {
     fn parse(&self, bytes: &[u8]) -> (bool, usize) {
         // SAFETY: `bytes` outlives the reader and is not written.
         let mut reader = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
-        let done = new_sprite_group(&self.loading, &mut reader).is_ok();
+        let done = (self.action)(&self.loading, &mut reader).is_ok();
         (done, reader.remaining())
     }
 }
@@ -569,4 +572,90 @@ fn callback_interner_crosses_serialized_threads() {
     let second = deterministic_of(slot(252)).ranges.borrow()[0].result.group;
     assert_eq!(first, second);
     assert_eq!(count(), before + 1);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// `ParamSet`'s source parameter 5, the native divisions it asked for, and its stores.
+    static PARAM_5: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static DIVISIONS: RefCell<Vec<(&'static str, i32, i32)>> = const { RefCell::new(Vec::new()) };
+    static STORES: RefCell<Vec<(usize, u32)>> = const { RefCell::new(Vec::new()) };
+}
+/// What the recording division slots return in place of the native trap.
+const QUOTIENT: i32 = 0x5EED;
+const REMAINDER: i32 = 0x5EE0;
+extern "C" fn record_divide(a: i32, b: i32) -> i32 {
+    DIVISIONS.with_borrow_mut(|calls| calls.push(("divide", a, b)));
+    QUOTIENT
+}
+extern "C" fn record_remainder(a: i32, b: i32) -> i32 {
+    DIVISIONS.with_borrow_mut(|calls| calls.push(("remainder", a, b)));
+    REMAINDER
+}
+const DIVISION_TABLE: newgrf_spritegroup::Services =
+    construction_table(adjusts, default_result).with_divisions(record_divide, record_remainder);
+extern "C" fn division_table() -> *const newgrf_spritegroup::Services {
+    &DIVISION_TABLE
+}
+extern "C" fn grf_parameter(_: *const std::ffi::c_void, number: u32) -> u32 {
+    assert_eq!(number, 5);
+    PARAM_5.get()
+}
+extern "C" fn param_size(_: *const crate::newgrf::GRFFile) -> usize {
+    16
+}
+extern "C" fn set_param(_: *mut crate::newgrf::GRFFile, index: usize, value: u32) {
+    STORES.with_borrow_mut(|stores| stores.push((index, value)));
+}
+
+/// Action D (`ParamSet`) stores `INT32_MIN / -1` and `INT32_MIN % -1` (operations `0x0A` and
+/// `0x0C`, source 1 the data dword, source 2 the file's parameter 5) as the native division's
+/// result, which the loader reaches through its shared table; a zero divisor stores source 1
+/// and a divisor of 1 divides in Rust, neither reaching the native division.
+#[test]
+fn param_set_stores_the_native_division_of_int32_min_by_minus_one() {
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    let mut f = Fixture::new();
+    f.shared.sprite_groups = division_table;
+    f.shared.grf_parameter = grf_parameter;
+    f.shared.grf_file_param_size = param_size;
+    f.shared.grf_file_set_param = set_param;
+    f.action = crate::newgrf_loading::param_set;
+    let min = i32::MIN.cast_unsigned();
+    for (oper, divisor, stored, divisions) in [
+        (
+            0x0A,
+            u32::MAX,
+            QUOTIENT.cast_unsigned(),
+            vec![("divide", i32::MIN, -1)],
+        ),
+        (
+            0x0C,
+            u32::MAX,
+            REMAINDER.cast_unsigned(),
+            vec![("remainder", i32::MIN, -1)],
+        ),
+        (0x0A, 0, min, vec![]),
+        (0x0C, 0, min, vec![]),
+        (0x0A, 1, min, vec![]),
+        (0x0C, 1, 0, vec![]),
+    ] {
+        PARAM_5.set(divisor);
+        DIVISIONS.with_borrow_mut(Vec::clear);
+        STORES.with_borrow_mut(Vec::clear);
+        // Target parameter 1, the operation, source 1 the data dword, source 2 parameter 5.
+        let mut bytes = vec![1, oper, 0xFF, 5];
+        bytes.extend_from_slice(&min.to_le_bytes());
+        assert_eq!(f.parse(&bytes), (true, 0));
+        assert_eq!(
+            DIVISIONS.with_borrow_mut(std::mem::take),
+            divisions,
+            "oper {oper:#x} by {divisor}"
+        );
+        assert_eq!(
+            STORES.with_borrow_mut(std::mem::take),
+            [(1, stored)],
+            "oper {oper:#x} by {divisor}"
+        );
+    }
 }

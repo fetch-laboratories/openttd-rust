@@ -154,8 +154,9 @@ TEST_CASE("Engine runtime observes live specs and original property and price ki
 	static auto capabilities = GetRustEngineCapabilitiesServices();
 	capabilities.engine = [](uint16_t id) noexcept -> const OpenTTDEngine * { CHECK(id == 123); return runtime_engine; };
 	resolver.capabilities = &capabilities;
-	resolver.common = []() noexcept -> const OpenTTDSpriteGroupServices * { return &groups; };
-	resolver.shared = &GetRustSharedServices();
+	static auto shared = GetRustSharedServices();
+	shared.sprite_groups = []() noexcept -> const OpenTTDSpriteGroupServices * { return &groups; };
+	resolver.shared = &shared;
 	auto services = GetRustEngineCapabilitiesServices();
 	static auto vehicles = GetRustVehicleServices(); vehicles.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; }; services.vehicles = &vehicles;
 	resolver.vehicle = &vehicles;

@@ -329,7 +329,6 @@ bool TriggerObjectAnimation(Object *o, ObjectAnimationTrigger trigger, const Obj
 const OpenTTDObjectResolverServices &GetObjectResolverServices() noexcept
 {
 	static const OpenTTDObjectResolverServices services{
-		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
 		.existing_town = [](ResolverObject *r) noexcept -> ScopeResolver * { auto &town = static_cast<ObjectResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> ScopeResolver * { return &static_cast<ObjectResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 	};

@@ -20,7 +20,6 @@ const OpenTTDAction2Services &GetRustAction2Services() noexcept
 		.allocate = [](NewGRFSpriteLayout *dts, uint32_t num_sprites) noexcept { dts->Allocate(num_sprites); },
 		.allocate_registers = [](NewGRFSpriteLayout *dts) noexcept { dts->AllocateRegisters(); },
 		.callback_result_sprite_group_new = [](uint16_t value) noexcept -> const SpriteGroup * { assert(CallbackResultSpriteGroup::CanAllocateItem()); return new CallbackResultSpriteGroup(value); },
-		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
 		.deterministic_adjusts_emplace_back = [](const SpriteGroup *group) noexcept { return &const_cast<DeterministicSpriteGroup *>(static_cast<const DeterministicSpriteGroup *>(group))->adjusts.emplace_back(); },
 		.deterministic_ranges_emplace_back = [](const SpriteGroup *group) noexcept { return &const_cast<DeterministicSpriteGroup *>(static_cast<const DeterministicSpriteGroup *>(group))->ranges.emplace_back(); },
 		.deterministic_set_error_group = [](const SpriteGroup *group, const SpriteGroup *error_group) noexcept { const_cast<DeterministicSpriteGroup *>(static_cast<const DeterministicSpriteGroup *>(group))->error_group = error_group; },

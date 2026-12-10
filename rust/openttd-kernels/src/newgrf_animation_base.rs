@@ -333,10 +333,6 @@ mod tests {
     /// A live spec passes the assertion, and at an odd tick a speed of 1 returns at the speed
     /// gate, before the frame read.
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "the leaked test tables, installed under the test lock"
-    )]
     fn animate_tile_with_a_spec_returns_at_the_closed_speed_gate() {
         let _guard = crate::town::tests::GLOBAL_LOCK
             .lock()
@@ -349,12 +345,11 @@ mod tests {
             shared,
             ..crate::test_tables::ANIMATION
         }));
-        // SAFETY: The leaked table outlives its installation; the lock serializes the
-        // registry, which is restored below.
-        let previous = unsafe { crate::animated_tile::openttd_rust_animation_exchange(table) };
+        // The leaked table outlives its installation; the lock serializes the registry, which
+        // is restored below.
+        let previous = crate::animated_tile::exchange(table);
         Base::animate_tile(&Spec, std::ptr::null_mut(), TileIndex(5), false, 0);
-        // SAFETY: As above.
-        unsafe { crate::animated_tile::openttd_rust_animation_exchange(previous) };
+        crate::animated_tile::exchange(previous);
     }
 
     /// `assert(spec != nullptr)` is `AnimateTile`'s first statement.

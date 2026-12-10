@@ -693,7 +693,9 @@ mod tests {
             (crate::engine_capabilities::TEST_TABLE).with_engine(engine_by_id),
         ));
         Box::leak(Box::new(
-            members.with_capabilities(capabilities).with_common(common),
+            members
+                .with_capabilities(capabilities)
+                .with_sprite_groups(common),
         ))
     }
     extern "C" fn show_newgrf_vehicle_error(

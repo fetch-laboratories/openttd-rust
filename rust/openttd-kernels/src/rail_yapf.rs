@@ -1690,9 +1690,9 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                     speed_follower.old_tile,
                     Some(&mut min_speed),
                 );
-                // `GetDisplayMaxSpeed()`, which a train answers from `vcache.cached_max_speed`.
-                let max_veh_speed =
-                    i32::from(v.cached_max_speed().min(v.current_order().max_speed()));
+                let max_veh_speed = v
+                    .get_display_max_speed()
+                    .min(i32::from(v.current_order().max_speed()));
                 if max_speed < max_veh_speed {
                     extra_cost = extra_cost.wrapping_add(
                         YAPF_TILE_LENGTH
@@ -2054,7 +2054,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             if self.world.has_station_reservation(*tile) {
                 return false;
             }
-            (self.pbs.0.set_station)(tile.0, true);
+            self.world.set_rail_station_reservation(*tile, true);
             (self.s.mark_dirty)(tile.0);
             *tile = self
                 .world
@@ -2151,7 +2151,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             while (tile != self.res_fail_tile || td != self.res_fail_td)
                 && self.world.is_compatible_train_station_tile(tile, start)
             {
-                (self.pbs.0.set_station)(tile.0, false);
+                self.world.set_rail_station_reservation(tile, false);
                 tile = self
                     .world
                     .dimensions
@@ -2740,25 +2740,34 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnySafeTileRailT>> CYapfRailT<
     }
 }
 
+/// `YapfTrainChooseTrack`'s parameters after the train, in the original's order, without
+/// `tile` and `enterdir`, which the original does not read.
+pub(crate) struct ChooseTrackArgs<'a> {
+    /// Available tracks on the tile.
+    pub(crate) tracks: TrackBits,
+    /// Set to true if the pathfinder found a path.
+    pub(crate) path_found: &'a mut bool,
+    /// Whether to reserve the path the pathfinder finds.
+    pub(crate) reserve_track: bool,
+    /// The end of the reserved path, written where the original writes it.
+    pub(crate) target: Option<&'a mut PBSTileInfo>,
+    /// The final destination tile, written where the original writes it.
+    pub(crate) dest: Option<&'a mut TileIndex>,
+}
+
 /// `YapfTrainChooseTrack`: finds the best path for given train using YAPF.
-/// Its eight parameters after the service table are the original's list, the
-/// one place the seven-parameter bound yields to the original's signature.
-/// The tile and entry direction pass unused, as in the original.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "YapfTrainChooseTrack's eight parameters, plus the service table"
-)]
 pub(crate) fn yapf_train_choose_track(
     s: &Services,
     v: crate::train::Handle,
-    _tile: TileIndex,
-    _enterdir: DiagDirection,
-    tracks: TrackBits,
-    path_found: &mut bool,
-    reserve_track: bool,
-    target: Option<&mut PBSTileInfo>,
-    dest: Option<&mut TileIndex>,
+    args: ChooseTrackArgs<'_>,
 ) -> Track {
+    let ChooseTrackArgs {
+        tracks,
+        path_found,
+        reserve_track,
+        target,
+        dest,
+    } = args;
     let td_ret = if (s.forbid_90_deg)() {
         CYapfRailT::<CYapfRailNo90>::st_choose_rail_track(
             s,
@@ -3237,10 +3246,7 @@ mod tests {
             rail,
             train: ptr::null(),
             depot_bits: unreachable1,
-            crossing_bits: unreachable1,
-            station_bits: unreachable1,
             set_depot: unreachable2,
-            set_station: unreachable2,
             set_wormhole: unreachable2,
             try_track: unreachable2,
             unreserve_track: unreachable2,

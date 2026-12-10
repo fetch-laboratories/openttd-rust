@@ -484,7 +484,7 @@ pub(crate) fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
     rts
 }
 
-/* Shims for `src/rail.cpp`'s facades and the files no pass has finished. */
+/* Shims for `src/rail.cpp`'s facades. */
 
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

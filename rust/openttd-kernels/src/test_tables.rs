@@ -258,7 +258,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     rail_type_max_speed: unreachable1,
     rail_type_powered_railtypes: unreachable1,
     // Road.
-    crossing_reserved: unreachable1,
     road_bits: unreachable3,
     road_powered: unreachable2,
     set_crossing_reserved: unreachable2,
@@ -356,6 +355,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_parameter: unreachable2,
     grf_price_shift: unreachable2,
     nearby_tile_information: unreachable2,
+    sprite_groups: unreachable0,
     terrain_type: unreachable1,
     water_feature: unreachable1,
     water_feature_set_grffile: unreachable2,
@@ -503,10 +503,7 @@ pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
     rail: ptr::null(),
     train: ptr::null(),
     depot_bits: unreachable1,
-    crossing_bits: unreachable1,
-    station_bits: unreachable1,
     set_depot: unreachable2,
-    set_station: unreachable2,
     set_wormhole: unreachable2,
     try_track: unreachable2,
     unreserve_track: unreachable2,
@@ -610,16 +607,12 @@ pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
 
 /// `crate::tile_owner::Services` with every callback unreachable.
 pub(crate) const TILE_OWNERS: crate::tile_owner::Services = crate::tile_owner::Services {
-    clear: unreachable3,
-    house: unreachable3,
     industry: ptr::null(),
     objects: ptr::null(),
     rail: ptr::null(),
     shared: ptr::null(),
     station: ptr::null(),
-    trees: unreachable3,
     tunnel_bridge: ptr::null(),
-    void: unreachable3,
     water: ptr::null(),
 };
 /// `crate::ground::ClearServices` with every callback unreachable.
@@ -722,7 +715,6 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
     restoration: ptr::null(),
     shared: ptr::null(),
     size: unreachable1,
-    slope_error: unreachable4,
     spec_get: unreachable1,
     spec_get_by_tile: unreachable1,
     specs_count: unreachable0,
@@ -1723,7 +1715,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         road_waypoint_tile_area: unreachable1,
         set_facility_bits: unreachable2,
         set_location: unreachable2,
-        set_rail_station_reservation: unreachable2,
         set_road_waypoint: unreachable1,
         set_string_id: unreachable2,
         string_id: unreachable1,

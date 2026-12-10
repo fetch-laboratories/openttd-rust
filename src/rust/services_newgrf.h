@@ -139,13 +139,6 @@ inline void RustSpecCallbackError(const Handle *handle, uint16_t callback, uint1
 	const Spec *spec = reinterpret_cast<const Spec *>(handle);
 	RustUnknownCallbackResult(spec->grf_prop.grfid, callback, result);
 }
-/** `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile, Error)` of a body that
- * read the callback, its sixteen registers and the file itself, stored in the result. */
-template <StringID Error>
-inline void RustLocationCallbackErrorOf(OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, const GRFFile *grffile) noexcept
-{
-	*reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, 16}, grffile, Error);
-}
 
 /** Caller owns output for destination.len + source.len IDs; no engine field is accessed. */
 inline size_t RustCopyableBadges(OpenTTDBadgeSpan destination, OpenTTDBadgeSpan source, GrfSpecFeature feature, BadgeID *output) noexcept

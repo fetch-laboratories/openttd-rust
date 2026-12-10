@@ -27,7 +27,6 @@ static_assert(IT_AI_UNKNOWN == 0xFE && IT_AI_TOWN == 0xFF);
 const OpenTTDGenericServices &GetRustGenericServices() noexcept
 {
 	static const OpenTTDGenericServices services{
-		.common = &GetRustSpriteGroupServices(),
 		.global = &GetRustGlobalVariableServices(),
 		.shared = &GetRustSharedServices(),
 	};

@@ -94,7 +94,7 @@ static void AircraftDirectBoundary()
 		if (ro->callback_param1 == 0x0C) return FixtureCallbackResult(speed_answer);
 		CHECK(ro->callback_param1 == 0x1C || ro->callback_param1 == 0x1F);
 		return FixtureCallbackResult(CALLBACK_FAILED);
-	}>(resolver, engine_record);
+	}>(shared, engine_record);
 	p.record.subtype = 2;
 	p.vehicle = {&p.record, openttd_rust_aircraft_state_new(), 17};
 	p.record.aircraft = p.shadow.aircraft = p.vehicle.state;
