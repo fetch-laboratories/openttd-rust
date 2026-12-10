@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
 from functools import partial
 from pathlib import Path
@@ -273,46 +273,26 @@ class StaleTests(unittest.TestCase):
         self.assertEqual(preflight.STALE[-2:], ["--stale", "--base"])
 
     def test_a_stop_during_the_stale_checks_start_still_ends_it(self) -> None:
-        started: list[subprocess.Popen[bytes]] = []
-        real = subprocess.Popen
-
-        def popen(
-            command: list[str],
-            *,
-            cwd: Path,
-            env: dict[str, str],
-            stdout: int,
-            stderr: int,
-            start_new_session: bool,
-        ) -> subprocess.Popen[bytes]:
-            process = real(
-                command,
-                cwd=cwd,
-                env=env,
-                stdout=stdout,
-                stderr=stderr,
-                start_new_session=start_new_session,
+        # The child stops preflight as it starts, so the stop can land before
+        # preflight's cleanup would be in place without the held signals.
+        with tempfile.TemporaryDirectory() as directory:
+            started = Path(directory) / "pid"
+            script = (
+                "import os, signal, sys, time;"
+                " open(sys.argv[1], 'w').write(str(os.getpid()));"
+                " os.kill(os.getppid(), signal.SIGTERM); time.sleep(60)"
             )
-            started.append(process)
-            # The stop lands after the child exists, before any cleanup is set.
-            os.kill(os.getpid(), signal.SIGTERM)
-            return process
-
-        previous = signal.signal(signal.SIGTERM, preflight.interrupt)
-        script = "import time; time.sleep(60)"
-        try:
-            with (
-                patch.object(preflight, "STALE", [sys.executable, "-c", script]),
-                patch.object(preflight.subprocess, "Popen", popen),
-                self.assertRaises(KeyboardInterrupt),
-            ):
-                preflight.stale("base")
-        finally:
-            signal.signal(signal.SIGTERM, previous)
-        self.assertEqual(len(started), 1)
-        self.assertIsNotNone(started[0].returncode)
-        with self.assertRaises(ProcessLookupError):
-            os.killpg(started[0].pid, 0)
+            previous = signal.signal(signal.SIGTERM, preflight.interrupt)
+            try:
+                with (
+                    patch.object(preflight, "STALE", [sys.executable, "-c", script]),
+                    self.assertRaises(KeyboardInterrupt),
+                ):
+                    preflight.stale(str(started))
+            finally:
+                signal.signal(signal.SIGTERM, previous)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(started.read_text()), 0)
 
     def test_a_stop_ends_the_stale_check_and_its_group(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1470,6 +1450,43 @@ class OracleCaptureTests(unittest.TestCase):
         )
 
 
+@contextmanager
+def stale_history(
+    check: ModuleType, differ: list[str]
+) -> Generator[tuple[Callable[..., None], Path, Path]]:
+    """A dated repository: base at 100, work at 200, base moving at 300, work
+    checked out at 400; and a configured build linked at 250 (#1170)."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        ids = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid"}
+        ids |= {"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+        def at(when: int, *arguments: str) -> None:
+            date = f"@{when} +0000"
+            env = {"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date}
+            with patch.dict(os.environ, ids | env):
+                vcs.git(*arguments, cwd=root)
+
+        at(100, "init", "-q", "-b", "base")
+        at(100, "commit", "-q", "--allow-empty", "-m", "Base")
+        at(200, "checkout", "-q", "-b", "work")
+        at(200, "commit", "-q", "--allow-empty", "-m", "Work")
+        at(300, "checkout", "-q", "base")
+        at(300, "commit", "-q", "--allow-empty", "-m", "Base moves")
+        at(400, "checkout", "-q", "work")
+        build = root / "build-rust"
+        build.mkdir()
+        for name in ("compile_commands.json", "CMakeCache.txt", "openttd-rust"):
+            (build / name).write_text("")
+        os.utime(build / "openttd-rust", (250, 250))
+        with (
+            patch.object(check, "ROOT", root),
+            patch.object(check, "BUILD", build),
+            patch.object(check, "generated_abi_changed", return_value=differ),
+        ):
+            yield at, root, build / "openttd-rust"
+
+
 class CompileCheckTests(unittest.TestCase):
     def test_inputs_select_headers_abi_probes_and_adapters_only(self) -> None:
         check = tool("compile-check")
@@ -2044,82 +2061,54 @@ class CompileCheckTests(unittest.TestCase):
         # #1170: 5 runs on 2026-12-09/10 failed the probe step after 273 to
         # 880 s, each on a merge of the base newer than the build.
         check = tool("compile-check")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            build = root / "build-rust"
-            ids = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid"}
-            ids |= {
-                "GIT_COMMITTER_NAME": "t",
-                "GIT_COMMITTER_EMAIL": "t@example.invalid",
-            }
+        differ = ["abi-record-vehicle.h"]
+        with stale_history(check, differ) as (at, root, game):
+            # No merge on the branch yet: the check decides as before.
+            self.assertEqual(check.stale_build("base"), "")
+            at(500, "merge", "-q", "--no-edit", "base")
+            merge = vcs.git("rev-parse", "--short", "HEAD", cwd=root).strip()
+            reason = check.stale_build("base")
+            self.assertIn(f"base merge {merge}", reason)
+            self.assertIn("abi-record-vehicle.h", reason)
+            self.assertIn("python3 tools/migration.py build", reason)
+            # An ABI the merge left alone links as before.
+            differ.clear()
+            self.assertEqual(check.stale_build("base"), "")
+            differ.append("abi-record-vehicle.h")
+            # A build after the merge is current.
+            os.utime(game, (600, 600))
+            self.assertEqual(check.stale_build("base"), "")
+            # Without a CMake cache the check skips, so this stays silent.
+            os.utime(game, (250, 250))
+            (game.parent / "CMakeCache.txt").unlink()
+            self.assertEqual(check.stale_build("base"), "")
+            (game.parent / "CMakeCache.txt").write_text("")
+            # No linked game: nothing to judge.
+            game.unlink()
+            self.assertEqual(check.stale_build("base"), "")
 
-            def at(when: int, *arguments: str) -> None:
-                date = f"@{when} +0000"
-                env = {"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date}
-                with patch.dict(os.environ, ids | env):
-                    vcs.git(*arguments, cwd=root)
-
-            at(100, "init", "-q", "-b", "base")
-            at(100, "commit", "-q", "--allow-empty", "-m", "Base")
-            at(200, "checkout", "-q", "-b", "work")
-            at(200, "commit", "-q", "--allow-empty", "-m", "Work")
-            at(300, "checkout", "-q", "base")
-            at(300, "commit", "-q", "--allow-empty", "-m", "Base moves")
-            at(400, "checkout", "-q", "work")
-            build.mkdir()
-            (build / "compile_commands.json").write_text("[]")
-            (build / "CMakeCache.txt").write_text("")
-            (build / "openttd-rust").write_text("")
-            os.utime(build / "openttd-rust", (250, 250))
-            differ = ["abi-record-vehicle.h"]
-            with (
-                patch.object(check, "ROOT", root),
-                patch.object(check, "BUILD", build),
-                patch.object(check, "generated_abi_changed", return_value=differ),
-            ):
-                # No merge on the branch yet: the check decides as before.
-                self.assertEqual(check.stale_build("base"), "")
-                at(500, "merge", "-q", "--no-edit", "base")
-                merge = vcs.git("rev-parse", "--short", "HEAD", cwd=root).strip()
-                reason = check.stale_build("base")
-                self.assertIn(f"base merge {merge}", reason)
-                self.assertIn("abi-record-vehicle.h", reason)
-                self.assertIn("python3 tools/migration.py build", reason)
-                # An ABI the merge left alone links as before.
-                differ.clear()
-                self.assertEqual(check.stale_build("base"), "")
-                differ.append("abi-record-vehicle.h")
-                # A build after the merge is current.
-                os.utime(build / "openttd-rust", (600, 600))
-                self.assertEqual(check.stale_build("base"), "")
-                # A later merge of a side branch brings nothing from base.
-                at(700, "checkout", "-q", "-b", "side", "work~1")
-                at(700, "commit", "-q", "--allow-empty", "-m", "Side")
-                at(800, "checkout", "-q", "work")
-                at(800, "merge", "-q", "--no-edit", "side")
-                self.assertEqual(check.stale_build("base"), "")
-                os.utime(build / "openttd-rust", (250, 250))
-                self.assertIn(f"base merge {merge}", check.stale_build("base"))
-                # base_update takes no merge of three parents for a base update.
-                at(900, "checkout", "-q", "base")
-                at(900, "commit", "-q", "--allow-empty", "-m", "Base again")
-                at(900, "checkout", "-q", "-b", "side2", "work~1")
-                at(900, "commit", "-q", "--allow-empty", "-m", "Side again")
-                at(950, "checkout", "-q", "work")
-                at(950, "merge", "-q", "--no-edit", "base", "side2")
-                parents = vcs.git("log", "-1", "--format=%P", cwd=root).split()
-                self.assertEqual(len(parents), 3)
-                self.assertIn(f"base merge {merge}", check.stale_build("base"))
-                os.utime(build / "openttd-rust", (600, 600))
-                self.assertEqual(check.stale_build("base"), "")
-                os.utime(build / "openttd-rust", (250, 250))
-                # Without a CMake cache the check skips, so this stays silent.
-                (build / "CMakeCache.txt").unlink()
-                self.assertEqual(check.stale_build("base"), "")
-                (build / "CMakeCache.txt").write_text("")
-                # No linked game: nothing to judge.
-                (build / "openttd-rust").unlink()
-                self.assertEqual(check.stale_build("base"), "")
+    def test_only_a_two_parent_merge_from_base_is_a_base_update(self) -> None:
+        check = tool("compile-check")
+        with stale_history(check, ["abi-record-vehicle.h"]) as (at, root, game):
+            at(500, "merge", "-q", "--no-edit", "base")
+            merge = vcs.git("rev-parse", "--short", "HEAD", cwd=root).strip()
+            # A later merge of a side branch brings nothing from base.
+            at(700, "checkout", "-q", "-b", "side", "work~1")
+            at(700, "commit", "-q", "--allow-empty", "-m", "Side")
+            at(800, "checkout", "-q", "work")
+            at(800, "merge", "-q", "--no-edit", "side")
+            # Nor, under base_update's rule, does a merge of three parents.
+            at(900, "checkout", "-q", "base")
+            at(900, "commit", "-q", "--allow-empty", "-m", "Base again")
+            at(900, "checkout", "-q", "-b", "side2", "work~1")
+            at(900, "commit", "-q", "--allow-empty", "-m", "Side again")
+            at(950, "checkout", "-q", "work")
+            at(950, "merge", "-q", "--no-edit", "base", "side2")
+            parents = vcs.git("log", "-1", "--format=%P", cwd=root).split()
+            self.assertEqual(len(parents), 3)
+            self.assertIn(f"base merge {merge}", check.stale_build("base"))
+            os.utime(game, (600, 600))
+            self.assertEqual(check.stale_build("base"), "")
 
     def test_skips_with_a_notice_without_a_configured_build(self) -> None:
         check = tool("compile-check")
