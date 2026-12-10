@@ -143,8 +143,10 @@ void ScriptStationList_CargoWaiting::Add(StationID station_id, CargoType cargo, 
 	if (collector.GE() == nullptr) return;
 	if (!collector.GE()->HasData()) return;
 
-	StationCargoList::ConstIterator iter = collector.GE()->GetData().cargo.Packets()->begin();
-	StationCargoList::ConstIterator end = collector.GE()->GetData().cargo.Packets()->end();
+	/* Packets() returns an owned view; keep it alive for the iteration. */
+	const auto packets = collector.GE()->GetData().cargo.Packets();
+	StationCargoList::ConstIterator iter = packets->begin();
+	StationCargoList::ConstIterator end = packets->end();
 	for (; iter != end; ++iter) {
 		collector.Packet((*iter)->GetFirstStation(), iter.GetKey(), (*iter)->Count());
 	}
@@ -179,7 +181,9 @@ ScriptStationList_CargoWaitingViaByFrom::ScriptStationList_CargoWaitingViaByFrom
 	if (collector.GE() == nullptr) return;
 	if (!collector.GE()->HasData()) return;
 
-	std::pair<StationCargoList::ConstIterator, StationCargoList::ConstIterator> range = collector.GE()->GetData().cargo.Packets()->equal_range(via);
+	/* Packets() returns an owned view; keep it alive for the iteration. */
+	const auto packets = collector.GE()->GetData().cargo.Packets();
+	std::pair<StationCargoList::ConstIterator, StationCargoList::ConstIterator> range = packets->equal_range(via);
 	for (StationCargoList::ConstIterator iter = range.first; iter != range.second; ++iter) {
 		collector.Packet((*iter)->GetFirstStation(), iter.GetKey(), (*iter)->Count());
 	}
