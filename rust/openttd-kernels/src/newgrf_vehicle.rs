@@ -3273,7 +3273,7 @@ mod property_tests {
         let e = crate::engine::openttd_rust_engine_new();
         give_test_group(e);
         ENGINE.set(e);
-        let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
+        let record = crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),
             VehicleType::VEH_AIRCRAFT,
         );
@@ -3356,10 +3356,8 @@ mod assertion_tests {
             capabilities,
             ..TEST_TABLE
         };
-        let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
-            std::ptr::null_mut(),
-            VehicleType::VEH_TRAIN,
-        );
+        let record =
+            crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN);
         // SAFETY: The test's fresh record.
         unsafe { (*record).engine_type = EngineID(3) };
         let self_scope = VehicleScopeResolver::new(EngineID(4), record, false);
@@ -3400,7 +3398,7 @@ mod assertion_tests {
         }
         .with_cargo_type(cargo_type)
         .with_inert_randomisation();
-        let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
+        let record = crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),
             VehicleType::VEH_AIRCRAFT,
         );
