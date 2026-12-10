@@ -39,7 +39,9 @@ use crate::services_assert::{assert_with, not_reached};
 use crate::ship_control::{Ship, Tables, update_cache};
 use crate::station::{BaseStation, Station};
 use crate::station_service::{Links, Loading, World, has_rating, prepare_unload};
+use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationID;
+use crate::station_type::StationRandomTrigger;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
@@ -1024,11 +1026,17 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     if v.vehicle_type() == VehicleType::VEH_TRAIN && !v.vehstatus().test(VehState::Crashed) {
         /* Trigger station animation (trains only) */
         if world.is_tile_type(v.tile(), TileType::MP_STATION) {
-            crate::animated_tile::rail_event(
+            crate::newgrf_station::trigger_station_randomisation(
                 st.base,
-                v.tile().0,
-                crate::station_type::SAT_VEHICLE_DEPARTS,
-                crate::station_type::SRT_VEHICLE_DEPARTS,
+                v.tile(),
+                StationRandomTrigger::VehicleDeparts,
+                CargoType::INVALID_CARGO,
+            );
+            crate::newgrf_station::trigger_station_animation(
+                st.base,
+                v.tile(),
+                StationAnimationTrigger::VehicleDeparts,
+                CargoType::INVALID_CARGO,
             );
         }
 
@@ -1042,11 +1050,17 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     if v.vehicle_type() == VehicleType::VEH_ROAD && !v.vehstatus().test(VehState::Crashed) {
         /* Trigger road stop animation */
         if world.is_station_road_stop_tile(v.tile()) {
-            crate::animated_tile::road_event(
+            crate::newgrf_roadstop::trigger_road_stop_randomisation(
                 st.base,
-                v.tile().0,
-                crate::station_type::SAT_VEHICLE_DEPARTS,
-                crate::station_type::SRT_VEHICLE_DEPARTS,
+                v.tile(),
+                StationRandomTrigger::VehicleDeparts,
+                CargoType::INVALID_CARGO,
+            );
+            crate::newgrf_roadstop::trigger_road_stop_animation(
+                st.base,
+                v.tile(),
+                StationAnimationTrigger::VehicleDeparts,
+                CargoType::INVALID_CARGO,
             );
         }
     }

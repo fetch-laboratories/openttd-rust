@@ -439,6 +439,7 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.commands = &GetRustCommandServices(),
 		.authority = &GetRustTownAuthorityServices(),
 		.entry = RustHouseEntry,
+		.extra_flags = RustTownHouseExtraFlags,
 		.loop_tile = RustHouseLoopTile,
 		.house_type = RustHouseType,
 		.completed = RustHouseCompleted,

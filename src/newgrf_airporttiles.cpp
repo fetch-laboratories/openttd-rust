@@ -19,7 +19,7 @@
 #include "company_base.h"
 #include "town.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_ffi.h"
+#include "rust/airport_resolver_ffi.h"
 #include "rust/services_station.h"
 
 #include "table/strings.h"
@@ -156,15 +156,6 @@ bool DrawNewAirportTile(TileInfo *ti, Station *st, const AirportTileSpec *airts)
 	return true;
 }
 
-
-/** The random-animation read of AnimateAirportTile. */
-const OpenTTDAirportAnimation &GetAirportAnimationBinding() noexcept
-{
-	static const OpenTTDAirportAnimation binding{
-		.random_animation = [](const AirportTileSpec *s) noexcept { return HasBit(s->animation_special_flags, 0); },
-	};
-	return binding;
-}
 
 void AnimateAirportTile(TileIndex tile)
 {

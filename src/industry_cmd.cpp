@@ -795,7 +795,6 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 	static const OpenTTDIndustryTileServices services = {
 		.shared = &GetRustSharedServices(),
 		.set_gfx = [](uint32_t tile, uint16_t gfx) noexcept { SetIndustryGfx(TileIndex(tile), gfx); },
-		.frame = OpenTTDAnimationFrame,
 		.animation_loop = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryAnimationLoop(TileIndex(tile)); },
 		.set_animation_loop = [](uint32_t tile, uint8_t value) noexcept { SetIndustryAnimationLoop(TileIndex(tile), value); },
 

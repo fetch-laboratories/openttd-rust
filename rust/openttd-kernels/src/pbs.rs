@@ -11,6 +11,7 @@
 // The `switch` cases keep the original's `if` inside each `case`.
 #![allow(unsafe_code, clippy::collapsible_match)]
 use crate::bitmath_func::{has_bit, kill_first_bit_u32};
+use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::direction_func::diag_dir_to_axis;
 use crate::direction_type::DiagDirection;
@@ -19,6 +20,8 @@ use crate::map_func::{World, native_check};
 use crate::rail_type::RailTypes;
 use crate::services::{RailMapServices, Services};
 use crate::signal_type::SignalType;
+use crate::station_type::StationAnimationTrigger;
+use crate::station_type::StationRandomTrigger;
 use crate::tile_map::is_tile_type;
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{
@@ -287,11 +290,20 @@ impl<'a> Pbs<'a> {
                     (self.0.set_station)(tile.0, true);
                     if trigger_stations {
                         let st = (self.0.station)(tile.0);
-                        crate::animated_tile::rail_event(
+                        // The PBS comparison probe interposes these two exports
+                        // (`tools/simulation/rails.py`'s `pbs_interpose`); the probe
+                        // leaves with `tools/simulation/pbs-console.cpp` (#725).
+                        crate::newgrf_station::openttd_rust_station_randomisation(
                             st,
                             tile.0,
-                            crate::station_type::SAT_PATH_RESERVATION,
-                            crate::station_type::SRT_PATH_RESERVATION,
+                            StationRandomTrigger::PathReservation.0,
+                            CargoType::INVALID_CARGO.0,
+                        );
+                        crate::newgrf_station::openttd_rust_trigger_station(
+                            st,
+                            tile.0,
+                            StationAnimationTrigger::PathReservation.0,
+                            CargoType::INVALID_CARGO.0,
                         );
                     }
                     (s.mark_dirty)(tile.0); // some GRFs need redraw after reserving track

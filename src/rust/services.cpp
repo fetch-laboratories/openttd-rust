@@ -597,6 +597,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.disaster_sound = SharedDisasterSound,
 	.drive_through_axis = Shared_drive_through_axis,
 	.forbid_90_deg = RustForbid90Deg,
+	.house_spec_get = RustHouseSpec,
 	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
 	.is_bay_stop = Shared_is_bay_stop,
 	.is_drive_through_stop = Shared_is_drive_through_stop,
@@ -645,7 +646,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_serve_neutral = RustServeNeutralIndustries,
 	.station_type = [](uint32_t tile) noexcept { return GetStationType(TileIndex{tile}); },
 
-	.tile_animation_set_frame = OpenTTDSetAnimationFrame,
 	.town_next_id = OpenTTDNextTownID,
 	.town_by_id = [](uint32_t id) noexcept { return reinterpret_cast<OpenTTDTownHandle *>(OpenTTDTownShellByID(id)); },
 	.town_owner_by_id = OpenTTDTownOwnerByID,

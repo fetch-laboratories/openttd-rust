@@ -239,6 +239,7 @@ mod tests {
             return base if revision == "base" else head
 
         with (
+            patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
             patch.object(INVENTORY, "show", side_effect=show),
             patch.object(INVENTORY, "renamed_from", return_value={}),
             patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
@@ -251,6 +252,7 @@ mod tests {
             return RUST + "\n" if path == INVENTORY.FINISHED else None
 
         with (
+            patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
             patch.object(INVENTORY, "show", side_effect=show),
             patch.object(INVENTORY, "renamed_from", return_value={}),
             patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
@@ -277,6 +279,67 @@ mod tests {
         )
         self.assertEqual(self.gate(True, typed, long), 1)
         self.assertEqual(self.gate(False, typed, long), 0)
+
+    def kept_gate(
+        self,
+        head: str | None,
+        fixture: bool,
+        finished: bool = True,
+        base: str = FINISHED_BASE,
+    ) -> tuple[int, list[str]]:
+        """The gate over RUST with one kept-fixture entry for `openttd_rust_kept`."""
+        entry = INVENTORY.KeptFixtureCall(
+            RUST, "openttd_rust_kept", "tools/simulation/kept.cpp", "#725"
+        )
+
+        def show(revision: str, path: str) -> str | None:
+            if path == INVENTORY.FINISHED:
+                return RUST + "\n" if finished else "# Nothing finished.\n"
+            if path == entry.fixture:
+                return "// fixture\n" if fixture else None
+            if path != RUST:
+                return None
+            return base if revision == "base" else head
+
+        with (
+            patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", (entry,)),
+            patch.object(INVENTORY, "show", side_effect=show),
+            patch.object(INVENTORY, "renamed_from", return_value={}),
+            patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
+            patch("builtins.print") as printed,
+        ):
+            result = INVENTORY.gate("origin/rust-migration", "head")
+        return result, [str(call.args[0]) for call in printed.call_args_list]
+
+    def test_a_kept_fixture_call_passes_and_expires_with_its_fixture_or_call(
+        self,
+    ) -> None:
+        kept = FINISHED_BASE.replace(
+            "    slope_raw(tile);\n",
+            "    slope_raw(tile);\n    unsafe { openttd_rust_kept(tile) };\n",
+        )
+        other = kept.replace("openttd_rust_kept", "openttd_rust_other")
+        twice = kept.replace(
+            "    unsafe { openttd_rust_kept(tile) };\n",
+            "    unsafe { openttd_rust_kept(tile) };\n" * 2,
+        )
+        self.assertEqual(self.kept_gate(kept, fixture=True)[0], 0)
+        self.assertEqual(self.kept_gate(twice, fixture=True)[0], 1)
+        # A second call where the base already held the first is still one too many.
+        again, lines = self.kept_gate(twice, fixture=True, base=kept)
+        self.assertEqual(again, 1)
+        self.assertTrue(any("2 calls" in line for line in lines))
+        self.assertEqual(self.kept_gate(other, fixture=True)[0], 1)
+        stale, lines = self.kept_gate(FINISHED_BASE, fixture=True)
+        self.assertEqual(stale, 1)
+        self.assertTrue(any("matches no call" in line for line in lines))
+        gone, lines = self.kept_gate(kept, fixture=False)
+        self.assertEqual(gone, 1)
+        self.assertTrue(any("is gone" in line for line in lines))
+        # The calling file gone and off the finished list: the entry still expires.
+        removed, lines = self.kept_gate(None, fixture=True, finished=False)
+        self.assertEqual(removed, 1)
+        self.assertTrue(any("matches no call" in line for line in lines))
 
     def test_existing_and_renamed_occurrences_pass(self) -> None:
         self.assertEqual(self.gate(True, FINISHED_BASE, FINISHED_BASE), 0)
@@ -678,6 +741,7 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
             return {p: t.encode() for p, t in trees[revision].items()}
 
         with (
+            patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
             patch.object(INVENTORY, "show", side_effect=show),
             patch.object(INVENTORY, "archive", side_effect=archive),
             patch.object(INVENTORY, "renamed_from", return_value=renames or {}),
@@ -863,6 +927,7 @@ class WorksetTests(unittest.TestCase):
             return {p: t.encode() for p, t in self.TREE.items()}
 
         with (
+            patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
             patch.object(INVENTORY, "show", side_effect=show),
             patch.object(INVENTORY, "archive", side_effect=archive),
             patch.object(INVENTORY, "ROOT", root or Path("/nonexistent")),

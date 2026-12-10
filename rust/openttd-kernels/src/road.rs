@@ -26,6 +26,7 @@
     clippy::if_not_else
 )]
 
+use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::direction_func::{
     change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference, dir_to_diag_dir,
@@ -2598,11 +2599,17 @@ impl<'a> Game<'a> {
                     v.v.set_last_station_visited(st.index());
                     self.road_veh_arrives_at(v, st);
                     crate::vehicle::visits::begin_loading(v.v, self.vs.visits());
-                    crate::animated_tile::road_event(
+                    crate::newgrf_roadstop::trigger_road_stop_randomisation(
                         st.base(),
-                        v.v.tile().0,
-                        StationAnimationTrigger::VehicleArrives.0,
-                        StationRandomTrigger::VehicleArrives.0,
+                        v.v.tile(),
+                        StationRandomTrigger::VehicleArrives,
+                        CargoType::INVALID_CARGO,
+                    );
+                    crate::newgrf_roadstop::trigger_road_stop_animation(
+                        st.base(),
+                        v.v.tile(),
+                        StationAnimationTrigger::VehicleArrives,
+                        CargoType::INVALID_CARGO,
                     );
                 }
                 return false;
@@ -2698,11 +2705,17 @@ impl<'a> Game<'a> {
                 {
                     self.road_veh_arrives_at(v, st);
                     crate::vehicle::visits::begin_loading(v.v, self.vs.visits());
-                    crate::animated_tile::road_event(
+                    crate::newgrf_roadstop::trigger_road_stop_randomisation(
                         st.base(),
-                        v.v.tile().0,
-                        StationAnimationTrigger::VehicleArrives.0,
-                        StationRandomTrigger::VehicleArrives.0,
+                        v.v.tile(),
+                        StationRandomTrigger::VehicleArrives,
+                        CargoType::INVALID_CARGO,
+                    );
+                    crate::newgrf_roadstop::trigger_road_stop_animation(
+                        st.base(),
+                        v.v.tile(),
+                        StationAnimationTrigger::VehicleArrives,
+                        CargoType::INVALID_CARGO,
                     );
                     return false;
                 }

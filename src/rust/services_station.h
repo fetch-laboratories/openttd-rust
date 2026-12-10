@@ -91,8 +91,7 @@ inline uint16_t RustAirportMovingFlags(const AirportMovingData *moving) noexcept
 
 template <class Handle> inline Handle RustStationGet(uint16_t id) noexcept { return Station::Get(StationID{id}); }
 inline Station *RustAnimationStation(BaseStation *st) noexcept { return Station::From(st); }
-inline bool RustStationAirportMember(const Station *st, uint32_t tile) noexcept { return st->TileBelongsToAirport(TileIndex{tile}); }
-inline bool RustStationHasAnimationTrigger(BaseStation *s, uint8_t trigger) noexcept { return s->cached_anim_triggers.Test(static_cast<StationAnimationTrigger>(trigger)); }
+inline uint16_t RustStationCachedAnimTriggers(BaseStation *st) noexcept { return st->cached_anim_triggers.base(); }
 inline size_t RustRoadStopTileDataCount(BaseStation *s) noexcept { return s->custom_roadstop_tile_data.size(); }
 inline uint32_t RustRoadStopDataTile(BaseStation *s, size_t i) noexcept { return s->custom_roadstop_tile_data[i].tile.base(); }
 inline const StationSpec *RustAnimationRailSpec(uint32_t tile) noexcept { return GetStationSpec(TileIndex{tile}); }
@@ -112,7 +111,7 @@ inline void RustStationMarkTilesDirty(BaseStation *st, bool cargo) noexcept { St
 inline const OpenTTDStation *RustStation(const Station *s) noexcept { return reinterpret_cast<const OpenTTDStation *>(s); }
 inline Station *RustStationByTile(uint32_t tile) noexcept { return Station::GetByTile(TileIndex{tile}); }
 inline OrthogonalTileArea *RustStationStopArea(BaseStation *st, bool truck) noexcept { return truck ? &Station::From(st)->truck_station : &Station::From(st)->bus_station; }
-inline OrthogonalTileArea *RustStationAirportArea(BaseStation *st) noexcept { return &Station::From(st)->airport; }
+inline OrthogonalTileArea *RustStationAirport(Station *st) noexcept { return &st->airport; }
 inline OrthogonalTileArea *RustStationShipArea(BaseStation *st) noexcept { return &Station::From(st)->ship_station; }
 inline OrthogonalTileArea *RustStationDockingArea(BaseStation *st) noexcept { return &Station::From(st)->docking_station; }
 inline bool RustWaypointSingleTile(uint16_t id) noexcept { return Waypoint::Get(StationID{id})->IsSingleTile(); }

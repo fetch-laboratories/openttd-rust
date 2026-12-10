@@ -14,6 +14,7 @@
 #include "newgrf_spritegroup.h"
 #include "newgrf_text.h"
 #include "station_base.h"
+#include "newgrf_airporttiles.h"
 #include "town.h"
 #include "newgrf_town.h"
 
@@ -32,6 +33,8 @@ const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 {
 	static const OpenTTDAirportResolverServices services{
 		.airport_psa = RustStationAirportPSA,
+		.animation_special_flags = [](const AirportTileSpec *ats) noexcept { return ats->animation_special_flags; },
+		.animation_triggers = [](const AirportTileSpec *ats) noexcept { return ats->animation.triggers.base(); },
 		.base_spec = RustAirportSpec<const AirportSpec *>,
 		.by_tile = RustStationByTile,
 		.catchment = [](const AirportSpec *spec) noexcept { return spec->catchment; },

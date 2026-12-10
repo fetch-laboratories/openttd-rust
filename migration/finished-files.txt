@@ -8,6 +8,8 @@ rust/openttd-kernels/src/aircraft/tests.rs
 rust/openttd-kernels/src/airport_definitions.rs
 rust/openttd-kernels/src/airport.rs
 rust/openttd-kernels/src/alternating.rs
+rust/openttd-kernels/src/animated_tile.rs
+rust/openttd-kernels/src/animated_tile_map.rs
 rust/openttd-kernels/src/auth.rs
 rust/openttd-kernels/src/autoslope.rs
 rust/openttd-kernels/src/base_consist.rs

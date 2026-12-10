@@ -2260,7 +2260,7 @@ bool AfterLoadGame()
 	}
 
 	if (IsSavegameVersionBefore(SLV_122)) {
-		openttd_rust_animation_afterload(true, false);
+		openttd_rust_animation_afterload_remove_invalid();
 	}
 
 	if (IsSavegameVersionBefore(SLV_NONFLOODING_WATER_TILES)) {
@@ -2271,7 +2271,7 @@ bool AfterLoadGame()
 	}
 
 	if (IsSavegameVersionBefore(SLV_ANIMATED_TILE_STATE_IN_MAP)) {
-		openttd_rust_animation_afterload(false, true);
+		openttd_rust_animation_afterload_set_state();
 	}
 
 	if (IsSavegameVersionBefore(SLV_124) && !IsSavegameVersionBefore(SLV_1)) {

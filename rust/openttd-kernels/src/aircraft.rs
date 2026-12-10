@@ -2248,7 +2248,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         self.update_delta_xy(v);
 
-        crate::animated_tile::trigger_airport_tile_animation(
+        crate::newgrf_airport::trigger_airport_tile_animation(
             st.cast_mut().cast(),
             vt,
             AirportAnimationTrigger::AirplaneTouchdown,

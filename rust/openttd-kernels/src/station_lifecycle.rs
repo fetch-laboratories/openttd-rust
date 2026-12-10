@@ -381,6 +381,23 @@ pub(crate) fn add_facility(
     (c.orders_dirty)();
 }
 
+/// `AnimateTile_Station`: animate the custom rail station, airport or road stop tile `tile`.
+pub(crate) fn animate_tile_station(map: &crate::map_func::World<'_>, tile: TileIndex) {
+    if map.has_station_rail(tile) {
+        crate::newgrf_station::animate_station_tile(tile);
+        return;
+    }
+
+    if map.is_airport(tile) {
+        crate::newgrf_airport::animate_airport_tile(tile);
+        return;
+    }
+
+    if map.is_any_road_stop_tile(tile) {
+        crate::newgrf_roadstop::animate_road_stop_tile(tile);
+    }
+}
+
 /// `TileLoop_Station`. The scheduler's map descriptor remains valid through the
 /// original tile callbacks under the game-loop interval in world-state.md.
 pub(crate) unsafe fn tile_loop_station(
@@ -404,18 +421,18 @@ pub(crate) unsafe fn tile_loop_station(
         .unwrap_or_else(|| (s.shared.station_type)(tile.0))
     {
         StationType::Airport => {
-            crate::animated_tile::openttd_rust_trigger_airport_tile_abi(
-                (crate::animated_tile::services().as_station)(st),
-                tile.0,
-                AirportAnimationTrigger::TileLoop.0,
+            crate::newgrf_airport::trigger_airport_tile_animation(
+                (crate::newgrf_station::stations(s.shared).as_station)(st),
+                tile,
+                AirportAnimationTrigger::TileLoop,
             );
         }
         StationType::Rail | StationType::RailWaypoint => {
-            crate::animated_tile::openttd_rust_trigger_station(
+            crate::newgrf_station::trigger_station_animation(
                 st,
-                tile.0,
-                StationAnimationTrigger::TileLoop.0,
-                CargoType::INVALID_CARGO.0,
+                tile,
+                StationAnimationTrigger::TileLoop,
+                CargoType::INVALID_CARGO,
             );
         }
         StationType::Dock | StationType::Oilrig | StationType::Buoy => {

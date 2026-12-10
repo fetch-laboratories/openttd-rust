@@ -20,7 +20,6 @@
 #include "town.h"
 #include "genworld.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_ffi.h"
 #include "newgrf_cargo.h"
 #include "station_base.h"
 #include "rust/house_ffi.h"
@@ -262,16 +261,6 @@ void DrawNewHouseTileInGUI(int x, int y, const HouseSpec *spec, HouseID house_id
 	DrawNewGRFTileSeqInGUI(x, y, &dts, stage, palette);
 }
 
-
-/** The entry and random-animation reads of AnimateNewHouseTile. */
-const OpenTTDHouseAnimation &GetHouseAnimationBinding() noexcept
-{
-	static const OpenTTDHouseAnimation binding{
-		.entry = [](uint32_t t) noexcept -> OpenTTDHouseAnimationEntry { const auto *s = RustHouseSpec(GetHouseType(TileIndex{t})); if (s == nullptr) return {nullptr, nullptr}; return {s, Town::GetByTile(TileIndex{t})}; },
-		.random_animation = [](const HouseSpec *s) noexcept { return s->extra_flags.Test(HouseExtraFlag::Callback1ARandomBits); },
-	};
-	return binding;
-}
 
 void AnimateNewHouseTile(TileIndex tile)
 {

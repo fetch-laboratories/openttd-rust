@@ -10,6 +10,21 @@
 use crate::cargo_type::{CargoArray, CargoTypes};
 use crate::tile_type::{TileIndex, TileType};
 
+/// `MayAnimateTile`: test if a tile may be animated: whether the type of the tile has a
+/// handler for tile animation.
+pub(crate) fn may_animate_tile(map: &crate::map_func::World<'_>, tile: TileIndex) -> bool {
+    matches!(
+        map.kind(tile),
+        TileType::MP_HOUSE | TileType::MP_STATION | TileType::MP_INDUSTRY | TileType::MP_OBJECT
+    )
+}
+/// `MayAnimateTile`, for `tile_cmd.h`'s inline facade.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_may_animate_abi(tile: u32) -> u8 {
+    let map = crate::map_func::World::new(crate::animated_tile::services().shared());
+    u8::from(may_animate_tile(&map, TileIndex(tile)))
+}
+
 /// Native `VehicleEnterTileState`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

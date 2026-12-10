@@ -2785,7 +2785,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryTileServices" ["industry"] => crate::industry::TileServices {
         shared,
         set_gfx,
-        frame,
         animation_loop,
         set_animation_loop,
         construction_counter,

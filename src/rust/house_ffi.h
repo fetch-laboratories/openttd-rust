@@ -13,6 +13,7 @@ struct GRFFile;
 #include <cstddef>
 #include <cstdint>
 /* Lean header: the standalone town protocol fixture includes it without game headers. */
+struct HouseSpec;
 struct Town;
 struct Station;
 using OpenTTDStation = Station;
@@ -38,6 +39,7 @@ struct OpenTTDHouseServices {
 	const OpenTTDCommandServices *commands;
 	const OpenTTDTownAuthorityServices *authority;
 	OpenTTDHouseEntry (*entry)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(entry);
+	uint8_t (*extra_flags)(const HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(extra_flags);
 	OpenTTDHouseLoopTile (*loop_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(loop_tile);
 	uint16_t (*house_type)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(house_type);
 	bool (*completed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(completed);
@@ -79,6 +81,7 @@ struct OpenTTDHouseServices {
 /* Resolver and AnimationBase services live beside their native templates. */
 
 extern "C" {
+void openttd_rust_animate_house(uint32_t);
 void openttd_rust_house_accepted_tile(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, uint32_t, uint32_t *, uint64_t *);
 void openttd_rust_house_accepted_prototype(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, uint16_t, uint32_t *);
 void openttd_rust_house_place(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, OpenTTDCommandCost *, uint16_t flags, uint32_t tile, uint16_t house, bool is_protected, bool replace);

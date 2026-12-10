@@ -5,24 +5,43 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `animated_tile_map.h` state values; canonical packed map storage stays native.
+//! `animated_tile_map.h`: map accessors for animated tiles.
+use crate::bitmath_func::{gb_u8, sb_u8};
+use crate::map_func::World;
+use crate::tile_type::TileIndex;
+
+/// Animation state of a possibly-animated tile.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AnimatedTileState(pub u8);
+#[allow(
+    non_upper_case_globals,
+    reason = "the original's enum class AnimatedTileState names its values in CamelCase"
+)]
 impl AnimatedTileState {
-    pub const NONE: Self = Self(0);
-    pub const DELETED: Self = Self(1);
-    pub const ANIMATED: Self = Self(3);
+    /// Tile is not animated.
+    pub const None: Self = Self(0);
+    /// Tile was animated but should be removed.
+    pub const Deleted: Self = Self(1);
+    /// Tile is animated.
+    pub const Animated: Self = Self(3);
 }
 crate::abi::layouts! {
     fn abi_layout;
     "AnimatedTileState" ["probe"] => AnimatedTileState {};
 }
 
-/// Canonical `GetAnimationFrame` service, shared with the animation owner.
-#[allow(unsafe_code)] // One immutable native service-table pointer, no world view.
-pub(crate) fn animation_frame(services: &crate::animated_tile::Services, tile: u32) -> u8 {
-    // SAFETY: InitializeAnimatedTiles installs this immutable native service
-    // before map use. The callback reads no Rust owner or borrowed world view.
-    unsafe { ((*services.industry_tiles).frame)(tile) }
+impl World<'_> {
+    /// `GetAnimatedTileState`: get the animated state of a tile.
+    #[inline]
+    pub(crate) fn get_animated_tile_state(&self, t: TileIndex) -> AnimatedTileState {
+        AnimatedTileState(gb_u8(Self::byte(self.types.m6(t)), 0, 2))
+    }
+    /// `SetAnimatedTileState`: set the animated state of a tile.
+    #[inline]
+    pub(crate) fn set_animated_tile_state(&self, t: TileIndex, state: AnimatedTileState) {
+        let mut m6 = Self::byte(self.types.m6(t));
+        sb_u8(&mut m6, 0, 2, state.0);
+        let _ = self.types.set_m6(t, m6);
+    }
 }

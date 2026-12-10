@@ -19,6 +19,7 @@
 #include <memory>
 
 #include "../rust/animation_save.hpp"
+#include "../animated_tile_map.h"
 #include "../industry_map.h"
 #include "../sound_type.h"
 #include "fixture_map.hpp"
@@ -33,7 +34,7 @@ struct EffectTestWorld {
 	OpenTTDVehicle record{};
 	OpenTTDEffectState *owner = nullptr;
 	EffectTestWorld() { this->record.shell = reinterpret_cast<OpenTTDVehicleShell *>(this); this->record.type = VEH_EFFECT; }
-	uint32_t random = UINT32_MAX, draws = 0, queries = 0, writes = 0, viewports = 0, animated = 0;
+	uint32_t random = UINT32_MAX, draws = 0, queries = 0, writes = 0, viewports = 0;
 	IndustryGfx gfx = 0; ///< The industry graphics under the bubble.
 	uint8_t sound = 0; ///< Last sound played: 1 fail, 2 success, or 0 for none.
 };
@@ -91,8 +92,6 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	animation_shared.mark_dirty = [](uint32_t) noexcept {};
 	auto animation = OpenTTDAnimationServices{};
 	animation.shared = &animation_shared;
-	animation.state = [](uint32_t) noexcept -> AnimatedTileState { return AnimatedTileState::Deleted; };
-	animation.set_state = [](uint32_t tile, AnimatedTileState) noexcept { effect_test_world->animated = tile; };
 	RustAnimationScope animation_scope(animation);
 
 	auto owner = std::unique_ptr<OpenTTDEffectState, decltype(&openttd_rust_effect_destroy)>(openttd_rust_effect_new(), openttd_rust_effect_destroy);
@@ -110,7 +109,7 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	const std::array<uint32_t, 12> sprites{3708,3079,3073,3084,2040,3709,3737,3725,1416,4751,2040,2040};
 	const std::array<uint8_t, 12> progress{7,12,0,1,12,0,0,0,0,0,12,12};
 	auto run = [&](uint8_t init = 0) -> uint8_t {
-		w.writes = w.viewports = w.animated = w.sound = 0;
+		w.writes = w.viewports = w.sound = 0;
 		w.record.x_pos = w.view.x; w.record.y_pos = w.view.y; w.record.z_pos = w.view.z;
 		w.record.progress = w.view.progress; w.record.subtype = w.view.subtype;
 		uint8_t alive = 1;
@@ -156,9 +155,14 @@ template <typename Check> void CheckEffectProtocol(Check check)
 	for (uint32_t industry : {0U, 1U, 2U}) {
 		w.view = {10,20,100,4748,3,6,9,1}; w.queries = 0;
 		map.base[64].type = (industry == 0 ? MP_CLEAR : MP_INDUSTRY) << 4;
+		/* The animated-tile state in the low bits of m6: Deleted, so starting the animation
+		 * leaves the animated-tile list as it is. */
+		map.extended[64].m6 = to_underlying(AnimatedTileState::Deleted);
 		w.gfx = industry == 2 ? GFX_BUBBLE_CATCHER : GFX_BUBBLE_GENERATOR;
 		openttd_rust_effect_set_animation(owner.get(), 77);
-		check(run() == 1 && w.queries == (industry == 0 ? 0 : 1) && w.sound == 2 && w.animated == (industry == 2 ? 64 : 0));
+		const bool alive = run() == 1;
+		const auto state = static_cast<AnimatedTileState>(GB(map.extended[64].m6, 0, 2));
+		check(alive && w.queries == (industry == 0 ? 0 : 1) && w.sound == 2 && state == (industry == 2 ? AnimatedTileState::Animated : AnimatedTileState::Deleted));
 		check(openttd_rust_effect_get_animation(owner.get()) == 79 && w.view.sprite == 4758 && w.view.x == 10 && w.view.y == 20 && w.view.z == 100);
 	}
 	w.view = {0,0,0,4757,3,5,9,0};

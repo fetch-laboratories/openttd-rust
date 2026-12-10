@@ -29,6 +29,7 @@ use crate::game_state::GameState;
 use crate::genworld::GenWorldProgress;
 use crate::map_func::Map;
 use crate::newgrf::{GRFFile, GRFFileRef};
+use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, ObjectCallbackMask, ObjectCallbackMasks,
 };
@@ -456,10 +457,6 @@ impl<'a> Ctx<'a> {
     fn company_get(self, index: CompanyID) -> crate::company::CompanyRef {
         crate::company::CompanyRef::get(self.company().identity, index)
     }
-    /// `GetAnimationFrame(t)`.
-    fn get_animation_frame(t: TileIndex) -> u8 {
-        crate::animated_tile_map::animation_frame(crate::animated_tile::services(), t.0)
-    }
     /// `SetWindowDirty(WC_TOWN_AUTHORITY, t->index)`.
     fn dirty_town_authority(self, t: *mut TownHandle) {
         let index = (self.authority().town_index)(t);
@@ -793,7 +790,8 @@ fn increase_company_hq_size(c: Ctx<'_>, tile: TileIndex) {
     let ta = load((c.s.location)((c.s.get_by_tile)(tile)));
     for t in ta.tiles(c.map().dimensions) {
         // We encode the company HQ size in the animation state.
-        (c.shared.tile_animation_set_frame)(t.0, Ctx::get_animation_frame(t).wrapping_add(1));
+        let map = c.map();
+        map.set_animation_frame(t, map.get_animation_frame(t).wrapping_add(1));
         (c.shared.mark_dirty)(t.0);
     }
     crate::witness::hit(crate::witness::OBJECT_HQ_GROW);
@@ -801,9 +799,9 @@ fn increase_company_hq_size(c: Ctx<'_>, tile: TileIndex) {
 
 /// `GetCompanyHQSize`: get the size of the HQ. `tile` is the (northern) tile of the company
 /// HQ.
-fn get_company_hq_size(tile: TileIndex) -> u8 {
+fn get_company_hq_size(c: Ctx<'_>, tile: TileIndex) -> u8 {
     // We encode the company HQ size in the animation state.
-    Ctx::get_animation_frame(tile)
+    c.map().get_animation_frame(tile)
 }
 
 /// `UpdateCompanyHQ`: update the `CompanyHQ` to the state associated with the given score.
@@ -828,7 +826,7 @@ pub(crate) fn update_company_hq(s: &ObjectServices, tile: TileIndex, score: u32)
         val += 1;
     }
 
-    while get_company_hq_size(tile) < val {
+    while get_company_hq_size(Ctx::new(s), tile) < val {
         increase_company_hq_size(Ctx::new(s), tile);
     }
 }
@@ -1670,7 +1668,7 @@ pub(crate) fn add_accepted_cargo_object(
     // between 4 tiles it occupies!
 
     // HQ level (depends on company performance) in the range 1..5.
-    let level = u32::from(get_company_hq_size(tile)) + 1;
+    let level = u32::from(get_company_hq_size(Ctx::new(s), tile)) + 1;
 
     // Top town building generates 10, so to make HQ interesting, the top
     // type makes 20.
@@ -1793,7 +1791,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     // between 4 tiles it occupies!
 
     // HQ level (depends on company performance) in the range 1..5.
-    let level = u32::from(get_company_hq_size(tile)) + 1;
+    let level = u32::from(get_company_hq_size(c, tile)) + 1;
     crate::services_assert::native_check(level < 6);
 
     let mut stations = crate::station::StationFinder::new(TileArea::new(tile, 2, 2));
@@ -2357,7 +2355,6 @@ pub unsafe extern "C" fn openttd_rust_object_build_above(
 }
 
 /// `DoTriggerObjectTileAnimation`, with no extra `var18` bits.
-#[allow(unsafe_code, reason = "the animation callee, with live object records")]
 fn do_trigger_object_tile_animation(
     c: Ctx<'_>,
     o: *mut Object,
@@ -2370,10 +2367,15 @@ fn do_trigger_object_tile_animation(
         return false;
     }
 
-    // SAFETY: The object and its spec are live, and no Rust borrow spans the callback.
-    unsafe {
-        crate::animated_tile::object_change(spec, o, tile.0, random, u32::from(trigger.0));
-    }
+    ObjectAnimationBase::change_animation_frame(
+        CallbackID::CBID_OBJECT_ANIMATION_TRIGGER,
+        spec,
+        o,
+        tile,
+        random,
+        u32::from(trigger.0),
+        0,
+    );
     true
 }
 
@@ -2461,6 +2463,34 @@ pub extern "C" fn openttd_rust_object_services_exchange(
     s: *const ObjectServices,
 ) -> *const ObjectServices {
     INSTALLED.exchange(s)
+}
+
+/// `AnimateNewObjectTile`: handle the animation of the object tile `tile`.
+fn animate_new_object_tile(s: &ObjectServices, tile: TileIndex) {
+    let spec = (s.spec_get_by_tile)(tile);
+    if spec.is_null() || !load((s.flags)(spec)).test(ObjectFlag::Animation) {
+        return;
+    }
+
+    ObjectAnimationBase::animate_tile(
+        spec,
+        (s.get_by_tile)(tile),
+        tile,
+        load((s.flags)(spec)).test(ObjectFlag::AnimRandomBits),
+        0,
+    );
+}
+
+/// [`animate_new_object_tile`], for the C++ facade.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "the exported symbol")]
+pub extern "C" fn openttd_rust_animate_object(tile: u32) {
+    animate_new_object_tile(services(), TileIndex(tile));
+}
+
+/// `AnimateTile_Object`.
+pub(crate) fn animate_tile_object(tile: TileIndex) {
+    animate_new_object_tile(services(), tile);
 }
 
 /// The installed object table.
@@ -2750,7 +2780,7 @@ pub(crate) unsafe fn get_variable(
         0x42 => load((s.build_date)(scope.obj)).0.cast_unsigned(),
 
         // Animation counter
-        0x43 => u32::from(Ctx::get_animation_frame(scope.tile)),
+        0x43 => u32::from(map.get_animation_frame(scope.tile)),
 
         // Object founder information
         0x44 => u32::from(map.owner(scope.tile).0),
@@ -2818,7 +2848,7 @@ pub(crate) unsafe fn get_variable(
         0x63 => {
             let tile = TileIndex((c.shared.nearby_tile)(parameter as u8, scope.tile.0));
             if map.is_tile_type(tile, TileType::MP_OBJECT) && (s.get_by_tile)(tile) == scope.obj {
-                u32::from(Ctx::get_animation_frame(tile))
+                u32::from(map.get_animation_frame(tile))
             } else {
                 0
             }

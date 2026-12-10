@@ -705,14 +705,6 @@ impl IndustryCallbackMasks {
 
 /// `CallbackID::CBID_VEHICLE_32DAY_CALLBACK`, for `newgrf_vehicle.rs`.
 pub const CBID_VEHICLE_32DAY_CALLBACK: CallbackID = CallbackID::CBID_VEHICLE_32DAY_CALLBACK;
-/// `CallbackID::CBID_INDTILE_ANIMATION_TRIGGER`, for `animated_tile.rs`.
-pub const CBID_INDTILE_ANIMATION_TRIGGER: CallbackID = CallbackID::CBID_INDTILE_ANIMATION_TRIGGER;
-/// `CallbackID::CBID_STATION_ANIMATION_TRIGGER`, for `animated_tile.rs`.
-pub const CBID_STATION_ANIMATION_TRIGGER: CallbackID = CallbackID::CBID_STATION_ANIMATION_TRIGGER;
-/// `CallbackID::CBID_AIRPTILE_ANIMATION_TRIGGER`, for `animated_tile.rs`.
-pub const CBID_AIRPTILE_ANIMATION_TRIGGER: CallbackID = CallbackID::CBID_AIRPTILE_ANIMATION_TRIGGER;
-/// `CallbackID::CBID_OBJECT_ANIMATION_TRIGGER`, for `animated_tile.rs`.
-pub const CBID_OBJECT_ANIMATION_TRIGGER: CallbackID = CallbackID::CBID_OBJECT_ANIMATION_TRIGGER;
 /// `CallbackID::CBID_VEHICLE_MODIFY_PROPERTY`, for `newgrf_vehicle.rs`.
 pub const CBID_VEHICLE_MODIFY_PROPERTY: CallbackID = CallbackID::CBID_VEHICLE_MODIFY_PROPERTY;
 /// `CallbackID::CBID_VEHICLE_BUILD_PROBABILITY`, for `newgrf_vehicle.rs`.

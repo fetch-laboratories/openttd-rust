@@ -18,7 +18,6 @@
 #include "command_func.h"
 #include "water.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_ffi.h"
 #include "rust/services_industry.h"
 #include "rust/services_newgrf.h"
 
@@ -123,16 +122,6 @@ bool DrawNewIndustryTile(TileInfo *ti, Industry *i, IndustryGfx gfx, const Indus
 	auto dts = processor.GetLayout();
 	IndustryDrawTileLayout(ti, dts, i->random_colour, stage);
 	return true;
-}
-
-/** The entry and random-animation reads of AnimateNewIndustryTile. */
-const OpenTTDIndustryAnimation &GetIndustryAnimationBinding() noexcept
-{
-	static const OpenTTDIndustryAnimation binding{
-		.entry = [](uint32_t t) noexcept -> OpenTTDIndustryAnimationEntry { const auto *s = GetIndustryTileSpec(GetIndustryGfx(TileIndex{t})); if (s == nullptr) return {nullptr, nullptr}; return {s, RustIndustryByTile(t)}; },
-		.random_animation = [](const IndustryTileSpec *s) noexcept { return s->special_flags.Test(IndustryTileSpecialFlag::NextFrameRandomBits); },
-	};
-	return binding;
 }
 
 void AnimateNewIndustryTile(TileIndex tile)

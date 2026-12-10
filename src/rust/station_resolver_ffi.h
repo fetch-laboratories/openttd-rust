@@ -14,7 +14,9 @@ struct OpenTTDResolverObject; struct OpenTTDSpriteGroupServices;
  * embeds it. Calls hold the game-state mutex. */
 #include "abi-record-station_resolver.h"
 struct OpenTTDStationResolverServices {
+	uint16_t (*animation_triggers)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(animation_triggers);
 	int32_t (*build_date)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(build_date);
+	uint16_t (*cached_anim_triggers)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(cached_anim_triggers);
 	uint64_t (*cached_cargo_triggers)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(cached_cargo_triggers);
 	const OpenTTDCargoStorageServices *cargo;
 	const OpenTTDCargoList *(*cargo_owner)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(cargo_owner);
@@ -48,6 +50,8 @@ uint32_t openttd_rust_station_variable(OpenTTDStationScopeResolver *, OpenTTDRes
 uint32_t openttd_rust_station_random_bits(const OpenTTDStationScopeResolver *);
 uint32_t openttd_rust_station_random_triggers(const OpenTTDStationScopeResolver *);
 void openttd_rust_station_randomisation(BaseStation *, uint32_t, uint8_t, uint8_t);
+void openttd_rust_animate_station(uint32_t);
+void openttd_rust_trigger_station(BaseStation *, uint32_t, uint8_t, uint8_t);
 uint16_t openttd_rust_station_callback(uint16_t, uint32_t, uint32_t, const StationSpec *, BaseStation *, uint32_t, int32_t *, size_t);
 void openttd_rust_station_slope_check(OpenTTDCommandCost *, uint32_t, uint32_t, const StationSpec *, uint8_t, uint8_t, uint8_t);
 }

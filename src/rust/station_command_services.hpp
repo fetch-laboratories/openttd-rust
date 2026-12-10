@@ -111,7 +111,7 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.airport_airplanes = [](const AirportFTAClass *fta) noexcept { return fta->flags.Test(AirportFTAClass::Flag::Airplanes); },
 		.set_airport_details = [](BaseStation *base, uint8_t type, uint8_t layout, uint8_t rotation) noexcept { auto &a = Station::From(base)->airport; a.type = type; a.layout = layout; a.blocks = {}; a.rotation = static_cast<Direction>(rotation); },
 		.make_airport = [](uint32_t tile, uint8_t owner, uint16_t id, uint8_t gfx, uint8_t water) noexcept { MakeAirport(Tile{TileIndex{tile}}, Owner(owner), StationID(id), gfx, static_cast<WaterClass>(water)); },
-		.airport_area = RustStationAirportArea,
+		.airport_area = RustStationAirport,
 		.airport_animated = [](const AirportTileSpec *spec) noexcept { return spec->animation.status != AnimationStatus::NoAnimation; },
 		.station_view_invalidate = RustStationStationViewInvalidate,
 		.town_view_dirty = [](const OpenTTDTownHandle *town) noexcept { SetWindowDirty(WC_TOWN_VIEW, reinterpret_cast<const Town *>(town)->index); },

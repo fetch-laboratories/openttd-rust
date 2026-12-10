@@ -1335,7 +1335,7 @@ impl<'a> Session<'a> {
                 crate::newgrf_storage::PersistentStorageMode::PSM_ENTER_GAMELOOP,
                 false,
             );
-            crate::animated_tile::run();
+            crate::animated_tile::animate_animated_tiles();
             let exception = (s.console_exception)(self.frame);
             let elapsed = crate::timer_game_calendar::elapsed(s.clock(), 1, exception);
             self.checked()?;

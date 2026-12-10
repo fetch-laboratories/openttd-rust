@@ -79,6 +79,7 @@ struct OpenTTDObjectServices {
  * game threads. Indices survive append. No element pointer or allocation escapes;
  * callbacks may reenter only after every Rust state borrow has ended. */
 extern "C" {
+void openttd_rust_animate_object(uint32_t);
 uint8_t openttd_rust_object_trigger_tile_abi(const OpenTTDObjectServices *, Object *, uint32_t, ObjectAnimationTrigger, const ObjectSpec *);
 extern "C++" inline bool openttd_rust_object_trigger_tile(const OpenTTDObjectServices *a0, Object *a1, uint32_t a2, ObjectAnimationTrigger a3, const ObjectSpec *a4) { return openttd_rust_object_trigger_tile_abi(a0, a1, a2, a3, a4) != 0; }
 uint8_t openttd_rust_object_trigger_abi(const OpenTTDObjectServices *, Object *, ObjectAnimationTrigger, const ObjectSpec *);

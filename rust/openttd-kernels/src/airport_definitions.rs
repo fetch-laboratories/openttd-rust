@@ -22,7 +22,7 @@ use crate::newgrf::GRFFileRef;
 use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::override_manager::{self, OverrideManagerBase};
-use crate::{animated_tile::AirportSpec as TileSpec, station_cmd::AirportSpec};
+use crate::{newgrf_airport::AirportTileSpec as TileSpec, station_cmd::AirportSpec};
 /// `AirportTileTable`: Tile-offset / `AirportTileID` pair.
 #[repr(C)]
 pub struct AirportTileTable {

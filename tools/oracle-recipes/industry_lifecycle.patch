@@ -33,7 +33,27 @@
  static AnimatedTileState animation_state;
  struct IndustryTileSpec {
  	struct { bool enabled; void *grffile = nullptr; bool HasSpriteGroups() const { return enabled; } } grf_prop;
-@@ -113,8 +114,6 @@
+@@ -95,13 +96,16 @@
+ struct TimerGameTick { static inline uint64_t counter; };
+ static struct { struct { bool ambient; } sound; } _settings_client;
+ static uint8_t GetAnimationFrame(TileIndex) { return builtin.frame; }
+-static void SetAnimationFrame(TileIndex tile, uint8_t frame) { builtin.frame = frame; trace.push_back({6, tile, frame, 0}); }
++/* The frame and the animated-tile state are map stores: each case prints their final values,
++ * not a trace entry; a sound records the frame it sees. */
++static void SetAnimationFrame(TileIndex, uint8_t frame) { builtin.frame = frame; }
+ static uint8_t GetIndustryAnimationLoop(TileIndex) { return builtin.loop; }
+ static void SetIndustryAnimationLoop(TileIndex tile, uint8_t loop) { builtin.loop = loop; trace.push_back({7, tile, loop, 0}); }
+-static void DeleteAnimatedTile(TileIndex tile) { animation_state = AnimatedTileState::Deleted; trace.push_back({8, tile, 0, 0}); }
++static void DeleteAnimatedTile(TileIndex) { if (animation_state == AnimatedTileState::Animated) animation_state = AnimatedTileState::Deleted; }
+ static void SetIndustryGfx(TileIndex tile, IndustryGfx gfx) { builtin.gfx = gfx; trace.push_back({9, tile, gfx, 0}); }
+ static void SetIndustryConstructionStage(TileIndex tile, uint8_t stage) { builtin.stage = stage; trace.push_back({10, tile, stage, 0}); }
+-static void SndPlayTileFx(uint16_t sound, TileIndex tile) { trace.push_back({11, tile, sound, 0}); }
++/* The sound records the frame the tile shows when it plays. */
++static void SndPlayTileFx(uint16_t sound, TileIndex tile) { trace.push_back({11, tile, sound, builtin.frame}); }
+ static void AnimateNewIndustryTile(TileIndex tile) { trace.push_back({12, tile, 0, 0}); }
+ static bool Chance16(uint32_t a, uint32_t b) { return (((Random() & 65535) * b + b / 2) >> 16) < a; }
+ #include "industry-animation-reference.inc"
+@@ -113,8 +117,6 @@
  constexpr uint16_t CALLBACK_FAILED = 0xFFFF, CBID_INDTILE_ACCEPT_CARGO = 0x2C, CBID_INDTILE_CARGO_ACCEPTANCE = 0x2B;
  constexpr uint INDUSTRY_ORIGINAL_NUM_INPUTS = 3;
  static bool IsValidCargoType(CargoType cargo) { return cargo != INVALID_CARGO; }
@@ -42,7 +62,7 @@
  static uint16_t accept_result, amount_result;
  static bool mutate_accepted;
  static uint8_t GetCargoTranslation(uint8_t cargo, void *)
-@@ -125,203 +124,100 @@
+@@ -125,203 +127,100 @@
  static uint16_t GetIndustryTileCallback(uint16_t callback, uint32_t, uint32_t, IndustryGfx, Industry *, TileIndex tile)
  {
  	trace.push_back({14, tile, callback, 0});
@@ -298,7 +318,7 @@
  	CheckAcceptance();
  }
 
-@@ -329,20 +225,5 @@
+@@ -329,20 +228,5 @@
 
  int main()
  {

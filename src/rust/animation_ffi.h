@@ -1,59 +1,18 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file animation_ffi.h Typed native leaves for the sole Rust animation owner. */
+/** @file animation_ffi.h The Rust animated-tile list and the tables its AnimateTile reaches. */
 #ifndef RUST_ANIMATION_FFI_H
 #define RUST_ANIMATION_FFI_H
 #include "services_ffi.h"
 #include "../animated_tile_map.h"
-#include "../tile_cmd.h"
 #include "town_ffi.h"
 #include "industry_ffi.h"
-struct OpenTTDAirportResolverServices;
-struct HouseSpec; struct Town; struct IndustryTileSpec; struct Industry;
-struct StationSpec; struct BaseStation;
-struct AirportTileSpec; struct Station;
-struct ObjectSpec; struct Object;
-template <typename Spec, typename Obj> struct OpenTTDAnimationEntry { const Spec *spec; Obj *object; };
-#include "animation_types.hpp"
-using OpenTTDHouseAnimation = OpenTTDAnimationBinding<HouseSpec, Town>;
-using OpenTTDIndustryAnimation = OpenTTDAnimationBinding<IndustryTileSpec, Industry>;
-using OpenTTDStationAnimation = OpenTTDAnimationBinding<StationSpec, BaseStation>;
-using OpenTTDObjectAnimation = OpenTTDAnimationBinding<ObjectSpec, Object>;
-using OpenTTDHouseAnimationEntry = OpenTTDAnimationEntry<HouseSpec, Town>;
-using OpenTTDIndustryAnimationEntry = OpenTTDAnimationEntry<IndustryTileSpec, Industry>;
-using OpenTTDStationAnimationEntry = OpenTTDAnimationEntry<StationSpec, BaseStation>;
-using OpenTTDObjectAnimationEntry = OpenTTDAnimationEntry<ObjectSpec, Object>;
-struct OpenTTDAnimationArea { uint32_t tile; uint16_t width, height; };
 struct OpenTTDAnimationServices {
-	const OpenTTDSharedServices *shared;
-	Station *(*as_station)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(as_station);
-	bool (*is_station)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(is_station);
-	const OpenTTDTownLeaves *town;
-	const OpenTTDIndustryServices *industries;
 	const OpenTTDIndustryConstructionServices *construction;
+	const OpenTTDIndustryServices *industries;
 	const OpenTTDIndustryTileServices *industry_tiles;
-	const OpenTTDHouseAnimation *house;
-	const OpenTTDIndustryAnimation *industry;
-	const OpenTTDStationAnimation *station;
-	const OpenTTDAirportAnimation *airport;
-	const OpenTTDAirportResolverServices *airport_runtime;
-	const OpenTTDObjectAnimation *object;
-	AnimatedTileState (*state)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(state);
-	void (*set_state)(uint32_t, AnimatedTileState) noexcept OPENTTD_SERVICE_DEFAULT(set_state);
-	const HouseSpec *(*house_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_spec);
-	bool (*rail_belongs)(BaseStation *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(rail_belongs);
-	bool (*station_triggers)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(station_triggers);
-	const StationSpec *(*rail_spec)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(rail_spec);
-	Industry *(*industry_object)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(industry_object);
-	uint16_t (*rail_spec_triggers)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(rail_spec_triggers);
-	uint8_t (*airport_spec_triggers)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(airport_spec_triggers);
-	OpenTTDAnimationArea (*airport_area)(Station *) noexcept OPENTTD_SERVICE_DEFAULT(airport_area);
-	bool (*airport_belongs)(const Station *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(airport_belongs);
+	const OpenTTDSharedServices *shared;
+	const OpenTTDTownLeaves *town;
 };
-const OpenTTDHouseAnimation &GetHouseAnimationBinding() noexcept;
-const OpenTTDIndustryAnimation &GetIndustryAnimationBinding() noexcept;
-const OpenTTDStationAnimation &GetStationAnimationBinding() noexcept;
-const OpenTTDAirportAnimation &GetAirportAnimationBinding() noexcept;
-const OpenTTDObjectAnimation &GetObjectAnimationBinding() noexcept;
 extern "C" {
 const OpenTTDAnimationServices *openttd_rust_animation_exchange(const OpenTTDAnimationServices *);
 void openttd_rust_animation_add(uint32_t, bool);
@@ -62,16 +21,7 @@ void openttd_rust_animation_initialize();
 size_t openttd_rust_animation_count();
 uint32_t openttd_rust_animation_at(size_t);
 void openttd_rust_animation_append(uint32_t);
-void openttd_rust_animation_afterload(bool, bool);
-void openttd_rust_animate_house(uint32_t);
-void openttd_rust_animate_industry(uint32_t);
-void openttd_rust_animate_station(uint32_t);
-void openttd_rust_animate_airport(uint32_t);
-void openttd_rust_animate_object(uint32_t);
-void openttd_rust_trigger_station(BaseStation *, uint32_t, uint8_t, uint8_t);
-uint8_t openttd_rust_trigger_airport_tile_abi(Station *, uint32_t, uint8_t);
-extern "C++" inline bool openttd_rust_trigger_airport_tile(Station *a0, uint32_t a1, uint8_t a2) { return openttd_rust_trigger_airport_tile_abi(a0, a1, a2) != 0; }
-uint8_t openttd_rust_trigger_airport_abi(Station *, uint8_t, uint8_t);
-extern "C++" inline bool openttd_rust_trigger_airport(Station *a0, uint8_t a1, uint8_t a2) { return openttd_rust_trigger_airport_abi(a0, a1, a2) != 0; }
+void openttd_rust_animation_afterload_remove_invalid();
+void openttd_rust_animation_afterload_set_state();
 }
 #endif /* RUST_ANIMATION_FFI_H */

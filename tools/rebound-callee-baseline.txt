@@ -18,8 +18,6 @@ rebound | RustAirportSpec | src/newgrf_airport.cpp | base_spec
 rebound | RustAirportSpec | src/rust/airport_definitions.cpp | airport_base
 rebound | RustAirportTileSpec | src/newgrf_airport.cpp | tile_spec
 rebound | RustAirportTileSpec | src/rust/airport_definitions.cpp | tile_base
-rebound | RustAnimationRailSpec | src/animated_tile.cpp | rail_spec
-rebound | RustAnimationRailSpec | src/rust/station_command_services.hpp | rail_spec
 rebound | RustAssertCondition | src/landscape.cpp | native_assert
 rebound | RustAssertCondition | src/signal.cpp | assert_condition
 rebound | RustBaseStationID | src/newgrf_airport.cpp | station_id
@@ -29,8 +27,6 @@ rebound | RustClosestWaterDistance | src/newgrf_industries.cpp | water_distance
 rebound | RustClosestWaterDistance | src/town_cmd.cpp | water_distance
 rebound | RustCurrentCompanyID | src/rust/company_adapter.cpp | current_company
 rebound | RustCurrentCompanyID | src/rust/services.cpp | current_company
-rebound | RustHouseSpec | src/animated_tile.cpp | house_spec
-rebound | RustHouseSpec | src/rust/house_definition_services.hpp | get
 rebound | RustIndustryByID | src/industry_cmd.cpp | industry
 rebound | RustIndustryByID | src/station.cpp | industry_by_id
 rebound | RustIndustryCanonicalOwner | src/industry_cmd.cpp | owner
@@ -58,8 +54,6 @@ rebound | RustStationAssociatedIndustry | src/rust/station_command_services.hpp 
 rebound | RustStationAssociatedIndustry | src/station.cpp | associated_industry
 rebound | RustStationGet | src/newgrf_airport.cpp | get_station
 rebound | RustStationGet | src/subsidy.cpp | station
-rebound | RustStationIsExpected | src/animated_tile.cpp | is_station
-rebound | RustStationIsExpected | src/station_cmd.cpp | is_station
 rebound | RustStationOwnerByte | src/station_cmd.cpp | station_owner
 rebound | RustStationOwnerByte | src/town_cmd.cpp | station_owner
 rebound | RustStationServiceOwner | src/station.cpp | owner

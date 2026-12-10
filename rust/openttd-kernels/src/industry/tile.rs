@@ -9,6 +9,7 @@
 //! resolver callbacks can reenter.
 // Retain the original tick masks for source comparison.
 #![allow(clippy::verbose_bit_mask)]
+use super::resolver::IndustryAnimationBase;
 use super::{
     ConstructionServices, Industry, IndustryCost, IndustryCostServices, LifecycleServices,
     Services, SpecHandle,
@@ -28,6 +29,7 @@ use crate::industrytype::{
     IndustryBehaviour, IndustryBehaviours, IndustryTileSpec, IndustryTileSpecialFlag,
     IndustryTileSpecialFlags, get_industry_spec, get_industry_tile_spec,
 };
+use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::CALLBACK_FAILED;
 use crate::newgrf_callbacks::{CallbackID, IndustryTileCallbackMask, IndustryTileCallbackMasks};
@@ -58,7 +60,6 @@ pub struct TileAcceptance {
 pub struct TileServices {
     pub shared: *const crate::services::Services,
     pub set_gfx: unsafe extern "C" fn(u32, u16),
-    pub frame: unsafe extern "C" fn(u32) -> u8,
     pub animation_loop: unsafe extern "C" fn(u32) -> u8,
     pub set_animation_loop: unsafe extern "C" fn(u32, u8),
 
@@ -87,11 +88,16 @@ impl TileServices {
     }
     /// `GetAnimationFrame`.
     fn get_animation_frame(&self, tile: TileIndex) -> u8 {
-        unsafe { (self.frame)(tile.0) }
+        crate::map_func::World::new(unsafe { &*self.shared }).get_animation_frame(tile)
     }
     /// `SetAnimationFrame`.
     fn set_animation_frame(&self, tile: TileIndex, frame: u8) {
-        unsafe { ((*self.shared).tile_animation_set_frame)(tile.0, frame) };
+        crate::map_func::World::new(unsafe { &*self.shared }).set_animation_frame(tile, frame);
+    }
+    /// `Industry::GetByTile(tile)`.
+    fn industry_get_by_tile(&self, tile: TileIndex) -> *mut ShellHandle {
+        // SAFETY: The tables live for the process.
+        industry_get_by_tile(unsafe { &*self.shared }, tile)
     }
     /// `SetIndustryCompleted`.
     fn set_industry_completed(&self, tile: TileIndex) {
@@ -108,15 +114,8 @@ impl TileServices {
     /// `GetIndustryTileCallback(callback, 0, 0, gfx, Industry::GetByTile(tile), tile)`.
     fn tile_callback(&self, tile: TileIndex, gfx: IndustryGfx, callback: CallbackID) -> u16 {
         // SAFETY: The tables live for the process.
-        let (s, shared) = unsafe { (&*(self.resolver)(), &*self.shared) };
-        // SAFETY: As above.
-        let catchment = unsafe { &*(shared.station_catchment)() };
-        let industry = crate::industry_map::get_industry_by_tile(
-            &crate::map_func::World::new(shared).types,
-            tile,
-            catchment.industry_by_id,
-            crate::movement::table(shared).native_assert,
-        );
+        let s = unsafe { &*(self.resolver)() };
+        let industry = self.industry_get_by_tile(tile);
         super::resolver::get_industry_tile_callback(
             s,
             &super::resolver::IndustryTileResolverArgs {
@@ -126,6 +125,20 @@ impl TileServices {
             crate::newgrf_spritegroup::RegisterSpan::EMPTY,
         )
     }
+}
+/// `Industry::GetByTile(tile)`, through the station catchment table's industry reader.
+pub(super) fn industry_get_by_tile(
+    shared: &crate::services::Services,
+    tile: TileIndex,
+) -> *mut ShellHandle {
+    // SAFETY: The catchment table lives for the process.
+    let catchment = unsafe { &*(shared.station_catchment)() };
+    crate::industry_map::get_industry_by_tile(
+        &crate::map_func::World::new(shared).types,
+        tile,
+        catchment.industry_by_id,
+        crate::movement::table(shared).native_assert,
+    )
 }
 fn ambient(s: &Services) -> bool {
     s.shared().settings().ambient()
@@ -143,7 +156,7 @@ fn mark_tile_dirty_by_tile(tile: TileIndex, s: &Services) {
     (s.shared().mark_dirty)(tile.0);
 }
 fn delete_animated_tile(tile: TileIndex) {
-    crate::animated_tile::openttd_rust_animation_delete(tile.0, false);
+    crate::animated_tile::delete_animated_tile(tile, false);
 }
 fn tick_counter(s: &Services) -> u64 {
     (s.shared().tick_counter)()
@@ -309,6 +322,31 @@ fn animate_mine_tower(tile: TileIndex, s: &Services, t: &TileServices) {
         mark_tile_dirty_by_tile(tile, s);
     }
 }
+/// `AnimateNewIndustryTile` (`newgrf_industrytiles.cpp`).
+pub(crate) fn animate_new_industry_tile(tile: TileIndex, t: &TileServices) {
+    let itspec = get_industry_tile_spec(t.get_industry_gfx(tile));
+    if itspec.is_null() {
+        return;
+    }
+
+    IndustryAnimationBase::animate_tile(
+        itspec,
+        t.industry_get_by_tile(tile),
+        tile,
+        // SAFETY: A non-null tile spec is a live record of the process-lifetime table.
+        IndustryTileSpecialFlags(unsafe { (*itspec).special_flags })
+            .test(IndustryTileSpecialFlag::NextFrameRandomBits),
+        0,
+    );
+}
+/// `AnimateNewIndustryTile`, for the native facade.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_animate_industry(tile: u32) {
+    // SAFETY: The installed animated-tile table points at the process-lifetime tile table.
+    animate_new_industry_tile(TileIndex(tile), unsafe {
+        &*crate::animated_tile::services().industry_tiles
+    });
+}
 /// `AnimateTile_Industry`.
 pub(crate) fn animate_tile_industry(
     tile: TileIndex,
@@ -319,7 +357,7 @@ pub(crate) fn animate_tile_industry(
     let gfx = t.get_industry_gfx(tile);
     if unsafe { (*get_industry_tile_spec(gfx)).animation.status } != AnimationStatus::NoAnimation.0
     {
-        crate::animated_tile::openttd_rust_animate_industry(tile.0);
+        animate_new_industry_tile(tile, t);
         return;
     }
     match gfx {

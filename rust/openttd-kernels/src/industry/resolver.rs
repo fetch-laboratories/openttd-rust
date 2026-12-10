@@ -163,7 +163,7 @@ impl ResolverServices {
     }
     /// `GetAnimationFrame` of an industry tile.
     fn get_animation_frame(&self, tile: TileIndex) -> u8 {
-        unsafe { (self.tile().frame)(tile.0) }
+        crate::map_func::World::new(self.shared()).get_animation_frame(tile)
     }
     /// `GetIndustryRandomBits`.
     fn get_industry_random_bits(&self, tile: TileIndex) -> u8 {

@@ -230,6 +230,7 @@ CargoArray GetAcceptanceAroundTiles(TileIndex center_tile, int w, int h, int rad
 }
 
 static const OpenTTDStationServices _rust_station_services = {
+	.as_station = RustAnimationStation,
 	.graphs = &GetRustLiveGraphServices(),
 	.station = [](uint16_t id) noexcept -> OpenTTDLoadingStation {
 		Station *st = RustStationGet<Station *>(id);
