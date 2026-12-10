@@ -1069,9 +1069,6 @@ mod tests {
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
         unreachable!("no draw")
     }
-    extern "C" fn tile_type(_: u32) -> u8 {
-        unreachable!("the raw map backend serves every tile")
-    }
 
     /// Install a map where `water` tiles are clear sea, the rest of the owner's map
     /// is clear land and its `Map::MaxX` column and the guard rows are void.
@@ -1120,7 +1117,6 @@ mod tests {
             random,
         )));
         s.map = crate::map_func::fixture::statics();
-        s.tile_type = tile_type;
         let mut movement = crate::test_tables::MOVEMENT;
         movement.native_assert = native_assert;
         movement.shared = std::ptr::from_ref(s);

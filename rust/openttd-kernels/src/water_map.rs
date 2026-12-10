@@ -413,9 +413,6 @@ mod tests {
         static ASSERTS: Cell<u32> = const { Cell::new(0) };
         static MUTATE: Cell<*mut BaseTileLayout> = const { Cell::new(std::ptr::null_mut()) };
     }
-    extern "C" fn no_callback(_: u32) -> u8 {
-        std::process::abort()
-    }
     #[allow(
         unsafe_code,
         reason = "the handler's write to the test's live tile backing"
@@ -463,15 +460,12 @@ mod tests {
         let base_pointer = base.as_mut_ptr();
         for assertions in [true, false] {
             let map = unsafe {
-                TileTypeAccess::raw(
-                    TileTypeAllocation {
-                        base: base_pointer,
-                        extended: extended.as_ptr(),
-                        count: 1,
-                        assertions,
-                    },
-                    no_callback,
-                )
+                TileTypeAccess::raw(TileTypeAllocation {
+                    base: base_pointer,
+                    extended: extended.as_ptr(),
+                    count: 1,
+                    assertions,
+                })
             };
             for (kind, checks) in [
                 (TileType::MP_WATER.0, 1),

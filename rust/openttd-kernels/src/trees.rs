@@ -1764,9 +1764,6 @@ mod tests {
         log(Event::Draw);
         RANDOM.get()
     }
-    extern "C" fn tile_type(tile: u32) -> u8 {
-        byte(TileIndex(tile), |b| b.kind >> 4)
-    }
     extern "C" fn dirty(tile: u32) {
         log(Event::Dirty(tile));
     }
@@ -1865,7 +1862,6 @@ mod tests {
                 native_assert: record_assert,
                 ..crate::test_tables::MOVEMENT
             })),
-            tile_type,
             mark_dirty: dirty,
             set_tropic_zone: set_zone,
             make_shore,

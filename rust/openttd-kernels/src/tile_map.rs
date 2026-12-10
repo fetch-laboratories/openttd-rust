@@ -523,9 +523,6 @@ mod tests {
     extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
         std::process::abort()
     }
-    extern "C" fn no_callback(_: u32) -> u8 {
-        std::process::abort()
-    }
 
     /// `Map::Size()` is 4096 of 64 by 64; tile 4096 lies past it but inside
     /// these backing arrays, where the assertion-disabled original reads it.
@@ -734,8 +731,7 @@ mod tests {
                     assertions,
                 };
                 // SAFETY: Both arrays hold 8192 initialized tiles that outlive the reader.
-                let types =
-                    unsafe { crate::map_func::TileTypeAccess::raw(allocation, no_callback) };
+                let types = unsafe { crate::map_func::TileTypeAccess::raw(allocation) };
                 let world = World {
                     types,
                     shared: &shared,
@@ -757,6 +753,42 @@ mod tests {
                     );
                 }
             }
+        }
+        reset_fixture_map();
+    }
+
+    /// `GetTileType` asserts `tile < Map::Size()`: through the entry's handler, tile 4096 of
+    /// the 64 by 64 map calls the native assertion once and returns the padded tile's type,
+    /// and with assertions off it reads that type with no call. A bare reader with no handler
+    /// panics on this read, so the case runs through `World::new` alone.
+    #[test]
+    fn tile_type_past_the_map_asserts_then_reads_the_padded_tile() {
+        let (mut base, extended) = tiles();
+        base[4096].kind = (crate::tile_type::TileType::MP_HOUSE.0 << 4) | (base[4096].kind & 15);
+        let shared = crate::services::Services {
+            movement: MOVEMENT.with(std::ptr::from_ref),
+            ..crate::services::fixture(std::ptr::null_mut(), no_random)
+        };
+        for assertions in [true, false] {
+            let allocation = TileTypeAllocation {
+                base: base.as_ptr(),
+                extended: extended.as_ptr(),
+                count: 4096,
+                assertions,
+            };
+            crate::map_func::fixture::set(allocation, 6);
+            ASSERTS.set(0);
+            let kind = World::new(&shared).kind(TileIndex(4096));
+            assert_eq!(
+                kind,
+                crate::tile_type::TileType::MP_HOUSE,
+                "assertions {assertions}"
+            );
+            assert_eq!(
+                ASSERTS.get(),
+                u32::from(assertions),
+                "assertions {assertions}"
+            );
         }
         reset_fixture_map();
     }

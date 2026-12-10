@@ -106,7 +106,10 @@ pub extern "C" fn openttd_test_industry_removal_cost(multiplier: u32) -> i64 {
 /// map: the reader has no native assertion handler, so a tile off the map
 /// panics where assertions are on.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_test_shared_tile_type(statics: *const MapStatics, tile: u32) -> u8 {
+pub unsafe extern "C" fn openttd_test_shared_tile_type(
+    statics: *const MapStatics,
+    tile: u32,
+) -> u8 {
     unsafe { TileTypeAccess::raw((*statics).load().0) }
         .read(TileIndex(tile))
         .0
