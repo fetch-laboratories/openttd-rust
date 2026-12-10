@@ -2196,14 +2196,14 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         /* Crash the airplane. Remove all goods stored at the station. */
         let base = st.cast_mut().cast::<crate::station::BaseStation>();
-        let owner = Self::station_call(|| (crate::newgrf_station::stations(self.ss).owner)(base));
+        let owner = Self::call(|| (crate::newgrf_station::stations(self.ss).owner)(base));
         let resolver = crate::newgrf_station::services();
         for cargo in 0..crate::cargo_type::CargoType::NUM_CARGO.0 {
             let cargo = crate::cargo_type::CargoType(cargo);
             // SAFETY: The live station's goods entry, written with no call between.
             let ge = unsafe { crate::station_service::goods(owner, cargo) };
             crate::raw_field::write_field!(ge, rating, 1);
-            let list = Self::station_call(|| (resolver.cargo_owner)(base, cargo.0));
+            let list = Self::call(|| (resolver.cargo_owner)(base, cargo.0));
             if !list.is_null() {
                 // SAFETY: The goods entry's live list and the immutable storage table.
                 unsafe {
