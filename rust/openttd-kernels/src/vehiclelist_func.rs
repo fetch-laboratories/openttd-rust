@@ -6,40 +6,60 @@
  */
 
 //! Functions from `vehiclelist_func.h` for generating vehicle lists.
-use crate::station_service::{Links, OrderDestination};
+use crate::order_type::OrderListID;
+use crate::orders::{OrderListRef, OrderView};
+use crate::station_service::Links;
 use crate::vehicle::VehicleRef;
 
 /// `FindVehiclesWithOrder`: find vehicles matching an order. This can be used, e.g. to find
 /// all vehicles that stop at a particular station. `veh_pred` is called only for the first
 /// vehicle using the order list; `veh_func` is called for each vehicle that matches both
 /// vehicle and order predicates.
+#[allow(
+    unsafe_code,
+    reason = "Reads the vehicle table the links' resolver names, and takes a live order list's first shared vehicle unchecked, as the original does."
+)]
 pub(crate) fn find_vehicles_with_order(
     links: &Links,
     mut veh_pred: impl FnMut(VehicleRef) -> bool,
-    mut ord_pred: impl FnMut(&OrderDestination) -> bool,
+    mut ord_pred: impl FnMut(OrderView<'_>) -> bool,
     mut veh_func: impl FnMut(VehicleRef),
 ) {
-    // OrderList pool IDs are bounded by their u16 representation.
-    for id in (0..=u16::MAX).take((links.order_pool_size)()) {
-        let orderlist = (links.order_list)(id);
-        if orderlist.is_null() {
+    // SAFETY: The links' vehicle resolver is installed for every entry that holds the links.
+    let orders = unsafe { &*links.vehicle_resolver }.vehicle.orders();
+    // `OrderList::Iterate()`: each ID below the pool's size, which is at most `End()`.
+    for id in (OrderListID::BEGIN.0..OrderListID::END.0)
+        .take((links.order_pool_size)())
+        .map(OrderListID)
+    {
+        let shell = (links.order_list)(id.0);
+        if shell.is_null() {
             continue;
         }
+        let orderlist = OrderListRef::of(shell.cast(), orders);
+
         /* We assume all vehicles sharing an order list match the condition. */
-        // A live order list has a first shared vehicle.
-        let mut v = (links.order_vehicle)(orderlist).expect("first shared vehicle");
+        // SAFETY: A live order list has a first shared vehicle, which the original passes on
+        // unchecked.
+        let mut v = unsafe {
+            orderlist
+                .get_first_shared_vehicle(orders)
+                .unwrap_unchecked()
+        };
         if !veh_pred(v) {
             continue;
         }
+
         /* Vehicle is a candidate, search for a matching order. */
-        for index in 0..(links.order_count)(orderlist) {
-            if !ord_pred(&(links.order_destination)(orderlist, index)) {
+        for index in 0..orderlist.len() {
+            if !ord_pred(orderlist.order(index).view()) {
                 continue;
             }
+
             /* An order matches, we can add all shared vehicles to the list. */
             loop {
                 veh_func(v);
-                match (links.next_shared)(v) {
+                match crate::orders::next_shared(v, orders) {
                     Some(next) => v = next,
                     None => break,
                 }

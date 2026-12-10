@@ -19,8 +19,13 @@ pub(crate) fn serialize_grf_identifier(
 /// the packet `p`. The returned identifier starts zeroed, as the original's local one is.
 ///
 /// # Safety
-/// `p` is a live packet whose services are `services`.
-#[allow(unsafe_code)] // The packet's receive operations take its raw native record.
+/// `p` is a live packet whose services are `services`. As in the original, which checks no
+/// length before `Recv_bytes`, the packet after the GRF ID read has either no bytes left or at
+/// least the checksum's (#41).
+#[allow(
+    unsafe_code,
+    reason = "The packet's receive operations take its raw native record."
+)]
 pub(crate) unsafe fn deserialize_grf_identifier(
     p: *mut Packet,
     services: &crate::packet::Services,
@@ -29,7 +34,11 @@ pub(crate) unsafe fn deserialize_grf_identifier(
         grfid: 0,
         md5sum: [0; crate::md5::MD5_HASH_BYTES],
     };
+    // SAFETY: The caller's contract: `p` is live and its services are `services`.
     grf.grfid = unsafe { crate::packet::recv_uint32(p, services) };
+    // SAFETY: As above; no other borrow of the packet is live, and the caller's contract keeps
+    // `recv_bytes`'s precondition: after the GRF ID read, a nonempty source holds the
+    // checksum's bytes (#41).
     unsafe { (*p).recv_bytes(&mut grf.md5sum) };
     grf
 }

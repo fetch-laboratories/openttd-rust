@@ -47,6 +47,8 @@ pub struct Services {
     pub client_name: extern "C" fn(*const c_void) -> crate::services::ByteSpan,
     /// `ci->client_playas` of a live `NetworkClientInfo`.
     pub client_playas: extern "C" fn(*const c_void) -> u8,
+    /// `ci->public_key` of a live `NetworkClientInfo`, borrowed until the record changes.
+    pub client_public_key: extern "C" fn(*const c_void) -> crate::services::ByteSpan,
     pub clients_connected: *mut u8,
     pub clients_on: *mut u8,
     pub company_allows_client: extern "C" fn(u8, *mut c_void) -> bool,
@@ -89,6 +91,7 @@ crate::abi::layouts! {
         client_id,
         client_name,
         client_playas,
+        client_public_key,
         clients_connected,
         clients_on,
         company_allows_client,
@@ -123,8 +126,8 @@ crate::abi::layouts! {
 ///
 /// # Safety
 /// A reader's caller ensures the handle is not null and its record is live, as the original
-/// does before the member access; a name borrow also requires that nothing renames or deletes
-/// the client while the bytes are borrowed.
+/// does before the member access; a name or key borrow also requires that nothing renames the
+/// client, changes its key or deletes it while the bytes are borrowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ClientInfo(*mut c_void);
 
@@ -177,6 +180,17 @@ impl ClientInfo {
     /// while the returned bytes are borrowed.
     pub(crate) unsafe fn client_name<'a>(self, s: &Services) -> &'a [u8] {
         unsafe { (s.client_name)(self.0).bytes() }
+    }
+
+    /// `ci->public_key`.
+    ///
+    /// # Safety
+    /// The handle is not null, its record is live, and nothing changes the key or deletes the
+    /// client while the returned bytes are borrowed.
+    pub(crate) unsafe fn public_key<'a>(self, s: &Services) -> &'a [u8] {
+        // SAFETY: The type's contract: the record is live and its key unchanged while the bytes
+        // are borrowed, so the span denotes them.
+        unsafe { (s.client_public_key)(self.0).bytes() }
     }
 }
 
