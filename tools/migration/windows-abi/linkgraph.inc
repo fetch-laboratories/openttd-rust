@@ -15,9 +15,9 @@ static void LinkGraphJob()
 	};
 	static const OpenTTDSharedServices shared{
 		.context = nullptr,
+		.snow_line_support = {},
 		.map_max_x = []() noexcept -> uint32_t { return 127; },
 		.map_max_y = []() noexcept -> uint32_t { return 127; },
-		.snow_line_support = {},
 	};
 	static const OpenTTDScheduleServices services{
 		.cargo = &cargo,

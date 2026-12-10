@@ -49,43 +49,43 @@ pub struct CommandCostStorage {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CommandCostServices {
+    /// Add the moved native result, retaining first-error semantics.
+    pub add: extern "C" fn(*mut CommandCost, *mut CommandCost),
+    /// Add native Money with its original saturation.
+    pub amount: extern "C" fn(*mut CommandCost, i64),
     /// Start a native `CommandCost` lifetime in pinned opaque stack storage.
     pub construct: unsafe extern "C" fn(*mut CommandCostStorage) -> *mut CommandCost,
     /// End exactly the native lifetime begun by construct.
     pub destroy: unsafe extern "C" fn(*mut CommandCost),
-    /// Assign native successful zero cost.
-    pub zero: extern "C" fn(*mut CommandCost),
-    /// Assign the native `StringID` error constructor, including `INVALID_STRING_ID`.
-    pub error: extern "C" fn(*mut CommandCost, u32),
-    /// Assign native `ExpensesType` and saturating `Money` value.
-    pub expense_money: extern "C" fn(*mut CommandCost, u8, i64),
-    /// Assign the native `CommandCost(StringID msg, StringID extra_msg)` error constructor.
-    pub error_extra: extern "C" fn(*mut CommandCost, u32, u32),
-    /// Use native `CommandCostWithParam(StringID, uint64_t)` encoding.
-    pub error_param: extern "C" fn(*mut CommandCost, u32, u64),
-    /// Add the moved native result, retaining first-error semantics.
-    pub add: extern "C" fn(*mut CommandCost, *mut CommandCost),
-    /// Move-assign every native field, including encoded parameters.
-    pub move_cost: extern "C" fn(*mut CommandCost, *mut CommandCost),
-    /// Add native Money with its original saturation.
-    pub amount: extern "C" fn(*mut CommandCost, i64),
-    /// Query native `Succeeded()`.
-    pub success: extern "C" fn(*const CommandCost) -> bool,
-    /// Query native `GetErrorMessage()`.
-    pub error_message: extern "C" fn(*const CommandCost) -> u32,
-    /// Query native `GetCost()`.
-    pub money: extern "C" fn(*const CommandCost) -> i64,
-    /// Original expense category; read only for a nonzero successful execution.
-    pub expense: extern "C" fn(*const CommandCost) -> crate::economy_type::ExpensesType,
-    /// Native `MakeError`, keeping owner and encoded message.
-    pub make_error: extern "C" fn(*mut CommandCost, u32),
     /// Native owned-by parameter formatting after the local-company decision.
     pub encode_owned_by:
         extern "C" fn(*mut CommandCost, crate::company_type::Owner, crate::tile_type::TileIndex),
+    /// Assign the native `StringID` error constructor, including `INVALID_STRING_ID`.
+    pub error: extern "C" fn(*mut CommandCost, u32),
+    /// Assign the native `CommandCost(StringID msg, StringID extra_msg)` error constructor.
+    pub error_extra: extern "C" fn(*mut CommandCost, u32, u32),
+    /// Query native `GetErrorMessage()`.
+    pub error_message: extern "C" fn(*const CommandCost) -> u32,
     /// Native error-owner metadata.
     pub error_owner: extern "C" fn(*mut CommandCost, crate::company_type::Owner),
+    /// Use native `CommandCostWithParam(StringID, uint64_t)` encoding.
+    pub error_param: extern "C" fn(*mut CommandCost, u32, u64),
+    /// Original expense category; read only for a nonzero successful execution.
+    pub expense: extern "C" fn(*const CommandCost) -> crate::economy_type::ExpensesType,
+    /// Assign native `ExpensesType` and saturating `Money` value.
+    pub expense_money: extern "C" fn(*mut CommandCost, u8, i64),
+    /// Native `MakeError`, keeping owner and encoded message.
+    pub make_error: extern "C" fn(*mut CommandCost, u32),
+    /// Query native `GetCost()`.
+    pub money: extern "C" fn(*const CommandCost) -> i64,
+    /// Move-assign every native field, including encoded parameters.
+    pub move_cost: extern "C" fn(*mut CommandCost, *mut CommandCost),
     /// Native `SetEncodedMessage` of the encoded bytes.
     pub set_encoded_message: extern "C" fn(*mut CommandCost, ByteSpan),
+    /// Query native `Succeeded()`.
+    pub success: extern "C" fn(*const CommandCost) -> bool,
+    /// Assign native successful zero cost.
+    pub zero: extern "C" fn(*mut CommandCost),
 }
 
 /// Ordinary direct commands. Native result storage retains complete errors and
@@ -103,29 +103,29 @@ pub struct CommandServices {
     pub command_type: extern "C" fn(u8) -> u8,
     /// Original command-range validation.
     pub command_valid: extern "C" fn(u8) -> bool,
+    /// Company owner for direct ownership checks.
+    pub company: extern "C" fn() -> *const crate::company::Services,
+    /// Native result storage of every invocation.
+    pub cost: &'static CommandCostServices,
+    /// `ShowErrorMessage(summary_msg, x, y, cc)` for a failed result at pixel coordinates,
+    /// with the encoded summary.
+    pub error_message: extern "C" fn(ByteSpan, i32, i32, *const CommandCost),
+    /// `ShowEstimatedCostOrIncome`.
+    pub estimate: extern "C" fn(i64, i32, i32),
     /// Canonical native finance owner resolution and presentation leaves.
     pub finance: &'static crate::company::FinanceServices,
     /// Canonical infrastructure window invalidation.
     pub infrastructure_dirty: extern "C" fn(u8),
     /// Original `CMD_LANDSCAPE_CLEAR`, with actual `DoCommandFlags` width.
     pub landscape_commands: extern "C" fn() -> *const crate::landscape_cmd::LandscapeServices,
-    /// Company owner for direct ownership checks.
-    pub company: extern "C" fn() -> *const crate::company::Services,
-    /// Shared map, company and generation observations of the invocation lifecycle.
-    pub shared: &'static Services,
-    /// Native result storage of every invocation.
-    pub cost: &'static CommandCostServices,
     /// Rail map table of the signal buffer owner for `UpdateSignalsInBuffer`.
     pub rail_map: &'static RailMapServices,
-    /// Native signal leaves of the signal buffer owner.
-    pub signals: &'static crate::signal::SignalServices,
+    /// Shared map, company and generation observations of the invocation lifecycle.
+    pub shared: &'static Services,
     /// `_shift_pressed`.
     pub shift_pressed: extern "C" fn() -> bool,
-    /// `ShowErrorMessage(summary_msg, x, y, cc)` for a failed result at pixel coordinates,
-    /// with the encoded summary.
-    pub error_message: extern "C" fn(ByteSpan, i32, i32, *const CommandCost),
-    /// `ShowEstimatedCostOrIncome`.
-    pub estimate: extern "C" fn(i64, i32, i32),
+    /// Native signal leaves of the signal buffer owner.
+    pub signals: &'static crate::signal::SignalServices,
 }
 
 impl CommandServices {
@@ -214,6 +214,129 @@ pub struct EnvironmentServices {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Services {
+    // The entry's context and random draw.
+    /// Opaque context for test fixtures; production leaves ignore it.
+    pub context: *mut c_void,
+    /// `Random()`, including its debug logging; the context is the fixtures'.
+    pub random: extern "C" fn(*mut c_void) -> u32,
+    // Tables of other owners.
+    /// `GetRustCommandPostServices`: the command post table.
+    pub command_post: extern "C" fn() -> &'static crate::command_post::Services,
+    /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
+    /// native static-init cycles.
+    pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
+    /// `_rust_map_statics`: the `Tile` and `Map` statics, loaded at each observation.
+    pub map: *const crate::map_func::MapStatics,
+    /// `_rust_movement_services`: the movement owner table.
+    pub movement: *const crate::movement::MovementServices,
+    /// `_rust_newgrf_specs`: the `NewGRF` specification tables, read through `specs`.
+    pub newgrf_specs: *const crate::newgrf_specs::Specs,
+    /// `GetPbsServices`: the path reservation table.
+    pub pbs_services: extern "C" fn(*const Services) -> *const crate::pbs::PbsServices,
+    /// `GetRustRoadCommandServices`: the road command table.
+    pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
+    /// `GetRustRoadStopServices`: the road stop table.
+    pub road_stops: extern "C" fn() -> *const crate::road_stop::RoadStopServices,
+    /// `_rust_setting_addresses`: the settings' addresses; values are loaded at their
+    /// observation points.
+    pub settings: *const crate::settings_type::SettingAddresses,
+    /// The snow line table: `DestroySnowLine`.
+    pub snow_line_support: crate::snow_line::Support,
+    /// `GetRustStationCatchmentServices`: the station catchment table.
+    pub station_catchment: extern "C" fn() -> *const crate::station::CatchmentServices,
+    /// `GetRustStationCommandServices`: the station command table.
+    pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
+    /// `GetRustTypeAvailabilityServices`: the type availability table.
+    pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
+    /// `GetRustWaterGroundServices`: the water table, resolved lazily to avoid native
+    /// static-init cycles.
+    pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
+    // Companies.
+    /// `Company::IsValidHumanID(company)`.
+    pub company_human: extern "C" fn(u8) -> bool,
+    /// `Company::IsValidID(company)`.
+    pub company_valid: extern "C" fn(u8) -> bool,
+    /// `_current_company`, read at the original's observation point.
+    pub current_company: extern "C" fn() -> u8,
+    /// `_local_company`, read at the original's observation point.
+    pub local_company: extern "C" fn() -> u8,
+    /// The ID of the first company of `Company::Iterate(from)`, or 255 past the end.
+    pub next_company: extern "C" fn(u8) -> u8,
+    /// `_local_company = company`.
+    pub set_local_company_id: extern "C" fn(u8),
+    // Game state and settings, read as values.
+    /// `AutoslopeEnabled()`.
+    pub autoslope: extern "C" fn() -> bool,
+    /// `_settings_game.construction.build_on_slopes`.
+    pub build_on_slopes: extern "C" fn() -> bool,
+    /// `CargoSpec::Get(cargo)->name`.
+    pub cargo_name: extern "C" fn(u8) -> u32,
+    /// `_settings_client.sound.disaster`.
+    pub disaster_sound: extern "C" fn() -> bool,
+    /// `_settings_game.pf.forbid_90_deg`.
+    pub forbid_90_deg: extern "C" fn() -> bool,
+    /// `_cheats.no_jetcrash.value`.
+    pub no_jetcrash: extern "C" fn() -> bool,
+    /// `_settings_game.vehicle.plane_crashes`.
+    pub plane_crashes: extern "C" fn() -> u8,
+    /// `_settings_game.vehicle.plane_speed`.
+    pub plane_speed: extern "C" fn() -> u8,
+    /// `EconomyIsInRecession()`.
+    pub recession: extern "C" fn() -> bool,
+    /// `_settings_game.order.serviceathelipad`.
+    pub service_at_helipad: extern "C" fn() -> bool,
+    /// `_settings_game.station.serve_neutral_industries`.
+    pub station_serve_neutral: extern "C" fn() -> bool,
+    /// `TimerGameTick::counter`.
+    pub tick_counter: extern "C" fn() -> u64,
+    // Map reads and writes.
+    /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
+    pub apply_foundation:
+        extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
+    /// `GetBridgeSpec(GetBridgeType(tile))->speed`.
+    pub bridge_speed: extern "C" fn(u32) -> u16,
+    /// `ClearBridgeMiddle`.
+    pub clear_bridge_middle: extern "C" fn(u32),
+    /// `GetClearGround`.
+    pub clear_ground: extern "C" fn(u32) -> crate::clear_map::ClearGround,
+    /// `GetDepotIndex`.
+    pub depot_index: extern "C" fn(u32) -> u16,
+    /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
+    /// industry tile overrides, which have no Rust port (#565).
+    pub industry_gfx: extern "C" fn(u32) -> u16,
+    /// `MakeShore`.
+    pub make_shore: extern "C" fn(u32),
+    /// `MakeSnow(tile, density)`.
+    pub make_snow: extern "C" fn(u32, u32),
+    /// `Map::MaxX()`.
+    pub map_max_x: extern "C" fn() -> u32,
+    /// `Map::MaxY()`.
+    pub map_max_y: extern "C" fn() -> u32,
+    /// `SetFence(t, side, h)`.
+    pub set_fence: extern "C" fn(u32, crate::direction_type::DiagDirection, u32),
+    /// `SetTileOwner(tile, owner)`.
+    pub set_tile_owner: extern "C" fn(u32, u8),
+    /// `SetTropicZone`.
+    pub set_tropic_zone: extern "C" fn(u32, u8),
+    /// `GetTileMaxZ(tile)`.
+    pub tile_max_z: extern "C" fn(u32) -> i32,
+    /// `GetTileOwner`.
+    pub tile_owner: extern "C" fn(u32) -> u8,
+    /// `GetTileSlope`.
+    pub tile_slope: extern "C" fn(u32) -> u8,
+    /// `GetTileType`.
+    pub tile_type: extern "C" fn(u32) -> u8,
+    /// `IsValidTile(tile)`.
+    pub tile_valid: extern "C" fn(u32) -> bool,
+    /// `GetTileZ`.
+    pub tile_z: extern "C" fn(u32) -> i32,
+    /// `GetTownIndex(tile)`.
+    pub town_index: extern "C" fn(u32) -> u16,
+    /// `GetTreeGround`.
+    pub tree_ground: extern "C" fn(u32) -> crate::tree_map::TreeGround,
+    /// `GetTropicZone`.
+    pub tropic_zone: extern "C" fn(u32) -> u8,
+    // Rail types.
     /// `RailTypeInfo::acceleration_type`.
     pub rail_type_acceleration_type: extern "C" fn(*const crate::rail::RailTypeInfo) -> u8,
     /// `RailTypeInfo::badges`.
@@ -243,202 +366,97 @@ pub struct Services {
     pub rail_type_max_speed: extern "C" fn(*const crate::rail::RailTypeInfo) -> u16,
     /// `RailTypeInfo::powered_railtypes`.
     pub rail_type_powered_railtypes: extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
-    /// `GetRustCommandPostServices`: the command post table.
-    pub command_post: extern "C" fn() -> &'static crate::command_post::Services,
-    /// `_rust_movement_services`: the movement owner table.
-    pub movement: *const crate::movement::MovementServices,
-    /// `SetTileOwner(tile, owner)`.
-    pub set_tile_owner: extern "C" fn(u32, u8),
-    /// `AutoslopeEnabled()`.
-    pub autoslope: extern "C" fn() -> bool,
-    /// `GetBayRoadStopDir(tile)`.
-    pub bay_stop_direction: extern "C" fn(u32) -> u8,
-    /// `GetBridgeSpec(GetBridgeType(tile))->speed`.
-    pub bridge_speed: extern "C" fn(u32) -> u16,
-    /// `_settings_game.construction.build_on_slopes`.
-    pub build_on_slopes: extern "C" fn() -> bool,
-    /// `CargoSpec::Get(cargo)->name`.
-    pub cargo_name: extern "C" fn(u8) -> u32,
-    /// `Company::IsValidHumanID(company)`.
-    pub company_human: extern "C" fn(u8) -> bool,
-    /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
-    /// native static-init cycles.
-    pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
-    /// `Company::IsValidID(company)`.
-    pub company_valid: extern "C" fn(u8) -> bool,
-    /// Opaque context for test fixtures; production leaves ignore it.
-    pub context: *mut c_void,
-    /// `ShowCostOrIncomeAnimation(x, y, z, cost)`.
-    pub cost_animation: extern "C" fn(i32, i32, i32, i64),
-    /// `_current_company`, read at the original's observation point.
-    pub current_company: extern "C" fn() -> u8,
-    /// `GetDepotIndex`.
-    pub depot_index: extern "C" fn(u32) -> u16,
-    /// `_settings_client.sound.disaster`.
-    pub disaster_sound: extern "C" fn() -> bool,
-    /// `GetDriveThroughStopAxis(tile)`.
-    pub drive_through_axis: extern "C" fn(u32) -> u8,
-    /// `_settings_game.pf.forbid_90_deg`.
-    pub forbid_90_deg: extern "C" fn() -> bool,
-    /// `HouseSpec::Get`.
-    pub house_spec_get: extern "C" fn(u16) -> *const crate::house::HouseSpec,
-    /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
-    /// industry tile overrides, which have no Rust port (#565).
-    pub industry_gfx: extern "C" fn(u32) -> u16,
-    /// `IsBayRoadStopTile(tile)`.
-    pub is_bay_stop: extern "C" fn(u32) -> bool,
-    /// `IsDriveThroughStopTile(tile)`.
-    pub is_drive_through_stop: extern "C" fn(u32) -> bool,
-    /// `_local_company`, read at the original's observation point.
-    pub local_company: extern "C" fn() -> u8,
-    /// `_local_company = company`.
-    pub set_local_company_id: extern "C" fn(u8),
-    /// `_rust_map_statics`: the `Tile` and `Map` statics, loaded at each observation.
-    pub map: *const crate::map_func::MapStatics,
-    /// `_rust_setting_addresses`: the settings' addresses; values are loaded at their
-    /// observation points.
-    pub settings: *const crate::settings_type::SettingAddresses,
-    /// `Map::MaxX()`.
-    pub map_max_x: extern "C" fn() -> u32,
-    /// `Map::MaxY()`.
-    pub map_max_y: extern "C" fn() -> u32,
-    /// `MarkTileDirtyByTile` with the default bridge offset.
-    pub mark_dirty: extern "C" fn(u32),
-    /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
-    pub mark_dirty_height: extern "C" fn(u32, i32),
-    /// The ID of the first company of `Company::Iterate(from)`, or 255 past the end.
-    pub next_company: extern "C" fn(u8) -> u8,
-    /// `_cheats.no_jetcrash.value`.
-    pub no_jetcrash: extern "C" fn() -> bool,
-    /// `_settings_game.vehicle.plane_crashes`.
-    pub plane_crashes: extern "C" fn() -> u8,
-    /// `_settings_game.vehicle.plane_speed`.
-    pub plane_speed: extern "C" fn() -> u8,
-    /// `Random()`, including its debug logging; the context is the fixtures'.
-    pub random: extern "C" fn(*mut c_void) -> u32,
-    /// `GetAnyRoadBits(tile, rtt, straight_tunnel_bridge_entrance)`.
-    pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
+    // Road.
     /// `HasCrossingReservation(tile)`.
     pub crossing_reserved: extern "C" fn(u32) -> bool,
-    /// `SetCrossingReservation(tile, b)`.
-    pub set_crossing_reserved: extern "C" fn(u32, bool),
     /// `MayHaveRoad(tile)`.
     pub may_have_road: extern "C" fn(u32) -> bool,
-    /// `SetRoadBits(tile, r, rtt)`.
-    pub set_road_bits: extern "C" fn(u32, u8, u8),
-    /// `SetRoadType(tile, rtt, rt)`.
-    pub set_road_type: extern "C" fn(u32, u8, u8),
-    /// `SetRoadOwner(tile, rtt, o)`.
-    pub set_road_owner: extern "C" fn(u32, u8, u8),
-    /// `SetDisallowedRoadDirections(tile, drd)`.
-    pub set_road_directions: extern "C" fn(u32, u8),
+    /// `GetAnyRoadBits(tile, rtt, straight_tunnel_bridge_entrance)`.
+    pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
     /// `HasPowerOnRoad(enginetype, tiletype)`.
     pub road_powered: extern "C" fn(u8, u8) -> bool,
-    /// `GetRustTypeAvailabilityServices`: the type availability table.
-    pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
-    /// `GetPbsServices`: the path reservation table.
-    pub pbs_services: extern "C" fn(*const Services) -> *const crate::pbs::PbsServices,
-    /// `_settings_game.order.serviceathelipad`.
-    pub service_at_helipad: extern "C" fn() -> bool,
-    /// `ClearBridgeMiddle`.
-    pub clear_bridge_middle: extern "C" fn(u32),
-    /// `SetTropicZone`.
-    pub set_tropic_zone: extern "C" fn(u32, u8),
-    /// The snow line table: `DestroySnowLine`.
-    pub snow_line_support: crate::snow_line::Support,
-    /// `GetStationIndex`.
-    pub station_index: extern "C" fn(u32) -> u16,
-    /// `Station::Get(station)->had_vehicle_of_type`, as its base byte.
-    pub station_had_vehicle_of_type: extern "C" fn(u16) -> u8,
-    /// `Station::Get(station)->had_vehicle_of_type |= type`.
-    pub station_add_vehicle_of_type: extern "C" fn(u16, u8),
-    /// `&st->had_vehicle_of_type` of a resolved `Station *`, as its base byte's address.
-    /// The ID-based readers above delegate to it after `Station::Get`.
-    pub station_had_vehicle_of_type_field: extern "C" fn(*mut crate::station::Station) -> *mut u8,
-    /// `Station::Get(station)->xy`.
-    pub station_xy: extern "C" fn(u16) -> u32,
+    /// `SetCrossingReservation(tile, b)`.
+    pub set_crossing_reserved: extern "C" fn(u32, bool),
+    /// `SetRoadBits(tile, r, rtt)`.
+    pub set_road_bits: extern "C" fn(u32, u8, u8),
+    /// `SetDisallowedRoadDirections(tile, drd)`.
+    pub set_road_directions: extern "C" fn(u32, u8),
+    /// `SetRoadOwner(tile, rtt, o)`.
+    pub set_road_owner: extern "C" fn(u32, u8, u8),
+    /// `SetRoadType(tile, rtt, rt)`.
+    pub set_road_type: extern "C" fn(u32, u8, u8),
+    // Stations and waypoints.
     /// `BaseStation::Get(station)`.
     pub base_station: extern "C" fn(u16) -> *mut crate::station::BaseStation,
     /// `BaseStation::Get(station)->xy`.
     pub base_station_xy: extern "C" fn(u16) -> u32,
-    /// `Waypoint::Get(waypoint)->IsSingleTile()`.
-    pub waypoint_is_single_tile: extern "C" fn(u16) -> bool,
-    /// `GetRustRoadCommandServices`: the road command table.
-    pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
-    /// `std::nth_element` and `std::partition` of the k-d tree's split keys about their median.
-    pub kdtree_partition: extern "C" fn(*mut crate::kdtree::SplitKey<u16>, usize) -> usize,
-    /// `GetRustStationCommandServices`: the station command table.
-    pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
-    /// `GetRustStationCatchmentServices`: the station catchment table.
-    pub station_catchment: extern "C" fn() -> *const crate::station::CatchmentServices,
-    /// `_settings_game.station.serve_neutral_industries`.
-    pub station_serve_neutral: extern "C" fn() -> bool,
-    /// `GetStationType(tile)`.
-    pub station_type: extern "C" fn(u32) -> crate::station_type::StationType,
-    /// The ID of the first town of `Town::Iterate(from)`, or `u32::MAX` past the end.
-    pub town_next_id: extern "C" fn(u32) -> u32,
-    /// `Town::Get(id)`, as its shell.
-    pub town_by_id: extern "C" fn(u32) -> *mut crate::town_type::TownHandle,
-    /// `Town::Get(id)`'s Rust owner.
-    pub town_owner_by_id: extern "C" fn(u32) -> *mut crate::town::State,
-    /// `Utf8StringLength`.
-    pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
-    /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
-    pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
-    /// `GetTileMaxZ(tile)`.
-    pub tile_max_z: extern "C" fn(u32) -> i32,
-    /// `GetTileOwner`.
-    pub tile_owner: extern "C" fn(u32) -> u8,
-    /// `GetTileSlope`.
-    pub tile_slope: extern "C" fn(u32) -> u8,
-    /// `GetTileType`.
-    pub tile_type: extern "C" fn(u32) -> u8,
-    /// `IsValidTile(tile)`.
-    pub tile_valid: extern "C" fn(u32) -> bool,
-    /// `GetTileZ`.
-    pub tile_z: extern "C" fn(u32) -> i32,
-    /// `GetTownIndex(tile)`.
-    pub town_index: extern "C" fn(u32) -> u16,
-    /// The Rust owner of a live town shell.
-    pub town_owner: extern "C" fn(*const crate::town_type::TownHandle) -> *mut crate::town::State,
-    /// `GetTropicZone`.
-    pub tropic_zone: extern "C" fn(u32) -> u8,
-    /// `EconomyIsInRecession()`.
-    pub recession: extern "C" fn() -> bool,
-    /// `TimerGameTick::counter`.
-    pub tick_counter: extern "C" fn() -> u64,
-    /// `Town::GetNumItems()`.
-    pub town_count: extern "C" fn() -> usize,
-    /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
-    pub apply_foundation:
-        extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
-    /// `GetClearGround`.
-    pub clear_ground: extern "C" fn(u32) -> crate::clear_map::ClearGround,
-    /// `MakeShore`.
-    pub make_shore: extern "C" fn(u32),
-    /// `MakeSnow(tile, density)`.
-    pub make_snow: extern "C" fn(u32, u32),
-    /// `SndPlayTileFx(sound, tile)`.
-    pub play_sound: extern "C" fn(u32, u16),
-    /// `PlayTileSound(file, sound_id, tile)`.
-    pub play_tile_sound: extern "C" fn(*const crate::newgrf::GRFFile, u16, u32),
-    /// `SetFence(t, side, h)`.
-    pub set_fence: extern "C" fn(u32, crate::direction_type::DiagDirection, u32),
-    /// `GetTreeGround`.
-    pub tree_ground: extern "C" fn(u32) -> crate::tree_map::TreeGround,
-    /// `GetRustWaterGroundServices`: the water table, resolved lazily to avoid native
-    /// static-init cycles.
-    pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
+    /// `GetBayRoadStopDir(tile)`.
+    pub bay_stop_direction: extern "C" fn(u32) -> u8,
+    /// `GetDriveThroughStopAxis(tile)`.
+    pub drive_through_axis: extern "C" fn(u32) -> u8,
     /// `for (Station *st : Station::Iterate())`, visiting each station with its
     /// canonical service owner and index. Visits may reenter but never add or
     /// delete a station.
     pub for_each_station: extern "C" fn(*mut c_void, StationVisitor),
-    /// `GetRustRoadStopServices`: the road stop table.
-    pub road_stops: extern "C" fn() -> *const crate::road_stop::RoadStopServices,
-    /// `GetNearbyTile` with signed offsets.
-    pub nearby_tile: extern "C" fn(u8, u32) -> u32,
-    /// `GetNearbyTileInformation`.
-    pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
+    /// `IsBayRoadStopTile(tile)`.
+    pub is_bay_stop: extern "C" fn(u32) -> bool,
+    /// `IsDriveThroughStopTile(tile)`.
+    pub is_drive_through_stop: extern "C" fn(u32) -> bool,
+    /// `Station::Get(station)->had_vehicle_of_type |= type`.
+    pub station_add_vehicle_of_type: extern "C" fn(u16, u8),
+    /// `Station::Get(station)->had_vehicle_of_type`, as its base byte.
+    pub station_had_vehicle_of_type: extern "C" fn(u16) -> u8,
+    /// `&st->had_vehicle_of_type` of a resolved `Station *`, as its base byte's address.
+    /// The ID-based readers above delegate to it after `Station::Get`.
+    pub station_had_vehicle_of_type_field: extern "C" fn(*mut crate::station::Station) -> *mut u8,
+    /// `GetStationIndex`.
+    pub station_index: extern "C" fn(u32) -> u16,
+    /// `GetStationType(tile)`.
+    pub station_type: extern "C" fn(u32) -> crate::station_type::StationType,
+    /// `Station::Get(station)->xy`.
+    pub station_xy: extern "C" fn(u16) -> u32,
+    /// `Waypoint::Get(waypoint)->IsSingleTile()`.
+    pub waypoint_is_single_tile: extern "C" fn(u16) -> bool,
+    // Towns.
+    /// `HouseSpec::Get`.
+    pub house_spec_get: extern "C" fn(u16) -> *const crate::house::HouseSpec,
+    /// `Town::Get(id)`, as its shell.
+    pub town_by_id: extern "C" fn(u32) -> *mut crate::town_type::TownHandle,
+    /// `Town::GetNumItems()`.
+    pub town_count: extern "C" fn() -> usize,
+    /// The ID of the first town of `Town::Iterate(from)`, or `u32::MAX` past the end.
+    pub town_next_id: extern "C" fn(u32) -> u32,
+    /// The Rust owner of a live town shell.
+    pub town_owner: extern "C" fn(*const crate::town_type::TownHandle) -> *mut crate::town::State,
+    /// `Town::Get(id)`'s Rust owner.
+    pub town_owner_by_id: extern "C" fn(u32) -> *mut crate::town::State,
+    // Vehicles.
+    /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
+    pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
+    // NewGRF files and callbacks.
+    /// `AddStringForMapping(source, target)`: record a `NewGRF` string to map into the
+    /// `StringID` at `target` once the strings are loaded.
+    pub add_string_for_mapping:
+        extern "C" fn(crate::newgrf_text_type::GRFStringID, *mut crate::strings_type::StringID),
+    /// `badge->name = name` of a badge `GetBadge` returned.
+    pub badge_set_name: extern "C" fn(*mut crate::newgrf_badge::Badge, u32),
+    /// `AppendCopyableBadgeList` over readable spans; output holds their combined capacity.
+    pub copyable_badges: extern "C" fn(
+        crate::newgrf_specs::BadgeSpan,
+        crate::newgrf_specs::BadgeSpan,
+        u8,
+        *mut u32,
+    ) -> usize,
+    /// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`: record that a `NewGRF` returned an
+    /// unknown/invalid callback result.
+    pub error_unknown_callback_result: extern "C" fn(u32, crate::newgrf_callbacks::CallbackID, u16),
+    /// `GetBadge(index)`: the badge of a global ID, or null.
+    pub get_badge: extern "C" fn(u32) -> *mut crate::newgrf_badge::Badge,
+    /// `GetBadgeVariableResult` for a non-null file and a badge list.
+    pub get_badge_variable_result: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
+    /// `GetCompanyInfo(owner, l)`: company information like in vehicle var 43 or station var
+    /// 43, for `owner` and its livery `l`, or its default livery where `l` is null.
+    pub get_company_info: extern "C" fn(u8, *const crate::livery::Livery) -> u32,
     /// `GetErrorMessageFromLocationCallbackResult(cb_res, textstack, grffile,
     /// default_error)`: the error message of a shape, location or slope check callback
     /// result, written to `out`, with the text parameter stack as an address and length.
@@ -450,79 +468,10 @@ pub struct Services {
         *const crate::newgrf::GRFFile,
         crate::strings_type::StringID,
     ),
-    /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
-    pub network_client_info: extern "C" fn(u32) -> *mut c_void,
-    /// `MarkWholeScreenDirty`.
-    pub screen_dirty: extern "C" fn(),
-    /// `std::string` at `ptr`: `data()`, with `size()` in `length`.
-    pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
-    /// `GetTerrainType`.
-    pub terrain_type: extern "C" fn(u32) -> u32,
-    /// `badge->name = name` of a badge `GetBadge` returned.
-    pub badge_set_name: extern "C" fn(*mut crate::newgrf_badge::Badge, u32),
-    /// `AppendCopyableBadgeList` over readable spans; output holds their combined capacity.
-    pub copyable_badges: extern "C" fn(
-        crate::newgrf_specs::BadgeSpan,
-        crate::newgrf_specs::BadgeSpan,
-        u8,
-        *mut u32,
-    ) -> usize,
-    /// `GetBadge(index)`: the badge of a global ID, or null.
-    pub get_badge: extern "C" fn(u32) -> *mut crate::newgrf_badge::Badge,
-    /// `GRFFile::badge_list[index]` of a non-null file, as its base integer.
-    pub grf_file_badge_list: extern "C" fn(*const crate::newgrf::GRFFile, usize) -> u32,
-    /// `std::size(GRFFile::badge_list)` of a non-null file.
-    pub grf_file_badge_list_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
-    /// `GRFFile::badge_map.find(id)` of a non-null file: whether it is found, and its badge's
-    /// base integer in the output.
-    pub grf_file_badge_map_find:
-        extern "C" fn(*const crate::newgrf::GRFFile, u16, *mut u32) -> bool,
-    /// `GRFFile::grf_version` of a non-null file.
-    pub grf_file_version: extern "C" fn(*const c_void) -> u8,
-    /// `GRFFile::cargo_list` of a non-null file, live until the next write to it.
-    pub grf_file_cargo_list: extern "C" fn(*const c_void) -> crate::cargo_registry::Labels,
-    /// `GRFFile::cargo_list.assign(...)` of a non-null file, from a span.
-    pub grf_file_cargo_list_assign: extern "C" fn(*mut c_void, crate::cargo_registry::Labels),
-    /// `GRFFile::cargo_list_is_fallback` of a non-null file.
-    pub grf_file_cargo_list_is_fallback: extern "C" fn(*const c_void) -> bool,
-    /// `GRFFile::cargo_list.resize(size, label)` of a non-null file.
-    pub grf_file_cargo_list_resize: extern "C" fn(*mut c_void, usize, u32),
-    /// `GRFFile::cargo_map.fill(value)` of a non-null file.
-    pub grf_file_cargo_map_fill: extern "C" fn(*mut c_void, u8),
-    /// Store `GRFFile::cargo_list[id]` of a non-null file.
-    pub grf_file_set_cargo_list: extern "C" fn(*mut c_void, u32, u32),
-    /// Store `GRFFile::cargo_list_is_fallback` of a non-null file.
-    pub grf_file_set_cargo_list_is_fallback: extern "C" fn(*mut c_void, bool),
-    /// Store `GRFFile::cargo_map[cargo]` of a non-null file.
-    pub grf_file_set_cargo_map: extern "C" fn(*mut c_void, u8, u8),
-    /// `AddStringForMapping(source, target)`: record a `NewGRF` string to map into the
-    /// `StringID` at `target` once the strings are loaded.
-    pub add_string_for_mapping:
-        extern "C" fn(crate::newgrf_text_type::GRFStringID, *mut crate::strings_type::StringID),
-    /// `GRFFile::railtype_list` of a non-null file, live until the next write to it.
-    pub grf_file_railtype_list:
-        extern "C" fn(*const c_void) -> crate::type_registry::RailTypeLabels,
-    /// `GRFFile::railtype_map` of a non-null file, read and written in place.
-    pub grf_file_railtype_map: extern "C" fn(*mut c_void) -> crate::type_registry::RailTypeMap,
-    /// `GRFFile::roadtype_list` of a non-null file, live until the next write to it.
-    pub grf_file_roadtype_list:
-        extern "C" fn(*const c_void) -> crate::type_registry::RoadTypeLabels,
-    /// `GRFFile::roadtype_map` of a non-null file, read and written in place.
-    pub grf_file_roadtype_map: extern "C" fn(*mut c_void) -> crate::type_registry::RoadTypeMap,
-    /// `GRFFile::tramtype_list` of a non-null file, live until the next write to it.
-    pub grf_file_tramtype_list:
-        extern "C" fn(*const c_void) -> crate::type_registry::RoadTypeLabels,
-    /// `GRFFile::tramtype_map` of a non-null file, read and written in place.
-    pub grf_file_tramtype_map: extern "C" fn(*mut c_void) -> crate::type_registry::RoadTypeMap,
-    /// `GRFFile::price_base_multipliers[price]`, or zero for a null file.
-    pub grf_price_shift: extern "C" fn(*const c_void, u32) -> i32,
-    /// `GRFFile::cargo_map` entry of a non-null file.
-    pub grf_cargo_map: extern "C" fn(*const c_void, u8) -> u8,
     /// `ConvertBooleanCallback` for a non-null file.
     pub grf_boolean_callback: extern "C" fn(*const c_void, u16, u16) -> bool,
-    /// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`: record that a `NewGRF` returned an
-    /// unknown/invalid callback result.
-    pub error_unknown_callback_result: extern "C" fn(u32, crate::newgrf_callbacks::CallbackID, u16),
+    /// `GRFFile::cargo_map` entry of a non-null file.
+    pub grf_cargo_map: extern "C" fn(*const c_void, u8) -> u8,
     /// `GRFFile::airportspec.clear()` of a non-null file.
     pub grf_file_airportspec_clear: extern "C" fn(*mut crate::newgrf::GRFFile),
     /// `GRFFile::airportspec[id].get()` of a non-null file, unchecked.
@@ -565,6 +514,24 @@ pub struct Services {
     pub grf_file_airtspec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// `_grf_files[index]`, or null past the end.
     pub grf_file_at_or_null: extern "C" fn(usize) -> *mut c_void,
+    /// `GRFFile::badge_list[index]` of a non-null file, as its base integer.
+    pub grf_file_badge_list: extern "C" fn(*const crate::newgrf::GRFFile, usize) -> u32,
+    /// `std::size(GRFFile::badge_list)` of a non-null file.
+    pub grf_file_badge_list_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
+    /// `GRFFile::badge_map.find(id)` of a non-null file: whether it is found, and its badge's
+    /// base integer in the output.
+    pub grf_file_badge_map_find:
+        extern "C" fn(*const crate::newgrf::GRFFile, u16, *mut u32) -> bool,
+    /// `GRFFile::cargo_list` of a non-null file, live until the next write to it.
+    pub grf_file_cargo_list: extern "C" fn(*const c_void) -> crate::cargo_registry::Labels,
+    /// `GRFFile::cargo_list.assign(...)` of a non-null file, from a span.
+    pub grf_file_cargo_list_assign: extern "C" fn(*mut c_void, crate::cargo_registry::Labels),
+    /// `GRFFile::cargo_list_is_fallback` of a non-null file.
+    pub grf_file_cargo_list_is_fallback: extern "C" fn(*const c_void) -> bool,
+    /// `GRFFile::cargo_list.resize(size, label)` of a non-null file.
+    pub grf_file_cargo_list_resize: extern "C" fn(*mut c_void, usize, u32),
+    /// `GRFFile::cargo_map.fill(value)` of a non-null file.
+    pub grf_file_cargo_map_fill: extern "C" fn(*mut c_void, u8),
     /// `GRFFile::grf_features.Set(feature)` of a non-null file.
     pub grf_file_grf_features_set: extern "C" fn(*mut crate::newgrf::GRFFile, u8),
     /// `GRFFile::housespec.clear()` of a non-null file.
@@ -593,20 +560,11 @@ pub struct Services {
     pub grf_file_param_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `GRFFile::param.size()` of a non-null file.
     pub grf_file_param_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
-    /// Store `GRFFile::grf_version` of a non-null file.
-    pub grf_file_set_grf_version: extern "C" fn(*mut crate::newgrf::GRFFile, u8),
-    /// Store `GRFFile::grfid` of a non-null file.
-    pub grf_file_set_grfid: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
-    /// Store `GRFFile::param[index]` of a non-null file.
-    pub grf_file_set_param: extern "C" fn(*mut crate::newgrf::GRFFile, usize, u32),
-    /// Store `GRFFile::traininfo_vehicle_pitch` of a non-null file.
-    pub grf_file_set_traininfo_vehicle_pitch: extern "C" fn(*mut crate::newgrf::GRFFile, i32),
-    /// Store `GRFFile::traininfo_vehicle_width` of a non-null file.
-    pub grf_file_set_traininfo_vehicle_width: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
-    /// `GRFFile::traininfo_vehicle_pitch` of a non-null file.
-    pub grf_file_traininfo_vehicle_pitch: extern "C" fn(*const c_void) -> i32,
-    /// `GRFFile::traininfo_vehicle_width` of a non-null file.
-    pub grf_file_traininfo_vehicle_width: extern "C" fn(*const c_void) -> u32,
+    /// `GRFFile::railtype_list` of a non-null file, live until the next write to it.
+    pub grf_file_railtype_list:
+        extern "C" fn(*const c_void) -> crate::type_registry::RailTypeLabels,
+    /// `GRFFile::railtype_map` of a non-null file, read and written in place.
+    pub grf_file_railtype_map: extern "C" fn(*mut c_void) -> crate::type_registry::RailTypeMap,
     /// `GRFFile::roadstops[id].get()` of a non-null file, unchecked.
     pub grf_file_roadstops_get:
         extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::RoadSpec,
@@ -617,6 +575,27 @@ pub struct Services {
     pub grf_file_roadstops_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `GRFFile::roadstops.size()` of a non-null file.
     pub grf_file_roadstops_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
+    /// `GRFFile::roadtype_list` of a non-null file, live until the next write to it.
+    pub grf_file_roadtype_list:
+        extern "C" fn(*const c_void) -> crate::type_registry::RoadTypeLabels,
+    /// `GRFFile::roadtype_map` of a non-null file, read and written in place.
+    pub grf_file_roadtype_map: extern "C" fn(*mut c_void) -> crate::type_registry::RoadTypeMap,
+    /// Store `GRFFile::cargo_list[id]` of a non-null file.
+    pub grf_file_set_cargo_list: extern "C" fn(*mut c_void, u32, u32),
+    /// Store `GRFFile::cargo_list_is_fallback` of a non-null file.
+    pub grf_file_set_cargo_list_is_fallback: extern "C" fn(*mut c_void, bool),
+    /// Store `GRFFile::cargo_map[cargo]` of a non-null file.
+    pub grf_file_set_cargo_map: extern "C" fn(*mut c_void, u8, u8),
+    /// Store `GRFFile::grf_version` of a non-null file.
+    pub grf_file_set_grf_version: extern "C" fn(*mut crate::newgrf::GRFFile, u8),
+    /// Store `GRFFile::grfid` of a non-null file.
+    pub grf_file_set_grfid: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
+    /// Store `GRFFile::param[index]` of a non-null file.
+    pub grf_file_set_param: extern "C" fn(*mut crate::newgrf::GRFFile, usize, u32),
+    /// Store `GRFFile::traininfo_vehicle_pitch` of a non-null file.
+    pub grf_file_set_traininfo_vehicle_pitch: extern "C" fn(*mut crate::newgrf::GRFFile, i32),
+    /// Store `GRFFile::traininfo_vehicle_width` of a non-null file.
+    pub grf_file_set_traininfo_vehicle_width: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
     /// `GRFFile::stations[id].get()` of a non-null file, unchecked.
     pub grf_file_stations_get:
         extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::RailSpec,
@@ -627,25 +606,60 @@ pub struct Services {
     pub grf_file_stations_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `GRFFile::stations.size()` of a non-null file.
     pub grf_file_stations_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
+    /// `GRFFile::traininfo_vehicle_pitch` of a non-null file.
+    pub grf_file_traininfo_vehicle_pitch: extern "C" fn(*const c_void) -> i32,
+    /// `GRFFile::traininfo_vehicle_width` of a non-null file.
+    pub grf_file_traininfo_vehicle_width: extern "C" fn(*const c_void) -> u32,
+    /// `GRFFile::tramtype_list` of a non-null file, live until the next write to it.
+    pub grf_file_tramtype_list:
+        extern "C" fn(*const c_void) -> crate::type_registry::RoadTypeLabels,
+    /// `GRFFile::tramtype_map` of a non-null file, read and written in place.
+    pub grf_file_tramtype_map: extern "C" fn(*mut c_void) -> crate::type_registry::RoadTypeMap,
+    /// `GRFFile::grf_version` of a non-null file.
+    pub grf_file_version: extern "C" fn(*const c_void) -> u8,
     /// `GRFFile::GetParam(number)` of a non-null file.
     pub grf_parameter: extern "C" fn(*const c_void, u32) -> u32,
-    /// `_rust_newgrf_specs`: the `NewGRF` specification tables, read through `specs`.
-    pub newgrf_specs: *const crate::newgrf_specs::Specs,
-    /// `GetBadgeVariableResult` for a non-null file and a badge list.
-    pub get_badge_variable_result: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
-    /// `GetCompanyInfo(owner, l)`: company information like in vehicle var 43 or station var
-    /// 43, for `owner` and its livery `l`, or its default livery where `l` is null.
-    pub get_company_info: extern "C" fn(u8, *const crate::livery::Livery) -> u32,
+    /// `GRFFile::price_base_multipliers[price]`, or zero for a null file.
+    pub grf_price_shift: extern "C" fn(*const c_void, u32) -> i32,
+    /// `GetNearbyTile` with signed offsets.
+    pub nearby_tile: extern "C" fn(u8, u32) -> u32,
+    /// `GetNearbyTileInformation`.
+    pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
+    /// `GetTerrainType`.
+    pub terrain_type: extern "C" fn(u32) -> u32,
+    // Native library operations.
+    /// `std::nth_element` and `std::partition` of the k-d tree's split keys about their median.
+    pub kdtree_partition: extern "C" fn(*mut crate::kdtree::SplitKey<u16>, usize) -> usize,
+    /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
+    pub network_client_info: extern "C" fn(u32) -> *mut c_void,
+    /// `std::string` at `ptr`: `data()`, with `size()` in `length`.
+    pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
+    /// `Utf8StringLength`.
+    pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
+    // Presentation: sound, dirty marks and cost animation.
+    /// `ShowCostOrIncomeAnimation(x, y, z, cost)`.
+    pub cost_animation: extern "C" fn(i32, i32, i32, i64),
+    /// `MarkTileDirtyByTile` with the default bridge offset.
+    pub mark_dirty: extern "C" fn(u32),
+    /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
+    pub mark_dirty_height: extern "C" fn(u32, i32),
+    /// `SndPlayTileFx(sound, tile)`.
+    pub play_sound: extern "C" fn(u32, u16),
+    /// `PlayTileSound(file, sound_id, tile)`.
+    pub play_tile_sound: extern "C" fn(*const crate::newgrf::GRFFile, u16, u32),
+    /// `MarkWholeScreenDirty`.
+    pub screen_dirty: extern "C" fn(),
+    // Fatal and diagnostic paths.
+    /// Native `std::bad_variant_access` of `std::get`; it does not return.
+    pub bad_variant_access: extern "C" fn(),
+    /// Native `FatalErrorI` of a formatted message; it does not return.
+    pub fatal_error: extern "C" fn(*const u8, usize),
+    /// Native `NOT_REACHED`.
+    pub not_reached: extern "C" fn(),
     /// The rail search's `DumpState`, from the words `rail_yapf.rs` encodes:
     /// the native `DumpTarget` and node and segment `Dump` templates, which
     /// #725 retires.
     pub yapf_rail_dump_state: unsafe extern "C" fn(*const u32, u32),
-    /// Native `std::bad_variant_access` of `std::get`; it does not return.
-    pub bad_variant_access: extern "C" fn(),
-    /// Native `NOT_REACHED`.
-    pub not_reached: extern "C" fn(),
-    /// Native `FatalErrorI` of a formatted message; it does not return.
-    pub fatal_error: extern "C" fn(*const u8, usize),
 }
 /// Station visitor: context, station, its service owner and its index.
 pub type StationVisitor = unsafe extern "C" fn(
@@ -780,68 +794,130 @@ crate::abi::layouts! {
         interactive,
     };
     "OpenTTDRandomServices" ["engine"] => RandomServices {
-        save,
         restore,
+        save,
         set_seed,
     };
     "OpenTTDRailMapServices" ["probe"] => RailMapServices {
-        ground,
-        set_signal_state,
-        invalid_rail_type,
-        set_rail_type,
-        set_track_bits,
-        set_present_signals,
-        set_signal_states,
-        set_has_signals,
-        set_signal_type,
-        signal_variant,
-        set_signal_variant,
         cycle_signal_side,
-        rail_reservation,
-        set_track_reservation,
         depot_reserved,
-        set_depot_exit,
-        make_rail_normal,
+        ground,
+        invalid_rail_type,
         make_rail_depot,
+        make_rail_normal,
+        rail_reservation,
+        set_depot_exit,
+        set_has_signals,
+        set_present_signals,
+        set_rail_type,
+        set_signal_state,
+        set_signal_states,
+        set_signal_type,
+        set_signal_variant,
+        set_track_bits,
+        set_track_reservation,
+        signal_variant,
     };
     "OpenTTDCommandServices" ["probe"] => crate::services::CommandServices {
         command_flags,
         command_name,
         command_type,
         command_valid,
+        company,
+        cost,
+        error_message,
+        estimate,
         finance,
         infrastructure_dirty,
         landscape_commands,
-        company,
-        shared,
-        cost,
         rail_map,
-        signals,
+        shared,
         shift_pressed,
-        error_message,
-        estimate,
+        signals,
     };
     "OpenTTDCommandCostServices" ["probe"] => crate::services::CommandCostServices {
+        add,
+        amount,
         construct,
         destroy,
-        zero,
-        error,
-        expense_money,
-        error_extra,
-        error_param,
-        add,
-        move_cost => move,
-        amount,
-        success,
-        error_message,
-        money,
-        expense,
-        make_error,
         encode_owned_by,
+        error,
+        error_extra,
+        error_message,
         error_owner,
+        error_param,
+        expense,
+        expense_money,
+        make_error,
+        money,
+        move_cost => move,
         set_encoded_message,
+        success,
+        zero,
     };
     "OpenTTDSharedServices" ["probe"] => crate::services::Services {
+        // The entry's context and random draw.
+        context,
+        random,
+        // Tables of other owners.
+        command_post,
+        company_identity,
+        map,
+        movement,
+        newgrf_specs,
+        pbs_services,
+        road_commands,
+        road_stops,
+        settings,
+        snow_line_support,
+        station_catchment,
+        station_commands,
+        type_availability,
+        water_services,
+        // Companies.
+        company_human,
+        company_valid,
+        current_company,
+        local_company,
+        next_company,
+        set_local_company_id,
+        // Game state and settings, read as values.
+        autoslope,
+        build_on_slopes,
+        cargo_name,
+        disaster_sound,
+        forbid_90_deg,
+        no_jetcrash,
+        plane_crashes,
+        plane_speed,
+        recession,
+        service_at_helipad,
+        station_serve_neutral,
+        tick_counter,
+        // Map reads and writes.
+        apply_foundation,
+        bridge_speed,
+        clear_bridge_middle,
+        clear_ground,
+        depot_index,
+        industry_gfx,
+        make_shore,
+        make_snow,
+        map_max_x,
+        map_max_y,
+        set_fence,
+        set_tile_owner,
+        set_tropic_zone,
+        tile_max_z,
+        tile_owner,
+        tile_slope,
+        tile_type,
+        tile_valid,
+        tile_z,
+        town_index,
+        tree_ground,
+        tropic_zone,
+        // Rail types.
         rail_type_acceleration_type,
         rail_type_badges,
         rail_type_compatible_railtypes,
@@ -855,132 +931,51 @@ crate::abi::layouts! {
         rail_type_label,
         rail_type_max_speed,
         rail_type_powered_railtypes,
-        command_post,
-        movement,
-        set_tile_owner,
-        autoslope,
-        bay_stop_direction,
-        bridge_speed,
-        build_on_slopes,
-        cargo_name,
-        company_human,
-        company_identity,
-        company_valid,
-        context,
-        cost_animation,
-        current_company,
-        depot_index,
-        disaster_sound,
-        drive_through_axis,
-        forbid_90_deg,
-        house_spec_get,
-        industry_gfx,
-        is_bay_stop,
-        is_drive_through_stop,
-        local_company,
-        set_local_company_id,
-        map,
-        settings,
-        map_max_x,
-        map_max_y,
-        mark_dirty,
-        mark_dirty_height,
-        next_company,
-        no_jetcrash,
-        plane_crashes,
-        plane_speed,
-        random,
-        road_bits,
+        // Road.
         crossing_reserved,
-        set_crossing_reserved,
         may_have_road,
-        set_road_bits,
-        set_road_type,
-        set_road_owner,
-        set_road_directions,
+        road_bits,
         road_powered,
-        type_availability,
-        pbs_services,
-        service_at_helipad,
-        clear_bridge_middle,
-        set_tropic_zone,
-        snow_line_support,
-        station_index,
-        station_had_vehicle_of_type,
-        station_add_vehicle_of_type,
-        station_had_vehicle_of_type_field,
-        station_xy,
+        set_crossing_reserved,
+        set_road_bits,
+        set_road_directions,
+        set_road_owner,
+        set_road_type,
+        // Stations and waypoints.
         base_station,
         base_station_xy,
-        waypoint_is_single_tile,
-        road_commands,
-        kdtree_partition,
-        station_commands,
-        station_catchment,
-        station_serve_neutral,
-        station_type,
-
-        town_next_id,
-        town_by_id,
-        town_owner_by_id,
-        utf8_length,
-        vehicle_next,
-        tile_max_z,
-        tile_owner,
-        tile_slope,
-        tile_type,
-        tile_valid,
-        tile_z,
-        town_index,
-        town_owner,
-        tropic_zone,
-        recession,
-        tick_counter,
-        town_count,
-        apply_foundation,
-        clear_ground,
-        make_shore,
-        make_snow,
-        play_sound,
-        play_tile_sound,
-        set_fence,
-        tree_ground,
-        water_services,
+        bay_stop_direction,
+        drive_through_axis,
         for_each_station,
-        road_stops,
-        nearby_tile,
-        nearby_tile_information,
-        get_error_message_from_location_callback_result,
-        network_client_info,
-        screen_dirty,
-        string_data,
-        terrain_type,
+        is_bay_stop,
+        is_drive_through_stop,
+        station_add_vehicle_of_type,
+        station_had_vehicle_of_type,
+        station_had_vehicle_of_type_field,
+        station_index,
+        station_type,
+        station_xy,
+        waypoint_is_single_tile,
+        // Towns.
+        house_spec_get,
+        town_by_id,
+        town_count,
+        town_next_id,
+        town_owner,
+        town_owner_by_id,
+        // Vehicles.
+        vehicle_next,
+        // NewGRF files and callbacks.
+        add_string_for_mapping,
         badge_set_name,
         copyable_badges,
-        get_badge,
-        grf_file_badge_list,
-        grf_file_badge_list_size,
-        grf_file_badge_map_find,
-        grf_file_version,
-        grf_file_cargo_list,
-        grf_file_cargo_list_assign,
-        grf_file_cargo_list_is_fallback,
-        grf_file_cargo_list_resize,
-        grf_file_cargo_map_fill,
-        grf_file_set_cargo_list,
-        grf_file_set_cargo_list_is_fallback,
-        grf_file_set_cargo_map,
-        add_string_for_mapping,
-        grf_file_railtype_list,
-        grf_file_railtype_map,
-        grf_file_roadtype_list,
-        grf_file_roadtype_map,
-        grf_file_tramtype_list,
-        grf_file_tramtype_map,
-        grf_price_shift,
-        grf_cargo_map,
-        grf_boolean_callback,
         error_unknown_callback_result,
+        get_badge,
+        get_badge_variable_result,
+        get_company_info,
+        get_error_message_from_location_callback_result,
+        grf_boolean_callback,
+        grf_cargo_map,
         grf_file_airportspec_clear,
         grf_file_airportspec_get,
         grf_file_airportspec_make_unique,
@@ -994,6 +989,14 @@ crate::abi::layouts! {
         grf_file_airtspec_shrink_to_fit,
         grf_file_airtspec_size,
         grf_file_at_or_null,
+        grf_file_badge_list,
+        grf_file_badge_list_size,
+        grf_file_badge_map_find,
+        grf_file_cargo_list,
+        grf_file_cargo_list_assign,
+        grf_file_cargo_list_is_fallback,
+        grf_file_cargo_list_resize,
+        grf_file_cargo_map_fill,
         grf_file_grf_features_set,
         grf_file_housespec_clear,
         grf_file_housespec_get,
@@ -1005,29 +1008,53 @@ crate::abi::layouts! {
         grf_file_name,
         grf_file_param_resize,
         grf_file_param_size,
+        grf_file_railtype_list,
+        grf_file_railtype_map,
+        grf_file_roadstops_get,
+        grf_file_roadstops_make_unique,
+        grf_file_roadstops_resize,
+        grf_file_roadstops_size,
+        grf_file_roadtype_list,
+        grf_file_roadtype_map,
+        grf_file_set_cargo_list,
+        grf_file_set_cargo_list_is_fallback,
+        grf_file_set_cargo_map,
         grf_file_set_grf_version,
         grf_file_set_grfid,
         grf_file_set_param,
         grf_file_set_traininfo_vehicle_pitch,
         grf_file_set_traininfo_vehicle_width,
-        grf_file_traininfo_vehicle_pitch,
-        grf_file_traininfo_vehicle_width,
-        grf_file_roadstops_get,
-        grf_file_roadstops_make_unique,
-        grf_file_roadstops_resize,
-        grf_file_roadstops_size,
         grf_file_stations_get,
         grf_file_stations_make_unique,
         grf_file_stations_resize,
         grf_file_stations_size,
+        grf_file_traininfo_vehicle_pitch,
+        grf_file_traininfo_vehicle_width,
+        grf_file_tramtype_list,
+        grf_file_tramtype_map,
+        grf_file_version,
         grf_parameter,
-        newgrf_specs,
-        get_badge_variable_result,
-        get_company_info,
-        yapf_rail_dump_state,
+        grf_price_shift,
+        nearby_tile,
+        nearby_tile_information,
+        terrain_type,
+        // Native library operations.
+        kdtree_partition,
+        network_client_info,
+        string_data,
+        utf8_length,
+        // Presentation: sound, dirty marks and cost animation.
+        cost_animation,
+        mark_dirty,
+        mark_dirty_height,
+        play_sound,
+        play_tile_sound,
+        screen_dirty,
+        // Fatal and diagnostic paths.
         bad_variant_access,
-        not_reached,
         fatal_error,
+        not_reached,
+        yapf_rail_dump_state,
     };
     "OpenTTDByteSpan" ["industry"] => ByteSpan {
         data,
@@ -1125,11 +1152,71 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     }
     extern "C" fn for_each_station(_: *mut c_void, _: StationVisitor) {}
     Services {
-        badge_set_name: crate::test_tables::unreachable2,
-        copyable_badges: crate::test_tables::unreachable4,
-        get_badge: crate::test_tables::unreachable1,
-        grf_file_badge_map_find: crate::test_tables::unreachable3,
-        grf_file_grf_features_set: crate::test_tables::unreachable2,
+        // The entry's context and random draw.
+        context,
+        random,
+        // Tables of other owners.
+        command_post: crate::test_tables::unreachable0,
+        company_identity: crate::test_tables::unreachable0,
+        map: crate::map_func::fixture::statics(),
+        movement: std::ptr::null(),
+        newgrf_specs: std::ptr::null(),
+        pbs_services: crate::test_tables::unreachable1,
+        road_commands: crate::test_tables::unreachable0,
+        road_stops: crate::test_tables::unreachable0,
+        // Only the snow line's fallback height, zero as the support table's was.
+        settings: &FIXTURE_SETTINGS,
+        snow_line_support: crate::snow_line::Support {
+            destroy: crate::test_tables::unreachable1,
+        },
+        station_catchment: crate::test_tables::unreachable0,
+        station_commands: crate::test_tables::unreachable0,
+        type_availability: crate::test_tables::unreachable0,
+        water_services: crate::test_tables::unreachable0,
+        // Companies.
+        company_human: company_valid,
+        company_valid,
+        current_company,
+        local_company: current_company,
+        next_company,
+        set_local_company_id: crate::test_tables::unreachable1,
+        // Game state and settings, read as values.
+        autoslope: flag0,
+        build_on_slopes: flag0,
+        cargo_name,
+        disaster_sound: flag0,
+        forbid_90_deg: flag0,
+        no_jetcrash: flag0,
+        plane_crashes: zero_byte,
+        plane_speed: zero_byte,
+        recession: flag0,
+        service_at_helipad: flag0,
+        station_serve_neutral: flag0,
+        tick_counter: tick0,
+        // Map reads and writes.
+        apply_foundation,
+        bridge_speed: short,
+        clear_bridge_middle: tile,
+        clear_ground,
+        depot_index: short,
+        industry_gfx: crate::test_tables::unreachable1,
+        make_shore: tile,
+        make_snow,
+        map_max_x: word0,
+        map_max_y: word0,
+        set_fence,
+        set_tile_owner: zone,
+        set_tropic_zone: zone,
+        tile_max_z: height,
+        tile_owner: byte,
+        tile_slope: byte,
+        tile_type: byte,
+        tile_valid: flag,
+        tile_z: height,
+        town_index: index,
+        tree_ground,
+        tropic_zone: byte,
+        // Rail types.
         rail_type_acceleration_type: crate::test_tables::unreachable1,
         rail_type_badges: crate::test_tables::unreachable1,
         rail_type_compatible_railtypes: crate::test_tables::unreachable1,
@@ -1143,29 +1230,51 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         rail_type_label: crate::test_tables::unreachable1,
         rail_type_max_speed: crate::test_tables::unreachable1,
         rail_type_powered_railtypes: crate::test_tables::unreachable1,
-        command_post: crate::test_tables::unreachable0,
-        grf_file_badge_list: crate::test_tables::unreachable2,
-        grf_file_badge_list_size: crate::test_tables::unreachable1,
-        grf_file_version: crate::test_tables::unreachable1,
-        grf_file_cargo_list: crate::test_tables::unreachable1,
-        grf_file_cargo_list_assign: crate::test_tables::unreachable2,
-        grf_file_cargo_list_is_fallback: crate::test_tables::unreachable1,
-        grf_file_cargo_list_resize: crate::test_tables::unreachable3,
-        grf_file_cargo_map_fill: crate::test_tables::unreachable2,
-        grf_file_set_cargo_list: crate::test_tables::unreachable3,
-        grf_file_set_cargo_list_is_fallback: crate::test_tables::unreachable2,
-        grf_file_set_cargo_map: crate::test_tables::unreachable3,
+        // Road.
+        crossing_reserved: flag,
+        may_have_road: flag,
+        road_bits: bits,
+        road_powered: two_types,
+        set_crossing_reserved: set_reserved,
+        set_road_bits: set_three,
+        set_road_directions: zone,
+        set_road_owner: set_three,
+        set_road_type: set_three,
+        // Stations and waypoints.
+        base_station: crate::test_tables::unreachable1,
+        base_station_xy: crate::test_tables::unreachable1,
+        bay_stop_direction: byte,
+        drive_through_axis: byte,
+        for_each_station,
+        is_bay_stop: flag,
+        is_drive_through_stop: flag,
+        station_add_vehicle_of_type: crate::test_tables::unreachable2,
+        station_had_vehicle_of_type: crate::test_tables::unreachable1,
+        station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
+        station_index: short,
+        station_type: crate::test_tables::unreachable1,
+        station_xy: crate::test_tables::unreachable1,
+        waypoint_is_single_tile: crate::test_tables::unreachable1,
+        // Towns.
+        house_spec_get: crate::test_tables::unreachable1,
+        town_by_id: crate::test_tables::unreachable1,
+        town_count: count0,
+        town_next_id: word,
+        town_owner,
+        town_owner_by_id: crate::test_tables::unreachable1,
+        // Vehicles.
+        vehicle_next: crate::test_tables::unreachable1,
+        // NewGRF files and callbacks.
         add_string_for_mapping: crate::test_tables::unreachable2,
-        grf_file_railtype_list: crate::test_tables::unreachable1,
-        grf_file_railtype_map: crate::test_tables::unreachable1,
-        grf_file_roadtype_list: crate::test_tables::unreachable1,
-        grf_file_roadtype_map: crate::test_tables::unreachable1,
-        grf_file_tramtype_list: crate::test_tables::unreachable1,
-        grf_file_tramtype_map: crate::test_tables::unreachable1,
-        grf_price_shift: crate::test_tables::unreachable2,
-        grf_cargo_map: crate::test_tables::unreachable2,
-        grf_boolean_callback: crate::test_tables::unreachable3,
+        badge_set_name: crate::test_tables::unreachable2,
+        copyable_badges: crate::test_tables::unreachable4,
         error_unknown_callback_result: crate::test_tables::unreachable3,
+        get_badge: crate::test_tables::unreachable1,
+        get_badge_variable_result: crate::test_tables::unreachable4,
+        get_company_info: crate::test_tables::unreachable2,
+        get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
+        grf_boolean_callback: crate::test_tables::unreachable3,
+        grf_cargo_map: crate::test_tables::unreachable2,
         grf_file_airportspec_clear: crate::test_tables::unreachable1,
         grf_file_airportspec_get: crate::test_tables::unreachable2,
         grf_file_airportspec_make_unique: crate::test_tables::unreachable3,
@@ -1179,6 +1288,15 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_airtspec_shrink_to_fit: crate::test_tables::unreachable1,
         grf_file_airtspec_size: crate::test_tables::unreachable1,
         grf_file_at_or_null: crate::test_tables::unreachable1,
+        grf_file_badge_list: crate::test_tables::unreachable2,
+        grf_file_badge_list_size: crate::test_tables::unreachable1,
+        grf_file_badge_map_find: crate::test_tables::unreachable3,
+        grf_file_cargo_list: crate::test_tables::unreachable1,
+        grf_file_cargo_list_assign: crate::test_tables::unreachable2,
+        grf_file_cargo_list_is_fallback: crate::test_tables::unreachable1,
+        grf_file_cargo_list_resize: crate::test_tables::unreachable3,
+        grf_file_cargo_map_fill: crate::test_tables::unreachable2,
+        grf_file_grf_features_set: crate::test_tables::unreachable2,
         grf_file_housespec_clear: crate::test_tables::unreachable1,
         grf_file_housespec_get: crate::test_tables::unreachable2,
         grf_file_housespec_make_unique: crate::test_tables::unreachable3,
@@ -1189,131 +1307,53 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_name: crate::test_tables::unreachable1,
         grf_file_param_resize: crate::test_tables::unreachable2,
         grf_file_param_size: crate::test_tables::unreachable1,
+        grf_file_railtype_list: crate::test_tables::unreachable1,
+        grf_file_railtype_map: crate::test_tables::unreachable1,
+        grf_file_roadstops_get: crate::test_tables::unreachable2,
+        grf_file_roadstops_make_unique: crate::test_tables::unreachable2,
+        grf_file_roadstops_resize: crate::test_tables::unreachable2,
+        grf_file_roadstops_size: crate::test_tables::unreachable1,
+        grf_file_roadtype_list: crate::test_tables::unreachable1,
+        grf_file_roadtype_map: crate::test_tables::unreachable1,
+        grf_file_set_cargo_list: crate::test_tables::unreachable3,
+        grf_file_set_cargo_list_is_fallback: crate::test_tables::unreachable2,
+        grf_file_set_cargo_map: crate::test_tables::unreachable3,
         grf_file_set_grf_version: crate::test_tables::unreachable2,
         grf_file_set_grfid: crate::test_tables::unreachable2,
         grf_file_set_param: crate::test_tables::unreachable3,
         grf_file_set_traininfo_vehicle_pitch: crate::test_tables::unreachable2,
         grf_file_set_traininfo_vehicle_width: crate::test_tables::unreachable2,
-        grf_file_traininfo_vehicle_pitch: crate::test_tables::unreachable1,
-        grf_file_traininfo_vehicle_width: crate::test_tables::unreachable1,
-        grf_file_roadstops_get: crate::test_tables::unreachable2,
-        grf_file_roadstops_make_unique: crate::test_tables::unreachable2,
-        grf_file_roadstops_resize: crate::test_tables::unreachable2,
-        grf_file_roadstops_size: crate::test_tables::unreachable1,
         grf_file_stations_get: crate::test_tables::unreachable2,
         grf_file_stations_make_unique: crate::test_tables::unreachable2,
         grf_file_stations_resize: crate::test_tables::unreachable2,
         grf_file_stations_size: crate::test_tables::unreachable1,
+        grf_file_traininfo_vehicle_pitch: crate::test_tables::unreachable1,
+        grf_file_traininfo_vehicle_width: crate::test_tables::unreachable1,
+        grf_file_tramtype_list: crate::test_tables::unreachable1,
+        grf_file_tramtype_map: crate::test_tables::unreachable1,
+        grf_file_version: crate::test_tables::unreachable1,
         grf_parameter: crate::test_tables::unreachable2,
-        newgrf_specs: std::ptr::null(),
-        get_badge_variable_result: crate::test_tables::unreachable4,
-        get_company_info: crate::test_tables::unreachable2,
+        grf_price_shift: crate::test_tables::unreachable2,
         nearby_tile: crate::test_tables::unreachable2,
         nearby_tile_information: crate::test_tables::unreachable2,
-        get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
-        network_client_info: crate::test_tables::unreachable1,
-        screen_dirty: crate::test_tables::unreachable0,
-        string_data: crate::test_tables::unreachable2,
         terrain_type: crate::test_tables::unreachable1,
-        yapf_rail_dump_state: crate::test_tables::unreachable2,
-        bad_variant_access: crate::test_tables::unreachable0,
-        not_reached: crate::test_tables::unreachable0,
-        fatal_error: crate::test_tables::unreachable2,
-        movement: std::ptr::null(),
-        set_tile_owner: zone,
-        autoslope: flag0,
-        bay_stop_direction: byte,
-        bridge_speed: short,
-        build_on_slopes: flag0,
-        cargo_name,
-        company_human: company_valid,
-        company_identity: crate::test_tables::unreachable0,
-        company_valid,
-        context,
+        // Native library operations.
+        kdtree_partition: crate::test_tables::unreachable2,
+        network_client_info: crate::test_tables::unreachable1,
+        string_data: crate::test_tables::unreachable2,
+        utf8_length: crate::test_tables::unreachable2,
+        // Presentation: sound, dirty marks and cost animation.
         cost_animation: crate::test_tables::unreachable4,
-        current_company,
-        depot_index: short,
-        disaster_sound: flag0,
-        drive_through_axis: byte,
-        forbid_90_deg: flag0,
-        house_spec_get: crate::test_tables::unreachable1,
-        industry_gfx: crate::test_tables::unreachable1,
-        is_bay_stop: flag,
-        is_drive_through_stop: flag,
-        local_company: current_company,
-        set_local_company_id: crate::test_tables::unreachable1,
-        map: crate::map_func::fixture::statics(),
-        // Only the snow line's fallback height, zero as the support table's was.
-        settings: &FIXTURE_SETTINGS,
-        map_max_x: word0,
-        map_max_y: word0,
         mark_dirty: tile,
         mark_dirty_height: tile_offset,
-        next_company,
-        no_jetcrash: flag0,
-        plane_crashes: zero_byte,
-        plane_speed: zero_byte,
-        random,
-        road_bits: bits,
-        crossing_reserved: flag,
-        set_crossing_reserved: set_reserved,
-        may_have_road: flag,
-        set_road_bits: set_three,
-        set_road_type: set_three,
-        set_road_owner: set_three,
-        set_road_directions: zone,
-        road_powered: two_types,
-        type_availability: crate::test_tables::unreachable0,
-        pbs_services: crate::test_tables::unreachable1,
-        service_at_helipad: flag0,
-        clear_bridge_middle: tile,
-        set_tropic_zone: zone,
-        snow_line_support: crate::snow_line::Support {
-            destroy: crate::test_tables::unreachable1,
-        },
-        station_index: short,
-        station_had_vehicle_of_type: crate::test_tables::unreachable1,
-        station_add_vehicle_of_type: crate::test_tables::unreachable2,
-        station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
-        station_xy: crate::test_tables::unreachable1,
-        base_station: crate::test_tables::unreachable1,
-        base_station_xy: crate::test_tables::unreachable1,
-        waypoint_is_single_tile: crate::test_tables::unreachable1,
-        road_commands: crate::test_tables::unreachable0,
-        kdtree_partition: crate::test_tables::unreachable2,
-        station_commands: crate::test_tables::unreachable0,
-        station_catchment: crate::test_tables::unreachable0,
-        station_serve_neutral: flag0,
-        station_type: crate::test_tables::unreachable1,
-
-        town_next_id: word,
-        town_by_id: crate::test_tables::unreachable1,
-        town_owner_by_id: crate::test_tables::unreachable1,
-        utf8_length: crate::test_tables::unreachable2,
-        vehicle_next: crate::test_tables::unreachable1,
-        tile_max_z: height,
-        tile_owner: byte,
-        tile_slope: byte,
-        tile_type: byte,
-        tile_valid: flag,
-        tile_z: height,
-        town_index: index,
-        town_owner,
-        tropic_zone: byte,
-        recession: flag0,
-        tick_counter: tick0,
-        town_count: count0,
-        apply_foundation,
-        clear_ground,
-        make_shore: tile,
-        make_snow,
         play_sound,
         play_tile_sound: crate::test_tables::unreachable3,
-        set_fence,
-        tree_ground,
-        water_services: crate::test_tables::unreachable0,
-        for_each_station,
-        road_stops: crate::test_tables::unreachable0,
+        screen_dirty: crate::test_tables::unreachable0,
+        // Fatal and diagnostic paths.
+        bad_variant_access: crate::test_tables::unreachable0,
+        fatal_error: crate::test_tables::unreachable2,
+        not_reached: crate::test_tables::unreachable0,
+        yapf_rail_dump_state: crate::test_tables::unreachable2,
     }
 }
 
@@ -1329,10 +1369,10 @@ pub struct RandomSeeds {
 #[repr(C)]
 /// Borrowed synchronous shared RNG operations.
 pub struct RandomServices {
-    /// Save both streams without a draw.
-    pub save: unsafe extern "C" fn() -> RandomSeeds,
     /// Restore both streams without a draw.
     pub restore: unsafe extern "C" fn(RandomSeeds),
+    /// Save both streams without a draw.
+    pub save: unsafe extern "C" fn() -> RandomSeeds,
     /// Original `SetRandomSeed` operation.
     pub set_seed: unsafe extern "C" fn(u32),
 }
@@ -1341,42 +1381,42 @@ pub struct RandomServices {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct RailMapServices {
-    /// Canonical track bits and terrain leaves, shared with water and tile loops.
-    pub ground: *const crate::ground::RailServices,
-    /// Native `set_signal_state` map operation at the original observation point.
-    pub set_signal_state: extern "C" fn(u32, u8, u8) -> (),
-    /// Native `INVALID_RAILTYPE`.
-    pub invalid_rail_type: extern "C" fn() -> crate::rail_type::RailType,
-    /// Native `SetRailType`.
-    pub set_rail_type: extern "C" fn(u32, u8),
-    /// Native `SetTrackBits`.
-    pub set_track_bits: extern "C" fn(u32, u8),
-    /// Native `SetPresentSignals`.
-    pub set_present_signals: extern "C" fn(u32, u8),
-    /// Native `SetSignalStates`.
-    pub set_signal_states: extern "C" fn(u32, u8),
-    /// Native `SetHasSignals`.
-    pub set_has_signals: extern "C" fn(u32, bool),
-    /// Native `SetSignalType`.
-    pub set_signal_type: extern "C" fn(u32, u8, u8),
-    /// Native `GetSignalVariant`.
-    pub signal_variant: extern "C" fn(u32, u8) -> crate::signal_type::SignalVariant,
-    /// Native `SetSignalVariant`.
-    pub set_signal_variant: extern "C" fn(u32, u8, u8),
     /// Native `CycleSignalSide`.
     pub cycle_signal_side: extern "C" fn(u32, u8),
-    /// Native `GetRailReservationTrackBits`.
-    pub rail_reservation: extern "C" fn(u32) -> crate::track_type::TrackBits,
-    /// Native `SetTrackReservation`.
-    pub set_track_reservation: extern "C" fn(u32, u8),
     /// Native `HasDepotReservation`.
     pub depot_reserved: extern "C" fn(u32) -> bool,
-    /// Native `SetRailDepotExitDirection`.
-    pub set_depot_exit: extern "C" fn(u32, u8),
-    /// Native `MakeRailNormal(tile, owner, bits, railtype)`.
-    pub make_rail_normal: extern "C" fn(u32, u8, u8, u8),
+    /// Canonical track bits and terrain leaves, shared with water and tile loops.
+    pub ground: *const crate::ground::RailServices,
+    /// Native `INVALID_RAILTYPE`.
+    pub invalid_rail_type: extern "C" fn() -> crate::rail_type::RailType,
     /// Native `MakeRailDepot(tile, owner, depot, dir, railtype)`.
     pub make_rail_depot: extern "C" fn(u32, u8, u16, u8, u8),
+    /// Native `MakeRailNormal(tile, owner, bits, railtype)`.
+    pub make_rail_normal: extern "C" fn(u32, u8, u8, u8),
+    /// Native `GetRailReservationTrackBits`.
+    pub rail_reservation: extern "C" fn(u32) -> crate::track_type::TrackBits,
+    /// Native `SetRailDepotExitDirection`.
+    pub set_depot_exit: extern "C" fn(u32, u8),
+    /// Native `SetHasSignals`.
+    pub set_has_signals: extern "C" fn(u32, bool),
+    /// Native `SetPresentSignals`.
+    pub set_present_signals: extern "C" fn(u32, u8),
+    /// Native `SetRailType`.
+    pub set_rail_type: extern "C" fn(u32, u8),
+    /// Native `set_signal_state` map operation at the original observation point.
+    pub set_signal_state: extern "C" fn(u32, u8, u8) -> (),
+    /// Native `SetSignalStates`.
+    pub set_signal_states: extern "C" fn(u32, u8),
+    /// Native `SetSignalType`.
+    pub set_signal_type: extern "C" fn(u32, u8, u8),
+    /// Native `SetSignalVariant`.
+    pub set_signal_variant: extern "C" fn(u32, u8, u8),
+    /// Native `SetTrackBits`.
+    pub set_track_bits: extern "C" fn(u32, u8),
+    /// Native `SetTrackReservation`.
+    pub set_track_reservation: extern "C" fn(u32, u8),
+    /// Native `GetSignalVariant`.
+    pub signal_variant: extern "C" fn(u32, u8) -> crate::signal_type::SignalVariant,
 }
 
 /// A live native `CommandCost` borrowed for the synchronous entry.
