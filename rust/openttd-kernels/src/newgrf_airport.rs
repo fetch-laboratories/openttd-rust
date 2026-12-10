@@ -1810,7 +1810,8 @@ mod tests {
     }
 
     /// One byte per airport tile gfx: `AirportTileSpec::Get`'s distinct addresses.
-    static TILE_SPECS: [u8; 256] = [0; 256];
+    static TILE_SPECS: [u8; crate::airport::NUM_AIRPORTTILES as usize] =
+        [0; crate::airport::NUM_AIRPORTTILES as usize];
     thread_local! {
         static TILE_SPEC_CALLS: Cell<usize> = const { Cell::new(0) };
     }

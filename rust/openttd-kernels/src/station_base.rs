@@ -244,17 +244,13 @@ mod tests {
             FAILED.set(FAILED.get() + 1);
         }
     }
-    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
-        0
-    }
-
-    /// Shared services over this thread's map whose native assertion records failures.
+    /// Shared services over this thread's map whose native assertion records failures; every
+    /// other leaf aborts.
     fn shared() -> &'static Services {
-        let shared: &'static mut Services = Box::leak(Box::new(crate::services::fixture(
-            std::ptr::null_mut(),
-            random,
-        )));
-        shared.map = crate::map_func::fixture::statics();
+        let shared: &'static mut Services = Box::leak(Box::new(Services {
+            map: crate::map_func::fixture::statics(),
+            ..crate::test_tables::SHARED
+        }));
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: std::ptr::from_ref(shared),
             native_assert: record_assertion,
