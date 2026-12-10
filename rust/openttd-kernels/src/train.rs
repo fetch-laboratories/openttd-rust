@@ -317,11 +317,19 @@ impl Handle {
     }
     /// `Train::Next`.
     pub(crate) fn next(self) -> Self {
-        Self::from_record(read_field!(self.record, next))
+        Self::from_record(
+            self.vehicle()
+                .next()
+                .map_or(std::ptr::null_mut(), |v| v.0.as_ptr()),
+        )
     }
     /// `Train::Previous`.
     pub(crate) fn previous(self) -> Self {
-        Self::from_record(read_field!(self.record, previous))
+        Self::from_record(
+            self.vehicle()
+                .previous()
+                .map_or(std::ptr::null_mut(), |v| v.0.as_ptr()),
+        )
     }
     /// `Train::First`.
     pub(crate) fn first(self) -> Self {
@@ -539,6 +547,20 @@ const ACCEL_SLOWDOWN: [AccelerationSlowdownParams; 3] = [
     }, // maglev
 ];
 
+/// `Station::Get(station)` of a train entry's `services`, resolving both the station and its
+/// base, with the station table that resolved it.
+pub(crate) fn station_lookup(
+    services: &Services,
+    station: StationID,
+) -> (
+    crate::station_service::LoadingStation,
+    &crate::station_service::World,
+) {
+    // SAFETY: The process-lifetime tables resolve the original `Station::Get` once.
+    let stations = unsafe { &*(*(services.station_catchment)()).station };
+    ((stations.station)(station.0), stations)
+}
+
 /// The tables of one synchronous train entry. It holds no vehicle field.
 struct Game<'a> {
     leaves: &'a Leaves,
@@ -547,6 +569,10 @@ struct Game<'a> {
     movement: CachedTable<'a>,
     /// The canonical map descriptor, loaded once at the entry.
     world: World<'a>,
+    /// The PBS routines, resolved once for the entry at their first use.
+    pbs: std::cell::OnceCell<Pbs<'a>>,
+    /// The signal update context, resolved once for the entry at its first use.
+    signals: std::cell::OnceCell<crate::signal::Context>,
 }
 
 impl<'a> Game<'a> {
@@ -558,6 +584,8 @@ impl<'a> Game<'a> {
             vs: unsafe { &*leaves.vehicle },
             movement: CachedTable::new(services),
             world: World::new(services),
+            pbs: std::cell::OnceCell::new(),
+            signals: std::cell::OnceCell::new(),
         }
     }
     /// The canonical map descriptor of the entry.
@@ -574,24 +602,28 @@ impl<'a> Game<'a> {
     }
     /// The PBS routines.
     fn pbs(&self) -> Pbs<'a> {
-        Pbs::acquire(self.services)
+        *self.pbs.get_or_init(|| Pbs::acquire(self.services))
     }
     /// The path reservation context of this entry's tables.
     fn reservation(&self) -> reservation::Game<'a> {
-        reservation::Game::new(self.leaves, self.services)
+        reservation::Game::with_tables(
+            self.leaves,
+            self.services,
+            self.pbs.clone(),
+            self.signals.clone(),
+        )
     }
     /// The signal update context.
     fn signals(&self) -> crate::signal::Context {
-        crate::signal::context(self.services)
+        *self
+            .signals
+            .get_or_init(|| crate::signal::context(self.services))
     }
     /// `v->GetEngine()`.
     fn engine(&self, v: Handle) -> EngineRef {
         (self.vs.engine)(v.vehicle())
     }
     /// `v->index`.
-    fn index(&self, v: Handle) -> VehicleID {
-        v.vehicle().index(self.vs.newgrf())
-    }
     /// `GetVehicleProperty(v, property, orig_value)`.
     fn get_vehicle_property(&self, v: Handle, property: PropertyID, orig_value: i32) -> i32 {
         crate::newgrf_vehicle::get_vehicle_property(
@@ -633,14 +665,11 @@ impl<'a> Game<'a> {
         crate::ground_vehicle::is_chain_in_depot(self.leaves.physics, v.vehicle())
     }
     /// `v->GetAccelerationType()`.
-    fn get_acceleration_type(&self, v: Handle) -> usize {
-        usize::from(
-            <crate::ground_vehicle::Train as crate::ground_vehicle::GroundVehicleType>::get_acceleration_type(
-                self.leaves.physics,
-                self.world(),
-                v.vehicle(),
-            )
-            .0,
+    fn get_acceleration_type(&self, v: Handle) -> crate::engine_type::VehicleAccelerationModel {
+        <crate::ground_vehicle::Train as crate::ground_vehicle::GroundVehicleType>::get_acceleration_type(
+            self.leaves.physics,
+            self.world(),
+            v.vehicle(),
         )
     }
     /// `VehicleEnterTile(v, tile, x, y)`.
@@ -809,14 +838,14 @@ impl<'a> Game<'a> {
     fn set_vehicle_view_dirty(&self, v: Handle) {
         set_window_dirty(
             WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(self.index(v)),
+            WindowNumber::from(v.vehicle().index(self.vs.newgrf())),
         );
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
     fn set_start_stop_dirty(&self, v: Handle) {
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(self.index(v)),
+            WindowNumber::from(v.vehicle().index(self.vs.newgrf())),
             VehicleViewWidgets::WID_VV_START_STOP.0,
         );
     }
@@ -824,7 +853,7 @@ impl<'a> Game<'a> {
     fn set_details_dirty(&self, v: Handle) {
         set_window_dirty(
             WindowClass::WC_VEHICLE_DETAILS,
-            WindowNumber::from(self.index(v)),
+            WindowNumber::from(v.vehicle().index(self.vs.newgrf())),
         );
     }
     /// `InvalidateWindowData(WC_VEHICLE_DEPOT, tile)`.
@@ -1090,7 +1119,7 @@ impl Game<'_> {
         if this.is_front_engine() {
             update_acceleration(this);
             self.set_details_dirty(this);
-            let index = WindowNumber::from(self.index(this));
+            let index = WindowNumber::from(this.vehicle().index(self.vs.newgrf()));
             invalidate_window_data(
                 WindowClass::WC_VEHICLE_REFIT,
                 index,
@@ -1105,7 +1134,7 @@ impl Game<'_> {
             );
             invalidate_newgrf_inspect_window(
                 crate::newgrf::GrfSpecFeature::GSF_TRAINS,
-                self.index(this).0,
+                this.vehicle().index(self.vs.newgrf()).0,
             );
 
             /* If the consist is changed while in a depot, the vehicle view window must be invalidated to update the availability of refitting. */
@@ -1203,13 +1232,7 @@ impl Game<'_> {
 
     /// `Station::Get(station)`, through the station table's checked lookup.
     fn station_get(&self, station: StationID) -> *mut crate::station::BaseStation {
-        self.station_lookup(station).base
-    }
-    /// `Station::Get(station)`, resolving both the station and its base.
-    fn station_lookup(&self, station: StationID) -> crate::station_service::LoadingStation {
-        // SAFETY: The process-lifetime tables resolve the original `Station::Get` once.
-        let stations = unsafe { &*(*(self.services.station_catchment)()).station };
-        (stations.station)(station.0)
+        station_lookup(self.services, station).0.base
     }
 
     /// `Train::GetCurveSpeedLimit`: computes train speed limit caused by curves. Returns the
@@ -2121,11 +2144,11 @@ impl Game<'_> {
                 );
                 set_window_dirty(
                     WindowClass::WC_VEHICLE_DETAILS,
-                    WindowNumber::from(self.index(front)),
+                    WindowNumber::from(front.vehicle().index(self.vs.newgrf())),
                 );
                 set_window_dirty(
                     WindowClass::WC_VEHICLE_VIEW,
-                    WindowNumber::from(self.index(front)),
+                    WindowNumber::from(front.vehicle().index(self.vs.newgrf())),
                 );
                 set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
             }
@@ -2447,7 +2470,7 @@ impl Game<'_> {
         v.vehicle().set_last_station_visited(station);
 
         /* check if a train ever visited this station before */
-        let st = self.station_lookup(station);
+        let (st, _) = station_lookup(self.services, station);
         // SAFETY: A live station resolved in this serialized entry; one byte-sized load.
         let had = unsafe { *(self.services.station_had_vehicle_of_type_field)(st.native) };
         if had & StationHadVehicleOfType::HVOT_TRAIN.0 == 0 {
@@ -2466,14 +2489,17 @@ impl Game<'_> {
                 } else {
                     NewsType::ArrivalOther
                 },
-                self.index(v),
+                v.vehicle().index(self.vs.newgrf()),
                 station,
             );
             crate::ai::new_event(
                 v.vehicle().owner(),
-                &ScriptEvent::station_first_vehicle(station, self.index(v)),
+                &ScriptEvent::station_first_vehicle(station, v.vehicle().index(self.vs.newgrf())),
             );
-            crate::game::new_event(&ScriptEvent::station_first_vehicle(station, self.index(v)));
+            crate::game::new_event(&ScriptEvent::station_first_vehicle(
+                station,
+                v.vehicle().index(self.vs.newgrf()),
+            ));
         }
 
         v.set_force_proceed(TrainForceProceeding::TFP_NONE);
@@ -2513,7 +2539,7 @@ impl Game<'_> {
             return;
         }
 
-        let asp = &ACCEL_SLOWDOWN[self.get_acceleration_type(v)];
+        let asp = &ACCEL_SLOWDOWN[usize::from(self.get_acceleration_type(v).0)];
 
         let cur_speed = v.vehicle().cur_speed();
         if old_z < v.vehicle().z_pos() {
@@ -2623,7 +2649,7 @@ impl Game<'_> {
             victims = self.crash(v, false);
             let crashed = || {
                 ScriptEvent::vehicle_crashed(
-                    self.index(v),
+                    v.vehicle().index(self.vs.newgrf()),
                     v.vehicle().tile(),
                     CrashReason::CRASH_TRAIN,
                     victims,
@@ -3193,7 +3219,8 @@ impl Game<'_> {
                                     && self.train_acceleration_model()
                                         == AccelerationModel::AM_ORIGINAL
                                 {
-                                    let asp = &ACCEL_SLOWDOWN[self.get_acceleration_type(v)];
+                                    let asp = &ACCEL_SLOWDOWN
+                                        [usize::from(self.get_acceleration_type(v).0)];
                                     let diff = dir_difference(
                                         v.vehicle().direction(),
                                         chosen_dir,
@@ -3514,7 +3541,7 @@ impl Game<'_> {
             if !v.vehicle().vehstatus().test(VehState::Hidden) {
                 v.vehicle().set_direction(change_dir(
                     v.vehicle().direction(),
-                    DELTA[(self.services.random() & 3) as usize],
+                    DELTA[crate::bitmath_func::gb(self.services.random(), 0, 2) as usize],
                     self.check(),
                 ));
                 /* Refrain from updating the z position of the vehicle when on
@@ -3908,9 +3935,9 @@ impl Game<'_> {
                             AdviceType::TrainStuck,
                             &get_encoded_string(
                                 STR_NEWS_TRAIN_IS_STUCK,
-                                &[Integer(u64::from(self.index(v).0))],
+                                &[Integer(u64::from(v.vehicle().index(self.vs.newgrf()).0))],
                             ),
-                            self.index(v),
+                            v.vehicle().index(self.vs.newgrf()),
                         );
                     }
                     v.set_wait_counter(0);

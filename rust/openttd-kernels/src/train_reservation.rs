@@ -55,17 +55,37 @@ pub(crate) struct Game<'a> {
     vs: &'a VehicleServices,
     /// The canonical map descriptor, loaded once at the entry.
     world: World<'a>,
+    /// The PBS routines, resolved once for the entry at their first use.
+    pbs: std::cell::OnceCell<Pbs<'a>>,
+    /// The signal update context, resolved once for the entry at its first use.
+    signals: std::cell::OnceCell<crate::signal::Context>,
 }
 
 impl<'a> Game<'a> {
     /// The context of a train entry's `leaves` and `services` tables.
     pub(crate) fn new(leaves: &'a crate::train::Leaves, services: &'a Services) -> Self {
+        Self::with_tables(
+            leaves,
+            services,
+            std::cell::OnceCell::new(),
+            std::cell::OnceCell::new(),
+        )
+    }
+    /// The context of a train entry that shares the PBS and signal tables its caller resolved.
+    pub(crate) fn with_tables(
+        leaves: &'a crate::train::Leaves,
+        services: &'a Services,
+        pbs: std::cell::OnceCell<Pbs<'a>>,
+        signals: std::cell::OnceCell<crate::signal::Context>,
+    ) -> Self {
         Self {
             leaves,
             services,
             // SAFETY: The native table names the immutable process-wide base table.
             vs: unsafe { &*leaves.vehicle },
             world: World::new(services),
+            pbs,
+            signals,
         }
     }
     /// The native assertion handler, as a header helper's precondition check.
@@ -74,7 +94,13 @@ impl<'a> Game<'a> {
     }
     /// The PBS routines.
     fn pbs(&self) -> Pbs<'a> {
-        Pbs::acquire(self.services)
+        *self.pbs.get_or_init(|| Pbs::acquire(self.services))
+    }
+    /// The signal update context.
+    fn signals(&self) -> crate::signal::Context {
+        *self
+            .signals
+            .get_or_init(|| crate::signal::context(self.services))
     }
     /// The rail map services the PBS routines name.
     fn rail(&self) -> &'a crate::services::RailMapServices {
@@ -143,17 +169,16 @@ impl<'a> Game<'a> {
     fn increment_real_order_index(&self, v: Handle) {
         crate::orders::increment_real_order_index(v.vehicle(), self.vs.orders());
     }
-    /// `Station::Get(station)`, resolving both the station and its base.
-    fn station_get(&self, station: StationID) -> crate::station_service::LoadingStation {
-        // SAFETY: The process-lifetime tables resolve the original `Station::Get` once.
-        let stations = unsafe { &*(*(self.services.station_catchment)()).station };
-        (stations.station)(station.0)
-    }
-    /// `st->facilities` of a station `station_get` resolved.
-    fn facilities(&self, st: *mut crate::station::BaseStation) -> StationFacilities {
-        // SAFETY: As `station_get`.
-        let stations = unsafe { &*(*(self.services.station_catchment)()).station };
-        StationFacilities((stations.facilities)(st))
+    /// `Station::Get(station)`, resolving both the station and its base, with the station
+    /// table that resolved it.
+    fn station_get(
+        &self,
+        station: StationID,
+    ) -> (
+        crate::station_service::LoadingStation,
+        &'a crate::station_service::World,
+    ) {
+        crate::train::station_lookup(self.services, station)
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
     fn set_start_stop_dirty(&self, v: Handle) {
@@ -350,11 +375,11 @@ impl<'a> Game<'a> {
         side: DiagDirection,
         owner: crate::company_type::Owner,
     ) {
-        crate::signal::context(self.services).add_side_to_signal_buffer(tile, side, owner);
+        self.signals().add_side_to_signal_buffer(tile, side, owner);
     }
     /// `UpdateSignalsInBuffer()`.
     fn update_signals_in_buffer(&self) {
-        crate::signal::context(self.services).update_signals_in_buffer();
+        self.signals().update_signals_in_buffer();
     }
     /// `GetReservedTrackbits(t)`.
     fn get_reserved_trackbits(&self, t: TileIndex) -> TrackBits {
@@ -1373,8 +1398,8 @@ fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> Til
         this.vehicle().set_last_station_visited(StationID::INVALID);
     }
 
-    let st = g.station_get(station);
-    if !g.facilities(st.base).test(StationFacility::Train) {
+    let (st, stations) = g.station_get(station);
+    if !StationFacilities((stations.facilities)(st.base)).test(StationFacility::Train) {
         /* The destination station has no trainstation tiles. */
         g.increment_real_order_index(this);
         return TileIndex(0);
@@ -1500,7 +1525,7 @@ mod tests {
                 record: unsafe {
                     Box::from_raw(crate::vehicle_base::openttd_rust_vehicle_record_new(
                         std::ptr::null_mut(),
-                        crate::vehicle::VehicleType::VEH_TRAIN,
+                        crate::vehicle_type::VehicleType::VEH_TRAIN,
                     ))
                 },
                 state: State::default(),
