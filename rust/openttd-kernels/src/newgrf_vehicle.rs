@@ -3294,6 +3294,9 @@ mod assertion_tests {
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
         0x1234_5678
     }
+    extern "C" fn cargo_type(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
+        0
+    }
 
     /// `assert(v->engine_type == engine_type)`: a wagon override other than `WO_NONE` and
     /// `WO_SELF` of a ground vehicle of another engine than the object's.
@@ -3353,6 +3356,7 @@ mod assertion_tests {
             ))),
             ..TEST_TABLE
         }
+        .with_cargo_type(cargo_type)
         .with_inert_randomisation();
         let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
             std::ptr::null_mut(),

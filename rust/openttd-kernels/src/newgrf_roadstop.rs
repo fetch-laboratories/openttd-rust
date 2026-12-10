@@ -445,12 +445,13 @@ pub(crate) unsafe fn get_variable(
 
         /* Company information */
         0x47 => {
-            return (crate::newgrf_station::services().company)(
-                if st.is_null() {
+            return crate::newgrf_commons::get_company_info(
+                shared,
+                crate::company_type::CompanyID(if st.is_null() {
                     (shared.current_company)()
                 } else {
                     (stations(shared).station_owner)(st)
-                },
+                }),
                 ptr::null(),
             );
         }

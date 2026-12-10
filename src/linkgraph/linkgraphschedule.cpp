@@ -35,7 +35,6 @@ const OpenTTDScheduleServices LinkGraphSchedule::services = {
 	.new_job = +[](const OpenTTDLiveGraph *g) noexcept { return &(new LinkGraphJob(*g->shell))->Record(); },
 	.shared = &_rust_shared_services,
 	.start_thread = +[](OpenTTDLinkGraphJobRecord *j) noexcept { return j->shell->StartThread(); },
-	.vehicle = &_rust_vehicle_services,
 };
 void LinkGraphSchedule::Queue(LinkGraph *g) { openttd_rust_schedule_queue(&services, g->RustState()); }
 void LinkGraphSchedule::SpawnAll() { openttd_rust_schedule_spawn_all(&services); }

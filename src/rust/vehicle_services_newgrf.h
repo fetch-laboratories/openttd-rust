@@ -3,6 +3,8 @@
 #ifndef RUST_VEHICLE_SERVICES_NEWGRF_H
 #define RUST_VEHICLE_SERVICES_NEWGRF_H
 #include "vehicle_services.h"
+#include "newgrf_vehicle_table.h"
+#include "newgrf_spritegroup_table.h"
 #include "engine_services.h"
 #include "services_ffi.h"
 #include "services_cargo.h"
@@ -22,87 +24,43 @@
 #include "cargo_storage_ffi.h"
 #include "services_station.h"
 
-static_assert(CalendarTime::ORIGINAL_BASE_YEAR.base() == 1920 && CalendarTime::ORIGINAL_MAX_YEAR.base() == 2090);
-static_assert(CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base() == 701265);
-static_assert(INVALID_RAILTYPE == 255 && INVALID_ROADTYPE == 63);
-static_assert(ATP_TTDP_LARGE == 1 && DIR_W == 6 && DIRDIFF_REVERSE == 4);
-static_assert(to_underlying(VehicleRailFlag::PoweredWagon) == 3 && to_underlying(VehicleRailFlag::Flipped) == 4 && to_underlying(VehicleRailFlag::Reversed) == 7);
-/* Native observations and common evaluator adapters. No Vehicle layout crosses
- * this boundary; aliases into Rust's cache remain canonical until shell death. */
-static uint16_t VehicleResolverCallback(OpenTTDVehicleResolverState *state, uint16_t engine, uint16_t callback, uint32_t p1, uint32_t p2, int32_t *regs, size_t count) noexcept
-{
-	VehicleResolverObject object(*state, EngineID(engine), static_cast<CallbackID>(callback), p1, p2);
-	return object.ResolveCallback({regs, count});
-}
-static OpenTTDVehicleRandomResult VehicleResolverRandom(OpenTTDVehicleResolverState *state, uint16_t engine, uint8_t waiting) noexcept
-{
-	VehicleResolverObject object(*state, EngineID(engine), CBID_RANDOM_TRIGGER, 0, 0);
-	object.SetWaitingRandomTriggers(VehicleRandomTriggers(waiting));
-	object.ResolveRerandomisation();
-	return {object.GetUsedRandomTriggers().base(), object.GetReseedSum()};
-}
+/* The members of the vehicle shell Rust reads, each through its one binding. */
 const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept
 {
 	static const OpenTTDVehicleResolverServices services{
-		.vehicle = &GetRustVehicleServices(), .shared = &GetRustSharedServices(),
-		.cache = [](OpenTTDVehicle *v) noexcept { return &VehicleOf(v)->grf_cache; },
-		.capabilities = &GetRustEngineCapabilitiesServices(),
-		.cargo_classes = RustCargoClasses,
-		.cargo_bitnum = RustCargoBitnum,
-		.livery = [](uint16_t engine, uint8_t owner, uint16_t first, OpenTTDVehicle *v) noexcept { return GetEngineLivery(EngineID(engine), CompanyID(owner), EngineID(first), VehicleOf(v), LIT_ALL); },
-		.company_info = RustCompanyInfo,
-		.cached_override = [](OpenTTDVehicle *v) noexcept { return Train::From(VehicleOf(v))->tcache.cached_override; },
-		.write_override = [](OpenTTDVehicle *v, const SpriteGroup *group) noexcept { Train::From(VehicleOf(v))->tcache.cached_override = group; },
-		.random_bits = [](OpenTTDVehicle *v) noexcept { return VehicleOf(v)->random_bits; },
-		.waiting = [](OpenTTDVehicle *v) noexcept { return VehicleOf(v)->waiting_random_triggers.base(); },
-		.write_random = [](OpenTTDVehicle *v, uint16_t bits) noexcept { RustVehicleSetRandomBits(VehicleOf(v), bits); },
-		.write_waiting = [](OpenTTDVehicle *v, uint8_t waiting) noexcept { VehicleOf(v)->waiting_random_triggers = VehicleRandomTriggers(waiting); },
-		.resolve_callback = VehicleResolverCallback, .resolve_random = VehicleResolverRandom,
-		.order = [](OpenTTDVehicle *v) noexcept -> OpenTTDVehicleLoadingOrder { const Vehicle *u = VehicleOf(v); return {to_underlying(RustVehicleOrderUnloadType(u)), to_underlying(RustVehicleOrderLoadType(u)), RustVehicleOrderType(u) == OT_LOADING}; },
-		.cargo_owner = RustVehicleRead<OpenTTDCargoList *, RustVehicleCargoOwner>,
-		.engine_by_id = RustEngineByID,
-		.cargo_info = [](uint8_t cargo) noexcept -> OpenTTDVehicleCargoInfo { const CargoSpec *cs = RustCargoSpec(cargo); return {RustCargoSpecClasses(cs), cs->weight}; },
-		.build_year = [](OpenTTDVehicle * v) noexcept -> int32_t { return RustVehicleBuildYear(VehicleOf(v)).base(); },
-		.date_of_last_service = RustVehicleLastServiceOf,
-		.last_service = [](OpenTTDVehicle * v) noexcept -> int32_t { return RustVehicleCalendarService(VehicleOf(v)).base(); },
-		.primary = RustVehicleRead<bool, RustVehiclePrimary>,
-		.train_services = []() noexcept { return &GetTrainServices(); },
-		.id = RustVehicleIndex<OpenTTDVehicle *>,
-		.old_order = [](OpenTTDVehicle * v) noexcept -> uint16_t { return VehicleOf(v)->current_order.MapOldOrder(); },
-		.num_orders = RustVehicleRead<uint8_t, RustVehicleNumOrders>,
-		.real_order = RustVehicleRead<uint8_t, RustVehicleRealOrderIndex>,
-		.load_ticks = RustVehicleLoadUnloadTicks,
-		.service_interval = RustVehicleRead<uint16_t, RustVehicleServiceInterval>,
-		.cargo_type = [](OpenTTDVehicle * v) noexcept -> uint8_t { return RustVehicleCargoType(v); },
-		.cargo_subtype = [](OpenTTDVehicle * v) noexcept -> uint8_t { return RustVehicleCargoSubtype(VehicleOf(v)); },
 		.age = RustVehicleRead<int32_t, RustVehicleAgeValue>,
-		.max_age = [](OpenTTDVehicle * v) noexcept -> int32_t { return RustVehicleMaxAge(VehicleOf(v)).base(); },
-		.unit = RustVehicleRead<uint16_t, RustVehicleUnitNumber>,
-		.sprite = RustVehicleRead<uint8_t, RustVehicleSprite>,
-		.breakdowns = [](OpenTTDVehicle * v) noexcept -> uint8_t { return RustVehicleBreakdownsSinceService(VehicleOf(v)); },
-		.breakdown_delay = [](OpenTTDVehicle * v) noexcept -> uint8_t { return RustVehicleBreakdownDelay(VehicleOf(v)); },
-		.breakdown_chance = [](OpenTTDVehicle * v) noexcept -> uint8_t { return RustVehicleBreakdownChance(VehicleOf(v)); },
+		.aircraft = []() noexcept { return &GetRustAircraftLeaves(); },
+		.breakdown_chance = [](OpenTTDVehicle *v) noexcept -> uint8_t { return RustVehicleBreakdownChance(VehicleOf(v)); },
+		.breakdown_delay = [](OpenTTDVehicle *v) noexcept -> uint8_t { return RustVehicleBreakdownDelay(VehicleOf(v)); },
+		.breakdowns_since_last_service = [](OpenTTDVehicle *v) noexcept -> uint8_t { return RustVehicleBreakdownsSinceService(VehicleOf(v)); },
+		.build_year = [](OpenTTDVehicle *v) noexcept -> int32_t { return RustVehicleBuildYear(VehicleOf(v)).base(); },
+		.cached_override = [](OpenTTDVehicle *v) noexcept { return Train::From(VehicleOf(v))->tcache.cached_override; },
+		.capabilities = &GetRustEngineCapabilitiesServices(),
+		.cargo = RustVehicleRead<OpenTTDCargoList *, RustVehicleCargoOwner>,
+		.cargo_storage = []() noexcept { return CargoStorageServices(); },
+		.cargo_subtype = [](OpenTTDVehicle *v) noexcept -> uint8_t { return RustVehicleCargoSubtype(VehicleOf(v)); },
+		.cargo_type = [](OpenTTDVehicle *v) noexcept -> uint8_t { return RustVehicleCargoType(v); },
+		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
+		.date_of_last_service = RustVehicleLastServiceOf,
+		.date_of_last_service_newgrf = [](OpenTTDVehicle *v) noexcept -> int32_t { return RustVehicleCalendarService(VehicleOf(v)).base(); },
+		.get_engine_livery = [](uint16_t engine, uint8_t owner, uint16_t first, OpenTTDVehicle *v) noexcept { return GetEngineLivery(EngineID(engine), CompanyID(owner), EngineID(first), VehicleOf(v), LIT_ALL); },
+		.get_service_interval = RustVehicleRead<uint16_t, RustVehicleServiceInterval>,
+		.index = RustVehicleIndex<OpenTTDVehicle *>,
+		.load_unload_ticks = RustVehicleLoadUnloadTicks,
+		.max_age = [](OpenTTDVehicle *v) noexcept -> int32_t { return RustVehicleMaxAge(VehicleOf(v)).base(); },
+		.random_bits = [](OpenTTDVehicle *v) noexcept { return VehicleOf(v)->random_bits; },
 		.reliability = RustVehicleRead<uint16_t, RustVehicleReliability>,
-		.reliability_decay = [](OpenTTDVehicle * v) noexcept -> uint16_t { return RustVehicleReliabilityDecay(VehicleOf(v)); },
+		.reliability_spd_dec = [](OpenTTDVehicle *v) noexcept -> uint16_t { return RustVehicleReliabilityDecay(VehicleOf(v)); },
+		.roadtype = [](OpenTTDVehicle *v) noexcept -> RoadType { return RustRoadVehicleType(RoadVehicle::From(VehicleOf(v))); },
+		.set_cached_override = [](OpenTTDVehicle *v, const SpriteGroup *group) noexcept { Train::From(VehicleOf(v))->tcache.cached_override = group; },
+		.set_random_bits = [](OpenTTDVehicle *v, uint16_t bits) noexcept { RustVehicleSetRandomBits(VehicleOf(v), bits); },
+		.set_waiting_random_triggers = [](OpenTTDVehicle *v, uint8_t triggers) noexcept { VehicleOf(v)->waiting_random_triggers = VehicleRandomTriggers(triggers); },
+		.shared = &GetRustSharedServices(),
+		.spritenum = RustVehicleRead<uint8_t, RustVehicleSprite>,
+		.unitnumber = RustVehicleRead<uint16_t, RustVehicleUnitNumber>,
 		.value = RustVehicleRead<int64_t, RustVehicleValue>,
-		.profit_this = [](OpenTTDVehicle * v) noexcept -> int64_t { return VehicleOf(v)->GetDisplayProfitThisYear().base(); },
-		.vehicle_flags = [](OpenTTDVehicle * v) noexcept -> uint16_t { return VehicleOf(v)->vehicle_flags.base(); },
-		.target_airport = [](OpenTTDVehicle * v) noexcept -> const OpenTTDStation * { return RustStation(GetTargetAirportIfValid(Aircraft::From(VehicleOf(v)))); },
-		.moving_flags = [](const void * airport, uint8_t pos) noexcept -> uint16_t { return RustAirportMovingFlags(static_cast<const AirportFTAClass *>(airport)->MovingData(pos)); },
-		.roadtype = [](OpenTTDVehicle * v) noexcept -> RoadType { return RustRoadVehicleType(RoadVehicle::From(VehicleOf(v))); },
-		.tile_roadtype = RustRoadTileType,
-		.rail_catenary = [](RailType rt) noexcept -> bool { return GetRailTypeInfo(rt)->flags.Test(RailTypeFlag::Catenary); },
-		.road_catenary = [](RoadType rt) noexcept -> bool { return GetRoadTypeInfo(rt)->flags.Test(RoadTypeFlag::Catenary); },
-		.compatible_rail = RustRailCompatible<RailType>,
-		.powered_rail = RustRailPoweredMask,
-		.powered_single_rail = RustRailPowered<RailType>,
-		.badge_count = [](const GRFFile * grf) noexcept -> size_t { return grf->badge_list.size(); },
-		.badge_at = [](const GRFFile * grf, uint32_t index) noexcept -> uint32_t { return grf->badge_list[index].base(); },
-		.rail_badge = [](RailType rt) noexcept { return RustSpecBadgeView(GetRailTypeInfo(rt)); },
-		.road_badge = [](RoadType rt) noexcept { return RustSpecBadgeView(GetRoadTypeInfo(rt)); },
-		.aircraft_leaves = []() noexcept { return &GetRustAircraftLeaves(); },
-		.ground = []() noexcept { return &GetRustGroundPhysicsServices(); },
-		.cargo_services = []() noexcept { return CargoStorageServices(); },
+		.vehicle = &GetRustVehicleServices(),
+		.waiting_random_triggers = [](OpenTTDVehicle *v) noexcept { return VehicleOf(v)->waiting_random_triggers.base(); },
 	};
 	return services;
 }

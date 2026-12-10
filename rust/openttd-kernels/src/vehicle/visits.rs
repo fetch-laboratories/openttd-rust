@@ -604,7 +604,7 @@ impl Refresher {
                 && span.get_total_duration() > v.current_order_time()
             {
                 let effective_capacity =
-                    cargo_quantity.wrapping_mul(u32::from((s.loading.load_unload_ticks)(v)));
+                    cargo_quantity.wrapping_mul(u32::from(v.load_unload_ticks(s.resolver())));
                 if effective_capacity > span.get_total_duration().cast_unsigned() {
                     witness::hit(witness::VISITS_FULL_LOAD_INCREASE);
                     increase_stats(

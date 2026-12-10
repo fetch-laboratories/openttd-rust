@@ -17,6 +17,7 @@
 #include "rust/road_yapf_ffi.h"
 #include "tests/effect_protocol.hpp"
 #include "rust/airport_resolver_ffi.h"
+#include "vehicle-callbacks.hpp"
 
 #include "vehicle_tables.inc"
 #include "rust/shared_services_table.h"
@@ -145,18 +146,16 @@ static void RoadBoundary()
 	loading.shared = &t.shared;
 	t.shared.grf_file_id = [](const GRFFile *file) noexcept -> uint32_t { CHECK(file == reinterpret_cast<const GRFFile *>(&road_abi_grf)); return 0; };
 	static NewGRFCache grf_cache{};
-	resolver.cache = [](OpenTTDVehicle *) noexcept { return &grf_cache; };
+	road_abi_vehicle.grf_cache = road_abi_second.grf_cache = &grf_cache;
 	capabilities.loading = []() noexcept -> const OpenTTDEngineLoadingServices * { return &loading; };
 	t.shared.error_unknown_callback_result = [](uint32_t grfid, uint16_t callback, uint16_t result) noexcept { CHECK(grfid == 0 && callback == 0x11 && result == 9); };
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	/* GetVehicleProperty runs the production resolver, which reads the parts' engines and
 	 * cargo before its callback service. A failed callback takes the property's fallback. */
 	resolver.shared = &t.shared;
-	resolver.engine_by_id = [](uint16_t id) noexcept -> const OpenTTDEngine * { return id == 9 ? road_abi_new_engine : road_abi_engine; };
+	capabilities.engine = [](uint16_t id) noexcept -> const OpenTTDEngine * { return id == 9 ? road_abi_new_engine : road_abi_engine; };
 	resolver.cargo_type = [](OpenTTDVehicle *) noexcept -> uint8_t { return 0; };
-	resolver.resolve_callback = [](OpenTTDVehicleResolverState *state, uint16_t, uint16_t callback, uint32_t property, uint32_t, int32_t *, size_t) noexcept -> uint16_t {
-		CHECK(callback == CBID_VEHICLE_MODIFY_PROPERTY);
-		auto *u = const_cast<OpenTTDVehicle *>(state->self_.v);
+	static constexpr auto answer = [](uint16_t property, OpenTTDVehicle *u) noexcept -> uint16_t {
 		auto &p = *road_abi_probe;
 		if (property == 0x22) { ++p.cargo_ages; return CALLBACK_FAILED; }
 		if (property == 0x23) CHECK(p.cache_properties == p.cargo_ages);
@@ -177,6 +176,12 @@ static void RoadBoundary()
 		openttd_rust_road_path_push(p.state, {10, 10815});
 		return property == 0x23 ? 0 : property == 0x15 ? 20 : CALLBACK_FAILED;
 	};
+	constexpr auto cache_callbacks = [](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept {
+		CHECK(ro->callback == CBID_VEHICLE_MODIFY_PROPERTY);
+		return FixtureCallbackResult(answer(ro->callback_param1, const_cast<OpenTTDVehicle *>(static_cast<const OpenTTDVehicleScopeResolver *>(ro->scopes.self_scope.data)->v)));
+	};
+	FixtureVehicleCallbacks<cache_callbacks>(resolver, road_abi_engine);
+	FixtureVehicleCallbacks<cache_callbacks>(resolver, road_abi_new_engine);
 	/* The failed cargo-age callback stores the engine's period, its fallback. */
 	road_abi_engine->info.cargo_age_period = 29;
 	openttd_rust_road_update_cache(v, probe.state, false, &t.leaves);
@@ -209,11 +214,11 @@ static void RoadBoundary()
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	static uint16_t running_answer;
 	running_answer = 4;
-	resolver.resolve_callback = [](OpenTTDVehicleResolverState *state, uint16_t, uint16_t callback, uint32_t property, uint32_t, int32_t *, size_t) noexcept -> uint16_t {
-		CHECK(callback == CBID_VEHICLE_MODIFY_PROPERTY && state->self_.v == RoadAbiHandle() && property == 9);
+	FixtureVehicleCallbacks<[](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept {
+		CHECK(ro->callback == CBID_VEHICLE_MODIFY_PROPERTY && static_cast<const OpenTTDVehicleScopeResolver *>(ro->scopes.self_scope.data)->v == RoadAbiHandle() && ro->callback_param1 == 9);
 		road_abi_probe->engine_replaced = true;
-		return running_answer;
-	};
+		return FixtureCallbackResult(running_answer);
+	}>(resolver, road_abi_engine);
 	road_abi_engine->vehicle_info.road.running_cost_class = static_cast<Price>(1);
 	road_abi_engine->vehicle_info.road.running_cost = 3;
 	road_abi_engine->bindings.grf_prop.grffile = reinterpret_cast<const GRFFile *>(&road_abi_grf);
@@ -488,10 +493,10 @@ static void RoadServiceBoundary()
 	catalog.vehicle_breakdowns = &vehicle_breakdowns;
 	static OpenTTDVehicleResolverServices resolver{};
 	resolver.reliability = [](OpenTTDVehicle *) noexcept -> uint16_t { return 0x9876; };
-	resolver.reliability_decay = [](OpenTTDVehicle *) noexcept -> uint16_t { return 0; };
-	resolver.service_interval = [](OpenTTDVehicle *) noexcept -> uint16_t { return 0; };
+	resolver.reliability_spd_dec = [](OpenTTDVehicle *) noexcept -> uint16_t { return 0; };
+	resolver.get_service_interval = [](OpenTTDVehicle *) noexcept -> uint16_t { return 0; };
 	resolver.breakdown_chance = [](OpenTTDVehicle *) noexcept -> uint8_t { return 12; };
-	resolver.id = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; };
+	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 0; };
 	t.vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
 	static OpenTTDClockServices clock{};
 	clock.using_wallclock_units = [](bool) noexcept { return false; };

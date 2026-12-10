@@ -1538,7 +1538,6 @@ pub struct Loading {
     pub(crate) cargo_capacity: extern "C" fn(VehicleRef) -> CargoCapacity,
     pub(crate) cargo_type: extern "C" fn(VehicleRef) -> u8,
     pub(crate) unload_type: extern "C" fn(VehicleRef) -> u8,
-    pub(crate) load_unload_ticks: extern "C" fn(VehicleRef) -> u16,
     pub(crate) passenger_cargo: extern "C" fn(VehicleRef) -> bool,
     pub(crate) station_length_penalty: extern "C" fn() -> bool,
     pub(crate) current_company: extern "C" fn() -> u8,
@@ -2338,10 +2337,10 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         unsafe {
             (&raw mut (*ge).last_speed).write(clamp_to_u8(i64::from(t)));
         }
-        let resolver = unsafe { &*(vehicle.newgrf)() };
+        let resolver = vehicle.newgrf();
         let age = crate::timer_game_common::calendar_year()
             .0
-            .wrapping_sub(unsafe { (resolver.build_year)(front.0.as_ptr()) });
+            .wrapping_sub(front.build_year(resolver).0);
         unsafe {
             (&raw mut (*ge).last_age).write(clamp_to_u8(i64::from(age)));
         }
@@ -2618,10 +2617,11 @@ unsafe fn load_unload_station_queue(
             VehStates::from_element(VehState::Stopped)
                 .with(VehStates::from_element(VehState::Crashed)),
         ) {
+            let newgrf = unsafe { &*l.vehicle }.newgrf();
             if map.types.assertions() {
-                map.check((l.load_unload_ticks)(v) != 0);
+                map.check(v.load_unload_ticks(newgrf) != 0);
             }
-            let ticks = (l.load_unload_ticks)(v).wrapping_sub(1);
+            let ticks = v.load_unload_ticks(newgrf).wrapping_sub(1);
             (l.set_load_ticks)(v, ticks);
             if ticks == 0 {
                 last_loading = Some(v);
@@ -2779,7 +2779,6 @@ crate::abi::layouts! {
         cargo_capacity,
         cargo_type,
         unload_type,
-        load_unload_ticks,
         passenger_cargo,
         station_length_penalty,
         current_company,

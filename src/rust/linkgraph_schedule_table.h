@@ -7,7 +7,6 @@
 
 struct OpenTTDLiveGraphServices;
 struct OpenTTDSharedServices;
-struct OpenTTDVehicleServices;
 struct RustPoolCore;
 /** What the scheduler reaches of C++. Leaves are noexcept; panics abort. */
 struct OpenTTDScheduleServices {
@@ -18,6 +17,5 @@ struct OpenTTDScheduleServices {
 	OpenTTDLinkGraphJobRecord *(OPENTTD_RUST_CALL *new_job)(const OpenTTDLiveGraph *) noexcept OPENTTD_SERVICE_DEFAULT(new_job);
 	const OpenTTDSharedServices *shared;
 	bool (OPENTTD_RUST_CALL *start_thread)(OpenTTDLinkGraphJobRecord *) noexcept OPENTTD_SERVICE_DEFAULT(start_thread);
-	const OpenTTDVehicleServices *vehicle;
 };
 #endif /* RUST_LINKGRAPH_SCHEDULE_TABLE_H */

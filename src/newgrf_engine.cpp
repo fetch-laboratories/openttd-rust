@@ -27,6 +27,7 @@
 #include "ship.h"
 
 #include "rust/engine_loading_ffi.h"
+#include "rust/newgrf_vehicle_table.h"
 #include "rust/vehicle_services.h"
 
 #include "safeguards.h"
@@ -36,20 +37,32 @@ const SpriteGroup *GetWagonOverrideSpriteSet(EngineID engine, CargoType cargo, E
 	return openttd_rust_vehicle_wagon_override(&GetRustVehicleResolverServices(), engine.base(), cargo, overriding_engine.base());
 }
 
+/**
+ * Scope resolver of a single vehicle.
+ * @param ro Surrounding resolver.
+ * @param engine_type Engine type
+ * @param v %Vehicle being resolved.
+ * @param rotor_in_gui Helicopter rotor is drawn in GUI.
+ */
+VehicleScopeResolver::VehicleScopeResolver(ResolverObject &ro, EngineID engine_type, const Vehicle *v, bool rotor_in_gui)
+	: ScopeResolver(ro), state{RustVehicle(v), engine_type, rotor_in_gui}
+{
+}
+
 /* virtual */ uint32_t VehicleScopeResolver::GetRandomBits() const
 {
-	return openttd_rust_vehicle_scope_random(&GetRustVehicleResolverServices(), &this->state, false);
+	return openttd_rust_vehicle_random_bits(&GetRustVehicleResolverServices(), &this->state);
 }
 
 /* virtual */ uint32_t VehicleScopeResolver::GetRandomTriggers() const
 {
-	return openttd_rust_vehicle_scope_random(&GetRustVehicleResolverServices(), &this->state, true);
+	return openttd_rust_vehicle_random_triggers(&GetRustVehicleResolverServices(), &this->state);
 }
 
 
 /* virtual */ ScopeResolver *VehicleResolverObject::GetScope(VarSpriteGroupScope scope, uint8_t relative)
 {
-	switch (openttd_rust_vehicle_resolver_scope(&GetRustVehicleResolverServices(), &this->state, this, scope, relative)) {
+	switch (openttd_rust_vehicle_resolver_scope(&this->self_scope.state, &this->parent_scope.state, &this->relative_scope.state, &this->cached_relative_count, scope, relative)) {
 		case VSG_SCOPE_SELF: return &this->self_scope;
 		case VSG_SCOPE_PARENT: return &this->parent_scope;
 		case VSG_SCOPE_RELATIVE: return &this->relative_scope;
@@ -62,14 +75,14 @@ void VehicleScopeResolver::SetVehicle(const Vehicle *v) { openttd_rust_vehicle_s
 
 /* virtual */ uint32_t VehicleScopeResolver::GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const
 {
-	return openttd_rust_vehicle_scope_variable(&GetRustVehicleResolverServices(), &this->state, &this->ro, this->ro.grffile, this->ro.callback, variable, parameter, &available);
+	return openttd_rust_vehicle_scope_variable(&GetRustVehicleResolverServices(), &this->state, this->ro.CommonState(), variable, parameter, &available);
 }
 
 
 
 GrfSpecFeature VehicleResolverObject::GetFeature() const
 {
-	switch (Engine::Get(EngineID(this->self_scope.self_type))->Record().type) {
+	switch (Engine::Get(this->self_scope.state.self_type)->Record().type) {
 		case VEH_TRAIN: return GSF_TRAINS;
 		case VEH_ROAD: return GSF_ROADVEHICLES;
 		case VEH_SHIP: return GSF_SHIPS;
@@ -80,7 +93,7 @@ GrfSpecFeature VehicleResolverObject::GetFeature() const
 
 uint32_t VehicleResolverObject::GetDebugID() const
 {
-	return Engine::Get(EngineID(this->self_scope.self_type))->Record().bindings.grf_prop.local_id;
+	return Engine::Get(this->self_scope.state.self_type)->Record().bindings.grf_prop.local_id;
 }
 
 /**
@@ -107,17 +120,12 @@ static const GRFFile *GetEngineGrfFile(EngineID engine_type)
 VehicleResolverObject::VehicleResolverObject(EngineID engine_type, const Vehicle *v, WagonOverride wagon_override, bool rotor_in_gui,
 		CallbackID callback, uint32_t callback_param1, uint32_t callback_param2)
 	: SpecializedResolverObject<VehicleRandomTriggers>(GetEngineGrfFile(engine_type), callback, callback_param1, callback_param2),
-	state(this->owned_state), self_scope(*this, this->state.self_), parent_scope(*this, this->state.parent), relative_scope(*this, this->state.relative)
+	self_scope(*this, engine_type, v, rotor_in_gui),
+	parent_scope(*this, engine_type, ((v != nullptr) ? v->First() : v), rotor_in_gui),
+	relative_scope(*this, engine_type, v, rotor_in_gui),
+	cached_relative_count(0)
 {
-	openttd_rust_vehicle_resolver_init(&GetRustVehicleResolverServices(), &this->state, engine_type.base(), RustVehicle(v), wagon_override, rotor_in_gui);
-	this->root_spritegroup = this->state.root;
-}
-
-VehicleResolverObject::VehicleResolverObject(OpenTTDVehicleResolverState &state, EngineID engine, CallbackID callback, uint32_t p1, uint32_t p2)
-	: SpecializedResolverObject<VehicleRandomTriggers>(GetEngineGrfFile(engine), callback, p1, p2),
-	state(state), self_scope(*this, state.self_), parent_scope(*this, state.parent), relative_scope(*this, state.relative)
-{
-	this->root_spritegroup = state.root;
+	openttd_rust_vehicle_resolver_object(&GetRustVehicleResolverServices(), this->CommonState(), &this->self_scope.state, wagon_override);
 }
 
 static void GetCustomEngineSprite(EngineID engine, const Vehicle *v, Direction direction, EngineImageType image_type, VehicleSpriteSeq *result)

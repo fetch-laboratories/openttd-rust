@@ -27,6 +27,8 @@
 #include "../rust/newgrf_translation_ffi.h"
 #include "../rust/shared_services_table.h"
 #include "../rust/vehicle_services_table.h"
+#include "../rust/newgrf_spritegroup_table.h"
+#include "../rust/newgrf_vehicle_table.h"
 #include "../timer/timer_game_tick.h"
 #include "abi_layout.hpp"
 #include "../3rdparty/catch2/catch.hpp"
@@ -130,22 +132,31 @@ TEST_CASE("Engine type availability returns canonical booleans for sparse masks"
 }
 
 
+extern "C" void openttd_test_engine_sprite(const OpenTTDEngine *, CargoType, const SpriteGroup *);
+
 TEST_CASE("Engine runtime observes live specs and original property and price kinds", "[rust][engine]")
 {
 	static OpenTTDVehicleResolverServices resolver;
 	static uint16_t result, observed_engine;
 	static uint32_t observed_property, calls;
 	static const OpenTTDEngine *runtime_engine;
-	resolver.engine_by_id = [](uint16_t id) noexcept -> const OpenTTDEngine * { CHECK(id == 123); return runtime_engine; };
-	resolver.resolve_callback = [](OpenTTDVehicleResolverState *, uint16_t engine, uint16_t cb, uint32_t property, uint32_t p2, int32_t *, size_t count) noexcept -> uint16_t {
-		CHECK(cb == CBID_VEHICLE_MODIFY_PROPERTY);
-		CHECK(p2 == 0);
-		CHECK(count == 0);
-		observed_engine = engine;
-		observed_property = property;
+	/* The engine's default group is native: it answers the property callback with `result`. */
+	static OpenTTDSpriteGroupServices groups{};
+	groups.active_profiler = [](const GRFFile *) noexcept -> NewGRFProfiler * { return nullptr; };
+	groups.kind = [](const SpriteGroup *) noexcept { return to_underlying(SpriteGroup::Kind::Native); };
+	groups.native = [](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept -> OpenTTDResolverResult {
+		CHECK(ro->callback == CBID_VEHICLE_MODIFY_PROPERTY);
+		CHECK(ro->callback_param2 == 0);
+		observed_engine = static_cast<const OpenTTDVehicleScopeResolver *>(ro->scopes.self_scope.data)->self_type.base();
+		observed_property = ro->callback_param1;
 		++calls;
-		return result;
+		return result == CALLBACK_FAILED ? OpenTTDResolverResult{} : OpenTTDResolverResult{nullptr, result, 1};
 	};
+	static auto capabilities = GetRustEngineCapabilitiesServices();
+	capabilities.engine = [](uint16_t id) noexcept -> const OpenTTDEngine * { CHECK(id == 123); return runtime_engine; };
+	resolver.capabilities = &capabilities;
+	resolver.common = []() noexcept -> const OpenTTDSpriteGroupServices * { return &groups; };
+	resolver.shared = &GetRustSharedServices();
 	auto services = GetRustEngineCapabilitiesServices();
 	static auto vehicles = GetRustVehicleServices(); vehicles.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; }; services.vehicles = &vehicles;
 	struct Case { VehicleType type; Price build, running; uint8_t build_prop, run_prop; };
@@ -157,6 +168,7 @@ TEST_CASE("Engine runtime observes live specs and original property and price ki
 	}) {
 		Engine e(c.type, 0); e.index = EngineID{123};
 		Backup<const OpenTTDEngine *> live_engine(runtime_engine, RustEngine(&e));
+		openttd_test_engine_sprite(RustEngine(&e), CargoGRFFileProps::SG_DEFAULT, reinterpret_cast<const SpriteGroup *>(&groups));
 		GRFFile file; file.grfid = 0x613A0003;
 		e.Record().bindings.grf_prop.grfid = 0xBAD;
 		e.Record().bindings.grf_prop.grffile = &file;

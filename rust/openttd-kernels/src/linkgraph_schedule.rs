@@ -46,8 +46,6 @@ pub(crate) struct Services {
     shared: &'static crate::services::Services,
     /// `StartNewThread(&this->thread, "ottd:linkgraph", &LinkGraphSchedule::Run, this)`.
     start_thread: extern "C" fn(*mut Job) -> bool,
-    /// The vehicle table, for the cargo's classes.
-    vehicle: *const crate::vehicle::VehicleServices,
 }
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
@@ -58,7 +56,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     new_job: crate::test_tables::unreachable1,
     shared: &crate::test_tables::SHARED,
     start_thread: crate::test_tables::unreachable1,
-    vehicle: std::ptr::null(),
 };
 crate::abi::layouts! {
     fn abi_layout;
@@ -69,7 +66,6 @@ crate::abi::layouts! {
         new_job,
         shared,
         start_thread,
-        vehicle,
     };
     "OpenTTDScheduleQueues" ["linkgraph_schedule"] => Queues { schedule, schedule_len, running, running_len };
 
@@ -149,7 +145,7 @@ fn spawn_thread(s: &Services, job: *mut Job) {
 /// dimensions and runs the handlers over its job.
 #[allow(
     unsafe_code,
-    reason = "reads the immutable vehicle table and runs the job's worker"
+    reason = "runs the job's worker"
 )]
 pub(crate) fn run(s: &Services, job: *mut Job) {
     if Job::is_job_aborted(job) {

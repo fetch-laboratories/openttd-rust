@@ -1,21 +1,19 @@
 #pragma once
+#include "rust/cargo_registry_ffi.h"
 #include "rust/linkgraph_schedule_table.h"
-#include "rust/newgrf_vehicle_ffi.h"
 #include "rust/shared_services_table.h"
-#include "rust/vehicle_services_table.h"
+
+extern "C" void openttd_test_cargo_services_install(const OpenTTDCargoRegistryServices *);
 
 static void LinkGraphJob()
 {
-	static const OpenTTDVehicleResolverServices resolver{
-		.vehicle = nullptr,
-		.shared = nullptr,
-		.capabilities = nullptr,
-		.cargo_classes = [](uint8_t cargo) noexcept -> uint16_t { CHECK(cargo == 0); return 1; },
+	/* The job reads its cargo's classes through the cargo table. */
+	static const int cargo_spec = 0;
+	static const OpenTTDCargoRegistryServices cargo{
+		.spec = [](uint8_t cargo) noexcept { CHECK(cargo == 0); return const_cast<CargoSpec *>(reinterpret_cast<const CargoSpec *>(&cargo_spec)); },
+		.classes = [](const CargoSpec *cs) noexcept -> uint16_t { CHECK(cs == reinterpret_cast<const CargoSpec *>(&cargo_spec)); return 1; },
 	};
-	static const OpenTTDVehicleServices vehicle{
-		.maintenance = nullptr,
-		.newgrf = []() noexcept { return &resolver; },
-	};
+	openttd_test_cargo_services_install(&cargo);
 	static const OpenTTDSharedServices shared{
 		.clear_square_services = {},
 		.context = nullptr,
@@ -27,7 +25,6 @@ static void LinkGraphJob()
 		.graphs = nullptr,
 		.job_pool = nullptr,
 		.shared = &shared,
-		.vehicle = &vehicle,
 	};
 	auto *graph = openttd_rust_live_graph_new(0);
 	graph->last_compression = 0;
