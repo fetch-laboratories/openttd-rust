@@ -262,5 +262,17 @@
   "reason": "#1108 part 3: `#[unsafe(no_mangle)]` C ABI export the C++ caller links against; its body is the internal function's.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires with the export's last C++ caller, the C++ facade of the original function, when its callers are ported (#669's NewGRF line, or phase 5's owner of those callers)."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/industry/evidence_tests.rs | fn set_builtin_spec | allow unsafe_code",
+  "operation": "industry::evidence_tests::set_builtin_spec",
+  "source_contract": "The process-wide industry tile spec table, as `install_roots` writes it",
+  "reason": "#1108 part 3: the builtin oracle test gives a custom case's tile spec the status and speed that stop `AnimateTile` at its speed gate; the test restores the spec.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the industry tile specs have a safe test accessor, or with the test's oracle."
  }
 ]

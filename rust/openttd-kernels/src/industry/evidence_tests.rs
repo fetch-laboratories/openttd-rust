@@ -730,6 +730,23 @@ fn builtin_case(
     format!("{} |{}", fields.join(" "), trace())
 }
 
+/// Make tile spec `gfx` animate through its custom path or its builtin one. A custom tile's
+/// spec stops `AnimateTile` at the speed gate: speed 1, odd tick.
+#[allow(
+    unsafe_code,
+    reason = "the process-wide spec table, serialized by the test lock"
+)]
+fn set_builtin_spec(gfx: u16, custom: bool) {
+    let status = if custom {
+        AnimationStatus::Looping
+    } else {
+        AnimationStatus::NoAnimation
+    };
+    let spec = get_industry_tile_spec(IndustryGfx(gfx));
+    // SAFETY: Serialized by the lock; the test restores the spec.
+    unsafe { ((*spec).animation.status, (*spec).animation.speed) = (status.0, 1) };
+}
+
 #[test]
 fn builtin_animation_matches_original() {
     const GFXS: [u16; 15] = [
@@ -786,18 +803,7 @@ fn builtin_animation_matches_original() {
     // Stored custom, gfx, tick, frame, loop, ambient, seed outermost-first.
     for custom in [false, true] {
         for gfx in GFXS {
-            let status = if custom {
-                AnimationStatus::Looping
-            } else {
-                AnimationStatus::NoAnimation
-            };
-            // A custom tile's spec stops `AnimateTile` at the speed gate: speed 1, odd tick.
-            // SAFETY: Serialized by the lock; restored below.
-            unsafe {
-                let spec = get_industry_tile_spec(IndustryGfx(gfx));
-                (*spec).animation.status = status.0;
-                (*spec).animation.speed = 1;
-            }
+            set_builtin_spec(gfx, custom);
             for tick in TICKS {
                 for frame in FRAMES {
                     // The original has no defined read outside its rendering table.
