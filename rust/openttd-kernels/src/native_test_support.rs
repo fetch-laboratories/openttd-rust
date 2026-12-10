@@ -15,7 +15,7 @@
 //! export states its own `# Safety` only where it adds a condition.
 #![allow(unsafe_code)]
 use crate::clear_map::{
-    ClearGround, get_clear_counter, get_clear_density, get_clear_ground, get_fence, get_field_type,
+    ClearGround, get_clear_counter, get_clear_density, get_fence, get_field_type,
     get_industry_index_of_field, is_clear_ground, is_snow_tile, require_field,
 };
 use crate::company_type::CompanyID;
@@ -31,7 +31,6 @@ use crate::rail_type::RailTypes;
 use crate::road_type::RoadBits;
 use crate::services::Services;
 use crate::station::{BaseStation, get_platform_length, get_platform_length_in_direction};
-use crate::tile_map::{get_tile_z, get_tropic_zone};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::Trackdir;
 use crate::transport_type::TransportType;
@@ -146,12 +145,8 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
     let x = world.dimensions.size_x();
     let y = world.size_y();
     let index = TileIndex(tile);
-    let mut leaves = MapLeafOracle::default();
-    observe(tile, &raw mut leaves);
     if crate::tile_map::is_tile_flat(map, index, x, y)
         != Some((unsafe { &*(s.station_commands)() }.tile_flat)(tile))
-        || get_tile_z(map, index, x, y) != Some(leaves.tile_z)
-        || get_tropic_zone(map, index).map(|zone| u32::from(zone.0)) != Some(leaves.tropic_zone)
     {
         return u8::from(false);
     }
@@ -160,7 +155,6 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
             let mut clear = MapLeafOracle::default();
             observe(tile, &raw mut clear);
             if is_snow_tile(map, index).map(u32::from) != Some(clear.clear_snow)
-                || get_clear_ground(map, index).map(|g| u32::from(g.0)) != Some(clear.clear_ground)
                 || get_clear_density(map, index).map(u32::from) != Some(clear.clear_density)
                 || get_clear_counter(map, index).map(u32::from) != Some(clear.clear_counter)
             {

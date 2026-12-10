@@ -219,7 +219,7 @@ TEST_CASE("Rust movement map context rereads native mutations within an entry")
 				for (const TileType kind : {MP_ROAD, MP_STATION, MP_TUNNELBRIDGE}) {
 					for (const bool change_type : {false, true}) {
 						Tile t{tile};
-						t.type() = kind << 4;
+						t.type() = kind << 4 | TROPICZONE_DESERT;
 						t.m3() = 3; t.m4() = INVALID_ROADTYPE;
 						t.m5() = kind == MP_TUNNELBRIDGE ? TRANSPORT_ROAD << 2 : 3;
 						t.m6() = kind == MP_STATION ? static_cast<uint8_t>(StationType::Truck) << 3 : 0;
@@ -227,7 +227,7 @@ TEST_CASE("Rust movement map context rereads native mutations within an entry")
 						const auto mutate_fields = [](uint32_t index) noexcept {
 							Tile t{TileIndex{index}};
 							t.m3() = 12; t.m4() = 0; t.m5() = 0x3C;
-							t.m6() = 6 << 3; t.m8() = 0;
+							t.m6() = 6 << 3; t.m8() = 0; const uint x = TileX(TileIndex{index}), y = TileY(TileIndex{index}), x1 = std::min(x + 1, Map::MaxX()), y1 = std::min(y + 1, Map::MaxY()); for (const TileIndex corner : {TileXY(x, y), TileXY(x1, y), TileXY(x, y1), TileXY(x1, y1)}) SetTileHeight(corner, TileHeight(corner) + 1); // Every corner rises: GetTileZ changes.
 						};
 						const auto mutate_type = [](uint32_t index) noexcept {
 							Tile t{TileIndex{index}};

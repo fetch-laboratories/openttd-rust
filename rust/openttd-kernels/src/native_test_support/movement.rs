@@ -65,6 +65,19 @@ pub(crate) fn map_read_probe(
         if u32::from(slope.0) != expected.slope || z != expected.z {
             return false;
         }
+        let (x, y) = world.size();
+        if crate::tile_map::get_tile_z(&world.types, tile, x, y) != Some(expected.tile_z)
+            || crate::tile_map::get_tropic_zone(&world.types, tile).map(|zone| u32::from(zone.0))
+                != Some(expected.tropic_zone)
+        {
+            return false;
+        }
+        if world.is_tile_type(tile, TileType::MP_CLEAR)
+            && crate::clear_map::get_clear_ground(&world.types, tile).map(|g| u32::from(g.0))
+                != Some(expected.clear_ground)
+        {
+            return false;
+        }
         let kind = world.kind(tile);
         if kind == TileType::MP_WATER
             && (u32::from(world.get_water_class(tile).0) != expected.water_class
