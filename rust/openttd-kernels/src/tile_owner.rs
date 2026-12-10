@@ -47,8 +47,9 @@ pub(crate) unsafe fn change_tile_owner(
     unsafe {
         let s = &*context.services;
         match crate::map_func::World::new(&*s.shared).kind(TileIndex(tile)) {
-            // `ChangeTileOwner_Clear`.
-            TileType::MP_CLEAR => {}
+            // `ChangeTileOwner_Clear`, and `ChangeTileOwner_Town`, `_Trees` and `_Void`, which are
+            // not used: none changes anything.
+            TileType::MP_CLEAR | TileType::MP_HOUSE | TileType::MP_TREES | TileType::MP_VOID => {}
             TileType::MP_RAILWAY => {
                 rail_cmd::change_tile_owner_track(
                     s.rail,
@@ -68,10 +69,6 @@ pub(crate) unsafe fn change_tile_owner(
                     new_owner,
                 );
             }
-            // `ChangeTileOwner_Town`: not used.
-            TileType::MP_HOUSE => {}
-            // `ChangeTileOwner_Trees`: not used.
-            TileType::MP_TREES => {}
             TileType::MP_STATION => {
                 station_cmd::openttd_rust_station_change_owner(s.station, context, tile, old, new);
             }
@@ -83,8 +80,6 @@ pub(crate) unsafe fn change_tile_owner(
                     new_owner,
                 );
             }
-            // `ChangeTileOwner_Void`: not used.
-            TileType::MP_VOID => {}
             TileType::MP_INDUSTRY => {
                 let owner = ((*s.industry).industry)(tile).owner;
                 industry::change_tile_owner_industry(owner, old_owner, new_owner);

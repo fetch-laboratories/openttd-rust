@@ -1130,7 +1130,7 @@ pub(crate) fn clear_tile_trees(c: &Trees, tile: TileIndex, flags: DoCommandFlags
 }
 
 /// `TileLoopTreesDesert`.
-fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: &LoopSettings) {
+fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: LoopSettings) {
     match w.asserted(|m| crate::tile_map::get_tropic_zone(m, tile)) {
         TropicZone::TROPICZONE_DESERT => {
             if w.asserted(|m| get_tree_ground(m, tile)) != TreeGround::TREE_GROUND_SNOW_DESERT {
@@ -1159,7 +1159,7 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: &Loop
 
 /// `TileLoopTreesAlps`.
 #[allow(clippy::cast_sign_loss, reason = "std::min<uint> of a nonnegative int")]
-fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: &LoopSettings) {
+fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSettings) {
     let k = get_tile_z(w, tile) - i32::from(crate::snow_line::get_snow_line(c.s)) + 1;
 
     if k < 0 {
@@ -1206,7 +1206,7 @@ fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: &LoopSe
 
 /// Check if trees on this tile are allowed to spread.
 /// If they are allowed to spread, they are also allowed to die.
-fn trees_on_tile_can_spread(w: &World, tile: TileIndex, settings: &LoopSettings) -> bool {
+fn trees_on_tile_can_spread(w: &World, tile: TileIndex, settings: LoopSettings) -> bool {
     // Desert and rainforest trees need special handling.
     if settings.climate == LandscapeType::Tropic {
         return match w.asserted(|m| crate::tile_map::get_tropic_zone(m, tile)) {
@@ -1260,8 +1260,8 @@ pub(crate) fn tile_loop_trees(
         );
     } else {
         match settings.climate {
-            LandscapeType::Tropic => tile_loop_trees_desert(c, &w, tile, settings),
-            LandscapeType::Arctic => tile_loop_trees_alps(c, &w, tile, settings),
+            LandscapeType::Tropic => tile_loop_trees_desert(c, &w, tile, *settings),
+            LandscapeType::Arctic => tile_loop_trees_alps(c, &w, tile, *settings),
             _ => {}
         }
     }
@@ -1313,7 +1313,7 @@ pub(crate) fn tile_loop_trees(
                     // add a tree
                     1 => {
                         if w.asserted(|m| get_tree_count(m, tile)) < 4
-                            && trees_on_tile_can_spread(&w, tile, settings)
+                            && trees_on_tile_can_spread(&w, tile, *settings)
                         {
                             c.add_tree_count(tile, 1);
                             c.set_tree_growth(tile, TreeGrowthStage::Growing1);
@@ -1326,7 +1326,7 @@ pub(crate) fn tile_loop_trees(
                     _ => return,
                 };
                 // add a neighbouring tree
-                if spread && trees_on_tile_can_spread(&w, tile, settings) {
+                if spread && trees_on_tile_can_spread(&w, tile, *settings) {
                     let treetype = w.asserted(|m| get_tree_type(m, tile));
 
                     let direction = crate::direction_type::Direction(
@@ -1357,7 +1357,7 @@ pub(crate) fn tile_loop_trees(
 
         // final stage of tree destruction
         TreeGrowthStage::Dead => {
-            if !trees_on_tile_can_spread(&w, tile, settings) {
+            if !trees_on_tile_can_spread(&w, tile, *settings) {
                 // if trees can't spread just plant a new one to prevent deforestation
                 c.set_tree_growth(tile, TreeGrowthStage::Growing1);
             } else if w.asserted(|m| get_tree_count(m, tile)) > 1 {
