@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 from urllib.parse import quote, urlsplit
 
+import base_update
 import ci_log
 import cleanup_contract
 import preflight_stamp
@@ -1660,13 +1661,31 @@ def is_bootstrap(repository: str, run: ci_log.Run) -> bool:
     )
 
 
-def pr_commits(repository: str, head: str) -> list[str]:
+@dataclass
+class Comparison:
+    """One read of `compare/BASE...HEAD`: the PR's commit rows as GitHub gives
+    them (`sha`, `commit.message`, `parents`), oldest first, and whether it
+    returned every one."""
+
+    rows: list[dict[str, Any]]
+    complete: bool
+
+
+def pr_comparison(repository: str, head: str) -> Comparison:
+    compare = api(repository, f"compare/{PROTECTED_REF}...{head}")
+    rows = compare.get("commits", [])
+    return Comparison(rows, bool(rows) and compare.get("total_commits", 0) <= len(rows))
+
+
+def pr_commits(
+    repository: str, head: str, comparison: Comparison | None = None
+) -> list[str]:
     """The PR's own commits, oldest first and ending at `head`: those of
     `compare/BASE...HEAD`. A comparison that omits commits counts the head only."""
-    compare = api(repository, f"compare/{PROTECTED_REF}...{head}")
-    commits = [row["sha"] for row in compare.get("commits", [])]
-    if not commits or compare.get("total_commits", 0) > len(commits):
+    found = comparison or pr_comparison(repository, head)
+    if not found.complete:
         return [head]
+    commits = [row["sha"] for row in found.rows]
     return commits if commits[-1] == head else [*commits, head]
 
 
@@ -1690,6 +1709,8 @@ class PrRuns:
     # How many of the newest runs only lacked a macOS runner: `enqueue` passes
     # over them and reads the run before.
     untested: int = 0
+    # The comparison the commits came from, which `enqueue` lists commits from.
+    comparison: Comparison | None = None
 
     def gated(self) -> list[TestedRun]:
         """The runs up to the one `enqueue` reads."""
@@ -2086,7 +2107,10 @@ def read_pr_runs(repository: str, pr: int, opened: str, head: str) -> PrRuns:
     """The PR's runs, with the one read of which newest runs only lacked a macOS
     runner. Where GitHub does not return a run's jobs, the read names them as
     unread, which blocks `enqueue` and leaves `state` its other facts."""
-    read = pr_requested_runs(repository, pr, opened, pr_commits(repository, head))
+    comparison = pr_comparison(repository, head)
+    commits = pr_commits(repository, head, comparison)
+    read = pr_requested_runs(repository, pr, opened, commits)
+    read.comparison = comparison
     try:
         while read.untested < len(read.runs) and untested_for_capacity(
             repository, read.runs[-1 - read.untested]
@@ -2279,6 +2303,13 @@ def enqueue_checks(
 ) -> str:
     """enqueue's checks before its requeue gate, read-only: return the head, or
     raise naming the first that fails."""
+    return checked(repository, pr, pull, read)[0]
+
+
+def checked(
+    repository: str, pr: int, pull: dict, read: PrRuns | None = None
+) -> tuple[str, PrRuns, list[PostedReport]]:
+    """enqueue_checks, also returning the runs and review reports it read."""
     head = pull_checks(pr, pull)
     quick = latest_quick(repository, head)
     if quick and quick["conclusion"] == "skipped":
@@ -2301,8 +2332,172 @@ def enqueue_checks(
     if read is None:
         read = read_pr_runs(repository, pr, pull["created_at"], head)
     gate_run(repository, pr, head, read)
+    reports = posted_reports(listing(repository, f"issues/{pr}/comments?per_page=100"))
+    unreviewed_base_updates(repository, pr, head, reports)
     missing_acceptances(repository, pr, pull, head)
-    return head
+    return head, read, reports
+
+
+# The repository this checkout holds, where base updates are classified.
+CHECKOUT = Path(__file__).resolve().parents[1]
+BASE_REF = f"origin/{PROTECTED_REF}"
+FOUND_BY = re.compile(r"^Found-by:", re.M)
+SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
+
+
+@dataclass(frozen=True)
+class PostedReport:
+    """A review report among the PR's comments, with the time it was first
+    posted: a report corrected in place (review_report_comment.write) keeps it,
+    while its `updated_at` moves past a later report's."""
+
+    sha: str
+    agent: str
+    posted: str
+    scope: str | None
+    void: bool
+
+
+def posted_reports(comments: list[dict[str, Any]]) -> list[PostedReport]:
+    """The PR's attributed review reports with a disposition, earliest first."""
+    found = []
+    for comment in comments:
+        body = comment.get("body") or ""
+        sha = review_report.reviewed_sha(body)
+        agent = review_report.agent(body)
+        disposition, scope = review_report.disposition(body)
+        if not sha or review_report.UNKNOWN in (agent, disposition):
+            continue
+        void = bool(review_start.off_row(body))
+        found.append(PostedReport(sha, agent, comment["created_at"], scope, void))
+    return sorted(found, key=lambda report: report.posted)
+
+
+def found_by_lines(
+    comparison: Comparison | None, reports: list[PostedReport]
+) -> list[str]:
+    """The non-merge commits after the earliest report's commit whose message
+    has no `Found-by:` trailer, or one line saying there are none. It lists and
+    never refuses: those commits are pushed and reviewed, and rewording one
+    moves the reviewed head and the `native` run's commit."""
+    if not reports:
+        return ["Found-by: no review report yet, so no commit to list."]
+    first = reports[0].sha
+    rows = comparison.rows if comparison else []
+    at = next((i for i, row in enumerate(rows) if row["sha"].startswith(first)), None)
+    if comparison is None or not comparison.complete or at is None:
+        why = (
+            f"the reported commit {first[:10]} is not among the PR's commits"
+            if comparison and comparison.complete
+            else "GitHub's comparison omits some of the PR's commits"
+        )
+        return [f"Found-by: trailers not checked: {why}."]
+    missing = [
+        row
+        for row in rows[at + 1 :]
+        if len(row.get("parents", [])) < 2
+        and not FOUND_BY.search(row["commit"]["message"])
+    ]
+    if not missing:
+        return [
+            f"Found-by: no commit after the first review report ({first[:10]}) lacks the trailer."
+        ]
+    return [
+        f"Found-by: {len(missing)} commit(s) after the first review report "
+        f"({first[:10]}) have no `Found-by:` trailer; a review fix ends with "
+        "`Found-by: review` (docs/workflow.md#commits-and-pushes):",
+        *(
+            f"  {row['sha'][:10]} {row['commit']['message'].splitlines()[0]}"
+            for row in missing
+        ),
+    ]
+
+
+def base_updates_needing_review(
+    repository: str, reviewed: str, head: str
+) -> tuple[list[base_update.Merge], list[str]]:
+    """The base updates after `reviewed` on the head's first-parent line that
+    need a reviewer, and that line's commits after `reviewed`, oldest first."""
+    try:
+        merges = base_update.merges_since(CHECKOUT, reviewed, head)
+    except RuntimeError as error:
+        raise ValueError(f"Base updates not classified: {error}") from error
+    needing = []
+    for sha in merges:
+        merge = base_update.classify(CHECKOUT, sha, BASE_REF)
+        if merge.classification == base_update.NOT_BASE and len(merge.parents) == 2:
+            parent = merge.parents[1]
+            found = api(repository, f"compare/{PROTECTED_REF}...{parent}")
+            if found.get("status") in ("behind", "identical"):
+                raise ValueError(
+                    f"Merge {sha[:10]}'s second parent {parent[:10]} is on "
+                    f"{PROTECTED_REF} but not on the local {BASE_REF}: run git "
+                    f"fetch origin {PROTECTED_REF}, then run this again"
+                )
+            continue  # a merge of another branch: no base update
+        if merge.classification == base_update.NEEDS_REVIEW:
+            needing.append(merge)
+    line = base_update.git(
+        CHECKOUT, "rev-list", "--reverse", "--first-parent", f"{reviewed}..{head}"
+    ).split()
+    return needing, line
+
+
+def covered(
+    pr: int,
+    needing: list[base_update.Merge],
+    line: list[str],
+    reports: list[PostedReport],
+) -> set[str]:
+    """The merges a base report covers. A report that states a scope with SHAs
+    covers the merges it names and no other, whatever its reviewed commit; one
+    that names none covers the merge its reviewed commit is, or the nearest
+    merge needing review before that commit on the first-parent line."""
+    found: set[str] = set()
+    for report in reports:
+        if report.void or review_start.stage(pr, report.agent) != "base":
+            continue
+        if named := SHA.findall(report.scope or ""):
+            found |= {m.sha for m in needing if any(m.sha.startswith(n) for n in named)}
+            continue
+        at = next((i for i, sha in enumerate(line) if sha.startswith(report.sha)), None)
+        if at is None:
+            continue
+        before = [m.sha for m in needing if line.index(m.sha) <= at]
+        found |= set(before[-1:])
+    return found
+
+
+def unreviewed_base_updates(
+    repository: str, pr: int, head: str, reports: list[PostedReport]
+) -> None:
+    """Refuse while a base update after the earliest review report resolved a
+    conflict that a `base` review report has not covered (docs/workflow.md#review)."""
+    if not reports:
+        return
+    for commit in (head, reports[0].sha):
+        if base_update.git_bytes(
+            CHECKOUT, "rev-parse", "-q", "--verify", f"{commit}^{{commit}}"
+        ).returncode:
+            raise ValueError(
+                f"Commit {commit} is not in this clone; run git fetch origin, then "
+                "run this again"
+            )
+    reviewed = base_update.git(CHECKOUT, "rev-parse", f"{reports[0].sha}^{{commit}}")
+    needing, line = base_updates_needing_review(repository, reviewed, head)
+    done = covered(pr, needing, line, reports)
+    missing = [merge for merge in needing if merge.sha not in done]
+    if missing:
+        raise ValueError(
+            f"PR #{pr} at {head} has {len(missing)} base update(s) with conflicts "
+            "after its first review that no base review covers; start one for each "
+            "(docs/workflow.md#review):\n"
+            + "\n".join(
+                f"  {merge.sha[:10]} in {', '.join(base_update.review_files([merge])) or 'unparsed output'}: "
+                f"python3 tools/ci.py reviewer {pr} base --commits {merge.sha}"
+                for merge in missing
+            )
+        )
 
 
 def added_records(repository: str, head: str) -> list[dict[str, Any]]:
@@ -2394,7 +2589,9 @@ def enqueue(args: argparse.Namespace) -> str:
     """Queue a PR whose head has green Quick and requested runs; report the entry."""
     repository = repository_of(args.repo)
     pull = api(repository, f"pulls/{args.pr}")
-    head = enqueue_checks(repository, args.pr, pull)
+    head, read, reports = checked(repository, args.pr, pull)
+    for line in found_by_lines(read.comparison, reports):
+        print(line, flush=True)
     requeue_gate(repository, args.pr, head, args.retry)
     # Without the required status, gh pr merge arms auto-merge and GitHub never
     # queues the PR. This writes, so it stays out of enqueue_checks.

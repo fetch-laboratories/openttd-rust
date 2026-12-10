@@ -4695,7 +4695,7 @@ class RetryTests(unittest.TestCase):
         with (
             patch.object(ci.vcs, "gh", side_effect=fake),
             patch.object(ci, "api", return_value=PULL),
-            patch.object(ci, "enqueue_checks", return_value=HEAD),
+            patch.object(ci, "checked", return_value=(HEAD, ci.PrRuns([], []), [])),
             patch.object(ci, "requeue_gate"),
             patch.object(ci, "ensure_full_status", return_value=None),
             patch.object(ci.time, "sleep"),
@@ -5294,6 +5294,10 @@ class EnqueueWorld:
     armed: dict[str, object] | None = None
     records: list[dict[str, Any]] = field(default_factory=list)
     comments: list[dict[str, str]] = field(default_factory=list)
+    # The PR's comments as `enqueue` lists them for review reports, and the
+    # comparison's commit rows in place of bare `commits`.
+    reports: list[dict[str, str]] = field(default_factory=list)
+    rows: list[dict[str, Any]] | None = None
     # Successive reads of the head's statuses, the last repeating; the
     # repository's variables; and the error a dispatch of ci-invalidate.yml meets.
     # A read given as an error fails with it.
@@ -5400,7 +5404,9 @@ class EnqueueTests(unittest.TestCase):
             dispatched = [requested] if requested else []
         compare = {
             "behind_by": world.behind,
-            "commits": [{"sha": sha} for sha in world.commits],
+            "commits": world.rows
+            if world.rows is not None
+            else [{"sha": sha} for sha in world.commits],
             "total_commits": len(world.commits) if world.total is None else world.total,
         }
         answers: dict[str, object] = {
@@ -5438,6 +5444,7 @@ class EnqueueTests(unittest.TestCase):
             ],
             "event=pull_request": [{"workflow_runs": world.labeled}],
             "pulls/170/files": [world.files],
+            "issues/170/comments": [world.reports],
             "actions/runs/8/jobs": world.jobs
             if isinstance(world.jobs, subprocess.CalledProcessError)
             else [{"jobs": world.jobs}],
@@ -6006,6 +6013,33 @@ class EnqueueTests(unittest.TestCase):
         self.assertTrue(reported.startswith("auto-merge armed"))
         with self.assertRaisesRegex(ValueError, "neither queued"):
             self.enqueue()
+
+    def test_enqueue_lists_unmarked_commits_and_still_queues(self) -> None:
+        rows = [row(PREVIOUS, "Feature: Reviewed"), row(HEAD, "Fix: Unmarked")]
+        reports = [
+            comment(1, review(PREVIOUS, "/root/r", "Disposition: accepted"), "t")
+        ]
+        entry = {"state": "QUEUED", "position": 1}
+        with patch.object(ci, "unreviewed_base_updates") as refusal:
+            reported, calls = self.enqueue(rows=rows, reports=reports, entry=entry)
+        self.assertEqual(reported, "queued at position 1")
+        self.assertEqual(calls[0][:3], ("pr", "merge", "170"))
+        printed = [str(call.args[0]) for call in self.printed.call_args_list]
+        self.assertIn(f"  {HEAD[:10]} Fix: Unmarked", printed)
+        self.assertEqual(refusal.call_args.args[3][0].sha, PREVIOUS)
+
+    def test_an_unreviewed_base_update_refuses_before_any_write(self) -> None:
+        reports = [
+            comment(1, review(PREVIOUS, "/root/r", "Disposition: accepted"), "t")
+        ]
+        with (
+            patch.object(
+                ci, "unreviewed_base_updates", side_effect=ValueError("no base review")
+            ),
+            self.assertRaisesRegex(ValueError, "no base review"),
+        ):
+            self.enqueue(reports=reports, entry={"state": "QUEUED", "position": 1})
+        self.assertEqual(self.calls, [])
 
     def test_request_before_922_is_found_through_its_record(self) -> None:
         # Its run name has no head; the newest of the record's run and the named
@@ -6866,6 +6900,7 @@ def comment(number: int, body: str, at: str) -> review_report.Comment:
     return {
         "id": number,
         "html_url": f"https://github.com/example/fork/pull/170#issuecomment-{number}",
+        "created_at": at,
         "updated_at": at,
         "body": body,
     }
@@ -6874,6 +6909,241 @@ def comment(number: int, body: str, at: str) -> review_report.Comment:
 def review(sha: str, agent: str, closing: str) -> str:
     attribution = f"Agent: {agent} | Model: m-1 | Reasoning effort: high"
     return f"Reviewed commit: {sha}\n{attribution}\n{closing}"
+
+
+def on_row(sha: str, agent: str, closing: str) -> str:
+    """A report signed on the review row, so not void."""
+    model, effort = sorted(ci.review_start.review_pairs())[0]
+    attribution = f"Agent: {agent} | Model: {model} | Reasoning effort: {effort}"
+    return f"Reviewed commit: {sha}\n{attribution}\n{closing}"
+
+
+def row(sha: str, message: str, parents: int = 1) -> dict[str, Any]:
+    """A commit row of GitHub's comparison."""
+    return {
+        "sha": sha,
+        "commit": {"message": message},
+        "parents": [{"sha": f"{n}" * 40} for n in range(parents)],
+    }
+
+
+class FoundByTests(unittest.TestCase):
+    """enqueue lists post-review commits without `Found-by:` (#1183 item 1)."""
+
+    FIRST = "1" * 40
+    ROWS = [
+        row("0" * 40, "Feature: Before review"),
+        row(FIRST, "Feature: Reviewed head"),
+        row("2" * 40, "Fix: A review fix\n\nFound-by: review"),
+        row("3" * 40, "Update: Merge rust-migration into branch", parents=2),
+        row("4" * 40, "Fix: An unmarked fix\n\nBody."),
+    ]
+
+    def reports(self, *shas: str) -> list[ci.PostedReport]:
+        return [
+            ci.PostedReport(sha, "/root/review-170-behaviour", f"t{n}", None, False)
+            for n, sha in enumerate(shas)
+        ]
+
+    def test_the_list_holds_an_unmarked_commit_only(self) -> None:
+        lines = ci.found_by_lines(
+            ci.Comparison(self.ROWS, True), self.reports(self.FIRST)
+        )
+        self.assertIn("1 commit(s) after the first review report", lines[0])
+        self.assertEqual(lines[1:], [f"  {'4' * 10} Fix: An unmarked fix"])
+        marked = ci.found_by_lines(
+            ci.Comparison(self.ROWS[:4], True), self.reports(self.FIRST)
+        )
+        self.assertEqual(len(marked), 1)
+        self.assertIn("no commit after the first review report", marked[0])
+
+    def test_a_truncated_comparison_or_an_unknown_commit_is_not_checked(self) -> None:
+        for comparison, reports in (
+            (ci.Comparison(self.ROWS, False), self.reports(self.FIRST)),
+            (ci.Comparison(self.ROWS, True), self.reports("5" * 40)),
+        ):
+            (line,) = ci.found_by_lines(comparison, reports)
+            self.assertIn("not checked", line)
+
+    def test_a_first_report_corrected_after_the_second_stays_first(self) -> None:
+        first = comment(1, review(self.FIRST, "/root/a", "Disposition: accepted"), "t")
+        first.update(
+            created_at="2026-12-01T01:00:00Z", updated_at="2026-12-01T09:00:00Z"
+        )
+        second = comment(2, review("4" * 40, "/root/b", "Disposition: accepted"), "t")
+        second.update(
+            created_at="2026-12-01T05:00:00Z", updated_at="2026-12-01T05:00:00Z"
+        )
+        with patch.object(ci.review_start, "off_row", return_value=[]):
+            reports = ci.posted_reports([second, first])
+        self.assertEqual([r.sha for r in reports], [self.FIRST, "4" * 40])
+        lines = ci.found_by_lines(ci.Comparison(self.ROWS, True), reports)
+        self.assertIn(f"({self.FIRST[:10]})", lines[0])
+
+
+class BaseReviewTests(unittest.TestCase):
+    """enqueue refuses a conflicted base update with no base review (#1183 item 4)."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "fixture@example.invalid")
+        self.git("config", "user.name", "Fixture")
+        self.write({"tools/x.py": "a\nb\nc\n", "tools/y.py": "a\nb\nc\n"})
+        self.reviewed = self.commit("init")
+        self.git("branch", "base")
+        self.ref("base")
+        for patcher in (
+            patch.object(ci, "CHECKOUT", self.repo),
+            patch.object(ci.review_start, "off_row", return_value=[]),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def git(self, *arguments: str) -> str:
+        return subprocess.run(
+            ["git", *arguments],
+            cwd=self.repo,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def write(self, files: dict[str, str]) -> None:
+        for name, text in files.items():
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / name).write_text(text)
+
+    def commit(self, title: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", title)
+        return self.git("rev-parse", "HEAD")
+
+    def ref(self, branch: str) -> None:
+        self.git("update-ref", "refs/remotes/origin/rust-migration", branch)
+
+    def on(self, branch: str, files: dict[str, str], title: str) -> None:
+        self.git("checkout", "-q", branch)
+        self.write(files)
+        self.commit(title)
+        self.git("checkout", "-q", "main")
+
+    def merge(self, path: str = "", branch: str = "base", text: str = "") -> str:
+        """Merge `branch` into main; with a path, after a conflict there that
+        the merge resolves with `text` (an edit) or both sides kept."""
+        if path:
+            self.on(branch, {path: "a\nBASE\nc\n"}, "base side")
+            self.on("main", {path: "a\nMINE\nc\n"}, "branch side")
+        else:
+            self.on(
+                branch,
+                {"docs/x.md": f"{branch} {self.git('rev-parse', branch)}\n"},
+                "docs",
+            )
+        subprocess.run(
+            ["git", "merge", "-q", "--no-ff", "--no-commit", branch],
+            cwd=self.repo,
+            capture_output=True,
+        )
+        if path:
+            self.write({path: text or "a\nMINE\nBASE\nc\n"})
+        sha = self.commit("Update: Merge rust-migration into main")
+        if branch == "base":
+            self.ref("base")
+        return sha
+
+    def reports(self, *rows: tuple[str, str, str]) -> list[ci.PostedReport]:
+        """Reports of (reviewed commit, agent's last part, closing line), in order."""
+        first = review(
+            self.reviewed, "/root/review-170-behaviour", "Disposition: accepted"
+        )
+        comments = [comment(0, first, "2026-12-01T00:00:00Z")]
+        for n, (sha, name, closing) in enumerate(rows, 1):
+            body = on_row(sha, f"/root/{name}", closing)
+            comments.append(comment(n, body, f"2026-12-01T0{n}:00:00Z"))
+        return ci.posted_reports(comments)
+
+    def check(self, reports: list[ci.PostedReport], answer: str = "diverged") -> None:
+        head = self.git("rev-parse", "HEAD")
+        with patch.object(ci, "api", return_value={"status": answer}):
+            ci.unreviewed_base_updates("example/fork", 170, head, reports)
+
+    def test_a_conflicted_merge_after_the_first_report_is_refused(self) -> None:
+        merged = self.merge("tools/x.py", text="a\nMERGED\nc\n")
+        with self.assertRaisesRegex(ValueError, "no base review covers") as raised:
+            self.check(self.reports())
+        self.assertIn(f"{merged[:10]} in tools/x.py", str(raised.exception))
+        self.assertIn(
+            f"ci.py reviewer 170 base --commits {merged}", str(raised.exception)
+        )
+
+    def test_a_base_report_on_the_merge_passes(self) -> None:
+        merged = self.merge("tools/x.py", text="a\nMERGED\nc\n")
+        self.check(
+            self.reports((merged, "review-170-base-behaviour", "Disposition: accepted"))
+        )
+        scoped = f"Disposition: accepted, scoped behaviour of {merged[:10]}"
+        self.check(self.reports((self.reviewed, "review-170-base-behaviour", scoped)))
+
+    def test_a_report_on_the_later_of_two_merges_leaves_the_earlier(self) -> None:
+        first = self.merge("tools/x.py", text="a\nMERGED\nc\n")
+        second = self.merge("tools/y.py", text="a\nMERGED\nc\n")
+        self.git("merge-base", "--is-ancestor", first, second)
+        reports = self.reports(
+            (second, "review-170-base-behaviour", "Disposition: accepted")
+        )
+        with self.assertRaisesRegex(ValueError, "1 base update") as raised:
+            self.check(reports)
+        self.assertIn(first[:10], str(raised.exception))
+        self.assertNotIn(f"--commits {second}", str(raised.exception))
+
+    def test_clean_and_both_sides_merges_pass(self) -> None:
+        self.merge()
+        self.merge("tools/x.py")
+        self.check(self.reports())
+
+    def test_a_recheck_after_the_merge_does_not_cover_it(self) -> None:
+        merged = self.merge("tools/x.py", text="a\nMERGED\nc\n")
+        self.write({"tools/z.py": "later\n"})
+        later = self.commit("Fix: Later")
+        reports = self.reports(
+            (later, "review-170-recheck", "Disposition: accepted, re-check")
+        )
+        with self.assertRaisesRegex(ValueError, merged[:10]):
+            self.check(reports)
+
+    def test_a_stated_scope_covers_what_it_names_and_no_other(self) -> None:
+        first = self.merge("tools/x.py", text="a\nMERGED\nc\n")
+        second = self.merge("tools/y.py", text="a\nMERGED\nc\n")
+        scoped = f"Disposition: accepted, scoped behaviour of {first[:10]}"
+        reports = self.reports((second, "review-170-base-behaviour", scoped))
+        with self.assertRaises(ValueError) as raised:
+            self.check(reports)
+        self.assertIn(f"--commits {second}", str(raised.exception))
+        self.assertNotIn(f"--commits {first}", str(raised.exception))
+
+    def test_a_sha_outside_the_scope_covers_nothing(self) -> None:
+        first = self.merge("tools/x.py", text="a\nMERGED\nc\n")
+        second = self.merge("tools/y.py", text="a\nMERGED\nc\n")
+        closing = f"Also read {first} in passing.\nDisposition: accepted"
+        reports = self.reports((second, "review-170-base-behaviour", closing))
+        with self.assertRaises(ValueError) as raised:
+            self.check(reports)
+        self.assertIn(f"--commits {first}", str(raised.exception))
+        self.assertNotIn(f"--commits {second}", str(raised.exception))
+
+    def test_a_stale_local_base_refuses_and_another_branch_passes(self) -> None:
+        stale = self.git("rev-parse", "base")
+        self.merge("tools/x.py", text="a\nMERGED\nc\n")
+        self.ref(stale)
+        with self.assertRaisesRegex(ValueError, "git fetch origin rust-migration"):
+            self.check(self.reports(), answer="behind")
+        self.git("branch", "feature", self.reviewed)
+        self.git("reset", "-q", "--hard", self.reviewed)
+        self.merge("tools/x.py", branch="feature", text="a\nMERGED\nc\n")
+        self.check(self.reports(), answer="diverged")
 
 
 CAPACITY = (
@@ -7653,6 +7923,8 @@ class StateTests(unittest.TestCase):
             patch.object(ci, "api", side_effect=github.api),
             patch.object(ci, "gh", side_effect=github.gh),
             patch.object(ci, "added_records", return_value=github.world.records),
+            # Its fixtures' commits are in no clone; EnqueueTests read them.
+            patch.object(ci, "unreviewed_base_updates"),
             patch(
                 "sys.argv",
                 ["ci.py", *(argv or ("state", "170")), "--repo", "example/fork"],
