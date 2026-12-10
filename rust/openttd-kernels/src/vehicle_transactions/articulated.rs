@@ -7,13 +7,13 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 #[repr(C)]
 pub struct Services {
+    pub build_year: extern "C" fn(*mut (), i32),
     pub refit: &'static refit::Services,
     pub new_train: extern "C" fn() -> *mut (),
     pub new_road: extern "C" fn() -> *mut (),
     pub copy_roadtype: extern "C" fn(*mut (), *mut ()),
     pub mark_train: extern "C" fn(*mut ()),
     pub mark_road: extern "C" fn(*mut ()),
-    pub build_year: extern "C" fn(*mut (), i32),
     pub random_bits: extern "C" fn(*mut (), u16),
     pub flip_image: extern "C" fn(*mut ()),
 }
@@ -251,8 +251,8 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleArticulatedServices" ["probe"] => Services {
-        refit,
+        build_year, refit,
         new_train, new_road, copy_roadtype, mark_train,
-        mark_road, build_year, random_bits, flip_image,
+        mark_road, random_bits, flip_image,
     };
 }

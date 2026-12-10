@@ -8,11 +8,12 @@ static void VehicleArticBuildYear(void *shell, int32_t year) noexcept { static_c
 const OpenTTDVehicleArticulatedServices &GetRustVehicleArticulatedServices() noexcept
 {
 	static const OpenTTDVehicleArticulatedServices services{
+		.build_year = VehicleArticBuildYear,
 		.refit = &GetRustVehicleRefitServices(),
 		.new_train = VehicleArticNew<Train>, .new_road = VehicleArticNew<RoadVehicle>,
 		.copy_roadtype = VehicleArticCopyRoadtype,
 		.mark_train = VehicleArticMark<Train>, .mark_road = VehicleArticMark<RoadVehicle>,
-		.build_year = VehicleArticBuildYear, .random_bits = RustOpaqueVehicleInvoke<RustVehicleSetRandomBits, uint16_t>,
+		.random_bits = RustOpaqueVehicleInvoke<RustVehicleSetRandomBits, uint16_t>,
 		.flip_image = RustOpaqueVehicleInvoke<RustVehicleFlipImage>,
 	};
 	return services;
