@@ -82,7 +82,7 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_AUTH_RESPONSE => match read_field!(game, role) {
-            role::SERVER => crate::network_auth::receive_response(s, game, p, work),
+            role::SERVER => crate::network_auth::receive_client_auth_response(s, game, p, work),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_CHAT => match read_field!(game, role) {
@@ -156,7 +156,7 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_AUTH_REQUEST => match read_field!(game, role) {
-            role::CLIENT => crate::network_auth::receive_request(s, game, p),
+            role::CLIENT => crate::network_auth::receive_server_auth_request(s, game, p),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_BANNED => match read_field!(game, role) {
@@ -189,7 +189,7 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_ENABLE_ENCRYPTION => match read_field!(game, role) {
-            role::CLIENT => crate::network_auth::receive_enable(s, game, p),
+            role::CLIENT => crate::network_auth::receive_server_enable_encryption(s, game, p),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_ERROR => match read_field!(game, role) {

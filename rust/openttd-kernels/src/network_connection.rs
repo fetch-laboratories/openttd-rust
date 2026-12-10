@@ -961,7 +961,7 @@ pub(crate) fn receive_join(
         );
     }
 
-    crate::network_auth::send_request(f, socket, work)
+    crate::network_auth::send_auth_request(f, socket, work)
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_IDENTIFY`.

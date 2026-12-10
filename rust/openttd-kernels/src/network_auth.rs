@@ -16,7 +16,7 @@ use crate::packet::State;
 use crate::tcp_game::PacketGameType;
 
 /// `ServerNetworkGameSocketHandler::SendAuthRequest`: request the game password.
-pub(crate) fn send_request(
+pub(crate) fn send_auth_request(
     f: &Services,
     socket: *mut GameSocket,
     work: Actions,
@@ -69,7 +69,7 @@ pub(crate) fn send_request(
 }
 
 /// `ClientNetworkGameSocketHandler::SendAuthResponse`.
-pub(crate) fn send_response(f: &Services) -> NetworkRecvStatus {
+pub(crate) fn send_auth_response(f: &Services) -> NetworkRecvStatus {
     let s = f.client;
     debug!(net, 9, "Client::SendAuthResponse()");
 
@@ -85,7 +85,7 @@ pub(crate) fn send_response(f: &Services) -> NetworkRecvStatus {
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_AUTH_REQUEST`.
-pub(crate) fn receive_request(
+pub(crate) fn receive_server_auth_request(
     f: &Services,
     game: *mut GameSocket,
     p: *mut State,
@@ -98,7 +98,7 @@ pub(crate) fn receive_request(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
     debug!(net, 9, "Client::status = AUTH_GAME");
-    crate::raw_field::write_field!(game, status, ServerStatus::STATUS_AUTH_GAME.0);
+    crate::network_client::set_status(game, ServerStatus::STATUS_AUTH_GAME);
 
     debug!(net, 9, "Client::Receive_SERVER_AUTH_REQUEST()");
 
@@ -108,7 +108,7 @@ pub(crate) fn receive_request(
     }
     let owner = (f.auth_owner)((s.auth)(native));
     match unsafe { auth::receive_request(owner, p) } {
-        RequestResult::ReadyForResponse => send_response(f),
+        RequestResult::ReadyForResponse => send_auth_response(f),
 
         RequestResult::AwaitUserInput => NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY,
 
@@ -117,7 +117,7 @@ pub(crate) fn receive_request(
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_ENABLE_ENCRYPTION`.
-pub(crate) fn receive_enable(
+pub(crate) fn receive_server_enable_encryption(
     f: &Services,
     game: *mut GameSocket,
     p: *mut State,
@@ -195,7 +195,7 @@ fn send_enable_encryption(
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_AUTH_RESPONSE`.
-pub(crate) fn receive_response(
+pub(crate) fn receive_client_auth_response(
     f: &Services,
     socket: *mut GameSocket,
     p: *mut State,
@@ -226,7 +226,7 @@ pub(crate) fn receive_response(
     match unsafe { auth::receive_response(owner, p) } {
         ResponseResult::Authenticated => (),
 
-        ResponseResult::RetryNextMethod => return send_request(f, socket, work),
+        ResponseResult::RetryNextMethod => return send_auth_request(f, socket, work),
 
         _ => {
             return crate::network_connection::send_error(
@@ -266,5 +266,5 @@ pub(crate) fn receive_response(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_auth_send_response(f: &Services) -> u8 {
-    send_response(f).0
+    send_auth_response(f).0
 }
