@@ -434,7 +434,8 @@ crate::abi::layouts! {
 /// visitor writes tag 0 for `std::monostate`, 1 for `uint64_t` and 2 for `std::string`.
 ///
 /// # Safety
-/// A tag-2 span meets [`utf8::borrow`]'s byte-span contract.
+/// The tag is 0, 1 or 2, and a tag-2 span meets [`utf8::borrow`]'s byte-span contract and
+/// stays valid for the returned borrow `'a`.
 #[allow(unsafe_code, reason = "borrows a descriptor's byte span")]
 unsafe fn encoded_parameter<'a>(descriptor: &Descriptor) -> StringParameterData<'a> {
     match descriptor.kind {
@@ -452,8 +453,10 @@ unsafe fn encoded_parameter<'a>(descriptor: &Descriptor) -> StringParameterData<
 /// guard, 0 or 1.
 ///
 /// # Safety
-/// A nonzero `count` addresses `count` initialized descriptors, each of tag 0, 1 or 2, and
-/// each tag-2 span meets [`utf8::borrow`]'s byte-span contract; a zero count permits null.
+/// A nonzero `count` addresses `count` initialized descriptors in one live immutable
+/// allocation of at most `isize::MAX` bytes, which may be under-aligned (`encoded_ffi.h`);
+/// each has tag 0, 1 or 2, and each tag-2 span meets [`utf8::borrow`]'s byte-span contract
+/// for the call. A zero count permits null.
 /// The result is the module's result owner.
 #[unsafe(no_mangle)]
 #[allow(

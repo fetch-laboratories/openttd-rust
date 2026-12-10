@@ -140,7 +140,8 @@ pub fn at_byte(bytes: &[u8], offset: usize) -> usize {
 /// Borrow input for one ABI call, accepting null only for an empty view.
 ///
 /// # Safety
-/// This is the byte-span contract of every export that takes a pointer and a length.
+/// This is the byte-span contract of every export that borrows a read-only pointer and length
+/// through this function.
 /// Nonempty input must address `length` readable initialized bytes in one allocation,
 /// remain valid and unmodified for this borrow, and have length at most `isize::MAX`.
 /// Read-only overlapping inputs are allowed. Empty input permits null and creates no
