@@ -825,12 +825,11 @@ pub(crate) fn generate_world(
                 0
             };
 
-            // `std::max(MINIMUM, std::min(MAX, x))` with `MINIMUM <= MAX` is the clamp.
             settings.set_map_height_limit(
-                estimated_height
-                    .wrapping_add(MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM)
-                    .clamp(MAP_HEIGHT_LIMIT_AUTO_MINIMUM, MAX_MAP_HEIGHT_LIMIT)
-                    as u8,
+                MAP_HEIGHT_LIMIT_AUTO_MINIMUM.max(
+                    MAX_MAP_HEIGHT_LIMIT
+                        .min(estimated_height.wrapping_add(MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM)),
+                ) as u8,
             );
         }
 
