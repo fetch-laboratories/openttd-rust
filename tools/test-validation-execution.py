@@ -4,12 +4,15 @@
 import contextlib
 import inspect
 import io
+import itertools
 import json
 import os
+import queue
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from collections.abc import Callable
@@ -388,12 +391,28 @@ with build_slot(sys.argv[1], label=sys.argv[2], heartbeat=.05) as slot:
 """
 
 
+# Holds a build slot while run_logged supervises a command that writes its pid
+# to the log at argv[2] and sleeps.
+SUPERVISED_DRIVER = """
+import sys
+from validation_execution import build_slot, run_logged
+with build_slot(sys.argv[1], label="driver"):
+    run_logged(
+        [sys.executable, "-c", "import os, time; print(os.getpid(), flush=True); time.sleep(120)"],
+        cwd=None, env=None, log=sys.argv[2], phase="build",
+    )
+"""
+# Seconds a slot test waits for a line or a lock before it fails.
+LINE_SECONDS = 30
+
+
 @unittest.skipUnless(os.name == "posix", "POSIX cross-process locks")
 class BuildSlotTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.slots = Path(directory.name)
+        self.lines: dict[int, queue.Queue[str]] = {}
         self.environment = {
             key: value
             for key, value in os.environ.items()
@@ -410,6 +429,14 @@ class BuildSlotTests(unittest.TestCase):
             text=True,
         )
         self.addCleanup(self.end, process)
+        # Lines arrive through a reader thread, so a read that never comes
+        # fails the test at its deadline instead of hanging it.
+        lines: queue.Queue[str] = queue.Queue()
+        self.lines[process.pid] = lines
+        threading.Thread(
+            target=lambda: [lines.put(line) for line in cast(IO[str], process.stdout)],
+            daemon=True,
+        ).start()
         return process
 
     @staticmethod
@@ -422,13 +449,33 @@ class BuildSlotTests(unittest.TestCase):
                 stream.close()
 
     @staticmethod
-    def kill(pid: int) -> None:
+    def kill(pid: int, number: int = signal.SIGKILL) -> None:
         with contextlib.suppress(ProcessLookupError):
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, number)
 
-    @staticmethod
-    def line(process: subprocess.Popen[str]) -> str:
-        return cast(IO[str], process.stdout).readline()
+    def line(self, process: subprocess.Popen[str]) -> str:
+        try:
+            return self.lines[process.pid].get(timeout=LINE_SECONDS)
+        except queue.Empty:
+            self.fail(f"no line from process {process.pid} in {LINE_SECONDS}s")
+
+    def locked(self, path: Path) -> bool:
+        """Whether another process holds the lock file at path."""
+        import fcntl
+
+        with path.open("a+b") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            return False
+
+    def until_free(self, path: Path) -> None:
+        deadline = time.monotonic() + LINE_SECONDS
+        while self.locked(path):
+            self.assertLess(time.monotonic(), deadline, f"{path} stayed held")
+            time.sleep(0.05)
 
     def test_two_holders_each_get_a_slot_at_once(self) -> None:
         first, second = self.holder("first"), self.holder("second")
@@ -456,9 +503,13 @@ class BuildSlotTests(unittest.TestCase):
 
     def test_a_lone_run_prints_nothing_and_waits_nothing(self) -> None:
         output = io.StringIO()
+        # A clock that moves five seconds a read: a slow but uncontended lock
+        # still waited for nothing.
+        clock = itertools.count(0, 5)
         with (
             patch.dict(os.environ, self.environment, clear=True),
             contextlib.redirect_stdout(output),
+            patch.object(validation_execution.time, "monotonic", lambda: next(clock)),
         ):
             with validation_execution.build_slot(self.slots, label="lone") as slot:
                 self.assertIsNotNone(slot)
@@ -475,13 +526,45 @@ class BuildSlotTests(unittest.TestCase):
         killed.kill()
         killed.wait()
         third = self.holder("third")
-        self.assertIn("third: waiting", self.line(third))
+        waiting = self.line(third)
+        self.assertIn("third: waiting", waiting)
+        # The killed holder's label stays while its child keeps the slot.
+        self.assertIn("killed", waiting)
         # The child holds the killed holder's slot; ending it frees the slot.
         os.kill(child, signal.SIGKILL)
         line = self.line(third)
         while line.startswith("third: waiting"):
             line = self.line(third)
         self.assertIn("third: got build-slot-", line)
+
+    def test_a_supervised_command_keeps_its_killed_drivers_slot(self) -> None:
+        log = self.slots / "build.log"
+        driver = subprocess.Popen(
+            [sys.executable, "-c", SUPERVISED_DRIVER, str(self.slots), str(log)],
+            cwd=TOOLS,
+            env=self.environment,
+            stdout=subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + LINE_SECONDS
+        while not (log.exists() and log.read_text().strip()):
+            self.assertLess(time.monotonic(), deadline, "the command never started")
+            time.sleep(0.05)
+        command = int(log.read_text().split()[0])
+        supervisor = int(
+            Path(f"/proc/{command}/stat").read_text().split(") ")[1].split()[1]
+        )
+        self.addCleanup(self.kill, command)
+        self.addCleanup(self.kill, supervisor)
+        self.addCleanup(self.kill, supervisor, signal.SIGCONT)
+        slot = self.slots / "build-slot-1.lock"
+        # Paused, the supervisor has not yet seen its driver end.
+        os.kill(supervisor, signal.SIGSTOP)
+        driver.kill()
+        driver.wait()
+        self.assertTrue(self.locked(slot), "the slot ended with its driver")
+        os.kill(supervisor, signal.SIGCONT)
+        self.until_free(slot)
+        self.assertFalse(running(command))
 
     def test_a_process_inside_a_slot_takes_none(self) -> None:
         first, second = self.holder("first"), self.holder("second")

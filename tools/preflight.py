@@ -35,6 +35,7 @@ from typing import Any, NamedTuple, TypedDict, cast
 
 import preflight_stamp
 import quick_workflow
+import validation_execution
 import yaml
 from validation_execution import file_lock
 
@@ -95,10 +96,6 @@ STOP_SECONDS = 5
 INF = float("inf")
 STOPS = (signal.SIGTERM, signal.SIGHUP)
 STOPS_AND_INT = {signal.SIGINT, *STOPS}
-# The held build slot's descriptor, passed to every step this run launches, so
-# the slot stays held until the last step exits even if preflight is killed and
-# skips the cleanup that stops its steps (#1178). Empty outside a slot.
-SLOT_FDS: tuple[int, ...] = ()
 # A --step run whose steps last took this long in all, each recorded, takes no
 # build slot: a gate rerun of seconds does not wait out two builds.
 SLOTLESS_SECONDS = 60
@@ -325,7 +322,9 @@ def launch(
                     stdout=output,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
-                    pass_fds=SLOT_FDS,
+                    # The held build slot stays held until the last step exits,
+                    # even if preflight is killed and skips stopping its steps.
+                    pass_fds=validation_execution.HELD_SLOTS,
                 )
             ACTIVE.add(process)
     except BaseException:
@@ -893,21 +892,13 @@ def needs_slot(options: argparse.Namespace, chosen: list[Step]) -> bool:
 
 @contextlib.contextmanager
 def slot(options: argparse.Namespace, chosen: list[Step]) -> Generator[int, None, None]:
-    """Hold a build slot for the run if it needs one, passing its descriptor to
-    every step; yields the whole seconds waited."""
-    global SLOT_FDS
+    """Hold a build slot for the run if it needs one, whose descriptor every
+    step inherits; yields the whole seconds waited."""
     if not needs_slot(options, chosen):
         yield 0
         return
     with migration.build_slot("preflight") as held:
-        if held is None:
-            yield 0
-            return
-        SLOT_FDS = (held.fileno,) if os.name == "posix" else ()
-        try:
-            yield held.waited
-        finally:
-            SLOT_FDS = ()
+        yield held.waited if held else 0
 
 
 def check(options: argparse.Namespace) -> int:

@@ -453,6 +453,17 @@ class BuildSlotOrderTests(unittest.TestCase):
     """A build takes its build slot before the build locks, and `simulate`'s
     games run after the slot is released (#1178)."""
 
+    def test_a_childs_environment_names_the_slot_only_while_it_is_held(
+        self,
+    ) -> None:
+        variable = migration.SLOT_VARIABLE
+        env = {"PATH": "/bin", variable: "an earlier slot"}
+        with mock.patch.dict(os.environ, {variable: "held"}):
+            self.assertEqual(migration.slot_environment(env)[variable], "held")
+        with mock.patch.dict(os.environ):
+            os.environ.pop(variable, None)
+            self.assertEqual(migration.slot_environment(env), {"PATH": "/bin"})
+
     def test_the_slot_comes_before_the_build_locks_and_not_over_the_games(
         self,
     ) -> None:

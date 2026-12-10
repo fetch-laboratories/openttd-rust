@@ -446,10 +446,11 @@ def build_slot(command: str) -> Generator[Slot | None, None, None]:
 
 
 def slot_environment(env: Mapping[str, str]) -> dict[str, str]:
-    """A child's environment naming this process's build slot, if it holds one,
-    so the child takes none of its own."""
+    """A child's environment naming this process's build slot while it is
+    inside one, so the child takes none of its own, and without it after."""
     held = os.environ.get(SLOT_VARIABLE)
-    return {**env, SLOT_VARIABLE: held} if held else dict(env)
+    child = {key: value for key, value in env.items() if key != SLOT_VARIABLE}
+    return {**child, SLOT_VARIABLE: held} if held else child
 
 
 @contextmanager
@@ -1530,6 +1531,8 @@ def main() -> None:
             if args.ccache
             else original_environment.copy()
         )
+        # Its cache commands and builds run inside the slot; name it to them.
+        env = slot_environment(env)
         if cache_executable:
             settings, text = compiler_cache_settings(cache_executable, env)
             (evidence / f"{role}-ccache-config.log").write_text(text)

@@ -50,7 +50,16 @@ def run_logged(
     next_heartbeat = started + heartbeat
     with log.open("w") as output:
         reader, writer = os.pipe() if os.name == "posix" else (None, None)
-        supervised = [sys.executable, __file__, str(reader), *map(str, command)]
+        # A held build slot stays held by the supervisor and the command until
+        # both exit, not just until this driver does (#1178).
+        held = HELD_SLOTS if reader is not None else ()
+        supervised = [
+            sys.executable,
+            __file__,
+            str(reader),
+            ",".join(map(str, held)),
+            *map(str, command),
+        ]
         process = subprocess.Popen(
             supervised if reader is not None else command,
             cwd=cwd,
@@ -58,7 +67,7 @@ def run_logged(
             stdout=output,
             stderr=subprocess.STDOUT,
             start_new_session=os.name == "posix",
-            pass_fds=(reader,) if reader is not None else (),
+            pass_fds=(reader, *held) if reader is not None else (),
         )
         if reader is not None:
             os.close(reader)
@@ -112,6 +121,9 @@ BUILD_SLOTS = 2
 # preflight's steps run `migration.py` and tool tests that would otherwise
 # wait for a third slot while their parent holds one.
 SLOT_VARIABLE = "OPENTTD_BUILD_SLOT"
+# The descriptor of the build slot this process holds, if any, which
+# run_logged hands to the commands it supervises.
+HELD_SLOTS: tuple[int, ...] = ()
 
 
 class Slot(NamedTuple):
@@ -171,13 +183,14 @@ def contended(error: OSError) -> bool:
     return True
 
 
-def holders(path: Path) -> list[LockHolder]:
-    """The recorded holders of a lock file whose process still runs."""
+def holders(path: Path, live: bool = True) -> list[LockHolder]:
+    """The recorded holders of a lock file; with live, only those whose
+    process still runs."""
     owners: list[LockHolder] = []
     for owner in path.with_name(path.name + ".holders").glob("*.json"):
         try:
             data = cast(LockHolder, json.loads(owner.read_text()))
-            if os.name == "posix" and data["host"] == socket.gethostname():
+            if live and os.name == "posix" and data["host"] == socket.gethostname():
                 os.kill(data["pid"], 0)
             owners.append(data)
         except (OSError, ValueError, KeyError):
@@ -294,7 +307,11 @@ def build_slot(
             waited = True
             now = time.monotonic()
             if now >= next_notice:
-                waiting = [owner for path in paths for owner in holders(path)]
+                # A slot's one record names its holder even after a killed
+                # driver's children keep it: a new holder clears the old.
+                waiting = [
+                    owner for path in paths for owner in holders(path, live=False)
+                ]
                 print(
                     f"{label}: waiting {now - started:.0f}s for a build slot; "
                     f"holders: {', '.join(owner['label'] for owner in waiting) or 'unrecorded'}; "
@@ -304,15 +321,22 @@ def build_slot(
                 next_notice = now + heartbeat
             time.sleep(min(0.1, heartbeat))
         path, handle = held
-        seconds = round(time.monotonic() - started)
+        # An uncontended slot cost no wait, however long the lock call took.
+        seconds = round(time.monotonic() - started) if waited else 0
         previous = os.environ.get(SLOT_VARIABLE)
+        global HELD_SLOTS
         try:
+            # Records left by a holder killed with its slot are stale now.
+            for stale in path.with_name(path.name + ".holders").glob("*.json"):
+                stale.unlink(missing_ok=True)
             with holding(path, label, shared=False):
                 if waited:
                     print(f"{label}: got {path.name} after {seconds}s", flush=True)
                 os.environ[SLOT_VARIABLE] = str(path)
+                HELD_SLOTS = (handle.fileno(),) if os.name == "posix" else ()
                 yield Slot(seconds, handle.fileno())
         finally:
+            HELD_SLOTS = ()
             if previous is None:
                 os.environ.pop(SLOT_VARIABLE, None)
             else:
@@ -322,7 +346,8 @@ def build_slot(
 
 if __name__ == "__main__":
     reader = int(sys.argv[1])
-    process = subprocess.Popen(sys.argv[2:])
+    held = tuple(int(fd) for fd in sys.argv[2].split(",") if fd)
+    process = subprocess.Popen(sys.argv[3:], pass_fds=held)
     while process.poll() is None:
         ready, _, _ = select.select([reader], [], [], 0.1)
         if ready and not os.read(reader, 1):

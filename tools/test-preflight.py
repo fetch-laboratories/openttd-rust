@@ -1057,7 +1057,7 @@ class SlotTests(unittest.TestCase):
             )
             self.assertEqual(len(cast(tuple, descriptors)), 1)
         self.assertNotIn(validation_execution.SLOT_VARIABLE, os.environ)
-        self.assertEqual(preflight.SLOT_FDS, ())
+        self.assertEqual(validation_execution.HELD_SLOTS, ())
         taken = Mock(side_effect=AssertionError("slot taken before the refusal"))
         with (
             self.preflight_run([], quick, Popen),
@@ -1125,6 +1125,25 @@ class SlotTests(unittest.TestCase):
                 finally:
                     with contextlib.suppress(ProcessLookupError):
                         os.kill(step, signal.SIGKILL)
+
+    def test_a_runs_wait_is_logged_and_left_out_of_its_seconds(self) -> None:
+        clock = [1000.0]
+
+        @contextmanager
+        def slot(_label: str) -> Generator[validation_execution.Slot, None, None]:
+            clock[0] += 420  # the run waits seven minutes for its slot
+            yield validation_execution.Slot(420, -1)
+
+        popen, _ = fake_popen()
+        quick = workflow({"name": "Only", "run": "true"})
+        with (
+            self.preflight_run(["--jobs", "1"], quick, popen) as directory,
+            patch.object(preflight.migration, "build_slot", slot),
+            patch.object(preflight.time, "monotonic", lambda: clock[0]),
+        ):
+            self.assertEqual(preflight.main(), 0)
+            (run,), _ = preflight.read_runs(directory / preflight.RUNS)
+        self.assertEqual((run["waited"], run["seconds"]), (420, 0))
 
     def test_which_step_runs_take_a_slot(self) -> None:
         def needs(argv_steps: list[str] | None, names: list[str]) -> bool:
