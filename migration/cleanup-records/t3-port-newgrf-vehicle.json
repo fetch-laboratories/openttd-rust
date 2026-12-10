@@ -771,10 +771,10 @@
     "kind": "growth",
     "counter": "tests_cpp",
     "added": {
-      "src/tests/engine.cpp": 8,
+      "src/tests/engine.cpp": 9,
       "src/tests/roadvehicle.cpp": 1
     },
-    "reason": "#1062 part 4: the engine runtime test's property callback now runs through the production resolver over a native sprite group on the engine, as the deleted resolve_callback and engine_by_id slots no longer exist; the NewGRF cache test checks the vehicle record's new grf_cache member aliases the cache.",
+    "reason": "#1062 part 4: the engine runtime test's property callback now runs through the production resolver over a native sprite group on the engine, as the deleted resolve_callback and engine_by_id slots no longer exist; the NewGRF cache test checks the vehicle record's new grf_cache member aliases the cache. By the re-check, the engine test's resolver table names its vehicle table, since Rust borrows the whole table.",
     "existing_alternatives": "No Rust test can drive the C++ Engine runtime; the shared fixture header serves the tools fixtures, which src/tests does not include.",
     "retiring_owner": "#736",
     "retirement_condition": "Retires with the C++ engine and road vehicle tests when the engine and vehicle pools are Rust-owned and their tests move to Rust."
