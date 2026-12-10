@@ -39,8 +39,10 @@ pub struct Services {
     num_genders: extern "C" fn() -> u8,
     /// `LanguageMap::plural_form` of a non-null map.
     plural_form: extern "C" fn(*const LanguageMap) -> i32,
-    /// `TTDPStringIDToOTTDStringIDMapping(str)` (`newgrf_stringmapping.cpp`).
-    ttdp_string_id_to_ottd_string_id_mapping: extern "C" fn(u32) -> u32,
+    /// `TTDPStringIDToOTTDStringIDMapping(str)` (`newgrf_stringmapping.cpp`): perform a mapping
+    /// from `TTDPatch`'s string IDs to `OpenTTD`'s string IDs, but only for the ones we are aware
+    /// off; the rest like likely unused and will show a warning.
+    pub(crate) ttdp_string_id_to_ottd_string_id_mapping: extern "C" fn(u32) -> u32,
 }
 crate::abi::layouts! {
     fn abi_layout;
@@ -70,11 +72,6 @@ impl Services {
     /// `_current_language->num_genders`.
     fn num_genders(&self) -> u8 {
         (self.num_genders)()
-    }
-
-    /// `TTDPStringIDToOTTDStringIDMapping(str)`.
-    pub(crate) fn ttdp_string_id_to_ottd_string_id_mapping(&self, str: GRFStringID) -> StringID {
-        StringID((self.ttdp_string_id_to_ottd_string_id_mapping)(str.0))
     }
 }
 

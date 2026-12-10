@@ -63,7 +63,7 @@ impl StringConsumer<'_> {
     )]
     fn read_uint8(&mut self) -> u8 {
         let value = consumer::little_endian(self.src, 1);
-        self.skip_uint8();
+        self.skip_uint8(); // always advance
         value.value_bits as u8
     }
 
@@ -75,7 +75,7 @@ impl StringConsumer<'_> {
     )]
     fn read_uint16_le(&mut self) -> u16 {
         let value = consumer::little_endian(self.src, 2);
-        self.skip(2);
+        self.skip(2); // always advance
         value.value_bits as u16
     }
 

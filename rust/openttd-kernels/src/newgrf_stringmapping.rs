@@ -30,7 +30,7 @@ pub(crate) fn map_grf_string_id(s: &Services, grfid: u32, mut str: GRFStringID) 
     } else {
         // The NewGRF wants to include/reference an original TTD string.
         // Try our best to find an equivalent one.
-        s.ttdp_string_id_to_ottd_string_id_mapping(str)
+        StringID((s.ttdp_string_id_to_ottd_string_id_mapping)(str.0))
     }
 }
 
