@@ -155,7 +155,12 @@ static bool SessionVehicleIntervals(bool percent)
 {
 	bool found = false;
 	for (const Vehicle *v : Vehicle::Iterate()) {
-		if (v->owner != _local_company || !v->IsPrimaryVehicle() || v->ServiceIntervalIsCustom()) continue;
+#ifdef WITH_RUST
+		const Owner owner = v->GetOwner();
+#else
+		const Owner owner = v->owner;
+#endif
+		if (owner != _local_company || !v->IsPrimaryVehicle() || v->ServiceIntervalIsCustom()) continue;
 		found = true;
 		if (v->ServiceIntervalIsPercent() != percent || (percent && v->GetServiceInterval() != DEF_SERVINT_PERCENT)) return false;
 	}
