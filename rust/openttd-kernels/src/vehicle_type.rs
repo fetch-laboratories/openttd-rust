@@ -32,23 +32,6 @@ pub use crate::vehicle_base::VehicleRecord as OpenTTDVehicle;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleType(pub u8);
 
-impl VehicleType {
-    /// Native `VEH_TRAIN`.
-    pub const TRAIN: Self = Self::VEH_TRAIN;
-    /// Native `VEH_ROAD`.
-    pub const ROAD: Self = Self::VEH_ROAD;
-    /// Native `VEH_SHIP`.
-    pub const SHIP: Self = Self::VEH_SHIP;
-    /// Native `VEH_AIRCRAFT`.
-    pub const AIRCRAFT: Self = Self::VEH_AIRCRAFT;
-    /// Native `VEH_COMPANY_END`.
-    pub const COMPANY_END: Self = Self::VEH_COMPANY_END;
-    /// Native `VEH_EFFECT`.
-    pub const EFFECT: Self = Self::VEH_EFFECT;
-    /// Native `VEH_DISASTER`.
-    pub const DISASTER: Self = Self::VEH_DISASTER;
-}
-
 /// Native `VehicleID` with its full original integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

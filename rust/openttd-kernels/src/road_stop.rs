@@ -505,7 +505,7 @@ fn rebuild_entry(s: &Services, xy: TileIndex, state: *mut State, east: bool, thi
         unsafe { (*this).length = (*this).length.wrapping_add(TILE_UNITS) };
         crate::vehicle_func::vehicles_on_tile(map(s), tile, |v| {
             // Not a RV or not in the right direction or crashed :(
-            if v.vehicle_type() != VehicleType::ROAD
+            if v.vehicle_type() != VehicleType::VEH_ROAD
                 || dir_to_diag_dir(v.direction(), |ok| {
                     crate::movement::native_assert(s, ok);
                 }) != entry_dir

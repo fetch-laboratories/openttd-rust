@@ -629,11 +629,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `st->facilities.Test(StationFacility::Airport)`.
     fn station_has_airport(st: *const Station) -> bool {
         let runtime = crate::newgrf_airport::runtime();
-        // SAFETY: The station command table names its immutable station table.
-        let facilities = Self::call(|| unsafe {
-            ((*runtime.commands().station).facilities)(st.cast_mut().cast())
-        });
-        facilities & crate::station_type::FACILITY_AIRPORT != 0
+        let facilities = Self::call(|| runtime.commands().facilities(st.cast()));
+        facilities.test(crate::station_type::StationFacility::Airport)
     }
     /// `CanVehicleUseStation(v, st)`.
     fn can_vehicle_use_station(v: Vehicle, st: *const Station) -> bool {

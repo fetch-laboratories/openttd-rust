@@ -2302,7 +2302,7 @@ pub(crate) unsafe fn transfer_cargo(
             (*source.cargo).total_count() == (*source.cargo).action_count(MoveToAction::MTA_KEEP)
         });
         if !part_of_chain
-            && src_part.vehicle_type() == crate::vehicle_type::VehicleType::TRAIN
+            && src_part.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
             && src_part != old_veh
             && Some(src_part) != old_veh.other_multiheaded_part()
             && !src_part.is_articulated_part()
@@ -2328,7 +2328,7 @@ pub(crate) unsafe fn transfer_cargo(
                     == (*destination.cargo).action_count(MoveToAction::MTA_KEEP)
             });
             if !part_of_chain
-                && dest_part.vehicle_type() == crate::vehicle_type::VehicleType::TRAIN
+                && dest_part.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
                 && dest_part != new_head
                 && Some(dest_part) != new_head.other_multiheaded_part()
                 && !dest_part.is_articulated_part()
@@ -2357,7 +2357,7 @@ pub(crate) unsafe fn transfer_cargo(
         src = src_part.next();
     }
     // Update train weight etc., the old vehicle will be sold anyway.
-    part_of_chain && new_head.vehicle_type() == crate::vehicle_type::VehicleType::TRAIN
+    part_of_chain && new_head.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
 }
 
 crate::abi::layouts! {
@@ -3562,7 +3562,7 @@ pub(crate) mod tests {
             }));
             let front = crate::vehicle_base::openttd_rust_vehicle_record_new(
                 std::ptr::dangling_mut(),
-                crate::vehicle_type::VehicleType::TRAIN,
+                crate::vehicle_type::VehicleType::VEH_TRAIN,
             );
             // Company 0's vehicle at station 200.
             unsafe {
@@ -3912,7 +3912,7 @@ pub(crate) mod tests {
         let shell = std::ptr::from_mut(&mut *part).cast();
         part.record = crate::vehicle_base::openttd_rust_vehicle_record_new(
             shell,
-            crate::vehicle_type::VehicleType::TRAIN,
+            crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
         unsafe {
             (*part.record).cargo_cap = cap;

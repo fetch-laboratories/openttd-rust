@@ -213,7 +213,7 @@ fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engin
     let none = LandscapeTypes::EMPTY;
     let engine_only = |variant| {
         train(
-            RailVehicleTypes::SINGLEHEAD,
+            RailVehicleTypes::RAILVEH_SINGLEHEAD,
             EngineClass::EC_DIESEL,
             EngineMiscFlags::EMPTY,
             none,
@@ -255,7 +255,7 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
     for (record, expected) in [
         (
             train(
-                RailVehicleTypes::SINGLEHEAD,
+                RailVehicleTypes::RAILVEH_SINGLEHEAD,
                 EngineClass::EC_DIESEL,
                 EngineMiscFlags::EMPTY,
                 temperate,
@@ -269,7 +269,7 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
         ),
         (
             train(
-                RailVehicleTypes::SINGLEHEAD,
+                RailVehicleTypes::RAILVEH_SINGLEHEAD,
                 EngineClass::EC_DIESEL,
                 mu,
                 temperate,
@@ -283,7 +283,7 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
         ),
         (
             train(
-                RailVehicleTypes::WAGON,
+                RailVehicleTypes::RAILVEH_WAGON,
                 EngineClass::EC_DIESEL,
                 EngineMiscFlags::EMPTY,
                 temperate,
@@ -293,7 +293,7 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
         ),
         (
             train(
-                RailVehicleTypes::SINGLEHEAD,
+                RailVehicleTypes::RAILVEH_SINGLEHEAD,
                 EngineClass::EC_DIESEL,
                 EngineMiscFlags::EMPTY,
                 LandscapeTypes::from_element(LandscapeType::Arctic),

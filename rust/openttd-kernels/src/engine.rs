@@ -333,7 +333,7 @@ pub(crate) fn is_variant_hidden(s: &Services, e: EngineRef, c: CompanyID) -> boo
 /// `IsWagon`: determine whether an engine type is a wagon (and not a loco).
 fn is_wagon(s: &Services, index: EngineID) -> bool {
     let e = get(s.capabilities, index);
-    e.r#type() == VehicleType::TRAIN
+    e.r#type() == VehicleType::VEH_TRAIN
         && e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
 }
 
@@ -443,7 +443,7 @@ pub(crate) fn set_year_engine_aging_stops(s: &Services) {
         if !ei.climates().test(landscape(s)) {
             continue;
         }
-        if e.r#type() == VehicleType::TRAIN
+        if e.r#type() == VehicleType::VEH_TRAIN
             && e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
         {
             continue;
@@ -627,7 +627,7 @@ pub(crate) fn startup_engines(s: &Services) {
 
 /// The toolbar update of `EnableEngineForCompany` and `NewVehicleAvailable`.
 fn invalidate_build_toolbar(r#type: VehicleType) {
-    if r#type == VehicleType::ROAD {
+    if r#type == VehicleType::VEH_ROAD {
         invalidate_window_data(
             WindowClass::WC_BUILD_TOOLBAR,
             transport_window(TransportType::TRANSPORT_ROAD),
@@ -635,7 +635,7 @@ fn invalidate_build_toolbar(r#type: VehicleType) {
             false,
         );
     }
-    if r#type == VehicleType::SHIP {
+    if r#type == VehicleType::VEH_SHIP {
         invalidate_window_data(
             WindowClass::WC_BUILD_TOOLBAR,
             transport_window(TransportType::TRANSPORT_WATER),
@@ -643,7 +643,7 @@ fn invalidate_build_toolbar(r#type: VehicleType) {
             false,
         );
     }
-    if r#type == VehicleType::AIRCRAFT {
+    if r#type == VehicleType::VEH_AIRCRAFT {
         invalidate_window_data(
             WindowClass::WC_BUILD_TOOLBAR,
             transport_window(TransportType::TRANSPORT_AIR),
@@ -659,9 +659,9 @@ fn enable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
     let c = CompanyRef::get(s.identity(), company);
 
     e.set_company_avail(*e.company_avail().set(company));
-    if e.r#type() == VehicleType::TRAIN {
+    if e.r#type() == VehicleType::VEH_TRAIN {
         (s.company.set_avail_railtypes)(c.company, get_company_rail_types(s.types, c.index, true));
-    } else if e.r#type() == VehicleType::ROAD {
+    } else if e.r#type() == VehicleType::VEH_ROAD {
         (s.company.set_avail_roadtypes)(c.company, get_company_road_types(s.types, c.index, true));
     }
 
@@ -680,9 +680,9 @@ fn disable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
     let c = CompanyRef::get(s.identity(), company);
 
     e.set_company_avail(*e.company_avail().reset(company));
-    if e.r#type() == VehicleType::TRAIN {
+    if e.r#type() == VehicleType::VEH_TRAIN {
         (s.company.set_avail_railtypes)(c.company, get_company_rail_types(s.types, c.index, true));
-    } else if e.r#type() == VehicleType::ROAD {
+    } else if e.r#type() == VehicleType::VEH_ROAD {
         (s.company.set_avail_roadtypes)(c.company, get_company_road_types(s.types, c.index, true));
     }
 
@@ -740,7 +740,7 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
     let mut best_company = CompanyID::INVALID;
 
     /* For trains the cargomask has no useful meaning, since you can attach other wagons */
-    let cargomask = if e.r#type() == VehicleType::TRAIN {
+    let cargomask = if e.r#type() == VehicleType::VEH_TRAIN {
         crate::cargo_type::CargoTypes::ALL_CARGOTYPES
     } else {
         get_union_of_articulated_refit_masks(s.capabilities, index(s.capabilities, e), true)
@@ -780,12 +780,16 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
 fn is_vehicle_type_disabled(s: &Services, r#type: VehicleType, ai: bool) -> bool {
     let settings = s.shared().settings();
     match r#type {
-        VehicleType::TRAIN => settings.max_trains() == 0 || (ai && settings.ai_disable_veh_train()),
-        VehicleType::ROAD => {
+        VehicleType::VEH_TRAIN => {
+            settings.max_trains() == 0 || (ai && settings.ai_disable_veh_train())
+        }
+        VehicleType::VEH_ROAD => {
             settings.max_roadveh() == 0 || (ai && settings.ai_disable_veh_roadveh())
         }
-        VehicleType::SHIP => settings.max_ships() == 0 || (ai && settings.ai_disable_veh_ship()),
-        VehicleType::AIRCRAFT => {
+        VehicleType::VEH_SHIP => {
+            settings.max_ships() == 0 || (ai && settings.ai_disable_veh_ship())
+        }
+        VehicleType::VEH_AIRCRAFT => {
             settings.max_aircraft() == 0 || (ai && settings.ai_disable_veh_aircraft())
         }
 
@@ -1012,7 +1016,7 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
         return;
     }
 
-    if e.r#type() == VehicleType::TRAIN {
+    if e.r#type() == VehicleType::VEH_TRAIN {
         /* maybe make another rail type available */
         assert_with(|| e.rail_veh_info().railtypes() != RailTypes::EMPTY);
         let introduced = get_all_introduces_rail_types(s.shared(), e.rail_veh_info().railtypes());
@@ -1026,7 +1030,7 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
                 ),
             );
         });
-    } else if e.r#type() == VehicleType::ROAD {
+    } else if e.r#type() == VehicleType::VEH_ROAD {
         /* maybe make another road type available */
         assert_with(|| e.road_veh_info().roadtype() < RoadType::ROADTYPE_END);
         companies(s, |c| {
@@ -1241,7 +1245,7 @@ pub(crate) fn is_engine_buildable(
         return false;
     }
 
-    if r#type == VehicleType::TRAIN && company != CompanyID::DEITY {
+    if r#type == VehicleType::VEH_TRAIN && company != CompanyID::DEITY {
         /* Check if the rail type is available to this company */
         let c = company_get(s, company);
         if !get_all_compatible_rail_types(s.shared(), e.rail_veh_info().railtypes()).any_of((s
@@ -1252,7 +1256,7 @@ pub(crate) fn is_engine_buildable(
             return false;
         }
     }
-    if r#type == VehicleType::ROAD && company != CompanyID::DEITY {
+    if r#type == VehicleType::VEH_ROAD && company != CompanyID::DEITY {
         /* Check if the road type is available to this company */
         let c = company_get(s, company);
         if !get_road_type_info(s.types, e.road_veh_info().roadtype())
@@ -1276,7 +1280,7 @@ pub(crate) fn check_engines(s: &Services) {
         }
 
         /* Don't consider train wagons, we need a powered engine available. */
-        if e.r#type() == VehicleType::TRAIN
+        if e.r#type() == VehicleType::VEH_TRAIN
             && e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
         {
             continue;

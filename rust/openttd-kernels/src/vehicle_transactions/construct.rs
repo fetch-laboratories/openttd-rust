@@ -106,7 +106,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
         unsafe { vehicle_ref(v, r.common.vehicles) },
         crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
     );
-    (k.service_dates)(v, b.interval_default(company, VehicleType::ROAD) as u16);
+    (k.service_dates)(v, b.interval_default(company, VehicleType::VEH_ROAD) as u16);
     (k.build_stamp)(v);
     (a.random_bits)(v, b.shared.random() as u16);
     (k.road_front)(v, rt, powered_roadtypes.0);
@@ -279,7 +279,10 @@ pub(crate) unsafe fn cmd_build_aircraft(
         (*hv.state).previous_pos = pos;
         (*hv.state).targetairport = target;
     }
-    (k.service_dates)(v, b.interval_default(company, VehicleType::AIRCRAFT) as u16);
+    (k.service_dates)(
+        v,
+        b.interval_default(company, VehicleType::VEH_AIRCRAFT) as u16,
+    );
     (k.build_stamp)(v);
     (k.build_stamp)(u);
     (a.random_bits)(v, b.shared.random() as u16);

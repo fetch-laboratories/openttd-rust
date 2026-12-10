@@ -896,7 +896,7 @@ impl Game<'_> {
             crate::vehicle_effect::update_visual_effect(self.vs, self.services, u.vehicle(), true);
 
             if rvi_v.rail_veh_info().pow_wag_power() != 0
-                && e_u.rail_veh_info().railveh_type() == RailVehicleTypes::WAGON
+                && e_u.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
                 && crate::newgrf_vehicle::uses_wagon_override(self.vs.newgrf(), u.vehicle())
                 && !crate::bitmath_func::has_bit(
                     u.vehicle().cached_vis_effect(),
@@ -927,7 +927,7 @@ impl Game<'_> {
                 }
 
                 /* max speed is the minimum of the speed limits of all vehicles in the consist */
-                if (e_u.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
+                if (e_u.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
                     || self.wagon_speed_limits())
                     && !crate::newgrf_vehicle::uses_wagon_override(self.vs.newgrf(), u.vehicle())
                 {

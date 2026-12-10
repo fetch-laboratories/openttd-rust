@@ -415,7 +415,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     let kind = crate::vehicle::EngineRef::of(e)
         .rail_veh_info()
         .railveh_type();
-    if kind == RailVehicleTypes::WAGON {
+    if kind == RailVehicleTypes::RAILVEH_WAGON {
         return Ctx::sh(unsafe {
             cmd_build_rail_wagon(x, out, flags, CmdBuildRailWagon { tile, e })
         });
@@ -459,7 +459,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         unsafe {
             a.position(Ctx::sh(v));
         }
-        if kind == RailVehicleTypes::MULTIHEAD {
+        if kind == RailVehicleTypes::RAILVEH_MULTIHEAD {
             crate::witness::hit(crate::witness::VT_RAIL_MULTIHEAD);
             add_rear_engine_to_multiheaded_train(x, v);
         } else {
@@ -616,7 +616,7 @@ fn check_new_train(x: Ctx, original_dst: R, dst: R, original_src: R, src: R) -> 
     /* Get a free unit number and check whether it's within the bounds.
      * There will always be a maximum of one new train. */
     // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-    if (x.b.free_unit)(crate::vehicle_type::VehicleType::TRAIN)
+    if (x.b.free_unit)(crate::vehicle_type::VehicleType::VEH_TRAIN)
         <= unsafe { x.t.shared.settings().max_trains.read() }
     {
         return None;
@@ -846,7 +846,7 @@ fn normalise_train_head(x: Ctx, head: R) {
     }
     (x.s.use_unit)(
         Ctx::sh(head),
-        (x.b.free_unit)(crate::vehicle_type::VehicleType::TRAIN),
+        (x.b.free_unit)(crate::vehicle_type::VehicleType::VEH_TRAIN),
     );
 }
 /// `new_head->orders = old->orders`.

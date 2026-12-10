@@ -135,19 +135,19 @@ pub(crate) fn can_carry_cargo(e: EngineRef) -> bool {
      * Note: Only the property is tested. A capacity callback returning 0 does not have the same effect.
      */
     match e.r#type() {
-        VehicleType::TRAIN => {
+        VehicleType::VEH_TRAIN => {
             if e.rail_veh_info().capacity() == 0 {
                 return false;
             }
         }
 
-        VehicleType::ROAD => {
+        VehicleType::VEH_ROAD => {
             if e.road_veh_info().capacity() == 0 {
                 return false;
             }
         }
 
-        VehicleType::SHIP | VehicleType::AIRCRAFT => {}
+        VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT => {}
 
         _ => not_reached(),
     }
@@ -198,7 +198,7 @@ pub(crate) fn determine_capacity(
     let passengers = CargoClasses::from_element(CargoClass::Passengers);
 
     if let Some(mail_capacity) = mail_capacity
-        && e.r#type() == VehicleType::AIRCRAFT
+        && e.r#type() == VehicleType::VEH_AIRCRAFT
         && is_cargo_in_class(cargo_type, passengers)
     {
         let value = engine_property(
@@ -238,7 +238,7 @@ pub(crate) fn determine_capacity(
     let mut capacity;
     let mut extra_mail_cap = 0_u32;
     match e.r#type() {
-        VehicleType::TRAIN => {
+        VehicleType::VEH_TRAIN => {
             capacity = engine_property(
                 s,
                 index(s, e),
@@ -255,7 +255,7 @@ pub(crate) fn determine_capacity(
             }
         }
 
-        VehicleType::ROAD => {
+        VehicleType::VEH_ROAD => {
             capacity = engine_property(
                 s,
                 index(s, e),
@@ -265,7 +265,7 @@ pub(crate) fn determine_capacity(
             );
         }
 
-        VehicleType::SHIP => {
+        VehicleType::VEH_SHIP => {
             capacity = engine_property(
                 s,
                 index(s, e),
@@ -275,7 +275,7 @@ pub(crate) fn determine_capacity(
             );
         }
 
-        VehicleType::AIRCRAFT => {
+        VehicleType::VEH_AIRCRAFT => {
             capacity = engine_property(
                 s,
                 index(s, e),
@@ -311,7 +311,7 @@ pub(crate) fn determine_capacity(
     }
 
     /* Apply multipliers depending on cargo- and vehicletype. */
-    if new_multipliers || (e.r#type() != VehicleType::SHIP && default_cargo != cargo_type) {
+    if new_multipliers || (e.r#type() != VehicleType::VEH_SHIP && default_cargo != cargo_type) {
         let default_multiplier: u16 = if new_multipliers {
             0x100
         } else {
@@ -364,7 +364,7 @@ pub(crate) fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
     let base_price;
     let cost_factor;
     match e.r#type() {
-        VehicleType::ROAD => {
+        VehicleType::VEH_ROAD => {
             base_price = e.road_veh_info().running_cost_class();
             if base_price == Price::INVALID_PRICE {
                 return 0;
@@ -378,7 +378,7 @@ pub(crate) fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
             );
         }
 
-        VehicleType::TRAIN => {
+        VehicleType::VEH_TRAIN => {
             base_price = e.rail_veh_info().running_cost_class();
             if base_price == Price::INVALID_PRICE {
                 return 0;
@@ -392,7 +392,7 @@ pub(crate) fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
             );
         }
 
-        VehicleType::SHIP => {
+        VehicleType::VEH_SHIP => {
             base_price = Price::PR_RUNNING_SHIP;
             cost_factor = engine_property(
                 s,
@@ -403,7 +403,7 @@ pub(crate) fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
             );
         }
 
-        VehicleType::AIRCRAFT => {
+        VehicleType::VEH_AIRCRAFT => {
             base_price = Price::PR_RUNNING_AIRCRAFT;
             cost_factor = engine_property(
                 s,
@@ -425,7 +425,7 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
     let base_price;
     let cost_factor;
     match e.r#type() {
-        VehicleType::ROAD => {
+        VehicleType::VEH_ROAD => {
             base_price = Price::PR_BUILD_VEHICLE_ROAD;
             cost_factor = engine_property(
                 s,
@@ -436,7 +436,7 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
             );
         }
 
-        VehicleType::TRAIN => {
+        VehicleType::VEH_TRAIN => {
             if e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
                 base_price = Price::PR_BUILD_VEHICLE_WAGON;
                 cost_factor = engine_property(
@@ -458,7 +458,7 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
             }
         }
 
-        VehicleType::SHIP => {
+        VehicleType::VEH_SHIP => {
             base_price = Price::PR_BUILD_VEHICLE_SHIP;
             cost_factor = engine_property(
                 s,
@@ -469,7 +469,7 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
             );
         }
 
-        VehicleType::AIRCRAFT => {
+        VehicleType::VEH_AIRCRAFT => {
             base_price = Price::PR_BUILD_VEHICLE_AIRCRAFT;
             cost_factor = engine_property(
                 s,
@@ -508,7 +508,7 @@ pub(crate) fn get_life_length_in_days(s: &Services, e: EngineRef) -> CalendarDat
 )]
 pub(crate) fn get_range(s: &Services, e: EngineRef) -> u16 {
     match e.r#type() {
-        VehicleType::AIRCRAFT => engine_property(
+        VehicleType::VEH_AIRCRAFT => engine_property(
             s,
             index(s, e),
             PropertyID::PROP_AIRCRAFT_RANGE,
@@ -1185,30 +1185,30 @@ mod tests {
     #[test]
     fn can_carry_cargo_preserves_type_and_zero_capacity_gates() {
         for (kind, capacity, cargo, carries) in [
-            (VehicleType::TRAIN, 0, 0, false),
-            (VehicleType::TRAIN, 255, 0, true),
-            (VehicleType::ROAD, 0, 0, false),
-            (VehicleType::ROAD, 255, 255, false),
-            (VehicleType::SHIP, 0, 0, true),
-            (VehicleType::AIRCRAFT, 0, 255, false),
+            (VehicleType::VEH_TRAIN, 0, 0, false),
+            (VehicleType::VEH_TRAIN, 255, 0, true),
+            (VehicleType::VEH_ROAD, 0, 0, false),
+            (VehicleType::VEH_ROAD, 255, 255, false),
+            (VehicleType::VEH_SHIP, 0, 0, true),
+            (VehicleType::VEH_AIRCRAFT, 0, 255, false),
         ] {
             let mut record = Lifecycle::default();
             record.r#type = kind;
             record.vehicle_info_type = kind;
             record.vehicle_info = match kind {
-                VehicleType::TRAIN => VehicleInfo {
+                VehicleType::VEH_TRAIN => VehicleInfo {
                     rail: RailVehicleInfo {
                         capacity,
                         ..RailVehicleInfo::default()
                     },
                 },
-                VehicleType::ROAD => VehicleInfo {
+                VehicleType::VEH_ROAD => VehicleInfo {
                     road: RoadVehicleInfo {
                         capacity,
                         ..RoadVehicleInfo::default()
                     },
                 },
-                VehicleType::SHIP => VehicleInfo {
+                VehicleType::VEH_SHIP => VehicleInfo {
                     ship: ShipVehicleInfo::default(),
                 },
                 _ => VehicleInfo {

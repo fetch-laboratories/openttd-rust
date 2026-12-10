@@ -68,9 +68,9 @@ pub(crate) fn update_visual_effect(
 
     /* Evaluate properties */
     let visual_effect = match e.r#type() {
-        VehicleType::TRAIN => e.rail_veh_info().visual_effect(),
-        VehicleType::ROAD => e.road_veh_info().visual_effect(),
-        VehicleType::SHIP => e.ship_veh_info().visual_effect(),
+        VehicleType::VEH_TRAIN => e.rail_veh_info().visual_effect(),
+        VehicleType::VEH_ROAD => e.road_veh_info().visual_effect(),
+        VehicleType::VEH_SHIP => e.ship_veh_info().visual_effect(),
         _ => 1 << VE_DISABLE_EFFECT,
     };
     // `uint8_t visual_effect`, held widened for the bit helpers and stored truncated.

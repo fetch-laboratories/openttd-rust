@@ -129,7 +129,7 @@ impl Default for RailVehicleInfo {
     fn default() -> Self {
         Self {
             image_index: 0,
-            railveh_type: crate::vehicle::RailVehicleTypes::WAGON.0,
+            railveh_type: crate::vehicle::RailVehicleTypes::RAILVEH_WAGON.0,
             cost_factor: 0,
             railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,
             intended_railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,
@@ -253,25 +253,25 @@ impl super::Lifecycle {
         if local_id >= u16::from(defaults.counts[usize::from(r#type.0)]) {
             /* Initialise default type-specific information. */
             match r#type {
-                VehicleType::TRAIN => {
+                VehicleType::VEH_TRAIN => {
                     this.vehicle_info = VehicleInfo {
                         rail: RailVehicleInfo::default(),
                     };
                     this.vehicle_info_type = r#type;
                 }
-                VehicleType::ROAD => {
+                VehicleType::VEH_ROAD => {
                     this.vehicle_info = VehicleInfo {
                         road: RoadVehicleInfo::default(),
                     };
                     this.vehicle_info_type = r#type;
                 }
-                VehicleType::SHIP => {
+                VehicleType::VEH_SHIP => {
                     this.vehicle_info = VehicleInfo {
                         ship: ShipVehicleInfo::default(),
                     };
                     this.vehicle_info_type = r#type;
                 }
-                VehicleType::AIRCRAFT => {
+                VehicleType::VEH_AIRCRAFT => {
                     this.vehicle_info = VehicleInfo {
                         aircraft: AircraftVehicleInfo::default(),
                     };
@@ -284,7 +284,7 @@ impl super::Lifecycle {
             /* Aircraft must have CT_INVALID as default, as there is no property */
             this.info.cargo_type = CargoType::INVALID_CARGO.0;
             this.info.cargo_label = CargoLabelChoice {
-                value: if r#type == VehicleType::AIRCRAFT {
+                value: if r#type == VehicleType::VEH_AIRCRAFT {
                     CargoLabel::CT_INVALID.0
                 } else {
                     CargoLabel::CT_PASSENGERS.0
@@ -308,7 +308,7 @@ impl super::Lifecycle {
 
         /* Copy the original engine data for this slot */
         match r#type {
-            VehicleType::TRAIN => {
+            VehicleType::VEH_TRAIN => {
                 // SAFETY: The local ID indexes the original `_orig_rail_vehicle_info`.
                 let rvi = unsafe { *defaults.rail.add(usize::from(local_id)) };
                 this.vehicle_info = VehicleInfo { rail: rvi };
@@ -324,7 +324,7 @@ impl super::Lifecycle {
                 }
             }
 
-            VehicleType::ROAD => {
+            VehicleType::VEH_ROAD => {
                 // SAFETY: The local ID indexes the original `_orig_road_vehicle_info`.
                 let rvi = unsafe { *defaults.road.add(usize::from(local_id)) };
                 this.vehicle_info = VehicleInfo { road: rvi };
@@ -335,7 +335,7 @@ impl super::Lifecycle {
                     .wrapping_add(u32::from(local_id));
             }
 
-            VehicleType::SHIP => {
+            VehicleType::VEH_SHIP => {
                 // SAFETY: The local ID indexes the original `_orig_ship_vehicle_info`.
                 let svi = unsafe { *defaults.ship.add(usize::from(local_id)) };
                 this.vehicle_info = VehicleInfo { ship: svi };
@@ -346,7 +346,7 @@ impl super::Lifecycle {
                     .wrapping_add(u32::from(local_id));
             }
 
-            VehicleType::AIRCRAFT => {
+            VehicleType::VEH_AIRCRAFT => {
                 // SAFETY: The local ID indexes the original `_orig_aircraft_vehicle_info`.
                 let avi = unsafe { *defaults.aircraft.add(usize::from(local_id)) };
                 this.vehicle_info = VehicleInfo { aircraft: avi };
@@ -401,10 +401,10 @@ mod tests {
         };
         let mut observed = String::new();
         for kind in [
-            VehicleType::TRAIN,
-            VehicleType::ROAD,
-            VehicleType::SHIP,
-            VehicleType::AIRCRAFT,
+            VehicleType::VEH_TRAIN,
+            VehicleType::VEH_ROAD,
+            VehicleType::VEH_SHIP,
+            VehicleType::VEH_AIRCRAFT,
         ] {
             let mut record = super::super::Lifecycle::default();
             // SAFETY: A unique live record, a company vehicle type and an index
@@ -415,18 +415,18 @@ mod tests {
             assert_eq!(record.vehicle_info_type.0, kind.0);
             assert!(!record.info.cargo_label.mixed);
             let extra = match kind {
-                VehicleType::TRAIN => {
+                VehicleType::VEH_TRAIN => {
                     // SAFETY: The constructor has installed the rail variant.
                     let rail = unsafe { record.vehicle_info.rail };
                     assert_eq!(rail.railtypes, 1);
                     rail.railveh_type
                 }
                 // SAFETY: Each arm reads only the variant installed for kind.
-                VehicleType::ROAD => unsafe { record.vehicle_info.road }.tractive_effort,
+                VehicleType::VEH_ROAD => unsafe { record.vehicle_info.road }.tractive_effort,
                 // SAFETY: The constructor has installed the ship variant.
-                VehicleType::SHIP => unsafe { record.vehicle_info.ship }.acceleration,
+                VehicleType::VEH_SHIP => unsafe { record.vehicle_info.ship }.acceleration,
                 // SAFETY: The constructor has installed the aircraft variant.
-                VehicleType::AIRCRAFT => unsafe { record.vehicle_info.aircraft }.subtype,
+                VehicleType::VEH_AIRCRAFT => unsafe { record.vehicle_info.aircraft }.subtype,
                 _ => unreachable!(),
             };
             writeln!(

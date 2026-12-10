@@ -68,15 +68,6 @@ pub const AIR_FAST: u8 = 2;
 pub struct RailVehicleTypes(pub u8);
 
 impl RailVehicleTypes {
-    /// Native `RAILVEH_SINGLEHEAD`.
-    pub const SINGLEHEAD: Self = Self::RAILVEH_SINGLEHEAD;
-    /// Native `RAILVEH_MULTIHEAD`.
-    pub const MULTIHEAD: Self = Self::RAILVEH_MULTIHEAD;
-    /// Native `RAILVEH_WAGON`.
-    pub const WAGON: Self = Self::RAILVEH_WAGON;
-}
-
-impl RailVehicleTypes {
     /// indicates a "standalone" locomotive
     pub const RAILVEH_SINGLEHEAD: Self = Self(0);
     /// indicates a combination of two locomotives

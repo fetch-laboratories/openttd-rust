@@ -7,21 +7,6 @@
 
 //! `order_type.h` values. `services.cpp` asserts every value.
 
-/// `OrderDepotTypeFlag::PartOfOrders`.
-pub const ODTF_PART_OF_ORDERS: u8 =
-    OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders).0;
-/// `OrderDepotActionFlag::Halt`.
-pub const ODATF_HALT: u8 = OrderDepotActionFlags::from_element(OrderDepotActionFlag::Halt).0;
-/// `OrderDepotActionFlag::NearestDepot`.
-pub const ODATF_NEAREST_DEPOT: u8 =
-    OrderDepotActionFlags::from_element(OrderDepotActionFlag::NearestDepot).0;
-
-/// `OrderDepotTypeFlag::Service`.
-pub const ODTF_SERVICE: u8 = OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service).0;
-/// `OrderNonStopFlag::NoIntermediate`.
-pub const ONSF_NO_INTERMEDIATE: u8 =
-    OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate).0;
-
 /// Native `OrderType : uint8_t`, including every unnamed byte pattern.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

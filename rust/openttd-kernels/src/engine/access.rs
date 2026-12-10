@@ -332,7 +332,7 @@ impl EngineRef {
 
     /// `Engine::IsGroundVehicle`: true iff the engine is a train or a road vehicle.
     pub(crate) fn is_ground_vehicle(self) -> bool {
-        self.r#type() == VehicleType::TRAIN || self.r#type() == VehicleType::ROAD
+        self.r#type() == VehicleType::VEH_TRAIN || self.r#type() == VehicleType::VEH_ROAD
     }
 }
 
@@ -349,7 +349,7 @@ impl Lifecycle {
     /// `VehInfo<RailVehicleInfo>()` of a live record: its rail payload, never retained across
     /// a mutation or the record's destruction.
     pub(crate) unsafe fn rail(record: *const Self) -> *mut RailVehicleInfo {
-        Self::holds(record, VehicleType::TRAIN);
+        Self::holds(record, VehicleType::VEH_TRAIN);
         // SAFETY: The record is live (the caller's contract) and holds this variant.
         unsafe { &raw mut (*record.cast_mut()).vehicle_info.rail }
     }
@@ -357,7 +357,7 @@ impl Lifecycle {
     /// `VehInfo<RoadVehicleInfo>()` of a live record: its road payload, never retained across
     /// a mutation or the record's destruction.
     pub(crate) unsafe fn road(record: *const Self) -> *mut RoadVehicleInfo {
-        Self::holds(record, VehicleType::ROAD);
+        Self::holds(record, VehicleType::VEH_ROAD);
         // SAFETY: The record is live (the caller's contract) and holds this variant.
         unsafe { &raw mut (*record.cast_mut()).vehicle_info.road }
     }
@@ -365,7 +365,7 @@ impl Lifecycle {
     /// `VehInfo<ShipVehicleInfo>()` of a live record: its ship payload, never retained across
     /// a mutation or the record's destruction.
     pub(crate) unsafe fn ship(record: *const Self) -> *mut ShipVehicleInfo {
-        Self::holds(record, VehicleType::SHIP);
+        Self::holds(record, VehicleType::VEH_SHIP);
         // SAFETY: The record is live (the caller's contract) and holds this variant.
         unsafe { &raw mut (*record.cast_mut()).vehicle_info.ship }
     }
@@ -373,7 +373,7 @@ impl Lifecycle {
     /// `VehInfo<AircraftVehicleInfo>()` of a live record: its aircraft payload, never retained
     /// across a mutation or the record's destruction.
     pub(crate) unsafe fn aircraft(record: *const Self) -> *mut AircraftVehicleInfo {
-        Self::holds(record, VehicleType::AIRCRAFT);
+        Self::holds(record, VehicleType::VEH_AIRCRAFT);
         // SAFETY: The record is live (the caller's contract) and holds this variant.
         unsafe { &raw mut (*record.cast_mut()).vehicle_info.aircraft }
     }
@@ -1054,8 +1054,8 @@ mod tests {
             crate::services_assert::bind_test_policy(no_check, shared);
         }
         let mut record = Lifecycle::default();
-        record.r#type = VehicleType::ROAD;
-        record.vehicle_info_type = VehicleType::ROAD;
+        record.r#type = VehicleType::VEH_ROAD;
+        record.vehicle_info_type = VehicleType::VEH_ROAD;
         record.vehicle_info = VehicleInfo {
             road: RoadVehicleInfo::default(),
         };

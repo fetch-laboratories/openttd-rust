@@ -1670,7 +1670,7 @@ mod tests {
             ..shared(vehicles)
         };
         let mut lifecycle = crate::engine::Lifecycle::default();
-        lifecycle.vehicle_info_type = crate::vehicle_type::VehicleType::SHIP;
+        lifecycle.vehicle_info_type = crate::vehicle_type::VehicleType::VEH_SHIP;
         lifecycle.vehicle_info.ship = crate::engine::records::ShipVehicleInfo {
             max_speed: 301,
             ocean_speed_frac: 17,

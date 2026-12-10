@@ -13,17 +13,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Axis(pub u8);
 
-impl Axis {
-    /// Native `AXIS_X`.
-    pub const X: Self = Self::AXIS_X;
-    /// Native `AXIS_Y`.
-    pub const Y: Self = Self::AXIS_Y;
-    /// Native `AXIS_END`.
-    pub const END: Self = Self::AXIS_END;
-    /// Native `INVALID_AXIS`.
-    pub const INVALID: Self = Self::INVALID_AXIS;
-}
-
 /// Native byte enums use transparent carriers: every bit pattern remains valid
 /// across FFI, including source sentinels and values outside named variants.
 /// Native `DiagDirection` with its unchanged uint8 representation.

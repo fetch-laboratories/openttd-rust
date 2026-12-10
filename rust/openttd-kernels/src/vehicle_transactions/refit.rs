@@ -170,20 +170,20 @@ pub(super) unsafe fn get_refit_cost(
     let (mut factor, automatic) =
         unsafe { get_refit_cost_factor(s, v, engine_type, new_cargo_type, new_subtype) };
     let (price, expense) = match e.r#type() {
-        VehicleType::SHIP => (
+        VehicleType::VEH_SHIP => (
             Price::PR_BUILD_VEHICLE_SHIP,
             ExpensesType::EXPENSES_SHIP_RUN,
         ),
-        VehicleType::ROAD => (
+        VehicleType::VEH_ROAD => (
             Price::PR_BUILD_VEHICLE_ROAD,
             ExpensesType::EXPENSES_ROADVEH_RUN,
         ),
-        VehicleType::AIRCRAFT => (
+        VehicleType::VEH_AIRCRAFT => (
             Price::PR_BUILD_VEHICLE_AIRCRAFT,
             ExpensesType::EXPENSES_AIRCRAFT_RUN,
         ),
-        VehicleType::TRAIN => {
-            let price = if e.rail_veh_info().railveh_type() == RailVehicleTypes::WAGON {
+        VehicleType::VEH_TRAIN => {
+            let price = if e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
                 Price::PR_BUILD_VEHICLE_WAGON
             } else {
                 Price::PR_BUILD_VEHICLE_TRAIN
@@ -306,7 +306,7 @@ unsafe fn refit_vehicle(
         if !record.is_articulated_part() {
             actual_subtype = subtype;
         }
-        if record.vehicle_type() == VehicleType::TRAIN
+        if record.vehicle_type() == VehicleType::VEH_TRAIN
             && !only
             && !transaction
                 .0
@@ -399,7 +399,7 @@ unsafe fn refit_vehicle(
                     total.total = total.total.wrapping_add(u32::from(
                         crate::vehicle::VehicleRef::of(record.0.as_ptr()).cargo_cap(),
                     ));
-                    if record.vehicle_type() == VehicleType::AIRCRAFT {
+                    if record.vehicle_type() == VehicleType::VEH_AIRCRAFT {
                         mail_total = mail_total.wrapping_add(u32::from(
                             crate::vehicle::VehicleRef::of(
                                 unsafe { super::vehicle_ref(next(s, v), s.common.vehicles) }
@@ -455,7 +455,7 @@ unsafe fn refit_vehicle(
             // `u->cargo_type`, `u->cargo_cap` and `u->cargo_subtype` are plain stores.
             u.set_cargo_cap(result.capacity as u16);
             (s.set_cargo_kind)(u.0.as_ptr(), cargo, result.subtype);
-            if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::AIRCRAFT {
+            if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::VEH_AIRCRAFT {
                 let shadow = unsafe { next(s, v) };
                 crate::services_assert::assert_with(|| !shadow.is_null());
                 let cap = crate::vehicle::VehicleRef::of(
@@ -549,10 +549,10 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         return Capacity::default();
     }
     // used by autoreplace/renew
-    let free_wagon =
-        kind == VehicleType::TRAIN && crate::ground_vehicle::is_free_wagon(front_handle.subtype());
+    let free_wagon = kind == VehicleType::VEH_TRAIN
+        && crate::ground_vehicle::is_free_wagon(front_handle.subtype());
     /* Don't allow shadows and such to be refitted. */
-    if v != front && matches!(kind, VehicleType::SHIP | VehicleType::AIRCRAFT) {
+    if v != front && matches!(kind, VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT) {
         (b.cost.error)(cost, StringID::INVALID_STRING_ID.0);
         return Capacity::default();
     }
@@ -594,7 +594,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     /* For ships and aircraft there is always only one. */
     only_this |= matches!(
         front_handle.vehicle_type(),
-        VehicleType::SHIP | VehicleType::AIRCRAFT
+        VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT
     );
     let result = unsafe {
         refit_vehicle(
@@ -615,7 +615,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     if flags.test(DoCommandFlag::Execute) {
         /* Update the cached variables */
         match record.vehicle_type() {
-            VehicleType::TRAIN => crate::train::consist_changed(
+            VehicleType::VEH_TRAIN => crate::train::consist_changed(
                 s.train,
                 b.shared,
                 crate::train::Handle::from_vehicle(front_handle),
@@ -625,7 +625,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
                     crate::train::CCF_REFIT
                 },
             ),
-            VehicleType::ROAD => {
+            VehicleType::VEH_ROAD => {
                 unsafe {
                     crate::road::road_veh_update_cache(s.road, front_handle, auto_refit);
                 }
@@ -638,14 +638,14 @@ pub(crate) unsafe fn cmd_refit_vehicle(
                     );
                 }
             }
-            VehicleType::SHIP => {
+            VehicleType::VEH_SHIP => {
                 (s.invalidate_chain)(record.0.as_ptr());
                 crate::ship_control::update_cache(
                     &crate::ship_control::Tables::new(s.ship, b.shared),
                     crate::ship_control::Ship::from_vehicle(record),
                 );
             }
-            VehicleType::AIRCRAFT => {
+            VehicleType::VEH_AIRCRAFT => {
                 (s.invalidate_chain)(record.0.as_ptr());
                 unsafe {
                     crate::aircraft::update_aircraft_cache(

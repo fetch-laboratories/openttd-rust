@@ -7,10 +7,6 @@
 
 //! Shared values from `road_type.h`.
 
-/// `RTT_ROAD`.
-pub const RTT_ROAD: RoadTramType = RoadTramType::RTT_ROAD;
-/// `RTT_TRAM`.
-pub const RTT_TRAM: RoadTramType = RoadTramType::RTT_TRAM;
 /// `_roadtramtypes`.
 pub const ROADTRAMTYPES: [RoadTramType; 2] = [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM];
 

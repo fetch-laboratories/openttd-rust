@@ -302,11 +302,11 @@ fn finish() {
 
 /// A road vehicle engine of road type 0.
 fn road() -> Lifecycle {
-    record(VehicleType::ROAD)
+    record(VehicleType::VEH_ROAD)
 }
 /// A train engine; a wagon if `wagon`.
 fn train(wagon: bool) -> Lifecycle {
-    let mut e = record(VehicleType::TRAIN);
+    let mut e = record(VehicleType::VEH_TRAIN);
     e.vehicle_info = records::VehicleInfo {
         rail: records::RailVehicleInfo {
             railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,
@@ -335,7 +335,7 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     assert!(e.company_avail().all());
     let id = EngineID(2);
     let preview_news = pack_engine_name_d_param(id, EngineNameContext::PreviewNews, 0);
-    let refresh = Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(VehicleType::ROAD);
+    let refresh = Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(VehicleType::VEH_ROAD);
     let event = Call::News(News::AiBroadcastNewEvent(
         ScriptEvent {
             engine: 2,
@@ -405,7 +405,7 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     assert_eq!(
         calls(),
         [Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(
-            VehicleType::TRAIN
+            VehicleType::VEH_TRAIN
         )]
     );
     finish();
@@ -499,7 +499,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     let finances = company_finances(company_get(CompanyID(1)));
     write_field!(finances, block_preview, 0);
     write_field!(finances, old_economy[0].performance_history, 10);
-    let v = crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::TRAIN);
+    let v = crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_TRAIN);
     // SAFETY: The fresh record.
     unsafe { (*v).owner = CompanyID(1) };
     VEHICLES.with(|vs| vs.borrow_mut().push(VehicleRef::of(v)));
@@ -556,7 +556,7 @@ fn clear_last_variant_resets_only_same_type_engines_naming_the_engine() {
     engine(EngineID(1)).set_display_last_variant(EngineID(0));
     engine(EngineID(2)).set_display_last_variant(EngineID(0));
     engine(EngineID(3)).set_display_last_variant(EngineID(2));
-    clear_last_variant(s, EngineID(0), VehicleType::TRAIN);
+    clear_last_variant(s, EngineID(0), VehicleType::VEH_TRAIN);
     assert_eq!(
         engine(EngineID(1)).display_last_variant(),
         EngineID::INVALID

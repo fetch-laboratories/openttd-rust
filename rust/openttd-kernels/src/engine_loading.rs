@@ -1119,7 +1119,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                     }
                     e.ship_veh_info().set_old_refittable(true);
                 } else if e.r#type() == VehicleType::VEH_TRAIN
-                    && e.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
+                    && e.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
                 {
                     // Train engines default to all cargoes, so you can build single-cargo
                     // consists with fast engines. Trains loading multiple cargoes may start
@@ -1288,7 +1288,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
         }
         if !is_valid_cargo_type(ei.cargo_type().0)
             && e.r#type() == VehicleType::VEH_TRAIN
-            && e.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
+            && e.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
             && e.rail_veh_info().capacity() == 0
         {
             // For train engines which do not carry cargo it does not matter if their cargo type
@@ -1387,7 +1387,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
 
         // Skip wagons, there livery is defined via the engine
         if e.r#type() != VehicleType::VEH_TRAIN
-            || e.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
+            || e.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
         {
             let ls = crate::company_identity::get_engine_livery_scheme(
                 s.identity,

@@ -9,11 +9,6 @@ pub const NUM_LANDSCAPE: u8 = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LandscapeType(pub u8);
 
-impl LandscapeType {
-    /// Native `LandscapeType::Toyland`.
-    pub const TOYLAND: Self = Self::Toyland;
-}
-
 #[allow(non_upper_case_globals)]
 impl LandscapeType {
     /// Native `Temperate`.

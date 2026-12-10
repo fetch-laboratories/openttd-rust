@@ -1291,7 +1291,7 @@ mod settlement_tests {
         VALID_COMPANY.set(valid);
         let front = crate::vehicle_base::openttd_rust_vehicle_record_new(
             ptr::null_mut(),
-            crate::vehicle_type::VehicleType::TRAIN,
+            crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
         // SAFETY: The record allocated above, released at the end of the case.
         unsafe {
@@ -1417,39 +1417,39 @@ mod expense_type_tests {
         // `roadveh.h`, `ship.h`, `aircraft.h` and, for the rest, `vehicle_base.h`.
         for (kind, expected) in [
             (
-                VehicleType::TRAIN,
+                VehicleType::VEH_TRAIN,
                 (
                     ExpensesType::EXPENSES_TRAIN_REVENUE,
                     ExpensesType::EXPENSES_TRAIN_RUN,
                 ),
             ),
             (
-                VehicleType::ROAD,
+                VehicleType::VEH_ROAD,
                 (
                     ExpensesType::EXPENSES_ROADVEH_REVENUE,
                     ExpensesType::EXPENSES_ROADVEH_RUN,
                 ),
             ),
             (
-                VehicleType::SHIP,
+                VehicleType::VEH_SHIP,
                 (
                     ExpensesType::EXPENSES_SHIP_REVENUE,
                     ExpensesType::EXPENSES_SHIP_RUN,
                 ),
             ),
             (
-                VehicleType::AIRCRAFT,
+                VehicleType::VEH_AIRCRAFT,
                 (
                     ExpensesType::EXPENSES_AIRCRAFT_REVENUE,
                     ExpensesType::EXPENSES_AIRCRAFT_RUN,
                 ),
             ),
             (
-                VehicleType::EFFECT,
+                VehicleType::VEH_EFFECT,
                 (ExpensesType::EXPENSES_OTHER, ExpensesType::EXPENSES_OTHER),
             ),
             (
-                VehicleType::DISASTER,
+                VehicleType::VEH_DISASTER,
                 (ExpensesType::EXPENSES_OTHER, ExpensesType::EXPENSES_OTHER),
             ),
         ] {

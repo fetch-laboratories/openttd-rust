@@ -1177,7 +1177,7 @@ mod tests {
     fn bubble(x: i32, y: i32, z: i32, spritenum: u8, animation_state: u16) -> EffectVehicle {
         let record = VehicleRef::of(VehicleRecord::new(
             std::ptr::null_mut(),
-            VehicleType::EFFECT,
+            VehicleType::VEH_EFFECT,
         ));
         record.set_subtype(EffectVehicleType::EV_BUBBLE.0);
         record.set_x_pos(x);
@@ -1311,7 +1311,7 @@ mod tests {
         let t = tables(None);
         let shell = std::ptr::dangling_mut::<crate::vehicle_base::OpenTTDVehicleShell>();
         ALLOCATED.store(
-            VehicleRecord::new(shell, VehicleType::EFFECT),
+            VehicleRecord::new(shell, VehicleType::VEH_EFFECT),
             std::sync::atomic::Ordering::Relaxed,
         );
         let owner = openttd_rust_effect_new();

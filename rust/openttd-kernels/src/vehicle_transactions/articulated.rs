@@ -77,7 +77,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
         let cache = (s.prepare_previous)(previous);
         let e_artic = crate::engine_capabilities::get(r.capabilities, engine);
         let v = match kind {
-            VehicleType::TRAIN => {
+            VehicleType::VEH_TRAIN => {
                 let v = (s.new_train)();
                 // SAFETY: New and previous shells are live through assembly.
                 unsafe {
@@ -94,7 +94,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
                 train.set_railtypes(front.railtypes());
                 v
             }
-            VehicleType::ROAD => {
+            VehicleType::VEH_ROAD => {
                 let v = (s.new_road)();
                 // SAFETY: New and previous shells are live through assembly.
                 unsafe {
@@ -118,13 +118,13 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
             }
         };
         let image = match kind {
-            VehicleType::TRAIN => e_artic.rail_veh_info().image_index(),
+            VehicleType::VEH_TRAIN => e_artic.rail_veh_info().image_index(),
             _ => e_artic.road_veh_info().image_index(),
         };
         let can_carry = crate::engine_capabilities::can_carry_cargo(e_artic);
         let capacity = if can_carry {
             u16::from(match kind {
-                VehicleType::TRAIN => e_artic.rail_veh_info().capacity(),
+                VehicleType::VEH_TRAIN => e_artic.rail_veh_info().capacity(),
                 _ => e_artic.road_veh_info().capacity(),
             })
         } else {
@@ -145,9 +145,9 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
             image,
             cargo,
             capacity,
-            kind == VehicleType::ROAD && can_carry,
+            kind == VehicleType::VEH_ROAD && can_carry,
         );
-        if kind == VehicleType::TRAIN {
+        if kind == VehicleType::VEH_TRAIN {
             (s.mark_train)(v);
         } else {
             (s.mark_road)(v);
@@ -158,7 +158,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
         if flip {
             (s.flip_image)(v);
         }
-        if crate::fleet::record(g, v).vehicle_type() == VehicleType::TRAIN {
+        if crate::fleet::record(g, v).vehicle_type() == VehicleType::VEH_TRAIN {
             let prob = crate::newgrf_vehicle::test_vehicle_build_probability(
                 r.common.vehicles.newgrf(),
                 Some(unsafe { super::vehicle_ref(v, c.vehicles) }),

@@ -267,7 +267,7 @@ fn vehicle_set(
     mut num_vehicles: u8,
     mut emit: impl FnMut(VehicleID),
 ) {
-    if v.vehicle_type() != VehicleType::TRAIN {
+    if v.vehicle_type() != VehicleType::VEH_TRAIN {
         return;
     }
     let newgrf = s.groups.vehicles.newgrf();
@@ -340,7 +340,7 @@ unsafe fn depot_list<F: FnMut(*mut (), bool)>(
         if handle.vehicle_type() != c.vehicle_type || !(c.s.in_depot)(v) {
             return;
         }
-        if c.vehicle_type == VehicleType::TRAIN {
+        if c.vehicle_type == VehicleType::VEH_TRAIN {
             if handle.is_articulated_part()
                 || crate::ground_vehicle::is_rear_dualheaded(handle.subtype())
             {
@@ -633,7 +633,7 @@ pub(crate) unsafe fn cmd_sell_vehicle(
             STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT.0 + u32::from(front.vehicle_type().0),
         );
     }
-    if v.vehicle_type() == VehicleType::TRAIN {
+    if v.vehicle_type() == VehicleType::VEH_TRAIN {
         unsafe {
             rail::cmd_sell_rail_wagon(
                 root,
@@ -701,15 +701,15 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         return (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.0);
     }
     match handle.vehicle_type() {
-        VehicleType::TRAIN => {
+        VehicleType::VEH_TRAIN => {
             if status.test(VehState::Stopped)
                 && crate::raw_field::read_field!(handle.ground_cache(), cached_power) == 0
             {
                 return (b.cost.error)(cost, STR_ERROR_TRAIN_START_NO_POWER.0);
             }
         }
-        VehicleType::ROAD | VehicleType::SHIP => (),
-        VehicleType::AIRCRAFT => {
+        VehicleType::VEH_ROAD | VehicleType::VEH_SHIP => (),
+        VehicleType::VEH_AIRCRAFT => {
             /* cannot stop airplane when in flight, or when taking off / landing */
             let state = (s.aircraft_start)(v);
             if (state.state >= AirportMovementStates::STARTTAKEOFF.0
@@ -787,7 +787,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         }
         // The stopped bit is read again here, after the news and callback above.
         handle.set_vehstatus(handle.vehstatus().flip(VehState::Stopped));
-        if handle.vehicle_type() != VehicleType::TRAIN {
+        if handle.vehicle_type() != VehicleType::VEH_TRAIN {
             (handle).set_cur_speed(0); // trains can stop 'slowly'
         }
         /* Unbunching data is no longer valid. */

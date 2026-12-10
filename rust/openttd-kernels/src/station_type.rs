@@ -6,16 +6,6 @@
  */
 
 //! Shared `station_type.h` constants, asserted by native compilation.
-/// Native `FACILITY_TRAIN`.
-pub const FACILITY_TRAIN: u8 = StationFacilities::from_element(StationFacility::Train).0;
-/// Native `FACILITY_TRUCK`.
-pub const FACILITY_TRUCK: u8 = StationFacilities::from_element(StationFacility::TruckStop).0;
-/// Native `FACILITY_BUS`.
-pub const FACILITY_BUS: u8 = StationFacilities::from_element(StationFacility::BusStop).0;
-/// Native `FACILITY_AIRPORT`.
-pub const FACILITY_AIRPORT: u8 = StationFacilities::from_element(StationFacility::Airport).0;
-/// Native `FACILITY_DOCK`.
-pub const FACILITY_DOCK: u8 = StationFacilities::from_element(StationFacility::Dock).0;
 /// Native `MAX_LENGTH_STATION_NAME_CHARS`.
 pub const MAX_LENGTH_STATION_NAME_CHARS: usize = 32;
 

@@ -871,7 +871,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
                 rating += b >> 2;
             }
             let mut waittime = unsafe { (*ge).time_since_pickup };
-            if VehicleType(unsafe { (*state).fields.last_vehicle_type }) == VehicleType::SHIP {
+            if VehicleType(unsafe { (*state).fields.last_vehicle_type }) == VehicleType::VEH_SHIP {
                 waittime >>= 2;
             }
             if waittime <= 21 {
@@ -1691,7 +1691,7 @@ fn iterate_vehicle_parts(v: VehicleRef, mut action: impl FnMut(VehicleRef) -> bo
         if !action(part) {
             return false;
         }
-        if part.vehicle_type() == VehicleType::TRAIN
+        if part.vehicle_type() == VehicleType::VEH_TRAIN
             && crate::ground_vehicle::is_multiheaded(part.subtype())
             && !action(part.other_multiheaded_part().unwrap())
         {
@@ -1703,7 +1703,8 @@ fn iterate_vehicle_parts(v: VehicleRef, mut action: impl FnMut(VehicleRef) -> bo
             None
         };
     }
-    if v.vehicle_type() == VehicleType::AIRCRAFT && crate::aircraft::is_normal_aircraft(v.subtype())
+    if v.vehicle_type() == VehicleType::VEH_AIRCRAFT
+        && crate::aircraft::is_normal_aircraft(v.subtype())
     {
         // SAFETY: A normal aircraft always has its shadow as the next part; the original
         // dereferences `Next()` unchecked.
@@ -1757,8 +1758,9 @@ fn reserve_consist(
             false
         } else {
             let kind = v.vehicle_type();
-            (kind != VehicleType::TRAIN || !crate::ground_vehicle::is_rear_dualheaded(v.subtype()))
-                && (kind != VehicleType::AIRCRAFT
+            (kind != VehicleType::VEH_TRAIN
+                || !crate::ground_vehicle::is_rear_dualheaded(v.subtype()))
+                && (kind != VehicleType::VEH_AIRCRAFT
                     || crate::aircraft::is_normal_aircraft(v.subtype()))
                 && (must_reserve || control.refit_cargo == (l.cargo_type)(v))
         };
@@ -1799,7 +1801,7 @@ fn get_load_amount(
     let e = (vehicle.engine)(v);
     let mut load_amount = u32::from(e.info().load_amount());
     /* The default loadamount for mail is 1/4 of the load amount for passengers */
-    let air_mail = v.vehicle_type() == VehicleType::AIRCRAFT
+    let air_mail = v.vehicle_type() == VehicleType::VEH_AIRCRAFT
         && !crate::aircraft::is_normal_aircraft(v.subtype());
     if air_mail {
         load_amount = ceil_div(load_amount, 4);
@@ -2137,7 +2139,7 @@ fn update_load_unload_ticks(
     w: &World,
     l: &Loading,
 ) {
-    if front.vehicle_type() == VehicleType::TRAIN && (l.station_length_penalty)() {
+    if front.vehicle_type() == VehicleType::VEH_TRAIN && (l.station_length_penalty)() {
         /* Each platform tile is worth 2 rail vehicles. */
         let cached_length = u32::from(crate::raw_field::read_field!(
             front.ground_cache(),
@@ -2200,7 +2202,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     if control.ticks != 0 {
         return;
     }
-    if front.vehicle_type() == VehicleType::TRAIN && {
+    if front.vehicle_type() == VehicleType::VEH_TRAIN && {
         let tile = front.tile().0;
         let shared = unsafe { &*w.shared };
         crate::tile_type::TileType((shared.tile_type)(tile))
@@ -2375,9 +2377,9 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         v.set_refit_cap(v.cargo_cap());
         /* update stats */
         let t = match front.vehicle_type() {
-            VehicleType::TRAIN | VehicleType::SHIP => i32::from(front.cached_max_speed()),
-            VehicleType::ROAD => i32::from(front.cached_max_speed()) / 2,
-            VehicleType::AIRCRAFT => {
+            VehicleType::VEH_TRAIN | VehicleType::VEH_SHIP => i32::from(front.cached_max_speed()),
+            VehicleType::VEH_ROAD => i32::from(front.cached_max_speed()) / 2,
+            VehicleType::VEH_AIRCRAFT => {
                 // Convert to old units.
                 crate::aircraft::speed_old_units(u32::from(front.cached_max_speed())) as i32
             }
@@ -2506,7 +2508,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         current = v.next();
     }
     if anything_loaded || anything_unloaded {
-        if front.vehicle_type() == VehicleType::TRAIN {
+        if front.vehicle_type() == VehicleType::VEH_TRAIN {
             crate::newgrf_station::trigger_station_randomisation(
                 st.base,
                 front.tile(),
@@ -2519,7 +2521,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 StationAnimationTrigger::VehicleLoads,
                 CargoType::INVALID_CARGO,
             );
-        } else if front.vehicle_type() == VehicleType::ROAD {
+        } else if front.vehicle_type() == VehicleType::VEH_ROAD {
             crate::newgrf_roadstop::trigger_road_stop_randomisation(
                 st.base,
                 front.tile(),
@@ -2571,7 +2573,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             if OrderLoadType(control.load_type) == OrderLoadType::FullLoadAny {
                 /* if the aircraft carries passengers and is NOT full, then
                  * continue loading, no matter how much mail is in */
-                if (front.vehicle_type() == VehicleType::AIRCRAFT
+                if (front.vehicle_type() == VehicleType::VEH_AIRCRAFT
                     && (l.passenger_cargo)(front)
                     && u32::from(front.cargo_cap()) > l.cargo_list(front).stored_count())
                     || (cargo_not_full != 0 && (cargo_full & !cargo_not_full) == 0)

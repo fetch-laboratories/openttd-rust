@@ -142,7 +142,8 @@ pub fn add_date_introduced_road_types(
 /// `GetCompanyRoadTypes`.
 fn engine_road_types(s: &Services, company: Option<CompanyID>, introduces: bool) -> RoadTypes {
     let mut rts = RoadTypes::EMPTY;
-    for engine in crate::engine_capabilities::iterate_type(s.capabilities(), VehicleType::ROAD) {
+    for engine in crate::engine_capabilities::iterate_type(s.capabilities(), VehicleType::VEH_ROAD)
+    {
         // SAFETY: The availability table points at the process-lifetime shared table.
         let shared = unsafe { &*s.shared };
         let climate = unsafe { shared.settings().climate.read() };

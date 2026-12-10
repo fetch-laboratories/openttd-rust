@@ -98,28 +98,3 @@ impl TropicZone {
     /// Rainforest tile
     pub const TROPICZONE_RAINFOREST: Self = Self(2);
 }
-
-impl TileType {
-    /// Compatibility spelling for `MP_CLEAR`.
-    pub const CLEAR: Self = Self::MP_CLEAR;
-    /// Compatibility spelling for `MP_RAILWAY`.
-    pub const RAILWAY: Self = Self::MP_RAILWAY;
-    /// Compatibility spelling for `MP_ROAD`.
-    pub const ROAD: Self = Self::MP_ROAD;
-    /// Compatibility spelling for `MP_HOUSE`.
-    pub const HOUSE: Self = Self::MP_HOUSE;
-    /// Compatibility spelling for `MP_TREES`.
-    pub const TREES: Self = Self::MP_TREES;
-    /// Compatibility spelling for `MP_STATION`.
-    pub const STATION: Self = Self::MP_STATION;
-    /// Compatibility spelling for `MP_WATER`.
-    pub const WATER: Self = Self::MP_WATER;
-    /// Compatibility spelling for `MP_VOID`.
-    pub const VOID: Self = Self::MP_VOID;
-    /// Compatibility spelling for `MP_INDUSTRY`.
-    pub const INDUSTRY: Self = Self::MP_INDUSTRY;
-    /// Compatibility spelling for `MP_TUNNELBRIDGE`.
-    pub const TUNNELBRIDGE: Self = Self::MP_TUNNELBRIDGE;
-    /// Compatibility spelling for `MP_OBJECT`.
-    pub const OBJECT: Self = Self::MP_OBJECT;
-}
