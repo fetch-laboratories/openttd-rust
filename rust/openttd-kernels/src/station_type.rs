@@ -36,7 +36,8 @@ pub struct Station {
 }
 
 /// `MAX_CATCHMENT`: maximum catchment for airports with "modified catchment" enabled. The pin's
-/// `uint`, held as `u8` since every user stores it to a `uint8_t` field.
+/// `uint`, held as `u8` for the `uint8_t` airport catchment it clamps; the station scan widens it
+/// to the `uint` it compares.
 pub const MAX_CATCHMENT: u8 = 10;
 /// `CA_NONE`: catchment without facilities.
 pub const CA_NONE: u32 = 0;

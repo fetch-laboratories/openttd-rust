@@ -62,7 +62,8 @@ impl IndustryGfx {
     pub const NEW_INDUSTRYTILEOFFSET: Self = Self(175);
     /// Total number of industry tiles, new and old.
     pub const NUM_INDUSTRYTILES: Self = Self(512);
-    /// One above the tile count is invalid.
+    /// One above amount is considered invalid; the pin defines it as `NUM_INDUSTRYTILES`
+    /// (`industry_type.h:53`).
     pub const INVALID_INDUSTRYTILE: Self = Self::NUM_INDUSTRYTILES;
 }
 /// Final stage of industry construction.

@@ -628,11 +628,11 @@ mod tests {
     fn shared() -> crate::services::Services {
         crate::services::fixture(std::ptr::null_mut(), unused_random)
     }
-    /// Seeds the table through the production path.
     /// `MakeStringID(TEXT_TAB_NEWGRF_START, index)`.
     fn newgrf_string_id(index: u32) -> StringID {
         make_string_id(StringTab::TEXT_TAB_NEWGRF_START, StringIndexInTab(index))
     }
+    /// Seeds the table through the production path.
     fn add(s: &Services, grfid: u32, stringid: u32, langid: u8, text: &[u8], def: u32) -> StringID {
         add_grf_string(
             s,

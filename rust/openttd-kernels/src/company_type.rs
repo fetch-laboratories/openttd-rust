@@ -135,7 +135,8 @@ impl CompanyRemoveReason {
     pub const CRR_BANKRUPT: Self = Self(2);
     /// Sentinel for end.
     pub const CRR_END: Self = Self(3);
-    /// Dummy reason for actions that don't need one.
+    /// Dummy reason for actions that don't need one; the pin defines it as `CRR_MANUAL`
+    /// (`company_type.h:67`).
     pub const CRR_NONE: Self = Self::CRR_MANUAL;
 }
 

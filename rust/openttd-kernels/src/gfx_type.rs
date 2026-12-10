@@ -18,7 +18,7 @@ pub struct Colours(pub u8);
 impl Colours {
     /// Beginning of the native colour range.
     pub const COLOUR_BEGIN: Self = Self(0);
-    /// Native `COLOUR_DARK_BLUE`.
+    /// Native `COLOUR_DARK_BLUE`, which the pin defines as `COLOUR_BEGIN` (`gfx_type.h:284`).
     pub const COLOUR_DARK_BLUE: Self = Self::COLOUR_BEGIN;
     /// Native `COLOUR_PALE_GREEN`.
     pub const COLOUR_PALE_GREEN: Self = Self(1);

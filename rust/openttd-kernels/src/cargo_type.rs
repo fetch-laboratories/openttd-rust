@@ -169,7 +169,8 @@ impl CargoLabel {
 }
 
 impl CargoLabel {
-    /// Dummy label for engines with no cargo (zero passengers).
+    /// Dummy label for engines with no cargo (zero passengers); the pin defines it as
+    /// `CT_PASSENGERS` (`cargo_type.h:68`).
     pub const CT_NONE: Self = Self::CT_PASSENGERS;
 
     /// `StrongType::Typedef::base()`: the label's underlying value.
