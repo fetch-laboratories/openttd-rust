@@ -45,7 +45,6 @@ struct FollowerFixture {
 		record.orders = &order_state;
 		vehicle.record_from_shell = [](void *) noexcept { return &active->record; };
 		shared.map = &tiles.statics;
-		shared.tile_type = [](uint32_t t) noexcept -> uint8_t { return t < active->tiles.size ? active->tiles.base[t].type >> 4 : MP_VOID; };
 		shared.forbid_90_deg = []() noexcept { return false; };
 		shared.mark_dirty = [](uint32_t) noexcept {};
 		shared.movement = &movement;

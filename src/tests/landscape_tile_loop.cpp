@@ -129,7 +129,7 @@ TEST_CASE("Session tile fixtures restore storage mode across nested entries")
 	CHECK(nested);
 	CHECK(fixture.Run());
 }
-extern "C" uint8_t openttd_test_shared_tile_type(const OpenTTDMapStatics *, uint8_t (*callback)(uint32_t) noexcept, uint32_t tile);
+extern "C" uint8_t openttd_test_shared_tile_type(const OpenTTDMapStatics *, uint32_t tile);
 struct MapLeafOracle {
 	uint32_t slope;
 	int32_t z;
@@ -314,34 +314,31 @@ TEST_CASE("Rust shared tile-type allocation and all native byte values")
 #include "abi-layout-session.inc"
 	Map::Allocate(128, 64);
 	const auto *statics = &_rust_map_statics;
-	const auto &shared = GetRustSharedServices();
 	const uint32_t count = *statics->size;
 	CHECK(count == Map::Size());
 	CHECK(*statics->base != nullptr);
-	const OpenTTDFixtureMap empty{0};
 	/* Raw storage covers every byte, including values that semantic setters
 	 * cannot assign to these edge tiles. */
 	for (const TileIndex tile : {TileIndex{0}, TileIndex{Map::Size() - 1}}) {
 		for (uint byte = 0; byte < 256; byte++) {
 			Tile(tile).type() = byte;
-			CHECK(openttd_test_shared_tile_type(statics, shared.tile_type, tile.base()) == static_cast<uint8_t>(GetTileType(tile)));
-			CHECK(openttd_test_shared_tile_type(&empty.statics, shared.tile_type, tile.base()) == static_cast<uint8_t>(GetTileType(tile)));
+			CHECK(openttd_test_shared_tile_type(statics, tile.base()) == static_cast<uint8_t>(GetTileType(tile)));
 		}
 	}
 	/* Real native writes between accesses must be observed without a new snapshot.
 	 * Use an interior tile so these setters are valid with either edge setting. */
 	const TileIndex live_tile = TileXY(1, 1);
 	SetTileType(live_tile, MP_ROAD);
-	CHECK(openttd_test_shared_tile_type(statics, shared.tile_type, live_tile.base()) == MP_ROAD);
+	CHECK(openttd_test_shared_tile_type(statics, live_tile.base()) == MP_ROAD);
 	SetTileType(live_tile, MP_CLEAR);
-	CHECK(openttd_test_shared_tile_type(statics, shared.tile_type, live_tile.base()) == MP_CLEAR);
+	CHECK(openttd_test_shared_tile_type(statics, live_tile.base()) == MP_CLEAR);
 	/* Reset between reader entries; the next entry loads the live allocation. */
 	Map::Allocate(64, 64);
 	CHECK(*statics->size == Map::Size());
 	CHECK(*statics->size != count);
 	const TileIndex next_tile = TileXY(Map::MaxX() - 1, Map::MaxY() - 1);
 	SetTileType(next_tile, MP_INDUSTRY);
-	CHECK(openttd_test_shared_tile_type(statics, shared.tile_type, next_tile.base()) == MP_INDUSTRY);
+	CHECK(openttd_test_shared_tile_type(statics, next_tile.base()) == MP_INDUSTRY);
 	Map::Allocate(64, 64);
 }
 

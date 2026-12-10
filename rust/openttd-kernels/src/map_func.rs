@@ -18,7 +18,7 @@ pub struct Map {
     /// `Map::LogX()` captured for this synchronous entry.
     pub log_x: u32,
     // Address of Map::log_y, live across each entry and cached road context.
-    // Geometry remains available when a fixture uses the callback backend.
+    // Geometry remains available when a fixture installs an empty allocation.
     #[cfg(any(feature = "native-debug", test))]
     log_y: *const u32,
 }
@@ -344,7 +344,7 @@ impl Map {
         }
         // SAFETY: Native contexts retain the canonical Map::log_y address;
         // no reset/load/mutex yield occurs in this entry. Map dimensions are
-        // powers of two, even when the reader uses a callback-only backend.
+        // powers of two, even when the reader has an empty allocation.
         let size_y = 1_u32 << unsafe { self.log_y.read() };
         if y >= size_y {
             check(false);
@@ -529,7 +529,7 @@ pub struct TileTypeAllocation {
     /// Canonical extended array from the same native allocation.
     pub extended: *const ExtendedTileLayout,
     /// Actual native `Map::Size()` at acquisition, not a copied tile snapshot;
-    /// zero selects the original callback backend for every read.
+    /// zero is an empty allocation, from which no tile field is read.
     pub count: u32,
     /// Native assert policy of the C++ build.
     pub assertions: bool,
@@ -573,16 +573,15 @@ pub struct ExtendedTileLayout {
     pub m8: u16,
 }
 
-/// One shared reader with callback and audited entry-resolved raw backends.
+/// One shared reader over the audited entry-resolved raw backend.
 /// No clone/copy implementation: allocation validity covers this entry-local
 /// reader's entire lifetime. No map reference or slice is ever formed.
 pub(crate) struct TileTypeAccess {
     allocation: TileTypeAllocation,
-    callback: extern "C" fn(u32) -> u8,
     native_assert: Option<extern "C" fn(bool)>,
 }
 // The constructor's provenance/serialization contract covers each initialized
-// scalar; every load ends before any callback and native aliases remain legal.
+// scalar; every load ends before any call and native aliases remain legal.
 macro_rules! map_fields {
     ($array:ident: $layout:ty => $($field:ident: $scalar:ty),*) => {$ (
         #[allow(clippy::inline_always)]
@@ -641,24 +640,21 @@ impl TileTypeAccess {
     /// read must be serialized with native writes; native aliases are permitted.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) unsafe fn raw(
-        allocation: TileTypeAllocation,
-        callback: extern "C" fn(u32) -> u8,
-    ) -> Self {
+    pub(crate) unsafe fn raw(allocation: TileTypeAllocation) -> Self {
         Self {
             allocation,
-            callback,
             native_assert: None,
         }
     }
 
     /// Read the original high nibble at this observation point. Checked failures
     /// go through the native accessor; asserts-off reads add no range rejection.
+    /// No game reads without storage: an empty allocation, or a tile off the map
+    /// under assertions with no native handler, panics as `World::byte` does.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn read(&self, tile: TileIndex) -> TileType {
-        crate::tile_map::get_tile_type(self, tile)
-            .unwrap_or_else(|| TileType((self.callback)(tile.0)))
+        crate::tile_map::get_tile_type(self, tile).expect("live map scalar")
     }
     #[allow(clippy::inline_always)]
     #[inline(always)]
@@ -669,7 +665,7 @@ impl TileTypeAccess {
             _metadata: std::marker::PhantomData,
         }
     }
-    /// Raw Tile fields have no source assertions; callback-only readers use None.
+    /// Raw Tile fields have no source assertions; an empty allocation gives None.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn fields(&self, tile: TileIndex) -> Option<TileFields<'_>> {
@@ -684,6 +680,7 @@ impl TileTypeAccess {
         if tile.0 < self.allocation.count {
             return Some(());
         }
+        // An empty allocation has no storage to read through.
         if self.allocation.count == 0 {
             return None;
         }
@@ -699,14 +696,13 @@ impl TileTypeAccess {
     pub(crate) fn count(&self) -> u32 {
         self.allocation.count
     }
-    /// Probe source preconditions without callbacks; the caller handles a failed
+    /// Probe source preconditions without the native assertion; the caller handles a failed
     /// predicate through native assertions or an existing typed fallback.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn without_native_assert(&self) -> Self {
         Self {
             allocation: self.allocation,
-            callback: self.callback,
             native_assert: None,
         }
     }
@@ -722,7 +718,6 @@ impl TileTypeAccess {
     ) -> T {
         read(&Self {
             allocation: self.allocation,
-            callback: self.callback,
             native_assert: Some(native_assert),
         })
     }
@@ -761,8 +756,8 @@ impl TileTypeAccess {
         }
         Some(fields)
     }
-    // An empty backend retains fixture fallback. A real out-of-range tile keeps
-    // the original assertion policy, including continued reads when assertions
+    // An empty allocation has no storage to read through. A real out-of-range
+    // tile keeps the original assertion policy, including continued reads when assertions
     // are disabled or the native handler returns.
     #[cold]
     #[inline(never)]
@@ -816,7 +811,7 @@ impl<'a> World<'a> {
         // the shared table's statics address the canonical native map.
         let (allocation, dimensions) = unsafe { (*shared.map).load() };
         // SAFETY: Same entry contract; the allocation was loaded at this entry.
-        let mut types = unsafe { TileTypeAccess::raw(allocation, shared.tile_type) };
+        let mut types = unsafe { TileTypeAccess::raw(allocation) };
         // Each failed precondition calls the native assertion once, as the inline
         // accessor does, so helpers check a tile once rather than retry through it.
         // SAFETY: A non-null movement table is the immutable process-lifetime table.
@@ -919,10 +914,6 @@ pub(crate) mod fixture {
         LOG_X.set(log_x);
         LOG_Y.set(log_y);
     }
-    /// Install `Map::LogY()` for a map whose tile types come from the callback alone.
-    pub(crate) fn set_log_y(log_y: u32) {
-        LOG_Y.set(log_y);
-    }
 }
 
 #[cfg(test)]
@@ -989,8 +980,8 @@ mod assertion_tests {
         }
     }
 
-    /// A callback-only backend has no tile allocation, but keeps the original
-    /// map geometry. On 64x128, (10,63) + (0,1) is (10,64), tile 4106.
+    /// An empty allocation has no tiles, but keeps the original map geometry.
+    /// On 64x128, (10,63) + (0,1) is (10,64), tile 4106.
     #[test]
     fn zero_backend_native_debug_uses_map_geometry() {
         use crate::tile_type::TileIndex;
