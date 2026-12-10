@@ -1690,9 +1690,9 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                     speed_follower.old_tile,
                     Some(&mut min_speed),
                 );
-                // `GetDisplayMaxSpeed()`, which a train answers from `vcache.cached_max_speed`.
-                let max_veh_speed =
-                    i32::from(v.cached_max_speed().min(v.current_order().max_speed()));
+                let max_veh_speed = v
+                    .get_display_max_speed()
+                    .min(i32::from(v.current_order().max_speed()));
                 if max_speed < max_veh_speed {
                     extra_cost = extra_cost.wrapping_add(
                         YAPF_TILE_LENGTH
