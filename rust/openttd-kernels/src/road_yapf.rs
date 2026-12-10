@@ -1595,7 +1595,10 @@ mod tests {
         pf.set_destination();
         assert_eq!(ASKED_STATION.get(), Some(4321));
         assert_eq!(pf.dest_station, crate::station_type::StationID(4321));
-        assert_eq!(pf.station_type, crate::station_type::StationType::RoadWaypoint);
+        assert_eq!(
+            pf.station_type,
+            crate::station_type::StationType::RoadWaypoint
+        );
         assert_eq!(pf.dest_tile, TileIndex(7));
         assert_eq!(pf.dest_trackdirs, TrackdirBits::INVALID_TRACKDIR_BIT);
         assert_eq!(FAILED_ASSERTIONS.get(), 0);

@@ -1878,8 +1878,8 @@ fn perform_grm(
     clippy::manual_checked_ops,
     reason = "ParamSet's divisions and modulos (newgrf/newgrf_actd.cpp) test src2 before they divide"
 )]
-fn param_set_operation(
-    sprite_groups: &crate::newgrf_spritegroup::Services,
+fn param_set_operation<'s>(
+    sprite_groups: impl Fn() -> &'s crate::newgrf_spritegroup::Services,
     oper: u8,
     src1: u32,
     src2: u32,
@@ -2221,7 +2221,7 @@ fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
         };
     }
 
-    let Some(res) = param_set_operation(s.shared().sprite_groups(), oper, src1, src2) else {
+    let Some(res) = param_set_operation(|| s.shared().sprite_groups(), oper, src1, src2) else {
         grf_msg!(0, "ParamSet: Unknown operation {}, skipping", oper);
         return Ok(());
     };
@@ -3376,7 +3376,7 @@ mod param_set_tests {
         crate::newgrf_spritegroup::TEST_TABLE.with_divisions(divide, remainder);
     fn run(oper: u8, src1: u32, src2: u32) -> (Option<u32>, Vec<(&'static str, i32, i32)>) {
         DIVISIONS.with_borrow_mut(Vec::clear);
-        let res = param_set_operation(&TABLE, oper, src1, src2);
+        let res = param_set_operation(|| &TABLE, oper, src1, src2);
         (res, DIVISIONS.with_borrow_mut(std::mem::take))
     }
 

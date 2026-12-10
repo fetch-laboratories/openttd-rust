@@ -1803,14 +1803,14 @@ unsafe fn eval_adjust_t<T: AdjustSize>(
     match unsafe { (*adjust).r#type } {
         DeterministicSpriteGroupAdjustType::DSGA_TYPE_DIV => {
             value = int_divide(
-                s,
+                || s,
                 signed(value).wrapping_add(signed(unsafe { (*adjust).add_val })),
                 signed(unsafe { (*adjust).divmod_val }),
             ) as u32;
         }
         DeterministicSpriteGroupAdjustType::DSGA_TYPE_MOD => {
             value = int_remainder(
-                s,
+                || s,
                 signed(value).wrapping_add(signed(unsafe { (*adjust).add_val })),
                 signed(unsafe { (*adjust).divmod_val }),
             ) as u32;
@@ -1832,14 +1832,14 @@ unsafe fn eval_adjust_t<T: AdjustSize>(
             (if value == 0 {
                 signed(last_value)
             } else {
-                int_divide(s, signed(last_value), signed(value))
+                int_divide(|| s, signed(last_value), signed(value))
             }) as u32
         }
         Op::DSGA_OP_SMOD => {
             (if value == 0 {
                 signed(last_value)
             } else {
-                int_remainder(s, signed(last_value), signed(value))
+                int_remainder(|| s, signed(last_value), signed(value))
             }) as u32
         }
         // A byte or word `(U)` operand promotes to `int`; a dword's divisor is `value` itself,
@@ -1848,7 +1848,7 @@ unsafe fn eval_adjust_t<T: AdjustSize>(
             if value == 0 {
                 last_value
             } else if unsigned(value) == 0 {
-                int_divide(s, last_value as i32, 0) as u32
+                int_divide(|| s, last_value as i32, 0) as u32
             } else {
                 last_value / unsigned(value)
             }
@@ -1857,7 +1857,7 @@ unsafe fn eval_adjust_t<T: AdjustSize>(
             if value == 0 {
                 last_value
             } else if unsigned(value) == 0 {
-                int_remainder(s, last_value as i32, 0) as u32
+                int_remainder(|| s, last_value as i32, 0) as u32
             } else {
                 last_value % unsigned(value)
             }
@@ -1905,19 +1905,24 @@ const fn traps(a: i32, b: i32) -> bool {
     b == 0 || (a == i32::MIN && b == -1)
 }
 
-/// `a / b` on `int` operands. Where the original's division traps, the native division performs
-/// it, so the processor's trap, the signal and the crash log are the original's.
-pub(crate) fn int_divide(s: &Services, a: i32, b: i32) -> i32 {
+/// `a / b` on `int` operands. Where the original's division traps, the native division of the
+/// sprite-group table `sprite_groups` returns performs it, so the processor's trap, the signal
+/// and the crash log are the original's; the table is resolved only then.
+pub(crate) fn int_divide<'s>(sprite_groups: impl FnOnce() -> &'s Services, a: i32, b: i32) -> i32 {
     if traps(a, b) {
-        return (s.divide)(a, b);
+        return (sprite_groups().divide)(a, b);
     }
     a / b
 }
 
 /// `a % b` on `int` operands, as [`int_divide`].
-pub(crate) fn int_remainder(s: &Services, a: i32, b: i32) -> i32 {
+pub(crate) fn int_remainder<'s>(
+    sprite_groups: impl FnOnce() -> &'s Services,
+    a: i32,
+    b: i32,
+) -> i32 {
     if traps(a, b) {
-        return (s.remainder)(a, b);
+        return (sprite_groups().remainder)(a, b);
     }
     a % b
 }
