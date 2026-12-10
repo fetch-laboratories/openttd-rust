@@ -39,30 +39,19 @@ fn original_movement_and_stop_tables() {
 #[test]
 fn tram_reversal_switches() {
     use super::{tram_long_corner_trackdir, tram_turn_around_needed};
-    use crate::direction_type::DiagDirection;
     use crate::road_type::RoadBits;
     use crate::track_type::Trackdir;
-    /* The expected values: ROAD_NW = 1, _SW = 2, _SE = 4, _NE = 8; TRACKDIR_RVREV_NE = 6,
-     * _SE = 7, _SW = 14, _NW = 15. */
-    for (dir, needed) in [
-        (Trackdir::TRACKDIR_RVREV_NE, 2),
-        (Trackdir::TRACKDIR_RVREV_SE, 1),
-        (Trackdir::TRACKDIR_RVREV_SW, 8),
-        (Trackdir::TRACKDIR_RVREV_NW, 4),
-    ] {
+    /* TRACKDIR_RVREV_NE = 6, _SE = 7, _SW = 14, _NW = 15; ROAD_NW = 1, _SW = 2,
+     * _SE = 4, _NE = 8. */
+    for (dir, needed) in [(6, 2), (7, 1), (14, 8), (15, 4)] {
         assert_eq!(
-            tram_turn_around_needed(dir),
+            tram_turn_around_needed(Trackdir(dir)),
             RoadBits(needed),
-            "trackdir {dir:?}"
+            "trackdir {dir}"
         );
     }
-    /* The upper drive data bits are ignored. */
-    for (x, dir) in [
-        (DiagDirection::DIAGDIR_NW.0, 7),
-        (DiagDirection::DIAGDIR_NE.0, 14),
-        (DiagDirection::DIAGDIR_SE.0, 15),
-        (DiagDirection::DIAGDIR_SW.0, 6),
-    ] {
+    /* DIAGDIR_NE = 0, _SE = 1, _SW = 2, _NW = 3; the upper drive data bits are ignored. */
+    for (x, dir) in [(3, 7), (0, 14), (1, 15), (2, 6)] {
         for high in [0, 0xFC] {
             assert_eq!(
                 tram_long_corner_trackdir(x | high),
@@ -327,28 +316,29 @@ mod controller {
     /// already had a vehicle of the type gets nothing.
     #[test]
     fn road_veh_arrives_at_marks_the_station_then_reports_the_first_arrival() {
+        // The native road type IDs, pinned here: `ROADTYPE_ROAD` 0 and `ROADTYPE_TRAM` 1.
         let cases = [
             (
                 true,
-                RoadType::ROADTYPE_ROAD,
+                RoadType(0),
                 StationHadVehicleOfType::HVOT_BUS,
                 STR_NEWS_FIRST_BUS_ARRIVAL,
             ),
             (
                 true,
-                RoadType::ROADTYPE_TRAM,
+                RoadType(1),
                 StationHadVehicleOfType::HVOT_BUS,
                 STR_NEWS_FIRST_PASSENGER_TRAM_ARRIVAL,
             ),
             (
                 false,
-                RoadType::ROADTYPE_ROAD,
+                RoadType(0),
                 StationHadVehicleOfType::HVOT_TRUCK,
                 STR_NEWS_FIRST_TRUCK_ARRIVAL,
             ),
             (
                 false,
-                RoadType::ROADTYPE_TRAM,
+                RoadType(1),
                 StationHadVehicleOfType::HVOT_TRUCK,
                 STR_NEWS_FIRST_CARGO_TRAM_ARRIVAL,
             ),
