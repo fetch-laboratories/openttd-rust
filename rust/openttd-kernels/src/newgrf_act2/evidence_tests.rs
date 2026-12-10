@@ -131,7 +131,8 @@ fn push(node: Node) -> *const SpriteGroup {
     group
 }
 fn deterministic_of(group: *const SpriteGroup) -> &'static Deterministic {
-    match world().nodes[index(group)] {
+    let index = index(group);
+    match world().nodes[index] {
         Node::Deterministic(node) => place(node),
         _ => panic!("group is not deterministic"),
     }
@@ -143,19 +144,22 @@ fn ranges_of(group: *const SpriteGroup) -> &'static mut Vec<DeterministicSpriteG
     place(deterministic_of(group).ranges)
 }
 fn layout_of(group: *const SpriteGroup) -> &'static mut LayoutNode {
-    match world().nodes[index(group)] {
+    let index = index(group);
+    match world().nodes[index] {
         Node::Layout(node) => place(node),
         _ => panic!("group is not a layout"),
     }
 }
 fn callback_of(group: *const SpriteGroup) -> u16 {
-    match world().nodes[index(group)] {
+    let index = index(group);
+    match world().nodes[index] {
         Node::Callback(value) => *place(value),
         _ => panic!("group is not a callback result"),
     }
 }
 fn production_of(group: *const SpriteGroup) -> &'static TestProductionGroup {
-    match world().nodes[index(group)] {
+    let index = index(group);
+    match world().nodes[index] {
         Node::Production(node) => place(node),
         _ => panic!("group is not a production"),
     }
