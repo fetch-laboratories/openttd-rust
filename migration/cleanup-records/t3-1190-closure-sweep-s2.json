@@ -10,5 +10,17 @@
   "existing_alternatives": "Keeping one export with the waypoint flag, which keeps the opcode dispatch.",
   "retiring_owner": "#3",
   "retirement_condition": "Both exports retire with the C++ command facades of CmdRemoveRoadStop and CmdRemoveFromRoadWaypoint, when the command table calls Rust directly, which a later phase holds (#3)."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/house.rs | mod tests > fn climate_mask_of_an_unknown_landscape_takes_the_native_unreachable_path | allow unsafe_code",
+  "operation": "house::tests::climate_mask_of_an_unknown_landscape_takes_the_native_unreachable_path",
+  "source_contract": "`services_assert::bind_test_policy`'s contract: the bound shared table's map statics stay live through every assertion, which holds because the test runs alone in an isolating child whose one thread owns the fixture statics (services_assert.rs)",
+  "reason": "#1190 S2 Evidence: #892's NOT_REACHED case is observed through the shared table's native unreachable binding, which the test binds for the isolated child, as road_yapf.rs's test of the same path does.",
+  "retiring_owner": "#892",
+  "retirement_condition": "Retires when the native assertion and unreachable bindings are bound through a safe test entry, or when GetClimateMaskForLandscape's NOT_REACHED no longer crosses to native code."
  }
 ]
