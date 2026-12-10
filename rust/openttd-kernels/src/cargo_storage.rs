@@ -2444,24 +2444,6 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
     // SAFETY: The caller's live record and table.
     unsafe { (*p).get_distance((*s).shared(), TileIndex(tile)) }
 }
-/// `CargoPacket::InvalidateAllFrom(Source)`.
-///
-/// # Safety
-/// `s` is the live storage table.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol and the native pool")]
-pub unsafe extern "C" fn openttd_rust_cargo_invalidate(s: *const Services, id: u16, kind: u8) {
-    // SAFETY: The caller's live table.
-    unsafe {
-        CargoPacket::invalidate_all_from_source(
-            &*s,
-            Source {
-                id: crate::source_type::SourceID(id),
-                r#type: crate::source_type::SourceType(kind),
-            },
-        );
-    };
-}
 /// `CargoList()`: a new list for a vehicle (`vehicle` 1) or a station.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
@@ -3754,7 +3736,13 @@ pub(crate) mod tests {
             StationCargoList::load(station(st), &s, 17, vehicle(veh), &next, TileIndex(5));
             VehicleCargoList::age_cargo::<false>(vehicle(veh), &s);
             assert_eq!(fields(veh).cargo_periods_in_transit, 51);
-            openttd_rust_cargo_invalidate(&raw const s, 9, 0);
+            CargoPacket::invalidate_all_from_source(
+                &s,
+                Source {
+                    id: crate::source_type::SourceID(9),
+                    r#type: crate::source_type::SourceType(0),
+                },
+            );
             assert_eq!(packet(nodes(veh)[0].shell).source_id, Source::Invalid.0);
             ALLOCATE.with(|flag| flag.set(false));
             let destination = list(true);

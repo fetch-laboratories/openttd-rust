@@ -49,7 +49,6 @@ CargoPacket::CargoPacket(uint16_t count, uint16_t periods, StationID first, Tile
 }
 CargoPacket::~CargoPacket() { openttd_rust_cargo_packet_destroy(this->state); }
 void CargoPacket::UpdateLoadingTile(TileIndex tile) { openttd_rust_cargo_packet_update_loading_tile(this->state, &_cargo_storage_services, tile.base()); }
-void CargoPacket::InvalidateAllFrom(Source source) { openttd_rust_cargo_invalidate(&_cargo_storage_services, source.id, to_underlying(source.type)); }
 
 template <class Tinst, class Tcont>
 CargoList<Tinst, Tcont>::CargoList() : state(openttd_rust_cargo_list_new(std::is_same_v<Tinst, VehicleCargoList>)) {}
