@@ -316,20 +316,28 @@ class SortTests(unittest.TestCase):
         self.assertEqual(len(self.hits(tile, tile)), 0)
         self.assertEqual(len(self.hits(tile, tile, {LAYOUT: layout})), 2)
 
-    def test_main_reports_both_checks(self) -> None:
-        for reach, order, code in (([], [], 0), (["x"], [], 1), ([], ["y"], 1)):
+    def test_main_reports_every_check(self) -> None:
+        for reach, order, growth, code in (
+            ([], [], [], 0),
+            (["x"], [], [], 1),
+            ([], ["y"], [], 1),
+            ([], [], ["z"], 1),
+        ):
             output = io.StringIO()
             with (
-                self.subTest(reach=reach, order=order),
+                self.subTest(reach=reach, order=order, growth=growth),
                 mock.patch.object(sys, "argv", ["table-headers.py"]),
                 mock.patch.object(checker, "violations", return_value=reach),
                 mock.patch.object(checker, "sort_hits", return_value=order),
+                mock.patch.object(checker, "table_growth_hits", return_value=growth),
                 mock.patch.object(checker, "tree", return_value={}),
                 contextlib.redirect_stdout(output),
             ):
                 self.assertEqual(checker.main(), code)
             self.assertIn(f"from core headers: {len(reach)}", output.getvalue())
             self.assertIn(f"less sorted: {len(order)}", output.getvalue())
+            self.assertIn(f"core headers reach: {len(growth)}", output.getvalue())
+            self.assertEqual("forward declaration" in output.getvalue(), bool(growth))
 
     def test_the_base_is_the_merge_base_and_its_finished_list(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -366,6 +374,83 @@ class SortTests(unittest.TestCase):
             git("checkout", "-q", "main")
             git("merge", "-q", "pass")
             self.assertEqual(checker.sort_hits(root, "main"), [])
+
+
+CORE = PurePosixPath("src/station_base.h")
+TABLE_HEADER = PurePosixPath("src/rust/demo_table.h")
+
+
+class GrowthTests(unittest.TestCase):
+    """A table grown where core headers reach it is refused (#1183 item 2)."""
+
+    def hits(
+        self, head: dict[PurePosixPath, str], base: dict[PurePosixPath, str]
+    ) -> list[str]:
+        return checker.growth_hits(head, base)
+
+    def test_a_member_added_in_a_reached_header_fails_with_its_chain(self) -> None:
+        reach = {CORE: '#include "rust/demo_ffi.h"\n'}
+        base = {**reach, **table(*members("a", "b"))}
+        head = {**reach, **table(*members("a", "b", "c"))}
+        self.assertEqual(
+            self.hits(head, base),
+            [f"{HEADER}: OpenTTDDemoServices gains c (reached by {CORE} -> {HEADER})"],
+        )
+
+    def test_a_table_header_or_an_unreached_header_may_grow(self) -> None:
+        base, head = table(*members("a")), table(*members("a", "b"))
+        self.assertEqual(self.hits(head, base), [])
+        reach = {CORE: '#include "rust/demo_table.h"\n'}
+        self.assertEqual(
+            self.hits(
+                {**reach, TABLE_HEADER: head[HEADER]},
+                {**reach, TABLE_HEADER: base[HEADER]},
+            ),
+            [],
+        )
+
+    def test_a_new_table_in_a_reached_header_fails(self) -> None:
+        reach = {CORE: '#include "rust/demo_ffi.h"\n'}
+        hits = self.hits({**reach, **table(*members("a"))}, reach)
+        self.assertEqual(len(hits), 1)
+        self.assertIn("OpenTTDDemoServices is new to this header", hits[0])
+
+    def test_a_removed_member_passes_and_a_renamed_one_fails(self) -> None:
+        reach = {CORE: '#include "rust/demo_ffi.h"\n'}
+        base = {**reach, **table(*members("a", "b"))}
+        self.assertEqual(self.hits({**reach, **table(*members("a"))}, base), [])
+        hits = self.hits({**reach, **table(*members("a", "c"))}, base)
+        self.assertEqual(len(hits), 1)
+        self.assertIn("gains c", hits[0])
+
+    def test_a_table_moved_out_of_its_table_header_fails(self) -> None:
+        text = table(*members("a"))[HEADER]
+        base = {
+            CORE: '#include "rust/demo_ffi.h"\n',
+            HEADER: '#pragma once\n#include "demo_table.h"\n',
+            TABLE_HEADER: text,
+        }
+        head = {CORE: '#include "rust/demo_ffi.h"\n', HEADER: text}
+        self.assertEqual(
+            checker.violations(base), [f"{CORE} -> {HEADER} -> {TABLE_HEADER}"]
+        )
+        hits = self.hits(head, base)
+        self.assertEqual(len(hits), 1)
+        self.assertIn("is new to this header", hits[0])
+
+    def test_a_table_declared_in_a_core_header_fails(self) -> None:
+        text = table(*members("a"))[HEADER]
+        hits = self.hits({CORE: text}, {})
+        self.assertEqual(
+            hits,
+            [f"{CORE}: OpenTTDDemoServices is new to this header (reached by {CORE})"],
+        )
+        self.assertEqual(checker.service_tables({CORE: text}), {})
+
+    def test_the_tree_has_not_grown_against_its_base(self) -> None:
+        self.assertEqual(
+            checker.table_growth_hits(checker.ROOT, "origin/rust-migration"), []
+        )
 
 
 if __name__ == "__main__":

@@ -16,13 +16,20 @@ merge base with --base-ref, a table is refused when it is new and unsorted, when
 out-of-order pair has a member that is new to it or that moved past the other, when a
 line newly holds two members, or when it is unsorted and laid out in a Rust file the
 change adds to `migration/finished-files.txt`.
+
+Against the same merge base it refuses a service table that grows in a header a core
+header reaches, unless that header is a table header (#1183): a table new to its header
+(one moved there unchanged counts) or one that holds a member name its base lacks, a
+renamed member included. For this check tables are read in every header under `src/`,
+so a table declared in a core header is reached by that header itself. Removing members
+passes, and so does a table header's growth.
 """
 
 import argparse
 import re
 import subprocess
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
@@ -123,8 +130,12 @@ def includes(
     return found
 
 
-def violations(files: Mapping[PurePosixPath, str]) -> list[str]:
-    """One line per core header that reaches a table header, with its first chain."""
+def violations(
+    files: Mapping[PurePosixPath, str],
+    goal: Callable[[PurePosixPath], bool] = is_table,
+) -> list[str]:
+    """One line per core header that reaches a goal (a table header), with its
+    first chain."""
     hits = []
     edges: dict[PurePosixPath, list[PurePosixPath]] = {}
     for root in sorted(filter(is_core, files)):
@@ -132,7 +143,7 @@ def violations(files: Mapping[PurePosixPath, str]) -> list[str]:
         queue = deque([root])
         while queue:
             current = queue.popleft()
-            if is_table(current):
+            if goal(current):
                 steps = [current]
                 while steps[-1] != root:
                     steps.append(chain[steps[-1]])
@@ -188,10 +199,21 @@ def members(line: str) -> tuple[str, ...]:
 def service_tables(
     files: Mapping[PurePosixPath, str],
 ) -> dict[str, tuple[PurePosixPath, Groups]]:
-    """Each service table by name: its header and its members in groups."""
-    found: dict[str, tuple[PurePosixPath, Groups]] = {}
+    """Each service table in a header under `src/rust/` by name: its header and its
+    members in groups."""
+    return {
+        name: (path, groups)
+        for name, path, groups in declared_tables(files)
+        if path.parts[:2] == ("src", "rust")
+    }
+
+
+def declared_tables(
+    files: Mapping[PurePosixPath, str],
+) -> Iterator[tuple[str, PurePosixPath, Groups]]:
+    """Each service table in any header: its name, header and members in groups."""
     for path in sorted(files):
-        if path.parts[:2] != ("src", "rust") or path.suffix not in HEADER_SUFFIXES:
+        if path.suffix not in HEADER_SUFFIXES:
             continue
         text = COMMENT.sub(lambda c: "\n" * c.group(0).count("\n"), files[path])
         for match in SERVICE_TABLE.finditer(text):
@@ -202,8 +224,46 @@ def service_tables(
                     groups[-1].append(names)
                 elif groups[-1]:
                     groups.append([])
-            found[match.group(1)] = path, [group for group in groups if group]
+            yield match.group(1), path, [group for group in groups if group]
+
+
+def grown(
+    head: Mapping[PurePosixPath, str], base: Mapping[PurePosixPath, str]
+) -> dict[PurePosixPath, list[str]]:
+    """Each header holding a table new to it or with a member name its base lacks,
+    with one line per such table."""
+
+    def names(
+        files: Mapping[PurePosixPath, str],
+    ) -> dict[tuple[str, PurePosixPath], set[str]]:
+        return {
+            (name, path): {n for group in groups for line in group for n in line}
+            for name, path, groups in declared_tables(files)
+        }
+
+    before = names(base)
+    found: dict[PurePosixPath, list[str]] = {}
+    for (name, path), members_now in sorted(names(head).items()):
+        if (name, path) not in before:
+            found.setdefault(path, []).append(f"{name} is new to this header")
+        elif added := sorted(members_now - before[name, path]):
+            found.setdefault(path, []).append(f"{name} gains {', '.join(added)}")
     return found
+
+
+def growth_hits(
+    head: Mapping[PurePosixPath, str], base: Mapping[PurePosixPath, str]
+) -> list[str]:
+    """One line per table grown in a header that a core header reaches, not a
+    table header, with the first include chain."""
+    hits = []
+    for header, tables in grown(head, base).items():
+        if is_table(header):
+            continue
+        chains = violations(head, lambda path, header=header: path == header)
+        if chains:
+            hits += [f"{header}: {table} (reached by {chains[0]})" for table in tables]
+    return hits
 
 
 def out_of_order(groups: Groups) -> list[tuple[str, str]]:
@@ -296,12 +356,14 @@ def listed(text: str) -> set[str]:
     }
 
 
-def revision_headers(root: Path, revision: str) -> dict[PurePosixPath, str]:
-    """The headers under `src/rust/` at a revision, read in one Git call."""
+def revision_headers(
+    root: Path, revision: str, directory: str = "src/rust"
+) -> dict[PurePosixPath, str]:
+    """The headers under a directory at a revision, read in one Git call."""
     names = [
         name
         for name in git(
-            root, "ls-tree", "-r", "--name-only", revision, "src/rust"
+            root, "ls-tree", "-r", "--name-only", revision, directory
         ).splitlines()
         if name.endswith(HEADER_SUFFIXES)
     ]
@@ -321,9 +383,20 @@ def revision_headers(root: Path, revision: str) -> dict[PurePosixPath, str]:
     return files
 
 
+def merge_base(root: Path, base_ref: str, announce: bool = True) -> str:
+    return vcs.merge_base(base_ref, run=lambda *a: git(root, *a), announce=announce)
+
+
+def table_growth_hits(root: Path, base_ref: str) -> list[str]:
+    """The growth check against the merge base of base_ref and HEAD, which
+    sort_hits announces."""
+    base = merge_base(root, base_ref, announce=False)
+    return growth_hits(tree(root), revision_headers(root, base, "src"))
+
+
 def sort_hits(root: Path, base_ref: str) -> list[str]:
     """The sort check against the merge base of base_ref and HEAD."""
-    base = vcs.merge_base(base_ref, run=lambda *a: git(root, *a), announce=True)
+    base = merge_base(root, base_ref)
     try:
         base_finished = listed(git(root, "show", f"{base}:{FINISHED}"))
     except subprocess.CalledProcessError:
@@ -354,7 +427,17 @@ def main() -> int:
     for hit in order:
         print(f"service table left unsorted: {hit}")
     print(f"Service tables left less sorted: {len(order)}")
-    return int(bool(hits or order))
+    growth = table_growth_hits(args.root, args.base_ref)
+    for hit in growth:
+        print(f"service table grown in a header core headers reach: {hit}")
+    if growth:
+        print(
+            "Move each such table to a `src/rust/*_table.h` header that only the C++ "
+            "that fills or calls it includes, and leave a forward declaration in the "
+            "wide header (docs/porting.md#code-standards)."
+        )
+    print(f"Service tables grown where core headers reach: {len(growth)}")
+    return int(bool(hits or order or growth))
 
 
 if __name__ == "__main__":
