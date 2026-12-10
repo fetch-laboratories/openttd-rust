@@ -411,15 +411,6 @@ pub(crate) fn price(index: Price) -> i64 {
     }
 }
 
-/// Raw adapter of [`price`] for the files no pass has finished.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "`_price[index]`: the unfinished callers index by a `Price`, a `uint8_t` enum, widened to `size_t`"
-)]
-pub(crate) fn price_raw(index: usize) -> i64 {
-    price(Price(index as u8))
-}
-
 /// `_price[index] = value`.
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
 fn set_price(index: Price, value: i64) {

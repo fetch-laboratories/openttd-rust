@@ -35,10 +35,6 @@ pub extern "C" fn openttd_rust_has_road_type(
         RoadType(rt),
     ))
 }
-/// Base-integer form of `has_road_type_avail` for callers in files no pass has finished.
-pub fn has_road_type_avail_raw(shared: &Shared, s: &Services, company: u8, rt: u8) -> bool {
-    has_road_type_avail(shared, s, CompanyID(company), RoadType(rt))
-}
 /// `HasRoadTypeAvail`: finds out, whether given company has a given `RoadType` available for
 /// construction.
 pub fn has_road_type_avail(
@@ -219,11 +215,6 @@ pub fn get_road_types(s: &Services, introduces: bool) -> RoadTypes {
     rts
 }
 
-/// Base-integer form of `road_type_is_road` for callers in files no pass has finished.
-#[must_use]
-pub fn road_type_is_road_raw(roadtype: u8) -> bool {
-    road_type_is_road(RoadType(roadtype))
-}
 /// `RoadTypeIsRoad` reads the canonical classification mask.
 #[must_use]
 pub fn road_type_is_road(roadtype: RoadType) -> bool {
@@ -233,11 +224,6 @@ pub fn road_type_is_road(roadtype: RoadType) -> bool {
 #[must_use]
 pub fn road_type_is_tram(roadtype: RoadType) -> bool {
     get_mask_for_road_tram_type(RoadTramType::RTT_TRAM).test(roadtype)
-}
-/// Base-integer form of `get_road_tram_type` for callers in files no pass has finished.
-#[must_use]
-pub fn get_road_tram_type_raw(roadtype: u8) -> RoadTramType {
-    get_road_tram_type(RoadType(roadtype))
 }
 /// `GetRoadTramType`.
 #[must_use]

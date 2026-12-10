@@ -271,47 +271,6 @@ impl World<'_> {
     }
 }
 
-/// Raw adapters with integer signatures for callers in files no pass has finished. Each
-/// wraps its arguments, calls the typed reader above and unwraps its result.
-impl World<'_> {
-    /// Raw adapter: `IsPlainRailTile`.
-    pub(crate) fn is_plain_rail_tile_raw(&self, t: u32) -> bool {
-        self.is_plain_rail_tile(TileIndex(t))
-    }
-    /// Raw adapter: `HasSignals`.
-    pub(crate) fn has_signals_raw(&self, t: u32) -> bool {
-        self.has_signals(TileIndex(t))
-    }
-    /// Raw adapter: `IsRailDepotTile`.
-    pub(crate) fn is_rail_depot_tile_raw(&self, t: u32) -> bool {
-        self.is_rail_depot_tile(TileIndex(t))
-    }
-    /// Raw adapter: `GetRailType`.
-    pub(crate) fn get_rail_type_raw(&self, t: u32) -> u8 {
-        self.get_rail_type(TileIndex(t)).0
-    }
-    /// Raw adapter: `GetTrackBits`.
-    pub(crate) fn get_track_bits_raw(&self, t: u32) -> u8 {
-        self.get_track_bits(TileIndex(t)).0
-    }
-    /// Raw adapter: `GetRailDepotDirection`.
-    pub(crate) fn get_rail_depot_direction_raw(&self, t: u32) -> u8 {
-        self.get_rail_depot_direction(TileIndex(t)).0
-    }
-    /// Raw adapter: `GetSignalType`.
-    pub(crate) fn get_signal_type_raw(&self, t: u32, track: u8) -> u8 {
-        self.get_signal_type(TileIndex(t), Track(track)).0
-    }
-    /// Raw adapter: `HasSignalOnTrack`.
-    pub(crate) fn has_signal_on_track_raw(&self, t: u32, track: u8) -> bool {
-        self.has_signal_on_track(TileIndex(t), Track(track))
-    }
-    /// Raw adapter: `HasSignalOnTrackdir`.
-    pub(crate) fn has_signal_on_trackdir_raw(&self, t: u32, trackdir: u8) -> bool {
-        self.has_signal_on_trackdir(TileIndex(t), Trackdir(trackdir))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};

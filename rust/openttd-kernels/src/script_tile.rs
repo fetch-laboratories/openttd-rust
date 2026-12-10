@@ -60,6 +60,9 @@ pub struct Corner(pub(crate) u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TransportType(pub(crate) i32);
 impl TransportType {
+    /// Tile with rail.
+    pub const TRANSPORT_RAIL: Self =
+        Self(crate::transport_type::TransportType::TRANSPORT_RAIL.0 as i32);
     /// Tile with road.
     pub const TRANSPORT_ROAD: Self =
         Self(crate::transport_type::TransportType::TRANSPORT_ROAD.0 as i32);
@@ -736,22 +739,4 @@ pub extern "C" fn openttd_rust_script_tile_plant_tree_rectangle(
     height: i64,
 ) -> u32 {
     plant_tree_rectangle(&script_host::world(s), tile, width, height).0
-}
-
-/// Raw adapter of [`has_transport_type`] for the files no pass has finished yet.
-#[allow(
-    clippy::cast_possible_wrap,
-    reason = "the C++ facade's static_cast<uint32_t> of ScriptTile::TransportType, read back as its int"
-)]
-pub(crate) fn has_transport_type_raw(s: &Services, t: u32, transport_type: u32) -> bool {
-    has_transport_type(
-        &script_host::world(s),
-        TileIndex(t),
-        TransportType(transport_type as i32),
-    )
-}
-
-/// Raw adapter of [`get_slope`] for the files no pass has finished yet.
-pub(crate) fn get_slope_raw(s: &Services, t: u32) -> u32 {
-    get_slope(&script_host::world(s), TileIndex(t)).0
 }

@@ -5,11 +5,19 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Shared `script_vehicle.hpp` values.
+//! Everything to query and build vehicles (`script_vehicle.hpp`): the vehicle types the
+//! bridge and tunnel bodies take.
 
-/// `ScriptVehicle::VT_RAIL`.
-pub(crate) const VT_RAIL: u32 = 0;
-/// `ScriptVehicle::VT_ROAD`.
-pub(crate) const VT_ROAD: u32 = 1;
-/// `ScriptVehicle::VT_WATER`.
-pub(crate) const VT_WATER: u32 = 2;
+/// `ScriptVehicle::VehicleType`: the type of a vehicle available in the game. Trams for
+/// example are road vehicles, as maglev is a rail vehicle.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VehicleType(pub(crate) u32);
+impl VehicleType {
+    /// Rail type vehicle.
+    pub const VT_RAIL: Self = Self(0);
+    /// Road type vehicle (bus / truck).
+    pub const VT_ROAD: Self = Self(1);
+    /// Water type vehicle.
+    pub const VT_WATER: Self = Self(2);
+}

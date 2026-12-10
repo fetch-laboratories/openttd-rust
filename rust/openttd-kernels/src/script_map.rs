@@ -190,24 +190,3 @@ pub extern "C" fn openttd_rust_script_map_distance_square(
 pub extern "C" fn openttd_rust_script_map_distance_from_edge(s: &Services, tile: TileIndex) -> i64 {
     distance_from_edge(&script_host::world(s), tile)
 }
-
-/// Raw adapter of [`distance_manhattan`] for the files no pass has finished yet.
-pub(crate) fn distance_manhattan_raw(s: &Services, t1: u32, t2: u32) -> i64 {
-    distance_manhattan(&script_host::world(s), TileIndex(t1), TileIndex(t2))
-}
-
-/// Raw adapter of [`get_map_size_x`] for the files no pass has finished yet.
-pub(crate) fn get_map_size_x_raw(s: &Services) -> i64 {
-    get_map_size_x(&script_host::world(s))
-}
-
-/// Raw adapter of [`get_tile_index`] for the files no pass has finished yet.
-pub(crate) fn get_tile_index_raw(s: &Services, x: i64, y: i64) -> u32 {
-    get_tile_index(&script_host::world(s), x, y).0
-}
-
-/// Raw adapter of `::IsValidTile` (`World::is_valid_tile`) for the files no pass has finished
-/// yet.
-pub(crate) fn is_valid_tile_raw(w: &World<'_>, t: u32) -> bool {
-    w.is_valid_tile(TileIndex(t))
-}

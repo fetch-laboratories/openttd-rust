@@ -170,7 +170,7 @@ public:
 	 * @pre ScriptRoad::IsRoadTypeAvailable(road_road_type).
 	 * @return Whether a road vehicle built for 'engine_road_type' can run on 'road_road_type'.
 	 */
-	static bool RoadVehCanRunOnRoad(ScriptRoad::RoadType engine_road_type, ScriptRoad::RoadType road_road_type) { return openttd_rust_script_road_powered(&GetRustScriptHostServices(), static_cast<uint32_t>(engine_road_type), static_cast<uint32_t>(road_road_type)); }
+	static bool RoadVehCanRunOnRoad(ScriptRoad::RoadType engine_road_type, ScriptRoad::RoadType road_road_type) { return RoadVehHasPowerOnRoad(engine_road_type, road_road_type); }
 
 	/**
 	 * Check if a road vehicle built for a road type has power on another road type.

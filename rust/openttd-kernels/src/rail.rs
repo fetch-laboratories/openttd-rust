@@ -524,15 +524,6 @@ pub extern "C" fn openttd_rust_rail_types(s: &Services, introduces: bool) -> u64
     get_rail_types(s, introduces).0
 }
 
-/// Raw adapter: `HasRailTypeAvail`.
-pub fn has_rail_type_avail_raw(s: &Services, company: u8, rt: u8) -> bool {
-    has_rail_type_avail(s, CompanyID(company), RailType(rt))
-}
-/// Raw adapter: `IsCompatibleRail(RailType, RailType)`.
-pub(crate) fn is_compatible_rail_raw(shared: &Shared, engine: u8, tile: u8) -> bool {
-    is_compatible_rail(shared, RailType(engine), RailType(tile))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

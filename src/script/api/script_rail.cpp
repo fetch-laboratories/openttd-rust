@@ -51,7 +51,7 @@
 /* static */ bool ScriptRail::BuildRailStation(TileIndex tile, RailTrack direction, SQInteger num_platforms, SQInteger platform_length, StationID station_id)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_rail_station(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length)) return false;
+	if (!openttd_rust_script_rail_build_rail_station(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length)) return false;
 	EnforcePrecondition(false, station_id == ScriptStation::STATION_NEW || station_id == ScriptStation::STATION_JOIN_ADJACENT || ScriptStation::IsValidStation(station_id));
 
 	bool adjacent = station_id != ScriptStation::STATION_JOIN_ADJACENT;
@@ -61,7 +61,7 @@
 /* static */ bool ScriptRail::BuildNewGRFRailStation(TileIndex tile, RailTrack direction, SQInteger num_platforms, SQInteger platform_length, StationID station_id, CargoType cargo_type, IndustryType source_industry, IndustryType goal_industry, SQInteger distance, bool source_station)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_rail_station(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length)) return false;
+	if (!openttd_rust_script_rail_build_new_grf_rail_station(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length)) return false;
 	EnforcePrecondition(false, station_id == ScriptStation::STATION_NEW || station_id == ScriptStation::STATION_JOIN_ADJACENT || ScriptStation::IsValidStation(station_id));
 	EnforcePrecondition(false, ScriptCargo::IsValidCargo(cargo_type));
 	EnforcePrecondition(false, source_industry == ScriptIndustryType::INDUSTRYTYPE_UNKNOWN || source_industry == ScriptIndustryType::INDUSTRYTYPE_TOWN || ScriptIndustryType::IsValidIndustryType(source_industry));
@@ -143,28 +143,32 @@
 /* static */ bool ScriptRail::BuildRail(TileIndex from, TileIndex tile, TileIndex to)
 {
 	EnforceCompanyModeValid(false);
-	auto plan = openttd_rust_script_rail_drag(&GetRustScriptHostServices(), from.base(), tile.base(), to.base(), true);
-	if (plan.run == 0) return false;
+	uint32_t drag_to = to.base();
+	Track track = static_cast<Track>(openttd_rust_script_rail_build_rail(&GetRustScriptHostServices(), from.base(), tile.base(), &drag_to));
+	if (track == INVALID_TRACK) return false;
 
-	return ScriptObject::Command<CMD_BUILD_RAILROAD_TRACK>::Do(TileIndex(plan.to), tile, (::RailType)ScriptRail::GetCurrentRailType(), static_cast<Track>(plan.track), false, true);
+	return ScriptObject::Command<CMD_BUILD_RAILROAD_TRACK>::Do(TileIndex(drag_to), tile, (::RailType)ScriptRail::GetCurrentRailType(), track, false, true);
 }
 
 /* static */ bool ScriptRail::RemoveRail(TileIndex from, TileIndex tile, TileIndex to)
 {
 	EnforceCompanyModeValid(false);
-	auto plan = openttd_rust_script_rail_drag(&GetRustScriptHostServices(), from.base(), tile.base(), to.base(), false);
-	if (plan.run == 0) return false;
+	uint32_t drag_to = to.base();
+	Track track = static_cast<Track>(openttd_rust_script_rail_remove_rail(&GetRustScriptHostServices(), from.base(), tile.base(), &drag_to));
+	if (track == INVALID_TRACK) return false;
 
-	return ScriptObject::Command<CMD_REMOVE_RAILROAD_TRACK>::Do(TileIndex(plan.to), tile, static_cast<Track>(plan.track));
+	return ScriptObject::Command<CMD_REMOVE_RAILROAD_TRACK>::Do(TileIndex(drag_to), tile, track);
 }
 
 /* static */ bool ScriptRail::BuildSignal(TileIndex tile, TileIndex front, SignalType signal)
 {
 	EnforceCompanyModeValid(false);
-	auto plan = openttd_rust_script_rail_build_signal(&GetRustScriptHostServices(), tile.base(), front.base(), static_cast<uint32_t>(signal));
-	if (plan.run == 0) return false;
+	uint8_t sig_type = 0;
+	uint32_t signal_cycles = 0;
+	Track track = static_cast<Track>(openttd_rust_script_rail_build_signal(&GetRustScriptHostServices(), tile.base(), front.base(), static_cast<uint32_t>(signal), &sig_type, &signal_cycles));
+	if (track == INVALID_TRACK) return false;
 
-	return ScriptObject::Command<CMD_BUILD_SINGLE_SIGNAL>::Do(tile, static_cast<Track>(plan.track), static_cast<::SignalType>(plan.signal), ::SIG_ELECTRIC, false, false, false, ::SIGTYPE_BLOCK, ::SIGTYPE_BLOCK, plan.cycles, 0);
+	return ScriptObject::Command<CMD_BUILD_SINGLE_SIGNAL>::Do(tile, track, static_cast<::SignalType>(sig_type), ::SIG_ELECTRIC, false, false, false, ::SIGTYPE_BLOCK, ::SIGTYPE_BLOCK, signal_cycles, 0);
 }
 
 /* static */ bool ScriptRail::RemoveSignal(TileIndex tile, TileIndex front)
