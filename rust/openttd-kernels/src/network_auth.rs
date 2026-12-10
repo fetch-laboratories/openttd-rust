@@ -139,8 +139,8 @@ pub(crate) fn receive_server_enable_encryption(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    let receive = unsafe { auth::create_server_to_client_encryption_handler(owner) };
-    let send = unsafe { auth::create_client_to_server_encryption_handler(owner) };
+    let receive = auth::create_server_to_client_encryption_handler(owner);
+    let send = auth::create_client_to_server_encryption_handler(owner);
     (s.enable_encryption)(native, receive, send);
 
     debug!(net, 9, "Client::status = ENCRYPTED");
@@ -246,8 +246,8 @@ pub(crate) fn receive_client_auth_response(
     }
 
     let peer = unsafe { (*owner).peer() };
-    let receive = unsafe { auth::create_client_to_server_encryption_handler(owner) };
-    let send = unsafe { auth::create_server_to_client_encryption_handler(owner) };
+    let receive = auth::create_client_to_server_encryption_handler(owner);
+    let send = auth::create_server_to_client_encryption_handler(owner);
     (s.enable_encryption)(native, peer, receive, send);
 
     debug!(

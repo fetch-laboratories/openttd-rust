@@ -49,5 +49,83 @@
     "existing_alternatives": "One probe call of the selector export.",
     "retiring_owner": "#3",
     "retirement_condition": "The port of src/string.cpp's case functions retires the exports and their probe calls."
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/byte_strings.rs | fn openttd_rust_bytes_case | allow unsafe_code",
+    "to": "rust/openttd-kernels/src/byte_strings.rs | fn openttd_rust_str_compare_ignore_case | allow unsafe_code"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/byte_strings.rs | fn openttd_rust_str_contains_ignore_case | allow unsafe_code",
+    "operation": "A no_mangle extern \"C\" export borrowing the native caller's two byte spans",
+    "source_contract": "byte_strings_ffi.h: nonempty spans are readable for the call, empty spans permit null, read-only spans may overlap; the native C locale does not change concurrently",
+    "reason": "StrContainsIgnoreCase's own export, one of the five that replace openttd_rust_bytes_case's mode selector (#1190 S4-2); each export is an unsafe item, as the selector export was",
+    "retiring_owner": "#3",
+    "retirement_condition": "The port of src/string.cpp's StrContainsIgnoreCase, which retires the export",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/byte_strings.rs | fn openttd_rust_str_ends_with_ignore_case | allow unsafe_code",
+    "operation": "A no_mangle extern \"C\" export borrowing the native caller's two byte spans",
+    "source_contract": "byte_strings_ffi.h: nonempty spans are readable for the call, empty spans permit null, read-only spans may overlap; the native C locale does not change concurrently",
+    "reason": "StrEndsWithIgnoreCase's own export, one of the five that replace openttd_rust_bytes_case's mode selector (#1190 S4-2); each export is an unsafe item, as the selector export was",
+    "retiring_owner": "#3",
+    "retirement_condition": "The port of src/string.cpp's StrEndsWithIgnoreCase, which retires the export",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/byte_strings.rs | fn openttd_rust_str_equals_ignore_case | allow unsafe_code",
+    "operation": "A no_mangle extern \"C\" export borrowing the native caller's two byte spans",
+    "source_contract": "byte_strings_ffi.h: nonempty spans are readable for the call, empty spans permit null, read-only spans may overlap; the native C locale does not change concurrently",
+    "reason": "StrEqualsIgnoreCase's own export, one of the five that replace openttd_rust_bytes_case's mode selector (#1190 S4-2); each export is an unsafe item, as the selector export was",
+    "retiring_owner": "#3",
+    "retirement_condition": "The port of src/string.cpp's StrEqualsIgnoreCase, which retires the export",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/byte_strings.rs | fn openttd_rust_str_starts_with_ignore_case | allow unsafe_code",
+    "operation": "A no_mangle extern \"C\" export borrowing the native caller's two byte spans",
+    "source_contract": "byte_strings_ffi.h: nonempty spans are readable for the call, empty spans permit null, read-only spans may overlap; the native C locale does not change concurrently",
+    "reason": "StrStartsWithIgnoreCase's own export, one of the five that replace openttd_rust_bytes_case's mode selector (#1190 S4-2); each export is an unsafe item, as the selector export was",
+    "retiring_owner": "#3",
+    "retirement_condition": "The port of src/string.cpp's StrStartsWithIgnoreCase, which retires the export",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/services_assert.rs | fn bind_test_table | allow unsafe_code",
+    "operation": "Reads this thread's map fixture statics and binds a leaked shared table through bind_test_policy",
+    "source_contract": "bind_test_policy's: the shared table's map statics are valid and never written while assertions read them; the caller is an isolated child test",
+    "reason": "The one binder the native-assertion tests of kdtree.rs and random_func.rs share, for the policy off and for a recording NOT_REACHED (#1190 S4-5 tests 1 to 3), so that those tests need no unsafe item of their own",
+    "retiring_owner": "#997",
+    "retirement_condition": "M1's shared assertion entry replaces the test binding of the assertion policy",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/network_lifecycle.rs | mod tests > fn server_start_runs_the_four_scripts_in_order_and_stops_at_a_throw | allow unsafe_code",
+    "operation": "Builds a placeholder network action owner with Actions::from_storage for starts that stop at a pre-script",
+    "source_contract": "Actions::from_storage: the storage is a live action owner wherever it is used; the starts this test runs throw at a pre-script, before server_start touches the owner",
+    "reason": "server_start takes the action owner by value, and the test of its script order (#1190 S4-4 test 6) has no native frame to take one from",
+    "retiring_owner": "#669's network parts",
+    "retirement_condition": "The port of the native network entries retires the action protocol and its owner",
+    "before": 0,
+    "after": 1
   }
 ]

@@ -36,6 +36,10 @@ pub fn little_endian(value: u64) -> LittleEndian {
 /// `PutIntegerBase`: append integer 'value' in given number 'base'. This is its
 /// `std::to_chars` into a 32-byte buffer; a zero length is its failed conversion,
 /// which appends nothing.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the original's conversion of a remainder below the base"
+)]
 pub fn integer(bits: u64, negative: bool, base: i32) -> FormattedInteger {
     const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     // std::to_chars requires a base in the range 2 through 36.
@@ -52,10 +56,6 @@ pub fn integer(bits: u64, negative: bool, base: i32) -> FormattedInteger {
             return FormattedInteger::default();
         }
         // The remainder is at most 35; the bounded length increment cannot overflow.
-        #[allow(
-            clippy::cast_possible_truncation,
-            reason = "the original's conversion of a remainder below the base"
-        )]
         let digit = (magnitude % base) as usize;
         result.bytes[result.length] = DIGITS[digit];
         result.length += 1;

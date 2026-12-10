@@ -312,6 +312,10 @@ pub(super) fn fix_scc_encoded_negative(src: &[u8]) -> Output {
 }
 
 /// `EncodedString::ReplaceParam`: return an empty result if decoding fails.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the value of a 32-bit parse, as the original's StringID"
+)]
 pub(super) fn replace_param<'a>(
     src: &'a [u8],
     index: usize,
@@ -388,10 +392,6 @@ pub(super) fn replace_param<'a>(
         return result;
     }
     parameters[index] = replacement;
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "the value of a 32-bit parse, as the original's StringID"
-    )]
     let id = StringID(id.value_bits as u32);
     result.get_encoded_string_with_args(id, &parameters, string_assertions);
     result

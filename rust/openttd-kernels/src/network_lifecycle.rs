@@ -602,11 +602,9 @@ mod tests {
     fn event(text: String) {
         EVENTS.with(|events| events.borrow_mut().push(text));
     }
-    #[allow(unsafe_code, reason = "reads the command span the caller passes")]
     extern "C" fn iconsole_cmd_exec(_: *mut Frame, command: ByteSpan) -> bool {
-        // SAFETY: The span is the caller's live command bytes.
-        let command = unsafe { command.bytes() };
-        event(String::from_utf8_lossy(command).into_owned());
+        let command = crate::news_func::testing::bytes(command);
+        event(String::from_utf8_lossy(&command).into_owned());
         command != THROWING.with(Cell::get)
     }
     extern "C" fn yes() -> bool {

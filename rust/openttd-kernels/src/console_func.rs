@@ -72,10 +72,8 @@ mod tests {
     }
 
     /// Records the frame and command bytes; the command `fail` throws.
-    #[allow(unsafe_code, reason = "reads the command span the caller passes")]
     extern "C" fn record(frame: *mut Frame, command: ByteSpan) -> bool {
-        // SAFETY: The span is the caller's live command bytes.
-        let bytes = unsafe { std::slice::from_raw_parts(command.data, command.size) }.to_vec();
+        let bytes = crate::news_func::testing::bytes(command);
         let threw = bytes == b"fail";
         EXECUTED.with(|executed| executed.borrow_mut().push((frame as usize, bytes)));
         !threw

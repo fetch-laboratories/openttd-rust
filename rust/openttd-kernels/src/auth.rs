@@ -782,21 +782,15 @@ fn new_stream(key: &X25519Key, nonce: &X25519Nonce) -> *mut Stream {
 }
 
 /// `CreateClientToServerEncryptionHandler`: a stream over the client-to-server key.
-/// # Safety
-/// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
-pub(crate) unsafe fn create_client_to_server_encryption_handler(
-    owner: *const Handler,
-) -> *mut Stream {
+/// `owner` is a live handler, as this module's lifetime contract states.
+pub(crate) fn create_client_to_server_encryption_handler(owner: *const Handler) -> *mut Stream {
     let session = unsafe { &(*owner).single().session };
     new_stream(client_to_server(&session.keys), &session.encryption_nonce)
 }
 
 /// `CreateServerToClientEncryptionHandler`: a stream over the server-to-client key.
-/// # Safety
-/// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
-pub(crate) unsafe fn create_server_to_client_encryption_handler(
-    owner: *const Handler,
-) -> *mut Stream {
+/// `owner` is a live handler, as this module's lifetime contract states.
+pub(crate) fn create_server_to_client_encryption_handler(owner: *const Handler) -> *mut Stream {
     let session = unsafe { &(*owner).single().session };
     new_stream(server_to_client(&session.keys), &session.encryption_nonce)
 }
@@ -805,14 +799,14 @@ pub(crate) unsafe fn create_server_to_client_encryption_handler(
 pub(crate) unsafe extern "C" fn openttd_rust_auth_create_client_to_server_encryption_handler(
     owner: *const Handler,
 ) -> *mut Stream {
-    unsafe { create_client_to_server_encryption_handler(owner) }
+    create_client_to_server_encryption_handler(owner)
 }
 
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn openttd_rust_auth_create_server_to_client_encryption_handler(
     owner: *const Handler,
 ) -> *mut Stream {
-    unsafe { create_server_to_client_encryption_handler(owner) }
+    create_server_to_client_encryption_handler(owner)
 }
 
 /// Release the original stream owner and its destruction-time wipes.

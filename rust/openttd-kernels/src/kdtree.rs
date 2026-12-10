@@ -578,7 +578,11 @@ mod tests {
         if crate::services_assert::isolate_test_check(NAME, fails) {
             return;
         }
-        crate::services_assert::bind_test_policy_off(fails);
+        crate::services_assert::bind_test_table(
+            fails,
+            crate::test_tables::SHARED.not_reached,
+            false,
+        );
         let mut visited = 0;
         tree(&[0, 3]).contained([5, 6], [5, 5], &corner, |_| visited += 1);
         assert_eq!(visited, 0);
@@ -610,7 +614,6 @@ mod tests {
 
     /// `SelectNearestNodeDistance` reaches `NOT_REACHED()` for one element inserted twice.
     #[test]
-    #[allow(unsafe_code, reason = "binds the test's process-lifetime shared table")]
     fn nearest_over_an_element_inserted_twice_is_not_reached() {
         const EXIT: i32 = 87;
         const MARKER: &str = "kdtree test: not reached";
@@ -628,13 +631,7 @@ mod tests {
         ) {
             return;
         }
-        let shared = Box::leak(Box::new(crate::services::Services {
-            not_reached,
-            map: crate::map_func::fixture::statics(),
-            ..crate::test_tables::SHARED
-        }));
-        // SAFETY: The leaked table and this thread's map statics live through the child.
-        unsafe { crate::services_assert::bind_test_policy(holds, shared) };
+        crate::services_assert::bind_test_table(holds, not_reached, true);
         tree(&[0, 0]).nearest([0, 0], &corner);
         unreachable!("two equal candidates reach the unreachable binding");
     }

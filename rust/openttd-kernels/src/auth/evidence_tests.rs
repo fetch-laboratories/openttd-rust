@@ -596,21 +596,12 @@ impl Endpoint {
         }
     }
     /// The stream of the direction the recorded side names: 0 client to server, otherwise
-    /// server to client, each through its own constructor export.
-    /// # Safety
-    /// `this` is the active endpoint; no reference into it is held across a production call.
-    #[allow(
-        unsafe_code,
-        reason = "the endpoint's handler and the constructor exports"
-    )]
-    unsafe fn new_stream(this: *mut Self, side: &str) -> *mut Stream {
-        // SAFETY: The caller's contract.
-        unsafe {
-            if side == "0" {
-                openttd_rust_auth_create_client_to_server_encryption_handler((*this).handler())
-            } else {
-                openttd_rust_auth_create_server_to_client_encryption_handler((*this).handler())
-            }
+    /// server to client, each through its own constructor.
+    fn new_stream(handler: *const Handler, side: &str) -> *mut Stream {
+        if side == "0" {
+            create_client_to_server_encryption_handler(handler)
+        } else {
+            create_server_to_client_encryption_handler(handler)
         }
     }
 
@@ -711,7 +702,7 @@ impl Endpoint {
                 }
                 "init-stream" => {
                     // The new stream is created before the old one is released.
-                    let stream = Self::new_stream(this, a);
+                    let stream = Self::new_stream((*this).handler(), a);
                     if !(*this).stream.is_null() {
                         openttd_rust_auth_stream_destroy((*this).stream);
                     }
