@@ -573,10 +573,6 @@ mod tests {
     /// Where the native build does not assert, an empty rectangle reports nothing and
     /// visits nothing.
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "reads this thread's map statics and binds the shared table"
-    )]
     fn contained_evaluates_no_assertion_with_the_policy_off() {
         const NAME: &str = "kdtree::tests::contained_evaluates_no_assertion_with_the_policy_off";
         if crate::services_assert::isolate_test_check(NAME, fails) {

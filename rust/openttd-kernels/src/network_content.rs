@@ -810,7 +810,7 @@ fn on_failure(s: &Services) {
 
 fn on_receive_data(s: &Services, data: &[u8], has_data: bool) {
     check(!has_data || !data.is_empty());
-    // Latent data arrives from a connection that was closed.
+    /* Ignore any latent data coming from a connection we closed. */
     let index = with(|c| c.http_response_index);
     if index == -2 {
         return;
@@ -818,45 +818,50 @@ fn on_receive_data(s: &Services, data: &[u8], has_data: bool) {
 
     if index == -1 {
         if has_data {
-            // Append the rest of the response.
+            /* Append the rest of the response. */
             with(|c| c.http_response.extend_from_slice(data));
             return;
         }
-        // Make sure the response is properly terminated, then prepare for the file data.
         with(|c| {
+            /* Make sure the response is properly terminated. */
             c.http_response.push(0);
+
+            /* And prepare for receiving the rest of the data. */
             c.http_response_index = 0;
         });
     }
 
     if has_data {
-        // Data belongs to the current file.
+        /* We have data, so write it to the file. */
         if (s.file_write)(data.as_ptr(), data.len()) == data.len() {
             let ci = with(|c| c.cur_info);
             #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-            // Just received the data.
+            /* Just received the data. */
             on_download_progress(s, ci, data.len() as i32);
         } else {
-            // A failed write retries through the fallback protocol.
+            /* Writing failed somehow, let try via the old method. */
             on_failure(s);
         }
-        // Nothing more to do now.
+
+        /* Nothing more to do now. */
         return;
     }
 
     if (s.file_open)() {
-        // A file finished downloading.
+        /* We've finished downloading a file. */
         after_download(s);
     }
 
     #[allow(clippy::cast_sign_loss)]
     if with(|c| c.http_response_index as u32 as usize >= c.http_response.len()) {
-        // Not a real failure, but it cleans up when there is nothing more to download.
+        /* It's not a real failure, but if there's
+         * nothing more to download it helps with
+         * cleaning up the stuff we allocated. */
         on_failure(s);
         return;
     }
 
-    // Without an open file this is the first packet with metadata.
+    /* When we haven't opened a file this must be our first packet with metadata. */
     let ci = replace_cur_info(s);
     if parse_response_line(s, ci).is_none() {
         on_failure(s);
@@ -935,7 +940,7 @@ fn parse_response_line(s: &Services, ci: *mut ContentInfo) -> Option<()> {
         let index = with(|c| c.http_response_index) as usize;
         let buffer = &response[index..];
         let len = buffer.iter().position(|&b| b == b'\n')?;
-        // Update the index for the next line.
+        /* Update the index for the next one */
         #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
         with(|c| {
             c.http_response_index = c.http_response_index.wrapping_add((len + 1) as i32);
@@ -968,7 +973,7 @@ fn parse_response_line(s: &Services, ci: *mut ContentInfo) -> Option<()> {
         // Read the URL.
         let url = line.left();
 
-        // A fallback URL continues with the next line.
+        /* Is it a fallback URL? If so, just continue with the next one. */
         if line.read_if(b"ottd") {
             // Have we gone through all lines?
             #[allow(clippy::cast_sign_loss)]
@@ -979,7 +984,7 @@ fn parse_response_line(s: &Services, ci: *mut ContentInfo) -> Option<()> {
         }
 
         line.skip_until(b'/');
-        // Keep only the last part; there must be at least one slash.
+        /* Skip all but the last part. There must be at least one / though */
         let mut filename;
         loop {
             if !line.read_if(b"/") {
@@ -991,16 +996,16 @@ fn parse_response_line(s: &Services, ci: *mut ContentInfo) -> Option<()> {
             }
         }
 
-        // Remove the two extensions.
+        /* Remove the extension from the string. */
         for _ in 0..2 {
             let pos = filename.iter().rposition(|&b| b == b'.')?;
             filename = &filename[..pos];
         }
 
-        // Copy the string, without extensions, to the filename.
+        /* Copy the string, without extension, to the filename. */
         unsafe { append((s.filename)(ci), filename) };
 
-        // Request the next file.
+        /* Request the next file. */
         if !before_download(s) {
             return None;
         }

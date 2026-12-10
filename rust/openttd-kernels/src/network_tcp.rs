@@ -246,18 +246,18 @@ pub unsafe fn receive_packet(context: Context<'_>, check: extern "C" fn(bool)) -
         );
         p = (s.receive_create)(socket, &raw mut value);
     }
-    /* Read packet size. */
+    /* Read packet size */
     if !unsafe { (*p).has_packet_size_data() } {
         let result = unsafe { read_bytes(s, socket, p, check) };
         if result != Receive::Ready {
             return result;
         }
-        /* Parse the received size; invalid size requests connection close. */
+        /* Parse the size in the received packet and if not valid, close the connection. */
         if !unsafe { &mut *p }.parse_size() {
             return Receive::Close;
         }
     }
-    /* Read the rest of the packet. */
+    /* Read rest of packet */
     unsafe { read_bytes(s, socket, p, check) }
 }
 
