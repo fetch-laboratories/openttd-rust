@@ -12,7 +12,6 @@ use crate::engine::Lifecycle;
 use crate::engine_type::AircraftSubTypeBits;
 use crate::services::CommandCost;
 use crate::station::Station;
-use crate::strings_type::StringID;
 use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleType;
@@ -189,7 +188,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         st.cast(),
         crate::newgrf_airport::runtime(),
     ) {
-        crate::services::Cost(out, b.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(out, b.cost));
         return ptr::null_mut();
     }
     let spec = crate::station_base::station_airport_get_spec(

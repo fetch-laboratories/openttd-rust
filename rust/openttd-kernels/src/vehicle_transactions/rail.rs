@@ -287,7 +287,7 @@ unsafe fn cmd_build_rail_wagon(
     let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
     if !crate::rail::is_compatible_rail_types(x.t.shared, railtypes, tiletype) {
-        crate::services::Cost(out, x.t.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(out, x.t.cost));
         return ptr::null_mut();
     }
     let mut v = ptr::null_mut();
@@ -425,7 +425,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
     if !crate::rail::has_power_on_rail_types(x.t.shared, railtypes, tiletype) {
-        crate::services::Cost(out, x.t.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(out, x.t.cost));
         return ptr::null_mut();
     }
     let mut v = ptr::null_mut();
@@ -911,7 +911,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     let cost = x.t.cost;
     let mut src = x.train(src_veh);
     if src.is_null() {
-        return crate::services::Cost(out, cost).error(StringID::INVALID_STRING_ID);
+        return crate::command_func::cmd_error(crate::services::Cost(out, cost));
     }
     unsafe {
         x.t.commands
@@ -925,7 +925,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         .vehstatus()
         .test(crate::vehicle_base::VehState::Crashed)
     {
-        return crate::services::Cost(out, cost).error(StringID::INVALID_STRING_ID);
+        return crate::command_func::cmd_error(crate::services::Cost(out, cost));
     }
     /* if nothing is selected as destination, try and find a matching vehicle to drag to. */
     let mut dst;
@@ -938,7 +938,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     } else {
         dst = x.train(dest_veh);
         if dst.is_null() {
-            return crate::services::Cost(out, cost).error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(crate::services::Cost(out, cost));
         }
         unsafe {
             x.t.commands
@@ -952,7 +952,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
             .vehstatus()
             .test(crate::vehicle_base::VehState::Crashed)
         {
-            return crate::services::Cost(out, cost).error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(crate::services::Cost(out, cost));
         }
     }
     /* if an articulated part is being handled, deal with its parent vehicle */
@@ -972,7 +972,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     } else {
         dst_head = x.first(dst);
         if x.tile(dst_head) != x.tile(src_head) {
-            return crate::services::Cost(out, cost).error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(crate::services::Cost(out, cost));
         }
         /* Now deal with articulated part of destination wagon */
         dst = x.last_engine_part(dst);

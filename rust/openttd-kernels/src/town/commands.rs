@@ -19,8 +19,8 @@ use crate::slope_func::is_steep_slope;
 use crate::station::BaseStation;
 use crate::station::Station;
 use crate::strings_func::{get_encoded_string, get_string};
+use crate::strings_type::EncodedString;
 use crate::strings_type::StringParameterData::{self, Integer};
-use crate::strings_type::{EncodedString, StringID};
 use crate::table::strings::{
     STR_COMPANY_NAME, STR_ERROR_BRIBE_FAILED, STR_ERROR_STATUE_NO_SUITABLE_PLACE,
     STR_ERROR_TOO_MANY_OBJECTS, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MINUTES,
@@ -222,7 +222,7 @@ impl<'a> Commands<'a> {
         e
     }
     fn error(&self, out: *mut CommandCost) {
-        crate::services::Cost(out, self.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(out, self.cost));
     }
     fn deity(&self, out: *mut CommandCost, id: TownID) -> Option<TownRef> {
         if self.current_company() != CompanyID::DEITY {

@@ -40,7 +40,6 @@ use crate::services::{CommandCost, CommandCostServices, CommandServices, Service
 use crate::settings_type::PlaceHouses;
 use crate::slope_func::{flattening_foundation, get_slope_max_z, is_steep_slope};
 use crate::slope_type::{Foundation, Slope};
-use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_BUILDING_IS_PROTECTED, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED,
     STR_ERROR_FLAT_LAND_REQUIRED, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
@@ -1187,7 +1186,7 @@ impl<'a> House<'a> {
             && PlaceHouses((self.h.place_houses)()) == PlaceHouses::PH_FORBIDDEN
         {
             // CMD_ERROR.
-            crate::services::Cost(call.result, c).error(StringID::INVALID_STRING_ID);
+            crate::command_func::cmd_error(crate::services::Cost(call.result, c));
             return;
         }
         if (self.s.town_count)() == 0 {
@@ -1197,7 +1196,7 @@ impl<'a> House<'a> {
         if u32::from(house) >= (self.l.house_count)() || !(self.l.house_availability)(house).enabled
         {
             // CMD_ERROR.
-            crate::services::Cost(call.result, c).error(StringID::INVALID_STRING_ID);
+            crate::command_func::cmd_error(crate::services::Cost(call.result, c));
             return;
         }
         let maxz = (self.s.tile_max_z)(tile.0);

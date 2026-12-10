@@ -34,7 +34,7 @@ use crate::services::{ByteSpan, CommandCost};
 use crate::session::game_mode;
 use crate::settings_type::TimekeepingUnits;
 use crate::strings_func::get_encoded_string;
-use crate::strings_type::{EncodedString, StringID};
+use crate::strings_type::EncodedString;
 use crate::table::strings::{
     STR_CONFIG_SETTING_DYNAMIC_ENGINES_EXISTING_VEHICLES, STR_CONFIG_SETTING_EDGES_NOT_EMPTY,
     STR_CONFIG_SETTING_EDGES_NOT_WATER, STR_CONFIG_SETTING_TOO_HIGH_MOUNTAIN,
@@ -781,7 +781,7 @@ pub(crate) fn cmd_change_setting(
     let CmdChangeSetting { name, value } = args;
     let cmd_error = || {
         hit(witness::SETTINGS_COMMAND_REFUSED);
-        crate::services::Cost(cost, s.transactions.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(cost, s.transactions.cost));
     };
     if name.size == 0 {
         return cmd_error();
@@ -829,7 +829,7 @@ pub(crate) fn cmd_change_company_setting(
     let CmdChangeCompanySetting { name, value } = args;
     let cmd_error = || {
         hit(witness::SETTINGS_COMMAND_REFUSED);
-        crate::services::Cost(cost, s.transactions.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(cost, s.transactions.cost));
     };
     if name.size == 0 {
         return cmd_error();

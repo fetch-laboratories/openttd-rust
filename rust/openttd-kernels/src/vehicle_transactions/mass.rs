@@ -7,7 +7,6 @@ use crate::economy_type::ExpensesType;
 use crate::game_state::GameState;
 use crate::network_type::ClientID;
 use crate::services::{CommandCost, Cost};
-use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::{DepotCommandFlags, VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
@@ -144,17 +143,17 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
     let b = s.common.base;
     let mut list = List::new();
     if !cmd.vli.valid() || !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vli.vtype) {
-        crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     }
     if cmd.vehicle_list_window {
         if !unsafe { generate(s, &mut list, &cmd.vli) } {
-            crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
+            crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
             return;
         }
     } else {
         if !depot(s, cmd.tile) {
-            crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
+            crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
             return;
         }
         /* Get the list of vehicles in the depot */
@@ -245,7 +244,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
     if !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vehicle_type)
         || !depot(s, cmd.tile)
     {
-        crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     }
     /* Get the list of vehicles in the depot */
@@ -261,7 +260,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
             },
         );
     }
-    crate::services::Cost(last_error, b.cost).error(StringID::INVALID_STRING_ID);
+    crate::command_func::cmd_error(crate::services::Cost(last_error, b.cost));
     let mut had_success = false;
     for i in 0..list.0.len() {
         let v = list.0[i];
@@ -326,7 +325,7 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
     if !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vehicle_type)
         || !depot(s, cmd.tile)
     {
-        crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     }
     /* Get the list of vehicles in the depot */
@@ -404,7 +403,7 @@ unsafe fn send_one(
     let b = s.common.base;
     let v = crate::orders::vehicle_get_if_valid(veh_id, b.groups.vehicles.orders());
     let Some(v) = v.filter(|v| v.is_primary_vehicle()) else {
-        crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     };
     (s.send)(cost, v.shell().cast(), flags.0, depot_cmd.0);
@@ -421,7 +420,7 @@ unsafe fn send_all_vehicles_to_depot(
     let b = s.common.base;
     let mut list = List::new();
     if !unsafe { generate(s, &mut list, vli) } {
-        crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     }
     /* Send all the vehicles to a depot */
@@ -456,7 +455,7 @@ unsafe fn send_all_vehicles_to_depot(
     if had_success {
         (b.cost.zero)(cost);
     } else {
-        crate::services::Cost(cost, b.cost).error(StringID::INVALID_STRING_ID);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
     }
 }
 /// `CmdSendVehicleToDepot`'s arguments.
@@ -484,7 +483,7 @@ pub(crate) unsafe fn cmd_send_vehicle_to_depot(
     if cmd.depot_cmd.0 & s.mass_send != 0 {
         /* Mass goto depot requested */
         if !cmd.vli.valid() {
-            crate::services::Cost(cost, s.common.base.cost).error(StringID::INVALID_STRING_ID);
+            crate::command_func::cmd_error(crate::services::Cost(cost, s.common.base.cost));
             return;
         }
         unsafe {
