@@ -221,6 +221,7 @@ const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
 
 		.set_abbrev = [](CargoSpec *cs, uint32_t abbrev) noexcept { cs->abbrev = abbrev; },
 		.set_grffile = [](CargoSpec *cs, const GRFFile *grffile) noexcept { cs->grffile = grffile; },
+		.set_group = [](CargoSpec *cs, const SpriteGroup *group) noexcept { cs->group = group; },
 		.set_name = [](CargoSpec *cs, uint32_t name) noexcept { cs->name = name; },
 		.set_name_single = [](CargoSpec *cs, uint32_t name_single) noexcept { cs->name_single = name_single; },
 		.set_quantifier = [](CargoSpec *cs, uint32_t quantifier) noexcept { cs->quantifier = quantifier; },

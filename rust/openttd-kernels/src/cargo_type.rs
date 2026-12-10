@@ -171,4 +171,10 @@ impl CargoLabel {
 impl CargoLabel {
     /// Dummy label for engines with no cargo (zero passengers).
     pub const CT_NONE: Self = Self::CT_PASSENGERS;
+
+    /// `StrongType::Typedef::base()`: the label's underlying value.
+    #[must_use]
+    pub const fn base(self) -> u32 {
+        self.0
+    }
 }

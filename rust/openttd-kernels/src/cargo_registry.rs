@@ -113,6 +113,9 @@ pub struct Services {
     pub(crate) set_abbrev: extern "C" fn(*mut CargoSpec, u32),
     /// Store `CargoSpec::grffile`.
     pub(crate) set_grffile: extern "C" fn(*mut CargoSpec, *const GRFFile),
+    /// Store `CargoSpec::group`.
+    pub(crate) set_group:
+        extern "C" fn(*mut CargoSpec, *const crate::newgrf_spritegroup::SpriteGroup),
     /// Store `CargoSpec::name`.
     pub(crate) set_name: extern "C" fn(*mut CargoSpec, u32),
     /// Store `CargoSpec::name_single`.
@@ -166,6 +169,7 @@ pub(crate) const TEST_TABLE: Services = Services {
 
     set_abbrev: crate::test_tables::unreachable2,
     set_grffile: crate::test_tables::unreachable2,
+    set_group: crate::test_tables::unreachable2,
     set_name: crate::test_tables::unreachable2,
     set_name_single: crate::test_tables::unreachable2,
     set_quantifier: crate::test_tables::unreachable2,
@@ -336,11 +340,11 @@ impl Services {
     }
 }
 
-/// The handle of a file an FFI entry or `_raw` adapter receives: `_cur_gps.grffile`, or a
+/// The handle of a file an FFI entry receives: `_cur_gps.grffile`, or a
 /// spec's or resolver's `grffile`, which the original dereferences unchecked.
 #[allow(unsafe_code, reason = "the caller's live file")]
 fn grf_file(file: Handle) -> GRFFileRef<'static> {
-    // SAFETY: Each FFI entry and `_raw` adapter receives a live `GRFFile` (its callers'
+    // SAFETY: Each FFI entry receives a live `GRFFile` (its callers'
     // contract), as the original's dereference requires.
     unsafe { GRFFileRef::of(services().shared(), file.cast()) }
 }
@@ -889,16 +893,6 @@ pub(crate) fn find_first_cargo_with_town_acceptance_effect(
     iterate(services()).find(|cs| cs.town_acceptance_effect() == effect)
 }
 
-/// [`get_cargo_translation_table`] for `newgrf_act3.rs`, which no pass has finished.
-pub(crate) fn get_cargo_translation_table_raw(file: Handle) -> Labels {
-    get_cargo_translation_table(grf_file(file))
-}
-
-/// `grffile->cargo_list.size()` for `newgrf_act3.rs`, which no pass has finished.
-pub(crate) fn file_cargo_count_raw(file: Handle) -> usize {
-    grf_file(file).cargo_list().size
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCargoLabels" ["probe"] => Labels {data,size};
@@ -927,6 +921,7 @@ crate::abi::layouts! {
 
         set_abbrev,
         set_grffile,
+        set_group,
         set_name,
         set_name_single,
         set_quantifier,

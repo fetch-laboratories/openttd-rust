@@ -360,7 +360,6 @@ add_files(
     rust/cargo_label_ffi.h
     rust/rust_vector.h
     rust/newgrf_storage_services.cpp
-    rust/grf_bindings.cpp
     rust/newgrf_storage_ffi.h
     newgrf_storage.cpp
     newgrf_storage.h

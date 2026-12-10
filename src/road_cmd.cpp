@@ -132,6 +132,8 @@ const OpenTTDRoadRegistryServices &GetRustRoadRegistryServices() noexcept
 		.powered_roadtypes_set = [](RoadTypeInfo *rti, RoadType rt) noexcept { rti->powered_roadtypes.Set(rt); },
 		.set_cost_multiplier = [](RoadTypeInfo *rti, uint16_t value) noexcept { rti->cost_multiplier = value; },
 		.set_flags = [](RoadTypeInfo *rti, uint8_t value) noexcept { rti->flags = static_cast<RoadTypeFlags>(value); },
+		.set_grffile = [](RoadTypeInfo *rti, uint8_t rotsg, const GRFFile *grffile) noexcept { rti->grffile[rotsg] = grffile; },
+		.set_group = [](RoadTypeInfo *rti, uint8_t rotsg, const SpriteGroup *group) noexcept { rti->group[rotsg] = group; },
 		.set_introduces_roadtypes = [](RoadTypeInfo *rti, uint64_t value) noexcept { rti->introduces_roadtypes = RoadTypes{value}; },
 		.set_introduction_date = [](RoadTypeInfo *rti, int32_t value) noexcept { rti->introduction_date = TimerGameCalendar::Date(value); },
 		.set_label = [](RoadTypeInfo *rti, uint32_t value) noexcept { rti->label = value; },

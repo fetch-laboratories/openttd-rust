@@ -102,7 +102,7 @@ crate::abi::layouts! {
         stage, spriteid, file, grffile, grfconfig, nfo_line, skip_sprites, spritegroups
     };
     "OpenTTDGrfLoadingServices" ["grf_loading"] => Services {
-        action2, airport_classes, airports, bindings, cargo, clocks, engine, engines, finance,
+        action2, airport_classes, airports, cargo, clocks, engine, engines, finance,
         generic, global, houses, industry, object_classes, reads, roadstop_classes,
         station_classes, stations, text, types,
         filename, flags, get_name, grfid, info, md5sum, name, set_flag, set_grfid, set_status,
@@ -352,13 +352,11 @@ pub(crate) type ChangeInfoLeaf = extern "C" fn(
 #[repr(C)]
 pub struct Services {
     /// Action 2's table.
-    action2: *const crate::newgrf_act2::Services,
+    pub(crate) action2: *const crate::newgrf_act2::Services,
     /// `AirportClass`'s table.
     airport_classes: *const crate::newgrf_class::Services<crate::station_cmd::AirportSpec>,
     /// The airport definitions' table.
     pub(crate) airports: *const crate::airport_definitions::Services,
-    /// The loading bindings' table.
-    pub(crate) bindings: *const crate::newgrf_act3::loading::BindingServices,
     /// The cargo registry's table.
     cargo: *const crate::cargo_registry::Services,
     /// The clock table.
@@ -640,7 +638,7 @@ impl Services {
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
-    fn types(&self) -> &'static crate::type_registry::Services {
+    pub(crate) fn types(&self) -> &'static crate::type_registry::Services {
         // SAFETY: The module's contract: the table is process-lifetime.
         unsafe { &*self.types }
     }
@@ -650,7 +648,7 @@ impl Services {
         unsafe_code,
         reason = "the process-lifetime table the loader table names"
     )]
-    fn cargo(&self) -> &'static crate::cargo_registry::Services {
+    pub(crate) fn cargo(&self) -> &'static crate::cargo_registry::Services {
         // SAFETY: The module's contract: the table is process-lifetime.
         unsafe { &*self.cargo }
     }
@@ -2491,22 +2489,12 @@ fn invoke_grf_action_handler(
             0x01,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
         ) => parse(s.skip_act1, buf),
-        (0x02, G::GLS_ACTIVATION) => {
-            // SAFETY: The module's contract.
-            if unsafe { crate::newgrf_act2::parse_action(s.action2(), s, buf) } {
-                Ok(())
-            } else {
-                Err(OTTDByteReaderSignal)
-            }
-        }
+        (0x02, G::GLS_ACTIVATION) => crate::newgrf_act2::new_sprite_group(s, buf),
         (0x03 | 0x0F | 0x11, G::GLS_SAFETYSCAN) => {
             grf_unsafe(s);
             Ok(())
         }
-        // SAFETY: The module's contract.
-        (0x03, G::GLS_ACTIVATION) => unsafe {
-            crate::newgrf_act3::loading::feature_map_sprite_group(s, buf)
-        },
+        (0x03, G::GLS_ACTIVATION) => crate::newgrf_act3::loading::feature_map_sprite_group(s, buf),
         (0x04, G::GLS_ACTIVATION) => crate::newgrf_text::actions::feature_new_name(s, buf),
         (0x05, G::GLS_ACTIVATION) => parse(s.graphics_new, buf),
         (
@@ -3242,7 +3230,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     action2: std::ptr::null(),
     airport_classes: std::ptr::null(),
     airports: std::ptr::null(),
-    bindings: std::ptr::null(),
     cargo: std::ptr::null(),
     clocks: &crate::test_tables::CLOCK,
     engine: std::ptr::null(),

@@ -173,13 +173,6 @@ impl VarSpriteGroupScope {
     pub const VSG_END: Self = Self(3);
 }
 
-/// `VSG_SCOPE_SELF`, for `newgrf_act2.rs`, `newgrf_airport.rs` and `newgrf_roadstop.rs`.
-pub const VSG_SCOPE_SELF: u8 = VarSpriteGroupScope::VSG_SCOPE_SELF.0;
-/// `VSG_SCOPE_PARENT`, for the same files.
-pub const VSG_SCOPE_PARENT: u8 = VarSpriteGroupScope::VSG_SCOPE_PARENT.0;
-/// `VSG_SCOPE_RELATIVE`, for `newgrf_act2.rs`.
-pub const VSG_SCOPE_RELATIVE: u8 = VarSpriteGroupScope::VSG_SCOPE_RELATIVE.0;
-
 /// `DeterministicSpriteGroupSize`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,13 +187,6 @@ impl DeterministicSpriteGroupSize {
     pub const DSG_SIZE_DWORD: Self = Self(2);
 }
 
-/// `DSG_SIZE_BYTE`, for `newgrf_act2.rs`.
-pub(crate) const DSG_SIZE_BYTE: u8 = DeterministicSpriteGroupSize::DSG_SIZE_BYTE.0;
-/// `DSG_SIZE_WORD`, for `newgrf_act2.rs`.
-pub(crate) const DSG_SIZE_WORD: u8 = DeterministicSpriteGroupSize::DSG_SIZE_WORD.0;
-/// `DSG_SIZE_DWORD`, for `newgrf_act2.rs`.
-pub(crate) const DSG_SIZE_DWORD: u8 = DeterministicSpriteGroupSize::DSG_SIZE_DWORD.0;
-
 /// `DeterministicSpriteGroupAdjustType`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,9 +200,6 @@ impl DeterministicSpriteGroupAdjustType {
     /// Modulo.
     pub const DSGA_TYPE_MOD: Self = Self(2);
 }
-
-/// `DSGA_TYPE_NONE`, for `newgrf_act2.rs`.
-pub(crate) const DSGA_TYPE_NONE: u8 = DeterministicSpriteGroupAdjustType::DSGA_TYPE_NONE.0;
 
 /// `DeterministicSpriteGroupAdjustOperation`.
 #[repr(transparent)]
@@ -272,9 +255,6 @@ impl DeterministicSpriteGroupAdjustOperation {
     pub const DSGA_OP_SAR: Self = Self(22);
 }
 
-/// `DSGA_OP_ADD`, for `newgrf_act2.rs`.
-pub(crate) const DSGA_OP_ADD: u8 = DeterministicSpriteGroupAdjustOperation::DSGA_OP_ADD.0;
-
 /// `RandomizedSpriteGroupCompareMode`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,11 +266,6 @@ impl RandomizedSpriteGroupCompareMode {
     /// All of the triggers.
     pub const RSG_CMP_ALL: Self = Self(1);
 }
-
-/// `RSG_CMP_ANY`, for `newgrf_act2.rs`.
-pub(crate) const RSG_CMP_ANY: u8 = RandomizedSpriteGroupCompareMode::RSG_CMP_ANY.0;
-/// `RSG_CMP_ALL`, for `newgrf_act2.rs`.
-pub(crate) const RSG_CMP_ALL: u8 = RandomizedSpriteGroupCompareMode::RSG_CMP_ALL.0;
 
 /// `DeterministicSpriteGroupAdjust`, read in place from the group's vector.
 #[repr(C)]
@@ -1586,6 +1561,22 @@ pub(crate) fn loading(s: &Services, group: *const SpriteGroup) -> RealGroups {
     }
 }
 
+/// `DeterministicSpriteGroup::adjusts.size()`.
+pub(crate) fn adjusts_size(s: &Services, group: *const SpriteGroup) -> usize {
+    vector(s.adjusts, group).len
+}
+
+/// `&DeterministicSpriteGroup::default_result`, which Action 2 writes in place while it builds
+/// the group. The member lives as long as the group.
+#[allow(unsafe_code, reason = "a C++ leaf over a live group")]
+pub(crate) fn default_result(
+    s: &Services,
+    group: *const SpriteGroup,
+) -> *mut DeterministicSpriteGroupResult {
+    // SAFETY: The module's contract: the group is live.
+    unsafe { (s.default_result)(group) }.cast_mut()
+}
+
 /// A `RealSpriteGroup`'s list of groups (can be `SpriteID`s or Callback results), read in place.
 #[derive(Clone, Copy)]
 pub(crate) struct RealGroups {
@@ -2275,6 +2266,85 @@ impl<'a> ProductionGroup<'a> {
         // SAFETY: As above.
         unsafe { *(self.s.again)(self.group) }
     }
+
+    // The writers below store through the same leaves, for Action 2, which builds the group.
+
+    /// Store `version`.
+    pub(crate) fn set_version(self, version: u8) {
+        // SAFETY: `new`'s contract, as for every writer below; the group is not `const` in
+        // C++, and no reference to the member is live.
+        unsafe {
+            (self.s.version)(self.group).cast_mut().write(version);
+        }
+    }
+
+    /// Store `num_input`.
+    pub(crate) fn set_num_input(self, num_input: u8) {
+        // SAFETY: As above.
+        unsafe {
+            (self.s.num_input)(self.group).cast_mut().write(num_input);
+        }
+    }
+
+    /// Store `subtract_input[i]`.
+    pub(crate) fn set_subtract_input(self, i: usize, value: i16) {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
+        unsafe {
+            (self.s.subtract_input)(self.group)
+                .cast_mut()
+                .add(i)
+                .write(value);
+        }
+    }
+
+    /// Store `cargo_input[i]`.
+    pub(crate) fn set_cargo_input(self, i: usize, cargo: crate::cargo_type::CargoType) {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
+        unsafe {
+            (self.s.cargo_input)(self.group)
+                .cast_mut()
+                .add(i)
+                .write(cargo.0);
+        }
+    }
+
+    /// Store `num_output`.
+    pub(crate) fn set_num_output(self, num_output: u8) {
+        // SAFETY: As above.
+        unsafe {
+            (self.s.num_output)(self.group).cast_mut().write(num_output);
+        }
+    }
+
+    /// Store `add_output[i]`.
+    pub(crate) fn set_add_output(self, i: usize, value: u16) {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
+        unsafe {
+            (self.s.add_output)(self.group)
+                .cast_mut()
+                .add(i)
+                .write(value);
+        }
+    }
+
+    /// Store `cargo_output[i]`.
+    pub(crate) fn set_cargo_output(self, i: usize, cargo: crate::cargo_type::CargoType) {
+        // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
+        unsafe {
+            (self.s.cargo_output)(self.group)
+                .cast_mut()
+                .add(i)
+                .write(cargo.0);
+        }
+    }
+
+    /// Store `again`.
+    pub(crate) fn set_again(self, again: u8) {
+        // SAFETY: As above.
+        unsafe {
+            (self.s.again)(self.group).cast_mut().write(again);
+        }
+    }
 }
 
 /// `ScopeResolver::GetRandomBits` and `GetRandomTriggers` of the C++ base class.
@@ -2624,6 +2694,25 @@ pub(crate) const fn production_table(
         subtract_input,
         version,
         ..native_table(native)
+    }
+}
+
+/// [`production_table`] whose deterministic groups answer `adjusts` and `default_result`, for
+/// Action 2's tests, which build both kinds of group. No group is resolved.
+#[cfg(test)]
+pub(crate) const fn construction_table(
+    adjusts: unsafe extern "C" fn(
+        *const SpriteGroup,
+        *mut usize,
+    ) -> *const DeterministicSpriteGroupAdjust,
+    default_result: unsafe extern "C" fn(
+        *const SpriteGroup,
+    ) -> *const DeterministicSpriteGroupResult,
+) -> Services {
+    Services {
+        adjusts,
+        default_result,
+        ..production_table(crate::test_tables::unreachable2)
     }
 }
 
