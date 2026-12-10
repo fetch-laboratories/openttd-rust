@@ -412,6 +412,12 @@ mod controller {
         assert!(!flooded);
         VICTIMS.get()
     }
+    /// The command that runs the named test alone in a child, with `case` in `var`.
+    fn child(name: &str, var: &str, case: &str) -> std::process::Command {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", name]).env(var, case);
+        command
+    }
     const RATING_REACHED: i32 = 43;
     /// `ModifyStationRatingAround` follows the news: its first service ends the child,
     /// after checking the effects recorded so far.
@@ -438,11 +444,7 @@ mod controller {
         const CHILD: &str = "OPENTTD_ROAD_CRASH_CHILD";
         let Some(case) = std::env::var_os(CHILD) else {
             for case in ["0 3", "0 4", "4 3", "4 4"] {
-                let status = std::process::Command::new(std::env::current_exe().unwrap())
-                    .args(["--exact", NAME])
-                    .env(CHILD, case)
-                    .status()
-                    .unwrap();
+                let status = child(NAME, CHILD, case).status().unwrap();
                 assert_eq!(status.code(), Some(RATING_REACHED), "case {case}");
             }
             return;
@@ -546,9 +548,7 @@ mod controller {
         const CHILD: &str = "OPENTTD_ROAD_UPDATE_SPEED_CHILD";
         static MODEL: u8 = 2;
         if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
+            let status = child(NAME, CHILD, "1")
                 .env(crate::services_assert::ISOLATED_CHILD, "1")
                 .status()
                 .unwrap();
@@ -589,11 +589,7 @@ mod controller {
         const NAME: &str = "road::tests::controller::road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine";
         const CHILD: &str = "OPENTTD_ROAD_UPDATE_CACHE_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .status()
-                .unwrap();
+            let status = child(NAME, CHILD, "1").status().unwrap();
             assert_eq!(status.code(), Some(ASSERTION_EXIT));
             return;
         }
@@ -632,11 +628,7 @@ mod controller {
         const NAME: &str = "road::tests::controller::road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler";
         const CHILD: &str = "OPENTTD_ROAD_UPDATE_CACHE_FIRST_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .status()
-                .unwrap();
+            let status = child(NAME, CHILD, "1").status().unwrap();
             assert_eq!(status.code(), Some(ASSERTION_EXIT));
             return;
         }
