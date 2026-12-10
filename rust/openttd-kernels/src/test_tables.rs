@@ -1966,7 +1966,6 @@ pub(crate) const VEHICLE_TRANSACTION: crate::vehicle_transactions::TransactionSe
         clear_name: unreachable1,
         set_name: unreachable2,
         interval_clamp: unreachable2,
-        set_interval: unreachable4,
         max_name: 0,
     };
 
@@ -1977,9 +1976,7 @@ pub(crate) const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =
         transactions: &FLEET_TRANSACTIONS,
         vehicles: &VEHICLE,
         orders: &ORDERS,
-        aircraft_start: unreachable1,
         value: unreachable1,
-        valid_cargo: unreachable1,
     };
 
 /// `crate::vehicle_transactions::SelectionServices` with every callback unreachable.
@@ -2012,10 +2009,7 @@ pub(crate) const REFIT: crate::vehicle_transactions::refit::Services =
         ship: &SHIP_LEAVES,
         road_ground: &ROAD_GROUND,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
-        cargo_kind: unreachable1,
-        set_cargo_kind: unreachable3,
         invalidate_chain: unreachable1,
-        aircraft_handle: unreachable1,
     };
 
 /// `crate::vehicle::visits::Services` with every callback unreachable.

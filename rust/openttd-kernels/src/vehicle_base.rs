@@ -1350,6 +1350,18 @@ impl crate::vehicle::VehicleRef {
         self.vehicle_flags()
             .test(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
     }
+    /// `Vehicle::SetServiceIntervalIsCustom`: set or clear the custom flag in place.
+    #[inline]
+    pub(crate) fn set_service_interval_is_custom(self, on: bool) {
+        let consist = crate::orders::consist(self);
+        let flags = consist.vehicle_flags();
+        // `EnumBitSet::Set(value, on)`: set the flag when on, reset it otherwise.
+        consist.set_vehicle_flags(if on {
+            flags.set(VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM)
+        } else {
+            flags.reset(VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM)
+        });
+    }
     /// `Vehicle::SetServiceIntervalIsPercent`: set or clear the percent flag in place.
     #[inline]
     pub(crate) fn set_service_interval_is_percent(self, on: bool) {

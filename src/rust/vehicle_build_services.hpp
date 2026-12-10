@@ -82,15 +82,6 @@ static void VehicleConstructRoadCapacity(void *front, void *part, uint16_t capac
 	RustVehicleInvalidateNewGRFCache(v);
 	RustVehicleInvalidateNewGRFCache(u);
 }
-static void VehicleConstructEngineCommon(void *shell, uint16_t engine, uint16_t reliability, uint16_t decay) noexcept
-{
-	Vehicle *v = static_cast<Vehicle *>(shell);
-	v->SetLastStationVisited(StationID::Invalid());
-	RustVehicleSetLastLoadingStation(RustVehicle(v), StationID::Invalid().base());
-	RustVehicleSetEngine(RustVehicle(v), engine);
-	v->reliability = reliability;
-	v->reliability_spd_dec = decay;
-}
 static void VehicleConstructServiceDates(void *shell, uint16_t interval) noexcept
 {
 	Vehicle *v = static_cast<Vehicle *>(shell);
@@ -120,7 +111,6 @@ static const OpenTTDVehicleConstructServices &GetVehicleConstructServices() noex
 		.aircraft_place = VehicleConstructAircraftPlace,
 		.aircraft_properties = VehicleConstructAircraftProperties, .rotor = VehicleConstructRotor,
 		.road_capacity = VehicleConstructRoadCapacity,
-		.engine_common = VehicleConstructEngineCommon,
 		.service_dates = VehicleConstructServiceDates, .build_stamp = VehicleConstructStamp,
 		.service_flags = VehicleConstructServiceFlags,
 	};
@@ -149,14 +139,6 @@ const OpenTTDVehicleBuildServices &GetRustVehicleBuildServices() noexcept
 	return services;
 }
 
-static void VehicleCloneCopyService(void *source, void *destination) noexcept
-{
-	const Vehicle *v = static_cast<Vehicle *>(source);
-	Vehicle *w = static_cast<Vehicle *>(destination);
-	w->service_interval = v->service_interval;
-	w->SetServiceIntervalIsCustom(v->ServiceIntervalIsCustom());
-	RustVehicleSetServiceIntervalIsPercent(w, v->ServiceIntervalIsPercent());
-}
 static long VehicleCloneParseSuffix(OpenTTDByteSpan suffix) noexcept
 {
 	long num;
@@ -169,10 +151,7 @@ const OpenTTDVehicleCloneServices &GetRustVehicleCloneServices() noexcept
 {
 	static const OpenTTDVehicleCloneServices services{
 		.build = &GetRustVehicleBuildServices(),
-		.next_vehicle = RustOpaqueVehicleRead<void *, RustVehicleNextVehicle<Vehicle>>,
-		.has_articulated = RustOpaqueVehicleRead<bool, RustGroundHasArticulated<Vehicle>>,
-		.next_articulated = RustOpaqueHandleRead<void *, RustVehicleNextArticulated>,
-		.copy_service = VehicleCloneCopyService, .parse_suffix = VehicleCloneParseSuffix,
+		.parse_suffix = VehicleCloneParseSuffix,
 	};
 	return services;
 }

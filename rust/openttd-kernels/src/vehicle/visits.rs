@@ -1198,7 +1198,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
 
         VehicleType::VEH_AIRCRAFT => {
             set_window_classes_dirty(WindowClass::WC_AIRCRAFT_LIST);
-            let aircraft = (s.refit.aircraft_handle)(v.0.as_ptr());
+            let aircraft = crate::aircraft::Vehicle::of(v, index);
             // SAFETY: The live aircraft and its static controller table.
             unsafe { crate::aircraft::handle_aircraft_enter_hangar(s.refit.aircraft, aircraft) };
         }

@@ -119,11 +119,12 @@ pub(crate) unsafe fn cmd_build_vehicle(
     );
     /* Engines without valid cargo should not be available */
     let default_cargo = e.get_default_cargo_type().0;
-    if !(c.valid_cargo)(default_cargo) {
+    if !crate::cargo_type::is_valid_cargo_type(crate::cargo_type::CargoType(default_cargo)) {
         value.error(StringID::INVALID_STRING_ID);
         return Result::default();
     }
-    let refitting = (c.valid_cargo)(cargo) && cargo != default_cargo;
+    let refitting = crate::cargo_type::is_valid_cargo_type(crate::cargo_type::CargoType(cargo))
+        && cargo != default_cargo;
     /* Check whether the number of vehicles we need to build can be built according to pool space. */
     let count = match kind {
         VehicleType::VEH_TRAIN => {
@@ -291,7 +292,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 crate::cargo_type::CargoLabel::CT_MAIL,
             )
             .0;
-            if (c.valid_cargo)(mail) {
+            if crate::cargo_type::is_valid_cargo_type(crate::cargo_type::CargoType(mail)) {
                 result.capacity.cargo[usize::from(mail)] = u32::from(result.capacity.mail);
             }
         }

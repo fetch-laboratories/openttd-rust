@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Whole clone assembly, including partial construction and order/cash rollback.
-use super::{build, refit, vehicle_ref};
+use super::{build, refit};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_type::ExpensesType;
@@ -10,28 +10,20 @@ use crate::services::{ByteSpan, CommandCost, Cost};
 use crate::strings_type::StringID;
 use crate::table::strings::{STR_ERROR_TOO_MANY_VEHICLES_IN_GAME, STR_ERROR_VEHICLE_IS_DESTROYED};
 use crate::tile_type::TileIndex;
+use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
 use std::ffi::c_long;
-use std::ptr;
 #[repr(C)]
 pub struct Services {
     pub build: &'static build::Services,
-    pub next_vehicle: extern "C" fn(*mut ()) -> *mut (),
-    pub has_articulated: extern "C" fn(*mut ()) -> bool,
-    pub next_articulated: extern "C" fn(*mut ()) -> *mut (),
-    pub copy_service: extern "C" fn(*mut (), *mut ()),
     pub parse_suffix: extern "C" fn(ByteSpan) -> c_long,
 }
 /// `Command<CMD_SELL_VEHICLE>::Do(flags, v->index, true, false, INVALID_CLIENT_ID)`.
-unsafe fn sell(s: &Services, out: *mut CommandCost, flags: DoCommandFlags, v: *mut ()) {
+unsafe fn sell(s: &Services, out: *mut CommandCost, flags: DoCommandFlags, v: VehicleRef) {
     let c = s.build.refit.common;
     let b = c.base;
-    let id = {
-        crate::fleet::record(b.groups, v)
-            .index(b.groups.vehicles.newgrf())
-            .0
-    };
+    let id = v.index(b.groups.vehicles.newgrf()).0;
     crate::command::command_do(
         b.commands,
         Cost(out, b.cost),
@@ -57,12 +49,12 @@ unsafe fn copy_group(
     s: &Services,
     out: *mut CommandCost,
     flags: DoCommandFlags,
-    old: *mut (),
-    new: *mut (),
+    old: VehicleRef,
+    new: VehicleRef,
 ) {
     let b = s.build.refit.common.base;
-    let group_id = crate::fleet::record(b.groups, old).group_id(b.groups);
-    let veh_id = crate::fleet::record(b.groups, new).index(b.groups.vehicles.newgrf());
+    let group_id = old.group_id(b.groups);
+    let veh_id = new.index(b.groups.vehicles.newgrf());
     crate::command::command_do(
         b.commands,
         Cost(out, b.cost),
@@ -91,8 +83,8 @@ unsafe fn orders(
     out: *mut CommandCost,
     flags: DoCommandFlags,
     share: bool,
-    old: *mut (),
-    new: *mut (),
+    old: VehicleRef,
+    new: VehicleRef,
 ) {
     let c = s.build.refit.common;
     let b = c.base;
@@ -103,13 +95,6 @@ unsafe fn orders(
         flags,
         |flags| {
             let base = c.orders.base;
-            // SAFETY: `new` and `old` are live vehicle shells.
-            let (new, old) = unsafe {
-                (
-                    crate::vehicle::VehicleRef::from_shell(new.cast(), base),
-                    crate::vehicle::VehicleRef::from_shell(old.cast(), base),
-                )
-            };
             crate::orders::cmd_clone_order(
                 c.orders,
                 Cost(out, b.cost),
@@ -174,58 +159,50 @@ unsafe fn cmd_clone_vehicle(
         total.error(StringID::INVALID_STRING_ID);
         return invalid;
     }
-    let mut v: *mut () = handle.shell().cast();
-    let original = v;
+    let newgrf = b.groups.vehicles.newgrf();
+    let v_front = handle;
+    let mut v = v_front;
     /*
-     * original (v_front) is the front engine in the original vehicle
+     * v_front is the front engine in the original vehicle
      * v is the car/vehicle of the original vehicle that is currently being copied
-     * front (w_front) is the front engine of the cloned vehicle
+     * w_front is the front engine of the cloned vehicle
      * w is the car/vehicle currently being cloned
-     * rear (w_rear) is the rear end of the cloned train. It's used to add more cars and is only used by trains
+     * w_rear is the rear end of the cloned train. It's used to add more cars and is only used by trains
      */
     unsafe {
-        b.commands
-            .ownership(temporary, handle.owner(), TileIndex(0));
+        b.commands.ownership(temporary, v.owner(), TileIndex(0));
     };
     if !(b.cost.success)(temporary) {
         total.take(Cost(temporary, b.cost));
         return invalid;
     }
     /* Crashed trains can only be cloned before cleanup begins. */
-    if handle.vehicle_type() == VehicleType::VEH_TRAIN
-        && (!handle.is_front_engine()
-            || crate::train::Handle::from_vehicle(handle).crash_anim_pos() >= 4400)
+    if v.vehicle_type() == VehicleType::VEH_TRAIN
+        && (!v.is_front_engine() || crate::train::Handle::from_vehicle(v).crash_anim_pos() >= 4400)
     {
         total.error(STR_ERROR_VEHICLE_IS_DESTROYED);
         return invalid;
     }
     /* check that we can allocate enough vehicles */
     if !flags.test(DoCommandFlag::Execute) {
-        let mut count = 0_i32;
-        loop {
-            count += 1;
-            v = (unsafe { vehicle_ref(v, c.vehicles) })
-                .next()
-                .map_or(ptr::null_mut(), |v| v.shell().cast());
-            if v.is_null() {
-                break;
-            }
+        let mut veh_counter = 0_i32;
+        let mut part = Some(v);
+        while let Some(v) = part {
+            veh_counter += 1;
+            part = v.next();
         }
-        if !(s.build.refit.common.vehicles.can_allocate)(count as usize) {
+        if !(c.vehicles.can_allocate)(veh_counter as usize) {
             total.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME);
             return invalid;
         }
     }
-    v = original;
-    let mut w: *mut ();
-    let mut front: *mut () = ptr::null_mut();
-    let mut rear: Option<crate::vehicle::VehicleRef> = None;
-    let mut new_id = invalid;
+    let mut w_front: Option<VehicleRef> = None;
+    let mut w_rear: Option<VehicleRef> = None;
+    let mut new_veh_id = invalid;
     loop {
         /* we build the rear ends of multiheaded trains with the front ones */
-        let source = crate::fleet::record(b.groups, v);
-        if source.vehicle_type() != VehicleType::VEH_TRAIN
-            || !crate::ground_vehicle::is_rear_dualheaded(source.subtype())
+        if v.vehicle_type() != VehicleType::VEH_TRAIN
+            || !crate::ground_vehicle::is_rear_dualheaded(v.subtype())
         {
             /* In case we're building a multi headed vehicle and the maximum number of
              * vehicles is almost reached (e.g. max trains - 1) not all vehicles would
@@ -233,13 +210,12 @@ unsafe fn cmd_clone_vehicle(
              * 'new' vehicles whereas they would immediately be joined with a primary
              * engine. This caused the vehicle to be not build as 'the limit' had been
              * reached, resulting in partially build vehicles and such. */
-            let build_flags = if flags.test(DoCommandFlag::Execute) && !source.is_primary_vehicle()
-            {
+            let build_flags = if flags.test(DoCommandFlag::Execute) && !v.is_primary_vehicle() {
                 flags.with(DoCommandFlags::from_element(DoCommandFlag::AutoReplace))
             } else {
                 flags
             };
-            let engine = source.engine_type();
+            let engine = v.engine_type();
             let built = crate::command::command_do(
                 b.commands,
                 Cost(part, b.cost),
@@ -262,58 +238,51 @@ unsafe fn cmd_clone_vehicle(
                     )
                 },
             );
-            new_id = built.id;
+            new_veh_id = built.id;
             if !(b.cost.success)(part) {
                 /* Can't build a part, then sell the stuff we already made; clear up the mess */
-                if !front.is_null() {
+                if let Some(w_front) = w_front {
                     crate::witness::hit(crate::witness::VT_CLONE_BUILD_SELL);
-                    unsafe { sell(s, temporary, flags, front) };
+                    unsafe { sell(s, temporary, flags, w_front) };
                 }
                 total.take(Cost(part, b.cost));
                 return invalid;
             }
             total.add_money((b.cost.money)(part));
             if flags.test(DoCommandFlag::Execute) {
-                let Some(new) = crate::vehicle_base::get_asserted(
+                let Some(w) = crate::vehicle_base::get_asserted(
                     &b.groups.vehicles.orders().scheduler().pool(),
-                    VehicleID(new_id),
+                    VehicleID(new_veh_id),
                 ) else {
                     crate::services_assert::not_reached()
                 };
-                w = new.shell().cast();
-                if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::VEH_TRAIN {
-                    /* Only copy the reverse state if neither old or new vehicle implements reverse-on-build probability callback. */
-                    let old = unsafe { super::vehicle_ref(v, c.vehicles) };
-                    let old_train = crate::train::Handle::from_vehicle(old);
-                    if old_train
+                if v.vehicle_type() == VehicleType::VEH_TRAIN
+                    && crate::train::Handle::from_vehicle(v)
                         .flags()
                         .test(crate::train::VehicleRailFlag::Flipped)
+                {
+                    /* Only copy the reverse state if neither old or new vehicle implements reverse-on-build probability callback. */
+                    if crate::newgrf_vehicle::test_vehicle_build_probability(
+                        newgrf,
+                        Some(v),
+                        v.engine_type(),
+                        crate::newgrf_vehicle::BuildProbabilityType::Reversed,
+                    )
+                    .is_none()
                         && crate::newgrf_vehicle::test_vehicle_build_probability(
-                            c.vehicles.newgrf(),
-                            Some(old),
-                            old.engine_type(),
-                            crate::newgrf_vehicle::BuildProbabilityType::Reversed,
-                        )
-                        .is_none()
-                        && crate::newgrf_vehicle::test_vehicle_build_probability(
-                            c.vehicles.newgrf(),
-                            Some(new),
-                            new.engine_type(),
+                            newgrf,
+                            Some(w),
+                            w.engine_type(),
                             crate::newgrf_vehicle::BuildProbabilityType::Reversed,
                         )
                         .is_none()
                     {
-                        let new_train = crate::train::Handle::from_vehicle(new);
-                        new_train.set_flags(
-                            new_train
-                                .flags()
-                                .set(crate::train::VehicleRailFlag::Flipped),
-                        );
+                        let w_train = crate::train::Handle::from_vehicle(w);
+                        w_train
+                            .set_flags(w_train.flags().set(crate::train::VehicleRailFlag::Flipped));
                     }
                 }
-                if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::VEH_TRAIN
-                    && !crate::fleet::record(b.groups, v).is_front_engine()
-                {
+                if v.vehicle_type() == VehicleType::VEH_TRAIN && !v.is_front_engine() {
                     /* this s a train car
                      * add this unit to the end of the train */
                     let moved = unsafe {
@@ -322,10 +291,10 @@ unsafe fn cmd_clone_vehicle(
                             part,
                             flags,
                             super::rail::CmdMoveRailVehicle {
-                                src_veh: new.index(b.groups.vehicles.newgrf()),
-                                dest_veh: rear
+                                src_veh: w.index(newgrf),
+                                dest_veh: w_rear
                                     .unwrap_or_else(|| crate::services_assert::not_reached())
-                                    .index(b.groups.vehicles.newgrf()),
+                                    .index(newgrf),
                                 move_chain: true,
                             },
                         )
@@ -334,8 +303,11 @@ unsafe fn cmd_clone_vehicle(
                         /* The train can't be joined to make the same consist as the original.
                          * Sell what we already made (clean up) and return an error.           */
                         crate::witness::hit(crate::witness::VT_CLONE_JOIN_SELL);
+                        // A train car follows its front engine, which set `w_front`.
+                        let w_front =
+                            w_front.unwrap_or_else(|| crate::services_assert::not_reached());
                         unsafe {
-                            sell(s, temporary, flags, front);
+                            sell(s, temporary, flags, w_front);
                             sell(s, temporary, flags, w);
                         }
                         // return error and the message returned from CMD_MOVE_RAIL_VEHICLE
@@ -344,35 +316,37 @@ unsafe fn cmd_clone_vehicle(
                     }
                 } else {
                     /* this is a front engine or not a train. */
-                    front = w;
-                    (s.copy_service)(v, w);
+                    w_front = Some(w);
+                    w.set_service_interval(newgrf, v.get_service_interval(newgrf));
+                    w.set_service_interval_is_custom(v.service_interval_is_custom());
+                    w.set_service_interval_is_percent(v.service_interval_is_percent());
                 }
-                rear = Some(new); // trains needs to know the last car in the train, so they can add more in next loop
+                w_rear = Some(w); // trains needs to know the last car in the train, so they can add more in next loop
             }
         }
-        if crate::fleet::record(b.groups, v).vehicle_type() != VehicleType::VEH_TRAIN {
+        if v.vehicle_type() != VehicleType::VEH_TRAIN {
             break;
         }
-        v = (s.next_vehicle)(v);
-        if v.is_null() {
+        let Some(next) = v.next_vehicle() else {
             break;
-        }
+        };
+        v = next;
     }
-    if flags.test(DoCommandFlag::Execute)
-        && crate::fleet::record(b.groups, original).vehicle_type() == VehicleType::VEH_TRAIN
-    {
+    // Each execution built a front, which set `w_front`; a test run builds none.
+    let built = |w_front: Option<VehicleRef>| {
+        w_front.unwrap_or_else(|| crate::services_assert::not_reached())
+    };
+    if flags.test(DoCommandFlag::Execute) && v_front.vehicle_type() == VehicleType::VEH_TRAIN {
         /* for trains this needs to be the front engine due to the callback function */
-        new_id = crate::fleet::record(b.groups, front)
-            .index(b.groups.vehicles.newgrf())
-            .0;
+        new_veh_id = built(w_front).index(newgrf).0;
     }
     if flags.test(DoCommandFlag::Execute) {
         /* Cloned vehicles belong to the same group */
-        unsafe { copy_group(s, temporary, flags, original, front) };
+        unsafe { copy_group(s, temporary, flags, v_front, built(w_front)) };
     }
     /* Take care of refitting. */
-    w = front;
-    v = original;
+    let mut w = w_front;
+    let mut v = v_front;
     /* Both building and refitting are influenced by newgrf callbacks, which
      * makes it impossible to accurately estimate the cloning costs. In
      * particular, it is possible for engines of the same type to be built with
@@ -382,19 +356,17 @@ unsafe fn cmd_clone_vehicle(
     loop {
         loop {
             if flags.test(DoCommandFlag::Execute) {
-                crate::services_assert::assert_with(|| !w.is_null());
+                crate::services_assert::assert_with(|| w.is_some());
+                // The assertion above, or the original's dereference, guards `w`.
+                let cw = w.unwrap_or_else(|| crate::services_assert::not_reached());
                 /* Find out what's the best sub type */
-                let source = crate::fleet::record(b.groups, v);
-                let clone = crate::fleet::record(b.groups, w);
-                let cargo = source.cargo_type(b.groups.vehicles.newgrf());
-                let subtype = (c.transactions.get_best_fitting_sub_type)(source, clone, cargo);
-                let new_cargo = (r.cargo_kind)(clone.0.as_ptr());
-                // Subtype selection invokes NewGRF: observe the source cargo again.
-                if new_cargo.cargo != source.cargo_type(b.groups.vehicles.newgrf()).0
-                    || new_cargo.subtype != subtype
+                let subtype =
+                    (c.transactions.get_best_fitting_sub_type)(v, cw, v.cargo_type(newgrf));
+                if cw.cargo_type(newgrf) != v.cargo_type(newgrf)
+                    || cw.cargo_subtype(newgrf) != subtype
                 {
-                    let id = clone.index(b.groups.vehicles.newgrf()).0;
-                    let cargo = source.cargo_type(b.groups.vehicles.newgrf()).0;
+                    let id = cw.index(newgrf);
+                    let cargo = v.cargo_type(newgrf);
                     crate::command::command_do(
                         b.commands,
                         Cost(part, b.cost),
@@ -407,8 +379,8 @@ unsafe fn cmd_clone_vehicle(
                                 temporary,
                                 flags,
                                 refit::CmdRefitVehicle {
-                                    veh_id: VehicleID(id),
-                                    new_cargo_type: CargoType(cargo),
+                                    veh_id: id,
+                                    new_cargo_type: cargo,
                                     new_subtype: subtype,
                                     auto_refit: false,
                                     only_this: true,
@@ -421,78 +393,79 @@ unsafe fn cmd_clone_vehicle(
                         total.add_money((b.cost.money)(part));
                     }
                 }
-                if crate::vehicle_base::is_ground_vehicle(
-                    crate::fleet::record(b.groups, w).vehicle_type(),
-                ) && (s.has_articulated)(w)
+                if crate::vehicle_base::is_ground_vehicle(cw.vehicle_type())
+                    && cw.has_articulated_part()
                 {
-                    w = (s.next_articulated)(w);
+                    w = cw.get_next_articulated_part();
                 } else {
                     break;
                 }
             } else {
-                let e = r.vehicle_engine(unsafe { super::vehicle_ref(v, c.vehicles) }.0.as_ptr());
-                let initial = if crate::engine_capabilities::can_carry_cargo(e) {
-                    e.get_default_cargo_type().0
+                let e = r.vehicle_engine(v.0.as_ptr());
+                let initial_cargo = if crate::engine_capabilities::can_carry_cargo(e) {
+                    e.get_default_cargo_type()
                 } else {
-                    CargoType::INVALID_CARGO.0
+                    CargoType::INVALID_CARGO
                 };
-                let old_cargo =
-                    (r.cargo_kind)(unsafe { super::vehicle_ref(v, c.vehicles) }.0.as_ptr());
-                if old_cargo.cargo != initial && (c.valid_cargo)(initial) {
+                if v.cargo_type(newgrf) != initial_cargo
+                    && crate::cargo_type::is_valid_cargo_type(initial_cargo)
+                {
                     unsafe {
                         refit::get_refit_cost(
                             r,
                             part,
-                            ptr::null_mut(),
-                            crate::fleet::record(b.groups, v).engine_type(),
-                            CargoType(old_cargo.cargo),
-                            old_cargo.subtype,
+                            None,
+                            v.engine_type(),
+                            v.cargo_type(newgrf),
+                            v.cargo_subtype(newgrf),
                         )
                     };
                     total.add(Cost(part, b.cost));
                 }
             }
-            if crate::vehicle_base::is_ground_vehicle(
-                crate::fleet::record(b.groups, v).vehicle_type(),
-            ) && (s.has_articulated)(v)
+            if crate::vehicle_base::is_ground_vehicle(v.vehicle_type()) && v.has_articulated_part()
             {
-                v = (s.next_articulated)(v);
+                // `HasArticulatedPart()` has just found the part.
+                v = v.get_next_articulated_part().unwrap();
             } else {
                 break;
             }
-            if v.is_null() {
-                break;
-            }
         }
-        if flags.test(DoCommandFlag::Execute)
-            && crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::VEH_TRAIN
-        {
-            w = (s.next_vehicle)(w);
+        if flags.test(DoCommandFlag::Execute) && v.vehicle_type() == VehicleType::VEH_TRAIN {
+            w = built(w).next_vehicle();
         }
-        if crate::fleet::record(b.groups, v).vehicle_type() != VehicleType::VEH_TRAIN {
+        if v.vehicle_type() != VehicleType::VEH_TRAIN {
             break;
         }
-        v = (s.next_vehicle)(v);
-        if v.is_null() {
+        let Some(next) = v.next_vehicle() else {
             break;
-        }
+        };
+        v = next;
     }
     if flags.test(DoCommandFlag::Execute) {
+        let w_front = built(w_front);
         /*
          * Set the orders of the vehicle. Cannot do it earlier as we need
          * the vehicle refitted before doing this, otherwise the moved
          * cargo types might not match (passenger vs non-passenger)
          */
-        unsafe { orders(s, part, flags, share, original, front) };
+        unsafe { orders(s, part, flags, share, v_front, w_front) };
         if !(b.cost.success)(part) {
             /* The vehicle has already been bought, so now it must be sold again. */
-            unsafe { sell(s, temporary, flags, front) };
+            unsafe { sell(s, temporary, flags, w_front) };
             total.take(Cost(part, b.cost));
             return invalid;
         }
         /* Now clone the vehicle's name, if it has one. */
-        if (b.name)(original).size != 0 {
-            unsafe { super::clone_name::clone_name(c, s.parse_suffix, original, front) };
+        if (b.name)(v_front.shell().cast()).size != 0 {
+            unsafe {
+                super::clone_name::clone_name(
+                    c,
+                    s.parse_suffix,
+                    v_front.shell().cast(),
+                    w_front.shell().cast(),
+                );
+            };
         }
         /* Since we can't estimate the cost of cloning a vehicle accurately we must
          * check whether the company has enough money manually. */
@@ -502,11 +475,11 @@ unsafe fn cmd_clone_vehicle(
             Cost(out, b.cost),
         ) {
             /* The vehicle has already been bought, so now it must be sold again. */
-            unsafe { sell(s, temporary, flags, front) };
+            unsafe { sell(s, temporary, flags, w_front) };
             return invalid;
         }
     }
-    new_id
+    new_veh_id
 }
 /// # Safety
 /// As `cmd_clone_vehicle`.
@@ -542,6 +515,6 @@ pub unsafe extern "C" fn openttd_rust_vehicle_clone(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleCloneServices" ["probe"] => Services {
-        build, next_vehicle, has_articulated, next_articulated, copy_service, parse_suffix,
+        build, parse_suffix,
     };
 }

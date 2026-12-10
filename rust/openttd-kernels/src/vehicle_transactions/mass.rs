@@ -4,11 +4,10 @@ use super::{CommonServices, SelectionServices, depot_list, generate_list};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
-use crate::game_state::GameState;
 use crate::network_type::ClientID;
 use crate::services::{CommandCost, Cost};
 use crate::tile_type::TileIndex;
-use crate::vehicle_type::{DepotCommandFlags, VehicleID, VehicleType};
+use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 
 /// The native `VehicleListIdentifier`, with the native `Valid()` result the
@@ -26,10 +25,6 @@ pub struct Services {
     pub common: &'static CommonServices,
     pub selection: &'static SelectionServices,
     pub send: extern "C" fn(*mut CommandCost, *mut (), u16, u8),
-    pub service: u8,
-    pub mass_send: u8,
-    pub dont_cancel: u8,
-    pub invalid_client: u32,
 }
 impl ListId {
     /// The typed identifier.
@@ -42,23 +37,8 @@ impl ListId {
         }
     }
 }
-static POOL: GameState<Vec<Vec<*mut ()>>> = GameState::new(Vec::new());
+/// The command's local `VehicleList`, of the selected vehicles' shells.
 struct List(Vec<*mut ()>);
-impl List {
-    fn new() -> Self {
-        // SAFETY: Serialized access; nested commands cannot see this active frame.
-        Self(unsafe { (&mut *POOL.get()).pop() }.unwrap_or_default())
-    }
-}
-impl Drop for List {
-    fn drop(&mut self) {
-        self.0.clear();
-        // SAFETY: Cleared pointers have no destructors or callbacks.
-        unsafe {
-            (&mut *POOL.get()).push(std::mem::take(&mut self.0));
-        }
-    }
-}
 /// `GenerateVehicleSortList` into the transaction-local list.
 unsafe fn generate(s: &Services, list: &mut List, vli: &VehicleListIdentifier) -> bool {
     generate_list(s.selection, *vli, |v| list.0.push(v.shell().cast()))
@@ -110,7 +90,7 @@ unsafe fn nested_sell(s: &Services, cost: *mut CommandCost, flags: DoCommandFlag
                     v_id: id,
                     sell_chain: true,
                     backup_order: false,
-                    client_id: ClientID(s.invalid_client),
+                    client_id: ClientID::INVALID_CLIENT_ID,
                 },
             );
         },
@@ -141,7 +121,7 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
     cmd: CmdMassStartStopVehicle,
 ) {
     let b = s.common.base;
-    let mut list = List::new();
+    let mut list = List(Vec::new());
     if !cmd.vli.valid() || !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vli.vtype) {
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
@@ -239,7 +219,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
     cmd: CmdDepotVehicles,
 ) {
     let b = s.common.base;
-    let mut list = List::new();
+    let mut list = List(Vec::new());
     (b.cost.expense_money)(cost, ExpensesType::EXPENSES_NEW_VEHICLES.0, 0);
     if !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vehicle_type)
         || !depot(s, cmd.tile)
@@ -320,7 +300,7 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
     cmd: CmdDepotVehicles,
 ) {
     let b = s.common.base;
-    let mut list = List::new();
+    let mut list = List(Vec::new());
     (b.cost.expense_money)(cost, ExpensesType::EXPENSES_NEW_VEHICLES.0, 0);
     if !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vehicle_type)
         || !depot(s, cmd.tile)
@@ -418,14 +398,21 @@ unsafe fn send_all_vehicles_to_depot(
     vli: &VehicleListIdentifier,
 ) {
     let b = s.common.base;
-    let mut list = List::new();
+    let mut list = List(Vec::new());
     if !unsafe { generate(s, &mut list, vli) } {
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     }
     /* Send all the vehicles to a depot */
     let mut had_success = false;
-    let depot_cmd = DepotCommandFlags(if service { s.service } else { 0 } | s.dont_cancel);
+    let depot_cmd = if service {
+        DepotCommandFlags::from_element(DepotCommandFlag::Service)
+    } else {
+        DepotCommandFlags::EMPTY
+    }
+    .with(DepotCommandFlags::from_element(
+        DepotCommandFlag::DontCancel,
+    ));
     for i in 0..list.0.len() {
         let id = VehicleID(
             crate::fleet::record(b.groups, list.0[i])
@@ -480,7 +467,7 @@ pub(crate) unsafe fn cmd_send_vehicle_to_depot(
     flags: DoCommandFlags,
     cmd: CmdSendVehicleToDepot,
 ) {
-    if cmd.depot_cmd.0 & s.mass_send != 0 {
+    if cmd.depot_cmd.test(DepotCommandFlag::MassSend) {
         /* Mass goto depot requested */
         if !cmd.vli.valid() {
             crate::command_func::cmd_error(crate::services::Cost(cost, s.common.base.cost));
@@ -492,7 +479,7 @@ pub(crate) unsafe fn cmd_send_vehicle_to_depot(
                 cost,
                 item,
                 flags,
-                cmd.depot_cmd.0 & s.service != 0,
+                cmd.depot_cmd.test(DepotCommandFlag::Service),
                 &cmd.vli,
             );
         }
@@ -532,5 +519,5 @@ pub unsafe extern "C" fn openttd_rust_vehicle_send(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleListId" ["probe"] => ListId { kind, vehicle_type, company, index, valid, };
-    "OpenTTDVehicleMassServices" ["probe"] => crate::vehicle_transactions::mass::Services { common, selection, send, service, mass_send, dont_cancel, invalid_client, };
+    "OpenTTDVehicleMassServices" ["probe"] => crate::vehicle_transactions::mass::Services { common, selection, send, };
 }

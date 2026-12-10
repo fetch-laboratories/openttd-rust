@@ -57,7 +57,6 @@ pub struct TransactionServices {
     pub clear_name: extern "C" fn(*mut ()),
     pub set_name: extern "C" fn(*mut (), ByteSpan),
     pub interval_clamp: extern "C" fn(i32, bool) -> u16,
-    pub set_interval: extern "C" fn(*mut (), u16, bool, bool),
     pub max_name: usize,
 }
 
@@ -199,7 +198,7 @@ pub(crate) unsafe fn cmd_change_service_int(
         is_custom,
         mut is_percent,
     } = cmd;
-    let (v, owner, Some(handle)) = (unsafe { owned_primary(s, cost, veh_id) }) else {
+    let (_, owner, Some(handle)) = (unsafe { owned_primary(s, cost, veh_id) }) else {
         return;
     };
     // The original resolves the company once, after ownership succeeds.
@@ -215,7 +214,10 @@ pub(crate) unsafe fn cmd_change_service_int(
         serv_int = s.interval_default_of(company, handle.vehicle_type()) as u16;
     }
     if flags.test(DoCommandFlag::Execute) {
-        (s.set_interval)(v, serv_int, is_custom, is_percent);
+        handle.set_service_interval(s.groups.vehicles.newgrf(), serv_int);
+        handle.set_service_interval_is_custom(is_custom);
+        handle.set_service_interval_is_percent(is_percent);
+        set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(veh_id));
     }
     (s.cost.zero)(cost);
 }
@@ -562,19 +564,12 @@ pub unsafe extern "C" fn openttd_rust_vehicle_generate_list_abi(
 }
 
 #[repr(C)]
-pub struct AircraftStartState {
-    pub state: u8,
-    pub flags: u8,
-}
-#[repr(C)]
 pub struct CommonServices {
     pub base: &'static TransactionServices,
     pub transactions: &'static crate::fleet::transactions::Services,
     pub vehicles: &'static crate::vehicle::VehicleServices,
     pub orders: &'static crate::orders::Leaves,
-    pub aircraft_start: extern "C" fn(*mut ()) -> AircraftStartState,
     pub value: extern "C" fn(*mut ()) -> i64,
-    pub valid_cargo: extern "C" fn(u8) -> bool,
 }
 /// # Safety
 /// `v` denotes a live shell, established by the caller's source preconditions.
@@ -692,7 +687,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         evaluate_startstop_cb = true;
     }
     let b = s.base;
-    let (v, _, handle) = unsafe { owned_primary(b, cost, veh_id) };
+    let (_, _, handle) = unsafe { owned_primary(b, cost, veh_id) };
     let Some(handle) = handle else {
         return;
     };
@@ -711,10 +706,15 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         VehicleType::VEH_ROAD | VehicleType::VEH_SHIP => (),
         VehicleType::VEH_AIRCRAFT => {
             /* cannot stop airplane when in flight, or when taking off / landing */
-            let state = (s.aircraft_start)(v);
-            if (state.state >= AirportMovementStates::STARTTAKEOFF.0
-                && state.state < AirportMovementStates::TERM7.0)
-                || has_bit(state.flags, AirVehicleFlags::VAF_HELI_DIRECT_DESCENT.0)
+            // `Aircraft::From(v)`'s type assertion comes before either condition.
+            crate::services_assert::assert_with(|| {
+                handle.vehicle_type() == VehicleType::VEH_AIRCRAFT
+            });
+            let a = crate::aircraft::Vehicle::of(handle, veh_id);
+            let state = a.state();
+            if (state >= AirportMovementStates::STARTTAKEOFF.0
+                && state < AirportMovementStates::TERM7.0)
+                || has_bit(a.flags(), AirVehicleFlags::VAF_HELI_DIRECT_DESCENT.0)
             {
                 return (b.cost.error)(cost, STR_ERROR_AIRCRAFT_IS_IN_FLIGHT.0);
             }
@@ -864,19 +864,15 @@ pub unsafe extern "C" fn openttd_rust_vehicle_startstop(
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDAircraftStartState" ["probe"] => AircraftStartState {
-        state, flags,
-    };
     "OpenTTDVehicleCommonServices" ["probe"] => CommonServices {
-        base, transactions, vehicles, orders, aircraft_start,
-        value, valid_cargo,
+        base, transactions, vehicles, orders, value,
     };
     "OpenTTDVehicleSelectionServices" ["probe"] => SelectionServices {
         groups, transactions, vehicles, links, shared, in_depot, list_clear, list_push,
     };
     "OpenTTDVehicleTransactionServices" ["probe"] => TransactionServices {
         shared, commands, cost, groups, name, clear_name, set_name,
-        interval_clamp, set_interval, max_name,
+        interval_clamp, max_name,
     };
 }
 

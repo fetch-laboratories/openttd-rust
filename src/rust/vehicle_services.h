@@ -79,8 +79,6 @@ inline OpenTTDVehicle *RustNextVehicle(uint32_t from) noexcept
 /* Typed signature adapter for synchronous pathfinder vehicle contexts. */
 template <class T> inline auto RustVehicleLast(T *v) noexcept { return v->Last(); }
 inline uint32_t RustVehicleOrderStationLocation(OpenTTDVehicle *v, uint16_t station) noexcept { return VehicleOf(v)->GetOrderStationLocation(StationID(station)).base(); }
-template <class T> inline auto RustVehicleNextVehicle(const T *v) noexcept { return v->GetNextVehicle(); }
-inline OpenTTDVehicle *RustVehicleNextArticulated(OpenTTDVehicle *v) noexcept { return RustVehicle(VehicleOf(v)->GetNextArticulatedPart()); }
 /** Chain, subtype and unit leaves shared by consist transactions and controllers. */
 inline void RustVehicleSetServiceInterval(Vehicle *v, uint16_t interval) noexcept { v->SetServiceInterval(interval); }
 inline void RustVehicleSetServiceIntervalIsPercent(Vehicle *v, bool percent) noexcept { v->SetServiceIntervalIsPercent(percent); }
@@ -132,12 +130,9 @@ inline const OpenTTDEngine *RustEngine(const Engine *e) noexcept { return e == n
 inline const Engine *EngineOf(const OpenTTDEngine *e) noexcept { return e == nullptr ? nullptr : e->shell; }
 inline const OpenTTDEngine *RustVehicleGetEngine(OpenTTDVehicle *v) noexcept { return RustEngine(VehicleOf(v)->GetEngine()); }
 void RustVehicleSetCargoCap(OpenTTDVehicle *v, uint16_t cap) noexcept;
-void RustVehicleSetCargoKind(OpenTTDVehicle *v, uint8_t cargo, uint8_t subtype) noexcept;
 void RustVehicleSetCargoType(OpenTTDVehicle *v, uint8_t cargo) noexcept;
 void RustVehicleSetCargoSubtype(OpenTTDVehicle *v, uint8_t subtype) noexcept;
 void RustVehicleInvalidateChain(OpenTTDVehicle *v) noexcept;
-template <class T>
-inline bool RustGroundHasArticulated(const T *v) noexcept { return v->HasArticulatedPart(); }
 
 inline void RustWriteVehicleX(Vehicle *v, int32_t x) noexcept { v->Record().x_pos = x; }
 inline void RustWriteVehicleY(Vehicle *v, int32_t y) noexcept { v->Record().y_pos = y; }
@@ -179,7 +174,6 @@ inline uint8_t RustVehicleCargoType(OpenTTDVehicle *handle) noexcept { return Ve
 inline void RustVehicleDetachPayment(OpenTTDVehicle *handle) noexcept { VehicleOf(handle)->cargo_payment = nullptr; }
 
 
-inline void RustVehicleDetailsDirty(OpenTTDVehicle *shell) noexcept { SetWindowDirty(WC_VEHICLE_DETAILS, VehicleOf(shell)->index); }
 
 template <typename Handle>
 inline uint32_t RustVehicleBaseCrashHandle(Handle vehicle, bool flooded) noexcept { return RustVehicleBaseCrash(vehicle.handle, flooded); }

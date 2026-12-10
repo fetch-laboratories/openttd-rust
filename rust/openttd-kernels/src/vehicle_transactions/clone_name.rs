@@ -1,33 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Clone-name suffix policy with platform-long parsing and retained byte scratch.
+//! Clone-name suffix policy with platform-long parsing.
 use super::CommonServices;
-use crate::game_state::GameState;
 use crate::services::ByteSpan;
 use std::ffi::c_long;
 use std::io::Write;
-#[derive(Default)]
-struct Frame {
-    prefix: Vec<u8>,
-    candidate: Vec<u8>,
-}
-static POOL: GameState<Vec<Frame>> = GameState::new(Vec::new());
-struct Transaction(Frame);
-impl Transaction {
-    fn new() -> Self {
-        // SAFETY: Short serialized access; nested commands obtain distinct frames.
-        Self(unsafe { (&mut *POOL.get()).pop() }.unwrap_or_default())
-    }
-}
-impl Drop for Transaction {
-    fn drop(&mut self) {
-        self.0.prefix.clear();
-        self.0.candidate.clear();
-        // SAFETY: Returning cleared buffers invokes no external callbacks.
-        unsafe {
-            (&mut *POOL.get()).push(std::mem::take(&mut self.0));
-        }
-    }
-}
 /// `CloneVehicleName`: clone the custom name of a vehicle, adding or
 /// incrementing a number.
 ///
@@ -41,7 +17,7 @@ pub(super) unsafe fn clone_name(
     destination: *mut (),
 ) {
     let name = (s.base.name)(source);
-    let mut transaction = Transaction::new();
+    let mut buf = Vec::new();
     /* Find the position of the first digit in the last group of digits. */
     let mut position = name.size;
     {
@@ -56,14 +32,14 @@ pub(super) unsafe fn clone_name(
         while position > 0 && bytes[position - 1].is_ascii_digit() {
             position -= 1;
         }
-        transaction.0.prefix.extend_from_slice(&bytes[..position]);
+        buf.extend_from_slice(&bytes[..position]);
     }
     /* Format buffer and determine starting number. */
     let mut padding = 0_u8;
     let mut number: c_long;
     if position == name.size {
         /* No digit at the end, so start at number 2. */
-        transaction.0.prefix.push(b' ');
+        buf.push(b' ');
         number = 2;
     } else {
         /* Found digits, parse them and start at the next number. */
@@ -77,21 +53,17 @@ pub(super) unsafe fn clone_name(
     }
     /* Check if this name is already taken. */
     for _ in 0..1000 {
-        transaction.0.candidate.clear();
-        // No scratch reference survives name observation or assignment callbacks.
-        transaction
-            .0
-            .candidate
-            .extend_from_slice(&transaction.0.prefix);
+        let mut new_name = buf.clone();
         write!(
-            &mut transaction.0.candidate,
+            &mut new_name,
             "{number:0width$}",
             width = usize::from(padding)
         )
         .expect("writing formatted bytes to Vec cannot fail");
+        // No reference to the name survives its observation or assignment callbacks.
         let proposed = ByteSpan {
-            data: transaction.0.candidate.as_ptr(),
-            size: transaction.0.candidate.len(),
+            data: new_name.as_ptr(),
+            size: new_name.len(),
         };
         /* Check the name is unique. */
         if unsafe { super::unique_name(s.base, proposed) } {
