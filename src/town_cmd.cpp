@@ -44,7 +44,6 @@
 #include "rust/command_services.h"
 #include "rust/shared_services_table.h"
 #include "rust/house_table.h"
-#include "rust/house_definition_services.hpp"
 #include "rust/road_command_services.h"
 #include "rust/services_road.h"
 #include "rust/company_services.h"
@@ -456,7 +455,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.animation_spec = RustHouseAnimationSpec,
 		.new_spec = RustHouseNewSpec,
 		.production = RustHouseProduction,
-		.definitions = []() noexcept { return &GetHouseDefinitionServices(); },
 		.removal = [](uint16_t house) noexcept -> OpenTTDHouseRemoval { const HouseSpec *hs = HouseSpec::Get(house); return {hs->removal_cost, hs->remove_rating_decrease}; },
 		.acceptance = RustHouseAcceptance,
 		.watched = RustHouseWatchedByID,

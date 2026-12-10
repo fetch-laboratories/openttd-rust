@@ -9,7 +9,6 @@
 #ifndef RUST_HOUSE_TABLE_H
 #define RUST_HOUSE_TABLE_H
 #include "house_ffi.h"
-struct OpenTTDHouseDefinitionServices;
 /* Synchronous noexcept services; callbacks and commands may reenter Rust,
  * which holds no owner or map reference across any of them. */
 struct OpenTTDHouseServices {
@@ -33,9 +32,6 @@ struct OpenTTDHouseServices {
 	OpenTTDHouseAnimationSpec (*animation_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(animation_spec);
 	OpenTTDHouseNewSpec (*new_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(new_spec);
 	OpenTTDHouseProduction (*production)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(production);
-
-	const OpenTTDHouseDefinitionServices *(*definitions)() noexcept OPENTTD_SERVICE_DEFAULT(definitions);
-
 	OpenTTDHouseRemoval (*removal)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(removal);
 	OpenTTDHouseAcceptance (*acceptance)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(acceptance);
 	uint64_t (*watched)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(watched);
