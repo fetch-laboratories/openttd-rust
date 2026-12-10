@@ -1207,12 +1207,9 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
             (leaves.update_viewport)(v, true, true);
             set_window_dirty(WindowClass::WC_VEHICLE_DEPOT, WindowNumber::from(v.tile()));
         }
-
         VehicleType::VEH_AIRCRAFT => {
             set_window_classes_dirty(WindowClass::WC_AIRCRAFT_LIST);
-            // `Aircraft::From(v)`'s type assertion.
-            assert_with(|| v.vehicle_type() == VehicleType::VEH_AIRCRAFT);
-            let aircraft = crate::aircraft::Vehicle::of(v, index);
+            let aircraft = crate::aircraft::Vehicle::from_vehicle(v, index);
             // SAFETY: The live aircraft and its static controller table.
             unsafe { crate::aircraft::handle_aircraft_enter_hangar(s.refit.aircraft, aircraft) };
         }

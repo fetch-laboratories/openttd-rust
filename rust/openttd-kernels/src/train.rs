@@ -1830,7 +1830,7 @@ impl Game<'_> {
 
         /* Clear path reservation in front if train is not stuck. */
         if !v.flags().test(VehicleRailFlag::Stuck) {
-            reservation::free_train_track_reservation(&self.reservation(), v);
+            reservation::free_train_track_reservation(self.reservation(), v);
         }
 
         /* Check if we were approaching a rail/road-crossing */
@@ -1935,9 +1935,9 @@ impl Game<'_> {
                     true,
                 );
             }
-            if reservation::try_path_reserve(&self.reservation(), v, false, first_tile_okay) {
+            if reservation::try_path_reserve(self.reservation(), v, false, first_tile_okay) {
                 /* Do a look-ahead now in case our current tile was already a safe tile. */
-                reservation::check_next_train_tile(&self.reservation(), v);
+                reservation::check_next_train_tile(self.reservation(), v);
             } else if v.vehicle().current_order().kind() != OrderType::OT_LOADING {
                 /* Do not wait for a way out when we're still loading */
                 self.mark_train_as_stuck(v);
@@ -2360,7 +2360,7 @@ impl Game<'_> {
 
         /* Only leave when we can reserve a path to our destination. */
         if seg_state == SigSegState::SIGSEG_PBS
-            && !reservation::try_path_reserve(&self.reservation(), v, false, false)
+            && !reservation::try_path_reserve(self.reservation(), v, false, false)
             && v.force_proceed() == TrainForceProceeding::TFP_NONE
         {
             /* No path and no force proceed. */
@@ -2583,12 +2583,12 @@ impl Game<'_> {
             /* Remove the reserved path in front of the train if it is not stuck.
              * Also clear all reserved tracks the train is currently on. */
             if !this.flags().test(VehicleRailFlag::Stuck) {
-                reservation::free_train_track_reservation(&self.reservation(), this);
+                reservation::free_train_track_reservation(self.reservation(), this);
             }
             let mut v = this;
             while v != Handle::NONE {
                 reservation::clear_path_reservation(
-                    &self.reservation(),
+                    self.reservation(),
                     v,
                     v.vehicle().tile(),
                     self.get_vehicle_trackdir(v),
@@ -2652,7 +2652,7 @@ impl Game<'_> {
 
         /* Try to re-reserve track under already crashed train too.
          * Crash() clears the reservation! */
-        reservation::reserve_track_under_consist(&self.reservation(), v);
+        reservation::reserve_track_under_consist(self.reservation(), v);
 
         victims
     }
@@ -2895,7 +2895,7 @@ impl Game<'_> {
                                 /* Currently the locomotive is active. Determine which one of the
                                  * available tracks to choose */
                                 let (track, _) = reservation::choose_train_track(
-                                    &self.reservation(),
+                                    self.reservation(),
                                     v,
                                     gp.new_tile,
                                     enterdir,
@@ -3179,7 +3179,7 @@ impl Game<'_> {
                                 /* Clear any track reservation when the last vehicle leaves the tile */
                                 if v.next() == Handle::NONE {
                                     reservation::clear_path_reservation(
-                                        &self.reservation(),
+                                        self.reservation(),
                                         v,
                                         v.vehicle().tile(),
                                         self.get_vehicle_trackdir(v),
@@ -3245,7 +3245,7 @@ impl Game<'_> {
                                 }
 
                                 /* Always try to extend the reservation when entering a tile. */
-                                reservation::check_next_train_tile(&self.reservation(), v);
+                                reservation::check_next_train_tile(self.reservation(), v);
                             }
 
                             if vets.test(VehicleEnterTileState::EnteredStation) {
@@ -3269,7 +3269,7 @@ impl Game<'_> {
                                 ),
                                 true,
                             );
-                            reservation::check_next_train_tile(&self.reservation(), v);
+                            reservation::check_next_train_tile(self.reservation(), v);
                         }
                         /* Prevent v->UpdateInclination() being called with wrong parameters.
                          * This could happen if the train was reversed inside the tunnel/bridge. */
@@ -3320,7 +3320,7 @@ impl Game<'_> {
                                     true,
                                 ))
                                 || !reservation::try_path_reserve(
-                                    &self.reservation(),
+                                    self.reservation(),
                                     v,
                                     false,
                                     false,
@@ -3349,7 +3349,7 @@ impl Game<'_> {
                             .tick_counter()
                             .is_multiple_of(self.path_backoff_interval())
                     {
-                        reservation::check_next_train_tile(&self.reservation(), v);
+                        reservation::check_next_train_tile(self.reservation(), v);
                     }
                 }
                 prev = v;
@@ -3835,7 +3835,7 @@ impl Game<'_> {
         let valid_order = !v.vehicle().current_order().is_type(OrderType::OT_NOTHING)
             && v.vehicle().current_order().kind() != OrderType::OT_CONDITIONAL;
         if crate::orders::process_orders(v.vehicle(), self.vs.orders())
-            && reservation::check_reverse_train(&self.reservation(), v)
+            && reservation::check_reverse_train(self.reservation(), v)
         {
             v.set_wait_counter(0);
             v.vehicle().set_cur_speed(0);
@@ -3862,7 +3862,7 @@ impl Game<'_> {
                 == SigSegState::SIGSEG_PBS
                 || self.reserve_paths()
             {
-                reservation::try_path_reserve(&self.reservation(), v, true, true);
+                reservation::try_path_reserve(self.reservation(), v, true, true);
             }
             v.set_flags(v.flags().reset(VehicleRailFlag::LeavingStation));
         }
@@ -3885,7 +3885,7 @@ impl Game<'_> {
 
         /* We had no order but have an order now, do look ahead. */
         if !valid_order && !v.vehicle().current_order().is_type(OrderType::OT_NOTHING) {
-            reservation::check_next_train_tile(&self.reservation(), v);
+            reservation::check_next_train_tile(self.reservation(), v);
         }
 
         /* Handle stuck trains. */
@@ -3905,7 +3905,7 @@ impl Game<'_> {
             {
                 return true;
             }
-            if !reservation::try_path_reserve(&self.reservation(), v, false, false) {
+            if !reservation::try_path_reserve(self.reservation(), v, false, false) {
                 /* Still stuck. */
                 if turn_around {
                     crate::witness::hit(crate::witness::TRAIN_STUCK_REVERSE);

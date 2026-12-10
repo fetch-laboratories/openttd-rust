@@ -276,6 +276,12 @@ impl Vehicle {
             id: id.0,
         }
     }
+    /// `Aircraft::From(v)`: the handle of a vehicle that is an aircraft, at pool index `id`,
+    /// with `Aircraft::From`'s type assertion.
+    pub(crate) fn from_vehicle(v: VehicleRef, id: VehicleID) -> Self {
+        crate::services_assert::assert_with(|| v.vehicle_type() == VehicleType::VEH_AIRCRAFT);
+        Self::of(v, id)
+    }
     fn base(self) -> VehicleRef {
         // SAFETY: Every entry receives a live, non-null vehicle record.
         VehicleRef(unsafe { NonNull::new_unchecked(self.handle) })

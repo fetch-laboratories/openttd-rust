@@ -562,14 +562,13 @@ pub(crate) unsafe fn cmd_refit_vehicle(
             }
             VehicleType::VEH_AIRCRAFT => {
                 crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(record);
-                // `Aircraft::From(v)`'s type assertion.
-                crate::services_assert::assert_with(|| {
-                    record.vehicle_type() == VehicleType::VEH_AIRCRAFT
-                });
                 unsafe {
                     crate::aircraft::update_aircraft_cache(
                         s.aircraft,
-                        crate::aircraft::Vehicle::of(record, record.index(c.vehicles.newgrf())),
+                        crate::aircraft::Vehicle::from_vehicle(
+                            record,
+                            record.index(c.vehicles.newgrf()),
+                        ),
                         true,
                     );
                 }

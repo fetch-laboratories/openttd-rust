@@ -3233,18 +3233,6 @@ mod evidence_tests {
     /// window, at which both flags read their new values.
     #[test]
     fn change_service_int_to_default_clears_both_flags_before_the_details_window() {
-        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let world = World::new();
-        GROUP.set(std::ptr::null_mut());
-        road_vehicle(CompanyID(1), true);
-        SHELLS.with_borrow(|shells| {
-            let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
-            v.set_service_interval_is_percent(true);
-        });
-        let _ = takeover_services();
-        // SAFETY: `takeover_services` set the process-lifetime table.
-        let transactions = unsafe { &*TAKEOVER_SETTINGS.get() }.transactions;
-        CURRENT.set(1);
         fn flags_at_details(effect: &crate::window_func::testing::Effect) {
             if let crate::window_func::testing::Effect::SetWindowDirty(
                 crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
@@ -3262,6 +3250,18 @@ mod evidence_tests {
                 });
             }
         }
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let world = World::new();
+        GROUP.set(std::ptr::null_mut());
+        road_vehicle(CompanyID(1), true);
+        SHELLS.with_borrow(|shells| {
+            let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
+            v.set_service_interval_is_percent(true);
+        });
+        let _ = takeover_services();
+        // SAFETY: `takeover_services` set the process-lifetime table.
+        let transactions = unsafe { &*TAKEOVER_SETTINGS.get() }.transactions;
+        CURRENT.set(1);
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(flags_at_details));
         let mut result = SUCCESS;
