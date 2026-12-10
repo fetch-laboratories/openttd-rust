@@ -412,11 +412,11 @@
     "tool": "rust",
     "before": 0,
     "after": 1,
-    "site": "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | fn place | allow unsafe_code",
-    "operation": "newgrf_act2::evidence_tests::place",
+    "site": "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | fn with | allow unsafe_code",
+    "operation": "newgrf_act2::evidence_tests::with",
     "retiring_owner": "#669",
     "source_contract": "the test's mock sprite-group pool, whose groups and deterministic members each own one raw allocation, serialized by `town::tests::GLOBAL_LOCK`",
-    "reason": "#1064 part 7 decision 8: the mock groups are owned through the raw pointers their allocations return, so the addresses the leaves hand Action 2 stay writable and a borrow of one member leaves the others' addresses valid, as the C++ group's members are; `free` releases one allocation once and `place` borrows one for a leaf call or assertion.",
+    "reason": "#1064 part 7 decision 8 and the records review: the mock groups are owned through the raw pointers their allocations return, so the addresses the leaves hand Action 2 stay writable and a borrow of one member leaves the others' addresses valid, as the C++ group's members are; `free` releases one allocation once, and `with` lends one to a closure, which cannot keep the borrow.",
     "retirement_condition": "Retires when the sprite-group pool moves to Rust and the tests build real groups."
   },
   {
