@@ -1,17 +1,5 @@
 [
  {
-  "kind": "growth",
-  "counter": "exports",
-  "added": {
-   "rust/expanded.rs | openttd_rust_station_remove_from_road_waypoint": 1,
-   "rust/expanded.rs | openttd_rust_station_remove_road_stop": 1
-  },
-  "reason": "#1190 S2 decision 23 and root's ruling 4 on S2: openttd_rust_station_remove_road_area chose between CmdRemoveRoadStop and CmdRemoveFromRoadWaypoint by a waypoint flag, which is the opcode dispatch design faults name. Each of the original's two commands now has its own export, called by that command's facade; both reach RemoveGenericRoadStop's port with the original helper's road_waypoint argument. Net +1 export; the part's callback slots fall.",
-  "existing_alternatives": "Keeping one export with the waypoint flag, which keeps the opcode dispatch.",
-  "retiring_owner": "#3",
-  "retirement_condition": "Both exports retire with the C++ command facades of CmdRemoveRoadStop and CmdRemoveFromRoadWaypoint, when the command table calls Rust directly, which a later phase holds (#3)."
- },
- {
   "kind": "suppression",
   "tool": "rust",
   "before": 0,
