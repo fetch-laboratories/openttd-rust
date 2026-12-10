@@ -2606,7 +2606,13 @@ fn get_nearby_object_tile_information(
 ) -> u32 {
     if parameter != 0 {
         // only perform if it is required
-        tile = TileIndex((c.shared.nearby_tile)(parameter, tile.0));
+        tile = crate::newgrf_commons::get_nearby_tile(
+            &c.map(),
+            parameter,
+            tile,
+            true,
+            crate::direction_type::Axis::INVALID_AXIS,
+        );
     }
     let is_same_object =
         c.map().is_tile_type(tile, TileType::MP_OBJECT) && (c.s.get_object_index)(tile) == index;
@@ -2817,13 +2823,25 @@ pub(crate) unsafe fn get_variable(
         // Get object ID at offset param
         0x60 => get_object_id_at_offset(
             c,
-            TileIndex((c.shared.nearby_tile)(parameter as u8, scope.tile.0)),
+            crate::newgrf_commons::get_nearby_tile(
+                &c.map(),
+                parameter as u8,
+                scope.tile,
+                true,
+                crate::direction_type::Axis::INVALID_AXIS,
+            ),
             grffile().grfid(),
         ),
 
         // Get random tile bits at offset param
         0x61 => {
-            let tile = TileIndex((c.shared.nearby_tile)(parameter as u8, scope.tile.0));
+            let tile = crate::newgrf_commons::get_nearby_tile(
+                &c.map(),
+                parameter as u8,
+                scope.tile,
+                true,
+                crate::direction_type::Axis::INVALID_AXIS,
+            );
             if map.is_tile_type(tile, TileType::MP_OBJECT) && (s.get_by_tile)(tile) == scope.obj {
                 u32::from((s.get_object_random_bits)(tile))
             } else {
@@ -2846,7 +2864,13 @@ pub(crate) unsafe fn get_variable(
 
         // Animation counter of nearby tile
         0x63 => {
-            let tile = TileIndex((c.shared.nearby_tile)(parameter as u8, scope.tile.0));
+            let tile = crate::newgrf_commons::get_nearby_tile(
+                &c.map(),
+                parameter as u8,
+                scope.tile,
+                true,
+                crate::direction_type::Axis::INVALID_AXIS,
+            );
             if map.is_tile_type(tile, TileType::MP_OBJECT) && (s.get_by_tile)(tile) == scope.obj {
                 u32::from(map.get_animation_frame(tile))
             } else {
