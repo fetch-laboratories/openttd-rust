@@ -5,52 +5,58 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Shared test-only service tables (#736, root's ruling on entry 11).
+//! Shared test-only service tables.
 //!
 //! Plain data only: each table is a `const` struct literal, so a test copies it and sets
-//! the live entries it needs explicitly. Every function entry is an `unreachable{N}` stub
-//! for its arity, which may only panic. Data entries are inert zero, `false` or null
-//! placeholders that no test may rely on; a test that reads one sets it. References name
-//! the matching table, so `&'static` chains are valid. No builders, macros, traits,
-//! defaults or behaviour. A later item adds only the tables it needs.
-//! `crate::engine_capabilities::TEST_TABLE`, `crate::station_lifecycle::TEST_TABLE`,
-//! `crate::town::resolver::TEST_TABLE` and `crate::cargo_registry::TEST_TABLE` stay in
-//! their modules for their private fields, as do `crate::newgrf_loading::TEST_TABLE` and
-//! `crate::newgrf_vehicle::TEST_TABLE`.
+//! the live entries it needs explicitly. No builders, macros, traits, defaults or behaviour.
+//! An entry holds one of four kinds of value:
+//! - a callback is the `unreachable{N}` stub of its arity, which only panics, except
+//!   `COMMANDS.command_name`, which returns a fixed name;
+//! - a table reference names the matching table of this file or its module's `TEST_TABLE`,
+//!   so `&'static` chains are valid;
+//! - a nested table literal follows the same rules;
+//! - a scalar or pointer is zero, `false` or null, which no test may rely on; a test that
+//!   reads one sets it.
+//!
+//! Ten modules define their own `TEST_TABLE`. Nine keep it beside their tables' private
+//! fields: `crate::engine_capabilities`, `crate::town::resolver`, `crate::cargo_registry`,
+//! `crate::newgrf_loading`, `crate::newgrf_vehicle`, `crate::newgrf`,
+//! `crate::linkgraph_schedule`, `crate::newgrf_spritegroup` and `crate::engine_loading`.
+//! The tenth is `crate::station_lifecycle::TEST_TABLE`.
 
 use std::ptr;
 
-/// Every 0-argument entry; any call is a test error.
+/// The stub for unused callbacks of 0 arguments; any call is a test error.
 pub(crate) extern "C" fn unreachable0<R>() -> R {
     unreachable!("unexpected 0-argument service call")
 }
 
-/// Every 1-argument entry; any call is a test error.
+/// The stub for unused callbacks of 1 argument; any call is a test error.
 pub(crate) extern "C" fn unreachable1<A, R>(_: A) -> R {
     unreachable!("unexpected 1-argument service call")
 }
 
-/// Every 2-argument entry; any call is a test error.
+/// The stub for unused callbacks of 2 arguments; any call is a test error.
 pub(crate) extern "C" fn unreachable2<A, B, R>(_: A, _: B) -> R {
     unreachable!("unexpected 2-argument service call")
 }
 
-/// Every 3-argument entry; any call is a test error.
+/// The stub for unused callbacks of 3 arguments; any call is a test error.
 pub(crate) extern "C" fn unreachable3<A, B, C, R>(_: A, _: B, _: C) -> R {
     unreachable!("unexpected 3-argument service call")
 }
 
-/// Every 4-argument entry; any call is a test error.
+/// The stub for unused callbacks of 4 arguments; any call is a test error.
 pub(crate) extern "C" fn unreachable4<A, B, C, D, R>(_: A, _: B, _: C, _: D) -> R {
     unreachable!("unexpected 4-argument service call")
 }
 
-/// Every 5-argument entry; any call is a test error.
+/// The stub for unused callbacks of 5 arguments; any call is a test error.
 pub(crate) extern "C" fn unreachable5<A, B, C, D, E, R>(_: A, _: B, _: C, _: D, _: E) -> R {
     unreachable!("unexpected 5-argument service call")
 }
 
-/// Every 6-argument entry; any call is a test error.
+/// The stub for unused callbacks of 6 arguments; any call is a test error.
 pub(crate) extern "C" fn unreachable6<A, B, C, D, E, F, R>(
     _: A,
     _: B,
@@ -62,7 +68,7 @@ pub(crate) extern "C" fn unreachable6<A, B, C, D, E, F, R>(
     unreachable!("unexpected 6-argument service call")
 }
 
-/// Every 7-argument entry; any call is a test error.
+/// The stub for unused callbacks of 7 arguments; any call is a test error.
 pub(crate) extern "C" fn unreachable7<A, B, C, D, E, F, G, R>(
     _: A,
     _: B,
@@ -75,7 +81,7 @@ pub(crate) extern "C" fn unreachable7<A, B, C, D, E, F, G, R>(
     unreachable!("unexpected 7-argument service call")
 }
 
-/// Every 9-argument entry; any call is a test error.
+/// The stub for unused callbacks of 9 arguments; any call is a test error.
 pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
     _: A,
     _: B,
@@ -90,7 +96,7 @@ pub(crate) extern "C" fn unreachable9<A, B, C, D, E, F, G, H, I, R>(
     unreachable!("unexpected 9-argument service call")
 }
 
-/// `crate::road_cmd::RoadCommandServices` with every entry unreachable.
+/// `crate::road_cmd::RoadCommandServices` with every callback unreachable.
 pub(crate) const ROAD_COMMANDS: crate::road_cmd::RoadCommandServices =
     crate::road_cmd::RoadCommandServices {
         physics: &GROUND_VEHICLE,
@@ -104,7 +110,7 @@ pub(crate) const ROAD_COMMANDS: crate::road_cmd::RoadCommandServices =
         depot_exit: unreachable2,
     };
 
-/// `crate::ground_vehicle::Services` with every entry unreachable.
+/// `crate::ground_vehicle::Services` with every callback unreachable.
 pub(crate) const GROUND_VEHICLE: crate::ground_vehicle::Services =
     crate::ground_vehicle::Services {
         vehicle: &VEHICLE,
@@ -119,7 +125,7 @@ pub(crate) const GROUND_VEHICLE: crate::ground_vehicle::Services =
         base_crash: unreachable2,
     };
 
-/// `crate::vehicle::VehicleServices` with every entry unreachable.
+/// `crate::vehicle::VehicleServices` with every callback unreachable.
 pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::VehicleServices {
     base_viewport: unreachable1,
     can_allocate: unreachable1,
@@ -155,7 +161,7 @@ pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::Vehi
     write_spritenum: unreachable2,
 };
 
-/// `crate::road::Leaves` with every entry unreachable.
+/// `crate::road::Leaves` with every callback unreachable.
 pub(crate) const ROAD_LEAVES: crate::road::Leaves = crate::road::Leaves {
     build_road_context: unreachable1,
     ground: ptr::null(),
@@ -163,21 +169,21 @@ pub(crate) const ROAD_LEAVES: crate::road::Leaves = crate::road::Leaves {
     vehicle: ptr::null(),
 };
 
-/// `crate::train::Leaves` with every entry unreachable.
+/// `crate::train::Leaves` naming the shared tables.
 pub(crate) const TRAIN_LEAVES: crate::train::Leaves = crate::train::Leaves {
     capabilities: &crate::engine_capabilities::TEST_TABLE,
     physics: &GROUND_VEHICLE,
     vehicle: &VEHICLE,
 };
 
-/// `crate::ship_control::Leaves` with every entry unreachable.
+/// `crate::ship_control::Leaves` with every callback unreachable.
 pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control::Leaves {
     next_depot: unreachable2,
     update_viewport: unreachable3,
     vehicle: &VEHICLE,
 };
 
-/// `crate::services::Services` with every entry unreachable.
+/// `crate::services::Services` with every callback unreachable.
 pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     rail_type_acceleration_type: unreachable1,
     rail_type_badges: unreachable1,
@@ -204,7 +210,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
         generating_world: unreachable0,
     },
     company_human: unreachable1,
-    company_infrastructure: crate::services::unused_company_infrastructure,
+    company_infrastructure: unreachable1,
     company_valid: unreachable1,
     context: ptr::null_mut(),
     cost_animation: unreachable4,
@@ -370,7 +376,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     fatal_error: unreachable2,
 };
 
-/// `crate::rail_cmd::RailCommandServices` with every entry unreachable.
+/// `crate::rail_cmd::RailCommandServices` with every callback unreachable.
 pub(crate) const RAIL_COMMANDS: crate::rail_cmd::RailCommandServices =
     crate::rail_cmd::RailCommandServices {
         shared: ptr::null(),
@@ -388,7 +394,7 @@ pub(crate) const RAIL_COMMANDS: crate::rail_cmd::RailCommandServices =
         delete_depot: unreachable1,
     };
 
-/// `crate::services::CommandCostServices` with every entry unreachable.
+/// `crate::services::CommandCostServices` with every callback unreachable.
 pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
     crate::services::CommandCostServices {
         construct: unreachable1,
@@ -411,7 +417,7 @@ pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
         set_encoded_message: unreachable2,
     };
 
-/// `crate::town::Leaves` with every entry unreachable.
+/// `crate::town::Leaves` with every callback unreachable.
 pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves {
     shared: &SHARED,
     map_log_x: unreachable0,
@@ -444,7 +450,7 @@ pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves {
     houses: ptr::null(),
 };
 
-/// `crate::town::house::HouseServices` with every entry unreachable.
+/// `crate::town::house::HouseServices` with every callback unreachable.
 pub(crate) const HOUSES: crate::town::house::HouseServices = crate::town::house::HouseServices {
     cost: ptr::null(),
     commands: ptr::null(),
@@ -488,7 +494,7 @@ pub(crate) const HOUSES: crate::town::house::HouseServices = crate::town::house:
     place_houses: unreachable0,
 };
 
-/// `crate::pbs::PbsServices` with every entry unreachable.
+/// `crate::pbs::PbsServices` with every callback unreachable.
 pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
     shared: ptr::null(),
     rail: ptr::null(),
@@ -513,7 +519,7 @@ pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices {
     index: unreachable1,
 };
 
-/// `crate::services::CommandServices` with every entry unreachable.
+/// `crate::services::CommandServices` with every callback unreachable but `command_name`.
 pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
     command_flags: unreachable1,
     command_name,
@@ -542,7 +548,7 @@ pub(crate) extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
     }
 }
 
-/// `crate::company::FinanceServices` with every entry unreachable.
+/// `crate::company::FinanceServices` with every callback unreachable.
 pub(crate) const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
     current_company: unreachable0,
     set_current_company: unreachable1,
@@ -552,7 +558,7 @@ pub(crate) const FINANCE: crate::company::FinanceServices = crate::company::Fina
     invalidate_company_windows: unreachable1,
 };
 
-/// `crate::services::RailMapServices` with every entry unreachable.
+/// `crate::services::RailMapServices` with every callback unreachable.
 pub(crate) const RAIL_MAP: crate::services::RailMapServices = crate::services::RailMapServices {
     ground: ptr::null(),
     set_signal_state: unreachable3,
@@ -574,13 +580,13 @@ pub(crate) const RAIL_MAP: crate::services::RailMapServices = crate::services::R
     make_rail_depot: unreachable5,
 };
 
-/// `crate::signal::SignalServices` with every entry unreachable.
+/// `crate::signal::SignalServices` with every callback unreachable.
 pub(crate) const SIGNALS: crate::signal::SignalServices = crate::signal::SignalServices {
     assertions: false,
     assert_condition: unreachable1,
 };
 
-/// `crate::landscape_cmd::LandscapeServices` with every entry unreachable.
+/// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
 pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
     crate::landscape_cmd::LandscapeServices {
         commands: ptr::null(),
@@ -590,7 +596,7 @@ pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
         tile_procs: ptr::null(),
     };
 
-/// `crate::landscape_cmd::TileServices` with every entry unreachable.
+/// `crate::landscape_cmd::TileServices` with every table null.
 pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     crate::landscape_cmd::TileServices {
         industry_costs: ptr::null(),
@@ -600,7 +606,7 @@ pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
         trees: ptr::null(),
     };
 
-/// `crate::tile_owner::Services` with every entry unreachable.
+/// `crate::tile_owner::Services` with every callback unreachable.
 pub(crate) const TILE_OWNERS: crate::tile_owner::Services = crate::tile_owner::Services {
     clear: unreachable3,
     house: unreachable3,
@@ -614,7 +620,7 @@ pub(crate) const TILE_OWNERS: crate::tile_owner::Services = crate::tile_owner::S
     void: unreachable3,
     water: ptr::null(),
 };
-/// `crate::ground::ClearServices` with every entry unreachable.
+/// `crate::ground::ClearServices` with every callback unreachable.
 pub(crate) const CLEAR_GROUND: crate::ground::ClearServices = crate::ground::ClearServices {
     set_counter: unreachable2,
     clear_snow: unreachable1,
@@ -622,7 +628,7 @@ pub(crate) const CLEAR_GROUND: crate::ground::ClearServices = crate::ground::Cle
     set_field: unreachable2,
 };
 
-/// `crate::station::CatchmentServices` with every entry unreachable.
+/// `crate::station::CatchmentServices` with every callback unreachable.
 pub(crate) const CATCHMENT: crate::station::CatchmentServices = crate::station::CatchmentServices {
     shared: ptr::null(),
     airport: ptr::null(),
@@ -648,7 +654,7 @@ pub(crate) const CATCHMENT: crate::station::CatchmentServices = crate::station::
     next_industry: unreachable1,
 };
 
-/// `crate::newgrf_roadstop::Services` with every entry unreachable.
+/// `crate::newgrf_roadstop::Services` with every callback unreachable.
 pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_roadstop::Services {
     animation_triggers: unreachable1,
     build_cost_multiplier: unreachable1,
@@ -680,7 +686,7 @@ pub(crate) const ROAD_STOPS: crate::newgrf_roadstop::Services = crate::newgrf_ro
     shared: ptr::null(),
 };
 
-/// `crate::objects::ObjectServices` with every entry unreachable.
+/// `crate::objects::ObjectServices` with every callback unreachable.
 pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::ObjectServices {
     animation_triggers: unreachable1,
     authority: ptr::null(),
@@ -725,7 +731,7 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
     views: unreachable1,
 };
 
-/// `crate::industry::tile::TileServices` with every entry unreachable.
+/// `crate::industry::tile::TileServices` with every callback unreachable.
 pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
     crate::industry::tile::TileServices {
         shared: ptr::null(),
@@ -746,7 +752,7 @@ pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
         resolver: unreachable0,
     };
 
-/// `crate::aircraft::Leaves` with every entry unreachable.
+/// `crate::aircraft::Leaves` with every callback unreachable.
 pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Leaves {
     airport_blocks: unreachable1,
     airport_delta_z: unreachable1,
@@ -787,7 +793,7 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     viewport: unreachable1,
 };
 
-/// `crate::movement::MovementServices` with every entry unreachable.
+/// `crate::movement::MovementServices` with every callback unreachable.
 pub(crate) const MOVEMENT: crate::movement::MovementServices = crate::movement::MovementServices {
     shared: ptr::null(),
     orders: ptr::null(),
@@ -814,7 +820,7 @@ pub(crate) const ANIMATION: crate::animated_tile::Services = crate::animated_til
     town: ptr::null(),
 };
 
-/// `crate::vehicle::scheduler::SchedulerServices` with every entry unreachable.
+/// `crate::vehicle::scheduler::SchedulerServices` with every pointer null.
 pub(crate) const SCHEDULER: crate::vehicle::scheduler::SchedulerServices =
     crate::vehicle::scheduler::SchedulerServices {
         aircraft: ptr::null(),
@@ -827,7 +833,7 @@ pub(crate) const SCHEDULER: crate::vehicle::scheduler::SchedulerServices =
         vehicle: ptr::null(),
     };
 
-/// `crate::fleet::transactions::Services` with every entry unreachable.
+/// `crate::fleet::transactions::Services` with every callback unreachable.
 pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
     crate::fleet::transactions::Services {
         build: unreachable0,
@@ -842,7 +848,7 @@ pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
         invalidate_autoreplace_window: unreachable2,
     };
 
-/// `crate::fleet::GroupServices` with every entry unreachable.
+/// `crate::fleet::GroupServices` with every callback unreachable.
 pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::GroupServices {
     selection: unreachable0,
     shared: ptr::null(),
@@ -864,7 +870,7 @@ pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::Group
     set_group_id: unreachable2,
 };
 
-/// `crate::vehicle::maintenance::Services` with every entry unreachable.
+/// `crate::vehicle::maintenance::Services` with every callback unreachable.
 pub(crate) const MAINTENANCE: crate::vehicle::maintenance::Services =
     crate::vehicle::maintenance::Services {
         clock: ptr::null(),
@@ -882,7 +888,7 @@ pub(crate) const MAINTENANCE: crate::vehicle::maintenance::Services =
         transaction: ptr::null(),
     };
 
-/// `crate::company_manager_face::Services` with every entry unreachable.
+/// `crate::company_manager_face::Services` with every callback unreachable.
 pub(crate) const FACES: crate::company_manager_face::Services =
     crate::company_manager_face::Services {
         at: unreachable2,
@@ -900,13 +906,13 @@ pub(crate) const FACES: crate::company_manager_face::Services =
         vars: unreachable1,
     };
 
-/// `crate::town::AuthorityServices` with every entry unreachable.
+/// `crate::town::AuthorityServices` with every callback unreachable.
 pub(crate) const TOWN_AUTHORITY: crate::town::AuthorityServices = crate::town::AuthorityServices {
     bulldozer: unreachable0,
     town_index: unreachable1,
 };
 
-/// `crate::company_identity::Services` with every entry unreachable.
+/// `crate::company_identity::Services` with every callback unreachable.
 pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
     crate::company_identity::Services {
         authority: &TOWN_AUTHORITY,
@@ -954,7 +960,7 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
         vehicle_defaults: unreachable1,
     };
 
-/// `crate::company::Services` with every entry unreachable.
+/// `crate::company::Services` with every callback unreachable.
 pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     cost: &COMMAND_COSTS,
     finance: &FINANCE,
@@ -1019,7 +1025,7 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     use_free_unit: unreachable2,
 };
 
-/// `crate::packet::Services` with every entry unreachable.
+/// `crate::packet::Services` with every callback unreachable.
 pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
     has_quit: unreachable1,
     mac_size: unreachable1,
@@ -1029,7 +1035,7 @@ pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
     stream: unreachable1,
 };
 
-/// `crate::network_client::Services` with every entry unreachable.
+/// `crate::network_client::Services` with every callback unreachable.
 pub(crate) const NETWORK_CLIENT: crate::network_client::Services =
     crate::network_client::Services {
         auth: unreachable1,
@@ -1059,7 +1065,7 @@ pub(crate) const NETWORK_CLIENT: crate::network_client::Services =
         wait_for_quit_packets: unreachable0,
     };
 
-/// `crate::network_connection::Services` with every entry unreachable.
+/// `crate::network_connection::Services` with every callback unreachable.
 pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
     crate::network_connection::Services {
         admin_error: unreachable2,
@@ -1098,7 +1104,7 @@ pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
         valid_name: unreachable1,
     };
 
-/// `crate::settings_table::Services` with every entry unreachable.
+/// `crate::settings_table::Services` with every callback unreachable.
 pub(crate) const SETTINGS: crate::settings_table::Services = crate::settings_table::Services {
     clock: &CLOCK,
     company: &COMPANY,
@@ -1120,7 +1126,7 @@ pub(crate) const SETTINGS: crate::settings_table::Services = crate::settings_tab
     setting_int: unreachable1,
 };
 
-/// `crate::timer_game_common::ClockServices` with every entry unreachable.
+/// `crate::timer_game_common::ClockServices` with every callback unreachable.
 pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
     crate::timer_game_common::ClockServices {
         graphs: ptr::null(),
@@ -1130,7 +1136,7 @@ pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
         vehicle_shift_dates: unreachable2,
     };
 
-/// `crate::network_dispatch::Services` with every entry unreachable.
+/// `crate::network_dispatch::Services` with every callback unreachable.
 pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
     crate::network_dispatch::Services {
         client_chat: unreachable3,
@@ -1153,7 +1159,7 @@ pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
         text_begin: unreachable1,
     };
 
-/// `crate::network_lifecycle::Services` with every entry unreachable.
+/// `crate::network_lifecycle::Services` with every callback unreachable.
 pub(crate) const NETWORK_LIFECYCLE: crate::network_lifecycle::Services =
     crate::network_lifecycle::Services {
         admin_auth_configured: unreachable0,
@@ -1203,7 +1209,7 @@ pub(crate) const NETWORK_LIFECYCLE: crate::network_lifecycle::Services =
         validate_client_name: unreachable0,
     };
 
-/// `crate::network_tcp::Services` with every entry unreachable.
+/// `crate::network_tcp::Services` with every callback unreachable.
 pub(crate) const NETWORK_TCP: crate::network_tcp::Services = crate::network_tcp::Services {
     base_socket: unreachable1,
     can_send_receive: unreachable1,
@@ -1228,14 +1234,14 @@ pub(crate) const NETWORK_TCP: crate::network_tcp::Services = crate::network_tcp:
     writable: unreachable1,
 };
 
-/// `crate::command_post::Services` with every entry unreachable.
+/// `crate::command_post::Services` with every callback unreachable.
 pub(crate) const COMMAND_POST: crate::command_post::Services = crate::command_post::Services {
     command: unreachable0,
     network: unreachable0,
     session: unreachable0,
 };
 
-/// `crate::network_command::Services` with every entry unreachable.
+/// `crate::network_command::Services` with every callback unreachable.
 pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
     crate::network_command::Services {
         admin_log: unreachable2,
@@ -1258,7 +1264,7 @@ pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
         sanitize_strings: unreachable2,
     };
 
-/// `crate::network_frame::Services` with every entry unreachable.
+/// `crate::network_frame::Services` with every callback unreachable.
 pub(crate) const NETWORK_FRAME: crate::network_frame::Services = crate::network_frame::Services {
     admins_receive: unreachable1,
     admins_send: unreachable1,
@@ -1296,7 +1302,7 @@ pub(crate) const NETWORK_FRAME: crate::network_frame::Services = crate::network_
     text_reset: unreachable1,
 };
 
-/// `crate::objectives::Services` with every entry unreachable.
+/// `crate::objectives::Services` with every callback unreachable.
 pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Services {
     company: &COMPANY,
     road_commands: &ROAD_COMMANDS,
@@ -1349,7 +1355,7 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
     text_empty: unreachable1,
 };
 
-/// `crate::cargo_payment::Services` with every entry unreachable.
+/// `crate::cargo_payment::Services` with every callback unreachable.
 pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::Services {
     detach_payment: unreachable1,
     feeder_animation: unreachable5,
@@ -1363,7 +1369,7 @@ pub(crate) const CARGO: crate::cargo_payment::Services = crate::cargo_payment::S
     vehicles: ptr::null(),
 };
 
-/// `crate::cargo_storage::Services` with every entry unreachable.
+/// `crate::cargo_storage::Services` with every callback unreachable.
 pub(crate) const CARGO_STORAGE: crate::cargo_storage::Services = crate::cargo_storage::Services {
     can_allocate: unreachable0,
     create: unreachable1,
@@ -1376,7 +1382,7 @@ pub(crate) const CARGO_STORAGE: crate::cargo_storage::Services = crate::cargo_st
     shared: ptr::null(),
 };
 
-/// `crate::signs_cmd::Services` with every entry unreachable.
+/// `crate::signs_cmd::Services` with every callback unreachable.
 pub(crate) const SIGN_COMMANDS: crate::signs_cmd::Services = crate::signs_cmd::Services {
     costs: &COMMAND_COSTS,
     shared: &SHARED,
@@ -1395,7 +1401,7 @@ pub(crate) const SIGN_COMMANDS: crate::signs_cmd::Services = crate::signs_cmd::S
     z: unreachable1,
 };
 
-/// `crate::session::Services` with every entry unreachable.
+/// `crate::session::Services` with every callback unreachable.
 pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     clock: ptr::null(),
     company: ptr::null(),
@@ -1490,7 +1496,7 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     world_setup_end: unreachable1,
 };
 
-/// `crate::genworld::WorldServices` with every entry unreachable.
+/// `crate::genworld::WorldServices` with every callback unreachable.
 pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
     disasters: ptr::null(),
     engines: ptr::null(),
@@ -1552,7 +1558,7 @@ pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldS
     tree_end: unreachable1,
 };
 
-/// `crate::town::commands::CommandServices` with every entry unreachable.
+/// `crate::town::commands::CommandServices` with every callback unreachable.
 pub(crate) const TOWN_COMMANDS: crate::town::commands::CommandServices =
     crate::town::commands::CommandServices {
         founding: ptr::null(),
@@ -1589,7 +1595,7 @@ pub(crate) const TOWN_COMMANDS: crate::town::commands::CommandServices =
         assertions: false,
     };
 
-/// `crate::station_cmd::CommandServicesTable` with every entry unreachable.
+/// `crate::station_cmd::CommandServicesTable` with every callback unreachable.
 pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
     crate::station_cmd::CommandServicesTable {
         shared: ptr::null(),
@@ -1728,7 +1734,7 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         waypoint_view_invalidate: unreachable1,
     };
 
-/// `crate::disaster::Services` with every entry unreachable.
+/// `crate::disaster::Services` with every callback unreachable.
 pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services {
     aircraft: ptr::null(),
     allocate: unreachable0,
@@ -1741,7 +1747,7 @@ pub(crate) const DISASTER: crate::disaster::Services = crate::disaster::Services
     vehicles: ptr::null(),
 };
 
-/// `crate::industry::Services` with every entry unreachable.
+/// `crate::industry::Services` with every callback unreachable.
 pub(crate) const INDUSTRIES: crate::industry::Services = crate::industry::Services {
     shared: ptr::null(),
     next_tick: unreachable1,
@@ -1766,7 +1772,7 @@ pub(crate) const INDUSTRIES: crate::industry::Services = crate::industry::Servic
     directory_dirty: unreachable1,
 };
 
-/// `crate::industry::resolver::ResolverServices` with every entry unreachable.
+/// `crate::industry::resolver::ResolverServices` with every callback unreachable.
 pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices =
     crate::industry::resolver::ResolverServices {
         shared: ptr::null(),
@@ -1788,7 +1794,7 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
         common: unreachable0,
     };
 
-/// `crate::industry::LifecycleServices` with every entry unreachable.
+/// `crate::industry::LifecycleServices` with every callback unreachable.
 pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
     crate::industry::LifecycleServices {
         neutral_station: unreachable1,
@@ -1809,7 +1815,7 @@ pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
         animation_spec: unreachable1,
     };
 
-/// `crate::industry::ConstructionServices` with every entry unreachable.
+/// `crate::industry::ConstructionServices` with every callback unreachable.
 pub(crate) const INDUSTRY_CONSTRUCTION: crate::industry::ConstructionServices =
     crate::industry::ConstructionServices {
         set_town: unreachable2,
@@ -1821,7 +1827,7 @@ pub(crate) const INDUSTRY_CONSTRUCTION: crate::industry::ConstructionServices =
         translated_gfx: unreachable1,
     };
 
-/// `crate::orders::Leaves` with every entry unreachable.
+/// `crate::orders::Leaves` with every callback unreachable.
 pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves {
     allocate_list: unreachable0,
     backup: unreachable1,
@@ -1855,7 +1861,7 @@ pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves {
     vehicle_transactions: ptr::null(),
 };
 
-/// `crate::linkgraph::live::Services` with every entry unreachable.
+/// `crate::linkgraph::live::Services` with every callback unreachable.
 pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgraph::live::Services {
     pool: ptr::null(),
     station_id: unreachable1,
@@ -1870,8 +1876,9 @@ pub(crate) const LINK_GRAPHS: crate::linkgraph::live::Services = crate::linkgrap
     shared: ptr::null(),
 };
 
-/// `crate::station_service::World` with every entry unreachable.
+/// `crate::station_service::World` with every callback unreachable.
 pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_service::World {
+    as_station: unreachable1,
     graphs: &LINK_GRAPHS,
     station: unreachable1,
     station_owner: unreachable1,
@@ -1885,7 +1892,6 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
         freeform_edges: unreachable0,
     },
     facilities: unreachable1,
-    as_station: unreachable1,
     is_station: unreachable1,
     town_statue: unreachable1,
     rating_cheat: unreachable0,
@@ -1902,7 +1908,7 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
     shared: ptr::null(),
 };
 
-/// `crate::station_service::Loading` with every entry unreachable.
+/// `crate::station_service::Loading` with every callback unreachable.
 pub(crate) const STATION_LOADING: crate::station_service::Loading =
     crate::station_service::Loading {
         control: unreachable1,
@@ -1929,7 +1935,7 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         delete_payment: unreachable1,
     };
 
-/// `crate::station_service::Links` with every entry unreachable.
+/// `crate::station_service::Links` with every callback unreachable.
 pub(crate) const STATION_LINKS: crate::station_service::Links = crate::station_service::Links {
     graphs: &LINK_GRAPHS,
     automatic_distribution: unreachable1,
@@ -1946,7 +1952,7 @@ pub(crate) const STATION_LINKS: crate::station_service::Links = crate::station_s
     vehicle_resolver: ptr::null(),
 };
 
-/// `crate::vehicle_transactions::TransactionServices` with every entry unreachable.
+/// `crate::vehicle_transactions::TransactionServices` with every callback unreachable.
 pub(crate) const VEHICLE_TRANSACTION: crate::vehicle_transactions::TransactionServices =
     crate::vehicle_transactions::TransactionServices {
         shared: &SHARED,
@@ -1961,7 +1967,7 @@ pub(crate) const VEHICLE_TRANSACTION: crate::vehicle_transactions::TransactionSe
         max_name: 0,
     };
 
-/// `crate::vehicle_transactions::CommonServices` with every entry unreachable.
+/// `crate::vehicle_transactions::CommonServices` with every callback unreachable.
 pub(crate) const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =
     crate::vehicle_transactions::CommonServices {
         base: &VEHICLE_TRANSACTION,
@@ -1974,7 +1980,7 @@ pub(crate) const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =
         valid_cargo: unreachable1,
     };
 
-/// `crate::vehicle_transactions::SelectionServices` with every entry unreachable.
+/// `crate::vehicle_transactions::SelectionServices` with every callback unreachable.
 pub(crate) const VEHICLE_SELECTION: crate::vehicle_transactions::SelectionServices =
     crate::vehicle_transactions::SelectionServices {
         groups: &FLEET_GROUPS,
@@ -1987,12 +1993,12 @@ pub(crate) const VEHICLE_SELECTION: crate::vehicle_transactions::SelectionServic
         list_push: unreachable2,
     };
 
-/// `crate::vehicle::GroundServices` for road vehicles with every entry unreachable.
+/// `crate::vehicle::GroundServices` for road vehicles, naming `GROUND_VEHICLE`.
 pub(crate) const ROAD_GROUND: crate::vehicle::GroundServices = crate::vehicle::GroundServices {
     physics: &GROUND_VEHICLE,
 };
 
-/// `crate::vehicle_transactions::refit::Services` with every entry unreachable.
+/// `crate::vehicle_transactions::refit::Services` with every callback unreachable.
 pub(crate) const REFIT: crate::vehicle_transactions::refit::Services =
     crate::vehicle_transactions::refit::Services {
         common: &VEHICLE_COMMON,
@@ -2010,7 +2016,7 @@ pub(crate) const REFIT: crate::vehicle_transactions::refit::Services =
         aircraft_handle: unreachable1,
     };
 
-/// `crate::vehicle::visits::Services` with every entry unreachable.
+/// `crate::vehicle::visits::Services` with every callback unreachable.
 pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visits::Services {
     hide_filling_percent: unreachable1,
     last_loading_station: unreachable1,
@@ -2026,14 +2032,14 @@ pub(crate) const VISITS: crate::vehicle::visits::Services = crate::vehicle::visi
     station: &STATION_WORLD,
 };
 
-/// `crate::services::RandomServices` with every entry unreachable.
+/// `crate::services::RandomServices` with every callback unreachable.
 pub(crate) const RANDOM: crate::services::RandomServices = crate::services::RandomServices {
     save: unreachable0,
     restore: unreachable1,
     set_seed: unreachable1,
 };
 
-/// `crate::engine::Services` with every entry unreachable.
+/// `crate::engine::Services` with every callback unreachable.
 pub(crate) const ENGINE: crate::engine::Services = crate::engine::Services {
     add_remove_engine_from_autoreplace_and_build_windows: unreachable1,
     capabilities: &crate::engine_capabilities::TEST_TABLE,
@@ -2045,7 +2051,7 @@ pub(crate) const ENGINE: crate::engine::Services = crate::engine::Services {
     types: &TYPE_AVAILABILITY,
 };
 
-/// `crate::type_availability::Services` with every entry unreachable.
+/// `crate::type_availability::Services` with every callback unreachable.
 pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =
     crate::type_availability::Services {
         avail_railtypes: unreachable1,
@@ -2066,7 +2072,7 @@ pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =
         shared: ptr::null(),
     };
 
-/// `crate::subsidy::Services` with every entry unreachable.
+/// `crate::subsidy::Services` with every callback unreachable.
 pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
     shared: ptr::null(),
     town: ptr::null(),
