@@ -155,13 +155,19 @@ impl<'a> Founding<'a> {
     fn random(&self) -> u32 {
         observed!(self.shared.random())
     }
-    fn spiral(&self, tile: TileIndex, diameter: u32) -> crate::spiral::SpiralState {
+    /// The spiral over `tile`, on the entry's map view `world`.
+    fn spiral(
+        &self,
+        world: &crate::map_func::World<'_>,
+        tile: TileIndex,
+        diameter: u32,
+    ) -> crate::spiral::SpiralState {
         crate::spiral::square(
             self.map().tile_x(tile),
             self.map().tile_y(tile),
             diameter,
             self.map().size_x(),
-            crate::map_func::World::new(self.shared).size_y(),
+            world.size_y(),
         )
     }
     /// Towns must all share a grid so their road networks mesh when they interpenetrate.
@@ -218,7 +224,7 @@ impl<'a> Founding<'a> {
             const VALID_TILE_GOAL: u32 = (SEARCH_DIAMETER * SEARCH_DIAMETER) / 2;
             let mut counter = 0;
             let town_height = world.tile_z(tile);
-            let mut spiral = self.spiral(tile, SEARCH_DIAMETER);
+            let mut spiral = self.spiral(&world, tile, SEARCH_DIAMETER);
             while !spiral.is_end() {
                 if counter == VALID_TILE_GOAL {
                     break;
@@ -263,14 +269,14 @@ impl<'a> Founding<'a> {
     ) -> TileIndex {
         let world = crate::map_func::World::new(self.shared);
         w::hit(w::TOWN_COAST);
-        let mut coast = self.spiral(tile, 40);
+        let mut coast = self.spiral(&world, tile, 40);
         while !coast.is_end() {
             let at = self.map().tile_xy(coast.x, coast.y);
             // Find nearest land tile.
             if world.is_tile_type(at, TileType::MP_CLEAR) {
                 let mut furthest = TileIndex::INVALID;
                 let mut max_dist = 0;
-                let mut test = self.spiral(at, 10);
+                let mut test = self.spiral(&world, at, 10);
                 while !test.is_end() {
                     let tile = self.map().tile_xy(test.x, test.y);
                     if world.is_tile_type(tile, TileType::MP_CLEAR)

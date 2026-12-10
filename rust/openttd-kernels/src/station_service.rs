@@ -2641,11 +2641,11 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
      */
     // SAFETY: The immutable shared table outlives the entry.
     let shared = unsafe { &*w.shared };
-    let local_company = CompanyID((shared.local_company)());
-    if crate::session::game_mode() != crate::openttd::GameMode::GM_MENU
-        && shared.settings().loading_indicators()
+    if crate::session::game_mode() != crate::openttd::GameMode::GM_MENU && {
+        let local_company = CompanyID((shared.local_company)());
+        shared.settings().loading_indicators()
             > u8::from(front.owner() != local_company && local_company != CompanyID::SPECTATOR)
-    {
+    } {
         let mut percent_up_down = STR_NULL;
         let percent =
             crate::vehicle::visits::percent_filled(front, Some(&mut percent_up_down), c.visits);
