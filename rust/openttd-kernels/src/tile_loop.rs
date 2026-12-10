@@ -109,7 +109,7 @@ unsafe fn dispatch<const AMBIENT: bool>(
     let types = &ground.world.types;
     let map = ground.world.dimensions;
     let size_y = ground.size_y;
-    let tile_type = types.read(tile);
+    let tile_type = ground.world.kind(tile);
     let g = &s.ground;
     match tile_type {
         TileType::MP_CLEAR => ground::tile_loop_clear::<AMBIENT>(ground, tile),
@@ -727,6 +727,30 @@ mod comparison_tests {
                 "tick={tick} start={start}"
             );
         }
+        TILES.set(ptr::null_mut());
+    }
+
+    /// A loaded cursor past the map, which the original's loader keeps, fails
+    /// `GetTileType`'s native assertion in `RunTileLoop` before its visit, and the
+    /// station tile loop's `GetStationType` fails it again; a returning handler reads
+    /// the padded tile. The fixture's `BaseStation::GetByTile` makes no assertion.
+    #[test]
+    fn cursor_past_the_map_fails_the_tile_type_assertion() {
+        if crate::services_assert::isolate_test_check(
+            "tile_loop::comparison_tests::cursor_past_the_map_fails_the_tile_type_assertion",
+            record_failed_check,
+        ) {
+            return;
+        }
+        // Backing arrays twice the map's size: the original reads past `Map::Size()`.
+        let mut tiles = map_tiles(2 << 12);
+        TILES.set(tiles.as_mut_ptr());
+        let extended = station_end_tiles(2 << 12);
+        EXTENDED.set(extended.as_ptr());
+        FAILED_AT.with(|failed| failed.borrow_mut().clear());
+        // Tile 4100 is a station tile; the LFSR's next tile is back on the map.
+        batch(6, 6, 1, 4100);
+        assert_eq!(FAILED_AT.with(|failed| failed.borrow().clone()), [0, 1]);
         TILES.set(ptr::null_mut());
     }
 }

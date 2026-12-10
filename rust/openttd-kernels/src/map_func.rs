@@ -650,7 +650,9 @@ impl TileTypeAccess {
     /// Read the original high nibble at this observation point. Checked failures
     /// go through the native accessor; asserts-off reads add no range rejection.
     /// No game reads without storage: an empty allocation, or a tile off the map
-    /// under assertions with no native handler, panics as `World::byte` does.
+    /// under assertions with no native handler, panics as `World::byte` does. A
+    /// reader that may lack the handler reads through `World::kind`, which retries
+    /// with the shared table's native assertion.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn read(&self, tile: TileIndex) -> TileType {
@@ -837,7 +839,9 @@ impl<'a> World<'a> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn kind(&self, t: TileIndex) -> TileType {
-        self.types.read(t)
+        // A reader stripped of its handler retries with the shared table's, so a tile off
+        // the map fails `GetTileType`'s native assertion, as every other field read does.
+        self.asserted(|m| crate::tile_map::get_tile_type(m, t))
     }
     /// `Map::SizeY()`, derived from the descriptor's tile count.
     pub(crate) fn size_y(&self) -> u32 {
