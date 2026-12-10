@@ -47,6 +47,13 @@ class JobStopGuardTests(unittest.TestCase):
             "echo first\npkill -f x",
             'git commit -m "use ; pkill is a word" && pkill -f x',
             "(pkill x)",
+            "pgrep -f x |\nxargs kill",
+            "pgrep -f x | \\\n  xargs kill",
+            '"pk\\\nill" -f x',
+            "pk\\\nill -f x",
+            "cat <<'EOF'\nit's text\nEOF\npkill -f x",
+            "cat <<EOF\n$(pkill x)\nEOF",
+            "cat <<-EOF\n\tbody\n\tEOF\npkill x",
         ):
             with self.subTest(command=command):
                 code, reason = run(bash(command))
@@ -65,6 +72,10 @@ class JobStopGuardTests(unittest.TestCase):
             r"echo \; pkill",
             "ls 2>&1 | grep killall",
             "# pkill x",
+            "cat <<'EOF'\npkill example\nEOF",
+            'cat <<"EOF"\n$(pkill x)\nEOF',
+            "cat <<EOF\npkill example\nEOF\necho done",
+            "cat <<< 'pkill x'",
         ):
             with self.subTest(command=command):
                 self.assertEqual(run(bash(command)), (0, ""))

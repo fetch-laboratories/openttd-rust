@@ -59,11 +59,27 @@ class Command:
 
 
 @dataclass
+class HereDocument:
+    """A `<<WORD` or `<<-WORD` redirection waiting for its body."""
+
+    delimiter: str
+    quoted: bool  # a quoted delimiter: the body is text, with no substitutions
+    strip: bool  # `<<-`: leading tabs before the delimiter line are dropped
+    command: Command  # the command a substitution in the body belongs to
+
+
+# Operators after which a newline continues the list.
+JOINING = ("|", "&&", "||")
+
+
+@dataclass
 class Level:
     """The commands read so far at one level: the whole text or one substitution."""
 
     commands: list[Command] = field(default_factory=lambda: [Command()])
     word: list[str] | None = None
+    # Here-documents whose bodies start after the line's newline.
+    pending: list[HereDocument] = field(default_factory=list)
 
     def part(self) -> list[str]:
         """The word being read, begun if none is."""
@@ -78,6 +94,9 @@ class Level:
 
     def finish_command(self, operator: str) -> None:
         self.finish_word()
+        last = self.commands[-1]
+        if operator == "\n" and not last.words and last.after in JOINING:
+            return  # `a |` then a newline: the pipeline goes on
         self.commands.append(Command(after=operator))
 
     def done(self) -> list[Command]:
@@ -119,18 +138,79 @@ class Scanner:
         return level.done()
 
     def step(self, level: Level) -> None:
-        """Read a blank, a comment, an operator or one part of a word."""
+        """Read a blank, a line continuation, a comment or a token."""
         if self.peek() in " \t":
             level.finish_word()
             self.i += 1
+        elif self.text.startswith("\\\n", self.i):
+            self.i += 2  # a continuation joins the lines, inside a word too
         elif self.peek() == "#" and level.word is None:
             close = self.text.find("\n", self.i)
             self.i = len(self.text) if close < 0 else close
+        else:
+            self.token(level)
+
+    def token(self, level: Level) -> None:
+        """Read a here-document redirection, an operator or one part of a word."""
+        if self.text.startswith("<<", self.i) and not self.text.startswith(
+            "<<<", self.i
+        ):
+            level.finish_word()
+            self.here_document(level)
         elif (operator := self.operator()) is not None:
             level.finish_command(operator)
             self.i += len(operator)
+            if operator == "\n":
+                for document in level.pending:
+                    self.here_body(document)
+                level.pending.clear()
         else:
             self.word_part(level.part(), level.commands[-1])
+
+    def here_document(self, level: Level) -> None:
+        """Read `<<WORD` or `<<-WORD`; its body follows the line's newline."""
+        self.i += 2
+        strip = self.peek() == "-"
+        self.i += strip
+        while self.peek() in (" ", "\t"):
+            self.i += 1
+        start, word = self.i, []
+        while self.i < len(self.text) and self.peek() not in " \t\n;&|<>()":
+            self.word_part(word, Command())
+        raw = self.text[start : self.i]
+        if not raw:
+            raise Unreadable("a here-document without its delimiter")
+        quoted = any(mark in raw for mark in "'\"\\")
+        level.pending.append(
+            HereDocument("".join(word), quoted, strip, level.commands[-1])
+        )
+
+    def here_body(self, document: HereDocument) -> None:
+        """Pass over a here-document's body to its delimiter line. An unquoted
+        body's substitutions run, so they join its command; quotes are text."""
+        line_start = True
+        while self.i < len(self.text):
+            if line_start and self.delimiter_line(document):
+                return
+            line_start = self.peek() == "\n"
+            if document.quoted or line_start:
+                self.i += 1
+            elif self.peek() == "\\":
+                self.i += 2
+            elif self.substituting():
+                self.substitution(document.command)
+            else:
+                self.i += 1
+
+    def delimiter_line(self, document: HereDocument) -> bool:
+        """Whether the line at the cursor ends the body; if so, pass it."""
+        end = self.text.find("\n", self.i)
+        end = len(self.text) if end < 0 else end
+        line = self.text[self.i : end]
+        if (line.lstrip("\t") if document.strip else line) != document.delimiter:
+            return False
+        self.i = min(end + 1, len(self.text))
+        return True
 
     def substituting(self) -> bool:
         return self.peek() == "`" or self.text.startswith("$(", self.i)
@@ -173,7 +253,7 @@ class Scanner:
             if self.i >= len(self.text):
                 raise Unreadable('unterminated "')
             if self.peek() == "\\" and self.peek(1) in '$`"\\\n':
-                word.append(self.peek(1))
+                word.append("" if self.peek(1) == "\n" else self.peek(1))
                 self.i += 2
             elif self.substituting():
                 word.append(self.substitution(command))
