@@ -140,9 +140,12 @@ pub fn at_byte(bytes: &[u8], offset: usize) -> usize {
 /// Borrow input for one ABI call, accepting null only for an empty view.
 ///
 /// # Safety
+/// This is the byte-span contract of every export that borrows a read-only pointer and length
+/// through this function.
 /// Nonempty input must address `length` readable initialized bytes in one allocation,
 /// remain valid and unmodified for this borrow, and have length at most `isize::MAX`.
-/// Read-only overlapping inputs are allowed. Empty input creates no raw-pointer slice.
+/// Read-only overlapping inputs are allowed. Empty input permits null and creates no
+/// raw-pointer slice. Nothing is retained after the call.
 #[allow(unsafe_code)]
 pub unsafe fn borrow<'a>(data: *const u8, length: usize) -> &'a [u8] {
     if length == 0 {
@@ -162,6 +165,74 @@ crate::abi::layouts! {
         length,
         codepoint,
     };
+}
+
+/// `EncodeUtf8` for C++. Surrogates are accepted; an invalid codepoint gives zero length and
+/// zero bytes.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_encode_utf8(codepoint: u32) -> Encoded {
+    encode(codepoint)
+}
+
+/// `DecodeUtf8` (`core/utf8.hpp`) for C++: the first sequence, without examining trailing
+/// bytes or rejecting surrogates.
+///
+/// # Safety
+/// `data` and `length` meet [`borrow`]'s byte-span contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte span")]
+pub unsafe extern "C" fn openttd_rust_decode_utf8(data: *const u8, length: usize) -> Decoded {
+    // SAFETY: The byte-span contract of this function.
+    decode(unsafe { borrow(data, length) })
+}
+
+/// `Utf8View::iterator::operator++` for C++.
+///
+/// # Safety
+/// `data` and `length` meet [`borrow`]'s byte-span contract, and `position < length`; the
+/// facade keeps the original's assertion.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte span")]
+pub unsafe extern "C" fn openttd_rust_utf8_next(
+    data: *const u8,
+    length: usize,
+    position: usize,
+) -> usize {
+    // SAFETY: The byte-span contract of this function.
+    next(unsafe { borrow(data, length) }, position)
+}
+
+/// `Utf8View::iterator::operator--` for C++.
+///
+/// # Safety
+/// `data` and `length` meet [`borrow`]'s byte-span contract, and `0 < position <= length`;
+/// the facade keeps the original's assertion.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte span")]
+pub unsafe extern "C" fn openttd_rust_utf8_previous(
+    data: *const u8,
+    length: usize,
+    position: usize,
+) -> usize {
+    // SAFETY: The byte-span contract of this function.
+    previous(unsafe { borrow(data, length) }, position)
+}
+
+/// `Utf8View::GetIterAtByte` for C++.
+///
+/// # Safety
+/// `data` and `length` meet [`borrow`]'s byte-span contract; the facade keeps the original's
+/// assertion of `offset <= length`.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte span")]
+pub unsafe extern "C" fn openttd_rust_utf8_at_byte(
+    data: *const u8,
+    length: usize,
+    offset: usize,
+) -> usize {
+    // SAFETY: The byte-span contract of this function.
+    at_byte(unsafe { borrow(data, length) }, offset)
 }
 
 /// #736: original `utf8-comparison.cpp` codec, view and consumer observations, frozen from

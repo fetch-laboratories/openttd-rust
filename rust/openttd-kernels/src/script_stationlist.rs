@@ -22,15 +22,3 @@ impl CargoSelector {
     /// Select by origin station and group by next hop.
     pub const CS_FROM_BY_VIA: Self = Self(3);
 }
-
-/// `ScriptStationList_Cargo::CargoMode`: ways of associating cargo to stations, over the
-/// `unsigned int` GCC and Clang give the enum.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CargoMode(pub u32);
-impl CargoMode {
-    /// Waiting cargo.
-    pub const CM_WAITING: Self = Self(0);
-    /// Planned cargo.
-    pub const CM_PLANNED: Self = Self(1);
-}

@@ -214,7 +214,7 @@ static void Calls()
 	CHECK(bound.length == 24 && bound.position == 31 && bound.shortfall == 0);
 	auto match = openttd_rust_consumer_prefix(nullptr, 0, nullptr, 0);
 	CHECK(match.length == 0 && match.matched == 1);
-	CHECK(openttd_rust_consumer_find(bytes.data(), bytes.size(), utf8.bytes, 1, 0) == SIZE_MAX);
+	CHECK(openttd_rust_consumer_find(bytes.data(), bytes.size(), utf8.bytes, 1) == SIZE_MAX);
 	auto trimmed = openttd_rust_bytes_trim(nullptr, 0, nullptr, 0);
 	CHECK(trimmed.offset == 0 && trimmed.length == 0);
 	CHECK(openttd_rust_bytes_case(nullptr, 0, nullptr, 0, 0, std::is_signed_v<char>, 0) == 0);
@@ -352,8 +352,6 @@ static void StationCargo()
 {
 	auto list = std::unique_ptr<OpenTTDScriptList, decltype(&openttd_rust_list_destroy)>(openttd_rust_list_new(), openttd_rust_list_destroy);
 	OpenTTDCargoCollector state;
-	CHECK(openttd_rust_cargo_plan(0, 1) == 1 && openttd_rust_cargo_plan(1, 3) == 3);
-	CHECK(openttd_rust_cargo_plan(9, 0) == UINT8_MAX);
 	openttd_rust_cargo_init(&state, 0, UINT16_MAX);
 	openttd_rust_cargo_packet(&state, list.get(), UINT16_MAX, 2, UINT32_MAX);
 	openttd_rust_cargo_packet(&state, list.get(), UINT16_MAX, 2, 2);

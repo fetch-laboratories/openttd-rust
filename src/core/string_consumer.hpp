@@ -71,18 +71,6 @@ private:
 		return openttd_rust_consumer_prefix(reinterpret_cast<const uint8_t *>(input.data()), input.size(), reinterpret_cast<const uint8_t *>(pattern.data()), pattern.size());
 	}
 
-	OpenTTDRustConsumerByte MatchCharacter(std::string_view chars, bool member) const
-	{
-		auto input = this->GetLeftData();
-		return openttd_rust_consumer_character(reinterpret_cast<const uint8_t *>(input.data()), input.size(), reinterpret_cast<const uint8_t *>(chars.data()), chars.size(), member);
-	}
-
-	size_type FindBytes(std::string_view pattern, uint8_t mode) const
-	{
-		auto input = this->GetLeftData();
-		return openttd_rust_consumer_find(reinterpret_cast<const uint8_t *>(input.data()), input.size(), reinterpret_cast<const uint8_t *>(pattern.data()), pattern.size(), mode);
-	}
-
 	OpenTTDRustConsumerSeparator SeparatorResult(std::string_view pattern, int32_t policy) const
 	{
 		auto input = this->GetLeftData();
@@ -632,7 +620,8 @@ public:
 	[[nodiscard]] std::optional<char> PeekCharIfIn(std::string_view chars) const
 	{
 		assert(!chars.empty());
-		auto result = this->MatchCharacter(chars, true);
+		auto buf = this->GetLeftData();
+		auto result = openttd_rust_consumer_char_if_in(reinterpret_cast<const uint8_t *>(buf.data()), buf.size(), reinterpret_cast<const uint8_t *>(chars.data()), chars.size());
 		if (result.length == 0) return std::nullopt;
 		return static_cast<char>(result.value_bits);
 	}
@@ -662,7 +651,8 @@ public:
 	[[nodiscard]] std::optional<char> PeekCharIfNotIn(std::string_view chars) const
 	{
 		assert(!chars.empty());
-		auto result = this->MatchCharacter(chars, false);
+		auto buf = this->GetLeftData();
+		auto result = openttd_rust_consumer_char_if_not_in(reinterpret_cast<const uint8_t *>(buf.data()), buf.size(), reinterpret_cast<const uint8_t *>(chars.data()), chars.size());
 		if (result.length == 0) return std::nullopt;
 		return static_cast<char>(result.value_bits);
 	}

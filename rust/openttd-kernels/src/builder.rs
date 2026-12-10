@@ -82,6 +82,30 @@ crate::abi::layouts! {
     };
 }
 
+/// `BaseStringBuilder::PutUint16LE`, `PutUint32LE` and `PutUint64LE` for C++: eight
+/// little-endian bytes, of which the facade writes its width.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_encode_uint_le(value: u64) -> LittleEndian {
+    little_endian(value)
+}
+
+/// `BaseStringBuilder::PutIntegerBase` for C++, into the original's 32-byte capacity. Base is
+/// 2 to 36; `negative` is 1 only for a signed negative value converted to `uint64_t`. A zero
+/// length suppresses the C++ sink call.
+///
+/// # Panics
+/// An invalid base violates the original `std::to_chars` precondition.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_format_integer(
+    bits: u64,
+    negative: u8,
+    base: i32,
+) -> FormattedInteger {
+    integer(bits, negative != 0, base)
+}
+
 /// Retired `tools/integer_probe.cpp` builder stream (#736 U), frozen from the pinned
 /// original in `integer/probe-oracle.txt`. The tests mirror the candidate C++ glue: integer
 /// formatting calls `PutBuffer` once unless the Rust length is zero, the binary writers send

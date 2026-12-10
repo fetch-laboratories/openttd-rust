@@ -97,15 +97,6 @@
     "rust/openttd-kernels/src/landscape_cmd.rs | impl < ' a > World < ' a >::fn level | too_many_arguments | 4a33eacd5fa65f2b2e28": [
       9
     ],
-    "rust/openttd-kernels/src/lib.rs | fn encoded_parameter | disallowed_macros | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/lib.rs | fn openttd_rust_encoded_serialize | disallowed_macros | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/lib.rs | fn openttd_rust_widget_parser_create | disallowed_macros | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/linkgraph/live.rs | impl Node | too_many_arguments | 4a33eacd5fa65f2b2e28": [
       8
     ],

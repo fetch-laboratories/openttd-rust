@@ -2,6 +2,7 @@
 # finishes; the list merges mechanically. Quick's residue gate
 # (tools/code-standards-inventory.py --gate) fails a PR that adds residue to one.
 # Reconstructed at a30091d652 from the merged pass PRs; 92 at merge 20, as root counted.
+rust/openttd-kernels/src/abi.rs
 rust/openttd-kernels/src/admin_conversion.rs
 rust/openttd-kernels/src/ai.rs
 rust/openttd-kernels/src/aircraft.rs
@@ -125,6 +126,7 @@ rust/openttd-kernels/src/landscape.rs
 rust/openttd-kernels/src/landscape_cmd.rs
 rust/openttd-kernels/src/landscape_generation.rs
 rust/openttd-kernels/src/league_type.rs
+rust/openttd-kernels/src/lib.rs
 rust/openttd-kernels/src/linkgraph.rs
 rust/openttd-kernels/src/linkgraph/job.rs
 rust/openttd-kernels/src/linkgraph/live.rs

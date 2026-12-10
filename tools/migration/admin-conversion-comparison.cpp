@@ -38,12 +38,18 @@ void *operator new(size_t size)
 void operator delete(void *pointer) noexcept { std::free(pointer); }
 void operator delete(void *pointer, size_t) noexcept { std::free(pointer); }
 
-extern "C" OpenTTDRustAdminConversion *__real_openttd_rust_admin_conversion_create(uint8_t, int64_t, int32_t);
+extern "C" OpenTTDRustAdminConversion *__real_openttd_rust_admin_conversion_create_from_json();
+extern "C" OpenTTDRustAdminConversion *__real_openttd_rust_admin_conversion_create_to_json(int64_t, int32_t);
 extern "C" void __real_openttd_rust_admin_conversion_destroy(OpenTTDRustAdminConversion *);
-extern "C" OpenTTDRustAdminConversion *__wrap_openttd_rust_admin_conversion_create(uint8_t direction, int64_t index, int32_t depth)
+extern "C" OpenTTDRustAdminConversion *__wrap_openttd_rust_admin_conversion_create_from_json()
 {
 	++created;
-	return __real_openttd_rust_admin_conversion_create(direction, index, depth);
+	return __real_openttd_rust_admin_conversion_create_from_json();
+}
+extern "C" OpenTTDRustAdminConversion *__wrap_openttd_rust_admin_conversion_create_to_json(int64_t index, int32_t depth)
+{
+	++created;
+	return __real_openttd_rust_admin_conversion_create_to_json(index, depth);
 }
 extern "C" void __wrap_openttd_rust_admin_conversion_destroy(OpenTTDRustAdminConversion *owner)
 {

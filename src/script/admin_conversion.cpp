@@ -55,12 +55,12 @@ struct AdminFrames {
 	}
 };
 
-bool Convert(nlohmann::json &json, HSQUIRRELVM vm, uint8_t direction, SQInteger index, int depth)
+using AdminConversionOwner = std::unique_ptr<OpenTTDRustAdminConversion, decltype(&openttd_rust_admin_conversion_destroy)>;
+
+bool Convert(nlohmann::json &json, HSQUIRRELVM vm, AdminConversionOwner owner)
 {
 	/* On C++ exceptions this destroys only control/temporary storage. No pending
 	 * VM action runs, and no exception crosses a Rust call or callback frame. */
-	using Owner = std::unique_ptr<OpenTTDRustAdminConversion, decltype(&openttd_rust_admin_conversion_destroy)>;
-	Owner owner{openttd_rust_admin_conversion_create(direction, index, depth), openttd_rust_admin_conversion_destroy};
 	AdminFrames owned_frames;
 	auto &frames = owned_frames.entries;
 	frames.emplace_back(std::make_unique<AdminFrame>(&json));
@@ -183,10 +183,10 @@ bool Convert(nlohmann::json &json, HSQUIRRELVM vm, uint8_t direction, SQInteger 
 
 bool ScriptAdminConvertToJSON(nlohmann::json &json, HSQUIRRELVM vm, SQInteger index, int depth)
 {
-	return Convert(json, vm, 0, index, depth);
+	return Convert(json, vm, AdminConversionOwner{openttd_rust_admin_conversion_create_to_json(index, depth), openttd_rust_admin_conversion_destroy});
 }
 
 void ScriptAdminConvertFromJSON(nlohmann::json &json, HSQUIRRELVM vm)
 {
-	Convert(json, vm, 1, 0, 0);
+	Convert(json, vm, AdminConversionOwner{openttd_rust_admin_conversion_create_from_json(), openttd_rust_admin_conversion_destroy});
 }
