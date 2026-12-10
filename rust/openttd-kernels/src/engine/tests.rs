@@ -4,6 +4,7 @@
 //! records the window, news, script event and GUI calls in one ordered list.
 use super::*;
 use crate::company::Finances;
+use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::news_func::testing::{Effect as News, Param, encoded};
 use crate::rail_type::RailType;
 use crate::road_type::RoadTypeLabel;
@@ -28,7 +29,7 @@ thread_local! {
     static ENGINES: RefCell<Vec<*mut Lifecycle>> = const { RefCell::new(Vec::new()) };
     static COMPANIES: Cell<u32> = const { Cell::new(0) };
     static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
-    static LOCAL: Cell<u8> = const { Cell::new(0) };
+    static LOCAL: Cell<CompanyID> = const { Cell::new(CompanyID(0)) };
 }
 
 fn push(call: Call) {
@@ -68,7 +69,7 @@ fn record(r#type: VehicleType) -> Lifecycle {
     let mut e = Lifecycle::default();
     e.r#type = r#type;
     e.vehicle_info_type = r#type;
-    e.info.climates = 1;
+    e.info.climates = LandscapeTypes::from_element(LandscapeType::Temperate).0;
     e.info.string_id = 0;
     // The original's tables start every engine with no parent variant.
     e.info.variant_id = EngineID::INVALID;
@@ -92,7 +93,7 @@ extern "C" fn engine_next(from: u32) -> *const Lifecycle {
     engine_by_id(u16::try_from(from).unwrap_or(u16::MAX))
 }
 extern "C" fn local_company() -> u8 {
-    LOCAL.get()
+    LOCAL.get().0
 }
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     VEHICLES.with(|v| v.borrow().get(from as usize).copied())
@@ -206,9 +207,9 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
     });
     COMPANIES.set(companies);
     VEHICLES.with(|v| v.borrow_mut().clear());
-    LOCAL.set(0);
+    LOCAL.set(CompanyID(0));
     let values: &'static Settings = Box::leak(Box::new(Settings {
-        climate: Cell::new(0),
+        climate: Cell::new(LandscapeType::Temperate.0),
         max_trains: Cell::new(500),
         max_roadveh: Cell::new(500),
         max_ships: Cell::new(300),
@@ -308,11 +309,11 @@ fn train(wagon: bool) -> Lifecycle {
     let mut e = record(VehicleType::TRAIN);
     e.vehicle_info = records::VehicleInfo {
         rail: records::RailVehicleInfo {
-            railtypes: 1,
+            railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,
             railveh_type: if wagon {
                 RailVehicleTypes::RAILVEH_WAGON.0
             } else {
-                0
+                RailVehicleTypes::RAILVEH_SINGLEHEAD.0
             },
             capacity: 1,
             ..records::RailVehicleInfo::default()
@@ -469,7 +470,7 @@ fn check_engines_reports_the_earliest_introduction_or_none() {
     // With no enabled engine but the wagon, nothing is available at all.
     for index in [0, 2] {
         // SAFETY: The fixture's live record, with no view of it open.
-        unsafe { (*engine(index).as_ptr().cast_mut()).info.climates = 0 };
+        unsafe { (*engine(index).as_ptr().cast_mut()).info.climates = LandscapeTypes::EMPTY.0 };
     }
     check_engines(s);
     assert_eq!(
@@ -494,7 +495,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     set_year_engine_aging_stops_value(CalendarYear(i32::MAX));
     // Engine 1 is offered to company 1, the only company running trains.
     let (s, settings) = fixture(vec![train(true), train(false)], 2);
-    LOCAL.set(1);
+    LOCAL.set(CompanyID(1));
     let finances = company_finances(company_get(CompanyID(1)));
     write_field!(finances, block_preview, 0);
     write_field!(finances, old_economy[0].performance_history, 10);
@@ -525,7 +526,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     assert_eq!(offer(), [event.clone(), window.clone()]);
     settings.ai_disable_veh_train.set(true);
     assert_eq!(offer(), [window]);
-    LOCAL.set(0);
+    LOCAL.set(CompanyID(0));
     assert_eq!(offer(), []);
     settings.ai_disable_veh_train.set(false);
     assert_eq!(offer(), [event]);
@@ -593,7 +594,7 @@ fn is_variant_hidden_tests_each_parents_display_variant() {
     assert!(is_variant_hidden(s, engine(2), c));
 
     // A spectator sees nothing hidden, even an engine hidden for every company.
-    engine(2).set_company_hidden(CompanyMask(u16::MAX));
+    engine(2).set_company_hidden(CompanyMask(CompanyMask::MASK));
     assert!(!is_variant_hidden(s, engine(2), CompanyID::SPECTATOR));
     assert!(is_variant_hidden(s, engine(2), c));
     finish();

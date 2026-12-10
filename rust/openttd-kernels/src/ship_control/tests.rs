@@ -101,19 +101,19 @@ fn shared(native_assert: extern "C" fn(bool)) -> Services {
     }
 }
 /// A ship record with a fresh owner on its `ship` link and a fresh consist, on `tile`.
-#[allow(unsafe_code)]
-fn ship(tile: u32) -> Ship {
+#[allow(unsafe_code, reason = "stores to the test's fresh record")]
+fn ship(tile: TileIndex) -> Ship {
     let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_SHIP);
     // SAFETY: The test's fresh record.
     unsafe {
         (*record).ship = openttd_rust_ship_state_new();
         (*record).consist = crate::orders::openttd_rust_consist_new();
-        (*record).tile = TileIndex(tile);
+        (*record).tile = tile;
     }
     Ship::from_vehicle(VehicleRef::of(record))
 }
 /// Free a ship of [`ship`].
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "frees the test's record and owners")]
 fn free(v: Ship) {
     // SAFETY: The test's record and owner, each freed once.
     unsafe {
@@ -170,7 +170,7 @@ fn get_vehicle_trackdir_takes_each_arm() {
     let _map = install_map();
     let s = shared(no_failure);
     let world = World::new(&s);
-    let v = ship(5);
+    let v = ship(TileIndex(5));
 
     v.set_state(TrackBits::TRACK_BIT_DEPOT);
     v.v.set_direction(Direction::DIR_N);
@@ -207,7 +207,10 @@ fn get_vehicle_trackdir_takes_each_arm() {
 /// from the position, all before the position update and the one viewport call. The
 /// scenarios cannot show it ran: a blocked search that finds no trackdir takes `ReverseShip`.
 #[test]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "reads and fills the test's live owner and removes its record from the tile index"
+)]
 fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     const NAME: &str =
         "ship_control::tests::reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops";
@@ -255,7 +258,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
         update_viewport,
         ..crate::test_tables::SHIP_LEAVES
     };
-    let v = ship(6);
+    let v = ship(TileIndex(6));
     SHIP.set(Some(v));
     v.v.set_direction(Direction::DIR_NE);
     v.v.set_cur_speed(33);
@@ -284,7 +287,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
 
 /// `FindClosestShipDepot`'s two function statics are one process-wide slot, which the
 /// game thread and the GUI thread share under the game-state mutex.
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "clears the process-wide depot search slot")]
 #[test]
 fn depot_search_statics_are_reused_across_serialized_game_threads() {
     // Spawn/join provides the same ordering as the native game-state mutex.
@@ -323,7 +326,7 @@ fn tick_times_the_controller() {
     }
     let s = shared(holds);
     let leaves = crate::test_tables::SHIP_LEAVES;
-    let v = ship(0);
+    let v = ship(TileIndex(0));
     v.v.set_vehstatus(VehStates::from_element(VehState::Stopped));
     let t = Tables::new(&leaves, &s);
     SHIP.set(Some(v.v));
