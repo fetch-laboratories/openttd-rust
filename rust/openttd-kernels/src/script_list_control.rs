@@ -5,20 +5,35 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! ScriptList-specific resumable VM control. Every host operation executes after return.
-//! Controllers retain scalars only, never a list borrow, VM object or pending cleanup.
-use super::List;
+//! The `ScriptList` bodies that call the Squirrel VM.
+//!
+//! `Valuate`, the filtered `FillList`, `SaveObject`, `LoadObject` and `_set` call VM
+//! functions that can throw through them in ordinary play: script code under `sq_call`
+//! raises `Script_FatalError` or `Script_Suspend`, and every VM allocation goes through
+//! `ScriptAllocator`, which raises `Script_FatalError` at the script's memory limit. Each is
+//! therefore a resumable body: a step returns one [`Action`], which the native
+//! `ScriptList::VMControl::Drive` performs with no Rust frame on the stack, and the next
+//! step reads its result from [`Input`]. The step resumes at `control.phase`; each phase
+//! carries the comment of the original operation it performs.
+//!
+//! `_get` and `_nexti` are entered through `SQVM::CallNative`, which reserves
+//! `MIN_STACK_OVERHEAD` slots before them, and each pushes one scalar, so none of their
+//! VM calls allocates or throws: they call the VM directly through [`Services`].
+//!
+//! The step exports receive a zero-initialised or previously stepped `control` held by the
+//! native driver, the list owner of the calling `ScriptList` (see the parent module) and
+//! the driver's `input` and `action`, all live, aligned and disjoint. Each copies `*input`
+//! before it borrows the control and the list, and both borrows end before it returns.
+//! The direct exports receive a `Services` table that lives for the call and the calling
+//! `HSQUIRRELVM`; no leaf reenters the list.
+
+use super::{Action, Control, Input, List, MAX_VALUATE_OPS};
+use crate::services_assert;
+use crate::squirrel::{SQ_ERROR, SQInteger, SQObjectType, SQTrue, SqVm};
 use std::ops::Bound::{Excluded, Unbounded};
+use std::ptr;
 
-const NULL: u32 = 0x0100_0001;
-const INTEGER: u32 = 0x0500_0002;
-const BOOL: u32 = 0x0100_0008;
-const TABLE: u32 = 0x0a00_0020;
-const ARRAY: u32 = 0x0800_0040;
-const CLOSURE: u32 = 0x0800_0100;
-const NATIVE: u32 = 0x0800_0200;
-
-// These action IDs are the concrete ScriptList host protocol, not a generic VM API.
+// The native driver's actions, mirroring `OpenTTDListControlActionKind`.
 const RETURN: u32 = 0;
 const TOP: u32 = 1;
 const TYPE: u32 = 2;
@@ -29,9 +44,9 @@ const ROOT: u32 = 6;
 const PUSH_INT: u32 = 7;
 const PUSH_BOOL: u32 = 8;
 const PUSH_NULL: u32 = 9;
-const TAG: u32 = 10;
-const ARRAY_NEW: u32 = 11;
-const TABLE_NEW: u32 = 12;
+const PUSH_STRING: u32 = 10;
+const NEW_ARRAY: u32 = 11;
+const NEW_TABLE: u32 = 12;
 const APPEND: u32 = 13;
 const RAW_SET: u32 = 14;
 const NEXT: u32 = 15;
@@ -44,510 +59,720 @@ const LIMIT: u32 = 21;
 const ERROR: u32 = 22;
 const THROW_RESULT: u32 = 23;
 const ITEM: u32 = 24;
-const GET_PAIR: u32 = 25;
-const LOG_NEXT: u32 = 26;
-const LOG_END: u32 = 27;
-const THROW_ERROR: u32 = 28;
-const INDEX: u32 = 29;
+const THROW_ERROR: u32 = 25;
+const INDEX: u32 = 26;
 
+/// The VM leaves of the direct bodies, filled by `script_list.cpp`. Its layout is
+/// registered in the parent module.
 #[repr(C)]
-#[derive(Default, Clone, Copy)]
-pub(crate) struct Input {
-    pub(crate) a: i64,
-    pub(crate) b: i64,
-    pub(crate) flag: u64,
-    pub(crate) kind: u32,
-}
-#[repr(C)]
-#[derive(Default, Clone, Copy)]
-pub(crate) struct Action {
-    pub(crate) a: i64,
-    pub(crate) kind: u32,
-}
-fn action(kind: u32, a: impl Into<i64>) -> Action {
-    Action { kind, a: a.into() }
+pub struct Services {
+    /// `sq_getinteger`, returning its `SQRESULT`.
+    pub getinteger: extern "C" fn(*mut SqVm, SQInteger, *mut SQInteger) -> SQInteger,
+    /// `sq_gettype`.
+    pub gettype: extern "C" fn(*mut SqVm, SQInteger) -> SQObjectType,
+    /// `sq_pushinteger`.
+    pub pushinteger: extern "C" fn(*mut SqVm, SQInteger),
+    /// `sq_pushnull`.
+    pub pushnull: extern "C" fn(*mut SqVm),
 }
 
-pub(crate) struct Control {
-    operation: u8,
-    phase: u8,
-    nparam: i32,
-    argument: i32,
-    item: Option<i64>,
-    value: i64,
-    token: i32,
-    bool_result: bool,
-    sort: i32,
-    ascending: bool,
+/// The error `Valuate` and the filtered `FillList` raise for a non-function valuator.
+const INVALID_FUNCTION: &str = "parameter 1 has an invalid type (expected function)";
+
+/// An action with an integer operand.
+fn action(kind: u32, a: SQInteger) -> Action {
+    Action {
+        a,
+        message: ptr::null(),
+        message_size: 0,
+        kind,
+    }
 }
-impl Control {
-    fn new(operation: u8) -> Self {
-        assert!(operation <= 6);
-        Self {
-            operation,
-            phase: 0,
-            nparam: 0,
-            argument: 0,
-            item: None,
-            value: 0,
-            token: 0,
-            bool_result: false,
-            sort: 0,
-            ascending: false,
-        }
+
+/// An action with an integer operand and a text.
+fn text(kind: u32, a: SQInteger, message: &'static str) -> Action {
+    Action {
+        a,
+        message: message.as_ptr(),
+        message_size: message.len(),
+        kind,
     }
-    fn yield_at(&mut self, phase: u8, kind: u32, a: impl Into<i64>) -> Action {
-        self.phase = phase;
-        action(kind, a)
+}
+
+/// Resume at `phase` after the driver performs `action`.
+fn at(control: &mut Control, phase: u8, action: Action) -> Action {
+    control.phase = phase;
+    action
+}
+
+/// `int nparam = sq_gettop(vm) - 1;`. The top is a nonnegative stack size, so the
+/// subtraction cannot overflow.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the original's SQInteger to int conversion of nparam"
+)]
+fn nparam(top: SQInteger) -> i32 {
+    (top - 1) as i32
+}
+
+/// The list's next item after the current one, or its first item.
+fn next_entry(control: &Control, list: &List) -> Option<(SQInteger, SQInteger)> {
+    if control.has_item {
+        list.items.range((Excluded(control.item), Unbounded)).next()
+    } else {
+        list.items.first_key_value()
     }
-    fn entry(&self, list: &List) -> Option<(i64, i64)> {
-        let entry = if let Some(key) = self.item {
-            list.items.range((Excluded(key), Unbounded)).next()
-        } else {
-            list.items.first_key_value()
-        };
-        entry.map(|(&key, &value)| (key, value))
-    }
-    // Original SQInteger-to-int narrowing (C++20 modulo conversion).
-    #[allow(clippy::cast_possible_truncation)]
-    fn parameters(top: i64) -> i32 {
-        // sq_gettop returns a nonnegative stack size, so subtracting one cannot overflow.
-        top.checked_sub(1).expect("defined VM top") as i32
-    }
-    #[allow(clippy::cast_possible_truncation)]
-    fn sort_kind(value: i64) -> i32 {
-        value as i32
-    }
-    fn arguments(&mut self) -> Action {
-        if self.argument < self.nparam - 1 {
-            // VM slots use >=8 bytes; the 8 GiB script cap keeps argument + 3 below i32::MAX.
-            let index = self
-                .argument
-                .checked_add(3)
-                .expect("defined argument index");
-            self.argument += 1;
-            action(PUSH, index)
-        } else {
-            // VM slots use >=8 bytes; the 8 GiB script cap keeps nparam + 1 below i32::MAX.
-            self.yield_at(
-                10,
-                CALL,
-                self.nparam.checked_add(1).expect("defined call count"),
-            )
-        }
-    }
-    #[allow(clippy::too_many_lines)] // Consecutive original callback phases stay visible together.
-    fn callback(&mut self, list: &mut List, input: Input, filter: bool) -> Action {
-        loop {
-            match self.phase {
-                0 => {
-                    if !filter {
-                        list.touch();
-                    }
-                    return self.yield_at(1, TOP, 0);
-                }
-                1 => {
-                    self.nparam = Self::parameters(input.a);
-                    if self.nparam < 1 {
-                        if !filter {
-                            return action(ERROR, 1);
-                        }
-                        return self.yield_at(4, DISABLE, 0);
-                    }
-                    return self.yield_at(2, TYPE, 2);
-                }
-                2 => {
-                    if input.kind != CLOSURE && input.kind != NATIVE {
-                        return action(if filter { THROW_ERROR } else { ERROR }, 2);
-                    }
-                    return if filter {
-                        self.yield_at(3, PUSH, 2)
-                    } else {
-                        self.yield_at(3, DISABLE, 0)
-                    };
-                }
-                3 => {
-                    return if filter {
-                        self.yield_at(4, DISABLE, 0)
-                    } else {
-                        self.yield_at(4, LIMIT, 0)
-                    };
-                }
-                4 => {
-                    return if filter {
-                        if self.nparam >= 1 {
-                            self.yield_at(5, LIMIT, 1)
-                        } else {
-                            self.yield_at(6, ITEM, 0)
-                        }
-                    } else {
-                        self.yield_at(6, PUSH, 2)
-                    };
-                }
-                5 => return self.yield_at(6, ITEM, 0),
-                6 => {
-                    if filter {
-                        // Host input: 0=end, 1=invalid typed item, 2=valid typed item.
-                        match input.flag {
-                            0 => {
-                                return if self.nparam >= 1 {
-                                    self.yield_at(18, POP_TOP, 0)
-                                } else {
-                                    action(RETURN, 0)
-                                };
-                            }
-                            1 => return action(ITEM, 0),
-                            2 => return self.yield_at(21, INDEX, 0),
-                            _ => std::process::abort(),
-                        }
-                    }
-                    let Some((key, _)) = self.entry(list) else {
-                        // VM slots use >=8 bytes; the 8 GiB script cap keeps nparam + 3 below i32::MAX.
-                        return self.yield_at(
-                            18,
-                            POP,
-                            self.nparam.checked_add(3).expect("defined pop count"),
-                        );
-                    };
-                    self.item = Some(key);
-                    self.token = list.modifications;
-                    return self.yield_at(7, ROOT, 0);
-                }
-                7 => return self.yield_at(8, PUSH_INT, self.item.unwrap()),
-                8 => {
-                    self.argument = 0;
-                    self.phase = 9;
-                }
-                9 => return self.arguments(),
-                10 => {
-                    if input.flag == 0 {
-                        return action(if filter { THROW_RESULT } else { RETURN }, -1);
-                    }
-                    return self.yield_at(11, TYPE, -1);
-                }
-                11 => {
-                    self.bool_result = input.kind == BOOL;
-                    if self.bool_result {
-                        return self.yield_at(12, GET_BOOL, -1);
-                    }
-                    if !filter && input.kind == INTEGER {
-                        return self.yield_at(12, GET_INT, -1);
-                    }
-                    if filter {
-                        return action(THROW_ERROR, 5);
-                    }
-                    // VM slots use >=8 bytes; the 8 GiB script cap keeps nparam + 4 below i32::MAX.
-                    return self.yield_at(
-                        19,
-                        POP,
-                        self.nparam.checked_add(4).expect("defined pop count"),
+    .map(|(&item, &value)| (item, value))
+}
+
+/// `ScriptList::Valuate`: give all items a value defined by the valuator you give.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one phase per VM call of the original body"
+)]
+fn valuate(control: &mut Control, list: &mut List, input: Input) -> Action {
+    // VM stack slots take at least 8 bytes and the script's memory is capped, so `nparam`
+    // plus the small constants below stays below `i32::MAX`.
+    loop {
+        match control.phase {
+            0 => {
+                list.modifications = list.modifications.wrapping_add(1);
+
+                // The first parameter is the instance of ScriptList.
+                return at(control, 1, action(TOP, 0));
+            }
+            1 => {
+                control.nparam = nparam(input.a);
+
+                if control.nparam < 1 {
+                    return text(
+                        ERROR,
+                        0,
+                        "You need to give at least a Valuator as parameter to ScriptList::Valuate",
                     );
                 }
-                12 => {
-                    self.value = if self.bool_result {
-                        i64::from(input.flag != 0)
-                    } else {
-                        input.a
-                    };
-                    if !filter {
-                        if self.token != list.modifications {
-                            // VM slots use >=8 bytes; the 8 GiB script cap keeps nparam + 4 below i32::MAX.
-                            return self.yield_at(
-                                20,
-                                POP,
-                                self.nparam.checked_add(4).expect("defined pop count"),
-                            );
-                        }
-                        list.set(self.item.unwrap(), self.value);
-                    }
-                    return self.yield_at(13, POP_TOP, 0);
-                }
-                13 => {
-                    if filter {
-                        return if self.value != 0 {
-                            self.yield_at(22, INDEX, 0)
-                        } else {
-                            self.yield_at(6, ITEM, 0)
-                        };
-                    }
-                    return self.yield_at(6, CHARGE, 5);
-                }
-                21 => {
-                    self.item = Some(input.a);
-                    if self.nparam < 1 {
-                        list.add(input.a, 0);
-                        return self.yield_at(6, ITEM, 0);
-                    }
-                    return self.yield_at(7, ROOT, 0);
-                }
-                22 => {
-                    list.add(input.a, 0);
-                    return self.yield_at(6, ITEM, 0);
-                }
-                18 => return action(RETURN, 0),
-                19 => return action(ERROR, 3),
-                20 => return action(ERROR, 4),
-                _ => std::process::abort(),
-            }
-        }
-    }
-    fn save(&mut self, list: &List) -> Action {
-        match self.phase {
-            0 => self.yield_at(1, TAG, 0),
-            1 => self.yield_at(2, ARRAY_NEW, 0),
-            2 => self.yield_at(3, PUSH_INT, i64::from(list.sort_by_item)),
-            3 => self.yield_at(4, APPEND, -2),
-            4 => self.yield_at(5, PUSH_BOOL, i64::from(list.ascending)),
-            5 => self.yield_at(6, APPEND, -2),
-            6 => self.yield_at(7, TABLE_NEW, 0),
-            7 => {
-                if let Some((key, value)) = self.entry(list) {
-                    self.item = Some(key);
-                    self.value = value;
-                    self.yield_at(8, PUSH_INT, key)
-                } else {
-                    self.yield_at(10, APPEND, -2)
-                }
-            }
-            8 => self.yield_at(9, PUSH_INT, self.value),
-            9 => self.yield_at(7, RAW_SET, -3),
-            10 => action(RETURN, 1),
-            _ => std::process::abort(),
-        }
-    }
-    #[allow(clippy::too_many_lines)] // Explicit partial-stack parsing phases without transactional cleanup.
-    fn load(&mut self, list: &mut List, input: Input) -> Action {
-        match self.phase {
-            0 => self.yield_at(1, TYPE, -1),
-            1 => {
-                if input.kind == ARRAY {
-                    self.yield_at(2, PUSH_NULL, 0)
-                } else {
-                    action(RETURN, 0)
-                }
-            }
-            2 => self.yield_at(3, NEXT, -2),
-            3 => {
-                if input.flag != 0 {
-                    self.yield_at(4, TYPE, -1)
-                } else {
-                    action(RETURN, 0)
-                }
-            }
-            4 => {
-                if input.kind == INTEGER {
-                    self.yield_at(5, GET_INT, -1)
-                } else {
-                    action(RETURN, 0)
-                }
-            }
-            5 => {
-                self.sort = Self::sort_kind(input.a);
-                self.yield_at(6, POP, 2)
-            }
-            6 => self.yield_at(7, NEXT, -2),
-            7 => {
-                if input.flag != 0 {
-                    self.yield_at(8, TYPE, -1)
-                } else {
-                    action(RETURN, 0)
-                }
-            }
-            8 => {
-                if input.kind == BOOL {
-                    self.yield_at(9, GET_BOOL, -1)
-                } else {
-                    action(RETURN, 0)
-                }
-            }
-            9 => {
-                self.ascending = input.flag == 1;
-                self.yield_at(10, POP, 2)
-            }
-            10 => self.yield_at(11, NEXT, -2),
-            11 => {
-                if input.flag != 0 {
-                    self.yield_at(12, TYPE, -1)
-                } else {
-                    action(RETURN, 0)
-                }
-            }
-            12 => {
-                if input.kind == TABLE {
-                    self.yield_at(13, PUSH_NULL, 0)
-                } else {
-                    action(RETURN, 0)
-                }
-            }
-            13 => self.yield_at(14, NEXT, -2),
-            14 => {
-                if input.flag != 0 {
-                    self.yield_at(15, TYPE, -2)
-                } else {
-                    self.yield_at(19, POP, 3)
-                }
-            }
-            15 => {
-                if input.kind == INTEGER {
-                    self.yield_at(18, GET_PAIR, 0)
-                } else {
-                    self.yield_at(16, TYPE, -1)
-                }
-            }
-            16 => {
-                if input.kind == INTEGER {
-                    self.yield_at(18, GET_PAIR, 0)
-                } else {
-                    action(RETURN, 0)
-                }
-            }
-            18 => {
-                list.add(input.a, input.b);
-                self.yield_at(13, POP, 2)
-            }
-            19 => self.yield_at(20, NEXT, -2),
-            20 => {
-                if input.flag != 0 {
-                    action(RETURN, 0)
-                } else {
-                    self.yield_at(21, POP, 1)
-                }
-            }
-            21 => {
-                list.sort(self.sort, self.ascending);
-                action(RETURN, 1)
-            }
-            _ => std::process::abort(),
-        }
-    }
-    fn get_set(&mut self, list: &mut List, input: Input, set: bool) -> Action {
-        match self.phase {
-            0 => self.yield_at(1, TYPE, 2),
-            1 => {
-                if input.kind == INTEGER {
-                    self.yield_at(2, GET_INT, 2)
-                } else {
-                    action(RETURN, -1)
-                }
+
+                // Make sure the valuator function is really a function, and not any
+                // other type. It's parameter 2 for us, but for the user it's the
+                // first parameter they give.
+                return at(control, 2, action(TYPE, 2));
             }
             2 => {
-                self.item = Some(input.a);
-                if set {
-                    self.yield_at(3, TYPE, 3)
-                } else if let Some(&value) = list.items.get(&input.a) {
-                    self.yield_at(5, PUSH_INT, value)
-                } else {
-                    action(RETURN, -1)
+                let valuator_type = input.kind;
+                if valuator_type != SQObjectType::OT_CLOSURE
+                    && valuator_type != SQObjectType::OT_NATIVECLOSURE
+                {
+                    return text(ERROR, 0, INVALID_FUNCTION);
                 }
+
+                // Don't allow docommand from a Valuator, as we can't resume in
+                // mid C++-code.
+                return at(control, 3, action(DISABLE, 0));
             }
-            3 => match input.kind {
-                NULL => {
-                    list.remove(self.item.unwrap());
-                    action(RETURN, 0)
-                }
-                BOOL => {
-                    self.bool_result = true;
-                    self.yield_at(4, GET_BOOL, 3)
-                }
-                INTEGER => self.yield_at(4, GET_INT, 3),
-                _ => action(ERROR, 6),
-            },
+            3 => {
+                // Limit the total number of ops that can be consumed by a valuate operation.
+                return at(
+                    control,
+                    4,
+                    text(LIMIT, MAX_VALUATE_OPS, "valuator function"),
+                );
+            }
             4 => {
-                let value = if self.bool_result {
-                    i64::from(input.flag != 0)
-                } else {
-                    input.a
+                // Push the function to call.
+                return at(control, 5, action(PUSH, 2));
+            }
+            5 => {
+                let Some((item, _)) = next_entry(control, list) else {
+                    // Pop from the squirrel stack:
+                    // 1. The root stable (as instance object).
+                    // 2. The valuator function.
+                    // 3. The parameters given to this function.
+                    // 4. The ScriptList instance object.
+                    return at(control, 6, action(POP, SQInteger::from(control.nparam + 3)));
                 };
-                let key = self.item.unwrap();
-                if list.items.contains_key(&key) {
-                    list.set(key, value);
-                } else {
-                    list.add(key, value);
-                }
-                action(RETURN, 0)
+                control.item = item;
+                control.has_item = true;
+
+                // Check for changing of items.
+                control.previous_modification_count = list.modifications;
+
+                // Push the root table as instance object, this is what squirrel does for
+                // meta-functions.
+                return at(control, 7, action(ROOT, 0));
             }
-            5 => action(RETURN, 1),
-            _ => std::process::abort(),
-        }
-    }
-    fn next(&mut self, list: &mut List, input: Input) -> Action {
-        loop {
-            match self.phase {
-                0 => return self.yield_at(1, TYPE, 2),
-                1 => {
-                    if input.kind == NULL {
-                        return if list.items.is_empty() {
-                            self.yield_at(5, PUSH_NULL, 0)
-                        } else {
-                            let key = list.begin();
-                            self.yield_at(5, PUSH_INT, key)
-                        };
-                    }
-                    return self.yield_at(2, GET_INT, 2);
-                }
-                2 => {
-                    self.value = list.next();
-                    self.phase = 3;
-                    if !list.initialized {
-                        return action(LOG_NEXT, 0);
-                    }
-                }
-                3 => {
-                    if !list.initialized {
-                        return self.yield_at(4, LOG_END, 0);
-                    }
-                    return if list.items.is_empty() || list.ended {
-                        self.yield_at(5, PUSH_NULL, 0)
-                    } else {
-                        self.yield_at(5, PUSH_INT, self.value)
-                    };
-                }
-                4 => return self.yield_at(5, PUSH_NULL, 0),
-                5 => return action(RETURN, 1),
-                _ => std::process::abort(),
+            6 => return action(RETURN, 0),
+            7 => {
+                // Push all arguments for the valuator function.
+                control.i = 0;
+                return at(control, 8, action(PUSH_INT, control.item));
             }
-        }
-    }
-    fn step(&mut self, list: &mut List, input: Input) -> Action {
-        match self.operation {
-            0 => self.callback(list, input, false),
-            1 => self.callback(list, input, true),
-            2 => self.save(list),
-            3 => self.load(list, input),
-            4 => self.get_set(list, input, false),
-            5 => self.get_set(list, input, true),
-            6 => self.next(list, input),
-            _ => std::process::abort(),
+            8 => {
+                if control.i < control.nparam - 1 {
+                    let index = control.i + 3;
+                    control.i += 1;
+                    return action(PUSH, SQInteger::from(index));
+                }
+
+                // Call the function. Squirrel pops all parameters and pushes the return
+                // value.
+                return at(
+                    control,
+                    9,
+                    action(CALL, SQInteger::from(control.nparam + 1)),
+                );
+            }
+            9 => {
+                if input.flag == 0 {
+                    return action(RETURN, SQ_ERROR);
+                }
+
+                // Retrieve the return value.
+                return at(control, 10, action(TYPE, -1));
+            }
+            10 => match input.kind {
+                SQObjectType::OT_INTEGER => return at(control, 11, action(GET_INT, -1)),
+                SQObjectType::OT_BOOL => return at(control, 12, action(GET_BOOL, -1)),
+                _ => {
+                    // See below for explanation. The extra pop is the return value.
+                    return at(
+                        control,
+                        13,
+                        action(POP, SQInteger::from(control.nparam + 4)),
+                    );
+                }
+            },
+            11 => {
+                control.value = input.a;
+                control.phase = 14;
+            }
+            12 => {
+                control.value = i64::from(input.flag != 0);
+                control.phase = 14;
+            }
+            13 => {
+                return text(
+                    ERROR,
+                    0,
+                    "return value of valuator is not valid (not integer/bool)",
+                );
+            }
+            14 => {
+                // Was something changed?
+                if control.previous_modification_count != list.modifications {
+                    // See below for explanation. The extra pop is the return value.
+                    return at(
+                        control,
+                        15,
+                        action(POP, SQInteger::from(control.nparam + 4)),
+                    );
+                }
+
+                list.set_value(control.item, control.value);
+
+                // Pop the return value.
+                return at(control, 16, action(POP_TOP, 0));
+            }
+            15 => {
+                return text(
+                    ERROR,
+                    0,
+                    "modifying valuated list outside of valuator function",
+                );
+            }
+            16 => return at(control, 5, action(CHARGE, 5)),
+            _ => services_assert::not_reached(),
         }
     }
 }
 
-// Controller/list/output pointers are live, aligned and disjoint. Each scalar
-// input is copied before creating exclusive borrows, which end before return.
-// Neither destruction nor step invokes a host callback, VM function or cleanup.
-#[allow(unsafe_code)]
-mod ffi {
-    use super::{Action, Control, Input, List};
-    #[unsafe(no_mangle)]
-    pub(crate) extern "C" fn openttd_rust_list_control_new(operation: u8) -> *mut Control {
-        Box::into_raw(Box::new(Control::new(operation)))
-    }
-    #[unsafe(no_mangle)]
-    pub(crate) unsafe extern "C" fn openttd_rust_list_control_destroy(control: *mut Control) {
-        unsafe {
-            drop(Box::from_raw(control));
+/// `ScriptList::FillList(HSQUIRRELVM vm, ScriptList *list, ItemValid item_valid)`: fill
+/// the list from the pool, filtered by the script's function if it gives one. The native
+/// template iterates the pool and tests `item_valid`; it resumes this body with
+/// `input.flag` set when a valid item follows and clear at the end, and answers each
+/// `INDEX` with the item's index read at that point.
+fn fill_list(control: &mut Control, list: &mut List, input: Input) -> Action {
+    // VM stack slots take at least 8 bytes and the script's memory is capped, so `nparam`
+    // plus the small constants below stays below `i32::MAX`.
+    loop {
+        match control.phase {
+            0 => return at(control, 1, action(TOP, 0)),
+            1 => {
+                control.nparam = nparam(input.a);
+                if control.nparam >= 1 {
+                    // Make sure the filter function is really a function, and not any
+                    // other type. It's parameter 2 for us, but for the user it's the
+                    // first parameter they give.
+                    return at(control, 2, action(TYPE, 2));
+                }
+                control.phase = 3;
+            }
+            2 => {
+                let valuator_type = input.kind;
+                if valuator_type != SQObjectType::OT_CLOSURE
+                    && valuator_type != SQObjectType::OT_NATIVECLOSURE
+                {
+                    return text(THROW_ERROR, 0, INVALID_FUNCTION);
+                }
+
+                // Push the function to call.
+                return at(control, 3, action(PUSH, 2));
+            }
+            3 => {
+                // Don't allow docommand from a filter, as we can't resume in
+                // mid C++-code.
+                return at(control, 4, action(DISABLE, 0));
+            }
+            4 => {
+                if control.nparam < 1 {
+                    return at(control, 6, action(ITEM, 0));
+                }
+                // Limit the total number of ops that can be consumed by a filter operation,
+                // if a filter function is present.
+                return at(
+                    control,
+                    5,
+                    text(LIMIT, MAX_VALUATE_OPS, "list filter function"),
+                );
+            }
+            5 => return at(control, 6, action(ITEM, 0)),
+            6 => {
+                if input.flag == 0 {
+                    if control.nparam < 1 {
+                        return action(RETURN, 0);
+                    }
+                    // Pop the filter function.
+                    return at(control, 7, action(POP_TOP, 0));
+                }
+                if control.nparam < 1 {
+                    return at(control, 8, action(INDEX, 0));
+                }
+                // Push the root table as instance object, this is what squirrel does for
+                // meta-functions.
+                return at(control, 9, action(ROOT, 0));
+            }
+            7 => return action(RETURN, 0),
+            8 => {
+                list.add_item(input.a, 0);
+                return at(control, 6, action(ITEM, 0));
+            }
+            9 => {
+                // Push all arguments for the valuator function.
+                return at(control, 10, action(INDEX, 0));
+            }
+            10 => {
+                control.i = 0;
+                return at(control, 11, action(PUSH_INT, input.a));
+            }
+            11 => {
+                if control.i < control.nparam - 1 {
+                    let index = control.i + 3;
+                    control.i += 1;
+                    return action(PUSH, SQInteger::from(index));
+                }
+
+                // Call the function. Squirrel pops all parameters and pushes the return
+                // value.
+                return at(
+                    control,
+                    12,
+                    action(CALL, SQInteger::from(control.nparam + 1)),
+                );
+            }
+            12 => {
+                if input.flag == 0 {
+                    return action(THROW_RESULT, SQ_ERROR);
+                }
+
+                // Retrieve the return value.
+                return at(control, 13, action(TYPE, -1));
+            }
+            13 => {
+                if input.kind == SQObjectType::OT_BOOL {
+                    return at(control, 14, action(GET_BOOL, -1));
+                }
+                return text(
+                    THROW_ERROR,
+                    0,
+                    "return value of filter is not valid (not bool)",
+                );
+            }
+            14 => {
+                control.value = i64::from(input.flag != 0);
+
+                // Pop the return value.
+                return at(control, 15, action(POP_TOP, 0));
+            }
+            15 => {
+                if control.value != 0 {
+                    return at(control, 8, action(INDEX, 0));
+                }
+                return at(control, 6, action(ITEM, 0));
+            }
+            _ => services_assert::not_reached(),
         }
     }
-    #[unsafe(no_mangle)]
-    pub(crate) unsafe extern "C" fn openttd_rust_list_control_step(
-        control: *mut Control,
-        list: *mut List,
-        input: *const Input,
-        output: *mut Action,
-    ) {
-        unsafe {
-            let input = input.read();
-            output.write((&mut *control).step(&mut *list, input));
+}
+
+/// `ScriptList::SaveObject`.
+fn save_object(control: &mut Control, list: &List) -> Action {
+    match control.phase {
+        0 => at(control, 1, text(PUSH_STRING, 0, "List")),
+        1 => at(control, 2, action(NEW_ARRAY, 0)),
+        2 => at(
+            control,
+            3,
+            action(PUSH_INT, SQInteger::from(list.sorter_type.0)),
+        ),
+        3 => at(control, 4, action(APPEND, -2)),
+        4 => at(
+            control,
+            5,
+            action(PUSH_BOOL, i64::from(list.sort_ascending)),
+        ),
+        5 => at(control, 6, action(APPEND, -2)),
+        6 => at(control, 7, action(NEW_TABLE, 0)),
+        7 => {
+            let Some((item, value)) = next_entry(control, list) else {
+                return at(control, 10, action(APPEND, -2));
+            };
+            control.item = item;
+            control.has_item = true;
+            control.value = value;
+            at(control, 8, action(PUSH_INT, item))
+        }
+        8 => at(control, 9, action(PUSH_INT, control.value)),
+        9 => at(control, 7, action(RAW_SET, -3)),
+        10 => action(RETURN, 1),
+        _ => services_assert::not_reached(),
+    }
+}
+
+/// `ScriptList::LoadObject`. `control.value` is the original's `type` and `control.order`
+/// its `order`.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one phase per VM call of the original body"
+)]
+fn load_object(control: &mut Control, list: &mut List, input: Input) -> Action {
+    match control.phase {
+        0 => at(control, 1, action(TYPE, -1)),
+        1 => {
+            if input.kind != SQObjectType::OT_ARRAY {
+                return action(RETURN, 0);
+            }
+            at(control, 2, action(PUSH_NULL, 0))
+        }
+        2 => at(control, 3, action(NEXT, -2)),
+        3 => {
+            if input.flag == 0 {
+                return action(RETURN, 0);
+            }
+            at(control, 4, action(TYPE, -1))
+        }
+        4 => {
+            if input.kind != SQObjectType::OT_INTEGER {
+                return action(RETURN, 0);
+            }
+            at(control, 5, action(GET_INT, -1))
+        }
+        5 => {
+            control.value = input.a;
+            at(control, 6, action(POP, 2))
+        }
+        6 => at(control, 7, action(NEXT, -2)),
+        7 => {
+            if input.flag == 0 {
+                return action(RETURN, 0);
+            }
+            at(control, 8, action(TYPE, -1))
+        }
+        8 => {
+            if input.kind != SQObjectType::OT_BOOL {
+                return action(RETURN, 0);
+            }
+            at(control, 9, action(GET_BOOL, -1))
+        }
+        9 => {
+            control.order = input.flag;
+            at(control, 10, action(POP, 2))
+        }
+        10 => at(control, 11, action(NEXT, -2)),
+        11 => {
+            if input.flag == 0 {
+                return action(RETURN, 0);
+            }
+            at(control, 12, action(TYPE, -1))
+        }
+        12 => {
+            if input.kind != SQObjectType::OT_TABLE {
+                return action(RETURN, 0);
+            }
+            at(control, 13, action(PUSH_NULL, 0))
+        }
+        13 => at(control, 14, action(NEXT, -2)),
+        14 => {
+            if input.flag == 0 {
+                return at(control, 18, action(POP, 3));
+            }
+            at(control, 15, action(TYPE, -2))
+        }
+        15 => {
+            // The original's `&&` reads the value's type only for a non-integer key.
+            if input.kind == SQObjectType::OT_INTEGER {
+                return at(control, 17, action(GET_INT, -2));
+            }
+            at(control, 16, action(TYPE, -1))
+        }
+        16 => {
+            if input.kind != SQObjectType::OT_INTEGER {
+                return action(RETURN, 0);
+            }
+            at(control, 17, action(GET_INT, -2))
+        }
+        17 => {
+            // `key`; the getter's result is ignored, as the original ignores it.
+            control.item = input.a;
+            at(control, 21, action(GET_INT, -1))
+        }
+        18 => at(control, 19, action(NEXT, -2)),
+        19 => {
+            if input.flag != 0 {
+                return action(RETURN, 0);
+            }
+            at(control, 20, action(POP, 1))
+        }
+        20 => {
+            list.sort(sorter_type(control.value), control.order == SQTrue);
+            action(RETURN, 1)
+        }
+        21 => {
+            // `value`; the getter's result is ignored, as the original ignores it.
+            list.add_item(control.item, input.a);
+            at(control, 13, action(POP, 2))
+        }
+        _ => services_assert::not_reached(),
+    }
+}
+
+/// `static_cast<SorterType>(type)`.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "LoadObject's static_cast<SorterType>(type) of an SQInteger"
+)]
+fn sorter_type(r#type: SQInteger) -> super::SorterType {
+    super::SorterType(r#type as i32)
+}
+
+/// `ScriptList::_get`; Rust drops the leading underscore of the metamethod's name.
+fn get(s: &Services, vm: *mut SqVm, list: &List) -> SQInteger {
+    if (s.gettype)(vm, 2) != SQObjectType::OT_INTEGER {
+        return SQ_ERROR;
+    }
+
+    let mut idx: SQInteger = 0;
+    (s.getinteger)(vm, 2, &raw mut idx);
+
+    let Some(&value) = list.items.get(&idx) else {
+        return SQ_ERROR;
+    };
+
+    (s.pushinteger)(vm, value);
+    1
+}
+
+/// `ScriptList::_set`; Rust drops the leading underscore of the metamethod's name.
+fn set(control: &mut Control, list: &mut List, input: Input) -> Action {
+    loop {
+        match control.phase {
+            0 => return at(control, 1, action(TYPE, 2)),
+            1 => {
+                if input.kind != SQObjectType::OT_INTEGER {
+                    return action(RETURN, SQ_ERROR);
+                }
+                return at(control, 2, action(GET_INT, 2));
+            }
+            2 => {
+                control.item = input.a;
+
+                // Retrieve the return value.
+                return at(control, 3, action(TYPE, 3));
+            }
+            3 => match input.kind {
+                SQObjectType::OT_NULL => {
+                    list.remove_item(control.item);
+                    return action(RETURN, 0);
+                }
+                SQObjectType::OT_BOOL => return at(control, 4, action(GET_BOOL, 3)),
+                SQObjectType::OT_INTEGER => return at(control, 5, action(GET_INT, 3)),
+                _ => {
+                    return text(ERROR, 0, "you can only assign integers to this list");
+                }
+            },
+            4 => {
+                control.value = i64::from(input.flag != 0);
+                control.phase = 6;
+            }
+            5 => {
+                control.value = input.a;
+                control.phase = 6;
+            }
+            6 => {
+                if !list.has_item(control.item) {
+                    list.add_item(control.item, control.value);
+                    return action(RETURN, 0);
+                }
+
+                list.set_value(control.item, control.value);
+                return action(RETURN, 0);
+            }
+            _ => services_assert::not_reached(),
         }
     }
+}
+
+/// `ScriptList::_nexti`; Rust drops the leading underscore of the metamethod's name.
+fn nexti(s: &Services, vm: *mut SqVm, list: &mut List) -> SQInteger {
+    if (s.gettype)(vm, 2) == SQObjectType::OT_NULL {
+        if list.is_empty() {
+            (s.pushnull)(vm);
+            return 1;
+        }
+        (s.pushinteger)(vm, list.begin());
+        return 1;
+    }
+
+    let mut idx: SQInteger = 0;
+    (s.getinteger)(vm, 2, &raw mut idx);
+
+    let val = list.next();
+    if list.is_end() {
+        (s.pushnull)(vm);
+        return 1;
+    }
+
+    (s.pushinteger)(vm, val);
+    1
+}
+
+/// Run `body` for one step of a native `VMControl`.
+///
+/// # Safety
+/// The module's step contract.
+#[allow(unsafe_code, reason = "the step exports' shared pointer contract")]
+unsafe fn step(
+    body: fn(&mut Control, &mut List, Input) -> Action,
+    control: *mut Control,
+    list: *mut List,
+    input: *const Input,
+    action: *mut Action,
+) {
+    // SAFETY: module contract; the input is copied before any borrow is formed.
+    let input = unsafe { input.read() };
+    // SAFETY: module contract; both borrows end at the statement.
+    let next = body(unsafe { &mut *control }, unsafe { &mut *list }, input);
+    // SAFETY: module contract.
+    unsafe { action.write(next) };
+}
+
+/// One step of `ScriptList::Valuate`.
+/// # Safety
+/// The module's step contract.
+#[allow(unsafe_code, reason = "the native VMControl's step export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_list_valuate_step(
+    control: *mut Control,
+    list: *mut List,
+    input: *const Input,
+    action: *mut Action,
+) {
+    // SAFETY: caller contract.
+    unsafe { step(valuate, control, list, input, action) };
+}
+
+/// One step of the filtered `ScriptList::FillList`.
+/// # Safety
+/// The module's step contract.
+#[allow(unsafe_code, reason = "the native VMControl's step export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_list_fill_list_step(
+    control: *mut Control,
+    list: *mut List,
+    input: *const Input,
+    action: *mut Action,
+) {
+    // SAFETY: caller contract.
+    unsafe { step(fill_list, control, list, input, action) };
+}
+
+/// One step of `ScriptList::SaveObject`.
+/// # Safety
+/// The module's step contract.
+#[allow(unsafe_code, reason = "the native VMControl's step export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_list_save_object_step(
+    control: *mut Control,
+    list: *mut List,
+    input: *const Input,
+    action: *mut Action,
+) {
+    // SAFETY: caller contract.
+    unsafe { step(|c, l, _| save_object(c, l), control, list, input, action) };
+}
+
+/// One step of `ScriptList::LoadObject`.
+/// # Safety
+/// The module's step contract.
+#[allow(unsafe_code, reason = "the native VMControl's step export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_list_load_object_step(
+    control: *mut Control,
+    list: *mut List,
+    input: *const Input,
+    action: *mut Action,
+) {
+    // SAFETY: caller contract.
+    unsafe { step(load_object, control, list, input, action) };
+}
+
+/// One step of `ScriptList::_set`.
+/// # Safety
+/// The module's step contract.
+#[allow(unsafe_code, reason = "the native VMControl's step export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_list__set_step(
+    control: *mut Control,
+    list: *mut List,
+    input: *const Input,
+    action: *mut Action,
+) {
+    // SAFETY: caller contract.
+    unsafe { step(set, control, list, input, action) };
+}
+
+/// `ScriptList::_get`.
+/// # Safety
+/// The module's direct contract; `list` is the parent module's list owner.
+#[allow(unsafe_code, reason = "the native facade's export and its list borrow")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_list__get(
+    s: &Services,
+    vm: *mut SqVm,
+    list: *const List,
+) -> SQInteger {
+    // SAFETY: caller contract.
+    get(s, vm, unsafe { &*list })
+}
+
+/// `ScriptList::_nexti`.
+/// # Safety
+/// The module's direct contract; `list` is the parent module's list owner.
+#[allow(unsafe_code, reason = "the native facade's export and its list borrow")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_list__nexti(
+    s: &Services,
+    vm: *mut SqVm,
+    list: *mut List,
+) -> SQInteger {
+    // SAFETY: caller contract.
+    nexti(s, vm, unsafe { &mut *list })
 }

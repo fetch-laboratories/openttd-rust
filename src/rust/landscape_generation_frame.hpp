@@ -14,9 +14,10 @@ struct RustGenerationLoop {
 	OpenTTDLandscapeLoopServices services{RustLandscapeLoopServices(&road.view)};
 	OpenTTDGenerationLoop view{GetRustTreeLoopSettings(), &services};
 };
+static_assert(sizeof(RustGenerationLoop) <= sizeof(OpenTTDGenerationLoopStorage));
+static_assert(alignof(RustGenerationLoop) <= alignof(OpenTTDGenerationLoopStorage));
 struct OpenTTDGenerationFrame {
 	std::exception_ptr cancellation;
-	std::optional<RustGenerationLoop> loop;
 };
 
 struct OpenTTDLandscapeGenerationCall {

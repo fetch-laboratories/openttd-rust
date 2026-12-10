@@ -145,7 +145,7 @@
 
 use crate::game_state::GameState;
 use crate::genworld::{
-    CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY, GWP_LANDSCAPE,
+    CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY, CUSTOM_TERRAIN_TYPE_NUMBER_DIFFICULTY, GenWorldProgress,
 };
 use crate::landscape_generation::{Frame, World};
 use crate::landscape_type::{BORDERFLAGS_ALL, BorderFlag, BorderFlags, LandscapeType};
@@ -1062,13 +1062,12 @@ fn height_map_smooth_slopes(hm: &mut HeightMap, dh_max: Height) {
 )]
 fn height_map_normalize(hm: &mut HeightMap, s: &Services) {
     let settings = s.settings();
-    let water_percent: i64 = if u32::from(settings.quantity_sea_lakes())
-        == u32::from(CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY)
-    {
-        i64::from(i32::from(settings.custom_sea_level()) * WATER_PERCENT_FACTOR / 100)
-    } else {
-        WATER_PERCENT[usize::from(settings.quantity_sea_lakes())]
-    };
+    let water_percent: i64 =
+        if u32::from(settings.quantity_sea_lakes()) == CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY {
+            i64::from(i32::from(settings.custom_sea_level()) * WATER_PERCENT_FACTOR / 100)
+        } else {
+            WATER_PERCENT[usize::from(settings.quantity_sea_lakes())]
+        };
     let h_max_new = tgp_get_max_height(s);
     let roughness = (7 + 3 * i32::from(settings.tgen_smoothness())) as Height;
 
@@ -1205,12 +1204,12 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
         // SAFETY: The module's contract; this borrow ends before the progress call.
         let hm = unsafe { &mut *HEIGHT_MAP.get() };
         alloc_height_map(hm, s);
-        crate::genworld::set_abort_callback(Some(free_height_map));
+        crate::genworld::generate_world_set_abort_callback(Some(free_height_map));
 
         height_map_generate(hm, s);
     }
 
-    if !world.increase_progress(frame, GWP_LANDSCAPE) {
+    if !world.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
         crate::witness::hit(crate::witness::GENERATION_TGP_ABORT);
         return false;
     }
@@ -1221,7 +1220,7 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
         height_map_normalize(hm, s);
     }
 
-    if !world.increase_progress(frame, GWP_LANDSCAPE) {
+    if !world.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
         crate::witness::hit(crate::witness::GENERATION_TGP_ABORT);
         return false;
     }
@@ -1258,7 +1257,7 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
     }
 
     free_height_map();
-    crate::genworld::set_abort_callback(None);
+    crate::genworld::generate_world_set_abort_callback(None);
     true
 }
 

@@ -117,7 +117,7 @@ TEST_CASE("Session tile fixtures restore storage mode across nested entries")
 	static bool nested;
 	nested = false;
 	SessionFixture fixture;
-	fixture.roadstops.by_tile = [](uint32_t) noexcept -> BaseStation * {
+	fixture.pbs.station = [](uint32_t) noexcept -> BaseStation * {
 		if (nested) return nullptr;
 		nested = true;
 		SessionFixture inner;

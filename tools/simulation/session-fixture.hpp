@@ -6,7 +6,7 @@
 #include "../../src/rust/fleet_ffi.h"
 #include "../../src/rust/company_identity_ffi.h"
 #include "../../src/rust/station_lifecycle_ffi.h"
-#include "../../src/rust/roadstop_resolver_ffi.h"
+#include "../../src/rust/pbs_ffi.h"
 #include "../../src/rust/animation_save.hpp"
 #include "../../src/rust/newgrf_storage_ffi.h"
 #include "../../src/rust/engine_capabilities_ffi.h"
@@ -32,7 +32,7 @@ struct SessionFixture {
 	OpenTTDClockServices clock{};
 	OpenTTDLandscapeLoopServices tiles{};
 	OpenTTDStationLifecycleServices station_tiles{};
-	OpenTTDRoadStopResolverServices roadstops{};
+	OpenTTDPbsServices pbs{};
 	OpenTTDGenerationLoop loop{};
 	OpenTTDVehicleServices vehicles{};
 	OpenTTDVehicleSchedulerServices scheduler{};
@@ -99,9 +99,9 @@ struct SessionFixture {
 		tiles.shared = &shared;
 		/* Station tiles enter the Rust tile loop; its first native call is GetByTile. */
 		shared.station_type = [](uint32_t) noexcept { return StationType::End; };
-		roadstops.by_tile = [](uint32_t) noexcept -> BaseStation * { return nullptr; };
+		pbs.station = [](uint32_t) noexcept -> BaseStation * { return nullptr; };
+		shared.pbs_services = [](const OpenTTDSharedServices *) noexcept -> const OpenTTDPbsServices * { return &active->pbs; };
 		station_tiles.shared = &shared;
-		station_tiles.roadstop = &roadstops;
 		tiles.station = &station_tiles;
 		group.shared = &shared; shared.current_company = shared.local_company = []() noexcept -> uint8_t { return 0; };
 		finance.set_current_company = [](uint8_t) noexcept {}; commands.finance = &finance; transaction.commands = &commands;
@@ -148,8 +148,6 @@ struct SessionFixture {
 		world.modal = []() noexcept { return false; };
 		services.state_frame_begin = [](OpenTTDSessionFrameStorage *p) noexcept { return reinterpret_cast<OpenTTDSessionFrame *>(p); };
 		services.state_frame_end = [](OpenTTDSessionFrame *, OpenTTDSessionFrame *) noexcept { return true; };
-		services.tile_loop_begin = [](OpenTTDSessionFrame *) noexcept -> const OpenTTDGenerationLoop * { active->in_loop = true; return &active->loop; };
-		services.tile_loop_end = FrameNothing;
 		services.vehicle_calendar_tables = []() noexcept { return active->tables; }; services.vehicle_tick_begin = [](OpenTTDSessionFrame *) noexcept { return active->tables; };
 		services.vehicle_end = FrameNothing;
 		services.road_begin = [](OpenTTDSessionFrame *) noexcept -> const OpenTTDRoadCommandContext * { return nullptr; };
@@ -164,6 +162,8 @@ struct SessionFixture {
 		services.news = Nothing;
 		world.landscape = &storage;
 		storage.shared = &shared;
+		storage.begin_loop = [](OpenTTDGenerationLoopStorage *) noexcept -> const OpenTTDGenerationLoop * { active->in_loop = true; return &active->loop; };
+		storage.end_loop = [](OpenTTDGenerationLoopStorage *) noexcept {};
 	}
 	OpenTTDLandscapeGenerationServices storage{};
 	/* Around the production animated tiles: the calls before and after them, company_begin

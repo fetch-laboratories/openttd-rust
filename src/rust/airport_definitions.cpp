@@ -4,7 +4,6 @@
 #include "airport_definitions_ffi.h"
 #include "../newgrf_airport.h"
 #include "../newgrf_airporttiles.h"
-#include "newgrf_bytereader_services.h"
 #include "services_newgrf.h"
 #include "services_station.h"
 #include "../safeguards.h"
@@ -26,7 +25,6 @@ const OpenTTDAirportDefinitionServices &GetAirportDefinitionServices() noexcept
 		.airport_ttdp_type = [](AirportSpec *spec, uint8_t value) noexcept -> void { spec->ttd_airport_type = static_cast<TTDPAirportType>(value); },
 		.layout_assign = [](AirportSpec *spec, size_t index, uint8_t rotation, const AirportTileTable *tiles, size_t count) noexcept -> void { auto &layout = spec->layouts[index]; layout.rotation = static_cast<Direction>(rotation); layout.tiles.assign(tiles, tiles + count); },
 		.layouts_resize = [](AirportSpec *spec, size_t count) noexcept -> void { spec->layouts.clear(); spec->layouts.resize(count); },
-		.reader = &GetRustByteReaderServices(),
 		.shared = &GetRustSharedServices(),
 		.tile_base = RustAirportTileSpec<AirportTileSpec *>,
 		.tile_callbacks = [](AirportTileSpec *spec, uint8_t value) noexcept -> void { spec->callback_mask = static_cast<AirportTileCallbackMasks>(value); },

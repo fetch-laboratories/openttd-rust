@@ -18,6 +18,7 @@
 
 #include "rust/animation_ffi.h"
 #include "rust/station_resolver_ffi.h"
+#include "rust/roadstop_resolver_table.h"
 #include "rust/tile_animation_services.h"
 #include "rust/services_station.h"
 #include "rust/services_industry.h"
@@ -35,29 +36,23 @@ static const OpenTTDAnimationServices &GetRustAnimationServices() noexcept
 	static const OpenTTDAnimationServices services{
 		.shared = &GetRustSharedServices(),
 		.as_station = RustAnimationStation,
-		.is_station = RustStationIsExpected<BaseStation *>, .roadstop_resolver = &GetRoadStopResolverServices(),
+		.is_station = RustStationIsExpected<BaseStation *>,
 		.town = &GetRustTownServices(), .industries = &GetIndustryRustServices(),
 		.construction = &GetIndustryConstructionServices(), .industry_tiles = &GetIndustryTileServices(),
 		.house = &GetHouseAnimationBinding(), .industry = &GetIndustryAnimationBinding(), .station = &GetStationAnimationBinding(),
 		.airport = &GetAirportAnimationBinding(),
-		.airport_runtime = &GetAirportResolverServices(), .object = &GetObjectAnimationBinding(), .roadstop = &GetRoadStopAnimationBinding(),
+		.airport_runtime = &GetAirportResolverServices(), .object = &GetObjectAnimationBinding(),
 		.state = [](uint32_t t) noexcept { return GetAnimatedTileState(TileIndex{t}); },
 		.set_state = [](uint32_t t, AnimatedTileState s) noexcept { SetAnimatedTileState(TileIndex{t}, s); },
 		.house_spec = RustHouseSpec,
-		.road_frame = RustRoadStopAnimationFrame,
-		.set_road_frame = [](BaseStation *s, uint32_t t, uint8_t f) noexcept { return s->SetRoadStopAnimationFrame(TileIndex{t}, f); },
 		.rail_belongs = [](BaseStation *s, uint32_t t) noexcept { return s->TileBelongsToRailStation(TileIndex{t}); },
 		.station_triggers = RustStationHasAnimationTrigger,
-		.road_triggers = RustRoadStopHasAnimationTrigger,
 		.rail_spec = RustAnimationRailSpec,
 		.industry_object = RustIndustryByTile,
 		.rail_spec_triggers = RustStationAnimationTriggers,
-		.road_spec_triggers = RustRoadStopAnimationTriggers,
 		.airport_spec_triggers = [](const AirportTileSpec *s) noexcept { return s->animation.triggers.base(); },
 		.airport_area = [](Station *s) noexcept -> OpenTTDAnimationArea { return {s->airport.tile.base(), s->airport.w, s->airport.h}; },
 		.airport_belongs = RustStationAirportMember,
-		.road_count = RustRoadStopTileDataCount,
-		.road_tile = RustRoadStopDataTile,
 	};
 	return services;
 }
@@ -67,7 +62,7 @@ void DeleteAnimatedTile(TileIndex tile, bool immediate) { openttd_rust_animation
 /* InitializeGame calls this for generated, intro and loaded worlds before
  * commands, PBS, cargo/visits, animation ticks or purchase/render resolvers run.
  * All direct Rust station entries share this process-wide serialized table. */
-void InitializeAnimatedTiles() { openttd_rust_airport_exchange(&GetAirportResolverServices()); openttd_rust_animation_exchange(&GetRustAnimationServices()); openttd_rust_station_resolver_exchange(&GetStationResolverServices()); openttd_rust_animation_initialize(); }
+void InitializeAnimatedTiles() { openttd_rust_airport_exchange(&GetAirportResolverServices()); openttd_rust_animation_exchange(&GetRustAnimationServices()); openttd_rust_station_resolver_exchange(&GetStationResolverServices()); openttd_rust_roadstop_resolver_exchange(&GetRoadStopResolverServices()); openttd_rust_animation_initialize(); }
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDAnimationServices.hpp"
 #include "abi-visit-OpenTTDRoadStopResolverServices.hpp"
@@ -76,10 +71,9 @@ void InitializeAnimatedTiles() { openttd_rust_airport_exchange(&GetAirportResolv
 #include "abi-visit-OpenTTDStationAnimation.hpp"
 #include "abi-visit-OpenTTDAirportAnimation.hpp"
 #include "abi-visit-OpenTTDObjectAnimation.hpp"
-#include "abi-visit-OpenTTDRoadStopAnimation.hpp"
 bool CheckAbi_animated_tile()
 {
 	const auto &s = GetRustAnimationServices();
-	return AbiServicesComplete(s) && AbiServicesComplete(*s.roadstop_resolver) && AbiServicesComplete(*s.house) && AbiServicesComplete(*s.industry) &&
-		AbiServicesComplete(*s.station) && AbiServicesComplete(*s.airport) && AbiServicesComplete(*s.object) && AbiServicesComplete(*s.roadstop);
+	return AbiServicesComplete(s) && AbiServicesComplete(GetRoadStopResolverServices()) && AbiServicesComplete(*s.house) && AbiServicesComplete(*s.industry) &&
+		AbiServicesComplete(*s.station) && AbiServicesComplete(*s.airport) && AbiServicesComplete(*s.object);
 }

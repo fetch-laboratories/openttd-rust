@@ -839,7 +839,7 @@ pub unsafe extern "C" fn openttd_rust_script_road_type_list(
         let types = crate::type_availability::services(shared);
         if crate::road::availability::has_road_type_avail_raw(shared, types, owner_company, rt) {
             // SAFETY: caller contract.
-            unsafe { (*owner).add(i64::from(rt), 0) };
+            unsafe { (*owner).add_item(i64::from(rt), 0) };
         }
     }
 }

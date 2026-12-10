@@ -46,7 +46,6 @@ struct OpenTTDSessionFrame {
 	std::optional<std::pair<std::string, std::string>> reconnect;
 	std::exception_ptr exception;
 	std::optional<Backup<CompanyID>> company;
-	std::optional<RustGenerationLoop> loop;
 	std::optional<RustSessionVehicleCosts> vehicle;
 	std::optional<OpenTTDWorldSetupFrame> setup;
 	std::optional<RustRoadCommandContext> road;

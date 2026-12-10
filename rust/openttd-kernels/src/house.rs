@@ -20,8 +20,6 @@ pub const NUM_HOUSES_PER_GRF: HouseID = NUM_HOUSES;
 pub const HOUSE_NUM_ACCEPTS: u8 = 16;
 /// Original number of accepted cargo types.
 pub const HOUSE_ORIGINAL_NUM_ACCEPTS: u8 = 3;
-/// Raw adapter for `HouseZone::TownEdge`, retained for the `NewGRF` road-stop resolver's later pass.
-pub const HOUSE_ZONE_TOWN_EDGE: u8 = HouseZone::TownEdge.0;
 
 /// Get the `HouseZones` climate mask for the current landscape type; declared in `house.h`
 /// (`GetClimateMaskForLandscape`), with the native unreachable landscape domain.

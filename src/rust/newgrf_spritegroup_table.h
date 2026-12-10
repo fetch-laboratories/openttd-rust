@@ -14,7 +14,6 @@ struct OpenTTDVehicleResolverServices;
 struct OpenTTDIndustryResolverServices;
 struct OpenTTDObjectServices;
 struct OpenTTDStorageServices;
-struct OpenTTDRoadStopResolverServices;
 struct OpenTTDHouseResolverServices;
 struct OpenTTDIndustryBuilder;
 struct OpenTTDSpriteGroupServices {
@@ -52,7 +51,6 @@ struct OpenTTDSpriteGroupServices {
 	void (*recursive_resolve)(NewGRFProfiler *) noexcept OPENTTD_SERVICE_DEFAULT(recursive_resolve);
 	void (*resolver_binding)(ResolverObject *, OpenTTDResolverScopes *) noexcept OPENTTD_SERVICE_DEFAULT(resolver_binding);
 	uint16_t (*result)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(result);
-	const OpenTTDRoadStopResolverServices *roadstop;
 	ScopeResolver *(*scope)(ResolverObject *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(scope);
 	void (*scope_binding)(ScopeResolver *, OpenTTDScopeResolver *) noexcept OPENTTD_SERVICE_DEFAULT(scope_binding);
 	uint8_t (*size)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(size);

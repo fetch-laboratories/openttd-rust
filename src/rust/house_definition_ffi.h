@@ -2,14 +2,13 @@
 /** @file house_definition_ffi.h Native shells and typed leaves for house definitions. */
 #ifndef RUST_HOUSE_DEFINITION_FFI_H
 #define RUST_HOUSE_DEFINITION_FFI_H
-#include "newgrf_bytereader_ffi.h"
+#include "service_defaults.hpp"
 #include "../house.h"
 struct OpenTTDHouseDefinitionValidity { uint16_t availability, substitute; uint8_t flags; };
 struct OpenTTDHouseDefinitionPart { uint8_t flags, population; bool enabled; };
 struct OpenTTDHouseDefinitionEarly { int32_t year; uint16_t availability; bool enabled; };
 struct OpenTTDHouseDefinitionCargo { uint32_t label; CargoType cargo; };
 struct OpenTTDHouseResolverServices;
-struct OpenTTDGrfLoadingServices;
 struct OpenTTDHouseDefinitionServices {
 	const OpenTTDHouseResolverServices *resolver;
 	const HouseSpec *(*get)(uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(get);
@@ -33,8 +32,6 @@ struct OpenTTDHouseDefinitionServices {
 	void (*set_animation)(const HouseSpec *spec, uint8_t frames, AnimationStatus status) noexcept OPENTTD_SERVICE_DEFAULT(set_animation);
 	void (*resize_specs)(size_t count) noexcept OPENTTD_SERVICE_DEFAULT(resize_specs);
 	void (*move_spec)(const HouseSpec *spec, uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(move_spec);
-	void (*set_override)(const HouseSpec *spec, uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(set_override);
-	void (*set_enabled)(const HouseSpec *spec, bool value) noexcept OPENTTD_SERVICE_DEFAULT(set_enabled);
 	void (*set_flags)(const HouseSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_flags);
 	void (*set_min_year)(const HouseSpec *spec, int32_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_min_year);
 	void (*set_max_year)(const HouseSpec *spec, int32_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_max_year);
@@ -53,7 +50,4 @@ struct OpenTTDHouseDefinitionServices {
 	void (*set_watched)(const HouseSpec *spec, uint64_t value) noexcept OPENTTD_SERVICE_DEFAULT(set_watched);
 };
 const OpenTTDHouseDefinitionServices &GetHouseDefinitionServices() noexcept;
-extern "C" {
-uint8_t openttd_rust_house_definition_property(const OpenTTDHouseDefinitionServices *, const OpenTTDByteReaderServices *, const OpenTTDGrfLoadingServices *, GRFFile *, uint32_t, uint32_t, int, ByteReader *);
-}
 #endif

@@ -16,6 +16,9 @@ struct GRFConfig;
 class SpriteFile;
 enum GrfLoadingStage : uint8_t;
 enum GrfSpecFeature : uint8_t;
+enum ChangeInfoResult : uint8_t;
+class ByteReader;
+struct OpenTTDByteReaderServices;
 struct OpenTTDGrfProcessingState {
 	GrfLoadingStage stage;
 	SpriteID spriteid;
@@ -62,6 +65,7 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDHouseDefinitionServices *houses;
 	const OpenTTDIndustryDefinitionServices *industry;
 	const OpenTTDObjectClassServices *object_classes;
+	const OpenTTDByteReaderServices *reads;
 	const OpenTTDRoadStopClassServices *roadstop_classes;
 	const OpenTTDStationClassServices *station_classes;
 	const OpenTTDStationDefinitionServices *stations;
@@ -115,20 +119,25 @@ struct OpenTTDGrfLoadingServices {
 	void (*set_display_opt)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_display_opt);
 	void (*set_tick_counter)(uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_tick_counter);
 
-	bool (*feature_change_info)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(feature_change_info);
+	bool (*badge_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(badge_change_info);
+	bool (*bridge_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_change_info);
+	bool (*canal_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(canal_change_info);
+	bool (*cargo_reserve_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_reserve_info);
+	bool (*global_var_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(global_var_change_info);
+	bool (*global_var_reserve_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(global_var_reserve_info);
 	bool (*graphics_new)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(graphics_new);
 	bool (*grf_comment)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_comment);
 	bool (*grf_load_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_load_error);
 	bool (*grf_sound)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_sound);
 	bool (*load_font_glyph)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(load_font_glyph);
 	bool (*new_sprite_set)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(new_sprite_set);
-	bool (*reserve_change_info)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(reserve_change_info);
-	bool (*safe_change_info)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(safe_change_info);
+	bool (*object_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(object_change_info);
 	bool (*skip_act1)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_act1);
 	bool (*skip_act11)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_act11);
 	bool (*skip_act12)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_act12);
 	bool (*skip_act5)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_act5);
 	bool (*skip_act_a)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(skip_act_a);
+	bool (*sound_effect_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(sound_effect_change_info);
 	bool (*sprite_replace)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(sprite_replace);
 	bool (*static_grf_info)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(static_grf_info);
 
@@ -160,6 +169,8 @@ void openttd_rust_grf_reset(const OpenTTDGrfLoadingServices *);
 uint8_t openttd_rust_grf_reserved_sprite_abi(const OpenTTDGrfLoadingServices *, SpriteID, uint16_t);
 extern "C++" inline bool openttd_rust_grf_reserved_sprite(const OpenTTDGrfLoadingServices *a0, SpriteID a1, uint16_t a2) { return openttd_rust_grf_reserved_sprite_abi(a0, a1, a2) != 0; }
 void openttd_rust_grf_load_file(const OpenTTDGrfLoadingServices *, GRFConfig *, GrfLoadingStage, Subdirectory, void *);
+uint8_t openttd_rust_grf_change_info_reserve(const OpenTTDGrfLoadingServices *, GrfSpecFeature, uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *);
+uint8_t openttd_rust_grf_change_info_activation(const OpenTTDGrfLoadingServices *, GrfSpecFeature, uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *);
 }
 const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept;
 #endif

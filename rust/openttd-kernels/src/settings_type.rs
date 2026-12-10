@@ -310,6 +310,12 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.height_limit.read() }
     }
+    /// `_settings_game.construction.map_height_limit = height`; one field-sized store, as
+    /// `set_snow_line_height`.
+    pub(crate) fn set_map_height_limit(&self, height: u8) {
+        // SAFETY: As `set_snow_line_height`.
+        unsafe { self.height_limit.cast_mut().write(height) }
+    }
     /// `_settings_game.game_creation.custom_sea_level`; one field-sized load.
     pub(crate) fn custom_sea_level(&self) -> u8 {
         // SAFETY: As `road_side`.
@@ -400,6 +406,12 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.generation_seed.read() }
     }
+    /// `_settings_game.game_creation.generation_seed = seed`; one field-sized store, as
+    /// `set_snow_line_height`.
+    pub(crate) fn set_generation_seed(&self, seed: u32) {
+        // SAFETY: As `set_snow_line_height`.
+        unsafe { self.generation_seed.cast_mut().write(seed) }
+    }
     /// `_settings_game.game_creation.map_x`; one field-sized load.
     pub(crate) fn map_x(&self) -> u8 {
         // SAFETY: As `road_side`.
@@ -474,6 +486,11 @@ impl SettingAddresses {
     pub(crate) fn desert_coverage(&self) -> u8 {
         // SAFETY: As `road_side`.
         unsafe { self.desert_coverage.read() }
+    }
+    /// `_settings_game.game_creation.se_flat_world_height`; one field-sized load.
+    pub(crate) fn se_flat_world_height(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.se_flat_world_height.read() }
     }
     /// `_settings_game.game_creation.heightmap_height`; one field-sized load.
     pub(crate) fn heightmap_height(&self) -> u8 {

@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Airport loading owns interpretation, allocation and ordered publication. Native payload
 //! shells remain canonical. The game-state mutex serializes entries; no manager borrow
-//! survives a native call, move or reset. Checked read failures return before native rethrow;
+//! survives a native call, move or reset. A failed read returns through Action 0's dispatch;
 //! local Rust layout vectors drop on failure. FFI panics abort.
 #![allow(
     unsafe_code,
@@ -19,11 +19,10 @@ use crate::airport::{
 use crate::debug::grf_msg;
 use crate::direction_type::Direction;
 use crate::newgrf::GRFFileRef;
-use crate::newgrf_bytereader::{ByteReaderRef, NativeByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::override_manager::{self, OverrideManagerBase};
 use crate::{animated_tile::AirportSpec as TileSpec, station_cmd::AirportSpec};
-use std::ffi::c_void;
 /// `AirportTileTable`: Tile-offset / `AirportTileID` pair.
 #[repr(C)]
 pub struct AirportTileTable {
@@ -57,7 +56,6 @@ pub struct Services {
     layout_assign:
         unsafe extern "C" fn(*mut AirportSpec, usize, u8, *const AirportTileTable, usize) -> (),
     layouts_resize: unsafe extern "C" fn(*mut AirportSpec, usize) -> (),
-    reader: *const crate::newgrf_bytereader::Services,
     shared: *const crate::services::Services,
     tile_base: unsafe extern "C" fn(u8) -> *mut TileSpec,
     tile_callbacks: unsafe extern "C" fn(*mut TileSpec, u8) -> (),
@@ -91,7 +89,6 @@ crate::abi::layouts! {
         airport_ttdp_type,
         layout_assign,
         layouts_resize,
-        reader,
         shared,
         tile_base,
         tile_callbacks,
@@ -104,12 +101,12 @@ crate::abi::layouts! {
 
 /// `AirportChangeInfo`: define properties for airports.
 #[allow(clippy::too_many_lines)] // The complete AirportChangeInfo property switch.
-unsafe fn airport_change_info(
+pub(crate) unsafe fn airport_change_info(
     s: &Services,
     grffile: GRFFileRef<'_>,
     first: u32,
     last: u32,
-    prop: u32,
+    prop: i32,
     buf: &mut ByteReaderRef<'_>,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     unsafe {
@@ -317,12 +314,12 @@ unsafe fn airport_change_info(
     }
 }
 /// `AirportTilesChangeInfo`: define properties for airport tiles.
-unsafe fn airport_tiles_change_info(
+pub(crate) unsafe fn airport_tiles_change_info(
     s: &Services,
     grffile: GRFFileRef<'_>,
     first: u32,
     last: u32,
-    prop: u32,
+    prop: i32,
     buf: &mut ByteReaderRef<'_>,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let animation = || s.shared().specs().airport_tile().animation();
@@ -450,49 +447,6 @@ unsafe fn airport_tiles_change_info(
         Ok(ret)
     }
 }
-macro_rules! parser_entry {
-    ($entry:ident, $parser:ident) => {
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $entry(
-            s: *const Services,
-            file: *mut c_void,
-            first: u32,
-            last: u32,
-            prop: u32,
-            native: *mut NativeByteReader,
-            result: *mut u8,
-        ) -> u8 {
-            let s = unsafe { &*s };
-            let mut reader = unsafe { ByteReaderRef::new(native, &*s.reader) };
-            u8::from(
-                match unsafe {
-                    $parser(
-                        s,
-                        GRFFileRef::of(s.shared(), file.cast()),
-                        first,
-                        last,
-                        prop,
-                        &mut reader,
-                    )
-                } {
-                    Ok(value) => {
-                        unsafe {
-                            result.write(value.0);
-                        }
-                        true
-                    }
-                    Err(OTTDByteReaderSignal) => false,
-                },
-            )
-        }
-    };
-}
-parser_entry!(openttd_rust_airport_change_info_abi, airport_change_info);
-parser_entry!(
-    openttd_rust_airport_tile_change_info_abi,
-    airport_tiles_change_info
-);
-
 /// `AirportSpec::ResetAirports`: this function initializes the airportspec array.
 pub unsafe fn reset_airports(s: *const Services) {
     let s = unsafe { &*s };

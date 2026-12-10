@@ -171,13 +171,6 @@ pub struct RailSpecInfo {
     pub slope_callback: bool,
     pub availability_callback: bool,
 }
-/// Only the spec fields needed by one build/clear price calculation.
-#[repr(C)]
-pub struct RoadSpecCost {
-    pub multiplier: u8,
-    /// The spec GRF's `price_base_multipliers[price]`, zero without a GRF file.
-    pub shift: i32,
-}
 #[repr(C)]
 pub struct RoadSpecInfo {
     pub stop_type: u8,
@@ -262,12 +255,8 @@ pub struct CommandServicesTable {
     pub stop_on_town_road: extern "C" fn() -> bool,
     pub stop_on_competitor_road: extern "C" fn() -> bool,
     pub road_spec_info: extern "C" fn(*const RoadSpec) -> RoadSpecInfo,
-    pub road_spec_build_cost: extern "C" fn(*const RoadSpec, u8) -> RoadSpecCost,
-    pub road_spec_clear_cost: extern "C" fn(*const RoadSpec, u8) -> RoadSpecCost,
     pub stops_available: extern "C" fn(usize) -> bool,
-    pub roadstop_resolver: *const crate::newgrf_roadstop::Services,
     pub road_boolean: extern "C" fn(*const RoadSpec, u16) -> bool,
-    pub road_triggers: extern "C" fn(*mut BaseStation, *const RoadSpec),
     pub new_stop: extern "C" fn(u32) -> *mut Stop,
     pub set_stop_head: extern "C" fn(*mut BaseStation, bool, *mut Stop),
     pub set_stop_next: extern "C" fn(*mut Stop, *mut Stop),
@@ -2909,12 +2898,7 @@ impl Ctx<'_> {
                 }
             }
             StationType::Bus | StationType::Truck | StationType::RoadWaypoint => {
-                let spec = unsafe {
-                    crate::newgrf_roadstop::openttd_rust_roadstop_spec(
-                        tile.0,
-                        self.s.roadstop_resolver,
-                    )
-                };
+                let spec = crate::newgrf_roadstop::get_road_stop_spec(tile);
                 if !spec.is_null() {
                     bridgeable_info = unsafe { (self.s.road_bridge_info)(spec) };
                 }
@@ -2926,7 +2910,7 @@ impl Ctx<'_> {
             tile,
             bridgeable_info,
             station_type,
-            layout: StationGfx((self.shared.station_gfx)(tile.0)),
+            layout: crate::map_func::World::new(self.shared).get_station_gfx(tile),
             bridge_height: height,
             disallowed_msg: StringID::INVALID_STRING_ID,
         });
@@ -3398,7 +3382,7 @@ impl Ctx<'_> {
         let unit_cost = if roadstopspec.is_null() {
             crate::company::price(price)
         } else {
-            crate::newgrf_roadstop::get_build_cost(self.s, roadstopspec, price)
+            crate::newgrf_roadstop::get_build_cost(roadstopspec, price)
         };
         let mut est = StationID::INVALID;
         self.calculate_road_stop_cost(RoadStopCost {
@@ -3452,39 +3436,27 @@ impl Ctx<'_> {
             return cost.take(ret);
         }
         /* Check if we can allocate a custom stationspec to this station */
-        let index = unsafe {
-            crate::newgrf_roadstop::openttd_rust_roadstop_allocate(
-                roadstopspec,
-                st,
-                self.s.roadstop_resolver,
-            )
-        };
-        let specindex = SpecIndex {
-            value: index as u8,
-            valid: index >= 0,
-        };
-        if !specindex.valid {
+        let Some(specindex) = crate::newgrf_roadstop::allocate_spec_to_road_stop(roadstopspec, st)
+        else {
             return cost.error(STR_ERROR_TOO_MANY_STATION_SPECS.0);
-        }
+        };
         /* Perform NewGRF checks */
         /* Check if the road stop is buildable */
         if !roadstopspec.is_null() && (self.s.road_spec_info)(roadstopspec).availability_callback {
-            let cb_res = unsafe {
-                crate::newgrf_roadstop::openttd_rust_roadstop_callback(
-                    CallbackID::CBID_STATION_AVAILABILITY.0,
-                    0,
-                    0,
+            let cb_res = crate::newgrf_roadstop::get_road_stop_callback(
+                &crate::newgrf_roadstop::RoadStopCallbackArgs {
+                    callback: CallbackID::CBID_STATION_AVAILABILITY,
+                    param1: 0,
+                    param2: 0,
                     roadstopspec,
-                    std::ptr::null_mut(),
-                    TileIndex::INVALID.0,
-                    rt.0,
-                    station_type.0,
-                    0,
-                    std::ptr::null_mut(),
-                    0,
-                    self.s.roadstop_resolver,
-                )
-            };
+                    st: std::ptr::null_mut(),
+                    tile: TileIndex::INVALID,
+                    roadtype: rt,
+                    r#type: station_type,
+                    view: 0,
+                },
+                crate::newgrf_spritegroup::RegisterSpan::EMPTY,
+            );
             if cb_res != CALLBACK_FAILED && !(self.s.road_boolean)(roadstopspec, cb_res) {
                 return cost.error(StringID::INVALID_STRING_ID.0);
             }
@@ -3492,14 +3464,7 @@ impl Ctx<'_> {
         if !flags.test(DoCommandFlag::Execute) {
             return;
         }
-        unsafe {
-            crate::newgrf_roadstop::openttd_rust_roadstop_assign(
-                roadstopspec,
-                st,
-                specindex.value,
-                self.s.roadstop_resolver,
-            );
-        }
+        crate::newgrf_roadstop::assign_spec_to_road_stop(roadstopspec, st, specindex);
         let world = crate::map_func::World::new(self.shared);
         /* Check every tile in the area. */
         for cur_tile in roadstop_area.tiles(self.map()) {
@@ -3512,12 +3477,18 @@ impl Ctx<'_> {
                     StationType::Truck | StationType::Bus
                 )
             {
-                self.remove_road_stop(ret, cur_tile, flags, i32::from(specindex.value));
+                self.remove_road_stop(ret, cur_tile, flags, i32::from(specindex));
             }
             if !roadstopspec.is_null() {
                 /* Include this road stop spec's animation trigger bitmask
                  * in the station's cached copy. */
-                (self.s.road_triggers)(st, roadstopspec);
+                let roadstops = crate::newgrf_roadstop::services();
+                roadstops.set_cached_roadstop_anim_triggers(
+                    st,
+                    roadstops
+                        .cached_roadstop_anim_triggers(st)
+                        .with(roadstops.animation_triggers(roadstopspec)),
+                );
             }
             let road_stop = (self.s.new_stop)(cur_tile.0);
             /* Insert into linked list of RoadStops. */
@@ -3601,20 +3572,18 @@ impl Ctx<'_> {
                     1,
                 );
             };
-            (self.s.set_custom_road_index)(cur_tile.0, specindex.value);
+            (self.s.set_custom_road_index)(cur_tile.0, specindex);
             if !roadstopspec.is_null() {
-                unsafe {
-                    ((*self.s.roadstop_resolver).set_tile_random)(
-                        st,
-                        cur_tile.0,
-                        gb((self.shared.random)(self.shared.context), 0, 8) as u8,
-                    );
-                }
-                crate::animated_tile::openttd_rust_trigger_roadstop(
+                (crate::newgrf_roadstop::services().set_road_stop_random_bits)(
                     st,
                     cur_tile.0,
-                    crate::station_type::SAT_BUILT,
-                    crate::cargo_type::INVALID_CARGO,
+                    gb((self.shared.random)(self.shared.context), 0, 8) as u8,
+                );
+                crate::newgrf_roadstop::trigger_road_stop_animation(
+                    st,
+                    cur_tile,
+                    crate::station_type::StationAnimationTrigger::Built,
+                    crate::cargo_type::CargoType::INVALID_CARGO,
                 );
             }
             (self.shared.mark_dirty)(cur_tile.0);
@@ -3679,9 +3648,7 @@ impl Ctx<'_> {
                 return;
             }
         }
-        let spec = unsafe {
-            crate::newgrf_roadstop::openttd_rust_roadstop_spec(tile.0, self.s.roadstop_resolver)
-        };
+        let spec = crate::newgrf_roadstop::get_road_stop_spec(tile);
         if flags.test(DoCommandFlag::Execute) {
             let primary_stop = (self.stops().head)(st, is_truck);
             let next = (self.stops().next)(cur_stop);
@@ -3768,13 +3735,7 @@ impl Ctx<'_> {
             }
             (self.s.remove_stop_tile_data)(st, tile.0);
             if specindex as i32 != replacement_spec_index {
-                unsafe {
-                    crate::newgrf_roadstop::openttd_rust_roadstop_deallocate(
-                        st,
-                        specindex as u8,
-                        self.s.roadstop_resolver,
-                    );
-                }
+                crate::newgrf_roadstop::deallocate_spec_from_road_stop(st, specindex as u8);
             }
             /* Update the tile area of the truck/bus stop */
             (self.s.clear_stop_area)(st, is_truck);
@@ -3795,7 +3756,7 @@ impl Ctx<'_> {
         cost.set(if spec.is_null() {
             crate::company::price(category)
         } else {
-            crate::newgrf_roadstop::get_clear_cost(self.s, spec, category)
+            crate::newgrf_roadstop::get_clear_cost(spec, category)
         });
     }
     /// `RemoveRoadWaypointStop`: remove a road waypoint. A negative
@@ -3826,9 +3787,7 @@ impl Ctx<'_> {
                 return;
             }
         }
-        let spec = unsafe {
-            crate::newgrf_roadstop::openttd_rust_roadstop_spec(tile.0, self.s.roadstop_resolver)
-        };
+        let spec = crate::newgrf_roadstop::get_road_stop_spec(tile);
         if flags.test(DoCommandFlag::Execute) {
             /* Update company infrastructure counts. */
             for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {
@@ -3853,13 +3812,7 @@ impl Ctx<'_> {
             self.after_remove_tile(wp, tile);
             (self.s.remove_stop_tile_data)(wp, tile.0);
             if specindex as i32 != replacement_spec_index {
-                unsafe {
-                    crate::newgrf_roadstop::openttd_rust_roadstop_deallocate(
-                        wp,
-                        specindex as u8,
-                        self.s.roadstop_resolver,
-                    );
-                }
+                crate::newgrf_roadstop::deallocate_spec_from_road_stop(wp, specindex as u8);
             }
             if replacement_spec_index < 0 {
                 // `MakeRoadWaypointStationAreaSmaller`.
@@ -3886,7 +3839,7 @@ impl Ctx<'_> {
         cost.set(if spec.is_null() {
             crate::company::price(Price::PR_CLEAR_STATION_TRUCK)
         } else {
-            crate::newgrf_roadstop::get_clear_cost(self.s, spec, Price::PR_CLEAR_STATION_TRUCK)
+            crate::newgrf_roadstop::get_clear_cost(spec, Price::PR_CLEAR_STATION_TRUCK)
         });
     }
     /// `RemoveGenericRoadStop`: remove a tile area of road stop or road
@@ -6137,12 +6090,8 @@ crate::abi::layouts! {
         stop_on_town_road,
         stop_on_competitor_road,
         road_spec_info,
-        road_spec_build_cost,
-        road_spec_clear_cost,
         stops_available,
-        roadstop_resolver,
         road_boolean,
-        road_triggers,
         new_stop,
         set_stop_head,
         set_stop_next,
@@ -6249,10 +6198,6 @@ crate::abi::layouts! {
         lengths,
         slope_callback,
         availability_callback,
-    };
-    "OpenTTDRoadStationSpecCost" ["probe"] => RoadSpecCost {
-        multiplier,
-        shift,
     };
     "OpenTTDRoadStationSpecInfo" ["probe"] => RoadSpecInfo {
         stop_type,

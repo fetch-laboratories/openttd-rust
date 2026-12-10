@@ -1,22 +1,11 @@
 add_files(
-    newgrf_act0_aircraft.cpp
-    newgrf_act0_airports.cpp
     newgrf_act0_badges.cpp
     newgrf_act0_bridges.cpp
     newgrf_act0_canals.cpp
     newgrf_act0_cargo.cpp
     newgrf_act0_globalvar.cpp
-    newgrf_act0_houses.cpp
-    newgrf_act0_industries.cpp
     newgrf_act0_objects.cpp
-    newgrf_act0_railtypes.cpp
-    newgrf_act0_roadstops.cpp
-    newgrf_act0_roadtypes.cpp
-    newgrf_act0_roadvehs.cpp
-    newgrf_act0_ships.cpp
     newgrf_act0_sounds.cpp
-    newgrf_act0_stations.cpp
-    newgrf_act0_trains.cpp
     newgrf_act0.cpp
     newgrf_act1.cpp
     newgrf_act2.cpp
