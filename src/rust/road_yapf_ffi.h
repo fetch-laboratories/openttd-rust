@@ -14,8 +14,7 @@ extern "C" {
 struct OpenTTDRoadYapfInput {
 	uint32_t tile, dest_tile;
 	int32_t max_nodes, slope, crossing, stop, occupied, bay, curve;
-	uint16_t order_destination;
-	uint8_t order_type, bus, articulated, trackdir;
+	uint8_t bus, articulated, trackdir;
 };
 struct OpenTTDRoadYapfResult { uint32_t tile; int32_t cost; uint8_t direction, found; int32_t rounds, open, closed, calcs, distance; };
 /* Input is copied, and the canonical vehicle record stays live for the call. The search reads the
