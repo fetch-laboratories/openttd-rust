@@ -22,6 +22,7 @@
 
 use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, get_clear_density, get_clear_ground, is_clear_ground};
+use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
@@ -32,6 +33,7 @@ use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
+use crate::services_assert::not_reached;
 use crate::settings_type::TreePlacer;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
@@ -232,18 +234,12 @@ impl Trees<'_> {
 
 /// `_settings_game.game_creation.landscape`.
 fn landscape(s: &Services) -> LandscapeType {
-    // SAFETY: The module's settings contract.
-    LandscapeType(unsafe { s.settings().climate.read() })
+    s.settings().landscape()
 }
 
 /// `_game_mode == GM_EDITOR`.
 fn editor() -> bool {
     crate::session::game_mode() == GameMode::GM_EDITOR
-}
-
-/// `NOT_REACHED()`, through the native fatal error.
-fn not_reached() -> ! {
-    crate::services_assert::not_reached()
 }
 
 /// Tests if a tile can be converted to `MP_TREES`.
@@ -867,7 +863,7 @@ fn cmd_plant_tree(
     let w = World::new(s);
 
     if args.start_tile >= w.types.count() {
-        out.error(StringID::INVALID_STRING_ID);
+        cmd_error(out);
         return;
     }
     // Check the tree type within the current climate
@@ -879,7 +875,7 @@ fn cmd_plant_tree(
             usize::from(TREE_COUNT_BY_LANDSCAPE[climate]),
         )
     {
-        out.error(StringID::INVALID_STRING_ID);
+        cmd_error(out);
         return;
     }
 
