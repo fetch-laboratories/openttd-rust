@@ -760,21 +760,31 @@ def fast(options: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+# The compile check that says whether build-rust predates the base merge.
+STALE = ["python3", "tools/compile-check.py", "--stale", "--base"]
+
+
 def stale(base: str) -> str:
     """The compile check's reason that build-rust predates the latest base
-    merge (#1170), or nothing. A check that cannot tell is left to the step."""
-    result = subprocess.run(
-        ["python3", "tools/compile-check.py", "--base", base, "--stale"],
+    merge (#1170), or nothing. A check that cannot tell is left to the step.
+    Like a step, it runs in its own process group, which a stop ends."""
+    with subprocess.Popen(
+        [*STALE, base],
         cwd=migration.ROOT,
         env=environment(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode == 1 and result.stdout.strip():
-        return result.stdout.strip()
-    if result.returncode:
-        print(f"stale-build check failed; the probe step decides: {result.stderr}")
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    ) as process:
+        try:
+            out, err = (text.decode(errors="replace") for text in process.communicate())
+        except BaseException:
+            stop([process])
+            raise
+    if process.returncode == 1 and out.strip():
+        return out.strip()
+    if process.returncode:
+        print(f"stale-build check failed; the probe step decides: {err}")
     return ""
 
 

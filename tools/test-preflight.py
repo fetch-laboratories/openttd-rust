@@ -256,26 +256,50 @@ def steps_of(*pairs: tuple[str, str]) -> list[preflight.Step]:
 
 class StaleTests(unittest.TestCase):
     def test_the_stale_check_reads_the_compile_checks_verdict(self) -> None:
+        reason = "build-rust predates the base merge abc"
         for code, out, expected in (
-            (
-                1,
-                "build-rust predates the base merge abc\n",
-                "build-rust predates the base merge abc",
-            ),
+            (1, reason, reason),
             (0, "", ""),
             (1, "", ""),
             (2, "", ""),
         ):
-            done = CompletedProcess([], code, out, "Traceback")
+            script = f"import sys; print({out!r}); sys.exit({code})"
             with (
                 self.subTest(code=code, out=out),
-                patch.object(preflight.subprocess, "run", return_value=done) as ran,
+                patch.object(preflight, "STALE", [sys.executable, "-c", script]),
                 patch("builtins.print"),
             ):
                 self.assertEqual(preflight.stale("base"), expected)
-                self.assertEqual(
-                    ran.call_args.args[0][-3:], ["--base", "base", "--stale"]
-                )
+        self.assertEqual(preflight.STALE[-2:], ["--stale", "--base"])
+
+    def test_a_stop_ends_the_stale_check_and_its_group(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            started = Path(directory) / "pid"
+            script = (
+                "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid()));"
+                " time.sleep(60)"
+            )
+
+            def signal_once_started() -> None:
+                deadline = time.monotonic() + 20
+                while not started.exists() or not started.read_text():
+                    if time.monotonic() > deadline:
+                        return
+                    time.sleep(0.05)
+                os.kill(os.getpid(), signal.SIGTERM)
+
+            previous = signal.signal(signal.SIGTERM, preflight.interrupt)
+            sender = threading.Thread(target=signal_once_started)
+            try:
+                with patch.object(preflight, "STALE", [sys.executable, "-c", script]):
+                    sender.start()
+                    with self.assertRaises(KeyboardInterrupt):
+                        preflight.stale(str(started))
+            finally:
+                sender.join()
+                signal.signal(signal.SIGTERM, previous)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(started.read_text()), 0)
 
 
 class RunTests(unittest.TestCase):
@@ -2002,6 +2026,7 @@ class CompileCheckTests(unittest.TestCase):
             at(400, "checkout", "-q", "work")
             build.mkdir()
             (build / "compile_commands.json").write_text("[]")
+            (build / "CMakeCache.txt").write_text("")
             (build / "openttd-rust").write_text("")
             os.utime(build / "openttd-rust", (250, 250))
             differ = ["abi-record-vehicle.h"]
@@ -2025,6 +2050,18 @@ class CompileCheckTests(unittest.TestCase):
                 # A build after the merge is current.
                 os.utime(build / "openttd-rust", (600, 600))
                 self.assertEqual(check.stale_build("base"), "")
+                # A later merge of a side branch brings nothing from base.
+                at(700, "checkout", "-q", "-b", "side", "work~1")
+                at(700, "commit", "-q", "--allow-empty", "-m", "Side")
+                at(800, "checkout", "-q", "work")
+                at(800, "merge", "-q", "--no-edit", "side")
+                self.assertEqual(check.stale_build("base"), "")
+                os.utime(build / "openttd-rust", (250, 250))
+                self.assertIn(f"base merge {merge}", check.stale_build("base"))
+                # Without a CMake cache the check skips, so this stays silent.
+                (build / "CMakeCache.txt").unlink()
+                self.assertEqual(check.stale_build("base"), "")
+                (build / "CMakeCache.txt").write_text("")
                 # No linked game: nothing to judge.
                 (build / "openttd-rust").unlink()
                 self.assertEqual(check.stale_build("base"), "")
