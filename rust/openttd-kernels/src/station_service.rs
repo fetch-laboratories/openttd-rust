@@ -723,16 +723,15 @@ pub unsafe extern "C" fn openttd_rust_station_acceptance(
 unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
     let state = (w.owner)(st);
     /* Collect cargoes accepted since the last big tick. */
-    let mut cargoes = 0_u64;
+    let mut cargoes = CargoTypes(0);
     for cargo_type in 0..CargoType::NUM_CARGO.0 {
-        if unsafe { CargoFields::status(cp(state, CargoType(cargo_type))) }
-            .test(GoodsState::AcceptedBigtick)
-        {
-            set_bit64(&mut cargoes, cargo_type);
+        let cargo_type = CargoType(cargo_type);
+        if unsafe { CargoFields::status(cp(state, cargo_type)) }.test(GoodsState::AcceptedBigtick) {
+            cargoes.set_bit(cargo_type);
         }
     }
     /* Anything to do? */
-    if cargoes == 0 {
+    if cargoes.0 == 0 {
         return;
     }
     // The immutable shared table outlives this entry.
@@ -746,10 +745,7 @@ unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
                 == crate::tile_type::TileType::MP_HOUSE
             {
                 crate::town::house::trigger_house_animation_watched_cargo_accepted(
-                    c.c.town,
-                    shared,
-                    tile,
-                    CargoTypes(cargoes),
+                    c.c.town, shared, tile, cargoes,
                 );
             }
         });
