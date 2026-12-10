@@ -11,6 +11,12 @@ A proposal lives in the change's tracked cleanup records; the acceptance is a
 reviewer's attributed PR comment. Growth whose proposal awaits that acceptance
 is pending review: it passes on pull-request events and fails in the merge
 group. Growth with no proposal always fails.
+
+A push to the base branch may carry several merges, each bound to its own PR's
+proposals (run 48343039580 compared #1149's and #1148's together). With
+`--event push`, each first-parent commit of base..head is judged against its
+own first parent, with that commit's records and the PR it merged, as its
+merge group judged it. Any other event judges base against head once.
 """
 
 import argparse
@@ -106,6 +112,45 @@ def unaccepted(
     return failed
 
 
+def steps(base: str, head: str, event: str) -> list[tuple[str, str]]:
+    """The (before, after) pairs judged: one per first-parent commit of a push,
+    else base and head."""
+    if event != "push":
+        return [(base, head)]
+    listed = METRICS.git(
+        "rev-list", "--first-parent", "--reverse", "--parents", f"{base}..{head}"
+    )
+    return [(shas[1], shas[0]) for shas in map(str.split, listed.splitlines())]
+
+
+def report(
+    base: str,
+    head: str,
+    before: dict[str, dict[str, int]],
+    after: dict[str, dict[str, int]],
+) -> list[dict[str, Any]]:
+    """Print one step's inventories and growth; return the growth."""
+    growth = increases(before, after)
+    print(
+        json.dumps(
+            {
+                "metric_version": METRICS.METRIC_VERSION,
+                "metric_scope": METRICS.METRIC_SCOPE,
+                "base": before,
+                "head": after,
+                "historical_boundary": {
+                    "base": METRICS.boundary(base),
+                    "head": METRICS.boundary(head),
+                },
+                "growth": growth,
+            },
+            sort_keys=True,
+            indent=2,
+        )
+    )
+    return growth
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-ref", default="origin/rust-migration")
@@ -119,29 +164,27 @@ def main() -> int:
     args = parser.parse_args()
     args.base_ref = merge_base(args.base_ref, args.head, run=METRICS.git, announce=True)
     METRICS.keep_code_lines()
-    before = METRICS.growth_inventory(args.base_ref)
-    after = METRICS.growth_inventory(args.head)
-    growth = increases(before, after)
-    print(
-        json.dumps(
-            {
-                "metric_version": METRICS.METRIC_VERSION,
-                "metric_scope": METRICS.METRIC_SCOPE,
-                "base": before,
-                "head": after,
-                "historical_boundary": {
-                    "base": METRICS.boundary(args.base_ref),
-                    "head": METRICS.boundary(args.head),
-                },
-                "growth": growth,
-            },
-            sort_keys=True,
-            indent=2,
-        )
-    )
-    if not growth:
-        return 0
-    return int(unaccepted(growth, context(args.base_ref), args.event))
+    inventories: dict[str, dict[str, dict[str, int]]] = {}
+
+    def inventory(revision: str) -> dict[str, dict[str, int]]:
+        # A push of N merges reads N + 1 inventories, not 2N.
+        if revision not in inventories:
+            inventories[revision] = METRICS.growth_inventory(revision)
+        return inventories[revision]
+
+    push = args.event == "push"
+    failed = False
+    for before, after in steps(args.base_ref, args.head, args.event):
+        if push:
+            print(f"step {before}..{after}")
+        growth = report(before, after, inventory(before), inventory(after))
+        if growth and unaccepted(
+            growth, context(before, after if push else None), args.event
+        ):
+            failed = True
+            if push:
+                print(f"step {before}..{after} fails")
+    return int(failed)
 
 
 if __name__ == "__main__":

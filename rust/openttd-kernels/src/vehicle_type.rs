@@ -6,18 +6,8 @@
  */
 
 //! Shared `vehicle_type.h` transport identities.
-/// `VEH_TRAIN`.
-pub const VEH_TRAIN: u8 = VehicleType::VEH_TRAIN.0;
-/// `VEH_ROAD`.
-pub const VEH_ROAD: u8 = VehicleType::VEH_ROAD.0;
-/// `VEH_SHIP`.
-pub const VEH_SHIP: u8 = VehicleType::VEH_SHIP.0;
-/// `VEH_AIRCRAFT`.
-pub const VEH_AIRCRAFT: u8 = VehicleType::VEH_AIRCRAFT.0;
 /// Acceleration due to gravity: 9.8 m/s² in native units.
 pub const GROUND_ACCELERATION: u32 = 9800;
-/// `AccelerationModel::AM_ORIGINAL`.
-pub const AM_ORIGINAL: u8 = AccelerationModel::AM_ORIGINAL.0;
 
 /// The length of a vehicle in tile units.
 pub const VEHICLE_LENGTH: u32 = 8;

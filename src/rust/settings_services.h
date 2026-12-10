@@ -73,8 +73,6 @@ inline bool RustStationStopOnTownRoad() noexcept { return _settings_game.constru
 inline bool RustStationStopOnCompetitorRoad() noexcept { return _settings_game.construction.road_stop_on_competitor_road; }
 inline bool RustStationDistantJoin() noexcept { return _settings_game.station.distant_join_stations; }
 inline bool RustExtraDynamite() noexcept { return _settings_game.construction.extra_dynamite; }
-inline void RustSetMapHeightLimit(uint8_t height) noexcept { _settings_game.construction.map_height_limit = height; }
-inline void RustSetGenerationSeed(uint32_t seed) noexcept { _settings_game.game_creation.generation_seed = seed; }
 inline uint16_t OpenTTDSubsidyDuration() noexcept { return _settings_game.difficulty.subsidy_duration; }
 inline uint8_t RustSubsidyMultiplier() noexcept { return _settings_game.difficulty.subsidy_multiplier; }
 inline bool OpenTTDManualCargoDistribution(CargoType cargo) noexcept { return _settings_game.linkgraph.GetDistributionType(cargo) == DT_MANUAL; }
@@ -88,8 +86,4 @@ inline bool OpenTTDBribe() noexcept { return _settings_game.economy.bribe; }
 template <typename Result, auto Read, typename... Args>
 inline Result RustSettingRead(Args...) noexcept { return Read(); }
 inline bool RustUsingWallclockUnits(bool newgame) noexcept { return (newgame ? _settings_newgame : _settings_game).economy.timekeeping_units == TKU_WALLCLOCK; }
-inline VehicleDefaultSettings *RustClientVehicleDefaults() noexcept { return &_settings_client.company.vehicle; }
-inline uint16_t RustNewgameMinutesPerCalendarYear() noexcept { return _settings_newgame.economy.minutes_per_calendar_year; }
-inline void RustSetMinutesPerCalendarYear(bool newgame, uint16_t minutes) noexcept { (newgame ? _settings_newgame : _settings_game).economy.minutes_per_calendar_year = minutes; }
-inline void RustSetNewgameWallclockUnits() noexcept { _settings_newgame.economy.timekeeping_units = TKU_WALLCLOCK; }
 #endif /* RUST_SETTINGS_SERVICES_H */

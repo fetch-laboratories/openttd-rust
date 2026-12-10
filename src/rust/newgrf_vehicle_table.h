@@ -43,6 +43,7 @@ struct OpenTTDVehicleResolverServices {
 	RoadType (*roadtype)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(roadtype);
 	void (*set_cached_override)(OpenTTDVehicle *, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(set_cached_override);
 	void (*set_random_bits)(OpenTTDVehicle *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_random_bits);
+	void (*set_service_interval)(OpenTTDVehicle *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_service_interval);
 	void (*set_waiting_random_triggers)(OpenTTDVehicle *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_waiting_random_triggers);
 	const OpenTTDSharedServices *shared;
 	uint8_t (*spritenum)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(spritenum);

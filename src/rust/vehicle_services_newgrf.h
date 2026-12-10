@@ -54,6 +54,7 @@ const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept
 		.roadtype = [](OpenTTDVehicle *v) noexcept -> RoadType { return RustRoadVehicleType(RoadVehicle::From(VehicleOf(v))); },
 		.set_cached_override = [](OpenTTDVehicle *v, const SpriteGroup *group) noexcept { Train::From(VehicleOf(v))->tcache.cached_override = group; },
 		.set_random_bits = [](OpenTTDVehicle *v, uint16_t bits) noexcept { RustVehicleSetRandomBits(VehicleOf(v), bits); },
+		.set_service_interval = RustVehicleInvoke<RustVehicleSetServiceInterval, uint16_t>,
 		.set_waiting_random_triggers = [](OpenTTDVehicle *v, uint8_t triggers) noexcept { VehicleOf(v)->waiting_random_triggers = VehicleRandomTriggers(triggers); },
 		.shared = &GetRustSharedServices(),
 		.spritenum = RustVehicleRead<uint8_t, RustVehicleSprite>,

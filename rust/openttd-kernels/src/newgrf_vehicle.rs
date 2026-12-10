@@ -168,6 +168,8 @@ pub struct Services {
     set_cached_override: unsafe extern "C" fn(*mut OpenTTDVehicle, *const SpriteGroup),
     /// Store `Vehicle::random_bits`.
     set_random_bits: unsafe extern "C" fn(*mut OpenTTDVehicle, u16),
+    /// `Vehicle::SetServiceInterval`.
+    pub(crate) set_service_interval: unsafe extern "C" fn(*mut OpenTTDVehicle, u16),
     /// Store `Vehicle::waiting_random_triggers`.
     set_waiting_random_triggers: unsafe extern "C" fn(*mut OpenTTDVehicle, u8),
     /// The shared table.
@@ -3009,6 +3011,7 @@ crate::abi::layouts! {
         roadtype,
         set_cached_override,
         set_random_bits,
+        set_service_interval,
         set_waiting_random_triggers,
         shared,
         spritenum,
@@ -3051,6 +3054,7 @@ pub(crate) const TEST_TABLE: Services = {
         roadtype: unreachable1,
         set_cached_override: unreachable2,
         set_random_bits: unreachable2,
+        set_service_interval: unreachable2,
         set_waiting_random_triggers: unreachable2,
         shared: &crate::test_tables::SHARED,
         spritenum: unreachable1,

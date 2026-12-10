@@ -475,10 +475,11 @@ static void RoadServiceBoundary()
 	catalog.maximum_go_to_depot_penalty = &depot_penalty;
 	t.shared.settings = &catalog;
 	static VehicleDefaultSettings defaults{}; defaults.servint_roadveh = 1;
-	static OpenTTDSettingServices settings{};
-	settings.company_vehicle_defaults = [](uint8_t) noexcept { return &defaults; };
+	static OpenTTDCompanyIdentityServices companies{};
+	companies.company = [](uint8_t) noexcept -> Company * { return nullptr; };
+	companies.vehicle_defaults = [](Company *) noexcept { return &defaults; };
 	static OpenTTDCompanyServices company{};
-	company.settings = []() noexcept -> const OpenTTDSettingServices & { return settings; };
+	company.identity = &companies;
 	static OpenTTDCommandServices commands{};
 	commands.company = []() noexcept -> const OpenTTDCompanyServices * { return &company; };
 	static OpenTTDFleetTransactionServices transactions{}; transactions.commands = &commands;
@@ -501,8 +502,6 @@ static void RoadServiceBoundary()
 	static OpenTTDClockServices clock{};
 	clock.using_wallclock_units = [](bool) noexcept { return false; };
 	maintenance.clock = &clock;
-	static OpenTTDCompanyIdentityServices companies{};
-	companies.company = [](uint8_t) noexcept -> Company * { return nullptr; };
 	maintenance.company = &companies;
 	resolver.date_of_last_service = [](OpenTTDVehicle *) noexcept -> int32_t { return 0; };
 	/* The dates the service stores, written in place: the calendar date is before year 0. */

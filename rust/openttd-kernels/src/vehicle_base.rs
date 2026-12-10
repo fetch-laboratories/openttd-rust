@@ -1269,6 +1269,12 @@ impl crate::vehicle::VehicleRef {
         // SAFETY: As `age`.
         unsafe { (r.get_service_interval)(self.0.as_ptr()) }
     }
+    /// `Vehicle::SetServiceInterval`.
+    #[inline]
+    pub(crate) fn set_service_interval(self, r: &crate::newgrf_vehicle::Services, interval: u16) {
+        // SAFETY: As `age`.
+        unsafe { (r.set_service_interval)(self.0.as_ptr(), interval) }
+    }
     /// `Vehicle::cargo_type`: type of cargo this vehicle is carrying.
     #[inline]
     pub(crate) fn cargo_type(self, r: &crate::newgrf_vehicle::Services) -> CargoType {
@@ -1340,6 +1346,18 @@ impl crate::vehicle::VehicleRef {
         self.vehicle_flags()
             .test(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
     }
+    /// `Vehicle::SetServiceIntervalIsPercent`: set or clear the percent flag in place.
+    #[inline]
+    pub(crate) fn set_service_interval_is_percent(self, on: bool) {
+        let consist = crate::orders::consist(self);
+        let flags = consist.vehicle_flags();
+        // `EnumBitSet::Set(value, on)`: set the flag when on, reset it otherwise.
+        consist.set_vehicle_flags(if on {
+            flags.set(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
+        } else {
+            flags.reset(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
+        });
+    }
 
     #[inline]
     pub(crate) fn tile(self) -> TileIndex {
@@ -1393,10 +1411,6 @@ impl crate::vehicle::VehicleRef {
             }
             _ => ExpensesType::EXPENSES_OTHER,
         }
-    }
-    #[inline]
-    pub(crate) fn tile_raw(self) -> u32 {
-        self.tile().0
     }
     #[inline]
     pub(crate) fn set_tile(self, value: TileIndex) {
@@ -1525,10 +1539,6 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn vehicle_type(self) -> VehicleType {
         read_field!(self.0.as_ptr(), r#type)
-    }
-    #[inline]
-    pub(crate) fn vehicle_type_raw(self) -> u8 {
-        self.vehicle_type().0
     }
     pub(crate) fn subtype(self) -> u8 {
         read_field!(self.0.as_ptr(), subtype)

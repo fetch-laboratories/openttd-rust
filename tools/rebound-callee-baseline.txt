@@ -31,8 +31,6 @@ rebound | RustCurrentCompanyID | src/rust/company_adapter.cpp | current_company
 rebound | RustCurrentCompanyID | src/rust/services.cpp | current_company
 rebound | RustHouseSpec | src/animated_tile.cpp | house_spec
 rebound | RustHouseSpec | src/rust/house_definition_services.hpp | get
-rebound | RustIndustryBuilderState | src/genworld.cpp | industry_builder
-rebound | RustIndustryBuilderState | src/rust/newgrf_spritegroup_services.cpp | industry_builder
 rebound | RustIndustryByID | src/industry_cmd.cpp | industry
 rebound | RustIndustryByID | src/station.cpp | industry_by_id
 rebound | RustIndustryCanonicalOwner | src/industry_cmd.cpp | owner
@@ -80,5 +78,3 @@ rebound | RustTownAuthorityIndex | src/newgrf_industries.cpp | town_id
 rebound | RustTownAuthorityIndex | src/town_cmd.cpp | town_index
 rebound | RustVehicleCargoType | src/economy.cpp | cargo_type
 rebound | RustVehicleCargoType | src/station_cmd.cpp | cargo_type
-rebound | RustVehicleIndexOpaque | src/pbs.cpp | index
-rebound | RustVehicleIndexOpaque | src/timer/timer_game_common.cpp | vehicle_id

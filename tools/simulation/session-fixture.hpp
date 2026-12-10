@@ -148,8 +148,6 @@ struct SessionFixture {
 		world.modal = []() noexcept { return false; };
 		services.state_frame_begin = [](OpenTTDSessionFrameStorage *p) noexcept { return reinterpret_cast<OpenTTDSessionFrame *>(p); };
 		services.state_frame_end = [](OpenTTDSessionFrame *, OpenTTDSessionFrame *) noexcept { return true; };
-		services.tile_loop_begin = [](OpenTTDSessionFrame *) noexcept -> const OpenTTDGenerationLoop * { active->in_loop = true; return &active->loop; };
-		services.tile_loop_end = FrameNothing;
 		services.vehicle_calendar_tables = []() noexcept { return active->tables; }; services.vehicle_tick_begin = [](OpenTTDSessionFrame *) noexcept { return active->tables; };
 		services.vehicle_end = FrameNothing;
 		services.road_begin = [](OpenTTDSessionFrame *) noexcept -> const OpenTTDRoadCommandContext * { return nullptr; };
@@ -164,6 +162,8 @@ struct SessionFixture {
 		services.news = Nothing;
 		world.landscape = &storage;
 		storage.shared = &shared;
+		storage.begin_loop = [](OpenTTDGenerationLoopStorage *) noexcept -> const OpenTTDGenerationLoop * { active->in_loop = true; return &active->loop; };
+		storage.end_loop = [](OpenTTDGenerationLoopStorage *) noexcept {};
 	}
 	OpenTTDLandscapeGenerationServices storage{};
 	/* Around the production animated tiles: the calls before and after them, company_begin

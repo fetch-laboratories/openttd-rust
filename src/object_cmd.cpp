@@ -352,8 +352,6 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 		.make_object = [](uint32_t tile, uint8_t owner, uint32_t index, WaterClass wc, uint8_t random) noexcept { MakeObject(TileIndex{tile}, Owner{owner}, ObjectID{index}, wc, random); },
 		.new_object = [](uint16_t type, Town *town, const OrthogonalTileArea *location, int32_t build_date, uint8_t view) noexcept { return new Object(type, town, *location, TimerGameCalendar::Date{build_date}, view); },
 		.next = [](uint32_t from) noexcept -> OpenTTDCompanyPoolCursor { for (Object *o : Object::Iterate(from)) return {o, o->index.base()}; return {nullptr, 0}; },
-		.progress_increase = [](OpenTTDObjectGenerationFrame *frame) noexcept -> bool { return RunGenerationProgress(frame, [] { RustIncreaseGeneratingWorldProgress(GWP_OBJECT); }); },
-		.progress_set = [](OpenTTDObjectGenerationFrame *frame, uint32_t total) noexcept -> bool { return RunGenerationProgress(frame, [total] { RustSetGeneratingWorldProgress(GWP_OBJECT, total); }); },
 		.resolver = &GetObjectResolverServices(),
 		.restoration = &GetRustWaterRestorationServices(),
 		.shared = &GetRustSharedServices(),

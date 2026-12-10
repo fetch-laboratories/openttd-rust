@@ -76,7 +76,6 @@ struct OpenTTDOrdersLeaves {
 	void (*backup_set_name)(void *backup, const void *v) noexcept OPENTTD_SERVICE_DEFAULT(backup_set_name);
 	void (*backup_set_service_interval)(void *backup, uint16_t interval) noexcept OPENTTD_SERVICE_DEFAULT(backup_set_service_interval);
 	void (*vehicle_set_name)(void *v, const void *backup) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_set_name);
-	void (*vehicle_set_service_interval)(void *v, uint16_t interval) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_set_service_interval);
 	/* Lookups still stored in C++ pools (#634, #638). */
 	BaseStation *(*base_station_get_if_valid)(uint16_t index) noexcept OPENTTD_SERVICE_DEFAULT(base_station_get_if_valid);
 	BaseStation *(*waypoint_get_if_valid)(uint16_t index) noexcept OPENTTD_SERVICE_DEFAULT(waypoint_get_if_valid);

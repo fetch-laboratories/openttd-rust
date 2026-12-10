@@ -24,7 +24,7 @@ use crate::framerate_type::{
     PerformanceAccumulator, PerformanceElement, PerformanceMeasurer, PerformanceMeasurerStorage,
 };
 use crate::game_state::GameState;
-use crate::genworld::Mode as GenWorldMode;
+use crate::genworld::{GWDoneProc, GenWorldMode};
 use crate::gfx_type::Colours;
 use crate::network_action::{Actions, Resume};
 use crate::openttd::{DisplayOptions, GameMode, PauseMode, PauseModes, SwitchMode};
@@ -260,10 +260,6 @@ pub struct Services {
     pub state_frame_end: extern "C" fn(*mut Frame, *mut Frame) -> bool,
     /// `TimerManager<TimerGameTick>::Elapsed(1)` in the frame.
     pub tick_timer: extern "C" fn(*mut Frame) -> bool,
-    /// The tile loop's tables, built in the frame.
-    pub tile_loop_begin: extern "C" fn(*mut Frame) -> *const crate::landscape_generation::Loop,
-    /// Release the frame's tile loop tables.
-    pub tile_loop_end: extern "C" fn(*mut Frame),
     /// Release the frame's vehicle tick costs.
     pub vehicle_end: extern "C" fn(*mut Frame),
     /// The tables of `CallVehicleTicks`, over costs built in the frame.
@@ -658,7 +654,7 @@ impl<'a> Session<'a> {
         self.checked()?;
         if result != SaveOrLoadResult::SL_OK {
             // if failed loading, make empty world.
-            crate::genworld::generate_world(self, crate::genworld::GWM_EMPTY, 64, 64, true)?;
+            crate::genworld::generate_world(self, GenWorldMode::GWM_EMPTY, 64, 64, true)?;
             crate::company::set_local_company(s.company(), CompanyID::SPECTATOR);
         } else {
             crate::company::set_local_company(s.company(), CompanyID::BEGIN);
@@ -783,6 +779,11 @@ impl<'a> Session<'a> {
         );
     }
 
+    /// `MakeNewEditorWorldDone`.
+    pub(crate) fn make_new_editor_world_done(&self) {
+        crate::company::set_local_company(self.s.company(), CompanyID::NONE);
+    }
+
     /// `MakeNewGame`.
     pub(crate) fn make_new_game(&self, from_heightmap: bool, reset_settings: bool) -> Outcome {
         let s = self.s;
@@ -794,14 +795,16 @@ impl<'a> Session<'a> {
 
         (s.reset_grf)(true);
 
-        crate::genworld::session_callback(false);
+        crate::genworld::generate_world_set_callback(Some(GWDoneProc::Session(|session| {
+            session.make_new_game_done()
+        })));
         let settings = s.shared().settings();
         crate::genworld::generate_world(
             self,
             if from_heightmap {
                 GenWorldMode::GWM_HEIGHTMAP
             } else {
-                crate::genworld::GWM_NEWGAME
+                GenWorldMode::GWM_NEWGAME
             },
             1 << settings.map_x(),
             1 << settings.map_y(),
@@ -818,11 +821,14 @@ impl<'a> Session<'a> {
 
         (s.reset_grf)(true);
 
-        crate::genworld::session_callback(true);
+        crate::genworld::generate_world_set_callback(Some(GWDoneProc::Session(|session| {
+            session.make_new_editor_world_done();
+            Ok(())
+        })));
         let settings = s.shared().settings();
         crate::genworld::generate_world(
             self,
-            crate::genworld::GWM_EMPTY,
+            GenWorldMode::GWM_EMPTY,
             1 << settings.map_x(),
             1 << settings.map_y(),
             true,
@@ -1201,7 +1207,7 @@ impl<'a> Session<'a> {
                 crate::company::set_local_company(s.company(), CompanyID::NONE);
                 crate::genworld::generate_world(
                     self,
-                    crate::genworld::GWM_RANDOM,
+                    GenWorldMode::GWM_RANDOM,
                     1 << settings.map_x(),
                     1 << settings.map_y(),
                     true,
@@ -1222,18 +1228,6 @@ impl<'a> Session<'a> {
         (self.s.social_mode)(game_mode);
     }
 
-    /// `RunTileLoop` over the frame's tables.
-    #[allow(unsafe_code, reason = "the tile loop over the frame's tables")]
-    fn run_tile_loop(&self) {
-        let s = self.s;
-        // SAFETY: The frame holds the tables until `tile_loop_end`.
-        let tables = unsafe { &*(s.tile_loop_begin)(self.frame) };
-        // SAFETY: The tables are live, and the tile loop runs serialized.
-        unsafe {
-            crate::tile_loop::run(tables.settings, tables.services);
-        }
-        (s.tile_loop_end)(self.frame);
-    }
     /// `RunVehicleCalendarDayProc`.
     #[allow(unsafe_code, reason = "the scheduler over the native tables")]
     fn run_vehicle_calendar_day_proc(&self) {
@@ -1311,7 +1305,7 @@ impl<'a> Session<'a> {
                 crate::newgrf_storage::PersistentStorageMode::PSM_ENTER_GAMELOOP,
                 false,
             );
-            self.run_tile_loop();
+            crate::landscape_generation::run_tile_loop(self.world().landscape());
             self.call_vehicle_ticks();
             crate::landscape::call_landscape_tick(self)?;
             crate::newgrf_storage::switch_mode(
@@ -1351,7 +1345,7 @@ impl<'a> Session<'a> {
             crate::timer_game_economy::elapsed(s.clock(), 1, exception);
             self.checked()?;
             complete((s.tick_timer)(self.frame))?;
-            self.run_tile_loop();
+            crate::landscape_generation::run_tile_loop(self.world().landscape());
             self.call_vehicle_ticks();
             crate::landscape::call_landscape_tick(self)?;
             crate::newgrf_storage::switch_mode(
@@ -1655,8 +1649,6 @@ crate::abi::layouts! {
         state_frame_begin,
         state_frame_end,
         tick_timer,
-        tile_loop_begin,
-        tile_loop_end,
         vehicle_end,
         vehicle_tick_begin,
         world_frame_begin,

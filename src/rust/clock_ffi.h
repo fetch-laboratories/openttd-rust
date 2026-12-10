@@ -22,7 +22,6 @@ struct OpenTTDClockServices {
 	const OpenTTDVehicleSchedulerServices *scheduler;
 	const OpenTTDSharedServices *shared;
 	bool (*using_wallclock_units)(bool) noexcept OPENTTD_SERVICE_DEFAULT(using_wallclock_units);
-	uint32_t (*vehicle_id)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_id);
 	void (*vehicle_shift_dates)(OpenTTDVehicle *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_shift_dates);
 };
 struct OpenTTDIndustryBuilder;

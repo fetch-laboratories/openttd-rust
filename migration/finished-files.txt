@@ -71,6 +71,7 @@ rust/openttd-kernels/src/fleet.rs
 rust/openttd-kernels/src/follow_track.rs
 rust/openttd-kernels/src/game_state.rs
 rust/openttd-kernels/src/genland.rs
+rust/openttd-kernels/src/genworld.rs
 rust/openttd-kernels/src/ground_vehicle.rs
 rust/openttd-kernels/src/ground.rs
 rust/openttd-kernels/src/heightmap.rs
@@ -192,6 +193,8 @@ rust/openttd-kernels/src/script_tilelist.rs
 rust/openttd-kernels/src/script_types.rs
 rust/openttd-kernels/src/session.rs
 rust/openttd-kernels/src/session/evidence_tests.rs
+rust/openttd-kernels/src/settings_table.rs
+rust/openttd-kernels/src/settings_table/tests.rs
 rust/openttd-kernels/src/ship_control.rs
 rust/openttd-kernels/src/ship_yapf.rs
 rust/openttd-kernels/src/signal.rs

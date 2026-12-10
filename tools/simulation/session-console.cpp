@@ -150,6 +150,22 @@ static void SessionLandscapingRates()
 		SessionCheck("landscaping-live-rates", observed == expected);
 	}
 }
+/** Whether the local company has a primary vehicle without a custom service interval, and each such vehicle's percent flag is `percent`, with the percent default when set. */
+static bool SessionVehicleIntervals(bool percent)
+{
+	bool found = false;
+	for (const Vehicle *v : Vehicle::Iterate()) {
+#ifdef WITH_RUST
+		const Owner owner = v->GetOwner();
+#else
+		const Owner owner = v->owner;
+#endif
+		if (owner != _local_company || !v->IsPrimaryVehicle() || v->ServiceIntervalIsCustom()) continue;
+		found = true;
+		if (v->ServiceIntervalIsPercent() != percent || (percent && v->GetServiceInterval() != DEF_SERVINT_PERCENT)) return false;
+	}
+	return found;
+}
 static void SessionLiveSettings()
 {
 	auto &vehicle = _settings_game.vehicle;
@@ -180,11 +196,11 @@ static void SessionLiveSettings()
 	const Company *c = Company::Get(_local_company);
 	SessionSetting("company.servint_ispercent", 0);
 	SessionSetting("company.servint_ispercent", 1);
-	SessionCheck("settings-percent", c->settings.vehicle.servint_ispercent && c->settings.vehicle.servint_trains == 50);
+	SessionCheck("settings-percent", c->settings.vehicle.servint_ispercent && c->settings.vehicle.servint_trains == 50 && SessionVehicleIntervals(true));
 	SessionSetting("company.servint_trains", 40);
 	SessionSetting("company.servint_roadveh", 30);
 	SessionSetting("company.servint_ispercent", 0);
-	SessionCheck("settings-days", !c->settings.vehicle.servint_ispercent && c->settings.vehicle.servint_ships == 360);
+	SessionCheck("settings-days", !c->settings.vehicle.servint_ispercent && c->settings.vehicle.servint_ships == 360 && SessionVehicleIntervals(false));
 	SessionSetting("company.servint_ships", 200);
 	SessionCheck("settings-unknown", Command<CMD_CHANGE_SETTING>::Do(DoCommandFlag::Execute, "settings.unknown", 1).Failed()
 		&& Command<CMD_CHANGE_SETTING>::Do(DoCommandFlag::Execute, "", 1).Failed()
