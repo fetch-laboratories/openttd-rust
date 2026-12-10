@@ -66,7 +66,8 @@ pub struct Services {
     file_at: extern "C" fn(usize) -> *mut crate::newgrf::GRFFile,
     validity: extern "C" fn(Spec) -> Validity,
     part: extern "C" fn(Spec) -> Part,
-    flags: extern "C" fn(Spec) -> u8,
+    /// `spec->building_flags`.
+    pub(crate) flags: extern "C" fn(Spec) -> u8,
     early: extern "C" fn(Spec) -> Early,
     cargo: extern "C" fn(Spec, u8) -> Cargo,
     set_cargo: extern "C" fn(Spec, u8, u8),

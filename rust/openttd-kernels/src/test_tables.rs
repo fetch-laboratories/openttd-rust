@@ -478,7 +478,7 @@ pub(crate) const HOUSES: crate::town::house::HouseServices = crate::town::house:
     animation_spec: unreachable1,
     new_spec: unreachable1,
     production: unreachable1,
-    building_flags: unreachable1,
+    definitions: ptr::null(),
     removal: unreachable1,
     acceptance: unreachable1,
     watched: unreachable1,

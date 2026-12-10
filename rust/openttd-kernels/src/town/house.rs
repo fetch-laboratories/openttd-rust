@@ -182,8 +182,8 @@ pub struct HouseServices {
     pub animation_spec: extern "C" fn(u16) -> HouseAnimationSpec,
     pub new_spec: extern "C" fn(u16) -> HouseNewSpec,
     pub production: extern "C" fn(u16) -> HouseProduction,
-    /// `spec->building_flags` of a house spec.
-    pub building_flags: extern "C" fn(*const crate::house::HouseSpec) -> u8,
+    /// The house definition table, whose `flags` reads a spec's `building_flags`.
+    pub definitions: *const crate::house_definition::Services,
     pub removal: extern "C" fn(u16) -> HouseRemoval,
     pub acceptance: extern "C" fn(u16) -> HouseAcceptance,
     pub watched: extern "C" fn(u16) -> u64,
@@ -594,7 +594,9 @@ impl<'a> House<'a> {
                 return;
             }
             // Random value of first tile already set.
-            let flags = BuildingFlags((self.h.building_flags)(hs));
+            // SAFETY: The process-lifetime house definition table.
+            let definitions = unsafe { &*self.h.definitions };
+            let flags = BuildingFlags((definitions.flags)(hs.cast()));
             if flags.any(BuildingFlags::BUILDING_2_TILES_Y) {
                 let part = self.tile_add_xy(tile, 0, 1);
                 self.do_trigger_house_randomisation(town, part, trigger, random_bits, false);
@@ -1918,7 +1920,7 @@ crate::abi::layouts! {
         animation_spec,
         new_spec,
         production,
-        building_flags,
+        definitions,
         removal,
         acceptance,
         watched,
