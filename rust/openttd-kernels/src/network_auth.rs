@@ -8,7 +8,6 @@ use crate::debug::debug;
 use crate::network_action::Actions;
 use crate::network_client::ServerStatus;
 use crate::network_crypto::{NetworkAuthenticationMethod, RequestResult, ResponseResult};
-use crate::network_crypto_internal::X25519KeyExchangeSide;
 use crate::network_frame::{Services, packet_check, packet_new, packet_send};
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket::{self as socket, GameSocket};
@@ -140,8 +139,8 @@ pub(crate) fn receive_enable(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    let receive = unsafe { auth::stream_new(owner, X25519KeyExchangeSide::SERVER) };
-    let send = unsafe { auth::stream_new(owner, X25519KeyExchangeSide::CLIENT) };
+    let receive = unsafe { auth::create_server_to_client_encryption_handler(owner) };
+    let send = unsafe { auth::create_client_to_server_encryption_handler(owner) };
     (s.enable_encryption)(native, receive, send);
 
     debug!(net, 9, "Client::status = ENCRYPTED");
@@ -247,8 +246,8 @@ pub(crate) fn receive_response(
     }
 
     let peer = unsafe { (*owner).peer() };
-    let receive = unsafe { auth::stream_new(owner, X25519KeyExchangeSide::CLIENT) };
-    let send = unsafe { auth::stream_new(owner, X25519KeyExchangeSide::SERVER) };
+    let receive = unsafe { auth::create_client_to_server_encryption_handler(owner) };
+    let send = unsafe { auth::create_server_to_client_encryption_handler(owner) };
     (s.enable_encryption)(native, peer, receive, send);
 
     debug!(

@@ -691,9 +691,17 @@ impl Endpoint {
                     }
                 }
                 "init-stream" => {
-                    // The new stream is created before the old one is released.
-                    let side = u8::from(a != "0");
-                    let stream = openttd_rust_auth_stream_new((*this).handler(), side);
+                    // The new stream is created before the old one is released; the
+                    // recorded side names the direction's constructor.
+                    let stream = if a == "0" {
+                        openttd_rust_auth_create_client_to_server_encryption_handler(
+                            (*this).handler(),
+                        )
+                    } else {
+                        openttd_rust_auth_create_server_to_client_encryption_handler(
+                            (*this).handler(),
+                        )
+                    };
                     if !(*this).stream.is_null() {
                         openttd_rust_auth_stream_destroy((*this).stream);
                     }

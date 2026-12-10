@@ -17,8 +17,8 @@ use crate::network_crypto::{
 };
 use crate::network_crypto_internal::{
     X25519_KEY_EXCHANGE_MESSAGE_SIZE, X25519_KEY_SIZE, X25519_MAC_SIZE, X25519_NONCE_SIZE,
-    X25519DerivedKeys, X25519KeyExchangeMessage, X25519KeyExchangeSide, X25519Mac, X25519Nonce,
-    X25519PublicKey, X25519SecretKey, client_to_server, create_random_nonce,
+    X25519DerivedKeys, X25519Key, X25519KeyExchangeMessage, X25519KeyExchangeSide, X25519Mac,
+    X25519Nonce, X25519PublicKey, X25519SecretKey, client_to_server, create_random_nonce,
     create_random_secret_key, server_to_client,
 };
 use crate::{
@@ -743,30 +743,45 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_enable(
 ) -> u8 {
     u8::from(unsafe { receive_enable(owner, packet) })
 }
-/// Create an encryption stream for the selected exchange direction.
+/// `X25519EncryptionHandler`'s constructor: a stream over one derived key and the nonce.
+fn new_stream(key: &X25519Key, nonce: &X25519Nonce) -> *mut Stream {
+    Box::into_raw(Box::new(Stream {
+        context: Aead::new(key, nonce),
+    }))
+}
+
+/// `CreateClientToServerEncryptionHandler`: a stream over the client-to-server key.
 /// # Safety
 /// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
-pub(crate) unsafe fn stream_new(owner: *const Handler, side: X25519KeyExchangeSide) -> *mut Stream {
-    unsafe {
-        let session = &(*owner).single().session;
-        Box::into_raw(Box::new(Stream {
-            context: Aead::new(
-                [
-                    client_to_server(&session.keys),
-                    server_to_client(&session.keys),
-                ][usize::from(side.0)],
-                &session.encryption_nonce,
-            ),
-        }))
-    }
+pub(crate) unsafe fn create_client_to_server_encryption_handler(
+    owner: *const Handler,
+) -> *mut Stream {
+    let session = unsafe { &(*owner).single().session };
+    new_stream(client_to_server(&session.keys), &session.encryption_nonce)
+}
+
+/// `CreateServerToClientEncryptionHandler`: a stream over the server-to-client key.
+/// # Safety
+/// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
+pub(crate) unsafe fn create_server_to_client_encryption_handler(
+    owner: *const Handler,
+) -> *mut Stream {
+    let session = unsafe { &(*owner).single().session };
+    new_stream(server_to_client(&session.keys), &session.encryption_nonce)
 }
 
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_new(
+pub(crate) unsafe extern "C" fn openttd_rust_auth_create_client_to_server_encryption_handler(
     owner: *const Handler,
-    side: u8,
 ) -> *mut Stream {
-    unsafe { stream_new(owner, X25519KeyExchangeSide(side)) }
+    unsafe { create_client_to_server_encryption_handler(owner) }
+}
+
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn openttd_rust_auth_create_server_to_client_encryption_handler(
+    owner: *const Handler,
+) -> *mut Stream {
+    unsafe { create_server_to_client_encryption_handler(owner) }
 }
 
 /// Release the original stream owner and its destruction-time wipes.
