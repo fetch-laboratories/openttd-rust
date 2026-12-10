@@ -178,5 +178,16 @@
     "reason": "#1109 part 4: The callee keeps the original's name `_GenerateWorld` as `_generate_world`, the profiling entry `tools/simulation/instructions.py` names.",
     "retiring_owner": "#734",
     "retirement_condition": "Retires if the original renames `_GenerateWorld`."
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/objects-console.cpp": 3
+    },
+    "reason": "#1109 part 4 decision 6: the kept objects-gaps cancellation probe injects both progress cancellations through a probe-local OpenTTDWorldServices (its include, the cancellation holder, the table and two progress slots) in place of the removed OpenTTDObjectGenerationFrame and the objects table's two progress slots, since the world table's progress callees are compiled in genworld.cpp and no longer pass through the probe's macro substitution. The pass's whole-fork C++ falls by 9 (src -12, tools +3) and its service slots by 12.",
+    "existing_alternatives": "A real world frame from RustWorldFrameBegin loses both injections and leaves a company backup the probe cannot release (plan decision 6); the probe has no helper the Rust build no longer needs to offset the three lines.",
+    "retiring_owner": "#736",
+    "retirement_condition": "Retires with #736's retirement of the objects-gaps native probe."
   }
 ]
