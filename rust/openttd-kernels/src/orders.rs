@@ -2326,8 +2326,7 @@ pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
 /// waiting for unbunching. True if the vehicle must continue waiting, or false if it may try
 /// to leave the depot.
 pub(crate) fn is_waiting_for_unbunching(v: VehicleRef, s: &Leaves) -> bool {
-    // `this->orders` is resolved once for the two tests; `PreviousOrderIsUnbunching` resolves
-    // it in its own body.
+    // `this->orders` is resolved once for the two tests and `PreviousOrderIsUnbunching`.
     let list = order_list(v, s);
     /* Don't bother if there are no vehicles sharing orders. */
     if !list.is_some_and(OrderListRef::is_shared) {
@@ -2690,11 +2689,6 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
     }
 }
 
-/// `Station::Get(st)`, as the shared table's base-station lookup returns it.
-fn station_get(st: StationID, s: &Leaves) -> *mut crate::station::BaseStation {
-    (s.shared().base_station)(st.0)
-}
-
 /// `GetVehicleCannotUseStationReason(v, st)`: get reason string why this station can't be
 /// used by the given vehicle. Returns the string explaining why the vehicle cannot use the
 /// station.
@@ -2745,10 +2739,13 @@ pub(crate) fn get_location(
     match order.kind() {
         OrderType::OT_GOTO_WAYPOINT | OrderType::OT_GOTO_STATION | OrderType::OT_IMPLICIT => {
             if airport && v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
-                return TileIndex((s.station_commands().airport_tile)(station_get(
-                    order.destination().to_station_id(),
-                    s,
-                )));
+                return TileIndex((s.station_commands().airport_tile)(
+                    crate::station_base::station_get(
+                        order.destination().to_station_id(),
+                        crate::newgrf_airport::runtime(),
+                    )
+                    .cast(),
+                ));
             }
             crate::base_station_base::xy((s.shared().base_station)(order.destination().0))
         }
@@ -3808,7 +3805,9 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
 /// `ship_station` accessor.
 #[allow(unsafe_code)]
 fn ship_station_tile(st: StationID, s: &Leaves) -> TileIndex {
-    let area = (s.station_commands().ship_station_area)(station_get(st, s));
+    let area = (s.station_commands().ship_station_area)(
+        crate::station_base::station_get(st, crate::newgrf_airport::runtime()).cast(),
+    );
     read_field!(area, tile)
 }
 

@@ -385,7 +385,10 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             pending_replace = true;
             let engine = crate::vehicle::EngineRef::of(svc!(C, capabilities.engine, new_engine.0));
             let cost = crate::engine_capabilities::get_cost(capabilities, engine);
-            crate::overflowsafe_type::add_i64(&mut needed_money, cost.saturating_mul(2));
+            // `2 * Engine::Get(new_engine)->GetCost()`: the cost's `operator*=` by 2.
+            let mut doubled = cost;
+            crate::overflowsafe_type::mul_i64(&mut doubled, 2);
+            crate::overflowsafe_type::add_i64(&mut needed_money, doubled);
             branch!(C, VEHICLE_MAINT_REPLACE);
             if needed_money
                 > get_available_money(
@@ -1125,7 +1128,12 @@ mod tests {
     extern "C" fn set_breakdown_delay(_: VehicleRef, value: u8) {
         set(|n| n.breakdown_delay = value);
     }
+    thread_local! {
+        /// Each `breakdown_chance` store, in order.
+        static CHANCE_STORES: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
     extern "C" fn set_breakdown_chance(_: VehicleRef, value: u8) {
+        CHANCE_STORES.with_borrow_mut(|stores| stores.push(value));
         set(|n| n.breakdown_chance = value);
     }
     extern "C" fn set_reliability_spd_dec(_: VehicleRef, value: u16) {
@@ -1974,8 +1982,9 @@ mod tests {
         unsafe {
             (*f.engine).reliability = 0x9876;
         };
-        for (breakdowns, chance) in [(2, 3), (1, 0)] {
+        for (breakdowns, stores) in [(2, &[3][..]), (1, &[3, 0][..])] {
             settings(|s| store(s.vehicle_breakdowns, breakdowns));
+            CHANCE_STORES.with_borrow_mut(Vec::clear);
             set(|n| {
                 n.breakdown_chance = 12;
                 n.breakdowns_since_last_service = 9;
@@ -1989,9 +1998,27 @@ mod tests {
                     n.breakdowns_since_last_service,
                     n.reliability
                 ),
-                (chance, 0, 0x9876)
+                (*stores.last().unwrap(), 0, 0x9876)
             );
+            // The quartered chance is stored first, then cleared on reduced breakdowns.
+            assert_eq!(CHANCE_STORES.with_borrow(Vec::clone), stores);
             assert_eq!(crate::window_func::testing::take(), [details()]);
         }
+    }
+
+    /// `OverflowSafeInt64::operator*=` keeps an in-range product and saturates toward the
+    /// result's sign past the range, for a positive and a negative factor.
+    #[test]
+    fn overflow_safe_multiplication_saturates_toward_the_sign_of_the_product() {
+        let product = |value: i64, factor: i32| {
+            let mut value = value;
+            crate::overflowsafe_type::mul_i64(&mut value, factor);
+            value
+        };
+        assert_eq!(product(-21, 2), -42);
+        assert_eq!(product(i64::MAX / 2 + 1, 2), i64::MAX);
+        assert_eq!(product(i64::MIN / 2 - 1, 2), i64::MIN);
+        assert_eq!(product(i64::MAX / 2 + 1, -2), i64::MIN);
+        assert_eq!(product(i64::MIN / 2 - 1, -2), i64::MAX);
     }
 }

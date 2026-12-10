@@ -1898,7 +1898,6 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
     town_statue: unreachable1,
     rating_cheat: unreachable0,
     available: unreachable2,
-    cargo_valid: unreachable1,
     passenger_cargo: unreachable1,
     packet_available: unreachable0,
     rating_redraw: unreachable2,

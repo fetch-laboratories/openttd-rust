@@ -20,3 +20,9 @@ pub fn add_u32(value: &mut i32, amount: u32) {
 pub fn add_i64(value: &mut i64, amount: i64) {
     *value = value.saturating_add(amount);
 }
+
+/// `OverflowSafeInt64::operator*=(int factor)`, as the compiler-builtin path computes it: a
+/// product past the range becomes `T_MAX` where the result is positive, `T_MIN` otherwise.
+pub fn mul_i64(value: &mut i64, factor: i32) {
+    *value = value.saturating_mul(i64::from(factor));
+}
