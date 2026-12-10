@@ -27,6 +27,7 @@ use crate::house::{
 };
 use crate::house_type::{HouseID, HouseRandomTrigger};
 use crate::landscape_type::LandscapeType;
+use crate::map_func::Map;
 use crate::map_type::TileIndexDiff;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_animation_base::AnimationBase;
@@ -35,9 +36,7 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::random_func::chance16_i;
-use crate::services::{
-    CommandCost, CommandCostServices, CommandServices, Map, Services, TownHandle,
-};
+use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
 use crate::settings_type::PlaceHouses;
 use crate::slope_func::{flattening_foundation, get_slope_max_z, is_steep_slope};
 use crate::slope_type::{Foundation, Slope};
@@ -50,6 +49,7 @@ use crate::table::strings::{
 };
 use crate::tile_map::is_tile_type;
 use crate::tile_type::{TileIndex, TileType};
+use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_HOUSE_MINIMUM, RATING_MAXIMUM, TownCargoGenMode, TownExpandMode, TownExpandModes, TownID,
 };
@@ -397,7 +397,7 @@ impl<'a> House<'a> {
             || company == CompanyID::WATER
             || company == CompanyID::NONE
             || (self.l.environment.editor)()
-            || self.l.generating_world()
+            || crate::genworld::generating()
         {
             return true;
         }

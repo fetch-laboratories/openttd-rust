@@ -1021,8 +1021,8 @@ mod bodies {
                     owner,
                     subtype,
                     &Services {
-                        local_company,
                         settings,
+                        local_company,
                         ..SHARED
                     },
                     &crate::vehicle::VehicleServices { engine, ..VEHICLE },
@@ -1048,11 +1048,11 @@ mod bodies {
                     (*consist).round_trip_time = 3;
                 }
                 let costs = Box::leak(Box::new(crate::services::CommandCostServices {
-                    zero,
-                    error,
-                    success,
                     encode_owned_by,
+                    error,
                     error_owner,
+                    success,
+                    zero,
                     ..crate::test_tables::COMMAND_COSTS
                 }));
                 let company: &'static crate::company::Services =

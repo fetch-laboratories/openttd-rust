@@ -3470,7 +3470,7 @@ pub(crate) mod tests {
         ) -> *mut crate::town::State {
             TOWN.get()
         }
-        extern "C" fn town_id(_: *const crate::services::TownHandle) -> u16 {
+        extern "C" fn town_id(_: *const crate::town_type::TownHandle) -> u16 {
             0
         }
         extern "C" fn company_finances(company: u8) -> *mut crate::company::Finances {

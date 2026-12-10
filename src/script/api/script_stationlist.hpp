@@ -65,7 +65,6 @@ public:
 	ScriptStationList_Cargo(ScriptStationList_Cargo::CargoMode mode, ScriptStationList_Cargo::CargoSelector selector, StationID station_id, CargoType cargo, StationID other_station);
 
 protected:
-	void AddCargo(CargoMode mode, CargoSelector selector, StationID station_id, CargoType cargo, StationID other_station = StationID::Invalid());
 
 	/**
 	 * Creates an empty list.

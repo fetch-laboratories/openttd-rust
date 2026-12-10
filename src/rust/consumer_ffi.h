@@ -53,8 +53,11 @@ OpenTTDRustConsumerBound openttd_rust_consumer_bound(size_t size, size_t positio
  * No callback runs while borrowing; all results are by value. */
 OpenTTDRustConsumerByte openttd_rust_consumer_little_endian(const uint8_t *data, size_t length, uint8_t width); ///< Width is 1/2/4/8 bytes.
 OpenTTDRustConsumerMatch openttd_rust_consumer_prefix(const uint8_t *data, size_t length, const uint8_t *pattern, size_t pattern_length); ///< Empty patterns are valid.
-size_t openttd_rust_consumer_find(const uint8_t *data, size_t length, const uint8_t *pattern, size_t pattern_length, uint8_t mode); ///< Nonempty pattern; mode 0 substring, 1 set membership, 2 nonmembership. SIZE_MAX is not found.
-OpenTTDRustConsumerByte openttd_rust_consumer_character(const uint8_t *data, size_t length, const uint8_t *pattern, size_t pattern_length, uint8_t member); ///< Nonempty pattern; member is 0/1.
+size_t openttd_rust_consumer_find(const uint8_t *data, size_t length, const uint8_t *pattern, size_t pattern_length); ///< Nonempty pattern. SIZE_MAX is not found.
+size_t openttd_rust_consumer_find_char_in(const uint8_t *data, size_t length, const uint8_t *pattern, size_t pattern_length); ///< Nonempty pattern. SIZE_MAX is not found.
+size_t openttd_rust_consumer_find_char_not_in(const uint8_t *data, size_t length, const uint8_t *pattern, size_t pattern_length); ///< Nonempty pattern. SIZE_MAX is not found.
+OpenTTDRustConsumerByte openttd_rust_consumer_char_if_in(const uint8_t *data, size_t length, const uint8_t *pattern, size_t pattern_length); ///< Nonempty pattern.
+OpenTTDRustConsumerByte openttd_rust_consumer_char_if_not_in(const uint8_t *data, size_t length, const uint8_t *pattern, size_t pattern_length); ///< Nonempty pattern.
 OpenTTDRustConsumerSeparator openttd_rust_consumer_separator(const uint8_t *data, size_t length, const uint8_t *pattern, size_t pattern_length, int32_t policy); ///< Nonempty separator. Policies 0 READ_ALL, 1 READ_ONE, 2 KEEP, 3 SKIP_ONE, 4 SKIP_ALL; others KEEP.
 
 #ifdef __cplusplus

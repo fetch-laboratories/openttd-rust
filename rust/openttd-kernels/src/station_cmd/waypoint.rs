@@ -166,11 +166,11 @@ impl Ctx<'_> {
         let (out, flags) = (call.cost, call.flags);
         let wp = self.waypoint(args.waypoint_id);
         if wp.is_null() {
-            return out.error(StringID::INVALID_STRING_ID.0);
+            return out.error(StringID::INVALID_STRING_ID);
         }
         let owner = CompanyID((self.world().station_owner)(wp));
         if owner != CompanyID::NONE {
-            unsafe { self.command.ownership(out.0, owner.0, 0) };
+            unsafe { self.command.ownership(out.0, owner, TileIndex(0)) };
             if !out.ok() {
                 return;
             }
@@ -178,13 +178,13 @@ impl Ctx<'_> {
         let reset = args.length == 0;
         if !reset {
             if (self.shared.utf8_length)(args.text, args.length) >= MAX_LENGTH_STATION_NAME_CHARS {
-                return out.error(StringID::INVALID_STRING_ID.0);
+                return out.error(StringID::INVALID_STRING_ID);
             }
             // `IsUniqueWaypointName`: check whether the name is unique amongst the waypoints.
             for index in 0..(self.world().pool_size)() {
                 let candidate = self.waypoint(StationID(index as u16));
                 if !candidate.is_null() && (self.s.name_equals)(candidate, args.text, args.length) {
-                    return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE.0);
+                    return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
                 }
             }
         }
@@ -209,18 +209,18 @@ impl Ctx<'_> {
         let tile = args.tile;
         let wp = self.waypoint(args.waypoint_id);
         if wp.is_null() {
-            out.error(StringID::INVALID_STRING_ID.0);
+            out.error(StringID::INVALID_STRING_ID);
             return StationID::INVALID;
         }
         let owner = CompanyID((self.world().station_owner)(wp));
         if owner != CompanyID::NONE {
-            unsafe { self.command.ownership(out.0, owner.0, 0) };
+            unsafe { self.command.ownership(out.0, owner, TileIndex(0)) };
             if !out.ok() {
                 return StationID::INVALID;
             }
         }
         if !self.rect_contains(wp, tile) {
-            out.error(STR_ERROR_SITE_UNSUITABLE.0);
+            out.error(STR_ERROR_SITE_UNSUITABLE);
             return StationID::INVALID;
         }
         /* Check if the tile is the base tile of another station */
@@ -233,7 +233,7 @@ impl Ctx<'_> {
             search.visit(st);
         });
         if search.other {
-            out.error(STR_ERROR_SITE_UNSUITABLE.0);
+            out.error(STR_ERROR_SITE_UNSUITABLE);
             return StationID::INVALID;
         }
         if flags.test(DoCommandFlag::Execute) {
@@ -384,14 +384,14 @@ impl Ctx<'_> {
             if *waypoint == StationID::INVALID {
                 *waypoint = wp;
             } else if *waypoint != wp {
-                return out.error(STR_ERROR_WAYPOINT_ADJOINS_MORE_THAN_ONE_EXISTING.0);
+                return out.error(STR_ERROR_WAYPOINT_ADJOINS_MORE_THAN_ONE_EXISTING);
             }
         }
         if self.get_axis_for_new_rail_waypoint(tile) != axis {
-            return out.error(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK.0);
+            return out.error(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK);
         }
         let owner = CompanyID((self.shared.tile_owner)(tile.0));
-        unsafe { self.command.ownership(out.0, owner.0, 0) };
+        unsafe { self.command.ownership(out.0, owner, TileIndex(0)) };
         if out.ok() {
             self.command.no_vehicle(out.0, tile);
         }
@@ -405,7 +405,7 @@ impl Ctx<'_> {
                 || tileh.0 & (0x3 << axis.0) == 0
                 || tileh.0 & !(0x3 << axis.0) == 0)
         {
-            return out.error(STR_ERROR_FLAT_LAND_REQUIRED.0);
+            return out.error(STR_ERROR_FLAT_LAND_REQUIRED);
         }
         out.zero();
     }
@@ -470,23 +470,23 @@ impl Ctx<'_> {
             (args.start_tile, args.axis, args.width, args.height);
         let spec_class = args.spec_class;
         if !crate::direction_func::is_valid_axis(axis) {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         /* Check if the given station class is valid */
         if u32::from(spec_class.0) >= StationClass::get_class_count() {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         let cls = StationClass::get(spec_class);
         if !crate::newgrf_station::is_waypoint_class(cls.global_id()) {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         if u32::from(args.spec_index) >= cls.get_spec_count() {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         let Some((count, reuse, station_to_join)) =
             self.waypoint_parts_and_join(axis, width, height, args.station_to_join)
         else {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         };
         let mut new_location = TileArea {
             tile: start_tile,
@@ -557,7 +557,7 @@ impl Ctx<'_> {
         if !wp.is_null() {
             /* Reuse an existing waypoint. */
             if (self.world().station_owner)(wp) != (self.shared.current_company)() {
-                return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT.0);
+                return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT);
             }
             /* Check if we want to expand an already existing waypoint. */
             if self.s.rail_area(wp).tile != TileIndex::INVALID {
@@ -581,12 +581,12 @@ impl Ctx<'_> {
             }
         } else if !(self.s.waypoint_available)() {
             /* Check if we can create a new waypoint. */
-            return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING.0);
+            return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
         /* Check if we can allocate a custom spec to this waypoint. */
         let specindex = crate::station_association::allocate(self.s.rail_association, spec, wp);
         if !specindex.valid {
-            return cost.error(STR_ERROR_TOO_MANY_STATION_SPECS.0);
+            return cost.error(STR_ERROR_TOO_MANY_STATION_SPECS);
         }
         if !flags.test(DoCommandFlag::Execute) {
             return;
@@ -639,9 +639,10 @@ impl Ctx<'_> {
                     CompanyInfrastructure::add_station(infrastructure, 1);
                 };
             }
-            let track = crate::track_func::axis_to_track(crate::services::Axis(axis.0), |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            let track =
+                crate::track_func::axis_to_track(crate::direction_type::Axis(axis.0), |ok| {
+                    crate::movement::native_assert(self.shared, ok);
+                });
             let reserved = if TileType((self.shared.tile_type)(tile.0)) == TileType::MP_RAILWAY {
                 crate::bitmath_func::has_bit((self.rail_map().rail_reservation)(tile.0).0, track.0)
             } else {
@@ -678,24 +679,24 @@ impl Ctx<'_> {
             (args.start_tile, args.axis, args.width, args.height);
         let spec_class = args.spec_class;
         if !crate::direction_func::is_valid_axis(axis) {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         /* Check if the given station class is valid */
         if u32::from(spec_class.0) >= RoadStopClass::get_class_count() {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         let cls = RoadStopClass::get(spec_class);
         if !crate::newgrf_station::is_waypoint_class(cls.global_id()) {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         if u32::from(args.spec_index) >= cls.get_spec_count() {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         let roadstopspec = RoadStopClass::get(spec_class).get_spec(u32::from(args.spec_index));
         let Some((count, reuse, station_to_join)) =
             self.waypoint_parts_and_join(axis, width, height, args.station_to_join)
         else {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         };
         let roadstop_area = TileArea {
             tile: start_tile,
@@ -763,10 +764,10 @@ impl Ctx<'_> {
         if !wp.is_null() {
             /* Reuse an existing waypoint. */
             if !(self.s.road_waypoint)(wp) {
-                return cost.error(StringID::INVALID_STRING_ID.0);
+                return cost.error(StringID::INVALID_STRING_ID);
             }
             if (self.world().station_owner)(wp) != (self.shared.current_company)() {
-                return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT.0);
+                return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT);
             }
             self.before_add_rect(ret, wp, roadstop_area, StationRectMode::ADD_TEST);
             if !ret.ok() {
@@ -774,12 +775,12 @@ impl Ctx<'_> {
             }
         } else if !(self.s.waypoint_available)() {
             /* Check if we can create a new waypoint. */
-            return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING.0);
+            return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
         /* Check if we can allocate a custom spec to this waypoint. */
         let Some(specindex) = crate::newgrf_roadstop::allocate_spec_to_road_stop(roadstopspec, wp)
         else {
-            return cost.error(STR_ERROR_TOO_MANY_STATION_SPECS.0);
+            return cost.error(STR_ERROR_TOO_MANY_STATION_SPECS);
         };
         if !flags.test(DoCommandFlag::Execute) {
             return;
@@ -913,7 +914,7 @@ impl Ctx<'_> {
         w::hit(w::WAYPOINT_BUILD_BUOY);
         let (cost, ret, flags, tile) = (call.cost, call.ret, call.flags, args.tile);
         if tile.0 == 0 || !crate::map_func::World::new(self.shared).has_tile_water_ground(tile) {
-            return cost.error(STR_ERROR_SITE_UNSUITABLE.0);
+            return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         // `IsBuoyBridgeAboveOk`.
         self.default_bridge_above_ok(ret, tile, StationType::Buoy, StationGfx(0));
@@ -921,13 +922,13 @@ impl Ctx<'_> {
             return cost.take(ret);
         }
         if !(self.s.tile_flat)(tile.0) {
-            return cost.error(STR_ERROR_SITE_UNSUITABLE.0);
+            return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */
         let mut wp =
             self.find_deleted_waypoint_close_to(tile, STR_SV_STNAME_BUOY, CompanyID::NONE, false);
         if wp.is_null() && !(self.s.waypoint_available)() {
-            return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING.0);
+            return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
         cost.set(crate::company::price(
             crate::economy_type::Price::PR_BUILD_WAYPOINT_BUOY,
@@ -983,7 +984,7 @@ impl Ctx<'_> {
         if !(self.shared.company_valid)((self.shared.current_company)())
             && !flags.test(DoCommandFlag::Bankrupt)
         {
-            return cost.error(StringID::INVALID_STRING_ID.0);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         let wp = (self.world().get)((self.shared.station_index)(tile.0));
         if self.has_station_in_use(
@@ -991,7 +992,7 @@ impl Ctx<'_> {
             false,
             CompanyID((self.shared.current_company)()),
         ) {
-            return cost.error(STR_ERROR_BUOY_IS_IN_USE.0);
+            return cost.error(STR_ERROR_BUOY_IS_IN_USE);
         }
         if flags.test(DoCommandFlag::Bankrupt) {
             w::hit(w::WAYPOINT_BANKRUPT);

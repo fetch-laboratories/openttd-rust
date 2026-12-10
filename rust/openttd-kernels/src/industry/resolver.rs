@@ -82,8 +82,8 @@ pub struct ResolverServices {
     pub get: unsafe extern "C" fn(u16) -> ResolverRef,
     pub clean_gfx: unsafe extern "C" fn(u32) -> u16,
     pub water_distance: unsafe extern "C" fn(u32, bool) -> u32,
-    pub town_tile: unsafe extern "C" fn(*const crate::services::TownHandle) -> u32,
-    pub town_id: unsafe extern "C" fn(*const crate::services::TownHandle) -> u16,
+    pub town_tile: unsafe extern "C" fn(*const crate::town_type::TownHandle) -> u32,
+    pub town_id: unsafe extern "C" fn(*const crate::town_type::TownHandle) -> u16,
     pub founder_info: unsafe extern "C" fn(u8) -> FounderInfo,
     /// `Industry::psa`.
     pub psa: unsafe extern "C" fn(
@@ -2028,10 +2028,10 @@ mod tests {
     }
     /// The industry's town, any non-null address.
     static TOWN: u8 = 0;
-    fn town_handle() -> *mut crate::services::TownHandle {
+    fn town_handle() -> *mut crate::town_type::TownHandle {
         (&raw const TOWN).cast_mut().cast()
     }
-    extern "C" fn counted_town(_: *mut ShellHandle) -> *const crate::services::TownHandle {
+    extern "C" fn counted_town(_: *mut ShellHandle) -> *const crate::town_type::TownHandle {
         TOWN_READS.set(TOWN_READS.get() + 1);
         town_handle()
     }
@@ -2044,10 +2044,10 @@ mod tests {
     extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut crate::industry::Industry {
         OWNER.load(Ordering::SeqCst)
     }
-    extern "C" fn town_owner(_: *const crate::services::TownHandle) -> *mut crate::town::State {
+    extern "C" fn town_owner(_: *const crate::town_type::TownHandle) -> *mut crate::town::State {
         ptr::null_mut()
     }
-    extern "C" fn town_index(_: *const crate::services::TownHandle) -> u16 {
+    extern "C" fn town_index(_: *const crate::town_type::TownHandle) -> u16 {
         7
     }
 

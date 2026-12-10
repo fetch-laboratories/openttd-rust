@@ -23,6 +23,7 @@ use crate::aircraft::AircraftSubType;
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
 use crate::services::{CommandCost, CommandServices, Cost};
+use crate::strings_type::StringID;
 use crate::table::strings::STR_ERROR_TRAIN_IN_THE_WAY;
 use crate::tile_type::{TILE_SIZE, TileIndex};
 use crate::track_type::TrackBits;
@@ -481,7 +482,9 @@ pub(crate) fn ensure_no_train_on_track_bits(
 /// `CommandCost(STR_ERROR_TRAIN_IN_THE_WAY + type)` for `Some(type)`.
 fn command_cost(cost: Cost<'_>, blocker: Option<VehicleType>) {
     match blocker {
-        Some(vehicle_type) => cost.error(STR_ERROR_TRAIN_IN_THE_WAY.0 + u32::from(vehicle_type.0)),
+        Some(vehicle_type) => cost.error(StringID(
+            STR_ERROR_TRAIN_IN_THE_WAY.0 + u32::from(vehicle_type.0),
+        )),
         None => cost.zero(),
     }
 }
@@ -516,10 +519,6 @@ impl CommandServices {
             Cost(out, self.cost),
             ensure_no_vehicle_on_ground(&World::new(self.shared), tile),
         );
-    }
-    /// [`Self::no_vehicle`] for callers in files no pass has finished.
-    pub(crate) fn no_vehicle_raw(&self, out: *mut CommandCost, tile: u32) {
-        self.no_vehicle(out, TileIndex(tile));
     }
     /// `EnsureNoTrainOnTrackBits(tile, track_bits)`.
     pub(crate) fn no_train(&self, out: *mut CommandCost, tile: TileIndex, track_bits: TrackBits) {

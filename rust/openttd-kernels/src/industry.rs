@@ -586,8 +586,8 @@ impl Services {
     }
 }
 impl Map {
-    fn coordinates(self) -> crate::services::Map {
-        crate::services::Map::from_log_x(self.size_x.trailing_zeros())
+    fn coordinates(self) -> crate::map_func::Map {
+        crate::map_func::Map::from_log_x(self.size_x.trailing_zeros())
     }
 }
 use crate::clear_map::ClearGround;
@@ -3302,10 +3302,10 @@ mod production_policy_tests {
         extern "C" fn industry_owner(_: *mut tile::ShellHandle) -> *mut Industry {
             OWNER.get()
         }
-        extern "C" fn town(_: *mut tile::ShellHandle) -> *const crate::services::TownHandle {
+        extern "C" fn town(_: *mut tile::ShellHandle) -> *const crate::town_type::TownHandle {
             ptr::dangling()
         }
-        extern "C" fn town_id(_: *const crate::services::TownHandle) -> u16 {
+        extern "C" fn town_id(_: *const crate::town_type::TownHandle) -> u16 {
             5
         }
         OWNER.set(owner);
@@ -3701,7 +3701,7 @@ mod production_policy_tests {
         assert_eq!(shell, (&raw const SHELL).cast_mut().cast());
         CORPUS_OWNER.get()
     }
-    extern "C" fn corpus_town(_: *mut tile::ShellHandle) -> *const crate::services::TownHandle {
+    extern "C" fn corpus_town(_: *mut tile::ShellHandle) -> *const crate::town_type::TownHandle {
         ptr::null()
     }
     extern "C" fn corpus_file_name(file: *const c_void) -> crate::services::ByteSpan {

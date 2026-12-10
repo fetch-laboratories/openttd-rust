@@ -25,13 +25,6 @@ impl SeparatorUsage {
     pub const SKIP_ALL_SEPARATORS: Self = Self(4);
 }
 
-/// [`find`]'s `StringConsumer::Find`: the first occurrence of the pattern.
-pub const FIND_STRING: u8 = 0;
-/// [`find`]'s `StringConsumer::FindCharIn`: the first byte in the pattern.
-pub const FIND_CHAR_IN: u8 = 1;
-/// [`find`]'s `StringConsumer::FindCharNotIn`: the first byte not in the pattern.
-pub const FIND_CHAR_NOT_IN: u8 = 2;
-
 /// Bounded read/skip decision with a cursor commit performed only after logging.
 #[repr(C)]
 pub struct BoundResult {
@@ -132,54 +125,79 @@ pub fn read_utf8_if(bytes: &[u8], c: u32) -> usize {
     }
 }
 
-/// `Find`, `FindCharIn` or `FindCharNotIn`, by `mode`; `npos` (`usize::MAX`) if
+/// `StringConsumer::Find`: find first occurrence of `str`; `npos` (`usize::MAX`) if
 /// not found.
-pub fn find(bytes: &[u8], pattern: &[u8], mode: u8) -> usize {
-    if pattern.is_empty() {
+pub fn find(bytes: &[u8], str: &[u8]) -> usize {
+    if str.is_empty() {
         crate::services_assert::check(false);
+        /* An empty string is found at the start. */
+        return 0;
     }
-    let found = match mode {
-        FIND_STRING => {
-            if pattern.is_empty() {
-                Some(0)
-            } else {
-                bytes
-                    .windows(pattern.len())
-                    .position(|window| window == pattern)
-            }
-        }
-        FIND_CHAR_IN => bytes.iter().position(|byte| pattern.contains(byte)),
-        FIND_CHAR_NOT_IN => bytes.iter().position(|byte| !pattern.contains(byte)),
-        _ => {
-            crate::services_assert::check(false);
-            None
-        }
-    };
-    found.unwrap_or(usize::MAX)
+    bytes
+        .windows(str.len())
+        .position(|window| window == str)
+        .unwrap_or(usize::MAX)
 }
 
-/// `PeekCharIfIn` (`member`) or `PeekCharIfNotIn`: the first byte if it is (or is
-/// not) in `pattern`.
-pub fn character(bytes: &[u8], pattern: &[u8], member: bool) -> ByteResult {
-    if pattern.is_empty() {
+/// `StringConsumer::FindCharIn`: find first occurrence of any 8-bit char in `chars`;
+/// `npos` (`usize::MAX`) if not found.
+pub fn find_char_in(bytes: &[u8], chars: &[u8]) -> usize {
+    if chars.is_empty() {
         crate::services_assert::check(false);
     }
-    match bytes.first() {
-        Some(byte) if pattern.contains(byte) == member => ByteResult {
-            value_bits: u64::from(*byte),
-            length: 1,
-        },
-        _ => ByteResult {
-            value_bits: 0,
-            length: 0,
-        },
+    bytes
+        .iter()
+        .position(|byte| chars.contains(byte))
+        .unwrap_or(usize::MAX)
+}
+
+/// `StringConsumer::FindCharNotIn`: find first occurrence of any 8-bit char not in
+/// `chars`; `npos` (`usize::MAX`) if not found.
+pub fn find_char_not_in(bytes: &[u8], chars: &[u8]) -> usize {
+    if chars.is_empty() {
+        crate::services_assert::check(false);
+    }
+    bytes
+        .iter()
+        .position(|byte| !chars.contains(byte))
+        .unwrap_or(usize::MAX)
+}
+
+/// `StringConsumer::PeekCharIfIn`: check whether the next 8-bit char is in `chars`.
+pub fn peek_char_if_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
+    if chars.is_empty() {
+        crate::services_assert::check(false);
+    }
+    let c = little_endian(bytes, 1);
+    if c.length != 0 && chars.iter().any(|char| u64::from(*char) == c.value_bits) {
+        return c;
+    }
+    ByteResult {
+        value_bits: 0,
+        length: 0,
+    }
+}
+
+/// `StringConsumer::PeekCharIfNotIn`: check whether the next 8-bit char is not in
+/// `chars`.
+pub fn peek_char_if_not_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
+    if chars.is_empty() {
+        crate::services_assert::check(false);
+    }
+    let c = little_endian(bytes, 1);
+    if c.length != 0 && !chars.iter().any(|char| u64::from(*char) == c.value_bits) {
+        return c;
+    }
+    ByteResult {
+        value_bits: 0,
+        length: 0,
     }
 }
 
 /// `PeekUntil`'s result and `ReadUntil` and `SkipUntil`'s consumed length for the
 /// separator `str` and usage `sep`.
 pub fn until(bytes: &[u8], str: &[u8], sep: SeparatorUsage) -> SeparatorResult {
-    let start = find(bytes, str, FIND_STRING);
+    let start = find(bytes, str);
     if start == usize::MAX {
         return SeparatorResult {
             result_length: bytes.len(),
@@ -233,6 +251,178 @@ crate::abi::layouts! {
     };
 }
 
+/// `StringConsumer::PeekClamped`, `ReadClamped` and `SkipClamped`'s bound for C++: the
+/// available requested bytes and their shortfall, before C++ logs and commits the cursor.
+/// `position` is at most `size`; `usize::MAX` requests all remaining bytes.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_consumer_bound(
+    size: usize,
+    position: usize,
+    requested: usize,
+) -> BoundResult {
+    bound(size, position, requested)
+}
+
+/// `StringConsumer::PeekUint8`, `PeekUint16LE`, `PeekUint32LE` and `PeekUint64LE`'s read
+/// for C++: the unsigned bits, without signed conversion or a cursor change. Width is 1, 2, 4
+/// or 8 bytes.
+///
+/// # Safety
+/// `data` and `length` meet [`crate::utf8::borrow`]'s byte-span contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte span")]
+pub unsafe extern "C" fn openttd_rust_consumer_little_endian(
+    data: *const u8,
+    length: usize,
+    width: u8,
+) -> ByteResult {
+    // SAFETY: The byte-span contract of this function.
+    little_endian(unsafe { crate::utf8::borrow(data, length) }, width)
+}
+
+/// `StringConsumer::PeekIf`, `ReadIf` and `SkipIf`'s match for C++, an empty prefix
+/// included.
+///
+/// # Safety
+/// Both spans meet [`crate::utf8::borrow`]'s byte-span contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte spans")]
+pub unsafe extern "C" fn openttd_rust_consumer_prefix(
+    data: *const u8,
+    length: usize,
+    pattern: *const u8,
+    pattern_length: usize,
+) -> MatchResult {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { crate::utf8::borrow(data, length) };
+    // SAFETY: The byte-span contract of this function.
+    let pattern = unsafe { crate::utf8::borrow(pattern, pattern_length) };
+    prefix(bytes, pattern)
+}
+
+/// `StringConsumer::Find` for C++; not found is `usize::MAX`.
+///
+/// # Safety
+/// Both spans meet [`crate::utf8::borrow`]'s byte-span contract, and the
+/// pattern is nonempty.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte spans")]
+pub unsafe extern "C" fn openttd_rust_consumer_find(
+    data: *const u8,
+    length: usize,
+    pattern: *const u8,
+    pattern_length: usize,
+) -> usize {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { crate::utf8::borrow(data, length) };
+    // SAFETY: The byte-span contract of this function.
+    let pattern = unsafe { crate::utf8::borrow(pattern, pattern_length) };
+    find(bytes, pattern)
+}
+
+/// `StringConsumer::FindCharIn` for C++; not found is `usize::MAX`.
+///
+/// # Safety
+/// Both spans meet [`crate::utf8::borrow`]'s byte-span contract, and the
+/// pattern is nonempty.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte spans")]
+pub unsafe extern "C" fn openttd_rust_consumer_find_char_in(
+    data: *const u8,
+    length: usize,
+    pattern: *const u8,
+    pattern_length: usize,
+) -> usize {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { crate::utf8::borrow(data, length) };
+    // SAFETY: The byte-span contract of this function.
+    let pattern = unsafe { crate::utf8::borrow(pattern, pattern_length) };
+    find_char_in(bytes, pattern)
+}
+
+/// `StringConsumer::FindCharNotIn` for C++; not found is `usize::MAX`.
+///
+/// # Safety
+/// Both spans meet [`crate::utf8::borrow`]'s byte-span contract, and the
+/// pattern is nonempty.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte spans")]
+pub unsafe extern "C" fn openttd_rust_consumer_find_char_not_in(
+    data: *const u8,
+    length: usize,
+    pattern: *const u8,
+    pattern_length: usize,
+) -> usize {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { crate::utf8::borrow(data, length) };
+    // SAFETY: The byte-span contract of this function.
+    let pattern = unsafe { crate::utf8::borrow(pattern, pattern_length) };
+    find_char_not_in(bytes, pattern)
+}
+
+/// `StringConsumer::PeekCharIfIn` for C++.
+///
+/// # Safety
+/// Both spans meet [`crate::utf8::borrow`]'s byte-span contract, and the
+/// pattern is nonempty.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte spans")]
+pub unsafe extern "C" fn openttd_rust_consumer_char_if_in(
+    data: *const u8,
+    length: usize,
+    pattern: *const u8,
+    pattern_length: usize,
+) -> ByteResult {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { crate::utf8::borrow(data, length) };
+    // SAFETY: The byte-span contract of this function.
+    let pattern = unsafe { crate::utf8::borrow(pattern, pattern_length) };
+    peek_char_if_in(bytes, pattern)
+}
+
+/// `StringConsumer::PeekCharIfNotIn` for C++.
+///
+/// # Safety
+/// Both spans meet [`crate::utf8::borrow`]'s byte-span contract, and the
+/// pattern is nonempty.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte spans")]
+pub unsafe extern "C" fn openttd_rust_consumer_char_if_not_in(
+    data: *const u8,
+    length: usize,
+    pattern: *const u8,
+    pattern_length: usize,
+) -> ByteResult {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { crate::utf8::borrow(data, length) };
+    // SAFETY: The byte-span contract of this function.
+    let pattern = unsafe { crate::utf8::borrow(pattern, pattern_length) };
+    peek_char_if_not_in(bytes, pattern)
+}
+
+/// `StringConsumer::PeekUntil`, `ReadUntil` and `SkipUntil`'s lengths for C++. `policy` is the
+/// C++ `SeparatorUsage`; any other value keeps the separator.
+///
+/// # Safety
+/// Both spans meet [`crate::utf8::borrow`]'s byte-span contract, and the separator is
+/// nonempty.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte spans")]
+pub unsafe extern "C" fn openttd_rust_consumer_separator(
+    data: *const u8,
+    length: usize,
+    pattern: *const u8,
+    pattern_length: usize,
+    policy: i32,
+) -> SeparatorResult {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { crate::utf8::borrow(data, length) };
+    // SAFETY: The byte-span contract of this function.
+    let pattern = unsafe { crate::utf8::borrow(pattern, pattern_length) };
+    until(bytes, pattern, SeparatorUsage(policy))
+}
+
 /// Retired `tools/integer_probe.cpp` consumer stream (#736 U), frozen from the pinned
 /// original in `integer/probe-oracle.txt`. [`tests::Consumer`] mirrors the candidate C++
 /// `StringConsumer` glue line for line (cursor commits, the "Source buffer too short" and
@@ -241,7 +431,7 @@ crate::abi::layouts! {
 /// `openttd_rust_skip_integer` and `openttd_rust_decode_utf8`.
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{bound, find, little_endian};
+    use super::{bound, find_char_not_in, little_endian};
     use crate::{integer, utf8};
     use std::fmt::Write as _;
 
@@ -379,9 +569,9 @@ pub(crate) mod tests {
             Some(value)
         }
 
-        /// `SkipUntilCharNotIn` through `FindBytes` mode 2; not found is `npos`.
+        /// `SkipUntilCharNotIn` through `FindCharNotIn`; not found is `npos`.
         pub(crate) fn skip_until_char_not_in(&mut self, chars: &[u8]) {
-            let len = find(self.left(), chars, super::FIND_CHAR_NOT_IN);
+            let len = find_char_not_in(self.left(), chars);
             self.skip(len);
         }
 
@@ -638,8 +828,8 @@ mod release_search_tests {
         ) {
             return;
         }
-        assert_eq!(super::find(b"abc", b"", super::FIND_STRING), 0);
-        assert_eq!(super::find(b"", b"", super::FIND_STRING), 0);
+        assert_eq!(super::find(b"abc", b""), 0);
+        assert_eq!(super::find(b"", b""), 0);
         for policy in [
             super::SeparatorUsage::KEEP_SEPARATOR,
             super::SeparatorUsage::READ_ONE_SEPARATOR,

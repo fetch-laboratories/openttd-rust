@@ -2,11 +2,18 @@
 //! Shared settings records from `settings_type.h`.
 //! Canonical native allocations survive settings assignment. Raw field accesses are serialized by
 //! the game-state mutex and end before callbacks; values are reloaded at each source observation.
-#![allow(unsafe_code)]
+//! Each `SettingAddresses` address names that canonical setting or cheat for the process.
 use crate::cargotype::{CargoClass, CargoClasses};
 use crate::linkgraph_type::DistributionType;
-/// `SettingsProfile::SP_CUSTOM`.
-pub const SP_CUSTOM: u32 = 3;
+/// Native `SettingsProfile : uint8_t`: settings profiles and highscore tables. Every underlying
+/// byte remains valid.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SettingsProfile(pub u8);
+impl SettingsProfile {
+    /// No profile, special "custom" highscore.
+    pub const SP_CUSTOM: Self = Self(3);
+}
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -224,6 +231,10 @@ crate::abi::layouts! {
     };
 }
 
+#[allow(
+    unsafe_code,
+    reason = "Field-sized loads and stores through the process-lifetime setting addresses"
+)]
 impl SettingAddresses {
     /// `_settings_game.vehicle.roadveh_acceleration_model`; one field-sized load.
     pub(crate) fn roadveh_acceleration_model(&self) -> crate::vehicle_type::AccelerationModel {
@@ -239,7 +250,8 @@ impl SettingAddresses {
     /// `_settings_game.economy.minutes_per_calendar_year = minutes`; one field-sized store, as
     /// `set_snow_line_height`.
     pub(crate) fn set_minutes_per_calendar_year(&self, minutes: u16) {
-        // SAFETY: As `set_snow_line_height`.
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex; no reference to the setting is live.
         unsafe { self.minutes_per_calendar_year.cast_mut().write(minutes) }
     }
     /// `_settings_game.economy.station_noise_level`; one field-sized load.
@@ -313,7 +325,8 @@ impl SettingAddresses {
     /// `_settings_game.construction.map_height_limit = height`; one field-sized store, as
     /// `set_snow_line_height`.
     pub(crate) fn set_map_height_limit(&self, height: u8) {
-        // SAFETY: As `set_snow_line_height`.
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex; no reference to the setting is live.
         unsafe { self.height_limit.cast_mut().write(height) }
     }
     /// `_settings_game.game_creation.custom_sea_level`; one field-sized load.
@@ -409,7 +422,8 @@ impl SettingAddresses {
     /// `_settings_game.game_creation.generation_seed = seed`; one field-sized store, as
     /// `set_snow_line_height`.
     pub(crate) fn set_generation_seed(&self, seed: u32) {
-        // SAFETY: As `set_snow_line_height`.
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex; no reference to the setting is live.
         unsafe { self.generation_seed.cast_mut().write(seed) }
     }
     /// `_settings_game.game_creation.map_x`; one field-sized load.
@@ -536,13 +550,15 @@ impl SettingAddresses {
     /// `_settings_game` is a mutable C++ object: the catalog holds its fields' addresses
     /// as `const` for the readers, and this writer stores through the same address.
     pub(crate) fn set_snow_line_height(&self, height: u8) {
-        // SAFETY: As `road_side`; no reference to the setting is live.
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex; no reference to the setting is live.
         unsafe { self.snow_line_height.cast_mut().write(height) }
     }
     /// `_settings_game.construction.freeform_edges = value`; one field-sized store, as
     /// `set_snow_line_height`.
     pub(crate) fn set_freeform_edges(&self, value: bool) {
-        // SAFETY: As `set_snow_line_height`.
+        // SAFETY: The catalog addresses the process-wide setting, serialized by the
+        // game-state mutex; no reference to the setting is live.
         unsafe { self.freeform_edges.cast_mut().write(value) }
     }
     /// `_settings_game.game_creation.water_borders`; one field-sized load.

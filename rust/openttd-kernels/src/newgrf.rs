@@ -16,7 +16,7 @@ use crate::rail::get_rail_type_info;
 use crate::rail_type::RailType;
 use crate::services::Services as Shared;
 use crate::services_assert::native_check;
-use crate::settings_type::SP_CUSTOM;
+use crate::settings_type::SettingsProfile;
 use crate::tile_type::TILE_HEIGHT;
 use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, convert_date_to_ymd, convert_ymd_to_date, is_leap_year,
@@ -819,7 +819,7 @@ pub(crate) fn get_global_variable(
         0x21 => (s.openttd_newgrf_version)(),
 
         // difficulty level
-        0x22 => SP_CUSTOM,
+        0x22 => u32::from(SettingsProfile::SP_CUSTOM.0),
 
         // long format date
         0x23 => calendar_date().0 as u32,

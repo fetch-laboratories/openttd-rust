@@ -557,7 +557,7 @@ pub(crate) fn command_cost_with_param(
     str: StringID,
     value: u64,
 ) {
-    out.error(str.0);
+    out.error(str);
     if is_local_company(shared) {
         let message = crate::strings_func::get_encoded_string(
             str,
@@ -1121,7 +1121,7 @@ mod money_tests {
         of(cost).expense
     }
     #[allow(unsafe_code, reason = "a store to the fixture's own result")]
-    unsafe extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
+    extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
         CASH_ERROR.set(Some(message));
         // SAFETY: Every fixture cost is a live `Result` of the test.
         unsafe { (&raw mut (*cost.cast::<Result>()).ok).write(false) };

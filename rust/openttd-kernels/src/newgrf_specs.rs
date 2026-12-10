@@ -233,12 +233,22 @@ pub(crate) fn house_test_specs(
     }))
 }
 
-/// Spec tables whose only reachable airport-tile leaf is `badges`.
+/// Spec tables whose only reachable airport-tile leaves are `badges` and
+/// `grf_prop.override_id`.
 #[cfg(test)]
 pub(crate) fn airport_tile_test_specs(
     badges: extern "C" fn(*const AirportTileSpec) -> BadgeSpan,
+    override_id: extern "C" fn(*const AirportTileSpec) -> u16,
 ) -> &'static Specs {
     use crate::test_tables::{unreachable1, unreachable2};
+    let substitute = Box::leak(Box::new(SubstituteServices {
+        enabled: unreachable1,
+        override_id,
+        set_enabled: unreachable2,
+        set_override_id: unreachable2,
+        set_subst_id: unreachable2,
+        subst_id: unreachable1,
+    }));
     let airport_tile = Box::leak(Box::new(SpecServices {
         animated: std::ptr::null(),
         animation: std::ptr::null(),
@@ -252,7 +262,7 @@ pub(crate) fn airport_tile_test_specs(
         set_grf_file: unreachable2,
         set_local_id: unreachable2,
         standard: std::ptr::null(),
-        substitute: std::ptr::null(),
+        substitute,
     }));
     Box::leak(Box::new(Specs {
         airport: std::ptr::null(),

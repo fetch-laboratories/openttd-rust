@@ -17,10 +17,11 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::economy_type::EXPENSES_OTHER;
 use crate::landscape_type::LandscapeType;
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services, TownHandle};
+use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
 use crate::strings_type::INVALID_STRING_ID;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
+use crate::town_type::TownHandle;
 use crate::town_type::{MAX_LENGTH_TOWN_NAME_CHARS, RATING_INITIAL, TownExpandMode, TownID};
 use crate::tree_map::TreeGround;
 use crate::witness as w;
@@ -119,7 +120,7 @@ struct Founding<'a> {
     leaves: &'a Leaves,
     names: &'a names::NameServices,
     cost: &'a CommandCostServices,
-    map: OnceCell<crate::services::Map>,
+    map: OnceCell<crate::map_func::Map>,
 }
 impl<'a> Founding<'a> {
     unsafe fn new(s: &'a FoundingServices) -> Self {
@@ -136,7 +137,7 @@ impl<'a> Founding<'a> {
             map: OnceCell::new(),
         }
     }
-    fn map(&self) -> crate::services::Map {
+    fn map(&self) -> crate::map_func::Map {
         *self.map.get_or_init(|| self.shared.map())
     }
     fn size_y(&self) -> u32 {
@@ -380,10 +381,10 @@ impl<'a> Founding<'a> {
             (*town.state).simulation.statues = 0;
         }
         let parameters =
-            unsafe { crate::townname_type::from_style(observed!((self.s.name_style)())) };
+            unsafe { crate::townname_type::TownNameParams::new(observed!((self.s.name_style)())) };
         unsafe {
             (*town.state).simulation.townnamegrfid = parameters.grfid;
-            (*town.state).simulation.townnametype = parameters.kind;
+            (*town.state).simulation.townnametype = parameters.r#type;
             (*town.state).simulation.townnameparts = args.townnameparts;
             initialize_layout(town.state, args.layout, self.map());
             (*town.state).simulation.larger_town = args.city;
@@ -503,11 +504,11 @@ impl<'a> Founding<'a> {
     unsafe fn generate_town_name(
         &self,
         name_frame: *mut names::NameFrame,
-        scratch: *mut names::Names,
+        scratch: *mut crate::townname_type::TownNames,
         result: *mut u32,
     ) -> bool {
         let parameters =
-            unsafe { crate::townname_type::from_style(observed!((self.s.name_style)())) };
+            unsafe { crate::townname_type::TownNameParams::new(observed!((self.s.name_style)())) };
         unsafe {
             names::generate_town_name(
                 self.names,
@@ -522,7 +523,7 @@ impl<'a> Founding<'a> {
 }
 /// Assign the town layout (`town_cmd.cpp::Town::InitializeLayout`).
 /// `layout` is the desired layout. If `TL_RANDOM`, pick one based on `TileHash`.
-unsafe fn initialize_layout(state: *mut State, layout: TownLayout, map: crate::services::Map) {
+unsafe fn initialize_layout(state: *mut State, layout: TownLayout, map: crate::map_func::Map) {
     let result = if layout == TownLayout::TL_RANDOM {
         let xy = unsafe { super::position(state) };
         let hash = crate::tile_map::tile_hash(map.tile_x(xy), map.tile_y(xy));
@@ -636,7 +637,7 @@ pub(crate) unsafe fn cmd_found_town(
     let mut f = unsafe { Founding::new(&*s) };
     f.road = road;
     w::hit(w::TOWN_ENTRIES);
-    let par = unsafe { crate::townname_type::from_style(observed!((f.s.name_style)())) };
+    let par = unsafe { crate::townname_type::TownNameParams::new(observed!((f.s.name_style)())) };
     observed!((f.cost.error)(result, INVALID_STRING_ID));
     if size.0 >= TownSize::TSZ_END.0 || layout.0 >= TownLayout::NUM_TLS.0 {
         w::hit(w::TOWN_INVALID);
@@ -856,7 +857,7 @@ pub(crate) unsafe fn generate_towns(
     }
     .clamp(1, u32::from(TownID::END.0));
     let mut townnameparts = 0;
-    let mut town_names = names::Names::new();
+    let mut town_names = crate::townname_type::TownNames::new();
     w::hit(w::TOWN_ENTRIES);
     if !observed!((f.s.set_progress)(frame, total)) {
         w::hit(w::TOWN_CANCELLED);

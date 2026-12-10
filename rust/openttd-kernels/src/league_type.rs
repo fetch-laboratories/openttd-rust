@@ -1,20 +1,31 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Types and constants from `league_type.h`.
-#![allow(missing_docs)]
+
+/// ID of a league table
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LeagueTableID(pub u8);
 impl LeagueTableID {
+    /// Native `PoolID::Begin()`.
+    pub const BEGIN: Self = Self(0);
+    /// Native `PoolID::End()`.
+    pub const END: Self = Self(255);
     /// Native `INVALID`.
     pub const INVALID: Self = Self(u8::MAX);
 }
+/// ID of a league table element
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LeagueTableElementID(pub u16);
 impl LeagueTableElementID {
+    /// Native `PoolID::Begin()`.
+    pub const BEGIN: Self = Self(0);
+    /// Native `PoolID::End()`.
+    pub const END: Self = Self(64000);
     /// Native `INVALID`.
     pub const INVALID: Self = Self(u16::MAX);
 }
+/// Opaque native `LeagueTableElement`; valid only while its native pool shell lives.
 #[repr(C)]
 pub struct LeagueTableElement {
     _private: [u8; 0],
@@ -49,18 +60,4 @@ pub struct Link {
     pub r#type: LinkType,
     /// `target`.
     pub target: LinkTargetID,
-}
-
-impl LeagueTableID {
-    /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
-    /// Native `PoolID::End()`.
-    pub const END: Self = Self(255);
-}
-
-impl LeagueTableElementID {
-    /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
-    /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
 }

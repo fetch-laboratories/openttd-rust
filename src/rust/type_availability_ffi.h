@@ -41,7 +41,7 @@ uint8_t openttd_rust_val_rail_type(const OpenTTDSharedServices *, RailType);
 uint64_t openttd_rust_add_date_rail_types(const OpenTTDTypeAvailabilityServices *, uint64_t, int32_t);
 uint64_t openttd_rust_company_rail_types( const OpenTTDTypeAvailabilityServices *, uint8_t, bool);
 uint64_t openttd_rust_rail_types( const OpenTTDTypeAvailabilityServices *, bool);
-uint8_t openttd_rust_has_road_type(const OpenTTDSharedServices *, const OpenTTDTypeAvailabilityServices *, uint8_t, RoadType);
+uint8_t openttd_rust_has_road_type(const OpenTTDTypeAvailabilityServices *, uint8_t, RoadType);
 uint8_t openttd_rust_has_any_road_types_abi(const OpenTTDTypeAvailabilityServices *, uint8_t, RoadTramType);
 extern "C++" inline bool openttd_rust_has_any_road_types(const OpenTTDTypeAvailabilityServices *a0, uint8_t a1, RoadTramType a2) { return openttd_rust_has_any_road_types_abi(a0, a1, a2) != 0; }
 uint8_t openttd_rust_val_road_type(const OpenTTDSharedServices *, RoadType);

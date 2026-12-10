@@ -214,6 +214,27 @@ pub fn soft_clamp(value: u64, min: u64, max: u64, width: u8, is_signed: bool) ->
     }
 }
 
+/// `IntSqrt` for C++.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_int_sqrt(value: u32) -> u32 {
+    int_sqrt(value)
+}
+
+/// `SoftClamp` for C++, on the bits of a `width`-byte integer that `is_signed` (0 or 1) says
+/// is signed.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_soft_clamp(
+    value: u64,
+    min: u64,
+    max: u64,
+    width: u8,
+    is_signed: u8,
+) -> u64 {
+    soft_clamp(value, min, max, width, is_signed != 0)
+}
+
 #[cfg(test)]
 mod comparison_tests {
     //! Original-only `math-comparison.cpp` observations (#736 U); see the oracle header.

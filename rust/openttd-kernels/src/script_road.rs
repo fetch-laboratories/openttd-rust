@@ -147,7 +147,6 @@ pub(crate) fn is_road_type_available(
     }
     game_road_type(road_type) < GameRoadType::ROADTYPE_END
         && crate::road::availability::has_road_type_avail(
-            shared,
             crate::type_availability::services(shared),
             script_host::get_company(),
             game_road_type(road_type),

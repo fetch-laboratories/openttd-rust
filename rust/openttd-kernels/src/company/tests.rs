@@ -100,10 +100,10 @@ mod financial_command_tests {
         };
     }
     const COSTS: CommandCostServices = CommandCostServices {
-        zero,
         error,
-        expense_money,
         error_param,
+        expense_money,
+        zero,
         ..crate::test_tables::COMMAND_COSTS
     };
 
@@ -639,10 +639,10 @@ mod control_tests {
             ..SHARED
         });
         let costs = leak(crate::services::CommandCostServices {
-            zero,
-            error,
             encode_owned_by,
+            error,
             error_owner,
+            zero,
             ..COMMAND_COSTS
         });
         Services {
@@ -1907,8 +1907,24 @@ mod evidence_tests {
     extern "C" fn screen_dirty() {
         trace("screen");
     }
-    extern "C" fn infrastructure(id: u8) -> *mut crate::company_base::CompanyInfrastructure {
-        INFRASTRUCTURE.get()[usize::from(id)]
+    extern "C" fn infrastructure(
+        c: *mut OpenTTDCompany,
+    ) -> *mut crate::company_base::CompanyInfrastructure {
+        INFRASTRUCTURE.get()[usize::from(index(c).0)]
+    }
+    /// The identity table `CompanyInfrastructure::get` resolves: `Company::Get` over the
+    /// fixture's handles and `&c->infrastructure` of each.
+    extern "C" fn company_identity() -> *const crate::company_identity::Services {
+        thread_local! {
+            static TABLE: &'static crate::company_identity::Services =
+                leak(crate::company_identity::Services {
+                    company,
+                    index,
+                    infrastructure,
+                    ..COMPANY_IDENTITY
+                });
+        }
+        TABLE.with(|t| std::ptr::from_ref(*t))
     }
     /// `Station::Iterate()` over the one station, whose service record is never read here.
     extern "C" fn for_each_station(context: *mut c_void, visit: crate::services::StationVisitor) {
@@ -2072,7 +2088,7 @@ mod evidence_tests {
                 town_owner_by_id,
                 vehicle_next,
                 screen_dirty,
-                company_infrastructure: infrastructure,
+                company_identity,
                 for_each_station,
                 station_commands,
                 map: crate::map_func::fixture::statics(),
@@ -2775,12 +2791,12 @@ mod evidence_tests {
     const POST_COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {
         construct,
         destroy,
-        zero,
         error,
+        expense,
+        money,
         move_cost,
         success,
-        money,
-        expense,
+        zero,
         ..crate::test_tables::COMMAND_COSTS
     };
     extern "C" fn holds(condition: bool) {
@@ -3272,7 +3288,7 @@ mod cash_error_tests {
         unsafe { (&raw const (*cost.cast::<Result>()).money).read() }
     }
     #[allow(unsafe_code, reason = "a store to the fixture's own result")]
-    unsafe extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
+    extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
         ERRORS.with_borrow_mut(|e| e.push(message));
         // SAFETY: Every fixture cost is a live `Result` of the test.
         unsafe { (&raw mut (*cost.cast::<Result>()).ok).write(false) };
@@ -3328,8 +3344,8 @@ mod cash_error_tests {
             ..crate::test_tables::FINANCE
         };
         let costs = crate::services::CommandCostServices {
-            money,
             make_error,
+            money,
             set_encoded_message,
             ..crate::test_tables::COMMAND_COSTS
         };

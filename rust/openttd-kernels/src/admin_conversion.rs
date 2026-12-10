@@ -6,6 +6,9 @@
  */
 
 //! Admin conversion traversal; typed VM/JSON effects execute between Rust calls.
+//!
+//! The handle contract of the exports: a handle is a live engine from one of the create
+//! exports, accessed by one call at a time, and destroyed once.
 
 use crate::json;
 use crate::script_host::SQUIRREL_MAX_DEPTH;
@@ -121,20 +124,32 @@ fn frame_slot(slot: usize) -> u64 {
 }
 
 impl Engine {
-    pub fn new(incoming: bool, index: i64, depth: i32) -> Self {
+    /// `ScriptAdminMakeJSON`'s conversion of the Squirrel value at `index` to JSON.
+    pub fn make_json(index: i64, depth: i32) -> Self {
         Self {
-            incoming,
+            incoming: false,
             frames: vec![Frame {
                 index,
                 depth,
                 table: false,
                 stage: Stage::Enter,
             }],
-            control: if incoming {
-                Control::Root
-            } else {
-                Control::Walk
-            },
+            control: Control::Walk,
+            top: 0,
+        }
+    }
+
+    /// `ScriptEventAdminPortReadValue`'s conversion of the incoming JSON to a Squirrel object.
+    pub fn admin_port_read_value() -> Self {
+        Self {
+            incoming: true,
+            frames: vec![Frame {
+                index: 0,
+                depth: 0,
+                table: false,
+                stage: Stage::Enter,
+            }],
+            control: Control::Root,
             top: 0,
         }
     }
@@ -442,4 +457,47 @@ impl Engine {
             }
         }
     }
+}
+
+/// `ScriptAdminConvertToJSON`'s engine for C++, for the Squirrel value at `index`.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_admin_conversion_create_to_json(
+    index: i64,
+    depth: i32,
+) -> *mut std::ffi::c_void {
+    Box::into_raw(Box::new(Engine::make_json(index, depth))).cast()
+}
+
+/// `ScriptAdminConvertFromJSON`'s engine for C++.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_admin_conversion_create_from_json() -> *mut std::ffi::c_void {
+    Box::into_raw(Box::new(Engine::admin_port_read_value())).cast()
+}
+
+/// The next action of the conversion, for C++ to run after this returns. `response` is the
+/// previous action's scalar result (`admin_conversion_ffi.h`).
+///
+/// # Safety
+/// `handle` meets the module's handle contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its handle")]
+pub unsafe extern "C" fn openttd_rust_admin_conversion_advance(
+    handle: *mut std::ffi::c_void,
+    response: u64,
+) -> Action {
+    // SAFETY: The handle contract of this function.
+    unsafe { &mut *handle.cast::<Engine>() }.advance(response)
+}
+
+/// Destroy an engine, for C++, without running a pending VM action.
+///
+/// # Safety
+/// `handle` meets the module's handle contract, and this destroys it.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that takes back its handle")]
+pub unsafe extern "C" fn openttd_rust_admin_conversion_destroy(handle: *mut std::ffi::c_void) {
+    // SAFETY: The handle contract of this function.
+    drop(unsafe { Box::from_raw(handle.cast::<Engine>()) });
 }

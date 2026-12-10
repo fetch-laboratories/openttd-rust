@@ -1,8 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Consumed native header constants, asserted in services.cpp.
-/// The value of a `NewGRF`'s size property when the object is 1x1 tiles: low nibble for X,
-/// high nibble for Y.
-pub const OBJECT_SIZE_1X1: u8 = 0x11;
+//! Object IDs, animation triggers and types from `object_type.h`.
 
 /// Native `ObjectID`, retaining every underlying `u32` value.
 #[repr(transparent)]
@@ -23,7 +20,10 @@ impl ObjectID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectAnimationTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "Preserves ObjectAnimationTrigger enumerator spelling from object_type.h"
+)]
 impl ObjectAnimationTrigger {
     /// Triggered when the object is built (for all tiles at the same time).
     pub const Built: Self = Self(0);
@@ -43,17 +43,13 @@ impl ObjectAnimationTriggers {
     pub const EMPTY: Self = Self(0);
     /// Native `EnumBitSet` construction from one element (a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: ObjectAnimationTrigger) -> Self {
-        Self((1_u64 << element.0) as u16)
+        Self(crate::base_bitset_type::set_u16(0, element.0))
     }
-}
-
-impl ObjectAnimationTriggers {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: ObjectAnimationTrigger) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -62,12 +58,12 @@ impl ObjectAnimationTriggers {
     }
 }
 
+crate::base_bitset_type::impl_bitset_ops!(ObjectAnimationTriggers);
+
 /// Native `ObjectType`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectType(pub u16);
-
-crate::base_bitset_type::impl_bitset_ops!(ObjectAnimationTriggers);
 
 impl ObjectType {
     /// The large antenna.

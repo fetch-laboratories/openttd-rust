@@ -371,7 +371,7 @@ pub(crate) unsafe fn do_create_new_industry(
     unsafe { (*owner).metadata.construction_date = date };
     let construction_type = if (generation.environment.editor)() {
         IndustryConstructionType::ICT_SCENARIO_EDITOR
-    } else if (prod.shared().clear_square_services.generating_world)() {
+    } else if crate::genworld::generating() {
         IndustryConstructionType::ICT_MAP_GENERATION
     } else {
         IndustryConstructionType::ICT_NORMAL_GAMEPLAY
@@ -415,7 +415,7 @@ pub(crate) unsafe fn do_create_new_industry(
             }
         }
     }
-    if (prod.shared().clear_square_services.generating_world)() {
+    if crate::genworld::generating() {
         if callbacks.test(IndustryCallbackMask::Production256Ticks) {
             super::industry_production_callback(industry, owner, 1, prod);
             for slot in 0..super::produced_count(owner) {
@@ -523,7 +523,7 @@ pub(crate) unsafe fn do_create_new_industry(
             unsafe {
                 (cons.make_industry)(cur_tile.0, id.0, it.gfx, random, wc.0);
             }
-            if (prod.shared().clear_square_services.generating_world)() {
+            if crate::genworld::generating() {
                 unsafe {
                     (cons.set_construction_counter)(cur_tile.0, 3);
                     (cons.set_construction_stage)(cur_tile.0, 2);
@@ -574,7 +574,7 @@ pub(crate) unsafe fn do_create_new_industry(
         (prod.directory_dirty)(super::IndustryDirectoryInvalidateWindowData::IDIWD_FORCE_REBUILD.0);
         set_window_dirty(WindowClass::WC_BUILD_INDUSTRY, WindowNumber(0));
     }
-    if !(prod.shared().clear_square_services.generating_world)() {
+    if !crate::genworld::generating() {
         populate(industry, id, owner, prod);
     }
 }

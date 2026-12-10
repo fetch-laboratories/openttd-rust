@@ -61,9 +61,10 @@ use crate::roadveh::{
     RVSB_WORMHOLE,
 };
 use crate::script_event_types::{CrashReason, ScriptEvent};
-use crate::services::{RoadStopType, Services};
+use crate::services::Services;
 use crate::slope_type::Slope;
 use crate::sound_type::{SoundFx, SoundID};
+use crate::station_type::RoadStopType;
 use crate::station_type::{
     StationAnimationTrigger, StationHadVehicleOfType, StationID, StationRandomTrigger,
 };

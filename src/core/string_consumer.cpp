@@ -96,7 +96,8 @@ void StringConsumer::SkipClamped(size_type len)
 StringConsumer::size_type StringConsumer::Find(std::string_view str) const
 {
 	assert(!str.empty());
-	return this->FindBytes(str, 0);
+	auto buf = this->GetLeftData();
+	return openttd_rust_consumer_find(reinterpret_cast<const uint8_t *>(buf.data()), buf.size(), reinterpret_cast<const uint8_t *>(str.data()), str.size());
 }
 
 StringConsumer::size_type StringConsumer::FindUtf8(char32_t c) const
@@ -108,13 +109,15 @@ StringConsumer::size_type StringConsumer::FindUtf8(char32_t c) const
 StringConsumer::size_type StringConsumer::FindCharIn(std::string_view chars) const
 {
 	assert(!chars.empty());
-	return this->FindBytes(chars, 1);
+	auto buf = this->GetLeftData();
+	return openttd_rust_consumer_find_char_in(reinterpret_cast<const uint8_t *>(buf.data()), buf.size(), reinterpret_cast<const uint8_t *>(chars.data()), chars.size());
 }
 
 StringConsumer::size_type StringConsumer::FindCharNotIn(std::string_view chars) const
 {
 	assert(!chars.empty());
-	return this->FindBytes(chars, 2);
+	auto buf = this->GetLeftData();
+	return openttd_rust_consumer_find_char_not_in(reinterpret_cast<const uint8_t *>(buf.data()), buf.size(), reinterpret_cast<const uint8_t *>(chars.data()), chars.size());
 }
 
 std::string_view StringConsumer::PeekUntil(std::string_view str, SeparatorUsage sep) const

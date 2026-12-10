@@ -88,7 +88,7 @@ TEST_CASE("Rust ABI - omitted and explicit null callbacks fail completeness")
 	static_assert(std::is_aggregate_v<OpenTTDRandomServices>);
 	OpenTTDRandomServices table{};
 	CHECK_FALSE(AbiServicesComplete(table));
-	table = {.save = []() noexcept { return OpenTTDRandomSeeds{}; }, .restore = [](OpenTTDRandomSeeds) noexcept {}, .set_seed = [](uint32_t) noexcept {}};
+	table = {.restore = [](OpenTTDRandomSeeds) noexcept {}, .save = []() noexcept { return OpenTTDRandomSeeds{}; }, .set_seed = [](uint32_t) noexcept {}};
 	CHECK(AbiServicesComplete(table));
 	table.restore = nullptr;
 	CHECK_FALSE(AbiServicesComplete(table));

@@ -133,7 +133,6 @@ inline OpenTTDTestRailYapf Run(uint32_t limit, uint32_t curve = 29, bool cache =
 	map.pbs.blocking = [](uint32_t, uint8_t) noexcept { return false; };
 	map.pbs.has_pbs = HasPbsSignal;
 	map.rail.set_signal_state = [](uint32_t tile, uint8_t td, uint8_t value) noexcept { Write(tile, td, value ? 6 : 5); };
-	shared.train_trackdir = [](const ::Train *) noexcept { return TRACKDIR_X_NE; };
 	stats = openttd_test_rail_yapf(&shared, map.Vehicle(), kind == 3, start, TRACKDIR_X_NE, reserve);
 	return stats;
 }

@@ -318,30 +318,6 @@ uint32_t GetTerrainType(TileIndex tile, TileContext context)
 }
 
 /**
- * Get the tile at the given offset.
- * @param parameter The NewGRF "encoded" offset.
- * @param tile The tile to base the offset from.
- * @param signed_offsets Whether the offsets are to be interpreted as signed or not.
- * @param axis Axis of a railways station.
- * @return The tile at the offset.
- */
-TileIndex GetNearbyTile(uint8_t parameter, TileIndex tile, bool signed_offsets, Axis axis)
-{
-	int8_t x = GB(parameter, 0, 4);
-	int8_t y = GB(parameter, 4, 4);
-
-	if (signed_offsets && x >= 8) x -= 16;
-	if (signed_offsets && y >= 8) y -= 16;
-
-	/* Swap width and height depending on axis for railway stations */
-	if (axis == INVALID_AXIS && HasStationTileRail(tile)) axis = GetRailStationAxis(tile);
-	if (axis == AXIS_Y) std::swap(x, y);
-
-	/* Make sure we never roam outside of the map, better wrap in that case */
-	return Map::WrapToMap(tile + TileDiffXY(x, y));
-}
-
-/**
  * Common part of station var 0x67, house var 0x62, indtile var 0x60, industry var 0x62.
  *
  * @param tile the tile of interest.

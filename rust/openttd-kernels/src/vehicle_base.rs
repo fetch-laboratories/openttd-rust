@@ -212,15 +212,19 @@ pub(crate) fn find_closest_depot(
         VehicleType::VEH_AIRCRAFT => {
             // `Aircraft::FindClosestDepot`.
             let id = v.index(c.vehicle().newgrf());
-            let station = crate::aircraft::find_closest_depot(
+            let (station, mut st) = crate::aircraft::find_closest_depot(
                 c.aircraft(),
                 crate::aircraft::Vehicle::of(v, id),
             );
             if station == StationID::INVALID {
                 ClosestDepot::default()
             } else {
+                if st.is_null() {
+                    st =
+                        crate::station_base::station_get(station, crate::newgrf_airport::runtime());
+                }
                 ClosestDepot::new(
-                    TileIndex((c.shared().station_xy)(station.0)),
+                    crate::base_station_base::xy(st.cast()),
                     crate::order_type::DestinationID(station.0),
                     false,
                 )

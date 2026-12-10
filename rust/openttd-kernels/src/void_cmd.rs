@@ -15,7 +15,7 @@ use crate::tile_type::TileIndex;
 
 /// `ClearTile_Void`.
 pub(crate) fn clear_tile_void(cost: Cost<'_>, _: TileIndex, _: DoCommandFlags) {
-    cost.error(STR_ERROR_OFF_EDGE_OF_MAP.0);
+    cost.error(STR_ERROR_OFF_EDGE_OF_MAP);
 }
 
 /// `TerraformTile_Void`.
@@ -26,5 +26,5 @@ pub(crate) fn terraform_tile_void(
     _: i32,
     _: Slope,
 ) {
-    cost.error(STR_ERROR_OFF_EDGE_OF_MAP.0);
+    cost.error(STR_ERROR_OFF_EDGE_OF_MAP);
 }

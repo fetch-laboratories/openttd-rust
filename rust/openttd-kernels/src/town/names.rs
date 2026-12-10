@@ -11,22 +11,24 @@ use super::{State, TownRef};
 use crate::services::ByteSpan;
 use crate::town_type::MAX_LENGTH_TOWN_NAME_CHARS;
 use crate::witness as w;
-use std::collections::BTreeSet;
 
 #[repr(C)]
 pub struct NameFrame {
     _private: [u8; 0],
 }
-pub use crate::townname_type::NameParams;
 #[repr(C)]
 pub struct Randomizer {
     _private: [u8; 0],
 }
-pub type Names = BTreeSet<Vec<u8>>;
 #[repr(C)]
 pub struct NameServices {
     pub next: extern "C" fn(u32) -> TownRef,
-    pub render: extern "C" fn(*mut NameFrame, *const NameParams, u32, bool) -> ByteSpan,
+    pub render: extern "C" fn(
+        *mut NameFrame,
+        *const crate::townname_type::TownNameParams,
+        u32,
+        bool,
+    ) -> ByteSpan,
     pub shared: *const crate::services::Services,
     pub random_next: extern "C" fn(*mut Randomizer) -> u32,
 }
@@ -75,13 +77,15 @@ pub(crate) unsafe fn set_town_name(state: *mut State, text: ByteSpan) {
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_names_new() -> *mut Names {
+pub extern "C" fn openttd_rust_town_names_new() -> *mut crate::townname_type::TownNames {
     Box::into_raw(Box::default())
 }
 /// # Safety
 /// The pointer is a live scratch allocation returned by `names_new`, consumed exactly once.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_names_destroy(names: *mut Names) {
+pub unsafe extern "C" fn openttd_rust_town_names_destroy(
+    names: *mut crate::townname_type::TownNames,
+) {
     // SAFETY: Exactly one destruction of the native facade's owned scratch.
     unsafe {
         drop(Box::from_raw(names));
@@ -90,7 +94,10 @@ pub unsafe extern "C" fn openttd_rust_town_names_destroy(names: *mut Names) {
 /// # Safety
 /// The scratch allocation is exclusively owned for this call and input bytes remain readable until copied.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_names_insert(names: *mut Names, text: ByteSpan) {
+pub unsafe extern "C" fn openttd_rust_town_names_insert(
+    names: *mut crate::townname_type::TownNames,
+    text: ByteSpan,
+) {
     // SAFETY: Native facade owns call-local scratch; input survives this copy.
     unsafe {
         (*names).insert(bytes(text).to_vec());
@@ -99,7 +106,9 @@ pub unsafe extern "C" fn openttd_rust_town_names_insert(names: *mut Names, text:
 /// # Safety
 /// The scratch allocation is live and exclusively owned for this synchronous call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_names_clear(names: *mut Names) {
+pub unsafe extern "C" fn openttd_rust_town_names_clear(
+    names: *mut crate::townname_type::TownNames,
+) {
     // SAFETY: Native facade supplies its exclusively owned invocation scratch.
     unsafe {
         (*names).clear();
@@ -121,7 +130,7 @@ pub(super) unsafe fn is_unique_town_name(s: &NameServices, name: ByteSpan) -> bo
 unsafe fn get_town_name(
     s: &NameServices,
     frame: *mut NameFrame,
-    params: &NameParams,
+    params: &crate::townname_type::TownNameParams,
     seed: u32,
     other: bool,
     text: &mut Vec<u8>,
@@ -134,7 +143,7 @@ unsafe fn get_town_name(
         crate::newgrf_townname::grf_town_name_generate(
             &mut |part| text.extend_from_slice(part),
             params.grfid,
-            params.kind,
+            params.r#type,
             seed,
         );
     }
@@ -151,8 +160,8 @@ pub(super) unsafe fn verify_town_name(
     s: &NameServices,
     frame: *mut NameFrame,
     seed: u32,
-    params: *const NameParams,
-    names: *mut Names,
+    params: *const crate::townname_type::TownNameParams,
+    names: *mut crate::townname_type::TownNames,
 ) -> bool {
     let mut candidate_text = Vec::new();
     let mut other_text = Vec::new();
@@ -181,7 +190,7 @@ pub(super) unsafe fn verify_town_name(
         // SAFETY: Short canonical name observation before resolver reentry.
         let custom = unsafe { town_name(town.state) };
         let other = if custom.size == 0 {
-            let params = unsafe { crate::townname_type::from_town(&*town.state) };
+            let params = unsafe { crate::townname_type::TownNameParams::from_town(&*town.state) };
             let seed = unsafe { (*town.state).simulation.townnameparts };
             unsafe { get_town_name(s, frame, &params, seed, true, &mut other_text) }
         } else {
@@ -203,8 +212,8 @@ pub(super) unsafe fn generate_town_name(
     frame: *mut NameFrame,
     random: *mut Randomizer,
     result: *mut u32,
-    params: *const NameParams,
-    names: *mut Names,
+    params: *const crate::townname_type::TownNameParams,
+    names: *mut crate::townname_type::TownNames,
 ) -> bool {
     // Do not set the number of tries too low: once names run out, we try this
     // loop only once before stopping town generation. Do not set it too high
@@ -232,8 +241,8 @@ pub unsafe extern "C" fn openttd_rust_town_verify_name_abi(
     s: *const NameServices,
     frame: *mut NameFrame,
     seed: u32,
-    params: *const NameParams,
-    names: *mut Names,
+    params: *const crate::townname_type::TownNameParams,
+    names: *mut crate::townname_type::TownNames,
 ) -> u8 {
     u8::from(unsafe { verify_town_name(&*s, frame, seed, params, names) })
 }
@@ -245,8 +254,8 @@ pub unsafe extern "C" fn openttd_rust_town_generate_name_abi(
     frame: *mut NameFrame,
     random: *mut Randomizer,
     result: *mut u32,
-    params: *const NameParams,
-    names: *mut Names,
+    params: *const crate::townname_type::TownNameParams,
+    names: *mut crate::townname_type::TownNames,
 ) -> u8 {
     u8::from(unsafe { generate_town_name(&*s, frame, random, result, params, names) })
 }
@@ -259,7 +268,6 @@ crate::abi::layouts! {
         shared,
         random_next,
     };
-    "TownNameParams" ["probe"] => NameParams { grfid, kind => type };
 }
 
 #[cfg(test)]

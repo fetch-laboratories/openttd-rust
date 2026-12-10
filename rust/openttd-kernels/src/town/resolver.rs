@@ -6,6 +6,7 @@ use crate::debug::debug;
 use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::history_type::{LAST_MONTH, THIS_MONTH};
+use crate::map_func::Map;
 use crate::map_func::World;
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf::GrfSpecFeature;
@@ -16,8 +17,9 @@ use crate::newgrf_spritegroup::{
     get_register,
 };
 use crate::newgrf_storage::{self, PersistentStorageRef};
-use crate::services::{Map, Services, TownHandle};
+use crate::services::Services;
 use crate::tile_type::{INVALID_TILE, TileIndex, TileType};
+use crate::town_type::TownHandle;
 use std::{cell::OnceCell, ffi::c_void};
 
 use crate::bitmath_func::gb;
@@ -645,7 +647,7 @@ pub(crate) unsafe fn house_get_variable(
             // Construction stage.
             0x40 => u32::from(TOWN_HOUSE_COMPLETED) | (scope.view as u32).wrapping_shl(2),
             0x41..=0x44 | 0x46 | 0x47 | 0x60..=0x65 | 0x67 => 0,
-            0x45 => u32::from(l.generating_world()),
+            0x45 => u32::from(crate::genworld::generating()),
             // Class and ID of nearby house.
             0x66 => u32::MAX,
             0x7A => (s.badges)(scope.house_id).get_badge_variable_result(
@@ -704,7 +706,7 @@ pub(crate) unsafe fn house_get_variable(
             )
         },
         // Whether the town is being created or just expanded.
-        0x45 => u32::from(l.generating_world()),
+        0x45 => u32::from(crate::genworld::generating()),
         // Current animation frame.
         0x46 => {
             if is_house(tile) {
@@ -1569,18 +1571,18 @@ mod tests {
         static PUSHED_VALUES: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
         static FILE_READS: Cell<usize> = const { Cell::new(0) };
     }
-    extern "C" fn storage_count(_: *mut crate::services::TownHandle) -> usize {
+    extern "C" fn storage_count(_: *mut crate::town_type::TownHandle) -> usize {
         PSA_LIST.with(|l| l.borrow().len())
     }
     extern "C" fn psa_list(
-        _: *mut crate::services::TownHandle,
+        _: *mut crate::town_type::TownHandle,
         index: usize,
     ) -> *mut PersistentStorageArray<256> {
         PSA_LIST.with(|l| l.borrow()[index])
     }
     #[allow(unsafe_code, reason = "a load of a live stand-in storage")]
     extern "C" fn psa_list_push(
-        _: *mut crate::services::TownHandle,
+        _: *mut crate::town_type::TownHandle,
         shell: *mut crate::newgrf_storage::BasePersistentStorageArray,
     ) {
         let array = fixture::array_of(shell);

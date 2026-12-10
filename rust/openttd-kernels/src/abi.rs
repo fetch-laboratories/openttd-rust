@@ -43,7 +43,6 @@ pub(crate) use layouts;
 /// field type the includer declares, such as a typed bitset or a `std::array`
 /// from `<array>`, which every record header includes, with any C array bounds
 /// as a `[N]` suffix.
-#[allow(unused_macros)] // Test-only users are feature-gated.
 macro_rules! shared_records {
     (fn $function:ident; $( $(#[$meta:meta])* $cpp:literal [$group:literal] => pub $kind:ident $name:ident {
         $($(#[$field_meta:meta])* pub $field:ident : $type:ty $(=> $pointee_tag:tt)?),* $(,)?
@@ -67,12 +66,11 @@ macro_rules! shared_records {
         }
     };
 }
-#[allow(unused_imports)]
 pub(crate) use shared_records;
 
 /// Look up `name` in every module that invokes `layouts!` or `shared_records!`;
 /// `build.rs` lists them.
-pub fn layout(name: &str, item: usize) -> usize {
+fn layout(name: &str, item: usize) -> usize {
     for layout in include!(concat!(env!("OUT_DIR"), "/abi_layouts.rs")) {
         let value = layout(name, item);
         if value != usize::MAX {
@@ -80,4 +78,20 @@ pub fn layout(name: &str, item: usize) -> usize {
         }
     }
     usize::MAX
+}
+
+/// `src/tests/abi_layout.hpp`'s query: the size, alignment or a field offset of a native type
+/// by name, or `usize::MAX` for an unknown name or item.
+///
+/// # Safety
+/// `name` is a live NUL-terminated C string for the call.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that reads its C string")]
+pub unsafe extern "C" fn openttd_rust_abi_layout_named(
+    name: *const std::ffi::c_char,
+    item: usize,
+) -> usize {
+    // SAFETY: The C-string contract of this function.
+    let name = unsafe { std::ffi::CStr::from_ptr(name) };
+    name.to_str().map_or(usize::MAX, |name| layout(name, item))
 }

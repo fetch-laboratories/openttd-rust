@@ -8,18 +8,22 @@
 //! Migrated game and text kernels exposed through the documented `src/rust` ABIs. Entries are
 //! synchronous calls with typed `noexcept` C++ services; both profiles abort on panic, so nothing
 //! unwinds across the boundary. Game-state entries hold the native mutex; worker jobs use private
-//! snapshots. No borrow of owner or world state survives a service that can reenter Rust.
+//! snapshots. No borrow of owner or world state survives a service that can reenter Rust. Each
+//! module holds its own exports and layout declarations.
 
+mod abi;
 mod admin_conversion;
 mod ai;
 mod aircraft;
 mod airport;
+mod airport_definitions;
 mod alternating;
 mod animated_tile;
 mod animated_tile_map;
 mod auth;
 mod autoreplace_func;
 mod autoslope;
+pub mod base_bitset_type;
 mod base_consist;
 mod base_station_base;
 mod binaryheap;
@@ -28,11 +32,17 @@ mod bitmath_func;
 mod bridge;
 mod bridge_map;
 mod bridge_type;
+mod builder;
 mod byte_strings;
 mod cargo_flow;
 mod cargo_payment;
+mod cargo_registry;
+mod cargo_storage;
+pub mod cargo_type;
 mod cargomonitor;
 pub mod cargopacket;
+pub mod cargotype;
+mod clear_map;
 mod command;
 mod command_func;
 mod command_post;
@@ -46,22 +56,32 @@ pub mod company_type;
 mod console_func;
 mod console_type;
 mod consumer;
+mod container_func;
 mod control_codes;
+mod crypto;
 mod debug;
+mod depot_cmd;
+mod depot_func;
+mod depot_map;
+pub mod depot_type;
 mod direction_func;
 pub mod direction_type;
 mod disaster;
 mod disaster_vehicle;
 mod economy_func;
 pub mod economy_type;
+mod effect;
+mod effectvehicle_func;
+mod encoded;
+mod endian_buffer;
+mod engine;
+mod engine_capabilities;
+mod engine_loading;
 mod engine_type;
 mod error;
 mod error_func;
-/// Native engine scalar domains; native record fields remain internal.
-pub use engine_type::{
-    EngineClass, EngineFlag, EngineFlags, EngineID, EngineMiscFlag, EngineMiscFlags,
-    ExtraEngineFlag, ExtraEngineFlags, RailVehicleTypes, VehicleAccelerationModel,
-};
+mod fileio_type;
+mod fleet;
 mod follow_track;
 mod framerate_type;
 mod game;
@@ -69,6 +89,8 @@ mod game_state;
 mod genland;
 mod genworld;
 mod geometry_type;
+mod gfx_type;
+pub mod goal_type;
 mod ground;
 mod ground_vehicle;
 pub mod group;
@@ -78,82 +100,109 @@ mod heightmap;
 mod history;
 mod history_type;
 pub mod house;
+mod house_definition;
 pub mod house_type;
+mod industry;
+mod industry_map;
 pub mod industry_type;
 mod industrytype;
 mod integer;
 mod json;
 mod kdtree;
 mod landscape;
+pub mod landscape_cmd;
 mod landscape_generation;
 pub mod landscape_type;
+pub mod league_type;
 mod linkgraph;
 mod linkgraph_schedule;
 pub mod linkgraph_type;
+mod livery;
 mod map_func;
 mod map_type;
 mod math;
+mod md5;
 mod movement;
 #[cfg(feature = "native-test-support")]
 mod native_test_support;
+mod network_action;
+mod network_auth;
+mod network_client;
+mod network_command;
 mod network_config;
+mod network_connection;
+mod network_content;
+mod network_crypto;
+mod network_crypto_internal;
+mod network_dispatch;
+mod network_frame;
+mod network_game_info;
+pub mod network_internal;
+mod network_lifecycle;
+mod network_server;
+mod network_socket;
+mod network_tcp;
+pub mod network_type;
 pub mod newgrf;
-mod news_func;
-pub mod news_type;
-#[cfg(test)]
-mod oracle;
-#[cfg(test)]
-mod test_tables;
-/// Canonical native `NewGRF` feature identity.
-pub use newgrf::GrfSpecFeature;
 mod newgrf_act0;
 mod newgrf_act2;
+mod newgrf_act3;
+mod newgrf_airport;
 mod newgrf_animation_base;
+pub mod newgrf_animation_type;
 mod newgrf_badge;
 pub mod newgrf_badge_type;
 pub mod newgrf_bytereader;
 pub mod newgrf_callbacks;
 mod newgrf_canal;
+mod newgrf_class;
 pub mod newgrf_commons;
 mod newgrf_config;
 mod newgrf_debug;
 mod newgrf_engine;
 mod newgrf_generic;
+mod newgrf_industries;
+pub mod newgrf_internal;
+mod newgrf_layout;
 mod newgrf_loading;
+pub mod newgrf_object;
 mod newgrf_properties;
+mod newgrf_roadstop;
 mod newgrf_sound;
 mod newgrf_specs;
 mod newgrf_spritegroup;
-/// Canonical sprite-group pool identity.
-pub use newgrf_spritegroup::SpriteGroupID;
-pub mod newgrf_text_type;
-/// Shared pool allocation policy and canonical native views.
-pub mod pool;
-mod settings_type;
-
 mod newgrf_station;
-pub use newgrf_station::{
-    STATION_CLASS_LABEL_DEFAULT, StationClassID, StationSpecFlag, StationSpecFlags, station_spec,
-};
 mod newgrf_storage;
-/// Canonical persistent-storage pool identity.
-pub use newgrf_storage::PersistentStorageID;
-pub mod newgrf_object;
 mod newgrf_stringmapping;
 mod newgrf_text;
+pub mod newgrf_text_type;
 mod newgrf_townname;
+pub mod newgrf_translation;
+mod newgrf_vehicle;
+mod news_func;
+pub mod news_type;
 mod node_hash;
 pub mod object_type;
+mod objectives;
 mod objects;
 pub mod openttd;
+#[cfg(test)]
+mod oracle;
 mod order_func;
 pub mod order_type;
+mod orders;
 mod overflowsafe_type;
-pub(crate) mod packet;
+mod override_manager;
+mod owned_bytes;
+mod packet;
 mod pathfinder_func;
 mod pathfinder_type;
 mod pbs;
+pub mod pool;
+mod rail;
 mod rail_cmd;
+mod rail_map;
+pub mod rail_type;
 pub mod rail_yapf;
 mod random_func;
 mod raw_field;
@@ -167,6 +216,7 @@ pub mod road_type;
 mod road_yapf;
 pub mod roadstop_base;
 mod roadveh;
+mod saveload;
 mod script_bridge;
 mod script_bridgelist;
 mod script_company;
@@ -191,37 +241,63 @@ mod script_types;
 mod script_vehicle;
 pub mod services;
 pub mod services_assert;
+mod session;
+mod settings_table;
+mod settings_type;
 mod ship_control;
+mod ship_yapf;
 mod signal;
 mod signal_func;
 pub mod signal_type;
+mod signs_cmd;
+pub mod signs_type;
 mod slope_func;
 pub mod slope_type;
 mod snow_line;
 mod sound_type;
+pub mod source_type;
+mod spiral;
 mod sprite_file_type;
 mod sprites;
 mod squirrel;
 mod station;
+mod station_association;
 mod station_base;
 mod station_cargo;
 mod station_cmd;
+mod station_definitions;
 mod station_lifecycle;
 mod station_map;
 mod station_service;
 pub mod station_type;
+mod story_base;
+pub mod story_type;
 mod string_func;
 mod string_services;
 pub mod string_type;
 mod string_validation;
 mod strings_func;
 pub mod strings_type;
+mod subsidy;
+mod subsidy_base;
+pub mod subsidy_type;
 pub mod table;
+mod tcp_content_type;
+pub mod tcp_game;
+#[cfg(test)]
+mod test_tables;
 mod tgp;
 mod tile_cmd;
 mod tile_loop;
+mod tile_map;
 mod tile_owner;
 pub mod tile_type;
+mod tilearea;
+mod timer_game_calendar;
+mod timer_game_common;
+mod timer_game_economy;
+mod timer_game_tick;
+mod timetable;
 mod town;
 mod town_map;
 pub mod town_type;
@@ -230,29 +306,42 @@ mod townname_data;
 mod townname_type;
 mod track_func;
 pub mod track_type;
+mod train;
+mod train_reservation;
+mod train_state;
 pub mod transport_type;
 mod tree_land;
+pub mod tree_map;
 mod trees;
+mod tunnel_map;
 mod tunnelbridge;
 mod tunnelbridge_cmd;
 mod tunnelbridge_map;
+mod type_availability;
+pub mod type_definitions;
+pub mod type_registry;
+mod utf8;
 mod vehicle;
 mod vehicle_base;
+mod vehicle_effect;
+pub mod vehicle_func;
+mod vehicle_gui;
 mod vehicle_transactions;
 mod vehicle_type;
-/// Native vehicle type and flag domains; native record fields remain internal.
-pub use vehicle_type::{
-    DepotCommandFlag, DepotCommandFlags, VehicleRandomTrigger, VehicleRandomTriggers, VehicleType,
-};
 pub mod vehiclelist;
 pub mod vehiclelist_func;
 mod viewport_func;
+mod void_cmd;
+mod void_map;
 mod water;
 mod water_cmd;
+mod water_map;
+mod water_regions;
 mod widget_parser;
 mod widget_type;
 mod widgets;
 mod window_func;
+mod window_type;
 mod witness;
 mod yapf_common;
 mod yapf_costbase;
@@ -260,1023 +349,36 @@ mod yapf_node;
 mod yapf_river_builder;
 mod yapf_type;
 
-pub use admin_conversion::Action as AdminAction;
-pub use alternating::{AlternatingState, AlternatingStep};
-pub use consumer::{
-    BoundResult as ConsumerBound, ByteResult as ConsumerByte, MatchResult as ConsumerMatch,
-    SeparatorResult as ConsumerSeparator,
+// These modules define the original's enumerators and constants whether or not Rust code names
+// each yet; the root exports them so that the unused-item lint does not fire on those not yet
+// named.
+pub use engine_type::{
+    EngineClass, EngineFlag, EngineFlags, EngineID, EngineMiscFlag, EngineMiscFlags,
+    ExtraEngineFlag, ExtraEngineFlags, RailVehicleTypes, VehicleAccelerationModel,
 };
-pub use integer::IntegerResult;
-pub use widget_parser::Action as WidgetAction;
-
-/// Parse borrowed arbitrary bytes using the original integer grammar.
-///
-/// # Safety
-/// For nonzero length, `src` points to `length` readable bytes for the call; zero length
-/// permits null. The span follows `ffi.h`: one live immutable allocation <= `isize::MAX`.
-/// Base is 0/8/10/16 and width 1..=64; signed/clamp are 0/1.
-#[allow(unsafe_code)] // Export and the one borrowed-slice construction only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_parse_integer(
-    src: *const u8,
-    length: usize,
-    base: u8,
-    width: u8,
-    signed: u8,
-    clamp: u8,
-) -> IntegerResult {
-    let bytes = if length == 0 {
-        &[]
-    } else {
-        // SAFETY: The caller guarantees the readable allocation for this call.
-        unsafe { std::slice::from_raw_parts(src, length) }
-    };
-    integer::parse(bytes, base, width, signed != 0, clamp != 0)
-}
-
-/// Return lexical integer skip length, independently of parse success/length.
-///
-/// # Safety
-/// The pointer/length borrow has the same requirements as
-/// `openttd_rust_parse_integer`; base must be 0/8/10/16. No pointer is retained.
-/// Empty input permits null. This C ABI never unwinds.
-#[allow(unsafe_code)] // Export and the one borrowed-slice construction only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_skip_integer(
-    src: *const u8,
-    length: usize,
-    base: u8,
-) -> usize {
-    let bytes = if length == 0 {
-        &[]
-    } else {
-        // SAFETY: The caller guarantees the readable allocation for this call.
-        unsafe { std::slice::from_raw_parts(src, length) }
-    };
-    integer::skip(bytes, base)
-}
-
-/// Initialize traversal position and side from the original live boundary fact.
-/// All arguments are scalar, no pointer ownership or borrowing crosses the ABI.
-/// End position is zero for begin, otherwise the nonnegative range distance.
-/// Both side flags are 0/1; no C++ iterator is retained and panic aborts.
-#[allow(unsafe_code)] // Exported symbol attribute only; traversal is safe Rust.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_alternating_initialize(
-    end_position: usize,
-    before_at_first: u8,
-) -> AlternatingState {
-    alternating::initialize(end_position, before_at_first != 0)
-}
-
-/// Choose a logical advance and typed movement using the current range size.
-/// Position must be less than `live_size`; state must originate from initialize
-/// and completed advances. No range length is cached and panic aborts.
-#[allow(unsafe_code)] // Exported symbol attribute only; traversal is safe Rust.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_alternating_advance(
-    state: AlternatingState,
-    live_size: usize,
-) -> AlternatingStep {
-    alternating::advance(state, live_size)
-}
-
-/// Complete a nonterminal advance using its requested live boundary fact.
-/// After ++after, boundary is before == first; after --before, boundary is
-/// next(after) != last. It must be 0/1. C++ retains all typed iterators; no
-/// pointer or allocation crosses the non-unwinding ABI and panic aborts.
-#[allow(unsafe_code)] // Exported symbol attribute only; traversal is safe Rust.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_alternating_complete(
-    state: AlternatingState,
-    boundary: u8,
-) -> AlternatingState {
-    alternating::complete(state, boundary != 0)
-}
-
-/// Compare positions in states whose range/middle identity C++ has checked.
-/// Other state fields deliberately do not participate. No pointers or ownership
-/// cross this non-unwinding ABI; panic aborts.
-#[allow(unsafe_code)] // Exported symbol attribute only; traversal is safe Rust.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_alternating_compare(
-    left: AlternatingState,
-    right: AlternatingState,
-) -> i8 {
-    alternating::compare(left, right)
-}
-
-mod utf8;
-pub use utf8::{Decoded as Utf8Decoded, Encoded as Utf8Encoded};
-
-/// Encode a 32-bit codepoint by value without allocation or ownership transfer.
-/// Surrogates are accepted; invalid values return zero length and zero bytes.
-#[allow(unsafe_code)] // Export attribute only.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_encode_utf8(codepoint: u32) -> Utf8Encoded {
-    utf8::encode(codepoint)
-}
-
-/// Decode the first sequence, without examining trailing bytes or rejecting surrogates.
-///
-/// # Safety
-/// `data` must address `length` readable initialized bytes in one allocation, valid
-/// and unmodified for this call, with length at most `isize::MAX`. Zero length permits
-/// null. No pointer is retained; read-only overlapping spans are allowed. Panics abort.
-#[allow(unsafe_code)] // Export attribute and the single borrowed-slice construction.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_decode_utf8(data: *const u8, length: usize) -> Utf8Decoded {
-    // SAFETY: The caller supplies the immutable span described above.
-    utf8::decode(unsafe { utf8::borrow(data, length) })
-}
-
-/// Advance one byte and skip its following continuation run, without decoding.
-///
-/// # Safety
-/// The same input-span requirements as `openttd_rust_decode_utf8` apply, and
-/// `position < length`. The original C++ assertion remains in the facade.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_utf8_next(
-    data: *const u8,
-    length: usize,
-    position: usize,
-) -> usize {
-    // SAFETY: The caller supplies the immutable span described above.
-    utf8::next(unsafe { utf8::borrow(data, length) }, position)
-}
-
-/// Retreat to the preceding non-continuation byte or offset zero, without decoding.
-///
-/// # Safety
-/// The same input-span requirements as `openttd_rust_decode_utf8` apply, and
-/// `0 < position <= length`. The original C++ assertion remains in the facade.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_utf8_previous(
-    data: *const u8,
-    length: usize,
-    position: usize,
-) -> usize {
-    // SAFETY: The caller supplies the immutable span described above.
-    utf8::previous(unsafe { utf8::borrow(data, length) }, position)
-}
-
-/// Normalize a byte offset by backward scanning; offsets at or beyond length yield end.
-///
-/// # Safety
-/// The same input-span requirements as `openttd_rust_decode_utf8` apply.
-/// The facade preserves its assertion of `offset <= length` before this call.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_utf8_at_byte(
-    data: *const u8,
-    length: usize,
-    offset: usize,
-) -> usize {
-    // SAFETY: The caller supplies the immutable span described above.
-    utf8::at_byte(unsafe { utf8::borrow(data, length) }, offset)
-}
-
-mod builder;
-pub use builder::{FormattedInteger, LittleEndian};
-
-/// Encode a scalar as eight little-endian bytes; the C++ facade selects its width.
-/// Returns owned by-value storage without pointers, allocation, or ownership transfer.
-#[allow(unsafe_code)] // Export attribute only; the implementation is safe Rust.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_encode_uint_le(value: u64) -> LittleEndian {
-    builder::little_endian(value)
-}
-
-/// Format integer bits into the original fixed 32-byte scratch capacity.
-/// Base must be 2..36; negative is one only for a signed negative input converted
-/// directly to `uint64_t` modulo 2^64. Zero length suppresses the C++ sink call.
-///
-/// # Panics
-/// Invalid bases violate the original `std::to_chars` precondition and abort.
-#[allow(unsafe_code)] // Export attribute only; the implementation is safe Rust.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_format_integer(
-    bits: u64,
-    negative: u8,
-    base: i32,
-) -> FormattedInteger {
-    builder::integer(bits, negative != 0, base)
-}
-
-/// Bound requested bytes and decide shortfall before C++ logs/commits the cursor.
-/// Position must not exceed size. `usize::MAX` requests all remaining bytes.
-/// No pointer, allocation, callback, or ownership crosses this non-unwinding ABI.
-#[allow(unsafe_code)] // Exported symbol attribute only.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_consumer_bound(
-    size: usize,
-    position: usize,
-    requested: usize,
-) -> ConsumerBound {
-    consumer::bound(size, position, requested)
-}
-
-/// Read unsigned little-endian bits without signed conversion or cursor changes.
-/// # Safety
-/// Data addresses one allocation of readable immutable bytes for the call only,
-/// length <= `isize::MAX`; empty spans permit null. Width is 1/2/4/8 bytes.
-/// No pointer is retained, no callback occurs while borrowing, and panic aborts.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_consumer_little_endian(
-    data: *const u8,
-    length: usize,
-    width: u8,
-) -> ConsumerByte {
-    // SAFETY: The caller guarantees the call-local read-only span above.
-    consumer::little_endian(unsafe { utf8::borrow(data, length) }, width)
-}
-
-/// Match a prefix, including an empty prefix, and return conditional consumption.
-/// # Safety
-/// Both spans have the same borrow contract as `openttd_rust_consumer_little_endian`;
-/// they may overlap read-only. Empty patterns are valid. No pointer is retained.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_consumer_prefix(
-    data: *const u8,
-    length: usize,
-    pattern: *const u8,
-    pattern_length: usize,
-) -> ConsumerMatch {
-    // SAFETY: Both spans are call-local and immutable under the caller contract.
-    consumer::prefix(unsafe { utf8::borrow(data, length) }, unsafe {
-        utf8::borrow(pattern, pattern_length)
-    })
-}
-
-/// Find a substring, member byte, or nonmember byte; not-found is `usize::MAX`.
-/// # Safety
-/// Both spans have the prefix borrow contract, including read-only overlap.
-/// Pattern must be nonempty; mode is 0 substring, 1 membership, 2 nonmembership.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_consumer_find(
-    data: *const u8,
-    length: usize,
-    pattern: *const u8,
-    pattern_length: usize,
-    mode: u8,
-) -> usize {
-    // SAFETY: Both spans are call-local and immutable under the caller contract.
-    consumer::find(
-        unsafe { utf8::borrow(data, length) },
-        unsafe { utf8::borrow(pattern, pattern_length) },
-        mode,
-    )
-}
-
-/// Test byte membership and return its unsigned bits only when it matches.
-/// # Safety
-/// Both spans have the prefix borrow contract, including read-only overlap.
-/// Pattern must be nonempty; member is 0/1. No pointer or allocation is retained.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_consumer_character(
-    data: *const u8,
-    length: usize,
-    pattern: *const u8,
-    pattern_length: usize,
-    member: u8,
-) -> ConsumerByte {
-    // SAFETY: Both spans are call-local and immutable under the caller contract.
-    consumer::character(
-        unsafe { utf8::borrow(data, length) },
-        unsafe { utf8::borrow(pattern, pattern_length) },
-        member != 0,
-    )
-}
-
-/// Decide returned and consumed lengths for whole, nonoverlapping separators.
-/// # Safety
-/// Both spans have the prefix borrow contract, including read-only overlap.
-/// Separator must be nonempty. Policies 0..4 follow C++ `SeparatorUsage`; all other
-/// values retain KEEP behavior. No pointer is retained and panic aborts.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_consumer_separator(
-    data: *const u8,
-    length: usize,
-    pattern: *const u8,
-    pattern_length: usize,
-    policy: i32,
-) -> ConsumerSeparator {
-    // SAFETY: Both spans are call-local and immutable under the caller contract.
-    consumer::until(
-        unsafe { utf8::borrow(data, length) },
-        unsafe { utf8::borrow(pattern, pattern_length) },
-        consumer::SeparatorUsage(policy),
-    )
-}
-
-mod spiral;
-pub use spiral::SpiralState;
-
-/// Initialize a square spiral with the live map dimensions; diameter is positive.
-/// All scalar arithmetic wraps at 32 bits. No pointer/ownership crosses the ABI.
-#[allow(unsafe_code)] // Export attribute only; implementation is safe Rust.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_spiral_square(
-    x: u32,
-    y: u32,
-    diameter: u32,
-    size_x: u32,
-    size_y: u32,
-) -> SpiralState {
-    spiral::square(x, y, diameter, size_x, size_y)
-}
-
-/// Initialize a rectangular-hole spiral; radius is positive, extents are unsigned.
-/// Live map dimensions are supplied by the facade; no map/storage borrow occurs.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_spiral_hole(
-    x: u32,
-    y: u32,
-    radius: u32,
-    width: u32,
-    height: u32,
-    size_x: u32,
-    size_y: u32,
-) -> SpiralState {
-    spiral::hole(x, y, radius, width, height, size_x, size_y)
-}
-
-/// Advance a non-ended initialized state and skip coordinates outside the live map.
-/// State/results are independent copies; panic aborts without unwinding into C++.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_spiral_advance(
-    state: SpiralState,
-    size_x: u32,
-    size_y: u32,
-) -> SpiralState {
-    state.advance(size_x, size_y)
-}
-
-/// End means current radius equals its limit with a non-invalid direction.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_spiral_end(state: SpiralState) -> u8 {
-    u8::from(state.is_end())
-}
-
-/// Iterator equality compares coordinates only, independent of other state.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_spiral_equal(left: SpiralState, right: SpiralState) -> u8 {
-    u8::from(spiral::equal(left, right))
-}
-
-mod effect;
-mod effectvehicle_func;
-mod encoded;
-mod endian_buffer;
-mod engine;
-mod engine_loading;
-mod livery;
-
-mod engine_capabilities;
-mod vehicle_effect;
-pub use encoded::{
-    Descriptor as EncodedDescriptor, Diagnostic as EncodedDiagnostic, View as EncodedView,
+pub use industry::{
+    IndustryControlFlag, IndustryControlFlags, IndustryDirectoryInvalidateWindowData,
 };
-
-/// Borrow a tagged string descriptor only for the enclosing FFI operation.
-///
-/// # Safety
-/// Tag is 0/1/2. A tag-2 nonempty byte span meets `utf8::borrow`'s contract.
-/// The returned borrow never escapes the enclosing operation.
-#[allow(unsafe_code)]
-unsafe fn encoded_parameter<'a>(
-    descriptor: &EncodedDescriptor,
-) -> strings_type::StringParameterData<'a> {
-    match descriptor.kind {
-        0 => strings_type::StringParameterData::Empty,
-        1 => strings_type::StringParameterData::Integer(descriptor.value),
-        2 => strings_type::StringParameterData::String(unsafe {
-            utf8::borrow(descriptor.bytes, descriptor.length)
-        }),
-        _ => unreachable!("unknown encoded descriptor tag"),
-    }
-}
-
-/// Encode a string ID and tagged parameters into an independently owned Rust result.
-///
-/// # Panics
-/// Aborts if the descriptor count exceeds the documented byte-extent limit.
-///
-/// # Safety
-/// Nonzero count addresses count initialized descriptors, and tag-2 spans stay live for the
-/// call; zero count permits null. `string_assertions` is the original `WITH_ASSERT` guard
-/// (0/1). The caller destroys the result once with `encoded_destroy` (see `encoded_ffi.h`).
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_encoded_serialize(
-    id: u32,
-    descriptors: *const EncodedDescriptor,
-    count: usize,
-    string_assertions: u8,
-) -> *mut std::ffi::c_void {
-    assert!(
-        count <= usize::try_from(isize::MAX).unwrap() / std::mem::size_of::<EncodedDescriptor>()
-    );
-    let parameters: Vec<_> = (0..count)
-        .map(|index| {
-            // SAFETY: Initialized descriptor fields and the total extent are valid.
-            // MSVC i686 can under-align stack arrays; never form a C++-storage
-            // reference/slice. Copy unaligned fields into a Rust-owned local first.
-            let descriptor = unsafe { descriptors.add(index).read_unaligned() };
-            // SAFETY: Nested byte spans share the enclosing operation's lifetime.
-            unsafe { encoded_parameter(&descriptor) }
-        })
-        .collect();
-    Box::into_raw(Box::new(encoded::get_encoded_string_with_args(
-        strings_type::StringID(id),
-        &parameters,
-        string_assertions != 0,
-    )))
-    .cast()
-}
-
-/// Convert permissive legacy quote/colon encoding without validating numeric text.
-///
-/// # Safety
-/// Input is immutable readable bytes in one live allocation, length <= `isize::MAX`;
-/// empty permits null. `fix_code` is 0/1. No pointer is retained. The returned owner
-/// has the same destroy/allocator/panic contract as `encoded_serialize`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_encoded_legacy(
-    data: *const u8,
-    length: usize,
-    fix_code: u8,
-) -> *mut std::ffi::c_void {
-    // SAFETY: Input is readable and remains immutable for this call.
-    let bytes = unsafe { utf8::borrow(data, length) };
-    Box::into_raw(Box::new(encoded::fix_scc_encoded(bytes, fix_code != 0))).cast()
-}
-
-/// Canonicalize numeric records, trying unsigned hex before signed/default-zero.
-///
-/// # Safety
-/// Same input/destroy contract as `encoded_legacy`. Diagnostics contain offsets only
-/// in this complete input, not pointers; keep it alive until C++ replay finishes.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_encoded_negatives(
-    data: *const u8,
-    length: usize,
-) -> *mut std::ffi::c_void {
-    // SAFETY: Input is readable and remains immutable for this call.
-    let bytes = unsafe { utf8::borrow(data, length) };
-    Box::into_raw(Box::new(encoded::fix_scc_encoded_negative(bytes))).cast()
-}
-
-/// Parse, replace, and serialize an internal encoded string in a single operation.
-///
-/// # Safety
-/// Input and replacement spans follow `encoded_ffi.h` and may overlap. Numeric assertions
-/// are active when !`NDEBUG` or `WITH_ASSERT`, string assertions under `WITH_ASSERT`; each
-/// flag is 0/1. The result has `encoded_serialize`'s destroy contract.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_encoded_replace(
-    data: *const u8,
-    length: usize,
-    index: usize,
-    replacement: EncodedDescriptor,
-    numeric_assertions: u8,
-    string_assertions: u8,
-) -> *mut std::ffi::c_void {
-    // SAFETY: Both input and nested replacement bytes are immutable for this call.
-    let bytes = unsafe { utf8::borrow(data, length) };
-    // SAFETY: The tag and nested replacement span obey the descriptor contract.
-    let replacement = unsafe { encoded_parameter(&replacement) };
-    Box::into_raw(Box::new(encoded::replace_param(
-        bytes,
-        index,
-        replacement,
-        numeric_assertions != 0,
-        string_assertions != 0,
-    )))
-    .cast()
-}
-
-/// Obtain a by-value immutable view without mutating/reallocating result storage.
-///
-/// # Safety
-/// owner is a live result from exactly one encoded operation; no concurrent destroy.
-/// Output bytes are borrowed from Rust until destroy, never freed by C++. Empty
-/// output returns null. Diagnostics' offsets refer to the original encoded input.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_encoded_view(owner: *const std::ffi::c_void) -> EncodedView {
-    // SAFETY: The pointer identifies the live Rust owner described above.
-    unsafe { &*owner.cast::<encoded::Output>() }.view()
-}
-
-/// Get one ordered by-value diagnostic; getters never change owner storage.
-///
-/// # Safety
-/// owner has `encoded_view`'s live-owner contract; index < `diagnostic_count`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_encoded_diagnostic(
-    owner: *const std::ffi::c_void,
-    index: usize,
-) -> EncodedDiagnostic {
-    // SAFETY: The owner is live and the index is bounded by its immutable view.
-    unsafe { &*owner.cast::<encoded::Output>() }.diagnostic(index)
-}
-
-/// Destroy the opaque result with Rust's allocator; null is a no-op.
-///
-/// # Safety
-/// A nonnull pointer is a unique live result returned by one encoded operation,
-/// destroyed exactly once after all output/diagnostic views cease use. Never use
-/// C++ delete/free for this pointer. No concurrent getters; panic cannot unwind.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_encoded_destroy(owner: *mut std::ffi::c_void) {
-    if !owner.is_null() {
-        // SAFETY: Ownership is returned exactly once to the allocating Rust Box.
-        drop(unsafe { Box::from_raw(owner.cast::<encoded::Output>()) });
-    }
-}
-
-/// Rounded square root; scalar-only ABI, no ownership or pointers. Panic aborts.
-#[allow(unsafe_code)] // Only the export symbol attribute.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_int_sqrt(value: u32) -> u32 {
-    math::int_sqrt(value)
-}
-
-/// Soft clamp integer bits, preserving narrow promotions and unsigned wrapping.
-/// No allocations, pointers, state, or ownership; panic aborts, never unwinds.
-#[allow(unsafe_code)] // Only the export symbol attribute.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_soft_clamp(
-    value: u64,
-    min: u64,
-    max: u64,
-    width: u8,
-    is_signed: u8,
-) -> u64 {
-    math::soft_clamp(value, min, max, width, is_signed != 0)
-}
-
-mod abi;
-
-/// Return size, alignment and offsets by native type name; unknown names/items return MAX.
-///
-/// # Safety
-/// `name` is a live NUL-terminated C string for this call. No pointer is retained.
-/// Metadata only; panics abort and callbacks/allocation are absent.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_abi_layout_named(
-    name: *const std::ffi::c_char,
-    item: usize,
-) -> usize {
-    // SAFETY: caller supplies the terminated name for this synchronous call.
-    let name = unsafe { std::ffi::CStr::from_ptr(name) };
-    name.to_str()
-        .map_or(usize::MAX, |name| abi::layout(name, item))
-}
-
-/// Create independent admin conversion control; typed VM/JSON state stays in C++.
-/// No C++ pointer/callback enters Rust. OOM/panic abort; the C ABI never unwinds.
-#[allow(unsafe_code)] // Only the export symbol attribute.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_admin_conversion_create(
-    direction: u8,
-    index: i64,
-    depth: i32,
-) -> *mut std::ffi::c_void {
-    Box::into_raw(Box::new(admin_conversion::Engine::new(
-        direction != 0,
-        index,
-        depth,
-    )))
-    .cast()
-}
-
-/// Return an action; execute it in C++ only after this function has returned.
-///
-/// # Safety
-/// Handle is a live, nonnull, exclusively accessed owner returned by create.
-/// The previous scalar response follows `admin_conversion_ffi.h`. No typed borrow
-/// or callback survives return; reentrant VM actions use separate owners.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_admin_conversion_advance(
-    handle: *mut std::ffi::c_void,
-    response: u64,
-) -> AdminAction {
-    // SAFETY: The caller exclusively owns the live engine for this call.
-    unsafe { &mut *handle.cast::<admin_conversion::Engine>() }.advance(response)
-}
-
-/// Destroy control allocations without executing pending typed VM cleanup.
-///
-/// # Safety
-/// Handle is live/non-null, returned by create, and destroyed exactly once with
-/// no active access. No C++ allocation is freed; exceptions never enter Rust.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_admin_conversion_destroy(handle: *mut std::ffi::c_void) {
-    // SAFETY: Return unique ownership to the allocating Rust Box exactly once.
-    drop(unsafe { Box::from_raw(handle.cast::<admin_conversion::Engine>()) });
-}
-
-/// Classify exact raw widget part tags; attributes and containers are distinct.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_widget_part_classify(kind: u8) -> u8 {
-    u8::from(widget_parser::is_attribute_widget_part_type(
-        widget_type::WidgetType(kind),
-    )) | (u8::from(widget_parser::is_container_widget_type(
-        widget_type::WidgetType(kind),
-    )) << 1)
-}
-
-/// Create widget-only traversal state; descriptor/widget pointers stay in C++.
-///
-/// # Panics
-/// Invalid window/trailing-check selectors violate the scalar protocol and abort.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_widget_parser_create(
-    length: u64,
-    window: u8,
-    trailing_check: u8,
-) -> *mut std::ffi::c_void {
-    assert!(window <= 1 && trailing_check <= 1);
-    Box::into_raw(Box::new(widget_parser::Engine::new(
-        length,
-        window != 0,
-        trailing_check != 0,
-    )))
-    .cast()
-}
-
-/// Return an action for execution in C++ after this function returns.
-///
-/// # Safety
-/// Handle is live, nonnull, exclusive and returned by create. Scalar responses
-/// follow `widget_parser_ffi.h`; no callback or C++ object borrow crosses the call.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_widget_parser_advance(
-    handle: *mut std::ffi::c_void,
-    response: u8,
-) -> WidgetAction {
-    // SAFETY: The caller exclusively owns the live engine for this call.
-    unsafe { &mut *handle.cast::<widget_parser::Engine>() }.advance(response)
-}
-
-/// Destroy control allocations without pending typed construction or cleanup.
-///
-/// # Safety
-/// Handle is live/non-null, returned by create and destroyed exactly once with
-/// no active access. No C++ ownership or exception enters Rust.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_widget_parser_destroy(handle: *mut std::ffi::c_void) {
-    // SAFETY: Return unique ownership to the allocating Rust Box exactly once.
-    drop(unsafe { Box::from_raw(handle.cast::<widget_parser::Engine>()) });
-}
-
-mod crypto;
-
-/// Select cargo traversal without borrowing world state; invalid tags return 255.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_plan(mode: u8, selector: u8) -> u8 {
-    station_cargo::plan(
-        script_stationlist::CargoMode(u32::from(mode)),
-        script_stationlist::CargoSelector(u32::from(selector)),
-    )
-}
-
-/// Initialize caller-owned scalar collector; no allocation or retained pointer.
-///
-/// # Safety
-/// State is writable, aligned storage of the documented C layout. Selector < 4.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cargo_init(
-    state: *mut station_cargo::Collector,
-    selector: u8,
-    other: u16,
-) {
-    // SAFETY: Caller supplies writable aligned state with no active access.
-    unsafe {
-        state.write(station_cargo::Collector::new(
-            script_stationlist::CargoSelector(u32::from(selector)),
-            station_type::StationID(other),
-        ));
-    }
-}
-
-/// Feed a packet after typed iteration returns to C++.
-///
-/// # Safety
-/// State and list are live, aligned, exclusive and disjoint for this call only.
-/// Neither is finalized; no callback/world/VM operation enters this Rust frame.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cargo_packet(
-    state: *mut station_cargo::Collector,
-    list: *mut std::ffi::c_void,
-    from: u16,
-    via: u16,
-    amount: u32,
-) {
-    // SAFETY: Exclusive disjoint state/list borrows expire at return.
-    unsafe {
-        (&mut *state).packet(
-            &mut *list.cast::<script_list::List>(),
-            station_type::StationID(from),
-            station_type::StationID(via),
-            amount,
-        );
-    }
-}
-
-/// Begin an origin, resetting only the cumulative-share decoder.
-///
-/// # Safety
-/// State is initialized, live, aligned, exclusive and not finalized.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cargo_origin(
-    state: *mut station_cargo::Collector,
-    origin: u16,
-) {
-    // SAFETY: The caller exclusively borrows the scalar state for this call.
-    unsafe {
-        (&mut *state).origin(station_type::StationID(origin));
-    }
-}
-
-/// Decode a visited cumulative share and feed the selected run.
-///
-/// # Safety
-/// Same disjoint, exclusive state/list contract as `cargo_packet`; origin began.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cargo_share(
-    state: *mut station_cargo::Collector,
-    list: *mut std::ffi::c_void,
-    via: u16,
-    cumulative: u32,
-) {
-    // SAFETY: The disjoint borrows end before another typed iterator operation.
-    unsafe {
-        (&mut *state).share(
-            &mut *list.cast::<script_list::List>(),
-            station_type::StationID(via),
-            cumulative,
-        );
-    }
-}
-
-/// Flush the last positive run once; RAII calls this even on C++ unwinding.
-///
-/// # Safety
-/// State/list are live, aligned, exclusive, disjoint; destination outlives state.
-/// No destructor callback crosses Rust; panic/allocation exhaustion aborts.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_cargo_finish(
-    state: *mut station_cargo::Collector,
-    list: *mut std::ffi::c_void,
-) {
-    // SAFETY: C++ keeps the destination alive through this synchronous finalizer.
-    unsafe {
-        (&mut *state).finish(&mut *list.cast::<script_list::List>());
-    }
-}
-
-/// Scan one historical sanitation step without retaining bytes or doing output.
-///
-/// # Safety
-/// Input is one readable initialized allocation of length <= `ISIZE_MAX`, valid
-/// and immutable only for this call; a null pointer is allowed for zero length.
-/// The returned encoded bytes own their storage. No pointer escapes this call.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_validation_step(
-    bytes: *const u8,
-    length: usize,
-    settings: u8,
-) -> string_validation::Step {
-    // SAFETY: The caller grants the short-lived readable byte allocation.
-    string_validation::step(
-        unsafe { utf8::borrow(bytes, length) },
-        string_type::StringValidationSettings(settings),
-    )
-}
-
-/// Validate a fixed span, requiring its first valid NUL before its end.
-///
-/// # Safety
-/// Same readable allocation/lifetime contract as `validation_step`; no borrow
-/// escapes, no output/allocation/callback occurs, and panics abort.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_validation_valid(bytes: *const u8, length: usize) -> u8 {
-    // SAFETY: The caller supplies immutable bytes for only this call.
-    u8::from(string_validation::valid(unsafe {
-        utf8::borrow(bytes, length)
-    }))
-}
-
-/// Check live consumer capacity, copy in original forward order, then commit.
-///
-/// # Safety
-/// The `string_validation_ffi.h` contract: with capacity accepted, `length` source bytes are
-/// readable and `position..position+length` of the destination is writable, the output start
-/// lies outside a nonempty source range, and zero length accesses neither pointer.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_inplace_write(
-    destination: *mut u8,
-    position: usize,
-    consumed: usize,
-    source: *const u8,
-    length: usize,
-) -> string_validation::Write {
-    let result = string_validation::write_plan(position, consumed, length);
-    if result.accepted != 0 {
-        for index in 0..length {
-            // SAFETY: Caller supplies live valid raw ranges and permitted overlap.
-            // No shared/mutable slices are constructed; this value read ends before write.
-            let byte = unsafe { source.add(index).read() };
-            unsafe { destination.add(position + index).write(byte) };
-        }
-    }
-    result
-}
-
-mod water_regions;
-
-mod industry;
-#[allow(unsafe_code)]
-mod ship_yapf;
-
-mod orders;
-mod owned_bytes;
-mod train;
-mod train_state;
-
-mod cargo_storage;
-mod train_reservation;
-
-mod fleet;
-
-pub(crate) mod clear_map;
-pub(crate) mod rail_map;
-mod subsidy;
-pub(crate) mod tile_map;
-pub mod tree_map;
-pub(crate) mod water_map;
-
-mod cargo_registry;
-pub mod cargo_type;
-pub mod cargotype;
-mod container_func;
-pub mod source_type;
-mod subsidy_base;
-mod tilearea;
-mod timer_game_calendar;
-mod timer_game_common;
-mod timer_game_economy;
-mod timer_game_tick;
-mod timetable;
-
-pub mod subsidy_type;
-
-pub mod landscape_cmd;
-
-mod newgrf_vehicle;
-
-pub mod vehicle_func;
-mod vehicle_gui;
-
-pub mod rail_type;
-
-pub mod base_bitset_type;
-
-mod newgrf_airport;
-mod newgrf_roadstop;
+pub use industry_map::IndustryGraphics;
+pub use industrytype::{
+    CheckProc, IndustryBehaviour, IndustryBehaviours, IndustryConstructionType, IndustryLifeType,
+    IndustryLifeTypes, IndustryTileSpecialFlag, IndustryTileSpecialFlags,
+};
+pub use newgrf_industries::{IndustryAvailabilityCallType, IndustryTrigger};
 pub use newgrf_roadstop::{
     ROADSTOP_CLASS_LABEL_DEFAULT, ROADSTOP_CLASS_LABEL_WAYPOINT, RoadStopAvailabilityType,
     RoadStopClassID, RoadStopDrawMode, RoadStopDrawModes, RoadStopSpecFlag, RoadStopSpecFlags,
     RoadStopView,
 };
-
-mod rail;
-mod type_availability;
-
-mod gfx_type;
-mod house_definition;
-pub mod newgrf_animation_type;
-mod override_manager;
-
-mod industry_map;
-
-pub mod type_registry;
-
-pub mod type_definitions;
-
-mod newgrf_class;
-mod newgrf_industries;
-pub mod newgrf_internal;
-pub mod newgrf_translation;
-
-mod station_association;
-
-mod airport_definitions;
-mod newgrf_layout;
-mod station_definitions;
-
-mod newgrf_act3;
-
-/// Opaque native industry pool shell, distinct from its Rust state owner.
-pub use industry_type::Industry as NativeIndustry;
-/// Native vehicle pool identity with its full base-type domain.
-pub use vehicle_type::VehicleID;
-
-mod tunnel_map;
-
-mod depot_cmd;
-mod depot_func;
-mod depot_map;
-pub mod depot_type;
-mod session;
-
-mod fileio_type;
-mod saveload;
-
-pub mod goal_type;
-pub mod league_type;
-mod objectives;
-mod settings_table;
-mod signs_cmd;
-pub mod signs_type;
-mod story_base;
-pub mod story_type;
-mod void_cmd;
-mod void_map;
-mod window_type;
-
-mod md5;
-mod network_action;
-mod network_auth;
-mod network_client;
-mod network_command;
-mod network_connection;
-mod network_content;
-mod network_crypto;
-mod network_crypto_internal;
-mod network_dispatch;
-mod network_frame;
-mod network_game_info;
-pub mod network_internal;
-mod network_lifecycle;
-mod network_server;
-mod network_socket;
-mod network_tcp;
-pub mod network_type;
-mod tcp_content_type;
-/// Native content slot and protocol value domains.
-pub use tcp_content_type::{ContentID, ContentType, PacketContentType};
-pub mod tcp_game;
-
-/// Native industry domain definitions; native owners and record access remain internal.
-pub use industry::{
-    IndustryControlFlag, IndustryControlFlags, IndustryDirectoryInvalidateWindowData,
+pub use newgrf_spritegroup::SpriteGroupID;
+pub use newgrf_station::{
+    STATION_CLASS_LABEL_DEFAULT, StationClassID, StationSpecFlag, StationSpecFlags, station_spec,
 };
-/// Native builtin industry graphics vocabulary.
-pub use industry_map::IndustryGraphics;
-/// Native industry specification enums and flag sets.
-pub use industrytype::{
-    CheckProc, IndustryBehaviour, IndustryBehaviours, IndustryConstructionType, IndustryLifeType,
-    IndustryLifeTypes, IndustryTileSpecialFlag, IndustryTileSpecialFlags,
-};
-/// Native industry availability and legacy trigger vocabulary.
-pub use newgrf_industries::{IndustryAvailabilityCallType, IndustryTrigger};
-/// Native industry density setting vocabulary.
+pub use newgrf_storage::PersistentStorageID;
 pub use settings_type::IndustryDensity;
-/// Native sound indices; no sound data or ownership is exposed.
 pub use sound_type::{SoundFx, SoundID};
+pub use tcp_content_type::{ContentID, ContentType, PacketContentType};
+pub use vehicle_type::{
+    DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleRandomTrigger, VehicleRandomTriggers,
+    VehicleType,
+};

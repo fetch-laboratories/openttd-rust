@@ -241,3 +241,58 @@ crate::abi::layouts! {
         direction,
     };
 }
+
+/// `SpiralTileIterator::SpiralTileIterator(TileIndex, uint)` for C++, with the live map
+/// dimensions. The diameter is positive.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_spiral_square(
+    x: u32,
+    y: u32,
+    diameter: u32,
+    size_x: u32,
+    size_y: u32,
+) -> SpiralState {
+    square(x, y, diameter, size_x, size_y)
+}
+
+/// `SpiralTileIterator::SpiralTileIterator(TileIndex, uint, uint, uint)` for C++, with the
+/// live map dimensions. The radius is positive.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_spiral_hole(
+    x: u32,
+    y: u32,
+    radius: u32,
+    width: u32,
+    height: u32,
+    size_x: u32,
+    size_y: u32,
+) -> SpiralState {
+    hole(x, y, radius, width, height, size_x, size_y)
+}
+
+/// `SpiralTileIterator::operator++` for C++, on a state that has not ended.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_spiral_advance(
+    state: SpiralState,
+    size_x: u32,
+    size_y: u32,
+) -> SpiralState {
+    state.advance(size_x, size_y)
+}
+
+/// `SpiralTileIterator::IsEnd` for C++.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_spiral_end(state: SpiralState) -> u8 {
+    u8::from(state.is_end())
+}
+
+/// `SpiralTileIterator::operator==` for C++.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_spiral_equal(left: SpiralState, right: SpiralState) -> u8 {
+    u8::from(equal(left, right))
+}

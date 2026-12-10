@@ -52,8 +52,7 @@ use crate::road_map::{
 };
 use crate::road_type::{DisallowedRoadDirections, ROADTRAMTYPES, RoadBits, RoadTramType, RoadType};
 use crate::services::{
-    CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services, TownHandle,
-    TransportType,
+    CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services,
 };
 use crate::slope_func::{
     get_highest_slope_corner, get_slope_max_z, is_slope_with_one_corner_raised, is_steep_slope,
@@ -72,11 +71,13 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{DiagonalTileArea, OrthogonalTileArea, TileIterator};
 use crate::town::{RatedTown, RatingChange, TownRatingCheckType};
+use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_ROAD_DOWN_STEP_EDGE, RATING_ROAD_DOWN_STEP_INNER, RATING_ROAD_MINIMUM, TownID,
 };
 use crate::track_func::axis_to_track;
 use crate::track_type::TrackBits;
+use crate::transport_type::TransportType;
 use crate::tunnelbridge::get_tunnel_bridge_length;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_func::vehicles_on_tile;
@@ -592,9 +593,9 @@ impl<'a> Ctx<'a> {
     /// `CommandCost((rtt == RTT_TRAM) ? STR_ERROR_THERE_IS_NO_TRAMWAY : STR_ERROR_THERE_IS_NO_ROAD)`.
     fn no_road(out: Cost<'_>, rtt: RoadTramType) {
         out.error(if rtt == RoadTramType::RTT_TRAM {
-            STR_ERROR_THERE_IS_NO_TRAMWAY.0
+            STR_ERROR_THERE_IS_NO_TRAMWAY
         } else {
-            STR_ERROR_THERE_IS_NO_ROAD.0
+            STR_ERROR_THERE_IS_NO_ROAD
         });
     }
     /// A nested `Command<...>::Do(flags, tile, ...)` running `body` with the nested
@@ -952,7 +953,7 @@ impl<'a> Ctx<'a> {
                 let f = get_road_foundation(tileh, present, self.check());
 
                 if self.world.has_road_works(tile) && self.current_company() != Owner::WATER {
-                    return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS.0);
+                    return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS);
                 }
 
                 /* Autocomplete to a straight road
@@ -1305,7 +1306,7 @@ impl<'a> Ctx<'a> {
                 TileType::MP_ROAD => match self.world.get_road_tile_type(tile) {
                     RoadTileType::Normal => {
                         if self.world.has_road_works(tile) {
-                            return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS.0);
+                            return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS);
                         }
 
                         other_bits = self.world.get_road_bits(tile, other_road_tram_type(rtt));
@@ -1322,7 +1323,7 @@ impl<'a> Ctx<'a> {
                             && crossing
                         {
                             /* Junctions cannot be one-way */
-                            return cost.error(STR_ERROR_ONEWAY_ROADS_CAN_T_HAVE_JUNCTION.0);
+                            return cost.error(STR_ERROR_ONEWAY_ROADS_CAN_T_HAVE_JUNCTION);
                         }
                         if (existing & pieces) == pieces {
                             /* We only want to set the (dis)allowed road directions */
@@ -1361,7 +1362,7 @@ impl<'a> Ctx<'a> {
                                 }
                                 return cost.zero();
                             }
-                            return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                            return cost.error(STR_ERROR_ALREADY_BUILT);
                         }
                         /* Disallow breaking end-of-line of someone else
                          * so trams can still reverse on this tile. */
@@ -1378,7 +1379,7 @@ impl<'a> Ctx<'a> {
 
                     RoadTileType::Crossing => {
                         if road_no_level_crossing(self.shared, rt) {
-                            return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
+                            return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD);
                         }
 
                         other_bits = self.world.get_crossing_road_bits(tile);
@@ -1391,13 +1392,13 @@ impl<'a> Ctx<'a> {
                         pieces = other_bits; // we need to pay for both roadbits
 
                         if self.world.has_tile_road_type(tile, rtt) {
-                            return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                            return cost.error(STR_ERROR_ALREADY_BUILT);
                         }
                     }
 
                     RoadTileType::Depot => {
                         if (get_any_road_bits(self.shared, tile, rtt, false) & pieces) == pieces {
-                            return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                            return cost.error(STR_ERROR_ALREADY_BUILT);
                         }
                         need_to_clear = true;
                     }
@@ -1407,12 +1408,12 @@ impl<'a> Ctx<'a> {
 
                 TileType::MP_RAILWAY => {
                     if is_steep_slope(tileh) {
-                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                     }
 
                     /* Level crossings may only be built on these slopes */
                     if !has_bit(VALID_LEVEL_CROSSING_SLOPES, tileh.0) {
-                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                     }
 
                     if !(self.r.crossing_with_competitor)()
@@ -1431,11 +1432,11 @@ impl<'a> Ctx<'a> {
                     }
 
                     if road_no_level_crossing(self.shared, rt) {
-                        return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
+                        return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD);
                     }
 
                     if rail_no_level_crossings(self.shared, self.world.get_rail_type(tile)) {
-                        return cost.error(STR_ERROR_CROSSING_DISALLOWED_RAIL.0);
+                        return cost.error(STR_ERROR_CROSSING_DISALLOWED_RAIL);
                     }
 
                     let roaddir = match self.world.get_track_bits(tile) {
@@ -1529,7 +1530,7 @@ impl<'a> Ctx<'a> {
 
                 TileType::MP_STATION => {
                     if (get_any_road_bits(self.shared, tile, rtt, false) & pieces) == pieces {
-                        return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                        return cost.error(STR_ERROR_ALREADY_BUILT);
                     }
                     if !self.world.is_drive_through_stop_tile(tile) {
                         need_to_clear = true;
@@ -1547,7 +1548,7 @@ impl<'a> Ctx<'a> {
                     pieces = curbits; // we need to pay for both roadbits
 
                     if self.world.has_tile_road_type(tile, rtt) {
-                        return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                        return cost.error(STR_ERROR_ALREADY_BUILT);
                     }
                 }
 
@@ -1571,7 +1572,7 @@ impl<'a> Ctx<'a> {
                         break 'do_clear;
                     }
                     if self.world.has_tile_road_type(tile, rtt) {
-                        return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                        return cost.error(STR_ERROR_ALREADY_BUILT);
                     }
                     /* Don't allow adding roadtype to the bridge/tunnel when vehicles are already driving on it */
                     self.tunnel_bridge_is_free(
@@ -1603,7 +1604,7 @@ impl<'a> Ctx<'a> {
             /* Return an error if we need to build a foundation (ret != 0) but the
              * current setting is turned off */
             if !ret.ok() || (ret.money() != 0 && !(self.shared.build_on_slopes)()) {
-                return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
             }
             cost.add_money(ret.money());
         }
@@ -1623,7 +1624,7 @@ impl<'a> Ctx<'a> {
                     if bits != RoadBits::ROAD_NONE
                         && get_road_foundation(slope, bits, self.check()) != found_new
                     {
-                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                     }
                 }
             }
@@ -1912,12 +1913,12 @@ impl<'a> Ctx<'a> {
                         town_id: TownID::INVALID,
                     },
                 );
-                if !is_ai && ret.message() == STR_ERROR_ALREADY_BUILT.0 {
+                if !is_ai && ret.message() == STR_ERROR_ALREADY_BUILT {
                     had_success = true;
                 }
                 if !ret.ok() {
                     last_error.take(ret);
-                    if last_error.message() != STR_ERROR_ALREADY_BUILT.0 {
+                    if last_error.message() != STR_ERROR_ALREADY_BUILT {
                         if is_ai {
                             return cost.take(last_error);
                         }
@@ -2075,8 +2076,8 @@ impl<'a> Ctx<'a> {
                 } else {
                     /* Some errors are more equal than others. */
                     let message = last_error.message();
-                    if message != STR_ERROR_OWNED_BY.0
-                        && message != STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.0
+                    if message != STR_ERROR_OWNED_BY
+                        && message != STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS
                     {
                         last_error.take(ret);
                     }
@@ -2118,7 +2119,7 @@ impl<'a> Ctx<'a> {
         let tileh = self.world.tile_slope(tile);
         if tileh != Slope::SLOPE_FLAT {
             if !(self.shared.build_on_slopes)() || !can_build_depot_by_tileh(dir, tileh) {
-                return cost.error(STR_ERROR_FLAT_LAND_REQUIRED.0);
+                return cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
             }
             cost.add_money(crate::company::price(Price::PR_BUILD_FOUNDATION));
         }
@@ -2157,7 +2158,7 @@ impl<'a> Ctx<'a> {
             }
 
             if self.world.is_bridge_above(tile) {
-                return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
             }
 
             if !(self.r.depot_available)() {
@@ -2267,14 +2268,14 @@ impl<'a> Ctx<'a> {
                     }
                     return;
                 }
-                cost.error(STR_ERROR_MUST_REMOVE_ROAD_FIRST.0);
+                cost.error(STR_ERROR_MUST_REMOVE_ROAD_FIRST);
             }
 
             RoadTileType::Crossing => {
                 cost.set(0);
 
                 if flags.test(DoCommandFlag::Auto) {
-                    return cost.error(STR_ERROR_MUST_REMOVE_ROAD_FIRST.0);
+                    return cost.error(STR_ERROR_MUST_REMOVE_ROAD_FIRST);
                 }
 
                 /* Must iterate over the roadtypes in a reverse manner because
@@ -2309,7 +2310,7 @@ impl<'a> Ctx<'a> {
 
             _ => {
                 if flags.test(DoCommandFlag::Auto) {
-                    return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
+                    return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
                 }
                 self.remove_road_depot(cost, tile, flags);
             }
@@ -2321,7 +2322,7 @@ impl<'a> Ctx<'a> {
     /// Pre: `invalidate == true` implies `_generating_world == true`.
     fn update_nearest_town_for_road_tiles(&self, invalidate: bool) {
         self.world
-            .assert_with(|| !invalidate || self.town.generating_world());
+            .assert_with(|| !invalidate || crate::genworld::generating());
 
         for t in Map::iterate(self.map_size()) {
             if self.world.is_tile_type(t, TileType::MP_ROAD)
@@ -2560,7 +2561,7 @@ impl<'a> Ctx<'a> {
     /// `error.MakeError(STR_ERROR_OWNED_BY)` with the town's owned-by parameters for the
     /// local company, as `CmdConvertRoad` writes it.
     fn owned_by_town(&self, error: Cost<'_>, tile: TileIndex) {
-        error.make_error(STR_ERROR_OWNED_BY.0);
+        error.make_error(STR_ERROR_OWNED_BY);
         if crate::company::is_local_company(self.command.shared) {
             (self.cost.encode_owned_by)(error.0, Owner::TOWN, tile);
         }
@@ -2610,9 +2611,9 @@ impl<'a> Ctx<'a> {
         cost.set(0);
         // by default, there is no road to convert.
         error.error(if rtt == RoadTramType::RTT_TRAM {
-            STR_ERROR_NO_SUITABLE_TRAMWAY.0
+            STR_ERROR_NO_SUITABLE_TRAMWAY
         } else {
-            STR_ERROR_NO_SUITABLE_ROAD.0
+            STR_ERROR_NO_SUITABLE_ROAD
         });
         let mut found_convertible_road = false; // whether we actually did convert any road/tram (see bug #7633)
 
@@ -2657,7 +2658,7 @@ impl<'a> Ctx<'a> {
                         if self.world.is_level_crossing(tile)
                             && road_no_level_crossing(self.shared, to_type)
                         {
-                            error.make_error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
+                            error.make_error(STR_ERROR_CROSSING_DISALLOWED_ROAD);
                             break 'next;
                         }
                     }

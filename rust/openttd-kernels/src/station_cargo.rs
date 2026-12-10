@@ -6,9 +6,13 @@
  */
 
 //! Stack-owned cargo collector. Typed world iteration stays outside Rust.
+//!
+//! The collector contract of the exports: `state` is a live, aligned [`Collector`] that
+//! `openttd_rust_cargo_init` wrote and that has not finished, and `list` a live script list
+//! that outlives it; for the call each is exclusive, and the two are disjoint.
 
 use crate::script_list::List;
-use crate::script_stationlist::{CargoMode, CargoSelector};
+use crate::script_stationlist::CargoSelector;
 use crate::station_type::StationID;
 
 /// `CargoCollector` scalar state pinned by `station_cargo_ffi.h` on 32/64-bit
@@ -106,28 +110,6 @@ impl Collector {
     }
 }
 
-/// Select the typed traversal that the native `ScriptStationList_Cargo`
-/// constructor performs. The result is the fork's traversal code: 0 all packets
-/// (`CargoWaiting::Add`), 1 the `equal_range(via)` packets of
-/// `CargoWaitingViaByFrom`, 2 all flows (`CargoPlanned::Add`), 3 the
-/// `flows.find(from)` entry of `CargoPlannedFromByVia`; `u8::MAX` for an
-/// invalid mode or selector.
-pub fn plan(mode: CargoMode, selector: CargoSelector) -> u8 {
-    match (mode, selector) {
-        (CargoMode::CM_WAITING, CargoSelector::CS_VIA_BY_FROM) => 1,
-        (
-            CargoMode::CM_WAITING,
-            CargoSelector::CS_BY_FROM | CargoSelector::CS_BY_VIA | CargoSelector::CS_FROM_BY_VIA,
-        ) => 0,
-        (CargoMode::CM_PLANNED, CargoSelector::CS_FROM_BY_VIA) => 3,
-        (
-            CargoMode::CM_PLANNED,
-            CargoSelector::CS_BY_FROM | CargoSelector::CS_VIA_BY_FROM | CargoSelector::CS_BY_VIA,
-        ) => 2,
-        _ => u8::MAX,
-    }
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCargoCollector" ["probe"] => Collector {
@@ -139,4 +121,91 @@ crate::abi::layouts! {
         selector,
         finalized,
     };
+}
+
+/// `CargoCollector::CargoCollector` for C++. `selector` is below 4.
+///
+/// # Safety
+/// `state` is writable aligned storage for a [`Collector`], with no other access.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that writes its collector")]
+pub unsafe extern "C" fn openttd_rust_cargo_init(state: *mut Collector, selector: u8, other: u16) {
+    // SAFETY: The storage contract of this function.
+    unsafe {
+        state.write(Collector::new(
+            CargoSelector(u32::from(selector)),
+            StationID(other),
+        ));
+    }
+}
+
+/// `CargoCollector::Update<Tselector>` for C++, for one packet.
+///
+/// # Safety
+/// `state` and `list` meet the module's collector contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its collector and list")]
+pub unsafe extern "C" fn openttd_rust_cargo_packet(
+    state: *mut Collector,
+    list: *mut std::ffi::c_void,
+    from: u16,
+    via: u16,
+    amount: u32,
+) {
+    // SAFETY: The collector contract of this function.
+    unsafe {
+        (&mut *state).packet(
+            &mut *list.cast::<List>(),
+            StationID(from),
+            StationID(via),
+            amount,
+        );
+    }
+}
+
+/// The start of one `FlowStatMap` entry of `ScriptStationList_CargoPlanned::Add`, for C++.
+///
+/// # Safety
+/// `state` meets the module's collector contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its collector")]
+pub unsafe extern "C" fn openttd_rust_cargo_origin(state: *mut Collector, origin: u16) {
+    // SAFETY: The collector contract of this function.
+    unsafe {
+        (&mut *state).origin(StationID(origin));
+    }
+}
+
+/// One share of `ScriptStationList_CargoPlanned::Add`, for C++, by its cumulative value.
+///
+/// # Safety
+/// `state` and `list` meet the module's collector contract, and an origin has begun.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its collector and list")]
+pub unsafe extern "C" fn openttd_rust_cargo_share(
+    state: *mut Collector,
+    list: *mut std::ffi::c_void,
+    via: u16,
+    cumulative: u32,
+) {
+    // SAFETY: The collector contract of this function.
+    unsafe {
+        (&mut *state).share(&mut *list.cast::<List>(), StationID(via), cumulative);
+    }
+}
+
+/// `CargoCollector::~CargoCollector` for C++, which runs it on unwinding too.
+///
+/// # Safety
+/// `state` and `list` meet the module's collector contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its collector and list")]
+pub unsafe extern "C" fn openttd_rust_cargo_finish(
+    state: *mut Collector,
+    list: *mut std::ffi::c_void,
+) {
+    // SAFETY: The collector contract of this function.
+    unsafe {
+        (&mut *state).finish(&mut *list.cast::<List>());
+    }
 }

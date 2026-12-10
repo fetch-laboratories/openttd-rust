@@ -35,6 +35,7 @@
 #include "command_cost_native_services.h"
 #include "company_services.h"
 #include "company_adapter.h"
+#include "company_identity_ffi.h"
 #include "../object_base.h"
 #include "../strings_func.h"
 #include "../table/strings.h"
@@ -48,9 +49,9 @@
 #include "services_rail.h"
 #include "rail_yapf_ffi.h"
 #include "services_newgrf.h"
-#include "../newgrf_canal.h"
-#include "../rail.h"
 #include "../road.h"
+#include "../rail.h"
+#include "../newgrf_canal.h"
 #include "spec_services.hpp"
 #include "services_road.h"
 #include "../road_map.h"
@@ -192,16 +193,24 @@ static void CostErrorOwner(OpenTTDCommandCost *out, uint8_t owner) noexcept { Na
 const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 {
 	static const OpenTTDCommandCostServices services{
-		.construct = CostConstruct, .destroy = CostDestroy,
-		.zero = CostZero, .error = CostError, .expense_money = CostExpenseMoney,
-		.error_extra = CostErrorExtra,
-		.error_param = CostErrorParam,
 		.add = CostAdd,
+		.amount = CostAmount,
+		.construct = CostConstruct,
+		.destroy = CostDestroy,
+		.encode_owned_by = CostEncodeOwnedBy,
+		.error = CostError,
+		.error_extra = CostErrorExtra,
+		.error_message = CostErrorMessage,
+		.error_owner = CostErrorOwner,
+		.error_param = CostErrorParam,
+		.expense = CostExpense,
+		.expense_money = CostExpenseMoney,
+		.make_error = CostMakeError,
+		.money = CostMoney,
 		.move = CostMove,
-		.amount = CostAmount, .success = CostSuccess, .error_message = CostErrorMessage, .money = CostMoney,
-		.expense = CostExpense, .make_error = CostMakeError,
-		.encode_owned_by = CostEncodeOwnedBy, .error_owner = CostErrorOwner,
 		.set_encoded_message = CostSetEncodedMessage,
+		.success = CostSuccess,
+		.zero = CostZero,
 	};
 	return services;
 }
@@ -225,17 +234,17 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 		},
 		.command_type = [](uint8_t cmd) noexcept { return GetCommandType(static_cast<Commands>(cmd)); },
 		.command_valid = [](uint8_t cmd) noexcept { return IsValidCommand(static_cast<Commands>(cmd)); },
+		.company = []() noexcept { return &GetRustCompanyServices(); },
+		.cost = &GetRustCommandCostServices(),
+		.error_message = CommandErrorMessage,
+		.estimate = CommandEstimate,
 		.finance = &GetRustCompanyFinanceServices(),
 		.infrastructure_dirty = RustInfrastructureDirty,
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
-		.company = []() noexcept { return &GetRustCompanyServices(); },
-		.shared = &GetRustSharedServices(),
-		.cost = &GetRustCommandCostServices(),
 		.rail_map = &GetRustRailMapServices(),
-		.signals = &GetRustSignalServices(),
+		.shared = &GetRustSharedServices(),
 		.shift_pressed = CommandShiftPressed,
-		.error_message = CommandErrorMessage,
-		.estimate = CommandEstimate,
+		.signals = &GetRustSignalServices(),
 	};
 	return services;
 }
@@ -522,15 +531,9 @@ static_assert(RATING_MINIMUM == -1000 && RATING_MAXIMUM == 1000 && RATING_BRIBE_
 static uint8_t Shared_drive_through_axis(uint32_t tile) noexcept { return GetDriveThroughStopAxis(TileIndex{tile}); }
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
-static void SharedUpdateLevelCrossing(uint32_t tile, bool sound) noexcept { UpdateLevelCrossing(TileIndex{tile}, sound); }
-static Trackdir SharedTrainTrackdir(const Train *v) noexcept { return v->GetVehicleTrackdir(); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
 static uint32_t SharedMapMaxY() noexcept { return Map::MaxY(); }
-static uint8_t SharedPlaneSpeed() noexcept { return RustPlaneSpeed(); }
 static bool SharedNoJetcrash() noexcept { return _cheats.no_jetcrash.value; }
-static uint8_t SharedPlaneCrashes() noexcept { return RustPlaneCrashes(); }
-static bool SharedServiceAtHelipad() noexcept { return RustServiceAtHelipad(); }
-static bool SharedDisasterSound() noexcept { return RustDisasterSound(); }
 
 static size_t SharedTownCount() noexcept { return Town::GetNumItems(); }
 static bool SharedRecession() noexcept { return EconomyIsInRecession(); }
@@ -568,6 +571,68 @@ static uint8_t *StationHadVehicleOfTypeField(Station *st) noexcept { return rein
 static_assert(CF_END == 9 && RTSG_END == 13 && ROTSG_END == 12 && GSF_DEFAULT == 22);
 static_assert(GSF_ORIGINAL_STRINGS == 0x48 && static_cast<uint8_t>(StandardSpriteGroup::Default) == 0 && static_cast<uint8_t>(StandardSpriteGroup::Purchase) == 1);
 constinit const OpenTTDSharedServices _rust_shared_services{
+	/* The entry's context and random draw. */
+	.context = nullptr,
+	.random = SharedRandom,
+	/* Tables of other owners. */
+	.command_post = GetRustCommandPostServices,
+	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
+	.map = &_rust_map_statics,
+	.movement = &_rust_movement_services,
+	.newgrf_specs = &_rust_newgrf_specs,
+	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
+	.road_commands = []() noexcept { return &GetRustRoadCommandServices(); },
+	.road_stops = []() noexcept { return &GetRustRoadStopServices(); },
+	.settings = &_rust_setting_addresses,
+	.snow_line_support = { .destroy = DestroySnowLine },
+	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
+	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
+	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
+	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },
+	/* Companies. */
+	.company_human = OpenTTDCompanyIsValidHuman,
+	.company_valid = OpenTTDCompanyIsValid,
+	.current_company = RustCurrentCompanyID,
+	.local_company = RustLocalCompanyID,
+	.next_company = SharedNextCompany,
+	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
+	/* Game state and settings, read as values. */
+	.autoslope = RustAutoslopeEnabled,
+	.build_on_slopes = RustBuildOnSlopes,
+	.cargo_name = RustCargoName,
+	.disaster_sound = RustDisasterSound,
+	.forbid_90_deg = RustForbid90Deg,
+	.no_jetcrash = SharedNoJetcrash,
+	.plane_crashes = RustPlaneCrashes,
+	.plane_speed = RustPlaneSpeed,
+	.recession = SharedRecession,
+	.service_at_helipad = RustServiceAtHelipad,
+	.station_serve_neutral = RustServeNeutralIndustries,
+	.tick_counter = openttd_orders_tick_counter,
+	/* Map reads and writes. */
+	.apply_foundation = RustApplyFoundation,
+	.bridge_speed = MapSvcBridgeSpeed,
+	.clear_bridge_middle = RustClearBridgeMiddle,
+	.clear_ground = OpenTTDClearGround,
+	.depot_index = MapSvcDepotIndex,
+	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
+	.make_shore = OpenTTDMakeShore,
+	.make_snow = RustMakeSnow,
+	.map_max_x = SharedMapMaxX,
+	.map_max_y = SharedMapMaxY,
+	.set_fence = RustSetFieldFence,
+	.set_tile_owner = RustSetTileOwner,
+	.set_tropic_zone = SharedSetTropicZone,
+	.tile_max_z = Shared_tile_max_z,
+	.tile_owner = RustTileOwnerValue,
+	.tile_slope = SharedTileSlope,
+	.tile_type = SharedTileType,
+	.tile_valid = Shared_tile_valid,
+	.tile_z = SharedTileZ,
+	.town_index = Shared_town_index,
+	.tree_ground = OpenTTDTreeGround,
+	.tropic_zone = SharedTropicZone,
+	/* Rail types. */
 	.rail_type_acceleration_type = [](const RailTypeInfo *rti) noexcept { return to_underlying(rti->acceleration_type); },
 	.rail_type_badges = [](const RailTypeInfo *rti) noexcept { return RustSpecBadgeView(rti); },
 	.rail_type_compatible_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->compatible_railtypes.base(); },
@@ -581,149 +646,50 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.rail_type_label = [](const RailTypeInfo *rti) noexcept { return rti->label; },
 	.rail_type_max_speed = [](const RailTypeInfo *rti) noexcept { return rti->max_speed; },
 	.rail_type_powered_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->powered_railtypes.base(); },
-	.command_post = GetRustCommandPostServices,
-	.movement = &_rust_movement_services,
-	.set_tile_owner = RustSetTileOwner,
-	.autoslope = RustAutoslopeEnabled,
+	/* Road. */
+	.crossing_reserved = RustCrossingReserved,
+	.may_have_road = Shared_may_have_road,
+	.road_bits = Shared_road_bits,
+	.road_powered = Shared_road_powered,
+	.set_crossing_reserved = RustSetCrossingReserved,
+	.set_road_bits = Shared_set_road_bits,
+	.set_road_directions = Shared_set_road_directions,
+	.set_road_owner = RustSetRoadOwner,
+	.set_road_type = Shared_set_road_type,
+	/* Stations and waypoints. */
+	.base_station = [](uint16_t station) noexcept { return BaseStation::Get(StationID(station)); },
 	.bay_stop_direction = Shared_bay_stop_direction,
-	.bridge_speed = MapSvcBridgeSpeed,
-	.build_on_slopes = RustBuildOnSlopes,
-	.cargo_name = RustCargoName,
-	.clear_square_services = {
-
-		.generating_world = OpenTTDGeneratingWorld,
-	},
-	.company_human = OpenTTDCompanyIsValidHuman,
-	.company_infrastructure = RustCompanyInfrastructure,
-	.company_valid = OpenTTDCompanyIsValid,
-	.context = nullptr,
-	.cost_animation = RustCostOrIncomeAnimation,
-	.current_company = RustCurrentCompanyID,
-	.depot_index = MapSvcDepotIndex,
-	.disaster_sound = SharedDisasterSound,
 	.drive_through_axis = Shared_drive_through_axis,
-	.forbid_90_deg = RustForbid90Deg,
-	.house_spec_get = RustHouseSpec,
-	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
+	.for_each_station = SharedForEachStation,
 	.is_bay_stop = Shared_is_bay_stop,
 	.is_drive_through_stop = Shared_is_drive_through_stop,
-	.local_company = RustLocalCompanyID,
-	.set_local_company_id = [](uint8_t company) noexcept { _local_company = CompanyID(company); },
-	.map = &_rust_map_statics,
-	.settings = &_rust_setting_addresses,
-	.map_max_x = SharedMapMaxX,
-	.map_max_y = SharedMapMaxY,
-	.mark_dirty = RustMarkTileDirty,
-	.mark_dirty_height = RustMarkTileDirtyHeight,
-	.next_company = SharedNextCompany,
-	.no_jetcrash = SharedNoJetcrash,
-	.plane_crashes = SharedPlaneCrashes,
-	.plane_speed = SharedPlaneSpeed,
-	.random = SharedRandom,
-	.road_bits = Shared_road_bits,
-	.crossing_reserved = RustCrossingReserved,
-	.set_crossing_reserved = RustSetCrossingReserved,
-	.may_have_road = Shared_may_have_road,
-	.set_road_bits = Shared_set_road_bits,
-	.set_road_type = Shared_set_road_type,
-	.set_road_owner = RustSetRoadOwner,
-	.set_road_directions = Shared_set_road_directions,
-	.road_powered = Shared_road_powered,
-	.type_availability = []() noexcept { return &GetRustTypeAvailabilityServices(); },
-	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
-	.service_at_helipad = SharedServiceAtHelipad,
-	.clear_bridge_middle = RustClearBridgeMiddle,
-	.set_tropic_zone = SharedSetTropicZone,
-
-	.snow_line_support = { .destroy = DestroySnowLine },
-	.station_index = MapSvcStationIndex,
-	.station_had_vehicle_of_type = [](uint16_t station) noexcept -> uint8_t { return *StationHadVehicleOfTypeField(Station::Get(StationID(station))); },
-	.station_add_vehicle_of_type = [](uint16_t station, uint8_t type) noexcept { *StationHadVehicleOfTypeField(Station::Get(StationID(station))) |= type; },
 	.station_had_vehicle_of_type_field = StationHadVehicleOfTypeField,
-	.station_xy = [](uint16_t station) noexcept { return Station::Get(StationID(station))->xy.base(); },
-	.base_station = [](uint16_t station) noexcept { return BaseStation::Get(StationID(station)); },
-	.base_station_xy = [](uint16_t station) noexcept { return BaseStation::Get(StationID(station))->xy.base(); },
-	.station_facilities = [](uint16_t station) noexcept { return Station::Get(StationID(station))->facilities.base(); },
-	.waypoint_is_single_tile = RustWaypointSingleTile,
-	.road_commands = []() noexcept { return &GetRustRoadCommandServices(); },
-	.kdtree_partition = RustKdtreePartition,
-	.station_commands = []() noexcept { return &GetRustStationCommandServices(); },
-	.station_catchment = []() noexcept { return &GetRustStationCatchmentServices(); },
-	.station_serve_neutral = RustServeNeutralIndustries,
+	.station_index = MapSvcStationIndex,
 	.station_type = [](uint32_t tile) noexcept { return GetStationType(TileIndex{tile}); },
-
-	.town_next_id = OpenTTDNextTownID,
+	.waypoint_is_single_tile = RustWaypointSingleTile,
+	/* Towns. */
+	.house_spec_get = RustHouseSpec,
 	.town_by_id = [](uint32_t id) noexcept { return reinterpret_cast<OpenTTDTownHandle *>(OpenTTDTownShellByID(id)); },
-	.town_owner_by_id = OpenTTDTownOwnerByID,
-	.utf8_length = RustUtf8Length,
-	.vehicle_next = RustNextVehicle,
-	.tile_max_z = Shared_tile_max_z,
-	.tile_owner = RustTileOwnerValue,
-	.tile_slope = SharedTileSlope,
-	.tile_type = SharedTileType,
-	.tile_valid = Shared_tile_valid,
-	.tile_z = SharedTileZ,
-	.town_index = Shared_town_index,
-	.town_owner = SharedTownOwner,
-	.train_trackdir = SharedTrainTrackdir,
-	.tropic_zone = SharedTropicZone,
-	.update_level_crossing = SharedUpdateLevelCrossing,
-	.recession = SharedRecession,
-	.tick_counter = openttd_orders_tick_counter,
 	.town_count = SharedTownCount,
-
-	.apply_foundation = RustApplyFoundation,
-	.clear_ground = OpenTTDClearGround,
-
-	.make_shore = OpenTTDMakeShore,
-	.make_snow = RustMakeSnow,
-	.play_sound = RustPlayTileSound,
-	.play_tile_sound = RustGRFPlayTileSound,
-	.set_fence = RustSetFieldFence,
-	.tree_ground = OpenTTDTreeGround,
-	.water_services = []() noexcept { return &GetRustWaterGroundServices(); },
-	.for_each_station = SharedForEachStation,
-	.road_stops = []() noexcept { return &GetRustRoadStopServices(); },
-	.nearby_tile = RustSignedNearbyTile,
-	.nearby_tile_information = RustNearbyTileInformation,
-	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
-	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },
-	.screen_dirty = RustScreenDirty,
-	.string_data = [](const void *ptr, size_t *length) noexcept {
-		const std::string &str = *static_cast<const std::string *>(ptr);
-		*length = str.size();
-		return reinterpret_cast<const uint8_t *>(str.data());
-	},
-	.terrain_type = RustTerrainType,
+	.town_next_id = OpenTTDNextTownID,
+	.town_owner = SharedTownOwner,
+	.town_owner_by_id = OpenTTDTownOwnerByID,
+	/* Vehicles. */
+	.vehicle_next = RustNextVehicle,
+	/* NewGRF files and callbacks. */
+	.add_string_for_mapping = [](uint32_t source, StringID *target) noexcept { AddStringForMapping(GRFStringID{source}, target); },
 	.badge_set_grf_file = [](Badge *badge, const GRFFile *grffile) noexcept { badge->grf_prop.SetGRFFile(grffile); },
 	.badge_set_local_id = [](Badge *badge, uint16_t local_id) noexcept { badge->grf_prop.local_id = local_id; },
 	.badge_set_name = [](Badge *badge, StringID name) noexcept { badge->name = name; },
 	.badge_set_sprite_group = [](Badge *badge, uint8_t feature, const SpriteGroup *group) noexcept { badge->grf_prop.SetSpriteGroup(static_cast<GrfSpecFeature>(feature), group); },
 	.copyable_badges = RustCopyableBadges,
-	.get_badge = [](uint32_t index) noexcept { return GetBadge(BadgeID{index}); },
-	.grf_file_badge_list = [](const GRFFile *file, size_t index) noexcept -> uint32_t { return file->badge_list[index].base(); },
-	.grf_file_badge_list_size = [](const GRFFile *file) noexcept { return std::size(file->badge_list); },
-	.grf_file_badge_map_find = [](const GRFFile *file, uint16_t id, uint32_t *badge) noexcept { auto found = file->badge_map.find(id); if (found == std::end(file->badge_map)) return false; *badge = found->second.base(); return true; },
-	.grf_file_version = RustGRFFileVersion,
-	.grf_file_cargo_list = [](const GRFFile *file) noexcept -> OpenTTDCargoLabels { return {reinterpret_cast<const uint32_t *>(file->cargo_list.data()), file->cargo_list.size()}; },
-	.grf_file_cargo_list_assign = [](GRFFile *file, OpenTTDCargoLabels labels) noexcept { auto data = reinterpret_cast<const CargoLabel *>(labels.data); file->cargo_list.assign(data, data + labels.size); },
-	.grf_file_cargo_list_is_fallback = [](const GRFFile *file) noexcept { return file->cargo_list_is_fallback; },
-	.grf_file_cargo_list_resize = [](GRFFile *file, size_t size, uint32_t label) noexcept { file->cargo_list.resize(size, CargoLabel{label}); },
-	.grf_file_cargo_map_fill = [](GRFFile *file, uint8_t value) noexcept { file->cargo_map.fill(value); },
-	.grf_file_set_cargo_list = [](GRFFile *file, uint32_t id, uint32_t label) noexcept { file->cargo_list[id] = CargoLabel{label}; },
-	.grf_file_set_cargo_list_is_fallback = [](GRFFile *file, bool cargo_list_is_fallback) noexcept { file->cargo_list_is_fallback = cargo_list_is_fallback; },
-	.grf_file_set_cargo_map = [](GRFFile *file, uint8_t cargo, uint8_t value) noexcept { file->cargo_map[cargo] = value; },
-	.add_string_for_mapping = [](uint32_t source, StringID *target) noexcept { AddStringForMapping(GRFStringID{source}, target); },
-	.grf_file_railtype_list = [](const GRFFile *file) noexcept { return OpenTTDRailTypeLabels{.data = file->railtype_list.data(), .size = file->railtype_list.size()}; },
-	.grf_file_railtype_map = [](GRFFile *file) noexcept { return OpenTTDRailTypeMap{.data = file->railtype_map.data(), .size = std::size(file->railtype_map)}; },
-	.grf_file_roadtype_list = [](const GRFFile *file) noexcept { return OpenTTDRoadTypeLabels{.data = file->roadtype_list.data(), .size = file->roadtype_list.size()}; },
-	.grf_file_roadtype_map = [](GRFFile *file) noexcept { return OpenTTDRoadTypeMap{.data = file->roadtype_map.data(), .size = std::size(file->roadtype_map)}; },
-	.grf_file_tramtype_list = [](const GRFFile *file) noexcept { return OpenTTDRoadTypeLabels{.data = file->tramtype_list.data(), .size = file->tramtype_list.size()}; },
-	.grf_file_tramtype_map = [](GRFFile *file) noexcept { return OpenTTDRoadTypeMap{.data = file->tramtype_map.data(), .size = std::size(file->tramtype_map)}; },
-	.grf_price_shift = RustGRFPriceShift,
-	.grf_cargo_map = RustGRFCargoMap,
-	.grf_boolean_callback = OpenTTDConvertBooleanCallback,
 	.error_unknown_callback_result = RustUnknownCallbackResult,
+	.get_badge = [](uint32_t index) noexcept { return GetBadge(BadgeID{index}); },
+	.get_badge_variable_result = [](const GRFFile *grffile, const BadgeID *badges, size_t count, uint32_t parameter) noexcept { return GetBadgeVariableResult(*grffile, std::span{badges, count}, parameter); },
+	.get_company_info = RustCompanyInfo,
+	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
+	.grf_boolean_callback = OpenTTDConvertBooleanCallback,
+	.grf_cargo_map = RustGRFCargoMap,
 	.grf_file_airportspec_clear = [](GRFFile *file) noexcept { file->airportspec.clear(); },
 	.grf_file_airportspec_get = [](const GRFFile *file, size_t id) noexcept { return file->airportspec[id].get(); },
 	.grf_file_airportspec_make_unique = [](GRFFile *file, size_t id, const AirportSpec *source) noexcept { file->airportspec[id] = std::make_unique<AirportSpec>(*source); return file->airportspec[id].get(); },
@@ -737,6 +703,14 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_airtspec_shrink_to_fit = [](GRFFile *file) noexcept { file->airtspec.shrink_to_fit(); },
 	.grf_file_airtspec_size = [](const GRFFile *file) noexcept { return file->airtspec.size(); },
 	.grf_file_at_or_null = RustGRFFileAtOrNull,
+	.grf_file_badge_list = [](const GRFFile *file, size_t index) noexcept -> uint32_t { return file->badge_list[index].base(); },
+	.grf_file_badge_list_size = [](const GRFFile *file) noexcept { return std::size(file->badge_list); },
+	.grf_file_badge_map_find = [](const GRFFile *file, uint16_t id, uint32_t *badge) noexcept { auto found = file->badge_map.find(id); if (found == std::end(file->badge_map)) return false; *badge = found->second.base(); return true; },
+	.grf_file_cargo_list = [](const GRFFile *file) noexcept -> OpenTTDCargoLabels { return {reinterpret_cast<const uint32_t *>(file->cargo_list.data()), file->cargo_list.size()}; },
+	.grf_file_cargo_list_assign = [](GRFFile *file, OpenTTDCargoLabels labels) noexcept { auto data = reinterpret_cast<const CargoLabel *>(labels.data); file->cargo_list.assign(data, data + labels.size); },
+	.grf_file_cargo_list_is_fallback = [](const GRFFile *file) noexcept { return file->cargo_list_is_fallback; },
+	.grf_file_cargo_list_resize = [](GRFFile *file, size_t size, uint32_t label) noexcept { file->cargo_list.resize(size, CargoLabel{label}); },
+	.grf_file_cargo_map_fill = [](GRFFile *file, uint8_t value) noexcept { file->cargo_map.fill(value); },
 	.grf_file_grf_features_set = [](GRFFile *file, GrfSpecFeature feature) noexcept { file->grf_features.Set(feature); },
 	.grf_file_housespec_clear = [](GRFFile *file) noexcept { file->housespec.clear(); },
 	.grf_file_housespec_get = [](const GRFFile *file, size_t id) noexcept { return file->housespec[id].get(); },
@@ -750,32 +724,59 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_objectspec_size = [](const GRFFile *file) noexcept { return file->objectspec.size(); },
 	.grf_file_param_resize = [](GRFFile *file, size_t size) noexcept { file->param.resize(size); },
 	.grf_file_param_size = [](const GRFFile *file) noexcept { return file->param.size(); },
+	.grf_file_railtype_list = [](const GRFFile *file) noexcept { return OpenTTDRailTypeLabels{.data = file->railtype_list.data(), .size = file->railtype_list.size()}; },
+	.grf_file_railtype_map = [](GRFFile *file) noexcept { return OpenTTDRailTypeMap{.data = file->railtype_map.data(), .size = std::size(file->railtype_map)}; },
+	.grf_file_roadstops_get = [](const GRFFile *file, size_t id) noexcept { return file->roadstops[id].get(); },
+	.grf_file_roadstops_make_unique = [](GRFFile *file, size_t id) noexcept { file->roadstops[id] = std::make_unique<RoadStopSpec>(); return file->roadstops[id].get(); },
+	.grf_file_roadstops_resize = [](GRFFile *file, size_t size) noexcept { file->roadstops.resize(size); },
+	.grf_file_roadstops_size = [](const GRFFile *file) noexcept { return file->roadstops.size(); },
+	.grf_file_roadtype_list = [](const GRFFile *file) noexcept { return OpenTTDRoadTypeLabels{.data = file->roadtype_list.data(), .size = file->roadtype_list.size()}; },
+	.grf_file_roadtype_map = [](GRFFile *file) noexcept { return OpenTTDRoadTypeMap{.data = file->roadtype_map.data(), .size = std::size(file->roadtype_map)}; },
+	.grf_file_set_cargo_list = [](GRFFile *file, uint32_t id, uint32_t label) noexcept { file->cargo_list[id] = CargoLabel{label}; },
+	.grf_file_set_cargo_list_is_fallback = [](GRFFile *file, bool cargo_list_is_fallback) noexcept { file->cargo_list_is_fallback = cargo_list_is_fallback; },
+	.grf_file_set_cargo_map = [](GRFFile *file, uint8_t cargo, uint8_t value) noexcept { file->cargo_map[cargo] = value; },
 	.grf_file_set_grf_version = [](GRFFile *file, uint8_t grf_version) noexcept { file->grf_version = grf_version; },
 	.grf_file_set_grfid = [](GRFFile *file, uint32_t grfid) noexcept { file->grfid = grfid; },
 	.grf_file_set_param = [](GRFFile *file, size_t index, uint32_t value) noexcept { file->param[index] = value; },
 	.grf_file_set_traininfo_vehicle_pitch = [](GRFFile *file, int32_t traininfo_vehicle_pitch) noexcept { file->traininfo_vehicle_pitch = traininfo_vehicle_pitch; },
 	.grf_file_set_traininfo_vehicle_width = [](GRFFile *file, uint32_t traininfo_vehicle_width) noexcept { file->traininfo_vehicle_width = traininfo_vehicle_width; },
-	.grf_file_traininfo_vehicle_pitch = RustGRFTrainPitch,
-	.grf_file_traininfo_vehicle_width = RustGRFTrainWidth,
-	.grf_file_roadstops_get = [](const GRFFile *file, size_t id) noexcept { return file->roadstops[id].get(); },
-	.grf_file_roadstops_make_unique = [](GRFFile *file, size_t id) noexcept { file->roadstops[id] = std::make_unique<RoadStopSpec>(); return file->roadstops[id].get(); },
-	.grf_file_roadstops_resize = [](GRFFile *file, size_t size) noexcept { file->roadstops.resize(size); },
-	.grf_file_roadstops_size = [](const GRFFile *file) noexcept { return file->roadstops.size(); },
 	.grf_file_stations_get = [](const GRFFile *file, size_t id) noexcept { return file->stations[id].get(); },
 	.grf_file_stations_make_unique = [](GRFFile *file, size_t id) noexcept { file->stations[id] = std::make_unique<StationSpec>(); return file->stations[id].get(); },
 	.grf_file_stations_resize = [](GRFFile *file, size_t size) noexcept { file->stations.resize(size); },
 	.grf_file_stations_size = [](const GRFFile *file) noexcept { return file->stations.size(); },
+	.grf_file_traininfo_vehicle_pitch = RustGRFTrainPitch,
+	.grf_file_traininfo_vehicle_width = RustGRFTrainWidth,
+	.grf_file_tramtype_list = [](const GRFFile *file) noexcept { return OpenTTDRoadTypeLabels{.data = file->tramtype_list.data(), .size = file->tramtype_list.size()}; },
+	.grf_file_tramtype_map = [](GRFFile *file) noexcept { return OpenTTDRoadTypeMap{.data = file->tramtype_map.data(), .size = std::size(file->tramtype_map)}; },
+	.grf_file_version = RustGRFFileVersion,
 	.grf_parameter = RustGRFParameter,
-	.newgrf_specs = &_rust_newgrf_specs,
-	.get_badge_variable_result = [](const GRFFile *grffile, const BadgeID *badges, size_t count, uint32_t parameter) noexcept { return GetBadgeVariableResult(*grffile, std::span{badges, count}, parameter); },
-	.get_company_info = RustCompanyInfo,
-	.yapf_rail_dump_state = YapfRailDumpState,
-	.bad_variant_access = RustBadVariantAccess,
-	.not_reached = RustNotReached,
-	.fatal_error = RustFatalError,
+	.grf_price_shift = RustGRFPriceShift,
+	.nearby_tile_information = RustNearbyTileInformation,
+	.terrain_type = RustTerrainType,
 	.water_feature = [](uint8_t feature) noexcept { return &_water_feature[feature]; },
 	.water_feature_set_grffile = [](WaterFeature *wf, const GRFFile *grffile) noexcept { wf->grffile = grffile; },
 	.water_feature_set_group = [](WaterFeature *wf, const SpriteGroup *group) noexcept { wf->group = group; },
+	/* Native library operations. */
+	.kdtree_partition = RustKdtreePartition,
+	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },
+	.string_data = [](const void *ptr, size_t *length) noexcept {
+		const std::string &str = *static_cast<const std::string *>(ptr);
+		*length = str.size();
+		return reinterpret_cast<const uint8_t *>(str.data());
+	},
+	.utf8_length = RustUtf8Length,
+	/* Presentation: sound, dirty marks and cost animation. */
+	.cost_animation = RustCostOrIncomeAnimation,
+	.mark_dirty = RustMarkTileDirty,
+	.mark_dirty_height = RustMarkTileDirtyHeight,
+	.play_sound = RustPlayTileSound,
+	.play_tile_sound = RustGRFPlayTileSound,
+	.screen_dirty = RustScreenDirty,
+	/* Fatal and diagnostic paths. */
+	.bad_variant_access = RustBadVariantAccess,
+	.fatal_error = RustFatalError,
+	.not_reached = RustNotReached,
+	.yapf_rail_dump_state = YapfRailDumpState,
 };
 
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */
@@ -798,33 +799,30 @@ static void SharedRestoreRandomSeeds(OpenTTDRandomSeeds seeds) noexcept
 static void SharedSetRandomSeed(uint32_t seed) noexcept { SetRandomSeed(seed); }
 const OpenTTDRandomServices &GetRustRandomServices() noexcept
 {
-	static const OpenTTDRandomServices services{.save = SharedSaveRandomSeeds, .restore = SharedRestoreRandomSeeds, .set_seed = SharedSetRandomSeed};
+	static const OpenTTDRandomServices services{.restore = SharedRestoreRandomSeeds, .save = SharedSaveRandomSeeds, .set_seed = SharedSetRandomSeed};
 	return services;
 }
 
 const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 {
 	static const OpenTTDRailMapServices services{
-		.ground = &GetRustRailGroundServices(),
-		.set_signal_state = RustRailSetSignalState,
-
-		.invalid_rail_type = RustInvalidRailType,
-		.set_rail_type = RustSetRailType,
-		.set_track_bits = RustSetTrackBits,
-		.set_present_signals = RustSetPresentSignals,
-		.set_signal_states = RustSetSignalStates,
-		.set_has_signals = RustSetHasSignals,
-		.set_signal_type = RustSetSignalType,
-		.signal_variant = RustSignalVariant,
-		.set_signal_variant = RustSetSignalVariant,
 		.cycle_signal_side = RustCycleSignalSide,
-
-		.rail_reservation = RustRailReservation,
-		.set_track_reservation = RustSetTrackReservation,
 		.depot_reserved = RustDepotReserved,
-		.set_depot_exit = RustSetDepotExit,
-		.make_rail_normal = RustMakeRailNormal,
+		.ground = &GetRustRailGroundServices(),
 		.make_rail_depot = RustMakeRailDepot,
+		.make_rail_normal = RustMakeRailNormal,
+		.rail_reservation = RustRailReservation,
+		.set_depot_exit = RustSetDepotExit,
+		.set_has_signals = RustSetHasSignals,
+		.set_present_signals = RustSetPresentSignals,
+		.set_rail_type = RustSetRailType,
+		.set_signal_state = RustRailSetSignalState,
+		.set_signal_states = RustSetSignalStates,
+		.set_signal_type = RustSetSignalType,
+		.set_signal_variant = RustSetSignalVariant,
+		.set_track_bits = RustSetTrackBits,
+		.set_track_reservation = RustSetTrackReservation,
+		.signal_variant = RustSignalVariant,
 	};
 	return services;
 }
@@ -839,7 +837,6 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDPbsServices.hpp"
 #include "abi-visit-OpenTTDLiveGraphServices.hpp"
 #include "abi-visit-OpenTTDEnvironmentServices.hpp"
-#include "abi-visit-OpenTTDClearSquareServices.hpp"
 #include "abi-visit-OpenTTDWaterRestorationServices.hpp"
 #include "abi-visit-OpenTTDByteReaderServices.hpp"
 #include "abi-visit-OpenTTDAirportSpecServices.hpp"
@@ -885,7 +882,6 @@ bool CheckAbi_services()
 		AbiServicesComplete(GetRustCommandServices()) &&
 		AbiServicesComplete(GetRustCommandCostServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
-		AbiServicesComplete(GetRustSharedServices().clear_square_services) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
 		AbiServicesComplete(GetRustWaterRestorationServices()) &&
 		GetRustSharedServices().newgrf_specs == &_rust_newgrf_specs && NewGRFSpecsComplete();

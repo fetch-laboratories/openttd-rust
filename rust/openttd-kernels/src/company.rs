@@ -794,7 +794,7 @@ pub(crate) fn check_company_has_money(
 
     let c = (f.company_finances)((shared.current_company)());
     if !c.is_null() && cost.money() > read_field!(c, money) {
-        cost.make_error(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0);
+        cost.make_error(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
         if is_local_company(shared) {
             let message = get_encoded_string(
                 STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
@@ -928,7 +928,7 @@ pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: T
         return;
     }
 
-    out.error(STR_ERROR_OWNED_BY.0);
+    out.error(STR_ERROR_OWNED_BY);
     if is_local_company(s.shared) {
         (out.1.encode_owned_by)(out.0, owner, tile);
         if owner != Owner::TOWN {
@@ -1915,7 +1915,7 @@ pub(crate) fn cmd_give_money(
 
     // You can only transfer funds that is in excess of your loan
     if read_field!(c, money).saturating_sub(read_field!(c, current_loan)) < amount || amount < 0 {
-        out.error(STR_ERROR_INSUFFICIENT_FUNDS.0);
+        out.error(STR_ERROR_INSUFFICIENT_FUNDS);
         return;
     }
     if !(s.shared.company_valid)(dest_company.0) {
@@ -3531,7 +3531,7 @@ pub(crate) fn cmd_buy_company(
     // runs it only for a valid current company. Outside a normal game the buyer is not
     // checked, as the original's `Company::Get(_current_company)` is not (#734).
     if !unsafe { check_takeover_vehicle_limit(s, current, target_company) } {
-        out.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME.0);
+        out.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME);
         return;
     }
 
@@ -3653,7 +3653,7 @@ pub(crate) fn cmd_decrease_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
     let c = CompanyRef::get(s.identity, current).finances;
 
     if read_field!(c, current_loan) == 0 {
-        out.error(STR_ERROR_LOAN_ALREADY_REPAID.0);
+        out.error(STR_ERROR_LOAN_ALREADY_REPAID);
         return;
     }
 

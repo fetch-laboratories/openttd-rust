@@ -69,3 +69,19 @@ crate::abi::layouts! {
     fn abi_layout;
     "Randomizer" ["company_economy"] => Randomizer { state, };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::chance16_i;
+    #[test]
+    fn chance_retains_low_word_rounding_and_u32_wrap() {
+        assert!(chance16_i(1, 200, 0));
+        assert!(chance16_i(1, 200, 327));
+        assert!(!chance16_i(1, 200, 328));
+        assert!(!chance16_i(1, 200, 65535));
+        assert!(chance16_i(1, 200, 0xffff_0000));
+        // 0xffff_ffff + 0x7fff_ffff wraps to 0x7fff_fffe, so the quotient is 32767.
+        assert!(chance16_i(32768, u32::MAX, 1));
+        assert!(!chance16_i(32767, u32::MAX, 1));
+    }
+}

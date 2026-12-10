@@ -14,11 +14,10 @@ static void LinkGraphJob()
 		.classes = [](const CargoSpec *cs) noexcept -> uint16_t { CHECK(cs == reinterpret_cast<const CargoSpec *>(&cargo_spec)); return 1; },
 	};
 	static const OpenTTDSharedServices shared{
-		.clear_square_services = {},
 		.context = nullptr,
+		.snow_line_support = {},
 		.map_max_x = []() noexcept -> uint32_t { return 127; },
 		.map_max_y = []() noexcept -> uint32_t { return 127; },
-		.snow_line_support = {},
 	};
 	static const OpenTTDScheduleServices services{
 		.cargo = &cargo,

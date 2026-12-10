@@ -92,7 +92,7 @@ pub extern "C" fn openttd_test_command_cost_error(
     out: *mut crate::services::CommandCost,
     message: u32,
 ) {
-    crate::services::Cost(out, costs).error(message);
+    crate::services::Cost(out, costs).error(crate::strings_type::StringID(message));
 }
 
 /// Compare production industry removal arithmetic with native `Money` operators.

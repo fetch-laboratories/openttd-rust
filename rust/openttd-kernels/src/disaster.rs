@@ -1269,7 +1269,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
 #[allow(unsafe_code)]
 fn town_index(
     t: &Tables<'_>,
-    town: *const crate::services::TownHandle,
+    town: *const crate::town_type::TownHandle,
 ) -> crate::town_type::TownID {
     // SAFETY: The industry table names the process-lifetime resolver table.
     crate::industry::resolver::town_index(town, unsafe { &*t.industry().resolver })

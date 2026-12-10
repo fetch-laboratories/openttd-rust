@@ -125,7 +125,7 @@ public:
 			openttd_rust_cargo_origin(&this->state, iter->first.base());
 			for (const auto &[cumulative, via] : *iter->second.GetShares()) openttd_rust_cargo_share(&this->state, this->list.Owner(), via.base(), cumulative);
 		};
-		if (openttd_rust_cargo_plan(1, this->selector) == 3) {
+		if (this->selector == ScriptStationList_Cargo::CS_FROM_BY_VIA) {
 			auto iter = flows.find(other);
 			if (iter != flows.end()) feed(iter);
 		} else {

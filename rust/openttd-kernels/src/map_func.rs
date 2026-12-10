@@ -315,7 +315,8 @@ impl Map {
         if native_debug() && !self.log_y.is_null() {
             return self.tile_add_debug(tile, offset, &check);
         }
-        let _ = &check;
+        // Only the `_DEBUG` reconstruction reads the dimensions and the assertion.
+        let _ = (self, &check);
         TileIndex(tile.0.wrapping_add(offset.cast_unsigned()))
     }
     /// The `_DEBUG` body of `TileAdd` (`map.cpp`). The check is the native
