@@ -8,6 +8,9 @@
 //! Copied, synchronous shared-world leaves. C++ wrappers are noexcept: environmental
 //! failures terminate there. No world reference or borrow crosses a leaf call.
 #![allow(unsafe_code, clippy::cast_possible_truncation)]
+use crate::company_type::Owner;
+use crate::strings_type::StringID;
+use crate::tile_type::TileIndex;
 use std::ffi::c_void;
 
 /// Shared scalar result of `TimerGameCalendar::ConvertDateToYMD`.
@@ -70,7 +73,7 @@ pub struct CommandCostServices {
     /// Original expense category; read only for a nonzero successful execution.
     pub expense: extern "C" fn(*const CommandCost) -> crate::economy_type::ExpensesType,
     /// Native `MakeError`, keeping owner and encoded message.
-    pub make_error: unsafe extern "C" fn(*mut CommandCost, u32),
+    pub make_error: extern "C" fn(*mut CommandCost, u32),
     /// Native owned-by parameter formatting after the local-company decision.
     pub encode_owned_by:
         extern "C" fn(*mut CommandCost, crate::company_type::Owner, crate::tile_type::TileIndex),
@@ -121,15 +124,18 @@ pub struct CommandServices {
 }
 
 impl CommandServices {
-    /// Ownership checks require a live borrowed native command result.
-    pub(crate) unsafe fn ownership(&self, out: *mut CommandCost, owner: u8, tile: u32) {
+    /// `CheckOwnership(owner, tile)`, written through the company table's cost table.
+    ///
+    /// # Safety
+    /// `out` is a live native command result borrowed for the call.
+    #[allow(
+        unsafe_code,
+        reason = "dereferences the company table the command table returns"
+    )]
+    pub(crate) unsafe fn ownership(&self, out: *mut CommandCost, owner: Owner, tile: TileIndex) {
+        // SAFETY: The module's contract: `company` returns the process-lifetime company table.
         let company = unsafe { &*(self.company)() };
-        crate::company::check_ownership(
-            company,
-            Cost(out, company.cost),
-            crate::company_type::CompanyID(owner),
-            crate::tile_type::TileIndex(tile),
-        );
+        crate::company::check_ownership(company, Cost(out, company.cost), owner, tile);
     }
 }
 
@@ -1600,27 +1606,31 @@ pub(crate) struct Cost<'a>(
     pub(crate) &'a CommandCostServices,
 );
 impl Cost<'_> {
+    /// `CommandCost()`: a successful result of no cost.
     pub(crate) fn zero(self) {
         (self.1.zero)(self.0);
     }
-    pub(crate) fn error(self, message: u32) {
-        (self.1.error)(self.0, message);
+    /// `CommandCost(msg)`: an error with a message.
+    pub(crate) fn error(self, msg: StringID) {
+        (self.1.error)(self.0, msg.0);
     }
     /// `CommandCost(msg, extra_msg)`: an error with an extra message.
-    pub(crate) fn error_extra(
-        self,
-        msg: crate::strings_type::StringID,
-        extra_msg: crate::strings_type::StringID,
-    ) {
+    pub(crate) fn error_extra(self, msg: StringID, extra_msg: StringID) {
         (self.1.error_extra)(self.0, msg.0, extra_msg.0);
     }
+    /// `CommandCost(EXPENSES_CONSTRUCTION, cost)`.
     pub(crate) fn set(self, money: i64) {
-        (self.1.expense_money)(self.0, crate::economy_type::EXPENSES_CONSTRUCTION, money);
+        (self.1.expense_money)(
+            self.0,
+            crate::economy_type::ExpensesType::EXPENSES_CONSTRUCTION.0,
+            money,
+        );
     }
     /// `CommandCost(expense, money)`.
     pub(crate) fn expense_money(self, expense: crate::economy_type::ExpensesType, money: i64) {
         (self.1.expense_money)(self.0, expense.0, money);
     }
+    /// `AddCost(Money)`.
     pub(crate) fn add_money(self, money: i64) {
         (self.1.amount)(self.0, money);
     }
@@ -1628,47 +1638,56 @@ impl Cost<'_> {
     pub(crate) fn add(self, other: Self) {
         (self.1.add)(self.0, other.0);
     }
+    /// `CommandCost &operator=(CommandCost &&)`: move every field of `other` into this result.
     pub(crate) fn take(self, other: Self) {
         (self.1.move_cost)(self.0, other.0);
     }
-    pub(crate) fn make_error(self, message: u32) {
-        unsafe { (self.1.make_error)(self.0, message) };
+    /// `MakeError(message)`.
+    pub(crate) fn make_error(self, message: StringID) {
+        (self.1.make_error)(self.0, message.0);
     }
+    /// `Succeeded()`.
     pub(crate) fn ok(self) -> bool {
         (self.1.success)(self.0)
     }
-    pub(crate) fn message(self) -> u32 {
-        (self.1.error_message)(self.0)
+    /// `GetErrorMessage()`.
+    pub(crate) fn message(self) -> StringID {
+        StringID((self.1.error_message)(self.0))
     }
+    /// `GetCost()`.
     pub(crate) fn money(self) -> i64 {
         (self.1.money)(self.0)
     }
 }
 /// Command checks that write their result into a `Cost`, whose native slot is live for
-/// the synchronous entry; the checks take plain tile, owner and track values.
+/// the synchronous entry. Each resolves `command.company` once for callers that hold
+/// only the command table.
 impl Cost<'_> {
-    /// `CheckTileOwnership`.
-    pub(crate) fn tile_ownership(self, command: &CommandServices, tile: u32) {
-        // SAFETY: The impl contract above.
-        crate::company::check_tile_ownership(
-            unsafe { &*(command.company)() },
-            self,
-            crate::tile_type::TileIndex(tile),
-        );
+    /// `CheckTileOwnership(tile)`.
+    #[allow(
+        unsafe_code,
+        reason = "dereferences the company table the command table returns"
+    )]
+    pub(crate) fn tile_ownership(self, command: &CommandServices, tile: TileIndex) {
+        // SAFETY: The module's contract: `command.company` returns the process-lifetime
+        // company table.
+        let company = unsafe { &*(command.company)() };
+        crate::company::check_tile_ownership(company, self, tile);
     }
-    /// `CheckOwnership`.
-    pub(crate) fn ownership(self, command: &CommandServices, owner: u8, tile: u32) {
-        // SAFETY: The impl contract above.
-        crate::company::check_ownership(
-            unsafe { &*(command.company)() },
-            self,
-            crate::company_type::CompanyID(owner),
-            crate::tile_type::TileIndex(tile),
-        );
+    /// `CheckOwnership(owner, tile)`.
+    #[allow(
+        unsafe_code,
+        reason = "dereferences the company table the command table returns"
+    )]
+    pub(crate) fn ownership(self, command: &CommandServices, owner: Owner, tile: TileIndex) {
+        // SAFETY: The module's contract: `command.company` returns the process-lifetime
+        // company table.
+        let company = unsafe { &*(command.company)() };
+        crate::company::check_ownership(company, self, owner, tile);
     }
-    /// `EnsureNoVehicleOnGround`.
-    pub(crate) fn no_vehicle(self, command: &CommandServices, tile: u32) {
-        command.no_vehicle_raw(self.0, tile);
+    /// `EnsureNoVehicleOnGround(tile)`.
+    pub(crate) fn no_vehicle(self, command: &CommandServices, tile: TileIndex) {
+        command.no_vehicle(self.0, tile);
     }
 }
 

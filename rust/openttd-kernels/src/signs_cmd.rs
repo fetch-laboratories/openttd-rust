@@ -145,7 +145,7 @@ pub(crate) fn cmd_place_sign(
     let CmdPlaceSign { tile, text } = cmd;
     /* Try to locate a new sign */
     if !(s.can_allocate)() {
-        out.error(STR_ERROR_TOO_MANY_SIGNS.0);
+        out.error(STR_ERROR_TOO_MANY_SIGNS);
         return SignID::INVALID;
     }
 

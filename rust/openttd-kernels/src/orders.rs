@@ -3838,7 +3838,7 @@ pub(crate) fn cmd_insert_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -3866,7 +3866,7 @@ pub(crate) fn cmd_insert_order(
             }
 
             if base_station_owner(st, s) != Owner::NONE {
-                cost.ownership(s.commands(), base_station_owner(st, s).0, 0);
+                cost.ownership(s.commands(), base_station_owner(st, s), TileIndex(0));
                 if !cost.ok() {
                     return;
                 }
@@ -3901,7 +3901,7 @@ pub(crate) fn cmd_insert_order(
 
                 OrderLoadType::FullLoad | OrderLoadType::FullLoadAny => {
                     if has_unbunching_order(list) {
-                        return cost.error(STR_ERROR_UNBUNCHING_NO_FULL_LOAD.0);
+                        return cost.error(STR_ERROR_UNBUNCHING_NO_FULL_LOAD);
                     }
                 }
 
@@ -3943,7 +3943,7 @@ pub(crate) fn cmd_insert_order(
                         return crate::command_func::cmd_error(cost);
                     }
 
-                    cost.ownership(s.commands(), base_station_owner(st, s).0, 0);
+                    cost.ownership(s.commands(), base_station_owner(st, s), TileIndex(0));
                     if !cost.ok() {
                         return;
                     }
@@ -3965,7 +3965,7 @@ pub(crate) fn cmd_insert_order(
 
                     let xy = s.depots().xy(dp);
                     let map = crate::map_func::World::new(s.shared());
-                    cost.ownership(s.commands(), map.owner(xy).0, 0);
+                    cost.ownership(s.commands(), map.owner(xy), TileIndex(0));
                     if !cost.ok() {
                         return;
                     }
@@ -4042,13 +4042,13 @@ pub(crate) fn cmd_insert_order(
                 .test(OrderDepotActionFlag::Unbunch)
             {
                 if has_full_load_order(list) {
-                    return cost.error(STR_ERROR_UNBUNCHING_NO_UNBUNCHING_FULL_LOAD.0);
+                    return cost.error(STR_ERROR_UNBUNCHING_NO_UNBUNCHING_FULL_LOAD);
                 }
                 if has_unbunching_order(list) {
-                    return cost.error(STR_ERROR_UNBUNCHING_ONLY_ONE_ALLOWED.0);
+                    return cost.error(STR_ERROR_UNBUNCHING_ONLY_ONE_ALLOWED);
                 }
                 if has_conditional_order(list) {
-                    return cost.error(STR_ERROR_UNBUNCHING_NO_UNBUNCHING_CONDITIONAL.0);
+                    return cost.error(STR_ERROR_UNBUNCHING_NO_UNBUNCHING_CONDITIONAL);
                 }
             }
         }
@@ -4067,7 +4067,7 @@ pub(crate) fn cmd_insert_order(
                             .error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_RAIL_WAYPOINT);
                     }
 
-                    cost.ownership(s.commands(), base_station_owner(wp, s).0, 0);
+                    cost.ownership(s.commands(), base_station_owner(wp, s), TileIndex(0));
                     if !cost.ok() {
                         return;
                     }
@@ -4081,7 +4081,7 @@ pub(crate) fn cmd_insert_order(
                             .error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_ROAD_WAYPOINT);
                     }
 
-                    cost.ownership(s.commands(), base_station_owner(wp, s).0, 0);
+                    cost.ownership(s.commands(), base_station_owner(wp, s), TileIndex(0));
                     if !cost.ok() {
                         return;
                     }
@@ -4092,7 +4092,7 @@ pub(crate) fn cmd_insert_order(
                         return cost.error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_BUOY);
                     }
                     if base_station_owner(wp, s) != Owner::NONE {
-                        cost.ownership(s.commands(), base_station_owner(wp, s).0, 0);
+                        cost.ownership(s.commands(), base_station_owner(wp, s), TileIndex(0));
                         if !cost.ok() {
                             return;
                         }
@@ -4119,7 +4119,7 @@ pub(crate) fn cmd_insert_order(
                 return crate::command_func::cmd_error(cost);
             }
             if has_unbunching_order(list) {
-                return cost.error(STR_ERROR_UNBUNCHING_NO_CONDITIONAL.0);
+                return cost.error(STR_ERROR_UNBUNCHING_NO_CONDITIONAL);
             }
 
             let occ = new_order.condition_comparator();
@@ -4171,10 +4171,10 @@ pub(crate) fn cmd_insert_order(
     }
 
     if num_orders(list) >= MAX_VEH_ORDER_ID {
-        return cost.error(STR_ERROR_TOO_MANY_ORDERS.0);
+        return cost.error(STR_ERROR_TOO_MANY_ORDERS);
     }
     if list.is_none() && (s.list_can_allocate_item)() == 0 {
-        return cost.error(STR_ERROR_NO_MORE_SPACE_FOR_ORDERS.0);
+        return cost.error(STR_ERROR_NO_MORE_SPACE_FOR_ORDERS);
     }
 
     if flags.test(DoCommandFlag::Execute) {
@@ -4203,7 +4203,7 @@ pub(crate) fn cmd_delete_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -4250,7 +4250,7 @@ pub(crate) fn cmd_skip_to_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -4308,7 +4308,7 @@ pub(crate) fn cmd_move_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -4450,7 +4450,7 @@ pub(crate) fn cmd_modify_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -4579,7 +4579,7 @@ pub(crate) fn cmd_modify_order(
 
                 OrderLoadType::FullLoad | OrderLoadType::FullLoadAny => {
                     if has_unbunching_order(list) {
-                        return cost.error(STR_ERROR_UNBUNCHING_NO_FULL_LOAD.0);
+                        return cost.error(STR_ERROR_UNBUNCHING_NO_FULL_LOAD);
                     }
                 }
 
@@ -4601,15 +4601,15 @@ pub(crate) fn cmd_modify_order(
                         .depot_action_flags()
                         .test(OrderDepotActionFlag::Unbunch)
                 {
-                    return cost.error(STR_ERROR_UNBUNCHING_ONLY_ONE_ALLOWED.0);
+                    return cost.error(STR_ERROR_UNBUNCHING_ONLY_ONE_ALLOWED);
                 }
                 /* We don't allow unbunching if the vehicle has a conditional order. */
                 if has_conditional_order(list) {
-                    return cost.error(STR_ERROR_UNBUNCHING_NO_UNBUNCHING_CONDITIONAL.0);
+                    return cost.error(STR_ERROR_UNBUNCHING_NO_UNBUNCHING_CONDITIONAL);
                 }
                 /* We don't allow unbunching if the vehicle has a full load order. */
                 if has_full_load_order(list) {
-                    return cost.error(STR_ERROR_UNBUNCHING_NO_UNBUNCHING_FULL_LOAD.0);
+                    return cost.error(STR_ERROR_UNBUNCHING_NO_UNBUNCHING_FULL_LOAD);
                 }
             }
         }
@@ -4888,7 +4888,7 @@ pub(crate) fn cmd_clone_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), dst.owner().0, 0);
+    cost.ownership(s.commands(), dst.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -4904,7 +4904,7 @@ pub(crate) fn cmd_clone_order(
                 return crate::command_func::cmd_error(cost);
             };
 
-            cost.ownership(s.commands(), src.owner().0, 0);
+            cost.ownership(s.commands(), src.owner(), TileIndex(0));
             if !cost.ok() {
                 return;
             }
@@ -4956,11 +4956,11 @@ pub(crate) fn cmd_clone_order(
             if dst.vehicle_type() == VehicleType::VEH_AIRCRAFT
                 && !check_aircraft_order_distance(dst, src, s)
             {
-                return cost.error(STR_ERROR_AIRCRAFT_NOT_ENOUGH_RANGE.0);
+                return cost.error(STR_ERROR_AIRCRAFT_NOT_ENOUGH_RANGE);
             }
 
             if src_list.is_none() && (s.list_can_allocate_item)() == 0 {
-                return cost.error(STR_ERROR_NO_MORE_SPACE_FOR_ORDERS.0);
+                return cost.error(STR_ERROR_NO_MORE_SPACE_FOR_ORDERS);
             }
 
             if flags.test(DoCommandFlag::Execute) {
@@ -4999,7 +4999,7 @@ pub(crate) fn cmd_clone_order(
                 return crate::command_func::cmd_error(cost);
             };
 
-            cost.ownership(s.commands(), src.owner().0, 0);
+            cost.ownership(s.commands(), src.owner(), TileIndex(0));
             if !cost.ok() {
                 return;
             }
@@ -5034,12 +5034,12 @@ pub(crate) fn cmd_clone_order(
             if dst.vehicle_type() == VehicleType::VEH_AIRCRAFT
                 && !check_aircraft_order_distance(dst, src, s)
             {
-                return cost.error(STR_ERROR_AIRCRAFT_NOT_ENOUGH_RANGE.0);
+                return cost.error(STR_ERROR_AIRCRAFT_NOT_ENOUGH_RANGE);
             }
 
             /* make sure there are orders available */
             if (s.list_can_allocate_item)() == 0 {
-                return cost.error(STR_ERROR_NO_MORE_SPACE_FOR_ORDERS.0);
+                return cost.error(STR_ERROR_NO_MORE_SPACE_FOR_ORDERS);
             }
 
             if flags.test(DoCommandFlag::Execute) {
@@ -5123,7 +5123,7 @@ pub(crate) fn cmd_order_refit(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -5346,7 +5346,7 @@ pub(crate) fn cmd_change_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -5389,13 +5389,13 @@ pub(crate) fn cmd_change_timetable(
                     .non_stop()
                     .test(OrderNonStopFlag::NoDestination)
                 {
-                    return cost.error(STR_ERROR_TIMETABLE_NOT_STOPPING_HERE.0);
+                    return cost.error(STR_ERROR_TIMETABLE_NOT_STOPPING_HERE);
                 }
             }
 
             OrderType::OT_CONDITIONAL => {}
 
-            _ => return cost.error(STR_ERROR_TIMETABLE_ONLY_WAIT_AT_STATIONS.0),
+            _ => return cost.error(STR_ERROR_TIMETABLE_ONLY_WAIT_AT_STATIONS),
         }
     }
 
@@ -5495,7 +5495,7 @@ pub(crate) fn cmd_bulk_change_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -5568,10 +5568,10 @@ pub(crate) fn cmd_set_vehicle_on_time(
     /* A vehicle can't be late if its timetable hasn't started.
      * If we're setting all vehicles in the group, we handle that below. */
     if !apply_to_group && !c.vehicle_flags().test(VehicleFlag::TIMETABLE_STARTED) {
-        return cost.error(STR_ERROR_TIMETABLE_NOT_STARTED.0);
+        return cost.error(STR_ERROR_TIMETABLE_NOT_STARTED);
     }
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -5706,7 +5706,7 @@ pub(crate) fn cmd_set_timetable_start(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -5737,7 +5737,7 @@ pub(crate) fn cmd_set_timetable_start(
 
     /* If trying to distribute start dates over a shared order group, we need to know the total duration. */
     if timetable_all && !list.is_complete_timetable() {
-        return cost.error(STR_ERROR_TIMETABLE_INCOMPLETE.0);
+        return cost.error(STR_ERROR_TIMETABLE_INCOMPLETE);
     }
 
     /* Don't allow invalid start dates for other vehicles in the shared order group. */
@@ -5830,7 +5830,7 @@ pub(crate) fn cmd_autofill_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner().0, 0);
+    cost.ownership(s.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }

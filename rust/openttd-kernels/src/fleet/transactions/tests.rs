@@ -418,7 +418,7 @@ fn get_new_engine_type_rear_head() {
     let mut e = EngineID(5);
     assert_eq!(
         run(|cost| {
-            cost.error(1);
+            cost.error(crate::strings_type::StringID(1));
             e = get_new_engine_type(&w, cost, rear, ptr::null(), true);
         }),
         None

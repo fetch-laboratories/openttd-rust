@@ -14,6 +14,7 @@ use crate::services::CommandCost;
 use crate::table::strings::{
     STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT, STR_ERROR_VEHICLE_IS_DESTROYED,
 };
+use crate::tile_type::TileIndex;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_type::OpenTTDVehicle;
 use crate::vehicle_type::VehicleID;
@@ -540,7 +541,8 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     let front_handle = record.first();
     let front: *mut () = front_handle.shell().cast();
     unsafe {
-        b.commands.ownership(cost, front_handle.owner().0, 0);
+        b.commands
+            .ownership(cost, front_handle.owner(), TileIndex(0));
     }
     if !(b.cost.success)(cost) {
         return Capacity::default();

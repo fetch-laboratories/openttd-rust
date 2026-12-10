@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Common build transaction, including speculative construction and RNG rollback.
-use super::{ERROR, construct, mass, rail, refit};
+use super::{construct, mass, rail, refit};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_type::ExpensesType;
@@ -8,6 +8,7 @@ use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
 use crate::network_type::ClientID;
 use crate::services::{CommandCost, Cost, RandomServices};
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE, STR_ERROR_TOO_MANY_VEHICLES_IN_GAME,
 };
@@ -85,7 +86,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
     if !world.is_depot_tile(TileIndex(tile))
         || !world.is_tile_owner(TileIndex(tile), crate::company_type::CompanyID(company))
     {
-        value.error(ERROR);
+        value.error(StringID::INVALID_STRING_ID);
         return Result::default();
     }
     let kind = world.get_depot_vehicle_type(TileIndex(tile));
@@ -98,16 +99,16 @@ pub(crate) unsafe fn cmd_build_vehicle(
         kind,
         crate::company_type::CompanyID(company),
     ) {
-        value.error(
+        value.error(StringID(
             STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE
                 .0
                 .wrapping_add(u32::from(kind.0)),
-        );
+        ));
         return Result::default();
     }
     /* Validate the cargo type. */
     if cargo >= CargoType::NUM_CARGO.0 && is_valid_cargo_type(cargo) {
-        value.error(ERROR);
+        value.error(StringID::INVALID_STRING_ID);
         return Result::default();
     }
     let e = crate::engine_capabilities::get(r.capabilities, EngineID(engine));
@@ -119,7 +120,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
     /* Engines without valid cargo should not be available */
     let default_cargo = e.get_default_cargo_type().0;
     if !(c.valid_cargo)(default_cargo) {
-        value.error(ERROR);
+        value.error(StringID::INVALID_STRING_ID);
         return Result::default();
     }
     let refitting = (c.valid_cargo)(cargo) && cargo != default_cargo;
@@ -155,7 +156,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
         }
     };
     if !(s.refit.common.vehicles.can_allocate)(count as usize) {
-        value.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME.0);
+        value.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME);
         return Result::default();
     }
     /* Check whether we can allocate a unit number. Autoreplace does not allocate
@@ -171,7 +172,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
         (s.free_unit)(kind)
     };
     if unit == u16::MAX {
-        value.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME.0);
+        value.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME);
         return Result::default();
     }
     /* If we are refitting we need to temporarily purchase the vehicle to be able to

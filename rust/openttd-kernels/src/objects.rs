@@ -42,6 +42,7 @@ use crate::object_type::{ObjectAnimationTrigger, ObjectAnimationTriggers, Object
 use crate::openttd::GameMode;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::slope_type::{Foundation, Slope};
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_BUILD_OBJECT_LIMIT_REACHED, STR_ERROR_CAN_T_BUILD_ON_WATER,
     STR_ERROR_COMPANY_HEADQUARTERS_IN, STR_ERROR_FLAT_LAND_REQUIRED,
@@ -1024,50 +1025,50 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     cost.set(0);
 
     if usize::from(r#type.0) >= (s.specs_count)() {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
     let spec = (s.spec_get)(r#type);
     if crate::session::game_mode() == GameMode::GM_NORMAL
         && !is_available(s, spec)
         && !crate::genworld::generating()
     {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
     if (crate::session::game_mode() == GameMode::GM_EDITOR || crate::genworld::generating())
         && !was_ever_available(s, spec)
     {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
 
     if load((s.flags)(spec)).test(ObjectFlag::OnlyInScenedit)
         && ((!crate::genworld::generating() && crate::session::game_mode() != GameMode::GM_EDITOR)
             || c.current_company() != Owner::NONE)
     {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
     if load((s.flags)(spec)).test(ObjectFlag::OnlyInGame)
         && (crate::genworld::generating()
             || crate::session::game_mode() != GameMode::GM_NORMAL
             || c.current_company() > CompanyID::MAX_COMPANIES)
     {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
     if view >= load((s.views)(spec)) {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
 
     if !(s.can_allocate_item)() {
-        return cost.error(STR_ERROR_TOO_MANY_OBJECTS.0);
+        return cost.error(STR_ERROR_TOO_MANY_OBJECTS);
     }
     if (c.shared.town_count)() == 0 {
-        return cost.error(STR_ERROR_MUST_FOUND_TOWN_FIRST.0);
+        return cost.error(STR_ERROR_MUST_FOUND_TOWN_FIRST);
     }
 
     let ta = object_area(tile, load((s.size)(spec)), view);
     for t in ta.tiles(map.dimensions) {
         if !map.is_valid_tile(t) {
             // Might be off the map
-            return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB.0);
+            return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB);
         }
     }
 
@@ -1085,13 +1086,13 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         for t in ta.tiles(map.dimensions) {
             if map.has_tile_water_ground(t) {
                 if !allow_water {
-                    return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
+                    return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
                 }
                 if map.is_water_tile(t) {
                     // Can't build on water owned by another company.
                     let o = map.owner(t);
                     if o != Owner::NONE && o != Owner::WATER {
-                        tmp.ownership(c.commands(), o.0, t.0);
+                        tmp.ownership(c.commands(), o, t);
                         cost.add(tmp);
                     }
 
@@ -1107,11 +1108,11 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                             (Map::max_y(map.size_y()) - 1) as usize,
                         ))
                     {
-                        return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
+                        return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP);
                     }
 
                     // However, the tile has to be clear of vehicles.
-                    tmp.no_vehicle(c.commands(), t.0);
+                    tmp.no_vehicle(c.commands(), t);
                     cost.add(tmp);
                 } else {
                     // Normal water tiles don't have to be cleared. For all other tile types clear
@@ -1124,7 +1125,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 }
             } else {
                 if !allow_ground {
-                    return cost.error(STR_ERROR_MUST_BE_BUILT_ON_WATER.0);
+                    return cost.error(STR_ERROR_MUST_BE_BUILT_ON_WATER);
                 }
                 // For non-water tiles, we'll have to clear it before building.
 
@@ -1218,7 +1219,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 || map.tile_max_z(t) + i32::from(load((s.height)(spec)))
                     >= map.get_bridge_height(map.get_southern_bridge_end(t)))
         {
-            return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+            return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
         }
     }
 
@@ -1227,7 +1228,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     match r#type {
         ObjectType::OBJECT_TRANSMITTER | ObjectType::OBJECT_LIGHTHOUSE => {
             if !map.tile_flat(tile) {
-                return cost.error(STR_ERROR_FLAT_LAND_REQUIRED.0);
+                return cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
             }
         }
 
@@ -1236,7 +1237,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 && map.is_tile_owner(tile, c.current_company())
                 && is_object_type(c, tile, ObjectType::OBJECT_OWNED_LAND)
             {
-                return cost.error(STR_ERROR_YOU_ALREADY_OWN_IT.0);
+                return cost.error(STR_ERROR_YOU_ALREADY_OWN_IT);
             }
         }
 
@@ -1246,7 +1247,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
             if load(location_of_hq) != TileIndex::INVALID {
                 // Don't relocate HQ on the same location.
                 if load(location_of_hq) == tile {
-                    return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                    return cost.error(STR_ERROR_ALREADY_BUILT);
                 }
                 // We need to persuade a bit harder to remove the old HQ.
                 (c.company().finance.set_current_company)(Owner::WATER.0);
@@ -1270,7 +1271,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
 
         ObjectType::OBJECT_STATUE => {
             // This may never be constructed using this method.
-            return cost.error(crate::strings_type::INVALID_STRING_ID);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
 
         _ => {
@@ -1286,7 +1287,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     if let Some(limit) = build_object_limit
         && crate::bitmath_func::gb(load(limit), 16, 16) < build_object_size
     {
-        return cost.error(STR_ERROR_BUILD_OBJECT_LIMIT_REACHED.0);
+        return cost.error(STR_ERROR_BUILD_OBJECT_LIMIT_REACHED);
     }
 
     if flags.test(DoCommandFlag::Execute) {
@@ -1370,19 +1371,19 @@ fn cmd_build_object_area(
         aux: c.cost(costs.aux),
     };
     if start_tile.0 >= map.types.count() {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
 
     if usize::from(r#type.0) >= (s.specs_count)() {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
     let spec = (s.spec_get)(r#type);
     if view >= load((s.views)(spec)) {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
 
     if load((s.size)(spec)) != crate::object_type::OBJECT_SIZE_1X1 {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
 
     let mut money = {
@@ -1390,7 +1391,7 @@ fn cmd_build_object_area(
         crate::company::get_available_money_for_command(commands.shared, commands.finance)
     };
     cost.set(0);
-    last_error.error(crate::strings_type::INVALID_STRING_ID);
+    last_error.error(StringID::INVALID_STRING_ID);
     let mut had_success = false;
 
     let company =
@@ -1541,32 +1542,32 @@ fn clear_tile_object(
 
     // Towns can't remove any objects.
     if c.current_company() == Owner::TOWN {
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
 
     // Water can remove everything!
     if c.current_company() != Owner::WATER {
         if flags.test(DoCommandFlag::NoWater) && map.is_tile_on_water(tile) {
             // There is water under the object, treat it as water tile.
-            return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
+            return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
         } else if !load((s.flags)(spec)).test(ObjectFlag::Autoremove)
             && flags.test(DoCommandFlag::Auto)
         {
             // No automatic removal by overbuilding stuff.
             return cost.error(if r#type == ObjectType::OBJECT_HQ {
-                STR_ERROR_COMPANY_HEADQUARTERS_IN.0
+                STR_ERROR_COMPANY_HEADQUARTERS_IN
             } else {
-                STR_ERROR_OBJECT_IN_THE_WAY.0
+                STR_ERROR_OBJECT_IN_THE_WAY
             });
         } else if crate::session::game_mode() == GameMode::GM_EDITOR {
             // No further limitations for the editor.
         } else if map.owner(tile) == Owner::NONE {
             // Owned by nobody and unremovable, so we can only remove it with brute force!
             if !c.magic_bulldozer() && load((s.flags)(spec)).test(ObjectFlag::CannotRemove) {
-                return cost.error(crate::strings_type::INVALID_STRING_ID);
+                return cost.error(StringID::INVALID_STRING_ID);
             }
         } else {
-            ret.tile_ownership(c.commands(), tile.0);
+            ret.tile_ownership(c.commands(), tile);
             if !ret.ok() {
                 // We don't own it!.
                 return cost.take(ret);
@@ -1576,9 +1577,9 @@ fn clear_tile_object(
                 // In the game editor or with cheats we can remove, otherwise we can't.
                 if !c.magic_bulldozer() {
                     if r#type == ObjectType::OBJECT_HQ {
-                        return cost.error(STR_ERROR_COMPANY_HEADQUARTERS_IN.0);
+                        return cost.error(STR_ERROR_COMPANY_HEADQUARTERS_IN);
                     }
-                    return cost.error(crate::strings_type::INVALID_STRING_ID);
+                    return cost.error(StringID::INVALID_STRING_ID);
                 }
 
                 // Removing with the cheat costs more in TTDPatch / the specs.
@@ -1589,7 +1590,7 @@ fn clear_tile_object(
         .any(ObjectFlags::from_element(ObjectFlag::BuiltOnWater).set(ObjectFlag::NotOnLand))
     {
         // Water can't remove objects that are buildable on water.
-        return cost.error(crate::strings_type::INVALID_STRING_ID);
+        return cost.error(StringID::INVALID_STRING_ID);
     }
 
     match r#type {
@@ -2222,7 +2223,7 @@ fn terraform_tile_object(
 
     if r#type == ObjectType::OBJECT_OWNED_LAND {
         // Owned land remains unsold
-        out.tile_ownership(c.commands(), tile.0);
+        out.tile_ownership(c.commands(), tile);
         if out.ok() {
             return out.zero();
         }

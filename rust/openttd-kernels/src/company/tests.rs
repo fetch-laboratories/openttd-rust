@@ -3288,7 +3288,7 @@ mod cash_error_tests {
         unsafe { (&raw const (*cost.cast::<Result>()).money).read() }
     }
     #[allow(unsafe_code, reason = "a store to the fixture's own result")]
-    unsafe extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
+    extern "C" fn make_error(cost: *mut CommandCost, message: u32) {
         ERRORS.with_borrow_mut(|e| e.push(message));
         // SAFETY: Every fixture cost is a live `Result` of the test.
         unsafe { (&raw mut (*cost.cast::<Result>()).ok).write(false) };

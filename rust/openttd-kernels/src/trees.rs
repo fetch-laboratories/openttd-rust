@@ -867,7 +867,7 @@ fn cmd_plant_tree(
     let w = World::new(s);
 
     if args.start_tile >= w.types.count() {
-        out.error(StringID::INVALID_STRING_ID.0);
+        out.error(StringID::INVALID_STRING_ID);
         return;
     }
     // Check the tree type within the current climate
@@ -879,7 +879,7 @@ fn cmd_plant_tree(
             usize::from(TREE_COUNT_BY_LANDSCAPE[climate]),
         )
     {
-        out.error(StringID::INVALID_STRING_ID.0);
+        out.error(StringID::INVALID_STRING_ID);
         return;
     }
 
@@ -1090,7 +1090,7 @@ fn cmd_plant_tree(
     }
 
     if cost == 0 {
-        out.error(msg.0);
+        out.error(msg);
     } else {
         (out.1.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.0, cost);
     }

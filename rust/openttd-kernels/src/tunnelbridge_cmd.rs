@@ -599,7 +599,7 @@ impl<'a> Ctx<'a> {
             if bridge_len <= u32::from(self.max_bridge_length()) {
                 return out.zero();
             }
-            return out.error(STR_ERROR_BRIDGE_TOO_LONG.0);
+            return out.error(STR_ERROR_BRIDGE_TOO_LONG);
         }
 
         if bridge_type >= MAX_BRIDGES {
@@ -619,7 +619,7 @@ impl<'a> Ctx<'a> {
         if bridge_len <= u32::from(max) {
             return out.zero();
         }
-        out.error(STR_ERROR_BRIDGE_TOO_LONG.0);
+        out.error(STR_ERROR_BRIDGE_TOO_LONG);
     }
 
     /// `TunnelBridgeClearCost`: calculate the base cost of clearing a tunnel/bridge per tile.
@@ -709,15 +709,15 @@ impl<'a> Ctx<'a> {
 
         for t in [tile_start, tile_end] {
             if !self.world.is_valid_tile(t) {
-                return cost.error(STR_ERROR_BRIDGE_THROUGH_MAP_BORDER.0);
+                return cost.error(STR_ERROR_BRIDGE_THROUGH_MAP_BORDER);
             }
             /* User cannot modify height of tiles with one coordinate equal to zero, they are always at the sea level, and you can't build bridge in the sea.
              * Furthermore, they are void tiles unless map is infinite water. If we don't return for them here, we will still fail as their slope is invalid. */
             if self.map().tile_x(t) == 0 || self.map().tile_y(t) == 0 {
                 return cost.error(if transport_type == TransportType::TRANSPORT_WATER {
-                    STR_ERROR_BRIDGE_THROUGH_MAP_BORDER.0
+                    STR_ERROR_BRIDGE_THROUGH_MAP_BORDER
                 } else {
-                    STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0
+                    STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP
                 });
             }
         }
@@ -764,7 +764,7 @@ impl<'a> Ctx<'a> {
         }
 
         if tile_start == tile_end {
-            return cost.error(STR_ERROR_CAN_T_START_AND_END_ON.0);
+            return cost.error(STR_ERROR_CAN_T_START_AND_END_ON);
         }
 
         let direction = if self.map().tile_x(tile_start) == self.map().tile_x(tile_end) {
@@ -772,7 +772,7 @@ impl<'a> Ctx<'a> {
         } else if self.map().tile_y(tile_start) == self.map().tile_y(tile_end) {
             Axis::AXIS_X
         } else {
-            return cost.error(STR_ERROR_START_AND_END_MUST_BE_IN.0);
+            return cost.error(STR_ERROR_START_AND_END_MUST_BE_IN);
         };
 
         if tile_end < tile_start {
@@ -787,7 +787,7 @@ impl<'a> Ctx<'a> {
                 return cost.take(ret);
             }
         } else if bridge_len > u32::from(self.max_bridge_length()) {
-            return cost.error(STR_ERROR_BRIDGE_TOO_LONG.0);
+            return cost.error(STR_ERROR_BRIDGE_TOO_LONG);
         }
         bridge_len = bridge_len.wrapping_add(2); // begin and end tiles/ramps
 
@@ -814,10 +814,10 @@ impl<'a> Ctx<'a> {
         if transport_type == TransportType::TRANSPORT_WATER
             && (tileh_start == Slope::SLOPE_FLAT || tileh_end == Slope::SLOPE_FLAT)
         {
-            return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+            return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
         }
         if z_start != z_end {
-            return cost.error(STR_ERROR_BRIDGEHEADS_NOT_SAME_HEIGHT.0);
+            return cost.error(STR_ERROR_BRIDGEHEADS_NOT_SAME_HEIGHT);
         }
 
         cost.set(0);
@@ -852,7 +852,7 @@ impl<'a> Ctx<'a> {
             if transport_type == TransportType::TRANSPORT_RAIL
                 && self.world.get_rail_type(tile_start) != railtype
             {
-                return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
             }
 
             /* If this is a road bridge, make sure the roadtype matches. */
@@ -863,7 +863,7 @@ impl<'a> Ctx<'a> {
                     tram_rt
                 };
                 if existing_rt != roadtype && existing_rt != RoadType::INVALID_ROADTYPE {
-                    return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                    return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
                 }
             }
 
@@ -874,7 +874,7 @@ impl<'a> Ctx<'a> {
                         || road_rt == roadtype
                         || tram_rt == roadtype)
                 {
-                    return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                    return cost.error(STR_ERROR_ALREADY_BUILT);
                 }
 
                 /* Do not replace town bridges with lower speed bridges, unless in scenario editor. */
@@ -910,7 +910,7 @@ impl<'a> Ctx<'a> {
                 && !self.world.is_tile_owner(tile_start, Owner::TOWN)
                 && !self.world.is_tile_owner(tile_start, Owner::NONE)
             {
-                return cost.error(STR_ERROR_AREA_IS_OWNED_BY_ANOTHER.0);
+                return cost.error(STR_ERROR_AREA_IS_OWNED_BY_ANOTHER);
             }
 
             /* The cost of clearing the current bridge. */
@@ -957,7 +957,7 @@ impl<'a> Ctx<'a> {
 
             if !terraform_cost_north.ok() || (terraform_cost_north.money() != 0 && !allow_on_slopes)
             {
-                return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
             }
             cost.add_money(terraform_cost_north.money());
 
@@ -971,7 +971,7 @@ impl<'a> Ctx<'a> {
             /* false - end tile slope check */
             if !terraform_cost_south.ok() || (terraform_cost_south.money() != 0 && !allow_on_slopes)
             {
-                return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
             }
             cost.add_money(terraform_cost_south.money());
 
@@ -982,7 +982,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 if direction == self.world.get_bridge_axis(tile) {
-                    return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                    return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
                 }
 
                 if z_start.wrapping_add(1)
@@ -990,7 +990,7 @@ impl<'a> Ctx<'a> {
                         .world
                         .get_bridge_height(self.world.get_northern_bridge_end(tile))
                 {
-                    return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                    return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
                 }
             }
 
@@ -998,7 +998,7 @@ impl<'a> Ctx<'a> {
             let mut tile = tile_start + delta;
             while tile != tile_end {
                 if self.world.tile_max_z(tile) > z_start {
-                    return cost.error(STR_ERROR_BRIDGE_TOO_LOW_FOR_TERRAIN.0);
+                    return cost.error(STR_ERROR_BRIDGE_TOO_LOW_FOR_TERRAIN);
                 }
 
                 if z_start
@@ -1013,12 +1013,12 @@ impl<'a> Ctx<'a> {
                      * See http://www.tt-forums.net/viewtopic.php?f=33&t=40844&start=980#p1131762
                      * for a detailed discussion. z_start here is one heightlevel below the bridge level.
                      */
-                    return cost.error(STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN.0);
+                    return cost.error(STR_ERROR_BRIDGE_TOO_HIGH_FOR_TERRAIN);
                 }
 
                 if self.world.is_bridge_above(tile) {
                     /* Disallow crossing bridges for the time being */
-                    return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                    return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
                 }
 
                 self.check_build_above(ret, tile, flags, direction, z_start.wrapping_add(1));
@@ -1310,11 +1310,11 @@ impl<'a> Ctx<'a> {
         let (start_tileh, start_z) = self.world.tile_slope_z(start_tile);
         let direction = get_inclined_slope_direction(start_tileh);
         if direction == DiagDirection::INVALID_DIAGDIR {
-            return cost.error(STR_ERROR_SITE_UNSUITABLE_FOR_TUNNEL.0);
+            return cost.error(STR_ERROR_SITE_UNSUITABLE_FOR_TUNNEL);
         }
 
         if self.world.has_tile_water_ground(start_tile) {
-            return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
+            return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
         }
 
         self.landscape_clear(ret, flags, start_tile);
@@ -1355,7 +1355,7 @@ impl<'a> Ctx<'a> {
         loop {
             end_tile += delta;
             if !self.world.is_valid_tile(end_tile) {
-                return cost.error(STR_ERROR_TUNNEL_THROUGH_MAP_BORDER.0);
+                return cost.error(STR_ERROR_TUNNEL_THROUGH_MAP_BORDER);
             }
             (end_tileh, end_z) = self.world.tile_slope_z(end_tile);
 
@@ -1368,7 +1368,7 @@ impl<'a> Ctx<'a> {
                     .world
                     .is_tunnel_in_way_dir(end_tile, start_z, tunnel_in_way_dir)
             {
-                return cost.error(STR_ERROR_ANOTHER_TUNNEL_IN_THE_WAY.0);
+                return cost.error(STR_ERROR_ANOTHER_TUNNEL_IN_THE_WAY);
             }
 
             tiles = tiles.wrapping_add(1);
@@ -1389,17 +1389,17 @@ impl<'a> Ctx<'a> {
         BUILD_TUNNEL_ENDTILE.store(end_tile.0, Ordering::Relaxed);
 
         if tiles > i32::from(self.max_tunnel_length()) {
-            return cost.error(STR_ERROR_TUNNEL_TOO_LONG.0);
+            return cost.error(STR_ERROR_TUNNEL_TOO_LONG);
         }
 
         if self.world.has_tile_water_ground(end_tile) {
-            return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
+            return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
         }
 
         /* Clear the tile in any case */
         self.landscape_clear(ret, flags, end_tile);
         if !ret.ok() {
-            return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND.0);
+            return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND);
         }
         cost.add_money(ret.money());
 
@@ -1429,7 +1429,7 @@ impl<'a> Ctx<'a> {
             self.terraform_land(ret, flags, end_tile, end_tileh & start_tileh, false);
             crate::objects::restore_after_tunnel(coa);
             if !ret.ok() {
-                return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND.0);
+                return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND);
             }
             cost.add_money(ret.money());
         }
@@ -1892,13 +1892,13 @@ impl<'a> Ctx<'a> {
     ) {
         if self.world.is_tunnel(tile) {
             if flags.test(DoCommandFlag::Auto) {
-                return cost.error(STR_ERROR_MUST_DEMOLISH_TUNNEL_FIRST.0);
+                return cost.error(STR_ERROR_MUST_DEMOLISH_TUNNEL_FIRST);
             }
             self.do_clear_tunnel(cost, ret, tile, flags);
         } else {
             // IsBridge(tile)
             if flags.test(DoCommandFlag::Auto) {
-                return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
             }
             self.do_clear_bridge(cost, ret, tile, flags);
         }

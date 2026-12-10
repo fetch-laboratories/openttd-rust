@@ -677,7 +677,7 @@ pub(crate) fn cmd_rename_company(
             return;
         }
         if !is_unique_company_name(s, text) {
-            out.error(STR_ERROR_NAME_MUST_BE_UNIQUE.0);
+            out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return;
         }
     }
@@ -733,7 +733,7 @@ pub(crate) fn cmd_rename_president(
             return;
         }
         if !is_unique_president_name(s, text) {
-            out.error(STR_ERROR_NAME_MUST_BE_UNIQUE.0);
+            out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return;
         }
     }

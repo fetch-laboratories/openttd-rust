@@ -25,5 +25,5 @@ pub(crate) const fn command_flags_to_dc_flags(cmd_flags: CommandFlags) -> DoComm
 /// Other functions just need to return this error if there is an error,
 /// which doesn't need to specific by a `StringID`.
 pub(crate) fn cmd_error(cost: crate::services::Cost<'_>) {
-    cost.error(crate::strings_type::StringID::INVALID_STRING_ID.0);
+    cost.error(crate::strings_type::StringID::INVALID_STRING_ID);
 }
