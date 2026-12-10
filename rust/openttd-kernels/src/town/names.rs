@@ -17,7 +17,6 @@ use std::collections::BTreeSet;
 pub struct NameFrame {
     _private: [u8; 0],
 }
-pub use crate::townname_type::NameParams;
 #[repr(C)]
 pub struct Randomizer {
     _private: [u8; 0],
@@ -26,7 +25,12 @@ pub type Names = BTreeSet<Vec<u8>>;
 #[repr(C)]
 pub struct NameServices {
     pub next: extern "C" fn(u32) -> TownRef,
-    pub render: extern "C" fn(*mut NameFrame, *const NameParams, u32, bool) -> ByteSpan,
+    pub render: extern "C" fn(
+        *mut NameFrame,
+        *const crate::townname_type::TownNameParams,
+        u32,
+        bool,
+    ) -> ByteSpan,
     pub shared: *const crate::services::Services,
     pub random_next: extern "C" fn(*mut Randomizer) -> u32,
 }
@@ -121,7 +125,7 @@ pub(super) unsafe fn is_unique_town_name(s: &NameServices, name: ByteSpan) -> bo
 unsafe fn get_town_name(
     s: &NameServices,
     frame: *mut NameFrame,
-    params: &NameParams,
+    params: &crate::townname_type::TownNameParams,
     seed: u32,
     other: bool,
     text: &mut Vec<u8>,
@@ -134,7 +138,7 @@ unsafe fn get_town_name(
         crate::newgrf_townname::grf_town_name_generate(
             &mut |part| text.extend_from_slice(part),
             params.grfid,
-            params.kind,
+            params.r#type,
             seed,
         );
     }
@@ -151,7 +155,7 @@ pub(super) unsafe fn verify_town_name(
     s: &NameServices,
     frame: *mut NameFrame,
     seed: u32,
-    params: *const NameParams,
+    params: *const crate::townname_type::TownNameParams,
     names: *mut Names,
 ) -> bool {
     let mut candidate_text = Vec::new();
@@ -181,7 +185,7 @@ pub(super) unsafe fn verify_town_name(
         // SAFETY: Short canonical name observation before resolver reentry.
         let custom = unsafe { town_name(town.state) };
         let other = if custom.size == 0 {
-            let params = unsafe { crate::townname_type::from_town(&*town.state) };
+            let params = unsafe { crate::townname_type::TownNameParams::from_town(&*town.state) };
             let seed = unsafe { (*town.state).simulation.townnameparts };
             unsafe { get_town_name(s, frame, &params, seed, true, &mut other_text) }
         } else {
@@ -203,7 +207,7 @@ pub(super) unsafe fn generate_town_name(
     frame: *mut NameFrame,
     random: *mut Randomizer,
     result: *mut u32,
-    params: *const NameParams,
+    params: *const crate::townname_type::TownNameParams,
     names: *mut Names,
 ) -> bool {
     // Do not set the number of tries too low: once names run out, we try this
@@ -232,7 +236,7 @@ pub unsafe extern "C" fn openttd_rust_town_verify_name_abi(
     s: *const NameServices,
     frame: *mut NameFrame,
     seed: u32,
-    params: *const NameParams,
+    params: *const crate::townname_type::TownNameParams,
     names: *mut Names,
 ) -> u8 {
     u8::from(unsafe { verify_town_name(&*s, frame, seed, params, names) })
@@ -245,7 +249,7 @@ pub unsafe extern "C" fn openttd_rust_town_generate_name_abi(
     frame: *mut NameFrame,
     random: *mut Randomizer,
     result: *mut u32,
-    params: *const NameParams,
+    params: *const crate::townname_type::TownNameParams,
     names: *mut Names,
 ) -> u8 {
     u8::from(unsafe { generate_town_name(&*s, frame, random, result, params, names) })
@@ -259,7 +263,6 @@ crate::abi::layouts! {
         shared,
         random_next,
     };
-    "TownNameParams" ["probe"] => NameParams { grfid, kind => type };
 }
 
 #[cfg(test)]

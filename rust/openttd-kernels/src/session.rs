@@ -17,9 +17,7 @@
 use crate::company_type::CompanyID;
 use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
-use crate::fileio_type::{
-    AbstractFileType, DetailedFileType, SaveLoadOperation,
-};
+use crate::fileio_type::{AbstractFileType, DetailedFileType, SaveLoadOperation};
 use crate::framerate_type::{
     PerformanceAccumulator, PerformanceElement, PerformanceMeasurer, PerformanceMeasurerStorage,
 };
