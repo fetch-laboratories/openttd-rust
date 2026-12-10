@@ -37,7 +37,8 @@ impl World<'_> {
     }
 
     /// `IsBridgeTile`: checks if there is a bridge on this tile.
-    #[inline]
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn is_bridge_tile(&self, t: TileIndex) -> bool {
         self.is_tile_type(t, TileType::MP_TUNNELBRIDGE) && self.is_bridge(t)
     }
