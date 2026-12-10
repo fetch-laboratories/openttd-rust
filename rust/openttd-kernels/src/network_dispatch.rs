@@ -78,7 +78,9 @@ fn handle_packet(
     socket::set_last_packet(game, (s.tcp.now)());
     match packet_type {
         PacketGameType::PACKET_CLIENT_ACK => match read_field!(game, role) {
-            role::SERVER => unsafe { crate::network_frame::receive_ack(s, game, p, frame, work) },
+            role::SERVER => unsafe {
+                crate::network_frame::receive_ack(session, s, game, p, frame, work)
+            },
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_AUTH_RESPONSE => match read_field!(game, role) {

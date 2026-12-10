@@ -84,7 +84,8 @@ TEST_CASE("Network ack - console exception stops before token consumption")
 	class Socket : public NetworkSocketHandler {} socket;
 	Packet packet(&socket, PACKET_CLIENT_ACK);
 	packet.Send_uint32(GetRustNetworkFrameState().frame_counter);
-	network.on_server_connect = [](OpenTTDSessionFrame *frame) noexcept {
+	OpenTTDSessionServices session = GetRustSessionServices();
+	session.iconsole_cmd_exec = [](OpenTTDSessionFrame *frame, OpenTTDByteSpan) noexcept {
 		return SessionException(frame, [] { throw 574; });
 	};
 	OpenTTDNetworkGameSocket game{};
@@ -97,7 +98,7 @@ TEST_CASE("Network ack - console exception stops before token consumption")
 	sync.last_frame = 123;
 	sync.last_frame_server = 456;
 	OpenTTDSessionFrame frame;
-	CHECK(ReceiveFixturePacket(GetRustSessionServices(), network, game, frame, packet) == 0);
+	CHECK(ReceiveFixturePacket(session, network, game, frame, packet) == 0);
 	CHECK(fixture_receive_position == 7); // The missing token was never consumed.
 	CHECK(game.status == 9); // Server STATUS_ACTIVE.
 	CHECK(sync.last_token_frame == GetRustNetworkFrameState().frame_counter);

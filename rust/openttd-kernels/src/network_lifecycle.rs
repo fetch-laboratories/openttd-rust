@@ -42,11 +42,7 @@ pub struct Services {
     pub last_joined: extern "C" fn() -> crate::services::ByteSpan,
     pub listen_admins: extern "C" fn(u16) -> bool,
     pub listen_clients: extern "C" fn(u16) -> bool,
-    pub on_dedicated: extern "C" fn(*mut crate::session::Frame) -> bool,
-    pub on_server: extern "C" fn(*mut crate::session::Frame) -> bool,
     pub parse_connection: extern "C" fn(crate::services::ByteSpan, *mut u8, *mut c_void),
-    pub pre_dedicated: extern "C" fn(*mut crate::session::Frame) -> bool,
-    pub pre_server: extern "C" fn(*mut crate::session::Frame) -> bool,
     pub remember_joined_server: extern "C" fn(ByteSpan),
     pub reset_restart_time: extern "C" fn(),
     pub server_game_type: extern "C" fn() -> u8,
@@ -89,11 +85,7 @@ crate::abi::layouts! {
         last_joined,
         listen_admins,
         listen_clients,
-        on_dedicated,
-        on_server,
         parse_connection,
-        pre_dedicated,
-        pre_server,
         remember_joined_server,
         reset_restart_time,
         server_game_type,
@@ -391,10 +383,16 @@ pub(crate) fn server_start(
         return Ok(false);
     }
     /* Call the pre-scripts */
-    if !(s.pre_server)(frame) {
+    if !crate::console_func::iconsole_cmd_exec(session, frame, b"exec scripts/pre_server.scr 0") {
         return Err(());
     }
-    if (unsafe { &*(session.world)() }.dedicated)() && !(s.pre_dedicated)(frame) {
+    if (unsafe { &*(session.world)() }.dedicated)()
+        && !crate::console_func::iconsole_cmd_exec(
+            session,
+            frame,
+            b"exec scripts/pre_dedicated.scr 0",
+        )
+    {
         return Err(());
     }
     /* Check for the client and server names to be set, but only after the scripts had a chance to set them.*/
@@ -444,11 +442,17 @@ pub(crate) fn server_start_after_close(
         (s.coordinator_register)();
     }
     /* execute server initialization script */
-    if !(s.on_server)(frame) {
+    if !crate::console_func::iconsole_cmd_exec(session, frame, b"exec scripts/on_server.scr 0") {
         return Err(());
     }
     /* if the server is dedicated ... add some other script */
-    if (unsafe { &*(session.world)() }.dedicated)() && !(s.on_dedicated)(frame) {
+    if (unsafe { &*(session.world)() }.dedicated)()
+        && !crate::console_func::iconsole_cmd_exec(
+            session,
+            frame,
+            b"exec scripts/on_dedicated.scr 0",
+        )
+    {
         return Err(());
     }
     Ok(true)

@@ -87,7 +87,6 @@ pub struct Services {
     pub max_join_time: extern "C" fn() -> u16,
     pub max_lag_time: extern "C" fn() -> u16,
     pub max_password_time: extern "C" fn() -> u16,
-    pub on_server_connect: extern "C" fn(*mut Frame) -> bool,
     pub packet: &'static packet::Services,
     pub query_close: extern "C" fn(*mut c_void, u8) -> u8,
     /// `_random.state`, read in place.
@@ -283,6 +282,7 @@ pub(crate) fn send_sync(s: &Services, game: *mut socket::GameSocket) -> NetworkR
 /// # Safety
 /// `socket` is a live server-side record; `p` is the packet being handled.
 pub(crate) unsafe fn receive_ack(
+    session: &crate::session::Services,
     s: &Services,
     socket: *mut socket::GameSocket,
     p: *mut PacketState,
@@ -328,7 +328,11 @@ pub(crate) unsafe fn receive_ack(
         write_field!(sync, last_token_frame, frame_counter());
 
         /* Execute script for, e.g. MOTD */
-        if !(s.on_server_connect)(session_frame) {
+        if !crate::console_func::iconsole_cmd_exec(
+            session,
+            session_frame,
+            b"exec scripts/on_server_connect.scr 0",
+        ) {
             return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
         }
     }
@@ -911,7 +915,6 @@ crate::abi::layouts! {
         max_join_time,
         max_lag_time,
         max_password_time,
-        on_server_connect,
         packet,
         query_close,
         random,
