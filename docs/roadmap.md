@@ -104,87 +104,105 @@ A play save's count is not a pure function of the binary. A second count of `pla
 
 ## Phases
 
-Agent: /root (Claude Code navigation) | Model: claude-fable-5-2 | Reasoning effort: 80 (host-reported number)
+Agent: /root/navigation | Model: claude-fable-5-2 | Reasoning effort: 80 | Host: T3-Code
 
 Phase numbers name content; the execution order sets the sequence. Phase 1 (simulation logic) exited at integration 63.
 
-Position at merge 75 (`00494f6c23`), measured on 2026-11-23. Counts are code lines from `python3 tools/port-metrics.py --whole-fork` (metric version 3): comments, blanks and preprocessor lines are excluded, and the scope is `src/` plus generated records for all platforms, not one executable. Parentheses compare the last navigation, `c80ace14b8` (merge 59, `f24c05dbe9`), recounted with the same metric; the recount matches its published figures. Areas are accounting buckets; the last column names what removes each.
+Position at merge 164 (`e9f655ffc9`), measured on 2026-12-10 while root's session still held #1166 open. Counts are code lines from `python3 tools/port-metrics.py --whole-fork` (metric version 3): comments, blanks and preprocessor lines are excluded, and the scope is `src/` plus generated records for all platforms, not one executable. Parentheses compare the last navigation, `30a9d87d34` (merge 75, `00494f6c23`), recounted with today's tool. Areas are accounting buckets; the last column names what removes each.
 
 | Area | Original | Retired (change) | Remaining (change) | Fork glue (change) | Compiled C++ (change) | Removed by |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Simulation logic | 47,424 | 38,015 (+154) | 9,409 (−154) | 5,070 (−520) | 14,479 (−674) | Phase 1 has exited; its residue goes with its consumers: drawing functions in phase 5, startup (`openttd.cpp`) in phase 4, facades and other bodies with their phase-2 owners |
-| Simulation storage | 13,724 | 3,463 (+221) | 10,261 (−221) | 1,380 (−4) | 11,641 (−225) | Phase 2 |
-| Save/load | 13,388 | 1,440 (+5) | 11,948 (−5) | 1,070 (0) | 13,018 (−5) | Phase 3, except about 4,300 lines of pool and map chunks and their compat tables, which go with phase 2 |
-| Script API | 14,908 | 2,399 (−7) | 12,509 (+7) | 750 (0) | 13,259 (+7) | Phase 3; VM and binding shims in phase 6 |
-| Network | 12,713 | 3,272 (+12) | 9,441 (−12) | 1,075 (−83) | 10,516 (−95) | Phase 3 |
-| NewGRF | 10,785 | 5,986 (+12) | 4,799 (−12) | 368 (−4) | 5,167 (−16) | Phase 3 |
-| Support | 21,617 | 1,054 (+81) | 20,563 (−81) | 539 (−5) | 21,102 (−86) | Phase 4 |
-| Graphics and viewport | 10,985 | 19 (+12) | 10,966 (−12) | 4 (0) | 10,970 (−12) | Phase 4 |
-| Data tables | 17,295 | 4,367 (0) | 12,928 (0) | 14 (0) | 12,942 (0) | Each table with its last C++ consumer, in phases 2 to 5 |
-| GUI | 52,179 | 415 (0) | 51,764 (0) | 463 (0) | 52,227 (0) | Phase 5 |
-| Platform | 11,941 | 8 (+8) | 11,933 (−8) | 2 (0) | 11,935 (−8) | Phase 5 |
+| Simulation logic | 47,424 | 38,340 (+325) | 9,084 (−325) | 3,643 (−1,427) | 12,727 (−1,752) | Phase 1 has exited; its residue goes with its consumers: drawing functions in phase 5, startup (`openttd.cpp`) in phase 4, facades and other bodies with their phase-2 owners |
+| Simulation storage | 13,724 | 3,797 (+334) | 9,927 (−334) | 1,315 (−65) | 11,242 (−399) | Phase 2 |
+| Save/load | 13,388 | 1,442 (+2) | 11,946 (−2) | 1,072 (+2) | 13,018 (0) | Phase 3, except about 4,300 lines of pool and map chunks and their compat tables, which go with phase 2 |
+| Script API | 14,908 | 2,410 (+11) | 12,498 (−11) | 715 (−35) | 13,213 (−46) | Phase 3; VM and binding shims in phase 6 |
+| Network | 12,713 | 3,272 (0) | 9,441 (0) | 1,075 (0) | 10,516 (0) | Phase 3 |
+| NewGRF | 10,785 | 6,224 (+238) | 4,561 (−238) | 284 (−84) | 4,845 (−322) | Phase 3 |
+| Support | 21,617 | 1,166 (+112) | 20,451 (−112) | 527 (−12) | 20,978 (−124) | Phase 4 |
+| Graphics and viewport | 10,985 | 19 (0) | 10,966 (0) | 4 (0) | 10,970 (0) | Phase 4 |
+| Data tables | 17,295 | 4,391 (+24) | 12,904 (−24) | 14 (0) | 12,918 (−24) | Each table with its last C++ consumer, in phases 2 to 5 |
+| GUI | 52,179 | 422 (+7) | 51,757 (−7) | 470 (+7) | 52,227 (0) | Phase 5 |
+| Platform | 11,941 | 8 (0) | 11,933 (0) | 2 (0) | 11,935 (0) | Phase 5 |
 | Vendored | 55,148 | 2,317 (0) | 52,831 (0) | 0 (0) | 52,831 (0) | Phase 6 |
-| Upstream tests and fork test glue | 2,248 | 14 (0) | 2,234 (0) | 4,857 (+87) | 7,091 (+87) | Fork tests with the pools and readers they reach ([ADR 0023](adr/0023-cpp-tests-stay-until-code-is-ported.md)). Upstream tests go with the code they test; Catch2 goes when the last C++ test leaves |
-| Boundary layer | 0 | 0 (0) | 0 (0) | 15,919 (−370) | 15,919 (−370) | Each side's owner; the final exit |
-| **Source total** | **284,355** | **62,769 (22.07%, +498)** | **221,586 (−498)** | **31,511 (−899)** | **253,097 (−1,397)** | |
-| C++ under `tools/` | | | | 14,473 (−21) | 14,473 (−21) | With the pools, readers and boundaries each file reaches (#736's classification) |
-| ABI-generated non-record C++ | | | | 5,130 (−173) | 5,130 (−173) | With the records and layouts it checks |
-| **Fork C++ census** | | | | | **272,700 (−1,591)** | |
+| Upstream tests and fork test glue | 2,248 | 57 (+43) | 2,191 (−43) | 4,739 (−118) | 6,930 (−161) | Fork tests with the pools and readers they reach ([ADR 0023](adr/0023-cpp-tests-stay-until-code-is-ported.md)). Upstream tests go with the code they test; Catch2 goes when the last C++ test leaves |
+| Boundary layer | 0 | 0 (0) | 0 (0) | 12,728 (−3,191) | 12,728 (−3,191) | Each side's owner; the final exit |
+| **Source total** | **284,355** | **63,865 (22.46%, +1,096)** | **220,490 (−1,096)** | **26,588 (−4,923)** | **247,078 (−6,019)** | |
+| C++ under `tools/` | | | | 14,601 (+128) | 14,601 (+128) | With the pools, readers and boundaries each file reaches (#736's classification) |
+| ABI-generated non-record C++ | | | | 3,998 (−1,132) | 3,998 (−1,132) | With the records and layouts it checks |
+| **Fork C++ census** | | | | | **265,677 (−7,023)** | |
 
-Inventory correction, apart from retirement: no original C++ came back. The script API row shows 7 lines fewer retired although no file under `src/script`, `src/ai` or `src/game` changed between the endpoints: the metric now counts the constructor of `ScriptRailTypeList`, whose file #666 deleted, as remaining. That is a counting effect, and its cause is not traced. The rates table below is recounted with version 3 at every endpoint.
+Inventory correction, apart from retirement: none. The recount of merge 75 gives the last navigation's published figures to the line (62,769 retired, 272,700 in the census).
 
-Of the 19,603 evidence lines, 17,976 are candidate or shared, none is reference-only and 1,627 are unresolved, which the census counts as candidate. Outside the census are 836 raw lines of C++ in Python strings and 302 lines of oracle recipes, which compile only against the pinned original. The boundary has 1,467 exports (−34) and 3,039 callback slots (−139). Rust has 200,156 code lines (+9,860) and tooling 77,314 (+3,781).
+Of the 18,599 evidence lines, 17,297 are candidate or shared, none is reference-only and 1,302 are unresolved, which the census counts as candidate. Outside the census are 836 raw lines of C++ in Python strings and 341 lines of oracle recipes, which compile only against the pinned original. The boundary has 1,511 exports (+44, each with a growth record) and 2,188 callback slots (−851). Rust has 239,394 code lines (+39,238) and tooling 88,487 (+11,173).
 
-Rates are per running hour ([who decides](../AGENTS.md#who-decides)), counted between code endpoints from `git log --all --format=%at`. An hour on a boundary counts in both periods, so the periods sum to a few hours more than the totals. Every period ran before the [hardware change](rust-migration.md#hardware) of 2026-11-23, since the last code commit is from 2026-11-19; the next navigation's first period spans it. The last column is the lines left in #734's unfinished workset files, with their fall per running hour.
+Rates are per running hour ([who decides](../AGENTS.md#who-decides)), counted between code endpoints from `git log --all --format=%at`. An hour on a boundary counts in both periods, so the periods sum to a few hours more than the totals. Every period since merge 75 ran on the [hardware](rust-migration.md#hardware) of 2026-11-23 and every period before it on the earlier one, so the comparison with the last navigation spans that change. The lines left are those of #734's workset files, from `python3 tools/code-standards-inventory.py --worksets --head REV` at each endpoint; it gives 97,906 at merge 75, where root's manifest count gave 98,024.
 
-| Period | Running hours | Original retired | Per hour | Fork C++ census change | Per hour | #734 lines left (fall per hour) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Fork start `6ced7c097e` to the stop before cleanup, `e800717540` | 339 | +62,150 | 183 | −4,600 | −14 | |
-| Cleanup to `61c6d2c598` (integration 146) | 32 | −40 | −1 | −2,711 | −85 | |
-| To steering 34, `3a2d52b870` | 39 | +109 | 3 | −1,509 | −39 | |
-| To steering 35, `5b0b8427b8` (merge 47) | 23 | +2 | 0 | −457 | −20 | 116,327 |
-| To merge 59, `f24c05dbe9` (the last navigation; steering 36 followed) | 9 | +50 | 6 | −787 | −87 | 105,623 (1,189) |
-| To merge 71, `603724a3fd` (the stocktake) | 36 | +472 | 13 | −1,333 | −37 | 100,290 (148) |
-| To merge 75, `00494f6c23` | 6 | +26 | 4 | −258 | −43 | 98,024 (378) |
-| **Since the last navigation** | **42** | **+498** | **12** | **−1,591** | **−38** | **−7,599 (181)** |
-| **Cleanup stage so far** | **139** | **+619** | **4** | **−7,055** | **−51** | |
-| **Whole history** | **478** | **+62,769** | **131** | **−11,655** | **−24** | |
+| Period | Running hours | Original retired | Per hour | Fork C++ census change | Per hour | Workset lines left (fall per hour) | File passes merged (per hour) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fork start to the stop before cleanup | 339 | +62,150 | 183 | −4,600 | −14 | | |
+| Cleanup to merge 75 (the last navigation) | 139 | +619 | 4 | −7,055 | −51 | 97,906 | |
+| To merge 89 (steering 37 before it, steering 38 after) | 24 | +119 | 5 | −2,058 | −86 | 89,923 (333) | 7 (0.29) |
+| To merge 97 (steering 39) | 16 | +111 | 7 | −761 | −48 | 82,038 (493) | 6 (0.38) |
+| To merge 110 (steering 40) | 22 | +203 | 9 | −1,021 | −46 | 73,029 (410) | 5 (0.23) |
+| To merge 120 (steering 41) | 15 | +161 | 11 | −1,179 | −79 | 59,465 (904) | 6 (0.40) |
+| To merge 131 | 15 | +31 | 2 | −402 | −27 | 51,497 (531) | 6 (0.40) |
+| To merge 143 | 13 | +67 | 5 | −416 | −32 | 39,227 (944) | 9 (0.69) |
+| To merge 155 | 15 | +165 | 11 | −627 | −42 | 25,981 (883) | 11 (0.73) |
+| To merge 164 | 8 | +239 | 30 | −559 | −70 | 17,170 (1,101) | 8 (1.00) |
+| **Since the last navigation** | **121** | **+1,096** | **9** | **−7,023** | **−58** | **−80,736 (667)** | **58 (0.48)** |
+| **Cleanup stage so far** | **260** | **+1,715** | **7** | **−14,078** | **−54** | | |
+| **Whole history** | **598** | **+63,865** | **107** | **−18,678** | **−31** | | |
 
 What set the rate:
-- The cleanup stage retires no original C++ by design ([ADR 0004](adr/0004-cleanup-before-porting.md)). It has run 139 of the fork's 478 running hours. The 619 lines retired in it are forwarding bodies that design-fault repairs removed.
-- #734's pace fell to about a sixth after merge 59: the lines left fell by 1,189 a running hour in merges 48 to 59 and by 181 in merges 60 to 75. Merges per session hour fell from 1.6 to about 0.6. Three measured changes account for it, each by about a factor of two:
-  - **Fewer PRs in flight.** On average 4.0 PRs were open in the session of merges 48 to 59, then 2.7 and 2.2 in the sessions of 2026-11-14 and 2026-11-18, under the limit of two implementers ([ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md), the user's).
-  - **Each PR takes longer.** The median time from a PR's opening to its merge rose from 1.6 hours to 2.3 in merges 60 to 65 and 3.0 in merges 66 to 75. Review reports for each PR rose from 3.2 to 8.5 and 7.8, the share of reports with findings from 38% to 49% and 88%, and review-fix commits for each PR from 1.8 to 4.7 and 11.8. Two reviewers for each group came with steering 36, after merge 59, and the `gpt-6.2-sol` reviewer at merge 66.
-  - **Fewer merges were file passes.** Nine of 12 before and 6 of 16 after. The other 10 were shared services, string IDs, two tools batches, #994 and the tile-loop repair, which are cleanup work that leaves the lines-left count where it was.
-
-  Twelve of the 41 distinct running hours also had only Markdown commits.
-
-  Steering 37 audited the review load named here; its result and rule changes are under [latest steering actions](#latest-steering-actions).
-- At 181 lines a running hour the 98,024 lines left are about 540 running hours of passes, before closure and #893; at the 378 of merges 72 to 75 they are about 260. The fork's whole history is 478 running hours. The last navigation's "about seven more days" used the pace of merges 48 to 59.
-- The merge-71 stocktake projected that remainder from finished lines per running hour, which also count the growth of files already finished: it gave 285 running hours where the lines left gave 680. [Selection](planning.md#selection) now measures the lines left.
-- Ownership ports retired 183 original lines a running hour before the cleanup, at which the 221,586 lines left are about 1,210 running hours. That is not a forecast: it produced the code the cleanup is redoing, no port has been made under the current review rules, and the GUI, platform and vendored code have no measured pace.
-- ADR 0049's compile times predate the hardware change and do not compare with later ones ([hardware](rust-migration.md#hardware)); a later measurement of the limit starts from the new hardware.
+- The cleanup stage retires no original C++ by design ([ADR 0004](adr/0004-cleanup-before-porting.md)). It has run 260 of the fork's 598 running hours. Its own pace is the lines left: they fell by 181 a running hour in merges 60 to 75 and by 667 since, 883 to 1,101 in the last three intervals.
+- **Review load a PR halved and stayed there.** Review reports for each game-code PR were 7.8 in merges 66 to 75 and 3.5 to 5.2 in every period since; review-fix commits were 11.8 and 3.2 to 6.2 ([ADR 0051](adr/0051-review-whole-pr.md), steering 37).
+- **More of the merges are file passes.** Six of 16 in merges 60 to 75; 30 of 56 in merges 76 to 131, beside 22 tools, CI and fathom fixes and 4 shared services; 28 of 33 since merge 132.
+- **Each pass carries more.** The median pass changed 1,890 lines in merges 60 to 75 and 3,840 to 9,253 since ([sizing](planning.md#sizing), steering 38). The time from a PR's opening to its merge did not fall: a median 1.9 to 5.7 hours for a pass, against 3.2.
+- **The implementer limit: its effect is not settled by these counts.** [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)'s two held to merge 122; the user lifted it for the session of 2026-12-08 (up to seven, then five agents) and to four from 18:00Z on 2026-12-09. Two comparisons each give about 40% more with it lifted, and neither is clean. On 2026-12-09 the lines left fell by 877 an hour under two (09:34Z to 18:00Z) and 1,222 under four (to 04:47Z), with passes begun under one limit merging under the other. Over merges 98 to 120 (two) they fell by 610 a running hour and over merges 132 to 164 (lifted but for eight hours) by 950, with tools fixes at 11 of 23 merges against 5 of 33. A full local preflight took a median 295 s in steering 41's window under two, 399 s on 2026-12-09 and 733 s on 2026-12-08.
+- **What is left of the cleanup is twice the figure the stocktakes project from.** Beside the 17,170 lines in 60 workset files stand 15,461 lines in 56 unfinished Rust files that no workset holds: test modules that #736's transfers and the passes created (11 files, 10,253 lines) and shared-service and type modules the cleanup added. They were 12,318 lines at merge 75, and the count of such files has stayed between 56 and 60. The 32,631 lines together are about 27 running hours of passes at the pace under four implementers and 37 under two, before the closure sweep and #893.
+- Ownership ports retired 183 original lines a running hour before the cleanup, at which the 220,490 lines left are about 1,200 running hours. That is not a forecast: no port has been made or reviewed under the current rules, and the GUI, platform and vendored code have no measured pace.
 
 | Order | Stage | Size now | Exit (end state) | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Cleanup | #734: 142 of 319 workset files finished; 176 files and 98,024 lines are left, about 540 running hours at the pace since merge 59. #735: 115 long functions, 42 debt keys and 9 allows at merge 71. #736: 14,473 counted tools C++ lines and 4,857 fork test lines, plus separately inventoried embedded C++. #737 and #738 are closed at their end states | #734: all 319 files finished and [closure](#cleanup-work-order) done; #735 closes with it. #736: no file the [classification](https://github.com/fetch-laboratories/openttd-rust/issues/736#issuecomment-6804817013) calls movable remains, as [steering 35 amended it](https://github.com/fetch-laboratories/openttd-rust/issues/736#issuecomment-6834080910); each remaining C++ file under `tools/` and `src/tests`, and any embedded C++, either checks the calling boundary itself or reaches a live native pool, reader or production caller, and names the owner or boundary whose retirement removes it ([evidence](porting.md#evidence)). The 65 pool and reader fixtures stay native until their owners retire them. Lint ratchets shrink per PR but set no exit, and the structural Clippy rows are outside it. Read each end state from the code and inventories, not from issue state | Current |
-| 2 | Phase 3: readers (script API, NewGRF, network, content, admin, save/load outside pool chunks) | About 37,700 compiled lines: script API 13,259, network 10,516, NewGRF 5,167, and save/load 13,018 less the pool and map chunks. The [queued owners](#after-cleanup) estimate 4,600 to 7,000 net C++ removed, so about 31,000 to 33,000 lines have no owner yet | Readers run in Rust with evidence for their observable outputs. Every remaining body in these buckets has a named later owner: VM and binding shims phase 6, script and network GUI phase 5, pool chunks phase 2 | Next. Plan it in full before cleanup's last items are dispatched ([goal and phases](planning.md#goal-and-phases)), and no sooner: the user declined planning it during cleanup as far too early. |
-| 3 | Phase 2: storage, each pool with its save/load chunks, then the map | 11,641 compiled lines in storage, about 4,300 save/load chunk lines, the logic residue assigned to pool owners, and record field routes in the 15,919-line boundary layer | Rust owns every pool's records, slots, allocation, iteration, lifetime and save/load, then map allocation and remaining map bodies; no Rust-used field behind a native service | Queued; placement in the [reader and pool placement](design/reader-pool-placement.md) design |
-| 4 | Support | About 32,100: support 21,102 and graphics and viewport 10,970, plus their data tables and startup | As in [planning](planning.md#goal-and-phases) | #3; planned when it becomes the next phase ([ADR 0005](adr/0005-plan-only-the-next-phase.md)) |
+| 1 | Cleanup | #734: 256 of 316 workset files finished; 32,631 lines are left, 17,170 in 60 workset files (15: 3,022; 18: 720, in #1166; 19: 2,000; F: 11,428) and 15,461 in 56 files outside every workset. #735: 52 long functions at merge 155. #736: 14,601 counted tools C++ lines and 4,739 fork test lines, plus separately inventoried embedded C++. #737 and #738 are closed at their end states | #734: every Rust file under `rust/openttd-kernels/src` finished, the workset entries and the files outside them alike, or recorded on #734 with the reason it needs no pass, and [closure](#cleanup-work-order) done; #735 closes with it. #736: no file the [classification](https://github.com/fetch-laboratories/openttd-rust/issues/736#issuecomment-6804817013) calls movable remains, as [steering 35 amended it](https://github.com/fetch-laboratories/openttd-rust/issues/736#issuecomment-6834080910); each remaining C++ file under `tools/` and `src/tests`, and any embedded C++, either checks the calling boundary itself or reaches a live native pool, reader or production caller, and names the owner or boundary whose retirement removes it ([evidence](porting.md#evidence)). The 65 pool and reader fixtures stay native until their owners retire them. Lint ratchets shrink per PR but set no exit, and the structural Clippy rows are outside it. Read each end state from the code and inventories, not from issue state | Current |
+| 2 | Phase 3: readers (script API, NewGRF, network, content, admin, save/load outside pool chunks) | About 37,300 compiled lines: script API 13,213, network 10,516, NewGRF 4,845, and save/load 13,018 less the pool and map chunks. The [queued owners](#after-cleanup) estimate 4,600 to 7,000 net C++ removed, so about 30,000 to 33,000 lines have no owner yet | Readers run in Rust with evidence for their observable outputs. Every remaining body in these buckets has a named later owner: VM and binding shims phase 6, script and network GUI phase 5, pool chunks phase 2 | Next. Root plans it in full once every #734 file pass is dispatched and only the closure sweep and #893 remain ([goal and phases](planning.md#goal-and-phases)), and no sooner: the user declined planning it during cleanup as far too early. The first reader dispatch waits on #893's report alone |
+| 3 | Phase 2: storage, each pool with its save/load chunks, then the map | 11,242 compiled lines in storage, about 4,300 save/load chunk lines, the logic residue assigned to pool owners, and record field routes in the 12,728-line boundary layer | Rust owns every pool's records, slots, allocation, iteration, lifetime and save/load, then map allocation and remaining map bodies; no Rust-used field behind a native service | Queued; placement in the [reader and pool placement](design/reader-pool-placement.md) design |
+| 4 | Support | About 31,900: support 20,978 and graphics and viewport 10,970, plus their data tables and startup | As in [planning](planning.md#goal-and-phases) | #3; planned when it becomes the next phase ([ADR 0005](adr/0005-plan-only-the-next-phase.md)) |
 | 5 | GUI, drawing and platform | About 64,200: GUI 52,227 and platform 11,935, plus simulation and data-table drawing | As in [planning](planning.md#goal-and-phases) | As phase 4 |
 | 6 | Vendored and final retirement | Vendored 52,831, plus whatever boundary, test and evidence C++ remains | Every original and fork-written C++ line retired and candidate native targets removed ([goal and phases](planning.md#goal-and-phases)) | As phase 4 |
 
-Verdict at this navigation (cited at `ca752b114a`):
-1. **Goal: holds.** `AGENTS.md:3-4`, [goal and phases](planning.md#goal-and-phases) and `/start-development` name the same end: a Rust-only game with every original and fork-written C++ line retired.
-2. **Plan: holds.** Every remaining line has a phase that removes it, and phase 3 is planned in full before the cleanup's last items are dispatched.
-3. **Rules: hold.** ADR 0004 keeps original retirement near zero through the cleanup by design. That cost is known and accepted, and the user confirmed it at this navigation.
-4. **Metrics: one failed and is corrected.** `docs/roadmap.md:13` and `docs/planning.md:27` measured #734 by files and lines finished, which more than halved its projected remainder.
-5. **Rate: the cleanup's own pace is the finding.** It fell to about a sixth after merge 59, from the three measured changes above.
-6. **Autonomy: holds.** `docs/roadmap.md:13` left the cleanup's pace to steering 37 unmeasured; this navigation measured its causes and leaves steering 37 the audit of the review load.
+Verdict at this navigation (cited at `e9f655ffc9`):
+1. **Goal: holds.** `AGENTS.md:3-4`, `docs/planning.md:5`, the [course](#course) and `/start-development` name the same end: a Rust-only game with every original and fork-written C++ line retired.
+2. **Plan: holds.** Every remaining line has a phase that removes it, and nothing is planned beyond phase 3 ([ADR 0005](adr/0005-plan-only-the-next-phase.md)). The trigger for planning phase 3 read "before the cleanup stage's last items are dispatched" (`docs/planning.md:15`, `docs/skills/start-development/SKILL.md:36`); both now name the event root already reads it as, every file pass dispatched, which the inventory shows.
+3. **Rules: hold.** None keeps C++ without an owner that retires it. ADR 0004's cost is the stage's design.
+4. **Metrics: one failed and is corrected.** `docs/planning.md:27` and `docs/roadmap.md:11` measured #734's remainder by workset files alone, which left out 47% of the unfinished lines. [Selection](planning.md#selection) now counts every unfinished Rust file. A smaller one: `docs/roadmap.md:72` and `:79` count 1,103 lines of `docs/workflow-lessons/` in #738's rule corpus and leave the choice to steering; those files hold no rule of this fork, so the count leaves them out.
+5. **Rate: the cleanup's pace recovered**, from 181 lines a running hour to 667 since the last navigation and about 900 to 1,100 now, from the three measured changes above. The implementer limit's part is not established.
+6. **Autonomy: one failure came back.** On 2026-12-10 #1166's implementer ended a turn on a build it had not registered with the host, the host stopped the build, and the slot sat idle from 02:23Z to 06:18Z until the user asked. Root's check for idle children runs only on a wake that is not a child's report (`docs/team.md:48`): its wakes at 02:40Z, 02:46Z and 04:47Z were children's reports, and after the last of them nothing woke it. That is #1091's problem, closed by steering 41 at no user-found stall in nine PRs.
+7. **Steering and fathoms:**
 
-Root's first actions on resume:
-1. Follow the [resume checkpoint](#resume-checkpoint) and the [latest steering actions](#latest-steering-actions), and continue the cleanup. Plan phase 3 at its recorded trigger.
-2. At each stocktake, record the lines left in #734's unfinished files and their fall per running hour, and project the stage's remainder from that ([selection](planning.md#selection)).
+   | Review or case | Number it aimed at | Then | Since | Verdict |
+   | --- | --- | --- | --- | --- |
+   | Steering 37, whole-PR review | Review reports and review-fix commits for each game-code PR | 7.8 and 11.8 | 3.5 to 5.2 and 3.2 to 6.2 in eight periods | Moved and stayed |
+   | Steering 37, a file pass in one slot always | File passes among merges | 6 of 16 | 30 of 56 to merge 131, 28 of 33 since | Moved; stayed from merge 132 |
+   | Steering 38, sized plans | Median changed lines a pass | 1,890 | 3,840 to 9,253 | Moved and stayed |
+   | #1069 local preflight, closed by steering 40 | Median full run, failed above 330 s | 302 s | 733 s on 2026-12-08 and 399 s on 2026-12-09 | Came back with the lifted limit |
+   | #1070 cold builds, closed by steering 41 | Median objects a merge rebuilds, from 431 | 204.5 | 213 over the 34 merges since 2026-12-08 that change any | Held |
+   | #1091 a slot in trouble, closed by steering 41 | Stalls the user finds | 0 in 9 PRs | 1, of 3.9 hours | Came back |
+   | #1103 preflight failures, open | Median full run that fails the Rust checks, failed above 120 s | 361 s | 264.5 s over 16 runs on 2026-12-08, 77 s over 10 on 2026-12-09 | Failed under five to seven implementers, held under two to four |
+   | #1138 the `ar` exit 9, open | Step logs with the failure after #1141 | 3 | 0 | Holds |
+
+   #1071 (per-pass counts) needs a slot-time audit and is not read here. Open on #1067 by the cost each was opened at: #1073 (31.1% of slot time), #1103 (17.4%), #1104, #1090, #1072, #1138 and #1134. No steering has run since merge 120, so the fixes of #1105, #1106, #1116, #1135 and #1141 are unread beyond the rows above.
+
+Handed to steering 42, each with the test that settles it:
+- **Whether the implementer limit of two costs pace on this hardware.** ADR 0049 is the user's and stands. Its compile times predate the hardware change, and the counts above give about 40% more under a lifted limit from two comparisons with other changes in them. The test: a slot-time audit of the session of 2026-12-09 on each side of 18:00Z, as steering 41 took of its session, giving changed lines merged for each slot hour and the shares of preflight, builds and waiting under two and under four. The result goes to the user with the cost in host load.
+- **#1091 came back.** The rule is `docs/team.md:46-49`, written on 2026-11-11 (`f8f223e099`); #1091's fix (#1092) has `ci.py reviewer` send root a review series past its limits, which an agent that is not running never calls. The test: replay 2026-12-10 against a check at every wake (root had wakes at 02:40Z, 02:46Z and 04:47Z) and against one that needs no wake.
+- **Whether passes shed test modules.** `train/tests.rs`, `ship_control/tests.rs` and `engine/tests.rs` (2,299 lines) were created by the passes that finished their parent files (#1036, #1059, #1144) and are not on the finished list, where a pass "finishes every file it touches" (`docs/root-workflow.md:16`). The test: whether each meets the [code standards](porting.md#code-standards) as it stands, and which ruling let the pass leave it unlisted.
+
+Root's first actions:
+1. Follow the [resume checkpoint](#resume-checkpoint) and the [latest steering actions](#latest-steering-actions), and continue the cleanup in its work order.
+2. Count #734's remainder as [selection](planning.md#selection) now does: at each stocktake give the lines left in every unfinished Rust file as one figure with its fall per running hour, and project the stage's remainder from that. At the next ready-queue refill, place the 56 files outside every workset in [`docs/worksets.md`](worksets.md), each test module with the file it tests and the type files with F, or record on #734 why a file needs no pass.
+3. At the next roadmap commit, take `docs/workflow-lessons/` out of #738's counting command and drop the sentence that leaves it to steering.
+4. Plan phase 3 at its trigger: every #734 file pass dispatched. The implementer limit stays at two unless the user lifts it.
 
 ## Cleanup work order
 
