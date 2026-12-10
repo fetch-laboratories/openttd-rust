@@ -575,10 +575,6 @@ impl Services {
     pub(crate) fn industry_platform(&self) -> u8 {
         self.setting(|s| s.industry_platform)
     }
-    /// `_settings_game.game_creation.landscape`.
-    pub(crate) fn landscape_type(&self) -> LandscapeType {
-        LandscapeType(unsafe { self.shared().settings().climate.read() })
-    }
     /// `ScaleByMapSize`: `Map::ScaleBySize(n)`.
     pub(crate) fn scale_by_map_size(&self, n: u32) -> u32 {
         let world = crate::map_func::World::new(self.shared());
@@ -1092,7 +1088,7 @@ fn check_industry_close_down_protection(
 ) -> bool {
     // oil wells (or the industries with that flag set) are always allowed to closedown
     if o.behaviour.test(IndustryBehaviour::DontIncrProd)
-        && s.landscape_type() == LandscapeType::Temperate
+        && s.shared().settings().landscape() == LandscapeType::Temperate
     {
         return false;
     }
@@ -1225,7 +1221,7 @@ fn change_industry_production(
     {
         // decrease or increase
         let only_decrease = obs.behaviour.test(IndustryBehaviour::DontIncrProd)
-            && svc.landscape_type() == LandscapeType::Temperate;
+            && svc.shared().settings().landscape() == LandscapeType::Temperate;
         if original_economy {
             if only_decrease || crate::random_func::chance16(svc.shared(), 1, 3) {
                 let pct = u32::from(unsafe {
@@ -1538,7 +1534,7 @@ fn get_industry_game_play_probability(it: IndustryType, s: &Services) -> (u16, u
         return (0, 0);
     }
     let ind_spc = get_industry_spec(it);
-    let climate = s.landscape_type().0;
+    let climate = s.shared().settings().landscape().0;
     let (behaviour, enabled, layouts, chance) = unsafe {
         (
             IndustryBehaviours((*ind_spc).behaviour),
@@ -2133,7 +2129,7 @@ fn tick_map(s: &Services) -> Map {
     Map {
         size_x: world.dimensions.size_x(),
         size_y: world.size_y(),
-        landscape: s.landscape_type().0,
+        landscape: s.shared().settings().landscape().0,
     }
 }
 /// `PlantRandomFarmField`, reading the landscape from the game settings.
@@ -2143,7 +2139,7 @@ fn plant_random_farm_field_with_settings(
     map: Map,
     s: &Services,
 ) {
-    plant_random_farm_field(owner, id, map, s, &|| s.landscape_type());
+    plant_random_farm_field(owner, id, map, s, &|| s.shared().settings().landscape());
 }
 /// # Safety
 /// Live industry, synchronous map/RNG services. No owner references cross calls.

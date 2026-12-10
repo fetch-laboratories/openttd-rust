@@ -572,7 +572,9 @@ pub(crate) unsafe fn do_create_new_industry(
         for _ in 0..50 {
             // Only the shared service table is borrowed across map/RNG calls.
             // Initialization observes landscape at the original plant branches.
-            super::plant_random_farm_field(owner, id, map, prod, &|| prod.landscape_type());
+            super::plant_random_farm_field(owner, id, map, prod, &|| {
+                prod.shared().settings().landscape()
+            });
         }
     }
     unsafe {

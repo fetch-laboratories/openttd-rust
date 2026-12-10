@@ -57,7 +57,7 @@ fn get_scaled_industry_generation_probability(
         return 0; // The original leaves `force_at_least_one` untouched here.
     }
     let (enabled, layouts) = unsafe { ((*ind_spc).enabled, !(*ind_spc).layouts.is_empty()) };
-    let landscape = s.landscape_type();
+    let landscape = s.shared().settings().landscape();
     let chance = unsafe { (*ind_spc).appear_creation[usize::from(landscape.0)] };
     if !enabled
         || !layouts
