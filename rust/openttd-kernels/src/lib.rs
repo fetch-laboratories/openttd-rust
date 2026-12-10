@@ -955,8 +955,8 @@ mod crypto;
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_plan(mode: u8, selector: u8) -> u8 {
     station_cargo::plan(
-        script_stationlist::CargoMode(mode),
-        script_stationlist::CargoSelector(selector),
+        script_stationlist::CargoMode(u32::from(mode)),
+        script_stationlist::CargoSelector(u32::from(selector)),
     )
 }
 
@@ -974,7 +974,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_init(
     // SAFETY: Caller supplies writable aligned state with no active access.
     unsafe {
         state.write(station_cargo::Collector::new(
-            script_stationlist::CargoSelector(selector),
+            script_stationlist::CargoSelector(u32::from(selector)),
             station_type::StationID(other),
         ));
     }
