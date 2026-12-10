@@ -135,6 +135,7 @@ struct OpenTTDSharedServices {
 	int32_t (*rail_type_introduction_date)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_introduction_date);
 	uint64_t (*rail_type_introduction_required_railtypes)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_introduction_required_railtypes);
 	uint32_t (*rail_type_label)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_label);
+	uint16_t (*rail_type_maintenance_multiplier)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_maintenance_multiplier);
 	uint16_t (*rail_type_max_speed)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_max_speed);
 	uint64_t (*rail_type_powered_railtypes)(const RailTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(rail_type_powered_railtypes);
 	/* Road. */

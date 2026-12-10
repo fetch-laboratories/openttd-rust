@@ -25,13 +25,11 @@
 #include "../settings_func.h"
 #include "../signs_base.h"
 #include "../sound_func.h"
-#include "../station_func.h"
 #include "../story_base.h"
 #include "../table/strings.h"
 #include "../timer/timer.h"
 #include "../timer/timer_game_tick.h"
 #include "../vehicle_base.h"
-#include "../water.h"
 #include "../waypoint_base.h"
 #include "../window_func.h"
 #include "company_adapter.h"
@@ -156,7 +154,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.allow_list_add = Co_allow_list_add,
 		.allow_list_remove = Co_allow_list_remove,
 		.can_allocate_company = []() noexcept { return Company::CanAllocateItem(); },
-		.canal_maintenance_cost = [](uint32_t num) noexcept { return CanalMaintenanceCost(num).base(); },
 		.cargo_initial_payment = RustCargoInitialPayment,
 		.cargo_set_current_payment = RustCargoSetCurrentPayment,
 		.change_window_owner = [](uint8_t old_owner, uint8_t new_owner) noexcept { ChangeWindowOwner(CompanyID(old_owner), CompanyID(new_owner)); },
@@ -183,7 +180,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.parse_company_manager_face = Co_parse_company_manager_face,
 		.price_base_category = [](uint8_t price) noexcept { return static_cast<uint8_t>(_price_base_specs[price].category); },
 		.price_base_start_price = [](uint8_t price) noexcept { return _price_base_specs[price].start_price.base(); },
-		.rail_maintenance_cost = [](uint8_t railtype, uint32_t num, uint32_t total_num) noexcept { return RailMaintenanceCost(static_cast<RailType>(railtype), num, total_num).base(); },
 		.release_free_group = RustCompanyReleaseFreeGroup,
 		.script_random_next = [](uint32_t max) noexcept { return ScriptObject::GetRandomizer(OWNER_NONE).Next(max); },
 		.send_company_manager_face = Co_send_company_manager_face,
@@ -195,9 +191,7 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.set_unitnumber = RustVehicleSetUnitNumber,
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
 		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
-		.signal_maintenance_cost = [](uint32_t num) noexcept { return SignalMaintenanceCost(num).base(); },
 		.snd_play_fx = [](uint8_t sound) noexcept { SndPlayFx(static_cast<SoundFx>(sound)); },
-		.station_maintenance_cost = [](uint32_t num) noexcept { return StationMaintenanceCost(num).base(); },
 		.sync_company_settings = []() noexcept { SyncCompanySettings(); },
 		.use_free_group = [](Company *c) noexcept { return c->freegroups.UseID(c->freegroups.NextID()); },
 		.use_free_unit = Co_use_free_unit,

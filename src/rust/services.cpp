@@ -635,6 +635,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.rail_type_introduction_date = [](const RailTypeInfo *rti) noexcept { return rti->introduction_date.base(); },
 	.rail_type_introduction_required_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->introduction_required_railtypes.base(); },
 	.rail_type_label = [](const RailTypeInfo *rti) noexcept { return rti->label; },
+	.rail_type_maintenance_multiplier = [](const RailTypeInfo *rti) noexcept { return rti->maintenance_multiplier; },
 	.rail_type_max_speed = [](const RailTypeInfo *rti) noexcept { return rti->max_speed; },
 	.rail_type_powered_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->powered_railtypes.base(); },
 	/* Road. */

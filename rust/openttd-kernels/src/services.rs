@@ -356,6 +356,8 @@ pub struct Services {
         extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
     /// `RailTypeInfo::label`.
     pub rail_type_label: extern "C" fn(*const crate::rail::RailTypeInfo) -> u32,
+    /// `RailTypeInfo::maintenance_multiplier`.
+    pub rail_type_maintenance_multiplier: extern "C" fn(*const crate::rail::RailTypeInfo) -> u16,
     /// `RailTypeInfo::max_speed`.
     pub rail_type_max_speed: extern "C" fn(*const crate::rail::RailTypeInfo) -> u16,
     /// `RailTypeInfo::powered_railtypes`.
@@ -921,6 +923,7 @@ crate::abi::layouts! {
         rail_type_introduction_date,
         rail_type_introduction_required_railtypes,
         rail_type_label,
+        rail_type_maintenance_multiplier,
         rail_type_max_speed,
         rail_type_powered_railtypes,
         // Road.
@@ -1207,6 +1210,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         rail_type_introduction_date: crate::test_tables::unreachable1,
         rail_type_introduction_required_railtypes: crate::test_tables::unreachable1,
         rail_type_label: crate::test_tables::unreachable1,
+        rail_type_maintenance_multiplier: crate::test_tables::unreachable1,
         rail_type_max_speed: crate::test_tables::unreachable1,
         rail_type_powered_railtypes: crate::test_tables::unreachable1,
         // Road.

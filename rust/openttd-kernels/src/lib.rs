@@ -267,6 +267,7 @@ mod station_base;
 mod station_cargo;
 mod station_cmd;
 mod station_definitions;
+mod station_func;
 mod station_lifecycle;
 mod station_map;
 mod station_service;

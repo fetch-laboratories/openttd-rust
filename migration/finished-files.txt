@@ -310,6 +310,7 @@ rust/openttd-kernels/src/station_cargo.rs
 rust/openttd-kernels/src/station_cmd.rs
 rust/openttd-kernels/src/station_cmd/waypoint.rs
 rust/openttd-kernels/src/station_definitions.rs
+rust/openttd-kernels/src/station_func.rs
 rust/openttd-kernels/src/station_lifecycle.rs
 rust/openttd-kernels/src/station_map.rs
 rust/openttd-kernels/src/station.rs

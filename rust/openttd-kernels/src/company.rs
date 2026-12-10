@@ -216,8 +216,6 @@ pub struct Services {
     pub allow_list_remove: extern "C" fn(*mut OpenTTDCompany, ByteSpan) -> bool,
     /// `Company::CanAllocateItem()`.
     pub can_allocate_company: extern "C" fn() -> bool,
-    /// `CanalMaintenanceCost(num)`.
-    pub canal_maintenance_cost: extern "C" fn(u32) -> i64,
     /// `cs->initial_payment` of a cargo spec.
     pub cargo_initial_payment: extern "C" fn(*const std::ffi::c_void) -> i64,
     /// `cs->current_payment = payment` of a cargo spec.
@@ -271,8 +269,6 @@ pub struct Services {
     pub price_base_category: extern "C" fn(Price) -> PriceCategory,
     /// `_price_base_specs[price].start_price`.
     pub price_base_start_price: extern "C" fn(Price) -> i64,
-    /// `RailMaintenanceCost(railtype, num, total_num)`.
-    pub rail_maintenance_cost: extern "C" fn(crate::rail_type::RailType, u32, u32) -> i64,
     /// `c->freegroups.ReleaseID(number)`.
     pub release_free_group: extern "C" fn(*mut OpenTTDCompany, u16),
     /// `ScriptObject::GetRandomizer(OWNER_NONE).Next(max)`.
@@ -298,12 +294,8 @@ pub struct Services {
     pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
     /// `ShowCompanyFinances(company)`.
     pub show_company_finances: extern "C" fn(CompanyID),
-    /// `SignalMaintenanceCost(num)`.
-    pub signal_maintenance_cost: extern "C" fn(u32) -> i64,
     /// `SndPlayFx(sound)`.
     pub snd_play_fx: extern "C" fn(SoundFx),
-    /// `StationMaintenanceCost(num)`.
-    pub station_maintenance_cost: extern "C" fn(u32) -> i64,
     /// `SyncCompanySettings()`.
     pub sync_company_settings: extern "C" fn(),
     /// `c->freegroups.UseID(c->freegroups.NextID())`.
@@ -2911,14 +2903,15 @@ fn companies_gen_statistics(s: &Services) {
             {
                 let rail = read_field!(infrastructure, rail[usize::from(rt)]);
                 if rail != 0 {
-                    cost = cost.saturating_add((s.rail_maintenance_cost)(
+                    cost = cost.saturating_add(crate::rail::rail_maintenance_cost(
+                        s.shared,
                         crate::rail_type::RailType(rt),
                         rail,
                         rail_total,
                     ));
                 }
             }
-            cost = cost.saturating_add((s.signal_maintenance_cost)(read_field!(
+            cost = cost.saturating_add(crate::rail::signal_maintenance_cost(read_field!(
                 infrastructure,
                 signal
             )));
@@ -2947,11 +2940,11 @@ fn companies_gen_statistics(s: &Services) {
                     ));
                 }
             }
-            cost = cost.saturating_add((s.canal_maintenance_cost)(read_field!(
+            cost = cost.saturating_add(crate::water::canal_maintenance_cost(read_field!(
                 infrastructure,
                 water
             )));
-            cost = cost.saturating_add((s.station_maintenance_cost)(read_field!(
+            cost = cost.saturating_add(crate::station_func::station_maintenance_cost(read_field!(
                 infrastructure,
                 station
             )));
@@ -3986,7 +3979,6 @@ crate::abi::layouts! {
         allow_list_add,
         allow_list_remove,
         can_allocate_company,
-        canal_maintenance_cost,
         cargo_initial_payment,
         cargo_set_current_payment,
         change_window_owner,
@@ -4013,7 +4005,6 @@ crate::abi::layouts! {
         parse_company_manager_face,
         price_base_category,
         price_base_start_price,
-        rail_maintenance_cost,
         release_free_group,
         script_random_next,
         send_company_manager_face,
@@ -4025,9 +4016,7 @@ crate::abi::layouts! {
         set_unitnumber,
         show_buy_company_dialog,
         show_company_finances,
-        signal_maintenance_cost,
         snd_play_fx,
-        station_maintenance_cost,
         sync_company_settings,
         use_free_group,
         use_free_unit,
