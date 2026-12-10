@@ -222,12 +222,8 @@ unsafe fn session_new(secret: &X25519SecretKey, services: *const Services) -> Se
         encryption_nonce: [0; X25519_NONCE_SIZE],
     };
     unsafe {
-        create_random_nonce(&mut session.exchange_nonce, |nonce| {
-            ((*services).random_bytes)(nonce.as_mut_ptr(), X25519_NONCE_SIZE);
-        });
-        create_random_nonce(&mut session.encryption_nonce, |nonce| {
-            ((*services).random_bytes)(nonce.as_mut_ptr(), X25519_NONCE_SIZE);
-        });
+        create_random_nonce(&mut session.exchange_nonce, (*services).random_bytes);
+        create_random_nonce(&mut session.encryption_nonce, (*services).random_bytes);
     }
     session
 }
@@ -548,9 +544,7 @@ pub(crate) unsafe fn server_new(
 ) -> *mut Handler {
     let mut secret = Zeroizing::new([0; X25519_KEY_SIZE]);
     unsafe {
-        create_random_secret_key(&mut secret, |key| {
-            ((*services).random_bytes)(key.as_mut_ptr(), X25519_KEY_SIZE);
-        });
+        create_random_secret_key(&mut secret, (*services).random_bytes);
     }
     let mut handlers = Vec::new();
     if !password.is_null() && mask.test(NetworkAuthenticationMethod::X25519_PAKE) {

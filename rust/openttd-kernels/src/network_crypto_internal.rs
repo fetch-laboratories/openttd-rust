@@ -18,22 +18,33 @@ pub(crate) type X25519Mac = [u8; X25519_MAC_SIZE];
 /// Container for an X25519 key-exchange message.
 pub(crate) type X25519KeyExchangeMessage = [u8; X25519_KEY_EXCHANGE_MESSAGE_SIZE];
 
-/// `X25519Nonce::CreateRandom`: fill a nonce with random bytes. Initialize the
-/// existing owner field in place, retaining its generation and wipe lifetime.
+/// `X25519Nonce::CreateRandom`: create a new nonce that's filled with random bytes. Initialize
+/// the existing owner field in place, retaining its generation and wipe lifetime.
+#[allow(
+    unsafe_code,
+    reason = "Calls the `RandomBytesWithFallback` service, an `unsafe extern \"C\" fn` over a raw buffer."
+)]
 pub(crate) fn create_random_nonce(
     nonce: &mut X25519Nonce,
-    random_bytes: impl FnOnce(&mut X25519Nonce),
+    random_bytes: unsafe extern "C" fn(*mut u8, usize),
 ) {
-    random_bytes(nonce);
+    // SAFETY: The buffer is live and exclusively borrowed for exactly the length passed.
+    unsafe { random_bytes(nonce.as_mut_ptr(), X25519_NONCE_SIZE) };
 }
 
-/// `X25519SecretKey::CreateRandom`: fill the existing secret-key owner with random
-/// bytes without changing its generation or destruction-time wipe lifetime.
+/// `X25519SecretKey::CreateRandom`: create a new secret key that's filled with random bytes,
+/// in the existing secret-key owner without changing its generation or destruction-time wipe
+/// lifetime.
+#[allow(
+    unsafe_code,
+    reason = "Calls the `RandomBytesWithFallback` service, an `unsafe extern \"C\" fn` over a raw buffer."
+)]
 pub(crate) fn create_random_secret_key(
     key: &mut X25519SecretKey,
-    random_bytes: impl FnOnce(&mut X25519SecretKey),
+    random_bytes: unsafe extern "C" fn(*mut u8, usize),
 ) {
-    random_bytes(key);
+    // SAFETY: The buffer is live and exclusively borrowed for exactly the length passed.
+    unsafe { random_bytes(key.as_mut_ptr(), X25519_KEY_SIZE) };
 }
 
 /// The borrowed key buffers keep their owner's existing wipe-on-destruction policy.
