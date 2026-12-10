@@ -15,8 +15,8 @@
 //! - a table reference names the matching table of this file or its module's `TEST_TABLE`,
 //!   so `&'static` chains are valid;
 //! - a nested table literal follows the same rules;
-//! - a scalar or pointer is zero, `false` or null, which no test may rely on; a test that
-//!   reads one sets it.
+//! - a scalar or pointer is zero, `false` or null. A test that reads one should set it;
+//!   `train_reservation`'s rollback test still inherits `PBS.assertions`.
 //!
 //! Ten modules define their own `TEST_TABLE`. Nine keep it beside their tables' private
 //! fields: `crate::engine_capabilities`, `crate::town::resolver`, `crate::cargo_registry`,
