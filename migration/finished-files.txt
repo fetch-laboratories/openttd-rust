@@ -11,6 +11,7 @@ rust/openttd-kernels/src/alternating.rs
 rust/openttd-kernels/src/animated_tile.rs
 rust/openttd-kernels/src/animated_tile_map.rs
 rust/openttd-kernels/src/auth.rs
+rust/openttd-kernels/src/auth/evidence_tests.rs
 rust/openttd-kernels/src/autoslope.rs
 rust/openttd-kernels/src/base_consist.rs
 rust/openttd-kernels/src/base_station_base.rs
@@ -58,6 +59,7 @@ rust/openttd-kernels/src/engine.rs
 rust/openttd-kernels/src/engine/access.rs
 rust/openttd-kernels/src/engine/bindings.rs
 rust/openttd-kernels/src/engine/records.rs
+rust/openttd-kernels/src/engine/tests.rs
 rust/openttd-kernels/src/engine_capabilities.rs
 rust/openttd-kernels/src/engine_loading.rs
 rust/openttd-kernels/src/engine_loading/properties.rs
@@ -84,6 +86,7 @@ rust/openttd-kernels/src/industry/commands.rs
 rust/openttd-kernels/src/industry/construction.rs
 rust/openttd-kernels/src/industry/definitions/properties.rs
 rust/openttd-kernels/src/industry/definitions.rs
+rust/openttd-kernels/src/industry/evidence_tests.rs
 rust/openttd-kernels/src/industry/generation.rs
 rust/openttd-kernels/src/industry/lifecycle.rs
 rust/openttd-kernels/src/industry_map.rs
@@ -104,6 +107,7 @@ rust/openttd-kernels/src/linkgraph/job.rs
 rust/openttd-kernels/src/linkgraph/live.rs
 rust/openttd-kernels/src/linkgraph/refresh.rs
 rust/openttd-kernels/src/linkgraph_schedule.rs
+rust/openttd-kernels/src/linkgraph_schedule/evidence_tests.rs
 rust/openttd-kernels/src/livery.rs
 rust/openttd-kernels/src/map_func.rs
 rust/openttd-kernels/src/math.rs
@@ -150,6 +154,7 @@ rust/openttd-kernels/src/newgrf_station.rs
 rust/openttd-kernels/src/newgrf_storage.rs
 rust/openttd-kernels/src/newgrf_storage/evidence_tests.rs
 rust/openttd-kernels/src/newgrf_townname.rs
+rust/openttd-kernels/src/newgrf_townname/evidence_tests.rs
 rust/openttd-kernels/src/newgrf_translation.rs
 rust/openttd-kernels/src/newgrf_vehicle.rs
 rust/openttd-kernels/src/node_hash.rs
@@ -174,6 +179,7 @@ rust/openttd-kernels/src/random_func.rs
 rust/openttd-kernels/src/raw_field.rs
 rust/openttd-kernels/src/road/availability.rs
 rust/openttd-kernels/src/road.rs
+rust/openttd-kernels/src/road/tests.rs
 rust/openttd-kernels/src/road_cmd.rs
 rust/openttd-kernels/src/road_data.rs
 rust/openttd-kernels/src/road_func.rs
@@ -198,6 +204,7 @@ rust/openttd-kernels/src/session/evidence_tests.rs
 rust/openttd-kernels/src/settings_table.rs
 rust/openttd-kernels/src/settings_table/tests.rs
 rust/openttd-kernels/src/ship_control.rs
+rust/openttd-kernels/src/ship_control/tests.rs
 rust/openttd-kernels/src/ship_yapf.rs
 rust/openttd-kernels/src/signal.rs
 rust/openttd-kernels/src/signal_func.rs
@@ -251,6 +258,8 @@ rust/openttd-kernels/src/town.rs
 rust/openttd-kernels/src/town/spatial.rs
 rust/openttd-kernels/src/track_func.rs
 rust/openttd-kernels/src/train.rs
+rust/openttd-kernels/src/train/evidence_tests.rs
+rust/openttd-kernels/src/train/tests.rs
 rust/openttd-kernels/src/train_reservation.rs
 rust/openttd-kernels/src/train_state.rs
 rust/openttd-kernels/src/tree_land.rs
