@@ -1058,23 +1058,28 @@ class PushGrowthTests(unittest.TestCase):
     against its own first parent."""
 
     @staticmethod
-    def proposal(key: str) -> dict[str, object]:
-        return {
-            "kind": "growth",
-            "counter": "exports",
-            "added": {key: 1},
-            "reason": "source contract",
-            "existing_alternatives": "none available",
-            "retiring_owner": "owner",
-            "retirement_condition": "native shell removed",
-        }
+    def proposal(key: str) -> GrowthProposal:
+        # The totals are not bound (growth-ratchet.BOUND): other merges move them.
+        return GrowthProposal(
+            counter="exports",
+            old=0,
+            new=1,
+            added={key: 1},
+            kind="growth",
+            reason="source contract",
+            existing_alternatives="none available",
+            retiring_owner="owner",
+            retirement_condition="native shell removed",
+        )
 
     @contextlib.contextmanager
     def pushed(
-        self, records: Sequence[list[dict[str, object]]]
+        self, records: Sequence[list[GrowthProposal]], retire: bool = False
     ) -> Generator[tuple[Path, list[str], list[str]]]:
         """A base, then one merge per PR, each adding its records file and one
-        export key; yields the repository, the merges and the PR heads."""
+        export key; yields the repository, the merges and the PR heads. With
+        `retire`, each later PR deletes the earlier PRs' records files, as the
+        tools batch's retirement does, so the head's tree lacks them."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             initialize(root, {"README": "base\n"})
@@ -1085,6 +1090,14 @@ class PushGrowthTests(unittest.TestCase):
                 path = root / f"migration/cleanup-records/pr{number}.json"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(added))
+                if retire:
+                    for earlier in range(1, number):
+                        git(
+                            "rm",
+                            "-q",
+                            f"migration/cleanup-records/pr{earlier}.json",
+                            cwd=root,
+                        )
                 git("add", ".", cwd=root)
                 heads.append(commit(root))
                 git("checkout", "-q", "main", cwd=root)
@@ -1145,7 +1158,10 @@ class PushGrowthTests(unittest.TestCase):
 
     def test_each_merge_of_a_push_is_judged_with_its_own_pr(self) -> None:
         records = [[self.proposal("k1")], [self.proposal("k2")]]
-        with self.pushed(records) as (root, merges, heads):
+        # The second merge retires the first's records: each merge's own commit
+        # holds its proposal, and the checked-out tree no longer does.
+        with self.pushed(records, retire=True) as (root, merges, heads):
+            self.assertFalse((root / "migration/cleanup-records/pr1.json").exists())
             code, out = self.judge(root, merges, heads, "push")
             self.assertEqual(code, 0, out)
             steps = [line for line in out.splitlines() if line.startswith("step ")]
