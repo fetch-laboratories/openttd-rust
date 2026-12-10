@@ -6397,4 +6397,76 @@ mod docking_tests {
             6,
         );
     }
+
+    thread_local! {
+        static TOWN_COUNT_READS: Cell<u32> = const { Cell::new(0) };
+    }
+    /// `Town::GetNumItems()` of a game with no town, counting each read.
+    extern "C" fn no_towns() -> usize {
+        TOWN_COUNT_READS.set(TOWN_COUNT_READS.get() + 1);
+        0
+    }
+    extern "C" fn airport_size(_: *const crate::station_cmd::AirportSpec) -> super::AirportSize {
+        super::AirportSize { w: 1, h: 1 }
+    }
+
+    /// `AirportGetNearestTown` asserts `Town::GetNumItems() > 0` first. Under the native
+    /// assertion policy the count is read once and the failed check reaches the native
+    /// assertion; with the policy off the count is not read at all.
+    #[test]
+    fn nearest_town_of_an_airport_asserts_a_town_exists_under_the_policy_only() {
+        let mut movement = crate::test_tables::MOVEMENT;
+        movement.native_assert = record_assertion;
+        let mut shared = crate::test_tables::SHARED;
+        shared.map = fixture::statics();
+        shared.movement = Box::leak(Box::new(movement));
+        shared.town_count = no_towns;
+        let mut table = crate::test_tables::STATION_COMMANDS;
+        table.airport_size = airport_size;
+        table.authority = &crate::test_tables::TOWN_AUTHORITY;
+        table.shared = Box::leak(Box::new(shared));
+        table.cost = &crate::test_tables::COMMAND_COSTS;
+        table.command = &crate::test_tables::COMMANDS;
+        for assertions in [true, false] {
+            fixture::set(
+                TileTypeAllocation {
+                    base: std::ptr::null(),
+                    extended: std::ptr::null(),
+                    count: 0,
+                    assertions,
+                },
+                6,
+            );
+            TOWN_COUNT_READS.set(0);
+            FAILED_ASSERTIONS.set(0);
+            // SAFETY: Every table outlives the context; no map reset occurs.
+            let ctx = unsafe { super::Ctx::new(&raw const table) };
+            let (nearest, _) = ctx.airport_get_nearest_town(
+                std::ptr::null(),
+                crate::direction_type::Direction::DIR_N,
+                TileIndex(0),
+                std::iter::empty(),
+            );
+            assert!(nearest.is_null());
+            assert_eq!(
+                TOWN_COUNT_READS.get(),
+                u32::from(assertions),
+                "policy {assertions}"
+            );
+            assert_eq!(
+                FAILED_ASSERTIONS.get(),
+                u32::from(assertions),
+                "policy {assertions}"
+            );
+        }
+        fixture::set(
+            TileTypeAllocation {
+                base: std::ptr::null(),
+                extended: std::ptr::null(),
+                count: 0,
+                assertions: true,
+            },
+            6,
+        );
+    }
 }
