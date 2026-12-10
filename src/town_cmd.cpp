@@ -602,7 +602,7 @@ std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIn
 	OpenTTDTownFoundingFrame frame;
 	CommandCost cost;
 	RustRoadCommandContext road;
-	openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &frame, &frame.names, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.Test(DoCommandFlag::Execute));
+	openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &frame, &frame.names, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.base());
 	return {std::move(cost), frame.extra_money, frame.town_id};
 }
 uint GetDefaultTownsForMapSize()
@@ -663,7 +663,7 @@ CommandCost CmdPlaceHouse(DoCommandFlags flags, TileIndex tile, HouseID house, b
 CommandCost CmdRenameTown(DoCommandFlags flags, TownID town_id, const std::string &text)
 {
 	CommandCost result;
-	openttd_rust_town_rename(&GetRustTownFoundingServices(), RustCommandCost(&result), town_id.base(), {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.Test(DoCommandFlag::Execute));
+	openttd_rust_town_rename(&GetRustTownFoundingServices(), RustCommandCost(&result), town_id.base(), {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.base());
 	return result;
 }
 
@@ -887,7 +887,7 @@ void ChangeTownRating(Town *t, int add, int max, DoCommandFlags flags)
 {
 	openttd_rust_town_change_rating(&GetRustTownServices(), &GetRustSharedServices(), t == nullptr ? nullptr : t->growth_owner.get(),
 		t == nullptr ? TownID::Invalid().base() : t->index.base(), reinterpret_cast<uintptr_t>(t), _current_company.base(), add, max,
-		flags.Test(DoCommandFlag::NoModifyTownRating), _cheats.magic_bulldozer.value);
+		flags.base(), _cheats.magic_bulldozer.value);
 }
 
 /**

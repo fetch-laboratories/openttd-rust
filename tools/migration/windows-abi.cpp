@@ -139,8 +139,8 @@ static void Calls()
 		openttd_rust_town_rebuild_index(&shared);
 		founding.resolve = [](uint16_t id) noexcept -> OpenTTDTownRef { CHECK(id == UINT16_MAX); return {nullptr, nullptr, id}; };
 		uint32_t error = 0; auto *cost = reinterpret_cast<OpenTTDCommandCost *>(&error); OpenTTDTownFoundingFrame frame; const uint8_t text = 'x';
-		openttd_rust_town_found(&founding, nullptr, &frame, &frame.names, cost, 2080, TSZ_SMALL, false, TL_ORIGINAL, false, 0, {&text, 1}, false);
-		CHECK(error == STR_ERROR_TOO_CLOSE_TO_ANOTHER_TOWN); openttd_rust_town_rename(&founding, cost, UINT16_MAX, {nullptr, 0}, false);
+		openttd_rust_town_found(&founding, nullptr, &frame, &frame.names, cost, 2080, TSZ_SMALL, false, TL_ORIGINAL, false, 0, {&text, 1}, 0);
+		CHECK(error == STR_ERROR_TOO_CLOSE_TO_ANOTHER_TOWN); openttd_rust_town_rename(&founding, cost, UINT16_MAX, {nullptr, 0}, 0);
 		CHECK(error == UINT16_MAX);
 		shared.town_count = []() noexcept -> size_t { return 0; };
 		shared.town_next_id = [](uint32_t) noexcept -> uint32_t { return UINT32_MAX; };

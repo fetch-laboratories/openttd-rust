@@ -563,7 +563,7 @@ pub unsafe extern "C" fn openttd_rust_town_found(
     random_location: bool,
     townnameparts: u32,
     text: ByteSpan,
-    execute: bool,
+    flags: u16,
 ) {
     let context = FoundTownContext {
         s,
@@ -580,15 +580,7 @@ pub unsafe extern "C" fn openttd_rust_town_found(
         townnameparts,
         text,
     };
-    unsafe { cmd_found_town(context, result, execute_flags(execute), cmd) };
-}
-/// The command flags of a positional export's execute boolean.
-fn execute_flags(execute: bool) -> DoCommandFlags {
-    if execute {
-        DoCommandFlags::from_element(DoCommandFlag::Execute)
-    } else {
-        DoCommandFlags(0)
-    }
+    unsafe { cmd_found_town(context, result, DoCommandFlags(flags), cmd) };
 }
 /// The tables and native frames of one `CmdFoundTown` invocation.
 #[derive(Clone, Copy)]
@@ -974,10 +966,10 @@ pub unsafe extern "C" fn openttd_rust_town_rename(
     result: *mut CommandCost,
     town_id: TownID,
     text: ByteSpan,
-    execute: bool,
+    flags: u16,
 ) {
     let cmd = CmdRenameTown { town_id, text };
-    unsafe { cmd_rename_town(&*s, result, execute_flags(execute), cmd) };
+    unsafe { cmd_rename_town(&*s, result, DoCommandFlags(flags), cmd) };
 }
 /// Gameplay arguments of `town_cmd.cpp::CmdRenameTown`, in command order.
 #[derive(Clone, Copy)]

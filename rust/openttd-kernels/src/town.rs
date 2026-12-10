@@ -3543,14 +3543,10 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
     company: u8,
     add: i32,
     maximum: i32,
-    no_modify: bool,
+    flags: u16,
     bulldozer: bool,
 ) {
-    let flags = if no_modify {
-        DoCommandFlags::from_element(DoCommandFlag::NoModifyTownRating)
-    } else {
-        DoCommandFlags(0)
-    };
+    let flags = DoCommandFlags(flags);
     unsafe {
         change_town_rating(
             &*leaves,
@@ -4138,7 +4134,11 @@ mod policy_tests {
                     company,
                     add,
                     maximum,
-                    no_modify,
+                    if no_modify {
+                        DoCommandFlags::from_element(DoCommandFlag::NoModifyTownRating).0
+                    } else {
+                        0
+                    },
                     bulldozer,
                 );
             }
@@ -4380,7 +4380,7 @@ mod policy_tests {
                     company,
                     -40000,
                     -1000,
-                    false,
+                    0,
                     cheat,
                 );
             }
