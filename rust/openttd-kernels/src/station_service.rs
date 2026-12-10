@@ -1579,31 +1579,31 @@ pub(crate) unsafe fn on_tick_station(w: &World, l: &Links, visits: &Visits) {
 
 #[repr(C)]
 pub struct Loading {
-    pub(crate) control: extern "C" fn(VehicleRef) -> LoadingControl,
-    pub(crate) part: extern "C" fn(VehicleRef) -> LoadingPart,
-    pub(crate) wait_observation: extern "C" fn(VehicleRef) -> LoadingWait,
-    pub(crate) cargo_capacity: extern "C" fn(VehicleRef) -> CargoCapacity,
-    pub(crate) cargo_type: extern "C" fn(VehicleRef) -> u8,
-    pub(crate) unload_type: extern "C" fn(VehicleRef) -> u8,
-    pub(crate) passenger_cargo: extern "C" fn(VehicleRef) -> bool,
-    pub(crate) station_length_penalty: extern "C" fn() -> bool,
-    pub(crate) vehicle: *const crate::vehicle::VehicleServices,
     /// The canonical cargo-list services for in-place vehicle list operations.
     pub(crate) cargo: *const crate::cargo_storage::Services,
-    pub(crate) set_cargo_unloading: extern "C" fn(VehicleRef, bool),
-    pub(crate) set_loading_finished: extern "C" fn(VehicleRef, bool),
-    pub(crate) set_stop: extern "C" fn(VehicleRef, bool),
-    pub(crate) set_load_ticks: extern "C" fn(VehicleRef, u16),
+    pub(crate) cargo_capacity: extern "C" fn(VehicleRef) -> CargoCapacity,
+    pub(crate) cargo_type: extern "C" fn(VehicleRef) -> u8,
+    pub(crate) control: extern "C" fn(VehicleRef) -> LoadingControl,
+    pub(crate) create_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
+    pub(crate) delete_payment: extern "C" fn(*mut NativePayment),
     /// `&front->fill_percent_te_id`, for immediate access only.
     pub(crate) fill_percent_te_id: extern "C" fn(VehicleRef) -> *mut crate::texteff::TextEffectID,
+    pub(crate) get_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
+    pub(crate) part: extern "C" fn(VehicleRef) -> LoadingPart,
+    pub(crate) passenger_cargo: extern "C" fn(VehicleRef) -> bool,
+    pub(crate) set_cargo_unloading: extern "C" fn(VehicleRef, bool),
+    pub(crate) set_load_ticks: extern "C" fn(VehicleRef, u16),
+    pub(crate) set_loading_finished: extern "C" fn(VehicleRef, bool),
+    pub(crate) set_stop: extern "C" fn(VehicleRef, bool),
     /// `ShowFillingPercent(x, y, z, percent, colour)`.
     pub(crate) show_filling_percent:
         extern "C" fn(i32, i32, i32, u8, u32) -> crate::texteff::TextEffectID,
+    pub(crate) station_length_penalty: extern "C" fn() -> bool,
+    pub(crate) unload_type: extern "C" fn(VehicleRef) -> u8,
     /// `UpdateFillingPercent(te_id, percent, colour)`.
     pub(crate) update_filling_percent: extern "C" fn(crate::texteff::TextEffectID, u8, u32),
-    pub(crate) get_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
-    pub(crate) create_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
-    pub(crate) delete_payment: extern "C" fn(*mut NativePayment),
+    pub(crate) vehicle: *const crate::vehicle::VehicleServices,
+    pub(crate) wait_observation: extern "C" fn(VehicleRef) -> LoadingWait,
 }
 
 /// `v->cargo`: the vehicle's Rust-owned cargo list, resolved once per vehicle entry. Its
@@ -2896,25 +2896,25 @@ crate::abi::layouts! {
         goods_entry, get_or_create_data_cargo, station_resolver, vehicle_resolver,
     };
     "OpenTTDStationLoading" ["probe"] => Loading {
-        control,
-        part,
-        wait_observation,
         cargo_capacity,
         cargo_type,
-        unload_type,
-        passenger_cargo,
-        station_length_penalty,
-        vehicle,
-        set_cargo_unloading,
-        set_loading_finished,
-        set_stop,
-        set_load_ticks,
-        fill_percent_te_id,
-        show_filling_percent,
-        update_filling_percent,
-        get_payment,
+        control,
         create_payment,
         delete_payment,
+        fill_percent_te_id,
+        get_payment,
+        part,
+        passenger_cargo,
+        set_cargo_unloading,
+        set_load_ticks,
+        set_loading_finished,
+        set_stop,
+        show_filling_percent,
+        station_length_penalty,
+        unload_type,
+        update_filling_percent,
+        vehicle,
+        wait_observation,
     };
 }
 

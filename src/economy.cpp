@@ -290,6 +290,12 @@ void CargoPayment::AfterLoad()
 
 static_assert(to_underlying(VehicleCallbackMask::LoadAmount) == 2);
 static const OpenTTDStationLoading _rust_station_loading = {
+	.cargo = CargoStorageServices(),
+	.cargo_capacity = [](OpenTTDVehicle *handle) noexcept -> OpenTTDCargoCapacity {
+		Vehicle *v = VehicleOf(handle);
+		return {RustVehicleCargoOwner(v), v->cargo_type};
+	},
+	.cargo_type = RustVehicleCargoType,
 	.control = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingControl {
 		Vehicle *v = VehicleOf(handle);
 		bool refit = v->current_order.IsRefit();
@@ -305,56 +311,6 @@ static const OpenTTDStationLoading _rust_station_loading = {
 			.improved = _settings_game.order.improved_load,
 		};
 	},
-	.part = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingPart {
-		Vehicle *v = VehicleOf(handle);
-		return {
-			.cargo = v->cargo_type,
-			.unloading = v->vehicle_flags.Test(VehicleFlag::CargoUnloading),
-		};
-	},
-	.wait_observation = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingWait {
-		Vehicle *v = VehicleOf(handle);
-		return {
-			v->lateness_counter, v->current_order.GetTimetabledWait()
-		};
-	},
-	.cargo_capacity = [](OpenTTDVehicle *handle) noexcept -> OpenTTDCargoCapacity {
-		Vehicle *v = VehicleOf(handle);
-		return {RustVehicleCargoOwner(v), v->cargo_type};
-	},
-	.cargo_type = RustVehicleCargoType,
-	.unload_type = RustVehicleRead<uint8_t, RustVehicleOrderUnloadType>,
-	.passenger_cargo = [](OpenTTDVehicle *handle) noexcept -> bool {
-		Vehicle *v = VehicleOf(handle);
-		return IsCargoInClass(v->cargo_type, CargoClass::Passengers);
-	},
-	.station_length_penalty = []() noexcept -> bool {
-		return _settings_game.order.station_length_loading_penalty;
-	},
-	.vehicle = &GetRustVehicleServices(),
-	.cargo = CargoStorageServices(),
-	.set_cargo_unloading = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
-		Vehicle *front = VehicleOf(handle);
-		front->vehicle_flags.Set(VehicleFlag::CargoUnloading, value);
-	},
-	.set_loading_finished = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
-		Vehicle *front = VehicleOf(handle);
-		front->vehicle_flags.Set(VehicleFlag::LoadingFinished, value);
-	},
-	.set_stop = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
-		Vehicle *front = VehicleOf(handle);
-		front->vehicle_flags.Set(VehicleFlag::StopLoading, value);
-	},
-	.set_load_ticks = [](OpenTTDVehicle *handle, uint16_t value) noexcept -> void {
-		Vehicle *front = VehicleOf(handle);
-		front->load_unload_ticks = value;
-	},
-	.fill_percent_te_id = RustVehicleFillPercentTeId,
-	.show_filling_percent = [](int32_t x, int32_t y, int32_t z, uint8_t percent, uint32_t colour) noexcept -> TextEffectID { return ShowFillingPercent(x, y, z, percent, StringID{colour}); },
-	.update_filling_percent = [](TextEffectID te_id, uint8_t percent, uint32_t colour) noexcept { UpdateFillingPercent(te_id, percent, StringID{colour}); },
-	.get_payment = [](OpenTTDVehicle *handle) noexcept -> OpenTTDNativeCargoPayment * {
-		return VehicleOf(handle)->cargo_payment;
-	},
 	.create_payment = [](OpenTTDVehicle *handle) noexcept -> OpenTTDNativeCargoPayment * {
 		Vehicle *v = VehicleOf(handle);
 		assert(v->cargo_payment == nullptr);
@@ -365,6 +321,50 @@ static const OpenTTDStationLoading _rust_station_loading = {
 	},
 	.delete_payment = [](OpenTTDNativeCargoPayment *handle) noexcept -> void {
 		delete static_cast<CargoPayment *>(handle);
+	},
+	.fill_percent_te_id = RustVehicleFillPercentTeId,
+	.get_payment = [](OpenTTDVehicle *handle) noexcept -> OpenTTDNativeCargoPayment * {
+		return VehicleOf(handle)->cargo_payment;
+	},
+	.part = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingPart {
+		Vehicle *v = VehicleOf(handle);
+		return {
+			.cargo = v->cargo_type,
+			.unloading = v->vehicle_flags.Test(VehicleFlag::CargoUnloading),
+		};
+	},
+	.passenger_cargo = [](OpenTTDVehicle *handle) noexcept -> bool {
+		Vehicle *v = VehicleOf(handle);
+		return IsCargoInClass(v->cargo_type, CargoClass::Passengers);
+	},
+	.set_cargo_unloading = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
+		Vehicle *front = VehicleOf(handle);
+		front->vehicle_flags.Set(VehicleFlag::CargoUnloading, value);
+	},
+	.set_load_ticks = [](OpenTTDVehicle *handle, uint16_t value) noexcept -> void {
+		Vehicle *front = VehicleOf(handle);
+		front->load_unload_ticks = value;
+	},
+	.set_loading_finished = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
+		Vehicle *front = VehicleOf(handle);
+		front->vehicle_flags.Set(VehicleFlag::LoadingFinished, value);
+	},
+	.set_stop = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
+		Vehicle *front = VehicleOf(handle);
+		front->vehicle_flags.Set(VehicleFlag::StopLoading, value);
+	},
+	.show_filling_percent = [](int32_t x, int32_t y, int32_t z, uint8_t percent, uint32_t colour) noexcept -> TextEffectID { return ShowFillingPercent(x, y, z, percent, StringID{colour}); },
+	.station_length_penalty = []() noexcept -> bool {
+		return _settings_game.order.station_length_loading_penalty;
+	},
+	.unload_type = RustVehicleRead<uint8_t, RustVehicleOrderUnloadType>,
+	.update_filling_percent = [](TextEffectID te_id, uint8_t percent, uint32_t colour) noexcept { UpdateFillingPercent(te_id, percent, StringID{colour}); },
+	.vehicle = &GetRustVehicleServices(),
+	.wait_observation = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingWait {
+		Vehicle *v = VehicleOf(handle);
+		return {
+			v->lateness_counter, v->current_order.GetTimetabledWait()
+		};
 	},
 };
 
