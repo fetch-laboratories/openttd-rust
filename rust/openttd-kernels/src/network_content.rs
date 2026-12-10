@@ -418,7 +418,7 @@ fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
         return false;
     }
 
-    let proc = (s.get_has_content_proc_for_content_type)(info(ci).r#type);
+    let proc = (s.get_has_content_proc_for_content_type)(info(ci).r#type().0);
     if proc.is_null() {
         info_mut(ci).set_state(ContentInfoState::Unselected);
     } else if (s.has_content_proc)(proc, ci, true) {
@@ -696,9 +696,8 @@ fn receive_server_content(s: &Services, p: *mut PacketState) -> bool {
 fn receive_content_data(s: &Services, p: *mut PacketState) -> bool {
     {
         // With an open file the packet holds downloaded data.
-        let (position, size) = unsafe { ((*p).position, (*p).size) };
         #[allow(clippy::cast_possible_wrap)]
-        let to_read = size.wrapping_sub(usize::from(position)) as isize;
+        let to_read = unsafe { (*p).remaining() } as isize;
         if to_read != 0 && transfer_out(s, p) != to_read {
             show_not_writable();
             close_connection(s);
