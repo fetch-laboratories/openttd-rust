@@ -400,7 +400,7 @@ impl Engine {
                 return Some(self.action(APPLY_ATTRIBUTE, self.frames[top].child, 0));
             }
             EntryStage::AttributeType => {
-                self.frames[top].stage = Stage::Completion(CompletionStage::Descend)
+                self.frames[top].stage = Stage::Completion(CompletionStage::Descend);
             }
         }
         None

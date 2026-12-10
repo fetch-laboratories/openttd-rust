@@ -494,12 +494,12 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.bytes_per_frame_burst.read() }
     }
-    /// `_settings_client.network.commands_per_frame`: how many commands may be sent each frame_freq frames? One field-sized load.
+    /// `_settings_client.network.commands_per_frame`: how many commands may be sent each `frame_freq` frames? One field-sized load.
     pub(crate) fn commands_per_frame(&self) -> u16 {
         // SAFETY: As `road_side`.
         unsafe { self.commands_per_frame.read() }
     }
-    /// `_settings_client.network.commands_per_frame_server`: how many commands may be sent each frame_freq frames? (server-originating commands) One field-sized load.
+    /// `_settings_client.network.commands_per_frame_server`: how many commands may be sent each `frame_freq` frames? (server-originating commands) One field-sized load.
     pub(crate) fn commands_per_frame_server(&self) -> u16 {
         // SAFETY: As `road_side`.
         unsafe { self.commands_per_frame_server.read() }
