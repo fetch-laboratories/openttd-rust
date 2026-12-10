@@ -216,7 +216,7 @@ TEST_CASE("Rust movement map context rereads native mutations within an entry")
 			auto statics = _rust_map_statics;
 			statics.assertions = assertions;
 			for (const TileIndex tile : {TileXY(1, 1), TileIndex{Map::Size() - 1}}) {
-				for (const TileType kind : {MP_ROAD, MP_STATION, MP_TUNNELBRIDGE}) {
+				for (const TileType kind : {MP_CLEAR, MP_ROAD, MP_STATION, MP_TUNNELBRIDGE}) { // A clear tile's m5 mutation changes its ground.
 					for (const bool change_type : {false, true}) {
 						Tile t{tile};
 						t.type() = kind << 4 | TROPICZONE_DESERT;
