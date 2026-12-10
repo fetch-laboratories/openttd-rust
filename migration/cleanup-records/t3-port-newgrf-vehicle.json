@@ -766,5 +766,44 @@
     "tool": "rust",
     "from": "rust/openttd-kernels/src/effect.rs | impl EffectVehicle > fn spritenum | allow unsafe_code",
     "to": "rust/openttd-kernels/src/newgrf_vehicle.rs | impl VehicleRef | allow unsafe_code"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-vehicle.h": 1,
+      "abi-record-vehicle_resolver.h": 6
+    },
+    "reason": "#1062 part 4: plan decision 1: VehicleScopeResolver (v, self_type, rotor_in_gui), defined once in Rust and embedded by the C++ VehicleScopeResolver, in place of the hand-written OpenTTDVehicleResolverState and its carriers; and the vehicle record's grf_cache member, so the Rust readers reach the vehicle's NewGRFCache without the deleted cache slot.",
+    "existing_alternatives": "A record both languages use is defined once in Rust (porting, storage ports); the airport and station scopes use the same generated records (abi-record-airport_resolver.h).",
+    "retiring_owner": "#669",
+    "retirement_condition": "The scope record retires with the C++ VehicleScopeResolver and its last C++ builders (the drawing callers, the debug window and the fixtures); the grf_cache member retires when the vehicle pool is Rust-owned."
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/engine.cpp": 8,
+      "src/tests/roadvehicle.cpp": 1
+    },
+    "reason": "#1062 part 4: the engine runtime test's property callback now runs through the production resolver over a native sprite group on the engine, as the deleted resolve_callback and engine_by_id slots no longer exist; the NewGRF cache test checks the vehicle record's new grf_cache member aliases the cache.",
+    "existing_alternatives": "No Rust test can drive the C++ Engine runtime; the shared fixture header serves the tools fixtures, which src/tests does not include.",
+    "retiring_owner": "#736",
+    "retirement_condition": "Retires with the C++ engine and road vehicle tests when the engine and vehicle pools are Rust-owned and their tests move to Rust."
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/migration/aircraft-range.cpp": 1,
+      "tools/migration/vehicle-callbacks.hpp": 12,
+      "tools/migration/windows-abi/aircraft.inc": 1,
+      "tools/migration/windows-abi/road.inc": 4,
+      "tools/simulation/fleet-console.cpp": 4
+    },
+    "reason": "#1062 part 4: the deleted resolve_callback slot answered the fixtures' property callbacks; they now run the production resolver over a native group installed on the engine, which the one shared header vehicle-callbacks.hpp builds (FixtureVehicleCallbacks), and the fleet console's resolver profile reads the scope through the new scope record.",
+    "existing_alternatives": "Each fixture building its own native group would repeat the twelve lines in four places; a Rust test cannot compare with the original game.",
+    "retiring_owner": "#736",
+    "retirement_condition": "Retires with the aircraft, road and fleet fixtures when the vehicle scenarios move to Rust-built fixtures."
   }
 ]
