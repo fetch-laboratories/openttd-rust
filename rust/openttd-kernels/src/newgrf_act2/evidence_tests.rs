@@ -355,7 +355,6 @@ struct Fixture {
     loading: LoadingServices,
     file: Box<u8>,
 }
-#[allow(unsafe_code, reason = "the reader over the test's bytes")]
 impl Fixture {
     fn new() -> Box<Self> {
         let mut shared = SHARED;
@@ -391,6 +390,7 @@ impl Fixture {
         reset_callbacks(false);
         f
     }
+    #[allow(unsafe_code, reason = "the reader over the test's bytes")]
     fn parse(&self, bytes: &[u8]) -> (bool, usize) {
         // SAFETY: `bytes` outlives the reader and is not written.
         let mut reader = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };

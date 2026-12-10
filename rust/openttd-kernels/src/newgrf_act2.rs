@@ -206,19 +206,31 @@ fn map_sprite_mapping_recolour(grf_sprite: &PalSpriteStorage) {
     // SAFETY: The module's contract: both addresses are of one live `PalSpriteID`, and each
     // access below is a field-sized load or store.
     unsafe {
-        if has_bit(*grf_sprite.pal, 14) {
-            clr_bit(&mut *grf_sprite.pal, 14);
-            set_bit(&mut *grf_sprite.sprite, SPRITE_MODIFIER_OPAQUE);
+        if has_bit(grf_sprite.pal.read(), 14) {
+            let mut pal = grf_sprite.pal.read();
+            clr_bit(&mut pal, 14);
+            grf_sprite.pal.write(pal);
+            let mut sprite = grf_sprite.sprite.read();
+            set_bit(&mut sprite, SPRITE_MODIFIER_OPAQUE);
+            grf_sprite.sprite.write(sprite);
         }
 
-        if has_bit(*grf_sprite.sprite, 14) {
-            clr_bit(&mut *grf_sprite.sprite, 14);
-            set_bit(&mut *grf_sprite.sprite, PALETTE_MODIFIER_TRANSPARENT);
+        if has_bit(grf_sprite.sprite.read(), 14) {
+            let mut sprite = grf_sprite.sprite.read();
+            clr_bit(&mut sprite, 14);
+            grf_sprite.sprite.write(sprite);
+            let mut sprite = grf_sprite.sprite.read();
+            set_bit(&mut sprite, PALETTE_MODIFIER_TRANSPARENT);
+            grf_sprite.sprite.write(sprite);
         }
 
-        if has_bit(*grf_sprite.sprite, 15) {
-            clr_bit(&mut *grf_sprite.sprite, 15);
-            set_bit(&mut *grf_sprite.sprite, PALETTE_MODIFIER_COLOUR);
+        if has_bit(grf_sprite.sprite.read(), 15) {
+            let mut sprite = grf_sprite.sprite.read();
+            clr_bit(&mut sprite, 15);
+            grf_sprite.sprite.write(sprite);
+            let mut sprite = grf_sprite.sprite.read();
+            set_bit(&mut sprite, PALETTE_MODIFIER_COLOUR);
+            grf_sprite.sprite.write(sprite);
         }
     }
 }
@@ -279,8 +291,8 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
     // below is a field-sized load or store through its members' addresses.
     unsafe {
         let grf_sprite = (s.action2().pal_sprite_storage)(grf_sprite);
-        *grf_sprite.sprite = SpriteID::from(buf.read_word()?);
-        *grf_sprite.pal = u32::from(buf.read_word()?);
+        grf_sprite.sprite.write(SpriteID::from(buf.read_word()?));
+        grf_sprite.pal.write(u32::from(buf.read_word()?));
         let flags = if read_flags {
             TileLayoutFlags(buf.read_word()? as u8)
         } else {
@@ -289,11 +301,13 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
 
         map_sprite_mapping_recolour(&grf_sprite);
 
-        let custom_sprite = has_bit(*grf_sprite.pal, 15) != invert_action1_flag;
-        clr_bit(&mut *grf_sprite.pal, 15);
+        let custom_sprite = has_bit(grf_sprite.pal.read(), 15) != invert_action1_flag;
+        let mut pal = grf_sprite.pal.read();
+        clr_bit(&mut pal, 15);
+        grf_sprite.pal.write(pal);
         if custom_sprite {
             // Use sprite from Action 1
-            let index = gb(*grf_sprite.sprite, 0, 14);
+            let index = gb(grf_sprite.sprite.read(), 0, 14);
             if use_cur_spritesets
                 && (!GrfProcessingState::is_valid_sprite_set(feature, index)
                     || GrfProcessingState::get_num_ents(feature, index) == 0)
@@ -303,8 +317,8 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
                     "ReadSpriteLayoutSprite: Spritelayout uses undefined custom spriteset {}",
                     index
                 );
-                *grf_sprite.sprite = SPR_IMG_QUERY;
-                *grf_sprite.pal = PAL_NONE;
+                grf_sprite.sprite.write(SPR_IMG_QUERY);
+                grf_sprite.pal.write(PAL_NONE);
             } else {
                 let sprite = if use_cur_spritesets {
                     GrfProcessingState::get_sprite(feature, index)
@@ -318,8 +332,12 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
                         u16::MAX
                     };
                 }
-                sb(&mut *grf_sprite.sprite, 0, SPRITE_WIDTH, sprite);
-                set_bit(&mut *grf_sprite.sprite, SPRITE_MODIFIER_CUSTOM_SPRITE);
+                let mut value = grf_sprite.sprite.read();
+                sb(&mut value, 0, SPRITE_WIDTH, sprite);
+                grf_sprite.sprite.write(value);
+                let mut value = grf_sprite.sprite.read();
+                set_bit(&mut value, SPRITE_MODIFIER_CUSTOM_SPRITE);
+                grf_sprite.sprite.write(value);
             }
         } else if (flags & TileLayoutFlags::TLF_SPRITE_VAR10).0 != 0
             && (flags & TileLayoutFlags::TLF_SPRITE_REG_FLAGS).0 == 0
@@ -334,7 +352,7 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
 
         if (flags & TileLayoutFlags::TLF_CUSTOM_PALETTE).0 != 0 {
             // Use palette from Action 1
-            let index = gb(*grf_sprite.pal, 0, 14);
+            let index = gb(grf_sprite.pal.read(), 0, 14);
             if use_cur_spritesets
                 && (!GrfProcessingState::is_valid_sprite_set(feature, index)
                     || GrfProcessingState::get_num_ents(feature, index) == 0)
@@ -344,7 +362,7 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
                     "ReadSpriteLayoutSprite: Spritelayout uses undefined custom spriteset {} for 'palette'",
                     index
                 );
-                *grf_sprite.pal = PAL_NONE;
+                grf_sprite.pal.write(PAL_NONE);
             } else {
                 let sprite = if use_cur_spritesets {
                     GrfProcessingState::get_sprite(feature, index)
@@ -358,8 +376,12 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
                         u16::MAX
                     };
                 }
-                sb(&mut *grf_sprite.pal, 0, SPRITE_WIDTH, sprite);
-                set_bit(&mut *grf_sprite.pal, SPRITE_MODIFIER_CUSTOM_SPRITE);
+                let mut value = grf_sprite.pal.read();
+                sb(&mut value, 0, SPRITE_WIDTH, sprite);
+                grf_sprite.pal.write(value);
+                let mut value = grf_sprite.pal.read();
+                set_bit(&mut value, SPRITE_MODIFIER_CUSTOM_SPRITE);
+                grf_sprite.pal.write(value);
             }
         } else if (flags & TileLayoutFlags::TLF_PALETTE_VAR10).0 != 0
             && (flags & TileLayoutFlags::TLF_PALETTE_REG_FLAGS).0 == 0

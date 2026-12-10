@@ -79,6 +79,16 @@ fn last_engines<'a>() -> &'a mut Vec<EngineID> {
     unsafe { &mut *LAST_ENGINES.get() }
 }
 
+/// `last_engines.resize(idcount)`: new IDs are value-initialized.
+fn last_engines_resize(idcount: u8) {
+    last_engines().resize(usize::from(idcount), EngineID(0));
+}
+
+/// `last_engines[i] = engine`.
+fn last_engines_set(i: usize, engine: EngineID) {
+    last_engines()[i] = engine;
+}
+
 /// `VehicleMapSpriteGroup`.
 #[allow(
     clippy::cast_possible_truncation,
@@ -114,7 +124,7 @@ fn vehicle_map_sprite_group(
             idcount
         );
     } else {
-        last_engines().resize(usize::from(idcount), EngineID(0));
+        last_engines_resize(idcount);
     }
 
     let grffile = cur_grffile(s);
@@ -142,7 +152,7 @@ fn vehicle_map_sprite_group(
 
         engines.push((e, engine_capabilities::index(s.engine().capabilities, e)));
         if !wagover {
-            last_engines()[i] = engines[i].1;
+            last_engines_set(i, engines[i].1);
         }
     }
 
@@ -638,8 +648,8 @@ struct RailTypeMapSpriteGroupHandler<'a> {
     s: &'a Services,
 }
 
-#[allow(unsafe_code, reason = "the file's rail type map, read in place")]
 impl MapSpriteGroupHandler for RailTypeMapSpriteGroupHandler<'_> {
+    #[allow(unsafe_code, reason = "the file's rail type map, read in place")]
     fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
         if cid >= RailTypeSpriteGroup::RTSG_END.0 {
             return;
@@ -672,11 +682,11 @@ struct RoadTypeMapSpriteGroupHandler<'a> {
     road_tram_type: RoadTramType,
 }
 
-#[allow(
-    unsafe_code,
-    reason = "the file's road or tram type map, read in place"
-)]
 impl MapSpriteGroupHandler for RoadTypeMapSpriteGroupHandler<'_> {
+    #[allow(
+        unsafe_code,
+        reason = "the file's road or tram type map, read in place"
+    )]
     fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
         if cid >= RoadTypeSpriteGroup::ROTSG_END.0 {
             return;
@@ -907,29 +917,26 @@ mod tests {
     /// whichever serialized thread runs the loader.
     #[test]
     fn last_engines_serialized_threads_and_resize() {
-        fn resize(count: u8) {
-            last_engines().resize(usize::from(count), EngineID(0));
-        }
-        resize(0);
+        last_engines_resize(0);
         std::thread::spawn(|| {
-            resize(2);
-            last_engines()[0] = EngineID(42);
-            last_engines()[1] = EngineID(99);
+            last_engines_resize(2);
+            last_engines_set(0, EngineID(42));
+            last_engines_set(1, EngineID(99));
         })
         .join()
         .unwrap();
         std::thread::spawn(|| {
-            resize(3);
+            last_engines_resize(3);
             assert_eq!(
                 last_engines().as_slice(),
                 &[EngineID(42), EngineID(99), EngineID(0)]
             );
-            resize(1);
-            resize(2);
+            last_engines_resize(1);
+            last_engines_resize(2);
             assert_eq!(last_engines().as_slice(), &[EngineID(42), EngineID(0)]);
         })
         .join()
         .unwrap();
-        resize(0);
+        last_engines_resize(0);
     }
 }
