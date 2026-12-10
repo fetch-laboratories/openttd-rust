@@ -23,6 +23,7 @@
 #![allow(unsafe_code)]
 
 use crate::bitmath_func::{gb, gb_u64, gb_usize};
+use crate::network_crypto_internal::X25519Mac;
 use crate::string_type::StringValidationSettings;
 use std::mem::ManuallyDrop;
 use std::ptr;
@@ -604,46 +605,6 @@ pub unsafe fn new_outgoing(
     State::new_send(limit, packet_type, mac, socket, check)
 }
 
-unsafe fn crypt(
-    state: *mut State,
-    services: &Services,
-    handler: *mut NetworkEncryptionHandler,
-    mac_size: usize,
-    sending: bool,
-) -> bool {
-    unsafe {
-        let position = if sending {
-            prefix(encoded_length_of_packet_size())
-        } else {
-            (*state).position
-        };
-        let frame = frame(position, (*state).size, mac_size);
-        if !sending && (*state).size <= frame.message {
-            return false;
-        }
-        let mac = (*state).data.add(usize::from(position));
-        let message = (*state).data.add(frame.message);
-        let stream = (services.stream)(handler);
-        // Native virtual implementations execute on the caller's C++ frame.
-        let valid = if sending {
-            assert!(isize::try_from(frame.payload).is_ok());
-            (*stream.cast::<crate::auth::Stream>())
-                .encrypt(mac, std::slice::from_raw_parts_mut(message, frame.payload));
-            true
-        } else {
-            assert!(isize::try_from(frame.payload).is_ok());
-            (*stream.cast::<crate::auth::Stream>()).decrypt(
-                &*mac.cast::<[u8; 16]>(),
-                std::slice::from_raw_parts_mut(message, frame.payload),
-            )
-        };
-        if !sending {
-            (&mut *state).finish_read(mac_size);
-        }
-        valid
-    }
-}
-
 /// Read the packet type after the original size assertion and send-handler query.
 /// # Safety
 /// Same live record and service contract as `prepare_to_send`.
@@ -683,8 +644,16 @@ pub unsafe fn prepare_to_send(state: *mut State, services: &Services, check: ext
             (services.send_handler)(socket)
         };
         if !handler.is_null() {
-            let mac = (services.mac_size)(handler);
-            crypt(state, services, handler, mac, true);
+            let offset = prefix(encoded_length_of_packet_size());
+            let mac_size = (services.mac_size)(handler);
+            let frame = frame(offset, (*state).size, mac_size);
+            let stream = (services.stream)(handler).cast::<crate::auth::Stream>();
+            // SAFETY: The message is the packet's bytes after the MAC, which the packet's
+            // size bounds, and no other reference to them is live during the call.
+            (*stream).encrypt(
+                (*state).data.add(usize::from(offset)),
+                std::slice::from_raw_parts_mut((*state).data.add(frame.message), frame.payload),
+            );
         }
         (&mut *state).finish_send();
     }
@@ -705,8 +674,21 @@ pub unsafe fn prepare_to_read(state: *mut State, services: &Services) -> bool {
         if handler.is_null() {
             return true;
         }
-        let mac = (services.mac_size)(handler);
-        crypt(state, services, handler, mac, false)
+        let mac_size = (services.mac_size)(handler);
+        let position = (*state).position;
+        let frame = frame(position, (*state).size, mac_size);
+        if (*state).size <= frame.message {
+            return false;
+        }
+        let stream = (services.stream)(handler).cast::<crate::auth::Stream>();
+        // SAFETY: The MAC and the message are disjoint bytes of the packet before its size,
+        // and no other reference to them is live during the call.
+        let valid = (*stream).decrypt(
+            &*(*state).data.add(usize::from(position)).cast::<X25519Mac>(),
+            std::slice::from_raw_parts_mut((*state).data.add(frame.message), frame.payload),
+        );
+        (&mut *state).finish_read(mac_size);
+        valid
     }
 }
 
