@@ -926,13 +926,9 @@ mod tests {
         7
     }
 
-    /// `Receive_CLIENT_COMMAND`'s allow-list check, through the receiver: the key is read as
-    /// `EndianBufferReader` reads it and compared in Rust with each joined client's; a command
-    /// whose key matches no joined client is dropped and one that matches is queued. A key
-    /// that ends at the buffer's end has no NUL; command data that ends before the key reads
-    /// the empty key; a shorter or longer key is another key.
-    #[test]
-    fn allow_list_command_is_queued_only_for_a_joined_clients_key() {
+    /// Frame services that admit an allow-list command from client 7, playing as company 3,
+    /// and iterate `JOINED_KEYS` as the joined clients.
+    fn allow_list_services() -> crate::network_frame::Services {
         let commands = Box::leak(Box::new(crate::services::CommandServices {
             command_flags: allow_list_flags,
             command_valid: any_command,
@@ -995,13 +991,23 @@ mod tests {
             client_id: client_7,
             ..crate::test_tables::NETWORK_DISPATCH
         }));
-        let f = crate::network_frame::Services {
+        crate::network_frame::Services {
             command,
             connection,
             dispatch,
             packet: crate::packet::test_services(),
             ..crate::test_tables::NETWORK_FRAME
-        };
+        }
+    }
+
+    /// `Receive_CLIENT_COMMAND`'s allow-list check, through the receiver: the key is read as
+    /// `EndianBufferReader` reads it and compared in Rust with each joined client's; a command
+    /// whose key matches no joined client is dropped and one that matches is queued. A key
+    /// that ends at the buffer's end has no NUL; command data that ends before the key reads
+    /// the empty key; a shorter or longer key is another key.
+    #[test]
+    fn allow_list_command_is_queued_only_for_a_joined_clients_key() {
+        let f = allow_list_services();
         // Whether the command with these argument bytes is queued.
         let queued = |keys: &'static [&'static [u8]], data: &[u8]| {
             JOINED_KEYS.with(|k| k.set(keys));

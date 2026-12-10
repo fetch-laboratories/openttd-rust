@@ -113,7 +113,7 @@ impl ServerStatus {
     /// The game authentication has completed and from here on the connection to the server is
     /// encrypted.
     pub const STATUS_ENCRYPTED: Self = Self(3);
-    /// Last action was checking NewGRFs.
+    /// Last action was checking `NewGRFs`.
     pub const STATUS_NEWGRFS_CHECK: Self = Self(4);
     /// The client is authorized at the server.
     pub const STATUS_AUTHORIZED: Self = Self(5);
