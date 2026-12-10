@@ -908,9 +908,14 @@ impl crate::vehicle::VehicleRef {
         read_field!(self.0.as_ptr(), ground)
     }
     /// `Vehicle::GetGroundVehicleCache`: the ground vehicle cache, with the original's
-    /// `IsGroundVehicle` assertion.
+    /// `IsGroundVehicle` assertion and the selected `Train::From` or `RoadVehicle::From` one.
     pub(crate) fn get_ground_vehicle_cache(self) -> *mut crate::ground_vehicle::GroundCache {
         crate::services_assert::assert_with(|| self.is_ground_vehicle());
+        if self.vehicle_type() == VehicleType::VEH_TRAIN {
+            crate::train::Handle::assert_from(|| self.vehicle_type());
+        } else {
+            crate::services_assert::assert_with(|| self.vehicle_type() == VehicleType::VEH_ROAD);
+        }
         self.ground_cache()
     }
     /// `GroundVehicle::gcache` of a live train or road vehicle, the member itself.
