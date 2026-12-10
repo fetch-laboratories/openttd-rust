@@ -1,8 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Canonical native invariant check, following the native build assertion policy.
 //!
-//! `SHARED` holds null or the process-lifetime shared table, whose map statics are
-//! immutable; `CHECK` holds only functions of the one `extern "C" fn(bool)` signature.
+//! `SHARED` holds null or a process-lifetime shared table whose `map` points to valid map
+//! statics with an initialized `assertions` flag at every read; a fixture that rebinds or
+//! writes those statics does so on the thread that reads them, or before any reader runs.
+//! `CHECK` holds only functions of the one `extern "C" fn(bool)` signature.
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -16,7 +18,10 @@ static CHECK: AtomicPtr<()> = AtomicPtr::new(unbound as *mut ());
 /// pointer replaces only the assertion callback, preserving the fatal binding.
 ///
 /// # Safety
-/// A non-null `shared` points to the canonical process-lifetime shared table.
+/// A non-null `shared` points to a process-lifetime shared table whose `map` points to
+/// valid map statics with an initialized `assertions` flag at every later read, and the
+/// caller serializes any write to them against those reads (the native train fixture
+/// rebinds on its own thread).
 #[allow(
     unsafe_code,
     reason = "Native export taking the process-lifetime shared table by pointer"
@@ -26,8 +31,8 @@ pub unsafe extern "C" fn openttd_rust_assert_bind(
     check: extern "C" fn(bool),
     shared: *const crate::services::Services,
 ) {
-    // SAFETY: the module contract: a non-null `shared` is the process-lifetime shared table,
-    // whose map statics are immutable.
+    // SAFETY: this function's contract: a non-null `shared` is a process-lifetime shared
+    // table meeting the module contract on its map statics.
     match unsafe { shared.as_ref() } {
         // SAFETY: as above.
         Some(shared) => unsafe { bind(check, shared) },
@@ -38,8 +43,9 @@ pub unsafe extern "C" fn openttd_rust_assert_bind(
 /// Bind the native invariant policy: `shared`, then `check`.
 ///
 /// # Safety
-/// `shared.map` points to map statics that stay live and unchanged for the rest of the
-/// process, as the module contract requires of `SHARED`.
+/// `shared.map` points to valid map statics whose `assertions` flag is initialized at
+/// every later read, and any write to them is serialized against those reads, as the
+/// module contract requires of `SHARED`.
 #[allow(
     unsafe_code,
     reason = "Publishes a table whose raw map pointer every later assert_with reads"
@@ -83,8 +89,8 @@ pub(crate) fn native_check(condition: bool) {
 )]
 pub(crate) fn assert_with(condition: impl FnOnce() -> bool) {
     let shared = SHARED.load(Ordering::Acquire);
-    // SAFETY: the module contract: a non-null `SHARED` is the process-lifetime shared
-    // table, whose map statics are immutable.
+    // SAFETY: the module contract: a non-null `SHARED` is a process-lifetime shared
+    // table whose map statics are valid, initialized and not written concurrently.
     if (shared.is_null() || unsafe { (*(*shared).map).assertions }) && !condition() {
         check(false);
     }
@@ -141,8 +147,9 @@ pub(crate) fn bind_test_check(check: extern "C" fn(bool)) {
 /// and every later `assert_with` reads `shared.map`, so the binder refuses a null map.
 ///
 /// # Safety
-/// `shared.map` points to map statics that live through the child process's last
-/// assertion.
+/// `shared.map` points to valid map statics whose `assertions` flag is initialized at
+/// every assertion through the child process's last, and the test serializes any write
+/// to them against those reads.
 #[cfg(test)]
 #[allow(
     unsafe_code,
@@ -157,7 +164,7 @@ pub(crate) unsafe fn bind_test_policy(
         !shared.map.is_null(),
         "a test binds a shared table with no map statics"
     );
-    // SAFETY: this function's contract: the map statics live through every assertion.
+    // SAFETY: this function's contract is `bind`'s.
     unsafe { bind(check, shared) };
 }
 
