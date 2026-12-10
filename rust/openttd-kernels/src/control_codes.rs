@@ -178,8 +178,6 @@ pub const SCC_DKGREEN: u32 = StringControlCode::SCC_DKGREEN.codepoint();
 pub const SCC_DOWN_ARROW: u32 = StringControlCode::SCC_DOWN_ARROW.codepoint();
 /// `SCC_GENDER_INDEX` in the native codepoint domain.
 pub const SCC_GENDER_INDEX: u32 = StringControlCode::SCC_GENDER_INDEX.codepoint();
-/// `SCC_GENDER_LIST` in the native codepoint domain.
-pub const SCC_GENDER_LIST: u32 = StringControlCode::SCC_GENDER_LIST.codepoint();
 /// `SCC_GOLD` in the native codepoint domain.
 pub const SCC_GOLD: u32 = StringControlCode::SCC_GOLD.codepoint();
 /// `SCC_GRAY` in the native codepoint domain.
@@ -222,9 +220,6 @@ pub const SCC_NEWGRF_PRINT_WORD_HEX: u32 = StringControlCode::SCC_NEWGRF_PRINT_W
 /// `SCC_NEWGRF_PRINT_WORD_STATION_NAME` in the native codepoint domain.
 pub const SCC_NEWGRF_PRINT_WORD_STATION_NAME: u32 =
     StringControlCode::SCC_NEWGRF_PRINT_WORD_STATION_NAME.codepoint();
-/// `SCC_NEWGRF_PRINT_WORD_STRING_ID` in the native codepoint domain.
-pub const SCC_NEWGRF_PRINT_WORD_STRING_ID: u32 =
-    StringControlCode::SCC_NEWGRF_PRINT_WORD_STRING_ID.codepoint();
 /// `SCC_NEWGRF_PRINT_WORD_VOLUME_LONG` in the native codepoint domain.
 pub const SCC_NEWGRF_PRINT_WORD_VOLUME_LONG: u32 =
     StringControlCode::SCC_NEWGRF_PRINT_WORD_VOLUME_LONG.codepoint();
@@ -242,8 +237,6 @@ pub const SCC_NEWGRF_STRINL: u32 = StringControlCode::SCC_NEWGRF_STRINL.codepoin
 pub const SCC_ORANGE: u32 = StringControlCode::SCC_ORANGE.codepoint();
 /// `SCC_PLANE` in the native codepoint domain.
 pub const SCC_PLANE: u32 = StringControlCode::SCC_PLANE.codepoint();
-/// `SCC_PLURAL_LIST` in the native codepoint domain.
-pub const SCC_PLURAL_LIST: u32 = StringControlCode::SCC_PLURAL_LIST.codepoint();
 /// `SCC_POP_COLOUR` in the native codepoint domain.
 pub const SCC_POP_COLOUR: u32 = StringControlCode::SCC_POP_COLOUR.codepoint();
 /// `SCC_PURPLE` in the native codepoint domain.
@@ -266,8 +259,6 @@ pub const SCC_SMALL_DOWN_ARROW: u32 = StringControlCode::SCC_SMALL_DOWN_ARROW.co
 pub const SCC_SMALL_UP_ARROW: u32 = StringControlCode::SCC_SMALL_UP_ARROW.codepoint();
 /// `SCC_SUPERSCRIPT_M1` in the native codepoint domain.
 pub const SCC_SUPERSCRIPT_M1: u32 = StringControlCode::SCC_SUPERSCRIPT_M1.codepoint();
-/// `SCC_SWITCH_CASE` in the native codepoint domain.
-pub const SCC_SWITCH_CASE: u32 = StringControlCode::SCC_SWITCH_CASE.codepoint();
 /// `SCC_TINYFONT` in the native codepoint domain.
 pub const SCC_TINYFONT: u32 = StringControlCode::SCC_TINYFONT.codepoint();
 /// `SCC_TOWN` in the native codepoint domain.

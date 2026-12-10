@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file grf_bindings.cpp Operations on native spec and engine binding payloads. */
 #include "../stdafx.h"
-#include "grf_bindings_ffi.h"
+#include "grf_bindings_table.h"
 #include "../company_type.h"
 #include "engine_services.h"
 #include "../engine_base.h"
@@ -21,10 +21,8 @@ const OpenTTDGrfBindingServices &GetRustGrfBindingServices() noexcept
 {
 	static const OpenTTDGrfBindingServices services{
 		.badge_bind = [](GRFFile *file, uint16_t id, uint8_t feature, const SpriteGroup *group) noexcept { auto it = file->badge_map.find(id); if (it == file->badge_map.end()) return false; auto &badge = *GetBadge(it->second); badge.grf_prop.SetSpriteGroup(static_cast<GrfSpecFeature>(feature), group); if (feature == GSF_DEFAULT) { badge.grf_prop.SetGRFFile(file); badge.grf_prop.local_id = id; } return true; },
-		.badge_name = [](GRFFile *file, uint16_t id) noexcept -> StringID * { auto it = file->badge_map.find(id); return it == file->badge_map.end() ? nullptr : &GetBadge(it->second)->name; },
 		.canal_bind = [](uint8_t id, const GRFFile *file, const SpriteGroup *group) noexcept { _water_feature[id].grffile = file; _water_feature[id].group = group; },
 		.cargo_bind = [](uint8_t id, const GRFFile *file, const SpriteGroup *group) noexcept { auto *cargo = CargoSpec::Get(id); cargo->grffile = file; cargo->group = group; },
-		.mark_feature = [](GRFFile *file, GrfSpecFeature feature) noexcept { file->grf_features.Set(feature); },
 		.object_spec = [](GRFFile *file, uint16_t id) noexcept -> ObjectSpec * { return id < file->objectspec.size() ? file->objectspec[id].get() : nullptr; },
 		.rail_bind = [](RailType type, uint8_t cid, const GRFFile *file, const SpriteGroup *group) noexcept { extern RailTypeInfo _railtypes[RAILTYPE_END]; _railtypes[type].grffile[cid] = file; _railtypes[type].group[cid] = group; },
 		.road_bind = [](RoadType type, uint8_t cid, const GRFFile *file, const SpriteGroup *group) noexcept { extern RoadTypeInfo _roadtypes[ROADTYPE_END]; _roadtypes[type].grffile[cid] = file; _roadtypes[type].group[cid] = group; },

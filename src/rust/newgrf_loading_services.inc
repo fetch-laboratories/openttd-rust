@@ -1,6 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file newgrf_loading_services.inc Typed native loading services. */
 #include "newgrf_loading_ffi.h"
+#include "grf_bindings_table.h"
+#include "newgrf_text_table.h"
 #include "newgrf_bytereader_services.h"
 #include "clock_ffi.h"
 #include "engine_ffi.h"
