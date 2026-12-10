@@ -2749,14 +2749,20 @@ pub(crate) fn get_location(
                     s,
                 )));
             }
-            TileIndex((s.shared().base_station_xy)(order.destination().0))
+            crate::base_station_base::xy((s.shared().base_station)(order.destination().0))
         }
         OrderType::OT_GOTO_DEPOT => {
             if order.destination() == DestinationID(crate::depot_type::DepotID::INVALID.0) {
                 return TileIndex::INVALID;
             }
             if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
-                TileIndex((s.shared().station_xy)(order.destination().0))
+                crate::base_station_base::xy(
+                    crate::station_base::station_get(
+                        order.destination().to_station_id(),
+                        crate::newgrf_airport::runtime(),
+                    )
+                    .cast(),
+                )
             } else {
                 depot_get_xy(order.destination().to_depot_id(), s)
             }
@@ -3568,7 +3574,7 @@ pub(crate) fn update_order_dest(
         OrderType::OT_GOTO_WAYPOINT => {
             crate::vehicle_base::set_dest_tile(
                 v,
-                TileIndex((s.shared().base_station_xy)(order.destination().0)),
+                crate::base_station_base::xy((s.shared().base_station)(order.destination().0)),
             );
             return true;
         }

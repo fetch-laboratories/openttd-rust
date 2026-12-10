@@ -220,7 +220,10 @@ pub(crate) fn find_closest_depot(
                 ClosestDepot::default()
             } else {
                 ClosestDepot::new(
-                    TileIndex((c.shared().station_xy)(station.0)),
+                    crate::base_station_base::xy(
+                        crate::station_base::station_get(station, crate::newgrf_airport::runtime())
+                            .cast(),
+                    ),
                     crate::order_type::DestinationID(station.0),
                     false,
                 )
