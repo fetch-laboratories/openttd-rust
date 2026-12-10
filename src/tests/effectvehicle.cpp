@@ -14,6 +14,7 @@
 #include "../vehicle_func.h"
 #include "../map_func.h"
 #include "../landscape.h"
+#include "../animated_tile_map.h"
 #include "../core/random_func.hpp"
 #include "../rust/vehicle_services.h"
 #include "../rust/shared_services_table.h"
@@ -32,17 +33,16 @@ TEST_CASE("Animated tiles - ordered queue and partial native load publication")
 {
 	std::vector<uint32_t> saved;
 	for (size_t i = 0; i < openttd_rust_animation_count(); ++i) saved.push_back(openttd_rust_animation_at(i));
-	static std::array<AnimatedTileState, 4> states{}; states.fill(AnimatedTileState::None);
 	auto shared = OpenTTDSharedServices{};
-	shared.tile_type = [](uint32_t t) noexcept -> uint8_t { return t == 2 ? 0 : 3; };
-	const OpenTTDFixtureMap map{0};
+	/* Four tiles: tile 2 is clear and may not animate, the others are houses. */
+	const OpenTTDFixtureMap map{1, 4};
+	for (uint32_t t = 0; t < 4; ++t) map.base[t].type = (t == 2 ? MP_CLEAR : MP_HOUSE) << 4;
 	shared.map = &map.statics;
-	shared.map_max_y = []() noexcept -> uint32_t { return 3; };
 	auto services = OpenTTDAnimationServices{};
 	services.shared = &shared;
-	services.state = [](uint32_t t) noexcept { return states[t]; };
-	services.set_state = [](uint32_t t, AnimatedTileState s) noexcept { states[t] = s; };
 	RustAnimationScope scope(services);
+	/* The animated-tile state in the low bits of the fixture map's m6. */
+	auto state = [&map](uint32_t t) { return static_cast<AnimatedTileState>(GB(map.extended[t].m6, 0, 2)); };
 	openttd_rust_animation_initialize();
 	for (uint32_t t : {1, 2, 3}) openttd_rust_animation_add(t, false);
 	openttd_rust_animation_delete(1, false);
@@ -51,13 +51,13 @@ TEST_CASE("Animated tiles - ordered queue and partial native load publication")
 	openttd_rust_animation_delete(2, true);
 	CHECK(openttd_rust_animation_at(0) == 1);
 	CHECK(openttd_rust_animation_at(1) == 3);
-	openttd_rust_animation_delete(1, false); states[3] = AnimatedTileState::None;
+	openttd_rust_animation_delete(1, false); SB(map.extended[3].m6, 0, 2, to_underlying(AnimatedTileState::None));
 	{
 		SessionFixture unrelated;
 		CHECK(unrelated.Run(GM_NORMAL));
 		CHECK(openttd_rust_animation_count() == 2);
-		CHECK(states[1] == AnimatedTileState::Deleted);
-		CHECK(states[3] == AnimatedTileState::None);
+		CHECK(state(1) == AnimatedTileState::Deleted);
+		CHECK(state(3) == AnimatedTileState::None);
 	}
 	SessionFixture fixture;
 	fixture.animate = true;
@@ -88,11 +88,12 @@ TEST_CASE("Animated tiles - ordered queue and partial native load publication")
 	CHECK(RustAnimationSave::active == nullptr);
 	openttd_rust_animation_initialize();
 	for (uint32_t t : {1, 2, 1, 3}) openttd_rust_animation_append(t);
-	openttd_rust_animation_afterload(true, true);
+	openttd_rust_animation_afterload_remove_invalid();
+	openttd_rust_animation_afterload_set_state();
 	CHECK(openttd_rust_animation_count() == 2);
 	CHECK(openttd_rust_animation_at(0) == 1);
 	CHECK(openttd_rust_animation_at(1) == 3);
-	CHECK((states[1] == AnimatedTileState::Animated && states[2] == AnimatedTileState::None && states[3] == AnimatedTileState::Animated));
+	CHECK((state(1) == AnimatedTileState::Animated && state(2) == AnimatedTileState::None && state(3) == AnimatedTileState::Animated));
 	openttd_rust_animation_initialize();
 	for (uint32_t t : saved) openttd_rust_animation_append(t);
 }

@@ -14,7 +14,10 @@ use crate::tile_type::TileIndex;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AnimatedTileState(pub u8);
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the original's enum class AnimatedTileState names its values in CamelCase"
+)]
 impl AnimatedTileState {
     /// Tile is not animated.
     pub const None: Self = Self(0);
@@ -30,14 +33,12 @@ crate::abi::layouts! {
 
 impl World<'_> {
     /// `GetAnimatedTileState`: get the animated state of a tile.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
+    #[inline]
     pub(crate) fn get_animated_tile_state(&self, t: TileIndex) -> AnimatedTileState {
         AnimatedTileState(gb_u8(Self::byte(self.types.m6(t)), 0, 2))
     }
     /// `SetAnimatedTileState`: set the animated state of a tile.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
+    #[inline]
     pub(crate) fn set_animated_tile_state(&self, t: TileIndex, state: AnimatedTileState) {
         let mut m6 = Self::byte(self.types.m6(t));
         sb_u8(&mut m6, 0, 2, state.0);

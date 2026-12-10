@@ -666,22 +666,31 @@ fn lifecycle_triggers_match_original() {
     assert_eq!(oracle::check(&sections, "lifecycle", cases), 3136);
 }
 
-/// One builtin animation case on tile 2 of `map`'s extended layouts, which back the installed
-/// map: the tile's frame is its `m7` and its animated-tile state the low bits of its `m6`. A
-/// custom case's tile spec stops `AnimateTile` at the speed gate on the odd tick it is given.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the case's nest of inputs, outermost-first"
-)]
-fn builtin_case(
-    map: &mut [crate::map_func::ExtendedTileLayout],
+/// The inputs of one builtin animation case.
+struct BuiltinCase {
     custom: bool,
     gfx: u16,
+    tick: u64,
     frame: u8,
     animation_loop: u8,
     ambient: bool,
     seed: u32,
-    tick: u64,
+}
+
+/// One builtin animation case on tile 2 of `map`'s extended layouts, which back the installed
+/// map: the tile's frame is its `m7` and its animated-tile state the low bits of its `m6`. A
+/// custom case's tile spec stops `AnimateTile` at the speed gate on the odd tick it is given.
+fn builtin_case(
+    map: &mut [crate::map_func::ExtendedTileLayout],
+    BuiltinCase {
+        custom,
+        gfx,
+        tick,
+        frame,
+        animation_loop,
+        ambient,
+        seed,
+    }: BuiltinCase,
 ) -> String {
     crate::animated_tile::openttd_rust_animation_initialize();
     crate::animated_tile::openttd_rust_animation_append(2);
@@ -802,13 +811,15 @@ fn builtin_animation_matches_original() {
                             for seed in SEEDS {
                                 let output = builtin_case(
                                     &mut map,
-                                    custom,
-                                    gfx,
-                                    frame,
-                                    animation_loop,
-                                    ambient,
-                                    seed,
-                                    tick,
+                                    BuiltinCase {
+                                        custom,
+                                        gfx,
+                                        tick,
+                                        frame,
+                                        animation_loop,
+                                        ambient,
+                                        seed,
+                                    },
                                 );
                                 cases.push((
                                     format!(

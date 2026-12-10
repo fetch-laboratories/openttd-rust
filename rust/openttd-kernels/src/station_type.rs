@@ -36,47 +36,6 @@ pub const STATION_AIRPORT: u8 = StationType::Airport.0;
 /// `StationType::Bus`.
 pub const STATION_BUS: u8 = StationType::Bus.0;
 
-/// `StationAnimationTrigger` values shared by its existing callers.
-pub const SAT_BUILT: u8 = StationAnimationTrigger::Built.0;
-/// Native `SAT_NEW_CARGO`.
-pub const SAT_NEW_CARGO: u8 = StationAnimationTrigger::NewCargo.0;
-/// Native `SAT_CARGO_TAKEN`.
-pub const SAT_CARGO_TAKEN: u8 = StationAnimationTrigger::CargoTaken.0;
-/// Native `SAT_VEHICLE_ARRIVES`.
-pub const SAT_VEHICLE_ARRIVES: u8 = StationAnimationTrigger::VehicleArrives.0;
-/// Native `SAT_VEHICLE_DEPARTS`.
-pub const SAT_VEHICLE_DEPARTS: u8 = StationAnimationTrigger::VehicleDeparts.0;
-/// Native `SAT_VEHICLE_LOADS`.
-pub const SAT_VEHICLE_LOADS: u8 = StationAnimationTrigger::VehicleLoads.0;
-/// Native `SAT_ACCEPTANCE_TICK`.
-pub const SAT_ACCEPTANCE_TICK: u8 = StationAnimationTrigger::AcceptanceTick.0;
-/// Native `SAT_PATH_RESERVATION`.
-pub const SAT_PATH_RESERVATION: u8 = StationAnimationTrigger::PathReservation.0;
-/// `AirportAnimationTrigger` values.
-pub const AAT_BUILT: u8 = AirportAnimationTrigger::Built.0;
-/// Native `AAT_NEW_CARGO`.
-pub const AAT_NEW_CARGO: u8 = AirportAnimationTrigger::NewCargo.0;
-/// Native `AAT_CARGO_TAKEN`.
-pub const AAT_CARGO_TAKEN: u8 = AirportAnimationTrigger::CargoTaken.0;
-/// Native `AAT_ACCEPTANCE_TICK`.
-pub const AAT_ACCEPTANCE_TICK: u8 = AirportAnimationTrigger::AcceptanceTick.0;
-/// Native `AAT_AIRPLANE_TOUCHDOWN`.
-pub const AAT_AIRPLANE_TOUCHDOWN: u8 = AirportAnimationTrigger::AirplaneTouchdown.0;
-
-/// `StationRandomTrigger` values: native resolvers retain reseed policy.
-pub const SRT_NEW_CARGO: u8 = StationRandomTrigger::NewCargo.0;
-/// Native `SRT_CARGO_TAKEN`.
-pub const SRT_CARGO_TAKEN: u8 = StationRandomTrigger::CargoTaken.0;
-/// Native `SRT_VEHICLE_ARRIVES`.
-pub const SRT_VEHICLE_ARRIVES: u8 = StationRandomTrigger::VehicleArrives.0;
-/// Native `SRT_VEHICLE_DEPARTS`.
-pub const SRT_VEHICLE_DEPARTS: u8 = StationRandomTrigger::VehicleDeparts.0;
-/// Native `SRT_VEHICLE_LOADS`.
-pub const SRT_VEHICLE_LOADS: u8 = StationRandomTrigger::VehicleLoads.0;
-
-/// `StationRandomTrigger::PathReservation`.
-pub const SRT_PATH_RESERVATION: u8 = StationRandomTrigger::PathReservation.0;
-
 /// `StationHadVehicleOfType::HVOT_WAYPOINT`.
 pub const HVOT_WAYPOINT: u8 = StationHadVehicleOfType::HVOT_WAYPOINT.0;
 
@@ -126,11 +85,6 @@ pub const STATION_RAIL: u8 = StationType::Rail.0;
 pub const STATION_OILRIG: u8 = StationType::Oilrig.0;
 /// `StationType::Dock`.
 pub const STATION_DOCK: u8 = StationType::Dock.0;
-
-/// `StationAnimationTrigger::TileLoop`.
-pub const SAT_TILE_LOOP: u8 = StationAnimationTrigger::TileLoop.0;
-/// `AirportAnimationTrigger::TileLoop`.
-pub const AAT_TILE_LOOP: u8 = AirportAnimationTrigger::TileLoop.0;
 
 /// Native station tile kind (uint8).
 #[repr(transparent)]

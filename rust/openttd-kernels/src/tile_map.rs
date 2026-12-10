@@ -314,16 +314,14 @@ impl crate::map_func::World<'_> {
     }
     /// `GetAnimationFrame`: get the current animation frame. Requires a house, object,
     /// industry or station tile.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
+    #[inline]
     pub(crate) fn get_animation_frame(&self, t: TileIndex) -> u8 {
         self.assert_with(|| self.is_animation_tile_type(t));
         Self::byte(self.types.m7(t))
     }
     /// `SetAnimationFrame`: set a new animation frame. Requires a house, object, industry or
     /// station tile.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
+    #[inline]
     pub(crate) fn set_animation_frame(&self, t: TileIndex, frame: u8) {
         self.assert_with(|| self.is_animation_tile_type(t));
         let _ = self.types.set_m7(t, frame);
