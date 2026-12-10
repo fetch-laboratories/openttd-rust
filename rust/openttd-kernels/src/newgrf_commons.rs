@@ -129,7 +129,7 @@ pub(crate) fn get_nearby_tile(
 pub(crate) fn get_company_info(
     shared: &crate::services::Services,
     owner: crate::company_type::CompanyID,
-    l: *const c_void,
+    l: *const crate::livery::Livery,
 ) -> u32 {
     (shared.get_company_info)(owner.0, l)
 }

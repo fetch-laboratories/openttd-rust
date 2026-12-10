@@ -1491,42 +1491,56 @@ impl<RandomTriggers: RandomTriggersBase> SpecializedResolverObject<RandomTrigger
 /// caller's buffer may be uninitialised, so the span is written through its address and never
 /// made a Rust slice.
 #[derive(Clone, Copy)]
-pub struct RegisterSpan {
+pub struct RegisterSpan<'a> {
     /// `data()`, or null for an empty span.
     data: *mut i32,
     /// `size()`.
     len: usize,
+    /// The caller's buffer, borrowed mutably for as long as the span is used.
+    buffer: core::marker::PhantomData<&'a mut [i32]>,
 }
 
-impl RegisterSpan {
+impl RegisterSpan<'_> {
     /// The empty span `{}`.
-    pub(crate) const EMPTY: Self = Self {
+    pub(crate) const EMPTY: RegisterSpan<'static> = RegisterSpan {
         data: ptr::null_mut(),
         len: 0,
+        buffer: core::marker::PhantomData,
     };
 
     /// The span over a C++ caller's `data()` and `size()`.
-    pub(crate) const fn from_raw(data: *mut i32, len: usize) -> Self {
-        Self { data, len }
+    ///
+    /// # Safety
+    /// `data` is null with `len` 0, or addresses `len` writable `int32_t`s that stay valid and
+    /// unaliased for the span's lifetime.
+    #[allow(unsafe_code, reason = "the caller's contract on the native buffer")]
+    pub(crate) const unsafe fn from_raw(data: *mut i32, len: usize) -> Self {
+        Self {
+            data,
+            len,
+            buffer: core::marker::PhantomData,
+        }
     }
 }
 
-impl From<&mut [i32]> for RegisterSpan {
-    fn from(registers: &mut [i32]) -> Self {
+impl<'a> From<&'a mut [i32]> for RegisterSpan<'a> {
+    fn from(registers: &'a mut [i32]) -> Self {
         Self {
             data: registers.as_mut_ptr(),
             len: registers.len(),
+            buffer: core::marker::PhantomData,
         }
     }
 }
 
 /// The span over a caller's uninitialised `std::array<int32_t, N>`: the span is written through
 /// its address and never read as a Rust slice.
-impl From<&mut [core::mem::MaybeUninit<i32>]> for RegisterSpan {
-    fn from(registers: &mut [core::mem::MaybeUninit<i32>]) -> Self {
+impl<'a> From<&'a mut [core::mem::MaybeUninit<i32>]> for RegisterSpan<'a> {
+    fn from(registers: &'a mut [core::mem::MaybeUninit<i32>]) -> Self {
         Self {
             data: registers.as_mut_ptr().cast(),
             len: registers.len(),
+            buffer: core::marker::PhantomData,
         }
     }
 }

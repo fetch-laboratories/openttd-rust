@@ -756,18 +756,6 @@
     "retirement_condition": "Retires with the test when the vehicle and sprite-group pools are Rust-owned and a test builds the records in Rust (#669's NewGRF line and the vehicle storage port)."
   },
   {
-    "kind": "carry",
-    "tool": "rust",
-    "from": "rust/openttd-kernels/src/newgrf_specs.rs | impl BadgeSpan > fn get_badge_variable_result_raw | allow unsafe_code",
-    "to": "rust/openttd-kernels/src/newgrf_specs.rs | impl BadgeSpan > fn contains | allow unsafe_code"
-  },
-  {
-    "kind": "carry",
-    "tool": "rust",
-    "from": "rust/openttd-kernels/src/effect.rs | impl EffectVehicle > fn spritenum | allow unsafe_code",
-    "to": "rust/openttd-kernels/src/newgrf_vehicle.rs | impl VehicleRef | allow unsafe_code"
-  },
-  {
     "kind": "growth",
     "counter": "generated_records",
     "added": {
@@ -805,5 +793,29 @@
     "existing_alternatives": "Each fixture building its own native group would repeat the twelve lines in four places; a Rust test cannot compare with the original game.",
     "retiring_owner": "#736",
     "retirement_condition": "Retires with the aircraft, road and fleet fixtures when the vehicle scenarios move to Rust-built fixtures."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_specs.rs | impl BadgeSpan > fn contains | allow unsafe_code",
+    "operation": "newgrf_specs::BadgeSpan::contains",
+    "source_contract": "`std::ranges::find(badges, index) != std::end(badges)` over a native `std::vector<BadgeID>` (`RailTypeInfo::badges`, `RoadTypeInfo::badges`, `EngineInfo::badges`)",
+    "reason": "#1062 part 4: Reads the live native badge vector the span borrows as a slice, for variable 0x63's and 0x4A's badge tests; the raw `get_badge_variable_result_raw` it replaces delegated to a C++ leaf.",
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires when the rail, road and engine type records and their badge vectors are Rust-owned (#669's NewGRF line and the engine storage port)."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_spritegroup.rs | impl RegisterSpan<'_> > fn from_raw | allow unsafe_code",
+    "operation": "newgrf_spritegroup::RegisterSpan::from_raw",
+    "source_contract": "`std::span<int32_t>` of a C++ caller's `regs100` (`ResolverObject::ResolveCallback`'s output registers)",
+    "reason": "#1062 part 4 porting review: the native entries' span over a C++ caller's `data()` and `size()` is now an `unsafe fn` whose contract names the buffer's validity for the span's lifetime; Rust callers borrow their buffer through `From`, which carries the lifetime.",
+    "retiring_owner": "#669",
+    "retirement_condition": "Retires with the last C++ caller of a callback export that passes a register buffer (#669's NewGRF line and phase 5's drawing callers)."
   }
 ]

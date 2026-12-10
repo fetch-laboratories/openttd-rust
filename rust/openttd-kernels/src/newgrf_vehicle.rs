@@ -147,7 +147,8 @@ pub struct Services {
     /// `Vehicle::date_of_last_service_newgrf`.
     date_of_last_service_newgrf: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
     /// `GetEngineLivery(engine_type, company, parent_engine_type, v, LIT_ALL)`.
-    get_engine_livery: unsafe extern "C" fn(u16, u8, u16, *mut OpenTTDVehicle) -> *const c_void,
+    get_engine_livery:
+        unsafe extern "C" fn(u16, u8, u16, *mut OpenTTDVehicle) -> *const crate::livery::Livery,
     /// `Vehicle::GetServiceInterval`.
     pub(crate) get_service_interval: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
     /// `Vehicle::index`.
@@ -745,7 +746,11 @@ pub(crate) unsafe fn vehicle_get_scope(
 /// independent of GUI settings. So it is desync-safe. `engine` is the engine type and `v` the
 /// vehicle, `None` in purchase list; the livery to use is returned, or null.
 #[allow(unsafe_code, reason = "the livery slot reads the live vehicle's shell")]
-fn livery_helper(s: &Services, engine: EngineID, v: Option<VehicleRef>) -> *const c_void {
+fn livery_helper(
+    s: &Services,
+    engine: EngineID,
+    v: Option<VehicleRef>,
+) -> *const crate::livery::Livery {
     let shared = s.shared;
 
     match v {
@@ -827,8 +832,13 @@ fn max_element(values: &[u8]) -> usize {
 }
 
 /// `CargoSpec::Get(cargo_type)->weight`, as the original's `int` operand.
-fn cargo_weight(cargo_type: CargoType) -> u32 {
-    u32::from(cargo_spec_get(crate::cargo_registry::services(), cargo_type).weight())
+fn cargo_weight(cs: crate::cargotype::CargoSpecRef<'_>) -> u32 {
+    u32::from(cs.weight())
+}
+
+/// `CargoSpec::Get(cargo_type)`.
+fn cargo_spec(cargo_type: CargoType) -> crate::cargotype::CargoSpecRef<'static> {
+    cargo_spec_get(crate::cargo_registry::services(), cargo_type)
 }
 
 /// `CargoSpec::Get(cargo_type)->classes.base()`, as the original's `int` operand.
@@ -1167,6 +1177,7 @@ unsafe fn vehicle_get_variable(
              * cccc - the cargo class value of the cargo transported by the vehicle.
              */
             let cargo_type = v.cargo_type(s);
+            let cs = cargo_spec(cargo_type);
 
             /* Note:
              * For translating the cargo type we need to use the GRF which is resolving the variable, which
@@ -1175,8 +1186,8 @@ unsafe fn vehicle_get_variable(
              */
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile(s, ro) };
-            return (u32::from(cargo_classes(cargo_type)) << 16)
-                | (cargo_weight(cargo_type) << 8)
+            return (u32::from(cs.classes().0) << 16)
+                | (cargo_weight(cs) << 8)
                 | u32::from(grffile.cargo_map(cargo_type));
         }
 
@@ -1857,7 +1868,10 @@ unsafe fn vehicle_get_variable(
                 0x66 => {
                     return u32::from(
                         crate::base_bitset_type::get_nth_set_bit(t.railtypes().0, 0)
-                            .unwrap_or(crate::rail_type::INVALID_RAILTYPE),
+                            .map_or(crate::rail_type::RailType::INVALID_RAILTYPE, |bit| {
+                                crate::rail_type::RailType(bit)
+                            })
+                            .0,
                     );
                 }
                 0x73 => {
@@ -1968,10 +1982,11 @@ pub(crate) unsafe fn get_variable(
                 let e = engine();
                 let cargo_type = e.get_default_cargo_type();
                 if is_valid_cargo_type(cargo_type.0) {
+                    let cs = cargo_spec(cargo_type);
                     // SAFETY: The module's contract.
                     let grffile = unsafe { ro_grffile(s, ro) };
-                    return (u32::from(cargo_classes(cargo_type)) << 16)
-                        | (cargo_weight(cargo_type) << 8)
+                    return (u32::from(cs.classes().0) << 16)
+                        | (cargo_weight(cs) << 8)
                         | u32::from(grffile.cargo_map(cargo_type));
                 }
                 return 0x0000_00FF;
@@ -2559,7 +2574,7 @@ pub(crate) fn get_vehicle_callback(
 }
 
 /// The arguments of `GetVehicleCallbackParent`, in its parameters' order.
-pub(crate) struct VehicleCallbackParent {
+pub(crate) struct VehicleCallbackParent<'a> {
     /// The callback to evaluate.
     pub callback: CallbackID,
     /// First parameter of the callback.
@@ -2573,13 +2588,13 @@ pub(crate) struct VehicleCallbackParent {
     /// The vehicle to use for parent scope.
     pub parent: Option<VehicleRef>,
     /// Additional result values from registers 100+.
-    pub regs100: RegisterSpan,
+    pub regs100: RegisterSpan<'a>,
 }
 
 /// `GetVehicleCallbackParent`: evaluate a newgrf callback for vehicles with a different
 /// vehicle for parent scope. Returns the value the callback returned, or `CALLBACK_FAILED` if
 /// it failed.
-pub(crate) fn get_vehicle_callback_parent(s: &Services, args: &VehicleCallbackParent) -> u16 {
+pub(crate) fn get_vehicle_callback_parent(s: &Services, args: &VehicleCallbackParent<'_>) -> u16 {
     let mut object = VehicleResolverObject::new(
         s,
         args.engine,
@@ -2618,7 +2633,8 @@ pub unsafe extern "C" fn openttd_rust_vehicle_callback(
     count: usize,
 ) -> u16 {
     let v = std::ptr::NonNull::new(v).map(VehicleRef);
-    let regs100 = RegisterSpan::from_raw(regs, count);
+    // SAFETY: The caller's contract: `regs` addresses `count` writable registers for the call.
+    let regs100 = unsafe { RegisterSpan::from_raw(regs, count) };
     if has_parent {
         get_vehicle_callback_parent(
             s,

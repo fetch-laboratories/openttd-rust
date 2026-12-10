@@ -1021,6 +1021,8 @@ pub unsafe extern "C" fn openttd_rust_roadstop_callback(
     regs: *mut i32,
     size: usize,
 ) -> u16 {
+    // SAFETY: The caller's contract: `regs` addresses `size` writable registers for the call.
+    let regs100 = unsafe { RegisterSpan::from_raw(regs, size) };
     get_road_stop_callback(
         &RoadStopCallbackArgs {
             callback: CallbackID(callback),
@@ -1033,7 +1035,7 @@ pub unsafe extern "C" fn openttd_rust_roadstop_callback(
             r#type: StationType(r#type),
             view,
         },
-        RegisterSpan::from_raw(regs, size),
+        regs100,
     )
 }
 

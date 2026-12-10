@@ -498,9 +498,9 @@ pub struct Services {
         *mut u32,
     ) -> usize,
     /// `GRFFile::badge_list[index]` of a non-null file, as its base integer.
-    pub grf_file_badge_list: extern "C" fn(*const c_void, usize) -> u32,
+    pub grf_file_badge_list: extern "C" fn(*const crate::newgrf::GRFFile, usize) -> u32,
     /// `std::size(GRFFile::badge_list)` of a non-null file.
-    pub grf_file_badge_list_size: extern "C" fn(*const c_void) -> usize,
+    pub grf_file_badge_list_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// `GRFFile::grf_version` of a non-null file.
     pub grf_file_version: extern "C" fn(*const c_void) -> u8,
     /// `GRFFile::cargo_list` of a non-null file, live until the next write to it.
@@ -656,7 +656,7 @@ pub struct Services {
     pub get_badge_variable_result: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
     /// `GetCompanyInfo(owner, l)`: company information like in vehicle var 43 or station var
     /// 43, for `owner` and its livery `l`, or its default livery where `l` is null.
-    pub get_company_info: extern "C" fn(u8, *const c_void) -> u32,
+    pub get_company_info: extern "C" fn(u8, *const crate::livery::Livery) -> u32,
     /// The rail search's `DumpState`, from the words `rail_yapf.rs` encodes:
     /// the native `DumpTarget` and node and segment `Dump` templates, which
     /// #725 retires.
@@ -1293,13 +1293,13 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn unexpected_file_name(_: *const c_void) -> ByteSpan {
         std::process::abort()
     }
-    extern "C" fn unexpected_company_info(_: u8, _: *const c_void) -> u32 {
+    extern "C" fn unexpected_company_info(_: u8, _: *const crate::livery::Livery) -> u32 {
         std::process::abort()
     }
-    extern "C" fn unexpected_badge_list(_: *const c_void, _: usize) -> u32 {
+    extern "C" fn unexpected_badge_list(_: *const crate::newgrf::GRFFile, _: usize) -> u32 {
         std::process::abort()
     }
-    extern "C" fn unexpected_badge_list_size(_: *const c_void) -> usize {
+    extern "C" fn unexpected_badge_list_size(_: *const crate::newgrf::GRFFile) -> usize {
         std::process::abort()
     }
     extern "C" fn unexpected_rail_type_info<R>(_: *const crate::rail::RailTypeInfo) -> R {

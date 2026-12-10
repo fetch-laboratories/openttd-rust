@@ -143,6 +143,13 @@ static void ShipBoundary()
 		return 5;
 	};
 	ship_resolver.unitnumber = [](OpenTTDVehicle *) noexcept -> uint16_t { return 1; };
+	/* Rust borrows the whole table, so its table references name the fixture's tables. */
+	static OpenTTDEngineCapabilitiesServices ship_capabilities{};
+	ship_capabilities.vehicles = &ship_vehicle;
+	ship_capabilities.shared = &ship_probe.services;
+	ship_resolver.capabilities = &ship_capabilities;
+	ship_resolver.shared = &ship_probe.services;
+	ship_resolver.vehicle = &ship_vehicle;
 	ship_vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &ship_resolver; };
 	static uint8_t ship_delay;
 	ship_delay = 0;

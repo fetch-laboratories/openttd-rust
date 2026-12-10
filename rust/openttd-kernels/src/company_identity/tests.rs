@@ -471,8 +471,23 @@ fn rename_president_resets_and_refuses_a_taken_name() {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     static CACHES: RefCell<Vec<crate::newgrf_vehicle::NewGRFCache>> = const { RefCell::new(Vec::new()) };
+    /// Whether each step of the vehicle iteration traces the caches' bits.
+    static TRACE_ITERATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// The vehicles' cache bits, in index order.
+fn cache_bits() -> String {
+    CACHES.with(|c| {
+        c.borrow()
+            .iter()
+            .map(|cache| cache.valid().to_string())
+            .collect::<Vec<_>>()
+            .join(" ")
+    })
 }
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
+    if TRACE_ITERATION.get() {
+        trace(format!("Vehicle {from} caches {}", cache_bits()));
+    }
     VEHICLES.with(|v| v.borrow().get(from as usize).copied())
 }
 unsafe extern "C" fn vehicle_id(v: *mut OpenTTDVehicle) -> u32 {
@@ -502,14 +517,7 @@ fn capabilities(
 }
 extern "C" fn no_object(_: u32) -> crate::company::PoolCursor {
     // The vehicles' cache bits when object recolouring begins.
-    let valid = CACHES.with(|c| {
-        c.borrow()
-            .iter()
-            .map(|cache| cache.valid().to_string())
-            .collect::<Vec<_>>()
-            .join(" ")
-    });
-    trace(format!("UpdateObjectColours caches {valid}"));
+    trace(format!("UpdateObjectColours caches {}", cache_bits()));
     crate::company::PoolCursor {
         item: std::ptr::null_mut(),
         index: 0,
@@ -568,6 +576,7 @@ fn set_company_colour_invalidates_in_order() {
     let saved = crate::company_identity::openttd_rust_company_colours().wrapping_add(1);
     // SAFETY: The process-wide colour cache, serialized by the lock and restored below.
     let earlier = unsafe { saved.read() };
+    TRACE_ITERATION.set(true);
     let result = run(s, |out, flags| {
         cmd_set_company_colour(
             s,
@@ -580,6 +589,7 @@ fn set_company_colour_invalidates_in_order() {
             },
         );
     });
+    TRACE_ITERATION.set(false);
     assert!(result.ok);
     // SAFETY: As above.
     assert_eq!(unsafe { saved.read() }, Colours::COLOUR_GREEN.0);
@@ -604,6 +614,12 @@ fn set_company_colour_invalidates_in_order() {
                 "InvalidateWindowData {} 0 1 false",
                 WindowClass::WC_SMALLMAP.0
             ),
+            // The iteration visits the vehicles in index order, each cache still valid until
+            // its own vehicle of the current company is visited.
+            format!("Vehicle 0 caches {ALL_VALID} {ALL_VALID} {ALL_VALID}"),
+            format!("Vehicle 1 caches {ALL_VALID} {ALL_VALID} {ALL_VALID}"),
+            format!("Vehicle 2 caches {ALL_VALID} 0 {ALL_VALID}"),
+            format!("Vehicle 3 caches {ALL_VALID} 0 0"),
             format!("UpdateObjectColours caches {ALL_VALID} 0 0"),
         ]
     );

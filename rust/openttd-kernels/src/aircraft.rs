@@ -3117,18 +3117,12 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// Original `GetTargetAirportIfValid`: returns aircraft's target station if
     /// `v->target_airport` is a valid station with airport, null if invalid.
     fn get_target_airport_if_valid(&self, v: Vehicle) -> *const Station {
-        self.check(v.base().vehicle_type() == VehicleType::VEH_AIRCRAFT);
-
-        let st = self.station_get_if_valid(v.targetairport());
-        if st.is_null() {
-            return std::ptr::null();
-        }
-
-        if self.airport_tile(st) == TileIndex::INVALID {
-            std::ptr::null()
-        } else {
-            st
-        }
+        target_airport_if_valid(
+            |c| self.check(c),
+            v.base().vehicle_type() == VehicleType::VEH_AIRCRAFT,
+            || self.station_get_if_valid(v.targetairport()),
+            |st| self.airport_tile(st),
+        )
     }
 
     /// Original `UpdateAirplanesOnNewStation`: updates the status of the Aircraft heading
@@ -3248,17 +3242,35 @@ pub(crate) const fn is_normal_aircraft(subtype: u8) -> bool {
     reason = "a field-sized load of the live aircraft's state and its leaves"
 )]
 pub(crate) fn get_target_airport_if_valid(leaves: &Leaves, v: VehicleRef) -> *const Station {
-    crate::services_assert::assert_with(|| v.vehicle_type() == VehicleType::VEH_AIRCRAFT);
+    target_airport_if_valid(
+        |c| crate::services_assert::assert_with(|| c),
+        v.vehicle_type() == VehicleType::VEH_AIRCRAFT,
+        || {
+            // SAFETY: A live aircraft's state; one field-sized load.
+            let targetairport = unsafe { (*v.aircraft_state()).targetairport };
+            // SAFETY: `Station::GetIfValid` takes any ID.
+            unsafe { (leaves.station)(targetairport) }
+        },
+        |st| leaves.airport_tile(st),
+    )
+}
 
-    // SAFETY: A live aircraft's state; one field-sized load.
-    let targetairport = unsafe { (*v.aircraft_state()).targetairport };
-    // SAFETY: `Station::GetIfValid` takes any ID.
-    let st = unsafe { (leaves.station)(targetairport) };
+/// `GetTargetAirportIfValid`'s one body over its leaves: the aircraft assertion,
+/// `Station::GetIfValid(v->targetairport)` and the station's airport tile.
+fn target_airport_if_valid(
+    check: impl FnOnce(bool),
+    is_aircraft: bool,
+    station_get_if_valid: impl FnOnce() -> *const Station,
+    airport_tile: impl FnOnce(*const Station) -> TileIndex,
+) -> *const Station {
+    check(is_aircraft);
+
+    let st = station_get_if_valid();
     if st.is_null() {
         return std::ptr::null();
     }
 
-    if leaves.airport_tile(st) == TileIndex::INVALID {
+    if airport_tile(st) == TileIndex::INVALID {
         std::ptr::null()
     } else {
         st

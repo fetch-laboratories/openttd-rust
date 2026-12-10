@@ -870,12 +870,14 @@ pub unsafe extern "C" fn openttd_rust_cargo_callback(
     regs: *mut i32,
     count: usize,
 ) -> u16 {
+    // SAFETY: The caller's contract: `regs` addresses `count` writable registers for the call.
+    let regs100 = unsafe { RegisterSpan::from_raw(regs, count) };
     get_cargo_callback(
         CallbackID(callback),
         param1,
         param2,
         CargoSpecRef::of(services(), spec),
-        RegisterSpan::from_raw(regs, count),
+        regs100,
     )
 }
 
