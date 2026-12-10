@@ -93,7 +93,9 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	vehicle.visits = []() noexcept -> const OpenTTDVehicleVisits * { return nullptr; };
 	/* SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP) reaches the window
 	 * table; this standalone probe binds its own, which counts as the reference's leaf does. */
-	static const OpenTTDWindowServices windows{.set_window_widget_dirty = [](uint16_t, int32_t, int32_t) noexcept { fixture->messages[0]++; }};
+	/* This file's WC_VEHICLE_VIEW and WID_VV_START_STOP stand in for the reference; the window
+	 * table receives the pinned values, 46 (window_type.h) and 2 (vehicle_widget.h). */
+	static const OpenTTDWindowServices windows{.set_window_widget_dirty = [](uint16_t cls, int32_t number, int32_t widget) noexcept { if (cls != 46 || number != 17 || widget != 2) std::abort(); fixture->messages[0]++; }};
 	openttd_rust_window_bind(&windows);
 	static const OpenTTDNewsServices news{
 		.add_news_item = [](const OpenTTDAddNewsItemArgs *) noexcept { fixture->messages[2]++; },

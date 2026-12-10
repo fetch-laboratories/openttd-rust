@@ -3227,6 +3227,77 @@ mod evidence_tests {
         });
     }
 
+    /// `CmdChangeServiceInt` back to the default on a vehicle whose interval is custom and in
+    /// percent: the execution stores the company's default interval, clears the custom flag,
+    /// takes the company's percent setting (off for company 1) and only then marks the details
+    /// window, at which both flags read their new values.
+    #[test]
+    fn change_service_int_to_default_clears_both_flags_before_the_details_window() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let world = World::new();
+        GROUP.set(std::ptr::null_mut());
+        road_vehicle(CompanyID(1), true);
+        SHELLS.with_borrow(|shells| {
+            let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
+            v.set_service_interval_is_percent(true);
+        });
+        let _ = takeover_services();
+        // SAFETY: `takeover_services` set the process-lifetime table.
+        let transactions = unsafe { &*TAKEOVER_SETTINGS.get() }.transactions;
+        CURRENT.set(1);
+        fn flags_at_details(effect: &crate::window_func::testing::Effect) {
+            if let crate::window_func::testing::Effect::SetWindowDirty(
+                crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
+                _,
+            ) = effect
+            {
+                SHELLS.with_borrow(|shells| {
+                    let v =
+                        crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
+                    trace(format!(
+                        "details custom {} percent {}",
+                        v.service_interval_is_custom(),
+                        v.service_interval_is_percent()
+                    ));
+                });
+            }
+        }
+        crate::window_func::testing::take();
+        crate::window_func::testing::observe(Some(flags_at_details));
+        let mut result = SUCCESS;
+        // SAFETY: The test's live tables and result storage.
+        unsafe {
+            crate::vehicle_transactions::cmd_change_service_int(
+                transactions,
+                (&raw mut result).cast(),
+                crate::command_type::DoCommandFlags::from_element(
+                    crate::command_type::DoCommandFlag::Execute,
+                ),
+                crate::vehicle_transactions::CmdChangeServiceInt {
+                    veh_id: crate::vehicle_type::VehicleID(0),
+                    serv_int: 0,
+                    is_custom: false,
+                    is_percent: false,
+                },
+            );
+        }
+        crate::window_func::testing::observe(None);
+        assert_eq!(result.error, 0);
+        let calls: Vec<String> = traced()
+            .into_iter()
+            .filter(|t| t.starts_with("interval") || t.starts_with("details"))
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                "interval 0 201 current 1",
+                "details custom false percent false"
+            ]
+        );
+        SHELLS.with_borrow_mut(Vec::clear);
+        drop(world);
+    }
+
     /// `ChangeOwnershipOfCompanyItems` on a takeover (`economy.cpp:447-453`): each vehicle of
     /// the old owner whose interval is not custom runs the nested `CMD_CHANGE_SERVICE_INT`
     /// with the old owner as the current company, executed, not custom, and gets the buyer's
