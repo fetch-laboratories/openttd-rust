@@ -162,6 +162,63 @@ crate::abi::layouts! {
     };
 }
 
+/// One step of `StrMakeValid` for C++.
+///
+/// # Safety
+/// `bytes` and `length` meet [`utf8::borrow`]'s byte-span contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte span")]
+pub unsafe extern "C" fn openttd_rust_validation_step(
+    bytes: *const u8,
+    length: usize,
+    settings: u8,
+) -> Step {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { utf8::borrow(bytes, length) };
+    step(bytes, StringValidationSettings(settings))
+}
+
+/// `StrValid` for C++.
+///
+/// # Safety
+/// `bytes` and `length` meet [`utf8::borrow`]'s byte-span contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte span")]
+pub unsafe extern "C" fn openttd_rust_validation_valid(bytes: *const u8, length: usize) -> u8 {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { utf8::borrow(bytes, length) };
+    u8::from(valid(bytes))
+}
+
+/// `InPlaceBuilder::PutBuffer` for C++: check the consumer's live capacity, copy in the
+/// original's forward order, then commit.
+///
+/// # Safety
+/// The `string_validation_ffi.h` contract: with the capacity accepted, `length` source bytes
+/// are readable and `position..position + length` of the destination is writable, the output
+/// start lies outside a nonempty source range, and a zero length accesses neither pointer.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that copies between raw byte ranges")]
+pub unsafe extern "C" fn openttd_rust_inplace_write(
+    destination: *mut u8,
+    position: usize,
+    consumed: usize,
+    source: *const u8,
+    length: usize,
+) -> Write {
+    let result = write_plan(position, consumed, length);
+    if result.accepted != 0 {
+        for index in 0..length {
+            // SAFETY: The range contract of this function. No slice is formed over the
+            // ranges, which may overlap; the read ends before the write.
+            let byte = unsafe { source.add(index).read() };
+            // SAFETY: The range contract of this function.
+            unsafe { destination.add(position + index).write(byte) };
+        }
+    }
+    result
+}
+
 /// #736: original `utf8-comparison.cpp` validation, `StrValid` and in-place replacement
 /// observations, frozen from the unchanged original (`utf8/comparison-oracle.txt`).
 #[cfg(test)]
@@ -209,7 +266,7 @@ mod tests {
             // SAFETY: Both pointers address the probe's live test buffers; accepted writes
             // stay within the consumer span, matching the export's contract.
             let result = unsafe {
-                crate::openttd_rust_inplace_write(buffer, self.written, self.read, source, length)
+                super::openttd_rust_inplace_write(buffer, self.written, self.read, source, length)
             };
             if result.accepted == 0 {
                 return false;

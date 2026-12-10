@@ -6,6 +6,13 @@
  */
 
 //! Encoded-string compatibility and serialization; results own all returned storage.
+//!
+//! The result-owner contract of the exports: `openttd_rust_encoded_serialize`, `_legacy`,
+//! `_negatives` and `_replace` each allocate a result that the caller owns and destroys once
+//! with `openttd_rust_encoded_destroy`, never with C++ `delete` or `free`, and with no other
+//! access in progress. A view's bytes are borrowed from the result and stay valid until that
+//! destroy; a view of empty output has a null pointer. A diagnostic's offsets refer to the
+//! input the result was made from.
 
 use crate::consumer::SeparatorUsage;
 use crate::control_codes::{
@@ -421,6 +428,172 @@ crate::abi::layouts! {
         tail_length,
         kind,
     };
+}
+
+/// One `StringParameter`'s data, borrowed for the enclosing export's call. The facade's
+/// visitor writes tag 0 for `std::monostate`, 1 for `uint64_t` and 2 for `std::string`.
+///
+/// # Safety
+/// A tag-2 span meets [`utf8::borrow`]'s byte-span contract.
+#[allow(unsafe_code, reason = "borrows a descriptor's byte span")]
+unsafe fn encoded_parameter<'a>(descriptor: &Descriptor) -> StringParameterData<'a> {
+    match descriptor.kind {
+        0 => StringParameterData::Empty,
+        1 => StringParameterData::Integer(descriptor.value),
+        // The facade writes 2 here.
+        _ => StringParameterData::String(
+            // SAFETY: The byte-span contract of this function.
+            unsafe { utf8::borrow(descriptor.bytes, descriptor.length) },
+        ),
+    }
+}
+
+/// `GetEncodedStringWithArgs` for C++. `string_assertions` is the original's `WITH_ASSERT`
+/// guard, 0 or 1.
+///
+/// # Safety
+/// A nonzero `count` addresses `count` initialized descriptors, each of tag 0, 1 or 2, and
+/// each tag-2 span meets [`utf8::borrow`]'s byte-span contract; a zero count permits null.
+/// The result is the module's result owner.
+#[unsafe(no_mangle)]
+#[allow(
+    unsafe_code,
+    reason = "an export that reads its descriptors and returns an owner"
+)]
+pub unsafe extern "C" fn openttd_rust_encoded_serialize(
+    id: u32,
+    descriptors: *const Descriptor,
+    count: usize,
+    string_assertions: u8,
+) -> *mut std::ffi::c_void {
+    let parameters: Vec<_> = (0..count)
+        .map(|index| {
+            // SAFETY: The descriptor contract of this function. MSVC i686 can under-align a
+            // stack array, so no reference or slice is formed over the C++ storage: each
+            // descriptor is copied out with an unaligned read.
+            let descriptor = unsafe { descriptors.add(index).read_unaligned() };
+            // SAFETY: The descriptor contract of this function.
+            unsafe { encoded_parameter(&descriptor) }
+        })
+        .collect();
+    Box::into_raw(Box::new(get_encoded_string_with_args(
+        StringID(id),
+        &parameters,
+        string_assertions != 0,
+    )))
+    .cast()
+}
+
+/// `FixSCCEncoded` for C++: the permissive legacy quote and colon conversion, without
+/// validating numeric text. `fix_code` is 0 or 1.
+///
+/// # Safety
+/// `data` and `length` meet [`utf8::borrow`]'s byte-span contract. The result is the module's
+/// result owner.
+#[unsafe(no_mangle)]
+#[allow(
+    unsafe_code,
+    reason = "an export that borrows its byte span and returns an owner"
+)]
+pub unsafe extern "C" fn openttd_rust_encoded_legacy(
+    data: *const u8,
+    length: usize,
+    fix_code: u8,
+) -> *mut std::ffi::c_void {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { utf8::borrow(data, length) };
+    Box::into_raw(Box::new(fix_scc_encoded(bytes, fix_code != 0))).cast()
+}
+
+/// `FixSCCEncodedNegative` for C++: numeric records tried as unsigned hex before signed, then
+/// zero.
+///
+/// # Safety
+/// `data` and `length` meet [`utf8::borrow`]'s byte-span contract. The result is the module's
+/// result owner.
+#[unsafe(no_mangle)]
+#[allow(
+    unsafe_code,
+    reason = "an export that borrows its byte span and returns an owner"
+)]
+pub unsafe extern "C" fn openttd_rust_encoded_negatives(
+    data: *const u8,
+    length: usize,
+) -> *mut std::ffi::c_void {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { utf8::borrow(data, length) };
+    Box::into_raw(Box::new(fix_scc_encoded_negative(bytes))).cast()
+}
+
+/// `EncodedString::ReplaceParam` for C++. Numeric assertions are active when `!NDEBUG` or
+/// `WITH_ASSERT`, string assertions under `WITH_ASSERT`; each flag is 0 or 1.
+///
+/// # Safety
+/// `data` and `length` and the replacement's tag-2 span meet [`utf8::borrow`]'s byte-span
+/// contract, and the replacement's tag is 0, 1 or 2. The result is the module's result owner.
+#[unsafe(no_mangle)]
+#[allow(
+    unsafe_code,
+    reason = "an export that borrows its byte spans and returns an owner"
+)]
+pub unsafe extern "C" fn openttd_rust_encoded_replace(
+    data: *const u8,
+    length: usize,
+    index: usize,
+    replacement: Descriptor,
+    numeric_assertions: u8,
+    string_assertions: u8,
+) -> *mut std::ffi::c_void {
+    // SAFETY: The byte-span contract of this function.
+    let bytes = unsafe { utf8::borrow(data, length) };
+    // SAFETY: The descriptor contract of this function.
+    let replacement = unsafe { encoded_parameter(&replacement) };
+    Box::into_raw(Box::new(replace_param(
+        bytes,
+        index,
+        replacement,
+        numeric_assertions != 0,
+        string_assertions != 0,
+    )))
+    .cast()
+}
+
+/// The output view of a result, for C++.
+///
+/// # Safety
+/// `owner` is a live result owner.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its result owner")]
+pub unsafe extern "C" fn openttd_rust_encoded_view(owner: *const std::ffi::c_void) -> View {
+    // SAFETY: The result-owner contract of this function.
+    unsafe { &*owner.cast::<Output>() }.view()
+}
+
+/// One diagnostic of a result, for C++.
+///
+/// # Safety
+/// `owner` is a live result owner and `index` is below its view's `diagnostic_count`.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its result owner")]
+pub unsafe extern "C" fn openttd_rust_encoded_diagnostic(
+    owner: *const std::ffi::c_void,
+    index: usize,
+) -> Diagnostic {
+    // SAFETY: The result-owner contract of this function.
+    unsafe { &*owner.cast::<Output>() }.diagnostic(index)
+}
+
+/// Destroy a result, for C++; null does nothing.
+///
+/// # Safety
+/// A nonnull `owner` is a live result owner, destroyed once.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that takes back its result owner")]
+pub unsafe extern "C" fn openttd_rust_encoded_destroy(owner: *mut std::ffi::c_void) {
+    if !owner.is_null() {
+        // SAFETY: The result-owner contract of this function.
+        drop(unsafe { Box::from_raw(owner.cast::<Output>()) });
+    }
 }
 
 /// #736: original `encoded-comparison.cpp` observations, frozen from the unchanged original

@@ -168,6 +168,51 @@ crate::abi::layouts! {
     };
 }
 
+/// `StringConsumer::ParseIntegerBase` for C++. Base is 0, 8, 10 or 16 and width 1 to 64;
+/// `signed` and `clamp` are 0 or 1.
+///
+/// # Safety
+/// `src` and `length` meet [`crate::utf8::borrow`]'s byte-span contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte span")]
+pub unsafe extern "C" fn openttd_rust_parse_integer(
+    src: *const u8,
+    length: usize,
+    base: u8,
+    width: u8,
+    signed: u8,
+    clamp: u8,
+) -> IntegerResult {
+    let bytes = if length == 0 {
+        &[]
+    } else {
+        // SAFETY: The byte-span contract of this function.
+        unsafe { std::slice::from_raw_parts(src, length) }
+    };
+    parse(bytes, base, width, signed != 0, clamp != 0)
+}
+
+/// `StringConsumer::SkipIntegerBase` for C++: the lexical length of the integer, whether or
+/// not it parses. Base is 0, 8, 10 or 16.
+///
+/// # Safety
+/// `src` and `length` meet [`crate::utf8::borrow`]'s byte-span contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its byte span")]
+pub unsafe extern "C" fn openttd_rust_skip_integer(
+    src: *const u8,
+    length: usize,
+    base: u8,
+) -> usize {
+    let bytes = if length == 0 {
+        &[]
+    } else {
+        // SAFETY: The byte-span contract of this function.
+        unsafe { std::slice::from_raw_parts(src, length) }
+    };
+    skip(bytes, base)
+}
+
 /// Retired `tools/integer_probe.cpp` API stream (#736 U), frozen from the pinned original in
 /// `integer/probe-oracle.txt`: `PeekIntegerBase`, `TryReadIntegerBase`, `ReadIntegerBase`
 /// (with its logged diagnostics), `SkipIntegerBase` and `ParseInteger` for every width,

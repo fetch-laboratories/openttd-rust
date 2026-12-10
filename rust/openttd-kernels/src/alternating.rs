@@ -99,3 +99,48 @@ crate::abi::layouts! {
         movement,
     };
 }
+
+/// `AlternatingIterator`'s constructor for C++. The end position is zero for `begin`,
+/// otherwise the range's distance; `before_at_first` is 0 or 1.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_alternating_initialize(
+    end_position: usize,
+    before_at_first: u8,
+) -> AlternatingState {
+    initialize(end_position, before_at_first != 0)
+}
+
+/// `AlternatingIterator::operator++` for C++: the logical advance and the typed movement for
+/// the range's current size. The position is below `live_size`.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_alternating_advance(
+    state: AlternatingState,
+    live_size: usize,
+) -> AlternatingStep {
+    advance(state, live_size)
+}
+
+/// The end of `AlternatingIterator::operator++` for C++, with the boundary fact the advance
+/// asked for: after `++after` it is `before == first`, after `--before` it is
+/// `next(after) != last`; 0 or 1.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_alternating_complete(
+    state: AlternatingState,
+    boundary: u8,
+) -> AlternatingState {
+    complete(state, boundary != 0)
+}
+
+/// `AlternatingIterator::operator<=>` for C++, on states whose range and middle C++ has
+/// checked.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_alternating_compare(
+    left: AlternatingState,
+    right: AlternatingState,
+) -> i8 {
+    compare(left, right)
+}
