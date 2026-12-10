@@ -2612,9 +2612,7 @@ impl Ctx<'_> {
                 continue;
             }
             let v = self.remove_rail_station_tile(st, tile, keep_rail);
-            if !affected_stations.contains(&st) {
-                affected_stations.push(st);
-            }
+            crate::container_func::include(&mut affected_stations, &st);
             if !v.is_null() {
                 self.restore_train_reservation(v);
             }
