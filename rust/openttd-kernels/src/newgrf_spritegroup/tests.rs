@@ -238,18 +238,12 @@ fn a_narrowed_zero_divisor_divides_natively() {
         (Op::DSGA_OP_UMOD, "remainder", REMAINDER),
     ] {
         let a = adjust(op, Type::DSGA_TYPE_NONE, 0);
-        #[allow(
-            clippy::cast_sign_loss,
-            reason = "the original's int result returned as U"
-        )]
-        let byte = u32::from(returned as u32 as u8);
+        // The original's int result returned as `U`.
+        let [low, high, ..] = returned.to_le_bytes();
+        let byte = u32::from(low);
         assert_eq!(eval::<(u8, i8)>(&a, 7, 0x100), (byte, vec![(slot, 7, 0)]));
         assert_eq!(eval::<(u8, i8)>(&a, 7, 0), (7, vec![]));
-        #[allow(
-            clippy::cast_sign_loss,
-            reason = "the original's int result returned as U"
-        )]
-        let word = u32::from(returned as u32 as u16);
+        let word = u32::from(u16::from_le_bytes([low, high]));
         assert_eq!(
             eval::<(u16, i16)>(&a, 7, 0x1_0000),
             (word, vec![(slot, 7, 0)])
@@ -261,14 +255,10 @@ fn a_narrowed_zero_divisor_divides_natively() {
 /// A dword division of `INT32_MIN` by `-1` overflows; the native division performs it, for the
 /// adjust's own division and the signed operations. By `1` it divides in Rust.
 #[test]
-#[allow(
-    clippy::cast_sign_loss,
-    reason = "the original's int values as uint32_t"
-)]
 fn int32_min_by_minus_one_divides_natively() {
     use DeterministicSpriteGroupAdjustOperation as Op;
     use DeterministicSpriteGroupAdjustType as Type;
-    const MIN: u32 = i32::MIN as u32;
+    const MIN: u32 = i32::MIN.cast_unsigned();
     const MINUS_ONE: u32 = u32::MAX;
     for (r#type, slot, returned) in [
         (Type::DSGA_TYPE_DIV, "divide", QUOTIENT),
@@ -277,15 +267,15 @@ fn int32_min_by_minus_one_divides_natively() {
         let rst = adjust(Op::DSGA_OP_RST, r#type, MINUS_ONE);
         assert_eq!(
             eval::<(u32, i32)>(&rst, 0, MIN),
-            (returned as u32, vec![(slot, i32::MIN, -1)])
+            (returned.cast_unsigned(), vec![(slot, i32::MIN, -1)])
         );
         let rst = adjust(Op::DSGA_OP_RST, r#type, 1);
-        let rust = if r#type == Type::DSGA_TYPE_DIV {
+        let in_rust = if r#type == Type::DSGA_TYPE_DIV {
             MIN
         } else {
             0
         };
-        assert_eq!(eval::<(u32, i32)>(&rst, 0, MIN), (rust, vec![]));
+        assert_eq!(eval::<(u32, i32)>(&rst, 0, MIN), (in_rust, vec![]));
     }
     for (op, slot, returned) in [
         (Op::DSGA_OP_SDIV, "divide", QUOTIENT),
@@ -294,9 +284,9 @@ fn int32_min_by_minus_one_divides_natively() {
         let a = adjust(op, Type::DSGA_TYPE_NONE, 0);
         assert_eq!(
             eval::<(u32, i32)>(&a, MIN, MINUS_ONE),
-            (returned as u32, vec![(slot, i32::MIN, -1)])
+            (returned.cast_unsigned(), vec![(slot, i32::MIN, -1)])
         );
-        let rust = if op == Op::DSGA_OP_SDIV { MIN } else { 0 };
-        assert_eq!(eval::<(u32, i32)>(&a, MIN, 1), (rust, vec![]));
+        let in_rust = if op == Op::DSGA_OP_SDIV { MIN } else { 0 };
+        assert_eq!(eval::<(u32, i32)>(&a, MIN, 1), (in_rust, vec![]));
     }
 }
