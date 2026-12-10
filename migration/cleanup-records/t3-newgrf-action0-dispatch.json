@@ -1,0 +1,74 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/newgrf_act0.rs | fn feature_change_info | allow unsafe_code",
+    "operation": "newgrf_act0::feature_change_info",
+    "source_contract": "`_cur_gps.grffile->grf_features.Set(feature)` of `FeatureChangeInfo` (src/newgrf/newgrf_act0.cpp), through the loader's process-lifetime binding table",
+    "reason": "Plan #1064 part 5b: the module has no file-level unsafe_code allow; the item calls the binding table's `mark_feature` leaf on the live current file under the loader's contract, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the NewGRF loader's tables and GRFFile storage get a safe Rust owner (#669, #1064).",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/newgrf_act0.rs | fn invoke_grf_change_info_handler | allow unsafe_code",
+    "operation": "newgrf_act0::invoke_grf_change_info_handler",
+    "source_contract": "`InvokeGrfChangeInfoHandler::Invoke` (src/newgrf/newgrf_act0.cpp): each feature's handler over the loader's process-lifetime station, house and airport tables",
+    "reason": "Plan #1064 part 5b: the item borrows the tables the loader table names and calls the station, airport and industry handlers, which are unsafe fns under their modules' contracts, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the NewGRF loader's tables and GRFFile storage get a safe Rust owner (#669, #1064).",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/newgrf_act0.rs | fn openttd_rust_grf_change_info_activation | allow unsafe_code",
+    "operation": "newgrf_act0::openttd_rust_grf_change_info_activation",
+    "source_contract": "`GrfChangeInfoHandler<F>::Activation` of the ported features, which the kept fixtures call with their own `ByteReader` (src/newgrf/newgrf_internal.h)",
+    "reason": "Plan #1064 part 5b decision 7: an export over the fixture's live reader and result pointer; it leaves with the last fixture that calls the primary template (#736).",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the NewGRF loader's tables and GRFFile storage get a safe Rust owner (#669, #1064).",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/newgrf_act0.rs | fn openttd_rust_grf_change_info_reserve | allow unsafe_code",
+    "operation": "newgrf_act0::openttd_rust_grf_change_info_reserve",
+    "source_contract": "`GrfChangeInfoHandler<F>::Reserve` of the ported features, which the kept fixtures call with their own `ByteReader` (src/newgrf/newgrf_internal.h)",
+    "reason": "Plan #1064 part 5b decision 7: an export over the fixture's live reader and result pointer; it leaves with the last fixture that calls the primary template (#736).",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the NewGRF loader's tables and GRFFile storage get a safe Rust owner (#669, #1064).",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/newgrf_loading.rs | impl Services > fn action2 | allow unsafe_code",
+    "operation": "newgrf_loading::Services::action2",
+    "source_contract": "the loader table's `action2` pointer to the process-lifetime `GetRustAction2Services()` table (src/rust/newgrf_loading_services.inc)",
+    "reason": "Plan #1064 part 5b decision 9: one borrow of a process-lifetime table, as the module's other table accessors (`engine`, `global`, `types`, `cargo`) make, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the NewGRF loader's tables and GRFFile storage get a safe Rust owner (#669, #1064).",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/newgrf_loading.rs | impl Services > fn reads | allow unsafe_code",
+    "operation": "newgrf_loading::Services::reads",
+    "source_contract": "the loader table's `reads` pointer to the process-lifetime `GetRustByteReaderServices()` table (src/rust/newgrf_bytereader_services.h)",
+    "reason": "Plan #1064 part 5b decision 2: one borrow of a process-lifetime table, over which Action 0's dispatch builds its reader, as the module's other table accessors make, scoped to the item.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the NewGRF loader's tables and GRFFile storage get a safe Rust owner (#669, #1064).",
+    "before": 0,
+    "after": 1
+  }
+]

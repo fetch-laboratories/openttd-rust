@@ -495,28 +495,8 @@ pub(crate) fn reserve_change_info(
     Ok(())
 }
 
-/// A member's result for the fixtures' `GrfChangeInfoHandler` primary template: 1 after
-/// writing the result, or 0 where a read failed, which the member throws.
-#[allow(
-    unsafe_code,
-    reason = "the fixture's result, under the exports' contract"
-)]
-fn member_result(
-    cir: Result<ChangeInfoResult, OTTDByteReaderSignal>,
-    result: *mut ChangeInfoResult,
-) -> u8 {
-    match cir {
-        Ok(cir) => {
-            // SAFETY: The exports' contract: `result` is writable.
-            unsafe { result.write(cir) };
-            1
-        }
-        Err(OTTDByteReaderSignal) => 0,
-    }
-}
-
 /// `GrfChangeInfoHandler<feature>::Reserve` for the fixtures that call it with their own
-/// reader.
+/// reader: 1 after writing the result, or 0 where a read failed, which the member throws.
 ///
 /// # Safety
 /// `native` is a live reader the loader's reader table accepts, exclusively borrowed for the
@@ -543,7 +523,14 @@ pub unsafe extern "C" fn openttd_rust_grf_change_info_reserve(
         &mut buf,
         GrfLoadingStage::GLS_RESERVE,
     );
-    member_result(cir, result)
+    match cir {
+        Ok(cir) => {
+            // SAFETY: The caller's contract: `result` is writable.
+            unsafe { result.write(cir) };
+            1
+        }
+        Err(OTTDByteReaderSignal) => 0,
+    }
 }
 
 /// `GrfChangeInfoHandler<feature>::Activation` for the fixtures that call it with their own
@@ -573,5 +560,12 @@ pub unsafe extern "C" fn openttd_rust_grf_change_info_activation(
         &mut buf,
         GrfLoadingStage::GLS_ACTIVATION,
     );
-    member_result(cir, result)
+    match cir {
+        Ok(cir) => {
+            // SAFETY: The caller's contract: `result` is writable.
+            unsafe { result.write(cir) };
+            1
+        }
+        Err(OTTDByteReaderSignal) => 0,
+    }
 }
