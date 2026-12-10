@@ -26,8 +26,11 @@ service fields (`extern "C" fn` struct fields) whose only non-test call site in
 the crate is in the given files (`one-call service`), functions that only
 forward their parameters to another without the `_raw` suffix (`unsuffixed
 adapter`), `1 << X.0` shifts outside a set type's `Self(...)` constructor
-(`hand-built flag bit`), and functions and fields named `*flags*` of a
-primitive integer type (`integer flag set`). Rows print as they are found,
+(`hand-built flag bit`), functions and fields named `*flags*` of a
+primitive integer type (`integer flag set`), and, test modules included, an
+outer `unsafe_code` allow on an `impl`, `trait` or inline `mod` over a member
+item that needs none (`unsafe_code allow over safe items`) or on a function,
+constant or static that needs none (`unsafe_code allow on a safe item`). Rows print as they are found,
 before the slower comment pairing. `--gate BASE_REF` fails when
 a file that migration/finished-files.txt lists gains one of those, or a command
 over seven parameters, against the merge base; existing occurrences pass. The Rust
@@ -1544,6 +1547,13 @@ def measure(
         if selected is not None
         else []
     )
+    # Test modules included: an allow in one is as wide as anywhere.
+    macros = unsafe_macros(rust) if selected is not None else frozenset()
+    for path in measured if selected is not None else []:
+        for site in unsafe_allow_rows(path, rust[path], macros):
+            listed.append(site)
+            if rows:
+                show_row(site)
     assertions = [
         site
         for path in sorted(tree)
@@ -1599,6 +1609,8 @@ COMPARED = (
     "integer flag set",
     "assertion macro",
     "const assertion",
+    "unsafe_code allow over safe items",
+    "unsafe_code allow on a safe item",
 )
 
 
@@ -1632,6 +1644,116 @@ def module_unsafe_allows(path: str, source: str) -> list[Site]:
         if attributes and "unsafe_code" in allowed_lints(attributes[0], data):
             rows.append(
                 Site(path, node.start_point[0] + 1, "module unsafe_code allow", "")
+            )
+    return rows
+
+
+# Attribute names that need `unsafe_code`: `#[unsafe(...)]` and the three it wraps.
+UNSAFE_ATTRIBUTES = frozenset({"unsafe", "no_mangle", "export_name", "link_section"})
+ALLOWED_ITEMS = ("function_item", "const_item", "static_item")
+ALLOWED_PARENTS = ("impl_item", "trait_item", "mod_item")
+
+
+def outer_attributes(node: Node) -> list[Node]:
+    """The `attribute` nodes of the attribute items directly before an item."""
+    found = []
+    previous = node.prev_named_sibling
+    while previous and previous.type in (*COMMENTS, "attribute_item"):
+        found += [c for c in previous.named_children if c.type == "attribute"]
+        previous = previous.prev_named_sibling
+    return found
+
+
+def macro_name(node: Node, data: bytes) -> str:
+    """A macro invocation's name, the last segment of a path such as `crate::m`."""
+    return text(node.child_by_field_name("macro"), data).rsplit("::", 1)[-1]
+
+
+def unsafe_macros(rust: dict[str, str]) -> frozenset[str]:
+    """The crate's `macro_rules!` names whose definition holds an `unsafe` token."""
+    found = set()
+    for source in rust.values():
+        data = source.encode()
+        for node in walk(PARSERS["rust"].parse(data).root_node):
+            if node.type == "macro_definition" and any(
+                inner.type == "unsafe" for inner in walk(node)
+            ):
+                found.add(text(node.child_by_field_name("name"), data))
+    return frozenset(found)
+
+
+def needs_unsafe(node: Node, data: bytes, macros: frozenset[str]) -> bool:
+    """Whether an item needs `unsafe_code`: an `unsafe` token in its syntax tree,
+    which comments and strings never hold (blocks, `unsafe fn`, `unsafe impl`,
+    `unsafe extern`, macro arguments), a call of one of the crate's macros
+    whose definition holds one, or an attribute in UNSAFE_ATTRIBUTES on it or
+    inside it. Any other macro that expands to `unsafe` is not seen."""
+    attributes = outer_attributes(node)
+    for inner in walk(node):
+        if inner.type == "unsafe" or (
+            inner.type == "macro_invocation" and macro_name(inner, data) in macros
+        ):
+            return True
+        if inner.type == "attribute":
+            attributes.append(inner)
+    return any(
+        text(attribute.named_children[0], data) in UNSAFE_ATTRIBUTES
+        for attribute in attributes
+        if attribute.named_children
+    )
+
+
+def unsafe_allow_rows(
+    path: str, source: str, macros: frozenset[str] = frozenset()
+) -> list[Site]:
+    """Candidate rows for outer `unsafe_code` allows wider than what needs them.
+
+    An allow on an `impl`, `trait` or inline `mod` where some member item needs
+    none, unless the parent is itself an `unsafe impl` or `unsafe trait`, which
+    cannot carry it more narrowly; and one on a function, constant or static
+    that needs none. A row's identity is its item, never its line, so an allow
+    that only moved is not new. Candidates, not residue: needs_unsafe sees only
+    the macros `macros` names (unsafe_macros) expand to `unsafe`.
+    """
+    data = source.encode()
+    rows = []
+    for node in walk(PARSERS["rust"].parse(data).root_node):
+        allows = [
+            attribute
+            for attribute in outer_attributes(node)
+            if "unsafe_code" in allowed_lints(attribute, data)
+        ]
+        if node.type not in (*ALLOWED_PARENTS, *ALLOWED_ITEMS) or not allows:
+            continue
+        name = scope(node, data)
+        if node.type == "impl_item":
+            kind = " ".join(text(node.child_by_field_name("type"), data).split())
+            trait = node.child_by_field_name("trait")
+            name += f"impl {text(trait, data)} for {kind}" if trait else f"impl {kind}"
+        line = allows[0].start_point[0] + 1
+        if node.type in ALLOWED_ITEMS:
+            if not needs_unsafe(node, data, macros):
+                rows.append(Site(path, line, "unsafe_code allow on a safe item", name))
+            continue
+        body = node.child_by_field_name("body")
+        if body is None or any(child.type == "unsafe" for child in node.children):
+            continue
+        members = [
+            child
+            for child in body.named_children
+            if child.type not in (*COMMENTS, "attribute_item", "inner_attribute_item")
+        ]
+        needing = sum(needs_unsafe(member, data, macros) for member in members)
+        if needing < len(members):
+            rows.append(
+                Site(
+                    path,
+                    line,
+                    "unsafe_code allow over safe items",
+                    f"{name}: {needing} of {len(members)} items need it",
+                    name,
+                    len(members) - needing,
+                )
             )
     return rows
 

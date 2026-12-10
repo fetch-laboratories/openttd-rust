@@ -886,11 +886,94 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         rows = INVENTORY.module_unsafe_allows(RUST, lints)
         self.assertEqual([row.line for row in rows], [1])
 
+    def test_an_allow_added_in_a_test_module_is_new_and_a_moved_one_is_not(
+        self,
+    ) -> None:
+        tests = f"{INVENTORY.RUST}/vehicle/tests.rs"
+        allowed = "#[allow(unsafe_code)]\nfn safe() {}\n"
+        trees = {
+            "base": {tests: "fn kept() {}\n"},
+            "head": {tests: "fn kept() {}\n" + allowed},
+            "base-list": {tests: ""},
+            "head-list": {tests: ""},
+        }
+        lines = self.compare(trees)
+        self.assertIn("| unsafe_code allow on a safe item | 0 | 1 |", lines)
+        self.assertEqual(
+            self.changed(lines), [f"{tests}:2: unsafe_code allow on a safe item: safe"]
+        )
+        trees["base"] = {tests: allowed}
+        trees["head"] = {tests: "fn kept() {}\n\n" + allowed}
+        lines = self.compare(trees)
+        self.assertIn("| unsafe_code allow on a safe item | 1 | 1 |", lines)
+        self.assertEqual(self.changed(lines), [])
+
     def test_no_selected_file_prints_the_notice(self) -> None:
         trees = {"base": {RUST: self.BASE}, "head": {RUST: self.BASE}}
         trees["base-list"] = trees["head-list"] = {RUST: ""}
         lines = self.compare(trees)
         self.assertEqual(lines, ["No finished file changed between base and head."])
+
+
+class UnsafeAllowTests(unittest.TestCase):
+    """Outer `unsafe_code` allows over items that need none (#1183 item 3)."""
+
+    def rows(self, source: str) -> list[tuple[str, str]]:
+        macros = INVENTORY.unsafe_macros({RUST: source})
+        return [
+            (row.kind, row.detail)
+            for row in INVENTORY.unsafe_allow_rows(RUST, source, macros)
+        ]
+
+    def test_an_impl_allow_over_a_safe_item_counts_its_items(self) -> None:
+        source = (
+            "#[allow(unsafe_code)]\n"
+            "impl Ref {\n"
+            "    fn raw(self) -> u8 { unsafe { *self.0 } }\n"
+            "    // A comment is no item.\n"
+            "    fn safe(self) -> u8 { 1 }\n"
+            "}\n"
+            "#[allow(unsafe_code)]\n"
+            "impl Other { fn raw(self) { unsafe { f() } } }\n"
+        )
+        self.assertEqual(
+            self.rows(source),
+            [("unsafe_code allow over safe items", "impl Ref: 1 of 2 items need it")],
+        )
+
+    def test_items_that_need_the_allow_and_unsafe_parents_give_no_row(self) -> None:
+        source = (
+            "#[allow(unsafe_code)]\n"
+            '#[unsafe(no_mangle)]\npub extern "C" fn export() {}\n'
+            '#[allow(unsafe_code)]\n#[export_name = "x"]\npub extern "C" fn named() {}\n'
+            "#[allow(unsafe_code)]\nunsafe impl Send for Ref { }\n"
+            "#[allow(unsafe_code)]\nunsafe trait Raw { fn safe(&self) {} }\n"
+            "macro_rules! read { ($e:expr) => { unsafe { *$e } }; }\n"
+            "#[allow(unsafe_code)]\nfn reads(p: *const u8) -> u8 { read!(p) }\n"
+            "#[allow(unsafe_code)]\nfn wraps() { m!(unsafe { f() }) }\n"
+            "#[allow(unsafe_code)]\nfn safe() -> u8 { 1 }\n"
+            "mod inner {\n    #[allow(unsafe_code)]\n    const SAFE: u8 = 1;\n}\n"
+        )
+        self.assertEqual(
+            self.rows(source),
+            [
+                ("unsafe_code allow on a safe item", "safe"),
+                ("unsafe_code allow on a safe item", "inner::SAFE"),
+            ],
+        )
+
+    def test_unsafe_in_a_comment_or_string_needs_no_allow(self) -> None:
+        source = (
+            "#[allow(unsafe_code)]\n"
+            "fn quoted() {\n"
+            "    // unsafe { f() }\n"
+            '    let s = "unsafe { f() }";\n'
+            "    /* #[unsafe(no_mangle)] */\n"
+            "}\n"
+        )
+        self.assertEqual(
+            self.rows(source), [("unsafe_code allow on a safe item", "quoted")]
+        )
 
 
 class WorksetTests(unittest.TestCase):
