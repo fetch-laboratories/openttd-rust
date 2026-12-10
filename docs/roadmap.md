@@ -282,18 +282,23 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Each has 
 
 [ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)'s two slots are the standing limit, which the user lifts for a session by their usage. The open PRs come first, then the chains in the [work order](#cleanup-work-order)'s order. A pass planned on an open PR's head is dispatched when that PR merges. Residue that passes left in files they did not finish is on #734, one comment for each pass since [merges 66 to 75](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6976329602), [steering 40's list](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-7187322409), [steering 41's list](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-7213328774) and [steering 42's list](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-7578697918); two small porting points from #1000 wait on `residue/1000-porting-points` ([record](https://github.com/fetch-laboratories/openttd-rust/issues/734#issuecomment-6992168925)).
 
-In flight at merge 164 (`e9f655ffc9`), with no slot refilled after 02:08Z on 2026-12-10 at the user's word:
+Refilled at merge 167 (`a3e40f1564`), where no PR is open. Every Rust file is now in a workset ([`docs/worksets.md`](worksets.md)), so the queue below holds all 31,834 lines left. Two chains, one for each slot; an entry that waits on nothing goes to whichever slot frees first.
 
-- **18:** **#1166** (#1108's last part, `animated_tile.rs` and `animated_tile_map.rs`).
-- **15, NewGRF loading (#1064):** part 6 (`newgrf_text.rs` and its two modules) is next, its planner held for the next session at part 5b's head; part 7 (`newgrf_act2.rs`, `newgrf_act3.rs`, `newgrf_act3/loading.rs`) follows.
-- **19, Scripts (#1152):** part 3 (`script_rail.rs`, `script_road.rs`, `script_tunnelbridge.rs`, `script_vehicle.rs`), its planner held for the next session at #1160's head.
-- **F and the 56 files no workset holds** have no entry yet; root places the files at the next refill ([work order](#cleanup-work-order)).
+- **Chain A, NewGRF loading and then F:**
+  - **#1064 part 6** (`newgrf_text.rs`, `newgrf_text/actions.rs`, `newgrf_text/translation.rs`, 1,389 lines): planner started at the tip.
+  - **#1064 part 7** (`newgrf_act2.rs`, `newgrf_act3.rs`, `newgrf_act3/loading.rs`, with `newgrf_act2/evidence_tests.rs`, which the refill placed in workset 15; 2,119 lines): waits on part 6, which finishes the workset's last callee of these files.
+  - **#1175, F** (65 files, 14,275 lines: the 48 of the manifest, ten type files and the shared services `news_func.rs`, `window_func.rs`, `strings_func.rs`, `error.rs`, `table.rs`, `table/strings.rs` and `console_func.rs`): last of all, since closure takes it. Its first planner settles the split and starts once #1064 part 7 and #1173's last part are dispatched; `services.rs` is its single-file pass.
+- **Chain B, scripts, then the files the refill placed in finished worksets:**
+  - **#1152 part 3** (`script_rail.rs`, `script_road.rs`, `script_tunnelbridge.rs`, `script_vehicle.rs`, 2,000 lines): planner started at the tip.
+  - **#1172** (`test_tables.rs`, 2,093 lines, the single-file pass): waits on nothing; it goes ahead of the test modules that call it.
+  - **#1174** (28 small modules of worksets 03, 05, 06, 07, 11, 16, 19 to 23; 2,315 lines): waits on nothing.
+  - **#1173** (the nine unfinished test modules of finished files, 7,643 lines, and `fleet/transactions/tests.rs`, which is listed and misses the standards): waits on #1172. `train/tests.rs` and `fleet/transactions/tests.rs` go in its first PR.
 
 Root plans the next entry when a dispatch leaves a chain without one ([team](team.md#ready-queue-and-pipelining)).
 
 The train passes take their sites of #999 (order destination reads at the original's observation point). #998 is the work order for one host-buildable crate below `openttd-kernels`, which removes the copies of three kernels ports that `openttd-strgen` keeps under [root's ruling](https://github.com/fetch-laboratories/openttd-rust/pull/995#issuecomment-6975789181); no second build-time consumer has appeared and it removes no fork C++, so it stays behind the passes, selected no later than strgen's port in phase 4. #997 (the native assertion service reports neither the Rust site nor its predicate) is on #892's checklist and rides the closure residue sweep.
 
-Full phase-3 planning remains untriggered: 15's parts 6 and 7, 19's part 3, F and the 56 files in no workset have no dispatched entry yet.
+Full phase-3 planning remains untriggered: no entry above is dispatched yet. It triggers when the last part of #1175 is.
 
 ## Resume checkpoint
 
