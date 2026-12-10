@@ -17,6 +17,10 @@
 //! forms `&mut Regions` only for the length of each `water_regions` call. No
 //! service a search calls loads, resets or yields the map, replaces the region
 //! owner, or reenters the search, the path cache or the ship controller.
+//!
+//! The path-cache contract of the exports: each cache pointer comes from
+//! `openttd_rust_ship_state_path` of a live ship owner and is exclusive for the
+//! call; an index is below the cache's size.
 use crate::binaryheap::BinaryHeap;
 use crate::bitmath_func::{find_first_bit, has_bit, kill_first_bit_u16};
 use crate::debug::debug;
@@ -112,6 +116,10 @@ pub struct Input {
 /// What `ShipInput` reads, in the order the original first reads it: the ship's
 /// tile and destination, its current order, its direction, its engine's speed
 /// and speed fractions, the two curve penalties and its unit number.
+#[allow(
+    unsafe_code,
+    reason = "reads the settings catalog's process-lifetime addresses"
+)]
 fn ship_input(s: &Services, v: VehicleRef) -> Input {
     let tile = v.tile().0;
     let dest_tile = v.dest_tile().0;
@@ -153,6 +161,10 @@ pub(crate) struct Vehicle<'a> {
     trackdir: Trackdir,
 }
 impl<'a> Vehicle<'a> {
+    #[allow(
+        unsafe_code,
+        reason = "resolves the water region owner through the shared service table"
+    )]
     pub(crate) fn new(s: &'a Services, input: Input, state: TrackBits, trackdir: Trackdir) -> Self {
         // SAFETY: The shared table returns the static water table, whose service
         // returns the current map's region owner.
@@ -172,6 +184,10 @@ impl<'a> Vehicle<'a> {
     }
     /// `GetWaterRegionPatchInfo`.
     #[inline]
+    #[allow(
+        unsafe_code,
+        reason = "borrows the water region owner for one call, as the module contract"
+    )]
     fn get_water_region_patch_info(&self, tile: TileIndex) -> WaterRegionPatchDesc {
         // SAFETY: As the module contract.
         get_water_region_patch_info(unsafe { &mut *self.regions }, &self.world, self.s, tile)
@@ -214,6 +230,10 @@ impl<K: NodeKey> NodeList<K> {
     /// The scratch of this node type, empty. The caller holds the game-state
     /// mutex; ownership moves out of the slot, so a search started meanwhile
     /// gets its own storage.
+    #[allow(
+        unsafe_code,
+        reason = "takes the search scratch under the game-state mutex"
+    )]
     fn take() -> Self {
         // SAFETY: Native production entries serialize access; the slot borrow
         // ends here, before any query.
@@ -325,6 +345,10 @@ impl<'v, K: NodeKey> CYapfBaseT<'v, K> {
     }
 }
 impl<K: NodeKey> Drop for CYapfBaseT<'_, K> {
+    #[allow(
+        unsafe_code,
+        reason = "returns the search scratch under the game-state mutex"
+    )]
     fn drop(&mut self) {
         // SAFETY: Production entries hold the game-state mutex; no borrow of
         // the slot spans a query. A later search can replace this scratch.
@@ -561,6 +585,7 @@ impl<'v> CYapfShip<'v> {
     // `CYapfDestinationTileWaterT`.
 
     /// `SetDestination`.
+    #[allow(unsafe_code, reason = "borrows the static station command table")]
     fn set_destination(&mut self) {
         let v = self.v();
         if OrderType(v.input.order_type) == OrderType::OT_GOTO_STATION {
@@ -1286,6 +1311,10 @@ impl<'v> Yapf<'v> for YapfShipRegions<'v> {
     }
     /// `PfFollowNode`: each neighbour of the visit becomes a new node.
     #[inline]
+    #[allow(
+        unsafe_code,
+        reason = "borrows the water region owner for one call, as the module contract"
+    )]
     fn pf_follow_node(&mut self, old_node: usize) {
         crate::witness::hit(crate::witness::SHIP_YAPF_REGION_NODES);
         let v = self.base.vehicle;
@@ -1365,6 +1394,7 @@ impl<'v> Yapf<'v> for YapfShipRegions<'v> {
 /// `FindWaterRegionPath`: finds a path at the water region level. Note that
 /// the starting region is always included if the path was found. Returns a
 /// path of water region patches, or an empty vector if no path was found.
+#[allow(unsafe_code, reason = "borrows the static station command table")]
 pub(crate) fn find_water_region_path(
     v: &Vehicle<'_>,
     start_tile: TileIndex,
@@ -1428,27 +1458,54 @@ pub(crate) fn find_water_region_path(
     path
 }
 
-// SAFETY for the path cache exports: each cache pointer comes from
-// `openttd_rust_ship_state_path` of a live ship owner and is exclusive for the call; an
-// index is below the cache's size.
+/// `ShipPathCache::size` for C++.
+///
+/// # Safety
+/// `p` meets the module's path-cache contract.
 #[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its path cache")]
 pub unsafe extern "C" fn openttd_rust_ship_path_size(p: *const ShipPathCache) -> usize {
+    // SAFETY: The path-cache contract of this function.
     unsafe { &*p }.0.len()
 }
+/// `ShipPathCache::at` for C++.
+///
+/// # Safety
+/// `p` meets the module's path-cache contract.
 #[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its path cache")]
 pub unsafe extern "C" fn openttd_rust_ship_path_get(p: *const ShipPathCache, index: usize) -> u8 {
+    // SAFETY: The path-cache contract of this function.
     unsafe { &*p }.0[index].0
 }
+/// `ShipPathCache::set` for C++.
+///
+/// # Safety
+/// `p` meets the module's path-cache contract.
 #[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its path cache")]
 pub unsafe extern "C" fn openttd_rust_ship_path_set(p: *mut ShipPathCache, index: usize, td: u8) {
+    // SAFETY: The path-cache contract of this function.
     unsafe { &mut *p }.0[index] = Trackdir(td);
 }
+/// `ShipPathCache::push_back` for C++.
+///
+/// # Safety
+/// `p` meets the module's path-cache contract.
 #[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its path cache")]
 pub unsafe extern "C" fn openttd_rust_ship_path_push(p: *mut ShipPathCache, td: u8) {
+    // SAFETY: The path-cache contract of this function.
     unsafe { &mut *p }.0.push(Trackdir(td));
 }
+/// `ShipPathCache::clear` for C++.
+///
+/// # Safety
+/// `p` meets the module's path-cache contract.
 #[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its path cache")]
 pub unsafe extern "C" fn openttd_rust_ship_path_clear(p: *mut ShipPathCache) {
+    // SAFETY: The path-cache contract of this function.
     unsafe { &mut *p }.clear();
 }
 
@@ -1578,11 +1635,16 @@ mod tests {
     extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {
         crate::vehicle::EngineRef::of(ENGINE.get())
     }
+    #[allow(
+        unsafe_code,
+        reason = "a stand-in for the native table's `unsafe` service"
+    )]
     unsafe extern "C" fn unit(_: *mut crate::vehicle_type::OpenTTDVehicle) -> u16 {
         4242
     }
 
     #[test]
+    #[allow(unsafe_code, reason = "builds and releases a native vehicle record")]
     fn ship_input_reads_each_setting_and_vehicle_fact_into_its_own_field() {
         // Two distinct penalties, so a swapped pair fails, which the play
         // scenarios cannot show at default settings.
@@ -1750,6 +1812,10 @@ mod tests {
     extern "C" fn no_assertion(_: bool) {}
 
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "binds the test assertion policy and builds a native vehicle record"
+    )]
     fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path() {
         // The native unreachable path ends the process, so the search runs in a
         // child whose `NOT_REACHED` service exits with a code the parent checks.
