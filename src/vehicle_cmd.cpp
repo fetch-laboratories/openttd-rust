@@ -371,9 +371,8 @@ CommandCost CmdChangeServiceInt(DoCommandFlags flags, VehicleID veh_id, uint16_t
 #include "abi-visit-OpenTTDVehicleTransactionServices.hpp"
 #include "abi-visit-OpenTTDVehicleCommonServices.hpp"
 #include "abi-visit-OpenTTDVehicleMassServices.hpp"
-#include "abi-visit-OpenTTDVehicleRefitServices.hpp"
 #include "abi-visit-OpenTTDVehicleBuildServices.hpp"
 #include "abi-visit-OpenTTDVehicleCloneServices.hpp"
 #include "abi-visit-OpenTTDVehicleArticulatedServices.hpp"
 #include "abi-visit-OpenTTDVehicleConstructServices.hpp"
-bool CheckAbi_vehicle_cmd() { return AbiServicesComplete(GetRustVehicleTransactionServices()) && AbiServicesComplete(GetRustVehicleCommonServices()) && AbiServicesComplete(GetRustVehicleRefitServices()) && AbiServicesComplete(GetVehicleMassServices()) && AbiServicesComplete(GetRustVehicleBuildServices()) && AbiServicesComplete(GetRustVehicleCloneServices()) && AbiServicesComplete(GetRustVehicleArticulatedServices()) && AbiServicesComplete(GetVehicleConstructServices()); }
+bool CheckAbi_vehicle_cmd() { return AbiServicesComplete(GetRustVehicleTransactionServices()) && AbiServicesComplete(GetRustVehicleCommonServices()) && AbiServicesComplete(GetVehicleMassServices()) && AbiServicesComplete(GetRustVehicleBuildServices()) && AbiServicesComplete(GetRustVehicleCloneServices()) && AbiServicesComplete(GetRustVehicleArticulatedServices()) && AbiServicesComplete(GetVehicleConstructServices()); }
