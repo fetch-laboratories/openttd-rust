@@ -446,30 +446,27 @@ pub(crate) fn airport_tile_spec_get_by_tile(
 /// `GetTranslatedAirportTileID`: do airporttile gfx ID translation for `NewGRFs`.
 /// @param gfx the type to get the override for.
 /// @return the gfx to actually work with.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "returning the uint16_t override_id as StationGfx keeps the original's implicit conversion"
-)]
 pub(crate) fn get_translated_airport_tile_id(gfx: StationGfx, s: &Services) -> StationGfx {
-    translate_airport_tile_id(gfx, s).0
+    let it = airport_tile_spec_get(gfx, s);
+    translated_airport_tile_id(gfx, it, s)
 }
-/// `GetTranslatedAirportTileID`'s body: the translated gfx, with the spec its
-/// `AirportTileSpec::Get(gfx)` found.
+/// `GetTranslatedAirportTileID` after its `AirportTileSpec::Get(gfx)`, which found `it`:
+/// the spec's `override_id`, or `gfx` where it has none.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "returning the uint16_t override_id as StationGfx keeps the original's implicit conversion"
 )]
 #[inline]
-fn translate_airport_tile_id(
+fn translated_airport_tile_id(
     gfx: StationGfx,
+    it: *const AirportTileSpec,
     s: &Services,
-) -> (StationGfx, *const AirportTileSpec) {
-    let it = airport_tile_spec_get(gfx, s);
+) -> StationGfx {
     let override_id = (s.shared().specs().airport_tile().substitute().override_id)(it);
     if override_id == INVALID_AIRPORTTILE {
-        (gfx, it)
+        gfx
     } else {
-        (StationGfx(override_id as u8), it)
+        StationGfx(override_id as u8)
     }
 }
 /// `AirportTileSpec::Get(GetTranslatedAirportTileID(gfx))`, the spec
@@ -479,9 +476,10 @@ fn translate_airport_tile_id(
 /// no write, call or draw between them, and shares it.
 #[inline]
 fn airport_tile_spec_get_translated(gfx: StationGfx, s: &Services) -> *const AirportTileSpec {
-    let (translated, spec) = translate_airport_tile_id(gfx, s);
+    let it = airport_tile_spec_get(gfx, s);
+    let translated = translated_airport_tile_id(gfx, it, s);
     if translated == gfx {
-        spec
+        it
     } else {
         airport_tile_spec_get(translated, s)
     }
