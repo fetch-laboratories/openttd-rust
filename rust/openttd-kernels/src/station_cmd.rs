@@ -5932,7 +5932,7 @@ impl Ctx<'_> {
              * Update owner of buoy if it was not removed (was in orders).
              * Do not update when owned by OWNER_WATER (sea and rivers). */
             if (world.is_tile_type(tile, TileType::MP_WATER) || world.is_buoy_tile(tile))
-                && crate::tile_map::is_tile_owner(self.shared, tile, old_owner)
+                && world.is_tile_owner(tile, old_owner)
             {
                 (self.shared.set_tile_owner)(tile.0, CompanyID::NONE.0);
             }

@@ -500,10 +500,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: Live immutable table.
         IndustryID(unsafe { ((*self.c.industry_tile).industry_index)(tile.0) })
     }
-    /// `GetStationIndex`.
-    fn station_index(&self, tile: TileIndex) -> StationID {
-        crate::map_func::World::new(self.s).get_station_index(tile)
-    }
     fn industry_stations(&self, industry: *mut ShellHandle) -> *mut StationList {
         crate::industry::stations_near((self.c.industry_owner)(industry))
     }
@@ -779,9 +775,8 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
     );
     let id = (c.c.id)(st);
     for tile in ta.tiles(c.map) {
-        if !crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_STATION)
-            || c.station_index(tile) != id
-        {
+        let world = crate::map_func::World::new(c.s);
+        if !world.is_tile_type(tile, TileType::MP_STATION) || world.get_station_index(tile) != id {
             continue;
         }
         let radius = tile_catchment_radius(tile, st, c);
@@ -873,10 +868,11 @@ pub(crate) fn for_all_stations_around_tiles(
     #[allow(clippy::cast_possible_wrap)]
     ext.expand(max_c as i32, c.map, c.size_y);
     for tile in ext.tiles(c.map) {
-        if !crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_STATION) {
+        let world = crate::map_func::World::new(c.s);
+        if !world.is_tile_type(tile, TileType::MP_STATION) {
             continue;
         }
-        flat_insert(&mut seen, c.station_index(tile));
+        flat_insert(&mut seen, world.get_station_index(tile));
     }
     for id in seen {
         let st = (c.c.station_if_valid)(id);

@@ -399,7 +399,7 @@ impl Ctx<'_> {
         if !out.ok() {
             return;
         }
-        let tileh = crate::map_func::World::new(self.shared).tile_slope(tile);
+        let tileh = world.tile_slope(tile);
         if tileh != Slope::SLOPE_FLAT
             && (!(self.shared.build_on_slopes)()
                 || crate::slope_func::is_steep_slope(tileh)
@@ -626,16 +626,16 @@ impl Ctx<'_> {
         let infrastructure =
             CompanyInfrastructure::get(self.shared, CompanyID((self.world().station_owner)(wp)));
         let id = (self.links().graphs.station_id)(wp);
-        let world = || crate::map_func::World::new(self.shared);
+        let world = crate::map_func::World::new(self.shared);
         let mut tile = start_tile;
         for i in 0..count {
             let gfx = (self.s.waypoint_layout_gfx)(layout, i == 0);
-            let old_specindex = if world().has_station_tile_rail(tile) {
+            let old_specindex = if world.has_station_tile_rail(tile) {
                 (self.s.custom_rail_index)(tile.0) as u8
             } else {
                 0
             };
-            if !world().has_station_tile_rail(tile) {
+            if !world.has_station_tile_rail(tile) {
                 unsafe {
                     CompanyInfrastructure::add_station(infrastructure, 1);
                 };
@@ -644,10 +644,10 @@ impl Ctx<'_> {
                 crate::track_func::axis_to_track(crate::direction_type::Axis(axis.0), |ok| {
                     crate::movement::native_assert(self.shared, ok);
                 });
-            let reserved = if world().is_tile_type(tile, TileType::MP_RAILWAY) {
+            let reserved = if world.is_tile_type(tile, TileType::MP_RAILWAY) {
                 crate::bitmath_func::has_bit((self.rail_map().rail_reservation)(tile.0).0, track.0)
             } else {
-                world().has_station_reservation(tile)
+                world.has_station_reservation(tile)
             };
             (self.s.make_rail_waypoint)(
                 tile.0,
@@ -655,7 +655,7 @@ impl Ctx<'_> {
                 id,
                 axis.0,
                 gfx,
-                world().get_rail_type(tile),
+                world.get_rail_type(tile),
             );
             (self.s.set_custom_rail_index)(tile.0, specindex.value);
             self.set_rail_station_tile_flags(tile, spec);
