@@ -4,6 +4,7 @@
 //! `table/roadveh_movement.h`.
 //! Each line is tram, state, then every original (x, y) byte pair in frame order.
 //! It covers the tram/articulated table gap without claiming controller coverage.
+#![deny(unsafe_code)]
 
 #[test]
 fn original_movement_and_stop_tables() {
@@ -114,6 +115,7 @@ mod controller {
     /// The airport services table holding [`station_id`], installed until dropped.
     struct StationIndexReader(*const crate::newgrf_airport::Services);
     impl StationIndexReader {
+        #[allow(unsafe_code, reason = "swaps the process-wide airport table")]
         fn install() -> Self {
             // SAFETY: Serialized by the game-state test lock the caller holds; restored on drop.
             let table = Box::leak(Box::new(crate::newgrf_airport::Services::with_station_id(
@@ -123,6 +125,7 @@ mod controller {
         }
     }
     impl Drop for StationIndexReader {
+        #[allow(unsafe_code, reason = "restores the process-wide airport table")]
         fn drop(&mut self) {
             // SAFETY: As `install`; the lock is still held.
             unsafe { crate::newgrf_airport::openttd_rust_airport_exchange(self.0) };
@@ -162,6 +165,7 @@ mod controller {
         _guard: std::sync::MutexGuard<'static, ()>,
     }
     impl DefaultRoadTypes {
+        #[allow(unsafe_code, reason = "replaces the process-wide road and tram masks")]
         fn new() -> Self {
             let guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
             // SAFETY: Process-wide masks, serialized by the lock and restored on drop.
@@ -180,6 +184,7 @@ mod controller {
         }
     }
     impl Drop for DefaultRoadTypes {
+        #[allow(unsafe_code, reason = "restores the process-wide road and tram masks")]
         fn drop(&mut self) {
             // SAFETY: The lock is still held.
             unsafe {
@@ -189,17 +194,17 @@ mod controller {
         }
     }
 
-    unsafe extern "C" fn id(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    extern "C" fn id(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
         VEHICLE_ID.0
     }
     /// Serviced on day 0 with no interval: due from day 1, since the zero interval has passed.
-    unsafe extern "C" fn service_interval(_: *mut crate::vehicle::OpenTTDVehicle) -> u16 {
+    extern "C" fn service_interval(_: *mut crate::vehicle::OpenTTDVehicle) -> u16 {
         0
     }
-    unsafe extern "C" fn last_service(_: *mut crate::vehicle::OpenTTDVehicle) -> i32 {
+    extern "C" fn last_service(_: *mut crate::vehicle::OpenTTDVehicle) -> i32 {
         0
     }
-    unsafe extern "C" fn roadtype(_: *mut crate::vehicle::OpenTTDVehicle) -> RoadType {
+    extern "C" fn roadtype(_: *mut crate::vehicle::OpenTTDVehicle) -> RoadType {
         ROADTYPE.get()
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
@@ -256,6 +261,7 @@ mod controller {
         leaves: &'static Leaves,
     }
     impl Fixture {
+        #[allow(unsafe_code, reason = "stores to the fixture's fresh record")]
         fn new(owner: Owner, shared: &crate::services::Services) -> Self {
             let vehicle = Box::leak(Box::new(crate::vehicle::VehicleServices {
                 newgrf,
@@ -300,12 +306,14 @@ mod controller {
         fn part(&mut self) -> Part {
             Part::new(VehicleRef::of(self.record.cast()), &raw mut *self.state)
         }
+        #[allow(unsafe_code, reason = "builds the entry's game over the leaked tables")]
         fn game(&self) -> Game<'static> {
             // SAFETY: The leaked tables outlive the test.
             unsafe { Game::new(self.leaves) }
         }
     }
     impl Drop for Fixture {
+        #[allow(unsafe_code, reason = "releases the fixture's record")]
         fn drop(&mut self) {
             // SAFETY: The record came from `VehicleRecord::new`.
             unsafe { crate::vehicle_base::VehicleRecord::delete(self.record) };
@@ -407,6 +415,7 @@ mod controller {
     const RATING_REACHED: i32 = 43;
     /// `ModifyStationRatingAround` follows the news: its first service ends the child,
     /// after checking the effects recorded so far.
+    #[allow(unsafe_code, reason = "reads the expected effects the test set")]
     extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
         // SAFETY: The test set the expected effects before the call.
         let expected = unsafe { &*EXPECTED.get() };
@@ -440,7 +449,10 @@ mod controller {
         };
         let case = case.into_string().unwrap();
         let (base_victims, owner) = case.split_once(' ').unwrap();
-        let (base_victims, owner) = (base_victims.parse().unwrap(), CompanyID(owner.parse().unwrap()));
+        let (base_victims, owner) = (
+            base_victims.parse().unwrap(),
+            CompanyID(owner.parse().unwrap()),
+        );
         VICTIMS.set(base_victims);
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
             base_crash,
@@ -528,6 +540,7 @@ mod controller {
     /// path ends the process, so the call runs in a child whose `NOT_REACHED` service
     /// exits with a code the parent checks.
     #[test]
+    #[allow(unsafe_code, reason = "binds the native assertion policy in the child")]
     fn update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path() {
         const NAME: &str = "road::tests::controller::update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path";
         const CHILD: &str = "OPENTTD_ROAD_UPDATE_SPEED_CHILD";
@@ -571,6 +584,7 @@ mod controller {
     /// assertion handler, which ends the child here, gets the failed condition before
     /// any `NewGRF` cache or length is touched.
     #[test]
+    #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine() {
         const NAME: &str = "road::tests::controller::road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine";
         const CHILD: &str = "OPENTTD_ROAD_UPDATE_CACHE_CHILD";
@@ -613,6 +627,7 @@ mod controller {
     /// handler, which ends the child here, gets the failed condition instead of a Rust
     /// panic on the null link.
     #[test]
+    #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler() {
         const NAME: &str = "road::tests::controller::road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler";
         const CHILD: &str = "OPENTTD_ROAD_UPDATE_CACHE_FIRST_CHILD";
@@ -701,6 +716,7 @@ mod controller {
     /// The opaque native shells of the vehicle and the bay's `RoadStop`.
     static SHELL: u8 = 0;
     static STOP_SHELL: u8 = 0;
+    #[allow(unsafe_code, reason = "reads the bay the test set")]
     fn bay() -> &'static Bay {
         // SAFETY: Set for the test's duration, before any entry.
         unsafe { &*BAY.get() }
@@ -798,11 +814,12 @@ mod controller {
     extern "C" fn last_loading_tick(_: VehicleRef) -> u64 {
         0
     }
-    unsafe extern "C" fn vehicle_index(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    extern "C" fn vehicle_index(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
         7
     }
     /// `BeginLoading`'s `Station::MarkTilesDirty`, after its orders, unload preparation and
     /// window invalidation.
+    #[allow(unsafe_code, reason = "reads the bay's road stop owner")]
     extern "C" fn mark_tiles(_: *mut crate::station::BaseStation, cargo_change: bool) {
         assert!(cargo_change);
         // SAFETY: The bay's live road stop owner; one byte read.
@@ -830,6 +847,10 @@ mod controller {
     /// `BeginLoading` runs with the entrance free. The controller returns before the bay
     /// tile marks the entrance busy again.
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "swaps the process-wide tables and builds, reads and releases the bay's owners"
+    )]
     fn scheduled_bay_arrival_frees_the_entrance_before_loading_begins() {
         /* The ground vehicle flag accessors check the vehicle type through the
          * process-wide native policy, bound in a child process. */
@@ -1138,6 +1159,7 @@ mod controller {
         static SERVICE_ORDERS: Cell<*mut crate::orders::VehicleOrders> =
             const { Cell::new(std::ptr::null_mut()) };
     }
+    #[allow(unsafe_code, reason = "reads the test's fixture map")]
     extern "C" fn service_tile_type(tile: u32) -> u8 {
         // SAFETY: The test's live 4096-tile map; `tile` is on it.
         unsafe { (*SERVICE_MAP.get().add(tile as usize)).kind >> 4 }
@@ -1198,6 +1220,7 @@ mod controller {
     }
     /// Each order the handler sends to the depot: a go-to-depot order for depot 55, with
     /// implicit orders suppressed.
+    #[allow(unsafe_code, reason = "reads the vehicle's ground owner")]
     extern "C" fn service_start_stop_dirty(v: VehicleRef) {
         let order = v.current_order();
         assert_eq!(order.kind(), OrderType::OT_GOTO_DEPOT);
@@ -1221,6 +1244,10 @@ mod controller {
     /// road tile (cost 200) before following it, where an unlimited search follows on
     /// to the depot: the road speed of each followed tile counts the follows.
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "stores to the fixture's record and releases its order owner"
+    )]
     fn service_search_orders_the_depot_only_within_the_configured_penalty() {
         /* The ground vehicle accessors check the vehicle type through the process-wide
          * native policy, and the search takes the process-wide YAPF scratch: run in a

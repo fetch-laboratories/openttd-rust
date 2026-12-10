@@ -22,6 +22,7 @@
 //! the expected entry tiles are decoded from the expected line. As in the probe, the map is
 //! plain rail on the next expected entry tile only and clear elsewhere: an entry on any other
 //! tile skips the vehicle resolution and changes the recorded events.
+#![deny(unsafe_code)]
 use super::{Handle, Leaves, get_curve_speed_limit, openttd_rust_train_reverse_swap};
 use crate::game_state::GameState;
 use crate::ground_vehicle::GroundState;
@@ -120,7 +121,7 @@ struct World {
     entries: Vec<TileIndex>,
     next_entry: usize,
 }
-/// Process-wide, as the probe's globals were; the test holds `GLOBAL_LOCK`.
+/// Process-wide, as the probe's globals are; the test holds `GLOBAL_LOCK`.
 static WORLD: GameState<World> = GameState::new(World {
     records: [null_mut(); VEHICLES],
     indexed: [false; VEHICLES],
@@ -133,6 +134,10 @@ static WORLD: GameState<World> = GameState::new(World {
 /// `_settings_game.vehicle.train_acceleration_model`, read through the settings catalog.
 static MODEL: GameState<u8> = GameState::new(0);
 /// No production entry is called while the world is borrowed.
+#[allow(
+    unsafe_code,
+    reason = "borrows the process-wide world under the test lock"
+)]
 fn with<R>(f: impl FnOnce(&mut World) -> R) -> R {
     // SAFETY: Serialized by the test lock; the borrow ends with `f`.
     f(unsafe { &mut *WORLD.get() })
@@ -154,6 +159,7 @@ fn observe_positions(w: &mut World) {
         w.indexed[i] = indexed;
     }
 }
+#[allow(unsafe_code, reason = "stores a tile type to the fixture's map")]
 fn set_kind(tile: TileIndex, kind: u8) {
     with(|w| {
         // SAFETY: The map allocation holds MAP_SIZE tiles; one field-sized store.
@@ -176,6 +182,7 @@ extern "C" fn viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
         w.events.push((2, i));
     });
 }
+#[allow(unsafe_code, reason = "reads the fixture record's train owner")]
 extern "C" fn resolve(v: VehicleRef) -> MovementVehicle {
     let i = index(v.0.as_ptr());
     let (entered, next) = with(|w| {
@@ -215,10 +222,10 @@ struct Fixture {
     settings: *mut SettingAddresses,
 }
 impl Fixture {
+    #[allow(unsafe_code, reason = "links the fixture's movement and shared tables")]
     fn new() -> Self {
-        let records = std::array::from_fn(|_| {
-            VehicleRecord::new(null_mut(), VehicleType::VEH_TRAIN)
-        });
+        let records =
+            std::array::from_fn(|_| VehicleRecord::new(null_mut(), VehicleType::VEH_TRAIN));
         let grounds = std::array::from_fn(|_| Box::into_raw(Box::new(GroundState::default())));
         let states = std::array::from_fn(|_| openttd_rust_train_state_new());
         let base: Box<[BaseTileLayout]> = (0..MAP_SIZE)
@@ -296,6 +303,10 @@ impl Fixture {
     }
 
     /// Write the trial's vehicles into the records, linked as the probe's `Sync` links them.
+    #[allow(
+        unsafe_code,
+        reason = "writes the trial's vehicles into the fixture's records"
+    )]
     fn sync(&self, t: &Trial) {
         for i in 0..VEHICLES {
             let [track, direction, x_pos, y_pos, z_pos, tile, flags, status] = t.before[i];
@@ -330,6 +341,7 @@ impl Fixture {
     }
 
     /// The candidate's fields of every vehicle after the call.
+    #[allow(unsafe_code, reason = "reads the fixture's records")]
     fn fields(&self) -> [Fields; VEHICLES] {
         std::array::from_fn(|i| {
             // SAFETY: The fixture owns these allocations; no reference to them is live.
@@ -357,6 +369,7 @@ impl Fixture {
     }
 }
 impl Drop for Fixture {
+    #[allow(unsafe_code, reason = "releases the fixture's allocations")]
     fn drop(&mut self) {
         with(|w| {
             w.records = [null_mut(); VEHICLES];
@@ -437,6 +450,10 @@ fn swap_line(events: &[(u8, usize)], after: &[Fields; VEHICLES], t: &Trial) -> S
 type Cases = Vec<(String, String)>;
 
 /// Run every trial in order: the curve limits and the swap lines.
+#[allow(
+    unsafe_code,
+    reason = "writes the process-wide model setting and runs the entries over the fixture"
+)]
 fn run() -> (Cases, Cases) {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let sections = oracle::parse(ORACLE);

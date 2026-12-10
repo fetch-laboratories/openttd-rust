@@ -8,13 +8,13 @@
 //! the helicopter 2, both buildable by company 0, and the train engine 3.
 
 use super::*;
+use crate::company_type::CompanyMask;
+use crate::engine_type::AIR_HELI;
 use crate::fleet::tests::{
     COSTS, CURRENT, FINANCES, IDENTITY, RENEWALS, SHARED_TABLE, World, call, calls, execute,
     group_all, group_default, run, table, vehicle,
 };
 use crate::fleet::{EngineRenewList, GroupServices, OpenTTDEngineRenew, Renew};
-use crate::company_type::CompanyMask;
-use crate::engine_type::AIR_HELI;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::window_func::testing::{Effect, take};
 use std::cell::Cell;
@@ -348,7 +348,13 @@ fn cmd_set_auto_replace_guards_and_windows() {
     let remove = |flags| {
         seed_rule();
         let rule = RENEWALS.get();
-        let result = set_auto_replace(&w, flags, GroupID::ALL_GROUP, EngineID(1), EngineID::INVALID);
+        let result = set_auto_replace(
+            &w,
+            flags,
+            GroupID::ALL_GROUP,
+            EngineID(1),
+            EngineID::INVALID,
+        );
         let effects = calls()
             .into_iter()
             .filter(|c| c == "renewal_head" || c == "renew_delete" || c.starts_with("invalidate"))

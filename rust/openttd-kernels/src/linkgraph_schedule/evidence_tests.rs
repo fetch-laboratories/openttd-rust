@@ -1,12 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Scheduler branches the deterministic save-play games cannot reach (#736 T).
+//! Scheduler branches the deterministic save-play games cannot reach.
 //!
-//! Moved from `tools/simulation/linkgraph-schedule-reference.cpp`, which ran the pinned
-//! original's `LinkGraphSchedule` bodies and these production entries in one game-free fixture
-//! and compared their traces. The original's trace is frozen in `schedule-oracle.txt`
-//! (`python3 tools/oracle-capture.py linkgraph_schedule`); this test rebuilds the fixture's
-//! graph and job shells, their pools and the schedule services around the production entries,
-//! and records the same trace entries, whose kinds the oracle header lists.
+//! `schedule-oracle.txt` holds the trace of the pinned original's `LinkGraphSchedule` bodies
+//! in the game-free fixture `tools/simulation/linkgraph-schedule-reference.cpp`, which
+//! `python3 tools/oracle-capture.py linkgraph_schedule` builds at its pinned commit and runs;
+//! this test rebuilds the fixture's graph and job shells, their pools and the schedule
+//! services around the production entries, and records the same trace entries, whose kinds
+//! the oracle header lists.
 //!
 //! As in the fixture, a worker is synchronous: `start_thread` marks its job completed. Pause
 //! control runs through the production session state loop in a modal editor frame, which
@@ -71,7 +71,7 @@ struct Fixture {
     current_company: CompanyID,
     networking: bool,
 }
-/// Process-wide, as the probe's globals were; the test holds `GLOBAL_LOCK`.
+/// Process-wide, as the probe's globals are; the test holds `GLOBAL_LOCK`.
 static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     trace: Vec::new(),
     graphs: null_mut(),
@@ -263,13 +263,14 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
     while !slot(jobs(), index).shell.is_null() {
         index += 1;
     }
+    // The probe's zero-initialised settings.
     let settings = LinkGraphSettings {
         recalc_time: 0,
         recalc_interval: 0,
-        distribution_pax: DistributionType(0),
-        distribution_mail: DistributionType(0),
-        distribution_armoured: DistributionType(0),
-        distribution_default: DistributionType(0),
+        distribution_pax: DistributionType::DT_MANUAL,
+        distribution_mail: DistributionType::DT_MANUAL,
+        distribution_armoured: DistributionType::DT_MANUAL,
+        distribution_default: DistributionType::DT_MANUAL,
         accuracy: 0,
         demand_size: 0,
         demand_distance: 0,
@@ -636,51 +637,45 @@ fn tick(date: i32, fract: u16, client: bool) {
     on_tick_link_graph(services(), company);
     with(|f| f.networking = false);
 }
-/// The session's state loop on day 1, fraction 19, in a modal editor frame under pause
-/// `bits` (1 link graph, 2 normal): the frame runs the scheduler's pause control and returns
-/// for the modal window. `load` runs the after-load control on an unpaused game instead.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-fn pause(bits: u8, load: bool) {
+/// The session's state loop on day 1, fraction 19, in a modal editor frame under the pause
+/// `modes`: the frame runs the scheduler's pause control and returns for the modal window.
+fn pause_frame(modes: PauseModes) {
     set_economy_date(EconomyDate(1));
     set_economy_date_fract(19);
-    let mut modes = PauseModes(0);
-    if bits & 1 != 0 {
-        modes.set(PauseMode::LinkGraph);
-    }
-    if bits & 2 != 0 {
-        modes.set(PauseMode::Normal);
-    }
     crate::session::set_pause_mode(modes);
-    if load {
-        crate::session::set_pause_mode(crate::openttd::PauseModes::default());
-        after_load_link_graph_pause_control();
-        if crate::session::pause_mode().test(PauseMode::LinkGraph) {
-            observe([8, 1, 0]);
-        }
-    } else {
-        framerate::take();
-        let completed = crate::session::state_game_loop(session(), null_mut());
-        assert!(completed, "the modal frame completes");
-        // `StateGameLoop`'s paused measurements (`openttd.cpp:1218-1224`).
-        assert_eq!(
-            framerate::take(),
-            [
-                PerformanceElement::PFE_GAMELOOP,
-                PerformanceElement::PFE_GL_ECONOMY,
-                PerformanceElement::PFE_GL_TRAINS,
-                PerformanceElement::PFE_GL_ROADVEHS,
-                PerformanceElement::PFE_GL_SHIPS,
-                PerformanceElement::PFE_GL_AIRCRAFT,
-                PerformanceElement::PFE_GL_LANDSCAPE,
-            ]
-            .map(Effect::MeasurerPaused),
-            "the paused frame's measurements"
-        );
+    framerate::take();
+    let completed = crate::session::state_game_loop(session(), null_mut());
+    assert!(completed, "the modal frame completes");
+    // `StateGameLoop`'s paused measurements (`openttd.cpp:1218-1224`).
+    assert_eq!(
+        framerate::take(),
+        [
+            PerformanceElement::PFE_GAMELOOP,
+            PerformanceElement::PFE_GL_ECONOMY,
+            PerformanceElement::PFE_GL_TRAINS,
+            PerformanceElement::PFE_GL_ROADVEHS,
+            PerformanceElement::PFE_GL_SHIPS,
+            PerformanceElement::PFE_GL_AIRCRAFT,
+            PerformanceElement::PFE_GL_LANDSCAPE,
+        ]
+        .map(Effect::MeasurerPaused),
+        "the paused frame's measurements"
+    );
+}
+/// The after-load pause control on day 1, fraction 19, on an unpaused game.
+fn after_load_pause() {
+    set_economy_date(EconomyDate(1));
+    set_economy_date_fract(19);
+    crate::session::set_pause_mode(PauseModes::default());
+    after_load_link_graph_pause_control();
+    if crate::session::pause_mode().test(PauseMode::LinkGraph) {
+        observe([8, 1, 0]);
     }
 }
+/// No pause, a link graph pause and a normal pause.
+const UNPAUSED: PauseModes = PauseModes(0);
+const LINK_GRAPH: PauseModes = PauseModes::from_element(PauseMode::LinkGraph);
+const NORMAL: PauseModes = PauseModes::from_element(PauseMode::Normal);
 
 /// Install the fixture's pools and services, with a two-day `recalc_interval`.
 fn install() -> &'static Services {
@@ -841,9 +836,9 @@ fn observe_dates() {
 )]
 fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     import(&[], &[]);
-    pause(0, false);
-    pause(1, false);
-    pause(0, true);
+    pause_frame(UNPAUSED);
+    pause_frame(LINK_GRAPH);
+    after_load_pause();
     let small = new_graph(0, 1, 10);
     let large = new_graph(1, 2, 11);
     let unqueued = new_graph(2, 3, 12);
@@ -869,20 +864,20 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     set_due(second, true);
     import(&[small], &[first, second]);
     // Only the front job, which is not due, is observed; its completion is not read.
-    pause(0, false);
-    pause(1, false);
-    pause(0, true);
+    pause_frame(UNPAUSED);
+    pause_frame(LINK_GRAPH);
+    after_load_pause();
     tick(1, 21, false);
     capture();
     set_due(first, true);
     set_completed(first, false);
-    pause(0, false);
-    pause(1, false);
-    pause(0, true);
-    pause(2, false);
+    pause_frame(UNPAUSED);
+    pause_frame(LINK_GRAPH);
+    after_load_pause();
+    pause_frame(NORMAL);
     set_completed(first, true);
-    pause(1, false);
-    pause(0, false);
+    pause_frame(LINK_GRAPH);
+    pause_frame(UNPAUSED);
     tick(1, 21, true);
     capture();
     // Destruction recycles graph ID 1 and queues it twice.
