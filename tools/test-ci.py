@@ -7112,7 +7112,7 @@ class CadenceTests(unittest.TestCase):
         notes = {**self.NOTES, 2: self.NOTES[1], 12: self.NOTES[1]}
         read = self.read([cadence_run(9, 2)], beside, notes)
         self.assertEqual(read.handed, "run=9\nattempt=2\njobs=12,13\n")
-        by_hand = {
+        by_hand: dict[int, list[list[object]]] = {
             **self.NOTES,
             1: [[{"message": "The run was canceled by @someone."}]],
         }
@@ -8341,6 +8341,24 @@ class FakeComments:
         return json.dumps(comment)
 
 
+class Racing(FakeComments):
+    """Comments in which `late` appears after the first listing."""
+
+    def __init__(self, bodies: list[tuple[str, str]], late: str) -> None:
+        super().__init__(bodies)
+        self.late = late
+        self.listings = 0
+
+    def gh(
+        self, *args: str, payload: str | None = None, timeout: float | None = None
+    ) -> str:
+        if args[-1].endswith("/comments?per_page=100"):
+            self.listings += 1
+            if self.listings == 2:
+                self.store.append(self.comment(1001, self.late))
+        return super().gh(*args, payload=payload, timeout=timeout)
+
+
 class CommentTests(unittest.TestCase):
     """ci.py comment against recorded comments (P4)."""
 
@@ -8527,23 +8545,11 @@ class CommentTests(unittest.TestCase):
             self.assertIn("attribution names /root/a, not /root/b", err)
             self.assertEqual(github.writes, [])
         with self.subTest("a comment of the new agent's appears before the write"):
-            github = FakeComments([(old, ACCOUNT)])
-            listings = 0
-            plain = github.gh
-
-            def racing(*args: str, **kwargs: str | float | None) -> str:
-                nonlocal listings
-                if args[-1].endswith("/comments?per_page=100"):
-                    listings += 1
-                    if listings == 2:
-                        github.store.append(FakeComments.comment(1001, mine))
-                return plain(*args, **kwargs)
-
-            github.gh = racing  # type: ignore[method-assign]
+            github = Racing([(old, ACCOUNT)], mine)
             code, _, err = self.run_comment(
                 github, "170", "--agent", "/root/b", "--take-over", "1000", *options
             )
-            self.assertEqual((code, listings), (1, 2))
+            self.assertEqual((code, github.listings), (1, 2))
             self.assertIn("would leave two", err)
             self.assertEqual(github.writes, [])
         for flag in (("--show",), ("--comment-id", "1000")):
