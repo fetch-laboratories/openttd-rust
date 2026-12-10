@@ -238,7 +238,7 @@ pub(crate) fn is_drive_through_road_stop_continuation(
     next: TileIndex,
 ) -> bool {
     let world = crate::map_func::World::new(s);
-    world.kind(next) == TileType::MP_STATION
+    world.is_tile_type(next, TileType::MP_STATION)
         && world.get_station_index(next) == world.get_station_index(rs)
         && world.get_station_type(next) == world.get_station_type(rs)
         && world.is_drive_through_stop_tile(next)

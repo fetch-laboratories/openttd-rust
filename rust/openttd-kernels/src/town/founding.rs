@@ -270,13 +270,14 @@ impl<'a> Founding<'a> {
         while !coast.is_end() {
             let at = self.map().tile_xy(coast.x, coast.y);
             // Find nearest land tile.
-            if crate::map_func::World::new(self.shared).kind(at) == TileType::MP_CLEAR {
+            if crate::map_func::World::new(self.shared).is_tile_type(at, TileType::MP_CLEAR) {
                 let mut furthest = TileIndex::INVALID;
                 let mut max_dist = 0;
                 let mut test = self.spiral(at, 10);
                 while !test.is_end() {
                     let tile = self.map().tile_xy(test.x, test.y);
-                    if crate::map_func::World::new(self.shared).kind(tile) == TileType::MP_CLEAR
+                    if crate::map_func::World::new(self.shared)
+                        .is_tile_type(tile, TileType::MP_CLEAR)
                         && observed!((self.s.flat)(tile))
                         && self.is_tile_aligned_to_grid(tile, layout)
                         && self.town_can_be_placed_here(tile, true).is_none()
@@ -446,7 +447,8 @@ impl<'a> Founding<'a> {
                 self.align_tile_to_grid(self.map().random_tile_seed(self.size_y(), random), layout);
             // If we tried to place the town on water, find a suitable land tile nearby.
             // Otherwise, evaluate the land tile.
-            let valid = if crate::map_func::World::new(self.shared).kind(tile) == TileType::MP_WATER
+            let valid = if crate::map_func::World::new(self.shared)
+                .is_tile_type(tile, TileType::MP_WATER)
             {
                 tile = self.find_nearest_good_coastal_town_spot(tile, layout);
                 tile != TileIndex::INVALID

@@ -2203,8 +2203,8 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     if front.vehicle_type() == VehicleType::TRAIN && {
         let tile = front.tile();
         let world = crate::map_func::World::new(unsafe { &*w.shared });
-        world.kind(tile) != crate::tile_type::TileType::MP_STATION
-            || world.get_station_index(tile).0 != (w.graphs.station_id)(st.base)
+        !world.is_tile_type(tile, crate::tile_type::TileType::MP_STATION)
+            || world.get_station_index(tile) != StationID((w.graphs.station_id)(st.base))
     } {
         /* The train reversed in the station. Take the "easy" way
          * out and let the train just leave as it always did. */

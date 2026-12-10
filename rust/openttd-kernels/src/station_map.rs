@@ -348,8 +348,7 @@ impl crate::map_func::World<'_> {
     }
     /// `IsRoadWaypointTile`: is this tile a station tile and a road waypoint?
     pub(crate) fn is_road_waypoint_tile(&self, t: TileIndex) -> bool {
-        self.kind(t) == TileType::MP_STATION
-            && get_station_type(&self.types, t).expect("station tile") == StationType::RoadWaypoint
+        self.is_tile_type(t, TileType::MP_STATION) && self.asserted(|m| is_road_waypoint(m, t))
     }
     /// `HasStationTileRail`: is this a station tile with rail, a rail station
     /// or rail waypoint?

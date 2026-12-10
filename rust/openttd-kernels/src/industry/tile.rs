@@ -459,7 +459,7 @@ fn make_industry_tile_bigger(
             // (like the default oil rig). Do a proper check to ensure the tiles belong to
             // the same industry and based on that build the oil rig's station.
             let other = TileIndex(tile.0.wrapping_add(map.diff(0, 1).cast_unsigned()));
-            if crate::map_func::World::new(s.shared()).kind(other) == TileType::MP_INDUSTRY
+            if crate::map_func::World::new(s.shared()).is_tile_type(other, TileType::MP_INDUSTRY)
                 && t.get_industry_gfx(other) == IndustryGfx::GFX_OILRIG_1
                 && unsafe { (t.industry_index)(tile.0) == (t.industry_index)(other.0) }
             {
@@ -537,7 +537,7 @@ pub(crate) unsafe fn tile_loop(
     // Normally this doesn't happen, but if an industry NewGRF is removed an industry that
     // was previously build on water can now be flooded. If this happens the tile is no
     // longer an industry tile after returning from TileLoop_Water.
-    if world.kind(tile) != TileType::MP_INDUSTRY {
+    if !world.is_tile_type(tile, TileType::MP_INDUSTRY) {
         return;
     }
     let industry = unsafe { (tiles.industry)(tile.0) };

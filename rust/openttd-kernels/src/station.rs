@@ -235,8 +235,8 @@ fn scan_for_station_tiles(
         |ok| c.check(ok),
     );
     ta.tiles(c.map).any(|tile| {
-        crate::map_func::World::new(c.s).kind(tile) == TileType::MP_STATION
-            && c.station_index(tile) == id
+        let world = crate::map_func::World::new(c.s);
+        world.is_tile_type(tile, TileType::MP_STATION) && world.get_station_index(tile) == id
     })
 }
 
@@ -513,7 +513,7 @@ impl<'a> Ctx<'a> {
 /// tile.
 fn tile_catchment_radius(tile: TileIndex, st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
     let world = crate::map_func::World::new(c.s);
-    c.check(world.kind(tile) == TileType::MP_STATION);
+    c.check(world.is_tile_type(tile, TileType::MP_STATION));
     let kind = world.get_station_type(tile);
     if (c.c.modified_catchment)() {
         match kind {
@@ -699,7 +699,7 @@ pub(crate) unsafe fn catchment_covers_town(state: *mut Service, t: TownID, c: &C
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
     while it.tile() != TileIndex::INVALID {
         let tile = it.tile();
-        if crate::map_func::World::new(c.s).kind(tile) == TileType::MP_HOUSE
+        if crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_HOUSE)
             && c.town_index(tile) == t
         {
             return true;
@@ -729,7 +729,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         unsafe { (*catchment(state)).tiles.initialize(location) };
         let industry_id = (c.c.industry_id)(industry);
         for tile in location.tiles(c.map) {
-            if crate::map_func::World::new(c.s).kind(tile) == TileType::MP_INDUSTRY
+            if crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_INDUSTRY)
                 && c.industry_index(tile) == industry_id
             {
                 // SAFETY: Live owner; immediate mutation.
@@ -779,7 +779,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
     );
     let id = (c.c.id)(st);
     for tile in ta.tiles(c.map) {
-        if crate::map_func::World::new(c.s).kind(tile) != TileType::MP_STATION
+        if !crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_STATION)
             || c.station_index(tile) != id
         {
             continue;
@@ -873,7 +873,7 @@ pub(crate) fn for_all_stations_around_tiles(
     #[allow(clippy::cast_possible_wrap)]
     ext.expand(max_c as i32, c.map, c.size_y);
     for tile in ext.tiles(c.map) {
-        if crate::map_func::World::new(c.s).kind(tile) != TileType::MP_STATION {
+        if !crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_STATION) {
             continue;
         }
         flat_insert(&mut seen, c.station_index(tile));
@@ -918,7 +918,7 @@ impl StationFinder {
     pub fn get_stations(&mut self, c: &Ctx<'_>) -> &StationList {
         if self.area.tile != TileIndex::INVALID {
             let tile = self.area.tile;
-            if crate::map_func::World::new(c.s).kind(tile) == TileType::MP_HOUSE {
+            if crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_HOUSE) {
                 // Only one tile is supported: town nearby stations are
                 // filtered per tile.
                 c.check(self.area.w == 1 && self.area.h == 1);
@@ -975,7 +975,7 @@ pub(crate) fn production_around_tiles(
     // Loop over all tiles to get the produced cargo of
     // everything except industries.
     for tile in ta.tiles(c.map) {
-        if crate::map_func::World::new(c.s).kind(tile) == TileType::MP_INDUSTRY {
+        if crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_INDUSTRY) {
             flat_insert(&mut industries, c.industry_index(tile));
         }
         crate::tile_cmd::add_produced_cargo(tile, &mut produced, c);
@@ -1022,7 +1022,7 @@ pub(crate) fn acceptance_around_tiles(
     for tile in ta.tiles(c.map) {
         // Ignore industry if it has a neutral station.
         if !(c.s.station_serve_neutral)()
-            && crate::map_func::World::new(c.s).kind(tile) == TileType::MP_INDUSTRY
+            && crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_INDUSTRY)
             && !(c.c.industry_neutral)((c.c.industry_by_id)(c.industry_index(tile))).is_null()
         {
             continue;
