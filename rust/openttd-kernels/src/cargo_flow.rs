@@ -1490,7 +1490,7 @@ mod tests {
             ]);
             let list = station_list();
             CARGO_LIST.set(list);
-            OWNER.set(crate::station_service::openttd_rust_station_service_new());
+            OWNER.set(crate::station_service::create());
             let storage = crate::cargo_storage::Services {
                 flow_map,
                 ..crate::cargo_storage::tests::services()
@@ -1565,7 +1565,7 @@ mod tests {
                 drop(Box::from_raw(graph));
                 drop(Box::from_raw(pool));
                 crate::cargo_storage::tests::clean(list);
-                crate::station_service::openttd_rust_station_service_destroy(OWNER.get());
+                crate::station_service::destroy(OWNER.get());
                 for map in LIVE.get() {
                     drop(Box::from_raw(map));
                 }

@@ -1290,7 +1290,7 @@ mod settlement_tests {
         LOCAL.set(local);
         CUSTOM_SOUND.set(custom);
         VALID_COMPANY.set(valid);
-        let front = crate::vehicle_base::openttd_rust_vehicle_record_new(
+        let front = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
@@ -1453,8 +1453,7 @@ mod expense_type_tests {
                 (ExpensesType::EXPENSES_OTHER, ExpensesType::EXPENSES_OTHER),
             ),
         ] {
-            let record =
-                crate::vehicle_base::openttd_rust_vehicle_record_new(std::ptr::null_mut(), kind);
+            let record = crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), kind);
             let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(record).unwrap());
             assert_eq!(
                 (v.get_expense_type(true), v.get_expense_type(false)),

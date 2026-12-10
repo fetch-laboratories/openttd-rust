@@ -149,7 +149,8 @@ fn accessible(s: &Services, mut stop: *mut Stop, v: VehicleRef) -> *mut Stop {
     std::ptr::null_mut()
 }
 /// `RoadStop::RoadStop`: the Rust-owned part of a new road stop, with both bays free.
-fn create() -> *mut State {
+/// `new RoadStop`'s Rust owner.
+pub(crate) fn create() -> *mut State {
     Box::into_raw(Box::new(State {
         status: StatusFlags::from_element(StatusFlag::Bay0Free)
             .set(StatusFlag::Bay1Free)
@@ -160,7 +161,7 @@ fn create() -> *mut State {
 /// `RoadStop::~RoadStop`: de-initializes road stops.
 /// # Safety
 /// The caller transfers a live owner from `create` exactly once.
-unsafe fn destroy(state: *mut State) {
+pub(crate) unsafe fn destroy(state: *mut State) {
     // SAFETY: Caller transfers the owner; `delete nullptr` is a no-op.
     unsafe {
         let state = Box::from_raw(state);

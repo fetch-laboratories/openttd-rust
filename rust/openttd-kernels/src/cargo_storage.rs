@@ -197,7 +197,7 @@ enum Typed {
     Station(*mut StationCargoList),
 }
 impl CargoList {
-    fn new(vehicle: bool) -> Self {
+    pub(crate) fn new(vehicle: bool) -> Self {
         Self {
             fields: Fields::default(),
             nodes: Vec::new(),
@@ -2909,7 +2909,7 @@ pub(crate) mod tests {
         shell
     }
     pub(crate) fn list(vehicle: bool) -> *mut CargoList {
-        openttd_rust_cargo_list_new(u8::from(vehicle))
+        Box::into_raw(Box::new(CargoList::new(vehicle)))
     }
     fn vehicle(l: *mut CargoList) -> *mut VehicleCargoList {
         VehicleCargoList::of(l)
@@ -3524,7 +3524,7 @@ pub(crate) mod tests {
                 has_source_flag: no_source_flag,
                 ..crate::test_tables::SUBSIDY
             })));
-            let owner = crate::station_service::openttd_rust_station_service_new();
+            let owner = crate::station_service::create();
             unsafe {
                 (*crate::station_service::openttd_rust_station_service_fields(owner))
                     .always_accepted = 1;
@@ -3568,7 +3568,7 @@ pub(crate) mod tests {
                 subsidies,
                 ..crate::test_tables::CARGO
             }));
-            let front = crate::vehicle_base::openttd_rust_vehicle_record_new(
+            let front = crate::vehicle_base::VehicleRecord::new(
                 std::ptr::dangling_mut(),
                 crate::vehicle_type::VehicleType::VEH_TRAIN,
             );
@@ -3918,7 +3918,7 @@ pub(crate) mod tests {
             train: Box::default(),
         });
         let shell = std::ptr::from_mut(&mut *part).cast();
-        part.record = crate::vehicle_base::openttd_rust_vehicle_record_new(
+        part.record = crate::vehicle_base::VehicleRecord::new(
             shell,
             crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
@@ -4196,7 +4196,7 @@ mod scaling_tests {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     fn check_vehicle(s: &Services, size: u32) {
-        let list = openttd_rust_cargo_list_new(1);
+        let list = Box::into_raw(Box::new(CargoList::new(true)));
         let vehicle = VehicleCargoList::of(list);
         let args = StageArgs {
             accepted: false,
@@ -4261,7 +4261,7 @@ mod scaling_tests {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     fn check_station(s: &Services, size: u32) {
-        let list = openttd_rust_cargo_list_new(0);
+        let list = Box::into_raw(Box::new(CargoList::new(false)));
         let station = StationCargoList::of(list);
         // SAFETY: Both lists are live until destroyed at the end; every shell is a fresh packet.
         unsafe {
@@ -4288,7 +4288,7 @@ mod scaling_tests {
             // into it.
             assert_eq!(READS.get(), 2048, "{size}: station first-hit append reads");
             assert!(snapshot(list) == expected, "{size}: station append order");
-            let vehicle_list = openttd_rust_cargo_list_new(1);
+            let vehicle_list = Box::into_raw(Box::new(CargoList::new(true)));
             READS.set(0);
             let moved = StationCargoList::load(
                 station,

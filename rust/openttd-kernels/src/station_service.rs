@@ -195,13 +195,13 @@ impl Service {
     }
 }
 /// Allocate the Rust-owned part of a new station.
-fn create() -> *mut Service {
+pub(crate) fn create() -> *mut Service {
     Box::into_raw(Box::new(Service::new()))
 }
 /// Release the Rust-owned part of a destroyed station.
 /// # Safety
 /// `state` came from `create` and is not used afterwards.
-unsafe fn destroy(state: *mut Service) {
+pub(crate) unsafe fn destroy(state: *mut Service) {
     unsafe {
         drop(Box::from_raw(state));
     }
@@ -264,7 +264,7 @@ unsafe fn queue_relink(state: *mut Service) {
 }
 /// `st->loading_vehicles.size()`.
 /// SAFETY: `state` is a live owner.
-unsafe fn loading_vehicles_size(state: *const Service) -> usize {
+pub(crate) unsafe fn loading_vehicles_size(state: *const Service) -> usize {
     unsafe { (*state).queue.len() }
 }
 /// `st->loading_vehicles.push_back(vehicle)`.
@@ -301,7 +301,7 @@ pub(crate) unsafe fn loading_vehicles_remove(
 }
 /// `st->loading_vehicles.clear()`.
 /// SAFETY: `state` is a live owner; no node is used afterwards.
-unsafe fn loading_vehicles_clear(state: *mut Service) {
+pub(crate) unsafe fn loading_vehicles_clear(state: *mut Service) {
     for entry in unsafe { (*state).queue.drain(..) } {
         unsafe {
             drop(Box::from_raw(entry));
