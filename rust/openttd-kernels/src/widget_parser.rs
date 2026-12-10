@@ -154,7 +154,7 @@ pub struct Engine {
 
 impl Engine {
     /// `MakeNWidgets`' traversal of `length` parts.
-    pub fn make_nwidgets(length: u64, trailing_check: bool) -> Self {
+    pub fn new(length: u64, trailing_check: bool) -> Self {
         Self {
             length,
             position: 0,
@@ -171,7 +171,7 @@ impl Engine {
     }
 
     /// `MakeWindowNWidgetTree`'s traversal of `length` parts.
-    pub fn make_window_nwidget_tree(length: u64, trailing_check: bool) -> Self {
+    pub fn new_window(length: u64, trailing_check: bool) -> Self {
         Self {
             length,
             position: 0,
@@ -490,7 +490,7 @@ pub extern "C" fn openttd_rust_widget_parser_create(
     length: u64,
     trailing_check: u8,
 ) -> *mut std::ffi::c_void {
-    Box::into_raw(Box::new(Engine::make_nwidgets(length, trailing_check != 0))).cast()
+    Box::into_raw(Box::new(Engine::new(length, trailing_check != 0))).cast()
 }
 
 /// `MakeWindowNWidgetTree`'s engine for C++. `trailing_check` is the C++ `WITH_ASSERT` policy,
@@ -501,11 +501,7 @@ pub extern "C" fn openttd_rust_widget_parser_create_window(
     length: u64,
     trailing_check: u8,
 ) -> *mut std::ffi::c_void {
-    Box::into_raw(Box::new(Engine::make_window_nwidget_tree(
-        length,
-        trailing_check != 0,
-    )))
-    .cast()
+    Box::into_raw(Box::new(Engine::new_window(length, trailing_check != 0))).cast()
 }
 
 /// The next action of the traversal, for C++ to run after this returns. `response` is the

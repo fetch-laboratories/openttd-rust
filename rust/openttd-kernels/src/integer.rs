@@ -144,6 +144,7 @@ pub(crate) fn parse(src: &[u8], base: u8, width: u8, signed: bool, clamp: bool) 
 pub(crate) fn skip(src: &[u8], mut base: u8) -> usize {
     let mut pos = usize::from(src.starts_with(b"-"));
     if base == 0 {
+        // Only one prefix is read, as the original's boolean short-circuit ensures.
         if hexadecimal(&src[pos..]) {
             pos += 2;
             base = 16;

@@ -40,7 +40,8 @@ pub struct AlternatingStep {
 
 /// `AlternatingIterator::AlternatingIterator`'s state: `position` is 0 for a
 /// begin iterator, otherwise the range's distance; `before_at_first` is
-/// `before == first`.
+/// `before == first`. Starting from the end is not supported, unless the range is
+/// empty: the facade keeps the original's assertion.
 pub fn initialize(position: usize, before_at_first: bool) -> AlternatingState {
     let next_state = u8::from(before_at_first);
     AlternatingState {

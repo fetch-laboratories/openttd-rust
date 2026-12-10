@@ -361,7 +361,7 @@
   "site": "rust/openttd-kernels/src/widget_parser.rs | fn openttd_rust_widget_parser_create | allow unsafe_code",
   "operation": "widget_parser::openttd_rust_widget_parser_create",
   "source_contract": "The module's handle contract: the handle is a live engine from one create export, accessed by one call at a time and destroyed once (widget_parser.rs, widget_parser_ffi.h)",
-  "reason": "#1175: Only the `unsafe(no_mangle)` attribute of the export `MakeNWidgets` calls to create its engine (decision 10 of the F4 plan); the body boxes `Engine::make_nwidgets` and is safe.",
+  "reason": "#1175: Only the `unsafe(no_mangle)` attribute of the export `MakeNWidgets` calls to create its engine (decision 10 of the F4 plan); the body boxes `Engine::new` and is safe.",
   "retiring_owner": "#3",
   "retirement_condition": "Retires when `MakeNWidgets` (`src/widget.cpp:3477`) has no C++ caller, because nested widget trees are built in Rust. #3 tracks the remaining modules."
  },
@@ -373,7 +373,7 @@
   "site": "rust/openttd-kernels/src/widget_parser.rs | fn openttd_rust_widget_parser_create_window | allow unsafe_code",
   "operation": "widget_parser::openttd_rust_widget_parser_create_window",
   "source_contract": "The module's handle contract: the handle is a live engine from one create export, accessed by one call at a time and destroyed once (widget_parser.rs, widget_parser_ffi.h)",
-  "reason": "#1175: Only the `unsafe(no_mangle)` attribute of the export `MakeWindowNWidgetTree` calls to create its engine (decision 10 of the F4 plan); the body boxes `Engine::make_window_nwidget_tree` and is safe.",
+  "reason": "#1175: Only the `unsafe(no_mangle)` attribute of the export `MakeWindowNWidgetTree` calls to create its engine (decision 10 of the F4 plan); the body boxes `Engine::new_window` and is safe.",
   "retiring_owner": "#3",
   "retirement_condition": "Retires when `MakeWindowNWidgetTree` (`src/widget.cpp:3495`) has no C++ caller, because nested widget trees are built in Rust. #3 tracks the remaining modules."
  },
