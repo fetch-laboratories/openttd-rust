@@ -139,9 +139,6 @@ impl<'a> Founding<'a> {
     fn map(&self) -> crate::map_func::Map {
         *self.map.get_or_init(|| self.shared.map())
     }
-    fn size_y(&self) -> u32 {
-        crate::map_func::World::new(self.shared).size_y()
-    }
     fn engine(&self, town: TownRef) -> Engine<'a> {
         let map = OnceCell::new();
         let _ = map.set(self.map());
@@ -164,7 +161,7 @@ impl<'a> Founding<'a> {
             self.map().tile_y(tile),
             diameter,
             self.map().size_x(),
-            self.size_y(),
+            crate::map_func::World::new(self.shared).size_y(),
         )
     }
     /// Towns must all share a grid so their road networks mesh when they interpenetrate.
@@ -199,7 +196,11 @@ impl<'a> Founding<'a> {
     ) -> Option<crate::strings_type::StringID> {
         w::hit(w::TOWN_PLACEMENT);
         // Check if too close to the edge of map.
-        if self.map().distance_from_edge(tile, self.size_y()) < 12 {
+        if self
+            .map()
+            .distance_from_edge(tile, crate::map_func::World::new(self.shared).size_y())
+            < 12
+        {
             return Some(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB);
         }
         // Check distance to all other towns.
@@ -246,7 +247,10 @@ impl<'a> Founding<'a> {
                 {
                     counter += 1;
                 }
-                spiral = spiral.advance(self.map().size_x(), self.size_y());
+                spiral = spiral.advance(
+                    self.map().size_x(),
+                    crate::map_func::World::new(self.shared).size_y(),
+                );
             }
             if counter < VALID_TILE_GOAL {
                 return Some(STR_ERROR_SITE_UNSUITABLE);
@@ -287,11 +291,17 @@ impl<'a> Founding<'a> {
                             max_dist = dist;
                         }
                     }
-                    test = test.advance(self.map().size_x(), self.size_y());
+                    test = test.advance(
+                        self.map().size_x(),
+                        crate::map_func::World::new(self.shared).size_y(),
+                    );
                 }
                 return furthest;
             }
-            coast = coast.advance(self.map().size_x(), self.size_y());
+            coast = coast.advance(
+                self.map().size_x(),
+                crate::map_func::World::new(self.shared).size_y(),
+            );
         }
         // If we get here just give up.
         TileIndex::INVALID
@@ -442,8 +452,11 @@ impl<'a> Founding<'a> {
         loop {
             // Generate a tile index not too close from the edge
             let random = self.random();
-            let mut tile =
-                self.align_tile_to_grid(self.map().random_tile_seed(self.size_y(), random), layout);
+            let mut tile = self.align_tile_to_grid(
+                self.map()
+                    .random_tile_seed(crate::map_func::World::new(self.shared).size_y(), random),
+                layout,
+            );
             // If we tried to place the town on water, find a suitable land tile nearby.
             // Otherwise, evaluate the land tile.
             let valid = if crate::map_func::World::new(self.shared)
