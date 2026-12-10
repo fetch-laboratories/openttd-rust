@@ -35,13 +35,15 @@ enum OpenTTDRustAdminOperation {
 	OTTD_ADMIN_RESTORE_TOP, OTTD_ADMIN_PUSH_NULL,
 };
 
-/** Direction 0 Squirrel->JSON, 1 incoming GetObject including root/rollback policy. index is
+/** The create functions make the engine of ScriptAdminConvertToJSON (Squirrel->JSON) and of
+ * ScriptAdminConvertFromJSON (incoming GetObject including root/rollback policy). index is
  * int64 SQInteger even on i686; depth is the original 32-bit int. C++ executes each action after
  * advance returns, so VM, metamethod, JSON and log exceptions never cross a Rust frame; destroy on
  * an exception runs no pending VM pops, rollback or diagnostics. Reentrant calls own separate
  * engines. Handles are live, nonnull and exclusive, use original valid VM indices and are destroyed
  * once; additional control allocations change resource-exhaustion timing. */
-OpenTTDRustAdminConversion *openttd_rust_admin_conversion_create(uint8_t direction, int64_t index, int32_t depth);
+OpenTTDRustAdminConversion *openttd_rust_admin_conversion_create_to_json(int64_t index, int32_t depth);
+OpenTTDRustAdminConversion *openttd_rust_admin_conversion_create_from_json();
 
 /**
  * Supply the previous action's result: raw pinned type, 0/1 iterator availability,

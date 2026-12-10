@@ -105,7 +105,6 @@ ScriptStationList_CargoPlanned::ScriptStationList_CargoPlanned(
 static_assert(sizeof(uint) == sizeof(uint32_t));
 static_assert(sizeof(SQInteger) == sizeof(int64_t));
 static_assert(sizeof(StationID::BaseType) == sizeof(uint16_t));
-static_assert(ScriptStationList_Cargo::CM_WAITING == 0 && ScriptStationList_Cargo::CM_PLANNED == 1);
 static_assert(ScriptStationList_Cargo::CS_BY_FROM == 0 && ScriptStationList_Cargo::CS_VIA_BY_FROM == 1);
 static_assert(ScriptStationList_Cargo::CS_BY_VIA == 2 && ScriptStationList_Cargo::CS_FROM_BY_VIA == 3);
 static_assert(sizeof(OpenTTDCargoCollector) == 16 && alignof(OpenTTDCargoCollector) == alignof(uint32_t));
@@ -137,80 +136,91 @@ private:
 	const GoodsEntry *ge = nullptr;
 };
 
-void ScriptStationList_Cargo::AddCargo(CargoMode mode, CargoSelector selector, StationID station_id, CargoType cargo, StationID other_station)
+template <ScriptStationList_Cargo::CargoSelector Tselector>
+void ScriptStationList_CargoWaiting::Add(StationID station_id, CargoType cargo, StationID other_station)
 {
-	CargoCollector collector(this, station_id, cargo, other_station, selector);
+	CargoCollector collector(this, station_id, cargo, other_station, Tselector);
 	if (collector.GE() == nullptr) return;
 	if (!collector.GE()->HasData()) return;
 
-	/* Rust selects traversal/filter/grouping policy. C++ performs actual typed
-	 * begin/end, equal_range and find; no STL or world layout crosses the ABI. */
-	const auto plan = openttd_rust_cargo_plan(mode, selector);
-	switch (plan) {
-		case 0: [[fallthrough]];
-		case 1: {
-			const auto packets = collector.GE()->GetData().cargo.Packets();
-			const auto range = plan == 1 ? packets->equal_range(other_station) : std::pair{packets->begin(), packets->end()};
-			for (auto iter = range.first; iter != range.second; ++iter) collector.Packet((*iter)->GetFirstStation(), iter.GetKey(), (*iter)->Count());
-			break;
+	StationCargoList::ConstIterator iter = collector.GE()->GetData().cargo.Packets()->begin();
+	StationCargoList::ConstIterator end = collector.GE()->GetData().cargo.Packets()->end();
+	for (; iter != end; ++iter) {
+		collector.Packet((*iter)->GetFirstStation(), iter.GetKey(), (*iter)->Count());
+	}
+}
+
+template <ScriptStationList_Cargo::CargoSelector Tselector>
+void ScriptStationList_CargoPlanned::Add(StationID station_id, CargoType cargo, StationID other_station)
+{
+	CargoCollector collector(this, station_id, cargo, other_station, Tselector);
+	if (collector.GE() == nullptr) return;
+	if (!collector.GE()->HasData()) return;
+
+	FlowStatMap::const_iterator iter = collector.GE()->GetData().flows.begin();
+	FlowStatMap::const_iterator end = collector.GE()->GetData().flows.end();
+	for (; iter != end; ++iter) {
+		const FlowStat::SharesMap *shares = iter->second.GetShares();
+		collector.Origin(iter->first);
+		for (FlowStat::SharesMap::const_iterator flow_iter = shares->begin(); flow_iter != shares->end(); ++flow_iter) {
+			collector.Share(flow_iter->second, flow_iter->first);
 		}
-		case 2: [[fallthrough]];
-		case 3: {
-			const auto &flows = collector.GE()->GetData().flows;
-			auto feed_origin = [&collector](FlowStatMap::const_iterator iter) {
-				collector.Origin(iter->first);
-				const auto *shares = iter->second.GetShares();
-				for (auto share = shares->begin(); share != shares->end(); ++share) collector.Share(share->second, share->first);
-			};
-			if (plan == 3) {
-				auto iter = flows.find(other_station);
-				if (iter == flows.end()) return;
-				feed_origin(iter);
-			} else {
-				for (auto iter = flows.begin(); iter != flows.end(); ++iter) feed_origin(iter);
-			}
-			break;
-		}
-		default: NOT_REACHED();
 	}
 }
 
 ScriptStationList_CargoWaitingByFrom::ScriptStationList_CargoWaitingByFrom(StationID station_id, CargoType cargo)
 {
-	this->AddCargo(CM_WAITING, CS_BY_FROM, station_id, cargo);
+	this->Add<CS_BY_FROM>(station_id, cargo);
 }
 
-ScriptStationList_CargoWaitingViaByFrom::ScriptStationList_CargoWaitingViaByFrom(StationID station_id, CargoType cargo, StationID other_station)
+ScriptStationList_CargoWaitingViaByFrom::ScriptStationList_CargoWaitingViaByFrom(StationID station_id, CargoType cargo, StationID via)
 {
-	this->AddCargo(CM_WAITING, CS_VIA_BY_FROM, station_id, cargo, other_station);
+	CargoCollector collector(this, station_id, cargo, via, CS_VIA_BY_FROM);
+	if (collector.GE() == nullptr) return;
+	if (!collector.GE()->HasData()) return;
+
+	std::pair<StationCargoList::ConstIterator, StationCargoList::ConstIterator> range = collector.GE()->GetData().cargo.Packets()->equal_range(via);
+	for (StationCargoList::ConstIterator iter = range.first; iter != range.second; ++iter) {
+		collector.Packet((*iter)->GetFirstStation(), iter.GetKey(), (*iter)->Count());
+	}
 }
 
 ScriptStationList_CargoWaitingByVia::ScriptStationList_CargoWaitingByVia(StationID station_id, CargoType cargo)
 {
-	this->AddCargo(CM_WAITING, CS_BY_VIA, station_id, cargo);
+	this->Add<CS_BY_VIA>(station_id, cargo);
 }
 
-ScriptStationList_CargoWaitingFromByVia::ScriptStationList_CargoWaitingFromByVia(StationID station_id, CargoType cargo, StationID other_station)
+ScriptStationList_CargoWaitingFromByVia::ScriptStationList_CargoWaitingFromByVia(StationID station_id, CargoType cargo, StationID from)
 {
-	this->AddCargo(CM_WAITING, CS_FROM_BY_VIA, station_id, cargo, other_station);
+	this->Add<CS_FROM_BY_VIA>(station_id, cargo, from);
 }
 
 ScriptStationList_CargoPlannedByFrom::ScriptStationList_CargoPlannedByFrom(StationID station_id, CargoType cargo)
 {
-	this->AddCargo(CM_PLANNED, CS_BY_FROM, station_id, cargo);
+	this->Add<CS_BY_FROM>(station_id, cargo);
 }
 
-ScriptStationList_CargoPlannedViaByFrom::ScriptStationList_CargoPlannedViaByFrom(StationID station_id, CargoType cargo, StationID other_station)
+ScriptStationList_CargoPlannedViaByFrom::ScriptStationList_CargoPlannedViaByFrom(StationID station_id, CargoType cargo, StationID via)
 {
-	this->AddCargo(CM_PLANNED, CS_VIA_BY_FROM, station_id, cargo, other_station);
+	this->Add<CS_VIA_BY_FROM>(station_id, cargo, via);
 }
 
 ScriptStationList_CargoPlannedByVia::ScriptStationList_CargoPlannedByVia(StationID station_id, CargoType cargo)
 {
-	this->AddCargo(CM_PLANNED, CS_BY_VIA, station_id, cargo);
+	this->Add<CS_BY_VIA>(station_id, cargo);
 }
 
-ScriptStationList_CargoPlannedFromByVia::ScriptStationList_CargoPlannedFromByVia(StationID station_id, CargoType cargo, StationID other_station)
+ScriptStationList_CargoPlannedFromByVia::ScriptStationList_CargoPlannedFromByVia(StationID station_id, CargoType cargo, StationID from)
 {
-	this->AddCargo(CM_PLANNED, CS_FROM_BY_VIA, station_id, cargo, other_station);
+	CargoCollector collector(this, station_id, cargo, from, CS_FROM_BY_VIA);
+	if (collector.GE() == nullptr) return;
+	if (!collector.GE()->HasData()) return;
+
+	FlowStatMap::const_iterator iter = collector.GE()->GetData().flows.find(from);
+	if (iter == collector.GE()->GetData().flows.end()) return;
+	const FlowStat::SharesMap *shares = iter->second.GetShares();
+	collector.Origin(iter->first);
+	for (FlowStat::SharesMap::const_iterator flow_iter = shares->begin(); flow_iter != shares->end(); ++flow_iter) {
+		collector.Share(flow_iter->second, flow_iter->first);
+	}
 }

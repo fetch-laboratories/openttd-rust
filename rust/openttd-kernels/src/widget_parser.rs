@@ -6,6 +6,9 @@
  */
 
 //! Descriptor traversal only; all polymorphic widget operations run after return.
+//!
+//! The handle contract of the exports: a handle is a live engine from one of the create
+//! exports, accessed by one call at a time, and destroyed once.
 
 use crate::widget_type::WidgetType;
 
@@ -150,7 +153,8 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(length: u64, window: bool, trailing_check: bool) -> Self {
+    /// `MakeNWidgets`' traversal of `length` parts.
+    pub fn make_nwidgets(length: u64, trailing_check: bool) -> Self {
         Self {
             length,
             position: 0,
@@ -160,7 +164,24 @@ impl Engine {
             body: 0,
             horizontal: false,
             trailing_check,
-            role: if window { Role::First } else { Role::Main },
+            role: Role::Main,
+            control: Control::Init,
+            frames: Vec::new(),
+        }
+    }
+
+    /// `MakeWindowNWidgetTree`'s traversal of `length` parts.
+    pub fn make_window_nwidget_tree(length: u64, trailing_check: bool) -> Self {
+        Self {
+            length,
+            position: 0,
+            next_slot: 1,
+            root: 0,
+            shade: 0,
+            body: 0,
+            horizontal: false,
+            trailing_check,
+            role: Role::First,
             control: Control::Init,
             frames: Vec::new(),
         }
@@ -451,4 +472,64 @@ impl Engine {
             }
         }
     }
+}
+
+/// `IsAttributeWidgetPartType` (bit 0) and `IsContainerWidgetType` (bit 1) for C++, on the raw
+/// part tag.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_widget_part_classify(kind: u8) -> u8 {
+    u8::from(is_attribute_widget_part_type(WidgetType(kind)))
+        | (u8::from(is_container_widget_type(WidgetType(kind))) << 1)
+}
+
+/// `MakeNWidgets`' engine for C++. `trailing_check` is the C++ `WITH_ASSERT` policy, 0 or 1.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_widget_parser_create(
+    length: u64,
+    trailing_check: u8,
+) -> *mut std::ffi::c_void {
+    Box::into_raw(Box::new(Engine::make_nwidgets(length, trailing_check != 0))).cast()
+}
+
+/// `MakeWindowNWidgetTree`'s engine for C++. `trailing_check` is the C++ `WITH_ASSERT` policy,
+/// 0 or 1.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export")]
+pub extern "C" fn openttd_rust_widget_parser_create_window(
+    length: u64,
+    trailing_check: u8,
+) -> *mut std::ffi::c_void {
+    Box::into_raw(Box::new(Engine::make_window_nwidget_tree(
+        length,
+        trailing_check != 0,
+    )))
+    .cast()
+}
+
+/// The next action of the traversal, for C++ to run after this returns. `response` is the
+/// previous action's scalar result (`widget_parser_ffi.h`).
+///
+/// # Safety
+/// `handle` meets the module's handle contract.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that borrows its handle")]
+pub unsafe extern "C" fn openttd_rust_widget_parser_advance(
+    handle: *mut std::ffi::c_void,
+    response: u8,
+) -> Action {
+    // SAFETY: The handle contract of this function.
+    unsafe { &mut *handle.cast::<Engine>() }.advance(response)
+}
+
+/// Destroy an engine, for C++, without running a pending construction or cleanup.
+///
+/// # Safety
+/// `handle` meets the module's handle contract, and this destroys it.
+#[unsafe(no_mangle)]
+#[allow(unsafe_code, reason = "an export that takes back its handle")]
+pub unsafe extern "C" fn openttd_rust_widget_parser_destroy(handle: *mut std::ffi::c_void) {
+    // SAFETY: The handle contract of this function.
+    drop(unsafe { Box::from_raw(handle.cast::<Engine>()) });
 }

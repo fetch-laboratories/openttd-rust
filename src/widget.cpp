@@ -3377,17 +3377,18 @@ struct WidgetParserSlots {
 	}
 };
 
-std::unique_ptr<NWidgetBase> RunWidgetParser(std::span<const NWidgetPart> parts, std::unique_ptr<NWidgetBase> &initial, NWidgetStacked **shade_select)
-{
 #ifdef WITH_ASSERT
-	constexpr uint8_t trailing_check = 1;
+constexpr uint8_t WIDGET_PARSER_TRAILING_CHECK = 1;
 #else
-	constexpr uint8_t trailing_check = 0;
+constexpr uint8_t WIDGET_PARSER_TRAILING_CHECK = 0;
 #endif
+
+using WidgetParserOwner = std::unique_ptr<OpenTTDRustWidgetParser, decltype(&openttd_rust_widget_parser_destroy)>;
+
+std::unique_ptr<NWidgetBase> RunWidgetParser(WidgetParserOwner parser, std::span<const NWidgetPart> parts, std::unique_ptr<NWidgetBase> &initial, NWidgetStacked **shade_select)
+{
 	/* Typed construction, callbacks and exceptions occur after each Rust return.
 	 * On exceptions the borrowed initial owner keeps already-committed children. */
-	using Owner = std::unique_ptr<OpenTTDRustWidgetParser, decltype(&openttd_rust_widget_parser_destroy)>;
-	Owner parser{openttd_rust_widget_parser_create(parts.size(), shade_select != nullptr ? 1 : 0, trailing_check), openttd_rust_widget_parser_destroy};
 	WidgetParserSlots slots;
 	slots.entries.emplace_back(std::make_unique<WidgetParserSlot>(&initial));
 	auto slot_at = [&slots](uint64_t id) -> WidgetParserSlot & {
@@ -3473,7 +3474,8 @@ std::unique_ptr<NWidgetBase> RunWidgetParser(std::span<const NWidgetPart> parts,
  */
 std::unique_ptr<NWidgetBase> MakeNWidgets(std::span<const NWidgetPart> nwid_parts, std::unique_ptr<NWidgetBase> &&container)
 {
-	return RunWidgetParser(nwid_parts, container, nullptr);
+	WidgetParserOwner parser{openttd_rust_widget_parser_create(nwid_parts.size(), WIDGET_PARSER_TRAILING_CHECK), openttd_rust_widget_parser_destroy};
+	return RunWidgetParser(std::move(parser), nwid_parts, container, nullptr);
 }
 
 /**
@@ -3490,7 +3492,8 @@ std::unique_ptr<NWidgetBase> MakeWindowNWidgetTree(std::span<const NWidgetPart> 
 	/* Preserve the unconditional entry write before any new control allocations. */
 	*shade_select = nullptr;
 	std::unique_ptr<NWidgetBase> first;
-	return RunWidgetParser(nwid_parts, first, shade_select);
+	WidgetParserOwner parser{openttd_rust_widget_parser_create_window(nwid_parts.size(), WIDGET_PARSER_TRAILING_CHECK), openttd_rust_widget_parser_destroy};
+	return RunWidgetParser(std::move(parser), nwid_parts, first, shade_select);
 }
 
 /**
