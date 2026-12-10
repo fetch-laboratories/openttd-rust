@@ -19,7 +19,7 @@ use crate::control_codes::{
     SCC_ENCODED, SCC_ENCODED_INTERNAL, SCC_ENCODED_NUMERIC, SCC_ENCODED_STRING,
     SCC_RECORD_SEPARATOR,
 };
-use crate::strings_type::{StringID, StringParameterData};
+use crate::strings_type::{EncodedBytes, StringID, StringParameterData};
 use crate::{builder, consumer, integer, utf8};
 
 // Existing native result protocol, unwrapped only by `view`.
@@ -77,7 +77,7 @@ pub struct Diagnostic {
 
 #[derive(Default)]
 pub(super) struct Output {
-    bytes: Vec<u8>,
+    bytes: EncodedBytes,
     diagnostics: Vec<Diagnostic>,
     apply: bool,
     assertion_kind: u8,
@@ -89,12 +89,12 @@ pub(super) struct Output {
 impl Output {
     pub(super) fn view(&self) -> View {
         View {
-            bytes: if self.bytes.is_empty() {
+            bytes: if self.bytes.as_slice().is_empty() {
                 std::ptr::null()
             } else {
-                self.bytes.as_ptr()
+                self.bytes.as_slice().as_ptr()
             },
-            length: self.bytes.len(),
+            length: self.bytes.as_slice().len(),
             diagnostic_count: self.diagnostics.len(),
             assertion_offset: self.assertion_offset,
             assertion_length: self.assertion_length,
@@ -105,7 +105,7 @@ impl Output {
     }
 
     /// The output bytes.
-    pub(super) fn into_bytes(self) -> Vec<u8> {
+    pub(super) fn into_bytes(self) -> EncodedBytes {
         self.bytes
     }
 
@@ -933,7 +933,7 @@ mod tests {
             {
                 return Err(Failed(STRING_ASSERTION));
             }
-            Ok(output.bytes.clone())
+            Ok(output.bytes.as_slice().to_vec())
         }
 
         fn numeric(&self) -> bool {
