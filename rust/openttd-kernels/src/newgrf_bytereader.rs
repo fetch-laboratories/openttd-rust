@@ -6,9 +6,9 @@
 //! dispatch constructs that reader in a [`ByteReaderStorage`] over the bytes
 //! [`ByteReader::tail`] hands it, and passes the view to the Rust property parsers and to the
 //! leaves of the unported handlers. A failed read is [`OTTDByteReaderSignal`], which returns
-//! through Rust to `DecodeSpecialSprite`; only an unported handler's leaf, the fixtures'
-//! `GrfChangeInfoHandler` members and `openttd_rust_load_translation` hand it back to a C++
-//! frame, which throws the C++ signal. The C++ reader and `tail` leave when #669's "`NewGRF`
+//! through Rust to `DecodeSpecialSprite`. An unported handler's leaf catches the C++ signal its
+//! handler throws and returns it to Rust as false; only the fixtures' `GrfChangeInfoHandler`
+//! members and `openttd_rust_load_translation` throw the C++ signal again in a C++ frame. The C++ reader and `tail` leave when #669's "`NewGRF`
 //! configuration/common publication/actions delivery" line ports those handlers.
 //!
 //! Both readers meet one contract, which their constructors take. For [`ByteReader`], the

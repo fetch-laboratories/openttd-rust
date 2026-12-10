@@ -2,14 +2,13 @@
 /** @file house_definition_ffi.h Native shells and typed leaves for house definitions. */
 #ifndef RUST_HOUSE_DEFINITION_FFI_H
 #define RUST_HOUSE_DEFINITION_FFI_H
-#include "newgrf_bytereader_ffi.h"
+#include "service_defaults.hpp"
 #include "../house.h"
 struct OpenTTDHouseDefinitionValidity { uint16_t availability, substitute; uint8_t flags; };
 struct OpenTTDHouseDefinitionPart { uint8_t flags, population; bool enabled; };
 struct OpenTTDHouseDefinitionEarly { int32_t year; uint16_t availability; bool enabled; };
 struct OpenTTDHouseDefinitionCargo { uint32_t label; CargoType cargo; };
 struct OpenTTDHouseResolverServices;
-struct OpenTTDGrfLoadingServices;
 struct OpenTTDHouseDefinitionServices {
 	const OpenTTDHouseResolverServices *resolver;
 	const HouseSpec *(*get)(uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(get);

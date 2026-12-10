@@ -8,9 +8,10 @@
 //! game-state mutex serializes them, the loader runs an action only with a live current file
 //! and config, and every table the loader table names is process-lifetime. The reserve and
 //! activation stages read through a C++ `ByteReader` the loader builds over the pseudo
-//! sprite's bytes, which the property handlers move; a failed read returns through each
-//! body to `DecodeSpecialSprite`. The handlers still written in C++ are the loader table's
-//! leaves, which return false where the C++ handler threw.
+//! sprite's unchanged bytes, whose cursor the property handlers advance; a failed read
+//! returns through each body to `DecodeSpecialSprite`. The handlers still written in C++ are
+//! the loader table's leaves, which catch the C++ signal and return false, which the
+//! dispatch returns as [`OTTDByteReaderSignal`].
 use crate::debug::grf_msg;
 use crate::newgrf::{GrfLoadingStage, GrfSpecFeature};
 use crate::newgrf_bytereader::{
@@ -98,7 +99,9 @@ fn change_info_leaf(
 }
 
 /// `InvokeGrfChangeInfoHandler::Invoke`: the `GrfChangeInfoHandler` member of `feature` for
-/// `stage`, `funcs` with each instantiation's `switch (stage)`.
+/// `stage`. The original looks the feature up in `funcs`, a table listed in feature order
+/// that ends at `GSF_BADGES` and holds no invoker for `GSF_SIGNALS`; each instantiation then
+/// switches on the stage, as [`reserve`] and [`activation`] match on the feature.
 pub(crate) fn invoke_grf_change_info_handler(
     s: &Services,
     feature: GrfSpecFeature,
@@ -108,9 +111,8 @@ pub(crate) fn invoke_grf_change_info_handler(
     buf: &mut ByteReaderRef<'_>,
     stage: GrfLoadingStage,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
-    // `funcs` must be listed in feature order: it ends at `GSF_BADGES`, and `GSF_SIGNALS` has
-    // no invoker.
-    if feature.0 > GrfSpecFeature::GSF_BADGES.0 || feature == GrfSpecFeature::GSF_SIGNALS {
+    // A feature past `funcs`' end, or the `GSF_SIGNALS` hole, has no invoker.
+    if feature > GrfSpecFeature::GSF_BADGES || feature == GrfSpecFeature::GSF_SIGNALS {
         return Ok(ChangeInfoResult::CIR_UNKNOWN);
     }
     match stage {
@@ -268,7 +270,7 @@ pub(crate) fn feature_change_info(
     let numinfo = u32::from(buf.read_byte()?);
     let engine = u32::from(buf.read_extended_byte()?);
 
-    if feature.0 >= GrfSpecFeature::GSF_END.0 {
+    if feature >= GrfSpecFeature::GSF_END {
         grf_msg!(
             1,
             "FeatureChangeInfo: Unsupported feature 0x{:02X}, skipping",

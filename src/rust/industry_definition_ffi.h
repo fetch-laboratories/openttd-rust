@@ -3,9 +3,8 @@
 #ifndef RUST_INDUSTRY_DEFINITION_FFI_H
 #define RUST_INDUSTRY_DEFINITION_FFI_H
 #include "service_defaults.hpp"
-#include "newgrf_bytereader_ffi.h"
+#include "../newgrf_badge_type.h"
 #include "../industrytype.h"
-struct OpenTTDGrfLoadingServices;
 struct OpenTTDSharedServices;
 /** Rust owns the specs; the original tables stay native. Calls hold the game-state mutex. */
 struct OpenTTDIndustryDefinitionServices {

@@ -1,7 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Opaque native sprite-layout records, and the call-local sequence `StationChangeInfo`
 //! builds. Rust holds the sequence vector's storage on its stack and controls its
-//! construction, move and destruction through the station table. Field addresses belong to one appended item and end before emplace/reset/move;
+//! construction, move and destruction through the station table: a guard constructs it in
+//! place and destroys it when it leaves scope. Field addresses belong to one appended item
+//! and end before emplace/move/destroy;
 //! no Rust reference or field access crosses a checked helper writing that payload.
 
 /// `NewGRFSpriteLayout` (`newgrf_commons.h`), opaque.

@@ -7,13 +7,10 @@
 struct StationSpec;
 struct OpenTTDSharedServices;
 struct RoadStopSpec;
-struct GRFFile;
 struct SpriteGroup;
 using OpenTTDStationSequence = std::vector<DrawTileSeqStruct>;
 /** Storage for the sequence vector that Rust holds on its stack. */
 struct alignas(8) OpenTTDStationSequenceStorage { uint8_t storage[32]; };
-struct OpenTTDAction2Services;
-struct OpenTTDGrfLoadingServices;
 struct OpenTTDStationDefinitionServices {
 	OpenTTDStationSequence *(*sequence_construct)(OpenTTDStationSequenceStorage *) noexcept OPENTTD_SERVICE_DEFAULT(sequence_construct);
 	void (*sequence_destroy)(OpenTTDStationSequence *) noexcept OPENTTD_SERVICE_DEFAULT(sequence_destroy);
