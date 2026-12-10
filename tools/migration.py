@@ -1524,15 +1524,14 @@ def main() -> None:
 
     def select_role(role: str) -> dict[str, str]:
         nonlocal env
-        env = (
+        # Its cache commands and builds run inside the slot; name it to them.
+        env = slot_environment(
             compiler_cache_environment(
                 original_environment, role, bypass=args.ccache_bypass
             )
             if args.ccache
-            else original_environment.copy()
+            else original_environment
         )
-        # Its cache commands and builds run inside the slot; name it to them.
-        env = slot_environment(env)
         if cache_executable:
             settings, text = compiler_cache_settings(cache_executable, env)
             (evidence / f"{role}-ccache-config.log").write_text(text)
