@@ -317,16 +317,17 @@ def classify(cwd: Path, sha: str, base: str) -> Merge:
     return Merge(full, parents, classification, findings)
 
 
-def merges_since(cwd: Path, reviewed: str) -> list[str]:
-    """Merges on HEAD's first-parent line after the reviewed commit, oldest first."""
-    if git_bytes(cwd, "merge-base", "--is-ancestor", reviewed, "HEAD").returncode:
+def merges_since(cwd: Path, reviewed: str, head: str = "HEAD") -> list[str]:
+    """Merges on the head's first-parent line after the reviewed commit, oldest
+    first. `ci.py enqueue` passes the PR's head, which need not be checked out."""
+    if git_bytes(cwd, "merge-base", "--is-ancestor", reviewed, head).returncode:
         raise RuntimeError(
-            f"{reviewed} is not a commit that HEAD contains; pass the reviewed head"
+            f"{reviewed} is not a commit that {head} contains; pass the reviewed head"
             " of this branch, or check out the PR's head first"
         )
     listing = git(
         cwd, "rev-list", "--reverse", "--first-parent", "--min-parents=2",
-        f"{reviewed}..HEAD",
+        f"{reviewed}..{head}",
     )  # fmt: skip
     return listing.split()
 

@@ -50,6 +50,7 @@ class Comment(TypedDict):
 
     id: int
     html_url: str
+    created_at: NotRequired[str]
     updated_at: str
     body: str
     user: NotRequired[User | None]
