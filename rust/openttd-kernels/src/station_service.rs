@@ -1587,7 +1587,6 @@ pub struct Loading {
     pub(crate) unload_type: extern "C" fn(VehicleRef) -> u8,
     pub(crate) passenger_cargo: extern "C" fn(VehicleRef) -> bool,
     pub(crate) station_length_penalty: extern "C" fn() -> bool,
-    pub(crate) current_company: extern "C" fn() -> u8,
     pub(crate) vehicle: *const crate::vehicle::VehicleServices,
     /// The canonical cargo-list services for in-place vehicle list operations.
     pub(crate) cargo: *const crate::cargo_storage::Services,
@@ -1598,7 +1597,6 @@ pub struct Loading {
     pub(crate) subtract_profit: extern "C" fn(VehicleRef, i64),
     pub(crate) indicator: extern "C" fn(VehicleRef) -> bool,
     pub(crate) show_indicator: extern "C" fn(VehicleRef, u8, u32),
-    pub(crate) set_current_company: extern "C" fn(u8),
     pub(crate) get_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
     pub(crate) create_payment: extern "C" fn(VehicleRef) -> *mut NativePayment,
     pub(crate) delete_payment: extern "C" fn(*mut NativePayment),
@@ -1969,8 +1967,11 @@ fn handle_station_refit(
     if !iterate_vehicle_parts(v_start, |part| l.cargo_list(part).stored_count() == 0) {
         return;
     }
-    let cur_company = (l.current_company)();
-    (l.set_current_company)(v.owner().0);
+    // SAFETY: The immutable shared and refit tables outlive this entry.
+    let (shared, finance) =
+        unsafe { (&*w.shared, (*c.refit.services).common.base.commands.finance) };
+    let cur_company = (shared.current_company)();
+    (finance.set_current_company)(v.owner().0);
     let mut refit_mask = (unsafe { &*l.vehicle }.engine)(v).info().refit_mask();
     /* Remove old capacity from consist capacity and collect refit mask. */
     // `PrepareRefitAction`.
@@ -2075,7 +2076,7 @@ fn handle_station_refit(
             .wrapping_add(u32::from(part.cargo_cap()).wrapping_sub(remaining));
         true
     });
-    (l.set_current_company)(cur_company);
+    (finance.set_current_company)(cur_company);
 }
 /// `PrepareUnload`: prepare the vehicle to be unloaded.
 pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links: &Links) {
@@ -2867,7 +2868,6 @@ crate::abi::layouts! {
         unload_type,
         passenger_cargo,
         station_length_penalty,
-        current_company,
         vehicle,
         set_cargo_unloading,
         set_loading_finished,
@@ -2876,7 +2876,6 @@ crate::abi::layouts! {
         subtract_profit,
         indicator,
         show_indicator,
-        set_current_company,
         get_payment,
         create_payment,
         delete_payment,

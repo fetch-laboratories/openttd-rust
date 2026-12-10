@@ -1,5 +1,3 @@
-forwarded | src/economy.cpp | current_company = GetRustCompanyFinanceServices().current_company
-forwarded | src/economy.cpp | set_current_company = GetRustCompanyFinanceServices().set_current_company
 rebound | GetRustAircraftVehicle | src/rust/station_command_services.hpp | aircraft_vehicle
 rebound | GetRustAircraftVehicle | src/rust/vehicle_refit_services.hpp | aircraft_handle
 rebound | OpenTTDCargoSpecValid | src/station_cmd.cpp | cargo_valid
@@ -25,8 +23,6 @@ rebound | RustBaseStationID | src/rust/services.cpp | station_id
 rebound | RustBaseStationID | src/station.cpp | id
 rebound | RustClosestWaterDistance | src/newgrf_industries.cpp | water_distance
 rebound | RustClosestWaterDistance | src/town_cmd.cpp | water_distance
-rebound | RustCurrentCompanyID | src/rust/company_adapter.cpp | current_company
-rebound | RustCurrentCompanyID | src/rust/services.cpp | current_company
 rebound | RustIndustryByID | src/industry_cmd.cpp | industry
 rebound | RustIndustryByID | src/station.cpp | industry_by_id
 rebound | RustIndustryCanonicalOwner | src/industry_cmd.cpp | owner

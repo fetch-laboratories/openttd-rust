@@ -555,7 +555,6 @@ pub(crate) extern "C" fn command_name(_: u8) -> crate::services::ByteSpan {
 
 /// `crate::company::FinanceServices` with every callback unreachable.
 pub(crate) const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
-    current_company: unreachable0,
     set_current_company: unreachable1,
     networking: unreachable0,
     company_finances: unreachable1,
@@ -1922,7 +1921,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         unload_type: unreachable1,
         passenger_cargo: unreachable1,
         station_length_penalty: unreachable0,
-        current_company: unreachable0,
         vehicle: ptr::null(),
         cargo: ptr::null(),
         set_cargo_unloading: unreachable2,
@@ -1932,7 +1930,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         subtract_profit: unreachable2,
         indicator: unreachable1,
         show_indicator: unreachable3,
-        set_current_company: unreachable1,
         get_payment: unreachable1,
         create_payment: unreachable1,
         delete_payment: unreachable1,

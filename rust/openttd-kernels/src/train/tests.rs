@@ -1058,7 +1058,6 @@ mod bodies {
                 let company: &'static crate::company::Services =
                     Box::leak(Box::new(crate::company::Services {
                         finance: Box::leak(Box::new(crate::company::FinanceServices {
-                            current_company,
                             ..crate::test_tables::FINANCE
                         })),
                         shared: Box::leak(Box::new(crate::services::Services {

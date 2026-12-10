@@ -330,7 +330,6 @@ static const OpenTTDStationLoading _rust_station_loading = {
 	.station_length_penalty = []() noexcept -> bool {
 		return _settings_game.order.station_length_loading_penalty;
 	},
-	.current_company = GetRustCompanyFinanceServices().current_company,
 	.vehicle = &GetRustVehicleServices(),
 	.cargo = CargoStorageServices(),
 	.set_cargo_unloading = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
@@ -365,7 +364,6 @@ static const OpenTTDStationLoading _rust_station_loading = {
 			UpdateFillingPercent(front->fill_percent_te_id, percent, percent_up_down);
 		}
 	},
-	.set_current_company = GetRustCompanyFinanceServices().set_current_company,
 	.get_payment = [](OpenTTDVehicle *handle) noexcept -> OpenTTDNativeCargoPayment * {
 		return VehicleOf(handle)->cargo_payment;
 	},

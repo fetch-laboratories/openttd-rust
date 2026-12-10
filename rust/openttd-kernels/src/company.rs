@@ -166,8 +166,6 @@ pub(crate) unsafe fn record_delivery(owner: *mut Finances, cargo: CargoType, amo
 /// The finance services the money paths of other owners share.
 #[repr(C)]
 pub struct FinanceServices {
-    /// `_current_company`.
-    pub current_company: extern "C" fn() -> u8,
     /// `_current_company = company`.
     pub set_current_company: extern "C" fn(u8),
     /// `_networking`.
@@ -3965,7 +3963,6 @@ crate::abi::layouts! {
         old_max_loan_unround_fract,
     };
     "OpenTTDCompanyFinanceServices" ["company_economy"] => FinanceServices {
-        current_company,
         set_current_company,
         networking,
         company_finances,

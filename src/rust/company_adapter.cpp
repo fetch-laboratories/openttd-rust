@@ -77,7 +77,6 @@ static void Fin_invalidate_company_windows(uint8_t id) noexcept { InvalidateComp
 const OpenTTDCompanyFinanceServices &GetRustCompanyFinanceServices() noexcept
 {
 	static const OpenTTDCompanyFinanceServices services{
-		.current_company = RustCurrentCompanyID,
 		.set_current_company = RustSetCurrentCompanyID,
 		.networking = RustNetworking,
 		.company_finances = Fin_company_finances,

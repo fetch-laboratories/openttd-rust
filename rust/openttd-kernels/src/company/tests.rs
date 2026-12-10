@@ -169,7 +169,6 @@ mod financial_command_tests {
     }
 
     const FINANCE: FinanceServices = FinanceServices {
-        current_company,
         set_current_company,
         networking,
         company_finances,
@@ -1414,7 +1413,6 @@ mod startup_tests {
             shared,
             finance: leak(FinanceServices {
                 networking,
-                current_company: current,
                 set_current_company: set_current,
                 ..FINANCE
             }),
@@ -2126,7 +2124,6 @@ mod evidence_tests {
         Services {
             shared,
             finance: leak(FinanceServices {
-                current_company,
                 set_current_company,
                 networking: no,
                 company_finances,

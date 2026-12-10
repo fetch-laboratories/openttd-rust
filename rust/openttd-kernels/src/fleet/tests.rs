@@ -233,7 +233,6 @@ extern "C" fn finances(_: u8) -> *mut crate::company::Finances {
     ptr::null_mut()
 }
 pub(super) const FINANCES: FinanceServices = FinanceServices {
-    current_company,
     company_finances: finances,
     ..FINANCE
 };

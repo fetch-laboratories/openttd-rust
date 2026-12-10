@@ -253,7 +253,7 @@ impl<'a> Commands<'a> {
     ) -> bool {
         // SAFETY: Immutable table; original Backup scope restores after the command.
         let command = unsafe { &*self.f.command };
-        let old = (command.finance.current_company)();
+        let old = (command.shared.current_company)();
         (command.finance.set_current_company)(Owner::NONE.0);
         let okay = self.clear(out, tile, flags);
         (command.finance.set_current_company)(old);
