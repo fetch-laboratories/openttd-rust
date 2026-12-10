@@ -48,6 +48,26 @@ impl StringValidationSettings {
 
 crate::base_bitset_type::impl_bitset_ops!(StringValidationSettings);
 
+/// Native `CharSetFilter`: valid filter types for `IsValidChar`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CharSetFilter(pub u8);
+
+impl CharSetFilter {
+    /// Both numeric and alphabetic and spaces and stuff
+    pub const CS_ALPHANUMERAL: Self = Self(0);
+    /// Only numeric ones
+    pub const CS_NUMERAL: Self = Self(1);
+    /// Only numbers and spaces
+    pub const CS_NUMERAL_SPACE: Self = Self(2);
+    /// Only numbers and '-' for negative values
+    pub const CS_NUMERAL_SIGNED: Self = Self(3);
+    /// Only alphabetic values
+    pub const CS_ALPHA: Self = Self(4);
+    /// Only hexadecimal characters
+    pub const CS_HEXADECIMAL: Self = Self(5);
+}
+
 /// C++ `std::string`, a member of a C++ record that Rust borrows by address and passes to a
 /// leaf taking `const std::string &`. Opaque to Rust.
 #[repr(C)]

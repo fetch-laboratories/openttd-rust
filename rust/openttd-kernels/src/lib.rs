@@ -109,6 +109,7 @@ pub use newgrf::GrfSpecFeature;
 mod newgrf_act0;
 mod newgrf_act2;
 mod newgrf_animation_base;
+mod newgrf_badge;
 pub mod newgrf_badge_type;
 pub mod newgrf_bytereader;
 pub mod newgrf_callbacks;
@@ -137,6 +138,7 @@ mod newgrf_storage;
 /// Canonical persistent-storage pool identity.
 pub use newgrf_storage::PersistentStorageID;
 pub mod newgrf_object;
+mod newgrf_stringmapping;
 mod newgrf_text;
 mod newgrf_townname;
 mod node_hash;

@@ -486,6 +486,8 @@ pub struct Services {
     pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
     /// `GetTerrainType`.
     pub terrain_type: extern "C" fn(u32) -> u32,
+    /// `badge->name = name` of a badge `GetBadge` returned.
+    pub badge_set_name: extern "C" fn(*mut crate::newgrf_badge::Badge, u32),
     /// `AppendCopyableBadgeList` over readable spans; output holds their combined capacity.
     pub copyable_badges: extern "C" fn(
         crate::newgrf_specs::BadgeSpan,
@@ -493,10 +495,16 @@ pub struct Services {
         u8,
         *mut u32,
     ) -> usize,
+    /// `GetBadge(index)`: the badge of a global ID, or null.
+    pub get_badge: extern "C" fn(u32) -> *mut crate::newgrf_badge::Badge,
     /// `GRFFile::badge_list[index]` of a non-null file, as its base integer.
     pub grf_file_badge_list: extern "C" fn(*const crate::newgrf::GRFFile, usize) -> u32,
     /// `std::size(GRFFile::badge_list)` of a non-null file.
     pub grf_file_badge_list_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
+    /// `GRFFile::badge_map.find(id)` of a non-null file: whether it is found, and its badge's
+    /// base integer in the output.
+    pub grf_file_badge_map_find:
+        extern "C" fn(*const crate::newgrf::GRFFile, u16, *mut u32) -> bool,
     /// `GRFFile::grf_version` of a non-null file.
     pub grf_file_version: extern "C" fn(*const c_void) -> u8,
     /// `GRFFile::cargo_list` of a non-null file, live until the next write to it.
@@ -585,6 +593,8 @@ pub struct Services {
     pub grf_file_airtspec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// Loaded GRF file at an index, or null past the end.
     pub grf_file_at_or_null: extern "C" fn(usize) -> *mut c_void,
+    /// `GRFFile::grf_features.Set(feature)` of a non-null file.
+    pub grf_file_grf_features_set: extern "C" fn(*mut crate::newgrf::GRFFile, u8),
     /// `GRFFile::housespec.clear()` of a non-null file.
     pub grf_file_housespec_clear: extern "C" fn(*mut crate::newgrf::GRFFile),
     /// `GRFFile::housespec[id].get()` of a non-null file, unchecked.
@@ -966,9 +976,12 @@ crate::abi::layouts! {
         screen_dirty,
         string_data,
         terrain_type,
+        badge_set_name,
         copyable_badges,
+        get_badge,
         grf_file_badge_list,
         grf_file_badge_list_size,
+        grf_file_badge_map_find,
         grf_file_version,
         grf_file_cargo_list,
         grf_file_cargo_list_assign,
@@ -1002,6 +1015,7 @@ crate::abi::layouts! {
         grf_file_airtspec_shrink_to_fit,
         grf_file_airtspec_size,
         grf_file_at_or_null,
+        grf_file_grf_features_set,
         grf_file_housespec_clear,
         grf_file_housespec_get,
         grf_file_housespec_make_unique,
@@ -1311,6 +1325,22 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn unexpected_post() -> &'static crate::command_post::Services {
         std::process::abort()
     }
+    extern "C" fn unexpected_badge_set_name(_: *mut crate::newgrf_badge::Badge, _: u32) {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_get_badge(_: u32) -> *mut crate::newgrf_badge::Badge {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_badge_map_find(
+        _: *const crate::newgrf::GRFFile,
+        _: u16,
+        _: *mut u32,
+    ) -> bool {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_grf_features_set(_: *mut crate::newgrf::GRFFile, _: u8) {
+        std::process::abort()
+    }
     extern "C" fn unexpected_copyable(
         _: crate::newgrf_specs::BadgeSpan,
         _: crate::newgrf_specs::BadgeSpan,
@@ -1320,7 +1350,11 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         std::process::abort()
     }
     Services {
+        badge_set_name: unexpected_badge_set_name,
         copyable_badges: unexpected_copyable,
+        get_badge: unexpected_get_badge,
+        grf_file_badge_map_find: unexpected_badge_map_find,
+        grf_file_grf_features_set: unexpected_grf_features_set,
         rail_type_acceleration_type: unexpected_rail_type_info,
         rail_type_badges: unexpected_rail_type_info,
         rail_type_compatible_railtypes: unexpected_rail_type_info,

@@ -3,8 +3,6 @@
 #ifndef RUST_NEWGRF_LOADING_FFI_H
 #define RUST_NEWGRF_LOADING_FFI_H
 #include "newgrf_global_ffi.h"
-#include "newgrf_text_ffi.h"
-#include "grf_bindings_ffi.h"
 #include "station_definitions_ffi.h"
 #include "newgrf_class_ffi.h"
 #include "../newgrf_config.h"
@@ -39,6 +37,8 @@ extern "C++" inline bool openttd_rust_grf_has_set(uint8_t a0, uint32_t a1) { ret
 uint32_t openttd_rust_grf_set_sprite(uint8_t, uint32_t);
 uint32_t openttd_rust_grf_set_size(uint8_t, uint32_t);
 }
+struct OpenTTDGrfBindingServices;
+struct OpenTTDGrfTextServices;
 struct OpenTTDHouseDefinitionServices;
 struct OpenTTDEngineLoadingServices;
 struct OpenTTDIndustryDefinitionServices;

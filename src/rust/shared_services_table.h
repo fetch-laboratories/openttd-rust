@@ -25,6 +25,7 @@ struct BaseStation;
 struct OpenTTDCommandCost;
 struct RoadStopSpec;
 struct AirportSpec;
+class Badge;
 struct AirportTileSpec;
 struct HouseSpec;
 struct StationSpec;
@@ -187,9 +188,13 @@ struct OpenTTDSharedServices {
 	void (*screen_dirty)() noexcept OPENTTD_SERVICE_DEFAULT(screen_dirty);
 	const uint8_t *(*string_data)(const void *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(string_data);
 	uint32_t (*terrain_type)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(terrain_type);
+
+	void (*badge_set_name)(Badge *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_name);
 	size_t (*copyable_badges)(OpenTTDBadgeSpan, OpenTTDBadgeSpan, GrfSpecFeature, BadgeID *) noexcept OPENTTD_SERVICE_DEFAULT(copyable_badges);
+	Badge *(*get_badge)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_badge);
 	uint32_t (*grf_file_badge_list)(const GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_badge_list);
 	size_t (*grf_file_badge_list_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_badge_list_size);
+	bool (*grf_file_badge_map_find)(const GRFFile *, uint16_t, uint32_t *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_badge_map_find);
 	uint8_t (*grf_file_version)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_version);
 	OpenTTDCargoLabels (*grf_file_cargo_list)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_cargo_list);
 	void (*grf_file_cargo_list_assign)(GRFFile *, OpenTTDCargoLabels) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_cargo_list_assign);
@@ -223,6 +228,7 @@ struct OpenTTDSharedServices {
 	void (*grf_file_airtspec_shrink_to_fit)(GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_airtspec_shrink_to_fit);
 	size_t (*grf_file_airtspec_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_airtspec_size);
 	GRFFile *(*grf_file_at_or_null)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_at_or_null);
+	void (*grf_file_grf_features_set)(GRFFile *, GrfSpecFeature) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_grf_features_set);
 	void (*grf_file_housespec_clear)(GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_clear);
 	HouseSpec *(*grf_file_housespec_get)(const GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_get);
 	HouseSpec *(*grf_file_housespec_make_unique)(GRFFile *, size_t, const HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_make_unique);

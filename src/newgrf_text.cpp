@@ -18,7 +18,7 @@
 #include "stdafx.h"
 
 #include "debug.h"
-#include "rust/newgrf_text_ffi.h"
+#include "rust/newgrf_text_table.h"
 #include "rust/services_ffi.h"
 #include "newgrf.h"
 #include "strings_internal.h"
@@ -53,19 +53,18 @@ static_assert(SCC_UP_ARROW == 0xE2A0 && SCC_WHITE == 0xE04E && SCC_YELLOW == 0xE
 const OpenTTDGrfTextServices &GetRustGrfTextServices() noexcept
 {
 	static const OpenTTDGrfTextServices services{
-		.language_map = [](uint32_t grfid, uint8_t language) noexcept { return LanguageMap::GetLanguageMap(grfid, language); },
-		.legacy_string = [](uint32_t stringid) noexcept { return TTDPStringIDToOTTDStringIDMapping(GRFStringID{stringid}); },
-		.mapping = [](const LanguageMap *lm, int32_t id, bool gender) noexcept { return lm->GetMapping(id, gender); },
-		.max_plural_forms = LANGUAGE_MAX_PLURAL_FORMS,
+		.get_language_map = [](uint32_t grfid, uint8_t language_id) noexcept { return LanguageMap::GetLanguageMap(grfid, language_id); },
+		.get_mapping = [](const LanguageMap *lm, int32_t newgrf_id, bool gender) noexcept { return lm->GetMapping(newgrf_id, gender); },
+		.get_reverse_mapping = [](const LanguageMap *lm, int32_t openttd_id, bool gender) noexcept { return lm->GetReverseMapping(openttd_id, gender); },
 		.num_cases = []() noexcept { return _current_language->num_cases; },
 		.num_genders = []() noexcept { return _current_language->num_genders; },
 		.plural_form = [](const LanguageMap *lm) noexcept { return lm->plural_form; },
-		.reverse_mapping = [](const LanguageMap *lm, int32_t id, bool gender) noexcept { return lm->GetReverseMapping(id, gender); },
+		.ttdp_string_id_to_ottd_string_id_mapping = [](uint32_t str) noexcept { return TTDPStringIDToOTTDStringIDMapping(GRFStringID{str}); },
 	};
 	return services;
 }
 
-static_assert(TEXT_TAB_NEWGRF_START == 64 && TAB_SIZE_BITS == 11 && TAB_SIZE_NEWGRF == 524288);
+static_assert(TEXT_TAB_NEWGRF_START == 64 && TAB_SIZE_BITS == 11 && TAB_SIZE_NEWGRF == 524288 && LANGUAGE_MAX_PLURAL_FORMS == 5);
 
 /**
  * Get the mapping from the NewGRF supplied ID to OpenTTD's internal ID.

@@ -28,7 +28,6 @@ bool RustTrainIsEngine(const Vehicle *v) noexcept;
 Train *RustTrainGetIfValid(uint32_t id) noexcept;
 /** Strict Ship::Get lookup, preserving source pool assertions. */
 uint64_t RustTrainRailTypes(const Vehicle *v) noexcept;
-uint32_t RustGRFString(uint32_t grfid, uint32_t string) noexcept;
 
 
 OpenTTDByteSpan RustVehicleName(void *shell) noexcept;
