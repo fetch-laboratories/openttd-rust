@@ -168,15 +168,13 @@ pub fn peek_char_if_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
     if chars.is_empty() {
         crate::services_assert::check(false);
     }
-    match bytes.first() {
-        Some(byte) if chars.contains(byte) => ByteResult {
-            value_bits: u64::from(*byte),
-            length: 1,
-        },
-        _ => ByteResult {
-            value_bits: 0,
-            length: 0,
-        },
+    let c = little_endian(bytes, 1);
+    if c.length != 0 && chars.iter().any(|char| u64::from(*char) == c.value_bits) {
+        return c;
+    }
+    ByteResult {
+        value_bits: 0,
+        length: 0,
     }
 }
 
@@ -186,15 +184,13 @@ pub fn peek_char_if_not_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
     if chars.is_empty() {
         crate::services_assert::check(false);
     }
-    match bytes.first() {
-        Some(byte) if !chars.contains(byte) => ByteResult {
-            value_bits: u64::from(*byte),
-            length: 1,
-        },
-        _ => ByteResult {
-            value_bits: 0,
-            length: 0,
-        },
+    let c = little_endian(bytes, 1);
+    if c.length != 0 && !chars.iter().any(|char| u64::from(*char) == c.value_bits) {
+        return c;
+    }
+    ByteResult {
+        value_bits: 0,
+        length: 0,
     }
 }
 
