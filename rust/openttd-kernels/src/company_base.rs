@@ -36,6 +36,10 @@ pub struct CompanyInfrastructure {
 
 impl CompanyInfrastructure {
     /// `&Company::Get(id)->infrastructure`, resolved once at the original entry point.
+    #[allow(
+        unsafe_code,
+        reason = "dereferences the company identity table the shared table returns"
+    )]
     pub(crate) fn get(shared: &crate::services::Services, id: CompanyID) -> *mut Self {
         // SAFETY: `company_identity` returns the process-lifetime company identity table.
         let identity = unsafe { &*(shared.company_identity)() };

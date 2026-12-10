@@ -118,5 +118,17 @@
   "reason": "#1175 F1: Moved from the file-level allow: a reference to the `NewGRF` specification tables.",
   "retiring_owner": "#734",
   "retirement_condition": "Retires when the specification tables are a Rust static the shared table does not carry."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/company_base.rs | impl CompanyInfrastructure > fn get | allow unsafe_code",
+  "operation": "company_base::CompanyInfrastructure::get",
+  "source_contract": "`GetRustCompanyIdentityServices()` (src/rust/company_identity_ffi.h), the process-lifetime company identity table the shared table's `company_identity` getter returns",
+  "reason": "#1175 F1: resolves `Company::Get(id)` and `&c->infrastructure` through the company identity table in place of the composed `company_infrastructure` slot.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the shared table holds the company identity table as a reference in place of its getter."
  }
 ]
