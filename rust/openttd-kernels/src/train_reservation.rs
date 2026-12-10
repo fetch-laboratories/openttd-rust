@@ -254,10 +254,6 @@ impl<'a> Game<'a> {
     fn get_signal_type(&self, tile: TileIndex, track: Track) -> SignalType {
         self.world.get_signal_type(tile, track)
     }
-    /// `IsPbsSignal(s)`.
-    fn is_pbs_signal(s: SignalType) -> bool {
-        crate::rail_map::is_pbs_signal(s)
-    }
     /// `IsOnewaySignal(tile, track)`.
     fn is_oneway_signal(&self, tile: TileIndex, track: Track) -> bool {
         self.world.is_oneway_signal(tile, track)
@@ -506,7 +502,7 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
     /* On a tile with a red non-pbs signal, don't look ahead. */
     if g.is_tile_type(v.vehicle().tile(), TileType::MP_RAILWAY)
         && g.has_signal_on_trackdir(v.vehicle().tile(), td)
-        && !Game::is_pbs_signal(
+        && !crate::rail_map::is_pbs_signal(
             g.get_signal_type(v.vehicle().tile(), trackdir_to_track(td, g.check())),
         )
         && g.get_signal_state_by_trackdir(v.vehicle().tile(), td) == SignalState::SIGNAL_STATE_RED
@@ -632,7 +628,9 @@ pub(crate) fn free_train_track_reservation(g: &Game, v: Handle) {
 
         if g.is_tile_type(tile, TileType::MP_RAILWAY) {
             if g.has_signal_on_trackdir(tile, td)
-                && !Game::is_pbs_signal(g.get_signal_type(tile, trackdir_to_track(td, g.check())))
+                && !crate::rail_map::is_pbs_signal(
+                    g.get_signal_type(tile, trackdir_to_track(td, g.check())),
+                )
             {
                 /* Conventional signal along trackdir: remove reservation and stop. */
                 g.unreserve_rail_track(tile, trackdir_to_track(td, g.check()));

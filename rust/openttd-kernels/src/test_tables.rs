@@ -787,7 +787,6 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     shared: ptr::null(),
     station: unreachable1,
     station_owner: unreachable1,
-    subtract_cost: unreachable2,
     terminal_count: unreachable2,
     truncate_cargo: unreachable1,
     update_rotor_image: unreachable1,

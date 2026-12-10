@@ -111,11 +111,6 @@ static void OPENTTD_RUST_CALL Aircraft_service_order(OpenTTDAircraftVehicle vehi
 	Aircraft::From(VehicleOf(vehicle.handle))->current_order.MakeGoToDepot(StationID{static_cast<uint16_t>(station)}, OrderDepotTypeFlag::Service);
 }
 
-static void OPENTTD_RUST_CALL Aircraft_subtract_cost(OpenTTDAircraftVehicle vehicle, int64_t cost) noexcept
-{
-	SubtractMoneyFromCompanyFract(VehicleOf(vehicle.handle)->GetOwner(), CommandCost(EXPENSES_AIRCRAFT_RUN, Money{cost}));
-}
-
 static bool OPENTTD_RUST_CALL Aircraft_rotor_image_if_changed(OpenTTDAircraftVehicle vehicle) noexcept
 {
 	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); Aircraft *rotor = v->Next()->Next(); VehicleSpriteSeq seq;
@@ -158,7 +153,6 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.shared = &GetRustSharedServices(),
 	.station = Aircraft_station,
 	.station_owner = Aircraft_station_owner,
-	.subtract_cost = Aircraft_subtract_cost,
 	.terminal_count = Aircraft_terminal_count,
 	.truncate_cargo = Aircraft_truncate_cargo,
 	.update_rotor_image = Aircraft_update_rotor_image,

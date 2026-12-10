@@ -383,8 +383,6 @@ pub struct Leaves {
     pub station: unsafe extern "C" fn(u16) -> *const Station,
     /// `st->owner`.
     pub station_owner: unsafe extern "C" fn(*const Station) -> u8,
-    /// `SubtractMoneyFromCompanyFract(v->owner, cost)`.
-    pub subtract_cost: unsafe extern "C" fn(Vehicle, i64),
     /// `AirportFTAClass::terminals[index]`.
     pub terminal_count: unsafe extern "C" fn(*const c_void, u32) -> u8,
     /// `v->cargo.Truncate()`.
@@ -1005,7 +1003,16 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         Self::call(|| (self.vs.write_profit)(b, profit.saturating_sub(cost)));
         b.set_running_ticks(0);
 
-        Self::call(|| unsafe { (self.leaves.subtract_cost)(v, cost) });
+        // SAFETY: Base maintenance names the shared static command and company tables.
+        let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
+        Self::call(|| {
+            crate::company::subtract_money_from_company_fract(
+                company.finance,
+                b.owner(),
+                cost,
+                crate::economy_type::ExpensesType::EXPENSES_AIRCRAFT_RUN,
+            );
+        });
 
         Self::call(|| {
             set_window_dirty(
@@ -3691,7 +3698,6 @@ crate::abi::layouts! {
         shared,
         station,
         station_owner,
-        subtract_cost,
         terminal_count,
         truncate_cargo,
         update_rotor_image,
