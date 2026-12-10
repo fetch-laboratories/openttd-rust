@@ -3,6 +3,7 @@
 #ifndef RUST_ANIMATION_FFI_H
 #define RUST_ANIMATION_FFI_H
 #include "services_ffi.h"
+#include "../animated_tile_map.h"
 #include "town_ffi.h"
 #include "industry_ffi.h"
 struct OpenTTDAnimationServices {
