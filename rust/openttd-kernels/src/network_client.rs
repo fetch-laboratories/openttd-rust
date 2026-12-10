@@ -329,7 +329,8 @@ pub(crate) fn receive_server_error(
     if error == NetworkErrorCode::NETWORK_ERROR_KICKED
         && unsafe { packet::can_read(p, f.packet, 1, false) }
     {
-        let mut message = Vec::new();
+        // `Recv_string`'s `std::string`, short reasons in place.
+        let mut message = crate::strings_type::EncodedBytes::default();
         unsafe {
             packet::recv_string_into(
                 packet::ReceiveContext {
@@ -348,7 +349,7 @@ pub(crate) fn receive_server_error(
             &get_encoded_string(err, &[]),
             &get_encoded_string(
                 STR_NETWORK_ERROR_KICK_MESSAGE,
-                &[StringParameterData::String(&message)],
+                &[StringParameterData::String(message.as_slice())],
             ),
             WarningLevel::WL_CRITICAL,
             0,
