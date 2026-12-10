@@ -839,9 +839,21 @@ impl<'a> World<'a> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn kind(&self, t: TileIndex) -> TileType {
-        // A reader stripped of its handler retries with the shared table's, so a tile off
-        // the map fails `GetTileType`'s native assertion, as every other field read does.
-        self.asserted(|m| crate::tile_map::get_tile_type(m, t))
+        match crate::tile_map::get_tile_type(&self.types, t) {
+            Some(kind) => kind,
+            None => self.kind_through_native_assert(t),
+        }
+    }
+    /// A reader stripped of its handler retries with the shared table's, so a tile off the
+    /// map fails `GetTileType`'s native assertion, as `World::asserted` does for every other
+    /// field. Kept out of line: the tile loop reads a type for every tile it visits.
+    #[cold]
+    #[inline(never)]
+    fn kind_through_native_assert(&self, t: TileIndex) -> TileType {
+        let native_assert = crate::movement::table(self.shared).native_assert;
+        self.types
+            .with_native_assert(native_assert, |m| crate::tile_map::get_tile_type(m, t))
+            .expect("live map scalar")
     }
     /// `Map::SizeY()`, derived from the descriptor's tile count.
     pub(crate) fn size_y(&self) -> u32 {
