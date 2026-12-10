@@ -15,14 +15,11 @@ struct OpenTTDNetworkCommandServices {
 	void (*admin_log)(const void *, const OpenTTDCommandPacket *) noexcept OPENTTD_SERVICE_DEFAULT(admin_log);
 	const void *(*callback)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(callback);
 	size_t callback_count;
-	uint16_t (*commands_per_frame)() noexcept OPENTTD_SERVICE_DEFAULT(commands_per_frame);
-	uint16_t (*commands_per_frame_server)() noexcept OPENTTD_SERVICE_DEFAULT(commands_per_frame_server);
 	const OpenTTDCompanyServices *company;
 	uint8_t (*control_action)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(control_action);
 	void (*execute)(const OpenTTDCommandPacket *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(execute);
 	void (*execute_past)() noexcept OPENTTD_SERVICE_DEFAULT(execute_past);
 	bool (*has_unpack)(uint8_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(has_unpack);
-	uint16_t (*max_commands_in_queue)() noexcept OPENTTD_SERVICE_DEFAULT(max_commands_in_queue);
 	const OpenTTDNetworkFrameServices &(*network)() noexcept OPENTTD_SERVICE_DEFAULT(network);
 	bool (*next_client)(size_t, OpenTTDNetworkCommandClient *) noexcept OPENTTD_SERVICE_DEFAULT(next_client);
 	void *(*next_info)(uint32_t *) noexcept OPENTTD_SERVICE_DEFAULT(next_info);

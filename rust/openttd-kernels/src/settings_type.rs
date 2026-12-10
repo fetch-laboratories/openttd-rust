@@ -39,8 +39,12 @@ crate::abi::shared_records! {
         pub allow_town_roads: *const bool,
         pub ambient: *const bool,
         pub amount_of_rivers: *const u8,
+        pub bytes_per_frame: *const u16,
+        pub bytes_per_frame_burst: *const u16,
         pub climate: *const u8,
         pub command_pause_level: *const u8,
+        pub commands_per_frame: *const u16,
+        pub commands_per_frame_server: *const u16,
         pub competitor_interval: *const u16,
         pub construction_cost: *const u8,
         pub construction_limits: *const ConstructionLimits,
@@ -58,6 +62,7 @@ crate::abi::shared_records! {
         pub extend_vehicle_life: *const u8,
         pub extra_tree_placement: *const u8,
         pub feeder_payment_share: *const u8,
+        pub frame_freq: *const u8,
         pub freeform_edges: *const bool,
         pub freight_trains: *const u8,
         pub generation_seed: *const u32,
@@ -83,9 +88,16 @@ crate::abi::shared_records! {
         pub max_aircraft: *const u16,
         pub max_bridge_height: *const u8,
         pub max_bridge_length: *const u16,
+        pub max_clients: *const u8,
+        pub max_commands_in_queue: *const u16,
         pub max_companies: *const u8,
         pub max_competitors: *const u8,
+        pub max_download_time: *const u16,
+        pub max_init_time: *const u16,
+        pub max_join_time: *const u16,
+        pub max_lag_time: *const u16,
         pub max_loan: *const u32,
+        pub max_password_time: *const u16,
         pub max_roadveh: *const u16,
         pub max_search_nodes: *const u32,
         pub max_ships: *const u16,
@@ -93,6 +105,7 @@ crate::abi::shared_records! {
         pub max_trains: *const u16,
         pub max_tunnel_length: *const u16,
         pub maximum_go_to_depot_penalty: *const u32,
+        pub min_active_clients: *const u8,
         pub min_river_length: *const u8,
         pub minutes_per_calendar_year: *const u16,
         pub multiple_industry_per_town: *const bool,
@@ -105,6 +118,7 @@ crate::abi::shared_records! {
         pub order_review_system: *const u8,
         pub participate_survey: *const u8,
         pub path_backoff_interval: *const u8,
+        pub pause_on_join: *const bool,
         pub pause_on_newgame: *const bool,
         pub population_in_label: *const bool,
         pub quantity_sea_lakes: *const u8,
@@ -149,6 +163,9 @@ crate::abi::shared_records! {
         pub se_flat_world_height: *const u8,
         pub secondary_colour: *const u8,
         pub select_goods: *const bool,
+        pub server_admin_port: *const u16,
+        pub server_game_type: *const u8,
+        pub server_port: *const u16,
         pub ship_curve45_penalty: *const u32,
         pub ship_curve90_penalty: *const u32,
         pub shore: *mut u8,
@@ -159,6 +176,7 @@ crate::abi::shared_records! {
         pub starting_colour: *const u8,
         pub starting_year: *const i32,
         pub station_noise: *const bool,
+        pub sync_freq: *const u16,
         pub terrain_type: *const u8,
         pub tgen_smoothness: *const u8,
         pub town_cargo_scale: *const u16,
@@ -466,6 +484,102 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         ParticipateSurvey(unsafe { self.participate_survey.read() })
     }
+    /// `_settings_client.network.bytes_per_frame`: how many bytes may, over a long period, be received per frame? One field-sized load.
+    pub(crate) fn bytes_per_frame(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.bytes_per_frame.read() }
+    }
+    /// `_settings_client.network.bytes_per_frame_burst`: how many bytes may, over a short period, be received? One field-sized load.
+    pub(crate) fn bytes_per_frame_burst(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.bytes_per_frame_burst.read() }
+    }
+    /// `_settings_client.network.commands_per_frame`: how many commands may be sent each frame_freq frames? One field-sized load.
+    pub(crate) fn commands_per_frame(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.commands_per_frame.read() }
+    }
+    /// `_settings_client.network.commands_per_frame_server`: how many commands may be sent each frame_freq frames? (server-originating commands) One field-sized load.
+    pub(crate) fn commands_per_frame_server(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.commands_per_frame_server.read() }
+    }
+    /// `_settings_client.network.frame_freq`: how often do we send commands to the clients One field-sized load.
+    pub(crate) fn frame_freq(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.frame_freq.read() }
+    }
+    /// `_settings_client.network.max_clients`: maximum amount of clients One field-sized load.
+    pub(crate) fn max_clients(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_clients.read() }
+    }
+    /// `_settings_client.network.max_commands_in_queue`: how many commands may there be in the incoming queue before dropping the connection? One field-sized load.
+    pub(crate) fn max_commands_in_queue(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_commands_in_queue.read() }
+    }
+    /// `_settings_client.network.max_download_time`: maximum amount of time, in game ticks, a client may take to download the map One field-sized load.
+    pub(crate) fn max_download_time(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_download_time.read() }
+    }
+    /// `_settings_client.network.max_init_time`: maximum amount of time, in game ticks, a client may take to initiate joining One field-sized load.
+    pub(crate) fn max_init_time(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_init_time.read() }
+    }
+    /// `_settings_client.network.max_join_time`: maximum amount of time, in game ticks, a client may take to sync up during joining One field-sized load.
+    pub(crate) fn max_join_time(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_join_time.read() }
+    }
+    /// `_settings_client.network.max_lag_time`: maximum amount of time, in game ticks, a client may be lagging behind the server One field-sized load.
+    pub(crate) fn max_lag_time(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_lag_time.read() }
+    }
+    /// `_settings_client.network.max_password_time`: maximum amount of time, in game ticks, a client may take to enter the password One field-sized load.
+    pub(crate) fn max_password_time(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_password_time.read() }
+    }
+    /// `_settings_client.network.min_active_clients`: minimum amount of active clients to unpause the game One field-sized load.
+    pub(crate) fn min_active_clients(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.min_active_clients.read() }
+    }
+    /// `_settings_client.network.pause_on_join`: pause the game when people join One field-sized load.
+    pub(crate) fn pause_on_join(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.pause_on_join.read() }
+    }
+    /// `_settings_client.network.server_admin_port`: port the server listens on for the admin network One field-sized load.
+    pub(crate) fn server_admin_port(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.server_admin_port.read() }
+    }
+    /// `_settings_client.network.server_game_type`: Server type: local / public / invite-only. One field-sized load.
+    pub(crate) fn server_game_type(&self) -> crate::network_type::ServerGameType {
+        // SAFETY: As `road_side`.
+        crate::network_type::ServerGameType(unsafe { self.server_game_type.read() })
+    }
+    /// `_settings_client.network.server_port`: port the server listens on One field-sized load.
+    pub(crate) fn server_port(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.server_port.read() }
+    }
+    /// `_settings_client.network.sync_freq`: how often do we check whether we are still in-sync One field-sized load.
+    pub(crate) fn sync_freq(&self) -> u16 {
+        // SAFETY: As `road_side`.
+        unsafe { self.sync_freq.read() }
+    }
+    /// `_settings_client.network.max_companies`: maximum amount of companies. One field-sized
+    /// load.
+    pub(crate) fn max_companies(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.max_companies.read() }
+    }
     /// `_settings_game.difficulty.quantity_sea_lakes`; one field-sized load.
     pub(crate) fn quantity_sea_lakes(&self) -> u8 {
         // SAFETY: As `road_side`.
@@ -580,8 +694,12 @@ impl SettingAddresses {
         allow_town_roads: std::ptr::null(),
         ambient: std::ptr::null(),
         amount_of_rivers: std::ptr::null(),
+        bytes_per_frame: std::ptr::null(),
+        bytes_per_frame_burst: std::ptr::null(),
         climate: std::ptr::null(),
         command_pause_level: std::ptr::null(),
+        commands_per_frame: std::ptr::null(),
+        commands_per_frame_server: std::ptr::null(),
         competitor_interval: std::ptr::null(),
         construction_cost: std::ptr::null(),
         construction_limits: std::ptr::null(),
@@ -599,6 +717,7 @@ impl SettingAddresses {
         extend_vehicle_life: std::ptr::null(),
         extra_tree_placement: std::ptr::null(),
         feeder_payment_share: std::ptr::null(),
+        frame_freq: std::ptr::null(),
         freeform_edges: std::ptr::null(),
         freight_trains: std::ptr::null(),
         generation_seed: std::ptr::null(),
@@ -624,9 +743,16 @@ impl SettingAddresses {
         max_aircraft: std::ptr::null(),
         max_bridge_height: std::ptr::null(),
         max_bridge_length: std::ptr::null(),
+        max_clients: std::ptr::null(),
+        max_commands_in_queue: std::ptr::null(),
         max_companies: std::ptr::null(),
         max_competitors: std::ptr::null(),
+        max_download_time: std::ptr::null(),
+        max_init_time: std::ptr::null(),
+        max_join_time: std::ptr::null(),
+        max_lag_time: std::ptr::null(),
         max_loan: std::ptr::null(),
+        max_password_time: std::ptr::null(),
         max_roadveh: std::ptr::null(),
         max_search_nodes: std::ptr::null(),
         max_ships: std::ptr::null(),
@@ -634,6 +760,7 @@ impl SettingAddresses {
         max_trains: std::ptr::null(),
         max_tunnel_length: std::ptr::null(),
         maximum_go_to_depot_penalty: std::ptr::null(),
+        min_active_clients: std::ptr::null(),
         min_river_length: std::ptr::null(),
         minutes_per_calendar_year: std::ptr::null(),
         multiple_industry_per_town: std::ptr::null(),
@@ -646,6 +773,7 @@ impl SettingAddresses {
         order_review_system: std::ptr::null(),
         participate_survey: std::ptr::null(),
         path_backoff_interval: std::ptr::null(),
+        pause_on_join: std::ptr::null(),
         pause_on_newgame: std::ptr::null(),
         population_in_label: std::ptr::null(),
         quantity_sea_lakes: std::ptr::null(),
@@ -690,6 +818,9 @@ impl SettingAddresses {
         se_flat_world_height: std::ptr::null(),
         secondary_colour: std::ptr::null(),
         select_goods: std::ptr::null(),
+        server_admin_port: std::ptr::null(),
+        server_game_type: std::ptr::null(),
+        server_port: std::ptr::null(),
         ship_curve45_penalty: std::ptr::null(),
         ship_curve90_penalty: std::ptr::null(),
         shore: std::ptr::null_mut(),
@@ -700,6 +831,7 @@ impl SettingAddresses {
         starting_colour: std::ptr::null(),
         starting_year: std::ptr::null(),
         station_noise: std::ptr::null(),
+        sync_freq: std::ptr::null(),
         terrain_type: std::ptr::null(),
         tgen_smoothness: std::ptr::null(),
         town_cargo_scale: std::ptr::null(),

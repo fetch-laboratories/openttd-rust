@@ -66,11 +66,7 @@ pub struct Services {
     pub map_end: extern "C" fn(*mut PacketWriter),
     pub map_enqueue: extern "C" fn(*mut PacketWriter),
     pub map_front: extern "C" fn(*mut PacketWriter) -> *mut crate::network_tcp::Packet,
-    pub max_clients: extern "C" fn() -> u8,
-    pub max_companies: extern "C" fn() -> u8,
-    pub min_active_clients: extern "C" fn() -> u8,
     pub newgrf_version: extern "C" fn() -> u32,
-    pub pause_on_join: extern "C" fn() -> bool,
     pub revision_compatible: extern "C" fn(*mut c_void) -> bool,
     pub send_client_info: extern "C" fn(*mut c_void, *mut c_void) -> u8,
     pub send_config: extern "C" fn(*mut c_void) -> u8,
@@ -106,11 +102,7 @@ crate::abi::layouts! {
         map_end,
         map_enqueue,
         map_front,
-        max_clients,
-        max_companies,
-        min_active_clients,
         newgrf_version,
-        pause_on_join,
         revision_compatible,
         send_client_info,
         send_config,
@@ -261,17 +253,17 @@ fn network_count_active_clients(f: &FrameServices) -> u32 {
 /// `CheckMinActiveClients`: check if the minimum number of active clients has been reached and
 /// pause or unpause the game as appropriate.
 pub(crate) fn check_min_active_clients(session: &crate::session::Services, f: &FrameServices) {
-    let s = f.connection;
+    let settings = f.command.company.shared.settings();
     let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::Error)
         || !(unsafe { &*(session.world)() }.dedicated)()
-        || ((s.min_active_clients)() == 0 && !pause_mode.test(PauseMode::ActiveClients))
+        || (settings.min_active_clients() == 0 && !pause_mode.test(PauseMode::ActiveClients))
     {
         return;
     }
     check_pause_helper(
         session,
-        network_count_active_clients(f) < u32::from((s.min_active_clients)()),
+        network_count_active_clients(f) < u32::from(settings.min_active_clients()),
         PauseMode::ActiveClients,
     );
 }
@@ -292,10 +284,10 @@ fn network_has_joining_client(f: &FrameServices) -> bool {
 
 /// `CheckPauseOnJoin`: check whether we should pause on join.
 pub(crate) fn check_pause_on_join(session: &crate::session::Services, f: &FrameServices) {
-    let s = f.connection;
+    let settings = f.command.company.shared.settings();
     let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::Error)
-        || (!(s.pause_on_join)() && !pause_mode.test(PauseMode::Join))
+        || (!settings.pause_on_join() && !pause_mode.test(PauseMode::Join))
     {
         return;
     }
@@ -920,7 +912,7 @@ pub(crate) fn receive_join(
         );
     }
 
-    if unsafe { s.clients_on.read() } >= (s.max_clients)() {
+    if unsafe { s.clients_on.read() } >= f.command.company.shared.settings().max_clients() {
         /* Turns out we are full. Inform the user about this. */
         return send_error(
             s,
@@ -1013,7 +1005,9 @@ pub(crate) fn receive_identify(
     match playas {
         CompanyID::NEW_COMPANY => {
             // New company
-            if (f.command.company.company_count)() >= usize::from((s.max_companies)()) {
+            if (f.command.company.company_count)()
+                >= usize::from(f.command.company.shared.settings().max_companies())
+            {
                 return send_error(
                     s,
                     f,

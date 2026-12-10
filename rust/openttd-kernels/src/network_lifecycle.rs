@@ -19,7 +19,6 @@ use std::ffi::c_void;
 #[repr(C)]
 pub struct Services {
     pub admin_auth_configured: extern "C" fn() -> bool,
-    pub admin_port: extern "C" fn() -> u16,
     pub admins_close: extern "C" fn(),
     pub admins_newgame: extern "C" fn(),
     pub admins_shutdown: extern "C" fn(),
@@ -45,8 +44,6 @@ pub struct Services {
     pub parse_connection: extern "C" fn(crate::services::ByteSpan, *mut u8, *mut c_void),
     pub remember_joined_server: extern "C" fn(ByteSpan),
     pub reset_restart_time: extern "C" fn(),
-    pub server_game_type: extern "C" fn() -> u8,
-    pub server_port: extern "C" fn() -> u16,
     pub set_info_company: extern "C" fn(*mut c_void, u8),
     pub set_join_info: extern "C" fn(*mut c_void, u8, *const c_void),
     pub set_network_server: extern "C" fn(bool),
@@ -62,7 +59,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDNetworkLifecycleServices" ["probe"] => Services {
         admin_auth_configured,
-        admin_port,
         admins_close,
         admins_newgame,
         admins_shutdown,
@@ -88,8 +84,6 @@ crate::abi::layouts! {
         parse_connection,
         remember_joined_server,
         reset_restart_time,
-        server_game_type,
-        server_port,
         set_info_company,
         set_join_info,
         set_network_server,
@@ -417,13 +411,13 @@ pub(crate) fn server_start_after_close(
     initialize(s, f, false);
     (s.udp_initialize)();
     debug!(net, 5, "Starting listeners for clients");
-    if !(s.listen_clients)((s.server_port)()) {
+    if !(s.listen_clients)(f.command.company.shared.settings().server_port()) {
         return Ok(false);
     }
     /* Only listen for admins when the authentication is configured. */
     if (s.admin_auth_configured)() {
         debug!(net, 5, "Starting listeners for admins");
-        if !(s.listen_admins)((s.admin_port)()) {
+        if !(s.listen_admins)(f.command.company.shared.settings().server_admin_port()) {
             return Ok(false);
         }
     }
@@ -438,7 +432,9 @@ pub(crate) fn server_start_after_close(
         f.connection.clients_connected.write(0);
     }
     init_game_info(s, f, session);
-    if ServerGameType((s.server_game_type)()) != ServerGameType::SERVER_GAME_TYPE_LOCAL {
+    if f.command.company.shared.settings().server_game_type()
+        != ServerGameType::SERVER_GAME_TYPE_LOCAL
+    {
         (s.coordinator_register)();
     }
     /* execute server initialization script */

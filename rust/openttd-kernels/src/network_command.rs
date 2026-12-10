@@ -167,14 +167,11 @@ pub struct Services {
     pub admin_log: extern "C" fn(*const c_void, *const CommandPacket),
     pub callback: extern "C" fn(usize) -> *const c_void,
     pub callback_count: usize,
-    pub commands_per_frame: extern "C" fn() -> u16,
-    pub commands_per_frame_server: extern "C" fn() -> u16,
     pub company: &'static crate::company::Services,
     pub control_action: extern "C" fn(ByteSpan) -> u8,
     pub execute: extern "C" fn(*const CommandPacket, usize),
     pub execute_past: extern "C" fn(),
     pub has_unpack: extern "C" fn(u8, usize) -> bool,
-    pub max_commands_in_queue: extern "C" fn() -> u16,
     pub network: extern "C" fn() -> &'static crate::network_frame::Services,
     pub next_client: extern "C" fn(usize, *mut Client) -> bool,
     pub next_info: extern "C" fn(*mut u32) -> *mut c_void,
@@ -389,10 +386,12 @@ unsafe fn distribute_queue(
     queue: *mut CommandQueue,
     owner: *const socket::GameSocket,
 ) {
-    let mut to_go = i32::from((s.commands_per_frame)());
+    let mut to_go = i32::from(s.company.shared.settings().commands_per_frame());
     if owner.is_null() {
         /* This is the server, use the commands_per_frame_server setting if higher */
-        to_go = to_go.max(i32::from((s.commands_per_frame_server)()));
+        to_go = to_go.max(i32::from(
+            s.company.shared.settings().commands_per_frame_server(),
+        ));
     }
 
     /* Not technically the most performant way, but consider clients rarely click more than once per tick. */
@@ -693,7 +692,9 @@ pub(crate) fn receive_client(
     }
 
     let s = f.command;
-    if unsafe { (*socket::incoming(game)).size } >= usize::from((s.max_commands_in_queue)()) {
+    if unsafe { (*socket::incoming(game)).size }
+        >= usize::from(s.company.shared.settings().max_commands_in_queue())
+    {
         return send_error(NetworkErrorCode::NETWORK_ERROR_TOO_MANY_COMMANDS);
     }
 
@@ -790,7 +791,7 @@ pub(crate) fn receive_client(
         }
 
         /* Check if we are full - else it's possible for spectators to send a CMD_COMPANY_CTRL and the company is created regardless of max_companies! */
-        if (s.company.company_count)() >= usize::from((f.connection.max_companies)()) {
+        if (s.company.company_count)() >= usize::from(s.company.shared.settings().max_companies()) {
             crate::network_server::network_server_send_chat(
                 NetworkAction::NETWORK_ACTION_SERVER_MESSAGE,
                 DestType::DESTTYPE_CLIENT,
@@ -858,14 +859,11 @@ crate::abi::layouts! {
         admin_log,
         callback,
         callback_count,
-        commands_per_frame,
-        commands_per_frame_server,
         company,
         control_action,
         execute,
         execute_past,
         has_unpack,
-        max_commands_in_queue,
         network,
         next_client,
         next_info,
