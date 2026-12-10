@@ -212,6 +212,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     disaster_sound: unreachable0,
     drive_through_axis: unreachable1,
     forbid_90_deg: unreachable0,
+    house_spec_get: unreachable1,
     industry_gfx: unreachable1,
     is_bay_stop: unreachable1,
     is_drive_through_stop: unreachable1,
@@ -260,7 +261,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     station_catchment: unreachable0,
     station_serve_neutral: unreachable0,
     station_type: unreachable1,
-    tile_animation_set_frame: unreachable2,
     town_next_id: unreachable1,
     town_by_id: unreachable1,
     town_owner_by_id: unreachable1,
@@ -447,6 +447,7 @@ pub(crate) const HOUSES: crate::town::house::HouseServices = crate::town::house:
     commands: ptr::null(),
     authority: ptr::null(),
     entry: unreachable1,
+    extra_flags: unreachable1,
     loop_tile: unreachable1,
     house_type: unreachable1,
     completed: unreachable1,
@@ -726,7 +727,6 @@ pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
     crate::industry::tile::TileServices {
         shared: ptr::null(),
         set_gfx: unreachable2,
-        frame: unreachable1,
         animation_loop: unreachable1,
         set_animation_loop: unreachable2,
         construction_counter: unreachable1,
@@ -802,41 +802,13 @@ pub(crate) const MOVEMENT: crate::movement::MovementServices = crate::movement::
     industry_tiles: ptr::null(),
 };
 
-/// `crate::animated_tile::Services` with every entry unreachable.
+/// `crate::animated_tile::Services` with every table null.
 pub(crate) const ANIMATION: crate::animated_tile::Services = crate::animated_tile::Services {
     shared: ptr::null(),
-    as_station: unreachable1,
-    is_station: unreachable1,
     town: ptr::null(),
     industries: ptr::null(),
     construction: ptr::null(),
     industry_tiles: ptr::null(),
-    house: ptr::null(),
-    industry: ptr::null(),
-    station: ptr::null(),
-    airport: ptr::null(),
-    airport_runtime: ptr::null(),
-    object: ptr::null(),
-    state: unreachable1,
-    set_state: unreachable2,
-    house_spec: unreachable1,
-    rail_belongs: unreachable2,
-    station_triggers: unreachable2,
-    rail_spec: unreachable1,
-    industry_object: unreachable1,
-    rail_spec_triggers: unreachable1,
-    airport_spec_triggers: unreachable1,
-    airport_area: unreachable1,
-    airport_belongs: unreachable2,
-};
-
-/// `crate::animated_tile::Binding` for houses with every entry unreachable.
-pub(crate) const HOUSE_ANIMATION: crate::animated_tile::Binding<
-    crate::house::HouseSpec,
-    crate::services::TownHandle,
-> = crate::animated_tile::Binding {
-    entry: unreachable1,
-    random_animation: unreachable1,
 };
 
 /// `crate::vehicle::scheduler::SchedulerServices` with every entry unreachable.
@@ -1920,6 +1892,7 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
         freeform_edges: unreachable0,
     },
     facilities: unreachable1,
+    as_station: unreachable1,
     is_station: unreachable1,
     town_statue: unreachable1,
     rating_cheat: unreachable0,

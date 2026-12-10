@@ -20,6 +20,7 @@ use crate::airport::{AT_OILRIG, FLYING, NUM_AIRPORTS};
 use crate::base_station_base::{self, StationRectMode};
 use crate::bitmath_func::find_first_bit;
 use crate::bitmath_func::{gb, has_bit};
+use crate::cargo_type::CargoType;
 use crate::cargo_type::NUM_CARGO;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
@@ -43,6 +44,8 @@ use crate::rail_type::RailType;
 use crate::road::{road_type_is_road, road_type_is_tram};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::slope_type::Slope;
+use crate::station_type::AirportAnimationTrigger;
+use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationFacilities;
 use crate::station_type::{StationID, StationType};
 use crate::strings_type::StringID;
@@ -294,7 +297,7 @@ pub struct CommandServicesTable {
     pub make_airport: extern "C" fn(u32, u8, u16, u8, u8),
     /// `airport`, in place.
     pub airport_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
-    pub airport_animated: extern "C" fn(*const crate::animated_tile::AirportSpec) -> bool,
+    pub airport_animated: extern "C" fn(*const crate::newgrf_airport::AirportTileSpec) -> bool,
 
     pub station_view_invalidate: extern "C" fn(*mut BaseStation, i32),
     pub town_view_dirty: extern "C" fn(*const crate::services::TownHandle),
@@ -2273,7 +2276,7 @@ impl Ctx<'_> {
                     };
                 }
                 /* Remove animation if overbuilding */
-                crate::animated_tile::openttd_rust_animation_delete(tile.0, false);
+                crate::animated_tile::delete_animated_tile(tile, false);
                 let old_specindex =
                     if crate::map_func::World::new(self.shared).has_station_tile_rail(tile) {
                         (self.s.custom_rail_index)(tile.0) as u8
@@ -2292,7 +2295,7 @@ impl Ctx<'_> {
                     tile.0,
                     gb((self.shared.random)(self.shared.context), 0, 4) as u8,
                 );
-                (self.shared.tile_animation_set_frame)(tile.0, 0);
+                crate::map_func::World::new(self.shared).set_animation_frame(tile, 0);
                 if !statspec.is_null() {
                     /* Use a fixed axis for GetPlatformInfo as our platforms / numtracks are always the right way around */
                     let platinfo = crate::newgrf_station::get_platform_info(
@@ -2328,11 +2331,11 @@ impl Ctx<'_> {
                         }
                     }
                     /* Trigger station animation -- after building? */
-                    crate::animated_tile::openttd_rust_trigger_station(
+                    crate::newgrf_station::trigger_station_animation(
                         st,
-                        tile.0,
-                        crate::station_type::SAT_BUILT,
-                        crate::cargo_type::INVALID_CARGO,
+                        tile,
+                        StationAnimationTrigger::Built,
+                        CargoType::INVALID_CARGO,
                     );
                 }
                 self.set_rail_station_tile_flags(tile, statspec);
@@ -3698,7 +3701,7 @@ impl Ctx<'_> {
             if world.drive_through_stop_tile(tile.0) {
                 /* Clears the tile for us */
                 clear_drive_through(self.shared, tile, cur_stop_state);
-                crate::animated_tile::openttd_rust_animation_delete(tile.0, false);
+                crate::animated_tile::delete_animated_tile(tile, false);
             } else {
                 crate::ground::do_clear_square(tile, self.shared);
             }
@@ -4384,7 +4387,11 @@ impl Ctx<'_> {
         }
         /* Only call the animation trigger after all tiles have been built */
         for iter in self.airport_tiles(spec, layout, tile) {
-            crate::animated_tile::airport_built(st, iter.tile);
+            crate::newgrf_airport::trigger_airport_tile_animation(
+                (crate::newgrf_station::stations(self.shared).as_station)(st),
+                TileIndex(iter.tile),
+                AirportAnimationTrigger::Built,
+            );
         }
     }
     /// `CmdBuildAirport`: place an Airport.
@@ -5277,7 +5284,7 @@ impl Ctx<'_> {
         );
         /* Mark industry as associated both ways */
         (self.s.associate_industry)(st, tile.0);
-        crate::animated_tile::openttd_rust_animation_delete(tile.0, false);
+        crate::animated_tile::delete_animated_tile(tile, false);
         (self.s.make_oilrig)(
             tile.0,
             (self.links().graphs.station_id)(st),

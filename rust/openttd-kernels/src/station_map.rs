@@ -83,14 +83,6 @@ pub(crate) fn is_station_road_stop(m: &TileTypeAccess, tile: TileIndex) -> Optio
     Some(is_truck_stop(m, tile)? || is_bus_stop(m, tile)?)
 }
 
-/// `IsAirport`: is this station tile an airport? The station type leaf keeps
-/// its native assertion.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub(crate) fn is_airport(tile: TileIndex, s: &Services) -> bool {
-    crate::map_func::World::new(s).is_airport(tile)
-}
-
 /// `IsRailWaypointTile`: is this tile a station tile and a rail waypoint?
 #[allow(clippy::inline_always)]
 #[inline(always)]
@@ -455,9 +447,6 @@ impl crate::map_func::World<'_> {
     #[inline]
     pub(crate) fn rail_station(&self, t: u32) -> bool {
         self.is_rail_station_tile(TileIndex(t))
-    }
-    pub(crate) fn station_has_rail(&self, t: u32) -> bool {
-        self.has_station_rail(TileIndex(t))
     }
     pub(crate) fn any_road_stop_tile(&self, t: u32) -> bool {
         self.is_any_road_stop_tile(TileIndex(t))

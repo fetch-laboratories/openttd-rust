@@ -36,6 +36,9 @@ use crate::station_base::goods_entry::{
 use crate::station_base::{
     INITIAL_STATION_RATING, MAX_STATION_RATING, has_vehicle_ever_tried_loading,
 };
+use crate::station_type::AirportAnimationTrigger;
+use crate::station_type::StationAnimationTrigger;
+use crate::station_type::StationRandomTrigger;
 use crate::station_type::{StationFacilities, StationFacility, StationID};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -447,6 +450,8 @@ pub struct World {
     pub(crate) pool_size: extern "C" fn() -> usize,
     pub(crate) environment: crate::services::EnvironmentServices,
     pub(crate) facilities: extern "C" fn(*mut BaseStation) -> u8,
+    /// `Station::From(st)`.
+    pub(crate) as_station: extern "C" fn(*mut BaseStation) -> *mut crate::station::Station,
     pub(crate) is_station: extern "C" fn(*mut BaseStation) -> bool,
     pub(crate) town_statue: extern "C" fn(*mut BaseStation) -> bool,
     pub(crate) rating_cheat: extern "C" fn() -> bool,
@@ -1023,12 +1028,35 @@ unsafe fn update_station_waiting(
         status.set(GoodsState::Rating);
         unsafe { set_goods_status(ge, status) };
     }
-    crate::animated_tile::cargo_event(
+    let xy = crate::base_station_base::xy(st);
+    crate::newgrf_station::trigger_station_randomisation(
         st,
-        cargo.0,
-        crate::station_type::SAT_NEW_CARGO,
-        crate::station_type::AAT_NEW_CARGO,
-        crate::station_type::SRT_NEW_CARGO,
+        xy,
+        StationRandomTrigger::NewCargo,
+        cargo,
+    );
+    crate::newgrf_station::trigger_station_animation(
+        st,
+        xy,
+        StationAnimationTrigger::NewCargo,
+        cargo,
+    );
+    crate::newgrf_airport::trigger_airport_animation(
+        (w.as_station)(st),
+        AirportAnimationTrigger::NewCargo,
+        cargo,
+    );
+    crate::newgrf_roadstop::trigger_road_stop_randomisation(
+        st,
+        xy,
+        StationRandomTrigger::NewCargo,
+        cargo,
+    );
+    crate::newgrf_roadstop::trigger_road_stop_animation(
+        st,
+        xy,
+        StationAnimationTrigger::NewCargo,
+        cargo,
     );
     set_window_dirty(
         WindowClass::WC_STATION_VIEW,
@@ -1523,7 +1551,26 @@ pub(crate) unsafe fn on_tick_station(w: &World, l: &Links, visits: &Visits) {
             }
             /* Spread out station animation over STATION_ACCEPTANCE_TICKS ticks. */
             if counter % STATION_ACCEPTANCE_TICKS as u64 == 0 {
-                crate::animated_tile::acceptance(st);
+                let xy = crate::base_station_base::xy(st);
+                crate::newgrf_station::trigger_station_animation(
+                    st,
+                    xy,
+                    StationAnimationTrigger::AcceptanceTick,
+                    CargoType::INVALID_CARGO,
+                );
+                crate::newgrf_roadstop::trigger_road_stop_animation(
+                    st,
+                    xy,
+                    StationAnimationTrigger::AcceptanceTick,
+                    CargoType::INVALID_CARGO,
+                );
+                if (w.is_station)(st) {
+                    crate::newgrf_airport::trigger_airport_animation(
+                        (w.as_station)(st),
+                        AirportAnimationTrigger::AcceptanceTick,
+                        CargoType::INVALID_CARGO,
+                    );
+                }
             }
         }
         id += 1;
@@ -2412,12 +2459,35 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     }
                     // SAFETY: The list the load used, which is live; the read ends at once.
                     if unsafe { (*list).total_count() } == 0 {
-                        crate::animated_tile::cargo_event(
+                        let xy = crate::base_station_base::xy(st.base);
+                        crate::newgrf_station::trigger_station_randomisation(
                             st.base,
-                            cargo.0,
-                            crate::station_type::SAT_CARGO_TAKEN,
-                            crate::station_type::AAT_CARGO_TAKEN,
-                            crate::station_type::SRT_CARGO_TAKEN,
+                            xy,
+                            StationRandomTrigger::CargoTaken,
+                            cargo,
+                        );
+                        crate::newgrf_station::trigger_station_animation(
+                            st.base,
+                            xy,
+                            StationAnimationTrigger::CargoTaken,
+                            cargo,
+                        );
+                        crate::newgrf_airport::trigger_airport_animation(
+                            st.native,
+                            AirportAnimationTrigger::CargoTaken,
+                            cargo,
+                        );
+                        crate::newgrf_roadstop::trigger_road_stop_randomisation(
+                            st.base,
+                            xy,
+                            StationRandomTrigger::CargoTaken,
+                            cargo,
+                        );
+                        crate::newgrf_roadstop::trigger_road_stop_animation(
+                            st.base,
+                            xy,
+                            StationAnimationTrigger::CargoTaken,
+                            cargo,
                         );
                     }
                     new_load_unload_ticks = new_load_unload_ticks.wrapping_add(loaded as i32);
@@ -2435,18 +2505,30 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     }
     if anything_loaded || anything_unloaded {
         if front.vehicle_type() == VehicleType::TRAIN {
-            crate::animated_tile::rail_event(
+            crate::newgrf_station::trigger_station_randomisation(
                 st.base,
-                front.tile().0,
-                crate::station_type::SAT_VEHICLE_LOADS,
-                crate::station_type::SRT_VEHICLE_LOADS,
+                front.tile(),
+                StationRandomTrigger::VehicleLoads,
+                CargoType::INVALID_CARGO,
+            );
+            crate::newgrf_station::trigger_station_animation(
+                st.base,
+                front.tile(),
+                StationAnimationTrigger::VehicleLoads,
+                CargoType::INVALID_CARGO,
             );
         } else if front.vehicle_type() == VehicleType::ROAD {
-            crate::animated_tile::road_event(
+            crate::newgrf_roadstop::trigger_road_stop_randomisation(
                 st.base,
-                front.tile().0,
-                crate::station_type::SAT_VEHICLE_LOADS,
-                crate::station_type::SRT_VEHICLE_LOADS,
+                front.tile(),
+                StationRandomTrigger::VehicleLoads,
+                CargoType::INVALID_CARGO,
+            );
+            crate::newgrf_roadstop::trigger_road_stop_animation(
+                st.base,
+                front.tile(),
+                StationAnimationTrigger::VehicleLoads,
+                CargoType::INVALID_CARGO,
             );
         }
     }
@@ -2743,6 +2825,7 @@ crate::abi::layouts! {
         pool_size,
         environment,
         facilities,
+        as_station,
         is_station,
         town_statue,
         rating_cheat,

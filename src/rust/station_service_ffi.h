@@ -20,6 +20,7 @@ struct OpenTTDCargoRegistryServices;
 #include "orders_ffi.h"
 #include "cargo_payment_ffi.h"
 struct OpenTTDStationService;
+struct Station;
 extern "C" uint64_t openttd_rust_station_acceptance_mask(OpenTTDStationService *);
 struct OpenTTDStationCargo {
 	uint32_t max_waiting_cargo;
@@ -91,6 +92,7 @@ struct OpenTTDStationServices {
 	size_t (*pool_size)() noexcept OPENTTD_SERVICE_DEFAULT(pool_size);
 	OpenTTDEnvironmentServices environment;
 	uint8_t (*facilities)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(facilities);
+	Station *(*as_station)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(as_station);
 	bool (*is_station)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(is_station);
 	bool (*town_statue)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(town_statue);
 	bool (*rating_cheat)() noexcept OPENTTD_SERVICE_DEFAULT(rating_cheat);

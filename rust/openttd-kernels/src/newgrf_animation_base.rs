@@ -15,6 +15,7 @@
 use crate::animated_tile::{add_animated_tile, delete_animated_tile, services};
 use crate::base_bitset_type::BaseBitSet;
 use crate::bitmath_func::gb;
+use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
@@ -33,16 +34,17 @@ pub struct TileAnimationFrameAnimationHelper;
 
 impl<Tobj> AnimationFrameHelper<Tobj> for TileAnimationFrameAnimationHelper {
     fn get(_: *mut Tobj, tile: TileIndex) -> u8 {
-        crate::animated_tile_map::animation_frame(services(), tile.0)
+        World::new(services().shared()).get_animation_frame(tile)
     }
 
     fn set(_: *mut Tobj, tile: TileIndex, frame: u8) -> bool {
-        let prev_frame = crate::animated_tile_map::animation_frame(services(), tile.0);
+        let map = World::new(services().shared());
+        let prev_frame = map.get_animation_frame(tile);
         if prev_frame == frame {
             return false;
         }
 
-        (services().shared().tile_animation_set_frame)(tile.0, frame);
+        map.set_animation_frame(tile, frame);
         true
     }
 }

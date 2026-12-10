@@ -8,6 +8,7 @@
 //! House lifecycle and tile simulation: construction stages, builtin lifts, cargo, clearing,
 //! rebuilding, placement, cache rebuild and house `NewGRF` trigger traversal. Packed map
 //! fields, pools, specs, sprite resolvers and `AnimationBase` stay native.
+use super::resolver::{HouseAnimationBase, house_spec_get};
 use super::{
     AuthorityServices, Leaves, State, TownCouncilAttitudes, TownFlag, TownFlags, TownRef,
     change_population, engine, update_town_radius,
@@ -28,6 +29,7 @@ use crate::house_type::{HouseID, HouseRandomTrigger};
 use crate::landscape_type::LandscapeType;
 use crate::map_type::TileIndexDiff;
 use crate::newgrf::GrfSpecFeature;
+use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CALLBACK_HOUSEPRODCARGO_END, CallbackID, HouseCallbackMask, HouseCallbackMasks,
 };
@@ -165,6 +167,7 @@ pub struct HouseServices {
     pub commands: *const CommandServices,
     pub authority: *const AuthorityServices,
     pub entry: extern "C" fn(u32) -> HouseEntry,
+    pub extra_flags: extern "C" fn(*const crate::house::HouseSpec) -> u8,
     pub loop_tile: extern "C" fn(u32) -> HouseLoopTile,
     pub house_type: extern "C" fn(u32) -> u16,
     pub completed: extern "C" fn(u32) -> bool,
@@ -374,19 +377,15 @@ impl<'a> House<'a> {
             .test(HouseCallbackMask::AnimationTriggerConstructionStageChanged)
         {
             let random = self.s.random();
-            // SAFETY: The entry resolved this live town shell; no owner borrow
-            // spans the synchronous animation callback.
-            unsafe {
-                crate::animated_tile::house_change(
-                    CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_CONSTRUCTION_STAGE_CHANGED.0,
-                    house,
-                    town.shell,
-                    tile.0,
-                    random,
-                    u32::from(first_call),
-                    0,
-                );
-            }
+            HouseAnimationBase::change_animation_frame(
+                CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_CONSTRUCTION_STAGE_CHANGED,
+                house_spec_get(house),
+                town.shell,
+                tile,
+                random,
+                u32::from(first_call),
+                CargoTypes(0),
+            );
         }
     }
     /// `CanDeleteHouse`.
@@ -535,19 +534,15 @@ impl<'a> House<'a> {
             } else {
                 self.s.random()
             };
-            // SAFETY: The entry resolved this live town shell; no owner borrow
-            // spans the synchronous animation callback.
-            unsafe {
-                crate::animated_tile::house_change(
-                    CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_TILE_LOOP.0,
-                    house,
-                    town.shell,
-                    tile.0,
-                    param,
-                    0,
-                    0,
-                );
-            }
+            HouseAnimationBase::change_animation_frame(
+                CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_TILE_LOOP,
+                house_spec_get(house),
+                town.shell,
+                tile,
+                param,
+                0,
+                CargoTypes(0),
+            );
         }
     }
     /// `DoTriggerHouseRandomisation`, including TTDP's scope-ignoring reseed.
@@ -961,12 +956,27 @@ impl<'a> House<'a> {
         }
         (self.l.exchange_company)(cur_company);
     }
+    /// `AnimateNewHouseTile` (`newgrf_house.cpp`).
+    fn animate_new_house_tile(&self, tile: TileIndex) {
+        let hs = house_spec_get(self.get_house_type(tile));
+        if hs.is_null() {
+            return;
+        }
+
+        HouseAnimationBase::animate_tile(
+            hs,
+            (self.h.town)(tile.0).shell,
+            tile,
+            HouseExtraFlags((self.h.extra_flags)(hs)).test(HouseExtraFlag::Callback1ARandomBits),
+            CargoTypes(0),
+        );
+    }
     /// `AnimateTile_Town`: animate a tile for a town. Only certain houses can be
     /// animated; the `NewGRF` house animation (`AnimationBase`) supersedes builtin lifts.
     fn animate_tile_town(&self, tile: TileIndex) {
         let house = self.get_house_type(tile);
         if house >= NEW_HOUSE_OFFSET {
-            crate::animated_tile::openttd_rust_animate_house(tile.0);
+            self.animate_new_house_tile(tile);
             return;
         }
         if (self.s.tick_counter)() & 3 != 0 {
@@ -977,7 +987,7 @@ impl<'a> House<'a> {
         // Before this was just a return...so it'd leak animated tiles..
         // That bug seems to have been here since day 1??
         if !self.building_flags(house).test(BuildingFlag::IsAnimated) {
-            crate::animated_tile::openttd_rust_animation_delete(tile.0, false);
+            crate::animated_tile::delete_animated_tile(tile, false);
             return;
         }
         let rec = (self.h.lift)(tile.0);
@@ -1004,7 +1014,7 @@ impl<'a> House<'a> {
         if pos == dest {
             witness::hit(W_LIFT_STOP);
             (self.h.halt_lift)(tile.0);
-            crate::animated_tile::openttd_rust_animation_delete(tile.0, false);
+            crate::animated_tile::delete_animated_tile(tile, false);
         }
         self.mark_tile_dirty_by_tile(tile);
     }
@@ -1476,19 +1486,15 @@ impl<'a> House<'a> {
             let diff = map.tile_index_to_tile_index_diff_c(tile, part);
             let (x, y) = (diff.x as u8, diff.y as u8);
             let cb_info = u32::from(r) << 16 | u32::from(y) << 8 | u32::from(x);
-            // SAFETY: The entry resolved this live town shell; no owner borrow
-            // spans the synchronous animation callback.
-            unsafe {
-                crate::animated_tile::house_change(
-                    CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_WATCHED_CARGO_ACCEPTED.0,
-                    self.get_house_type(part),
-                    town.shell,
-                    part.0,
-                    0,
-                    cb_info,
-                    trigger_cargoes.0,
-                );
-            }
+            HouseAnimationBase::change_animation_frame(
+                CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_WATCHED_CARGO_ACCEPTED,
+                house_spec_get(self.get_house_type(part)),
+                town.shell,
+                part,
+                0,
+                cb_info,
+                trigger_cargoes,
+            );
         };
         trigger(north);
         if flags.any(BuildingFlags::BUILDING_2_TILES_Y) {
@@ -1649,6 +1655,12 @@ pub(super) fn trigger_house_animation_construction_stage_changed(
 /// `TileLoop_Town`; the tile scheduler calls it directly, like every Rust-owned tile kind.
 pub(crate) unsafe fn tile_loop(leaves: *const Leaves, services: *const Services, tile: TileIndex) {
     house(leaves, services).tile_loop_town(tile);
+}
+/// `AnimateNewHouseTile`, for the native facade.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_animate_house(tile: u32) {
+    let a = crate::animated_tile::services();
+    house(a.town, a.shared).animate_new_house_tile(TileIndex(tile));
 }
 /// `AnimateTile_Town`, for the animated-tile dispatch.
 pub(crate) unsafe fn animate(leaves: *const Leaves, services: *const Services, tile: TileIndex) {
@@ -1856,6 +1868,7 @@ crate::abi::layouts! {
         commands,
         authority,
         entry,
+        extra_flags,
         loop_tile,
         house_type,
         completed,

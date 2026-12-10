@@ -22,7 +22,6 @@
 #include "town.h"
 #include "water.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_ffi.h"
 #include "rust/services_object.h"
 
 #include "table/strings.h"
@@ -293,16 +292,6 @@ void DrawNewObjectTileInGUI(int x, int y, const ObjectSpec *spec, uint8_t view)
 	DrawNewGRFTileSeqInGUI(x, y, &dts, 0, palette);
 }
 
-
-/** The entry and random-animation reads of AnimateNewObjectTile. */
-const OpenTTDObjectAnimation &GetObjectAnimationBinding() noexcept
-{
-	static const OpenTTDObjectAnimation binding{
-		.entry = [](uint32_t t) noexcept -> OpenTTDObjectAnimationEntry { const auto *s = ObjectSpec::GetByTile(TileIndex{t}); if (s == nullptr || !s->flags.Test(ObjectFlag::Animation)) return {nullptr, nullptr}; return {s, Object::GetByTile(TileIndex{t})}; },
-		.random_animation = [](const ObjectSpec *s) noexcept { return s->flags.Test(ObjectFlag::AnimRandomBits); },
-	};
-	return binding;
-}
 
 /**
  * Handle the animation of the object tile.

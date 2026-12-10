@@ -708,10 +708,7 @@ pub(crate) unsafe fn house_get_variable(
         // Current animation frame.
         0x46 => {
             if is_house(tile) {
-                u32::from(crate::animated_tile_map::animation_frame(
-                    crate::animated_tile::services(),
-                    tile,
-                ))
+                u32::from(World::new(shared).get_animation_frame(TileIndex(tile)))
             } else {
                 0
             }
@@ -771,10 +768,7 @@ pub(crate) unsafe fn house_get_variable(
             )
             .0;
             if is_house(tile) {
-                u32::from(crate::animated_tile_map::animation_frame(
-                    crate::animated_tile::services(),
-                    tile,
-                ))
+                u32::from(World::new(shared).get_animation_frame(TileIndex(tile)))
             } else {
                 0
             }
@@ -991,9 +985,9 @@ impl RandomTriggersBase for HouseRandomTriggers {
         Self(value as u8)
     }
 }
-/// `HouseSpec::Get`, through the animated-tile table's one binding of it.
-fn house_spec_get(house_id: HouseID) -> *const HouseSpec {
-    (crate::animated_tile::services().house_spec)(house_id).cast()
+/// `HouseSpec::Get`, through the shared table's one binding of it.
+pub(crate) fn house_spec_get(house_id: HouseID) -> *const HouseSpec {
+    (services().shared().house_spec_get)(house_id)
 }
 /// `GetHouseSpecGrf`: retrieve the grf file associated with a house, which may be null.
 fn get_house_spec_grf(house_id: HouseID) -> *const crate::newgrf::GRFFile {

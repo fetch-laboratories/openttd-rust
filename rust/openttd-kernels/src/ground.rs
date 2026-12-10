@@ -100,12 +100,12 @@ pub unsafe extern "C" fn openttd_rust_clear_tile(
 
 /// `DoClearSquare`.
 pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
+    let world = World::new(s);
     /* If the tile can have animation and we clear it, delete it from the animated tile list. */
-    if crate::animated_tile::may_animate(tile.0, s) {
-        crate::animated_tile::openttd_rust_animation_delete(tile.0, true);
+    if crate::tile_cmd::may_animate_tile(&world, tile) {
+        crate::animated_tile::delete_animated_tile(tile, true);
     }
 
-    let world = World::new(s);
     let remove = world.is_docking_tile(tile);
     // SAFETY: the native getter supplies immutable process-lifetime service tables.
     let water = unsafe { &*(s.water_services)() };

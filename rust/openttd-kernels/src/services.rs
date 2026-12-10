@@ -302,6 +302,8 @@ pub struct Services {
     pub drive_through_axis: extern "C" fn(u32) -> u8,
     /// Original pathfinding setting, observed at the calling branch.
     pub forbid_90_deg: extern "C" fn() -> bool,
+    /// `HouseSpec::Get`.
+    pub house_spec_get: extern "C" fn(u16) -> *const crate::house::HouseSpec,
     /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
     /// industry tile overrides, which have no Rust port (#565).
     pub industry_gfx: extern "C" fn(u32) -> u16,
@@ -396,12 +398,6 @@ pub struct Services {
     pub station_serve_neutral: extern "C" fn() -> bool,
     /// Canonical shared `station_type` service.
     pub station_type: extern "C" fn(u32) -> StationType,
-    /// Canonical shared `tile_animation_add` service.
-
-    /// Canonical shared `tile_animation_delete` service.
-
-    /// Canonical shared `tile_animation_set_frame` service.
-    pub tile_animation_set_frame: extern "C" fn(u32, u8),
     /// Canonical shared `town_next_id` service.
     pub town_next_id: extern "C" fn(u32) -> u32,
     /// Canonical native town shell resolver.
@@ -565,14 +561,15 @@ pub struct Services {
     pub grf_file_airtspec_get: extern "C" fn(
         *const crate::newgrf::GRFFile,
         usize,
-    ) -> *mut crate::animated_tile::AirportSpec,
+    ) -> *mut crate::newgrf_airport::AirportTileSpec,
     /// `GRFFile::airtspec[id] = std::make_unique<AirportTileSpec>(*source)` of a non-null file, returning the
     /// new spec.
     pub grf_file_airtspec_make_unique: extern "C" fn(
         *mut crate::newgrf::GRFFile,
         usize,
-        *const crate::animated_tile::AirportSpec,
-    ) -> *mut crate::animated_tile::AirportSpec,
+        *const crate::newgrf_airport::AirportTileSpec,
+    )
+        -> *mut crate::newgrf_airport::AirportTileSpec,
     /// `GRFFile::airtspec.resize(size)` of a non-null file.
     pub grf_file_airtspec_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `GRFFile::airtspec.shrink_to_fit()` of a non-null file.
@@ -875,6 +872,7 @@ crate::abi::layouts! {
         disaster_sound,
         drive_through_axis,
         forbid_90_deg,
+        house_spec_get,
         industry_gfx,
         is_bay_stop,
         is_drive_through_stop,
@@ -922,7 +920,6 @@ crate::abi::layouts! {
         station_serve_neutral,
         station_type,
 
-        tile_animation_set_frame,
         town_next_id,
         town_by_id,
         town_owner_by_id,
@@ -1072,6 +1069,9 @@ const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) -> Services {
+    extern "C" fn unused_house_spec_get(_: u16) -> *const crate::house::HouseSpec {
+        unreachable!("unexpected Services::house_spec_get")
+    }
     extern "C" fn unused_industry_gfx(_: u32) -> u16 {
         unreachable!()
     }
@@ -1410,6 +1410,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         disaster_sound: flag0,
         drive_through_axis: byte,
         forbid_90_deg: flag0,
+        house_spec_get: unused_house_spec_get,
         industry_gfx: unused_industry_gfx,
         is_bay_stop: flag,
         is_drive_through_stop: flag,
@@ -1460,7 +1461,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         station_serve_neutral: flag0,
         station_type: fixture_station_type,
 
-        tile_animation_set_frame: zone,
         town_next_id: word,
         town_by_id: fixture_town_by_id,
         town_owner_by_id: unused_town_owner_by_id,

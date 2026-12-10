@@ -15,7 +15,6 @@
 //! of their leaf calls and draws, and the values they write.
 use super::lifecycle::{AnimationSpec, LifecycleServices, RandomisationSpec};
 use super::*;
-use crate::animated_tile::{Binding, Entry};
 use crate::animated_tile_map::AnimatedTileState;
 use crate::cargo_type::{CargoArray, CargoTypes};
 use crate::industry_type::{IndustryAnimationTrigger, IndustryGfx, IndustryRandomTrigger};
@@ -53,15 +52,13 @@ struct World {
     trace: Vec<[u32; 4]>,
     rng: u32,
     mask: u32,
-    /// Builtin animation tile 2: whether it is animating, and its gfx, frame, loop and
-    /// construction stage.
+    /// Builtin animation tile 2: whether it is animating, and its gfx, loop and construction
+    /// stage; its frame and animated-tile state are the map's.
     builtin: bool,
     gfx: u16,
-    frame: u8,
     animation_loop: u8,
     stage: u8,
     tick: u64,
-    state: u8,
     toffee: Vec<u8>,
     /// Acceptance: the callback results, whether the amount callback rewrites the industry's
     /// first accepted cargo, and the owner it rewrites.
@@ -86,10 +83,6 @@ fn record(entry: [u32; 4]) {
 
 /// The native `Industry` shell the probe's stubs passed through.
 static SHELL: u8 = 0;
-/// The builtin path's spec, which the custom animation entry returns: no callbacks, no
-/// frames and no animation, with an animation speed of 1, which the entry's odd tick stops at
-/// the speed gate. `tables` leaks it.
-static BUILTIN_SPEC: AtomicPtr<TileSpec> = AtomicPtr::new(ptr::null_mut());
 
 fn shell() -> *mut c_void {
     (&raw const SHELL).cast_mut().cast()
@@ -116,10 +109,6 @@ extern "C" fn random(_: *mut c_void) -> u32 {
 }
 extern "C" fn mark_dirty(tile: u32) {
     record([3, tile, 0, 0]);
-}
-extern "C" fn set_frame(tile: u32, frame: u8) {
-    with(|w| w.frame = frame);
-    record([6, tile, frame.into(), 0]);
 }
 extern "C" fn tick_counter() -> u64 {
     with(|w| w.tick)
@@ -167,34 +156,6 @@ unsafe extern "C" fn animation_spec(tile: u32) -> AnimationSpec {
     }
 }
 
-/// `AnimateNewIndustryTile`: recorded, and its spec stops `AnimateTile` at the speed gate: the
-/// entry sets an odd tick for the call, and the builtin cases set theirs before the next.
-extern "C" fn animation_entry(tile: u32) -> Entry<TileSpec, ShellHandle> {
-    record([12, tile, 0, 0]);
-    with(|w| w.tick = 1);
-    Entry {
-        spec: BUILTIN_SPEC.load(Ordering::SeqCst),
-        object: ptr::null_mut(),
-    }
-}
-/// The builtin spec has no random bits flag.
-extern "C" fn random_animation(spec: *const TileSpec) -> bool {
-    assert_eq!(spec, BUILTIN_SPEC.load(Ordering::SeqCst), "builtin spec");
-    false
-}
-extern "C" fn animation_state(tile: u32) -> AnimatedTileState {
-    assert_eq!(tile, 2);
-    AnimatedTileState(with(|w| w.state))
-}
-extern "C" fn set_animation_state(tile: u32, state: AnimatedTileState) {
-    assert!(state == AnimatedTileState::DELETED);
-    with(|w| w.state = state.0);
-    record([8, tile, 0, 0]);
-}
-extern "C" fn industry_object(_: u32) -> *mut ShellHandle {
-    shell().cast()
-}
-
 #[allow(
     clippy::cast_possible_truncation,
     reason = "the fixture's gfx is its tile index"
@@ -206,9 +167,6 @@ extern "C" fn gfx(tile: u32) -> u16 {
 unsafe extern "C" fn set_gfx(tile: u32, gfx: u16) {
     with(|w| w.gfx = gfx);
     record([9, tile, gfx.into(), 0]);
-}
-unsafe extern "C" fn frame(_: u32) -> u8 {
-    with(|w| w.frame)
 }
 unsafe extern "C" fn animation_loop(_: u32) -> u8 {
     with(|w| w.animation_loop)
@@ -226,9 +184,14 @@ unsafe extern "C" fn tile_industry(_: u32) -> TileIndustry {
         owner: with(|w| w.owner) as *mut Industry,
     }
 }
-/// `Industry::Get(index)` of the fixture's one industry.
+/// `Industry::Get(index)` of the fixture's one industry. In the builtin cases it is the first
+/// stub `AnimateNewIndustryTile` reaches, through `Industry::GetByTile`, and records the
+/// custom animation there.
 extern "C" fn industry_by_id(index: IndustryID) -> *mut ShellHandle {
     assert_eq!(index, IndustryID(0));
+    if with(|w| w.builtin) {
+        record([12, 2, 0, 0]);
+    }
     shell().cast()
 }
 /// `assert(condition)`: the fixture's lookups hold.
@@ -401,7 +364,6 @@ fn tables() -> Tables {
     let mut shared = SHARED;
     shared.random = random;
     shared.mark_dirty = mark_dirty;
-    shared.tile_animation_set_frame = set_frame;
     shared.tick_counter = tick_counter;
     shared.tile_type = tile_type;
     shared.play_sound = play_sound;
@@ -442,28 +404,12 @@ fn tables() -> Tables {
     let mut tiles = INDUSTRY_TILES;
     tiles.shared = shared;
     tiles.set_gfx = set_gfx;
-    tiles.frame = frame;
     tiles.animation_loop = animation_loop;
     tiles.set_animation_loop = set_animation_loop;
     tiles.toffee_offset = toffee_offset;
     tiles.industry = tile_industry;
     tiles.resolver = resolver;
     let tiles = leak(tiles);
-    BUILTIN_SPEC.store(
-        ptr::from_ref(leak(TileSpec {
-            animation: crate::industrytype::AnimationInfo {
-                speed: 1,
-                ..crate::industrytype::EMPTY_TILE.animation
-            },
-            ..crate::industrytype::EMPTY_TILE
-        }))
-        .cast_mut(),
-        Ordering::SeqCst,
-    );
-    let binding: &'static Binding<TileSpec, ShellHandle> = leak(Binding {
-        entry: animation_entry,
-        random_animation,
-    });
     let mut animation = ANIMATION;
     animation.shared = shared;
     animation.industries = industries;
@@ -472,10 +418,6 @@ fn tables() -> Tables {
         ..INDUSTRY_CONSTRUCTION
     });
     animation.industry_tiles = tiles;
-    animation.industry = binding;
-    animation.state = animation_state;
-    animation.set_state = set_animation_state;
-    animation.industry_object = industry_object;
     Tables {
         industries,
         tiles,
@@ -724,8 +666,16 @@ fn lifecycle_triggers_match_original() {
     assert_eq!(oracle::check(&sections, "lifecycle", cases), 3136);
 }
 
-/// One builtin animation case on tile 2.
+/// One builtin animation case on tile 2 of `map`'s extended layouts, which back the installed
+/// map: the tile's frame is its `m7` and its animated-tile state the low bits of its `m6`. A
+/// custom case's tile spec stops `AnimateTile` at the speed gate on the odd tick it is given.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the case's nest of inputs, outermost-first"
+)]
 fn builtin_case(
+    map: &mut [crate::map_func::ExtendedTileLayout],
+    custom: bool,
     gfx: u16,
     frame: u8,
     animation_loop: u8,
@@ -735,24 +685,30 @@ fn builtin_case(
 ) -> String {
     crate::animated_tile::openttd_rust_animation_initialize();
     crate::animated_tile::openttd_rust_animation_append(2);
+    (map[2].m6, map[2].m7) = (AnimatedTileState::Animated.0, frame);
     with(|w| {
-        w.state = AnimatedTileState::ANIMATED.0;
         w.rng = seed;
         w.trace.clear();
-        (w.gfx, w.frame, w.animation_loop, w.stage) = (gfx, frame, animation_loop, 0);
-        w.tick = tick;
+        (w.gfx, w.animation_loop, w.stage) = (gfx, animation_loop, 0);
+        w.tick = if custom { 1 } else { tick };
     });
     AMBIENT.store(ambient, Ordering::SeqCst);
-    crate::animated_tile::animate_tile(crate::tile_type::TileIndex(2));
+    let animation = crate::animated_tile::services();
+    crate::animated_tile::animate_tile(
+        animation,
+        &crate::map_func::World::new(animation.shared()),
+        crate::tile_type::TileIndex(2),
+    );
     assert!(
         crate::animated_tile::openttd_rust_animation_count() == 1
             && crate::animated_tile::openttd_rust_animation_at(0) == 2,
         "the queue keeps its one tile"
     );
+    let now = map[2].m7;
     let mut fields: Vec<String> = with(|w| {
         [
             (w.gfx != gfx).then(|| format!("g={}", w.gfx)),
-            (w.frame != frame).then(|| format!("f={}", w.frame)),
+            (now != frame).then(|| format!("f={now}")),
             (w.animation_loop != animation_loop).then(|| format!("l={}", w.animation_loop)),
             (w.stage != 0).then(|| format!("s={}", w.stage)),
         ]
@@ -761,7 +717,7 @@ fn builtin_case(
         .collect()
     });
     fields.push(draws().to_string());
-    fields.push(with(|w| w.state).to_string());
+    fields.push((map[2].m6 & 3).to_string());
     format!("{} |{}", fields.join(" "), trace())
 }
 
@@ -801,15 +757,20 @@ fn builtin_animation_matches_original() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let t = tables();
     let _scope = AnimationScope::new(t.animation);
+    // Tile 2 is industry 0's.
+    let (_base, mut map) = install_map(|tile| tile == 2);
     let sections = oracle::parse(ORACLE);
     let toffee_section = &sections["toffee"];
     let toffee: Vec<u8> = (0..toffee_section.len())
         .map(|n| toffee_section.case(n).unwrap().parse().unwrap())
         .collect();
-    let saved: Vec<u8> = GFXS
+    let saved: Vec<(u8, u8)> = GFXS
         .iter()
-        // SAFETY: Serialized by the lock; each spec is restored below.
-        .map(|&gfx| unsafe { (*get_industry_tile_spec(IndustryGfx(gfx))).animation.status })
+        .map(|&gfx| {
+            let spec = get_industry_tile_spec(IndustryGfx(gfx));
+            // SAFETY: Serialized by the lock; each spec is restored below.
+            unsafe { ((*spec).animation.status, (*spec).animation.speed) }
+        })
         .collect();
     with(|w| (w.builtin, w.toffee) = (true, toffee.clone()));
     let mut cases = Vec::new();
@@ -821,8 +782,13 @@ fn builtin_animation_matches_original() {
             } else {
                 AnimationStatus::NoAnimation
             };
+            // A custom tile's spec stops `AnimateTile` at the speed gate: speed 1, odd tick.
             // SAFETY: Serialized by the lock; restored below.
-            unsafe { (*get_industry_tile_spec(IndustryGfx(gfx))).animation.status = status.0 };
+            unsafe {
+                let spec = get_industry_tile_spec(IndustryGfx(gfx));
+                (*spec).animation.status = status.0;
+                (*spec).animation.speed = 1;
+            }
             for tick in TICKS {
                 for frame in FRAMES {
                     // The original has no defined read outside its rendering table.
@@ -834,8 +800,16 @@ fn builtin_animation_matches_original() {
                     for animation_loop in [0, 7, 255] {
                         for ambient in [false, true] {
                             for seed in SEEDS {
-                                let output =
-                                    builtin_case(gfx, frame, animation_loop, ambient, seed, tick);
+                                let output = builtin_case(
+                                    &mut map,
+                                    custom,
+                                    gfx,
+                                    frame,
+                                    animation_loop,
+                                    ambient,
+                                    seed,
+                                    tick,
+                                );
                                 cases.push((
                                     format!(
                                         "custom {custom} gfx {gfx} tick {tick} frame {frame} loop {animation_loop} ambient {ambient} seed {seed}"
@@ -849,9 +823,10 @@ fn builtin_animation_matches_original() {
             }
         }
     }
-    for (&gfx, &status) in GFXS.iter().zip(&saved) {
+    for (&gfx, &(status, speed)) in GFXS.iter().zip(&saved) {
+        let spec = get_industry_tile_spec(IndustryGfx(gfx));
         // SAFETY: Serialized by the lock.
-        unsafe { (*get_industry_tile_spec(IndustryGfx(gfx))).animation.status = status };
+        unsafe { ((*spec).animation.status, (*spec).animation.speed) = (status, speed) };
     }
     with(|w| w.builtin = false);
     assert_eq!(oracle::check(&sections, "builtin", cases), 400_224);

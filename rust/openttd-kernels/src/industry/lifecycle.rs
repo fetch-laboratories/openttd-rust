@@ -7,6 +7,7 @@
 
 //! Industry destruction and tile and parent trigger traversal. Station deletion, cargo
 //! invalidation and resolver calls can revisit Rust; map and pool storage stay native.
+use super::resolver::IndustryAnimationBase;
 use super::{Builder, Industry, Map, Services, TileArea};
 use crate::company_type::Owner;
 use crate::industry_type::{
@@ -16,6 +17,7 @@ use crate::industry_type::{
 use crate::industry_type::{IndustryGfx, IndustryID};
 use crate::industrytype::{IndustryBehaviour, IndustryBehaviours};
 use crate::newgrf::GrfSpecFeature;
+use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_spritegroup::VarSpriteGroupScope;
@@ -388,20 +390,22 @@ unsafe fn do_trigger_industry_tile_animation(
     iat: IndustryAnimationTrigger,
     random: u32,
     var18_extra: u32,
+    s: &Services,
     w: &LifecycleServices,
 ) -> bool {
     let itspec = unsafe { (w.animation_spec)(tile.0) };
     if !IndustryAnimationTriggers(itspec.triggers).test(iat) {
         return false;
     }
-    unsafe {
-        crate::animated_tile::industry_change(
-            itspec.spec,
-            tile.0,
-            random,
-            u32::from(iat.0) | var18_extra,
-        );
-    };
+    IndustryAnimationBase::change_animation_frame(
+        CallbackID::CBID_INDTILE_ANIMATION_TRIGGER,
+        itspec.spec.cast(),
+        super::tile::industry_get_by_tile(s.shared(), tile),
+        tile,
+        random,
+        u32::from(iat.0) | var18_extra,
+        0,
+    );
     true
 }
 /// Original `TriggerIndustryTileAnimation` and
@@ -417,7 +421,7 @@ pub(crate) unsafe fn trigger_industry_tile_animation(
     w: &LifecycleServices,
 ) -> bool {
     let random = s.shared().random();
-    unsafe { do_trigger_industry_tile_animation(tile, iat, random, extra, w) }
+    unsafe { do_trigger_industry_tile_animation(tile, iat, random, extra, s, w) }
 }
 /// `TriggerIndustryTileAnimation`.
 ///
@@ -457,7 +461,7 @@ pub(crate) unsafe fn trigger_industry_animation(
     let mut random = s.shared().random();
     tiles(unsafe { location(owner) }, size_x, |tile| unsafe {
         if super::tile_belongs_to_industry(&crate::map_func::World::new(s.shared()), tile, id) {
-            if do_trigger_industry_tile_animation(tile, iat, random, 0, w) {
+            if do_trigger_industry_tile_animation(tile, iat, random, 0, s, w) {
                 // SB does not mask its input, so the draw can set high bits too.
                 crate::bitmath_func::sb(&mut random, 0, 16, s.shared().random());
             } else {

@@ -312,6 +312,29 @@ impl crate::map_func::World<'_> {
             5,
         ) as u8)
     }
+    /// `GetAnimationFrame`: get the current animation frame. Requires a house, object,
+    /// industry or station tile.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn get_animation_frame(&self, t: TileIndex) -> u8 {
+        self.assert_with(|| self.is_animation_tile_type(t));
+        Self::byte(self.types.m7(t))
+    }
+    /// `SetAnimationFrame`: set a new animation frame. Requires a house, object, industry or
+    /// station tile.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn set_animation_frame(&self, t: TileIndex, frame: u8) {
+        self.assert_with(|| self.is_animation_tile_type(t));
+        let _ = self.types.set_m7(t, frame);
+    }
+    /// The precondition `GetAnimationFrame` and `SetAnimationFrame` assert.
+    fn is_animation_tile_type(&self, t: TileIndex) -> bool {
+        self.is_tile_type(t, TileType::MP_HOUSE)
+            || self.is_tile_type(t, TileType::MP_OBJECT)
+            || self.is_tile_type(t, TileType::MP_INDUSTRY)
+            || self.is_tile_type(t, TileType::MP_STATION)
+    }
     /// `IsTileOwner`: checks if a tile belongs to the given owner.
     #[inline]
     pub(crate) fn is_tile_owner(&self, tile: TileIndex, owner: crate::company_type::Owner) -> bool {

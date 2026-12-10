@@ -23,12 +23,14 @@ use crate::airport::{
     AT_INVALID, INVALID_AIRPORTTILE, NEW_AIRPORT_OFFSET, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTS,
     NUM_AIRPORTTILES,
 };
-use crate::animated_tile::AirportSpec as AirportTileSpec;
+use crate::bitmath_func::{has_bit, sb};
+use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::debug::debug;
 use crate::direction_type::Axis;
 use crate::game_state::GameState;
 use crate::map_func::World;
 use crate::newgrf::GRFFileRef;
+use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{AirportTileCallbackMask, AirportTileCallbackMasks, CallbackID};
 use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::get_nearby_tile;
@@ -42,7 +44,7 @@ use crate::services::TownHandle;
 use crate::station::{BaseStation, Station};
 use crate::station_cmd::AirportSpec;
 use crate::station_map::StationGfx;
-use crate::station_type::StationID;
+use crate::station_type::{AirportAnimationTrigger, AirportAnimationTriggers, StationID};
 use crate::table::strings::{
     STR_AIRPORT_CLASS_HELIPORTS, STR_AIRPORT_CLASS_HUB, STR_AIRPORT_CLASS_LARGE,
     STR_AIRPORT_CLASS_SMALL,
@@ -99,6 +101,10 @@ impl TTDPAirportType {
 pub struct Services {
     /// `st->airport.psa`.
     airport_psa: extern "C" fn(*const BaseStation) -> *mut PersistentStorageArray<256>,
+    /// `AirportTileSpec::animation_special_flags`.
+    animation_special_flags: extern "C" fn(*const AirportTileSpec) -> u8,
+    /// `AirportTileSpec::animation.triggers`.
+    animation_triggers: extern "C" fn(*const AirportTileSpec) -> u8,
     /// `&AirportSpec::specs[type]`. The name is the slot's while `airport_definitions.rs`
     /// binds the same leaf as `airport_base` (#734).
     base_spec: extern "C" fn(u16) -> *const AirportSpec,
@@ -160,6 +166,12 @@ pub struct Services {
     /// The vehicle table.
     pub(crate) vehicles: *const crate::vehicle::VehicleServices,
 }
+/// `AirportTileSpec`: the native airport tile specification, read through this module's
+/// readers.
+#[repr(C)]
+pub struct AirportTileSpec {
+    _private: [u8; 0],
+}
 static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());
 #[cfg(test)]
 impl Services {
@@ -170,6 +182,8 @@ impl Services {
         use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
             airport_psa: unreachable1,
+            animation_special_flags: unreachable1,
+            animation_triggers: unreachable1,
             base_spec: unreachable1,
             by_tile: unreachable1,
             catchment: unreachable1,
@@ -220,6 +234,10 @@ pub(crate) fn runtime() -> &'static Services {
     unsafe { REGISTRY.table() }
 }
 impl Services {
+    /// `AirportTileSpec::animation.triggers`.
+    fn animation_triggers(&self, ats: *const AirportTileSpec) -> AirportAnimationTriggers {
+        AirportAnimationTriggers((self.animation_triggers)(ats))
+    }
     /// `st->index`.
     pub(crate) fn station_index(&self, st: *const BaseStation) -> StationID {
         StationID((self.station_id)(st))
@@ -1003,10 +1021,7 @@ impl AirportTileScopeResolver {
             ),
 
             /* Animation frame of tile */
-            0x44 => u32::from(crate::animated_tile_map::animation_frame(
-                crate::animated_tile::services(),
-                this_tile.0,
-            )),
+            0x44 => u32::from(world().get_animation_frame(this_tile)),
 
             /* Land info of nearby tiles */
             0x60 => get_nearby_airport_tile_information(
@@ -1023,10 +1038,7 @@ impl AirportTileScopeResolver {
                 let tile =
                     get_nearby_tile(&world, parameter as u8, this_tile, true, Axis::INVALID_AXIS);
                 if crate::station_base::tile_belongs_to_airport(&world, s.index(st), tile) {
-                    return u32::from(crate::animated_tile_map::animation_frame(
-                        crate::animated_tile::services(),
-                        tile.0,
-                    ));
+                    return u32::from(world.get_animation_frame(tile));
                 }
                 u32::MAX
             }
@@ -1340,6 +1352,147 @@ pub(crate) fn get_airport_tile_callback(
     object.resolve_callback(regs100)
 }
 
+/// `AnimateAirportTile`: animate the airport tile `tile`.
+pub(crate) fn animate_airport_tile(tile: TileIndex) {
+    let s = runtime();
+    let ats = airport_tile_spec_get_by_tile(tile, s);
+    if ats.is_null() {
+        return;
+    }
+
+    AirportTileAnimationBase::animate_tile(
+        ats,
+        crate::station_map::station_get_by_tile(tile, s),
+        tile,
+        has_bit((s.animation_special_flags)(ats), 0),
+        0,
+    );
+}
+
+/// [`animate_airport_tile`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_animate_airport(tile: u32) {
+    animate_airport_tile(TileIndex(tile));
+}
+
+/// `DoTriggerAirportTileAnimation`: change the animation frame of the airport tile `tile` of
+/// `st` when its spec listens to `trigger`; whether it does.
+fn do_trigger_airport_tile_animation(
+    st: *mut Station,
+    tile: TileIndex,
+    trigger: AirportAnimationTrigger,
+    random: u32,
+    var18_extra: u32,
+) -> bool {
+    let s = runtime();
+    let ats = airport_tile_spec_get_by_tile(tile, s);
+    if !s.animation_triggers(ats).test(trigger) {
+        return false;
+    }
+
+    AirportTileAnimationBase::change_animation_frame(
+        CallbackID::CBID_AIRPTILE_ANIMATION_TRIGGER,
+        ats,
+        st,
+        tile,
+        random,
+        u32::from(trigger.0) | var18_extra,
+        0,
+    );
+    true
+}
+
+/// `TriggerAirportTileAnimation`: trigger the animation of the airport tile `tile` of `st`.
+pub(crate) fn trigger_airport_tile_animation(
+    st: *mut Station,
+    tile: TileIndex,
+    trigger: AirportAnimationTrigger,
+) -> bool {
+    do_trigger_airport_tile_animation(st, tile, trigger, runtime().shared().random(), 0)
+}
+
+/// [`trigger_airport_tile_animation`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_trigger_airport_tile_abi(
+    st: *mut Station,
+    tile: u32,
+    trigger: u8,
+) -> u8 {
+    u8::from(trigger_airport_tile_animation(
+        st,
+        TileIndex(tile),
+        AirportAnimationTrigger(trigger),
+    ))
+}
+
+/// `TriggerAirportAnimation`: trigger the animation of every airport tile of `st` with
+/// `cargo_type`; whether every tile's spec listened.
+#[allow(unsafe_code, reason = "the spec's live file")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "var18_extra |= cargo_map[cargo_type] << 8 keeps the original's uint8_t narrowing"
+)]
+pub(crate) fn trigger_airport_animation(
+    st: *mut Station,
+    trigger: AirportAnimationTrigger,
+    cargo_type: CargoType,
+) -> bool {
+    let s = runtime();
+    let shared = s.shared();
+    let airport = s.commands().airport(st.cast());
+    if airport.tile == TileIndex::INVALID {
+        return false;
+    }
+
+    let mut ret = true;
+    let mut random = shared.random();
+    let world = World::new(shared);
+    let index = s.index(st);
+    for tile in airport.tiles(shared.map()) {
+        if !crate::station_base::tile_belongs_to_airport(&world, index, tile) {
+            continue;
+        }
+
+        let ats = airport_tile_spec_get_by_tile(tile, s);
+        if !(shared.specs().airport_tile().has_grf_file)(ats) {
+            continue;
+        }
+
+        let mut var18_extra: u8 = 0;
+        if is_valid_cargo_type(cargo_type.0) {
+            // SAFETY: A spec with a GRF file has its live file.
+            let grffile = unsafe {
+                GRFFileRef::of(shared, (shared.specs().airport_tile().grffile)(ats).cast())
+            };
+            var18_extra |= (u32::from(grffile.cargo_map(cargo_type)) << 8) as u8;
+        }
+
+        if do_trigger_airport_tile_animation(st, tile, trigger, random, u32::from(var18_extra)) {
+            sb(&mut random, 0, 16, shared.random());
+        } else {
+            ret = false;
+        }
+    }
+    ret
+}
+
+/// [`trigger_airport_animation`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_trigger_airport_abi(
+    st: *mut Station,
+    trigger: u8,
+    cargo_type: u8,
+) -> u8 {
+    u8::from(trigger_airport_animation(
+        st,
+        AirportAnimationTrigger(trigger),
+        CargoType(cargo_type),
+    ))
+}
+
 /// Helper class for animation control.
 pub(crate) struct AirportTileAnimationBase;
 
@@ -1405,6 +1558,8 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAirportResolverServices" ["probe"] => Services {
         airport_psa,
+        animation_special_flags,
+        animation_triggers,
         base_spec,
         by_tile,
         catchment,
@@ -1568,7 +1723,7 @@ mod tests {
         unsafe { grffile.cast::<u32>().read() }
     }
     static BADGE_READS: AtomicUsize = AtomicUsize::new(0);
-    extern "C" fn badges(_: *const crate::animated_tile::AirportSpec) -> BadgeSpan {
+    extern "C" fn badges(_: *const crate::newgrf_airport::AirportTileSpec) -> BadgeSpan {
         BadgeSpan {
             data: ptr::null(),
             len: 0,

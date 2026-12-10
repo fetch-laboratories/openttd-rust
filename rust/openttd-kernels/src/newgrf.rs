@@ -485,7 +485,7 @@ impl<'a> GRFFileRef<'a> {
 
     /// `GRFFile::airtspec[id].get()`: the `AirportTileSpec` of local ID `id`, or null where none is
     /// defined. As the original, the index is not tested against the size.
-    pub(crate) fn airtspec_get(self, id: usize) -> *mut crate::animated_tile::AirportSpec {
+    pub(crate) fn airtspec_get(self, id: usize) -> *mut crate::newgrf_airport::AirportTileSpec {
         (self.shared.grf_file_airtspec_get)(self.as_ptr(), id)
     }
 
@@ -494,8 +494,8 @@ impl<'a> GRFFileRef<'a> {
     pub(crate) fn airtspec_make_unique(
         self,
         id: usize,
-        source: *const crate::animated_tile::AirportSpec,
-    ) -> *mut crate::animated_tile::AirportSpec {
+        source: *const crate::newgrf_airport::AirportTileSpec,
+    ) -> *mut crate::newgrf_airport::AirportTileSpec {
         (self.shared.grf_file_airtspec_make_unique)(self.grffile.as_ptr(), id, source)
     }
 

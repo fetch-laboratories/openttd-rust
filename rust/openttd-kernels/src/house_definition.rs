@@ -61,7 +61,6 @@ pub struct Cargo {
 #[repr(C)]
 pub struct Services {
     resolver: *const crate::town::resolver::ResolverServices,
-    get: extern "C" fn(u16) -> Spec,
     count: extern "C" fn() -> usize,
     clear_specs: extern "C" fn(),
     reserve_specs: extern "C" fn(usize),
@@ -99,6 +98,10 @@ pub struct Services {
     set_minimum_life: extern "C" fn(Spec, u8),
     set_watched: extern "C" fn(Spec, u64),
 }
+/// `HouseSpec::Get(id)`, through the shared table's binding.
+fn house_spec_get(s: &Services, id: HouseID) -> Spec {
+    (s.shared().house_spec_get)(id).cast()
+}
 impl Services {
     /// The shared table.
     fn shared(&self) -> &crate::services::Services {
@@ -112,7 +115,7 @@ crate::abi::layouts! {
     "OpenTTDHouseDefinitionPart" ["house_definition"] => Part { flags, population, enabled };
     "OpenTTDHouseDefinitionEarly" ["house_definition"] => Early { year, availability, enabled };
     "OpenTTDHouseDefinitionCargo" ["house_definition"] => Cargo { label, cargo };
-    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, get, count, clear_specs, reserve_specs, append_default, file_count, file_at, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, watched, map_string, set_animation, resize_specs, move_spec, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
+    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, count, clear_specs, reserve_specs, append_default, file_count, file_at, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, watched, map_string, set_animation, resize_specs, move_spec, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
 }
 
 /// Ignore a house property, retaining its original byte consumption.
@@ -193,7 +196,7 @@ pub(crate) fn town_house_change_info(
                     // A substitute ID of 0xFF disables the old house with the current ID
                     // instead of defining a new house.
                     if id < u32::from(NEW_HOUSE_OFFSET) {
-                        set_enabled(s, (s.get)(id as HouseID), false);
+                        set_enabled(s, house_spec_get(s, id as HouseID), false);
                     }
                     continue;
                 } else if u16::from(substitute) >= NEW_HOUSE_OFFSET {
@@ -210,7 +213,7 @@ pub(crate) fn town_house_change_info(
                 if spec.is_null() {
                     // Only the first property 08 setting copies properties; later changes
                     // leave the properties in place.
-                    let source = (s.get)(u16::from(substitute));
+                    let source = house_spec_get(s, u16::from(substitute));
                     let housespec = grffile.housespec_make_unique(id as usize, source.cast());
                     let spec: Spec = housespec.cast_const().cast();
                     set_enabled(s, spec, true);
@@ -535,7 +538,7 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
     // Check only NewGRF houses, because original houses have no substitute ID set.
     if report
         && (flags & BuildingFlags::BUILDING_HAS_1_TILE)
-            != (BuildingFlags((s.flags)((s.get)(info.substitute)))
+            != (BuildingFlags((s.flags)(house_spec_get(s, info.substitute)))
                 & BuildingFlags::BUILDING_HAS_1_TILE)
     {
         set_enabled(s, spec, false);
@@ -571,7 +574,7 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
 fn early_house(s: &Services, mask: HouseZones) {
     let mut min_year = CalendarTime::MAX_YEAR;
     for id in 0..(s.count)() {
-        let info = (s.early)((s.get)(id as HouseID));
+        let info = (s.early)(house_spec_get(s, id as HouseID));
         if !info.enabled || !HouseZones(info.availability).all(mask) {
             continue;
         }
@@ -581,7 +584,7 @@ fn early_house(s: &Services, mask: HouseZones) {
         return;
     }
     for id in 0..(s.count)() {
-        let spec = (s.get)(id as HouseID);
+        let spec = house_spec_get(s, id as HouseID);
         let info = (s.early)(spec);
         if !info.enabled || !HouseZones(info.availability).all(mask) {
             continue;
@@ -632,7 +635,7 @@ pub fn publish(s: &Services, spec: Spec) {
     }
     (s.move_spec)(spec, id);
     for original in 0..NEW_HOUSE_OFFSET {
-        let overridden = (s.get)(original);
+        let overridden = house_spec_get(s, original);
         if unsafe { (*manager).entity_overrides(original) } != local_id
             || unsafe { (*manager).grfid_overrides(original) } != grfid
         {
@@ -681,10 +684,10 @@ pub fn finalise(s: &Services) {
     }
     let mut id = 0;
     while id < (s.count)() {
-        let spec = (s.get)(id as HouseID);
+        let spec = house_spec_get(s, id as HouseID);
         let next = [1, 2, 3].map(|offset| {
             if id + offset < usize::from(NUM_HOUSES) {
-                (s.get)((id + offset) as HouseID)
+                house_spec_get(s, (id + offset) as HouseID)
             } else {
                 std::ptr::null()
             }

@@ -149,7 +149,6 @@ pub(crate) fn deallocate(native: *const Services, st: *mut BaseStation, index: u
         return;
     }
     let s = unsafe { &*native };
-    let animation = crate::animated_tile::services();
     let area = crate::newgrf_station::get_rail_tile_area(
         unsafe { &*s.shared },
         st,
@@ -159,9 +158,11 @@ pub(crate) fn deallocate(native: *const Services, st: *mut BaseStation, index: u
     let shared = unsafe { &*s.shared };
     let command = unsafe { &*(shared.station_commands)() };
     let map = shared.map();
+    let world = crate::map_func::World::new(shared);
+    let belongs = crate::newgrf_station::RailStationTiles::of(&world, st);
     // Check all tiles over the station to check if the specindex is still in use
     for tile in area.tiles(map) {
-        if (animation.rail_belongs)(st, tile.0)
+        if belongs.tile_belongs_to_rail_station(tile)
             && (command.custom_rail_index)(tile.0) == u32::from(index)
         {
             return;

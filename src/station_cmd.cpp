@@ -257,6 +257,7 @@ static const OpenTTDStationServices _rust_station_services = {
 	},
 	.environment = GetRustEnvironmentServices(),
 	.facilities = RustStationFacilitiesHandle<OpenTTDBaseStation *>,
+	.as_station = RustAnimationStation,
 	.is_station = RustStationIsExpected<OpenTTDBaseStation *>,
 	.town_statue = [](OpenTTDBaseStation *handle) noexcept -> bool {
 		return Company::IsValidID(static_cast<BaseStation *>(handle)->owner) && OpenTTDBaseStationTown(static_cast<BaseStation *>(handle))->statues.Test(static_cast<BaseStation *>(handle)->owner);

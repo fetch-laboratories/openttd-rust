@@ -16,6 +16,8 @@ struct OpenTTDResolverObject; enum TTDPAirportType : uint8_t;
 #include "abi-record-airport_resolver.h"
 struct OpenTTDAirportResolverServices {
 	OpenTTDStorage256 *(*airport_psa)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_psa);
+	uint8_t (*animation_special_flags)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(animation_special_flags);
+	uint8_t (*animation_triggers)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(animation_triggers);
 	const AirportSpec *(*base_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(base_spec);
 	Station *(*by_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(by_tile);
 	uint8_t (*catchment)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(catchment);
@@ -58,6 +60,11 @@ uint8_t openttd_rust_airport_available_abi(const AirportSpec *, const OpenTTDAir
 extern "C++" inline bool openttd_rust_airport_available(const AirportSpec *a0, const OpenTTDAirportResolverServices *a1) { return openttd_rust_airport_available_abi(a0, a1) != 0; }
 uint8_t openttd_rust_airport_in_bounds_abi(const AirportSpec *, uint8_t, uint32_t, const OpenTTDAirportResolverServices *);
 extern "C++" inline bool openttd_rust_airport_in_bounds(const AirportSpec *a0, uint8_t a1, uint32_t a2, const OpenTTDAirportResolverServices *a3) { return openttd_rust_airport_in_bounds_abi(a0, a1, a2, a3) != 0; }
+void openttd_rust_animate_airport(uint32_t);
+uint8_t openttd_rust_trigger_airport_tile_abi(Station *, uint32_t, uint8_t);
+extern "C++" inline bool openttd_rust_trigger_airport_tile(Station *a0, uint32_t a1, uint8_t a2) { return openttd_rust_trigger_airport_tile_abi(a0, a1, a2) != 0; }
+uint8_t openttd_rust_trigger_airport_abi(Station *, uint8_t, uint8_t);
+extern "C++" inline bool openttd_rust_trigger_airport(Station *a0, uint8_t a1, uint8_t a2) { return openttd_rust_trigger_airport_abi(a0, a1, a2) != 0; }
 void openttd_rust_airport_scope_new(OpenTTDAirportScopeResolver *, uint32_t, Station *, const AirportSpec *, uint8_t);
 void openttd_rust_airport_resolver_object(OpenTTDResolverObject *, const OpenTTDAirportScopeResolver *);
 TownScopeResolver *openttd_rust_airport_town(const OpenTTDAirportScopeResolver *, ResolverObject *);

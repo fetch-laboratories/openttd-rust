@@ -22,6 +22,7 @@
 #![allow(unsafe_code)]
 use crate::binaryheap::BinaryHeap;
 use crate::bitmath_func::{find_first_bit, kill_first_bit, kill_first_bit_u16};
+use crate::cargo_type::CargoType;
 use crate::debug::debug;
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
@@ -40,7 +41,9 @@ use crate::rail_type::{RailType, RailTypes};
 use crate::services::Services;
 use crate::settings_type::SettingAddresses;
 use crate::signal_type::{SignalState, SignalType};
-use crate::station_type::{SAT_PATH_RESERVATION, SRT_PATH_RESERVATION, StationID, StationType};
+use crate::station_type::StationAnimationTrigger;
+use crate::station_type::StationRandomTrigger;
+use crate::station_type::{StationID, StationType};
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::track_func::{
     diagdir_reaches_tracks, find_first_trackdir, has_trackdir, is_diagonal_trackdir,
@@ -2062,7 +2065,18 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         }
 
         let st = (self.pbs.0.station)(start.0);
-        crate::animated_tile::rail_event(st, start.0, SAT_PATH_RESERVATION, SRT_PATH_RESERVATION);
+        crate::newgrf_station::trigger_station_randomisation(
+            st,
+            start,
+            StationRandomTrigger::PathReservation,
+            CargoType::INVALID_CARGO,
+        );
+        crate::newgrf_station::trigger_station_animation(
+            st,
+            start,
+            StationAnimationTrigger::PathReservation,
+            CargoType::INVALID_CARGO,
+        );
 
         true
     }
@@ -2103,11 +2117,17 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
 
             if self.world.is_rail_waypoint_tile(tile) {
                 let st = (self.pbs.0.station)(tile.0);
-                crate::animated_tile::rail_event(
+                crate::newgrf_station::trigger_station_randomisation(
                     st,
-                    tile.0,
-                    SAT_PATH_RESERVATION,
-                    SRT_PATH_RESERVATION,
+                    tile,
+                    StationRandomTrigger::PathReservation,
+                    CargoType::INVALID_CARGO,
+                );
+                crate::newgrf_station::trigger_station_animation(
+                    st,
+                    tile,
+                    StationAnimationTrigger::PathReservation,
+                    CargoType::INVALID_CARGO,
                 );
             }
         }

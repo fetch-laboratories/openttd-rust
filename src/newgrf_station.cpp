@@ -24,7 +24,6 @@
 #include "company_func.h"
 #include "tunnelbridge_map.h"
 #include "newgrf_animation_base.h"
-#include "rust/animation_ffi.h"
 #include "rust/services_station.h"
 #include "rust/station_resolver_ffi.h"
 #include "rust/services_rail.h"
@@ -50,7 +49,9 @@ const OpenTTDCargoStorageServices *CargoStorageServices();
 const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 {
 	static const OpenTTDStationResolverServices services{
+		.animation_triggers = RustStationAnimationTriggers,
 		.build_date = RustStationBuildDate<BaseStation>,
+		.cached_anim_triggers = [](BaseStation *st) noexcept { return st->cached_anim_triggers.base(); },
 		.cached_cargo_triggers = RustStationCachedCargoTriggers,
 		.cargo = CargoStorageServices(),
 		.cargo_owner = RustStationExistingCargoOwner,
@@ -365,16 +366,6 @@ const StationSpec *GetStationSpec(TileIndex t)
 	const BaseStation *st = BaseStation::GetByTile(t);
 	uint specindex = GetCustomStationSpecIndex(t);
 	return specindex < st->speclist.size() ? st->speclist[specindex].spec : nullptr;
-}
-
-/** The entry and random-animation reads of AnimateStationTile. */
-const OpenTTDStationAnimation &GetStationAnimationBinding() noexcept
-{
-	static const OpenTTDStationAnimation binding{
-		.entry = [](uint32_t t) noexcept -> OpenTTDStationAnimationEntry { const auto *s = RustAnimationRailSpec(t); if (s == nullptr) return {nullptr, nullptr}; return {s, RustBaseStationByTile(t)}; },
-		.random_animation = [](const StationSpec *s) noexcept { return s->flags.Test(StationSpecFlag::Cb141RandomBits); },
-	};
-	return binding;
 }
 
 void AnimateStationTile(TileIndex tile)

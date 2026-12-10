@@ -12,7 +12,6 @@
 #include "../tile_cmd.h"
 #include "../map_func.h"
 #include "../landscape.h"
-inline void OpenTTDSetAnimationFrame(uint32_t tile, uint8_t frame) noexcept { SetAnimationFrame(TileIndex(tile), frame); }
 inline int32_t OpenTTDTileMaxPixelZ(uint32_t tile) noexcept { return GetTileMaxPixelZ(TileIndex(tile)); }
 inline int OpenTTDTileMaxZ(TileIndex tile) noexcept { return GetTileMaxZ(tile); }
 #endif

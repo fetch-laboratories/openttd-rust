@@ -4617,8 +4617,10 @@ mod tunnel_tests {
         MAP.with(|map| {
             let (base, extended, written) = &mut *map.borrow_mut();
             if base.is_empty() {
+                // Every tile starts `Deleted`, so an animation start leaves the
+                // process-wide animated-tile list as it is.
                 extended.resize_with(1 << 20, || crate::map_func::ExtendedTileLayout {
-                    m6: 0,
+                    m6: crate::animated_tile_map::AnimatedTileState::Deleted.0,
                     m7: 0,
                     m8: 0,
                 });
@@ -4873,8 +4875,8 @@ mod protocol_tests {
     use super::*;
     use crate::services::{CommandCost, CommandCostStorage, TownHandle};
     use crate::test_tables::{
-        ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, HOUSE_ANIMATION, HOUSES,
-        LANDSCAPE, LANDSCAPE_TILES, MOVEMENT, SHARED, TILE_OWNERS, TOWN_LEAVES, unreachable0,
+        ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, HOUSES, LANDSCAPE,
+        LANDSCAPE_TILES, MOVEMENT, SHARED, TILE_OWNERS, TOWN_LEAVES, unreachable0,
     };
     use crate::window_func::testing::Effect;
     use std::cell::{Cell, RefCell};
@@ -5221,10 +5223,6 @@ mod protocol_tests {
     ) -> *const std::ffi::c_void {
         ptr::NonNull::<u8>::dangling().as_ptr().cast()
     }
-    extern "C" fn animation_state(_: u32) -> crate::animated_tile_map::AnimatedTileState {
-        crate::animated_tile_map::AnimatedTileState::DELETED
-    }
-    extern "C" fn set_animation_state(_: u32, _: crate::animated_tile_map::AnimatedTileState) {}
     /// `HouseSpec::Get(house)`: a distinct token per house, which `spec_house` maps back.
     extern "C" fn animation_spec(house: u16) -> *const crate::house::HouseSpec {
         ptr::without_provenance(usize::from(house) + 1)
@@ -5562,6 +5560,7 @@ mod protocol_tests {
             unsafe {
                 (*services).newgrf_specs =
                     crate::newgrf_specs::house_test_specs(house_grffile, house_group);
+                (*services).house_spec_get = animation_spec;
             }
         }
         if !services.is_null() {
@@ -5575,10 +5574,6 @@ mod protocol_tests {
         }
         let mut animation = ANIMATION;
         animation.shared = services;
-        animation.house = leak(HOUSE_ANIMATION);
-        animation.state = animation_state;
-        animation.set_state = set_animation_state;
-        animation.house_spec = animation_spec;
         // SAFETY: Both tables are leaked, so they outlive their installation.
         unsafe {
             (

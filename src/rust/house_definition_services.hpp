@@ -15,7 +15,6 @@ inline const OpenTTDHouseDefinitionServices &GetHouseDefinitionServices() noexce
 {
 	static const OpenTTDHouseDefinitionServices services{
 		.resolver = &GetHouseResolverServices(),
-		.get = RustHouseSpec,
 		.count = RustHouseSpecCount,
 		.clear_specs = []() noexcept { HouseSpec::Specs().clear(); },
 		.reserve_specs = [](size_t count) noexcept { HouseSpec::Specs().reserve(count); },

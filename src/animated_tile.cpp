@@ -19,40 +19,16 @@
 #include "rust/animation_ffi.h"
 #include "rust/station_resolver_ffi.h"
 #include "rust/roadstop_resolver_table.h"
-#include "rust/tile_animation_services.h"
-#include "rust/services_station.h"
-#include "rust/services_industry.h"
-#include "rust/services_cargo.h"
-#include "rust/station_service_ffi.h"
-#include "station_base.h"
-#include "newgrf_station.h"
-#include "newgrf_roadstop.h"
-#include "newgrf_airporttiles.h"
-#include "house.h"
-#include "industry.h"
+#include "rust/airport_resolver_ffi.h"
 
 static const OpenTTDAnimationServices &GetRustAnimationServices() noexcept
 {
 	static const OpenTTDAnimationServices services{
 		.shared = &GetRustSharedServices(),
-		.as_station = RustAnimationStation,
-		.is_station = RustStationIsExpected<BaseStation *>,
-		.town = &GetRustTownServices(), .industries = &GetIndustryRustServices(),
-		.construction = &GetIndustryConstructionServices(), .industry_tiles = &GetIndustryTileServices(),
-		.house = &GetHouseAnimationBinding(), .industry = &GetIndustryAnimationBinding(), .station = &GetStationAnimationBinding(),
-		.airport = &GetAirportAnimationBinding(),
-		.airport_runtime = &GetAirportResolverServices(), .object = &GetObjectAnimationBinding(),
-		.state = [](uint32_t t) noexcept { return GetAnimatedTileState(TileIndex{t}); },
-		.set_state = [](uint32_t t, AnimatedTileState s) noexcept { SetAnimatedTileState(TileIndex{t}, s); },
-		.house_spec = RustHouseSpec,
-		.rail_belongs = [](BaseStation *s, uint32_t t) noexcept { return s->TileBelongsToRailStation(TileIndex{t}); },
-		.station_triggers = RustStationHasAnimationTrigger,
-		.rail_spec = RustAnimationRailSpec,
-		.industry_object = RustIndustryByTile,
-		.rail_spec_triggers = RustStationAnimationTriggers,
-		.airport_spec_triggers = [](const AirportTileSpec *s) noexcept { return s->animation.triggers.base(); },
-		.airport_area = [](Station *s) noexcept -> OpenTTDAnimationArea { return {s->airport.tile.base(), s->airport.w, s->airport.h}; },
-		.airport_belongs = RustStationAirportMember,
+		.town = &GetRustTownServices(),
+		.industries = &GetIndustryRustServices(),
+		.construction = &GetIndustryConstructionServices(),
+		.industry_tiles = &GetIndustryTileServices(),
 	};
 	return services;
 }
@@ -66,14 +42,7 @@ void InitializeAnimatedTiles() { openttd_rust_airport_exchange(&GetAirportResolv
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDAnimationServices.hpp"
 #include "abi-visit-OpenTTDRoadStopResolverServices.hpp"
-#include "abi-visit-OpenTTDHouseAnimation.hpp"
-#include "abi-visit-OpenTTDIndustryAnimation.hpp"
-#include "abi-visit-OpenTTDStationAnimation.hpp"
-#include "abi-visit-OpenTTDAirportAnimation.hpp"
-#include "abi-visit-OpenTTDObjectAnimation.hpp"
 bool CheckAbi_animated_tile()
 {
-	const auto &s = GetRustAnimationServices();
-	return AbiServicesComplete(s) && AbiServicesComplete(GetRoadStopResolverServices()) && AbiServicesComplete(*s.house) && AbiServicesComplete(*s.industry) &&
-		AbiServicesComplete(*s.station) && AbiServicesComplete(*s.airport) && AbiServicesComplete(*s.object);
+	return AbiServicesComplete(GetRustAnimationServices()) && AbiServicesComplete(GetRoadStopResolverServices());
 }

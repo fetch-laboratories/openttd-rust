@@ -11,7 +11,6 @@ struct OpenTTDHouseDefinitionCargo { uint32_t label; CargoType cargo; };
 struct OpenTTDHouseResolverServices;
 struct OpenTTDHouseDefinitionServices {
 	const OpenTTDHouseResolverServices *resolver;
-	const HouseSpec *(*get)(uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(get);
 	size_t (*count)() noexcept OPENTTD_SERVICE_DEFAULT(count);
 	void (*clear_specs)() noexcept OPENTTD_SERVICE_DEFAULT(clear_specs);
 	void (*reserve_specs)(size_t count) noexcept OPENTTD_SERVICE_DEFAULT(reserve_specs);

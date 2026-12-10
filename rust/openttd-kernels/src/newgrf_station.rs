@@ -28,6 +28,7 @@ use crate::game_state::GameState;
 use crate::map_func::World;
 use crate::math::clamp;
 use crate::newgrf::GRFFileRef;
+use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, StationCallbackMask, StationCallbackMasks,
 };
@@ -42,7 +43,9 @@ use crate::services::{CommandCost, Services as Shared, TownHandle};
 use crate::slope_type::{CORNER_E, CORNER_W, SLOPE_EW};
 use crate::station::BaseStation;
 use crate::station_cmd::RailSpec;
-use crate::station_type::{StationRandomTrigger, StationRandomTriggers};
+use crate::station_type::{
+    StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger, StationRandomTriggers,
+};
 use crate::table::strings::{
     STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION, STR_STATION_CLASS_DFLT, STR_STATION_CLASS_WAYP,
 };
@@ -449,8 +452,12 @@ impl CachedVariable {
 /// The station table, which C++ fills.
 #[repr(C)]
 pub struct Services {
+    /// `StationSpec::animation.triggers`.
+    animation_triggers: extern "C" fn(*const RailSpec) -> u16,
     /// `BaseStation::build_date`.
     pub(crate) build_date: extern "C" fn(*mut BaseStation) -> i32,
+    /// `BaseStation::cached_anim_triggers`.
+    cached_anim_triggers: extern "C" fn(*mut BaseStation) -> u16,
     /// `BaseStation::cached_cargo_triggers`.
     pub(crate) cached_cargo_triggers: extern "C" fn(*mut BaseStation) -> u64,
     /// The cargo storage table, for the cargo lists.
@@ -513,7 +520,9 @@ impl Services {
     ) -> Self {
         use crate::test_tables::{unreachable0, unreachable1, unreachable2, unreachable3};
         Self {
+            animation_triggers: unreachable1,
             build_date: unreachable1,
+            cached_anim_triggers: unreachable1,
             cached_cargo_triggers: unreachable1,
             cargo,
             cargo_owner,
@@ -581,6 +590,14 @@ impl Services {
     fn flags(&self, statspec: *const RailSpec) -> StationSpecFlags {
         StationSpecFlags((self.flags)(statspec))
     }
+    /// `StationSpec::animation.triggers`.
+    fn animation_triggers(&self, statspec: *const RailSpec) -> StationAnimationTriggers {
+        StationAnimationTriggers((self.animation_triggers)(statspec))
+    }
+    /// `BaseStation::cached_anim_triggers`.
+    fn cached_anim_triggers(&self, st: *mut BaseStation) -> StationAnimationTriggers {
+        StationAnimationTriggers((self.cached_anim_triggers)(st))
+    }
     /// `StationSpec::grf_prop.grffile`.
     fn grffile(&self, statspec: *const RailSpec) -> *const crate::newgrf::GRFFile {
         (self.shared().specs().station().grffile)(statspec)
@@ -616,7 +633,7 @@ pub(crate) fn cargo_count(st: *mut BaseStation, cargo: CargoType) -> u32 {
 
 /// `BaseStation::TileBelongsToRailStation` of one station, with the virtual call's choice of
 /// override and the station's index resolved once, over the entry's map descriptor.
-struct RailStationTiles<'w, 'a> {
+pub(crate) struct RailStationTiles<'w, 'a> {
     /// The entry's map descriptor.
     world: &'w World<'a>,
     /// `Waypoint::TileBelongsToRailStation` rather than `Station`'s.
@@ -627,7 +644,7 @@ struct RailStationTiles<'w, 'a> {
 
 impl<'w, 'a> RailStationTiles<'w, 'a> {
     /// The station `st`'s override and index.
-    fn of(world: &'w World<'a>, st: *mut BaseStation) -> Self {
+    pub(crate) fn of(world: &'w World<'a>, st: *mut BaseStation) -> Self {
         let w = stations(world.shared);
         Self {
             world,
@@ -637,7 +654,7 @@ impl<'w, 'a> RailStationTiles<'w, 'a> {
     }
 
     /// `st->TileBelongsToRailStation(tile)`.
-    fn tile_belongs_to_rail_station(&self, tile: TileIndex) -> bool {
+    pub(crate) fn tile_belongs_to_rail_station(&self, tile: TileIndex) -> bool {
         crate::station_base::tile_belongs_to_rail_station_in(
             self.world,
             self.waypoint,
@@ -925,10 +942,7 @@ pub(crate) unsafe fn get_variable(
         },
 
         // Animation frame of tile
-        0x4A => u32::from(crate::animated_tile_map::animation_frame(
-            crate::animated_tile::services(),
-            this_tile.0,
-        )),
+        0x4A => u32::from(world.get_animation_frame(this_tile)),
 
         /* Variables which use the parameter */
         /* Variables 0x60 to 0x65 and 0x69 are handled separately below */
@@ -939,10 +953,7 @@ pub(crate) unsafe fn get_variable(
                 tile = get_nearby_tile(&world, parameter as u8, tile, true, Axis::INVALID_AXIS);
             }
             if RailStationTiles::of(&world, st).tile_belongs_to_rail_station(tile) {
-                u32::from(crate::animated_tile_map::animation_frame(
-                    crate::animated_tile::services(),
-                    tile.0,
-                ))
+                u32::from(world.get_animation_frame(tile))
             } else {
                 u32::MAX
             }
@@ -1154,9 +1165,7 @@ unsafe fn station_get_newgrf_variable(
         0x8A => {
             // SAFETY: The caller's contract; one byte-sized load.
             return u32::from(unsafe {
-                *(shared.station_had_vehicle_of_type_field)(
-                    (crate::animated_tile::services().as_station)(st)
-                )
+                *(shared.station_had_vehicle_of_type_field)((w.as_station)(st))
             });
         }
         0xF1 => {
@@ -1175,8 +1184,8 @@ unsafe fn station_get_newgrf_variable(
         }
         0xF2 => return stop_status(shared, st, true),
         0xF3 => return stop_status(shared, st, false),
-        0xF6 => return airport_blocks(c, st) as u32,
-        0xF7 => return crate::bitmath_func::gb_u64(airport_blocks(c, st), 8, 8),
+        0xF6 => return airport_blocks(shared, st) as u32,
+        0xF7 => return crate::bitmath_func::gb_u64(airport_blocks(shared, st), 8, 8),
         _ => {}
     }
 
@@ -1296,11 +1305,12 @@ fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
 
 /// `this->airport.blocks.base()`.
 #[allow(unsafe_code, reason = "the live station's airport field")]
-fn airport_blocks(c: &crate::station_cmd::CommandServicesTable, st: *mut BaseStation) -> u64 {
+fn airport_blocks(shared: &Shared, st: *mut BaseStation) -> u64 {
+    let c = commands(shared);
     // SAFETY: The aircraft table lives for the process; one field-sized load.
     unsafe {
         (*c.aircraft)
-            .airport_blocks((crate::animated_tile::services().as_station)(st))
+            .airport_blocks((stations(shared).as_station)(st))
             .read()
             .0
     }
@@ -1959,6 +1969,123 @@ pub extern "C" fn openttd_rust_station_slope_check(
     );
 }
 
+/// `GetStationSpec`: the station spec of a custom station tile, or null.
+fn get_station_spec(shared: &Shared, t: TileIndex) -> *const RailSpec {
+    (commands(shared).rail_spec)(t.0)
+}
+
+/// `AnimateStationTile`: animate the custom station tile `tile`.
+pub(crate) fn animate_station_tile(tile: TileIndex) {
+    let s = services();
+    let shared = s.shared();
+    let ss = get_station_spec(shared, tile);
+    if ss.is_null() {
+        return;
+    }
+
+    StationAnimationBase::animate_tile(
+        ss,
+        crate::base_station_base::get_by_tile(shared, tile),
+        tile,
+        s.flags(ss).test(StationSpecFlag::Cb141RandomBits),
+        0,
+    );
+}
+
+/// [`animate_station_tile`], for the C++ facade.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_animate_station(tile: u32) {
+    animate_station_tile(TileIndex(tile));
+}
+
+/// `TriggerStationAnimation`: trigger the station animation of `st` that `trigger` with
+/// `cargo_type` reaches, over the trigger's coverage area around `trigger_tile`.
+#[allow(unsafe_code, reason = "the spec's live file")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "uint16_t random_bits = Random() and var18_extra |= cargo_map[cargo_type] << 8 keep the original's implicit narrowing"
+)]
+pub(crate) fn trigger_station_animation(
+    st: *mut BaseStation,
+    trigger_tile: TileIndex,
+    trigger: StationAnimationTrigger,
+    cargo_type: CargoType,
+) {
+    /* List of coverage areas for each animation trigger */
+    static TAS: [TriggerArea; StationAnimationTrigger::End.0 as usize] = [
+        TriggerArea::TA_TILE,     // Built
+        TriggerArea::TA_WHOLE,    // NewCargo
+        TriggerArea::TA_WHOLE,    // CargoTaken
+        TriggerArea::TA_PLATFORM, // VehicleArrives
+        TriggerArea::TA_PLATFORM, // VehicleDeparts
+        TriggerArea::TA_PLATFORM, // VehicleLoads
+        TriggerArea::TA_WHOLE,    // AcceptanceTick
+        TriggerArea::TA_TILE,     // TileLoop
+        TriggerArea::TA_PLATFORM, // PathReservation
+    ];
+
+    crate::services_assert::assert_with(|| !st.is_null());
+
+    let s = services();
+    let shared = s.shared();
+
+    /* Check the cached animation trigger bitmask to see if we need
+     * to bother with any further processing. */
+    if !s.cached_anim_triggers(st).test(trigger) {
+        return;
+    }
+
+    let random_bits = shared.random() as u16;
+
+    /* Check all tiles over the station to check if the specindex is still in use */
+    let world = World::new(shared);
+    let belongs = RailStationTiles::of(&world, st);
+    let area = get_rail_tile_area(shared, st, trigger_tile, TAS[usize::from(trigger.0)]);
+    for tile in area.tiles(shared.map()) {
+        if belongs.tile_belongs_to_rail_station(tile) {
+            let ss = get_station_spec(shared, tile);
+            if !ss.is_null() && s.animation_triggers(ss).test(trigger) {
+                let mut var18_extra: u8 = 0;
+                if is_valid_cargo_type(cargo_type.0) {
+                    // SAFETY: A spec with Action 3 sprites has its live file.
+                    let grffile = unsafe { GRFFileRef::of(shared, s.grffile(ss)) };
+                    var18_extra |= (u32::from(grffile.cargo_map(cargo_type)) << 8) as u8;
+                }
+                StationAnimationBase::change_animation_frame(
+                    CallbackID::CBID_STATION_ANIMATION_TRIGGER,
+                    ss,
+                    st,
+                    tile,
+                    (u32::from(random_bits) << 16) | gb(shared.random(), 0, 16),
+                    u32::from(trigger.0) | u32::from(var18_extra),
+                    0,
+                );
+            }
+        }
+    }
+}
+
+/// `TriggerStationAnimation`, kept out of line under its name: the PBS comparison probe
+/// interposes this symbol (`tools/simulation/rails.py`'s `pbs_interpose`), so `pbs.rs`'s
+/// `TryReserveRailTrack` must call it, not an inlined copy of its shim.
+#[inline(never)]
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_trigger_station(
+    st: *mut BaseStation,
+    trigger_tile: u32,
+    trigger: u8,
+    cargo_type: u8,
+) {
+    trigger_station_animation(
+        st,
+        TileIndex(trigger_tile),
+        StationAnimationTrigger(trigger),
+        CargoType(cargo_type),
+    );
+}
+
 /// `TriggerStationRandomisation`: trigger station randomisation. `st` is the station being
 /// triggered, `trigger_tile` the specific tile of platform to trigger, `trigger` the trigger
 /// type and `cargo_type` the cargo type causing the trigger.
@@ -2014,13 +2141,12 @@ pub(crate) fn trigger_station_randomisation(
     let mut used_random_triggers = StationRandomTriggers::EMPTY;
 
     /* Check all tiles over the station to check if the specindex is still in use */
-    let a = crate::animated_tile::services();
     let world = World::new(shared);
     let belongs = RailStationTiles::of(&world, st);
     let area = get_rail_tile_area(shared, st, trigger_tile, TAS[usize::from(trigger.0)]);
     for tile in area.tiles(shared.map()) {
         if belongs.tile_belongs_to_rail_station(tile) {
-            let ss = (a.rail_spec)(tile.0);
+            let ss = get_station_spec(shared, tile);
             if ss.is_null() {
                 continue;
             }
@@ -2076,8 +2202,8 @@ pub(crate) fn trigger_station_randomisation(
 }
 
 /// `TriggerStationRandomisation`, kept out of line under its name: the PBS comparison probe
-/// interposes this symbol (`tools/simulation/rails.py`'s `pbs_interpose`), so a Rust caller
-/// such as `animated_tile::rail_event` must call it, not an inlined copy of its shim.
+/// interposes this symbol (`tools/simulation/rails.py`'s `pbs_interpose`), so `pbs.rs`'s
+/// `TryReserveRailTrack` must call it, not an inlined copy of its shim.
 #[inline(never)]
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -2098,7 +2224,9 @@ pub extern "C" fn openttd_rust_station_randomisation(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationResolverServices" ["station_service"] => Services {
+        animation_triggers,
         build_date,
+        cached_anim_triggers,
         cached_cargo_triggers,
         cargo,
         cargo_owner,

@@ -2442,7 +2442,7 @@ impl Game<'_> {
             crate::station_type::StationRandomTrigger::VehicleArrives,
             crate::cargo_type::CargoType::INVALID_CARGO,
         );
-        crate::animated_tile::trigger_station_animation(
+        crate::newgrf_station::trigger_station_animation(
             st.base,
             v.vehicle().tile(),
             crate::station_type::StationAnimationTrigger::VehicleArrives,
