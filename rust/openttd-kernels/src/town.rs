@@ -424,9 +424,10 @@ pub(crate) unsafe fn road_build_months(state: *const State) -> u8 {
     unsafe { (*state).growth.road }
 }
 static GENERATING_TOWN: GameState<bool> = GameState::new(false);
-pub extern "C" fn openttd_rust_town_generating_exchange_abi(generating: bool) -> u8 {
-    // SAFETY: Serialized native entry; the flag is process-wide.
-    u8::from(unsafe { std::ptr::replace(GENERATING_TOWN.get(), generating) })
+/// Store `_generating_town` and return its previous value.
+pub(crate) fn generating_exchange(generating: bool) -> bool {
+    // SAFETY: Serialized game-state entry; the flag is process-wide.
+    unsafe { std::ptr::replace(GENERATING_TOWN.get(), generating) }
 }
 /// `TownTicksToGameTicks`: convert original town tick counters, including tick
 /// zero, to game ticks.
@@ -3734,13 +3735,13 @@ pub(crate) mod tests {
         };
         owner.simulation.ratings[0] = 77;
         let address = (&raw mut owner) as usize;
-        assert_eq!(openttd_rust_town_generating_exchange_abi(true), 0);
+        assert!(!generating_exchange(true));
         clear_house_candidates();
         add_house_candidate(110, 1);
         set_town_rating_test_mode(&fixture_shared(), true);
         let (id_pointer, class_pointer, rating) = std::thread::spawn(move || {
             let owner = address as *mut State;
-            assert!((openttd_rust_town_generating_exchange_abi(false) != 0));
+            assert!(generating_exchange(false));
             assert_eq!(take_house_candidate(0), (110, 1));
             add_house_candidate(4095, 1);
             // SAFETY: Owner lives on the suspended parent stack; spawn/join prevents
@@ -3770,7 +3771,7 @@ pub(crate) mod tests {
         assert_eq!(classes as usize, class_pointer);
         assert_eq!(rating, -99);
         assert_eq!(take_house_candidate(0), (4095, 1));
-        assert_eq!(openttd_rust_town_generating_exchange_abi(false), 0);
+        assert!(!generating_exchange(false));
         // SAFETY: Child has joined; original pointers remain valid without resize.
         unsafe {
             assert_eq!(*ids.data.cast::<u32>().add(110), 1);
@@ -5585,7 +5586,7 @@ mod protocol_tests {
         // SAFETY: Both tables are leaked, so they outlive their installation.
         unsafe {
             (
-                resolver::openttd_rust_house_resolver_exchange(leak(callbacks)),
+                resolver::exchange(leak(callbacks)),
                 crate::animated_tile::openttd_rust_animation_exchange(leak(animation)),
             )
         }
@@ -5602,7 +5603,7 @@ mod protocol_tests {
         fn drop(&mut self) {
             // SAFETY: The tables `install_callbacks` replaced, installed again.
             unsafe {
-                resolver::openttd_rust_house_resolver_exchange(self.0);
+                resolver::exchange(self.0);
                 crate::animated_tile::openttd_rust_animation_exchange(self.1);
             }
         }
@@ -5618,8 +5619,8 @@ mod protocol_tests {
         let installed = || {
             // SAFETY: Serialized by the lock; each table is put back as it was read.
             unsafe {
-                let r = resolver::openttd_rust_house_resolver_exchange(ptr::null());
-                resolver::openttd_rust_house_resolver_exchange(r);
+                let r = resolver::exchange(ptr::null());
+                resolver::exchange(r);
                 let a = crate::animated_tile::openttd_rust_animation_exchange(ptr::null());
                 crate::animated_tile::openttd_rust_animation_exchange(a);
                 (r, a)
@@ -5634,7 +5635,7 @@ mod protocol_tests {
         // SAFETY: Both seeds are leaked, so they outlive their installation.
         let _outer = unsafe {
             RestoreCallbacks(
-                resolver::openttd_rust_house_resolver_exchange(seeds.0),
+                resolver::exchange(seeds.0),
                 crate::animated_tile::openttd_rust_animation_exchange(seeds.1),
             )
         };

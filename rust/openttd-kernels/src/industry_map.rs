@@ -45,7 +45,7 @@ pub(crate) fn get_industry_type(
     check(m.read(tile) == TileType::MP_INDUSTRY);
     let ind = get_industry_by_tile(m, tile, get, check);
     check(!ind.is_null());
-    IndustryType(unsafe { (*crate::industry::openttd_rust_industry_metadata(owner(ind))).kind })
+    IndustryType(unsafe { (*crate::industry::metadata(owner(ind))).kind })
 }
 
 /// Indices into `table/industry_land.h::_industry_draw_tile_data`: gfx << 2 | stage (0 to 3).

@@ -609,9 +609,7 @@ fn early_house(s: &Services, mask: HouseZones) {
 pub fn reset(s: &Services) {
     (s.clear_specs)();
     (s.reserve_specs)(usize::from(NEW_HOUSE_OFFSET));
-    unsafe {
-        crate::town::resolver::openttd_rust_house_resolver_exchange(s.resolver);
-    }
+    crate::town::resolver::exchange(s.resolver);
     crate::town::resolver::reset_house_classes();
     // Copy default houses.
     for id in 0..NEW_HOUSE_OFFSET {

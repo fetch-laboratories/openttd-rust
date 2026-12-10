@@ -310,7 +310,7 @@ impl<'a> Founding<'a> {
         if args.layout == TownLayout::TL_2X2_GRID || args.layout == TownLayout::TL_3X3_GRID {
             w::hit(w::TOWN_GRID);
         }
-        let previous = super::openttd_rust_town_generating_exchange_abi(true) != 0;
+        let previous = super::generating_exchange(true);
         // SAFETY: Immediate canonical field writes; no borrow spans callbacks.
         unsafe {
             (*town.state).simulation.xy = args.tile.0;
@@ -423,7 +423,7 @@ impl<'a> Founding<'a> {
         engine.update_town_growth_rate(town.id);
         super::policy::update_town_max_pass(self.leaves, town.state);
         observed!((self.s.update_noise)());
-        super::openttd_rust_town_generating_exchange_abi(previous);
+        super::generating_exchange(previous);
     }
     /// Create a random town somewhere in the world (`town_cmd.cpp::CreateRandomTown`).
     unsafe fn create_random_town(

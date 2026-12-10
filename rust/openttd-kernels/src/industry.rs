@@ -2557,6 +2557,11 @@ pub(crate) unsafe fn startup_industry_daily_changes(
 /// its native `TileArea` prefix once with pinned scalar layout; no reference spans a callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_metadata(owner: *mut Industry) -> *mut Metadata {
+    metadata(owner)
+}
+/// The industry's metadata, for field-sized accesses at their observation points.
+pub(crate) fn metadata(owner: *mut Industry) -> *mut Metadata {
+    // SAFETY: Live owner; only the field's address is taken.
     unsafe { ptr::addr_of_mut!((*owner).metadata) }
 }
 /// # Safety

@@ -4288,7 +4288,7 @@ impl Ctx<'_> {
             }
             from = id + 1;
             let owner = (self.shared.town_owner_by_id)(id);
-            let fields = unsafe { crate::town::openttd_rust_town_simulation(owner) };
+            let fields = crate::town::simulation(owner);
             unsafe {
                 (&raw mut (*fields).noise_reached).write(0);
             }
@@ -4317,7 +4317,7 @@ impl Ctx<'_> {
     /// `t->noise_reached`, for immediate access only.
     fn noise_reached(&self, t: *const crate::town_type::TownHandle) -> *mut u16 {
         let owner = (self.shared.town_owner)(t);
-        let fields = unsafe { crate::town::openttd_rust_town_simulation(owner) };
+        let fields = crate::town::simulation(owner);
         unsafe { &raw mut (*fields).noise_reached }
     }
     /// `CmdBuildAirport`'s check whether the local authority would allow a new

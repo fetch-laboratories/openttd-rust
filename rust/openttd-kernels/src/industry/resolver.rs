@@ -2124,7 +2124,7 @@ mod tests {
             towns, shared,
         )));
         // SAFETY: The leaked table lives for the child's process.
-        unsafe { crate::town::resolver::openttd_rust_house_resolver_exchange(house_table) };
+        crate::town::resolver::exchange(house_table);
         let s: &'static ResolverServices = Box::leak(Box::new(ResolverServices {
             shared,
             town: counted_town,
