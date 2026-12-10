@@ -219,12 +219,6 @@ pub const fn is_special_rail_foundation(f: Foundation) -> bool {
     )
 }
 
-/// Raw adapter: `IsSteepSlope` over a base value, for files no pass has finished yet.
-#[must_use]
-pub fn is_steep_slope_raw(s: u8) -> bool {
-    is_steep_slope(Slope(s))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
