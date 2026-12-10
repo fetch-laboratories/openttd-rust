@@ -2,7 +2,7 @@
 //! `ContentType`, `PacketContentType` and the `ContentInfo` scalars from
 //! `network/core/tcp_content_type.h`. The scalars are the base record of the native
 //! `ContentInfo`, whose text and list fields stay native; both languages access them in place.
-#![allow(unsafe_code)]
+//! An export's `info` is a live native `ContentInfo`.
 
 /// `ContentInfo::State`, retaining every underlying byte.
 #[repr(transparent)]
@@ -44,7 +44,7 @@ crate::abi::shared_records! {
 
 impl ContentInfo {
     /// Typed view of the shared native content type.
-    pub fn content_type(&self) -> ContentType {
+    pub fn r#type(&self) -> ContentType {
         ContentType(self.r#type)
     }
     /// Typed view of the shared native content identifier.
@@ -72,54 +72,35 @@ impl ContentInfo {
     /// `ContentInfo::IsValid`.
     pub fn is_valid(&self) -> bool {
         self.state() < ContentInfoState::Invalid
-            && self.content_type() >= ContentType::CONTENT_TYPE_BEGIN
-            && self.content_type() < ContentType::CONTENT_TYPE_END
+            && self.r#type() >= ContentType::CONTENT_TYPE_BEGIN
+            && self.r#type() < ContentType::CONTENT_TYPE_END
     }
 }
 
 /// `ContentInfo::IsSelected` for the native method.
 /// # Safety
 /// `info` is a live record.
+#[allow(
+    unsafe_code,
+    reason = "Native export reading the live ContentInfo the native method names"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_content_is_selected(info: *const ContentInfo) -> u8 {
+    // SAFETY: the module contract: `info` is a live native `ContentInfo`.
     u8::from(unsafe { &*info }.is_selected())
 }
 
 /// `ContentInfo::IsValid` for the native method.
 /// # Safety
 /// `info` is a live record.
+#[allow(
+    unsafe_code,
+    reason = "Native export reading the live ContentInfo the native method names"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_content_is_valid(info: *const ContentInfo) -> u8 {
+    // SAFETY: the module contract: `info` is a live native `ContentInfo`.
     u8::from(unsafe { &*info }.is_valid())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn selection_and_validity_follow_the_original_state_order() {
-        let mut info = ContentInfo {
-            r#type: ContentType::CONTENT_TYPE_AI.0,
-            id: 1,
-            filesize: 0,
-            unique_id: 0,
-            md5sum: [0; 16],
-            state: 0,
-            upgrade: false,
-        };
-        let selected = [false, true, true, true, false, false];
-        for (value, expected) in selected.into_iter().enumerate() {
-            info.state = u8::try_from(value).unwrap();
-            assert_eq!(info.is_selected(), expected);
-            assert_eq!(info.is_valid(), value < 5);
-        }
-        info.state = ContentInfoState::Unselected.0;
-        for (kind, expected) in [(0, false), (1, true), (10, true), (11, false), (255, false)] {
-            info.r#type = kind;
-            assert_eq!(info.is_valid(), expected);
-        }
-    }
 }
 
 /// Native `ContentType`: these values are database keys. Every underlying byte is retained.
@@ -188,4 +169,33 @@ pub struct ContentID(pub u32);
 impl ContentID {
     /// Invalid content identifier.
     pub const INVALID_CONTENT_ID: Self = Self(u32::MAX);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_and_validity_follow_the_original_state_order() {
+        let mut info = ContentInfo {
+            r#type: ContentType::CONTENT_TYPE_AI.0,
+            id: 1,
+            filesize: 0,
+            unique_id: 0,
+            md5sum: [0; 16],
+            state: 0,
+            upgrade: false,
+        };
+        let selected = [false, true, true, true, false, false];
+        for (value, expected) in selected.into_iter().enumerate() {
+            info.state = u8::try_from(value).unwrap();
+            assert_eq!(info.is_selected(), expected);
+            assert_eq!(info.is_valid(), value < 5);
+        }
+        info.state = ContentInfoState::Unselected.0;
+        for (kind, expected) in [(0, false), (1, true), (10, true), (11, false), (255, false)] {
+            info.r#type = kind;
+            assert_eq!(info.is_valid(), expected);
+        }
+    }
 }

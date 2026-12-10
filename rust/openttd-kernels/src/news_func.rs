@@ -12,8 +12,8 @@
 //! bound once for the process, as `debug.rs` binds its table; it also carries the string
 //! services of `strings_func.rs`, `ShowErrorMessage` of `error.rs`, `IConsolePrint` of
 //! `console_func.rs`, `NetworkTextMessage` of `network_internal.rs`, `NetworkServerSendChat` of
-//! `network_server.rs` and the
-//! `CompanyNewsInformation` services of `news_type.rs`. Every service is a synchronous `noexcept` call that holds no Rust borrow.
+//! `network_server.rs` and the `CompanyNewsInformation` services of `news_type.rs`. Every
+//! service is a synchronous `noexcept` call that holds no Rust borrow.
 
 use crate::encoded::Descriptor;
 use crate::industry_type::IndustryID;
@@ -251,8 +251,13 @@ static SERVICES: OnceLock<&'static Services> = OnceLock::new();
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_news_bind(services: *const Services) {
-    // SAFETY: This function's contract; the table binds once.
-    let _ = SERVICES.set(unsafe { &*services });
+    // SAFETY: This function's contract.
+    bind(unsafe { &*services });
+}
+
+/// Bind `services` for the process; the first binding stays.
+pub(crate) fn bind(services: &'static Services) {
+    let _ = SERVICES.set(services);
 }
 
 /// The bound table, or the aborting services before the native table binds.
@@ -762,12 +767,11 @@ pub(crate) mod testing {
 
     /// Bind the recording tables once for the process; return and clear this thread's
     /// recorded effects.
-    #[allow(unsafe_code, reason = "binding the recording tables for the process")]
     pub(crate) fn take() -> Vec<Effect> {
         static BIND: Once = Once::new();
-        BIND.call_once(|| unsafe {
-            super::openttd_rust_news_bind(&raw const NEWS);
-            crate::script_event::openttd_rust_script_event_bind(&raw const EVENTS);
+        BIND.call_once(|| {
+            super::bind(&NEWS);
+            crate::script_event::bind(&EVENTS);
         });
         EFFECTS.with(|e| std::mem::take(&mut *e.borrow_mut()))
     }

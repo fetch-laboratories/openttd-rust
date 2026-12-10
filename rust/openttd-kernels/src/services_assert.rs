@@ -1,6 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Canonical native invariant check, following the native build assertion policy.
-#![allow(unsafe_code)]
+//!
+//! `SHARED` holds null or the process-lifetime shared table, whose map statics are
+//! immutable; `CHECK` holds only functions of the one `extern "C" fn(bool)` signature.
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -15,20 +17,35 @@ static CHECK: AtomicPtr<()> = AtomicPtr::new(unbound as *mut ());
 ///
 /// # Safety
 /// A non-null `shared` points to the canonical process-lifetime shared table.
+#[allow(
+    unsafe_code,
+    reason = "Native export taking the process-lifetime shared table by pointer"
+)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_assert_bind(
     check: extern "C" fn(bool),
     shared: *const crate::services::Services,
 ) {
-    if !shared.is_null() {
-        SHARED.store(shared.cast_mut(), Ordering::Release);
+    // SAFETY: the module contract: a non-null `shared` is the process-lifetime shared table.
+    bind(check, unsafe { shared.as_ref() });
+}
+
+/// Bind the native invariant policy: `shared`, when given, then `check`. `None` replaces
+/// only the assertion callback, preserving the fatal binding.
+pub(crate) fn bind(check: extern "C" fn(bool), shared: Option<&'static crate::services::Services>) {
+    if let Some(shared) = shared {
+        SHARED.store(std::ptr::from_ref(shared).cast_mut(), Ordering::Release);
     }
     CHECK.store(check as *mut (), Ordering::Release);
 }
 
 /// `RustAssertCondition`; this leaf does not mutate Rust state.
+#[allow(
+    unsafe_code,
+    reason = "Calls the bound function, stored type-erased in CHECK"
+)]
 pub extern "C" fn check(condition: bool) {
-    // SAFETY: Both the initial function and every bound function have this signature.
+    // SAFETY: the module contract: `CHECK` holds only functions of this signature.
     let check: extern "C" fn(bool) = unsafe { std::mem::transmute(CHECK.load(Ordering::Acquire)) };
     check(condition);
 }
@@ -45,20 +62,25 @@ pub(crate) fn native_check(condition: bool) {
 /// `assert(condition)`: evaluate `condition` only where the native build asserts,
 /// and report a failure through `check`. Before the shared table is bound (tests
 /// and tools that bind only the callback) the condition is evaluated.
+#[allow(
+    unsafe_code,
+    reason = "Reads the assertion policy from the map statics of the bound shared table"
+)]
 pub(crate) fn assert_with(condition: impl FnOnce() -> bool) {
     let shared = SHARED.load(Ordering::Acquire);
-    // SAFETY: Installed only by the startup binding's process-lifetime contract;
-    // the map statics it names are immutable.
+    // SAFETY: the module contract: a non-null `SHARED` is the process-lifetime shared
+    // table, whose map statics are immutable.
     if (shared.is_null() || unsafe { (*(*shared).map).assertions }) && !condition() {
         check(false);
     }
 }
 
 /// The canonical native `NOT_REACHED` operation, independent of assertion policy.
+#[allow(unsafe_code, reason = "Calls a slot of the bound shared table")]
 pub(crate) fn not_reached() -> ! {
     let shared = SHARED.load(Ordering::Acquire);
     if !shared.is_null() {
-        // SAFETY: Installed only by the startup binding's process-lifetime contract.
+        // SAFETY: the module contract: a non-null `SHARED` is the process-lifetime shared table.
         (unsafe { &*shared }.not_reached)();
     }
     std::process::abort()
@@ -66,10 +88,11 @@ pub(crate) fn not_reached() -> ! {
 
 /// The native `std::bad_variant_access` that `std::get` throws on a variant holding
 /// another alternative. Nothing catches it, so the game terminates with that reason.
+#[allow(unsafe_code, reason = "Calls a slot of the bound shared table")]
 pub(crate) fn bad_variant_access() -> ! {
     let shared = SHARED.load(Ordering::Acquire);
     if !shared.is_null() {
-        // SAFETY: Installed only by the startup binding's process-lifetime contract.
+        // SAFETY: the module contract: a non-null `SHARED` is the process-lifetime shared table.
         (unsafe { &*shared }.bad_variant_access)();
     }
     std::process::abort()
@@ -95,10 +118,7 @@ fn require_isolated_child() {
 #[cfg(test)]
 pub(crate) fn bind_test_check(check: extern "C" fn(bool)) {
     require_isolated_child();
-    // SAFETY: A null table changes no pointer lifetime contract.
-    unsafe {
-        openttd_rust_assert_bind(check, std::ptr::null());
-    }
+    bind(check, None);
 }
 
 /// Bind the assertion callback and the shared table for a Rust test. The binding
@@ -109,6 +129,10 @@ pub(crate) fn bind_test_check(check: extern "C" fn(bool)) {
 /// `shared.map` points to map statics that live through the child process's last
 /// assertion.
 #[cfg(test)]
+#[allow(
+    unsafe_code,
+    reason = "The caller keeps the table's map statics live through every assertion"
+)]
 pub(crate) unsafe fn bind_test_policy(
     check: extern "C" fn(bool),
     shared: &'static crate::services::Services,
@@ -118,11 +142,7 @@ pub(crate) unsafe fn bind_test_policy(
         !shared.map.is_null(),
         "a test binds a shared table with no map statics"
     );
-    // SAFETY: `shared` lives for the process, as the export requires, and the caller
-    // keeps its map statics live through every assertion.
-    unsafe {
-        openttd_rust_assert_bind(check, shared);
-    }
+    bind(check, Some(shared));
 }
 
 /// Run a test with its native assertion policy in a separate process, so binding
@@ -275,6 +295,7 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "outside an isolated child process")]
+    #[allow(unsafe_code, reason = "Calls the unsafe test binder")]
     fn binding_the_policy_in_the_parent_process_panics() {
         // SAFETY: The guard panics before anything is bound.
         unsafe {
