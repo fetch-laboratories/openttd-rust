@@ -801,9 +801,7 @@ pub(crate) fn get_engine_livery_scheme(
     use crate::cargo_registry::get_cargo_type_by_label;
     use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
     use crate::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
-    use crate::engine_type::{
-        AIR_CTOL, AIR_FAST, AIR_HELI, EngineClass, EngineMiscFlag, RailVehicleTypes,
-    };
+    use crate::engine_type::{AircraftSubTypeBits, EngineClass, EngineMiscFlag, RailVehicleTypes};
     use crate::vehicle::EngineRef;
     use crate::vehicle_type::VehicleType;
     let resolver = s.capabilities().vehicles.newgrf();
@@ -952,12 +950,19 @@ pub(crate) fn get_engine_livery_scheme(
             }
         }
 
-        VehicleType::VEH_AIRCRAFT => match EngineRef::of(e).aircraft_veh_info().subtype() {
-            AIR_HELI => LiveryScheme::LS_HELICOPTER,
-            AIR_CTOL => LiveryScheme::LS_SMALL_PLANE,
-            x if x == AIR_CTOL | AIR_FAST => LiveryScheme::LS_LARGE_PLANE,
-            _ => not_reached(),
-        },
+        VehicleType::VEH_AIRCRAFT => {
+            match AircraftSubTypeBits(EngineRef::of(e).aircraft_veh_info().subtype()) {
+                AircraftSubTypeBits::AIR_HELI => LiveryScheme::LS_HELICOPTER,
+                AircraftSubTypeBits::AIR_CTOL => LiveryScheme::LS_SMALL_PLANE,
+                subtype
+                    if subtype.0
+                        == AircraftSubTypeBits::AIR_CTOL.0 | AircraftSubTypeBits::AIR_FAST.0 =>
+                {
+                    LiveryScheme::LS_LARGE_PLANE
+                }
+                _ => not_reached(),
+            }
+        }
 
         _ => not_reached(),
     }

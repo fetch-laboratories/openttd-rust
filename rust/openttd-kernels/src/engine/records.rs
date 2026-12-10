@@ -143,7 +143,7 @@ impl Default for RailVehicleInfo {
             capacity: 0,
             pow_wag_power: 0,
             pow_wag_weight: 0,
-            visual_effect: crate::engine_type::VE_DEFAULT,
+            visual_effect: crate::engine_type::VisualEffect::VE_DEFAULT.0,
             shorten_factor: 0,
             tractive_effort: 0,
             air_drag: 0,
@@ -166,7 +166,7 @@ impl Default for RoadVehicleInfo {
             power: 0,
             tractive_effort: 0x4C,
             air_drag: 0,
-            visual_effect: crate::engine_type::VE_DEFAULT,
+            visual_effect: crate::engine_type::VisualEffect::VE_DEFAULT.0,
             shorten_factor: 0,
             roadtype: 0,
         }
@@ -183,7 +183,7 @@ impl Default for ShipVehicleInfo {
             capacity: 0,
             sfx: 0,
             old_refittable: false,
-            visual_effect: crate::engine_type::VE_DEFAULT,
+            visual_effect: crate::engine_type::VisualEffect::VE_DEFAULT.0,
             ocean_speed_frac: 0,
             canal_speed_frac: 0,
         }

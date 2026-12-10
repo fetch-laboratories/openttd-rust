@@ -8,7 +8,7 @@ use crate::aircraft::{AIR_AIRCRAFT, AIR_HELICOPTER};
 use crate::airport::HANGAR;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
-use crate::engine_type::AIR_CTOL;
+use crate::engine_type::AircraftSubTypeBits;
 use crate::engine_type::OpenTTDEngine;
 use crate::services::CommandCost;
 use crate::station::Station;
@@ -244,7 +244,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         unsafe { vehicle_ref(v, r.common.vehicles) },
         crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
     );
-    let subtype = if engine.aircraft_veh_info().subtype() & AIR_CTOL != 0 {
+    let subtype = if engine.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.0 != 0 {
         AIR_AIRCRAFT
     } else {
         AIR_HELICOPTER

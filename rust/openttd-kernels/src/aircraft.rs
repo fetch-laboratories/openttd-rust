@@ -28,7 +28,7 @@ use crate::direction_func::{
 };
 use crate::direction_type::{DiagDirection, DirDiff, Direction};
 use crate::effectvehicle_func::EffectVehicleType;
-use crate::engine_type::{AIR_CTOL, AIR_FAST};
+use crate::engine_type::AircraftSubTypeBits;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::map_func::Map;
 use crate::newgrf_properties::PropertyID;
@@ -870,7 +870,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
             /* don't crash the plane if we know it can't land at the airport */
             if self.fta_flags(afc).test(AirportFTAClassFlag::SHORT_STRIP)
-                && avi.aircraft_veh_info().subtype() & AIR_FAST != 0
+                && avi.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_FAST.0 != 0
                 && !Self::call(|| (self.ss.no_jetcrash)())
             {
                 return;
@@ -878,7 +878,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
             /* the plane won't land at any helicopter station */
             if !self.fta_flags(afc).test(AirportFTAClassFlag::AIRPLANES)
-                && avi.aircraft_veh_info().subtype() & AIR_CTOL != 0
+                && avi.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.0 != 0
             {
                 return;
             }
@@ -2169,7 +2169,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let prob: u32 = if self
             .fta_flags(Self::airport_get_fta(st))
             .test(AirportFTAClassFlag::SHORT_STRIP)
-            && self.engine_subtype(v) & AIR_FAST != 0
+            && self.engine_subtype(v) & AircraftSubTypeBits::AIR_FAST.0 != 0
             && !Self::call(|| (self.ss.no_jetcrash)())
         {
             3276

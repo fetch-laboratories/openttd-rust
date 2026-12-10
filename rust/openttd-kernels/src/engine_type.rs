@@ -7,39 +7,53 @@
 
 //! `engine_type.h` values. `services.cpp` asserts every value.
 
-/// `AIR_CTOL`.
-pub const AIR_CTOL: u8 = 1;
+/// `VisualEffect`: meaning of the various bits of the visual effect.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VisualEffect(pub u8);
+impl VisualEffect {
+    /// First bit that contains the offset (0 = front, 8 = centre, 15 = rear)
+    pub const VE_OFFSET_START: Self = Self(0);
+    /// Number of bits used for the offset
+    pub const VE_OFFSET_COUNT: Self = Self(4);
+    /// Value of offset corresponding to a position above the centre of the vehicle
+    pub const VE_OFFSET_CENTRE: Self = Self(8);
+    /// First bit used for the type of effect
+    pub const VE_TYPE_START: Self = Self(4);
+    /// Number of bits used for the effect type
+    pub const VE_TYPE_COUNT: Self = Self(2);
+    /// Use default from engine class
+    pub const VE_TYPE_DEFAULT: Self = Self(0);
+    /// Steam plumes
+    pub const VE_TYPE_STEAM: Self = Self(1);
+    /// Diesel fumes
+    pub const VE_TYPE_DIESEL: Self = Self(2);
+    /// Electric sparks
+    pub const VE_TYPE_ELECTRIC: Self = Self(3);
+    /// Flag to disable visual effect
+    pub const VE_DISABLE_EFFECT: Self = Self(6);
+    /// Flag for advanced effects
+    pub const VE_ADVANCED_EFFECT: Self = Self::VE_DISABLE_EFFECT;
+    /// Flag to disable wagon power
+    pub const VE_DISABLE_WAGON_POWER: Self = Self(7);
+    /// Default value to indicate that visual effect should be based on engine class
+    pub const VE_DEFAULT: Self = Self(0xFF);
+}
 
-/// `VE_OFFSET_START`.
-pub const VE_OFFSET_START: u8 = 0;
-/// `VE_OFFSET_CENTRE`.
-pub const VE_OFFSET_CENTRE: u8 = 8;
-/// `VE_TYPE_START`.
-pub const VE_TYPE_START: u8 = 4;
-/// `VE_TYPE_DEFAULT`.
-pub const VE_TYPE_DEFAULT: u8 = 0;
-/// `VE_TYPE_STEAM`: steam plumes.
-pub const VE_TYPE_STEAM: u8 = 1;
-/// `VE_TYPE_DIESEL`: diesel fumes.
-pub const VE_TYPE_DIESEL: u8 = 2;
-/// `VE_TYPE_ELECTRIC`: electric sparks.
-pub const VE_TYPE_ELECTRIC: u8 = 3;
-/// `VE_DISABLE_EFFECT`.
-pub const VE_DISABLE_EFFECT: u8 = 6;
-/// `VE_ADVANCED_EFFECT`.
-pub const VE_ADVANCED_EFFECT: u8 = 6;
-/// `VE_DISABLE_WAGON_POWER`.
-pub const VE_DISABLE_WAGON_POWER: u8 = 7;
-/// `VE_DEFAULT`.
-pub const VE_DEFAULT: u8 = 255;
-
-/// `VE_OFFSET_COUNT`.
-pub const VE_OFFSET_COUNT: u8 = 4;
-/// `VE_TYPE_COUNT`.
-pub const VE_TYPE_COUNT: u8 = 2;
-
-/// `AIR_HELI`.
-pub const AIR_HELI: u8 = 0;
+/// `AircraftSubTypeBits`: `AircraftVehicleInfo` subtypes, bitmask type.
+/// If bit 0 is 0 then it is a helicopter, otherwise it is a plane
+/// in which case bit 1 tells us whether it's a big(fast) plane or not.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AircraftSubTypeBits(pub u8);
+impl AircraftSubTypeBits {
+    /// Native `AIR_HELI`.
+    pub const AIR_HELI: Self = Self(0);
+    /// Conventional Take Off and Landing, i.e. planes
+    pub const AIR_CTOL: Self = Self(1);
+    /// Native `AIR_FAST`.
+    pub const AIR_FAST: Self = Self(2);
+}
 
 /// Canonical engine record; native shell identity is kept only for remaining native consumers.
 pub use crate::engine::Lifecycle as OpenTTDEngine;
@@ -58,9 +72,6 @@ impl EngineID {
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(u16::MAX);
 }
-
-/// `AIR_FAST`.
-pub const AIR_FAST: u8 = 2;
 
 /// Native `RailVehicleTypes : uint8_t`, with the same unrestricted byte domain.
 #[repr(transparent)]

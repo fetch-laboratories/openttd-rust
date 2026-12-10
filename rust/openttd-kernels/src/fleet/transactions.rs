@@ -29,7 +29,7 @@ use crate::engine_capabilities::{
     can_carry_cargo, get, get_articulated_refit_masks, get_cargo_types_of_articulated_parts,
     get_cargo_types_of_articulated_vehicle, get_union_of_articulated_refit_masks, is_valid_id,
 };
-use crate::engine_type::{AIR_CTOL, EngineID, EngineMiscFlag, RailVehicleTypes};
+use crate::engine_type::{AircraftSubTypeBits, EngineID, EngineMiscFlag, RailVehicleTypes};
 use crate::group::{GroupFlag, is_all_group_id, is_default_group_id};
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
@@ -270,8 +270,8 @@ pub(crate) fn check_autoreplace_validity(
 
         /* make sure that we do not replace a plane with a helicopter or vice versa */
         VehicleType::VEH_AIRCRAFT
-            if (e_from.aircraft_veh_info().subtype() & AIR_CTOL)
-                != (e_to.aircraft_veh_info().subtype() & AIR_CTOL) =>
+            if (e_from.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.0)
+                != (e_to.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.0) =>
         {
             return false;
         }

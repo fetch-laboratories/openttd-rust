@@ -144,7 +144,9 @@ pub(crate) unsafe fn cmd_build_vehicle(
         }
         VehicleType::VEH_SHIP => 1,
         VehicleType::VEH_AIRCRAFT => {
-            if e.aircraft_veh_info().subtype() & crate::engine_type::AIR_CTOL != 0 {
+            if e.aircraft_veh_info().subtype() & crate::engine_type::AircraftSubTypeBits::AIR_CTOL.0
+                != 0
+            {
                 2
             } else {
                 3

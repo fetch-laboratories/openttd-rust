@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::company_type::CompanyMask;
-use crate::engine_type::AIR_HELI;
+use crate::engine_type::AircraftSubTypeBits;
 use crate::fleet::tests::{
     COSTS, CURRENT, FINANCES, IDENTITY, RENEWALS, SHARED_TABLE, World, call, calls, execute,
     group_all, group_default, run, table, vehicle,
@@ -141,7 +141,7 @@ fn engine_record(id: EngineID) -> *const crate::engine::Lifecycle {
                 e.r#type = VehicleType::VEH_AIRCRAFT;
                 e.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
                 // The aircraft member of the fresh record's union.
-                e.vehicle_info.aircraft.subtype = if id == 1 { AIR_CTOL } else { AIR_HELI };
+                e.vehicle_info.aircraft.subtype = if id == 1 { AircraftSubTypeBits::AIR_CTOL.0 } else { AircraftSubTypeBits::AIR_HELI.0 };
                 // Available to company 0 and introduced in the fixture's climate.
                 e.company_avail = CompanyMask::default().set(CompanyID(0)).0;
                 e.info.climates = LandscapeTypes::from_element(LandscapeType::Temperate).0;

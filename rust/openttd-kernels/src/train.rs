@@ -24,7 +24,7 @@ use crate::direction_func::{
     dir_to_diag_dir, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
-use crate::engine_type::{EngineID, EngineMiscFlag, VE_DISABLE_WAGON_POWER};
+use crate::engine_type::{EngineID, EngineMiscFlag, VisualEffect};
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::ground_vehicle::{AccelStatus, GroundVehicleFlags};
 use crate::map_func::{Map, World};
@@ -900,7 +900,7 @@ impl Game<'_> {
                 && crate::newgrf_vehicle::uses_wagon_override(self.vs.newgrf(), u.vehicle())
                 && !crate::bitmath_func::has_bit(
                     u.vehicle().cached_vis_effect(),
-                    VE_DISABLE_WAGON_POWER,
+                    VisualEffect::VE_DISABLE_WAGON_POWER.0,
                 )
             {
                 /* wagon is powered */

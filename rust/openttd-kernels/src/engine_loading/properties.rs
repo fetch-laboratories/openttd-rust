@@ -25,8 +25,8 @@ use crate::cargotype::CargoClasses;
 use crate::debug::grf_msg;
 use crate::engine_capabilities;
 use crate::engine_type::{
-    AIR_HELI, EngineClass, EngineID, EngineMiscFlag, EngineMiscFlags, ExtraEngineFlags,
-    RailVehicleTypes, VE_DEFAULT, VE_DISABLE_EFFECT, VE_TYPE_COUNT, VE_TYPE_START,
+    AircraftSubTypeBits, EngineClass, EngineID, EngineMiscFlag, EngineMiscFlags, ExtraEngineFlags,
+    RailVehicleTypes, VisualEffect,
 };
 use crate::newgrf::{CargoLabelChoice, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
@@ -358,10 +358,15 @@ pub(crate) fn rail_vehicle_change_info(
                 rvi.set_visual_effect(buf.read_byte()?);
                 // Avoid accidentally setting visual_effect to the default value
                 // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
-                if rvi.visual_effect() == VE_DEFAULT {
-                    assert_with(|| has_bit(rvi.visual_effect(), VE_DISABLE_EFFECT));
+                if rvi.visual_effect() == VisualEffect::VE_DEFAULT.0 {
+                    assert_with(|| has_bit(rvi.visual_effect(), VisualEffect::VE_DISABLE_EFFECT.0));
                     let mut visual_effect = rvi.visual_effect();
-                    sb_u8(&mut visual_effect, VE_TYPE_START, VE_TYPE_COUNT, 0);
+                    sb_u8(
+                        &mut visual_effect,
+                        VisualEffect::VE_TYPE_START.0,
+                        VisualEffect::VE_TYPE_COUNT.0,
+                        0,
+                    );
                     rvi.set_visual_effect(visual_effect);
                 }
             }
@@ -747,10 +752,15 @@ pub(crate) fn road_vehicle_change_info(
                 rvi.set_visual_effect(buf.read_byte()?);
                 // Avoid accidentally setting visual_effect to the default value
                 // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
-                if rvi.visual_effect() == VE_DEFAULT {
-                    assert_with(|| has_bit(rvi.visual_effect(), VE_DISABLE_EFFECT));
+                if rvi.visual_effect() == VisualEffect::VE_DEFAULT.0 {
+                    assert_with(|| has_bit(rvi.visual_effect(), VisualEffect::VE_DISABLE_EFFECT.0));
                     let mut visual_effect = rvi.visual_effect();
-                    sb_u8(&mut visual_effect, VE_TYPE_START, VE_TYPE_COUNT, 0);
+                    sb_u8(
+                        &mut visual_effect,
+                        VisualEffect::VE_TYPE_START.0,
+                        VisualEffect::VE_TYPE_COUNT.0,
+                        0,
+                    );
                     rvi.set_visual_effect(visual_effect);
                 }
             }
@@ -1015,10 +1025,15 @@ pub(crate) fn ship_vehicle_change_info(
                 svi.set_visual_effect(buf.read_byte()?);
                 // Avoid accidentally setting visual_effect to the default value
                 // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
-                if svi.visual_effect() == VE_DEFAULT {
-                    assert_with(|| has_bit(svi.visual_effect(), VE_DISABLE_EFFECT));
+                if svi.visual_effect() == VisualEffect::VE_DEFAULT.0 {
+                    assert_with(|| has_bit(svi.visual_effect(), VisualEffect::VE_DISABLE_EFFECT.0));
                     let mut visual_effect = svi.visual_effect();
-                    sb_u8(&mut visual_effect, VE_TYPE_START, VE_TYPE_COUNT, 0);
+                    sb_u8(
+                        &mut visual_effect,
+                        VisualEffect::VE_TYPE_START.0,
+                        VisualEffect::VE_TYPE_COUNT.0,
+                        0,
+                    );
                     svi.set_visual_effect(visual_effect);
                 }
             }
@@ -1156,7 +1171,7 @@ pub(crate) fn aircraft_vehicle_change_info(
             // Helicopter
             0x09 => {
                 if buf.read_byte()? == 0 {
-                    avi.set_subtype(AIR_HELI);
+                    avi.set_subtype(AircraftSubTypeBits::AIR_HELI.0);
                 } else {
                     let mut subtype = avi.subtype();
                     sb_u8(&mut subtype, 0, 1, 1); // AIR_CTOL
