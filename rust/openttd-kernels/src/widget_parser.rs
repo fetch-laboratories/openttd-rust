@@ -153,7 +153,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// `MakeNWidgets`' traversal of `length` parts.
+    /// The engine of a tree of `length` parts.
     pub fn new(length: u64, trailing_check: bool) -> Self {
         Self {
             length,
@@ -170,7 +170,8 @@ impl Engine {
         }
     }
 
-    /// `MakeWindowNWidgetTree`'s traversal of `length` parts.
+    /// The engine of a window's tree of `length` parts, whose first widget [`Engine::advance`]
+    /// reads apart from the body.
     pub fn new_window(length: u64, trailing_check: bool) -> Self {
         Self {
             length,
