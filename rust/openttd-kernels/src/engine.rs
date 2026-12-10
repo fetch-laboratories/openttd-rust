@@ -1188,7 +1188,7 @@ fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: Cm
             return crate::command_func::cmd_error(out);
         }
         if !is_unique_engine_name(s, text) {
-            return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE.0);
+            return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
         }
     }
 

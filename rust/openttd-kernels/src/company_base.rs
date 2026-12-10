@@ -35,9 +35,15 @@ pub struct CompanyInfrastructure {
 }
 
 impl CompanyInfrastructure {
-    /// Resolve `Company::Get(id)->infrastructure` once at the original entry point.
+    /// `&Company::Get(id)->infrastructure`, resolved once at the original entry point.
+    #[allow(
+        unsafe_code,
+        reason = "dereferences the company identity table the shared table returns"
+    )]
     pub(crate) fn get(shared: &crate::services::Services, id: CompanyID) -> *mut Self {
-        (shared.company_infrastructure)(id.0)
+        // SAFETY: `company_identity` returns the process-lifetime company identity table.
+        let identity = unsafe { &*(shared.company_identity)() };
+        (identity.infrastructure)((identity.company)(id))
     }
     /// Add a wrapping count to the original rail field.
     ///

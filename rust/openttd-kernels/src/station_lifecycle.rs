@@ -12,10 +12,11 @@ use crate::industry_type::{IndustryType, NUM_INDUSTRYTYPES};
 use crate::industrytype::{IndustryLifeType, IndustryLifeTypes};
 use crate::landscape_type::LandscapeType;
 use crate::linkgraph_type::NodeID;
+use crate::map_func::Map;
 use crate::map_func::TileTypeAccess;
 use crate::math::is_inside_mm;
 use crate::road_map::Roadside;
-use crate::services::{Map, Services as Shared};
+use crate::services::Services as Shared;
 use crate::station::BaseStation;
 use crate::station_cmd::StationNaming;
 use crate::station_type::{
@@ -166,7 +167,7 @@ fn cmsa_tree(tile: TileIndex, m: &TileTypeAccess) -> bool {
 /// industry types and used default names.
 fn station_name_information(
     st: *mut BaseStation,
-    town: *const crate::services::TownHandle,
+    town: *const crate::town_type::TownHandle,
     s: &Services,
 ) -> NameInformation {
     let mut sni = NameInformation {

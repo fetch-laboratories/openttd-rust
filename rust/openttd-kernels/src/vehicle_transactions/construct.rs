@@ -23,7 +23,7 @@ const HRS_ROTOR_STOPPED: u8 = 0;
 pub struct Services {
     pub articulated: &'static articulated::Services,
     pub new_road: extern "C" fn(u32) -> *mut (),
-    pub road_front: extern "C" fn(*mut (), crate::services::RoadType, u64),
+    pub road_front: extern "C" fn(*mut (), crate::road_type::RoadType, u64),
     pub station: extern "C" fn(u32) -> *const Station,
     pub hangar_tile:
         extern "C" fn(*const Station, u32, *const crate::station_cmd::AirportSpec) -> u32,

@@ -95,7 +95,7 @@ fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: Cm
         return crate::command_func::cmd_error(out);
     }
 
-    out.tile_ownership(s.command, s.xy(d).0);
+    out.tile_ownership(s.command, s.xy(d));
     if !out.ok() {
         return;
     }
@@ -107,7 +107,7 @@ fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: Cm
             return crate::command_func::cmd_error(out);
         }
         if !is_unique_depot_name(s, args.text) {
-            return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE.0);
+            return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
         }
     }
 
@@ -295,8 +295,8 @@ mod tests {
                 ..crate::test_tables::COMMANDS
             })),
             costs: Box::leak(Box::new(crate::services::CommandCostServices {
-                zero,
                 success,
+                zero,
                 ..crate::test_tables::COMMAND_COSTS
             })),
             rail: Box::leak(Box::new(crate::rail_cmd::RailCommandServices {

@@ -20,7 +20,7 @@ use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
 use crate::game_state::GameState;
 use crate::news_type::AdviceType;
-use crate::strings_type::INVALID_STRING_ID;
+use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::{Empty, Integer};
 use crate::table::strings::{
     STR_ERROR_AUTOREPLACE_MONEY_LIMIT, STR_ERROR_AUTOREPLACE_NOTHING_TO_DO,
@@ -203,20 +203,20 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
                 }
 
                 let mut error_message = res.message();
-                if error_message == STR_ERROR_AUTOREPLACE_NOTHING_TO_DO.0
-                    || error_message == INVALID_STRING_ID
+                if error_message == STR_ERROR_AUTOREPLACE_NOTHING_TO_DO
+                    || error_message == StringID::INVALID_STRING_ID
                 {
                     return;
                 }
 
-                if error_message == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0 {
-                    error_message = STR_ERROR_AUTOREPLACE_MONEY_LIMIT.0;
+                if error_message == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY {
+                    error_message = STR_ERROR_AUTOREPLACE_MONEY_LIMIT;
                 }
 
                 // The vehicle may be sold by now; `v->index` is still the map's key.
-                let headline = if error_message == STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT.0 {
+                let headline = if error_message == STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT {
                     crate::strings_func::get_encoded_string(
-                        crate::strings_type::StringID(error_message),
+                        error_message,
                         &[Integer(u64::from(id.0))],
                     )
                 } else {
@@ -224,7 +224,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
                         STR_NEWS_VEHICLE_AUTORENEW_FAILED,
                         &[
                             Integer(u64::from(id.0)),
-                            Integer(u64::from(error_message)),
+                            Integer(u64::from(error_message.0)),
                             Empty,
                         ],
                     )

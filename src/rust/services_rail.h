@@ -36,7 +36,6 @@ inline TrackBits RustRailTracks(uint32_t tile) noexcept { return GetTrackBits(Ti
 inline void RustRailSetSignalState(uint32_t tile, uint8_t td, uint8_t state) noexcept { SetSignalStateByTrackdir(TileIndex(tile), static_cast<Trackdir>(td), static_cast<SignalState>(state)); }
 
 /* Rail command, depot and crossing leaves (rail_cmd.rs). */
-inline RailType RustInvalidRailType() noexcept { return INVALID_RAILTYPE; }
 inline void RustSetRailCostMultiplier(RailTypeInfo *info, uint16_t value) noexcept { info->cost_multiplier = value; }
 inline RailType RustRailType(uint32_t tile) noexcept { return GetRailType(TileIndex(tile)); }
 inline void RustSetRailType(uint32_t tile, uint8_t rt) noexcept { SetRailType(TileIndex(tile), static_cast<RailType>(rt)); }

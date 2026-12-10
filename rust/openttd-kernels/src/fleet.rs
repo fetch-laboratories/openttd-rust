@@ -1248,7 +1248,7 @@ pub(crate) fn cmd_alter_group(
             /* Ensure request parent isn't child of group.
              * This is the only place that infinite loops are prevented. */
             if group_is_in_group(w, pg.index(), g.index()) {
-                return cost.error(STR_ERROR_GROUP_CAN_T_SET_PARENT_RECURSION.0);
+                return cost.error(STR_ERROR_GROUP_CAN_T_SET_PARENT_RECURSION);
             }
         }
 

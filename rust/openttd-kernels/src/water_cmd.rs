@@ -344,16 +344,16 @@ impl<'a> Ctx<'a> {
         let tile2 = tile + self.map().offs_by_axis(axis, self.check());
 
         if !world.has_tile_water_ground(tile) || !world.has_tile_water_ground(tile2) {
-            return cost.error(STR_ERROR_MUST_BE_BUILT_ON_WATER.0);
+            return cost.error(STR_ERROR_MUST_BE_BUILT_ON_WATER);
         }
 
         if world.is_bridge_above(tile) || world.is_bridge_above(tile2) {
-            return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+            return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
         }
 
         if !world.tile_flat(tile) || !world.tile_flat(tile2) {
             /* Prevent depots on rapids */
-            return cost.error(STR_ERROR_SITE_UNSUITABLE.0);
+            return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
 
         if !(self.rail.depot_available)() {
@@ -551,7 +551,7 @@ impl<'a> Ctx<'a> {
                 cost.add_money(crate::company::price(Price::PR_BUILD_CANAL));
             }
             if !world.tile_flat(tile - delta) {
-                cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                 return None;
             }
             let wc_lower = if world.is_water_tile(tile - delta) {
@@ -571,7 +571,7 @@ impl<'a> Ctx<'a> {
                 cost.add_money(crate::company::price(Price::PR_BUILD_CANAL));
             }
             if !world.tile_flat(tile + delta) {
-                cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                 return None;
             }
             let wc_upper = if world.is_water_tile(tile + delta) {
@@ -715,7 +715,7 @@ impl<'a> Ctx<'a> {
         let CmdBuildLock { tile } = args;
         let dir = get_inclined_slope_direction(self.world.tile_slope(tile));
         if dir == DiagDirection::INVALID_DIAGDIR {
-            return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+            return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
         }
 
         let lower_tile = self.map().tile_add_by_diag_dir(
@@ -726,7 +726,7 @@ impl<'a> Ctx<'a> {
 
         /* If freeform edges are disabled, don't allow building on edge tiles. */
         if !self.freeform_edges() && self.is_edge_tile(lower_tile) {
-            return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
+            return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP);
         }
 
         self.do_build_lock(cost, tile, dir, flags);
@@ -777,7 +777,7 @@ impl<'a> Ctx<'a> {
                 if slope != Slope::SLOPE_FLAT
                     && (wc != WaterClass::River || !is_inclined_slope(slope))
                 {
-                    cost.error(STR_ERROR_FLAT_LAND_REQUIRED.0);
+                    cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
                     return true;
                 }
 
@@ -857,7 +857,7 @@ impl<'a> Ctx<'a> {
         }
 
         if cost.money() == 0 {
-            cost.error(STR_ERROR_ALREADY_BUILT.0);
+            cost.error(STR_ERROR_ALREADY_BUILT);
         }
     }
 
@@ -867,7 +867,7 @@ impl<'a> Ctx<'a> {
         match world.get_water_tile_type(tile) {
             WaterTileType::Clear => {
                 if flags.test(DoCommandFlag::NoWater) {
-                    return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
+                    return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
                 }
 
                 let base_cost = if world.is_canal(tile) {
@@ -877,7 +877,7 @@ impl<'a> Ctx<'a> {
                 };
                 /* Make sure freeform edges are allowed or it's not an edge tile. */
                 if !self.freeform_edges() && self.is_edge_tile(tile) {
-                    return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
+                    return cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP);
                 }
 
                 let done = self.with_cost(|ret| {
@@ -953,7 +953,7 @@ impl<'a> Ctx<'a> {
                 ];
 
                 if flags.test(DoCommandFlag::Auto) {
-                    return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
+                    return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
                 }
                 if self.current_company() == Owner::WATER {
                     return cmd_error(cost);
@@ -966,7 +966,7 @@ impl<'a> Ctx<'a> {
 
             WaterTileType::Depot => {
                 if flags.test(DoCommandFlag::Auto) {
-                    return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
+                    return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
                 }
                 self.remove_ship_depot(cost, tile, flags);
             }
@@ -1104,7 +1104,7 @@ pub(crate) fn terraform_tile_water(
     let cost = x.c(cost);
     /* Canals can't be terraformed */
     if x.world.is_water_tile(tile) && x.world.is_canal(tile) {
-        return cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST.0);
+        return cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST);
     }
 
     x.landscape_clear(cost, flags, tile);

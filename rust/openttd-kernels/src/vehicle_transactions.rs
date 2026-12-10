@@ -95,7 +95,7 @@ unsafe fn owned_primary(
         return (std::ptr::null_mut(), CompanyID(0), None);
     }
     let owner = handle.owner();
-    unsafe { s.commands.ownership(cost, owner.0, 0) };
+    unsafe { s.commands.ownership(cost, owner, TileIndex(0)) };
     if !(s.cost.success)(cost) {
         return (std::ptr::null_mut(), CompanyID(0), None);
     }
@@ -619,7 +619,7 @@ pub(crate) unsafe fn cmd_sell_vehicle(
         return (b.cost.error)(cost, ERROR);
     };
     let front = v.first();
-    unsafe { b.commands.ownership(cost, front.owner().0, 0) };
+    unsafe { b.commands.ownership(cost, front.owner(), TileIndex(0)) };
     if !(b.cost.success)(cost) {
         return;
     }

@@ -358,12 +358,12 @@ extern "C" fn success(cost: *const CommandCost) -> bool {
 /// and companies, and the signal buffer.
 fn clear_fixture() -> (&'static Services, &'static Shared) {
     let costs = leak(crate::services::CommandCostServices {
+        add,
         construct,
         destroy,
         expense_money,
-        add,
-        success,
         money,
+        success,
         ..crate::test_tables::COMMAND_COSTS
     });
     let finance = leak(crate::company::FinanceServices {

@@ -2025,7 +2025,7 @@ impl CommandContext<'_> {
     fn check_ownership(&self, owner: Owner) -> bool {
         let base = self.common.base;
         // SAFETY: The command's live native result.
-        unsafe { base.commands.ownership(self.out, owner.0, 0) };
+        unsafe { base.commands.ownership(self.out, owner, TileIndex(0)) };
         (base.cost.success)(self.out)
     }
     /// `flags.Test(DoCommandFlag::Execute)`.

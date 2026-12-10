@@ -28,7 +28,7 @@ use crate::map_type::LevelMode;
 use crate::openttd::GameMode;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::slope_type::Slope;
-use crate::strings_type::INVALID_STRING_ID;
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_AT_SEA_LEVEL, STR_ERROR_ALREADY_LEVELLED,
     STR_ERROR_BRIDGE_TOO_HIGH_AFTER_LOWER_LAND, STR_ERROR_CAN_T_BUILD_ON_WATER,
@@ -184,11 +184,11 @@ fn terraform_tile_height(
 
     /* Check range of destination height */
     if height < 0 {
-        total_cost.error(STR_ERROR_ALREADY_AT_SEA_LEVEL.0);
+        total_cost.error(STR_ERROR_ALREADY_AT_SEA_LEVEL);
         return TileIndex::INVALID;
     }
     if height > i32::from(w.s.settings().map_height_limit()) {
-        total_cost.error(STR_ERROR_TOO_HIGH.0);
+        total_cost.error(STR_ERROR_TOO_HIGH);
         return TileIndex::INVALID;
     }
 
@@ -199,7 +199,7 @@ fn terraform_tile_height(
      */
     if height == terraform_get_height_of_tile(&w.map, ts, tile) {
         // CMD_ERROR
-        total_cost.error(INVALID_STRING_ID);
+        total_cost.error(StringID::INVALID_STRING_ID);
         return TileIndex::INVALID;
     }
 
@@ -219,7 +219,7 @@ fn terraform_tile_height(
         if y == 1 {
             y = 0;
         }
-        total_cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP.0);
+        total_cost.error(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP);
         return map.tile_xy(x, y);
     }
 
@@ -553,7 +553,7 @@ impl<'a> World<'a> {
             if flags.test(DoCommandFlag::Auto)
                 && self.map.get_water_class(tile) == WaterClass::Canal
             {
-                cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST.0);
+                cost.error(STR_ERROR_MUST_DEMOLISH_CANAL_FIRST);
                 return;
             }
             /* Buoy tiles are special as they can be cleared by anyone, but the underlying tile shouldn't be cleared if it has a different owner. */
@@ -578,7 +578,7 @@ impl<'a> World<'a> {
         };
         // SAFETY: A valid company's finances; one field-sized load.
         if !c.is_null() && (gb(unsafe { addr_of!((*c).clear_limit).read() }, 16, 16) as i32) < 1 {
-            cost.error(STR_ERROR_CLEARING_LIMIT_REACHED.0);
+            cost.error(STR_ERROR_CLEARING_LIMIT_REACHED);
             return;
         }
 
@@ -594,7 +594,7 @@ impl<'a> World<'a> {
                 && self.map.has_tile_water_class(tile)
                 && self.map.is_tile_on_water(tile)
             {
-                cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
+                cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
                 return;
             }
         } else {
@@ -664,7 +664,7 @@ impl<'a> World<'a> {
         } = *args;
         if start_tile.0 >= self.map.types.count() {
             // CMD_ERROR
-            cost.error(INVALID_STRING_ID);
+            cost.error(StringID::INVALID_STRING_ID);
             return 0;
         }
 
@@ -673,7 +673,7 @@ impl<'a> World<'a> {
         // CommandCost cost(EXPENSES_CONSTRUCTION);
         cost.set(0);
         // CommandCost last_error = CMD_ERROR;
-        last_error.error(INVALID_STRING_ID);
+        last_error.error(StringID::INVALID_STRING_ID);
         let mut had_success = false;
 
         let c = if flags
@@ -901,7 +901,7 @@ impl<'a> World<'a> {
 
                         /* Check if bridge would take damage. */
                         if direction == 1 && bridge_height <= z_max {
-                            total_cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                            total_cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
                             return t; // highlight the tile under the bridge
                         }
 
@@ -910,13 +910,13 @@ impl<'a> World<'a> {
                             && bridge_height
                                 > (z_min + i32::from(self.s.settings().max_bridge_height()))
                         {
-                            total_cost.error(STR_ERROR_BRIDGE_TOO_HIGH_AFTER_LOWER_LAND.0);
+                            total_cost.error(STR_ERROR_BRIDGE_TOO_HIGH_AFTER_LOWER_LAND);
                             return t;
                         }
                     }
                     /* Check if tunnel would take damage */
                     if direction == -1 && self.map.is_tunnel_in_way(t, z_min) {
-                        total_cost.error(STR_ERROR_EXCAVATION_WOULD_DAMAGE.0);
+                        total_cost.error(STR_ERROR_EXCAVATION_WOULD_DAMAGE);
                         return t; // highlight the tile above the tunnel
                     }
                 }
@@ -970,7 +970,7 @@ impl<'a> World<'a> {
             && (gb(unsafe { addr_of!((*c).terraform_limit).read() }, 16, 16) as usize)
                 < ts.tile_to_new_height.len()
         {
-            total_cost.error(STR_ERROR_TERRAFORM_LIMIT_REACHED.0);
+            total_cost.error(STR_ERROR_TERRAFORM_LIMIT_REACHED);
             return TileIndex::INVALID;
         }
 
@@ -1037,7 +1037,7 @@ impl<'a> World<'a> {
         } = *args;
         if start_tile.0 >= self.map.types.count() {
             // CMD_ERROR
-            cost.error(INVALID_STRING_ID);
+            cost.error(StringID::INVALID_STRING_ID);
             return (0, TileIndex::INVALID);
         }
 
@@ -1052,7 +1052,7 @@ impl<'a> World<'a> {
             LevelMode::LM_LOWER => h = h.wrapping_sub(1),
             _ => {
                 // CMD_ERROR
-                cost.error(INVALID_STRING_ID);
+                cost.error(StringID::INVALID_STRING_ID);
                 return (0, TileIndex::INVALID);
             }
         }
@@ -1060,9 +1060,9 @@ impl<'a> World<'a> {
         /* Check range of destination height */
         if h > u32::from(self.s.settings().map_height_limit()) {
             cost.error(if oldh == 0 {
-                STR_ERROR_ALREADY_AT_SEA_LEVEL.0
+                STR_ERROR_ALREADY_AT_SEA_LEVEL
             } else {
-                STR_ERROR_TOO_HIGH.0
+                STR_ERROR_TOO_HIGH
             });
             return (0, TileIndex::INVALID);
         }
@@ -1072,9 +1072,9 @@ impl<'a> World<'a> {
         // CommandCost cost(EXPENSES_CONSTRUCTION);
         cost.set(0);
         last_error.error(if lm == LevelMode::LM_LEVEL {
-            STR_ERROR_ALREADY_LEVELLED.0
+            STR_ERROR_ALREADY_LEVELLED
         } else {
-            INVALID_STRING_ID
+            StringID::INVALID_STRING_ID
         });
         let mut had_success = false;
 
@@ -1086,7 +1086,7 @@ impl<'a> World<'a> {
             gb(unsafe { addr_of!((*c).terraform_limit).read() }, 16, 16) as i32
         };
         if limit == 0 {
-            cost.error(STR_ERROR_TERRAFORM_LIMIT_REACHED.0);
+            cost.error(STR_ERROR_TERRAFORM_LIMIT_REACHED);
             return (0, TileIndex::INVALID);
         }
 
@@ -1109,7 +1109,7 @@ impl<'a> World<'a> {
                     last_error.take(ret);
 
                     /* Did we reach the limit? */
-                    if last_error.message() == STR_ERROR_TERRAFORM_LIMIT_REACHED.0 {
+                    if last_error.message() == STR_ERROR_TERRAFORM_LIMIT_REACHED {
                         limit = 0;
                     }
                     break;

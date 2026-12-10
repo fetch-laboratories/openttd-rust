@@ -13,13 +13,14 @@
 use crate::bitmath_func::{has_bit, sb, set_bit};
 use crate::direction_func::dir_to_diag_dir;
 use crate::direction_type::{Axis, DiagDirection};
+use crate::map_func::Map;
 use crate::map_func::World;
 use crate::road::State as RoadState;
 use crate::roadstop_base::{RoadStopStatusFlag as StatusFlag, RoadStopStatusFlags as StatusFlags};
 use crate::roadveh::{
     RVS_IN_DT_ROAD_STOP, RVS_IN_ROAD_STOP, RVS_USING_SECOND_BAY, RVSB_IN_ROAD_STOP,
 };
-use crate::services::{Map, Services};
+use crate::services::Services;
 use crate::station::BaseStation;
 use crate::station_type::{RoadStopID, RoadStopType};
 use crate::tile_type::{MP_STATION, TILE_SIZE, TileIndex};

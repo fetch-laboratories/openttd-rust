@@ -402,7 +402,7 @@ pub(crate) fn animate_tile_industry(
     clippy::cast_possible_wrap,
     reason = "CreateChimneySmoke keeps the original's implicit C++ integer conversions"
 )]
-fn create_chimney_smoke(tile: TileIndex, map: crate::services::Map, t: &TileServices) {
+fn create_chimney_smoke(tile: TileIndex, map: crate::map_func::Map, t: &TileServices) {
     let x = map.tile_x(tile).wrapping_mul(TILE_SIZE);
     let y = map.tile_y(tile).wrapping_mul(TILE_SIZE);
     let z = unsafe { (t.pixel_max_z)(tile.0) };
@@ -416,7 +416,7 @@ fn create_chimney_smoke(tile: TileIndex, map: crate::services::Map, t: &TileServ
 /// `MakeIndustryTileBigger`.
 fn make_industry_tile_bigger(
     tile: TileIndex,
-    map: crate::services::Map,
+    map: crate::map_func::Map,
     s: &Services,
     c: &ConstructionServices,
     l: &LifecycleServices,
@@ -488,7 +488,7 @@ fn make_industry_tile_bigger(
     clippy::cast_sign_loss,
     reason = "TileLoopIndustry_BubbleGenerator keeps the original's implicit C++ integer conversions"
 )]
-fn tile_loop_industry_bubble_generator(tile: TileIndex, s: &Services, map: crate::services::Map) {
+fn tile_loop_industry_bubble_generator(tile: TileIndex, s: &Services, map: crate::map_func::Map) {
     const BUBBLE_SPAWN_LOCATION: [[i8; 4]; 3] =
         [[11, 0, -4, -14], [-4, -10, -4, 1], [49, 59, 60, 65]];
     ambient_sound(tile, SoundFx::SND_2E_BUBBLE_GENERATOR, s);
@@ -523,7 +523,7 @@ fn tile_loop_industry_bubble_generator(tile: TileIndex, s: &Services, map: crate
 )]
 pub(crate) unsafe fn tile_loop(
     tile: TileIndex,
-    map: crate::services::Map,
+    map: crate::map_func::Map,
     services: &crate::tile_loop::IndustryServices,
 ) {
     let (prod, cons) = unsafe { (&*services.production, &*services.construction) };

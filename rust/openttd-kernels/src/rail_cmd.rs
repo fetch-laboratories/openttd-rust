@@ -55,7 +55,7 @@ use crate::slope_func::{
     opposite_corner, remove_halftile_slope,
 };
 use crate::slope_type::{Corner, Foundation, Slope, VALID_LEVEL_CROSSING_SLOPES};
-use crate::strings_type::INVALID_STRING_ID;
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_AREA_IS_OWNED_BY_ANOTHER,
     STR_ERROR_BUILDING_MUST_BE_DEMOLISHED, STR_ERROR_CAN_T_BUILD_ON_WATER,
@@ -542,7 +542,7 @@ impl<'a> Ctx<'a> {
     /// `CheckTrackCombination`: check that the new track bits may be built.
     fn check_track_combination(&self, out: Cost<'_>, tile: TileIndex, to_build: TrackBits) {
         if !self.world.is_plain_rail(tile) {
-            return out.error(STR_ERROR_IMPOSSIBLE_TRACK_COMBINATION.0);
+            return out.error(STR_ERROR_IMPOSSIBLE_TRACK_COMBINATION);
         }
 
         /* So, we have a tile with tracks on it (and possibly signals). Let's see
@@ -553,7 +553,7 @@ impl<'a> Ctx<'a> {
         /* Are we really building something new? */
         if current == future {
             /* Nothing new is being built */
-            return out.error(STR_ERROR_ALREADY_BUILT.0);
+            return out.error(STR_ERROR_ALREADY_BUILT);
         }
 
         /* Normally, we may overlap and any combination is valid */
@@ -577,7 +577,7 @@ impl<'a> Ctx<'a> {
             && (!VALID_TRACKS_ON_LEVELED_FOUNDATION[usize::from(tileh.0)] & (rail_bits | existing))
                 != TrackBits::TRACK_BIT_NONE
         {
-            return out.error(STR_ERROR_CAN_T_BUILD_ON_WATER.0);
+            return out.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
         }
 
         let f_new = get_rail_foundation(tileh, rail_bits | existing, self.check());
@@ -586,7 +586,7 @@ impl<'a> Ctx<'a> {
         if f_new == Foundation::FOUNDATION_INVALID
             || (f_new != Foundation::FOUNDATION_NONE && !(self.shared.build_on_slopes)())
         {
-            return out.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+            return out.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
         }
 
         let f_old = get_rail_foundation(tileh, existing, self.check());
@@ -615,7 +615,7 @@ impl<'a> Ctx<'a> {
         cost.set(0);
 
         if !val_param_rail_type(self.shared, railtype) || !is_valid_track(track) {
-            return cost.error(INVALID_STRING_ID);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
 
         let tileh = self.world.tile_slope(tile);
@@ -624,7 +624,7 @@ impl<'a> Ctx<'a> {
         'switch: {
             match self.world.kind(tile) {
                 TileType::MP_RAILWAY => {
-                    ret.tile_ownership(self.command, tile.0);
+                    ret.tile_ownership(self.command, tile);
                     if !ret.ok() {
                         return cost.take(ret);
                     }
@@ -635,7 +635,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     if !is_compatible_rail(self.shared, self.world.get_rail_type(tile), railtype) {
-                        return cost.error(STR_ERROR_IMPOSSIBLE_TRACK_COMBINATION.0);
+                        return cost.error(STR_ERROR_IMPOSSIBLE_TRACK_COMBINATION);
                     }
 
                     self.check_track_combination(ret, tile, trackbit);
@@ -666,7 +666,7 @@ impl<'a> Ctx<'a> {
                     {
                         /* If adding the new track causes any overlap, all signals must be removed first */
                         if !auto_remove_signals {
-                            return cost.error(STR_ERROR_MUST_REMOVE_SIGNALS_FIRST.0);
+                            return cost.error(STR_ERROR_MUST_REMOVE_SIGNALS_FIRST);
                         }
 
                         w::hit(w::RAIL_CMD_BUILD_REMOVE_SIGNALS);
@@ -716,7 +716,7 @@ impl<'a> Ctx<'a> {
                             }
                             cost.add_money(ret.money());
                         } else {
-                            return cost.error(INVALID_STRING_ID);
+                            return cost.error(StringID::INVALID_STRING_ID);
                         }
                     }
 
@@ -751,13 +751,13 @@ impl<'a> Ctx<'a> {
                 TileType::MP_ROAD => {
                     /* Level crossings may only be built on these slopes */
                     if !has_bit(VALID_LEVEL_CROSSING_SLOPES, tileh.0) {
-                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                        return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                     }
 
                     if !(self.s.crossing_with_competitor)()
                         && self.current_company() != Owner::DEITY
                     {
-                        ret.tile_ownership(self.command, tile.0);
+                        ret.tile_ownership(self.command, tile);
                         if !ret.ok() {
                             return cost.take(ret);
                         }
@@ -770,17 +770,17 @@ impl<'a> Ctx<'a> {
 
                     if self.world.is_normal_road(tile) {
                         if self.world.has_road_works(tile) {
-                            return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS.0);
+                            return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS);
                         }
 
                         if self.world.get_disallowed_road_directions(tile)
                             != DisallowedRoadDirections::DRD_NONE
                         {
-                            return cost.error(STR_ERROR_CROSSING_ON_ONEWAY_ROAD.0);
+                            return cost.error(STR_ERROR_CROSSING_ON_ONEWAY_ROAD);
                         }
 
                         if rail_no_level_crossings(self.shared, railtype) {
-                            return cost.error(STR_ERROR_CROSSING_DISALLOWED_RAIL.0);
+                            return cost.error(STR_ERROR_CROSSING_DISALLOWED_RAIL);
                         }
 
                         let roadtype_road = self.world.get_road_type_road(tile);
@@ -789,12 +789,12 @@ impl<'a> Ctx<'a> {
                         if roadtype_road != RoadType::INVALID_ROADTYPE
                             && road_no_level_crossing(self.shared, roadtype_road)
                         {
-                            return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
+                            return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD);
                         }
                         if roadtype_tram != RoadType::INVALID_ROADTYPE
                             && road_no_level_crossing(self.shared, roadtype_tram)
                         {
-                            return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD.0);
+                            return cost.error(STR_ERROR_CROSSING_DISALLOWED_ROAD);
                         }
 
                         let road = self.world.get_road_bits(tile, RoadTramType::RTT_ROAD);
@@ -813,7 +813,7 @@ impl<'a> Ctx<'a> {
                             if (self.shared.company_valid)(tram_owner.0)
                                 && has_exactly_one_bit(tram.0)
                             {
-                                ret.ownership(self.command, tram_owner.0, TileIndex::INVALID.0);
+                                ret.ownership(self.command, tram_owner, TileIndex::INVALID);
                                 if !ret.ok() {
                                     return cost.take(ret);
                                 }
@@ -920,7 +920,7 @@ impl<'a> Ctx<'a> {
                     if self.world.is_level_crossing(tile)
                         && self.world.get_crossing_rail_bits(tile) == trackbit
                     {
-                        return cost.error(STR_ERROR_ALREADY_BUILT.0);
+                        return cost.error(STR_ERROR_ALREADY_BUILT);
                     }
                     // Falls through to the default case.
                 }
@@ -1004,7 +1004,7 @@ impl<'a> Ctx<'a> {
         let mut crossing = false;
 
         if !is_valid_track(track) {
-            return cost.error(INVALID_STRING_ID);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         let trackbit = track_to_track_bits(track, self.check());
 
@@ -1021,11 +1021,11 @@ impl<'a> Ctx<'a> {
                 if !self.world.is_level_crossing(tile)
                     || self.world.get_crossing_rail_bits(tile) != trackbit
                 {
-                    return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK.0);
+                    return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
                 }
 
                 if self.current_company() != Owner::WATER {
-                    ret.tile_ownership(self.command, tile.0);
+                    ret.tile_ownership(self.command, tile);
                     if !ret.ok() {
                         return cost.take(ret);
                     }
@@ -1085,11 +1085,11 @@ impl<'a> Ctx<'a> {
             TileType::MP_RAILWAY => {
                 /* There are no rails present at depots. */
                 if !self.world.is_plain_rail(tile) {
-                    return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK.0);
+                    return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
                 }
 
                 if self.current_company() != Owner::WATER {
-                    ret.tile_ownership(self.command, tile.0);
+                    ret.tile_ownership(self.command, tile);
                     if !ret.ok() {
                         return cost.take(ret);
                     }
@@ -1102,7 +1102,7 @@ impl<'a> Ctx<'a> {
 
                 let mut present = self.world.get_track_bits(tile);
                 if present & trackbit == TrackBits::TRACK_BIT_NONE {
-                    return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK.0);
+                    return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
                 }
                 if present == TrackBits::TRACK_BIT_X | TrackBits::TRACK_BIT_Y {
                     crossing = true;
@@ -1179,7 +1179,7 @@ impl<'a> Ctx<'a> {
                 }
             }
 
-            _ => return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK.0),
+            _ => return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK),
         }
 
         if flags.test(DoCommandFlag::Execute) {
@@ -1291,16 +1291,16 @@ impl<'a> Ctx<'a> {
         total_cost.set(0);
 
         if (!remove && !val_param_rail_type(self.shared, railtype)) || !is_valid_track(track) {
-            return total_cost.error(INVALID_STRING_ID);
+            return total_cost.error(StringID::INVALID_STRING_ID);
         }
         if end_tile.0 >= self.shared.map_size() || tile.0 >= self.shared.map_size() {
-            return total_cost.error(INVALID_STRING_ID);
+            return total_cost.error(StringID::INVALID_STRING_ID);
         }
 
         let mut trackdir = track_to_trackdir(track, self.check());
 
         if !self.validate_auto_drag(&mut trackdir, tile, end_tile) {
-            return total_cost.error(INVALID_STRING_ID);
+            return total_cost.error(StringID::INVALID_STRING_ID);
         }
         w::hit(if remove {
             w::RAIL_CMD_DRAG_REMOVE
@@ -1309,7 +1309,7 @@ impl<'a> Ctx<'a> {
         });
 
         let mut had_success = false;
-        last_error.error(INVALID_STRING_ID);
+        last_error.error(StringID::INVALID_STRING_ID);
         loop {
             if remove {
                 self.remove_single_rail_command(
@@ -1332,7 +1332,7 @@ impl<'a> Ctx<'a> {
                     },
                 );
             }
-            if !remove && !fail_on_obstacle && last_error.message() == STR_ERROR_ALREADY_BUILT.0 {
+            if !remove && !fail_on_obstacle && last_error.message() == STR_ERROR_ALREADY_BUILT {
                 had_success = true;
             }
 
@@ -1341,7 +1341,7 @@ impl<'a> Ctx<'a> {
                 total_cost.add_money(ret.money());
             } else {
                 last_error.take(ret);
-                if last_error.message() != STR_ERROR_ALREADY_BUILT.0 && !remove {
+                if last_error.message() != STR_ERROR_ALREADY_BUILT && !remove {
                     if fail_on_obstacle {
                         return total_cost.take(last_error);
                     }
@@ -1352,7 +1352,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 /* Ownership errors are more important. */
-                if last_error.message() == STR_ERROR_OWNED_BY.0 && remove {
+                if last_error.message() == STR_ERROR_OWNED_BY && remove {
                     break;
                 }
             }
@@ -1394,7 +1394,7 @@ impl<'a> Ctx<'a> {
         } = args;
         /* check railtype and valid direction for depot (0 through 3), 4 in total */
         if !val_param_rail_type(self.shared, railtype) || !is_valid_diag_direction(dir) {
-            return cost.error(INVALID_STRING_ID);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
 
         let tileh = self.world.tile_slope(tile);
@@ -1410,7 +1410,7 @@ impl<'a> Ctx<'a> {
 
         if tileh != Slope::SLOPE_FLAT {
             if !(self.shared.build_on_slopes)() || !can_build_depot_by_tileh(dir, tileh) {
-                return cost.error(STR_ERROR_FLAT_LAND_REQUIRED.0);
+                return cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
             }
             cost.add_money(crate::company::price(Price::PR_BUILD_FOUNDATION));
         }
@@ -1418,7 +1418,7 @@ impl<'a> Ctx<'a> {
         /* Allow the user to rotate the depot instead of having to destroy it and build it again */
         let mut rotate_existing_depot = false;
         if self.world.is_rail_depot_tile(tile) && railtype == self.world.get_rail_type(tile) {
-            ret.tile_ownership(self.command, tile.0);
+            ret.tile_ownership(self.command, tile);
             if !ret.ok() {
                 return cost.take(ret);
             }
@@ -1443,11 +1443,11 @@ impl<'a> Ctx<'a> {
             }
 
             if self.world.is_bridge_above(tile) {
-                return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                return cost.error(STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST);
             }
 
             if !(self.s.depot_available)() {
-                return cost.error(INVALID_STRING_ID);
+                return cost.error(StringID::INVALID_STRING_ID);
             }
         }
 
@@ -1524,10 +1524,10 @@ impl<'a> Ctx<'a> {
             signals_copy,
         } = args;
         if sigtype > SignalType::SIGTYPE_LAST || sigvar > SignalVariant::SIG_SEMAPHORE {
-            return cost.error(INVALID_STRING_ID);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         if cycle_start > cycle_stop || cycle_stop > SignalType::SIGTYPE_LAST {
-            return cost.error(INVALID_STRING_ID);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
 
         if ctrl_pressed {
@@ -1539,21 +1539,21 @@ impl<'a> Ctx<'a> {
             || !self.world.is_plain_rail_tile(tile)
             || !self.world.has_track(tile, track)
         {
-            return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK.0);
+            return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
         }
         /* Protect against invalid signal copying */
         if signals_copy != 0 && (signals_copy & signal_on_track(track)) == 0 {
-            return cost.error(INVALID_STRING_ID);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
 
-        cost.tile_ownership(self.command, tile.0);
+        cost.tile_ownership(self.command, tile);
         if !cost.ok() {
             return;
         }
 
         /* See if this is a valid track combination for signals (no overlap) */
         if tracks_overlap(self.world.get_track_bits(tile)) {
-            return cost.error(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK.0);
+            return cost.error(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK);
         }
 
         /* In case we don't want to change an existing signal, return without error. */
@@ -1563,7 +1563,7 @@ impl<'a> Ctx<'a> {
 
         /* you can not convert a signal if no signal is on track */
         if convert_signal && !self.world.has_signal_on_track(tile, track) {
-            return cost.error(STR_ERROR_THERE_ARE_NO_SIGNALS.0);
+            return cost.error(STR_ERROR_THERE_ARE_NO_SIGNALS);
         }
 
         let build_signals = crate::company::price(Price::PR_BUILD_SIGNALS);
@@ -1881,18 +1881,18 @@ impl<'a> Ctx<'a> {
         total_cost.set(0);
 
         if end_tile.0 >= self.shared.map_size() || !is_valid_track(track) {
-            return total_cost.error(INVALID_STRING_ID);
+            return total_cost.error(StringID::INVALID_STRING_ID);
         }
         if signal_density == 0 || signal_density > 20 {
-            return total_cost.error(INVALID_STRING_ID);
+            return total_cost.error(StringID::INVALID_STRING_ID);
         }
         if !remove && (sigtype > SignalType::SIGTYPE_LAST || sigvar > SignalVariant::SIG_SEMAPHORE)
         {
-            return total_cost.error(INVALID_STRING_ID);
+            return total_cost.error(StringID::INVALID_STRING_ID);
         }
 
         if !self.world.is_plain_rail_tile(tile) {
-            return total_cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK.0);
+            return total_cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
         }
         let start_tile = tile;
 
@@ -1901,7 +1901,7 @@ impl<'a> Ctx<'a> {
 
         let mut trackdir = track_to_trackdir(track, self.check());
         if !self.validate_auto_drag(&mut trackdir, tile, end_tile) {
-            return total_cost.error(INVALID_STRING_ID);
+            return total_cost.error(StringID::INVALID_STRING_ID);
         }
 
         track = trackdir_to_track(trackdir, self.check()); // trackdir might have changed, keep track in sync
@@ -1909,7 +1909,7 @@ impl<'a> Ctx<'a> {
 
         /* Must start on a valid track to be able to avoid loops */
         if !self.world.has_track(tile, track) {
-            return total_cost.error(INVALID_STRING_ID);
+            return total_cost.error(StringID::INVALID_STRING_ID);
         }
 
         let signals;
@@ -1965,7 +1965,7 @@ impl<'a> Ctx<'a> {
         let mut last_suitable_ctr = 0_i32;
         let mut last_suitable_tile = TileIndex::INVALID;
         let mut last_suitable_trackdir = Trackdir::INVALID_TRACKDIR;
-        last_error.error(INVALID_STRING_ID);
+        last_error.error(StringID::INVALID_STRING_ID);
         let mut had_success = false;
         // The original's lambda reads `signal_ctr` by reference; it is passed at each call.
         let mut build_signal =
@@ -2022,8 +2022,8 @@ impl<'a> Ctx<'a> {
                     total_cost.add_money(ret.money());
                 } else {
                     /* The "No railway" error is the least important one. */
-                    if ret.message() != STR_ERROR_THERE_IS_NO_RAILROAD_TRACK.0
-                        || last_error.message() == INVALID_STRING_ID
+                    if ret.message() != STR_ERROR_THERE_IS_NO_RAILROAD_TRACK
+                        || last_error.message() == StringID::INVALID_STRING_ID
                     {
                         last_error.take(ret);
                     }
@@ -2190,15 +2190,15 @@ impl<'a> Ctx<'a> {
             || !self.world.is_plain_rail_tile(tile)
             || !self.world.has_track(tile, track)
         {
-            return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK.0);
+            return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
         }
         if !self.world.has_signal_on_track(tile, track) {
-            return cost.error(STR_ERROR_THERE_ARE_NO_SIGNALS.0);
+            return cost.error(STR_ERROR_THERE_ARE_NO_SIGNALS);
         }
 
         /* Only water can remove signals from anyone */
         if self.current_company() != Owner::WATER {
-            cost.tile_ownership(self.command, tile.0);
+            cost.tile_ownership(self.command, tile);
             if !cost.ok() {
                 return;
             }
@@ -2312,16 +2312,16 @@ impl<'a> Ctx<'a> {
         } = args;
 
         if !val_param_rail_type(self.shared, totype) {
-            return cost.error(INVALID_STRING_ID);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
         if area_start.0 >= self.shared.map_size() {
-            return cost.error(INVALID_STRING_ID);
+            return cost.error(StringID::INVALID_STRING_ID);
         }
 
         let mut affected_trains: Vec<Handle> = Vec::new();
 
         cost.set(0);
-        error.error(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK.0); // by default, there is no track to convert.
+        error.error(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK); // by default, there is no track to convert.
         let mut found_convertible_track = false; // whether we actually did convert some track (see bug #7633)
 
         let mut iter = crate::tilearea::TileIterator::create(
@@ -2354,7 +2354,7 @@ impl<'a> Ctx<'a> {
                             break 'tile;
                         }
                         if rail_no_level_crossings(self.shared, totype) {
-                            error.make_error(STR_ERROR_CROSSING_DISALLOWED_RAIL.0);
+                            error.make_error(STR_ERROR_CROSSING_DISALLOWED_RAIL);
                             break 'tile;
                         }
                     }
@@ -2381,7 +2381,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 /* Trying to convert other's rail */
-                ret.tile_ownership(self.command, tile.0);
+                ret.tile_ownership(self.command, tile);
                 if !ret.ok() {
                     error.take(ret);
                     break 'tile;
@@ -2673,7 +2673,7 @@ impl<'a> Ctx<'a> {
     /// `RemoveTrainDepot`.
     fn remove_train_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         if self.current_company() != Owner::WATER {
-            cost.tile_ownership(self.command, tile.0);
+            cost.tile_ownership(self.command, tile);
             if !cost.ok() {
                 return;
             }
@@ -2735,13 +2735,13 @@ impl<'a> Ctx<'a> {
 
         if flags.test(DoCommandFlag::Auto) {
             if !self.world.is_tile_owner(tile, self.current_company()) {
-                return cost.error(STR_ERROR_AREA_IS_OWNED_BY_ANOTHER.0);
+                return cost.error(STR_ERROR_AREA_IS_OWNED_BY_ANOTHER);
             }
 
             if self.world.is_plain_rail(tile) {
-                return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK.0);
+                return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
             }
-            return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
+            return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
         }
 
         match self.world.get_rail_tile_type(tile) {
@@ -2789,7 +2789,7 @@ impl<'a> Ctx<'a> {
 
             RailTileType::Depot => self.remove_train_depot(cost, tile, flags),
 
-            _ => cost.error(INVALID_STRING_ID),
+            _ => cost.error(StringID::INVALID_STRING_ID),
         }
     }
 
@@ -2855,13 +2855,13 @@ impl<'a> Ctx<'a> {
             rail_bits,
         } = args;
         if !(self.shared.build_on_slopes)() || !(self.shared.autoslope)() {
-            return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK.0);
+            return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
         }
 
         /* Is the slope-rail_bits combination valid in general? I.e. is it safe to call GetRailFoundation() ? */
         self.check_rail_slope(cost, tileh_new, rail_bits, TrackBits::TRACK_BIT_NONE, tile);
         if !cost.ok() {
-            return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK.0);
+            return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
         }
 
         /* Get the slopes on top of the foundations */
@@ -2887,7 +2887,7 @@ impl<'a> Ctx<'a> {
             /* Surface slope must not be changed */
             _ => {
                 if z_old != z_new || tileh_old != tileh_new {
-                    return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK.0);
+                    return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
                 }
                 return cost.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
             }
@@ -2899,7 +2899,7 @@ impl<'a> Ctx<'a> {
         z_new +=
             crate::landscape::get_slope_z_in_corner(remove_halftile_slope(tileh_new), track_corner);
         if z_old != z_new {
-            return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK.0);
+            return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
         }
 
         cost.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
@@ -2939,7 +2939,7 @@ impl<'a> Ctx<'a> {
                     v.vehicle_type() == VehicleType::VEH_SHIP
                 })
             {
-                return cost.error(STR_ERROR_SHIP_IN_THE_WAY.0);
+                return cost.error(STR_ERROR_SHIP_IN_THE_WAY);
             }
 
             /* First test autoslope. However if it succeeds we still have to test the rest, because non-autoslope terraforming is cheaper. */

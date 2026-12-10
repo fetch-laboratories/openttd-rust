@@ -40,7 +40,6 @@ use crate::newgrf_spritegroup::{
     ScopeResolver, VarSpriteGroupScope,
 };
 use crate::newgrf_storage::{PersistentStorageArray, PersistentStorageRef};
-use crate::services::TownHandle;
 use crate::station::{BaseStation, Station};
 use crate::station_cmd::AirportSpec;
 use crate::station_map::StationGfx;
@@ -52,6 +51,7 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::{CalendarDate, CalendarYear};
 use crate::town::resolver::{NativeTownHolder, TownHolder};
+use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
 
 /// `AirportClassID`: list of default airport classes.

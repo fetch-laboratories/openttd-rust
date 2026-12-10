@@ -74,7 +74,7 @@ pub(crate) fn calc_closest_town_from_tile(
     s: &Services,
     tile: TileIndex,
     threshold: u32,
-) -> *const crate::services::TownHandle {
+) -> *const crate::town_type::TownHandle {
     if (s.town_count)() == 0 {
         return ptr::null();
     }
@@ -93,7 +93,7 @@ pub(crate) fn closest_town_from_tile(
     s: &Services,
     tile: TileIndex,
     threshold: u32,
-) -> *const crate::services::TownHandle {
+) -> *const crate::town_type::TownHandle {
     let world = crate::map_func::World::new(s);
     match world.kind(tile) {
         TileType::MP_ROAD => {
@@ -105,7 +105,7 @@ pub(crate) fn closest_town_from_tile(
                 if tid == TownId::INVALID {
                     // In the case we are generating "many random towns", this value may be
                     // TownID::Invalid().
-                    if (s.clear_square_services.generating_world)() {
+                    if crate::genworld::generating() {
                         return calc_closest_town_from_tile(s, tile, threshold);
                     }
                     world.assert_with(|| (s.town_count)() == 0);
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn openttd_rust_town_calc_closest(
     s: *const Services,
     tile: u32,
     threshold: u32,
-) -> *const crate::services::TownHandle {
+) -> *const crate::town_type::TownHandle {
     calc_closest_town_from_tile(unsafe { &*s }, TileIndex(tile), threshold)
 }
 #[unsafe(no_mangle)]
@@ -165,6 +165,6 @@ pub unsafe extern "C" fn openttd_rust_town_closest(
     s: *const Services,
     tile: u32,
     threshold: u32,
-) -> *const crate::services::TownHandle {
+) -> *const crate::town_type::TownHandle {
     closest_town_from_tile(unsafe { &*s }, TileIndex(tile), threshold)
 }

@@ -82,7 +82,6 @@ TEST_CASE("Engine type availability returns canonical booleans for sparse masks"
 	static uint64_t available;
 	OpenTTDSharedServices shared{};
 	shared.company_valid = [](uint8_t) noexcept { return true; };
-	shared.clear_square_services.generating_world = []() noexcept { return false; };
 	static OpenTTDTypeAvailabilityServices types{};
 	shared.current_company = []() noexcept -> uint8_t { return 0; };
 	shared.type_availability = []() noexcept -> const OpenTTDTypeAvailabilityServices * { return &types; };
@@ -107,7 +106,7 @@ TEST_CASE("Engine type availability returns canonical booleans for sparse masks"
 				RoadTypes native{mask};
 				native.Reset(RoadTypes{hidden});
 				CAPTURE(mask, hidden, rt);
-				CHECK(static_cast<unsigned>(openttd_rust_has_road_type(&shared, &types, 0, rt)) == static_cast<unsigned>(native.Test(rt)));
+				CHECK(static_cast<unsigned>(openttd_rust_has_road_type(&types, 0, rt)) == static_cast<unsigned>(native.Test(rt)));
 				CHECK(static_cast<unsigned>(openttd_rust_val_road_type(&shared, rt)) == static_cast<unsigned>(native.Test(rt)));
 			}
 			for (RailType rt = RAILTYPE_BEGIN; rt != RAILTYPE_END; rt++) {

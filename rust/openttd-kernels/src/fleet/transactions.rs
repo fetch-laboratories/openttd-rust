@@ -38,6 +38,7 @@ use crate::order_type::{CloneOptions, VehicleOrderID};
 use crate::road::get_road_type_info;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{CommandCostServices, CommandServices, Cost};
+use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
     STR_ERROR_AUTOREPLACE_INCOMPATIBLE_CARGO, STR_ERROR_AUTOREPLACE_INCOMPATIBLE_REFIT,
@@ -518,7 +519,9 @@ fn get_new_engine_type(
     }
 
     /* The engine we need is not available. Report error to user */
-    cost.error(STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE.0 + u32::from(v.vehicle_type().0));
+    cost.error(StringID(
+        STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE.0 + u32::from(v.vehicle_type().0),
+    ));
     e
 }
 
@@ -1209,7 +1212,7 @@ fn replace_chain(
 
             /* When wagon removal is enabled and the new engines without any wagons are already longer than the old, we have to fail */
             if cost.ok() && wagon_removal && cached_total_length(new_head) > old_total_length {
-                cost.error(STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT.0);
+                cost.error(STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT);
             }
 
             /* Append/insert wagons into the new vehicle chain
@@ -1235,7 +1238,7 @@ fn replace_chain(
                                     && if res.ok() {
                                         cached_total_length(new_head) > old_total_length
                                     } else {
-                                        res.message() == STR_ERROR_TRAIN_TOO_LONG.0
+                                        res.message() == STR_ERROR_TRAIN_TOO_LONG
                                     }
                                 {
                                     with_cost(base.cost, |ret| {
@@ -1498,7 +1501,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
         return cmd_error(cost);
     };
 
-    cost.ownership(w.commands(), v.owner().0, 0);
+    cost.ownership(w.commands(), v.owner(), TileIndex(0));
     if !cost.ok() {
         return;
     }
@@ -1650,7 +1653,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
     }
 
     if cost.ok() && nothing_to_do {
-        cost.error(STR_ERROR_AUTOREPLACE_NOTHING_TO_DO.0);
+        cost.error(STR_ERROR_AUTOREPLACE_NOTHING_TO_DO);
     }
 }
 

@@ -1,12 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Whole clone assembly, including partial construction and order/cash rollback.
-use super::{ERROR, build, refit, vehicle_ref};
+use super::{build, refit, vehicle_ref};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_type::ExpensesType;
 use crate::network_type::ClientID;
 use crate::order_type::CloneOptions;
 use crate::services::{ByteSpan, CommandCost, Cost};
+use crate::strings_type::StringID;
 use crate::table::strings::{STR_ERROR_TOO_MANY_VEHICLES_IN_GAME, STR_ERROR_VEHICLE_IS_DESTROYED};
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
@@ -166,11 +167,11 @@ unsafe fn cmd_clone_vehicle(
     (b.cost.expense_money)(out, ExpensesType::EXPENSES_NEW_VEHICLES.0, 0);
     let Some(handle) = crate::orders::vehicle_get_if_valid(veh_id, b.groups.vehicles.orders())
     else {
-        total.error(ERROR);
+        total.error(StringID::INVALID_STRING_ID);
         return invalid;
     };
     if !handle.is_primary_vehicle() {
-        total.error(ERROR);
+        total.error(StringID::INVALID_STRING_ID);
         return invalid;
     }
     let mut v: *mut () = handle.shell().cast();
@@ -182,7 +183,10 @@ unsafe fn cmd_clone_vehicle(
      * w is the car/vehicle currently being cloned
      * rear (w_rear) is the rear end of the cloned train. It's used to add more cars and is only used by trains
      */
-    unsafe { b.commands.ownership(temporary, handle.owner().0, 0) };
+    unsafe {
+        b.commands
+            .ownership(temporary, handle.owner(), TileIndex(0));
+    };
     if !(b.cost.success)(temporary) {
         total.take(Cost(temporary, b.cost));
         return invalid;
@@ -192,7 +196,7 @@ unsafe fn cmd_clone_vehicle(
         && (!handle.is_front_engine()
             || crate::train::Handle::from_vehicle(handle).crash_anim_pos() >= 4400)
     {
-        total.error(STR_ERROR_VEHICLE_IS_DESTROYED.0);
+        total.error(STR_ERROR_VEHICLE_IS_DESTROYED);
         return invalid;
     }
     /* check that we can allocate enough vehicles */
@@ -208,7 +212,7 @@ unsafe fn cmd_clone_vehicle(
             }
         }
         if !(s.build.refit.common.vehicles.can_allocate)(count as usize) {
-            total.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME.0);
+            total.error(STR_ERROR_TOO_MANY_VEHICLES_IN_GAME);
             return invalid;
         }
     }

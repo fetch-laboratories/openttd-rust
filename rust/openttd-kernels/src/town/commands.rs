@@ -6,6 +6,7 @@ use super::{Engine, State, TownAction, TownActions, TownId, TownRef, engine};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, OWNER_NONE};
 use crate::error::{WarningLevel, show_error_message};
+use crate::map_func::Map;
 use crate::movement::native_assert;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
@@ -13,7 +14,7 @@ use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsStyle, NewsType};
 use crate::objects::ObjectServices;
 use crate::script_event_types::ScriptEvent;
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Map, Services, TownHandle};
+use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
 use crate::slope_func::is_steep_slope;
 use crate::station::BaseStation;
 use crate::station::Station;
@@ -27,6 +28,7 @@ use crate::table::strings::{
     STR_NEWS_ROAD_REBUILDING_MINUTES, STR_NEWS_ROAD_REBUILDING_MONTHS,
 };
 use crate::tile_type::{TileIndex, TileType};
+use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_BRIBE_DOWN_TO, RATING_BRIBE_MAXIMUM, RATING_BRIBE_UP_STEP, RATING_MAXIMUM,
     RATING_MINIMUM,
@@ -1021,7 +1023,7 @@ pub(crate) unsafe fn cmd_delete_town(
     let id = cmd.town_id.0;
     let c = unsafe { Commands::new(s) };
     let growth = unsafe { &*c.f.growth };
-    if !(growth.environment.editor)() && !growth.generating_world() {
+    if !(growth.environment.editor)() && !crate::genworld::generating() {
         c.error(out);
         return;
     }

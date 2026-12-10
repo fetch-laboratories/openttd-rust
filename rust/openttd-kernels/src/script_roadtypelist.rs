@@ -34,7 +34,6 @@ pub(crate) fn script_road_type_list(
             continue;
         }
         if crate::road::availability::has_road_type_avail(
-            shared,
             crate::type_availability::services(shared),
             owner,
             rt,

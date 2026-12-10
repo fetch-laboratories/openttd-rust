@@ -919,14 +919,17 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// Original `Aircraft::FindClosestDepot`: the station of the closest hangar, which the
     /// shim turns into a `ClosestDepot`.
-    fn find_closest_depot(&self, v: Vehicle) -> StationID {
+    /// `Aircraft::FindClosestDepot`'s station: its ID, and the station when the target
+    /// airport was already resolved; null when the hangar search found the ID, for the
+    /// caller's `Station::Get`.
+    fn find_closest_depot(&self, v: Vehicle) -> (StationID, *const Station) {
         let st = self.get_target_airport_if_valid(v);
         /* If the station is not a valid airport or if it has no hangars */
         if st.is_null() || !Self::can_vehicle_use_station(v, st) || !Self::airport_has_hangar(st) {
             /* the aircraft has to search for a hangar on its own */
-            return self.find_nearest_hangar(v);
+            return (self.find_nearest_hangar(v), std::ptr::null());
         }
-        v.targetairport()
+        (v.targetairport(), st)
     }
 
     /// Original `CheckIfAircraftNeedsService`.
@@ -2202,14 +2205,18 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             return;
         }
 
-        /* Station::Get(v->targetairport) runs inside the had_vehicle_of_type services. */
         let st = v.targetairport();
+        let station = Self::station_get(st).cast_mut();
         v.base().set_last_station_visited(st);
 
         let hvot_aircraft = crate::station_type::StationHadVehicleOfType::HVOT_AIRCRAFT.0;
+        let had_vehicle_of_type =
+            Self::call(|| (self.ss.station_had_vehicle_of_type_field)(station));
         /* Check if station was ever visited before */
-        if Self::station_call(|| (self.ss.station_had_vehicle_of_type)(st.0)) & hvot_aircraft == 0 {
-            Self::call(|| (self.ss.station_add_vehicle_of_type)(st.0, hvot_aircraft));
+        // SAFETY: The field of the live station `Station::Get` resolved, read and written
+        // with no call between that could delete it.
+        if unsafe { *had_vehicle_of_type } & hvot_aircraft == 0 {
+            unsafe { *had_vehicle_of_type |= hvot_aircraft };
             /* show newsitem of celebrating citizens */
             let owner = v.base().owner();
             let local = owner.0 == Self::call(|| (self.ss.local_company)());
@@ -3618,10 +3625,11 @@ pub unsafe extern "C" fn openttd_rust_aircraft_closest_depot(
     id: Vehicle,
 ) -> u16 {
     // SAFETY: As this function's contract.
-    find_closest_depot(unsafe { &*leaves }, id).0
+    find_closest_depot(unsafe { &*leaves }, id).0.0
 }
-/// `Aircraft::FindClosestDepot`'s station, for the Rust dispatch of the virtual.
-pub(crate) fn find_closest_depot(leaves: &Leaves, id: Vehicle) -> StationID {
+/// `Aircraft::FindClosestDepot`'s station, for the Rust dispatch of the virtual: its ID,
+/// and the station when the target airport was already resolved.
+pub(crate) fn find_closest_depot(leaves: &Leaves, id: Vehicle) -> (StationID, *const Station) {
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
     let leaves: *const Leaves = leaves;
     with_world!(leaves, |w| { w.find_closest_depot(id) })

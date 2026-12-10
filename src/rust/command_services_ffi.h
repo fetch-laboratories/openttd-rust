@@ -23,17 +23,17 @@ struct OpenTTDCommandServices {
 	OpenTTDByteSpan (*command_name)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_name);
 	uint8_t (*command_type)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_type);
 	bool (*command_valid)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_valid);
+	const OpenTTDCompanyServices *(*company)() noexcept OPENTTD_SERVICE_DEFAULT(company);
+	const OpenTTDCommandCostServices *cost;
+	void (*error_message)(OpenTTDByteSpan, int32_t, int32_t, const OpenTTDCommandCost *) noexcept OPENTTD_SERVICE_DEFAULT(error_message);
+	void (*estimate)(int64_t, int32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(estimate);
 	const OpenTTDCompanyFinanceServices *finance;
 	void (*infrastructure_dirty)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(infrastructure_dirty);
 	const OpenTTDLandscapeCommandServices *(*landscape_commands)() noexcept OPENTTD_SERVICE_DEFAULT(landscape_commands);
-	const OpenTTDCompanyServices *(*company)() noexcept OPENTTD_SERVICE_DEFAULT(company);
-	const OpenTTDSharedServices *shared;
-	const OpenTTDCommandCostServices *cost;
 	const OpenTTDRailMapServices *rail_map;
-	const OpenTTDSignalServices *signals;
+	const OpenTTDSharedServices *shared;
 	bool (*shift_pressed)() noexcept OPENTTD_SERVICE_DEFAULT(shift_pressed);
-	void (*error_message)(OpenTTDByteSpan, int32_t, int32_t, const OpenTTDCommandCost *) noexcept OPENTTD_SERVICE_DEFAULT(error_message);
-	void (*estimate)(int64_t, int32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(estimate);
+	const OpenTTDSignalServices *signals;
 };
 const OpenTTDCommandServices &GetRustCommandServices() noexcept;
 /* Predicates return 0 or 1 as uint8_t; see command.rs. */

@@ -211,9 +211,9 @@ pub(crate) fn toggle_road_waypoint_on_snow_or_desert(
 pub(crate) fn get_road_waypoint_roadside(
     m: &crate::map_func::TileTypeAccess,
     tile: TileIndex,
-) -> Option<crate::services::Roadside> {
+) -> Option<crate::road_map::Roadside> {
     require_road_waypoint(m, tile)?;
-    Some(crate::services::Roadside(
+    Some(crate::road_map::Roadside(
         gb(u32::from(m.m3(tile)?), 2, 2) as u8
     ))
 }
@@ -225,7 +225,7 @@ pub(crate) fn get_road_waypoint_roadside(
 pub(crate) fn set_road_waypoint_roadside(
     m: &crate::map_func::TileTypeAccess,
     tile: TileIndex,
-    rs: crate::services::Roadside,
+    rs: crate::road_map::Roadside,
 ) -> Option<()> {
     require_road_waypoint(m, tile)?;
     let mut bits = u32::from(m.m3(tile)?);
