@@ -3790,7 +3790,7 @@ impl Ctx<'_> {
     ) {
         let road_world = crate::map_func::World::new(self.shared);
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
-        let wp = self.waypoint(crate::map_func::World::new(self.shared).get_station_index(tile));
+        let wp = self.waypoint(road_world.get_station_index(tile));
         if CompanyID((self.shared.current_company)()) != CompanyID::WATER {
             unsafe {
                 self.command.ownership(
@@ -4815,12 +4815,16 @@ impl Ctx<'_> {
         )) != TrackBits::TRACK_BIT_NONE
     }
     /// `CheckForDockingTile`.
+    /// `t + TileOffsByDiagDir(d)`, the neighbour `CheckForDockingTile` tests in direction `d`.
+    fn docking_neighbour(&self, t: TileIndex, d: DiagDirection) -> TileIndex {
+        t + self.map().tile_offs_by_diag_dir(d, |ok| {
+            crate::movement::native_assert(self.shared, ok);
+        })
+    }
     fn check_for_docking_tile(&self, t: TileIndex) {
         crate::witness::hit(crate::witness::STATION_CMD_CHECK_DOCKING);
         for d in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-            let tile = t + self.map().tile_offs_by_diag_dir(DiagDirection(d), |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            let tile = self.docking_neighbour(t, DiagDirection(d));
             let world = crate::map_func::World::new(self.shared);
             if !world.is_valid_tile(tile) {
                 continue;
@@ -6320,19 +6324,23 @@ mod docking_tests {
         table.command = &crate::test_tables::COMMANDS;
         // SAFETY: Every table outlives the context; no map reset occurs.
         let ctx = unsafe { super::Ctx::new(&raw const table) };
-        let cases: [(u32, &[u32]); 2] = [
+        // Each buoy's four neighbours in direction order, then the valid ones the path reads.
+        let cases: [(u32, [u32; 4], &[u32]); 2] = [
             // (0, 5): NE wraps to (63, 4), then SE, SW and NW.
-            (320, &[319, 384, 321, 256]),
-            // (0, 0): NE (u32::MAX) and NW (0xffff_ffc0) leave the map below tile 0.
-            (0, &[64, 1]),
+            (320, [319, 384, 321, 256], &[319, 384, 321, 256]),
+            // (0, 0): NE and NW leave the map below tile 0 and are not valid.
+            (0, [u32::MAX, 64, 1, 0xffff_ffc0], &[64, 1]),
         ];
-        for (buoy, neighbours) in cases {
+        for (buoy, neighbours, read) in cases {
             INDUSTRY_READS.with_borrow_mut(Vec::clear);
             FAILED_ASSERTIONS.set(0);
             crate::map_func::with_native_debug(true, || {
+                let computed = [0, 1, 2, 3]
+                    .map(|d| ctx.docking_neighbour(TileIndex(buoy), DiagDirection(d)).0);
+                assert_eq!(computed, neighbours, "buoy {buoy}");
                 ctx.check_for_docking_tile(TileIndex(buoy));
             });
-            assert_eq!(INDUSTRY_READS.with_borrow(Clone::clone), neighbours);
+            assert_eq!(INDUSTRY_READS.with_borrow(Clone::clone), read);
             assert_eq!(FAILED_ASSERTIONS.get(), 0, "buoy {buoy}");
         }
         // The same north-east step through TileAdd fails its x assertion.
