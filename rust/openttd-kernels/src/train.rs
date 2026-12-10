@@ -24,6 +24,7 @@ use crate::direction_func::{
     dir_to_diag_dir, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
+use crate::engine_type::RailVehicleTypes;
 use crate::engine_type::{EngineID, EngineMiscFlag, VisualEffect};
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::ground_vehicle::{AccelStatus, GroundVehicleFlags};
@@ -61,7 +62,7 @@ use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::train_reservation as reservation;
 use crate::train_state::State;
 use crate::transport_type::TransportType;
-use crate::vehicle::{EngineRef, RailVehicleTypes, VehicleRef, VehicleServices, maintenance};
+use crate::vehicle::{EngineRef, VehicleRef, VehicleServices, maintenance};
 use crate::vehicle_base::Closest;
 use crate::vehicle_base::{ClosestDepot, VehState};
 use crate::vehicle_gui::VehicleInvalidateWindowData;

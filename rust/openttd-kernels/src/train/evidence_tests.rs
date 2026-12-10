@@ -35,7 +35,7 @@ use crate::test_tables::{MOVEMENT, SHARED, TRAIN_LEAVES, VEHICLE};
 use crate::tile_type::TileIndex;
 use crate::track_type::TrackBits;
 use crate::train_state::{State, openttd_rust_train_state_destroy, openttd_rust_train_state_new};
-use crate::vehicle::occupancy::openttd_rust_occupancy_update;
+use crate::vehicle::occupancy::update_vehicle_tile_hash;
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
 use crate::vehicle_type::VehicleType;
@@ -502,10 +502,7 @@ fn run() -> (Cases, Cases) {
         let line = swap_line(&events, &fixture.fields(), &t);
         lines.push((format!("{inputs} l {} r {}", t.l, t.r), line));
         for &record in &fixture.records {
-            // SAFETY: A removal reads no shared table; the record is live.
-            unsafe {
-                openttd_rust_occupancy_update(std::ptr::null(), VehicleRef::of(record), true);
-            }
+            update_vehicle_tile_hash(VehicleRef::of(record), std::ptr::null_mut());
         }
     }
     with(|w| w.events.clear());

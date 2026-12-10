@@ -37,8 +37,8 @@ use crate::rail_type::RailTypeLabel;
 use crate::services_assert::assert_with;
 use crate::sound_type::SoundID;
 use crate::timer_game_calendar::CalendarDate;
-use crate::vehicle::VehicleType;
 use crate::vehicle_func::CustomVehicleSpriteNum;
+use crate::vehicle_type::VehicleType;
 
 /// `RailVehicleChangeInfo`: define properties for rail vehicles. `grffile` is
 /// `_cur_gps.grffile`, `first` the local ID of the first vehicle, `last` the local ID of the

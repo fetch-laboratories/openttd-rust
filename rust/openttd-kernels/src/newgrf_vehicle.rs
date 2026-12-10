@@ -1740,24 +1740,20 @@ unsafe fn vehicle_get_variable(
         0x46 => return u32::from((s.vehicle.engine)(v).grf_prop().local_id()),
         0x47 => return gb(u32::from((s.vehicle.engine)(v).grf_prop().local_id()), 8, 8),
         0x48 => {
-            use crate::vehicle_func::{
-                CUSTOM_VEHICLE_SPRITENUM, CUSTOM_VEHICLE_SPRITENUM_REVERSED,
-            };
+            use crate::vehicle_func::CustomVehicleSpriteNum;
             if v.vehicle_type() != VehicleType::VEH_TRAIN
-                || v.spritenum(s) != CUSTOM_VEHICLE_SPRITENUM
+                || u32::from(v.spritenum(s)) != CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0
             {
                 return u32::from(v.spritenum(s));
             }
-            return u32::from(
-                if crate::train::Handle::from_vehicle(v)
-                    .flags()
-                    .test(crate::train::VehicleRailFlag::Flipped)
-                {
-                    CUSTOM_VEHICLE_SPRITENUM_REVERSED
-                } else {
-                    CUSTOM_VEHICLE_SPRITENUM
-                },
-            );
+            return if crate::train::Handle::from_vehicle(v)
+                .flags()
+                .test(crate::train::VehicleRailFlag::Flipped)
+            {
+                CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM_REVERSED.0
+            } else {
+                CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0
+            };
         }
 
         0x49 => return u32::from(v.day_counter()),
@@ -1876,7 +1872,7 @@ unsafe fn vehicle_get_variable(
                     );
                 }
                 0x73 => {
-                    return (0x80 + u32::from(crate::vehicle::VEHICLE_LENGTH))
+                    return (0x80 + crate::vehicle_type::VEHICLE_LENGTH)
                         .wrapping_sub(u32::from(v.gcache().cached_veh_length()));
                 }
                 0x74 => return v.gcache().cached_power(),

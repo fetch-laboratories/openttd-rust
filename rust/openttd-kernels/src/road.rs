@@ -3472,10 +3472,8 @@ mod set_dest_tile_tests {
     #[test]
     fn set_dest_tile_clears_the_path_only_for_a_new_destination() {
         let state = openttd_rust_road_new();
-        let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
-            std::ptr::null_mut(),
-            VehicleType::VEH_ROAD,
-        );
+        let record =
+            crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_ROAD);
         // SAFETY: The test's fresh record and road owner.
         unsafe {
             (*record).road = state.cast();
@@ -3496,7 +3494,7 @@ mod set_dest_tile_tests {
         assert_eq!((v.dest_tile(), path()), (TileIndex(43), 0));
         // SAFETY: The test's owners, deleted once.
         unsafe {
-            crate::vehicle_base::openttd_rust_vehicle_record_delete(record);
+            crate::vehicle_base::VehicleRecord::delete(record);
             super::openttd_rust_road_destroy(state);
         }
     }
@@ -3534,7 +3532,7 @@ mod map_context_tests {
         leaves.ground = &raw const ground;
         leaves.shared = &raw const shared;
         leaves.vehicle = &raw const vehicle;
-        let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
+        let record = crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_ROAD,
         );
@@ -3558,7 +3556,7 @@ mod map_context_tests {
             );
             assert_eq!(samples, [255, 0], "the tick count lies inside the scope");
             assert_eq!(((*record).tick_counter, (*record).running_ticks), (0, 7));
-            crate::vehicle_base::openttd_rust_vehicle_record_delete(record);
+            crate::vehicle_base::VehicleRecord::delete(record);
         }
     }
 }

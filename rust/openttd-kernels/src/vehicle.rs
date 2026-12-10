@@ -27,14 +27,8 @@ use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_sound::VehicleSoundEvent;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_func::GetNewVehiclePosResult;
+use crate::vehicle_type::VehicleType;
 use std::ptr::NonNull;
-
-// Compatibility names for files no pass has finished; #734's closure removes them.
-pub use crate::engine_type::RailVehicleTypes;
-pub use crate::vehicle_type::VehicleType;
-/// `VEHICLE_LENGTH`, as the byte its raw users store.
-#[allow(clippy::cast_possible_truncation)] // The native uint constant is 8.
-pub const VEHICLE_LENGTH: u8 = crate::vehicle_type::VEHICLE_LENGTH as u8;
 
 /// Non-null live vehicle handle; `Option<VehicleRef>` crosses as a nullable pointer.
 #[repr(transparent)]
@@ -366,7 +360,7 @@ mod tests {
 
     /// A fresh record the test leaks.
     fn record(kind: VehicleType) -> VehicleRef {
-        VehicleRef::of(crate::vehicle_base::openttd_rust_vehicle_record_new(
+        VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),
             kind,
         ))

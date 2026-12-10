@@ -168,12 +168,6 @@ impl GroundVehicleFlags {
     /// order.
     pub const GVF_SUPPRESS_IMPLICIT_ORDERS: Self = Self(2);
 }
-/// Base value of `GVF_GOINGUP_BIT`, for callers in files no pass has finished.
-pub const GVF_GOINGUP_BIT: u8 = GroundVehicleFlags::GVF_GOINGUP_BIT.0;
-/// Base value of `GVF_GOINGDOWN_BIT`, for callers in files no pass has finished.
-pub const GVF_GOINGDOWN_BIT: u8 = GroundVehicleFlags::GVF_GOINGDOWN_BIT.0;
-/// Base value of `GVF_SUPPRESS_IMPLICIT_ORDERS`, for callers in files no pass has finished.
-pub const GVF_SUPPRESS_IMPLICIT_ORDERS: u8 = GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0;
 
 /// `AccelStatus`: what is the status of our acceleration?
 #[repr(transparent)]

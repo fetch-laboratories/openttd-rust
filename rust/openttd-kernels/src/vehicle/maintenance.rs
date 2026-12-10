@@ -16,7 +16,7 @@
 //! for the whole entry, and no value is carried across a call that can reenter Rust (sound,
 //! effect creation, dirtying, windows and news).
 
-use super::{VehicleRef, VehicleServices, VehicleType};
+use super::{VehicleRef, VehicleServices};
 use crate::autoreplace_func::{engine_has_replacement_for_company, engine_replacement_for_company};
 use crate::bitmath_func::{gb, has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
@@ -44,6 +44,7 @@ use crate::timer_game_common::{calendar_date, economy_date};
 use crate::timer_game_economy::EconomyTime;
 use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_func::VEHICLE_PROFIT_MIN_AGE;
+use crate::vehicle_type::VehicleType;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::{fleet, newgrf_vehicle, services};
@@ -1492,10 +1493,8 @@ mod tests {
             let engine = Box::into_raw(engine);
             newgrf_vehicle::give_test_group(engine);
             ENGINE.set(engine);
-            let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
-                ptr::null_mut(),
-                VehicleType::VEH_ROAD,
-            );
+            let record =
+                crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_ROAD);
             // SAFETY: The fresh record this fixture owns.
             unsafe {
                 (*record).engine_type = OLD;
@@ -1559,7 +1558,7 @@ mod tests {
             // SAFETY: Allocated by `new`; nothing refers to them any more.
             unsafe {
                 drop(Box::from_raw((*self.record).consist));
-                crate::vehicle_base::openttd_rust_vehicle_record_delete(self.record);
+                crate::vehicle_base::VehicleRecord::delete(self.record);
                 drop(Box::from_raw(self.engine));
             }
         }
@@ -1959,16 +1958,14 @@ mod tests {
             |_| owner(|o| o.rule = None),
         );
         // A previous part.
-        let previous = crate::vehicle_base::openttd_rust_vehicle_record_new(
-            ptr::null_mut(),
-            VehicleType::VEH_ROAD,
-        );
+        let previous =
+            crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_ROAD);
         // SAFETY: Both records live through this check.
         unsafe {
             (*f.record).previous = previous;
             assert_eq!(age(0), []);
             (*f.record).previous = ptr::null_mut();
-            crate::vehicle_base::openttd_rust_vehicle_record_delete(previous);
+            crate::vehicle_base::VehicleRecord::delete(previous);
         }
     }
 

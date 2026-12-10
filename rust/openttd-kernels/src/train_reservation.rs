@@ -1523,7 +1523,7 @@ mod tests {
             Self {
                 // SAFETY: Transfer the private record allocation to this test owner.
                 record: unsafe {
-                    Box::from_raw(crate::vehicle_base::openttd_rust_vehicle_record_new(
+                    Box::from_raw(crate::vehicle_base::VehicleRecord::new(
                         std::ptr::null_mut(),
                         crate::vehicle_type::VehicleType::VEH_TRAIN,
                     ))

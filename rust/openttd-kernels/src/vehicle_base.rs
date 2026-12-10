@@ -1695,7 +1695,7 @@ mod record_tests {
                 "{kind:?} subtype {subtype}"
             );
             // SAFETY: The test's own record, deleted once.
-            unsafe { openttd_rust_vehicle_record_delete(record) };
+            unsafe { VehicleRecord::delete(record) };
         }
     }
 
@@ -1851,7 +1851,7 @@ mod record_tests {
     #[test]
     fn count_vehicles_in_chain_counts_from_the_given_vehicle_to_the_end() {
         let records: Vec<_> = (0..4)
-            .map(|_| openttd_rust_vehicle_record_new(std::ptr::null_mut(), VehicleType::VEH_TRAIN))
+            .map(|_| VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN))
             .collect();
         for pair in records.windows(2) {
             // SAFETY: The test's fresh records.
@@ -1865,7 +1865,7 @@ mod record_tests {
         }
         for record in records {
             // SAFETY: Each record came from `openttd_rust_vehicle_record_new`.
-            unsafe { openttd_rust_vehicle_record_delete(record) };
+            unsafe { VehicleRecord::delete(record) };
         }
     }
 }

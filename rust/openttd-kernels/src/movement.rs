@@ -1402,13 +1402,22 @@ impl MovementServices {
     fn prepare_to_enter_bridge(gv: VehicleRef) {
         let ground = gv.ground();
         let mut flags: u16 = crate::raw_field::read_field!(ground, flags);
-        if crate::bitmath_func::has_bit(flags, crate::ground_vehicle::GVF_GOINGUP_BIT) {
+        if crate::bitmath_func::has_bit(
+            flags,
+            crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGUP_BIT.0,
+        ) {
             w::hit(w::MOVE_BRIDGE_UP);
             gv.set_z_pos(gv.z_pos().wrapping_add(1));
-            crate::bitmath_func::clr_bit16(&mut flags, crate::ground_vehicle::GVF_GOINGUP_BIT);
+            crate::bitmath_func::clr_bit16(
+                &mut flags,
+                crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGUP_BIT.0,
+            );
         } else {
             w::hit(w::MOVE_BRIDGE_DOWN);
-            crate::bitmath_func::clr_bit16(&mut flags, crate::ground_vehicle::GVF_GOINGDOWN_BIT);
+            crate::bitmath_func::clr_bit16(
+                &mut flags,
+                crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGDOWN_BIT.0,
+            );
         }
         crate::raw_field::write_field!(ground, flags, flags);
     }
