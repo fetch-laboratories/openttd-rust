@@ -1297,7 +1297,6 @@ mod tests {
             },
             6,
         );
-        crate::map_func::fixture::set_log_y(7);
 
         let mut hm = super::HeightMap {
             h: Vec::new(),

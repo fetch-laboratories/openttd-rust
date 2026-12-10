@@ -1197,7 +1197,7 @@ crate::abi::layouts! {
 mod tests {
     use super::{CYapfRoad, CYapfRoadNode, Input, Scratch, road_input};
     use crate::direction_type::DiagDirection;
-    use crate::map_func::TileTypeAllocation;
+    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::order_type::OrderType;
     use crate::services::Services;
     use crate::tile_type::TileIndex;
@@ -1255,9 +1255,8 @@ mod tests {
         CATCHMENT.with(ptr::from_ref)
     }
 
-    /// A 64 by 64 map read through the fixture's tile-type callback (all
-    /// `MP_CLEAR`), with recorded native assertions. The tables live for the
-    /// test process.
+    /// A 64 by 64 map with an empty allocation, with recorded native
+    /// assertions. The tables live for the test process.
     fn shared() -> Services {
         crate::map_func::fixture::set(
             TileTypeAllocation {
@@ -1519,6 +1518,34 @@ mod tests {
     #[test]
     fn best_origin_node_on_another_tile_records_choose_road_track_assertion() {
         let s = shared();
+        // A zeroed 64 by 64 map: every tile is `MP_CLEAR`.
+        let base: Vec<_> = (0..4096)
+            .map(|_| BaseTileLayout {
+                kind: 0,
+                height: 0,
+                m2: 0,
+                m1: 0,
+                m3: 0,
+                m4: 0,
+                m5: 0,
+            })
+            .collect();
+        let extended: Vec<_> = (0..4096)
+            .map(|_| ExtendedTileLayout {
+                m6: 0,
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        crate::map_func::fixture::set(
+            TileTypeAllocation {
+                base: base.as_ptr(),
+                extended: extended.as_ptr(),
+                count: 4096,
+                assertions: true,
+            },
+            6,
+        );
         let mut pf = search_to(&s, input(), OrderType::OT_GOTO_STATION);
         let mut state = crate::road::State::default();
         // A destination origin node on tile 2, where the vehicle's next tile is
@@ -1541,6 +1568,8 @@ mod tests {
         assert_eq!(td, Trackdir::TRACKDIR_X_NE);
         assert_eq!(FAILED_ASSERTIONS.get(), 1);
         assert!(state.path.is_empty());
+        // Leave the thread's fixture map empty, as `shared` installs it.
+        shared();
     }
 
     const NOT_REACHED_EXIT: i32 = 86;

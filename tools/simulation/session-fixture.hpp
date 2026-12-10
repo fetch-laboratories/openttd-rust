@@ -21,7 +21,8 @@
 struct SessionFixture {
 	static inline SessionFixture *active = nullptr;
 	SessionFixture *previous = active;
-	OpenTTDFixtureMap map{6};
+	/* A 64 by 64 map of station tiles whose station type is End. */
+	OpenTTDFixtureMap map{6, 4096};
 	OpenTTDConstructionLimits limits{};
 	OpenTTDSettingAddresses settings{};
 	uint8_t climate = 0, extra_tree_placement = 0, max_competitors = 0, max_companies = 15;
@@ -95,10 +96,12 @@ struct SessionFixture {
 		settings.minutes_per_calendar_year = &minutes_per_calendar_year;
 		shared.settings = &settings;
 		shared.map = &map.statics;
-		shared.tile_type = [](uint32_t) noexcept -> uint8_t { return 5; };
-		tiles.shared = &shared;
 		/* Station tiles enter the Rust tile loop; its first native call is GetByTile. */
-		shared.station_type = [](uint32_t) noexcept { return StationType::End; };
+		for (uint32_t t = 0; t < map.size; t++) {
+			map.base[t].type = MP_STATION << 4;
+			map.extended[t].m6 = to_underlying(StationType::End) << 3;
+		}
+		tiles.shared = &shared;
 		pbs.station = [](uint32_t) noexcept -> BaseStation * { return nullptr; };
 		shared.pbs_services = [](const OpenTTDSharedServices *) noexcept -> const OpenTTDPbsServices * { return &active->pbs; };
 		station_tiles.shared = &shared;
@@ -195,7 +198,9 @@ struct SessionFixture {
 		const auto clocks = *openttd_rust_clock_storage();
 		if (mode != GM_EDITOR) { TimerGameEconomy::date_fract = 0; TimerGameCalendar::date_fract = 0; }
 		const auto saved_cursor = *openttd_rust_tile_loop_cursor();
-		if (saved_cursor == 0) *openttd_rust_tile_loop_cursor() = 1;
+		/* The fixture's own tile loop starts on its map: a cursor another case left
+		 * can lie off it. A caller's own landscape table keeps its cursor. */
+		if (loop.services == &tiles || saved_cursor == 0) *openttd_rust_tile_loop_cursor() = 1;
 		const auto saved_company_tick = *openttd_rust_company_tick();
 		const auto saved_mode = _game_mode;
 		const auto saved_pause = _pause_mode;

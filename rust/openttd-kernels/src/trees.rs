@@ -1646,6 +1646,9 @@ mod tests {
         static BASE: Cell<*mut BaseTileLayout> = const { Cell::new(std::ptr::null_mut()) };
         static LOG: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
         static RANDOM: Cell<u32> = const { Cell::new(0) };
+        /// Draws served before `RANDOM`, in order; the last one writes `DRAWN` to stderr.
+        static DRAWS: RefCell<std::collections::VecDeque<u32>> =
+            const { RefCell::new(std::collections::VecDeque::new()) };
         static PROGRESS: Cell<usize> = const { Cell::new(0) };
         static ABORT_AT: Cell<usize> = const { Cell::new(0) };
         static PLANTED_GROUND: Cell<Option<u8>> = const { Cell::new(None) };
@@ -1758,10 +1761,22 @@ mod tests {
 
     extern "C" fn random(_: *mut c_void) -> u32 {
         log(Event::Draw);
-        RANDOM.get()
+        DRAWS
+            .with_borrow_mut(|draws| {
+                let draw = draws.pop_front()?;
+                if draws.is_empty() {
+                    eprintln!("{DRAWN}");
+                }
+                Some(draw)
+            })
+            .unwrap_or_else(|| RANDOM.get())
     }
-    extern "C" fn tile_type(tile: u32) -> u8 {
-        byte(TileIndex(tile), |b| b.kind >> 4)
+    /// What `random` writes when it serves the last queued draw.
+    const DRAWN: &str = "trees test: last queued draw served";
+    /// The movement table's native assertion, through the process-wide policy that an
+    /// isolated child binds.
+    extern "C" fn process_assert(ok: bool) {
+        crate::services_assert::native_check(ok);
     }
     extern "C" fn dirty(tile: u32) {
         log(Event::Dirty(tile));
@@ -1861,7 +1876,6 @@ mod tests {
                 native_assert: record_assert,
                 ..crate::test_tables::MOVEMENT
             })),
-            tile_type,
             mark_dirty: dirty,
             set_tropic_zone: set_zone,
             make_shore,
@@ -2759,5 +2773,47 @@ mod tests {
         place_tree(&c, &World::new(c.s), TileIndex(1), r, false);
         assert_eq!(events(), [Event::Write("make_tree", 1), Event::Dirty(1)]);
         set_mode(saved);
+    }
+
+    /// `TileLoop_Trees` on the 64 by 64 map's playable northern edge: a grown tree at (1, 0)
+    /// spreads (the first draw's low bits are 2) to the north-west (the second draw is 7),
+    /// which offsets its tile by -64 to 4294967233. `CanPlantTreesOnTile` reads that tile's
+    /// type, whose range assertion fails through the shared table's native assertion before
+    /// the read: the child ends there, after the direction draw.
+    #[test]
+    fn edge_tree_spread_off_the_map_fails_the_tile_type_assertion() {
+        if crate::services_assert::isolate_test_exit_after(
+            "trees::tests::edge_tree_spread_off_the_map_fails_the_tile_type_assertion",
+            DRAWN,
+        ) {
+            return;
+        }
+        let _map = install(6, TileType::MP_CLEAR, true);
+        tree(
+            TileIndex(1),
+            TreeType(0),
+            1,
+            TreeGrowthStage::Grown,
+            TreeGround::TREE_GROUND_GRASS,
+        );
+        DRAWS.with_borrow_mut(|draws| draws.extend([2, 7]));
+        let shared = shared();
+        let c = Trees {
+            t: services(),
+            s: Box::leak(Box::new(Services {
+                movement: Box::leak(Box::new(crate::movement::MovementServices {
+                    native_assert: process_assert,
+                    ..crate::test_tables::MOVEMENT
+                })),
+                ..*shared
+            })),
+        };
+        let s = LoopSettings {
+            // (11 * 1 + 9 * 0 + 4) % 16 is 15: this cycle updates the tree.
+            tick_counter: 4 << 8,
+            ..loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL)
+        };
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(1), &s);
+        unreachable!("tile 4294967233 is off the map");
     }
 }

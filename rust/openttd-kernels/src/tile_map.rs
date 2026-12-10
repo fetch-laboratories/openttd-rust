@@ -523,9 +523,6 @@ mod tests {
     extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
         std::process::abort()
     }
-    extern "C" fn no_callback(_: u32) -> u8 {
-        std::process::abort()
-    }
 
     /// `Map::Size()` is 4096 of 64 by 64; tile 4096 lies past it but inside
     /// these backing arrays, where the assertion-disabled original reads it.
@@ -734,8 +731,7 @@ mod tests {
                     assertions,
                 };
                 // SAFETY: Both arrays hold 8192 initialized tiles that outlive the reader.
-                let types =
-                    unsafe { crate::map_func::TileTypeAccess::raw(allocation, no_callback) };
+                let types = unsafe { crate::map_func::TileTypeAccess::raw(allocation) };
                 let world = World {
                     types,
                     shared: &shared,
@@ -758,6 +754,87 @@ mod tests {
                 }
             }
         }
+        reset_fixture_map();
+    }
+
+    thread_local! {
+        /// The shared table whose map the relabelling handler rewrites.
+        static RELABELLED: Cell<Option<&'static crate::services::Services>> = const { Cell::new(None) };
+        static RELABEL: crate::movement::MovementServices = {
+            let mut movement = crate::test_tables::MOVEMENT;
+            movement.native_assert = relabel_padded_tile;
+            movement
+        };
+    }
+    /// Store `kind` in the high nibble of padded tile 4096's type byte, keeping its low bits.
+    fn set_padded_kind(shared: &crate::services::Services, kind: crate::tile_type::TileType) {
+        let world = World::new(shared);
+        let tile = TileIndex(4096);
+        let low = world.types.kind(tile).expect("padded tile") & 15;
+        world
+            .types
+            .set_kind(tile, (kind.0 << 4) | low)
+            .expect("padded tile");
+    }
+    /// A returning native assertion that counts each failure and makes the padded tile an
+    /// industry, so a read that precedes the assertion still sees a house.
+    extern "C" fn relabel_padded_tile(ok: bool) {
+        if !ok {
+            ASSERTS.set(ASSERTS.get() + 1);
+            let shared = RELABELLED.get().expect("relabelling fixture");
+            set_padded_kind(shared, crate::tile_type::TileType::MP_INDUSTRY);
+        }
+    }
+
+    /// `GetTileType` asserts `tile < Map::Size()` and then reads: tile 4096 of the 64 by 64
+    /// map calls the native assertion once, whose returning handler makes the padded tile an
+    /// industry, and then reads that type. With assertions off it reads the house with no
+    /// call. `World::new`'s reader holds the handler; a reader stripped of it, as the tile
+    /// loop's and the tree loop's are, retries through the shared table's. A bare reader with
+    /// neither panics on this read.
+    #[test]
+    fn tile_type_past_the_map_asserts_then_reads_the_padded_tile() {
+        use crate::tile_type::TileType;
+        // The handler writes through the allocation, so it is derived from a unique borrow.
+        let (mut base, extended) = tiles();
+        let shared: &'static crate::services::Services =
+            Box::leak(Box::new(crate::services::Services {
+                movement: RELABEL.with(std::ptr::from_ref),
+                ..crate::services::fixture(std::ptr::null_mut(), no_random)
+            }));
+        RELABELLED.set(Some(shared));
+        for assertions in [true, false] {
+            let allocation = TileTypeAllocation {
+                base: base.as_mut_ptr().cast_const(),
+                extended: extended.as_ptr(),
+                count: 4096,
+                assertions,
+            };
+            crate::map_func::fixture::set(allocation, 6);
+            for stripped in [false, true] {
+                set_padded_kind(shared, TileType::MP_HOUSE);
+                let entry = World::new(shared);
+                let world = if stripped {
+                    World {
+                        types: entry.types.without_native_assert(),
+                        shared,
+                        dimensions: entry.dimensions,
+                    }
+                } else {
+                    entry
+                };
+                ASSERTS.set(0);
+                let expected = if assertions {
+                    TileType::MP_INDUSTRY
+                } else {
+                    TileType::MP_HOUSE
+                };
+                let case = format!("assertions {assertions}, stripped {stripped}");
+                assert_eq!(world.kind(TileIndex(4096)), expected, "{case}");
+                assert_eq!(ASSERTS.get(), u32::from(assertions), "{case}");
+            }
+        }
+        RELABELLED.set(None);
         reset_fixture_map();
     }
 

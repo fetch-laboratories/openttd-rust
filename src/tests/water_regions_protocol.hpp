@@ -16,13 +16,8 @@
 #include <vector>
 
 namespace WaterProbe {
-inline std::array<bool, 32 * 32> water;
-inline uint8_t WaterType(uint32_t tile) noexcept
-{
-	/* The follower queries past this fixture's map; its Map::MaxX column is void, as generated. */
-	if (tile >= water.size() || tile % 32 == 31) return MP_VOID;
-	return water[tile] ? MP_WATER : MP_CLEAR;
-}
+/* The cache's 32 by 32 map; its Map::MaxX column is void, as generated. */
+inline constexpr uint32_t MAP_TILES = 32 * 32;
 
 /* These callbacks deliberately mutate a warmed cache between next calls, a gap
  * the ship AI corpus cannot reach: YAPF visitors do not execute world commands. */
@@ -30,10 +25,9 @@ template <typename Check> void Run(Check check)
 {
 	/* The cache's 32 by 32 map has a readable void southern guard for follower probes. */
 	FollowerFixture map{32, 64};
-	for (uint32_t tile = static_cast<uint32_t>(water.size()); tile < map.tiles.size; ++tile) map.Tile(tile, MP_VOID);
+	for (uint32_t tile = MAP_TILES; tile < map.tiles.size; ++tile) map.Tile(tile, MP_VOID);
 	auto &world = map.shared;
-	world.tile_type = WaterType;
-	const auto fill = [&](bool value) { water.fill(value); for (uint32_t t = 0; t < water.size(); ++t) map.Tile(t, t % 32 == 31 ? MP_VOID : value ? MP_WATER : MP_CLEAR); };
+	const auto fill = [&](bool value) { for (uint32_t t = 0; t < MAP_TILES; ++t) map.Tile(t, t % 32 == 31 ? MP_VOID : value ? MP_WATER : MP_CLEAR); };
 	/* Each tile of the north-west region, in its local index order. */
 	const auto region_labels = [&](OpenTTDWaterRegions *owner) {
 		std::array<uint8_t, 256> labels{};
@@ -68,12 +62,12 @@ template <typename Check> void Run(Check check)
 	check(openttd_rust_water_visit_next(owner.get(), &world, &aliased, {0, 0, 0}, &next) == 0);
 	/* Reentrant visitor removes the east connection. The next side must refresh. */
 	for (uint32_t y = 0; y < 16; y++) {
-		water[16 + y * 32] = false; map.Tile(16 + y * 32, MP_CLEAR);
+		map.Tile(16 + y * 32, MP_CLEAR);
 		openttd_rust_water_invalidate(owner.get(), &world, 16 + y * 32);
 	}
 	check(openttd_rust_water_visit_next(owner.get(), &world, &visit, {0, 0, 1}, &next) == 0);
 	fill(false);
-	water[0] = true; water[2] = true; map.Tile(0, MP_WATER); map.Tile(2, MP_WATER);
+	map.Tile(0, MP_WATER); map.Tile(2, MP_WATER);
 	openttd_rust_water_invalidate(owner.get(), &world, 0);
 	/* Two patches: the two water tiles take labels 1 and 2, every land tile none. */
 	const auto pair = region_labels(owner.get());

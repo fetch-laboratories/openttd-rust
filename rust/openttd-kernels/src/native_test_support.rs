@@ -100,19 +100,17 @@ pub extern "C" fn openttd_test_industry_removal_cost(multiplier: u32) -> i64 {
     crate::industry::removal_cost(multiplier)
 }
 
-/// `GetTileType` through the shared map descriptor, with `callback` as the
-/// accessor it calls.
+/// `GetTileType` through the shared map descriptor.
 /// # Safety
-/// For a nonzero map count, `TileTypeAccess::raw`'s contract holds for the
-/// call. `callback` is the original noexcept accessor or a fixture equivalent,
-/// and keeps the native out-of-range assertion.
+/// `TileTypeAccess::raw`'s contract holds for the call, and `tile` is on the
+/// map: the reader has no native assertion handler, so a tile off the map
+/// panics where assertions are on.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_shared_tile_type(
     statics: *const MapStatics,
-    callback: extern "C" fn(u32) -> u8,
     tile: u32,
 ) -> u8 {
-    unsafe { TileTypeAccess::raw((*statics).load().0, callback) }
+    unsafe { TileTypeAccess::raw((*statics).load().0) }
         .read(TileIndex(tile))
         .0
 }
@@ -137,7 +135,7 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
     let s = unsafe { &*shared };
     let (allocation, dimensions) = unsafe { (*statics).load() };
     let world = World {
-        types: unsafe { TileTypeAccess::raw(allocation, s.tile_type) },
+        types: unsafe { TileTypeAccess::raw(allocation) },
         shared: s,
         dimensions,
     };
