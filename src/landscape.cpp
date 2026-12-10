@@ -723,7 +723,6 @@ static_assert(SPR_MAPGEN_BEGIN == 4845 && TILE_UPDATE_FREQUENCY == 256);
 #include "abi-visit-OpenTTDLandscapeGenerationServices.hpp"
 #include "abi-visit-OpenTTDHeightmapInput.hpp"
 #include "abi-visit-OpenTTDMovementServices.hpp"
-#include "abi-visit-OpenTTDTileOwnerServices.hpp"
 #include "abi-visit-OpenTTDClearServices.hpp"
 #include "abi-visit-OpenTTDRailServices.hpp"
 #include "abi-visit-OpenTTDRoadGroundServices.hpp"
@@ -733,7 +732,6 @@ bool CheckAbi_landscape()
 {
 	RustHeightmapInput heightmap;
 	return AbiServicesComplete(GetRustLandscapeGenerationServices()) && AbiServicesComplete(heightmap.view) &&
-		AbiServicesComplete(GetRustTileOwnerServices()) &&
 		AbiServicesComplete(GetRustClearServices()) && AbiServicesComplete(GetRustRailGroundServices()) &&
 		AbiServicesComplete(GetRustRoadGroundServices()) && AbiServicesComplete(GetRustTunnelGroundServices()) &&
 		AbiServicesComplete(GetRustWaterGroundServices()) &&
