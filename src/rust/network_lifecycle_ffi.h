@@ -46,7 +46,7 @@ struct OpenTTDNetworkLifecycleServices {
 	void (*set_server_info_key)(void *) noexcept OPENTTD_SERVICE_DEFAULT(set_server_info_key);
 	void (*udp_initialize)() noexcept OPENTTD_SERVICE_DEFAULT(udp_initialize);
 	void (*udp_listen)() noexcept OPENTTD_SERVICE_DEFAULT(udp_listen);
-	void (*update_client_info)(void *) noexcept OPENTTD_SERVICE_DEFAULT(update_client_info);
+	void (*update_client_info)(uint32_t client_id) noexcept OPENTTD_SERVICE_DEFAULT(update_client_info);
 	void (*update_game_info)() noexcept OPENTTD_SERVICE_DEFAULT(update_game_info);
 	bool (*validate_client_name)() noexcept OPENTTD_SERVICE_DEFAULT(validate_client_name);
 };

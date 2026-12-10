@@ -1093,7 +1093,7 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.set_server_info_key = [](void *info) noexcept { static_cast<NetworkClientInfo *>(info)->public_key = _settings_client.network.client_public_key; },
 		.udp_initialize = []() noexcept { NetworkUDPInitialize(); },
 		.udp_listen = []() noexcept { NetworkUDPServerListen(); },
-		.update_client_info = [](void *info) noexcept { NetworkUpdateClientInfo(static_cast<NetworkClientInfo *>(info)->client_id); },
+		.update_client_info = [](uint32_t client_id) noexcept { NetworkUpdateClientInfo(static_cast<ClientID>(client_id)); },
 		.update_game_info = []() noexcept { NetworkServerUpdateGameInfo(); },
 		.validate_client_name = []() noexcept -> bool { return NetworkValidateOurClientName(); },
 	};

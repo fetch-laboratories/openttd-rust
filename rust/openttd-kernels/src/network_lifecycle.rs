@@ -58,7 +58,7 @@ pub struct Services {
     pub set_server_info_key: extern "C" fn(*mut c_void),
     pub udp_initialize: extern "C" fn(),
     pub udp_listen: extern "C" fn(),
-    pub update_client_info: extern "C" fn(*mut c_void),
+    pub update_client_info: extern "C" fn(u32),
     pub update_game_info: extern "C" fn(),
     pub validate_client_name: extern "C" fn() -> bool,
 }

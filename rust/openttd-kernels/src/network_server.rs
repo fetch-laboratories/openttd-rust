@@ -131,7 +131,8 @@ pub(crate) unsafe fn new_company(
         /* ci is nullptr when replaying, or for AIs. In neither case there is a client. */
         let index: CompanyID = (f.command.company.identity.index)(c);
         (s.set_info_company)(ci.as_ptr(), index.0);
-        (s.update_client_info)(ci.as_ptr());
+        // SAFETY: `ci` is not null here, and live by this function's contract.
+        (s.update_client_info)(unsafe { ci.client_id(f.connection) }.0);
 
         /*
          * This function is called from a command, but is only called for the server.
