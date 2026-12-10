@@ -2091,6 +2091,33 @@ fn handle_station_refit(
     });
     (finance.set_current_company)(cur_company);
 }
+/// `LoadUnloadVehicle`'s loading indicator: `ShowFillingPercent` above the front when it has
+/// none (`front->fill_percent_te_id == INVALID_TE_ID`), storing the new ID, else
+/// `UpdateFillingPercent` of the one it has.
+fn show_or_update_filling_percent(
+    front: VehicleRef,
+    percent: u8,
+    colour: crate::strings_type::StringID,
+    l: &Loading,
+) {
+    let te_id = (l.fill_percent_te_id)(front);
+    // SAFETY: The live front's field, read and written with no call between the access and
+    // the native leaf that reads or replaces it.
+    if unsafe { te_id.read() } == crate::texteff::INVALID_TE_ID {
+        let id = (l.show_filling_percent)(
+            front.x_pos(),
+            front.y_pos(),
+            front.z_pos() + 20,
+            percent,
+            colour.0,
+        );
+        // SAFETY: As above; the leaf does not move the vehicle.
+        unsafe { te_id.write(id) };
+    } else {
+        // SAFETY: As above.
+        (l.update_filling_percent)(unsafe { te_id.read() }, percent, colour.0);
+    }
+}
 /// `PrepareUnload`: prepare the vehicle to be unloaded.
 pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links: &Links) {
     let curr_station = (w.station)(front_v.last_station_visited().0);
@@ -2617,23 +2644,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         let mut percent_up_down = STR_NULL;
         let percent =
             crate::vehicle::visits::percent_filled(front, Some(&mut percent_up_down), c.visits);
-        let te_id = (l.fill_percent_te_id)(front);
-        // SAFETY: The live front's field, read and written with no call between the access
-        // and the native leaf that reads or replaces it.
-        if unsafe { te_id.read() } == crate::texteff::INVALID_TE_ID {
-            let id = (l.show_filling_percent)(
-                front.x_pos(),
-                front.y_pos(),
-                front.z_pos() + 20,
-                percent,
-                percent_up_down.0,
-            );
-            // SAFETY: As above; the leaf does not move the vehicle.
-            unsafe { te_id.write(id) };
-        } else {
-            // SAFETY: As above.
-            (l.update_filling_percent)(unsafe { te_id.read() }, percent, percent_up_down.0);
-        }
+        show_or_update_filling_percent(front, percent, percent_up_down, l);
     }
     if completely_emptied {
         /* Make sure the vehicle is marked dirty, since we need to update the NewGRF
@@ -2906,7 +2917,71 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::{create, destroy, load_unload_station, loading_vehicles_size};
+    use crate::texteff::{INVALID_TE_ID, TextEffectID};
+    use crate::vehicle::VehicleRef;
+    use std::cell::{Cell, RefCell};
     use std::ptr::{null, null_mut};
+
+    /// One indicator leaf call: `Show(x, y, z, percent, colour)` or
+    /// `Update(te_id, percent, colour)`.
+    #[derive(Debug, PartialEq)]
+    enum Indicator {
+        Show(i32, i32, i32, u8, u32),
+        Update(TextEffectID, u8, u32),
+    }
+    thread_local! {
+        static CALLS: RefCell<Vec<Indicator>> = const { RefCell::new(Vec::new()) };
+        static TE_ID: Cell<TextEffectID> = const { Cell::new(INVALID_TE_ID) };
+    }
+    extern "C" fn fill_percent_te_id(_: VehicleRef) -> *mut TextEffectID {
+        TE_ID.with(Cell::as_ptr)
+    }
+    extern "C" fn show_filling_percent(x: i32, y: i32, z: i32, percent: u8, colour: u32) -> u16 {
+        CALLS.with(|c| {
+            c.borrow_mut()
+                .push(Indicator::Show(x, y, z, percent, colour))
+        });
+        77
+    }
+    extern "C" fn update_filling_percent(te_id: TextEffectID, percent: u8, colour: u32) {
+        CALLS.with(|c| {
+            c.borrow_mut()
+                .push(Indicator::Update(te_id, percent, colour))
+        });
+    }
+
+    /// `LoadUnloadVehicle`'s indicator: a front with no text effect shows one 20 units above
+    /// its position and stores the returned ID in `fill_percent_te_id`; the next call updates
+    /// that ID instead of showing another.
+    #[test]
+    fn loading_indicator_shows_once_then_updates() {
+        let l = super::Loading {
+            fill_percent_te_id,
+            show_filling_percent,
+            update_filling_percent,
+            ..crate::test_tables::STATION_LOADING
+        };
+        let record = crate::vehicle_base::VehicleRecord::new(
+            null_mut(),
+            crate::vehicle_type::VehicleType::VEH_ROAD,
+        );
+        // SAFETY: The record allocated above, released at the end of the test.
+        unsafe { ((*record).x_pos, (*record).y_pos, (*record).z_pos) = (11, 22, 33) };
+        let front = VehicleRef::of(record);
+        let colour = crate::table::strings::STR_PERCENT_UP;
+        super::show_or_update_filling_percent(front, 40, colour, &l);
+        assert_eq!(TE_ID.with(Cell::get), 77);
+        super::show_or_update_filling_percent(front, 60, colour, &l);
+        assert_eq!(
+            CALLS.with(RefCell::take),
+            [
+                Indicator::Show(11, 22, 53, 40, colour.0),
+                Indicator::Update(77, 60, colour.0),
+            ]
+        );
+        // SAFETY: Released once.
+        unsafe { crate::vehicle_base::VehicleRecord::delete(record) };
+    }
 
     /// `LoadUnloadStation` returns at its empty-queue check before it reaches any table: every
     /// table here is null, so a service call or table read before that return faults.
