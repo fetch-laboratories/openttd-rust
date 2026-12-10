@@ -23,7 +23,8 @@ from typing import Any, Protocol
 import evidence_replacements
 import vcs
 from simulation.configuration import Configuration, configure
-from validation_execution import file_lock, run_logged
+from validation_execution import SLOT_VARIABLE, Slot, file_lock, run_logged
+from validation_execution import build_slot as slot_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / ".local"
@@ -431,6 +432,26 @@ def git(*args: str, cwd: Path = ROOT) -> str:
     return vcs.git(*args, cwd=cwd).strip()
 
 
+# The clone's build slots, which bound the full preflights and builds that run
+# at once in all its worktrees (#1178).
+BUILD_SLOTS = "build-slots"
+
+
+@contextmanager
+def build_slot(command: str) -> Generator[Slot | None, None, None]:
+    """Hold one of the clone's build slots, labelled with the command and this
+    worktree; taken before any build lock, so the order is the same everywhere."""
+    with slot_lock(COMMON_LOCAL / BUILD_SLOTS, label=f"{command} in {ROOT}") as slot:
+        yield slot
+
+
+def slot_environment(env: Mapping[str, str]) -> dict[str, str]:
+    """A child's environment naming this process's build slot, if it holds one,
+    so the child takes none of its own."""
+    held = os.environ.get(SLOT_VARIABLE)
+    return {**env, SLOT_VARIABLE: held} if held else dict(env)
+
+
 @contextmanager
 def reference_lock(shared: bool = False) -> Generator[None, None, None]:
     """Serialize reference checkout/build/test across concurrent worktree runs.
@@ -557,6 +578,13 @@ def record_instruction_build(
 
 
 def build_games(execution: Execution) -> None:
+    """Configure and build each game under a build slot, taken before the
+    build locks; a caller's games run after the slot is released."""
+    with build_slot(f"migration.py {execution.args.action}"):
+        build_each_game(execution)
+
+
+def build_each_game(execution: Execution) -> None:
     args, run = execution.args, execution.run
     builds, report = execution.builds, execution.report
     cache_executable = execution.cache_executable
@@ -691,16 +719,17 @@ def with_crash_stacks(name: str, text: str, evidence: Path) -> str:
 def command_rust_checks(execution: Execution) -> None:
     run = execution.run
     tests = [*crash_runner(execution.evidence / CRASH_STACKS), "test"]
-    for name, command in (
-        ("rust-fmt", ["cargo", "fmt", "--all", "--", "--check"]),
-        (
-            "rust-check",
-            ["cargo", "check", "--workspace", "--all-targets", "--locked"],
-        ),
-        ("rust-clippy", clippy_command()),
-        ("rust-tests", [*tests, "--workspace", "--locked"]),
-    ):
-        run(name, command)
+    with build_slot("migration.py rust checks"):
+        for name, command in (
+            ("rust-fmt", ["cargo", "fmt", "--all", "--", "--check"]),
+            (
+                "rust-check",
+                ["cargo", "check", "--workspace", "--all-targets", "--locked"],
+            ),
+            ("rust-clippy", clippy_command()),
+            ("rust-tests", [*tests, "--workspace", "--locked"]),
+        ):
+            run(name, command)
 
 
 def command_build(execution: Execution) -> None:
@@ -1464,7 +1493,12 @@ def main() -> None:
         log = evidence / f"{name}.log"
         start = time.monotonic()
         code = run_logged(
-            command, cwd=cwd, env=env, log=log, phase=name, stream=name == "simulate"
+            command,
+            cwd=cwd,
+            env=slot_environment(env),
+            log=log,
+            phase=name,
+            stream=name == "simulate",
         )
         report["commands"].append(
             {

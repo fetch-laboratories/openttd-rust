@@ -369,6 +369,142 @@ class RuntimeTests(unittest.TestCase):
             )
 
 
+# A process that holds a build slot until its stdin closes, printing when it
+# has one; with `fork`, it first starts a child that inherits the slot's
+# descriptor and lives until it is killed.
+SLOT_HOLDER = """
+import os, subprocess, sys
+from validation_execution import build_slot
+with build_slot(sys.argv[1], label=sys.argv[2], heartbeat=.05) as slot:
+    child = None
+    if sys.argv[3:] == ["fork"]:
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(120)"],
+            pass_fds=(slot.fileno,), start_new_session=True,
+        )
+        print("child", child.pid, flush=True)
+    print("held", os.environ["OPENTTD_BUILD_SLOT"], slot.waited, flush=True)
+    sys.stdin.read()
+"""
+
+
+@unittest.skipUnless(os.name == "posix", "POSIX cross-process locks")
+class BuildSlotTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.slots = Path(directory.name)
+        self.environment = {
+            key: value
+            for key, value in os.environ.items()
+            if key != validation_execution.SLOT_VARIABLE
+        }
+
+    def holder(self, label: str, *extra: str) -> subprocess.Popen[str]:
+        process = subprocess.Popen(
+            [sys.executable, "-c", SLOT_HOLDER, str(self.slots), label, *extra],
+            cwd=TOOLS,
+            env=self.environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        self.addCleanup(self.end, process)
+        return process
+
+    @staticmethod
+    def end(process: subprocess.Popen[str]) -> None:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        for stream in (process.stdin, process.stdout):
+            if stream:
+                stream.close()
+
+    @staticmethod
+    def kill(pid: int) -> None:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+    @staticmethod
+    def line(process: subprocess.Popen[str]) -> str:
+        return cast(IO[str], process.stdout).readline()
+
+    def test_two_holders_each_get_a_slot_at_once(self) -> None:
+        first, second = self.holder("first"), self.holder("second")
+        held = {self.line(first).split()[1], self.line(second).split()[1]}
+        self.assertEqual(
+            held, {str(self.slots / f"build-slot-{n}.lock") for n in (1, 2)}
+        )
+
+    def test_third_waits_naming_the_holders_until_one_releases(self) -> None:
+        first, second = self.holder("first run"), self.holder("second run")
+        self.line(first), self.line(second)
+        third = self.holder("third run")
+        waiting = self.line(third)
+        self.assertIn("third run: waiting", waiting)
+        self.assertIn("first run", waiting)
+        self.assertIn("second run", waiting)
+        self.assertIsNone(third.poll())
+        cast(IO[str], first.stdin).close()
+        self.assertEqual(first.wait(timeout=10), 0)
+        lines = [self.line(third) for _ in range(2)]
+        while lines[-1].startswith("third run: waiting"):
+            lines.append(self.line(third))
+        self.assertTrue(any("third run: got build-slot-" in line for line in lines))
+        self.assertTrue(lines[-1].startswith("held "))
+
+    def test_a_lone_run_prints_nothing_and_waits_nothing(self) -> None:
+        output = io.StringIO()
+        with (
+            patch.dict(os.environ, self.environment, clear=True),
+            contextlib.redirect_stdout(output),
+            validation_execution.build_slot(self.slots, label="lone") as slot,
+        ):
+            self.assertIsNotNone(slot)
+            self.assertEqual(cast(validation_execution.Slot, slot).waited, 0)
+            self.assertIn(validation_execution.SLOT_VARIABLE, os.environ)
+        self.assertNotIn(validation_execution.SLOT_VARIABLE, os.environ)
+        self.assertEqual(output.getvalue(), "")
+
+    def test_killed_holder_frees_its_slot_only_when_its_child_exits(self) -> None:
+        killed, other = self.holder("killed", "fork"), self.holder("other")
+        child = int(self.line(killed).split()[1])
+        self.addCleanup(self.kill, child)
+        self.line(killed), self.line(other)
+        killed.kill()
+        killed.wait()
+        third = self.holder("third")
+        self.assertIn("third: waiting", self.line(third))
+        # The child holds the killed holder's slot; ending it frees the slot.
+        os.kill(child, signal.SIGKILL)
+        line = self.line(third)
+        while line.startswith("third: waiting"):
+            line = self.line(third)
+        self.assertIn("third: got build-slot-", line)
+
+    def test_a_process_inside_a_slot_takes_none(self) -> None:
+        first, second = self.holder("first"), self.holder("second")
+        self.line(first), self.line(second)
+        nested = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from validation_execution import build_slot; import sys\n"
+                "with build_slot(sys.argv[1], label='nested') as slot: print(slot)",
+                str(self.slots),
+            ],
+            cwd=TOOLS,
+            env=self.environment
+            | {validation_execution.SLOT_VARIABLE: "held by parent"},
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        )
+        self.assertEqual(nested.stdout, "None\n")
+
+
 class NarrowChecksTests(unittest.TestCase):
     initialize_repo = RuntimeTests.initialize_repo
 
@@ -390,6 +526,8 @@ class NarrowChecksTests(unittest.TestCase):
             with (
                 patch.object(migration, "ROOT", root),
                 patch.object(migration, "LOCAL", root / ".local"),
+                # Its own build slots, not the host's (#1178).
+                patch.object(migration, "COMMON_LOCAL", root / ".local"),
                 patch.object(
                     migration, "git", side_effect=lambda *args: git(*args, cwd=root)
                 ),

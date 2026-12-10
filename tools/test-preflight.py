@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Check preflight's reading of Quick and the pinned commit checker checkout."""
 
+import argparse
 import contextlib
 import importlib.util
 import io
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -28,6 +30,7 @@ import git_hooks
 import preflight
 import preflight_stamp
 import quick_workflow
+import validation_execution
 import vcs
 import yaml
 
@@ -591,7 +594,8 @@ class RunTests(unittest.TestCase):
             [
                 "skipped 3 unreadable lines in preflight/runs.jsonl",
                 "4 full runs since 2026-11-25 10:00:00 on 3 heads, 1 failed; "
-                "median 250s, longest 480s, 18 minutes in all",
+                "median 250s, longest 480s, 18 minutes in all, "
+                "0 minutes waited for a build slot",
                 "skipped 3 unreadable lines in preflight/runs.jsonl",
                 "no full runs since 2999-01-01",
             ],
@@ -969,6 +973,204 @@ def seeded_push(repo: Path) -> str:
             "rust/oracle.txt": "row \n",
         },
     )
+
+
+# Imports preflight with its shared folder at argv[1], takes the run's build
+# slot, launches one step that sleeps and prints the step's pid and the slot,
+# then waits to be killed.
+KILLED_PREFLIGHT = """
+import sys, time
+from pathlib import Path
+from types import SimpleNamespace
+import preflight
+preflight.migration.COMMON_LOCAL = Path(sys.argv[1])
+options = SimpleNamespace(step=None)
+with preflight.slot(options, []):
+    step = preflight.Step("sleeps", [sys.executable, "-c", "import time; time.sleep(120)"])
+    process = preflight.launch(step, dict(preflight.os.environ), Path(sys.argv[1]) / "step.log")
+    print(process.pid, preflight.os.environ["OPENTTD_BUILD_SLOT"], flush=True)
+    time.sleep(120)
+"""
+
+
+@unittest.skipUnless(os.name == "posix", "POSIX cross-process locks")
+class SlotTests(unittest.TestCase):
+    """The build slot a run takes (#1178), with the outer run's slot, when a
+    preflight runs these tests, cleared."""
+
+    def setUp(self) -> None:
+        cleared = {
+            key: value
+            for key, value in os.environ.items()
+            if key != validation_execution.SLOT_VARIABLE
+        }
+        environment = patch.dict(os.environ, cleared, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
+        stale = patch.object(preflight, "stale", return_value="")
+        stale.start()
+        self.addCleanup(stale.stop)
+
+    @contextmanager
+    def preflight_run(
+        self, argv: list[str], quick: quick_workflow.Workflow, popen: object = None
+    ) -> Generator[Path, None, None]:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(preflight, "hooks_checkout", return_value=Path("/hooks")),
+            patch.object(preflight, "git", return_value="sha"),
+            patch.object(preflight, "uncommitted", return_value=""),
+            patch.object(preflight, "stamp", return_value="stamp: test"),
+            patch.object(preflight.yaml, "safe_load", return_value=quick),
+            patch.object(preflight.migration, "LOCAL", Path(directory)),
+            patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+            patch.object(preflight.subprocess, "Popen", popen)
+            if popen
+            else nullcontext(),
+            patch.object(sys, "argv", ["preflight.py", *argv]),
+            patch("builtins.print"),
+        ):
+            yield Path(directory)
+
+    def test_a_full_run_holds_a_slot_for_its_steps_and_a_refusal_none(self) -> None:
+        seen: list[tuple[str | None, object]] = []
+
+        class Popen:
+            def __init__(self, command: list[str], **options: object) -> None:
+                env = cast(dict[str, str], options["env"])
+                seen.append(
+                    (env.get(validation_execution.SLOT_VARIABLE), options["pass_fds"])
+                )
+                self.pid, self.returncode = -1, 0
+
+            def wait(self, _timeout: float | None = None) -> int:
+                return 0
+
+        quick = workflow({"name": "Only", "run": "true"})
+        with self.preflight_run([], quick, Popen) as directory:
+            self.assertEqual(preflight.main(), 0)
+        self.assertEqual(len(seen), 3)
+        for slot, descriptors in seen:
+            self.assertEqual(
+                Path(cast(str, slot)).parent,
+                directory / preflight.migration.BUILD_SLOTS,
+            )
+            self.assertEqual(len(cast(tuple, descriptors)), 1)
+        self.assertNotIn(validation_execution.SLOT_VARIABLE, os.environ)
+        self.assertEqual(preflight.SLOT_FDS, ())
+        taken = Mock(side_effect=AssertionError("slot taken before the refusal"))
+        with (
+            self.preflight_run([], quick, Popen),
+            patch.object(preflight, "stale", return_value="build-rust is stale"),
+            patch.object(preflight.migration, "build_slot", taken),
+        ):
+            self.assertEqual(preflight.main(), 1)
+
+    def test_a_steps_child_takes_no_slot_while_both_are_held(self) -> None:
+        child = (
+            "from validation_execution import build_slot; import sys; "
+            "\nwith build_slot(sys.argv[1], label='child', heartbeat=.05) as slot: "
+            "print('child slot', slot)"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            slots = Path(directory) / "slots"
+            command = f"cd tools && timeout 30 {sys.executable} -c {shlex.quote(child)} {slots}"
+            quick = workflow({"name": "Child", "run": command})
+            with (
+                self.preflight_run(["--step", "Child"], quick) as common,
+                patch.object(preflight.migration, "BUILD_SLOTS", str(slots)),
+                validation_execution.build_slot(slots, label="other run"),
+            ):
+                os.environ.pop(validation_execution.SLOT_VARIABLE)
+                code = preflight.main()
+                log = next(common.glob("preflight/2*/01.log")).read_text()
+                self.assertEqual(code, 0, log)
+            self.assertIn("child slot None", log)
+            self.assertNotIn("waiting", log)
+        self.assertNotIn(validation_execution.SLOT_VARIABLE, os.environ)
+
+    def test_a_step_keeps_the_slot_after_its_preflight_is_killed(self) -> None:
+        import fcntl
+
+        with tempfile.TemporaryDirectory() as directory:
+            driver = subprocess.Popen(
+                [sys.executable, "-c", KILLED_PREFLIGHT, directory],
+                cwd=REPO / "tools",
+                env=dict(os.environ),
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+            with driver:
+                output = cast(io.TextIOBase, driver.stdout)
+                line = output.readline()
+                while line.startswith("-->"):  # the step's start line
+                    line = output.readline()
+                pid, slot = line.split()
+                step = int(pid)
+                try:
+                    driver.kill()
+                    driver.wait()
+                    with open(slot, "a+b") as handle:
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        os.kill(step, signal.SIGKILL)
+                        deadline = time.monotonic() + 30
+                        while True:
+                            try:
+                                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                                break
+                            except BlockingIOError:
+                                self.assertLess(time.monotonic(), deadline)
+                                time.sleep(0.05)
+                finally:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.kill(step, signal.SIGKILL)
+
+    def test_which_step_runs_take_a_slot(self) -> None:
+        def needs(argv_steps: list[str] | None, names: list[str]) -> bool:
+            options = argparse.Namespace(step=argv_steps)
+            return preflight.needs_slot(options, steps_of(*[(n, "x") for n in names]))
+
+        recorded = {
+            "Gate": 3.0,
+            "Lint": 40.0,
+            "Tests": 30.0,
+            preflight.RUST_CHECKS: 12.0,
+            preflight.PROBES: 20.0,
+        }
+        with patch.object(preflight, "last_timings", return_value=recorded):
+            self.assertTrue(needs(None, ["Gate"]), "a full run")
+            self.assertFalse(needs(["gate"], ["Gate"]))
+            self.assertFalse(needs(["gate", "lint"], ["Gate", "Lint"]))
+            self.assertTrue(needs(["lint", "tests"], ["Lint", "Tests"]), "70 s")
+            self.assertTrue(needs(["new"], ["Gate", "New"]), "unrecorded")
+            # A failed attempt recorded these under 60 s; they build regardless.
+            self.assertTrue(needs(["rust"], [preflight.RUST_CHECKS]))
+            self.assertTrue(needs(["probes"], [preflight.PROBES]))
+
+    def test_the_wait_is_recorded_and_an_older_line_reads_as_none(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+            patch("builtins.print") as printed,
+        ):
+            log = Path(directory) / preflight.RUNS
+            log.parent.mkdir()
+            older = {"at": "2026-12-10T08:00:00Z", "head": "a", "jobs": 4}
+            log.write_text(json.dumps(older | {"seconds": 300, "failed": []}) + "\n")
+            with patch.object(
+                preflight.time, "strftime", return_value="2026-12-10T09:00:00Z"
+            ):
+                preflight.record_run("b", 4, 400.0, [], waited=240)
+            runs, unreadable = preflight.read_runs(log)
+            self.assertEqual(preflight.report_runs("2026-12-10"), 0)
+        self.assertEqual(unreadable, 0)
+        self.assertEqual([run["waited"] for run in runs], [0, 240])
+        self.assertEqual(
+            printed.call_args.args[0],
+            "2 full runs since 2026-12-10 on 2 heads, 0 failed; median 350s, "
+            "longest 400s, 12 minutes in all, 4 minutes waited for a build slot",
+        )
 
 
 class StampTests(unittest.TestCase):
