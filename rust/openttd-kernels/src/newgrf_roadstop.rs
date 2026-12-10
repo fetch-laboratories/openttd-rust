@@ -445,12 +445,13 @@ pub(crate) unsafe fn get_variable(
 
         /* Company information */
         0x47 => {
-            return (crate::newgrf_station::services().company)(
-                if st.is_null() {
+            return crate::newgrf_commons::get_company_info(
+                shared,
+                crate::company_type::CompanyID(if st.is_null() {
                     (shared.current_company)()
                 } else {
                     (stations(shared).station_owner)(st)
-                },
+                }),
                 ptr::null(),
             );
         }
@@ -1020,6 +1021,8 @@ pub unsafe extern "C" fn openttd_rust_roadstop_callback(
     regs: *mut i32,
     size: usize,
 ) -> u16 {
+    // SAFETY: The caller's contract: `regs` addresses `size` writable registers for the call.
+    let regs100 = unsafe { RegisterSpan::from_raw(regs, size) };
     get_road_stop_callback(
         &RoadStopCallbackArgs {
             callback: CallbackID(callback),
@@ -1032,7 +1035,7 @@ pub unsafe extern "C" fn openttd_rust_roadstop_callback(
             r#type: StationType(r#type),
             view,
         },
-        RegisterSpan::from_raw(regs, size),
+        regs100,
     )
 }
 

@@ -476,17 +476,6 @@ macro_rules! timer_game_const {
 }
 pub(crate) use timer_game_const;
 
-/// `CalendarTime::ORIGINAL_BASE_YEAR` as its base integer, for the files no pass has finished.
-pub const ORIGINAL_BASE_YEAR: i32 =
-    crate::timer_game_calendar::CalendarTime::ORIGINAL_BASE_YEAR.base();
-/// `CalendarTime::ORIGINAL_MAX_YEAR` as its base integer, for the files no pass has finished.
-pub const ORIGINAL_MAX_YEAR: i32 =
-    crate::timer_game_calendar::CalendarTime::ORIGINAL_MAX_YEAR.base();
-/// `CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR` as its base integer, for the files no pass has
-/// finished.
-pub const DAYS_TILL_ORIGINAL_BASE_YEAR: i32 =
-    crate::timer_game_calendar::CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base();
-
 /// The static members of `TimerGameCalendar` and `TimerGameEconomy`, the `calendar_` and
 /// `economy_` prefix standing for the class. C++ binds each member's alias to its field here.
 #[repr(C)]
@@ -862,8 +851,6 @@ pub struct ClockServices {
     pub shared: *const crate::services::Services,
     /// `TimerGameEconomy::UsingWallclockUnits`.
     pub using_wallclock_units: extern "C" fn(bool) -> bool,
-    /// `Vehicle::index` of a shell.
-    pub vehicle_id: extern "C" fn(*const c_void) -> u32,
     /// `Vehicle::ShiftDates`.
     pub vehicle_shift_dates: extern "C" fn(crate::vehicle::VehicleRef, i32),
 }
@@ -1103,7 +1090,7 @@ crate::abi::layouts! {
     "OpenTTDEconomyClockPeriod" ["clocks"] => TPeriod { trigger, priority };
     "RustClockCallback" ["clocks"] => Callback { invoke, context };
     "RustClockBinding" ["clocks"] => Binding { callback, fired };
-    "OpenTTDClockServices" ["clocks"] => ClockServices { graphs, scheduler, shared, using_wallclock_units, vehicle_id, vehicle_shift_dates };
+    "OpenTTDClockServices" ["clocks"] => ClockServices { graphs, scheduler, shared, using_wallclock_units, vehicle_shift_dates };
 }
 
 #[cfg(test)]

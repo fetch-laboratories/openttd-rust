@@ -18,6 +18,7 @@ struct OpenTTDTypeAvailabilityServices {
 	const OpenTTDEngineCapabilitiesServices *capabilities;
 	const OpenTTDEnvironmentServices *environment;
 	const OpenTTDCompanyIdentityServices *identity;
+	OpenTTDBadgeSpan (*road_badges)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_badges);
 	uint16_t (*road_cost_multiplier)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_cost_multiplier);
 	uint8_t (*road_flags)(const RoadTypeInfo *) noexcept OPENTTD_SERVICE_DEFAULT(road_flags);
 	const RoadTypeInfo *(*road_info)(RoadType) noexcept OPENTTD_SERVICE_DEFAULT(road_info);

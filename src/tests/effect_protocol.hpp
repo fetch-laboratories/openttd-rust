@@ -11,7 +11,7 @@
 #include "../rust/effect_ffi.h"
 #include "../rust/vehicle_record_ffi.h"
 #include "../rust/vehicle_ffi.h"
-#include "../rust/newgrf_vehicle_ffi.h"
+#include "../rust/newgrf_vehicle_table.h"
 #include "../rust/shared_services_table.h"
 #include "../rust/vehicle_services_table.h"
 #include "abi-record-setting_addresses.h"
@@ -52,7 +52,7 @@ static inline void OPENTTD_RUST_CALL EffectTestWrite(OpenTTDVehicle *record, uin
 static inline OpenTTDVehicleServices EffectTestVehicles()
 {
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.sprite = [](OpenTTDVehicle *record) noexcept { return EffectTestRecordWorld(record).view.spritenum; };
+	resolver.spritenum = [](OpenTTDVehicle *record) noexcept { return EffectTestRecordWorld(record).view.spritenum; };
 	OpenTTDVehicleServices vehicles{};
 	vehicles.base_viewport = [](OpenTTDVehicle *record) noexcept { EffectTestRecordWorld(record).viewports++; };
 	vehicles.can_allocate = [](size_t) noexcept { return true; };

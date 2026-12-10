@@ -57,8 +57,3 @@ impl VehicleFlags {
         Self(self.0 ^ (1 << element.0))
     }
 }
-
-/// `VehicleFlags` mask of `VehicleFlag::CargoUnloading`.
-pub const VF_CARGO_UNLOADING: u16 = 1 << VehicleFlag::CARGO_UNLOADING.0;
-/// `VehicleFlags` mask of `VehicleFlag::BuiltAsPrototype`.
-pub const VF_BUILT_AS_PROTOTYPE: u16 = 1 << VehicleFlag::BUILT_AS_PROTOTYPE.0;

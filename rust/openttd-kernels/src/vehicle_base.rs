@@ -327,16 +327,6 @@ pub(crate) fn is_ground_vehicle(kind: VehicleType) -> bool {
     kind == VehicleType::VEH_TRAIN || kind == VehicleType::VEH_ROAD
 }
 
-/// Raw compatibility names for files no pass has finished; #734's closure removes them.
-pub const VS_HIDDEN: u8 = VehStates::from_element(VehState::Hidden).0;
-pub const NCVV_POSITION_CONSIST_LENGTH: u8 = NewGRFCacheValidValues::NCVV_POSITION_CONSIST_LENGTH.0;
-pub const NCVV_POSITION_SAME_ID_LENGTH: u8 = NewGRFCacheValidValues::NCVV_POSITION_SAME_ID_LENGTH.0;
-pub const NCVV_CONSIST_CARGO_INFORMATION: u8 =
-    NewGRFCacheValidValues::NCVV_CONSIST_CARGO_INFORMATION.0;
-pub const NCVV_COMPANY_INFORMATION: u8 = NewGRFCacheValidValues::NCVV_COMPANY_INFORMATION.0;
-pub const NCVV_POSITION_IN_VEHICLE: u8 = NewGRFCacheValidValues::NCVV_POSITION_IN_VEHICLE.0;
-pub const NCVV_END: u8 = NewGRFCacheValidValues::NCVV_END.0;
-
 /// Opaque native `Vehicle` shell: pool identity, virtual operations and unmoved fields.
 #[repr(C)]
 pub struct OpenTTDVehicleShell {
@@ -430,6 +420,9 @@ crate::abi::shared_records! {
         pub consist: *mut crate::orders::Consist,
         pub orders: *mut crate::orders::VehicleOrders,
         pub visual: *mut u8,
+        /// `Vehicle::grf_cache`: the shell's `NewGRFCache`, which the shell stores where it
+        /// allocates the cache.
+        pub grf_cache: *mut crate::newgrf_vehicle::NewGRFCache => "struct NewGRFCache *",
         /// NOSAVE `Vehicle::previous`: pointer to the previous vehicle in the chain.
         pub previous: *mut VehicleRecord,
         /// NOSAVE `Vehicle::first`: pointer to the first vehicle in the chain.
@@ -519,6 +512,7 @@ impl VehicleRecord {
             consist: std::ptr::null_mut(),
             orders: std::ptr::null_mut(),
             visual: std::ptr::null_mut(),
+            grf_cache: std::ptr::null_mut(),
             previous: std::ptr::null_mut(),
             first: std::ptr::null_mut(),
             hash_tile_next: std::ptr::null_mut(),
@@ -748,6 +742,10 @@ impl crate::vehicle::VehicleRef {
             VehicleType::VEH_AIRCRAFT => crate::aircraft::is_primary_vehicle(self.subtype()),
             _ => false,
         }
+    }
+    /// `Vehicle::IsGroundVehicle`: check if the vehicle is a ground vehicle.
+    pub(crate) fn is_ground_vehicle(self) -> bool {
+        is_ground_vehicle(self.vehicle_type())
     }
     /// `Vehicle::IsFrontEngine`: is the vehicle a front engine?
     pub(crate) fn is_front_engine(self) -> bool {
@@ -1018,6 +1016,25 @@ impl crate::vehicle::VehicleRef {
             _ => 0,
         }
     }
+    /// Virtual `Vehicle::GetCurrentMaxSpeed`: calculates the maximum speed of the vehicle
+    /// under its current conditions, dispatched on the vehicle's type to each override; other
+    /// types take the base class's 0.
+    pub(crate) fn get_current_max_speed(self, shared: &crate::services::Services) -> i32 {
+        match self.vehicle_type() {
+            VehicleType::VEH_TRAIN => crate::train::get_current_max_speed(
+                crate::movement::table(shared).train(),
+                shared,
+                crate::train::Handle::from_vehicle(self),
+            ),
+            VehicleType::VEH_ROAD => crate::road::current_max_speed(shared, self),
+            VehicleType::VEH_SHIP => crate::ship_control::get_current_max_speed(self),
+            // `Aircraft::GetCurrentMaxSpeed`: `GetSpeedOldUnits()`.
+            VehicleType::VEH_AIRCRAFT => {
+                crate::aircraft::speed_old_units(u32::from(self.cached_max_speed())).cast_signed()
+            }
+            _ => 0,
+        }
+    }
     /// `Vehicle::cur_implicit_order_index`: the index to the current implicit order.
     pub(crate) fn cur_implicit_order_index(self) -> crate::order_type::VehicleOrderID {
         crate::orders::consist(self).cur_implicit_order_index()
@@ -1050,16 +1067,16 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn set_visual(self, cache: *mut u8) {
         write_field!(self.0.as_ptr(), visual, cache);
     }
-    /// `Vehicle::unitnumber`, a field still stored in the C++ shell, read
-    /// through the vehicle resolver's field service.
-    pub(crate) fn unitnumber(self, shared: &crate::services::Services) -> u16 {
-        let vehicles = crate::movement::table(shared).vehicle();
-        // SAFETY: The vehicle table returns the static resolver service table.
-        unsafe { ((*(vehicles.newgrf)()).unit)(self.0.as_ptr()) }
-    }
 
     // `Vehicle` members still stored in the C++ shell, one C call each. A reader takes the
     // resolved table its slot is in and resolves no table itself.
+
+    /// `Vehicle::unitnumber`: unit number, for display purposes only.
+    #[inline]
+    pub(crate) fn unitnumber(self, r: &crate::newgrf_vehicle::Services) -> u16 {
+        // SAFETY: The resolver slot reads the live record's shell.
+        unsafe { (r.unitnumber)(self.0.as_ptr()) }
+    }
 
     /// `Vehicle::age`: age in calendar days.
     #[inline]
@@ -1104,7 +1121,7 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn breakdowns_since_last_service(self, r: &crate::newgrf_vehicle::Services) -> u8 {
         // SAFETY: As `age`.
-        unsafe { (r.breakdowns)(self.0.as_ptr()) }
+        unsafe { (r.breakdowns_since_last_service)(self.0.as_ptr()) }
     }
     /// Store `Vehicle::breakdowns_since_last_service`.
     #[inline]
@@ -1168,7 +1185,7 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn index(self, r: &crate::newgrf_vehicle::Services) -> VehicleID {
         // SAFETY: As `age`.
-        VehicleID(unsafe { (r.id)(self.0.as_ptr()) })
+        VehicleID(unsafe { (r.index)(self.0.as_ptr()) })
     }
     /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
     #[inline]
@@ -1183,6 +1200,15 @@ impl crate::vehicle::VehicleRef {
         base: &crate::vehicle::VehicleServices,
     ) -> i64 {
         self.profit_last_year(base) >> 8
+    }
+    /// `Vehicle::GetDisplayProfitThisYear`: gets the profit vehicle had this year. It can be
+    /// sent into `SetDParam` for string processing.
+    #[inline]
+    pub(crate) fn get_display_profit_this_year(
+        self,
+        base: &crate::vehicle::VehicleServices,
+    ) -> i64 {
+        self.profit_this_year(base) >> 8
     }
     /// `Vehicle::IsEngineCountable`: check if a vehicle is counted in `num_engines` in each
     /// company struct, through the group table's binding.
@@ -1215,7 +1241,7 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn reliability_spd_dec(self, r: &crate::newgrf_vehicle::Services) -> u16 {
         // SAFETY: As `age`.
-        unsafe { (r.reliability_decay)(self.0.as_ptr()) }
+        unsafe { (r.reliability_spd_dec)(self.0.as_ptr()) }
     }
     /// Store `Vehicle::reliability_spd_dec`.
     #[inline]
@@ -1241,7 +1267,13 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn get_service_interval(self, r: &crate::newgrf_vehicle::Services) -> u16 {
         // SAFETY: As `age`.
-        unsafe { (r.service_interval)(self.0.as_ptr()) }
+        unsafe { (r.get_service_interval)(self.0.as_ptr()) }
+    }
+    /// `Vehicle::SetServiceInterval`.
+    #[inline]
+    pub(crate) fn set_service_interval(self, r: &crate::newgrf_vehicle::Services, interval: u16) {
+        // SAFETY: As `age`.
+        unsafe { (r.set_service_interval)(self.0.as_ptr(), interval) }
     }
     /// `Vehicle::cargo_type`: type of cargo this vehicle is carrying.
     #[inline]
@@ -1314,6 +1346,18 @@ impl crate::vehicle::VehicleRef {
         self.vehicle_flags()
             .test(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
     }
+    /// `Vehicle::SetServiceIntervalIsPercent`: set or clear the percent flag in place.
+    #[inline]
+    pub(crate) fn set_service_interval_is_percent(self, on: bool) {
+        let consist = crate::orders::consist(self);
+        let flags = consist.vehicle_flags();
+        // `EnumBitSet::Set(value, on)`: set the flag when on, reset it otherwise.
+        consist.set_vehicle_flags(if on {
+            flags.set(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
+        } else {
+            flags.reset(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
+        });
+    }
 
     #[inline]
     pub(crate) fn tile(self) -> TileIndex {
@@ -1369,10 +1413,6 @@ impl crate::vehicle::VehicleRef {
         }
     }
     #[inline]
-    pub(crate) fn tile_raw(self) -> u32 {
-        self.tile().0
-    }
-    #[inline]
     pub(crate) fn set_tile(self, value: TileIndex) {
         write_field!(self.0.as_ptr(), tile, value);
     }
@@ -1426,10 +1466,6 @@ impl crate::vehicle::VehicleRef {
         read_field!(self.0.as_ptr(), engine_type)
     }
     #[inline]
-    pub(crate) fn engine_type_raw(self) -> u16 {
-        self.engine_type().0
-    }
-    #[inline]
     pub(crate) fn set_engine_type(self, value: EngineID) {
         write_field!(self.0.as_ptr(), engine_type, value);
     }
@@ -1460,10 +1496,6 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn last_station_visited(self) -> StationID {
         read_field!(self.0.as_ptr(), last_station_visited)
-    }
-    #[inline]
-    pub(crate) fn last_station_visited_raw(self) -> u16 {
-        self.last_station_visited().0
     }
     #[inline]
     pub(crate) fn set_last_station_visited(self, value: StationID) {
@@ -1502,15 +1534,11 @@ impl crate::vehicle::VehicleRef {
         newgrf: &crate::newgrf_vehicle::Services,
     ) -> *mut crate::cargo_storage::VehicleCargoList {
         // SAFETY: The slot reads the live record's shell.
-        unsafe { (newgrf.cargo_owner)(self.0.as_ptr()) }.cast_mut()
+        unsafe { (newgrf.cargo)(self.0.as_ptr()) }.cast_mut()
     }
     #[inline]
     pub(crate) fn vehicle_type(self) -> VehicleType {
         read_field!(self.0.as_ptr(), r#type)
-    }
-    #[inline]
-    pub(crate) fn vehicle_type_raw(self) -> u8 {
-        self.vehicle_type().0
     }
     pub(crate) fn subtype(self) -> u8 {
         read_field!(self.0.as_ptr(), subtype)
@@ -1523,10 +1551,6 @@ impl crate::vehicle::VehicleRef {
         read_field!(self.0.as_ptr(), owner)
     }
     #[inline]
-    pub(crate) fn owner_raw(self) -> u8 {
-        self.owner().0
-    }
-    #[inline]
     pub(crate) fn set_owner(self, value: Owner) {
         write_field!(self.0.as_ptr(), owner, value);
     }
@@ -1535,20 +1559,12 @@ impl crate::vehicle::VehicleRef {
         read_field!(self.0.as_ptr(), direction)
     }
     #[inline]
-    pub(crate) fn direction_raw(self) -> u8 {
-        self.direction().0
-    }
-    #[inline]
     pub(crate) fn set_direction(self, value: Direction) {
         write_field!(self.0.as_ptr(), direction, value);
     }
     #[inline]
     pub(crate) fn vehstatus(self) -> VehStates {
         read_field!(self.0.as_ptr(), vehstatus)
-    }
-    #[inline]
-    pub(crate) fn vehstatus_raw(self) -> u8 {
-        self.vehstatus().0
     }
     #[inline]
     pub(crate) fn set_vehstatus(self, value: VehStates) {
@@ -1611,6 +1627,10 @@ impl GroundCacheRef {
     /// `gcache.cached_veh_length`.
     pub(crate) fn cached_veh_length(self) -> u8 {
         read_field!(self.0, cached_veh_length)
+    }
+    /// `gcache.first_engine`.
+    pub(crate) fn first_engine(self) -> EngineID {
+        EngineID(read_field!(self.0, first_engine))
     }
 }
 

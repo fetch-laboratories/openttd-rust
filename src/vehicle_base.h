@@ -463,7 +463,7 @@ public:
 	 */
 	inline void InvalidateNewGRFCache()
 	{
-		openttd_rust_vehicle_grf_invalidate(&GetRustVehicleResolverServices(), this->record, false);
+		openttd_rust_vehicle_grf_invalidate(this->record, false);
 	}
 
 	/**
@@ -472,7 +472,7 @@ public:
 	 */
 	inline void InvalidateNewGRFCacheOfChain()
 	{
-		openttd_rust_vehicle_grf_invalidate(&GetRustVehicleResolverServices(), this->record, true);
+		openttd_rust_vehicle_grf_invalidate(this->record, true);
 	}
 
 	/**

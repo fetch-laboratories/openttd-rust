@@ -16,6 +16,7 @@
 #include "rust/movement_ffi.h"
 #include "rust/vehicle_maintenance_ffi.h"
 #include "rust/newgrf_vehicle_ffi.h"
+#include "vehicle-callbacks.hpp"
 #include "rust/news_ffi.h"
 #include "rust/shared_services_table.h"
 #include "rust/vehicle_services_table.h"
@@ -112,8 +113,9 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	leaves.airport_blocks = [](const OpenTTDStation *) noexcept { return &fixture->blocks; };
 	/* Part IDs come from the resolver: the aircraft is 17, its shadow 18. */
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.id = [](OpenTTDVehicle *v) noexcept -> uint32_t { return v == &fixture->record ? 17 : 18; };
-	resolver.capabilities = &AircraftTestCapabilities(vehicle, shared);
+	resolver.index = [](OpenTTDVehicle *v) noexcept -> uint32_t { return v == &fixture->record ? 17 : 18; };
+	auto &capabilities = AircraftTestCapabilities(vehicle, shared);
+	resolver.capabilities = &capabilities;
 	resolver.shared = &shared;
 	resolver.vehicle = &vehicle;
 	vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
@@ -127,14 +129,15 @@ static OpenTTDAircraftLeaves RangeLeaves()
 			return record;
 		}(), openttd_rust_engine_destroy};
 	vehicle.engine = [](OpenTTDVehicle *) noexcept -> const OpenTTDEngine * { return engine.get(); };
-	/* GetVehicleProperty runs the production resolver; the speed (0x0C) and cargo age (0x1C)
-	 * callbacks fail, so both properties take their fallback, which is 0 here. */
-	resolver.engine_by_id = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine.get(); };
+	/* GetVehicleProperty runs the production resolver over the engine's native group; the speed
+	 * (0x0C) and cargo age (0x1C) callbacks fail, so both properties take their fallback,
+	 * which is 0 here. */
+	capabilities.engine = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine.get(); };
 	resolver.cargo_type = [](OpenTTDVehicle *) noexcept -> uint8_t { return 0; };
-	resolver.resolve_callback = [](OpenTTDVehicleResolverState *, uint16_t, uint16_t callback, uint32_t property, uint32_t, int32_t *, size_t) noexcept -> uint16_t {
-		if (callback != 0x36 /* CBID_VEHICLE_MODIFY_PROPERTY */ || (property != 0x0C && property != 0x1C)) std::abort();
-		return 0xFFFF; // CALLBACK_FAILED
-	};
+	FixtureVehicleCallbacks<[](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept {
+		if (ro->callback != CBID_VEHICLE_MODIFY_PROPERTY || (ro->callback_param1 != 0x0C && ro->callback_param1 != 0x1C)) std::abort();
+		return FixtureCallbackResult(CALLBACK_FAILED);
+	}>(resolver, engine.get());
 	shared.map_max_x = shared.map_max_y = []() noexcept { return uint32_t{63}; };
 	shared.plane_speed = []() noexcept { return uint8_t{1}; };
 	shared.local_company = []() noexcept { return _local_company; };

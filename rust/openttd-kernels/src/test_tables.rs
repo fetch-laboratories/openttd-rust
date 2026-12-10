@@ -180,6 +180,7 @@ pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control:
 /// `crate::services::Services` with every entry unreachable.
 pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     rail_type_acceleration_type: unreachable1,
+    rail_type_badges: unreachable1,
     rail_type_compatible_railtypes: unreachable1,
     rail_type_cost_multiplier: unreachable1,
     rail_type_curve_speed: unreachable1,
@@ -299,6 +300,8 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     string_data: unreachable2,
     terrain_type: unreachable1,
     copyable_badges: unreachable4,
+    grf_file_badge_list: unreachable2,
+    grf_file_badge_list_size: unreachable1,
     grf_file_version: unreachable1,
     grf_file_cargo_list: unreachable1,
     grf_file_cargo_list_assign: unreachable2,
@@ -359,8 +362,8 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     grf_file_stations_size: unreachable1,
     grf_parameter: unreachable2,
     newgrf_specs: ptr::null(),
-    resolver_grf_file: unreachable1,
     get_badge_variable_result: unreachable4,
+    get_company_info: unreachable2,
     yapf_rail_dump_state: unreachable2,
     bad_variant_access: unreachable0,
     not_reached: unreachable0,
@@ -1097,32 +1100,24 @@ pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
 
 /// `crate::settings_table::Services` with every entry unreachable.
 pub(crate) const SETTINGS: crate::settings_table::Services = crate::settings_table::Services {
-    shared: &SHARED,
     clock: &CLOCK,
     company: &COMPANY,
-    transactions: &VEHICLE_TRANSACTION,
-    refit: &REFIT,
-    schedule: &crate::linkgraph_schedule::TEST_TABLE,
     engines: &crate::engine_loading::TEST_TABLE,
-    environment: crate::services::EnvironmentServices {
-        editor: unreachable0,
-        freeform_edges: unreachable0,
-    },
-    client_vehicle_defaults: unreachable0,
-    company_vehicle_defaults: unreachable1,
-    set_service_interval: unreachable2,
-    set_service_interval_percent: unreachable2,
-    newgame_minutes_per_year: unreachable0,
-    set_minutes_per_year: unreachable2,
-    set_newgame_wallclock: unreachable0,
-    setting: unreachable1,
-    company_setting: unreachable1,
-    setting_current: unreachable1,
-    setting_int: unreachable1,
-    setting_editable: unreachable1,
-    change_game_setting: unreachable2,
+    schedule: &crate::linkgraph_schedule::TEST_TABLE,
+    shared: &SHARED,
+    transactions: &VEHICLE_TRANSACTION,
+
+    client_vehicle_defaults: ptr::null_mut(),
+    newgame_minutes_per_calendar_year: ptr::null_mut(),
+    newgame_timekeeping_units: ptr::null_mut(),
+
     change_company_setting: unreachable3,
-    error_message: unreachable1,
+    change_game_setting: unreachable2,
+    company_setting: unreachable1,
+    setting: unreachable1,
+    setting_current: unreachable1,
+    setting_editable: unreachable1,
+    setting_int: unreachable1,
 };
 
 /// `crate::timer_game_common::ClockServices` with every entry unreachable.
@@ -1132,7 +1127,6 @@ pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
         scheduler: ptr::null(),
         shared: ptr::null(),
         using_wallclock_units: unreachable1,
-        vehicle_id: unreachable1,
         vehicle_shift_dates: unreachable2,
     };
 
@@ -1847,7 +1841,6 @@ pub(crate) const ORDERS: crate::orders::Leaves = crate::orders::Leaves {
     backup_set_name: unreachable2,
     backup_set_service_interval: unreachable2,
     vehicle_set_name: unreachable2,
-    vehicle_set_service_interval: unreachable2,
     base_station_get_if_valid: unreachable1,
     waypoint_get_if_valid: unreachable1,
     debug_check_sanity: unreachable1,
@@ -1918,7 +1911,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         cargo_capacity: unreachable1,
         cargo_type: unreachable1,
         unload_type: unreachable1,
-        load_unload_ticks: unreachable1,
         passenger_cargo: unreachable1,
         station_length_penalty: unreachable0,
         current_company: unreachable0,
@@ -2061,6 +2053,7 @@ pub(crate) const TYPE_AVAILABILITY: crate::type_availability::Services =
         capabilities: ptr::null(),
         environment: ptr::null(),
         identity: ptr::null(),
+        road_badges: unreachable1,
         road_cost_multiplier: unreachable1,
         road_flags: unreachable1,
         road_info: unreachable1,

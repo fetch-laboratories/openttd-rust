@@ -217,6 +217,7 @@ const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
 		.town_production_effect = [](const CargoSpec *cs) noexcept -> uint8_t { return cs->town_production_effect; },
 		.town_production_multiplier = [](const CargoSpec *cs) noexcept { return cs->town_production_multiplier; },
 		.transit_periods = [](const CargoSpec *cs) noexcept -> const uint8_t * { return cs->transit_periods; },
+		.weight = [](const CargoSpec *cs) noexcept { return cs->weight; },
 
 		.set_abbrev = [](CargoSpec *cs, uint32_t abbrev) noexcept { cs->abbrev = abbrev; },
 		.set_grffile = [](CargoSpec *cs, const GRFFile *grffile) noexcept { cs->grffile = grffile; },

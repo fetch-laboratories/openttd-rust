@@ -63,7 +63,7 @@ ResolverResult RustNativeSpriteGroup(const SpriteGroup *group, ResolverObject &o
 /** The C++ view of a record a Rust caller built, for the unported bodies that take a C++ object: a fixture group's Resolve and the profiler's BeginResolve. */
 struct RustResolverView final : ResolverObject {
 	explicit RustResolverView(OpenTTDResolverObject *record) : ResolverObject(*record) {}
-	GrfSpecFeature GetFeature() const override { return static_cast<GrfSpecFeature>(openttd_rust_resolver_feature(this->CommonState())); }
+	GrfSpecFeature GetFeature() const override { return static_cast<GrfSpecFeature>(openttd_rust_resolver_feature(&GetRustSpriteGroupServices(), this->CommonState())); }
 	uint32_t GetDebugID() const override { return openttd_rust_resolver_debug_id(&GetRustSpriteGroupServices(), this->CommonState()); }
 };
 /** Call `f` with the C++ object of `record`: the object that embeds it, or a view of a Rust-built record. */
@@ -111,7 +111,7 @@ static void ResolverBinding(ResolverObject *ro, OpenTTDResolverScopes *out) noex
 	*out = {.resolver_class = OpenTTDResolverClass::Base, .self_scope = default_scope, .parent_scope = default_scope, .relative_scope = default_scope, .default_scope = default_scope, .state = nullptr};
 	/* Only the named scopes a class has are bound; an absent one keeps the default scope. */
 	if (auto *v = dynamic_cast<VehicleResolverObject *>(ro)) {
-		out->resolver_class = OpenTTDResolverClass::Vehicle; out->state = &v->state;
+		out->resolver_class = OpenTTDResolverClass::Vehicle; out->state = &v->cached_relative_count;
 		ScopeBinding(&v->self_scope, &out->self_scope); ScopeBinding(&v->parent_scope, &out->parent_scope); ScopeBinding(&v->relative_scope, &out->relative_scope);
 	} else if (auto *st = dynamic_cast<StationResolverObject *>(ro)) {
 		out->resolver_class = OpenTTDResolverClass::Station; out->state = &st->station_scope.state;

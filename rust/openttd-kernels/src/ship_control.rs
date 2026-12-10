@@ -481,7 +481,8 @@ fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> 
 /// `CheckIfShipNeedsService`.
 #[allow(unsafe_code)]
 fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
-    let defaults = ((t.company().settings)().company_vehicle_defaults)(v.v.owner());
+    let company = t.company();
+    let defaults = (company.identity.vehicle_defaults)((company.identity.company)(v.v.owner()));
     if read_field!(defaults, servint_ships) == 0
         || !maintenance::needs_automatic_servicing(v.v, t.vs)
     {
@@ -532,6 +533,7 @@ pub(crate) fn update_cache(t: &Tables<'_>, v: Ship) {
         v.v,
         PropertyID::PROP_SHIP_SPEED,
         i32::from(svi.max_speed()),
+        false,
     ) as u32;
     v.v.set_cached_max_speed(crate::engine_type::apply_water_class_speed_frac(
         raw_speed,
@@ -546,6 +548,7 @@ pub(crate) fn update_cache(t: &Tables<'_>, v: Ship) {
         v.v,
         PropertyID::PROP_SHIP_CARGO_AGE_PERIOD,
         i32::from((t.vs.engine)(v.v).info().cargo_age_period()),
+        false,
     ) as u16);
 
     crate::vehicle_effect::update_visual_effect(t.vs, t.ss, v.v, true);
@@ -1448,7 +1451,8 @@ pub(crate) unsafe fn cmd_build_ship(
 
         v.set_state(TrackBits::TRACK_BIT_DEPOT);
 
-        let defaults = ((tables.company().settings)().company_vehicle_defaults)(company);
+        let identity = tables.company().identity;
+        let defaults = (identity.vehicle_defaults)((identity.company)(company));
         (construct.service_dates)(shell, read_field!(defaults, servint_ships));
         (construct.build_stamp)(shell);
         (articulated.random_bits)(shell, base.shared.random() as u16);
@@ -1464,8 +1468,7 @@ pub(crate) unsafe fn cmd_build_ship(
             base.interval_is_percent(company),
         );
 
-        // SAFETY: The live new shell; no reference spans the invalidation.
-        unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(tables.vs.newgrf(), v.v) };
+        crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v.v);
 
         v.v.set_cargo_cap(crate::engine_capabilities::determine_capacity(
             refit.capabilities,
@@ -1474,8 +1477,7 @@ pub(crate) unsafe fn cmd_build_ship(
             None,
         ) as u16);
 
-        // SAFETY: As above.
-        unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(tables.vs.newgrf(), v.v) };
+        crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v.v);
 
         tables.update_position(v.v);
     }
@@ -1530,6 +1532,7 @@ pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
         v,
         PropertyID::PROP_SHIP_RUNNING_COST_FACTOR,
         i32::from(e.ship_veh_info().running_cost()),
+        false,
     ) as u32;
     crate::economy_func::get_price(
         r.shared,

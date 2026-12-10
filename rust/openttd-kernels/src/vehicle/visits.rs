@@ -26,6 +26,7 @@ use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph::refresh::{RefreshFlag, RefreshFlags};
 use crate::linkgraph_schedule::{self, Services as ScheduleServices};
 use crate::linkgraph_type::{EdgeUpdateModes, INVALID_LINK_GRAPH, LinkGraphID, NodeID};
+use crate::newgrf_vehicle::trigger_vehicle_randomisation;
 use crate::news_func::add_vehicle_advice_news_item;
 use crate::news_type::AdviceType;
 use crate::order_type::{
@@ -53,6 +54,7 @@ use crate::track_type::TrackBits;
 use crate::vehicle_base::VehState;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_transactions::refit;
+use crate::vehicle_type::VehicleRandomTrigger;
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
 use crate::window_func::{
@@ -606,7 +608,7 @@ impl Refresher {
                 && span.get_total_duration() > v.current_order_time()
             {
                 let effective_capacity =
-                    cargo_quantity.wrapping_mul(u32::from((s.loading.load_unload_ticks)(v)));
+                    cargo_quantity.wrapping_mul(u32::from(v.load_unload_ticks(s.resolver())));
                 if effective_capacity > span.get_total_duration().cast_unsigned() {
                     witness::hit(witness::VISITS_FULL_LOAD_INCREASE);
                     increase_stats(
@@ -1210,8 +1212,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
     entered_depot_this_tick(v, index);
 
     /* After a vehicle trigger, the graphics and properties of the vehicle could change. */
-    // SAFETY: The live vehicle and the static vehicle table.
-    unsafe { crate::newgrf_vehicle::trigger(vs, v, crate::newgrf_vehicle::Trigger::Depot) };
+    trigger_vehicle_randomisation(vs.newgrf(), v, VehicleRandomTrigger::Depot);
     (s.maintenance().mark_dirty)(v);
 
     invalidate_window_data(WindowClass::WC_VEHICLE_VIEW, view, 0, false);

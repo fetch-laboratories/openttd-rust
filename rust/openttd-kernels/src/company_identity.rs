@@ -635,8 +635,7 @@ pub(crate) fn cmd_set_company_colour(
         while let Some(v) = (s.shared.vehicle_next)(from) {
             from = v.index(resolver).0 + 1;
             if v.owner() == s.current_company() {
-                // SAFETY: The module contract: the iterated vehicle is live.
-                unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache(resolver, v) };
+                crate::newgrf_vehicle::invalidate_newgrf_cache(v);
             }
         }
 

@@ -118,7 +118,7 @@ extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     thread_local! {
         static TABLE: &'static crate::newgrf_vehicle::Services = {
             let mut table = crate::newgrf_vehicle::TEST_TABLE;
-            table.id = vehicle_id;
+            table.index = vehicle_id;
             table.cargo_type = vehicle_cargo;
             Box::leak(Box::new(table))
         };

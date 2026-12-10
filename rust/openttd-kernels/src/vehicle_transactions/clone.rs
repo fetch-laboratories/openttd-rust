@@ -279,19 +279,25 @@ unsafe fn cmd_clone_vehicle(
                 w = new.shell().cast();
                 if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::TRAIN {
                     /* Only copy the reverse state if neither old or new vehicle implements reverse-on-build probability callback. */
-                    let old_train = crate::train::Handle::from_vehicle(unsafe {
-                        super::vehicle_ref(v, c.vehicles)
-                    });
+                    let old = unsafe { super::vehicle_ref(v, c.vehicles) };
+                    let old_train = crate::train::Handle::from_vehicle(old);
                     if old_train
                         .flags()
                         .test(crate::train::VehicleRailFlag::Flipped)
-                        && !unsafe {
-                            crate::newgrf_vehicle::reverse_probability(
-                                c.vehicles,
-                                super::vehicle_ref(v, c.vehicles),
-                            )
-                        }
-                        && !unsafe { crate::newgrf_vehicle::reverse_probability(c.vehicles, new) }
+                        && crate::newgrf_vehicle::test_vehicle_build_probability(
+                            c.vehicles.newgrf(),
+                            Some(old),
+                            old.engine_type(),
+                            crate::newgrf_vehicle::BuildProbabilityType::Reversed,
+                        )
+                        .is_none()
+                        && crate::newgrf_vehicle::test_vehicle_build_probability(
+                            c.vehicles.newgrf(),
+                            Some(new),
+                            new.engine_type(),
+                            crate::newgrf_vehicle::BuildProbabilityType::Reversed,
+                        )
+                        .is_none()
                     {
                         let new_train = crate::train::Handle::from_vehicle(new);
                         new_train.set_flags(

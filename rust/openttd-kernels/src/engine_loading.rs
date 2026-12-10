@@ -1215,6 +1215,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                         u32::from(local_slot),
                         engine,
                         None,
+                        crate::newgrf_spritegroup::RegisterSpan::EMPTY,
                     );
                     match callback {
                         CALLBACK_FAILED | 0 => {} // Do nothing.
@@ -1480,18 +1481,15 @@ pub(crate) fn finalise_engine_array(s: &Services) {
     }
 }
 
-/// `GetRailTypeInfo(rt)->badges`, through the resolver table's binding.
-#[allow(unsafe_code, reason = "the resolver table's leaf")]
+/// `GetRailTypeInfo(rt)->badges`.
 fn rail_type_badges(s: &Services, rt: RailType) -> crate::newgrf_specs::BadgeSpan {
-    // SAFETY: The leaf reads the live rail type's badges.
-    unsafe { (s.resolver().rail_badge)(rt) }
+    crate::rail::get_rail_type_info(s.resolver().shared, rt).badges()
 }
 
-/// `GetRoadTypeInfo(rt)->badges`, through the resolver table's binding.
-#[allow(unsafe_code, reason = "the resolver table's leaf")]
+/// `GetRoadTypeInfo(rt)->badges`.
 fn road_type_badges(s: &Services, rt: RoadType) -> crate::newgrf_specs::BadgeSpan {
-    // SAFETY: The leaf reads the live road type's badges.
-    unsafe { (s.resolver().road_badge)(rt) }
+    let shared = s.resolver().shared;
+    crate::road::get_road_type_info(crate::type_availability::services(shared), rt).badges()
 }
 
 /// `FinaliseBadges`' engine loop for the badge of `file`: append `badge` to every engine

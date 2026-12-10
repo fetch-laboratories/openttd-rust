@@ -120,10 +120,8 @@ impl EffectVehicle {
         self.owner.set_animation_substate(state);
     }
     /// `spritenum`, through the resolver table's reader.
-    #[allow(unsafe_code)]
     fn spritenum(self, t: &Tables) -> u8 {
-        // SAFETY: The live record of the shell.
-        unsafe { (t.vehicles.newgrf().sprite)(self.record.0.as_ptr()) }
+        self.record.spritenum(t.vehicles.newgrf())
     }
     /// `spritenum = sprite`.
     fn set_spritenum(self, t: &Tables, sprite: u8) {
@@ -1108,7 +1106,7 @@ mod tests {
     }
     extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
         let mut resolver = crate::newgrf_vehicle::TEST_TABLE;
-        resolver.sprite = spritenum;
+        resolver.spritenum = spritenum;
         Box::leak(Box::new(resolver))
     }
 

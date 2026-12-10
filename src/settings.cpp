@@ -64,11 +64,9 @@
 #include "rust/clock_ffi.h"
 #include "rust/company_adapter.h"
 #include "rust/vehicle_transaction_ffi.h"
-#include "rust/vehicle_refit_ffi.h"
 #include "rust/engine_loading_ffi.h"
 #include "rust/command_cost_services.h"
 #include "rust/settings_services.h"
-#include "rust/vehicle_services.h"
 #include "rust/company_services.h"
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDSettingServices.hpp"
@@ -1787,29 +1785,24 @@ static std::string_view SettingName(OpenTTDByteSpan name)
 const OpenTTDSettingServices &GetRustSettingServices() noexcept
 {
 	static const OpenTTDSettingServices services{
-		.shared = &GetRustSharedServices(),
 		.clock = &GetRustClockServices(),
 		.company = &GetRustCompanyServices(),
-		.transactions = &GetRustVehicleTransactionServices(),
-		.refit = &GetRustVehicleRefitServices(),
-		.schedule = &LinkGraphSchedule::services,
 		.engines = &GetRustEngineLoadingServices(),
-		.environment = GetRustEnvironmentServices(),
-		.client_vehicle_defaults = RustClientVehicleDefaults,
-		.company_vehicle_defaults = RustCompanyVehicleDefaults,
-		.set_service_interval = RustIndexedVehicleWrite<uint16_t, RustVehicleSetServiceInterval>,
-		.set_service_interval_percent = RustIndexedVehicleWrite<bool, RustVehicleSetServiceIntervalIsPercent>,
-		.newgame_minutes_per_year = RustNewgameMinutesPerCalendarYear,
-		.set_minutes_per_year = RustSetMinutesPerCalendarYear,
-		.set_newgame_wallclock = RustSetNewgameWallclockUnits,
-		.setting = [](OpenTTDByteSpan name) noexcept { return GetSettingFromName(SettingName(name)); },
-		.company_setting = [](OpenTTDByteSpan name) noexcept { return GetCompanySettingFromName(SettingName(name)); },
-		.setting_current = [](const SettingDesc *sd) noexcept { return SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to); },
-		.setting_int = [](const SettingDesc *sd) noexcept { return sd->IsIntSetting(); },
-		.setting_editable = [](const SettingDesc *sd) noexcept { return sd->IsEditable(true); },
-		.change_game_setting = [](const SettingDesc *sd, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value); },
+		.schedule = &LinkGraphSchedule::services,
+		.shared = &GetRustSharedServices(),
+		.transactions = &GetRustVehicleTransactionServices(),
+
+		.client_vehicle_defaults = &_settings_client.company.vehicle,
+		.newgame_minutes_per_calendar_year = &_settings_newgame.economy.minutes_per_calendar_year,
+		.newgame_timekeeping_units = &_settings_newgame.economy.timekeeping_units,
+
 		.change_company_setting = [](const SettingDesc *sd, uint8_t company, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(RustCompanySettings(company), value); },
-		.error_message = [](uint32_t message) noexcept { ShowErrorMessage(GetEncodedString(message), {}, WL_ERROR); },
+		.change_game_setting = [](const SettingDesc *sd, int32_t value) noexcept { sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value); },
+		.company_setting = [](OpenTTDByteSpan name) noexcept { return GetCompanySettingFromName(SettingName(name)); },
+		.setting = [](OpenTTDByteSpan name) noexcept { return GetSettingFromName(SettingName(name)); },
+		.setting_current = [](const SettingDesc *sd) noexcept { return SlIsObjectCurrentlyValid(sd->save.version_from, sd->save.version_to); },
+		.setting_editable = [](const SettingDesc *sd) noexcept { return sd->IsEditable(true); },
+		.setting_int = [](const SettingDesc *sd) noexcept { return sd->IsIntSetting(); },
 	};
 	return services;
 }

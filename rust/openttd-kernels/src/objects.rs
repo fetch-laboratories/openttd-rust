@@ -3132,8 +3132,10 @@ pub unsafe extern "C" fn openttd_rust_object_callback(
     registers: *mut i32,
     count: usize,
 ) -> u16 {
+    // SAFETY: The caller's contract: `registers` addresses `count` writable registers for the call.
+    let regs100 = unsafe { RegisterSpan::from_raw(registers, count) };
     // SAFETY: The caller's contract.
-    get_object_callback(unsafe { &*args }, RegisterSpan::from_raw(registers, count))
+    get_object_callback(unsafe { &*args }, regs100)
 }
 
 /// Helper class for animation control.

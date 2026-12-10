@@ -77,7 +77,7 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
     let mut result = Servicing::Nobody;
     let mut from = 0;
     while let Some(v) = (shared.vehicle_next)(from) {
-        from = unsafe { (grf.id)(v.0.as_ptr()) }.wrapping_add(1);
+        from = v.index(grf).0.wrapping_add(1);
         // Is it worthwhile to try this vehicle?
         if v.owner() != local_company() && !matches!(result, Servicing::Nobody) {
             continue;
@@ -90,7 +90,7 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
                 let mut part = Some(v);
                 while let Some(u) = part {
                     can_cargo_service_industry(
-                        CargoType(unsafe { (grf.cargo_type)(u.0.as_ptr()) }),
+                        u.cargo_type(grf),
                         shell,
                         ind,
                         s,
@@ -102,7 +102,7 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
             }
             VehicleType::VEH_ROAD | VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT => {
                 can_cargo_service_industry(
-                    CargoType(unsafe { (grf.cargo_type)(v.0.as_ptr()) }),
+                    v.cargo_type(grf),
                     shell,
                     ind,
                     s,

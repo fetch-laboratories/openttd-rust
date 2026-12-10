@@ -55,7 +55,7 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle::visits::{Services as Visits, refresh_links};
 use crate::vehicle_base::{OpenTTDVehicleShell, VehState, VehStates};
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
-use crate::vehicle_type::{VehicleID, VehicleType};
+use crate::vehicle_type::VehicleType;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
@@ -1585,7 +1585,6 @@ pub struct Loading {
     pub(crate) cargo_capacity: extern "C" fn(VehicleRef) -> CargoCapacity,
     pub(crate) cargo_type: extern "C" fn(VehicleRef) -> u8,
     pub(crate) unload_type: extern "C" fn(VehicleRef) -> u8,
-    pub(crate) load_unload_ticks: extern "C" fn(VehicleRef) -> u16,
     pub(crate) passenger_cargo: extern "C" fn(VehicleRef) -> bool,
     pub(crate) station_length_penalty: extern "C" fn() -> bool,
     pub(crate) current_company: extern "C" fn() -> u8,
@@ -1814,6 +1813,7 @@ fn get_load_amount(
                 v,
                 crate::newgrf_properties::PropertyID::PROP_VEHICLE_LOAD_AMOUNT,
                 i32::from(crate::newgrf_callbacks::CALLBACK_FAILED),
+                false,
             ) as u16;
         } else if e
             .info()
@@ -1828,6 +1828,7 @@ fn get_load_amount(
                 0,
                 v.engine_type(),
                 Some(v),
+                crate::newgrf_spritegroup::RegisterSpan::EMPTY,
             );
         }
         if cb_load_amount != crate::newgrf_callbacks::CALLBACK_FAILED {
@@ -2383,10 +2384,10 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         unsafe {
             (&raw mut (*ge).last_speed).write(clamp_to_u8(i64::from(t)));
         }
-        let resolver = unsafe { &*(vehicle.newgrf)() };
+        let resolver = vehicle.newgrf();
         let age = crate::timer_game_common::calendar_year()
             .0
-            .wrapping_sub(unsafe { (resolver.build_year)(front.0.as_ptr()) });
+            .wrapping_sub(front.build_year(resolver).0);
         unsafe {
             (&raw mut (*ge).last_age).write(clamp_to_u8(i64::from(age)));
         }
@@ -2407,13 +2408,11 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 && may_load_under_exclusive_rights(st, v, w)
             {
                 if v_cargo.stored_count() == 0 {
-                    unsafe {
-                        crate::newgrf_vehicle::trigger(
-                            vehicle,
-                            v,
-                            crate::newgrf_vehicle::Trigger::NewCargo,
-                        );
-                    };
+                    crate::newgrf_vehicle::trigger_vehicle_randomisation(
+                        vehicle.newgrf(),
+                        v,
+                        crate::vehicle_type::VehicleRandomTrigger::NewCargo,
+                    );
                 }
                 if control.gradual {
                     cap_left = cap_left.min(get_load_amount(v, control.gradual, l, unsafe {
@@ -2607,9 +2606,11 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         /* Make sure the vehicle is marked dirty, since we need to update the NewGRF
          * properties such as weight, power and TE whenever the trigger runs. */
         dirty_vehicle = true;
-        unsafe {
-            crate::newgrf_vehicle::trigger(vehicle, front, crate::newgrf_vehicle::Trigger::Empty);
-        };
+        crate::newgrf_vehicle::trigger_vehicle_randomisation(
+            vehicle.newgrf(),
+            front,
+            crate::vehicle_type::VehicleRandomTrigger::Empty,
+        );
     }
     if dirty_vehicle {
         set_window_dirty(
@@ -2617,9 +2618,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             WindowNumber::from(front.owner()),
         );
         let vehicles = unsafe { &*l.vehicle };
-        // SAFETY: The vehicle table's NewGRF table is immutable and process-wide; the
-        // front record is live.
-        let index = VehicleID(unsafe { ((*(vehicles.newgrf)()).id)(front.0.as_ptr()) });
+        let index = front.index(vehicles.newgrf());
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(index));
         (unsafe { &*vehicles.maintenance }.mark_dirty)(front);
     }
@@ -2700,10 +2699,11 @@ unsafe fn load_unload_station_queue(
             VehStates::from_element(VehState::Stopped)
                 .with(VehStates::from_element(VehState::Crashed)),
         ) {
+            let newgrf = unsafe { &*l.vehicle }.newgrf();
             if map.types.assertions() {
-                map.check((l.load_unload_ticks)(v) != 0);
+                map.check(v.load_unload_ticks(newgrf) != 0);
             }
-            let ticks = (l.load_unload_ticks)(v).wrapping_sub(1);
+            let ticks = v.load_unload_ticks(newgrf).wrapping_sub(1);
             (l.set_load_ticks)(v, ticks);
             if ticks == 0 {
                 last_loading = Some(v);
@@ -2862,7 +2862,6 @@ crate::abi::layouts! {
         cargo_capacity,
         cargo_type,
         unload_type,
-        load_unload_ticks,
         passenger_cargo,
         station_length_penalty,
         current_company,

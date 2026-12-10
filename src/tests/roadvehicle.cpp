@@ -19,6 +19,7 @@
 #include "fixture_map.hpp"
 #include "../rust/service_table_check.hpp"
 #include "../rust/shared_services_table.h"
+#include "../rust/newgrf_vehicle_table.h"
 #include "abi-record-setting_addresses.h"
 #include "abi-visit-OpenTTDVehicleResolverServices.hpp"
 #include "../safeguards.h"
@@ -211,6 +212,7 @@ TEST_CASE("NewGRF cache - canonical native aliases, snapshots and indexed reuse"
 	static_assert(std::is_trivially_destructible_v<NewGRFCache>);
 	auto check = [](Vehicle *v) {
 		CHECK(&v->grf_cache == v->rust_grf_cache.state);
+		CHECK(v->record->grf_cache == v->rust_grf_cache.state);
 		CHECK(v->grf_cache == NewGRFCache{});
 		v->grf_cache.consist_cargo_information = 0x12345678;
 		v->grf_cache.cache_valid = 31;

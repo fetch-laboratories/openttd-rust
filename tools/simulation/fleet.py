@@ -613,6 +613,7 @@ def check(
             "FLEET resolver-caller-grf true true true",
             "FLEET resolver-wide-badge true true",
             "FLEET resolver-reentry true true true",
+            "FLEET resolver-profile true true true",
             "FLEET resolver-property true true",
             "FLEET resolver-probability true true true",
             "FLEET resolver-probability-failed true true",

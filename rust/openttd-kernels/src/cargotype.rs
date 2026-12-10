@@ -107,6 +107,11 @@ impl<'a> CargoSpecRef<'a> {
         (self.s.multiplier)(self.cs)
     }
 
+    /// `CargoSpec::weight`: weight of a single unit of this cargo type in 1/16 ton (62.5 kg).
+    pub(crate) fn weight(self) -> u8 {
+        (self.s.weight)(self.cs)
+    }
+
     /// `CargoSpec::classes`: classes of this cargo type.
     pub(crate) fn classes(self) -> CargoClasses {
         CargoClasses((self.s.classes)(self.cs))

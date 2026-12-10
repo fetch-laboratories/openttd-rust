@@ -787,9 +787,6 @@ mod control_tests {
         ALLOCATION_ANSWER.set(None);
     }
 
-    extern "C" fn client_defaults() -> *mut VehicleDefaults {
-        VEHICLE_DEFAULTS.get()[1]
-    }
     /// The company record the test passes; only its address is compared.
     const COMPANY_TWO: *mut OpenTTDCompany = std::ptr::dangling_mut();
     extern "C" fn company_defaults(c: *mut OpenTTDCompany) -> *mut VehicleDefaults {
@@ -801,10 +798,6 @@ mod control_tests {
     /// the client's defaults, ignoring the percent flag.
     #[test]
     fn service_intervals_read_the_type_field() {
-        let settings = crate::settings_table::Services {
-            client_vehicle_defaults: client_defaults,
-            ..crate::test_tables::SETTINGS
-        };
         let identity = crate::company_identity::Services {
             vehicle_defaults: company_defaults,
             ..crate::test_tables::COMPANY_IDENTITY
@@ -825,6 +818,10 @@ mod control_tests {
                 servint_ships: 65535,
             };
             VEHICLE_DEFAULTS.set([&raw mut company, &raw mut client]);
+            let settings = crate::settings_table::Services {
+                client_vehicle_defaults: &raw mut client,
+                ..crate::test_tables::SETTINGS
+            };
             for (kind, company_interval, client_interval) in [
                 (crate::vehicle_type::VehicleType::VEH_TRAIN, 0, 224),
                 (crate::vehicle_type::VehicleType::VEH_ROAD, 121, 0),
@@ -1953,7 +1950,7 @@ mod evidence_tests {
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         const TABLE: crate::newgrf_vehicle::Services =
-            crate::newgrf_vehicle::TEST_TABLE.with_id(vehicle_id);
+            crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
         std::ptr::from_ref(&TABLE)
     }
     extern "C" fn next_group(from: u32) -> crate::fleet::GroupRecord {
@@ -2018,16 +2015,7 @@ mod evidence_tests {
     }
     extern "C" fn clear_source_flags(_: crate::subsidy::Source) {}
     extern "C" fn settings() -> &'static crate::settings_table::Services {
-        const TABLE: crate::settings_table::Services = crate::settings_table::Services {
-            company_vehicle_defaults,
-            ..SETTINGS
-        };
-        &TABLE
-    }
-    extern "C" fn company_vehicle_defaults(
-        c: CompanyID,
-    ) -> *mut crate::settings_table::VehicleDefaults {
-        DEFAULTS.get()[usize::from(c.0)]
+        &SETTINGS
     }
     /// `&c->settings.vehicle` of a resolved company.
     extern "C" fn vehicle_defaults(
@@ -3003,7 +2991,7 @@ mod evidence_tests {
     type Part = (
         *mut crate::vehicle_base::VehicleRecord,
         Box<crate::orders::Consist>,
-        Box<crate::newgrf_vehicle::Cache>,
+        Box<crate::newgrf_vehicle::NewGRFCache>,
     );
     thread_local! {
         /// A takeover's vehicles, whose native shells carry their pool index.
@@ -3041,14 +3029,6 @@ mod evidence_tests {
         SHELLS.with_borrow(|s| s[shell_index(shell.cast())].0.cast())
     }
     extern "C" fn set_colourmap(_: crate::vehicle::VehicleRef, _: crate::gfx_type::PaletteID) {}
-    unsafe extern "C" fn cache(
-        v: *mut crate::vehicle::OpenTTDVehicle,
-    ) -> *mut crate::newgrf_vehicle::Cache {
-        SHELLS.with_borrow_mut(|s| {
-            let entry = s.iter_mut().find(|e| e.0.cast() == v).unwrap();
-            &raw mut *entry.2
-        })
-    }
     extern "C" fn set_interval(shell: *mut (), interval: u16, custom: bool, percent: bool) {
         trace(format!(
             "interval {} {interval} {custom} {percent} current {}",
@@ -3164,7 +3144,6 @@ mod evidence_tests {
         });
         TAKEOVER_SETTINGS.set(leak(crate::settings_table::Services {
             transactions,
-            company_vehicle_defaults,
             ..SETTINGS
         }));
         let s = leak(Services {
@@ -3184,9 +3163,8 @@ mod evidence_tests {
         s
     }
     extern "C" fn takeover_newgrf() -> *const crate::newgrf_vehicle::Services {
-        const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE
-            .with_id(vehicle_id)
-            .with_cache(cache);
+        const TABLE: crate::newgrf_vehicle::Services =
+            crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
         std::ptr::from_ref(&TABLE)
     }
     /// A road vehicle front engine of `owner`, with a custom service interval or not.
@@ -3210,7 +3188,9 @@ mod evidence_tests {
                 subtype,
                 1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.0
             );
-            s.push((v, consist, Box::default()));
+            let mut cache: Box<crate::newgrf_vehicle::NewGRFCache> = Box::default();
+            write_field!(v, grf_cache, &raw mut *cache);
+            s.push((v, consist, cache));
             VEHICLES.with_borrow_mut(|all| all.push(v));
         });
     }

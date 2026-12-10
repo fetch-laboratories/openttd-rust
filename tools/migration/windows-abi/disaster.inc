@@ -1,4 +1,5 @@
 #pragma once
+#include "rust/newgrf_vehicle_table.h"
 #include "rust/disaster_ffi.h"
 #include "rust/clock_ffi.h"
 #include "industrytype.h"

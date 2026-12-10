@@ -151,6 +151,7 @@ rust/openttd-kernels/src/newgrf_storage.rs
 rust/openttd-kernels/src/newgrf_storage/evidence_tests.rs
 rust/openttd-kernels/src/newgrf_townname.rs
 rust/openttd-kernels/src/newgrf_translation.rs
+rust/openttd-kernels/src/newgrf_vehicle.rs
 rust/openttd-kernels/src/node_hash.rs
 rust/openttd-kernels/src/objectives.rs
 rust/openttd-kernels/src/objectives/evidence_tests.rs
@@ -194,6 +195,8 @@ rust/openttd-kernels/src/script_tilelist.rs
 rust/openttd-kernels/src/script_types.rs
 rust/openttd-kernels/src/session.rs
 rust/openttd-kernels/src/session/evidence_tests.rs
+rust/openttd-kernels/src/settings_table.rs
+rust/openttd-kernels/src/settings_table/tests.rs
 rust/openttd-kernels/src/ship_control.rs
 rust/openttd-kernels/src/ship_yapf.rs
 rust/openttd-kernels/src/signal.rs

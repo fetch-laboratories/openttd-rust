@@ -35,22 +35,14 @@ impl BadgeSpan {
         (shared.get_badge_variable_result)(grffile.as_ptr().cast(), self.data, self.len, parameter)
     }
 
-    /// [`Self::get_badge_variable_result`] of `*ro.grffile`, for the resolvers of
-    /// `newgrf_vehicle.rs`, `objects.rs`, `newgrf_airport.rs` and `newgrf_roadstop.rs`, which
-    /// no pass has finished.
-    #[allow(unsafe_code, reason = "the evaluating resolver's live file")]
-    pub(crate) fn get_badge_variable_result_raw(
-        self,
-        shared: &crate::services::Services,
-        resolver: *const c_void,
-        parameter: u32,
-    ) -> u32 {
-        // SAFETY: A resolver's file is live while it resolves, and the original dereferences
-        // it unchecked.
-        let grffile = unsafe {
-            crate::newgrf::GRFFileRef::of(shared, (shared.resolver_grf_file)(resolver).cast())
-        };
-        self.get_badge_variable_result(shared, grffile, parameter)
+    /// `std::ranges::find(badges, index) != std::end(badges)`: whether the span holds `index`.
+    #[allow(unsafe_code, reason = "the live native badge vector the span borrows")]
+    pub(crate) fn contains(self, index: crate::newgrf_badge_type::BadgeID) -> bool {
+        if self.len == 0 {
+            return false;
+        }
+        // SAFETY: The span borrows `len` live badge IDs for this synchronous call.
+        unsafe { std::slice::from_raw_parts(self.data, self.len) }.contains(&index.0)
     }
 }
 

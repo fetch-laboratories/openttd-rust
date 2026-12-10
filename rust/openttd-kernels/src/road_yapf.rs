@@ -450,7 +450,8 @@ impl<'a> CYapfRoad<'a> {
             // `TransportTypeChar`
             'r',
             if destination_found { '-' } else { '!' },
-            self.vehicle.unitnumber(self.s),
+            self.vehicle
+                .unitnumber(crate::movement::table(self.s).vehicle().newgrf()),
             self.num_steps,
             self.open_count(),
             self.closed_count(),

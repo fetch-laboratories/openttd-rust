@@ -4315,7 +4315,7 @@ impl Ctx<'_> {
     ) -> (StringID, *const crate::services::TownHandle) {
         let mut authority_refuse_message = STR_NULL;
         let mut authority_refuse_town = std::ptr::null();
-        if unsafe { (*self.s.shared).settings().station_noise.read() } {
+        if unsafe { (*self.s.shared).settings() }.station_noise_level() {
             /* do not allow to build a new airport if this raise the town noise over the maximum allowed by town */
             // `nearest` is read only with the setting on: with no towns the original
             // returns the estimate without dereferencing it.
@@ -4563,7 +4563,7 @@ impl Ctx<'_> {
         };
         self.after_station_tile_set_change(st, true, StationType::Airport);
         (self.s.station_view_invalidate)(st, -1);
-        if unsafe { (*self.s.shared).settings().station_noise.read() } {
+        if unsafe { (*self.s.shared).settings() }.station_noise_level() {
             (self.s.town_view_dirty)(nearest);
         }
     }
@@ -4634,7 +4634,7 @@ impl Ctx<'_> {
             unsafe {
                 noise_reached.write(noise_reached.read().wrapping_sub(u16::from(noise)));
             }
-            if unsafe { (*self.s.shared).settings().station_noise.read() } {
+            if unsafe { (*self.s.shared).settings() }.station_noise_level() {
                 (self.s.town_view_dirty)(nearest);
             }
         }
@@ -4714,9 +4714,15 @@ pub unsafe extern "C" fn openttd_rust_station_airport_nearest(
 /// each town.
 /// # Safety
 /// Tables and serialized station/town pools remain live throughout this entry.
+pub(crate) unsafe fn update_airports_noise(s: *const CommandServicesTable) {
+    unsafe { Ctx::new(s) }.update_airports_noise();
+}
+/// [`update_airports_noise`] for C++.
+/// # Safety
+/// As [`update_airports_noise`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_update_airport_noise(s: *const CommandServicesTable) {
-    unsafe { Ctx::new(s) }.update_airports_noise();
+    unsafe { update_airports_noise(s) };
 }
 /// # Safety
 /// Native tables and distinct result slots remain live for the serialized command.

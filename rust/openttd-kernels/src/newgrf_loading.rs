@@ -971,7 +971,7 @@ fn initialize_patch_flags(s: &Services) {
             | (1 << 0x1E); // generalfixes
         (*flags)[0] = flag;
 
-        let flag = (u32::from(settings.station_noise.read()) << 0x07) // moreairports - based on units of noise
+        let flag = (u32::from(settings.station_noise_level()) << 0x07) // moreairports - based on units of noise
             | (1 << 0x08)                                             // mammothtrains
             | (1 << 0x09)                                             // trainrefit
             | (0 << 0x0B)                                             // subsidiaries

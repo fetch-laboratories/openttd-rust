@@ -548,8 +548,6 @@ pub struct Leaves {
     pub backup_set_service_interval: unsafe extern "C" fn(backup: *mut c_void, interval: u16),
     /// `v->name = ob->name`.
     pub vehicle_set_name: unsafe extern "C" fn(v: *mut c_void, backup: *const c_void),
-    /// `v->service_interval = interval`.
-    pub vehicle_set_service_interval: unsafe extern "C" fn(v: *mut c_void, interval: u16),
 
     // Lookups still stored in C++ pools (#634, #638).
     /// `BaseStation::GetIfValid(index)`, null where invalid.
@@ -878,11 +876,6 @@ impl OrderView<'_> {
     #[inline]
     pub(crate) fn destination(self) -> DestinationID {
         DestinationID(read_field!(self.0, dest))
-    }
-    /// The raw `dest`, for the `NewGRF` variable that returns it as an integer.
-    #[inline]
-    pub(crate) fn destination_raw(self) -> u16 {
-        self.destination().0
     }
     /// `Order::IsRefit`: is this order a refit order.
     #[inline]
@@ -5675,7 +5668,7 @@ fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef, s: &Leaves) -> bool {
     }
 
     /* If all else is equal, use some unique index to sort it the same way. */
-    b.unitnumber(s.shared()) < a.unitnumber(s.shared())
+    b.unitnumber(s.newgrf()) < a.unitnumber(s.newgrf())
 }
 
 /// `CmdSetTimetableStart`'s arguments.
@@ -6118,9 +6111,7 @@ fn copy_consist_properties_from_backup(v: VehicleRef, ob: OrderBackupRef, s: &Le
     unsafe { (s.vehicle_set_name)(v.shell(), ob.shell) };
     consist(v).copy_consist_properties_from(ob.consist, || {
         // SAFETY: As above.
-        unsafe {
-            (s.vehicle_set_service_interval)(v.shell(), (s.backup_service_interval)(ob.shell));
-        }
+        v.set_service_interval(s.newgrf(), unsafe { (s.backup_service_interval)(ob.shell) });
     });
 }
 
@@ -6522,12 +6513,6 @@ pub extern "C" fn openttd_rust_order_equals(p: *const Order, other: *const Order
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_order_assign(p: *mut Order, other: *const Order) {
     order_mut(p).assign_order(order_arg(other));
-}
-/// `Order::MapOldOrder`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_convert(p: *const Order) -> u16 {
-    order_arg(p).map_old_order()
 }
 /// `Order::GetLocation`.
 #[allow(unsafe_code)]
@@ -7101,7 +7086,6 @@ crate::abi::layouts! {
         backup_set_name,
         backup_set_service_interval,
         vehicle_set_name,
-        vehicle_set_service_interval,
         base_station_get_if_valid,
         waypoint_get_if_valid,
         debug_check_sanity,

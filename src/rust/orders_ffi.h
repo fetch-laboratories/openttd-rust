@@ -76,7 +76,6 @@ struct OpenTTDOrdersLeaves {
 	void (*backup_set_name)(void *backup, const void *v) noexcept OPENTTD_SERVICE_DEFAULT(backup_set_name);
 	void (*backup_set_service_interval)(void *backup, uint16_t interval) noexcept OPENTTD_SERVICE_DEFAULT(backup_set_service_interval);
 	void (*vehicle_set_name)(void *v, const void *backup) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_set_name);
-	void (*vehicle_set_service_interval)(void *v, uint16_t interval) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_set_service_interval);
 	/* Lookups still stored in C++ pools (#634, #638). */
 	BaseStation *(*base_station_get_if_valid)(uint16_t index) noexcept OPENTTD_SERVICE_DEFAULT(base_station_get_if_valid);
 	BaseStation *(*waypoint_get_if_valid)(uint16_t index) noexcept OPENTTD_SERVICE_DEFAULT(waypoint_get_if_valid);
@@ -106,7 +105,6 @@ void openttd_rust_order_implicit(void *, uint16_t);
 void openttd_rust_order_refit(void *, uint8_t);
 uint8_t openttd_rust_order_equals(const void *, const void *);
 void openttd_rust_order_assign(void *, const void *);
-uint16_t openttd_rust_order_convert(const void *);
 uint32_t openttd_rust_order_location(const void *, OpenTTDVehicle *, uint8_t, const OpenTTDOrdersLeaves *);
 uint32_t openttd_rust_order_distance(uint8_t, uint8_t, OpenTTDVehicle *, int32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_list_init(void *, OpenTTDVehicle *, const OpenTTDOrdersLeaves *);

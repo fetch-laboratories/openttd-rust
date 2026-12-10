@@ -275,13 +275,15 @@ fn run_economy_vehicle_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
                     0,
                     v.engine_type(),
                     Some(v),
+                    crate::newgrf_spritegroup::RegisterSpan::EMPTY,
                 );
                 if callback != CALLBACK_FAILED {
                     if has_bit(callback, 0) {
-                        // SAFETY: The live vehicle and table.
-                        unsafe {
-                            newgrf_vehicle::trigger(vs, v, newgrf_vehicle::Trigger::Callback32);
-                        } // Trigger vehicle trigger 10
+                        newgrf_vehicle::trigger_vehicle_randomisation(
+                            vs.newgrf(),
+                            v,
+                            crate::vehicle_type::VehicleRandomTrigger::Callback32,
+                        ); // Trigger vehicle trigger 10
                     }
 
                     // After a vehicle trigger, the graphics and properties of the vehicle could
@@ -755,7 +757,7 @@ mod tests {
                     play_vehicle_sound: sound,
                     ..crate::test_tables::VEHICLE
                 };
-                let newgrf = newgrf_vehicle::TEST_TABLE.with_cargo_owner(cargo_owner);
+                let newgrf = newgrf_vehicle::TEST_TABLE.with_cargo(cargo_owner);
                 after_tick::<false>(&tables, &vs, &newgrf, VehicleRef::of(self.part));
             }
         }
@@ -1611,7 +1613,7 @@ mod tests {
         extern "C" fn ageing_resolver() -> *const newgrf_vehicle::Services {
             thread_local! {
                 static RESOLVER: &'static newgrf_vehicle::Services =
-                    Box::leak(Box::new(newgrf_vehicle::TEST_TABLE.with_cargo_owner(ageing_cargo)));
+                    Box::leak(Box::new(newgrf_vehicle::TEST_TABLE.with_cargo(ageing_cargo)));
             }
             RESOLVER.with(|r| *r)
         }
@@ -1765,32 +1767,50 @@ mod tests {
         fn take_days() -> Vec<Day> {
             DAY.with(|d| std::mem::take(&mut *d.borrow_mut()))
         }
-        unsafe extern "C" fn resolve_callback(
-            _: *mut newgrf_vehicle::State,
-            id: u16,
-            callback: u16,
-            param1: u32,
-            param2: u32,
-            _: *mut i32,
-            _: usize,
-        ) -> u16 {
+        /// The engine's sprite group: the 32-day callback answers `ANSWER`, and the
+        /// rerandomisation of its trigger resolves nothing.
+        #[allow(unsafe_code, reason = "the evaluating record")]
+        extern "C" fn answer(
+            _: *const crate::newgrf_spritegroup::SpriteGroup,
+            ro: *mut crate::newgrf_spritegroup::ResolverObject,
+        ) -> crate::newgrf_spritegroup::ResultValue {
+            use crate::newgrf_spritegroup::ResolverResult;
+            // SAFETY: The evaluator passes its live vehicle record.
+            let (callback, param1, param2, scope) = unsafe {
+                (
+                    (*ro).callback,
+                    (*ro).callback_param1,
+                    (*ro).callback_param2,
+                    newgrf_vehicle::test_self_scope(ro),
+                )
+            };
+            if callback == CallbackID::CBID_RANDOM_TRIGGER {
+                return ResolverResult::Monostate.into();
+            }
             assert_eq!(
                 (callback, param1, param2),
-                (CallbackID::CBID_VEHICLE_32DAY_CALLBACK.0, 0, 0)
+                (CallbackID::CBID_VEHICLE_32DAY_CALLBACK, 0, 0)
             );
-            day(Day::Callback(EngineID(id)));
-            ANSWER.get()
+            day(Day::Callback(scope.self_type));
+            match ANSWER.get() {
+                CALLBACK_FAILED => ResolverResult::Monostate.into(),
+                answer => ResolverResult::CallbackResult(answer).into(),
+            }
         }
-        unsafe extern "C" fn engine_by_id(_: u16) -> *const crate::vehicle::OpenTTDEngine {
+        extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
+            thread_local! {
+                static TABLE: &'static crate::newgrf_spritegroup::Services =
+                    Box::leak(Box::new(crate::newgrf_spritegroup::native_table(answer)));
+            }
+            TABLE.with(|t| std::ptr::from_ref(*t))
+        }
+        extern "C" fn engine_by_id(_: u16) -> *const crate::vehicle::OpenTTDEngine {
             ENGINE.get()
         }
-        unsafe extern "C" fn cargo_type(_: *mut VehicleRecord) -> u8 {
+        extern "C" fn cargo_type(_: *mut VehicleRecord) -> u8 {
             0
         }
-        unsafe extern "C" fn cache(_: *mut VehicleRecord) -> *mut newgrf_vehicle::Cache {
-            Box::leak(Box::default())
-        }
-        unsafe extern "C" fn write_waiting(_: *mut VehicleRecord, waiting: u8) {
+        extern "C" fn write_waiting(_: *mut VehicleRecord, waiting: u8) {
             if waiting != 0 {
                 day(Day::Trigger(waiting));
             }
@@ -1816,22 +1836,21 @@ mod tests {
         }
         extern "C" fn day_resolver() -> *const newgrf_vehicle::Services {
             const CAPABILITIES: crate::engine_capabilities::Services =
-                crate::engine_capabilities::test_table_with_loading_and_shared(
+                (crate::engine_capabilities::test_table_with_loading_and_shared(
                     engine_loading,
                     &UNKNOWN_SHARED,
-                );
+                ))
+                .with_engine(engine_by_id);
             thread_local! {
                 static RESOLVER: &'static newgrf_vehicle::Services =
                     Box::leak(Box::new(
                         newgrf_vehicle::TEST_TABLE
-                            .with_cache(cache)
                             .with_capabilities(&CAPABILITIES)
                             .with_cargo_type(cargo_type)
-                            .with_engine_by_id(engine_by_id)
-                            .with_resolve_callback(resolve_callback)
                             .with_shared(day_shared())
-                            .with_write_waiting(write_waiting)
-                            .with_inert_randomisation(),
+                            .with_inert_randomisation()
+                            .with_set_waiting_random_triggers(write_waiting)
+                            .with_common(common),
                     ));
             }
             RESOLVER.with(|r| *r)
@@ -1910,8 +1929,9 @@ mod tests {
         ) -> *mut VehicleRecord {
             new_vehicle_of(index, VehicleType::VEH_ROAD);
             let part = record(index);
-            // SAFETY: The fresh record; the owners live for the isolated child.
+            // SAFETY: The fresh record; the owners and the cache live for the isolated child.
             unsafe {
+                (*part).grf_cache = Box::leak(Box::default());
                 (*part).road = road::openttd_rust_road_new().cast();
                 (*part).ground = ground_vehicle::openttd_rust_ground_new();
                 (*part).engine_type = engine;
@@ -1924,7 +1944,9 @@ mod tests {
             session::set_game_mode(GameMode::GM_NORMAL);
             timer_game_common::set_economy_date_fract(fraction);
             timer_game_common::set_calendar_date_fract(fraction);
-            ENGINE.set(crate::engine::openttd_rust_engine_new().cast());
+            let engine = crate::engine::openttd_rust_engine_new();
+            newgrf_vehicle::give_test_group(engine);
+            ENGINE.set(engine.cast());
         }
 
         /// `RunEconomyVehicleDayProc` over a pool with a hole: from the day fraction it visits every
@@ -1983,7 +2005,7 @@ mod tests {
             // SAFETY: The fresh records; the front lives for the isolated child.
             unsafe { (*part).first = front };
             let scheduler = day_scheduler(callback_vehicles());
-            let trigger = 1 << newgrf_vehicle::Trigger::Callback32.0;
+            let trigger = 1 << crate::vehicle_type::VehicleRandomTrigger::Callback32.0;
             for (answer, expected) in [
                 (
                     1,

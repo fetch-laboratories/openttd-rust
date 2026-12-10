@@ -27,9 +27,7 @@ inline uint16_t RustCargoSpecClasses(const CargoSpec *cs) noexcept { return cs->
 inline uint32_t RustCargoSpecLabel(const CargoSpec *cs) noexcept { return cs->label.base(); }
 inline CargoType RustCargoSpecIndex(const CargoSpec *cs) noexcept { return cs->Index(); }
 inline uint8_t RustCargoSpecBitnum(const CargoSpec *cs) noexcept { return cs->bitnum; }
-inline uint8_t RustCargoBitnum(CargoType cargo) noexcept { return RustCargoSpecBitnum(RustCargoSpec(cargo)); }
 inline StringID RustCargoName(CargoType cargo) noexcept { return RustCargoSpec(cargo)->name; }
-inline uint16_t RustCargoClasses(CargoType cargo) noexcept { return RustCargoSpecClasses(RustCargoSpec(cargo)); }
 inline uint OpenTTDScaleCargo(uint amount, bool town) noexcept { return ScaleByCargoScale(amount, town); }
 /* Raw inverse-map reads retain the native file and cargo-index preconditions;
  * they do not apply GetCargoTranslation's version or nullable-file policy. */

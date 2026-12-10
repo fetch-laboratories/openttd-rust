@@ -30,6 +30,8 @@ pub struct Services {
     pub environment: *const crate::services::EnvironmentServices,
     /// The company identity table, for `Company::Get` and `Company::GetIfValid`.
     pub identity: *const crate::company_identity::Services,
+    /// `RoadTypeInfo::badges`.
+    pub road_badges: extern "C" fn(*const RoadTypeInfo) -> crate::newgrf_specs::BadgeSpan,
     /// `RoadTypeInfo::cost_multiplier`.
     pub road_cost_multiplier: extern "C" fn(*const RoadTypeInfo) -> u16,
     /// `RoadTypeInfo::flags`.
@@ -99,6 +101,7 @@ crate::abi::layouts! {
         capabilities,
         environment,
         identity,
+        road_badges,
         road_cost_multiplier,
         road_flags,
         road_info,

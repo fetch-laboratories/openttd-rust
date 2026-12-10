@@ -1,5 +1,6 @@
 #pragma once
 
+#include "rust/newgrf_vehicle_table.h"
 #include "trees.inc"
 #include "vehicle_tables.inc"
 #include "rust/company_identity_ffi.h"
@@ -20,7 +21,7 @@ static void VehicleMaintenanceBoundary()
 	auto &maintenance = _vehicle_maintenance_probe;
 	static OpenTTDVehicleResolverServices resolver{};
 	resolver.value = [](OpenTTDVehicle *) noexcept { return int64_t{-257}; };
-	resolver.id = [](OpenTTDVehicle *) noexcept -> uint32_t { return 7; };
+	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 7; };
 	resolver.age = [](OpenTTDVehicle *) noexcept -> int32_t { return 100; };
 	resolver.max_age = [](OpenTTDVehicle *) noexcept -> int32_t { return 100; };
 	maintenance.set_value = [](OpenTTDVehicle *, int64_t value) noexcept { CHECK(value == -255); values++; };

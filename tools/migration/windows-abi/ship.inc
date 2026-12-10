@@ -1,3 +1,4 @@
+#include "rust/newgrf_vehicle_table.h"
 #include "controller-orders.hpp"
 #include "vehicle_tables.inc"
 #pragma once
@@ -141,7 +142,14 @@ static void ShipBoundary()
 		CHECK(ship_probe.record.tick_counter == 0 && ship_probe.record.running_ticks == 0 && ship_probe.consist.current_order_time == 0);
 		return 5;
 	};
-	ship_resolver.unit = [](OpenTTDVehicle *) noexcept -> uint16_t { return 1; };
+	ship_resolver.unitnumber = [](OpenTTDVehicle *) noexcept -> uint16_t { return 1; };
+	/* Rust borrows the whole table, so its table references name the fixture's tables. */
+	static OpenTTDEngineCapabilitiesServices ship_capabilities{};
+	ship_capabilities.vehicles = &ship_vehicle;
+	ship_capabilities.shared = &ship_probe.services;
+	ship_resolver.capabilities = &ship_capabilities;
+	ship_resolver.shared = &ship_probe.services;
+	ship_resolver.vehicle = &ship_vehicle;
 	ship_vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &ship_resolver; };
 	static uint8_t ship_delay;
 	ship_delay = 0;

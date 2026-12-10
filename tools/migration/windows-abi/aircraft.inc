@@ -3,6 +3,7 @@
 #include "rust/engine_capabilities_ffi.h"
 #include "rust/vehicle_visits_ffi.h"
 #include "aircraft-boundary.hpp"
+#include "vehicle-callbacks.hpp"
 
 #include "vehicle_tables.inc"
 #include "controller-orders.hpp"
@@ -67,35 +68,37 @@ static void AircraftDirectBoundary()
 		v.state->pos = 19;
 		aircraft_probe.order_owner->vehicle->current_order.type = 3;
 	};
+	static OpenTTDEngine *engine_record;
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.capabilities = &AircraftTestCapabilities(vehicle, shared);
+	auto &capabilities = AircraftTestCapabilities(vehicle, shared);
+	capabilities.engine = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine_record; };
+	resolver.capabilities = &capabilities;
 	resolver.shared = &shared;
 	resolver.vehicle = &vehicle;
 	vehicle.newgrf = []() noexcept -> const OpenTTDVehicleResolverServices * { return &resolver; };
-	static OpenTTDEngine *engine_record;
 	engine_record = openttd_rust_engine_new();
 	const OpenTTDEngineDefaults defaults{};
 	openttd_rust_engine_construct(engine_record, &defaults, VEH_AIRCRAFT, UINT16_MAX);
 	engine_record->vehicle_info.aircraft.max_range = 41;
 	engine_record->info.cargo_age_period = 71;
 	vehicle.engine = [](OpenTTDVehicle *) noexcept -> const OpenTTDEngine * { return engine_record; };
-	/* GetVehicleProperty runs the production resolver: its speed callback answers 200, and
-	 * the cargo age and range callbacks fail, so the caches take the fallbacks 71 and 41. */
+	/* GetVehicleProperty runs the production resolver over the engine's native group: its
+	 * speed callback answers 200, and the cargo age and range callbacks fail, so the caches
+	 * take the fallbacks 71 and 41. */
 	p.record.first = p.shadow.first = &p.record;
-	resolver.engine_by_id = [](uint16_t) noexcept -> const OpenTTDEngine * { return engine_record; };
 	resolver.cargo_type = [](OpenTTDVehicle *) noexcept -> uint8_t { return 0; };
 	static uint16_t speed_answer;
 	speed_answer = 200;
-	resolver.resolve_callback = [](OpenTTDVehicleResolverState *, uint16_t, uint16_t callback, uint32_t property, uint32_t, int32_t *, size_t) noexcept -> uint16_t {
-		CHECK(callback == CBID_VEHICLE_MODIFY_PROPERTY);
-		if (property == 0x0C) return speed_answer;
-		CHECK(property == 0x1C || property == 0x1F);
-		return CALLBACK_FAILED;
-	};
+	FixtureVehicleCallbacks<[](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept {
+		CHECK(ro->callback == CBID_VEHICLE_MODIFY_PROPERTY);
+		if (ro->callback_param1 == 0x0C) return FixtureCallbackResult(speed_answer);
+		CHECK(ro->callback_param1 == 0x1C || ro->callback_param1 == 0x1F);
+		return FixtureCallbackResult(CALLBACK_FAILED);
+	}>(resolver, engine_record);
 	p.record.subtype = 2;
 	p.vehicle = {&p.record, openttd_rust_aircraft_state_new(), 17};
 	p.record.aircraft = p.shadow.aircraft = p.vehicle.state;
-	resolver.id = [](OpenTTDVehicle *) noexcept -> uint32_t { return 18; };
+	resolver.index = [](OpenTTDVehicle *) noexcept -> uint32_t { return 18; };
 	CHECK(openttd_test_aircraft_event(&leaves, p.vehicle, false));
 	CHECK(p.orders == 1 && p.vehicle.state->pos == 19 && p.vehicle.state->cached_max_range == 41 && p.vehicle.state->cached_max_range_sqr == 1681);
 	CHECK(p.record.cached_max_speed == 2560 && p.record.cached_cargo_age_period == 71 && p.shadow.cached_cargo_age_period == 71);
@@ -188,7 +191,7 @@ static void AircraftPhaseBoundary()
 	p.rotor.shell = reinterpret_cast<OpenTTDVehicleShell *>(&p.rotor);
 	p.record.aircraft = p.shadow.aircraft = p.rotor.aircraft = state.get();
 	static OpenTTDVehicleResolverServices resolver{};
-	resolver.id = [](OpenTTDVehicle *record) noexcept -> uint32_t { return record == &aircraft_probe.shadow ? 18 : 19; };
+	resolver.index = [](OpenTTDVehicle *record) noexcept -> uint32_t { return record == &aircraft_probe.shadow ? 18 : 19; };
 	resolver.capabilities = &AircraftTestCapabilities(v, s);
 	resolver.shared = &s;
 	resolver.vehicle = &v;
