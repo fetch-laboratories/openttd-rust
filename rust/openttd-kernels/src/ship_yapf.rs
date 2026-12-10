@@ -1498,7 +1498,7 @@ pub unsafe extern "C" fn openttd_rust_ship_path_push(p: *mut ShipPathCache, td: 
     // SAFETY: The path-cache contract of this function.
     unsafe { &mut *p }.0.push(Trackdir(td));
 }
-/// `ShipPathCache::clear` for C++.
+/// Empty the path cache, for the ship YAPF protocol fixture (`src/tests/ship_yapf_protocol.hpp`).
 ///
 /// # Safety
 /// `p` meets the module's path-cache contract.
@@ -1635,11 +1635,7 @@ mod tests {
     extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {
         crate::vehicle::EngineRef::of(ENGINE.get())
     }
-    #[allow(
-        unsafe_code,
-        reason = "a stand-in for the native table's `unsafe` service"
-    )]
-    unsafe extern "C" fn unit(_: *mut crate::vehicle_type::OpenTTDVehicle) -> u16 {
+    extern "C" fn unit(_: *mut crate::vehicle_type::OpenTTDVehicle) -> u16 {
         4242
     }
 

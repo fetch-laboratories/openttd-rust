@@ -529,21 +529,9 @@
   "site": "rust/openttd-kernels/src/ship_yapf.rs | fn openttd_rust_ship_path_clear | allow unsafe_code",
   "operation": "ship_yapf::openttd_rust_ship_path_clear",
   "source_contract": "ship_yapf.rs's path-cache contract: each cache pointer comes from `openttd_rust_ship_state_path` of a live ship owner and is exclusive for the call; an index is below the cache's size (ship.h)",
-  "reason": "#1175: Was under the module-wide `#[allow(unsafe_code)]` on `mod ship_yapf` in lib.rs (decision 5 of the F4 plan). The export of `ShipPathCache::clear`: empties the cache of the Rust-owned path cache through the native `Ship` shell's pointer.",
-  "retiring_owner": "#3",
-  "retirement_condition": "Retires when `ShipPathCache::clear` (`src/ship.h`) has no C++ caller, because the ship controller and its path cache are reached from Rust only. #3 tracks the remaining modules."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
-  "site": "rust/openttd-kernels/src/ship_yapf.rs | mod tests > fn unit | allow unsafe_code",
-  "operation": "ship_yapf::tests::unit",
-  "source_contract": "The test owns the records, tables and assertion policy it builds, on its own thread (ship_yapf.rs tests)",
-  "reason": "#1175: Was under the module-wide `#[allow(unsafe_code)]` on `mod ship_yapf` in lib.rs (decision 5 of the F4 plan). A stand-in for the native vehicle table's `unsafe extern \"C\"` unit-number service, which the table's field type requires.",
-  "retiring_owner": "#3",
-  "retirement_condition": "Retires when the vehicle unit-number service is a Rust function with a safe signature. #3 tracks the remaining modules."
+  "reason": "#1175: Was under the module-wide `#[allow(unsafe_code)]` on `mod ship_yapf` in lib.rs (decision 5 of the F4 plan). Empties the Rust-owned path cache for the ship YAPF protocol fixture, its only caller (`src/tests/ship_yapf_protocol.hpp`).",
+  "retiring_owner": "#725",
+  "retirement_condition": "Retires with the kept fixture export (`tools/kept-fixture-exports.txt`): when the ship YAPF protocol fixture `src/tests/ship_yapf_protocol.hpp` moves to Rust under #725."
  },
  {
   "kind": "suppression",
@@ -565,9 +553,9 @@
   "site": "rust/openttd-kernels/src/ship_yapf.rs | mod tests > fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path | allow unsafe_code",
   "operation": "ship_yapf::tests::closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path",
   "source_contract": "The test owns the records, tables and assertion policy it builds, on its own thread (ship_yapf.rs tests)",
-  "reason": "#1175: Was under the module-wide `#[allow(unsafe_code)]` on `mod ship_yapf` in lib.rs (decision 5 of the F4 plan). Binds the test assertion policy with `bind_test_policy` and builds a native vehicle record.",
+  "reason": "#1175: Was under the module-wide `#[allow(unsafe_code)]` on `mod ship_yapf` in lib.rs (decision 5 of the F4 plan). Binds the test assertion policy with `bind_test_policy`.",
   "retiring_owner": "#3",
-  "retirement_condition": "Retires when the assertion policy and vehicle records are Rust-owned, so a test binds and builds them safely. #3 tracks the remaining modules."
+  "retirement_condition": "Retires when the assertion policy is Rust-owned, so a test binds it safely. #3 tracks the remaining modules."
  },
  {
   "kind": "growth",
