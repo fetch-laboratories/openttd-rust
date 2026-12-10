@@ -14,6 +14,7 @@
 #include "../rust/industry_generation_adapter.hpp"
 #include "../rust/industry_shell_services.h"
 #include "../rust/industry_resolver_ffi.h"
+#include "../rust/industry_lifecycle_table.h"
 #include "../rust/override_manager_ffi.h"
 #include "../rust/industry_definition_ffi.h"
 #include "../newgrf/newgrf_internal.h"
