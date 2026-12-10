@@ -46,6 +46,34 @@ struct GrfActionHandler {
 static constexpr uint MAX_SPRITEGROUP = UINT8_MAX; ///< Maximum GRF-local ID for a spritegroup.
 
 #include "../rust/newgrf_loading_ffi.h"
+
+/* The members still written in C++, which the loader table's leaves and the fixtures call. */
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_BADGES>::Activation(uint first, uint last, int prop, ByteReader &buf);
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_BRIDGES>::Activation(uint first, uint last, int prop, ByteReader &buf);
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_CANALS>::Activation(uint first, uint last, int prop, ByteReader &buf);
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_CARGOES>::Reserve(uint first, uint last, int prop, ByteReader &buf);
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_GLOBALVAR>::Activation(uint first, uint last, int prop, ByteReader &buf);
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_GLOBALVAR>::Reserve(uint first, uint last, int prop, ByteReader &buf);
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_OBJECTS>::Activation(uint first, uint last, int prop, ByteReader &buf);
+template <> ChangeInfoResult GrfChangeInfoHandler<GSF_SOUNDFX>::Activation(uint first, uint last, int prop, ByteReader &buf);
+
+/* The ported features' members, for the fixtures that call them with their own reader. */
+template <GrfSpecFeature TFeature>
+ChangeInfoResult GrfChangeInfoHandler<TFeature>::Reserve(uint first, uint last, int prop, ByteReader &buf)
+{
+	ChangeInfoResult result;
+	if (openttd_rust_grf_change_info_reserve(&GetRustGrfLoadingServices(), TFeature, first, last, prop, &buf, &result) == 0) throw OTTDByteReaderSignal();
+	return result;
+}
+
+template <GrfSpecFeature TFeature>
+ChangeInfoResult GrfChangeInfoHandler<TFeature>::Activation(uint first, uint last, int prop, ByteReader &buf)
+{
+	ChangeInfoResult result;
+	if (openttd_rust_grf_change_info_activation(&GetRustGrfLoadingServices(), TFeature, first, last, prop, &buf, &result) == 0) throw OTTDByteReaderSignal();
+	return result;
+}
+
 /** Nonowning references into the process-wide Rust execution carrier. */
 struct GrfProcessingState {
 	GrfLoadingStage &stage = openttd_rust_grf_execution()->stage;
@@ -79,7 +107,6 @@ void MapSpriteMappingRecolour(PalSpriteID *grf_sprite);
 
 GRFFile *GetFileByGRFID(uint32_t grfid);
 GRFError *DisableGrf(StringID message = {}, GRFConfig *config = nullptr);
-bool HandleChangeInfoResult(std::string_view caller, ChangeInfoResult cir, GrfSpecFeature feature, uint8_t property);
 void GRFUnsafe(ByteReader &);
 
 

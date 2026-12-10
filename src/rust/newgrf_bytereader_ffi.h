@@ -6,7 +6,10 @@
 #include "../newgrf_badge_type.h"
 #include "../newgrf.h"
 #include "../newgrf/newgrf_bytereader.h"
+/** Storage for a native ByteReader that Rust holds on its stack; the reader is trivially destructible. */
+struct alignas(8) OpenTTDByteReaderStorage { uint8_t storage[32]; };
 struct OpenTTDByteReaderServices {
+	ByteReader *(*construct)(OpenTTDByteReaderStorage *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(construct);
 	bool (*has_data)(ByteReader *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(has_data);
 	bool (*peek_dword)(ByteReader *, uint32_t *) noexcept OPENTTD_SERVICE_DEFAULT(peek_dword);
 	bool (*read_bytes)(ByteReader *, size_t, const uint8_t **) noexcept OPENTTD_SERVICE_DEFAULT(read_bytes);

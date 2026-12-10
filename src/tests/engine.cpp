@@ -20,7 +20,6 @@
 #include "../rust/company_identity_ffi.h"
 #include "../rust/engine_services.h"
 #include "../rust/type_availability_ffi.h"
-#include "../rust/type_definitions_ffi.h"
 #include "../rust/type_registry_ffi.h"
 #include "../rail.h"
 #include "../road.h"

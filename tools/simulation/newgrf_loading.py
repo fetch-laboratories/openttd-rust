@@ -324,6 +324,44 @@ def fixtures(folder: Path, version: int) -> None:
         ),
     ):
         (folder / f"{name}.grf").write_bytes(grf(actions, version))
+    # Action 0's dispatch, one file per case: <00> <feature> <num-props> <num-info> <id>.
+    for name, identifier, changes in (
+        # A ship property no handler knows disables the file with the property's number.
+        ("change-unknown", b"A0U5", [bytes((0, 2, 1, 1, 0, 0x7F))]),
+        # Airports 127 and 128 pass the 128 a file may define: an invalid ID.
+        ("change-invalid-id", b"A0I5", [bytes((0, 13, 1, 2, 127, 8, 0))]),
+        # A feature past GSF_END is skipped; the canal property after it is read.
+        (
+            "change-past-end",
+            b"A0E5",
+            [bytes((0, 0x30, 1, 1, 0, 8, 0)), bytes((0, 5, 1, 1, 0, 8, 0))],
+        ),
+        # GSF_SIGNALS has no handler and is skipped likewise.
+        (
+            "change-signals",
+            b"A0S5",
+            [bytes((0, 14, 1, 1, 0, 8, 0)), bytes((0, 5, 1, 1, 1, 8, 0))],
+        ),
+        # Cargoes leave activation unhandled before their feature is marked.
+        ("change-cargo", b"A0C5", [bytes((0, 11, 0, 1, 0))]),
+        # Three properties announced, one present: the loop ends at the sprite's end.
+        ("change-short", b"A0N5", [bytes((0, 5, 3, 1, 0, 8, 0))]),
+        # The canal handler, still C++, reads past the sprite.
+        ("change-bounds", b"A0B5", [bytes((0, 5, 1, 1, 0, 8))]),
+        # The safety scan: bridge property 0x0D and an absent source are safe ...
+        (
+            "safety-bridge",
+            b"A0F5",
+            [
+                bytes((0, 6, 1, 1, 0, 0x0D, 0)),
+                bytes((0, 8, 1, 1, 0, 0x11)) + b"NONEDEST",
+            ],
+        ),
+        # ... a non-static source and any other property are not.
+        ("safety-source", b"A0G5", [bytes((0, 8, 1, 1, 0, 0x11)) + b"R471DEST"]),
+        ("safety-property", b"A0H5", [bytes((0, 1, 1, 1, 0, 8, 0))]),
+    ):
+        (folder / f"{name}.grf").write_bytes(grf([info(identifier), *changes], version))
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -491,6 +529,31 @@ def townname_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
     return names
 
 
+CHANGE_INFO_FILES = ("A0U5", "A0I5", "A0E5", "A0S5", "A0C5", "A0N5", "A0B5")
+SAFETY_FILES = ("safety-bridge", "safety-source", "safety-property")
+
+
+def change_info_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
+    """Require one Action 0 line per file and phase and one per safety scan."""
+    lines = [
+        line
+        for line in log
+        if line.startswith(("LOADING change-info ", "LOADING safety "))
+    ]
+    for phase in phases:
+        found = [
+            line.split()[3]
+            for line in lines
+            if line.startswith(f"LOADING change-info {phase} ")
+        ]
+        if sorted(found) != sorted(CHANGE_INFO_FILES):
+            raise RuntimeError("file-loaded Action 0 observation missing: " + phase)
+    scans = [line.split()[2] for line in lines if line.startswith("LOADING safety ")]
+    if sorted(scans) != sorted(SAFETY_FILES):
+        raise RuntimeError("file-loaded Action 0 safety scan missing")
+    return lines
+
+
 def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) -> None:
     if "newgrf_loading" not in scenario or run["exit"]:
         return
@@ -542,7 +605,14 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         if scenario["newgrf_loading"] in ("bindings", "reload")
         else []
     )
-    names = townname_observations(run["log"], phases) + snow + text + bindings
+    change_info = (
+        change_info_observations(run["log"], phases)
+        if scenario["newgrf_loading"] != "reload"
+        else []
+    )
+    names = (
+        townname_observations(run["log"], phases) + snow + text + bindings + change_info
+    )
     # Generated name bytes and style lookups are not saved; compare them across roles.
     key = (scenario["name"], mode)
     if role == "reference":

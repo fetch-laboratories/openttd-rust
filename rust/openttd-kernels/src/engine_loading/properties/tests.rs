@@ -10,7 +10,8 @@ use crate::engine::records::{
 };
 use crate::engine_loading::tests::{FILE, Settings, engine, fixture, lock};
 use crate::engine_loading::{GTED, LIST_ORDER_CHANGES, clear_mapping, resize_gted};
-use crate::newgrf_bytereader::ByteReader;
+use crate::newgrf::GRFFile;
+use crate::newgrf_bytereader::{ByteReader, NativeByteReader, Services as ReaderServices};
 use std::sync::Mutex;
 
 /// An original engine of `type`, with the record of that variant, defined by the stand-in
@@ -93,6 +94,7 @@ fn reads() -> ReaderServices {
     }
     use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable5};
     ReaderServices {
+        construct: unreachable3,
         has_data: unreachable2,
         peek_dword: unreachable2,
         read_bytes: unreachable3,

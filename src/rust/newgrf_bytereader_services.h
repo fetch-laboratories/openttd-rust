@@ -14,8 +14,8 @@
 #include "newgrf_bytereader_ffi.h"
 
 /* Failure preserves the native cursor movement and partial effects, leaving its
- * output untouched. Callers return from Rust before rethrowing in the parser's
- * native exception frame; no ByteReader borrow survives another parser call. */
+ * output untouched. The failure returns through Rust; no ByteReader borrow survives
+ * another parser call. */
 template <typename Action>
 inline bool RustGRFReadChecked(Action &&action) noexcept
 {
@@ -27,6 +27,10 @@ inline bool RustGRFReadChecked(Action &&action) noexcept
 	}
 }
 
+static_assert(sizeof(ByteReader) <= sizeof(OpenTTDByteReaderStorage));
+static_assert(alignof(ByteReader) <= alignof(OpenTTDByteReaderStorage));
+static_assert(std::is_trivially_destructible_v<ByteReader>);
+inline ByteReader *RustGRFConstructReader(OpenTTDByteReaderStorage *storage, const uint8_t *data, size_t len) noexcept { return std::construct_at(reinterpret_cast<ByteReader *>(storage), data, len); }
 inline bool RustGRFHasData(ByteReader *reader, size_t count) noexcept { return reader->HasData(count); }
 inline bool RustGRFPeekDWord(ByteReader *reader, uint32_t *value) noexcept { return RustGRFReadChecked([&] { *value = reader->PeekDWord(); }); }
 inline bool RustGRFReadBytes(ByteReader *reader, size_t count, const uint8_t **value) noexcept { return RustGRFReadChecked([&] { *value = reader->ReadBytes(count); }); }
@@ -77,6 +81,7 @@ inline bool RustGRFSkipBadgeList(ByteReader *reader) noexcept
 inline const OpenTTDByteReaderServices &GetRustByteReaderServices() noexcept
 {
 	static const OpenTTDByteReaderServices services{
+		.construct = RustGRFConstructReader,
 		.has_data = RustGRFHasData,
 		.peek_dword = RustGRFPeekDWord,
 		.read_bytes = RustGRFReadBytes,

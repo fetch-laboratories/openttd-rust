@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! House definition loading, validation and publication. Native shells and defaults
 //! remain canonical. Entries run under serialized GRF loading; no reference into
-//! native storage spans a callback. Read failures return before native rethrow.
+//! native storage spans a callback. A failed read returns through Action 0's dispatch.
 #![allow(
     unsafe_code,
     missing_docs,
@@ -27,7 +27,7 @@ use crate::house_type::HouseID;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_type::AnimationStatus;
-use crate::newgrf_bytereader::{ByteReaderRef, NativeByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_NEWGRF_ERROR_LIST_PROPERTY_TOO_LONG};
@@ -82,8 +82,6 @@ pub struct Services {
     set_animation: extern "C" fn(Spec, u8, u8),
     resize_specs: extern "C" fn(usize),
     move_spec: extern "C" fn(Spec, u16),
-    set_override: extern "C" fn(Spec, u16),
-    set_enabled: extern "C" fn(Spec, bool),
     set_flags: extern "C" fn(Spec, u8),
     set_min_year: extern "C" fn(Spec, i32),
     set_max_year: extern "C" fn(Spec, i32),
@@ -114,7 +112,7 @@ crate::abi::layouts! {
     "OpenTTDHouseDefinitionPart" ["house_definition"] => Part { flags, population, enabled };
     "OpenTTDHouseDefinitionEarly" ["house_definition"] => Early { year, availability, enabled };
     "OpenTTDHouseDefinitionCargo" ["house_definition"] => Cargo { label, cargo };
-    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, get, count, clear_specs, reserve_specs, append_default, file_count, file_at, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, watched, map_string, set_animation, resize_specs, move_spec, set_override, set_enabled, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
+    "OpenTTDHouseDefinitionServices" ["house_definition"] => Services { resolver, get, count, clear_specs, reserve_specs, append_default, file_count, file_at, validity, part, flags, early, cargo, set_cargo, set_label, set_acceptance, set_colour, watched, map_string, set_animation, resize_specs, move_spec, set_flags, set_min_year, set_max_year, set_population, set_mail, set_rating, set_removal, set_availability, set_callbacks, set_processing, set_probability, set_extra, set_animation_speed, set_class_id, set_minimum_life, set_watched };
 }
 
 /// Ignore a house property, retaining its original byte consumption.
@@ -151,8 +149,12 @@ fn ignore_property(
     }
     Ok(ChangeInfoResult::CIR_SUCCESS)
 }
-/// Define properties for the local house ID interval.
-fn property(
+/// `HouseSpec::enabled = value`, the spec table's one binding of `enabled`.
+fn set_enabled(s: &Services, spec: Spec, value: bool) {
+    (s.shared().specs().house().substitute().set_enabled)(spec.cast_mut().cast(), value);
+}
+/// `TownHouseChangeInfo`: define properties for houses.
+pub(crate) fn town_house_change_info(
     s: &Services,
     loading: &newgrf_loading::Services,
     grffile: GRFFileRef<'_>,
@@ -191,7 +193,7 @@ fn property(
                     // A substitute ID of 0xFF disables the old house with the current ID
                     // instead of defining a new house.
                     if id < u32::from(NEW_HOUSE_OFFSET) {
-                        (s.set_enabled)((s.get)(id as HouseID), false);
+                        set_enabled(s, (s.get)(id as HouseID), false);
                     }
                     continue;
                 } else if u16::from(substitute) >= NEW_HOUSE_OFFSET {
@@ -211,7 +213,7 @@ fn property(
                     let source = (s.get)(u16::from(substitute));
                     let housespec = grffile.housespec_make_unique(id as usize, source.cast());
                     let spec: Spec = housespec.cast_const().cast();
-                    (s.set_enabled)(spec, true);
+                    set_enabled(s, spec, true);
                     let specs = s.shared().specs().house();
                     (specs.set_local_id)(housespec, id as HouseID);
                     (specs.substitute().set_subst_id)(housespec, HouseID::from(substitute));
@@ -234,8 +236,10 @@ fn property(
                             )
                             .0,
                     );
-                    // Ensure the third cargo type is valid in this climate. Copying a
-                    // food-accepting house can otherwise cause problems in temperate games.
+                    // Make sure that the third cargo type is valid in this
+                    // climate. This can cause problems when copying the properties
+                    // of a house that accepts food, where the new house is valid
+                    // in the temperate climate.
                     let cargo = (s.cargo)(spec, 2);
                     let cargo = if is_valid_cargo_type(cargo.cargo) {
                         cargo.cargo
@@ -267,7 +271,8 @@ fn property(
             0x0b => (s.set_population)(spec, reader.read_byte()?),
             // Mail generation multiplier.
             0x0c => (s.set_mail)(spec, reader.read_byte()?),
-            // Passenger acceptance and mail acceptance.
+            // Passenger acceptance
+            // Mail acceptance
             0x0d | 0x0e => (s.set_acceptance)(spec, (prop - 0x0d) as u8, reader.read_byte()?),
             // Goods/candy, food/fizzy drinks acceptance.
             0x0f => {
@@ -469,32 +474,6 @@ fn property(
     }
     Ok(result)
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_definition_property(
-    s: *const Services,
-    reads: *const crate::newgrf_bytereader::Services,
-    loading: *const newgrf_loading::Services,
-    file: *const crate::newgrf::GRFFile,
-    first: u32,
-    last: u32,
-    prop: i32,
-    native: *mut NativeByteReader,
-) -> u8 {
-    let mut reader = unsafe { ByteReaderRef::new(native, &*reads) };
-    let s = unsafe { &*s };
-    property(
-        s,
-        unsafe { &*loading },
-        // SAFETY: The loader's current file.
-        unsafe { GRFFileRef::of(s.shared(), file) },
-        first,
-        last,
-        prop,
-        &mut reader,
-    )
-    .map_or(u8::MAX, |result| result.0)
-}
-
 /// Check a house spec and disable it when invalid; following specs validate multitile houses.
 fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'_>>) -> bool {
     let info = (s.validity)(spec);
@@ -520,7 +499,7 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
     let filename = grffile.as_ref().map_or(&[][..], GRFFileRef::filename);
     let report = !filename.is_empty();
     if (two && missing(&next1)) || (four && (missing(&next2) || missing(&next3))) {
-        (s.set_enabled)(spec, false);
+        set_enabled(s, spec, false);
         if report {
             debug!(
                 grf,
@@ -540,7 +519,7 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
             && (next2.as_ref().is_some_and(|info| info.population != 0)
                 || next3.as_ref().is_some_and(|info| info.population != 0)))
     {
-        (s.set_enabled)(spec, false);
+        set_enabled(s, spec, false);
         if report {
             debug!(
                 grf,
@@ -559,7 +538,7 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
             != (BuildingFlags((s.flags)((s.get)(info.substitute)))
                 & BuildingFlags::BUILDING_HAS_1_TILE)
     {
-        (s.set_enabled)(spec, false);
+        set_enabled(s, spec, false);
         debug!(
             grf,
             1,
@@ -574,7 +553,7 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
         && HouseZones(info.availability).any(HouseZones::HZ_ZONE_ALL)
         && HouseZones(info.availability).any(HouseZones::HZ_CLIMATE_ALL)
     {
-        (s.set_enabled)(spec, false);
+        set_enabled(s, spec, false);
         if report {
             debug!(
                 grf,
@@ -659,7 +638,7 @@ pub fn publish(s: &Services, spec: Spec) {
         {
             continue;
         }
-        (s.set_override)(overridden, id);
+        (house.substitute().set_override_id)(overridden.cast_mut().cast(), id);
         unsafe {
             (*manager).set_entity_overrides(original, (*manager).invalid_id());
             (*manager).set_grfid_overrides(original, 0);
