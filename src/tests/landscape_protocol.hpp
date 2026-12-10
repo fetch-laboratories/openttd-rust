@@ -55,7 +55,6 @@ template<typename Check> void Run(Check check)
 	}
 	auto shared = OpenTTDSharedServices{};
 	shared.map = &tiles.statics;
-	shared.station_type = [](uint32_t) noexcept { return StationType::End; };
 	/* The Rust station loop's first native call is GetByTile, through the PBS table. */
 	static OpenTTDPbsServices pbs{};
 	pbs.station = [](uint32_t tile) noexcept -> BaseStation * { Visit<5>(tile); return nullptr; };

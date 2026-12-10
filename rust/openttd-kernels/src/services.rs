@@ -322,8 +322,6 @@ pub struct Services {
     pub tile_max_z: extern "C" fn(u32) -> i32,
     /// `GetTileSlope`.
     pub tile_slope: extern "C" fn(u32) -> u8,
-    /// `GetTileType`.
-    pub tile_type: extern "C" fn(u32) -> u8,
     /// `IsValidTile(tile)`.
     pub tile_valid: extern "C" fn(u32) -> bool,
     /// `GetTileZ`.
@@ -386,8 +384,6 @@ pub struct Services {
     pub for_each_station: extern "C" fn(*mut c_void, StationVisitor),
     /// `&st->had_vehicle_of_type` of a resolved `Station *`, as its base byte's address.
     pub station_had_vehicle_of_type_field: extern "C" fn(*mut crate::station::Station) -> *mut u8,
-    /// `GetStationType(tile)`.
-    pub station_type: extern "C" fn(u32) -> crate::station_type::StationType,
     /// `Waypoint::Get(waypoint)->IsSingleTile()`.
     pub waypoint_is_single_tile: extern "C" fn(u16) -> bool,
     // Towns.
@@ -905,7 +901,6 @@ crate::abi::layouts! {
         set_tropic_zone,
         tile_max_z,
         tile_slope,
-        tile_type,
         tile_valid,
         tile_z,
         town_index,
@@ -936,7 +931,6 @@ crate::abi::layouts! {
         base_station,
         for_each_station,
         station_had_vehicle_of_type_field,
-        station_type,
         waypoint_is_single_tile,
         // Towns.
         house_spec_get,
@@ -1191,7 +1185,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_tropic_zone: zone,
         tile_max_z: height,
         tile_slope: byte,
-        tile_type: byte,
         tile_valid: flag,
         tile_z: height,
         town_index: index,
@@ -1222,7 +1215,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         base_station: crate::test_tables::unreachable1,
         for_each_station,
         station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
-        station_type: crate::test_tables::unreachable1,
         waypoint_is_single_tile: crate::test_tables::unreachable1,
         // Towns.
         house_spec_get: crate::test_tables::unreachable1,

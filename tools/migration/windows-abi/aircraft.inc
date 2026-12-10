@@ -226,7 +226,6 @@ static void AircraftPhaseBoundary()
 	p.shadow.y_pos = -3;
 	static OpenTTDSharedServices movement_world{};
 	movement_world.map = &map.statics;
-	movement_world.tile_type = [](uint32_t) noexcept -> uint8_t { return 0; };
 	static OpenTTDMovementServices movement{};
 	movement.shared = &movement_world;
 	s.movement = &movement;
