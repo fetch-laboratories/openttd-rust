@@ -355,6 +355,17 @@ inline void SetCrossingReservation(Tile t, bool b)
 }
 
 /**
+ * Get the reserved track bits for a rail crossing
+ * @param t the tile
+ * @pre IsLevelCrossingTile(t)
+ * @return reserved track bits
+ */
+inline TrackBits GetCrossingReservationTrackBits(Tile t)
+{
+	return HasCrossingReservation(t) ? GetCrossingRailBits(t) : TRACK_BIT_NONE;
+}
+
+/**
  * Check if the level crossing is barred.
  * @param t The tile to query.
  * @pre IsLevelCrossing(t)
