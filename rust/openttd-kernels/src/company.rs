@@ -26,12 +26,13 @@ use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 pub use crate::company_type::OpenTTDCompany;
 use crate::company_type::{
     CompanyAllowListCtrlAction, CompanyCtrlAction, CompanyID, CompanyMask, CompanyRemoveReason,
-    LoanCommand, MAX_COMPANIES, MAX_HISTORY_QUARTERS, Owner,
+    MAX_COMPANIES, MAX_HISTORY_QUARTERS, Owner,
 };
 use crate::economy_type::{
     ExpensesType, INITIAL_LOAN, LOAN_INTERVAL, MAX_INFLATION, MAX_LOAN_LIMIT, MAX_PRICE_MODIFIER,
     MIN_PRICE_MODIFIER, Price, PriceCategory, SCORE_MAX, ScoreID, ScoreInfo,
 };
+use crate::misc_cmd::LoanCommand;
 use crate::network_type::{ClientID, DestType, NetworkAction};
 use crate::news_func::{AddNewsItemArgs, add_company_news_item, add_news_item};
 use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsStyle, NewsType};

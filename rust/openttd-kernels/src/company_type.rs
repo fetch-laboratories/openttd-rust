@@ -178,20 +178,6 @@ impl CompanyAllowListCtrlAction {
     pub const CALCA_END: Self = Self(2);
 }
 
-/// `LoanCommand` of `misc_cmd.h`, beside the other command enums: how a loan command reads
-/// its amount.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LoanCommand(pub u8);
-impl LoanCommand {
-    /// One `LOAN_INTERVAL`.
-    pub const INTERVAL: Self = Self(0);
-    /// As much as possible.
-    pub const MAX: Self = Self(1);
-    /// The amount the command gives.
-    pub const AMOUNT: Self = Self(2);
-}
-
 impl CompanyID {
     /// Native `PoolID::End()`.
     pub const END: Self = Self(15);
