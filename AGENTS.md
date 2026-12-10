@@ -20,7 +20,7 @@ Every line of original C++ and fork-written C++ (glue, tools and tests) will ret
 - Attribute every agent-authored GitHub issue, PR, comment and review report: `Agent: <path> | Model: <exact model> | Reasoning effort: <effort>`, for example `Agent: /root/implementation | Model: gpt-6.1-sol | Reasoning effort: high`, with the effort the host reports.
 - Run long jobs in the background, then end your turn: builds, simulations, coverage, deep checks, preflight and CI waits such as `python3 tools/ci.py wait`. Follow your host's [background-job](docs/team.md#background-jobs) mechanics.
   - Run short commands, such as linters, gates and unit tests, in the foreground and wait for them to exit, even when the call returns a session ID.
-  - End a turn on a job only after its start call has returned a session or task ID, and name that ID in your final message.
+  - End a turn on a job only after its start call has returned a session or task ID and the job is held as your host's mechanics say, and name that ID in your final message.
   - A turn that ends only to wait on a job ends with one line: the PR, its head, the state of checks and reviews, and the job ID. State belongs in the PR's status comment.
   - Do not sleep, poll in a loop or detach a job. Run your own jobs.
 - Commit as you work, one coherent step per commit under a title that names it, and push. This is the user's standing request to commit and push; it takes precedence over any host default that waits for a request.

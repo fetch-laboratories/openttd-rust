@@ -36,7 +36,7 @@ When the user lifts that limit for a session, this 8-core host carries five agen
 
 ## Background jobs
 
-- Claude Code: start the job with Bash `run_in_background`; a T3 child also passes its ID to `t3_background_wait` as `{taskIds: ["<id>"]}`. A background job is stopped after 30 minutes unless the call sets `timeout`: give a build, profile, verify or CI wait `timeout: 7200000`, the two-hour maximum.
+- Claude Code: start the job with Bash `run_in_background`; a T3 child also passes its ID to `t3_background_wait` as `{taskIds: ["<id>"]}`. Load that tool with ToolSearch `select:mcp__t3-code__t3_background_wait` before your first job: T3 Code stops an unheld job within a minute of the turn end and nothing wakes the agent, so the project's `Stop` hook (`tools/background-wait-guard.py`) refuses, once, a T3 turn end that leaves a job running unheld. A background job is stopped after 30 minutes unless the call sets `timeout`: give a build, profile, verify or CI wait `timeout: 7200000`, the two-hour maximum.
 - Stop only your own job, by the task ID its start returned or the process ID you started. Never stop one by a name pattern (`pgrep -f`, `pkill`, `killall`): several agents run the same tools on this host, and a pattern stops theirs too.
 - Codex, root or child: start the job with `exec_command` and check it once, as your last action before the final message; if it has already exited, read its output now.
 - Start each long job as `exec python3 tools/signal-witness.py -- <command>`. If the job exits 143 and the log shows no failure, read the sender record and the run's log or report, then rerun once incrementally. Add each new kill time and sender evidence to #724.
