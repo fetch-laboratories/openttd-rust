@@ -34,7 +34,7 @@
 /* static */ bool ScriptRail::ConvertRailType(TileIndex start_tile, TileIndex end_tile, ScriptRail::RailType convert_to)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_rail_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<uint32_t>(convert_to))) return false;
+	if (!openttd_rust_script_rail_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<int32_t>(convert_to))) return false;
 
 	return ScriptObject::Command<CMD_CONVERT_RAIL>::Do(start_tile, end_tile, (::RailType)convert_to, false);
 }
@@ -51,7 +51,7 @@
 /* static */ bool ScriptRail::BuildRailStation(TileIndex tile, RailTrack direction, SQInteger num_platforms, SQInteger platform_length, StationID station_id)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_rail_build_rail_station(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length)) return false;
+	if (openttd_rust_script_rail_build_rail_station(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length) == 0) return false;
 	EnforcePrecondition(false, station_id == ScriptStation::STATION_NEW || station_id == ScriptStation::STATION_JOIN_ADJACENT || ScriptStation::IsValidStation(station_id));
 
 	bool adjacent = station_id != ScriptStation::STATION_JOIN_ADJACENT;
@@ -61,7 +61,7 @@
 /* static */ bool ScriptRail::BuildNewGRFRailStation(TileIndex tile, RailTrack direction, SQInteger num_platforms, SQInteger platform_length, StationID station_id, CargoType cargo_type, IndustryType source_industry, IndustryType goal_industry, SQInteger distance, bool source_station)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_rail_build_new_grf_rail_station(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length)) return false;
+	if (openttd_rust_script_rail_build_new_grf_rail_station(&GetRustScriptHostServices(), tile.base(), static_cast<uint32_t>(direction), num_platforms, platform_length) == 0) return false;
 	EnforcePrecondition(false, station_id == ScriptStation::STATION_NEW || station_id == ScriptStation::STATION_JOIN_ADJACENT || ScriptStation::IsValidStation(station_id));
 	EnforcePrecondition(false, ScriptCargo::IsValidCargo(cargo_type));
 	EnforcePrecondition(false, source_industry == ScriptIndustryType::INDUSTRYTYPE_UNKNOWN || source_industry == ScriptIndustryType::INDUSTRYTYPE_TOWN || ScriptIndustryType::IsValidIndustryType(source_industry));

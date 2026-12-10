@@ -73,6 +73,8 @@ impl SignalType {
     /// No-entry PBS signal.
     pub const SIGNALTYPE_PBS_ONEWAY: Self =
         Self(crate::signal_type::SignalType::SIGTYPE_PBS_ONEWAY.0 as u32);
+    /// Combo signal.
+    pub const SIGNALTYPE_COMBO: Self = Self(crate::signal_type::SignalType::SIGTYPE_COMBO.0 as u32);
     /// Bit mask for twoway signal.
     pub const SIGNALTYPE_TWOWAY: Self = Self(8);
     /// Normal twoway signal.
@@ -80,7 +82,7 @@ impl SignalType {
         Self(Self::SIGNALTYPE_NORMAL.0 | Self::SIGNALTYPE_TWOWAY.0);
     /// Combo twoway signal.
     pub const SIGNALTYPE_COMBO_TWOWAY: Self =
-        Self(crate::signal_type::SignalType::SIGTYPE_COMBO.0 as u32 | Self::SIGNALTYPE_TWOWAY.0);
+        Self(Self::SIGNALTYPE_COMBO.0 | Self::SIGNALTYPE_TWOWAY.0);
     /// No signal.
     pub const SIGNALTYPE_NONE: Self = Self(0xFF);
 }
@@ -560,8 +562,10 @@ fn tile_y(w: &World<'_>, t: TileIndex) -> i32 {
     reason = "SimulateDrag's int subtracted from the unsigned TileIndex"
 )]
 fn step_x(w: &World<'_>, tile: TileIndex, to: &mut TileIndex) {
-    to.0 =
-        to.0.wrapping_sub(tile_x(w, *to).wrapping_sub(tile_x(w, tile)).clamp(-1, 1) as u32);
+    let step = crate::math::clamp(tile_x(w, *to).wrapping_sub(tile_x(w, tile)), -1, 1, |ok| {
+        w.check(ok);
+    });
+    to.0 = to.0.wrapping_sub(step as u32);
 }
 
 /// `*to -= ScriptMap::GetMapSizeX() * Clamp((int)::TileY(*to) - (int)::TileY(tile), -1, 1)`:
@@ -572,9 +576,12 @@ fn step_x(w: &World<'_>, tile: TileIndex, to: &mut TileIndex) {
     reason = "SimulateDrag's SQInteger subtracted from the unsigned TileIndex"
 )]
 fn step_y(w: &World<'_>, tile: TileIndex, to: &mut TileIndex) {
-    let step = script_map::get_map_size_x(w).wrapping_mul(i64::from(
-        tile_y(w, *to).wrapping_sub(tile_y(w, tile)).clamp(-1, 1),
-    ));
+    let step = script_map::get_map_size_x(w).wrapping_mul(i64::from(crate::math::clamp(
+        tile_y(w, *to).wrapping_sub(tile_y(w, tile)),
+        -1,
+        1,
+        |ok| w.check(ok),
+    )));
     to.0 = to.0.wrapping_sub(step as u32);
 }
 
@@ -994,7 +1001,7 @@ pub(crate) fn get_max_speed(shared: &crate::services::Services, railtype: RailTy
 // The exports below are the native `ScriptRail` facade's shims: each builds the entry's
 // `World` and calls the body. `script_rail.hpp` and `script_rail.cpp` pass tiles and script
 // enums as their base integers and read the results back the same way; the script `RailType`
-// crosses as the `uint32_t` bits of its `int`.
+// crosses as its `int32_t`.
 
 /// `ScriptRail::IsRailTile`, as a C byte.
 #[allow(unsafe_code, reason = "the native facade's export")]

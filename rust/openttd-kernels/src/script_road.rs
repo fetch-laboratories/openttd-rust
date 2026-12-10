@@ -1001,7 +1001,7 @@ pub(crate) fn get_max_speed(shared: &crate::services::Services, road_type: RoadT
 // The exports below are the native `ScriptRoad` facade's shims: each builds the entry's
 // `World` and calls the body. `script_road.hpp` and `script_road.cpp` pass tiles and script
 // enums as their base integers and read the results back the same way; the script `RoadType`
-// crosses as the `uint32_t` bits of its `int`.
+// crosses as its `int32_t`.
 
 /// `ScriptRoad::IsRoadTile`, as a C byte.
 #[allow(unsafe_code, reason = "the native facade's export")]

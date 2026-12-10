@@ -36,7 +36,7 @@
 /* static */ bool ScriptRoad::ConvertRoadType(TileIndex start_tile, TileIndex end_tile, RoadType road_type)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_road_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<uint32_t>(road_type))) return false;
+	if (!openttd_rust_script_road_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<int32_t>(road_type))) return false;
 
 	return ScriptObject::Command<CMD_CONVERT_ROAD>::Do(start_tile, end_tile, (::RoadType)road_type, false);
 }
@@ -115,7 +115,7 @@
 /* static */ bool ScriptRoad::RemoveRoadFull(TileIndex start, TileIndex end)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_road_remove_road_full(&GetRustScriptHostServices(), start.base(), end.base())) return false;
+	if (openttd_rust_script_road_remove_road_full(&GetRustScriptHostServices(), start.base(), end.base()) == 0) return false;
 
 	return ScriptObject::Command<CMD_REMOVE_LONG_ROAD>::Do(end, start, ScriptObject::GetRoadType(), ::TileY(start) != ::TileY(end) ? AXIS_Y : AXIS_X, start >= end, start < end);
 }
