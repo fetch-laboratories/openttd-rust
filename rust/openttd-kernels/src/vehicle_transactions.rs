@@ -731,7 +731,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
             0,
             handle.engine_type(),
             Some(handle),
-            crate::newgrf_spritegroup::RegisterSpan::from_raw(register100.as_mut_ptr(), 1),
+            crate::newgrf_spritegroup::RegisterSpan::from(core::slice::from_mut(&mut register100)),
         );
         let mut error = STR_NULL;
         if callback != crate::newgrf_callbacks::CALLBACK_FAILED {

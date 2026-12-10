@@ -10,6 +10,8 @@ static void LinkGraphJob()
 	/* The job reads its cargo's classes through the cargo table. */
 	static const int cargo_spec = 0;
 	static const OpenTTDCargoRegistryServices cargo{
+		.common = nullptr,
+		.shared = nullptr,
 		.spec = [](uint8_t cargo) noexcept { CHECK(cargo == 0); return const_cast<CargoSpec *>(reinterpret_cast<const CargoSpec *>(&cargo_spec)); },
 		.classes = [](const CargoSpec *cs) noexcept -> uint16_t { CHECK(cs == reinterpret_cast<const CargoSpec *>(&cargo_spec)); return 1; },
 	};

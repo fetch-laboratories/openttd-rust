@@ -681,10 +681,9 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
                     engine: x.engine(head),
                     v: Some(Ctx::vref(t)),
                     parent: Some(Ctx::vref(head)),
-                    regs100: crate::newgrf_spritegroup::RegisterSpan::from_raw(
-                        regs100.as_mut_ptr(),
-                        1,
-                    ),
+                    regs100: crate::newgrf_spritegroup::RegisterSpan::from(core::slice::from_mut(
+                        &mut regs100,
+                    )),
                 },
             );
             /* Restore original first_engine data */

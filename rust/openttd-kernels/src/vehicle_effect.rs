@@ -183,7 +183,7 @@ fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: Vehi
         shared.random(),
         v.engine_type(),
         Some(v),
-        RegisterSpan::from_raw(regs100.as_mut_ptr().cast(), regs100.len()),
+        RegisterSpan::from(&mut regs100[..]),
     );
     if callback == CALLBACK_FAILED {
         return;

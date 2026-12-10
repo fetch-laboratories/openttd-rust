@@ -1520,6 +1520,17 @@ impl From<&mut [i32]> for RegisterSpan {
     }
 }
 
+/// The span over a caller's uninitialised `std::array<int32_t, N>`: the span is written through
+/// its address and never read as a Rust slice.
+impl From<&mut [core::mem::MaybeUninit<i32>]> for RegisterSpan {
+    fn from(registers: &mut [core::mem::MaybeUninit<i32>]) -> Self {
+        Self {
+            data: registers.as_mut_ptr().cast(),
+            len: registers.len(),
+        }
+    }
+}
+
 /// A group vector's `data()` and `size()`, read in place.
 #[derive(Clone, Copy)]
 struct Vector<T> {
