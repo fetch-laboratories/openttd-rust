@@ -2775,6 +2775,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_build_probability(
     clippy::match_same_arms,
     reason = "the original's switch over the five triggers, each with its own comment"
 )]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "uint16_t new_random_bits = Random() and the uint16_t random_bits' compound assignments keep the original's conversions"
+)]
 fn do_trigger_vehicle_randomisation(
     s: &Services,
     v: VehicleRef,
@@ -2807,28 +2811,18 @@ fn do_trigger_vehicle_randomisation(
     );
 
     /* Rerandomise bits. Scopes other than SELF are invalid for rerandomisation. For bug-to-bug-compatibility with TTDP we ignore the scope. */
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "uint16_t new_random_bits = Random() keeps the original's conversion"
-    )]
     let new_random_bits = s.shared.random() as u16;
     let reseed = object.get_reseed_sum();
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "the uint16_t random_bits' compound assignments keep the original's conversions"
-    )]
-    {
-        v.set_random_bits(s, v.random_bits(s) & !(reseed as u16));
-        v.set_random_bits(
-            s,
-            v.random_bits(s)
-                | ((if first {
-                    new_random_bits
-                } else {
-                    base_random_bits
-                }) & reseed as u16),
-        );
-    }
+    v.set_random_bits(s, v.random_bits(s) & !(reseed as u16));
+    v.set_random_bits(
+        s,
+        v.random_bits(s)
+            | ((if first {
+                new_random_bits
+            } else {
+                base_random_bits
+            }) & reseed as u16),
+    );
 
     match trigger {
         VehicleRandomTrigger::NewCargo => {
