@@ -630,6 +630,9 @@ mod tests {
     extern "C" fn udp_initialize() {
         event(String::from("udp_initialize"));
     }
+    extern "C" fn udp_listen() {
+        event(String::from("udp_listen"));
+    }
     extern "C" fn no_game() -> *mut crate::network_socket::GameSocket {
         std::ptr::null_mut()
     }
@@ -696,7 +699,7 @@ mod tests {
             set_networking: nothing1,
             set_server_info_key: nothing1,
             udp_initialize,
-            udp_listen: nothing,
+            udp_listen,
             ..crate::test_tables::NETWORK_LIFECYCLE
         };
         let f = crate::network_frame::Services {
@@ -759,7 +762,7 @@ mod tests {
                 0,
             )
         );
-        let started: [&str; 7] = [
+        let started: [&str; 8] = [
             "check_names",
             &join_window,
             "coordinator_close_client",
@@ -767,6 +770,7 @@ mod tests {
             "udp_initialize",
             "udp_initialize",
             "listen 3979",
+            "udp_listen",
         ];
         let after_pre = |tail: &[&str]| {
             let mut events = pre(2);

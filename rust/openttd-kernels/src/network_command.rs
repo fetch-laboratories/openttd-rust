@@ -897,14 +897,27 @@ mod tests {
         }
     }
 
+    /// `CMD_COMPANY_ALLOW_LIST_CTRL`'s flags (`company_cmd.h`).
     extern "C" fn allow_list_flags(_: u8) -> u16 {
-        CommandFlags::from_element(CommandFlag::Spectator).0
+        CommandFlags::from_element(CommandFlag::NoEst).0
+    }
+    extern "C" fn valid_company(company: u8) -> bool {
+        company == 3
     }
     extern "C" fn any_command(cmd: u8) -> bool {
         Commands(cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL
     }
+    /// `SanitizeCmdStrings` on the (action, public key) tuple: decoded as
+    /// `EndianBufferReader` reads it and encoded again, with the action byte and the key's
+    /// terminator the decoding supplies.
     extern "C" fn sanitize(_: u8, data: ByteSpan) -> CommandData {
-        CommandData::from_vec(crate::news_func::testing::bytes(data))
+        let bytes = crate::news_func::testing::bytes(data);
+        let mut reader = EndianBufferReader::new(&bytes);
+        let action = reader.read_u8();
+        let key = reader.read_str();
+        CommandData::from_vec(crate::endian_buffer::EndianBufferWriter::from_value(|w| {
+            w.write_u8(action).write_string(key);
+        }))
     }
     extern "C" fn unpacks(_: u8, _: usize) -> bool {
         true
@@ -964,6 +977,7 @@ mod tests {
         }));
         let shared = Box::leak(Box::new(crate::services::Services {
             command_post,
+            company_valid: valid_company,
             settings,
             ..crate::test_tables::SHARED
         }));
@@ -1048,13 +1062,28 @@ mod tests {
         let keys: &[&[u8]] = &[b"AB12", b"CD34"];
         assert!(!queued(keys, b"\x01EF56\0"));
         assert!(queued(keys, b"\x01CD34\0"));
-        assert!(queued(keys, b"\x00AB12"));
         assert!(!queued(keys, b"\x01AB1\0"));
         assert!(!queued(keys, b"\x01AB123\0"));
-        assert!(!queued(keys, b"\x01"));
-        assert!(!queued(keys, b""));
-        assert!(queued(&[b"AB12", b""], b"\x01"));
-        assert!(queued(&[b""], b""));
+        assert!(!queued(keys, b"\x01\0"));
+        assert!(queued(&[b"AB12", b""], b"\x01\0"));
+    }
+
+    /// The reader's edge cases at the allow-list check itself, on argument bytes no sanitizer
+    /// has normalized: a key that ends at the buffer's end has no NUL, and command data that
+    /// ends before the key reads the empty key.
+    #[test]
+    fn allow_list_key_reads_unterminated_and_missing_keys() {
+        let f = allow_list_services();
+        let joined = |keys: &'static [&'static [u8]], data: &[u8]| {
+            JOINED_KEYS.with(|k| k.set(keys));
+            is_allow_list_key_joined(&f, data)
+        };
+        let keys: &[&[u8]] = &[b"AB12", b"CD34"];
+        assert!(joined(keys, b"\x00AB12"));
+        assert!(!joined(keys, b"\x01"));
+        assert!(!joined(keys, b""));
+        assert!(joined(&[b"AB12", b""], b"\x01"));
+        assert!(joined(&[b""], b""));
     }
 
     /// Frame services whose one valid command, 0x34, is single-player only.
