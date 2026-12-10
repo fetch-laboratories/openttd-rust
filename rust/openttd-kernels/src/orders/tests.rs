@@ -536,7 +536,7 @@ fn view_getters_decode_the_original_bit_layout() {
     assert_eq!(view.depot_type(), OrderDepotTypeFlags(2));
     assert_eq!(view.depot_action_flags(), OrderDepotActionFlags(11));
     assert_eq!(view.destination(), DestinationID(0x1234));
-    assert_eq!(view.destination_raw(), 0x1234);
+    assert_eq!(view.destination().0, 0x1234);
     assert_eq!(view.max_speed(), 0x4567);
     // Load type 5 is neither `FullLoad` (2) nor `FullLoadAny` (3).
     assert!(!view.is_full_load());

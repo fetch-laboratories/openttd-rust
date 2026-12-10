@@ -721,7 +721,6 @@ fn install_with(not_reached: extern "C" fn()) -> &'static Services {
         new_job: new_job_record,
         shared,
         start_thread,
-        vehicle: std::ptr::null(),
     }));
     with(|f| {
         f.trace.clear();

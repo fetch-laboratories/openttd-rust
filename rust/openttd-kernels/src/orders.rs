@@ -879,11 +879,6 @@ impl OrderView<'_> {
     pub(crate) fn destination(self) -> DestinationID {
         DestinationID(read_field!(self.0, dest))
     }
-    /// The raw `dest`, for the `NewGRF` variable that returns it as an integer.
-    #[inline]
-    pub(crate) fn destination_raw(self) -> u16 {
-        self.destination().0
-    }
     /// `Order::IsRefit`: is this order a refit order.
     #[inline]
     pub(crate) fn is_refit(self) -> bool {

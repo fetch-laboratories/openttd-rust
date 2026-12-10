@@ -633,16 +633,20 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
             }
         }
 
-        // Moving to takeoff position, accelerating down runway, ascent.
-        TAKEOFF | STARTTAKEOFF | ENDTAKEOFF | HELITAKEOFF => {
+        TAKEOFF          // Moving to takeoff position
+        | STARTTAKEOFF   // Accelerating down runway
+        | ENDTAKEOFF     // Ascent
+        | HELITAKEOFF => {
             /* @todo Need to find which terminal (or hangar) we've come from. How? */
             A::AMA_TTDP_PAD1_TO_TAKEOFF
         }
 
         FLYING => A::AMA_TTDP_IN_FLIGHT,
 
-        // Descent, on the runway braking.
-        LANDING | ENDLANDING | HELILANDING | HELIENDLANDING => {
+        LANDING          // Descent
+        | ENDLANDING     // On the runway braking
+        | HELILANDING
+        | HELIENDLANDING => {
             /* @todo Need to check terminal we're landing to. Is it known yet? */
             if v.current_order().is_type(OrderType::OT_GOTO_DEPOT) {
                 A::AMA_TTDP_LANDING_TO_HANGAR
@@ -1569,7 +1573,7 @@ unsafe fn vehicle_get_variable(
         0x08 => {} // not implemented
         0x09 => {} // not implemented
         0x0A => return u32::from(v.current_order().map_old_order()),
-        0x0B => return u32::from(v.current_order().destination_raw()),
+        0x0B => return u32::from(v.current_order().destination().0),
         0x0C => {
             return u32::from(crate::orders::get_num_orders(v, s.vehicle.orders()).0);
         }
