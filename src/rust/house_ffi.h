@@ -55,7 +55,7 @@ struct OpenTTDHouseServices {
 	OpenTTDHouseAnimationSpec (*animation_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(animation_spec);
 	OpenTTDHouseNewSpec (*new_spec)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(new_spec);
 	OpenTTDHouseProduction (*production)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(production);
-	bool (*sprite_groups)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
+	uint8_t (*building_flags)(const HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(building_flags);
 	OpenTTDHouseRemoval (*removal)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(removal);
 	OpenTTDHouseAcceptance (*acceptance)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(acceptance);
 	uint64_t (*watched)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(watched);

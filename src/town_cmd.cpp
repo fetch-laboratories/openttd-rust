@@ -455,7 +455,7 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.animation_spec = RustHouseAnimationSpec,
 		.new_spec = RustHouseNewSpec,
 		.production = RustHouseProduction,
-		.sprite_groups = RustHouseHasSpriteGroups,
+		.building_flags = RustTownHouseFlags,
 		.removal = [](uint16_t house) noexcept -> OpenTTDHouseRemoval { const HouseSpec *hs = HouseSpec::Get(house); return {hs->removal_cost, hs->remove_rating_decrease}; },
 		.acceptance = RustHouseAcceptance,
 		.watched = RustHouseWatchedByID,

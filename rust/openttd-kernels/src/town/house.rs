@@ -182,7 +182,8 @@ pub struct HouseServices {
     pub animation_spec: extern "C" fn(u16) -> HouseAnimationSpec,
     pub new_spec: extern "C" fn(u16) -> HouseNewSpec,
     pub production: extern "C" fn(u16) -> HouseProduction,
-    pub sprite_groups: extern "C" fn(u16) -> bool,
+    /// `spec->building_flags` of a house spec.
+    pub building_flags: extern "C" fn(*const crate::house::HouseSpec) -> u8,
     pub removal: extern "C" fn(u16) -> HouseRemoval,
     pub acceptance: extern "C" fn(u16) -> HouseAcceptance,
     pub watched: extern "C" fn(u16) -> u64,
@@ -557,7 +558,8 @@ impl<'a> House<'a> {
         crate::services_assert::assert_with(|| self.is_house_tile(tile));
 
         let hid = self.get_house_type(tile);
-        if !(self.h.sprite_groups)(hid) {
+        let hs = crate::house::HouseSpec::get(self.s, hid);
+        if !(self.s.specs().house().standard().has_sprite_groups)(hs) {
             return;
         }
         let mut object =
@@ -592,7 +594,7 @@ impl<'a> House<'a> {
                 return;
             }
             // Random value of first tile already set.
-            let flags = self.building_flags(hid);
+            let flags = BuildingFlags((self.h.building_flags)(hs));
             if flags.any(BuildingFlags::BUILDING_2_TILES_Y) {
                 let part = self.tile_add_xy(tile, 0, 1);
                 self.do_trigger_house_randomisation(town, part, trigger, random_bits, false);
@@ -1916,7 +1918,7 @@ crate::abi::layouts! {
         animation_spec,
         new_spec,
         production,
-        sprite_groups,
+        building_flags,
         removal,
         acceptance,
         watched,

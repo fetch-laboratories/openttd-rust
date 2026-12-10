@@ -1975,8 +1975,7 @@ pub(crate) fn get_first_playable_company_id(s: &Services) -> CompanyID {
             break;
         }
         let index = (s.identity.index)(c);
-        // `Company::IsHumanID(c->index)` resolves the company again.
-        if !(s.identity.is_ai)((s.identity.company)(index)) {
+        if crate::company_base::is_human_id(s.identity, index) {
             return index;
         }
         from = u32::from(index.0) + 1;
