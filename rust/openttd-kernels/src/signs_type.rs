@@ -1,10 +1,15 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Types and constants from `signs_type.h`.
-#![allow(missing_docs)]
+
+/// The type of the IDs of signs.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignID(pub u16);
 impl SignID {
+    /// Native `PoolID::Begin()`.
+    pub const BEGIN: Self = Self(0);
+    /// Native `PoolID::End()`.
+    pub const END: Self = Self(64000);
     /// Native `INVALID`.
     pub const INVALID: Self = Self(u16::MAX);
 }
@@ -15,10 +20,3 @@ pub struct Sign {
 }
 /// Native `MAX_LENGTH_SIGN_NAME_CHARS`.
 pub const MAX_LENGTH_SIGN_NAME_CHARS: usize = 32;
-
-impl SignID {
-    /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
-    /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
-}

@@ -5,7 +5,10 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringValidationSetting(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "Preserves StringValidationSetting enumerator spelling from string_type.h"
+)]
 impl StringValidationSetting {
     /// Replace the unknown/bad bits with question marks.
     pub const ReplaceWithQuestionMark: Self = Self(0);
@@ -27,17 +30,13 @@ impl StringValidationSettings {
     pub const EMPTY: Self = Self(0);
     /// Native `EnumBitSet` construction from one element (a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: StringValidationSetting) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
-}
-
-impl StringValidationSettings {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: StringValidationSetting) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]

@@ -163,7 +163,9 @@ pub(crate) fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: 
 }
 
 /// `CloseWindowByClass`: close all windows of a given class.
+/// @param cls Window class of windows to delete
 pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
+    // Note: the native window container remains stable, even when deleting windows.
     (services().close_window_by_class)(cls.0, data);
 }
 

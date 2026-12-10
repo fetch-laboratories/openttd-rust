@@ -391,7 +391,7 @@ pub(crate) unsafe fn tile_is_in_catchment(
     unsafe {
         (*catchment(state))
             .tiles
-            .has_tile(tile.0, c.map, |ok| c.check(ok))
+            .has_tile(tile, c.map, |ok| c.check(ok))
     }
 }
 /// `rect.IsEmpty()` of a live station owner.
@@ -695,11 +695,9 @@ pub(crate) unsafe fn catchment_covers_town(state: *mut Service, t: TownID, c: &C
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
     let check = |ok| c.check(ok);
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
-    while TileIndex(it.tile()) != TileIndex::INVALID {
+    while it.tile() != TileIndex::INVALID {
         let tile = it.tile();
-        if TileType((c.s.tile_type)(tile)) == TileType::MP_HOUSE
-            && TownID((c.s.town_index)(tile)) == t
-        {
+        if TileType((c.s.tile_type)(tile.0)) == TileType::MP_HOUSE && c.town_index(tile) == t {
             return true;
         }
         unsafe { it.advance(bitmap, c.map, check) };
@@ -734,7 +732,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
                 unsafe {
                     (*catchment(state))
                         .tiles
-                        .set_tile(tile.0, c.map, |ok| c.check(ok));
+                        .set_tile(tile, c.map, |ok| c.check(ok));
                 };
             }
         }
@@ -795,7 +793,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
             unsafe {
                 (*catchment(state))
                     .tiles
-                    .set_tile(tile2.0, c.map, |ok| c.check(ok));
+                    .set_tile(tile2, c.map, |ok| c.check(ok));
             };
         }
     }
@@ -804,8 +802,8 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
     let check = |ok| c.check(ok);
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
-    while TileIndex(it.tile()) != TileIndex::INVALID {
-        let tile = TileIndex(it.tile());
+    while it.tile() != TileIndex::INVALID {
+        let tile = it.tile();
         let kind = TileType((c.s.tile_type)(tile.0));
         if kind == TileType::MP_HOUSE {
             // SAFETY: Live town owner; immediate mutation.
@@ -1044,13 +1042,8 @@ pub(crate) unsafe fn get_acceptance_around_station(
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
     let check = |ok| c.check(ok);
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
-    while TileIndex(it.tile()) != TileIndex::INVALID {
-        crate::tile_cmd::add_accepted_cargo(
-            TileIndex(it.tile()),
-            &mut acceptance,
-            always_accepted,
-            c,
-        );
+    while it.tile() != TileIndex::INVALID {
+        crate::tile_cmd::add_accepted_cargo(it.tile(), &mut acceptance, always_accepted, c);
         unsafe { it.advance(bitmap, c.map, check) };
     }
     acceptance
@@ -1066,8 +1059,8 @@ pub(crate) unsafe fn for_each_catchment_tile(
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
     let check = |ok| c.check(ok);
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
-    while TileIndex(it.tile()) != TileIndex::INVALID {
-        visit(TileIndex(it.tile()));
+    while it.tile() != TileIndex::INVALID {
+        visit(it.tile());
         unsafe { it.advance(bitmap, c.map, check) };
     }
 }
