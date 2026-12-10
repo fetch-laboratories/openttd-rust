@@ -256,18 +256,27 @@ def adoptable(target: Target, comment: Comment, agent: str, author: str) -> None
         )
 
 
-def update(target: Target, comment: Comment, body: str) -> Comment:
-    """Replace the comment's body, refusing one that changed since it was read."""
-    fresh = by_id(target, comment["id"])
-    if (fresh.get("body"), fresh.get("updated_at")) != (
+def unchanged(comment: Comment, fresh: Comment | None) -> None:
+    """Refuse a comment that changed, or went, since it was read."""
+    if fresh is None or (fresh.get("body"), fresh.get("updated_at")) != (
         comment.get("body"),
         comment.get("updated_at"),
     ):
+        updated = fresh.get("updated_at") if fresh else "deleted"
         raise ValueError(
             f"comment {comment['id']} changed since it was read "
-            f"(updated {fresh.get('updated_at')}); read it with --show, merge your "
+            f"(updated {updated}); read it with --show, merge your "
             "change into it, and run this again"
         )
+
+
+def update(target: Target, comment: Comment, body: str) -> Comment:
+    """Replace the comment's body, refusing one that changed since it was read."""
+    unchanged(comment, by_id(target, comment["id"]))
+    return patch(target, comment, body)
+
+
+def patch(target: Target, comment: Comment, body: str) -> Comment:
     return json.loads(
         gh(
             "api",
@@ -380,9 +389,11 @@ def takeable(target: Target, comment: Comment, agent: str, author: str) -> str:
     return holder
 
 
-def none_yet(target: Target, agent: str, author: str, taking: Comment) -> None:
+def none_yet(
+    target: Target, found: list[Comment], agent: str, author: str, taking: Comment
+) -> None:
     """Refuse a take-over that would leave this agent two status comments."""
-    mine = ours(comments(target), agent, author)
+    mine = ours(found, agent, author)
     if mine:
         raise ValueError(
             f"{agent} already has a status comment on {target.kind} "
@@ -398,7 +409,7 @@ def take_over(args: argparse.Namespace, target: Target, body: str | None) -> Non
     author = login()
     comment = by_id(target, args.take_over)
     old = takeable(target, comment, args.agent, author)
-    none_yet(target, args.agent, author, comment)
+    none_yet(target, comments(target), args.agent, author, comment)
     if body is None:
         kept = untaken(comment.get("body") or "").splitlines()
         body = "\n".join(
@@ -407,9 +418,13 @@ def take_over(args: argparse.Namespace, target: Target, body: str | None) -> Non
             if not any(found[1] == old for found in ATTRIBUTION.finditer(line))
         )
     text = prepared(body, args.agent, args.model, args.effort, old)
-    # GitHub has no atomic check: look once more just before the write.
-    none_yet(target, args.agent, author, comment)
-    result = update(target, comment, text)
+    # GitHub has no atomic check: one fresh listing just before the write shows
+    # both that this agent still has no status comment and that the one taken
+    # is unchanged.
+    found = comments(target)
+    none_yet(target, found, args.agent, author, comment)
+    unchanged(comment, next((c for c in found if c["id"] == comment["id"]), None))
+    result = patch(target, comment, text)
     print(f"Took over {old}'s status comment: {result['html_url']}")
     print("Show it again: " + command(target, args.agent, "--show"))
 
@@ -487,8 +502,8 @@ def run(args: argparse.Namespace, repository: str) -> None:
     if args.show:
         if (
             args.body_file
-            or args.comment_id
-            or args.take_over
+            or args.comment_id is not None
+            or args.take_over is not None
             or args.model
             or args.effort
         ):

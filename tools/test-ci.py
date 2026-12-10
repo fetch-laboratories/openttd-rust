@@ -7220,11 +7220,17 @@ class CadenceTests(unittest.TestCase):
         self.assertEqual(read.handed, "run=100\nattempt=1\njobs=1\n")
 
     def catchup(
-        self, handed: str, run: Mapping[str, object], refuse: bool = False
+        self,
+        handed: str,
+        run: Mapping[str, object],
+        refuse: bool = False,
+        then: Mapping[str, object] | None = None,
     ) -> Catchup | None:
         """Pass the CLI's handoff through the workflow's own output, condition and
         environment expressions, then run its script; None when the job is
-        skipped. With `refuse`, GitHub refuses each rerun request."""
+        skipped. GitHub answers the first read of the run with `run` and each
+        later one with `then`, by default `run` again; with `refuse`, it refuses
+        each rerun request. Each request is recorded with its method's name."""
         outputs = dict(line.split("=", 1) for line in handed.splitlines())
         read = job("ci-macos-catchup.yml", "read")
         steps = {"cadence": {"outputs": outputs}}
@@ -7245,19 +7251,21 @@ class CadenceTests(unittest.TestCase):
             name: evaluate(value, interpolate=True, needs=needs)
             for name, value in step["env"].items()
         }
-        request = (
-            "async () => { throw new Error('already running'); }"
-            if refuse
-            else "async value => requests.push(value)"
-        )
+
+        def request(method: str) -> str:
+            if refuse:
+                return "async () => { throw new Error('already running'); }"
+            return f"async value => requests.push({{method: '{method}', ...value}})"
+
         done = node(f"""
+let reads = 0;
 const requests = [], info = [], context = {{repo: {{owner: 'example', repo: 'fork'}}}};
 const core = {{info: line => info.push(line), warning: line => info.push(line)}};
 const process = {{env: {json.dumps(env)}}};
 const github = {{rest: {{actions: {{
-  getWorkflowRun: async () => ({{data: {json.dumps(run)}}}),
-  reRunJobForWorkflowRun: {request},
-  reRunWorkflowFailedJobs: {request}
+  getWorkflowRun: async () => ({{data: reads++ ? {json.dumps(then or run)} : {json.dumps(run)}}}),
+  reRunJobForWorkflowRun: {request("reRunJobForWorkflowRun")},
+  reRunWorkflowFailedJobs: {request("reRunWorkflowFailedJobs")}
 }}}}}};
 (async () => {{{step["with"]["script"]}}})().then(
   () => console.log(JSON.stringify({{requests, info, failed: null}})),
@@ -7292,13 +7300,33 @@ const github = {{rest: {{actions: {{
         assert both_rerun
         repo = {"owner": "example", "repo": "fork"}
         self.assertEqual(
-            (both_rerun.requests, both_rerun.failed), ([{**repo, "run_id": 9}], None)
+            (both_rerun.requests, both_rerun.failed),
+            ([{"method": "reRunWorkflowFailedJobs", **repo, "run_id": 9}], None),
         )
+        # The run-level request names no attempt, so the run is read again just
+        # before it: an attempt started since leaves it to the next tick.
+        for label, fields in (
+            ("a newer attempt", {"run_attempt": 4}),
+            (
+                "a newer attempt still running",
+                {"run_attempt": 4, "status": "in_progress"},
+            ),
+        ):
+            with self.subTest(f"between the reads: {label}"):
+                moved = self.catchup(handed, run, then={**run, **fields})
+                assert moved
+                self.assertEqual((moved.requests, moved.failed), ([], None))
+                (line,) = moved.info
+                self.assertIn("moved to attempt 4", line)
+                self.assertTrue(line.endswith("the next tick reads it again"))
         one = self.read([cadence_run(9, 3)], {"9/3": self.UNBUILT}).handed
         self.assertEqual(one, "run=9\nattempt=3\njobs=1\n")
         one_rerun = self.catchup(one, run)
         assert one_rerun
-        self.assertEqual(one_rerun.requests, [{**repo, "job_id": 1}])
+        self.assertEqual(
+            one_rerun.requests,
+            [{"method": "reRunJobForWorkflowRun", **repo, "job_id": 1}],
+        )
         for label, fields in (
             ("a newer attempt", {"run_attempt": 4}),
             ("still running", {"status": "in_progress", "conclusion": None}),
@@ -8342,19 +8370,28 @@ class FakeComments:
 
 
 class Racing(FakeComments):
-    """Comments in which `late` appears after the first listing."""
+    """Comments in which, at the `at`th read, `late` appears as a new comment,
+    or replaces comment 1000's body when `edit`; `reads` names each read and
+    write in order."""
 
-    def __init__(self, bodies: list[tuple[str, str]], late: str) -> None:
+    def __init__(
+        self, bodies: list[tuple[str, str]], late: str, at: int, edit: bool = False
+    ) -> None:
         super().__init__(bodies)
-        self.late = late
-        self.listings = 0
+        self.late, self.at, self.edit = late, at, edit
+        self.reads: list[str] = []
 
     def gh(
         self, *args: str, payload: str | None = None, timeout: float | None = None
     ) -> str:
-        if args[-1].endswith("/comments?per_page=100"):
-            self.listings += 1
-            if self.listings == 2:
+        path = args[-1] if "--method" not in args else args[args.index("--method") + 1]
+        self.reads.append(path.rsplit("/", 1)[-1])
+        if len(self.reads) == self.at:
+            if self.edit:
+                self.store[0] = self.comment(
+                    1000, self.late, updated="2026-11-12T03:00:00Z"
+                )
+            else:
                 self.store.append(self.comment(1001, self.late))
         return super().gh(*args, payload=payload, timeout=timeout)
 
@@ -8544,19 +8581,41 @@ class CommentTests(unittest.TestCase):
             )
             self.assertIn("attribution names /root/a, not /root/b", err)
             self.assertEqual(github.writes, [])
-        with self.subTest("a comment of the new agent's appears before the write"):
-            github = Racing([(old, ACCOUNT)], mine)
-            code, _, err = self.run_comment(
-                github, "170", "--agent", "/root/b", "--take-over", "1000", *options
-            )
-            self.assertEqual((code, github.listings), (1, 2))
-            self.assertIn("would leave two", err)
-            self.assertEqual(github.writes, [])
-        for flag in (("--show",), ("--comment-id", "1000")):
-            with self.subTest(f"beside {flag[0]}"):
+        # The last read before the write is one fresh listing, which shows both
+        # that no status comment of /root/b has appeared and that the comment
+        # taken is unchanged: a comment or an edit landing at any earlier read
+        # is refused.
+        github = Racing([(old, ACCOUNT)], mine, at=0)
+        code, _, _ = self.run_comment(
+            github, "170", "--agent", "/root/b", "--take-over", "1000", *options
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(github.reads[-2:], ["comments?per_page=100", "PATCH"])
+        reads = len(github.reads) - 1
+        for at in range(1, reads + 1):
+            for edit in (False, True):
+                with self.subTest(f"{'an edit' if edit else 'a comment'} at read {at}"):
+                    late = "edited" if edit else mine
+                    github = Racing([(old, ACCOUNT)], late, at, edit)
+                    code, _, err = self.run_comment(
+                        github,
+                        "170",
+                        "--agent",
+                        "/root/b",
+                        "--take-over",
+                        "1000",
+                        *options,
+                    )
+                    self.assertEqual((code, github.writes), (1, []), github.reads)
+        for ids, flag in (
+            ("1000", ("--show",)),
+            ("1000", ("--comment-id", "1000")),
+            ("0", ("--show",)),
+        ):
+            with self.subTest(f"--take-over {ids} beside {flag[0]}"):
                 github = FakeComments([(old, ACCOUNT)])
                 code, _, err = self.run_comment(
-                    github, "170", "--agent", "/root/b", "--take-over", "1000", *flag
+                    github, "170", "--agent", "/root/b", "--take-over", ids, *flag
                 )
                 self.assertEqual((code, github.writes), (1, []))
 
