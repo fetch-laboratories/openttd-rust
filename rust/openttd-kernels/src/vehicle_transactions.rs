@@ -317,7 +317,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_selection_set(
 
 /// `BuildDepotVehicleList`'s selection: each vehicle of `vehicle_type` in the
 /// depot at `tile`, emitted with whether it belongs to the wagon list.
-unsafe fn depot_list<F: FnMut(*mut (), bool)>(
+unsafe fn depot_list<F: FnMut(VehicleRef, bool)>(
     s: &SelectionServices,
     vehicle_type: VehicleType,
     tile: TileIndex,
@@ -332,7 +332,7 @@ unsafe fn depot_list<F: FnMut(*mut (), bool)>(
         individual_wagons: bool,
         emit: F,
     }
-    unsafe extern "C" fn visit<F: FnMut(*mut (), bool)>(
+    unsafe extern "C" fn visit<F: FnMut(VehicleRef, bool)>(
         ctx: *mut std::ffi::c_void,
         handle: crate::vehicle::VehicleRef,
     ) {
@@ -351,13 +351,13 @@ unsafe fn depot_list<F: FnMut(*mut (), bool)>(
             let free_wagon = |w: VehicleRef| crate::ground_vehicle::is_free_wagon(w.subtype());
             if c.wagons && free_wagon(handle.first()) {
                 if c.individual_wagons || free_wagon(handle) {
-                    (c.emit)(v, true);
+                    (c.emit)(handle, true);
                 }
                 return;
             }
         }
         if handle.is_primary_vehicle() {
-            (c.emit)(v, false);
+            (c.emit)(handle, false);
         }
     }
     let mut ctx = Visit {
@@ -398,7 +398,7 @@ unsafe fn build_depot_vehicle_list(
             !wagons.is_null(),
             individual_wagons,
             |v, wagon| {
-                (s.list_push)(if wagon { wagons } else { engines }, v);
+                (s.list_push)(if wagon { wagons } else { engines }, v.shell().cast());
             },
         );
     };

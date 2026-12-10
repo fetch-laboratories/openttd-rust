@@ -241,15 +241,16 @@ pub(crate) unsafe fn cmd_build_vehicle(
         }
     };
     value.add(Cost(temporary, b.cost));
+    // The new vehicle's record, which an executed build has; the original dereferences it.
+    let built = (!v.is_null()).then(|| crate::fleet::record(b.groups, v));
+    let record = || built.unwrap_or_else(|| crate::services_assert::not_reached());
     let mut result = Result::default();
     // This is deliberately one success test, before refitting. A failed refit
     // still follows the original accounting, temporary sale and restoration.
     if value.ok() {
         if subflags.test(DoCommandFlag::Execute) {
             (s.set_purchase)(v, unit, value.money());
-            result.id = crate::fleet::record(b.groups, v)
-                .index(b.groups.vehicles.newgrf())
-                .0;
+            result.id = record().index(b.groups.vehicles.newgrf()).0;
         }
         if refitting {
             /* Refit only one vehicle. If we purchased an engine, it may have gained free wagons. */
@@ -260,11 +261,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                     refit_temporary,
                     flags,
                     refit::CmdRefitVehicle {
-                        veh_id: crate::vehicle_type::VehicleID(
-                            crate::fleet::record(b.groups, v)
-                                .index(b.groups.vehicles.newgrf())
-                                .0,
-                        ),
+                        veh_id: record().index(b.groups.vehicles.newgrf()),
                         new_cargo_type: cmd.cargo,
                         new_subtype: 0,
                         auto_refit: false,
@@ -309,8 +306,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             (s.presentation)(v, kind);
         }
         if subflags.test(DoCommandFlag::Execute) {
-            // `v` is the live new vehicle's shell.
-            let record = crate::fleet::record(b.groups, v);
+            let record = record();
             crate::fleet::count_engine(b.groups, record, 1);
             crate::fleet::update_autoreplace(
                 b.groups,
@@ -326,11 +322,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
         }
         /* If we are not in DoCommandFlag::Execute undo everything */
         if flags != subflags {
-            let id = {
-                crate::fleet::record(b.groups, v)
-                    .index(b.groups.vehicles.newgrf())
-                    .0
-            };
+            let id = record().index(b.groups.vehicles.newgrf()).0;
             crate::command::command_do(
                 b.commands,
                 Cost(temporary, b.cost),

@@ -589,12 +589,10 @@ pub(crate) unsafe fn cmd_refit_vehicle(
                 false,
             );
         }
-        {
-            crate::window_func::set_window_dirty(
-                crate::window_type::WindowClass::WC_VEHICLE_DEPOT,
-                crate::window_type::WindowNumber::from(front_handle.tile()),
-            );
-        }
+        crate::window_func::set_window_dirty(
+            crate::window_type::WindowClass::WC_VEHICLE_DEPOT,
+            crate::window_type::WindowNumber::from(front_handle.tile()),
+        );
     } else {
         /* Always invalidate the cache; querycost might have filled it. */
         (s.invalidate_chain)(record.0.as_ptr());

@@ -37,11 +37,11 @@ impl ListId {
         }
     }
 }
-/// The command's local `VehicleList`, of the selected vehicles' shells.
-struct List(Vec<*mut ()>);
+/// The command's local `VehicleList`.
+struct List(Vec<crate::vehicle::VehicleRef>);
 /// `GenerateVehicleSortList` into the transaction-local list.
 unsafe fn generate(s: &Services, list: &mut List, vli: &VehicleListIdentifier) -> bool {
-    generate_list(s.selection, *vli, |v| list.0.push(v.shell().cast()))
+    generate_list(s.selection, *vli, |v| list.0.push(v))
 }
 /// `IsDepotTile(tile) && IsTileOwner(tile, _current_company)`.
 fn depot(s: &Services, tile: TileIndex) -> bool {
@@ -151,7 +151,7 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
         }
     }
     for i in 0..list.0.len() {
-        let v = crate::fleet::record(b.groups, list.0[i]);
+        let v = list.0[i];
         if v.vehstatus().test(crate::vehicle_base::VehState::Stopped) != cmd.do_start {
             continue;
         }
@@ -245,12 +245,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
     for i in 0..list.0.len() {
         let v = list.0[i];
         unsafe {
-            nested_sell(
-                s,
-                item,
-                flags,
-                crate::fleet::record(b.groups, v).index(b.groups.vehicles.newgrf()),
-            );
+            nested_sell(s, item, flags, v.index(b.groups.vehicles.newgrf()));
         }
         if (b.cost.success)(item) {
             (b.cost.amount)(cost, (b.cost.money)(item));
@@ -324,7 +319,7 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
     let w = s.common.transactions;
     let physics = (w.build)().refit.train.physics;
     for i in 0..list.0.len() {
-        let v = crate::fleet::record(b.groups, list.0[i]);
+        let v = list.0[i];
         /* Ensure that the vehicle completely in the depot */
         if !crate::vehicle_base::is_chain_in_depot(v, physics) {
             continue;
@@ -414,11 +409,7 @@ unsafe fn send_all_vehicles_to_depot(
         DepotCommandFlag::DontCancel,
     ));
     for i in 0..list.0.len() {
-        let id = VehicleID(
-            crate::fleet::record(b.groups, list.0[i])
-                .index(b.groups.vehicles.newgrf())
-                .0,
-        );
+        let id = list.0[i].index(b.groups.vehicles.newgrf());
         crate::command::command_do(
             b.commands,
             Cost(item, b.cost),
