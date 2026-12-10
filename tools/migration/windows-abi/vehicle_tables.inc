@@ -22,16 +22,12 @@ static OpenTTDVehicleMaintenanceServices _vehicle_maintenance_probe;
  * list classes ProcessOrders dirties for ships and aircraft are ignored. */
 static size_t _vehicle_maintenance_details_dirty;
 /* SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP), which a case expects:
- * it receives the window number. Each case sets it and clears it at its end; a call no case
- * expects fails. */
+ * it receives the window number; a call before any case sets it fails. */
 static void (*_vehicle_start_stop_dirty)(int32_t number) noexcept = nullptr;
 static void BindVehicleWindows()
 {
 	static OpenTTDWindowServices windows{};
-	windows.set_window_widget_dirty = [](uint16_t cls, int32_t number, int32_t widget) noexcept {
-		CHECK(cls == WC_VEHICLE_VIEW && widget == WID_VV_START_STOP && _vehicle_start_stop_dirty != nullptr);
-		_vehicle_start_stop_dirty(number);
-	};
+	windows.set_window_widget_dirty = [](uint16_t cls, int32_t number, int32_t widget) noexcept { CHECK(cls == WC_VEHICLE_VIEW && widget == WID_VV_START_STOP && _vehicle_start_stop_dirty != nullptr); _vehicle_start_stop_dirty(number); };
 	windows.set_window_dirty = [](uint16_t cls, int32_t) noexcept {
 		if (cls == WC_VEHICLE_DETAILS) ++_vehicle_maintenance_details_dirty;
 	};

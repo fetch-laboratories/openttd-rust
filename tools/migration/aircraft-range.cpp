@@ -93,8 +93,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	vehicle.visits = []() noexcept -> const OpenTTDVehicleVisits * { return nullptr; };
 	/* SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP) reaches the window
 	 * table; this standalone probe binds its own, which counts as the reference's leaf does. */
-	static OpenTTDWindowServices windows{};
-	windows.set_window_widget_dirty = [](uint16_t, int32_t, int32_t) noexcept { fixture->messages[0]++; };
+	static const OpenTTDWindowServices windows{.set_window_widget_dirty = [](uint16_t, int32_t, int32_t) noexcept { fixture->messages[0]++; }};
 	openttd_rust_window_bind(&windows);
 	static const OpenTTDNewsServices news{
 		.add_news_item = [](const OpenTTDAddNewsItemArgs *) noexcept { fixture->messages[2]++; },

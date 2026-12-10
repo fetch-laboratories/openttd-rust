@@ -354,8 +354,7 @@ static void RoadBoundary()
 	const auto last_speed_dirty = _vehicle_start_stop_dirty;
 	probe.ground.state->cache.last_speed = UINT16_MAX;
 	_vehicle_start_stop_dirty = [](int32_t number) noexcept {
-		CHECK(number == 0);
-		road_abi_probe->status = 0;
+		CHECK(number == 0); road_abi_probe->status = 0;
 	};
 	probe.status = 2;
 	probe.running = UINT8_MAX;
@@ -434,7 +433,6 @@ static void RoadBoundary()
 	openttd_rust_airport_exchange(previous_airports);
 	openttd_rust_effect_bind(previous_creation);
 	openttd_rust_effect_destroy(emission_owner);
-	_vehicle_start_stop_dirty = nullptr;
 	std::printf("road_native_typed_reentry_path_and_owner_destruction passed\n");
 	t.vehicle.engine = nullptr;
 	openttd_rust_engine_destroy(std::exchange(road_abi_new_engine, nullptr));
@@ -525,9 +523,8 @@ static void RoadServiceBoundary()
 	t.physics.capabilities = &service_capabilities;
 	t.shared.depot_index = [](uint32_t tile) noexcept -> uint16_t { CHECK(tile == road_service_probe->tile); return 55; };
 	_vehicle_start_stop_dirty = [](int32_t number) noexcept {
-		CHECK(number == 0);
 		const OpenTTDVehicle *v = RoadServiceHandle(0);
-		CHECK((v->ground->flags & (1 << GVF_SUPPRESS_IMPLICIT_ORDERS)) != 0);
+		CHECK(number == 0 && (v->ground->flags & (1 << GVF_SUPPRESS_IMPLICIT_ORDERS)) != 0);
 		CHECK((v->orders->current_order.type & 15) == OT_GOTO_DEPOT && v->orders->current_order.dest == 55 && v->orders->current_order.refit_cargo == CARGO_NO_REFIT);
 		++road_service_probe->depot_orders;
 	};
@@ -560,7 +557,6 @@ static void RoadServiceBoundary()
 	openttd_rust_road_destroy(probe.tail);
 	t.vehicle.engine = nullptr;
 	openttd_rust_engine_destroy(std::exchange(service_engine, nullptr));
-	_vehicle_start_stop_dirty = nullptr;
 	std::printf("road_service_moving_partial_and_parked_branches passed\n");
 }
 ABI_PROBE(RoadBoundary);
