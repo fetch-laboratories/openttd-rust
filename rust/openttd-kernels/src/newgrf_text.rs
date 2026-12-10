@@ -351,7 +351,7 @@ fn get_grf_string_from_grf_text(langids: impl Iterator<Item = u8>) -> Option<usi
 fn get_grf_string_ptr(
     shared: &crate::services::Services,
     stringid: StringIndexInTab,
-) -> Result<&'static [u8], StringID> {
+) -> Result<ByteSpan, StringID> {
     let index = stringid.0 as usize;
     // SAFETY: The module's contract; each read ends before the assertion handler, which may
     // return.
@@ -361,11 +361,16 @@ fn get_grf_string_ptr(
     });
 
     // `_grf_text[stringid]` is unchecked where assertions are disabled.
-    // SAFETY: The module's contract; the view lasts until the table next changes.
+    // SAFETY: The module's contract; the borrow ends here, and the span it answers lasts
+    // until the table next changes.
     let entry = unsafe { &*(*GRF_TEXT.get()).as_ptr().add(index) };
     let str = get_grf_string_from_grf_text(entry.textholder.iter().map(|text| text.langid));
     if let Some(str) = str {
-        return Ok(&entry.textholder[str].text);
+        let text = &entry.textholder[str].text;
+        return Ok(ByteSpan {
+            data: text.as_ptr(),
+            size: text.len(),
+        });
     }
 
     // Use the default string ID if the fallback string isn't available
@@ -412,6 +417,24 @@ pub(crate) fn clean_up_strings() {
     unsafe { &mut *GRF_TEXT.get() }.clear();
 }
 
+/// The `StringControlCode` the C++ facade widened to `uint32_t`.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "TranslateTTDPatchCodes' StringControlCode, which the facade passes as uint32_t"
+)]
+const fn string_control_code(byte80: u32) -> crate::control_codes::StringControlCode {
+    crate::control_codes::StringControlCode(byte80 as u16)
+}
+
+/// The `StringIndexInTab` the C++ facade passes as its `size_t` base.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "GetGRFStringPtr's StringIndexInTab, which the facade passes as size_t"
+)]
+const fn string_index_in_tab(stringid: usize) -> StringIndexInTab {
+    StringIndexInTab(stringid as u32)
+}
+
 /// `TranslateTTDPatchCodes` for the C++ `AddGRFTextToList` overloads and the town-name loader.
 #[unsafe(no_mangle)]
 #[allow(
@@ -426,7 +449,7 @@ pub unsafe extern "C" fn openttd_rust_grf_text_translate(
     allow_newlines: bool,
     str: *const u8,
     length: usize,
-    byte80: u16,
+    byte80: u32,
     output: *mut std::ffi::c_void,
     assign: unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize),
 ) {
@@ -437,7 +460,7 @@ pub unsafe extern "C" fn openttd_rust_grf_text_translate(
         allow_newlines,
         // SAFETY: The caller passes a live byte range.
         unsafe { crate::utf8::borrow(str, length) },
-        crate::control_codes::StringControlCode(byte80),
+        string_control_code(byte80),
     );
     // SAFETY: The caller's output and its assignment callback.
     unsafe { assign(output, result.as_ptr(), result.len()) };
@@ -492,14 +515,11 @@ pub extern "C" fn openttd_rust_grf_text_id(grfid: u32, stringid: u32) -> u32 {
 )]
 pub unsafe extern "C" fn openttd_rust_grf_text_get(
     shared: &crate::services::Services,
-    stringid: u32,
+    stringid: usize,
     def_string: *mut u32,
 ) -> ByteSpan {
-    match get_grf_string_ptr(shared, StringIndexInTab(stringid)) {
-        Ok(text) => ByteSpan {
-            data: text.as_ptr(),
-            size: text.len(),
-        },
+    match get_grf_string_ptr(shared, string_index_in_tab(stringid)) {
+        Ok(text) => text,
         Err(fallback) => {
             // SAFETY: The caller passes a live slot.
             unsafe { def_string.write(fallback.0) };
