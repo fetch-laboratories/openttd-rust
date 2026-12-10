@@ -31,7 +31,6 @@ struct OpenTTDNetworkClientServices {
 	OpenTTDByteSpan (*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
 	void (*show_client_list)() noexcept OPENTTD_SERVICE_DEFAULT(show_client_list);
 	void (*show_join_window)() noexcept OPENTTD_SERVICE_DEFAULT(show_join_window);
-	void (*show_server_error)(uint8_t, void *) noexcept OPENTTD_SERVICE_DEFAULT(show_server_error);
 	void (*wait_for_quit_packets)() noexcept OPENTTD_SERVICE_DEFAULT(wait_for_quit_packets);
 };
 const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept;

@@ -1063,7 +1063,6 @@ pub(crate) const NETWORK_CLIENT: crate::network_client::Services =
         revision: unreachable0,
         show_client_list: unreachable0,
         show_join_window: unreachable0,
-        show_server_error: unreachable2,
         wait_for_quit_packets: unreachable0,
     };
 

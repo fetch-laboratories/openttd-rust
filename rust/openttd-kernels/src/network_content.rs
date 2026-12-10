@@ -28,10 +28,15 @@ use crate::string_services::append;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
-use crate::table::strings::STR_CONTENT_ERROR_COULD_NOT_EXTRACT;
+use crate::table::strings::{
+    STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD, STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE,
+    STR_CONTENT_ERROR_COULD_NOT_EXTRACT,
+};
 use crate::tcp_content_type::{
     ContentID, ContentInfo, ContentInfoState, ContentType, PacketContentType,
 };
+use crate::window_func::close_window_by_id;
+use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::ffi::c_void;
@@ -82,8 +87,6 @@ pub struct Services {
     pub dependencies: extern "C" fn(*const ContentInfo) -> IdSpan,
     pub dependency_push: extern "C" fn(*mut ContentInfo, u32),
     pub description: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-    /// Close the download window and show the not-writable error.
-    pub error_not_writable: extern "C" fn(),
     /// `GunzipFile`, then remove the archive, scan the tar and extract music.
     pub extract: extern "C" fn(*const ContentInfo) -> bool,
     pub file_close: extern "C" fn(),
@@ -697,7 +700,7 @@ fn receive_content_data(s: &Services, p: *mut PacketState) -> bool {
         #[allow(clippy::cast_possible_wrap)]
         let to_read = size.wrapping_sub(usize::from(position)) as isize;
         if to_read != 0 && transfer_out(s, p) != to_read {
-            (s.error_not_writable)();
+            show_not_writable();
             close_connection(s);
             (s.file_close)();
             return false;
@@ -713,6 +716,26 @@ fn receive_content_data(s: &Services, p: *mut PacketState) -> bool {
     }
 
     true
+}
+
+/// Close the download window and report an unwritable file, as `Receive_SERVER_CONTENT` and
+/// `BeforeDownload` do when the file cannot be written.
+fn show_not_writable() {
+    close_window_by_id(
+        WindowClass::WC_NETWORK_STATUS_WINDOW,
+        WindowNumber::from(WindowNumberEnum::WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD),
+        true,
+        0,
+    );
+    show_error_message(
+        &get_encoded_string(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD, &[]),
+        &get_encoded_string(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE, &[]),
+        WarningLevel::WL_ERROR,
+        0,
+        0,
+        &EncodedString::default(),
+        CompanyID::INVALID,
+    );
 }
 
 /// `Packet::TransferOut` into the current file.
@@ -739,7 +762,7 @@ fn before_download(s: &Services) -> bool {
 
     // A nonzero file size means a download.
     if info(ci).filesize != 0 && !(s.file_create)(ci) {
-        (s.error_not_writable)();
+        show_not_writable();
         return false;
     }
     true
@@ -1482,7 +1505,7 @@ crate::abi::layouts! {
     "OpenTTDContentServices" ["probe"] => Services {
         callback_complete, callback_connect, callback_disconnect, callback_progress,
         callback_receive, client, close_socket, connect, content_version, dependencies,
-        dependency_push, description, error_not_writable, extract, file_close,
+        dependency_push, description, extract, file_close,
         file_create, file_open, file_write, filename, get_has_content_proc_for_content_type,
         has_content_proc, http_get, http_mirror,
         info_assign, info_delete, info_new, list_get, list_release, list_size, name,

@@ -201,16 +201,6 @@ static bool ExtractDownload(const ContentInfo &ci)
 	return true;
 }
 
-/** Close the download window and report an unwritable file. */
-static void ShowNotWritable() noexcept
-{
-	CloseWindowById(WC_NETWORK_STATUS_WINDOW, WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD);
-	ShowErrorMessage(
-		GetEncodedString(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD),
-		GetEncodedString(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE),
-		WL_ERROR);
-}
-
 ClientNetworkContentSocketHandler::ClientNetworkContentSocketHandler()
 {
 	openttd_rust_content_init(&S());
@@ -302,7 +292,6 @@ const OpenTTDContentServices &GetRustContentServices() noexcept
 		.dependencies = [](const OpenTTDContentInfo *ci) noexcept { auto &d = static_cast<const ContentInfo *>(ci)->dependencies; return OpenTTDContentIdSpan{d.data(), d.size()}; },
 		.dependency_push = [](OpenTTDContentInfo *ci, ContentID id) noexcept { Info(ci).dependencies.push_back(id); },
 		.description = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).description; },
-		.error_not_writable = ShowNotWritable,
 		.extract = [](const OpenTTDContentInfo *ci) noexcept { return ExtractDownload(static_cast<const ContentInfo &>(*ci)); },
 		.file_close = []() noexcept { c.cur_file.reset(); },
 		.file_create = [](const OpenTTDContentInfo *ci) noexcept {
