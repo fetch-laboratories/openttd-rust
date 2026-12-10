@@ -50,7 +50,7 @@ pub(crate) fn engine_has_replacement_for_company(
 mod tests {
     use super::*;
     use crate::fleet::{GroupFields, GroupRecord, GroupServices, Renew};
-    use crate::group::GroupFlag;
+    use crate::group::{GroupFlag, GroupFlags};
     use crate::livery::Livery;
     use crate::test_tables::{COMPANY_IDENTITY, FLEET_GROUPS};
     use std::ptr;
@@ -62,11 +62,11 @@ mod tests {
     const PROTECTED: GroupID = GroupID(8);
 
     /// A group's scalar members, which are all `EngineReplacement` reads of a group.
-    fn group(flags: u8) -> *mut () {
+    fn group(flags: GroupFlags) -> *mut () {
         ptr::from_mut(Box::leak(Box::new(GroupFields {
             owner: 0,
             vehicle_type: 0,
-            flags: crate::group::GroupFlags(flags),
+            flags,
             livery: Livery::default(),
             parent: GroupID::INVALID.0,
             number: 0,
@@ -75,7 +75,11 @@ mod tests {
     }
     thread_local! {
         /// `PLAIN`, `OTHER` and `PROTECTED`, the last with replace protection.
-        static GROUPS: [*mut (); 3] = [group(0), group(0), group(1 << GroupFlag::ReplaceProtection.0)];
+        static GROUPS: [*mut (); 3] = {
+            let mut protected = GroupFlags(0);
+            protected.set(GroupFlag::ReplaceProtection);
+            [group(GroupFlags(0)), group(GroupFlags(0)), group(protected)]
+        };
         /// Rule one replaces `OLD` by `NEW` in `PLAIN`, when old by setting; rule two replaces
         /// `OLD` by itself in `ALL_GROUP`, with the setting off.
         static RULES: *mut () = {

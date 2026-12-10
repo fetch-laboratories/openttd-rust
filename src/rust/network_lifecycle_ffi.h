@@ -32,8 +32,6 @@ struct OpenTTDNetworkLifecycleServices {
 	bool (*listen_clients)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(listen_clients);
 	bool (*on_dedicated)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(on_dedicated);
 	bool (*on_server)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(on_server);
-	OpenTTDCommandData (*pack_company_allow)(void *) noexcept OPENTTD_SERVICE_DEFAULT(pack_company_allow);
-	OpenTTDCommandData (*pack_president)(void *) noexcept OPENTTD_SERVICE_DEFAULT(pack_president);
 	void (*parse_connection)(OpenTTDByteSpan, uint8_t *, void *) noexcept OPENTTD_SERVICE_DEFAULT(parse_connection);
 	bool (*pre_dedicated)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(pre_dedicated);
 	bool (*pre_server)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(pre_server);
@@ -48,7 +46,7 @@ struct OpenTTDNetworkLifecycleServices {
 	void (*set_server_info_key)(void *) noexcept OPENTTD_SERVICE_DEFAULT(set_server_info_key);
 	void (*udp_initialize)() noexcept OPENTTD_SERVICE_DEFAULT(udp_initialize);
 	void (*udp_listen)() noexcept OPENTTD_SERVICE_DEFAULT(udp_listen);
-	void (*update_client_info)(void *) noexcept OPENTTD_SERVICE_DEFAULT(update_client_info);
+	void (*update_client_info)(uint32_t client_id) noexcept OPENTTD_SERVICE_DEFAULT(update_client_info);
 	void (*update_game_info)() noexcept OPENTTD_SERVICE_DEFAULT(update_game_info);
 	bool (*validate_client_name)() noexcept OPENTTD_SERVICE_DEFAULT(validate_client_name);
 };

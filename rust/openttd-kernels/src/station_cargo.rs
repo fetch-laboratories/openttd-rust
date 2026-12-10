@@ -26,6 +26,10 @@ pub struct Collector {
 
 impl Collector {
     /// `CargoCollector::CargoCollector`, with the template selector as state.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "The collector record keeps the selector in the `uint8_t` its native facade passes for `CargoSelector`; every selector is below 4."
+    )]
     pub(crate) fn new(selector: CargoSelector, other: StationID) -> Self {
         assert!(selector.0 <= CargoSelector::CS_FROM_BY_VIA.0);
         Self {
@@ -34,7 +38,7 @@ impl Collector {
             last_key: StationID::INVALID.0,
             other: other.0,
             origin: StationID::INVALID.0,
-            selector: selector.0,
+            selector: selector.0 as u8,
             finalized: 0,
         }
     }
@@ -60,7 +64,7 @@ impl Collector {
         assert_eq!(self.finalized, 0);
         let other = StationID(self.other);
         // Filtering precedes even observing/changing the pending run key.
-        let key = match CargoSelector(self.selector) {
+        let key = match CargoSelector(u32::from(self.selector)) {
             CargoSelector::CS_VIA_BY_FROM if via != other => return,
             CargoSelector::CS_BY_FROM | CargoSelector::CS_VIA_BY_FROM => from,
             CargoSelector::CS_FROM_BY_VIA if from != other => return,

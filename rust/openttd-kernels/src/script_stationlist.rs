@@ -8,10 +8,10 @@
 //! `ScriptStationList_Cargo` vocabulary from `script_stationlist.hpp`.
 
 /// `ScriptStationList_Cargo::CargoSelector`: criteria of selecting and
-/// grouping cargo at a station.
+/// grouping cargo at a station, over the `unsigned int` GCC and Clang give the enum.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CargoSelector(pub u8);
+pub struct CargoSelector(pub u32);
 impl CargoSelector {
     /// Group by origin station.
     pub const CS_BY_FROM: Self = Self(0);
@@ -23,10 +23,11 @@ impl CargoSelector {
     pub const CS_FROM_BY_VIA: Self = Self(3);
 }
 
-/// `ScriptStationList_Cargo::CargoMode`: ways of associating cargo to stations.
+/// `ScriptStationList_Cargo::CargoMode`: ways of associating cargo to stations, over the
+/// `unsigned int` GCC and Clang give the enum.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CargoMode(pub u8);
+pub struct CargoMode(pub u32);
 impl CargoMode {
     /// Waiting cargo.
     pub const CM_WAITING: Self = Self(0);

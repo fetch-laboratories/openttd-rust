@@ -152,7 +152,7 @@ fn accessible(s: &Services, mut stop: *mut Stop, v: VehicleRef) -> *mut Stop {
 fn create() -> *mut State {
     Box::into_raw(Box::new(State {
         status: StatusFlags::from_element(StatusFlag::Bay0Free)
-            .with(StatusFlag::Bay1Free)
+            .set(StatusFlag::Bay1Free)
             .0,
         entries: std::ptr::null_mut(),
     }))
@@ -281,7 +281,7 @@ pub(crate) fn entry_read(state: *mut State, dir: DiagDirection) -> Entry {
 /// `RoadStop::HasFreeBay`: checks whether there is a free bay in this road
 /// stop.
 pub(crate) fn has_free_bay(state: *mut State) -> bool {
-    status(state).any(StatusFlags::from_element(StatusFlag::Bay0Free).with(StatusFlag::Bay1Free))
+    status(state).any(StatusFlags::from_element(StatusFlag::Bay0Free).set(StatusFlag::Bay1Free))
 }
 /// `RoadStop::IsFreeBay`: checks whether the given bay is free in this road
 /// stop.
@@ -303,9 +303,9 @@ pub(crate) fn set_entrance_busy(state: *mut State, busy: bool) {
     set_status(
         state,
         if busy {
-            status.with(StatusFlag::EntryBusy)
+            status.set(StatusFlag::EntryBusy)
         } else {
-            status.without(StatusFlag::EntryBusy)
+            status.reset(StatusFlag::EntryBusy)
         },
     );
 }
@@ -325,7 +325,7 @@ fn allocate_bay(s: &Services, state: *mut State) -> u8 {
 fn allocate_drive_through_bay(state: *mut State, nr: u8) {
     set_status(
         state,
-        status(state).without(match nr {
+        status(state).reset(match nr {
             0 => StatusFlag::Bay0Free,
             1 => StatusFlag::Bay1Free,
             _ => unreachable!("original AllocateDriveThroughBay NOT_REACHED"),
@@ -336,7 +336,7 @@ fn allocate_drive_through_bay(state: *mut State, nr: u8) {
 fn free_bay(state: *mut State, nr: u8) {
     set_status(
         state,
-        status(state).with(match nr {
+        status(state).set(match nr {
             0 => StatusFlag::Bay0Free,
             1 => StatusFlag::Bay1Free,
             _ => unreachable!("original FreeBay NOT_REACHED"),
@@ -579,7 +579,7 @@ pub(crate) fn make_drive_through(s: &Services, xy: TileIndex, state: *mut State)
         if south && !entries(rs_south).is_null() {
             crate::witness::hit(crate::witness::ROAD_STOP_MAKE_MERGE);
             // There more southern tiles too, they must 'join' us too
-            set_status(rs_south, status(rs_south).without(StatusFlag::BaseEntry));
+            set_status(rs_south, status(rs_south).reset(StatusFlag::BaseEntry));
             let southern = entries(rs_south);
             // SAFETY: Distinct live entries; the southern block is freed below.
             unsafe {
@@ -611,13 +611,13 @@ pub(crate) fn make_drive_through(s: &Services, xy: TileIndex, state: *mut State)
         crate::witness::hit(crate::witness::ROAD_STOP_MAKE_PARENT);
         // There is one to the south, but not to the north... so we become 'parent'
         set_entries(state, entries(rs_south));
-        set_status(state, status(state).with(StatusFlag::BaseEntry));
-        set_status(rs_south, status(rs_south).without(StatusFlag::BaseEntry));
+        set_status(state, status(state).set(StatusFlag::BaseEntry));
+        set_status(rs_south, status(rs_south).reset(StatusFlag::BaseEntry));
     } else {
         crate::witness::hit(crate::witness::ROAD_STOP_MAKE_ALONE);
         // We are the only... so we are automatically the master
         set_entries(state, Box::into_raw(Box::default()));
-        set_status(state, status(state).with(StatusFlag::BaseEntry));
+        set_status(state, status(state).set(StatusFlag::BaseEntry));
     }
 
     // Now update the lengths
@@ -663,7 +663,7 @@ pub(crate) fn clear_drive_through(s: &Services, xy: TileIndex, state: *mut State
             crate::witness::hit(crate::witness::ROAD_STOP_CLEAR_SPLIT);
             // There are more southern tiles too, they must be split;
             // first make the new southern 'base'
-            set_status(rs_south, status(rs_south).with(StatusFlag::BaseEntry));
+            set_status(rs_south, status(rs_south).set(StatusFlag::BaseEntry));
             set_entries(rs_south, Box::into_raw(Box::default()));
 
             // Keep track of the base because we need it later on
@@ -705,7 +705,7 @@ pub(crate) fn clear_drive_through(s: &Services, xy: TileIndex, state: *mut State
     } else if south {
         crate::witness::hit(crate::witness::ROAD_STOP_CLEAR_HEAD);
         // There is only something to the south. Hand over the base entry
-        set_status(rs_south, status(rs_south).with(StatusFlag::BaseEntry));
+        set_status(rs_south, status(rs_south).set(StatusFlag::BaseEntry));
         sub_length(entries(rs_south), TILE_UNITS);
     } else {
         crate::witness::hit(crate::witness::ROAD_STOP_CLEAR_LAST);
@@ -715,7 +715,7 @@ pub(crate) fn clear_drive_through(s: &Services, xy: TileIndex, state: *mut State
     }
 
     // Make sure we don't get used for something 'incorrect'
-    set_status(state, status(state).without(StatusFlag::BaseEntry));
+    set_status(state, status(state).reset(StatusFlag::BaseEntry));
     set_entries(state, std::ptr::null_mut());
 }
 

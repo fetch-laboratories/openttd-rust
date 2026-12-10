@@ -153,13 +153,13 @@ fn services() -> &'static Services {
 }
 
 /// `AI::NewEvent(company, event)` of an event without a name.
-pub(crate) fn ai_new(company: u8, event: &ScriptEvent) {
-    (services().ai_new)(company, &event.without_text());
+pub(crate) fn ai_new(company: CompanyID, event: &ScriptEvent) {
+    (services().ai_new)(company.0, &event.without_text());
 }
 
 /// `AI::BroadcastNewEvent(event, skip_company)` of an event without a name.
-pub(crate) fn ai_broadcast(event: &ScriptEvent, skip_company: u8) {
-    (services().ai_broadcast)(&event.without_text(), skip_company);
+pub(crate) fn ai_broadcast(event: &ScriptEvent, skip_company: CompanyID) {
+    (services().ai_broadcast)(&event.without_text(), skip_company.0);
 }
 
 /// `Game::NewEvent(event)` of an event without a name.
@@ -169,8 +169,8 @@ pub(crate) fn game_new(event: &ScriptEvent) {
 
 /// `AI::BroadcastNewEvent(event, skip_company)` of an event with a name: the native
 /// factory copies the bytes during the call.
-pub(crate) fn ai_broadcast_text(event: &ScriptTextEvent<'_>, skip_company: u8) {
-    (services().ai_broadcast)(&event.record(), skip_company);
+pub(crate) fn ai_broadcast_text(event: &ScriptTextEvent<'_>, skip_company: CompanyID) {
+    (services().ai_broadcast)(&event.record(), skip_company.0);
 }
 
 /// `Game::NewEvent(event)` of an event with a name: the native factory copies the bytes

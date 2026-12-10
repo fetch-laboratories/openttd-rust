@@ -25,7 +25,7 @@ use crate::fleet::GroupServices;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
-use crate::order_type::OrderType;
+use crate::order_type::{OrderDepotActionFlag, OrderType};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
 use crate::strings_type::INVALID_STRING_ID as ERROR;
 use crate::strings_type::StringID;
@@ -450,11 +450,11 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
             crate::vehiclelist_func::find_vehicles_with_order(
                 s.links,
                 |v| v.vehicle_type() == vli.vtype,
-                |order: &crate::station_service::OrderDestination| {
-                    (order.kind == OrderType::OT_GOTO_STATION
-                        || order.kind == OrderType::OT_GOTO_WAYPOINT
-                        || order.kind == OrderType::OT_IMPLICIT)
-                        && order.destination == vli.to_station_id().0
+                |order: crate::orders::OrderView<'_>| {
+                    (order.is_type(OrderType::OT_GOTO_STATION)
+                        || order.is_type(OrderType::OT_GOTO_WAYPOINT)
+                        || order.is_type(OrderType::OT_IMPLICIT))
+                        && order.destination() == vli.to_station_id()
                 },
                 &mut emit,
             );
@@ -507,10 +507,12 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
             crate::vehiclelist_func::find_vehicles_with_order(
                 s.links,
                 |v| v.vehicle_type() == vli.vtype,
-                |order: &crate::station_service::OrderDestination| {
-                    order.kind == OrderType::OT_GOTO_DEPOT
-                        && !order.nearest_depot
-                        && order.destination == vli.to_destination_id().0
+                |order: crate::orders::OrderView<'_>| {
+                    order.is_type(OrderType::OT_GOTO_DEPOT)
+                        && !order
+                            .depot_action_flags()
+                            .test(OrderDepotActionFlag::NearestDepot)
+                        && order.destination() == vli.to_destination_id()
                 },
                 &mut emit,
             );

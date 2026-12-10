@@ -3731,7 +3731,7 @@ impl Ctx<'_> {
                 self.links(),
                 |v| v.vehicle_type() == VehicleType::VEH_ROAD,
                 |order| {
-                    order.kind == OrderType::OT_GOTO_STATION && order.destination == station_id.0
+                    order.is_type(OrderType::OT_GOTO_STATION) && order.destination() == station_id
                 },
                 |v| {
                     if v.current_order().kind() == OrderType::OT_GOTO_STATION

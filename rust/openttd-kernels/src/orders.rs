@@ -59,7 +59,7 @@ use crate::table::strings::{
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
 use crate::timer_game_economy::EconomyDate;
-use crate::timer_game_economy::{EconomyTime, EconomyYear};
+use crate::timer_game_economy::EconomyTime;
 use crate::timer_game_tick::{DAY_TICKS, INVALID_TICKS, TICKS_PER_SECOND, TickCounter, Ticks};
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{VehState, VehStates};
@@ -5722,9 +5722,9 @@ pub(crate) fn cmd_set_timetable_start(
 
     /* Don't let a timetable start more than 15 years into the future... */
     if start_date - crate::timer_game_common::economy_date()
-        > crate::timer_game_economy::date_at_start_of_year(EconomyYear(
+        > crate::timer_game_economy::date_at_start_of_year(
             crate::timetable::MAX_TIMETABLE_START_YEARS,
-        ))
+        )
     {
         return crate::command_func::cmd_error(cost);
     }

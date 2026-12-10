@@ -35,4 +35,41 @@ impl EndianBufferWriter {
         self.buffer.extend_from_slice(&value.to_le_bytes());
         self
     }
+
+    /// `operator <<(std::string_view data)` with its `Write`: write overload for string
+    /// values. Each byte, then a `'\0'`.
+    pub(crate) fn write_string(&mut self, value: &[u8]) -> &mut Self {
+        self.buffer.extend_from_slice(value);
+        self.buffer.push(0);
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EndianBufferWriter;
+
+    /// A string writes each of its bytes, embedded zeros and high bytes included, then one
+    /// zero, after what was written before it, as `misc/endian_buffer.hpp`'s string `Write`.
+    #[test]
+    fn strings_write_each_byte_then_a_zero() {
+        assert_eq!(
+            EndianBufferWriter::from_value(|w| {
+                w.write_string(b"");
+            }),
+            [0]
+        );
+        assert_eq!(
+            EndianBufferWriter::from_value(|w| {
+                w.write_string(b"a\xFF\0b");
+            }),
+            [b'a', 0xFF, 0, b'b', 0]
+        );
+        assert_eq!(
+            EndianBufferWriter::from_value(|w| {
+                w.write_u8(0).write_string(b"key").write_string(b"");
+            }),
+            [0, b'k', b'e', b'y', 0, 0]
+        );
+    }
 }

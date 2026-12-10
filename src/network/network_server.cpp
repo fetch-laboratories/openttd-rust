@@ -1145,6 +1145,10 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(name.data()), name.size()};
 		},
 		.client_playas = [](const NetworkClientInfo *ci) noexcept -> uint8_t { return ci->client_playas.base(); },
+		.client_public_key = [](const NetworkClientInfo *ci) noexcept {
+			const std::string &key = ci->public_key;
+			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(key.data()), key.size()};
+		},
 		.clients_connected = &_network_clients_connected,
 		.clients_on = &_network_game_info.clients_on,
 		.company_allows_client = [](uint8_t company, void *socket) noexcept { return RustCompanyAllowsPublicKey(company, static_cast<NetworkClientSocket *>(socket)->GetPeerPublicKey()); },
