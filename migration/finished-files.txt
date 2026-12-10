@@ -333,6 +333,7 @@ rust/openttd-kernels/src/table/strings.rs
 rust/openttd-kernels/src/tcp_content_type.rs
 rust/openttd-kernels/src/tcp_game.rs
 rust/openttd-kernels/src/test_tables.rs
+rust/openttd-kernels/src/texteff.rs
 rust/openttd-kernels/src/tgp.rs
 rust/openttd-kernels/src/tile_cmd.rs
 rust/openttd-kernels/src/tile_loop.rs

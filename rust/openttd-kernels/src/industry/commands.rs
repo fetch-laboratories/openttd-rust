@@ -13,7 +13,6 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::industry_type::IndustryID;
 use crate::news_func::add_industry_news_item;
-use crate::news_type::NewsType;
 use crate::services::ByteSpan;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID, StringParameterData::Integer};
@@ -128,20 +127,15 @@ pub(crate) fn cmd_industry_set_production(
         /* Show news message if requested. */
         let current = unsafe { (*owner).fields.prod_level };
         if args.show_news && args.prod_level != current {
-            let nt = match super::policy::servicing(ind.cast(), owner, production) {
-                super::policy::Servicing::Nobody => NewsType::IndustryNobody,
-                super::policy::Servicing::Other => NewsType::IndustryOther,
-                super::policy::Servicing::Company => NewsType::IndustryCompany,
-            };
+            let nt =
+                super::servicing_news_type(super::policy::servicing(ind.cast(), owner, production));
 
             /* Set parameters of news string */
             // SAFETY: The command's text argument lives through the synchronous command.
             let custom_news = unsafe { args.custom_news.bytes() };
             let index = super::industry_index(ind.cast(), production);
             let headline = if custom_news.is_empty() {
-                let spec = crate::industrytype::get_industry_spec(
-                    crate::industry_type::IndustryType(unsafe { (*owner).metadata.kind }),
-                );
+                let spec = super::spec_of(owner);
                 let str = StringID(if args.prod_level > current {
                     unsafe { (*spec).production_up_text }
                 } else {

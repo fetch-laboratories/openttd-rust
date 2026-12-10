@@ -124,7 +124,7 @@ fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess, s: &Services) -> bool {
     }
     let shell = get_industry_by_tile(m, tile, s.catchment.industry_by_id, s.check());
     let owner = (s.catchment.industry_owner)(shell);
-    let kind = IndustryType(unsafe { (*crate::industry::metadata(owner)).kind });
+    let kind = crate::industry::industry_type(owner);
     /* No extractive industry */
     if !IndustryLifeTypes(unsafe { (*Services::spec(kind)).life_type })
         .test(IndustryLifeType::Extractive)

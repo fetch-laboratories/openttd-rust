@@ -3738,10 +3738,7 @@ pub(crate) mod tests {
             assert_eq!(fields(veh).cargo_periods_in_transit, 51);
             CargoPacket::invalidate_all_from_source(
                 &s,
-                Source {
-                    id: crate::source_type::SourceID(9),
-                    r#type: crate::source_type::SourceType(0),
-                },
+                Source::industry(crate::industry_type::IndustryID(9)),
             );
             assert_eq!(packet(nodes(veh)[0].shell).source_id, Source::Invalid.0);
             ALLOCATE.with(|flag| flag.set(false));

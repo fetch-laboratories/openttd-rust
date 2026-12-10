@@ -6049,9 +6049,9 @@ pub unsafe extern "C" fn openttd_rust_station_terraform(
 pub(crate) unsafe fn change_tile_owner_station(
     s: *const CommandServicesTable,
     ownership: &crate::tile_owner::Context,
-    tile: u32,
-    old: u8,
-    new: u8,
+    tile: TileIndex,
+    old_owner: crate::company_type::Owner,
+    new_owner: crate::company_type::Owner,
 ) {
     let c = unsafe { Ctx::new(s) };
     c.change_tile_owner_station(StationOwnerChange {
@@ -6059,9 +6059,9 @@ pub(crate) unsafe fn change_tile_owner_station(
         cost: c.c(ownership.cost),
         ret: c.c(ownership.ret),
         error: c.c(ownership.error),
-        tile: TileIndex(tile),
-        old_owner: CompanyID(old),
-        new_owner: CompanyID(new),
+        tile,
+        old_owner,
+        new_owner,
     });
 }
 
