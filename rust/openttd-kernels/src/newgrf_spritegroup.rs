@@ -1908,7 +1908,7 @@ const fn traps(a: i32, b: i32) -> bool {
 /// `a / b` on `int` operands. Where the original's division traps, the native division performs
 /// it, so the processor's trap, the signal and the crash log are the original's.
 #[allow(unsafe_code, reason = "a call of the table's division slot")]
-fn int_divide(s: &Services, a: i32, b: i32) -> i32 {
+pub(crate) fn int_divide(s: &Services, a: i32, b: i32) -> i32 {
     if traps(a, b) {
         // SAFETY: The table is live under the module's contract; the slot takes two integers.
         return unsafe { (s.divide)(a, b) };
@@ -1918,7 +1918,7 @@ fn int_divide(s: &Services, a: i32, b: i32) -> i32 {
 
 /// `a % b` on `int` operands, as [`int_divide`].
 #[allow(unsafe_code, reason = "a call of the table's division slot")]
-fn int_remainder(s: &Services, a: i32, b: i32) -> i32 {
+pub(crate) fn int_remainder(s: &Services, a: i32, b: i32) -> i32 {
     if traps(a, b) {
         // SAFETY: As `int_divide`.
         return unsafe { (s.remainder)(a, b) };
@@ -2605,6 +2605,23 @@ pub(crate) const TEST_TABLE: Services = {
         version: unreachable1,
     }
 };
+
+#[cfg(test)]
+impl Services {
+    /// This table with the division slots `divide` and `remainder`, for tests outside this
+    /// module, which cannot name its private fields.
+    pub(crate) const fn with_divisions(
+        self,
+        divide: unsafe extern "C" fn(i32, i32) -> i32,
+        remainder: unsafe extern "C" fn(i32, i32) -> i32,
+    ) -> Self {
+        Self {
+            divide,
+            remainder,
+            ..self
+        }
+    }
+}
 
 /// A test table whose every group is a native group answered by `native`, which receives the
 /// record being resolved: a stand-in for a feature's sprite groups in the tests of its callers.
