@@ -585,3 +585,176 @@ pub extern "C" fn openttd_rust_network_connect_game(
         work,
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Services, server_start, server_start_after_close};
+    use crate::network_action::Actions;
+    use crate::services::ByteSpan;
+    use crate::session::Frame;
+    use std::cell::{Cell, RefCell};
+
+    thread_local! {
+        static EVENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        /// The one console command that throws.
+        static THROWING: Cell<&'static [u8]> = const { Cell::new(b"") };
+    }
+    fn event(text: String) {
+        EVENTS.with(|events| events.borrow_mut().push(text));
+    }
+    #[allow(unsafe_code, reason = "reads the command span the caller passes")]
+    extern "C" fn iconsole_cmd_exec(_: *mut Frame, command: ByteSpan) -> bool {
+        // SAFETY: The span is the caller's live command bytes.
+        let command = unsafe { command.bytes() };
+        event(String::from_utf8_lossy(command).into_owned());
+        command != THROWING.with(Cell::get)
+    }
+    extern "C" fn yes() -> bool {
+        true
+    }
+    extern "C" fn no() -> bool {
+        false
+    }
+    extern "C" fn nothing() {}
+    extern "C" fn nothing1<A>(_: A) {}
+    extern "C" fn null() -> *mut std::ffi::c_void {
+        std::ptr::null_mut()
+    }
+    extern "C" fn check_names() {
+        event(String::from("check_names"));
+    }
+    extern "C" fn listen_clients(port: u16) -> bool {
+        event(format!("listen {port}"));
+        true
+    }
+    extern "C" fn world() -> *const crate::genworld::WorldServices {
+        const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
+            dedicated: yes,
+            ..crate::test_tables::WORLD
+        };
+        &WORLD
+    }
+
+    /// The lifecycle, frame and session services of a dedicated local server on port 3979.
+    fn fixture() -> (
+        Services,
+        crate::network_frame::Services,
+        crate::session::Services,
+    ) {
+        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
+            server_port: Box::leak(Box::new(3979_u16)),
+            server_game_type: Box::leak(Box::new(0_u8)),
+            ..crate::settings_type::SettingAddresses::NULL
+        }));
+        let shared = Box::leak(Box::new(crate::services::Services {
+            settings,
+            ..crate::test_tables::SHARED
+        }));
+        let company = Box::leak(Box::new(crate::company::Services {
+            shared,
+            ..crate::test_tables::COMPANY
+        }));
+        let command = Box::leak(Box::new(crate::network_command::Services {
+            company,
+            ..crate::test_tables::NETWORK_COMMAND
+        }));
+        let client = Box::leak(Box::new(crate::network_client::Services {
+            own_client_id: Box::leak(Box::new(0_u32)),
+            reconnect: Box::leak(Box::new(0_u8)),
+            ..crate::test_tables::NETWORK_CLIENT
+        }));
+        let connection = Box::leak(Box::new(crate::network_connection::Services {
+            clients_connected: Box::leak(Box::new(0_u8)),
+            clients_on: Box::leak(Box::new(0_u8)),
+            ..crate::test_tables::NETWORK_CONNECTION
+        }));
+        let s = Services {
+            admin_auth_configured: no,
+            allocate_server_info: null,
+            auth_client_key: nothing,
+            check_names,
+            fill_game_info: nothing,
+            initialize_pools: nothing1,
+            listen_clients,
+            set_network_server: nothing1,
+            set_networking: nothing1,
+            set_server_info_key: nothing1,
+            udp_initialize: nothing,
+            udp_listen: nothing,
+            ..crate::test_tables::NETWORK_LIFECYCLE
+        };
+        let f = crate::network_frame::Services {
+            client,
+            command,
+            connection,
+            ..crate::test_tables::NETWORK_FRAME
+        };
+        let session = crate::session::Services {
+            iconsole_cmd_exec,
+            network_available: yes,
+            world,
+            ..crate::test_tables::SESSION
+        };
+        (s, f, session)
+    }
+
+    /// `NetworkServerStart` runs `pre_server`, `pre_dedicated`, `on_server` and
+    /// `on_dedicated`'s scripts in the original's order on a dedicated server, and a script
+    /// that throws stops the start where the exception leaves it: before the next script, the
+    /// name check and the listeners.
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "a placeholder action owner the failing starts never use"
+    )]
+    fn server_start_runs_the_four_scripts_in_order_and_stops_at_a_throw() {
+        let (s, f, session) = fixture();
+        let frame = std::ptr::null_mut();
+        let run = |throwing: &'static [u8], before_close: bool| {
+            THROWING.with(|t| t.set(throwing));
+            let result = if before_close {
+                // SAFETY: A start that stops at a pre-script never reaches the action owner.
+                let work = unsafe { Actions::from_storage(std::ptr::null_mut()) };
+                server_start(&s, &f, &session, frame, work)
+            } else {
+                server_start_after_close(&s, &f, &session, frame)
+            };
+            (result, EVENTS.with(RefCell::take))
+        };
+        assert_eq!(
+            run(b"exec scripts/pre_server.scr 0", true),
+            (Err(()), vec![String::from("exec scripts/pre_server.scr 0")])
+        );
+        assert_eq!(
+            run(b"exec scripts/pre_dedicated.scr 0", true),
+            (
+                Err(()),
+                vec![
+                    String::from("exec scripts/pre_server.scr 0"),
+                    String::from("exec scripts/pre_dedicated.scr 0"),
+                ]
+            )
+        );
+        assert_eq!(
+            run(b"exec scripts/on_server.scr 0", false),
+            (
+                Err(()),
+                vec![
+                    String::from("listen 3979"),
+                    String::from("exec scripts/on_server.scr 0"),
+                ]
+            )
+        );
+        assert_eq!(
+            run(b"", false),
+            (
+                Ok(true),
+                vec![
+                    String::from("listen 3979"),
+                    String::from("exec scripts/on_server.scr 0"),
+                    String::from("exec scripts/on_dedicated.scr 0"),
+                ]
+            )
+        );
+    }
+}
