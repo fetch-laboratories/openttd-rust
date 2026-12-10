@@ -217,18 +217,6 @@ pub struct EnvironmentServices {
     pub freeform_edges: extern "C" fn() -> bool,
 }
 
-/// Typed native leaves used by the complete shared clear-square policy.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct ClearSquareServices {
-    /// Original tile procedure animation capability.
-
-    /// Original animated-tile erasure, including immediate erasure mode.
-
-    /// Original generation setting at map replacement.
-    pub generating_world: extern "C" fn() -> bool,
-}
-
 /// Immutable call table supplied by the game (or isolated test world). No global
 /// registration or game symbol imports are needed by standalone Cargo binaries.
 /// The context and function addresses outlive the component invocation; callbacks
@@ -282,13 +270,10 @@ pub struct Services {
     pub build_on_slopes: extern "C" fn() -> bool,
     /// `CargoSpec::Get(cargo)->name`.
     pub cargo_name: extern "C" fn(u8) -> u32,
-    /// Native leaves for direct shared Rust clear-square control.
-    pub clear_square_services: ClearSquareServices,
     /// Whether this company pool ID is a live human company.
     pub company_human: extern "C" fn(u8) -> bool,
-    /// Canonical live infrastructure of a source-valid native company.
-    pub company_infrastructure:
-        extern "C" fn(u8) -> *mut crate::company_base::CompanyInfrastructure,
+    /// `GetRustCompanyIdentityServices`, resolved lazily to avoid native static-init cycles.
+    pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
     /// Whether this company pool ID is live.
     pub company_valid: extern "C" fn(u8) -> bool,
     /// Opaque context for test fixtures; production leaves ignore it.
@@ -385,8 +370,6 @@ pub struct Services {
     pub base_station: extern "C" fn(u16) -> *mut crate::station::BaseStation,
     /// `BaseStation::Get(station)->xy`.
     pub base_station_xy: extern "C" fn(u16) -> u32,
-    /// `Station::Get(station)->facilities`, as its base byte.
-    pub station_facilities: extern "C" fn(u16) -> u8,
     /// `Waypoint::Get(waypoint)->IsSingleTile()`.
     pub waypoint_is_single_tile: extern "C" fn(u16) -> bool,
     /// Canonical shared `docking_tile` service.
@@ -427,12 +410,8 @@ pub struct Services {
     pub town_index: extern "C" fn(u32) -> u16,
     /// Resolve the single Rust owner of a live native town shell.
     pub town_owner: extern "C" fn(*const TownHandle) -> *mut crate::town::State,
-    /// Original train track direction, computed lazily at the consuming branch.
-    pub train_trackdir: unsafe extern "C" fn(*const Train) -> Trackdir,
     /// `GetTropicZone`.
     pub tropic_zone: extern "C" fn(u32) -> u8,
-    /// Original `UpdateLevelCrossing`; callers retain their original sound argument.
-    pub update_level_crossing: extern "C" fn(u32, bool),
     /// Whether the economy is in recession.
     pub recession: extern "C" fn() -> bool,
     /// Global game tick counter.
@@ -853,11 +832,6 @@ crate::abi::layouts! {
         error_owner,
         set_encoded_message,
     };
-    "OpenTTDClearSquareServices" ["probe"] => ClearSquareServices {
-
-
-        generating_world,
-    };
     "OpenTTDSharedServices" ["probe"] => crate::services::Services {
         rail_type_acceleration_type,
         rail_type_badges,
@@ -880,9 +854,8 @@ crate::abi::layouts! {
         bridge_speed,
         build_on_slopes,
         cargo_name,
-        clear_square_services,
         company_human,
-        company_infrastructure,
+        company_identity,
         company_valid,
         context,
         cost_animation,
@@ -930,7 +903,6 @@ crate::abi::layouts! {
         station_xy,
         base_station,
         base_station_xy,
-        station_facilities,
         waypoint_is_single_tile,
         road_commands,
         kdtree_partition,
@@ -952,9 +924,7 @@ crate::abi::layouts! {
         tile_z,
         town_index,
         town_owner,
-        train_trackdir,
         tropic_zone,
-        update_level_crossing,
         recession,
         tick_counter,
         town_count,
@@ -1451,11 +1421,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         bridge_speed: short,
         build_on_slopes: flag0,
         cargo_name: unused_cargo_name,
-        clear_square_services: ClearSquareServices {
-            generating_world: flag0,
-        },
         company_human: unused_company_valid,
-        company_infrastructure: unused_company_infrastructure,
+        company_identity: crate::test_tables::unreachable0,
         company_valid: unused_company_valid,
         context,
         cost_animation: fixture_cost_animation,
@@ -1506,7 +1473,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         station_xy: unexpected_station_field,
         base_station: unexpected_base_station,
         base_station_xy: unexpected_station_field,
-        station_facilities: unexpected_station_visits,
         waypoint_is_single_tile: unexpected_waypoint,
         road_commands: fixture_road_commands,
         kdtree_partition: fixture_kdtree_partition,
@@ -1528,9 +1494,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         tile_z: height,
         town_index: index,
         town_owner: unused_town_owner,
-        train_trackdir: fixture_train_trackdir,
         tropic_zone: byte,
-        update_level_crossing: fixture_crossing_update,
         recession: flag0,
         tick_counter: tick0,
         town_count: count0,
@@ -1546,12 +1510,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         for_each_station: fixture_stations,
         road_stops: fixture_road_stops,
     }
-}
-#[cfg(test)]
-extern "C" fn fixture_crossing_update(_: u32, _: bool) {}
-#[cfg(test)]
-extern "C" fn fixture_train_trackdir(_: *const Train) -> Trackdir {
-    Trackdir(0)
 }
 
 #[cfg(test)]
@@ -1803,12 +1761,4 @@ extern "C" fn fixture_kdtree_partition(_: *mut crate::kdtree::SplitKey<u16>, _: 
 #[cfg(test)]
 extern "C" fn fixture_cost_animation(_: i32, _: i32, _: i32, _: i64) {
     panic!("unused cost animation")
-}
-
-/// Fixture leaf for entries that do not observe company infrastructure.
-#[cfg(test)]
-pub(crate) extern "C" fn unused_company_infrastructure(
-    _: u8,
-) -> *mut crate::company_base::CompanyInfrastructure {
-    panic!("unexpected company infrastructure access")
 }

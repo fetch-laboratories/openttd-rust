@@ -1907,8 +1907,24 @@ mod evidence_tests {
     extern "C" fn screen_dirty() {
         trace("screen");
     }
-    extern "C" fn infrastructure(id: u8) -> *mut crate::company_base::CompanyInfrastructure {
-        INFRASTRUCTURE.get()[usize::from(id)]
+    extern "C" fn infrastructure(
+        c: *mut OpenTTDCompany,
+    ) -> *mut crate::company_base::CompanyInfrastructure {
+        INFRASTRUCTURE.get()[usize::from(index(c).0)]
+    }
+    /// The identity table `CompanyInfrastructure::get` resolves: `Company::Get` over the
+    /// fixture's handles and `&c->infrastructure` of each.
+    extern "C" fn company_identity() -> *const crate::company_identity::Services {
+        thread_local! {
+            static TABLE: &'static crate::company_identity::Services =
+                leak(crate::company_identity::Services {
+                    company,
+                    index,
+                    infrastructure,
+                    ..COMPANY_IDENTITY
+                });
+        }
+        TABLE.with(|t| std::ptr::from_ref(*t))
     }
     /// `Station::Iterate()` over the one station, whose service record is never read here.
     extern "C" fn for_each_station(context: *mut c_void, visit: crate::services::StationVisitor) {
@@ -2072,7 +2088,7 @@ mod evidence_tests {
                 town_owner_by_id,
                 vehicle_next,
                 screen_dirty,
-                company_infrastructure: infrastructure,
+                company_identity,
                 for_each_station,
                 station_commands,
                 map: crate::map_func::fixture::statics(),

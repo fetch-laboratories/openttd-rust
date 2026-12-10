@@ -105,7 +105,7 @@ pub(crate) fn closest_town_from_tile(
                 if tid == TownId::INVALID {
                     // In the case we are generating "many random towns", this value may be
                     // TownID::Invalid().
-                    if (s.clear_square_services.generating_world)() {
+                    if crate::genworld::generating() {
                         return calc_closest_town_from_tile(s, tile, threshold);
                     }
                     world.assert_with(|| (s.town_count)() == 0);

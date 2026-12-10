@@ -47,7 +47,7 @@ RoadType RoadTypeInfo::Index() const
  */
 bool HasRoadTypeAvail(const CompanyID company, RoadType roadtype)
 {
-	return openttd_rust_has_road_type(&GetRustSharedServices(), &GetRustTypeAvailabilityServices(), company.base(), roadtype) != 0;
+	return openttd_rust_has_road_type(&GetRustTypeAvailabilityServices(), company.base(), roadtype) != 0;
 }
 
 /**

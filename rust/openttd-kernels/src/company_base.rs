@@ -39,9 +39,11 @@ pub struct CompanyInfrastructure {
     reason = "Access the live native CompanyInfrastructure with field-sized raw loads and stores, ending each access before callbacks."
 )]
 impl CompanyInfrastructure {
-    /// Resolve `Company::Get(id)->infrastructure` once at the original entry point.
+    /// `&Company::Get(id)->infrastructure`, resolved once at the original entry point.
     pub(crate) fn get(shared: &crate::services::Services, id: CompanyID) -> *mut Self {
-        (shared.company_infrastructure)(id.0)
+        // SAFETY: `company_identity` returns the process-lifetime company identity table.
+        let identity = unsafe { &*(shared.company_identity)() };
+        (identity.infrastructure)((identity.company)(id))
     }
     /// Add a wrapping count to the original rail field.
     ///

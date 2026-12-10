@@ -32,7 +32,6 @@ inline bool RustHasModalProgress() noexcept { return HasModalProgress(); }
 inline uint32_t OpenTTDMapLogX() noexcept { return Map::LogX(); }
 inline bool OpenTTDFreeformEdges() noexcept { return _settings_game.construction.freeform_edges; }
 inline bool OpenTTDEditor() noexcept { return _game_mode == GM_EDITOR; }
-inline bool OpenTTDGeneratingWorld() noexcept { return _generating_world; }
 inline LandscapeType OpenTTDLandscape() noexcept { return _settings_game.game_creation.landscape; }
 /* One byte conversion at the FFI boundary; the native service keeps its enum. */
 inline uint8_t OpenTTDLandscapeValue() noexcept { return to_underlying(OpenTTDLandscape()); }

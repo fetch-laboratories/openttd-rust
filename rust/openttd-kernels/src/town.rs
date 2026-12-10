@@ -1094,7 +1094,7 @@ impl Leaves {
         unsafe { &*self.shared }
     }
     pub(crate) fn generating_world(&self) -> bool {
-        (self.shared().clear_square_services.generating_world)()
+        crate::genworld::generating()
     }
     pub(crate) fn next_town(&self, from: u32) -> u32 {
         (self.shared().town_next_id)(from)
@@ -5436,7 +5436,6 @@ mod protocol_tests {
         services.tile_max_z = sea_level;
         services.tile_z = sea_level;
         services.mark_dirty = untouched;
-        services.clear_square_services.generating_world = no;
         services.water_services = water_services;
         services.station_catchment = station_catchment;
         services.map = crate::map_func::fixture::statics();

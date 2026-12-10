@@ -1801,9 +1801,6 @@ mod tests {
     extern "C" fn company_finances(_: u8) -> *mut crate::company::Finances {
         COMPANY.get()
     }
-    extern "C" fn not_generating() -> bool {
-        false
-    }
     extern "C" fn clear_square(tile: u32, _: crate::services::ClearGroundType, _: u32) {
         log(Event::Write("clear_square", tile));
     }
@@ -1884,9 +1881,6 @@ mod tests {
             town_owner_by_id,
             town_by_id,
             town_owner,
-            clear_square_services: crate::services::ClearSquareServices {
-                generating_world: not_generating,
-            },
             ..fixture
         }))
     }

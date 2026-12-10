@@ -519,8 +519,6 @@ static_assert(RATING_MINIMUM == -1000 && RATING_MAXIMUM == 1000 && RATING_BRIBE_
 static uint8_t Shared_drive_through_axis(uint32_t tile) noexcept { return GetDriveThroughStopAxis(TileIndex{tile}); }
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
-static void SharedUpdateLevelCrossing(uint32_t tile, bool sound) noexcept { UpdateLevelCrossing(TileIndex{tile}, sound); }
-static Trackdir SharedTrainTrackdir(const Train *v) noexcept { return v->GetVehicleTrackdir(); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
 static uint32_t SharedMapMaxY() noexcept { return Map::MaxY(); }
 static uint8_t SharedPlaneSpeed() noexcept { return RustPlaneSpeed(); }
@@ -583,12 +581,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.bridge_speed = MapSvcBridgeSpeed,
 	.build_on_slopes = RustBuildOnSlopes,
 	.cargo_name = RustCargoName,
-	.clear_square_services = {
-
-		.generating_world = OpenTTDGeneratingWorld,
-	},
 	.company_human = OpenTTDCompanyIsValidHuman,
-	.company_infrastructure = RustCompanyInfrastructure,
+	.company_identity = []() noexcept { return &GetRustCompanyIdentityServices(); },
 	.company_valid = OpenTTDCompanyIsValid,
 	.context = nullptr,
 	.cost_animation = RustCostOrIncomeAnimation,
@@ -637,7 +631,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.station_xy = [](uint16_t station) noexcept { return Station::Get(StationID(station))->xy.base(); },
 	.base_station = [](uint16_t station) noexcept { return BaseStation::Get(StationID(station)); },
 	.base_station_xy = [](uint16_t station) noexcept { return BaseStation::Get(StationID(station))->xy.base(); },
-	.station_facilities = [](uint16_t station) noexcept { return Station::Get(StationID(station))->facilities.base(); },
 	.waypoint_is_single_tile = RustWaypointSingleTile,
 	.road_commands = []() noexcept { return &GetRustRoadCommandServices(); },
 	.kdtree_partition = RustKdtreePartition,
@@ -659,9 +652,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.tile_z = SharedTileZ,
 	.town_index = Shared_town_index,
 	.town_owner = SharedTownOwner,
-	.train_trackdir = SharedTrainTrackdir,
 	.tropic_zone = SharedTropicZone,
-	.update_level_crossing = SharedUpdateLevelCrossing,
 	.recession = SharedRecession,
 	.tick_counter = openttd_orders_tick_counter,
 	.town_count = SharedTownCount,
@@ -825,7 +816,6 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDPbsServices.hpp"
 #include "abi-visit-OpenTTDLiveGraphServices.hpp"
 #include "abi-visit-OpenTTDEnvironmentServices.hpp"
-#include "abi-visit-OpenTTDClearSquareServices.hpp"
 #include "abi-visit-OpenTTDWaterRestorationServices.hpp"
 #include "abi-visit-OpenTTDByteReaderServices.hpp"
 #include "abi-visit-OpenTTDAirportSpecServices.hpp"
@@ -871,7 +861,6 @@ bool CheckAbi_services()
 		AbiServicesComplete(GetRustCommandServices()) &&
 		AbiServicesComplete(GetRustCommandCostServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
-		AbiServicesComplete(GetRustSharedServices().clear_square_services) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
 		AbiServicesComplete(GetRustWaterRestorationServices()) &&
 		GetRustSharedServices().newgrf_specs == &_rust_newgrf_specs && NewGRFSpecsComplete();

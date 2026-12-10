@@ -22,31 +22,16 @@ pub fn get_mask_for_road_tram_type(rtt: RoadTramType) -> RoadTypes {
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_has_road_type(
-    shared: &Shared,
-    s: &Services,
-    company: u8,
-    rt: u8,
-) -> u8 {
-    u8::from(has_road_type_avail(
-        shared,
-        s,
-        CompanyID(company),
-        RoadType(rt),
-    ))
+pub extern "C" fn openttd_rust_has_road_type(s: &Services, company: u8, rt: u8) -> u8 {
+    u8::from(has_road_type_avail(s, CompanyID(company), RoadType(rt)))
 }
 /// `HasRoadTypeAvail`: finds out, whether given company has a given `RoadType` available for
 /// construction.
-pub fn has_road_type_avail(
-    shared: &Shared,
-    s: &Services,
-    company: CompanyID,
-    roadtype: RoadType,
-) -> bool {
+pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType) -> bool {
     if company == Owner::DEITY
         || company == Owner::TOWN
         || (s.environment().editor)()
-        || (shared.clear_square_services.generating_world)()
+        || crate::genworld::generating()
     {
         let rti = get_road_type_info(s, roadtype);
         if rti.label().0 == 0 {
@@ -95,7 +80,6 @@ pub fn has_any_road_types_avail(s: &Services, company: CompanyID, rtt: RoadTramT
 pub fn val_param_road_type(shared: &Shared, roadtype: RoadType) -> bool {
     roadtype < RoadType::ROADTYPE_END
         && has_road_type_avail(
-            shared,
             services(shared),
             CompanyID((shared.current_company)()),
             roadtype,
