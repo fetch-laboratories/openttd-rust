@@ -48,14 +48,12 @@ pub struct ConstContentVector {
     _private: [u8; 0],
 }
 
-/// `GetHasContentProcforContentType` and the procedure's answer.
-#[allow(dead_code)] // Native leaves construct every variant.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum HasContent {
-    NoProc,
-    Missing,
-    Present,
+/// A native `HasContentProc`: check whether we (in)directly have this content, matching on
+/// the unique ID and possibly the MD5 checksum. Rust tests it for null and calls it through
+/// `has_content_proc`.
+#[repr(C)]
+pub struct HasContentProc {
+    _private: [u8; 0],
 }
 
 /// A native `std::vector<ContentID>` viewed for the producing call.
@@ -95,7 +93,11 @@ pub struct Services {
     /// `fwrite` to the current file.
     pub file_write: extern "C" fn(*const u8, usize) -> usize,
     pub filename: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-    pub has_content: extern "C" fn(*const ContentInfo, bool) -> HasContent,
+    /// `GetHasContentProcforContentType(type)`: the has-content check function for the given
+    /// content type, or null.
+    pub get_has_content_proc_for_content_type: extern "C" fn(u8) -> *mut HasContentProc,
+    /// `proc(ci, md5sum)`: whether the content is known.
+    pub has_content_proc: extern "C" fn(*mut HasContentProc, *const ContentInfo, bool) -> bool,
     /// `NetworkHTTPSocketHandler::Connect` for a file URL.
     pub http_get: extern "C" fn(ByteSpan),
     /// `NetworkHTTPSocketHandler::Connect` to the mirror with a request body.
@@ -413,15 +415,16 @@ fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
         return false;
     }
 
-    match (s.has_content)(ci, true) {
-        HasContent::Present => info_mut(ci).set_state(ContentInfoState::AlreadyHere),
-        HasContent::Missing => {
-            info_mut(ci).set_state(ContentInfoState::Unselected);
-            if (s.has_content)(ci, false) == HasContent::Present {
-                info_mut(ci).upgrade = true;
-            }
+    let proc = (s.get_has_content_proc_for_content_type)(info(ci).r#type);
+    if proc.is_null() {
+        info_mut(ci).set_state(ContentInfoState::Unselected);
+    } else if (s.has_content_proc)(proc, ci, true) {
+        info_mut(ci).set_state(ContentInfoState::AlreadyHere);
+    } else {
+        info_mut(ci).set_state(ContentInfoState::Unselected);
+        if (s.has_content_proc)(proc, ci, false) {
+            info_mut(ci).upgrade = true;
         }
-        HasContent::NoProc => info_mut(ci).set_state(ContentInfoState::Unselected),
     }
 
     // Something we do not have with file size 0 does not exist in the system.
@@ -1480,7 +1483,8 @@ crate::abi::layouts! {
         callback_complete, callback_connect, callback_disconnect, callback_progress,
         callback_receive, client, close_socket, connect, content_version, dependencies,
         dependency_push, description, error_not_writable, extract, file_close,
-        file_create, file_open, file_write, filename, has_content, http_get, http_mirror,
+        file_create, file_open, file_write, filename, get_has_content_proc_for_content_type,
+        has_content_proc, http_get, http_mirror,
         info_assign, info_delete, info_new, list_get, list_release, list_size, name,
         queue_reset, string_assign,
         string_empty, tag, tcp, tcp_close, tree_push, url, version,

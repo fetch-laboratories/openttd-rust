@@ -11,7 +11,8 @@ struct ContentCallback;
 using ContentVector = std::vector<std::unique_ptr<ContentInfo>>;
 /** Vector with constant content info */
 using ConstContentVector = std::vector<const ContentInfo *>;
-enum class OpenTTDHasContent : uint8_t { NoProc, Missing, Present };
+/** A native HasContentProc, opaque to Rust. */
+struct OpenTTDHasContentProc;
 struct OpenTTDContentIdSpan {
 	const ContentID *data;
 	size_t size;
@@ -38,7 +39,8 @@ struct OpenTTDContentServices {
 	bool (*file_open)() noexcept OPENTTD_SERVICE_DEFAULT(file_open);
 	size_t (*file_write)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(file_write);
 	void *(*filename)(OpenTTDContentInfo *) noexcept OPENTTD_SERVICE_DEFAULT(filename);
-	OpenTTDHasContent (*has_content)(const OpenTTDContentInfo *, bool) noexcept OPENTTD_SERVICE_DEFAULT(has_content);
+	OpenTTDHasContentProc *(*get_has_content_proc_for_content_type)(ContentType) noexcept OPENTTD_SERVICE_DEFAULT(get_has_content_proc_for_content_type);
+	bool (*has_content_proc)(OpenTTDHasContentProc *, const OpenTTDContentInfo *, bool) noexcept OPENTTD_SERVICE_DEFAULT(has_content_proc);
 	void (*http_get)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(http_get);
 	void (*http_mirror)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(http_mirror);
 	void (*info_assign)(OpenTTDContentInfo *, const OpenTTDContentInfo *) noexcept OPENTTD_SERVICE_DEFAULT(info_assign);

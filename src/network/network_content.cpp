@@ -312,11 +312,8 @@ const OpenTTDContentServices &GetRustContentServices() noexcept
 		.file_open = []() noexcept { return c.cur_file.has_value(); },
 		.file_write = [](const uint8_t *data, size_t length) noexcept { return fwrite(data, 1, length, *c.cur_file); },
 		.filename = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).filename; },
-		.has_content = [](const OpenTTDContentInfo *ci, bool md5sum) noexcept {
-			HasContentProc *proc = GetHasContentProcforContentType(ci->type);
-			if (proc == nullptr) return OpenTTDHasContent::NoProc;
-			return proc(static_cast<const ContentInfo &>(*ci), md5sum) ? OpenTTDHasContent::Present : OpenTTDHasContent::Missing;
-		},
+		.get_has_content_proc_for_content_type = [](ContentType type) noexcept { return reinterpret_cast<OpenTTDHasContentProc *>(GetHasContentProcforContentType(type)); },
+		.has_content_proc = [](OpenTTDHasContentProc *proc, const OpenTTDContentInfo *ci, bool md5sum) noexcept { return reinterpret_cast<HasContentProc *>(proc)(static_cast<const ContentInfo &>(*ci), md5sum); },
 		.http_get = [](OpenTTDByteSpan url) noexcept { NetworkHTTPSocketHandler::Connect({reinterpret_cast<const char *>(url.data), url.size}, &c); },
 		.http_mirror = [](OpenTTDByteSpan request) noexcept { NetworkHTTPSocketHandler::Connect(NetworkContentMirrorUriString(), &c, std::string(reinterpret_cast<const char *>(request.data), request.size)); },
 		.info_assign = [](OpenTTDContentInfo *to, const OpenTTDContentInfo *from) noexcept { Info(to) = static_cast<const ContentInfo &>(*from); },
