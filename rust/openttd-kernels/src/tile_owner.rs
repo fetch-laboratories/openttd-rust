@@ -14,16 +14,12 @@ use crate::{industry, objects, rail_cmd, road_cmd, services, station_cmd, water_
 
 #[repr(C)]
 pub struct Services {
-    pub clear: extern "C" fn(u32, u8, u8),
-    pub house: extern "C" fn(u32, u8, u8),
     pub industry: *const industry::TileServices,
     pub objects: *const objects::ObjectServices,
     pub rail: *const rail_cmd::RailCommandServices,
     pub shared: *const services::Services,
     pub station: *const station_cmd::CommandServicesTable,
-    pub trees: extern "C" fn(u32, u8, u8),
     pub tunnel_bridge: *const crate::tunnelbridge_cmd::TunnelBridgeServices,
-    pub void: extern "C" fn(u32, u8, u8),
     pub water: *const water_cmd::WaterCommandServices,
 }
 #[repr(C)]
@@ -51,7 +47,8 @@ pub(crate) unsafe fn change_tile_owner(
     unsafe {
         let s = &*context.services;
         match crate::map_func::World::new(&*s.shared).kind(TileIndex(tile)) {
-            TileType::MP_CLEAR => (s.clear)(tile, old, new),
+            // `ChangeTileOwner_Clear`.
+            TileType::MP_CLEAR => {}
             TileType::MP_RAILWAY => {
                 rail_cmd::change_tile_owner_track(
                     s.rail,
@@ -71,8 +68,10 @@ pub(crate) unsafe fn change_tile_owner(
                     new_owner,
                 );
             }
-            TileType::MP_HOUSE => (s.house)(tile, old, new),
-            TileType::MP_TREES => (s.trees)(tile, old, new),
+            // `ChangeTileOwner_Town`: not used.
+            TileType::MP_HOUSE => {}
+            // `ChangeTileOwner_Trees`: not used.
+            TileType::MP_TREES => {}
             TileType::MP_STATION => {
                 station_cmd::openttd_rust_station_change_owner(s.station, context, tile, old, new);
             }
@@ -84,7 +83,8 @@ pub(crate) unsafe fn change_tile_owner(
                     new_owner,
                 );
             }
-            TileType::MP_VOID => (s.void)(tile, old, new),
+            // `ChangeTileOwner_Void`: not used.
+            TileType::MP_VOID => {}
             TileType::MP_INDUSTRY => {
                 let owner = ((*s.industry).industry)(tile).owner;
                 industry::change_tile_owner_industry(owner, old_owner, new_owner);
@@ -127,16 +127,12 @@ pub unsafe extern "C" fn openttd_rust_tile_change_owner(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTileOwnerServices" ["landscape"] => Services {
-        clear,
-        house,
         industry,
         objects,
         rail,
         shared,
         station,
-        trees,
         tunnel_bridge,
-        void => void_tile,
         water,
     };
     "OpenTTDTileOwnerContext" ["landscape"] => Context {

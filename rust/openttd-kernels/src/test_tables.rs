@@ -609,16 +609,12 @@ pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
 
 /// `crate::tile_owner::Services` with every callback unreachable.
 pub(crate) const TILE_OWNERS: crate::tile_owner::Services = crate::tile_owner::Services {
-    clear: unreachable3,
-    house: unreachable3,
     industry: ptr::null(),
     objects: ptr::null(),
     rail: ptr::null(),
     shared: ptr::null(),
     station: ptr::null(),
-    trees: unreachable3,
     tunnel_bridge: ptr::null(),
-    void: unreachable3,
     water: ptr::null(),
 };
 /// `crate::ground::ClearServices` with every callback unreachable.
