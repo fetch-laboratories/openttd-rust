@@ -79,7 +79,7 @@ mod bodies {
         thread_local! {
             static TABLE: &'static crate::newgrf_vehicle::Services = {
                 let mut table = crate::newgrf_vehicle::TEST_TABLE;
-                table.id = id;
+                table.index = id;
                 Box::leak(Box::new(table))
             };
         }

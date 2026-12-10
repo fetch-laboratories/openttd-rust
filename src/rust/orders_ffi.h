@@ -105,7 +105,6 @@ void openttd_rust_order_implicit(void *, uint16_t);
 void openttd_rust_order_refit(void *, uint8_t);
 uint8_t openttd_rust_order_equals(const void *, const void *);
 void openttd_rust_order_assign(void *, const void *);
-uint16_t openttd_rust_order_convert(const void *);
 uint32_t openttd_rust_order_location(const void *, OpenTTDVehicle *, uint8_t, const OpenTTDOrdersLeaves *);
 uint32_t openttd_rust_order_distance(uint8_t, uint8_t, OpenTTDVehicle *, int32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_list_init(void *, OpenTTDVehicle *, const OpenTTDOrdersLeaves *);

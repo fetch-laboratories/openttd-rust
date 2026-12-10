@@ -742,7 +742,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
     /// `GetVehicleProperty(v, property, fallback)`.
     fn get_vehicle_property(&self, v: VehicleRef, property: PropertyID, fallback: i32) -> i32 {
-        crate::newgrf_vehicle::get_vehicle_property(self.vs.newgrf(), v, property, fallback)
+        crate::newgrf_vehicle::get_vehicle_property(self.vs.newgrf(), v, property, fallback, false)
     }
     /// `GetNewVehiclePos(v)`.
     fn new_vehicle_pos(&self, v: Vehicle) -> crate::vehicle_func::GetNewVehiclePosResult {
@@ -3117,18 +3117,11 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// Original `GetTargetAirportIfValid`: returns aircraft's target station if
     /// `v->target_airport` is a valid station with airport, null if invalid.
     fn get_target_airport_if_valid(&self, v: Vehicle) -> *const Station {
-        self.check(v.base().vehicle_type() == VehicleType::VEH_AIRCRAFT);
-
-        let st = self.station_get_if_valid(v.targetairport());
-        if st.is_null() {
-            return std::ptr::null();
-        }
-
-        if self.airport_tile(st) == TileIndex::INVALID {
-            std::ptr::null()
-        } else {
-            st
-        }
+        target_airport_if_valid(
+            || self.check(v.base().vehicle_type() == VehicleType::VEH_AIRCRAFT),
+            || self.station_get_if_valid(v.targetairport()),
+            |st| self.airport_tile(st),
+        )
     }
 
     /// Original `UpdateAirplanesOnNewStation`: updates the status of the Aircraft heading
@@ -3240,6 +3233,47 @@ pub(crate) const fn is_normal_aircraft(subtype: u8) -> bool {
     subtype <= AIR_AIRCRAFT
 }
 
+/// `GetTargetAirportIfValid` of the live aircraft `v`, for callers outside the controller:
+/// returns the aircraft's target station if `v->targetairport` is a valid station with an
+/// airport, null if invalid. The controller's method counts each leaf call for its witness.
+#[allow(
+    unsafe_code,
+    reason = "a field-sized load of the live aircraft's state and its leaves"
+)]
+pub(crate) fn get_target_airport_if_valid(leaves: &Leaves, v: VehicleRef) -> *const Station {
+    target_airport_if_valid(
+        || crate::services_assert::assert_with(|| v.vehicle_type() == VehicleType::VEH_AIRCRAFT),
+        || {
+            // SAFETY: A live aircraft's state; one field-sized load.
+            let targetairport = unsafe { (*v.aircraft_state()).targetairport };
+            // SAFETY: `Station::GetIfValid` takes any ID.
+            unsafe { (leaves.station)(targetairport) }
+        },
+        |st| leaves.airport_tile(st),
+    )
+}
+
+/// `GetTargetAirportIfValid`'s one body over its leaves: `assert(v->type == VEH_AIRCRAFT)`,
+/// `Station::GetIfValid(v->targetairport)` and the station's airport tile.
+fn target_airport_if_valid(
+    assert_aircraft: impl FnOnce(),
+    station_get_if_valid: impl FnOnce() -> *const Station,
+    airport_tile: impl FnOnce(*const Station) -> TileIndex,
+) -> *const Station {
+    assert_aircraft();
+
+    let st = station_get_if_valid();
+    if st.is_null() {
+        return std::ptr::null();
+    }
+
+    if airport_tile(st) == TileIndex::INVALID {
+        std::ptr::null()
+    } else {
+        st
+    }
+}
+
 /// `Aircraft::GetSpeedOldUnits` applied to `cached_max_speed`, at `int` width.
 pub(crate) fn speed_old_units(speed: u32) -> u32 {
     (speed.cast_signed().wrapping_mul(10) / 128).cast_unsigned()
@@ -3316,6 +3350,7 @@ pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
         v,
         PropertyID::PROP_AIRCRAFT_RUNNING_COST_FACTOR,
         i32::from(e.aircraft_veh_info().running_cost()),
+        false,
     ) as u32;
     crate::economy_func::get_price(
         r.shared,

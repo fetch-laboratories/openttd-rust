@@ -240,6 +240,9 @@ pub struct ClearSquareServices {
 pub struct Services {
     /// `RailTypeInfo::acceleration_type`.
     pub rail_type_acceleration_type: extern "C" fn(*const crate::rail::RailTypeInfo) -> u8,
+    /// `RailTypeInfo::badges`.
+    pub rail_type_badges:
+        extern "C" fn(*const crate::rail::RailTypeInfo) -> crate::newgrf_specs::BadgeSpan,
     /// `RailTypeInfo::compatible_railtypes`.
     pub rail_type_compatible_railtypes: extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
     /// `RailTypeInfo::cost_multiplier`.
@@ -494,6 +497,10 @@ pub struct Services {
         u8,
         *mut u32,
     ) -> usize,
+    /// `GRFFile::badge_list[index]` of a non-null file, as its base integer.
+    pub grf_file_badge_list: extern "C" fn(*const crate::newgrf::GRFFile, usize) -> u32,
+    /// `std::size(GRFFile::badge_list)` of a non-null file.
+    pub grf_file_badge_list_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// `GRFFile::grf_version` of a non-null file.
     pub grf_file_version: extern "C" fn(*const c_void) -> u8,
     /// `GRFFile::cargo_list` of a non-null file, live until the next write to it.
@@ -645,10 +652,11 @@ pub struct Services {
     pub grf_parameter: extern "C" fn(*const c_void, u32) -> u32,
     /// `_rust_newgrf_specs`; read through `specs`.
     pub newgrf_specs: *const crate::newgrf_specs::Specs,
-    /// `ResolverObject::grffile`.
-    pub resolver_grf_file: extern "C" fn(*const c_void) -> *const c_void,
     /// `GetBadgeVariableResult` for a non-null file and a badge list.
     pub get_badge_variable_result: extern "C" fn(*const c_void, *const u32, usize, u32) -> u32,
+    /// `GetCompanyInfo(owner, l)`: company information like in vehicle var 43 or station var
+    /// 43, for `owner` and its livery `l`, or its default livery where `l` is null.
+    pub get_company_info: extern "C" fn(u8, *const crate::livery::Livery) -> u32,
     /// The rail search's `DumpState`, from the words `rail_yapf.rs` encodes:
     /// the native `DumpTarget` and node and segment `Dump` templates, which
     /// #725 retires.
@@ -845,6 +853,7 @@ crate::abi::layouts! {
     };
     "OpenTTDSharedServices" ["probe"] => crate::services::Services {
         rail_type_acceleration_type,
+        rail_type_badges,
         rail_type_compatible_railtypes,
         rail_type_cost_multiplier,
         rail_type_curve_speed,
@@ -961,6 +970,8 @@ crate::abi::layouts! {
         string_data,
         terrain_type,
         copyable_badges,
+        grf_file_badge_list,
+        grf_file_badge_list_size,
         grf_file_version,
         grf_file_cargo_list,
         grf_file_cargo_list_assign,
@@ -1021,8 +1032,8 @@ crate::abi::layouts! {
         grf_file_stations_size,
         grf_parameter,
         newgrf_specs,
-        resolver_grf_file,
         get_badge_variable_result,
+        get_company_info,
         yapf_rail_dump_state,
         bad_variant_access,
         not_reached,
@@ -1282,7 +1293,13 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn unexpected_file_name(_: *const c_void) -> ByteSpan {
         std::process::abort()
     }
-    extern "C" fn unexpected_file(_: *const c_void) -> *const c_void {
+    extern "C" fn unexpected_company_info(_: u8, _: *const crate::livery::Livery) -> u32 {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_badge_list(_: *const crate::newgrf::GRFFile, _: usize) -> u32 {
+        std::process::abort()
+    }
+    extern "C" fn unexpected_badge_list_size(_: *const crate::newgrf::GRFFile) -> usize {
         std::process::abort()
     }
     extern "C" fn unexpected_rail_type_info<R>(_: *const crate::rail::RailTypeInfo) -> R {
@@ -1305,6 +1322,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     Services {
         copyable_badges: unexpected_copyable,
         rail_type_acceleration_type: unexpected_rail_type_info,
+        rail_type_badges: unexpected_rail_type_info,
         rail_type_compatible_railtypes: unexpected_rail_type_info,
         rail_type_cost_multiplier: unexpected_rail_type_info,
         rail_type_curve_speed: unexpected_rail_type_info,
@@ -1317,6 +1335,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         rail_type_max_speed: unexpected_rail_type_info,
         rail_type_powered_railtypes: unexpected_rail_type_info,
         command_post: unexpected_post,
+        grf_file_badge_list: unexpected_badge_list,
+        grf_file_badge_list_size: unexpected_badge_list_size,
         grf_file_version: unexpected_version,
         grf_file_cargo_list: unexpected_cargo_list,
         grf_file_cargo_list_assign: unexpected_cargo_list_assign,
@@ -1377,8 +1397,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_stations_size: unexpected_spec_size,
         grf_parameter: unexpected_parameter,
         newgrf_specs: std::ptr::null(),
-        resolver_grf_file: unexpected_file,
         get_badge_variable_result: unexpected_badges,
+        get_company_info: unexpected_company_info,
         nearby_tile: unexpected_nearby,
         nearby_tile_information: unexpected_information,
         get_error_message_from_location_callback_result: unexpected_location_error,

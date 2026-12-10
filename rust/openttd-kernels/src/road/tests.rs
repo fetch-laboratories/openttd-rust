@@ -194,9 +194,9 @@ mod controller {
             static TABLE: &'static crate::newgrf_vehicle::Services = {
                 // The live entries, set in place.
                 let mut table = crate::newgrf_vehicle::TEST_TABLE;
-                table.id = id;
+                table.index = id;
                 table.roadtype = roadtype;
-                table.service_interval = service_interval;
+                table.get_service_interval = service_interval;
                 table.date_of_last_service = last_service;
                 Box::leak(Box::new(table))
             };
@@ -612,16 +612,10 @@ mod controller {
             assert_eq!(status.code(), Some(ASSERTION_EXIT));
             return;
         }
-        unsafe extern "C" fn cache(
-            _: *mut crate::vehicle::OpenTTDVehicle,
-        ) -> *mut crate::newgrf_vehicle::Cache {
-            Box::leak(Box::default())
-        }
         extern "C" fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
             let mut table = crate::newgrf_vehicle::TEST_TABLE;
-            table.id = id;
+            table.index = id;
             table.roadtype = roadtype;
-            table.cache = cache;
             Box::leak(Box::new(table))
         }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -643,8 +637,12 @@ mod controller {
             vehicle,
             ..*f.leaves
         }));
-        // SAFETY: The fixture's front record; its first link is broken.
-        unsafe { (*f.record).first = std::ptr::null_mut() };
+        // SAFETY: The fixture's front record, with its `NewGRF` cache; its first link is
+        // broken.
+        unsafe {
+            (*f.record).grf_cache = Box::leak(Box::default());
+            (*f.record).first = std::ptr::null_mut();
+        }
         let part = f.part();
         f.game().road_veh_update_cache(part, false);
     }

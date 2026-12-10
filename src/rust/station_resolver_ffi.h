@@ -8,7 +8,6 @@
 #include "../cargo_type.h"
 #include "../direction_type.h"
 #include "../tile_type.h"
-struct Livery;
 struct CargoGRFFileProps; struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct SpriteGroup; struct Town;
 struct OpenTTDResolverObject; struct OpenTTDSpriteGroupServices;
 /* The scope record, defined once in Rust (`newgrf_station.rs`); the C++ StationScopeResolver
@@ -22,7 +21,6 @@ struct OpenTTDStationResolverServices {
 	uint16_t (*cargo_threshold)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_threshold);
 	uint64_t (*cargo_triggers)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_triggers);
 	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
-	uint32_t (*company)(uint8_t, const Livery *) noexcept OPENTTD_SERVICE_DEFAULT(company);
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	uint8_t (*flags)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(flags);
 	const SpriteGroup *(*get_sprite_group)(const CargoGRFFileProps *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sprite_group);

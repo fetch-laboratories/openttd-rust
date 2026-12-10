@@ -925,7 +925,6 @@ pub(crate) fn get_parent_livery(w: &GroupServices, g: GroupRef) -> *mut Livery {
 )]
 fn propagate_child_livery(w: &GroupServices, g: GroupRef, reset_cache: bool) {
     if reset_cache {
-        let newgrf = w.vehicles.newgrf();
         /* Company colour data is indirectly cached. */
         for v in vehicles(w) {
             if v.group_id(w) == g.index()
@@ -934,8 +933,7 @@ fn propagate_child_livery(w: &GroupServices, g: GroupRef, reset_cache: bool) {
                 let mut u = Some(v);
                 while let Some(part) = u {
                     (w.vehicles.set_colourmap)(part, PAL_NONE);
-                    // SAFETY: A live vehicle of the serialized game.
-                    unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache(newgrf, part) };
+                    crate::newgrf_vehicle::invalidate_newgrf_cache(part);
                     u = part.next();
                 }
             }
@@ -1324,12 +1322,10 @@ fn add_vehicle_to_group(w: &GroupServices, v: VehicleRef, new_g: GroupID) {
                 update_num_engine_group(w, v, v.group_id(w), new_g);
             }
             v.set_group_id(w, new_g);
-            let newgrf = w.vehicles.newgrf();
             let mut u = Some(v);
             while let Some(part) = u {
                 (w.vehicles.set_colourmap)(part, PAL_NONE);
-                // SAFETY: A live vehicle of the serialized game.
-                unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache(newgrf, part) };
+                crate::newgrf_vehicle::invalidate_newgrf_cache(part);
                 (w.vehicles.base_viewport)(part);
                 u = part.next();
             }
@@ -1760,7 +1756,6 @@ pub(crate) fn set_train_group_id(w: &GroupServices, v: VehicleRef, new_g: GroupI
         v.is_front_engine() || crate::group::is_default_group_id(new_g)
     });
 
-    let newgrf = w.vehicles.newgrf();
     let mut u = Some(v);
     while let Some(part) = u {
         if part.is_engine_countable(w) {
@@ -1769,8 +1764,7 @@ pub(crate) fn set_train_group_id(w: &GroupServices, v: VehicleRef, new_g: GroupI
 
         part.set_group_id(w, new_g);
         (w.vehicles.set_colourmap)(part, PAL_NONE);
-        // SAFETY: A live vehicle of the serialized game.
-        unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache(newgrf, part) };
+        crate::newgrf_vehicle::invalidate_newgrf_cache(part);
         (w.vehicles.base_viewport)(part);
         u = part.next();
     }
@@ -1799,7 +1793,6 @@ pub(crate) fn update_train_group_id(w: &GroupServices, v: VehicleRef) {
     } else {
         GroupID::DEFAULT_GROUP
     };
-    let newgrf = w.vehicles.newgrf();
     let mut u = Some(v);
     while let Some(part) = u {
         if part.is_engine_countable(w) {
@@ -1808,8 +1801,7 @@ pub(crate) fn update_train_group_id(w: &GroupServices, v: VehicleRef) {
 
         part.set_group_id(w, new_g);
         (w.vehicles.set_colourmap)(part, PAL_NONE);
-        // SAFETY: A live vehicle of the serialized game.
-        unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache(newgrf, part) };
+        crate::newgrf_vehicle::invalidate_newgrf_cache(part);
         u = part.next();
     }
 

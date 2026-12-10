@@ -464,9 +464,6 @@ pub struct Services {
     pub(crate) cargo_triggers: extern "C" fn(*const RailSpec) -> u64,
     /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
     common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
-    /// `GetCompanyInfo(owner, l)`: company information like in vehicle var 43 or station var
-    /// 43, for `owner` and its livery `l`, or its default livery where `l` is null.
-    pub(crate) company: extern "C" fn(u8, *const c_void) -> u32,
     /// `StationResolverObject::town_scope` of a C++ object: its scope, or null.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `StationSpec::flags`.
@@ -520,7 +517,6 @@ impl Services {
             cargo_threshold: unreachable1,
             cargo_triggers: unreachable1,
             common: unreachable0,
-            company: unreachable2,
             existing_town: unreachable1,
             flags: unreachable1,
             get_sprite_group: unreachable2,
@@ -807,7 +803,13 @@ pub(crate) unsafe fn get_variable(
             // Rail type (XXX Get current type from GUI?)
             0x42 => return 0,
             // Station owner
-            0x43 => return (s.company)((shared.current_company)(), ptr::null()),
+            0x43 => {
+                return crate::newgrf_commons::get_company_info(
+                    shared,
+                    crate::company_type::CompanyID((shared.current_company)()),
+                    ptr::null(),
+                );
+            }
             // PBS status
             0x44 => return 2,
             // Land info of nearby tile
@@ -881,7 +883,11 @@ pub(crate) unsafe fn get_variable(
                 )) << 8)
         }
         // Station owner
-        0x43 => (s.company)((stations(shared).station_owner)(st), ptr::null()),
+        0x43 => crate::newgrf_commons::get_company_info(
+            shared,
+            crate::company_type::CompanyID((stations(shared).station_owner)(st)),
+            ptr::null(),
+        ),
         // PBS status
         0x44 => {
             if world.has_station_reservation(this_tile) {
@@ -1792,6 +1798,8 @@ pub unsafe extern "C" fn openttd_rust_station_callback(
     regs: *mut i32,
     count: usize,
 ) -> u16 {
+    // SAFETY: The caller's contract: `regs` addresses `count` writable registers for the call.
+    let regs100 = unsafe { RegisterSpan::from_raw(regs, count) };
     get_station_callback(
         CallbackID(callback),
         param1,
@@ -1799,7 +1807,7 @@ pub unsafe extern "C" fn openttd_rust_station_callback(
         statspec,
         st,
         TileIndex(tile),
-        RegisterSpan::from_raw(regs, count),
+        regs100,
     )
 }
 
@@ -2105,7 +2113,6 @@ crate::abi::layouts! {
         cargo_threshold,
         cargo_triggers,
         common,
-        company,
         existing_town,
         flags,
         get_sprite_group,

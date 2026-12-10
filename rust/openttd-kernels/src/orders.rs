@@ -877,11 +877,6 @@ impl OrderView<'_> {
     pub(crate) fn destination(self) -> DestinationID {
         DestinationID(read_field!(self.0, dest))
     }
-    /// The raw `dest`, for the `NewGRF` variable that returns it as an integer.
-    #[inline]
-    pub(crate) fn destination_raw(self) -> u16 {
-        self.destination().0
-    }
     /// `Order::IsRefit`: is this order a refit order.
     #[inline]
     pub(crate) fn is_refit(self) -> bool {
@@ -5673,7 +5668,7 @@ fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef, s: &Leaves) -> bool {
     }
 
     /* If all else is equal, use some unique index to sort it the same way. */
-    b.unitnumber(s.shared()) < a.unitnumber(s.shared())
+    b.unitnumber(s.newgrf()) < a.unitnumber(s.newgrf())
 }
 
 /// `CmdSetTimetableStart`'s arguments.
@@ -6518,12 +6513,6 @@ pub extern "C" fn openttd_rust_order_equals(p: *const Order, other: *const Order
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_order_assign(p: *mut Order, other: *const Order) {
     order_mut(p).assign_order(order_arg(other));
-}
-/// `Order::MapOldOrder`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_convert(p: *const Order) -> u16 {
-    order_arg(p).map_old_order()
 }
 /// `Order::GetLocation`.
 #[allow(unsafe_code)]

@@ -308,6 +308,7 @@ Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 	this->record->consist    = this->rust_orders.get();
 	this->record->orders     = this->rust_order_state.get();
 	this->record->visual     = &this->vcache.cached_vis_effect;
+	this->record->grf_cache  = this->rust_grf_cache.state;
 	this->coord.left         = INVALID_COORD;
 	this->sprite_cache.old_coord.left = INVALID_COORD;
 	this->group_id           = DEFAULT_GROUP;

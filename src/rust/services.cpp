@@ -563,6 +563,7 @@ static uint8_t *StationHadVehicleOfTypeField(Station *st) noexcept { return rein
 
 constinit const OpenTTDSharedServices _rust_shared_services{
 	.rail_type_acceleration_type = [](const RailTypeInfo *rti) noexcept { return to_underlying(rti->acceleration_type); },
+	.rail_type_badges = [](const RailTypeInfo *rti) noexcept { return RustSpecBadgeView(rti); },
 	.rail_type_compatible_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->compatible_railtypes.base(); },
 	.rail_type_cost_multiplier = [](const RailTypeInfo *rti) noexcept { return rti->cost_multiplier; },
 	.rail_type_curve_speed = [](const RailTypeInfo *rti) noexcept { return rti->curve_speed; },
@@ -689,6 +690,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	},
 	.terrain_type = RustTerrainType,
 	.copyable_badges = RustCopyableBadges,
+	.grf_file_badge_list = [](const GRFFile *file, size_t index) noexcept -> uint32_t { return file->badge_list[index].base(); },
+	.grf_file_badge_list_size = [](const GRFFile *file) noexcept { return std::size(file->badge_list); },
 	.grf_file_version = RustGRFFileVersion,
 	.grf_file_cargo_list = [](const GRFFile *file) noexcept -> OpenTTDCargoLabels { return {reinterpret_cast<const uint32_t *>(file->cargo_list.data()), file->cargo_list.size()}; },
 	.grf_file_cargo_list_assign = [](GRFFile *file, OpenTTDCargoLabels labels) noexcept { auto data = reinterpret_cast<const CargoLabel *>(labels.data); file->cargo_list.assign(data, data + labels.size); },
@@ -749,8 +752,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_stations_size = [](const GRFFile *file) noexcept { return file->stations.size(); },
 	.grf_parameter = RustGRFParameter,
 	.newgrf_specs = &_rust_newgrf_specs,
-	.resolver_grf_file = RustResolverGRFFile,
 	.get_badge_variable_result = [](const GRFFile *grffile, const BadgeID *badges, size_t count, uint32_t parameter) noexcept { return GetBadgeVariableResult(*grffile, std::span{badges, count}, parameter); },
+	.get_company_info = RustCompanyInfo,
 	.yapf_rail_dump_state = YapfRailDumpState,
 	.bad_variant_access = RustBadVariantAccess,
 	.not_reached = RustNotReached,

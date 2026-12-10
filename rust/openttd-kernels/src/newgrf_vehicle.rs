@@ -1,51 +1,91 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Vehicle invocation state and the per-shell `NewGRF` cache. Shells and evaluator stack
-//! facades stay native; common Action2 evaluation is in `newgrf_spritegroup.rs`.
-#![allow(
-    unsafe_code,
-    missing_docs,
-    clippy::struct_field_names,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::missing_safety_doc,
-    clippy::too_many_lines,
-    clippy::many_single_char_names,
-    clippy::bool_to_int_with_if, // Preserve native movement state branches.
-    clippy::invalid_upcast_comparisons, // Signed byte narrowing is intentional.
-    clippy::too_many_arguments
-)]
-use crate::cargo_type::{INVALID_CARGO, NUM_CARGO};
+//! `newgrf_engine.h` and `newgrf_engine.cpp`: `NewGRF` handling of engines, without the drawing
+//! functions (`GetCustomEngineSprite`, `GetRotorOverrideSprite` and their callers), which stay
+//! C++, the wagon override and sprite setters (`engine/bindings.rs`) and the list order
+//! functions (`engine_loading.rs`); with `vehicle_base.h`'s `NewGRFCache` and its two
+//! invalidations.
+//!
+//! # The resolver
+//!
+//! [`VehicleScopeResolver`] is the original's scope as one record that both languages use in
+//! place: a Rust caller builds three of them inside its own [`VehicleResolverObject`], and the
+//! C++ `VehicleScopeResolver` embeds one for the drawing callers, the debug window and the
+//! fixtures that still build the C++ object. The scope's functions take the record on either
+//! path.
+//!
+//! # Contract
+//!
+//! Every entry holds the game-state mutex, and this table is installed before any entry. A
+//! scope's vehicle is null or a live record of the serialized game state, and the chain links
+//! of a live record are live. A scope's record is live for its object's evaluation, which may
+//! reenter a scope function with the same record, so the record and a vehicle's `NewGRFCache`
+//! are read and written through their pointers, field by field, and no Rust reference into
+//! either lives across a call.
+use crate::bitmath_func::{gb, has_bit, set_bit8, set_bit16};
+use crate::cargo_type::{CargoType, INVALID_CARGO, NUM_CARGO, is_valid_cargo_type};
+use crate::cargotype::cargo_spec_get;
 use crate::debug::debug;
+use crate::direction_func::{change_dir_diff, dir_difference};
+use crate::direction_type::{DirDiff, Direction};
 use crate::engine_type::EngineID;
-use crate::newgrf_callbacks::{
-    CALLBACK_FAILED, CBID_VEHICLE_BUILD_PROBABILITY, CBID_VEHICLE_MODIFY_PROPERTY, CallbackID,
-};
+use crate::map_func::World;
+use crate::math::{clamp_to_i32, clamp_to_u8, clamp_to_u16};
+use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
+use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
+use crate::newgrf_commons::CargoGRFFileProps;
 use crate::newgrf_properties::PropertyID;
-use crate::order_type::OrderType;
-use crate::vehicle::{OpenTTDEngine, OpenTTDVehicle, VehicleRef, VehicleServices};
-use crate::vehicle_base::{
-    NCVV_COMPANY_INFORMATION, NCVV_CONSIST_CARGO_INFORMATION, NCVV_END,
-    NCVV_POSITION_CONSIST_LENGTH, NCVV_POSITION_IN_VEHICLE, NCVV_POSITION_SAME_ID_LENGTH,
+use crate::newgrf_spritegroup::{
+    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
+    ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
 };
+use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
+use crate::services_assert;
+use crate::timer_game_calendar::{CalendarDate, CalendarTime};
+use crate::vehicle::{OpenTTDVehicle, VehicleRef, VehicleServices};
+use crate::vehicle_base::{NewGRFCacheValidValues, VehState};
+use crate::vehicle_type::{VehicleID, VehicleRandomTrigger, VehicleRandomTriggers, VehicleType};
 use std::ffi::c_void;
-use std::ptr::{null, null_mut};
-type V = *mut OpenTTDVehicle;
-type Group = *const c_void;
-/// `BuildProbabilityType::Reversed`.
-pub const BUILD_PROBABILITY_REVERSED: u8 = 0;
+use std::ptr;
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `VehicleScopeResolver`: resolver for a vehicle scope. The C++ `VehicleScopeResolver`
+    /// embeds it.
+    #[derive(Clone, Copy)]
+    "OpenTTDVehicleScopeResolver" ["vehicle_resolver"] => pub struct VehicleScopeResolver {
+        /// The vehicle being resolved.
+        pub v: *const OpenTTDVehicle => "const OpenTTDVehicle *",
+        /// Type of the vehicle.
+        pub self_type: EngineID => "EngineID",
+        /// Helicopter rotor is drawn in GUI.
+        pub rotor_in_gui: bool,
+    }
+}
+
+/// `NewGRFCache`: cached often queried values common to all vehicles. One allocation per C++
+/// shell, which C++ aliases as `Vehicle::grf_cache` and the vehicle record's `grf_cache`
+/// member addresses.
 #[repr(C)]
 #[derive(Default)]
-pub struct Cache {
+pub struct NewGRFCache {
+    /* Values calculated when they are requested for the first time after invalidating the NewGRF cache. */
+    /// Cache for `NewGRF` var 40.
     position_consist_length: u32,
+    /// Cache for `NewGRF` var 41.
     position_same_id_length: u32,
+    /// Cache for `NewGRF` var 42. (Note: The cargotype is untranslated in the cache because the
+    /// accessing GRF is yet unknown.)
     consist_cargo_information: u32,
+    /// Cache for `NewGRF` var 43.
     company_information: u32,
+    /// Cache for `NewGRF` var 4D.
     position_in_vehicle: u32,
+    /// Bitset that indicates which cache values are valid.
     cache_valid: u8,
 }
+
 #[cfg(test)]
-impl Cache {
+impl NewGRFCache {
     /// A cache whose `cache_valid` bits are `valid`, for tests that observe an invalidation.
     pub(crate) fn with_valid(valid: u8) -> Self {
         Self {
@@ -58,232 +98,2991 @@ impl Cache {
         self.cache_valid
     }
 }
-// The first member preserves the native NewGRFCache alias and its ABI.
+
+/// The shell's `NewGRFCache` and `vcache.cached_vis_effect`, one allocation. The first member
+/// is the `NewGRFCache` C++ aliases.
 #[repr(C)]
 #[derive(Default)]
 struct VehicleCacheOwner {
-    grf: Cache,
+    /// `Vehicle::grf_cache`.
+    grf: NewGRFCache,
+    /// `Vehicle::vcache.cached_vis_effect`.
     visual_effect: u8,
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Scope {
-    v: V,
-    self_type: u16,
-    rotor_in_gui: bool,
-}
-impl Scope {
-    /// `VehicleScopeResolver::SetVehicle`.
-    fn set_vehicle(&mut self, v: V) {
-        self.v = v;
-    }
-}
-#[repr(C)]
-pub struct State {
-    self_scope: Scope,
-    parent: Scope,
-    relative: Scope,
-    cached_relative_count: u8,
-    root: Group,
-}
-#[repr(C)]
-pub struct OrderState {
-    unload: u8,
-    load: u8,
-    loading: bool,
-}
-#[repr(C)]
-pub struct RandomResult {
-    used: u32,
-    reseed: u32,
-}
-#[repr(C)]
-pub struct CargoInfo {
-    classes: u16,
-    weight: u8,
-}
+
+/// The vehicle resolver table, which C++ fills. Each member reader is the one binding of a
+/// member of the C++ shell; Rust reads it through `VehicleRef`'s or `train::Handle`'s reader.
 #[repr(C)]
 pub struct Services {
-    pub(crate) vehicle: &'static VehicleServices,
-    pub(crate) shared: &'static crate::services::Services,
-    pub(crate) cache: unsafe extern "C" fn(V) -> *mut Cache,
+    /// `Vehicle::age`.
+    pub(crate) age: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
+    /// The aircraft table. C++ fills it at first use, since static initialisation order does
+    /// not give the table's address at this table's.
+    aircraft: unsafe extern "C" fn() -> *const crate::aircraft::Leaves,
+    /// `Vehicle::breakdown_chance`.
+    pub(crate) breakdown_chance: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    /// `Vehicle::breakdown_delay`.
+    pub(crate) breakdown_delay: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    /// `Vehicle::breakdowns_since_last_service`.
+    pub(crate) breakdowns_since_last_service: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    /// `Vehicle::build_year`.
+    pub(crate) build_year: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
+    /// `Train::tcache.cached_override`.
+    cached_override: unsafe extern "C" fn(*mut OpenTTDVehicle) -> *const SpriteGroup,
+    /// The engine table.
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    pub(crate) cargo_classes: unsafe extern "C" fn(u8) -> u16,
-    cargo_bitnum: unsafe extern "C" fn(u8) -> u8,
-    livery: unsafe extern "C" fn(u16, u8, u16, V) -> *const c_void,
-    company_info: unsafe extern "C" fn(u8, *const c_void) -> u32,
-    pub(crate) cached_override: unsafe extern "C" fn(V) -> Group,
-    write_override: unsafe extern "C" fn(V, Group),
-    random_bits: unsafe extern "C" fn(V) -> u16,
-    waiting: unsafe extern "C" fn(V) -> u8,
-    write_random: unsafe extern "C" fn(V, u16),
-    write_waiting: unsafe extern "C" fn(V, u8),
-    resolve_callback: unsafe extern "C" fn(*mut State, u16, u16, u32, u32, *mut i32, usize) -> u16,
-    resolve_random: unsafe extern "C" fn(*mut State, u16, u8) -> RandomResult,
-    order: unsafe extern "C" fn(V) -> OrderState,
-    pub(crate) cargo_owner:
-        unsafe extern "C" fn(V) -> *const crate::cargo_storage::VehicleCargoList,
-    engine_by_id: unsafe extern "C" fn(u16) -> *const OpenTTDEngine,
-    cargo_info: unsafe extern "C" fn(u8) -> CargoInfo,
-    pub(crate) build_year: unsafe extern "C" fn(V) -> i32,
-    pub(crate) date_of_last_service: unsafe extern "C" fn(V) -> i32,
-    last_service: unsafe extern "C" fn(V) -> i32,
-    primary: unsafe extern "C" fn(V) -> bool,
-    train_services: unsafe extern "C" fn() -> *const crate::train::Leaves,
-    pub(crate) id: unsafe extern "C" fn(V) -> u32,
-    old_order: unsafe extern "C" fn(V) -> u16,
-    num_orders: unsafe extern "C" fn(V) -> u8,
-    real_order: unsafe extern "C" fn(V) -> u8,
-    load_ticks: unsafe extern "C" fn(V) -> u16,
-
-    pub(crate) service_interval: unsafe extern "C" fn(V) -> u16,
+    /// `Vehicle::cargo`, the list the shell stores.
+    pub(crate) cargo:
+        unsafe extern "C" fn(*mut OpenTTDVehicle) -> *const crate::cargo_storage::VehicleCargoList,
+    /// The cargo storage table. C++ fills it at first use, as `aircraft`.
+    pub(crate) cargo_storage: unsafe extern "C" fn() -> *const crate::cargo_storage::Services,
+    /// `Vehicle::cargo_subtype`.
+    pub(crate) cargo_subtype: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    /// `Vehicle::cargo_type`.
+    pub(crate) cargo_type: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    /// The sprite-group table. C++ fills it at first use, as `aircraft`.
+    common: unsafe extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
+    /// `Vehicle::date_of_last_service`.
+    pub(crate) date_of_last_service: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
+    /// `Vehicle::date_of_last_service_newgrf`.
+    date_of_last_service_newgrf: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
+    /// `GetEngineLivery(engine_type, company, parent_engine_type, v, LIT_ALL)`.
+    get_engine_livery:
+        unsafe extern "C" fn(u16, u8, u16, *mut OpenTTDVehicle) -> *const crate::livery::Livery,
+    /// `Vehicle::GetServiceInterval`.
+    pub(crate) get_service_interval: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    /// `Vehicle::index`.
+    pub(crate) index: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u32,
+    /// `Vehicle::load_unload_ticks`.
+    pub(crate) load_unload_ticks: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    /// `Vehicle::max_age`.
+    pub(crate) max_age: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32,
+    /// `Vehicle::random_bits`.
+    random_bits: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    /// `Vehicle::reliability`.
+    pub(crate) reliability: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    /// `Vehicle::reliability_spd_dec`.
+    pub(crate) reliability_spd_dec: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    /// `RoadVehicle::roadtype`.
+    pub(crate) roadtype: unsafe extern "C" fn(*mut OpenTTDVehicle) -> crate::road_type::RoadType,
+    /// Store `Train::tcache.cached_override`.
+    set_cached_override: unsafe extern "C" fn(*mut OpenTTDVehicle, *const SpriteGroup),
+    /// Store `Vehicle::random_bits`.
+    set_random_bits: unsafe extern "C" fn(*mut OpenTTDVehicle, u16),
     /// `Vehicle::SetServiceInterval`.
-    pub(crate) set_service_interval: unsafe extern "C" fn(V, u16),
-
-    pub(crate) cargo_type: unsafe extern "C" fn(V) -> u8,
-    pub(crate) cargo_subtype: unsafe extern "C" fn(V) -> u8,
-    pub(crate) age: unsafe extern "C" fn(V) -> i32,
-    pub(crate) max_age: unsafe extern "C" fn(V) -> i32,
-    pub(crate) unit: unsafe extern "C" fn(V) -> u16,
-    pub(crate) sprite: unsafe extern "C" fn(V) -> u8,
-    pub(crate) breakdowns: unsafe extern "C" fn(V) -> u8,
-    pub(crate) breakdown_delay: unsafe extern "C" fn(V) -> u8,
-    pub(crate) breakdown_chance: unsafe extern "C" fn(V) -> u8,
-    pub(crate) reliability: unsafe extern "C" fn(V) -> u16,
-    pub(crate) reliability_decay: unsafe extern "C" fn(V) -> u16,
-    pub(crate) value: unsafe extern "C" fn(V) -> i64,
-    profit_this: unsafe extern "C" fn(V) -> i64,
-    vehicle_flags: unsafe extern "C" fn(V) -> u16,
-    target_airport: unsafe extern "C" fn(V) -> *const crate::station::Station,
-    moving_flags: unsafe extern "C" fn(*const c_void, u8) -> u16,
-    pub(crate) roadtype: unsafe extern "C" fn(V) -> crate::services::RoadType,
-    tile_roadtype:
-        unsafe extern "C" fn(u32, crate::services::RoadTramType) -> crate::services::RoadType,
-    rail_catenary: unsafe extern "C" fn(crate::services::RailType) -> bool,
-    road_catenary: unsafe extern "C" fn(crate::services::RoadType) -> bool,
-    compatible_rail:
-        unsafe extern "C" fn(crate::services::RailType, crate::services::RailType) -> bool,
-    powered_rail: unsafe extern "C" fn(u64, crate::services::RailType) -> bool,
-    powered_single_rail:
-        unsafe extern "C" fn(crate::services::RailType, crate::services::RailType) -> bool,
-    badge_count: unsafe extern "C" fn(*const c_void) -> usize,
-    badge_at: unsafe extern "C" fn(*const c_void, u32) -> u32,
-    pub(crate) rail_badge:
-        unsafe extern "C" fn(crate::services::RailType) -> crate::newgrf_specs::BadgeSpan,
-    pub(crate) road_badge:
-        unsafe extern "C" fn(crate::services::RoadType) -> crate::newgrf_specs::BadgeSpan,
-    aircraft_leaves: unsafe extern "C" fn() -> *const crate::aircraft::Leaves,
-    ground: unsafe extern "C" fn() -> *const crate::ground_vehicle::Services,
-    cargo_services: unsafe extern "C" fn() -> *const crate::cargo_storage::Services,
+    pub(crate) set_service_interval: unsafe extern "C" fn(*mut OpenTTDVehicle, u16),
+    /// Store `Vehicle::waiting_random_triggers`.
+    set_waiting_random_triggers: unsafe extern "C" fn(*mut OpenTTDVehicle, u8),
+    /// The shared table.
+    pub(crate) shared: &'static crate::services::Services,
+    /// `Vehicle::spritenum`.
+    pub(crate) spritenum: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    /// `Vehicle::unitnumber`.
+    pub(crate) unitnumber: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16,
+    /// `Vehicle::value`.
+    pub(crate) value: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i64,
+    /// The vehicle table.
+    pub(crate) vehicle: &'static VehicleServices,
+    /// `Vehicle::waiting_random_triggers`.
+    waiting_random_triggers: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
 }
 
 impl Services {
-    /// `CargoStorageServices()`: the packet pool and payment table of `Vehicle::cargo`.
-    pub(crate) fn storage(&self) -> &crate::cargo_storage::Services {
-        // SAFETY: The binding returns the immutable process-lifetime storage table.
-        unsafe { &*(self.cargo_services)() }
+    /// The aircraft table.
+    #[allow(
+        unsafe_code,
+        reason = "the binding returns the immutable process-lifetime table"
+    )]
+    fn aircraft(&self) -> &crate::aircraft::Leaves {
+        // SAFETY: The binding returns the immutable process-lifetime table.
+        unsafe { &*(self.aircraft)() }
     }
-    /// `Engine::Get(id)`, through the resolver's `RustEngineByID` binding.
-    pub(crate) fn engine(&self, id: EngineID) -> crate::vehicle::EngineRef {
-        // SAFETY: The binding is `RustEngineByID`, which asserts the ID in the native engine
-        // pool and returns its live engine.
-        crate::vehicle::EngineRef::of(unsafe { (self.engine_by_id)(id.0) })
+    /// The cargo storage table: the packet pool and payment table of `Vehicle::cargo`.
+    #[allow(
+        unsafe_code,
+        reason = "the binding returns the immutable process-lifetime table"
+    )]
+    pub(crate) fn cargo_storage(&self) -> &crate::cargo_storage::Services {
+        // SAFETY: The binding returns the immutable process-lifetime table.
+        unsafe { &*(self.cargo_storage)() }
+    }
+    /// The sprite-group table.
+    #[allow(
+        unsafe_code,
+        reason = "the binding returns the immutable process-lifetime table"
+    )]
+    fn common(&self) -> &crate::newgrf_spritegroup::Services {
+        // SAFETY: The binding returns the immutable process-lifetime table.
+        unsafe { &*(self.common)() }
     }
 }
 
-/// `GetVehicleProperty` returns the callback's result when callback 0x36 answers and the
-/// fallback when it fails. The properties and fallbacks are those the aircraft and road
-/// boundary fixtures supply, which those fixtures no longer see: the callback service is not
-/// given the fallback.
-#[cfg(test)]
-mod property_tests {
-    use super::{Services, State, TEST_TABLE, V, get_vehicle_property};
-    use crate::engine_type::OpenTTDEngine;
-    use crate::newgrf_callbacks::{CALLBACK_FAILED, CBID_VEHICLE_MODIFY_PROPERTY};
-    use crate::newgrf_properties::PropertyID;
-    use crate::vehicle::VehicleRef;
-    use crate::vehicle_type::VehicleType;
-    use std::cell::Cell;
+#[allow(
+    unsafe_code,
+    reason = "the slots read and store members of the live record's shell"
+)]
+impl VehicleRef {
+    /// `Vehicle::grf_cache`: the shell's `NewGRFCache`, through the record's `grf_cache`
+    /// member, which the shell stores where it allocates the cache.
+    pub(crate) fn grf_cache(self) -> *mut NewGRFCache {
+        crate::raw_field::read_field!(self.0.as_ptr(), grf_cache)
+    }
+    /// `Vehicle::build_year`: year the vehicle has been built.
+    pub(crate) fn build_year(self, r: &Services) -> crate::timer_game_calendar::CalendarYear {
+        // SAFETY: The slot reads the live record's shell.
+        crate::timer_game_calendar::CalendarYear(unsafe { (r.build_year)(self.0.as_ptr()) })
+    }
+    /// `Vehicle::date_of_last_service_newgrf`: date of the last service for `NewGRF` purposes.
+    pub(crate) fn date_of_last_service_newgrf(self, r: &Services) -> CalendarDate {
+        // SAFETY: As `build_year`.
+        CalendarDate(unsafe { (r.date_of_last_service_newgrf)(self.0.as_ptr()) })
+    }
+    /// `Vehicle::load_unload_ticks`: ticks to wait before starting next cycle.
+    pub(crate) fn load_unload_ticks(self, r: &Services) -> u16 {
+        // SAFETY: As `build_year`.
+        unsafe { (r.load_unload_ticks)(self.0.as_ptr()) }
+    }
+    /// `Vehicle::spritenum`: currently displayed sprite index.
+    pub(crate) fn spritenum(self, r: &Services) -> u8 {
+        // SAFETY: As `build_year`.
+        unsafe { (r.spritenum)(self.0.as_ptr()) }
+    }
+    /// `Vehicle::random_bits`: bits used for randomized variational spritegroups.
+    pub(crate) fn random_bits(self, r: &Services) -> u16 {
+        // SAFETY: As `build_year`.
+        unsafe { (r.random_bits)(self.0.as_ptr()) }
+    }
+    /// Store `Vehicle::random_bits`.
+    pub(crate) fn set_random_bits(self, r: &Services, value: u16) {
+        // SAFETY: As `build_year`.
+        unsafe { (r.set_random_bits)(self.0.as_ptr(), value) };
+    }
+    /// `RoadVehicle::roadtype`: road type of a live road vehicle.
+    pub(crate) fn roadtype(self, r: &Services) -> crate::road_type::RoadType {
+        // SAFETY: As `build_year`.
+        unsafe { (r.roadtype)(self.0.as_ptr()) }
+    }
+    /// `Vehicle::waiting_random_triggers`: triggers to be yet matched before rerandomizing the
+    /// random bits.
+    pub(crate) fn waiting_random_triggers(self, r: &Services) -> VehicleRandomTriggers {
+        // SAFETY: As `build_year`.
+        VehicleRandomTriggers(unsafe { (r.waiting_random_triggers)(self.0.as_ptr()) })
+    }
+    /// Store `Vehicle::waiting_random_triggers`.
+    pub(crate) fn set_waiting_random_triggers(self, r: &Services, value: VehicleRandomTriggers) {
+        // SAFETY: As `build_year`.
+        unsafe { (r.set_waiting_random_triggers)(self.0.as_ptr(), value.0) };
+    }
+}
 
-    thread_local! {
-        static ENGINE: Cell<*const OpenTTDEngine> = const { Cell::new(std::ptr::null()) };
-        /// The callback's answer, and the property it was last asked for.
-        static ANSWER: Cell<u16> = const { Cell::new(CALLBACK_FAILED) };
-        static ASKED: Cell<Option<(u16, u32)>> = const { Cell::new(None) };
+#[allow(
+    unsafe_code,
+    reason = "the slots read and store a member of the live train's shell"
+)]
+impl crate::train::Handle {
+    /// `Train::tcache.cached_override`: cached wagon override spritegroup.
+    pub(crate) fn cached_override(self, r: &Services) -> *const SpriteGroup {
+        // SAFETY: The slot reads the live train's shell.
+        unsafe { (r.cached_override)(self.vehicle().0.as_ptr()) }
     }
-    unsafe extern "C" fn engine_by_id(_: u16) -> *const OpenTTDEngine {
-        ENGINE.get()
+    /// Store `Train::tcache.cached_override`.
+    pub(crate) fn set_cached_override(self, r: &Services, value: *const SpriteGroup) {
+        // SAFETY: As `cached_override`.
+        unsafe { (r.set_cached_override)(self.vehicle().0.as_ptr(), value) };
     }
-    unsafe extern "C" fn cargo_type(_: V) -> u8 {
-        0
-    }
-    unsafe extern "C" fn resolve_callback(
-        _: *mut State,
-        _: u16,
-        callback: u16,
-        param1: u32,
-        _: u32,
-        _: *mut i32,
-        _: usize,
-    ) -> u16 {
-        ASKED.set(Some((callback, param1)));
-        ANSWER.get()
+}
+
+/// The vehicle of a scope, or `None` where it is null.
+#[allow(
+    unsafe_code,
+    reason = "a field-sized load of the module's live scope record"
+)]
+fn scope_vehicle(scope: *const VehicleScopeResolver) -> Option<VehicleRef> {
+    // SAFETY: The module's contract: the scope's record is live.
+    std::ptr::NonNull::new(unsafe { (*scope).v }.cast_mut()).map(VehicleRef)
+}
+
+/// The nullable record of an optional vehicle, as the original's `const Vehicle *`.
+fn record_of(v: Option<VehicleRef>) -> *const OpenTTDVehicle {
+    v.map_or(ptr::null(), |v| v.0.as_ptr().cast_const())
+}
+
+impl VehicleScopeResolver {
+    /// `VehicleScopeResolver::VehicleScopeResolver`: scope resolver of a single vehicle.
+    /// `engine_type` is the engine type, `v` the %Vehicle being resolved and `rotor_in_gui`
+    /// whether the helicopter rotor is drawn in GUI.
+    pub(crate) const fn new(
+        engine_type: EngineID,
+        v: *const OpenTTDVehicle,
+        rotor_in_gui: bool,
+    ) -> Self {
+        Self {
+            v,
+            self_type: engine_type,
+            rotor_in_gui,
+        }
     }
 
-    #[test]
-    fn get_vehicle_property_returns_the_fallback_when_the_callback_fails() {
-        let s = Services {
-            resolve_callback,
-            engine_by_id,
-            cargo_type,
-            ..TEST_TABLE
-        };
-        let engine = crate::engine::openttd_rust_engine_new();
-        ENGINE.set(engine);
-        let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
-            std::ptr::null_mut(),
-            VehicleType::VEH_AIRCRAFT,
-        );
-        // SAFETY: The test's fresh record is its own first part.
-        unsafe { (*record).first = record };
-        let v = VehicleRef::of(record);
-        for (property, fallback) in [
-            (PropertyID::PROP_AIRCRAFT_SPEED, 0),
-            (PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD, 71),
-            (PropertyID::PROP_AIRCRAFT_RANGE, 41),
-            (PropertyID::PROP_ROADVEH_CARGO_AGE_PERIOD, 0),
-            (PropertyID::PROP_ROADVEH_RUNNING_COST_FACTOR, 3),
-        ] {
-            ANSWER.set(CALLBACK_FAILED);
-            assert_eq!(get_vehicle_property(&s, v, property, fallback), fallback);
-            assert_eq!(
-                ASKED.get(),
-                Some((CBID_VEHICLE_MODIFY_PROPERTY.0, u32::from(property.0)))
+    /// `VehicleScopeResolver::SetVehicle`.
+    pub(crate) fn set_vehicle(&mut self, v: *const OpenTTDVehicle) {
+        self.v = v;
+    }
+}
+
+/// `VehicleScopeResolver::GetRandomBits`, of a live scope record.
+pub(crate) fn get_random_bits(s: &Services, scope: *const VehicleScopeResolver) -> u32 {
+    match scope_vehicle(scope) {
+        None => 0,
+        Some(v) => u32::from(v.random_bits(s)),
+    }
+}
+
+/// `VehicleScopeResolver::GetRandomTriggers`, of a live scope record.
+pub(crate) fn get_random_triggers(s: &Services, scope: *const VehicleScopeResolver) -> u32 {
+    match scope_vehicle(scope) {
+        None => 0,
+        Some(v) => v.waiting_random_triggers(s).base(),
+    }
+}
+
+/// `MapOldSubType`.
+fn map_old_sub_type(v: VehicleRef) -> u32 {
+    match v.vehicle_type() {
+        VehicleType::VEH_TRAIN => {
+            let t = crate::train::Handle::from_vehicle(v);
+            if t.is_engine() {
+                return 0;
+            }
+            if t.is_free_wagon() {
+                return 4;
+            }
+            2
+        }
+        VehicleType::VEH_ROAD | VehicleType::VEH_SHIP => 0,
+        VehicleType::VEH_AIRCRAFT | VehicleType::VEH_DISASTER => u32::from(v.subtype()),
+        VehicleType::VEH_EFFECT => u32::from(v.subtype()) << 1,
+        _ => services_assert::not_reached(),
+    }
+}
+
+/// `TTDPAircraftMovementStates`: TTDP style aircraft movement states for GRF Action 2 Var 0xE2.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TTDPAircraftMovementStates(u8);
+
+#[allow(
+    dead_code,
+    reason = "newgrf_engine.cpp's whole enum; the mapping names some"
+)]
+impl TTDPAircraftMovementStates {
+    const AMS_TTDP_HANGAR: Self = Self(0);
+    const AMS_TTDP_TO_HANGAR: Self = Self(1);
+    const AMS_TTDP_TO_PAD1: Self = Self(2);
+    const AMS_TTDP_TO_PAD2: Self = Self(3);
+    const AMS_TTDP_TO_PAD3: Self = Self(4);
+    const AMS_TTDP_TO_ENTRY_2_AND_3: Self = Self(5);
+    const AMS_TTDP_TO_ENTRY_2_AND_3_AND_H: Self = Self(6);
+    const AMS_TTDP_TO_JUNCTION: Self = Self(7);
+    const AMS_TTDP_LEAVE_RUNWAY: Self = Self(8);
+    const AMS_TTDP_TO_INWAY: Self = Self(9);
+    const AMS_TTDP_TO_RUNWAY: Self = Self(10);
+    const AMS_TTDP_TO_OUTWAY: Self = Self(11);
+    const AMS_TTDP_WAITING: Self = Self(12);
+    const AMS_TTDP_TAKEOFF: Self = Self(13);
+    const AMS_TTDP_TO_TAKEOFF: Self = Self(14);
+    const AMS_TTDP_CLIMBING: Self = Self(15);
+    const AMS_TTDP_FLIGHT_APPROACH: Self = Self(16);
+    const AMS_TTDP_UNUSED_0X11: Self = Self(17);
+    const AMS_TTDP_FLIGHT_TO_TOWER: Self = Self(18);
+    const AMS_TTDP_UNUSED_0X13: Self = Self(19);
+    const AMS_TTDP_FLIGHT_FINAL: Self = Self(20);
+    const AMS_TTDP_FLIGHT_DESCENT: Self = Self(21);
+    const AMS_TTDP_BRAKING: Self = Self(22);
+    const AMS_TTDP_HELI_TAKEOFF_AIRPORT: Self = Self(23);
+    const AMS_TTDP_HELI_TO_TAKEOFF_AIRPORT: Self = Self(24);
+    const AMS_TTDP_HELI_LAND_AIRPORT: Self = Self(25);
+    const AMS_TTDP_HELI_TAKEOFF_HELIPORT: Self = Self(26);
+    const AMS_TTDP_HELI_TO_TAKEOFF_HELIPORT: Self = Self(27);
+    const AMS_TTDP_HELI_LAND_HELIPORT: Self = Self(28);
+}
+
+/// `MapAircraftMovementState`: map OTTD aircraft movement states to `TTDPatch` style movement
+/// states (`VarAction` 2 Variable 0xE2).
+#[allow(
+    unsafe_code,
+    reason = "field-sized loads of the live aircraft's state and its leaf"
+)]
+fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovementStates {
+    use crate::airport::{
+        AirportMovingDataFlag, ENDLANDING, ENDTAKEOFF, FLYING, HANGAR, HELIENDLANDING, HELILANDING,
+        HELIPAD1, HELIPAD2, HELIPAD3, HELITAKEOFF, LANDING, STARTTAKEOFF, TAKEOFF, TERM1, TERM2,
+        TERM3, TERM4, TERM5, TERM6, TERM7, TERM8,
+    };
+    type S = TTDPAircraftMovementStates;
+    let leaves = s.aircraft();
+    let st = crate::aircraft::get_target_airport_if_valid(leaves, v);
+    if st.is_null() {
+        return S::AMS_TTDP_FLIGHT_TO_TOWER;
+    }
+
+    let afc = crate::station_base::station_airport_get_fta(
+        st.cast_mut().cast(),
+        crate::newgrf_airport::runtime(),
+    );
+    let a = v.aircraft_state();
+    // SAFETY: A live aircraft's state, one field-sized load each.
+    let (pos, state) = unsafe { ((*a).pos, (*a).state) };
+    // SAFETY: The station's live state machine; the leaf asserts the position.
+    let amdflag = unsafe { (leaves.moving)(afc, pos) }.flags;
+
+    match state {
+        HANGAR => {
+            /* The international airport is a special case as helicopters can land in
+             * front of the hangar. Helicopters also change their air.state to
+             * AirportMovingDataFlag::HeliLower some time before actually descending. */
+
+            /* This condition only occurs for helicopters, during descent,
+             * to a landing by the hangar of an international airport. */
+            if amdflag.test(AirportMovingDataFlag::HELI_LOWER) {
+                return S::AMS_TTDP_HELI_LAND_AIRPORT;
+            }
+
+            /* This condition only occurs for helicopters, before starting descent,
+             * to a landing by the hangar of an international airport. */
+            if amdflag.test(AirportMovingDataFlag::SLOW_TURN) {
+                return S::AMS_TTDP_FLIGHT_TO_TOWER;
+            }
+
+            /* The final two conditions apply to helicopters or aircraft.
+             * Has reached hangar? */
+            if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
+                return S::AMS_TTDP_HANGAR;
+            }
+
+            /* Still moving towards hangar. */
+            S::AMS_TTDP_TO_HANGAR
+        }
+
+        TERM1 => {
+            if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
+                return S::AMS_TTDP_TO_PAD1;
+            }
+            S::AMS_TTDP_TO_JUNCTION
+        }
+
+        TERM2 => {
+            if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
+                return S::AMS_TTDP_TO_PAD2;
+            }
+            S::AMS_TTDP_TO_ENTRY_2_AND_3_AND_H
+        }
+
+        TERM3 | TERM4 | TERM5 | TERM6 | TERM7 | TERM8 => {
+            /* TTDPatch only has 3 terminals, so treat these states the same */
+            if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
+                return S::AMS_TTDP_TO_PAD3;
+            }
+            S::AMS_TTDP_TO_ENTRY_2_AND_3_AND_H
+        }
+
+        HELIPAD1 | HELIPAD2 | HELIPAD3 => {
+            /* Will only occur for helicopters.*/
+            if amdflag.test(AirportMovingDataFlag::HELI_LOWER) {
+                return S::AMS_TTDP_HELI_LAND_AIRPORT; // Descending.
+            }
+            if amdflag.test(AirportMovingDataFlag::SLOW_TURN) {
+                return S::AMS_TTDP_FLIGHT_TO_TOWER; // Still hasn't started descent.
+            }
+            S::AMS_TTDP_TO_JUNCTION // On the ground.
+        }
+
+        // Moving to takeoff position.
+        TAKEOFF => S::AMS_TTDP_TO_OUTWAY,
+
+        // Accelerating down runway.
+        STARTTAKEOFF => S::AMS_TTDP_TAKEOFF,
+
+        // Ascent
+        ENDTAKEOFF => S::AMS_TTDP_CLIMBING,
+
+        // Helicopter is moving to take off position.
+        HELITAKEOFF => {
+            if leaves.airport_delta_z(afc) == 0 {
+                if amdflag.test(AirportMovingDataFlag::HELI_RAISE) {
+                    S::AMS_TTDP_HELI_TAKEOFF_AIRPORT
+                } else {
+                    S::AMS_TTDP_TO_JUNCTION
+                }
+            } else {
+                S::AMS_TTDP_HELI_TAKEOFF_HELIPORT
+            }
+        }
+
+        FLYING => {
+            if amdflag.test(AirportMovingDataFlag::HOLD) {
+                S::AMS_TTDP_FLIGHT_APPROACH
+            } else {
+                S::AMS_TTDP_FLIGHT_TO_TOWER
+            }
+        }
+
+        // Descent
+        LANDING => S::AMS_TTDP_FLIGHT_DESCENT,
+
+        // On the runway braking
+        ENDLANDING => {
+            if amdflag.test(AirportMovingDataFlag::BRAKE) {
+                return S::AMS_TTDP_BRAKING;
+            }
+            /* Landed - moving off runway */
+            S::AMS_TTDP_TO_INWAY
+        }
+
+        // Helicoptor is descending.
+        HELILANDING | HELIENDLANDING => {
+            if amdflag.test(AirportMovingDataFlag::HELI_LOWER) {
+                if leaves.airport_delta_z(afc) == 0 {
+                    S::AMS_TTDP_HELI_LAND_AIRPORT
+                } else {
+                    S::AMS_TTDP_HELI_LAND_HELIPORT
+                }
+            } else {
+                S::AMS_TTDP_FLIGHT_TO_TOWER
+            }
+        }
+
+        _ => S::AMS_TTDP_HANGAR,
+    }
+}
+
+/// `TTDPAircraftMovementActions`: TTDP style aircraft movement action for GRF Action 2 Var
+/// 0xE6.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TTDPAircraftMovementActions(u8);
+
+#[allow(
+    dead_code,
+    reason = "newgrf_engine.cpp's whole enum; the mapping names some"
+)]
+impl TTDPAircraftMovementActions {
+    const AMA_TTDP_IN_HANGAR: Self = Self(0);
+    const AMA_TTDP_ON_PAD1: Self = Self(1);
+    const AMA_TTDP_ON_PAD2: Self = Self(2);
+    const AMA_TTDP_ON_PAD3: Self = Self(3);
+    const AMA_TTDP_HANGAR_TO_PAD1: Self = Self(4);
+    const AMA_TTDP_HANGAR_TO_PAD2: Self = Self(5);
+    const AMA_TTDP_HANGAR_TO_PAD3: Self = Self(6);
+    const AMA_TTDP_LANDING_TO_PAD1: Self = Self(7);
+    const AMA_TTDP_LANDING_TO_PAD2: Self = Self(8);
+    const AMA_TTDP_LANDING_TO_PAD3: Self = Self(9);
+    const AMA_TTDP_PAD1_TO_HANGAR: Self = Self(10);
+    const AMA_TTDP_PAD2_TO_HANGAR: Self = Self(11);
+    const AMA_TTDP_PAD3_TO_HANGAR: Self = Self(12);
+    const AMA_TTDP_PAD1_TO_TAKEOFF: Self = Self(13);
+    const AMA_TTDP_PAD2_TO_TAKEOFF: Self = Self(14);
+    const AMA_TTDP_PAD3_TO_TAKEOFF: Self = Self(15);
+    const AMA_TTDP_HANGAR_TO_TAKEOFF: Self = Self(16);
+    const AMA_TTDP_LANDING_TO_HANGAR: Self = Self(17);
+    const AMA_TTDP_IN_FLIGHT: Self = Self(18);
+}
+
+/// `MapAircraftMovementAction`: map OTTD aircraft movement states to `TTDPatch` style movement
+/// actions (`VarAction` 2 Variable 0xE6). This is not fully supported yet but it's enough for
+/// Planeset.
+#[allow(
+    unsafe_code,
+    reason = "a field-sized load of the live aircraft's state"
+)]
+fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
+    use crate::airport::{
+        ENDLANDING, ENDTAKEOFF, FLYING, HANGAR, HELIENDLANDING, HELILANDING, HELIPAD1, HELIPAD2,
+        HELIPAD3, HELITAKEOFF, LANDING, STARTTAKEOFF, TAKEOFF, TERM1, TERM2, TERM3, TERM4, TERM5,
+        TERM6, TERM7, TERM8,
+    };
+    type A = TTDPAircraftMovementActions;
+    // SAFETY: A live aircraft's state; one field-sized load.
+    let state = unsafe { (*v.aircraft_state()).state };
+    match state {
+        HANGAR => {
+            if v.cur_speed() > 0 {
+                A::AMA_TTDP_LANDING_TO_HANGAR
+            } else {
+                A::AMA_TTDP_IN_HANGAR
+            }
+        }
+
+        TERM1 | HELIPAD1 => {
+            if v.current_order().is_type(OrderType::OT_LOADING) {
+                A::AMA_TTDP_ON_PAD1
+            } else {
+                A::AMA_TTDP_LANDING_TO_PAD1
+            }
+        }
+
+        TERM2 | HELIPAD2 => {
+            if v.current_order().is_type(OrderType::OT_LOADING) {
+                A::AMA_TTDP_ON_PAD2
+            } else {
+                A::AMA_TTDP_LANDING_TO_PAD2
+            }
+        }
+
+        TERM3 | TERM4 | TERM5 | TERM6 | TERM7 | TERM8 | HELIPAD3 => {
+            if v.current_order().is_type(OrderType::OT_LOADING) {
+                A::AMA_TTDP_ON_PAD3
+            } else {
+                A::AMA_TTDP_LANDING_TO_PAD3
+            }
+        }
+
+        TAKEOFF          // Moving to takeoff position
+        | STARTTAKEOFF   // Accelerating down runway
+        | ENDTAKEOFF     // Ascent
+        | HELITAKEOFF => {
+            /* @todo Need to find which terminal (or hangar) we've come from. How? */
+            A::AMA_TTDP_PAD1_TO_TAKEOFF
+        }
+
+        FLYING => A::AMA_TTDP_IN_FLIGHT,
+
+        LANDING          // Descent
+        | ENDLANDING     // On the runway braking
+        | HELILANDING
+        | HELIENDLANDING => {
+            /* @todo Need to check terminal we're landing to. Is it known yet? */
+            if v.current_order().is_type(OrderType::OT_GOTO_DEPOT) {
+                A::AMA_TTDP_LANDING_TO_HANGAR
+            } else {
+                A::AMA_TTDP_LANDING_TO_PAD1
+            }
+        }
+
+        _ => A::AMA_TTDP_IN_HANGAR,
+    }
+}
+
+/// `VehicleResolverObject::GetScope`: the scope `scope` selects, after it updates the relative
+/// scope. `self_scope`, `parent_scope` and `relative_scope` are the object's three scope
+/// records and `cached_relative_count` the address of its `cached_relative_count`; nothing of
+/// the resolver record is read, since C++ asks an object that has not been evaluated. The
+/// caller maps the scope returned to its own scope, and any other scope to
+/// `ResolverObject::GetScope`'s.
+///
+/// # Safety
+/// The records are the object's live records.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[allow(
+    clippy::match_same_arms,
+    reason = "the original's switch, whose default is the base class's scope"
+)]
+pub(crate) unsafe fn vehicle_get_scope(
+    scope: VarSpriteGroupScope,
+    relative: u8,
+    self_scope: *const VehicleScopeResolver,
+    parent_scope: *const VehicleScopeResolver,
+    relative_scope: *mut VehicleScopeResolver,
+    cached_relative_count: *const u8,
+) -> VarSpriteGroupScope {
+    match scope {
+        VarSpriteGroupScope::VSG_SCOPE_SELF | VarSpriteGroupScope::VSG_SCOPE_PARENT => scope,
+        VarSpriteGroupScope::VSG_SCOPE_RELATIVE => {
+            let mut count = gb(u32::from(relative), 0, 4).cast_signed();
+            let self_v = scope_vehicle(self_scope);
+            // SAFETY: The caller's contract; one field-sized load.
+            let cached = unsafe { *cached_relative_count };
+            if let Some(self_v) = self_v
+                && (relative != cached || count == 0)
+            {
+                /* Note: This caching only works as long as the VSG_SCOPE_RELATIVE cannot be used in
+                 *       VarAct2 with procedure calls. */
+                if count == 0 {
+                    count = crate::newgrf_spritegroup::get_register(0x100);
+                }
+
+                let v: Option<VehicleRef> = match gb(u32::from(relative), 6, 2) {
+                    // count back (away from the engine), starting at this vehicle
+                    0x00 => Some(self_v),
+                    // count forward (toward the engine), starting at this vehicle
+                    0x01 => {
+                        count = count.wrapping_neg();
+                        Some(self_v)
+                    }
+                    // count back, starting at the engine
+                    0x02 => scope_vehicle(parent_scope),
+                    // count back, starting at the first vehicle in this chain of vehicles with
+                    // the same ID, as for vehicle variable 41
+                    0x03 => {
+                        let mut v: Option<VehicleRef> = None;
+                        let mut u = self_v.first();
+                        while u != self_v {
+                            if u.engine_type() != self_v.engine_type() {
+                                v = None;
+                            } else if v.is_none() {
+                                v = Some(u);
+                            }
+                            // SAFETY: `self_v` follows `u` in its chain.
+                            u = unsafe { u.next_unchecked() };
+                        }
+                        if v.is_none() {
+                            v = Some(self_v);
+                        }
+                        v
+                    }
+                    _ => services_assert::not_reached(),
+                };
+                // The original never updates `cached_relative_count`.
+                let moved = VehicleRef::move_by(record_of(v).cast_mut(), count);
+                // SAFETY: The caller's contract; a field-sized store.
+                unsafe { (*relative_scope).set_vehicle(moved.cast_const()) };
+            }
+            scope
+        }
+        _ => scope,
+    }
+}
+
+/// `LiveryHelper`: determines the livery of an engine. This always uses dual company colours
+/// independent of GUI settings. So it is desync-safe. `engine` is the engine type and `v` the
+/// vehicle, `None` in purchase list; the livery to use is returned, or null.
+#[allow(unsafe_code, reason = "the livery slot reads the live vehicle's shell")]
+fn livery_helper(
+    s: &Services,
+    engine: EngineID,
+    v: Option<VehicleRef>,
+) -> *const crate::livery::Livery {
+    let shared = s.shared;
+
+    match v {
+        None => {
+            let company = (shared.current_company)();
+            if !(shared.company_valid)(company) {
+                return ptr::null();
+            }
+            // SAFETY: The slot reads the engine and company the original passes.
+            unsafe {
+                (s.get_engine_livery)(engine.0, company, EngineID::INVALID.0, ptr::null_mut())
+            }
+        }
+        Some(v) if v.is_ground_vehicle() => {
+            // SAFETY: As above; `v` is a live ground vehicle.
+            unsafe {
+                (s.get_engine_livery)(
+                    v.engine_type().0,
+                    v.owner().0,
+                    v.gcache().first_engine().0,
+                    v.0.as_ptr(),
+                )
+            }
+        }
+        Some(v) => {
+            // SAFETY: As above; `v` is a live vehicle.
+            unsafe {
+                (s.get_engine_livery)(
+                    v.engine_type().0,
+                    v.owner().0,
+                    EngineID::INVALID.0,
+                    v.0.as_ptr(),
+                )
+            }
+        }
+    }
+}
+
+/// `PositionHelper`: helper to get the position of a vehicle within a chain of vehicles. `v`
+/// is the vehicle to get the position of, and `consecutive` whether to look at the whole
+/// chain or the vehicles with the same 'engine type'. Returns the position in the chain from
+/// front and tail and chain length.
+#[allow(unsafe_code, reason = "the live chain's links")]
+fn position_helper(v: VehicleRef, consecutive: bool) -> u32 {
+    let mut chain_before: u8 = 0;
+    let mut chain_after: u8 = 0;
+
+    let mut u = v.first();
+    while u != v {
+        chain_before = chain_before.wrapping_add(1);
+        if consecutive && u.engine_type() != v.engine_type() {
+            chain_before = 0;
+        }
+        // SAFETY: `v` follows `u` in its chain.
+        u = unsafe { u.next_unchecked() };
+    }
+
+    while let Some(next) = u.next()
+        && (!consecutive || next.engine_type() == v.engine_type())
+    {
+        chain_after = chain_after.wrapping_add(1);
+        u = next;
+    }
+
+    u32::from(chain_before)
+        | u32::from(chain_after) << 8
+        | (u32::from(chain_before) + u32::from(chain_after) + u32::from(consecutive)) << 16
+}
+
+/// `std::max_element`: the index of the first greatest element of a non-empty array.
+fn max_element(values: &[u8]) -> usize {
+    let mut best = 0;
+    for (i, &value) in values.iter().enumerate().skip(1) {
+        if value > values[best] {
+            best = i;
+        }
+    }
+    best
+}
+
+/// `CargoSpec::Get(cargo_type)->weight`, as the original's `int` operand.
+fn cargo_weight(cs: crate::cargotype::CargoSpecRef<'_>) -> u32 {
+    u32::from(cs.weight())
+}
+
+/// `CargoSpec::Get(cargo_type)`.
+fn cargo_spec(cargo_type: CargoType) -> crate::cargotype::CargoSpecRef<'static> {
+    cargo_spec_get(crate::cargo_registry::services(), cargo_type)
+}
+
+/// `CargoSpec::Get(cargo_type)->classes.base()`, as the original's `int` operand.
+fn cargo_classes(cargo_type: CargoType) -> u16 {
+    cargo_spec_get(crate::cargo_registry::services(), cargo_type)
+        .classes()
+        .0
+}
+
+/// `object->ro.grffile`, which the original dereferences without a test.
+///
+/// # Safety
+/// `ro` is the evaluating object's live record, whose file is live.
+#[allow(unsafe_code, reason = "the module's contract")]
+unsafe fn ro_grffile(s: &Services, ro: *const ResolverObject) -> GRFFileRef<'_> {
+    // SAFETY: The caller's contract.
+    unsafe { GRFFileRef::of(s.shared, (*ro).grffile) }
+}
+
+/// `object->ro.grffile`, or `None` where it is null.
+///
+/// # Safety
+/// `ro` is the evaluating object's live record, whose file is null or live.
+#[allow(unsafe_code, reason = "the module's contract")]
+unsafe fn ro_grffile_or_none(s: &Services, ro: *const ResolverObject) -> Option<GRFFileRef<'_>> {
+    // SAFETY: The caller's contract.
+    unsafe { GRFFileRef::new(s.shared, (*ro).grffile) }
+}
+
+/// `ClampTo<uint16_t>(date - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR)`.
+fn days_since_original_base_year(date: CalendarDate) -> u32 {
+    u32::from(clamp_to_u16(i64::from(
+        (date - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR).base(),
+    )))
+}
+
+/// `(Clamp(year, CalendarTime::ORIGINAL_BASE_YEAR, CalendarTime::ORIGINAL_MAX_YEAR) -
+/// CalendarTime::ORIGINAL_BASE_YEAR).base()`.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "the uint32_t return of the original's int32_t base()"
+)]
+fn years_since_original_base_year(year: crate::timer_game_calendar::CalendarYear) -> u32 {
+    crate::math::clamp(
+        year.base(),
+        CalendarTime::ORIGINAL_BASE_YEAR.base(),
+        CalendarTime::ORIGINAL_MAX_YEAR.base(),
+        services_assert::native_check,
+    )
+    .wrapping_sub(CalendarTime::ORIGINAL_BASE_YEAR.base()) as u32
+}
+
+/// `VehicleGetVariable`: the variables of the live vehicle `v`, for the scope `object` of the
+/// evaluating object's record `ro`.
+///
+/// # Safety
+/// The module's contract: `object`, `ro` and `available` are live and writable.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the original's three switch statements, in its order"
+)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "the original's conversions of the uint32_t return, the int8_t and uint8_t parameter casts and its int arithmetic"
+)]
+#[allow(
+    clippy::many_single_char_names,
+    clippy::match_same_arms,
+    reason = "the original's names, and its switch statements, which give each variable its own case and comment"
+)]
+unsafe fn vehicle_get_variable(
+    s: &Services,
+    v: VehicleRef,
+    object: *const VehicleScopeResolver,
+    ro: *mut ResolverObject,
+    variable: u8,
+    parameter: u32,
+    available: *mut bool,
+) -> u32 {
+    use crate::newgrf_callbacks::CallbackID as C;
+    let shared = s.shared;
+    // SAFETY: The module's contract: the vehicle's cache lives as long as its shell.
+    let grf_cache = v.grf_cache();
+    /* Calculated vehicle parameters */
+    match variable {
+        // Get engine GRF ID
+        0x25 => {
+            return crate::engine_capabilities::get_grfid(s.capabilities, (s.vehicle.engine)(v));
+        }
+
+        // Get length of consist
+        0x40 => {
+            // SAFETY: The module's contract; each access is field-sized.
+            unsafe {
+                if !has_bit(
+                    (*grf_cache).cache_valid,
+                    NewGRFCacheValidValues::NCVV_POSITION_CONSIST_LENGTH.0,
+                ) {
+                    (*grf_cache).position_consist_length = position_helper(v, false);
+                    set_bit8(
+                        &mut (*grf_cache).cache_valid,
+                        NewGRFCacheValidValues::NCVV_POSITION_CONSIST_LENGTH.0,
+                    );
+                }
+                return (*grf_cache).position_consist_length;
+            }
+        }
+
+        // Get length of same consecutive wagons
+        0x41 => {
+            // SAFETY: As 0x40.
+            unsafe {
+                if !has_bit(
+                    (*grf_cache).cache_valid,
+                    NewGRFCacheValidValues::NCVV_POSITION_SAME_ID_LENGTH.0,
+                ) {
+                    (*grf_cache).position_same_id_length = position_helper(v, true);
+                    set_bit8(
+                        &mut (*grf_cache).cache_valid,
+                        NewGRFCacheValidValues::NCVV_POSITION_SAME_ID_LENGTH.0,
+                    );
+                }
+                return (*grf_cache).position_same_id_length;
+            }
+        }
+
+        // Consist cargo information
+        0x42 => {
+            // SAFETY: As 0x40.
+            let valid = unsafe {
+                has_bit(
+                    (*grf_cache).cache_valid,
+                    NewGRFCacheValidValues::NCVV_CONSIST_CARGO_INFORMATION.0,
+                )
+            };
+            if !valid {
+                let mut common_cargoes = [0_u8; NUM_CARGO as usize];
+                let mut cargo_classes_bits: u8 = 0;
+                let mut user_def_data: u8 = 0;
+
+                let mut u = Some(v);
+                while let Some(part) = u {
+                    u = part.next();
+                    if v.vehicle_type() == VehicleType::VEH_TRAIN {
+                        user_def_data |= crate::train::Handle::from_vehicle(part).user_def_data();
+                    }
+
+                    /* Skip empty engines */
+                    if !crate::engine_capabilities::can_carry_cargo((s.vehicle.engine)(part)) {
+                        continue;
+                    }
+
+                    let cargo_type = part.cargo_type(s);
+                    cargo_classes_bits |= cargo_classes(cargo_type) as u8;
+                    let count = &mut common_cargoes[usize::from(cargo_type.0)];
+                    *count = count.wrapping_add(1);
+                }
+
+                /* Pick the most common cargo type */
+                let cargo_it = max_element(&common_cargoes);
+                /* Return INVALID_CARGO if nothing is carried */
+                let common_cargo_type = if common_cargoes[cargo_it] == 0 {
+                    INVALID_CARGO
+                } else {
+                    cargo_it as u8
+                };
+
+                /* Count subcargo types of common_cargo_type */
+                let mut common_subtypes = [0_u8; u8::MAX as usize + 1];
+                let mut u = Some(v);
+                while let Some(part) = u {
+                    u = part.next();
+                    /* Skip empty engines and engines not carrying common_cargo_type */
+                    if part.cargo_type(s).0 != common_cargo_type
+                        || !crate::engine_capabilities::can_carry_cargo((s.vehicle.engine)(part))
+                    {
+                        continue;
+                    }
+
+                    let count = &mut common_subtypes[usize::from(part.cargo_subtype(s))];
+                    *count = count.wrapping_add(1);
+                }
+
+                /* Pick the most common subcargo type*/
+                let subtype_it = max_element(&common_subtypes);
+                /* Return UINT8_MAX if nothing is carried */
+                let common_subtype = if common_subtypes[subtype_it] == 0 {
+                    u8::MAX
+                } else {
+                    subtype_it as u8
+                };
+
+                /* Note: We have to store the untranslated cargotype in the cache as the cache can be read by different NewGRFs,
+                 *       which will need different translations */
+                // SAFETY: As 0x40.
+                unsafe {
+                    (*grf_cache).consist_cargo_information = u32::from(cargo_classes_bits)
+                        | (u32::from(common_cargo_type) << 8)
+                        | (u32::from(common_subtype) << 16)
+                        | (u32::from(user_def_data) << 24);
+                    set_bit8(
+                        &mut (*grf_cache).cache_valid,
+                        NewGRFCacheValidValues::NCVV_CONSIST_CARGO_INFORMATION.0,
+                    );
+                }
+            }
+
+            /* The cargo translation is specific to the accessing GRF, and thus cannot be cached. */
+            // SAFETY: As 0x40.
+            let consist_cargo_information = unsafe { (*grf_cache).consist_cargo_information };
+            let common_cargo_type = ((consist_cargo_information >> 8) & 0xFF) as u8;
+
+            /* Note:
+             *  - Unlike everywhere else the cargo translation table is only used since grf version 8, not 7.
+             *  - For translating the cargo type we need to use the GRF which is resolving the variable, which
+             *    is object->ro.grffile.
+             *    In case of CBID_TRAIN_ALLOW_WAGON_ATTACH this is not the same as v->GetGRF().
+             *  - The grffile == nullptr case only happens if this function is called for default vehicles.
+             *    And this is only done by CheckCaches().
+             */
+            // SAFETY: The module's contract.
+            let grffile = unsafe { ro_grffile_or_none(s, ro) };
+            let common_bitnum = if common_cargo_type == INVALID_CARGO {
+                0xFF
+            } else {
+                match grffile {
+                    Some(grffile) if grffile.grf_version() >= 8 => {
+                        grffile.cargo_map(CargoType(common_cargo_type))
+                    }
+                    _ => cargo_spec_get(
+                        crate::cargo_registry::services(),
+                        CargoType(common_cargo_type),
+                    )
+                    .bitnum(),
+                }
+            };
+
+            return (consist_cargo_information & 0xFFFF_00FF) | u32::from(common_bitnum) << 8;
+        }
+
+        // Company information
+        0x43 => {
+            // SAFETY: As 0x40.
+            unsafe {
+                if !has_bit(
+                    (*grf_cache).cache_valid,
+                    NewGRFCacheValidValues::NCVV_COMPANY_INFORMATION.0,
+                ) {
+                    let livery = livery_helper(s, v.engine_type(), Some(v));
+                    (*grf_cache).company_information =
+                        crate::newgrf_commons::get_company_info(shared, v.owner(), livery);
+                    set_bit8(
+                        &mut (*grf_cache).cache_valid,
+                        NewGRFCacheValidValues::NCVV_COMPANY_INFORMATION.0,
+                    );
+                }
+                return (*grf_cache).company_information;
+            }
+        }
+
+        // Aircraft information
+        0x44 => {
+            if v.vehicle_type() != VehicleType::VEH_AIRCRAFT
+                || !crate::aircraft::is_normal_aircraft(v.subtype())
+            {
+                return u32::MAX;
+            }
+
+            let w = v.next();
+            services_assert::assert_with(|| w.is_some());
+            // SAFETY: An aircraft has its shadow.
+            let w = unsafe { v.next_unchecked() };
+            let altitude = clamp_to_u16(i64::from(v.z_pos().wrapping_sub(w.z_pos()))); // Aircraft height - shadow height
+            let mut airporttype = crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.0;
+
+            let leaves = s.aircraft();
+            let st = crate::aircraft::get_target_airport_if_valid(leaves, v);
+
+            if !st.is_null() && leaves.airport_tile(st) != crate::tile_type::TileIndex::INVALID {
+                let airports = crate::newgrf_airport::runtime();
+                airporttype = (airports.ttd_airport_type)(
+                    crate::station_base::station_airport_get_spec(st.cast(), airports),
+                )
+                .0;
+            }
+
+            return (u32::from(clamp_to_u8(i64::from(altitude))) << 8) | u32::from(airporttype);
+        }
+
+        // Curvature info
+        0x45 => {
+            /* Format: xxxTxBxF
+             * F - previous wagon to current wagon, 0 if vehicle is first
+             * B - current wagon to next wagon, 0 if wagon is last
+             * T - previous wagon to next wagon, 0 in an S-bend
+             */
+            if !v.is_ground_vehicle() {
+                return 0;
+            }
+
+            let u_p = v.previous();
+            let u_n = v.next();
+            let check = services_assert::native_check;
+            let f = match u_p {
+                None => DirDiff::DIRDIFF_SAME,
+                Some(u_p) => dir_difference(u_p.direction(), v.direction(), check),
+            };
+            let b = match u_n {
+                None => DirDiff::DIRDIFF_SAME,
+                Some(u_n) => dir_difference(v.direction(), u_n.direction(), check),
+            };
+            let t = change_dir_diff(f, b);
+
+            let encode = |d: DirDiff| {
+                u32::from(if d > DirDiff::DIRDIFF_REVERSE {
+                    d.0 | 8
+                } else {
+                    d.0
+                })
+            };
+            return (encode(t) << 16) | (encode(b) << 8) | encode(f);
+        }
+
+        // Motion counter
+        0x46 => return v.motion_counter(),
+
+        // Vehicle cargo info
+        0x47 => {
+            /* Format: ccccwwtt
+             * tt - the cargo type transported by the vehicle,
+             *     translated if a translation table has been installed.
+             * ww - cargo unit weight in 1/16 tons, same as cargo prop. 0F.
+             * cccc - the cargo class value of the cargo transported by the vehicle.
+             */
+            let cargo_type = v.cargo_type(s);
+            let cs = cargo_spec(cargo_type);
+
+            /* Note:
+             * For translating the cargo type we need to use the GRF which is resolving the variable, which
+             * is object->ro.grffile.
+             * In case of CBID_TRAIN_ALLOW_WAGON_ATTACH this is not the same as v->GetGRF().
+             */
+            // SAFETY: The module's contract.
+            let grffile = unsafe { ro_grffile(s, ro) };
+            return (u32::from(cs.classes().0) << 16)
+                | (cargo_weight(cs) << 8)
+                | u32::from(grffile.cargo_map(cargo_type));
+        }
+
+        // Vehicle Type Info
+        0x48 => return u32::from((s.vehicle.engine)(v).flags().0),
+        0x49 => return v.build_year(s).base() as u32,
+
+        0x4A => match v.vehicle_type() {
+            VehicleType::VEH_TRAIN => {
+                let rt = World::new(shared).get_tile_rail_type(v.tile());
+                let rti = crate::rail::get_rail_type_info(shared, rt);
+                // SAFETY: The module's contract.
+                let grffile = unsafe { ro_grffile_or_none(s, ro) };
+                return (if rti.flags().test(crate::rail::RailTypeFlag::Catenary) {
+                    0x200
+                } else {
+                    0
+                }) | (if crate::rail::has_power_on_rail_types(
+                    shared,
+                    crate::train::Handle::from_vehicle(v).railtypes(),
+                    rt,
+                ) {
+                    0x100
+                } else {
+                    0
+                }) | u32::from(crate::type_registry::get_reverse_rail_type_translation(
+                    rt, grffile,
+                ));
+            }
+
+            VehicleType::VEH_ROAD => {
+                let rt = World::new(shared)
+                    .get_road_type(v.tile(), crate::road::get_road_tram_type(v.roadtype(s)));
+                let types = crate::type_availability::services(shared);
+                let rti = crate::road::get_road_type_info(types, rt);
+                // SAFETY: The module's contract.
+                let grffile = unsafe { ro_grffile_or_none(s, ro) };
+                return (if rti.flags().test(crate::road::RoadTypeFlag::Catenary) {
+                    0x200
+                } else {
+                    0
+                }) | 0x100
+                    | u32::from(crate::type_registry::get_reverse_road_type_translation(
+                        rt, grffile,
+                    ));
+            }
+
+            _ => return 0,
+        },
+
+        // Long date of last service
+        0x4B => return v.date_of_last_service_newgrf(s).base() as u32,
+
+        // Current maximum speed in NewGRF units
+        0x4C => {
+            if !v.is_primary_vehicle() {
+                return 0;
+            }
+            return v.get_current_max_speed(shared) as u32;
+        }
+
+        // Position within articulated vehicle
+        0x4D => {
+            // SAFETY: As 0x40.
+            let valid = unsafe {
+                has_bit(
+                    (*grf_cache).cache_valid,
+                    NewGRFCacheValidValues::NCVV_POSITION_IN_VEHICLE.0,
+                )
+            };
+            if !valid {
+                let mut artic_before: u8 = 0;
+                let mut u = v;
+                while u.is_articulated_part() {
+                    artic_before = artic_before.wrapping_add(1);
+                    // SAFETY: An articulated part has a previous part.
+                    u = unsafe { u.previous().unwrap_unchecked() };
+                }
+                let mut artic_after: u8 = 0;
+                let mut u = v;
+                while u.has_articulated_part() {
+                    artic_after = artic_after.wrapping_add(1);
+                    // SAFETY: A part with an articulated part has a next part.
+                    u = unsafe { u.next_unchecked() };
+                }
+                // SAFETY: As 0x40.
+                unsafe {
+                    (*grf_cache).position_in_vehicle =
+                        u32::from(artic_before) | u32::from(artic_after) << 8;
+                    set_bit8(
+                        &mut (*grf_cache).cache_valid,
+                        NewGRFCacheValidValues::NCVV_POSITION_IN_VEHICLE.0,
+                    );
+                }
+            }
+            // SAFETY: As 0x40.
+            return unsafe { (*grf_cache).position_in_vehicle };
+        }
+
+        /* Variables which use the parameter */
+        // Count consist's engine ID occurrence
+        0x60 => {
+            if v.vehicle_type() != VehicleType::VEH_TRAIN {
+                return u32::from(
+                    u32::from((s.vehicle.engine)(v).grf_prop().local_id()) == parameter,
+                );
+            }
+
+            let mut count: u32 = 0;
+            let mut u = Some(v);
+            while let Some(part) = u {
+                if u32::from((s.vehicle.engine)(part).grf_prop().local_id()) == parameter {
+                    count = count.wrapping_add(1);
+                }
+                u = part.next();
+            }
+            return count;
+        }
+
+        // Get variable of n-th vehicle in chain [signed number relative to vehicle]
+        0x61 => 'var61: {
+            if !v.is_ground_vehicle() || parameter == 0x61 {
+                /* Not available */
+                break 'var61;
+            }
+
+            /* Only allow callbacks that don't change properties to avoid circular dependencies. */
+            // SAFETY: The module's contract; a field-sized load.
+            let callback = unsafe { (*ro).callback };
+            if callback == C::CBID_NO_CALLBACK
+                || callback == C::CBID_RANDOM_TRIGGER
+                || callback == C::CBID_TRAIN_ALLOW_WAGON_ATTACH
+                || callback == C::CBID_VEHICLE_START_STOP_CHECK
+                || callback == C::CBID_VEHICLE_32DAY_CALLBACK
+                || callback == C::CBID_VEHICLE_COLOUR_MAPPING
+                || callback == C::CBID_VEHICLE_SPAWN_VISUAL_EFFECT
+            {
+                let u = VehicleRef::move_by(
+                    v.0.as_ptr(),
+                    crate::newgrf_spritegroup::get_register(0x10F),
+                );
+                let Some(u) = std::ptr::NonNull::new(u).map(VehicleRef) else {
+                    return 0; // available, but zero
+                };
+
+                if parameter == 0x5F {
+                    /* This seems to be the only variable that makes sense to access via var 61, but is not handled by VehicleGetVariable */
+                    return (u32::from(u.random_bits(s)) << 8)
+                        | u.waiting_random_triggers(s).base();
+                }
+                // SAFETY: The caller's contract.
+                return unsafe {
+                    vehicle_get_variable(
+                        s,
+                        u,
+                        object,
+                        ro,
+                        parameter as u8,
+                        crate::newgrf_spritegroup::get_register(0x10E) as u32,
+                        available,
+                    )
+                };
+            }
+            /* Not available */
+        }
+
+        // Curvature/position difference for n-th vehicle in chain [signed number relative to vehicle]
+        0x62 => {
+            /* Format: zzyyxxFD
+             * zz - Signed difference of z position between the selected and this vehicle.
+             * yy - Signed difference of y position between the selected and this vehicle.
+             * xx - Signed difference of x position between the selected and this vehicle.
+             * F  - Flags, bit 7 corresponds to VehState::Hidden.
+             * D  - Dir difference, like in 0x45.
+             */
+            if !v.is_ground_vehicle() {
+                return 0;
+            }
+
+            let u = VehicleRef::move_by(v.0.as_ptr(), i32::from(parameter as i8));
+            let Some(u) = std::ptr::NonNull::new(u).map(VehicleRef) else {
+                return 0;
+            };
+
+            /* Get direction difference. */
+            let prev = (parameter as i8).is_negative();
+            let check = services_assert::native_check;
+            let mut ret = u32::from(
+                if prev {
+                    dir_difference(u.direction(), v.direction(), check)
+                } else {
+                    dir_difference(v.direction(), u.direction(), check)
+                }
+                .0,
             );
-            ANSWER.set(200);
-            assert_eq!(get_vehicle_property(&s, v, property, fallback), 200);
+            if ret > u32::from(DirDiff::DIRDIFF_REVERSE.0) {
+                ret |= 0x08;
+            }
+
+            if u.vehstatus().test(VehState::Hidden) {
+                ret |= 0x80;
+            }
+
+            /* Get position difference. */
+            let difference = |a: i32, b: i32| {
+                ((if prev {
+                    b.wrapping_sub(a)
+                } else {
+                    a.wrapping_sub(b)
+                }) & 0xFF) as u32
+            };
+            ret |= difference(v.x_pos(), u.x_pos()) << 8;
+            ret |= difference(v.y_pos(), u.y_pos()) << 16;
+            ret |= difference(v.z_pos(), u.z_pos()) << 24;
+
+            return ret;
         }
-        // SAFETY: The test's owners, deleted once.
+
+        0x63 => {
+            /* Tile compatibility wrt. arbitrary track-type
+             * Format:
+             *  bit 0: Type 'parameter' is known.
+             *  bit 1: Engines with type 'parameter' are compatible with this tile.
+             *  bit 2: Engines with type 'parameter' are powered on this tile.
+             *  bit 3: This tile has type 'parameter' or it is considered equivalent (alternate labels).
+             */
+            // SAFETY: The module's contract.
+            let grffile = unsafe { ro_grffile_or_none(s, ro) };
+            match v.vehicle_type() {
+                VehicleType::VEH_TRAIN => {
+                    let param_type =
+                        crate::type_registry::get_rail_type_translation(parameter as u8, grffile);
+                    if param_type == crate::rail_type::RailType::INVALID_RAILTYPE {
+                        return 0x00;
+                    }
+                    let tile_type = World::new(shared).get_tile_rail_type(v.tile());
+                    if tile_type == param_type {
+                        return 0x0F;
+                    }
+                    return (if crate::rail::has_power_on_rail(shared, param_type, tile_type) {
+                        0x04
+                    } else {
+                        0x00
+                    }) | (if crate::rail::is_compatible_rail(shared, param_type, tile_type) {
+                        0x02
+                    } else {
+                        0x00
+                    }) | 0x01;
+                }
+                VehicleType::VEH_ROAD => {
+                    let rtt = crate::road::get_road_tram_type(v.roadtype(s));
+                    let param_type = crate::type_registry::get_road_type_translation(
+                        rtt,
+                        parameter as u8,
+                        grffile,
+                    );
+                    if param_type == crate::road_type::RoadType::INVALID_ROADTYPE {
+                        return 0x00;
+                    }
+                    let tile_type = World::new(shared).get_road_type(v.tile(), rtt);
+                    if tile_type == param_type {
+                        return 0x0F;
+                    }
+                    return (if crate::road::has_power_on_road(shared, param_type, tile_type) {
+                        0x06
+                    } else {
+                        0x00
+                    }) | 0x01;
+                }
+                _ => return 0x00,
+            }
+        }
+
+        // Count consist's badge ID occurrence
+        0x64 => {
+            // SAFETY: The module's contract.
+            let grffile = unsafe { ro_grffile(s, ro) };
+            if v.vehicle_type() != VehicleType::VEH_TRAIN {
+                return (s.vehicle.engine)(v)
+                    .badges()
+                    .get_badge_variable_result(shared, grffile, parameter);
+            }
+
+            /* Look up badge index. */
+            if parameter as usize >= grffile.badge_list_size() {
+                return u32::MAX;
+            }
+            let index = grffile.badge_list(parameter as usize);
+
+            /* Count number of vehicles that contain this badge index. */
+            let mut count: u32 = 0;
+            let mut u = Some(v);
+            while let Some(part) = u {
+                if (s.vehicle.engine)(part).badges().contains(index) {
+                    count = count.wrapping_add(1);
+                }
+                u = part.next();
+            }
+
+            return count;
+        }
+
+        0x65 => {
+            if v.vehicle_type() == VehicleType::VEH_TRAIN {
+                let rt = World::new(shared).get_rail_type(v.tile());
+                // SAFETY: The module's contract.
+                let grffile = unsafe { ro_grffile(s, ro) };
+                return crate::rail::get_rail_type_info(shared, rt)
+                    .badges()
+                    .get_badge_variable_result(shared, grffile, parameter);
+            }
+            if v.vehicle_type() == VehicleType::VEH_ROAD {
+                let rt = World::new(shared)
+                    .get_road_type(v.tile(), crate::road::get_road_tram_type(v.roadtype(s)));
+                // SAFETY: The module's contract.
+                let grffile = unsafe { ro_grffile(s, ro) };
+                let types = crate::type_availability::services(shared);
+                return crate::road::get_road_type_info(types, rt)
+                    .badges()
+                    .get_badge_variable_result(shared, grffile, parameter);
+            }
+            return u32::MAX;
+        }
+
+        0x7A => {
+            // SAFETY: The module's contract.
+            let grffile = unsafe { ro_grffile(s, ro) };
+            return (s.vehicle.engine)(v)
+                .badges()
+                .get_badge_variable_result(shared, grffile, parameter);
+        }
+
+        0xFE | 0xFF => {
+            let mut modflags: u16 = 0;
+
+            if v.vehicle_type() == VehicleType::VEH_TRAIN {
+                use crate::train::VehicleRailFlag;
+                let t = crate::train::Handle::from_vehicle(v);
+                let is_powered_wagon = t.flags().test(VehicleRailFlag::PoweredWagon);
+                // for powered wagons the engine defines the type of engine (i.e. railtype)
+                let u = if is_powered_wagon {
+                    crate::train::Handle::from_vehicle(v.first())
+                } else {
+                    t
+                };
+                let railtype = World::new(shared).get_rail_type(v.tile());
+                let powered = t.is_engine() || is_powered_wagon;
+                let has_power =
+                    crate::rail::has_power_on_rail_types(shared, u.railtypes(), railtype);
+
+                if powered && has_power {
+                    set_bit16(&mut modflags, 5);
+                }
+                if powered && !has_power {
+                    set_bit16(&mut modflags, 6);
+                }
+                if t.flags().test(VehicleRailFlag::Reversed) {
+                    set_bit16(&mut modflags, 8);
+                }
+            }
+            if v.vehicle_flags()
+                .test(crate::base_consist::VehicleFlag::CARGO_UNLOADING)
+            {
+                set_bit16(&mut modflags, 1);
+            }
+            if v.vehicle_flags()
+                .test(crate::base_consist::VehicleFlag::BUILT_AS_PROTOTYPE)
+            {
+                set_bit16(&mut modflags, 10);
+            }
+
+            return if variable == 0xFE {
+                u32::from(modflags)
+            } else {
+                gb(u32::from(modflags), 8, 8)
+            };
+        }
+
+        _ => {}
+    }
+
+    /*
+     * General vehicle properties
+     *
+     * Some parts of the TTD Vehicle structure are omitted for various reasons
+     * (see http://marcin.ttdpatch.net/sv1codec/TTD-locations.html#_VehicleArray)
+     */
+    match variable.wrapping_sub(0x80) {
+        0x00 => return u32::from(v.vehicle_type().0) + 0x10,
+        0x01 => return map_old_sub_type(v),
+        0x02 => {} // not implemented
+        0x03 => {} // not implemented
+        0x04 => return v.index(s).0,
+        0x05 => return gb(v.index(s).0, 8, 8),
+        0x06 => {} // not implemented
+        0x07 => {} // not implemented
+        0x08 => {} // not implemented
+        0x09 => {} // not implemented
+        0x0A => return u32::from(v.current_order().map_old_order()),
+        0x0B => return u32::from(v.current_order().destination().0),
+        0x0C => {
+            return u32::from(crate::orders::get_num_orders(v, s.vehicle.orders()).0);
+        }
+        0x0D => return u32::from(v.cur_real_order_index().0),
+        0x0E => {} // not implemented
+        0x0F => {} // not implemented
+        0x10 | 0x11 => {
+            let ticks: u32 = if v.current_order().is_type(OrderType::OT_LOADING) {
+                u32::from(v.load_unload_ticks(s))
+            } else {
+                match v.vehicle_type() {
+                    VehicleType::VEH_TRAIN => {
+                        u32::from(crate::train::Handle::from_vehicle(v).wait_counter())
+                    }
+                    // SAFETY: A live aircraft's state; one field-sized load.
+                    VehicleType::VEH_AIRCRAFT => {
+                        u32::from(unsafe { (*v.aircraft_state()).turn_counter })
+                    }
+                    _ => 0,
+                }
+            };
+            return if variable.wrapping_sub(0x80) == 0x10 {
+                ticks
+            } else {
+                gb(ticks, 8, 8)
+            };
+        }
+        0x12 => return days_since_original_base_year(v.date_of_last_service_newgrf(s)),
+        0x13 => {
+            return gb(
+                days_since_original_base_year(v.date_of_last_service_newgrf(s)),
+                8,
+                8,
+            );
+        }
+        0x14 => return u32::from(v.get_service_interval(s)),
+        0x15 => return gb(u32::from(v.get_service_interval(s)), 8, 8),
+        0x16 => return u32::from(v.last_station_visited().0),
+        0x17 => return u32::from(v.tick_counter()),
+        0x18 | 0x19 => {
+            let max_speed: u32 = match v.vehicle_type() {
+                VehicleType::VEH_AIRCRAFT => {
+                    // Convert to old units.
+                    crate::aircraft::speed_old_units(u32::from(v.cached_max_speed()))
+                }
+
+                _ => u32::from(v.cached_max_speed()),
+            };
+            return if variable.wrapping_sub(0x80) == 0x18 {
+                max_speed
+            } else {
+                gb(max_speed, 8, 8)
+            };
+        }
+        0x1A => return v.x_pos() as u32,
+        0x1B => return gb(v.x_pos() as u32, 8, 8),
+        0x1C => return v.y_pos() as u32,
+        0x1D => return gb(v.y_pos() as u32, 8, 8),
+        0x1E => return v.z_pos() as u32,
+        // for rotors the spriteset contains animation frames, so NewGRF need a different way to tell the helicopter orientation.
+        0x1F => {
+            // SAFETY: The module's contract; a field-sized load.
+            let rotor_in_gui = unsafe { (*object).rotor_in_gui };
+            return u32::from(
+                if rotor_in_gui {
+                    Direction::DIR_W
+                } else {
+                    v.direction()
+                }
+                .0,
+            );
+        }
+        0x20 => {}        // not implemented
+        0x21 => {}        // not implemented
+        0x22 => {}        // not implemented
+        0x23 => {}        // not implemented
+        0x24 => {}        // not implemented
+        0x25 => {}        // not implemented
+        0x26 => {}        // not implemented
+        0x27 => {}        // not implemented
+        0x28 => return 0, // cur_image is a potential desyncer due to Action1 in static NewGRFs.
+        0x29 => return 0, // cur_image is a potential desyncer due to Action1 in static NewGRFs.
+        0x2A => {}        // not implemented
+        0x2B => {}        // not implemented
+        0x2C => {}        // not implemented
+        0x2D => {}        // not implemented
+        0x2E => {}        // not implemented
+        0x2F => {}        // not implemented
+        0x30 => {}        // not implemented
+        0x31 => {}        // not implemented
+        0x32 => return u32::from(v.vehstatus().0),
+        0x33 => return 0, // non-existent high byte of vehstatus
+        0x34 => {
+            return if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+                (u32::from(v.cur_speed()) * 10) / 128
+            } else {
+                u32::from(v.cur_speed())
+            };
+        }
+        0x35 => {
+            return gb(
+                if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+                    (u32::from(v.cur_speed()) * 10) / 128
+                } else {
+                    u32::from(v.cur_speed())
+                },
+                8,
+                8,
+            );
+        }
+        0x36 => return u32::from(v.subspeed()),
+        0x37 => return u32::from(v.acceleration()),
+        0x38 => {} // not implemented
+        0x39 => return u32::from(v.cargo_type(s).0),
+        0x3A => return u32::from(v.cargo_cap()),
+        0x3B => return gb(u32::from(v.cargo_cap()), 8, 8),
+        // SAFETY: The shell's live list.
+        0x3C => {
+            return u32::from(clamp_to_u16(i64::from(unsafe {
+                (*v.cargo(s)).stored_count()
+            })));
+        }
+        0x3D => {
+            // SAFETY: As 0x3C.
+            let count = unsafe { (*v.cargo(s)).stored_count() };
+            return gb(u32::from(clamp_to_u16(i64::from(count))), 8, 8);
+        }
+        0x3E => {
+            // SAFETY: As 0x3C.
+            return u32::from(unsafe { (*v.cargo(s)).get_first_station(s.cargo_storage()) }.0);
+        }
+        0x3F => {
+            // SAFETY: As 0x3C.
+            let periods = unsafe { (*v.cargo(s)).periods_in_transit() };
+            return u32::from(clamp_to_u8(i64::from(periods)));
+        }
+        0x40 => return u32::from(clamp_to_u16(i64::from(v.age(s).base()))),
+        0x41 => return gb(u32::from(clamp_to_u16(i64::from(v.age(s).base()))), 8, 8),
+        0x42 => return u32::from(clamp_to_u16(i64::from(v.max_age(s).base()))),
+        0x43 => {
+            return gb(
+                u32::from(clamp_to_u16(i64::from(v.max_age(s).base()))),
+                8,
+                8,
+            );
+        }
+        0x44 => return years_since_original_base_year(v.build_year(s)),
+        0x45 => return u32::from(v.unitnumber(s)),
+        0x46 => return u32::from((s.vehicle.engine)(v).grf_prop().local_id()),
+        0x47 => return gb(u32::from((s.vehicle.engine)(v).grf_prop().local_id()), 8, 8),
+        0x48 => {
+            use crate::vehicle_func::{
+                CUSTOM_VEHICLE_SPRITENUM, CUSTOM_VEHICLE_SPRITENUM_REVERSED,
+            };
+            if v.vehicle_type() != VehicleType::VEH_TRAIN
+                || v.spritenum(s) != CUSTOM_VEHICLE_SPRITENUM
+            {
+                return u32::from(v.spritenum(s));
+            }
+            return u32::from(
+                if crate::train::Handle::from_vehicle(v)
+                    .flags()
+                    .test(crate::train::VehicleRailFlag::Flipped)
+                {
+                    CUSTOM_VEHICLE_SPRITENUM_REVERSED
+                } else {
+                    CUSTOM_VEHICLE_SPRITENUM
+                },
+            );
+        }
+
+        0x49 => return u32::from(v.day_counter()),
+        0x4A => return u32::from(v.breakdowns_since_last_service(s)),
+        0x4B => return u32::from(v.breakdown_ctr()),
+        0x4C => return u32::from(v.breakdown_delay(s)),
+        0x4D => return u32::from(v.breakdown_chance(s)),
+        0x4E => return u32::from(v.reliability(s)),
+        0x4F => return gb(u32::from(v.reliability(s)), 8, 8),
+        0x50 => return u32::from(v.reliability_spd_dec(s)),
+        0x51 => return gb(u32::from(v.reliability_spd_dec(s)), 8, 8),
+        0x52 => return clamp_to_i32(v.get_display_profit_this_year(s.vehicle)) as u32,
+        0x53 => {
+            return gb(
+                clamp_to_i32(v.get_display_profit_this_year(s.vehicle)) as u32,
+                8,
+                24,
+            );
+        }
+        0x54 => {
+            return gb(
+                clamp_to_i32(v.get_display_profit_this_year(s.vehicle)) as u32,
+                16,
+                16,
+            );
+        }
+        0x55 => {
+            return gb(
+                clamp_to_i32(v.get_display_profit_this_year(s.vehicle)) as u32,
+                24,
+                8,
+            );
+        }
+        0x56 => return clamp_to_i32(v.get_display_profit_last_year(s.vehicle)) as u32,
+        0x57 => {
+            return gb(
+                clamp_to_i32(v.get_display_profit_last_year(s.vehicle)) as u32,
+                8,
+                24,
+            );
+        }
+        0x58 => {
+            return gb(
+                clamp_to_i32(v.get_display_profit_last_year(s.vehicle)) as u32,
+                16,
+                16,
+            );
+        }
+        0x59 => {
+            return gb(
+                clamp_to_i32(v.get_display_profit_last_year(s.vehicle)) as u32,
+                24,
+                8,
+            );
+        }
+        0x5A => {
+            return match v.next() {
+                None => VehicleID::INVALID,
+                Some(next) => next.index(s),
+            }
+            .0;
+        }
+        0x5B => {} // not implemented
+        0x5C => return clamp_to_i32(v.value(s)) as u32,
+        0x5D => return gb(clamp_to_i32(v.value(s)) as u32, 8, 24),
+        0x5E => return gb(clamp_to_i32(v.value(s)) as u32, 16, 16),
+        0x5F => return gb(clamp_to_i32(v.value(s)) as u32, 24, 8),
+        0x60 => {} // not implemented
+        0x61 => {} // not implemented
+        0x62 => {} // vehicle specific, see below
+        0x63 => {} // not implemented
+        0x64 => {} // vehicle specific, see below
+        0x65 => {} // vehicle specific, see below
+        0x66 => {} // vehicle specific, see below
+        0x67 => {} // vehicle specific, see below
+        0x68 => {} // vehicle specific, see below
+        0x69 => {} // vehicle specific, see below
+        0x6A => {} // not implemented
+        0x6B => {} // not implemented
+        0x6C => {} // not implemented
+        0x6D => {} // not implemented
+        0x6E => {} // not implemented
+        0x6F => {} // not implemented
+        0x70 => {} // not implemented
+        0x71 => {} // not implemented
+        0x72 => return u32::from(v.cargo_subtype(s)),
+        0x73 => {} // vehicle specific, see below
+        0x74 => {} // vehicle specific, see below
+        0x75 => {} // vehicle specific, see below
+        0x76 => {} // vehicle specific, see below
+        0x77 => {} // vehicle specific, see below
+        0x78 => {} // not implemented
+        0x79 => {} // not implemented
+        0x7A => return u32::from(v.random_bits(s)),
+        0x7B => return v.waiting_random_triggers(s).base(),
+        0x7C => {} // vehicle specific, see below
+        0x7D => {} // vehicle specific, see below
+        0x7E => {} // not implemented
+        0x7F => {} // vehicle specific, see below
+        _ => {}
+    }
+
+    /* Vehicle specific properties */
+    match v.vehicle_type() {
+        VehicleType::VEH_TRAIN => {
+            let t = crate::train::Handle::from_vehicle(v);
+            match variable.wrapping_sub(0x80) {
+                0x62 => return u32::from(t.track().0),
+                0x66 => {
+                    return u32::from(
+                        crate::base_bitset_type::get_nth_set_bit(t.railtypes().0, 0)
+                            .map_or(crate::rail_type::RailType::INVALID_RAILTYPE, |bit| {
+                                crate::rail_type::RailType(bit)
+                            })
+                            .0,
+                    );
+                }
+                0x73 => {
+                    return (0x80 + u32::from(crate::vehicle::VEHICLE_LENGTH))
+                        .wrapping_sub(u32::from(v.gcache().cached_veh_length()));
+                }
+                0x74 => return v.gcache().cached_power(),
+                0x75 => return gb(v.gcache().cached_power(), 8, 24),
+                0x76 => return gb(v.gcache().cached_power(), 16, 16),
+                0x77 => return gb(v.gcache().cached_power(), 24, 8),
+                0x7C => return v.first().index(s).0,
+                0x7D => return gb(v.first().index(s).0, 8, 8),
+                0x7F => return 0, // Used for vehicle reversing hack in TTDP
+                _ => {}
+            }
+        }
+
+        VehicleType::VEH_ROAD => {
+            let rv = v.road();
+            // SAFETY: A live road vehicle's state; each reader is one field-sized load.
+            unsafe {
+                match variable.wrapping_sub(0x80) {
+                    0x62 => return u32::from(crate::road::state(rv)),
+                    0x64 => return u32::from(crate::road::blocked_ctr(rv)),
+                    0x65 => return gb(u32::from(crate::road::blocked_ctr(rv)), 8, 8),
+                    0x66 => return u32::from(crate::road::overtaking(rv)),
+                    0x67 => return u32::from(crate::road::overtaking_ctr(rv)),
+                    0x68 => return u32::from(crate::road::crashed_ctr(rv)),
+                    0x69 => return gb(u32::from(crate::road::crashed_ctr(rv)), 8, 8),
+                    _ => {}
+                }
+            }
+        }
+
+        VehicleType::VEH_SHIP => {
+            let ship = crate::ship_control::Ship::from_vehicle(v);
+            if variable.wrapping_sub(0x80) == 0x62 {
+                return u32::from(ship.state().0);
+            }
+        }
+
+        VehicleType::VEH_AIRCRAFT => match variable.wrapping_sub(0x80) {
+            0x62 => return u32::from(map_aircraft_movement_state(s, v).0), // Current movement state
+            // Airport to which the action refers
+            // SAFETY: A live aircraft's state; one field-sized load.
+            0x63 => return u32::from(unsafe { (*v.aircraft_state()).targetairport }),
+            0x66 => return u32::from(map_aircraft_movement_action(v).0), // Current movement action
+            _ => {}
+        },
+
+        _ => {}
+    }
+
+    debug!(
+        grf,
+        1,
+        "Unhandled vehicle variable 0x{:X}, type 0x{:X}",
+        variable,
+        u32::from(v.vehicle_type().0)
+    );
+
+    // SAFETY: The caller's writable flag.
+    unsafe { available.write(false) };
+    u32::MAX
+}
+
+/// `VehicleScopeResolver::GetVariable` of the scope `scope` of the evaluating object's record
+/// `ro`.
+///
+/// # Safety
+/// The module's contract: `scope`, `ro` and `available` are live and writable.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "the uint32_t return of the original's int32_t base()"
+)]
+#[allow(
+    clippy::match_same_arms,
+    reason = "the original's switch gives each variable its own case and comment"
+)]
+pub(crate) unsafe fn get_variable(
+    s: &Services,
+    scope: *const VehicleScopeResolver,
+    ro: *mut ResolverObject,
+    variable: u8,
+    parameter: u32,
+    available: *mut bool,
+) -> u32 {
+    let Some(v) = scope_vehicle(scope) else {
+        /* Vehicle does not exist, so we're in a purchase list */
+        let shared = s.shared;
+        // SAFETY: The module's contract; a field-sized load.
+        let self_type = unsafe { (*scope).self_type };
+        let engine = || crate::engine_capabilities::get(s.capabilities, self_type);
+        match variable {
+            // Owner information
+            0x43 => {
+                let livery = livery_helper(s, self_type, None);
+                return crate::newgrf_commons::get_company_info(
+                    shared,
+                    crate::company_type::CompanyID((shared.current_company)()),
+                    livery,
+                );
+            }
+            0x46 => return 0, // Motion counter
+            // Vehicle cargo info
+            0x47 => {
+                let e = engine();
+                let cargo_type = e.get_default_cargo_type();
+                if is_valid_cargo_type(cargo_type.0) {
+                    let cs = cargo_spec(cargo_type);
+                    // SAFETY: The module's contract.
+                    let grffile = unsafe { ro_grffile(s, ro) };
+                    return (u32::from(cs.classes().0) << 16)
+                        | (cargo_weight(cs) << 8)
+                        | u32::from(grffile.cargo_map(cargo_type));
+                }
+                return 0x0000_00FF;
+            }
+            0x48 => return u32::from(engine().flags().0), // Vehicle Type Info
+            0x49 => return crate::timer_game_common::calendar_year().base() as u32, // 'Long' format build year
+            0x4B => return crate::timer_game_common::calendar_date().base() as u32, // Long date of last service
+
+            0x7A => {
+                // SAFETY: The module's contract.
+                let grffile = unsafe { ro_grffile(s, ro) };
+                return engine()
+                    .badges()
+                    .get_badge_variable_result(shared, grffile, parameter);
+            }
+
+            // Date of last service
+            0x92 => {
+                return days_since_original_base_year(crate::timer_game_common::calendar_date());
+            }
+            0x93 => {
+                return gb(
+                    days_since_original_base_year(crate::timer_game_common::calendar_date()),
+                    8,
+                    8,
+                );
+            }
+            // Build year
+            0xC4 => {
+                return years_since_original_base_year(crate::timer_game_common::calendar_year());
+            }
+            0xC6 => return u32::from(engine().grf_prop().local_id()),
+            0xC7 => return gb(u32::from(engine().grf_prop().local_id()), 8, 8),
+            0xDA => return VehicleID::INVALID.0, // Next vehicle
+            0xF2 => return 0,                    // Cargo subtype
+            _ => {}
+        }
+
+        // SAFETY: The caller's writable flag.
+        unsafe { available.write(false) };
+        return u32::MAX;
+    };
+
+    // SAFETY: The caller's contract.
+    unsafe { vehicle_get_variable(s, v, scope, ro, variable, parameter, available) }
+}
+
+impl RandomTriggersBase for VehicleRandomTriggers {
+    fn base(self) -> u32 {
+        u32::from(self.0)
+    }
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "static_cast<VehicleRandomTriggers> keeps the original's implicit C++ integer conversion"
+    )]
+    fn from_base(value: u32) -> Self {
+        Self(value as u8)
+    }
+}
+
+/// `VehicleResolverObject::WagonOverride`: application of 'wagon overrides'.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WagonOverride(pub u8);
+
+impl WagonOverride {
+    /// Resolve no wagon overrides.
+    pub(crate) const WO_NONE: Self = Self(0);
+    /// Resolve wagon overrides.
+    pub(crate) const WO_UNCACHED: Self = Self(1);
+    /// Resolve wagon overrides using `TrainCache::cached_override`.
+    pub(crate) const WO_CACHED: Self = Self(2);
+    /// Resolve self-override (helicopter rotors and such).
+    pub(crate) const WO_SELF: Self = Self(3);
+}
+
+/// `VehicleResolverObject`: resolver for a vehicle (chain).
+pub(crate) struct VehicleResolverObject {
+    /// The base resolver.
+    base: SpecializedResolverObject<VehicleRandomTriggers>,
+    /// Scope resolver for the indicated vehicle.
+    self_scope: VehicleScopeResolver,
+    /// Scope resolver for its parent vehicle.
+    parent_scope: VehicleScopeResolver,
+    /// Scope resolver for an other vehicle in the chain.
+    relative_scope: VehicleScopeResolver,
+    /// Relative position of the other vehicle.
+    cached_relative_count: u8,
+}
+
+impl VehicleResolverObject {
+    /// `VehicleResolverObject::VehicleResolverObject`: resolver of a vehicle (chain).
+    /// `engine_type` is the engine type, `v` the %Vehicle being resolved, `wagon_override` the
+    /// application of wagon overrides, `callback` the callback ID, and `callback_param1` and
+    /// `callback_param2` the first (var 10) and second (var 18) parameters of the callback.
+    /// The header's `rotor_in_gui` takes its default, `false`; its one other value is passed
+    /// by the C++ drawing caller, which builds the C++ object.
+    #[allow(unsafe_code, reason = "the object's own records")]
+    pub(crate) fn new(
+        s: &Services,
+        engine_type: EngineID,
+        v: Option<VehicleRef>,
+        wagon_override: WagonOverride,
+        callback: CallbackID,
+        callback_param1: u32,
+        callback_param2: u32,
+    ) -> Self {
+        let rotor_in_gui = false;
+        let parent = record_of(v.map(VehicleRef::first));
+        let v = record_of(v);
+        let mut object = Self {
+            base: SpecializedResolverObject::new(ResolverObject::new(
+                get_engine_grf_file(s, engine_type),
+                callback,
+                callback_param1,
+                callback_param2,
+            )),
+            self_scope: VehicleScopeResolver::new(engine_type, v, rotor_in_gui),
+            parent_scope: VehicleScopeResolver::new(engine_type, parent, rotor_in_gui),
+            relative_scope: VehicleScopeResolver::new(engine_type, v, rotor_in_gui),
+            cached_relative_count: 0,
+        };
+        // SAFETY: The object's own records; the caller's vehicle is null or live.
         unsafe {
-            crate::vehicle_base::openttd_rust_vehicle_record_delete(record);
-            crate::engine::openttd_rust_engine_destroy(engine);
+            vehicle_resolver_object_body(
+                s,
+                &raw mut object.base.base,
+                &raw const object.self_scope,
+                wagon_override,
+            );
+        }
+        object
+    }
+
+    /// The record, with the object's scopes bound where the object is now.
+    fn bind(&mut self) -> *mut ResolverObject {
+        let state = (&raw mut self.cached_relative_count).cast::<c_void>();
+        self.base.base.scopes = ResolverScopes {
+            self_scope: ScopeResolver::new(
+                ScopeClass::VEHICLE,
+                ScopeData {
+                    vehicle: &raw mut self.self_scope,
+                },
+            ),
+            parent_scope: ScopeResolver::new(
+                ScopeClass::VEHICLE,
+                ScopeData {
+                    vehicle: &raw mut self.parent_scope,
+                },
+            ),
+            relative_scope: ScopeResolver::new(
+                ScopeClass::VEHICLE,
+                ScopeData {
+                    vehicle: &raw mut self.relative_scope,
+                },
+            ),
+            ..ResolverScopes::of(ResolverClass::VEHICLE, state)
+        };
+        &raw mut self.base.base
+    }
+
+    /// `ResolverObject::ResolveCallback`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn resolve_callback(&mut self, s: &Services, regs100: RegisterSpan) -> u16 {
+        let common = s.common();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, its engine's file and groups are live, and the
+        // span is the caller's.
+        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
+    }
+
+    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn set_waiting_random_triggers(&mut self, triggers: VehicleRandomTriggers) {
+        // SAFETY: The object's own record.
+        unsafe {
+            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
+        }
+    }
+
+    /// `ResolverObject::ResolveRerandomisation`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn resolve_rerandomisation(&mut self, s: &Services) {
+        let common = s.common();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, and its engine's file and groups are live.
+        unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
+    }
+
+    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn get_used_random_triggers(&self) -> VehicleRandomTriggers {
+        // SAFETY: The object's own record.
+        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
+    }
+
+    /// `ResolverObject::GetReseedSum`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn get_reseed_sum(&self) -> u32 {
+        // SAFETY: The object's own record.
+        unsafe { ResolverObject::get_reseed_sum(&raw const self.base.base) }
+    }
+}
+
+/// `VehicleResolverObject::ResolveReal`: the real sprite group of `group` for the self scope
+/// `self_scope`.
+///
+/// # Safety
+/// `self_scope` is the evaluating object's live scope, and `group` a live `RealSpriteGroup`.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "static_cast<uint>(group.loaded.size()) and static_cast<uint>(group.loading.size()) keep the original's conversions"
+)]
+pub(crate) unsafe fn resolve_real(
+    s: &Services,
+    common: &crate::newgrf_spritegroup::Services,
+    self_scope: *const VehicleScopeResolver,
+    group: *const SpriteGroup,
+) -> *const SpriteGroup {
+    use crate::newgrf_spritegroup::{loaded, loading};
+    let Some(v) = scope_vehicle(self_scope) else {
+        let loading = loading(common, group);
+        if loading.len != 0 {
+            // SAFETY: The group's vector holds `len` groups.
+            return unsafe { *loading.data };
+        }
+        let loaded = loaded(common, group);
+        if loaded.len != 0 {
+            // SAFETY: As above.
+            return unsafe { *loaded.data };
+        }
+        return ptr::null();
+    };
+
+    let order = v.first().current_order();
+    let not_loading = order.unload_type() == OrderUnloadType::NoUnload
+        && order.load_type() == OrderLoadType::NoLoad;
+    let in_motion = !order.is_type(OrderType::OT_LOADING) || not_loading;
+
+    let groups = if in_motion {
+        loaded(common, group)
+    } else {
+        loading(common, group)
+    };
+    let totalsets = groups.len as u32;
+
+    if totalsets == 0 {
+        return ptr::null();
+    }
+
+    // SAFETY: The shell's live list.
+    let stored = unsafe { (*v.cargo(s)).stored_count() };
+    let mut set = stored.wrapping_mul(totalsets) / u32::from(std::cmp::max(1, v.cargo_cap()));
+    set = std::cmp::min(set, totalsets - 1);
+
+    // SAFETY: `set` is below the vector's length.
+    unsafe { *groups.data.add(set as usize) }
+}
+
+/// `VehicleResolverObject::GetFeature` of the object whose self scope is `self_scope`.
+///
+/// # Safety
+/// `self_scope` is a live scope record.
+#[allow(unsafe_code, reason = "the module's contract")]
+pub(crate) unsafe fn get_feature(
+    s: &Services,
+    self_scope: *const VehicleScopeResolver,
+) -> GrfSpecFeature {
+    // SAFETY: The caller's contract; a field-sized load.
+    let self_type = unsafe { (*self_scope).self_type };
+    match crate::engine_capabilities::get(s.capabilities, self_type).r#type() {
+        VehicleType::VEH_TRAIN => GrfSpecFeature::GSF_TRAINS,
+        VehicleType::VEH_ROAD => GrfSpecFeature::GSF_ROADVEHICLES,
+        VehicleType::VEH_SHIP => GrfSpecFeature::GSF_SHIPS,
+        VehicleType::VEH_AIRCRAFT => GrfSpecFeature::GSF_AIRCRAFT,
+        _ => GrfSpecFeature::GSF_INVALID,
+    }
+}
+
+/// `VehicleResolverObject::GetDebugID` of the object whose self scope is `self_scope`.
+///
+/// # Safety
+/// `self_scope` is a live scope record.
+#[allow(unsafe_code, reason = "the module's contract")]
+pub(crate) unsafe fn get_debug_id(s: &Services, self_scope: *const VehicleScopeResolver) -> u32 {
+    // SAFETY: The caller's contract; a field-sized load.
+    let self_type = unsafe { (*self_scope).self_type };
+    u32::from(
+        crate::engine_capabilities::get(s.capabilities, self_type)
+            .grf_prop()
+            .local_id(),
+    )
+}
+
+/// `GetEngineGrfFile`: get the grf file associated with an engine type.
+fn get_engine_grf_file(s: &Services, engine_type: EngineID) -> *const GRFFile {
+    let e = crate::engine_capabilities::get_or_null(s.capabilities, engine_type);
+    e.and_then(|e| e.get_grf(s.shared))
+        .map_or(ptr::null(), GRFFileRef::as_ptr)
+}
+
+/// `VehicleResolverObject::VehicleResolverObject`'s body, after the base and the scopes are
+/// built: choose the root sprite group of the record `ro` for the self scope `self_scope`.
+///
+/// # Safety
+/// `ro` and `self_scope` are the object's live records, whose vehicle is null or live.
+#[allow(unsafe_code, reason = "the module's contract")]
+unsafe fn vehicle_resolver_object_body(
+    s: &Services,
+    ro: *mut ResolverObject,
+    self_scope: *const VehicleScopeResolver,
+    wagon_override: WagonOverride,
+) {
+    // SAFETY: The caller's contract; a field-sized load.
+    let engine_type = unsafe { (*self_scope).self_type };
+    let v = scope_vehicle(self_scope);
+    let set_root = |group: *const SpriteGroup| {
+        // SAFETY: The caller's contract; a field-sized store.
+        unsafe { (*ro).root_spritegroup = group };
+    };
+    if wagon_override == WagonOverride::WO_SELF {
+        set_root(crate::engine::bindings::get_wagon_override_sprite_set(
+            crate::engine_capabilities::get(s.capabilities, engine_type),
+            CargoGRFFileProps::SG_DEFAULT,
+            engine_type,
+        ));
+    } else {
+        if wagon_override != WagonOverride::WO_NONE
+            && let Some(v) = v
+            && v.is_ground_vehicle()
+        {
+            services_assert::assert_with(|| v.engine_type() == engine_type); // overrides make little sense with fake scopes
+
+            /* For trains we always use cached value, except for callbacks because the override spriteset
+             * to use may be different than the one cached. It happens for callback 0x15 (refit engine),
+             * as v->cargo_type is temporary changed to the new type */
+            if wagon_override == WagonOverride::WO_CACHED
+                && v.vehicle_type() == VehicleType::VEH_TRAIN
+            {
+                set_root(crate::train::Handle::from_vehicle(v).cached_override(s));
+            } else {
+                set_root(crate::engine::bindings::get_wagon_override_sprite_set(
+                    crate::engine_capabilities::get(s.capabilities, v.engine_type()),
+                    v.cargo_type(s),
+                    v.gcache().first_engine(),
+                ));
+            }
+        }
+
+        // SAFETY: The caller's contract; a field-sized load.
+        if unsafe { (*ro).root_spritegroup }.is_null() {
+            let e = crate::engine_capabilities::get(s.capabilities, engine_type);
+            let cargo = match v {
+                Some(v) => v.cargo_type(s),
+                None => CargoGRFFileProps::SG_PURCHASE,
+            };
+            set_root(
+                crate::newgrf_commons::get_first_sprite_group_of(
+                    [cargo, CargoGRFFileProps::SG_DEFAULT],
+                    |cargo| e.grf_prop().get_sprite_group(cargo).cast(),
+                )
+                .cast(),
+            );
         }
     }
 }
 
-/// `TEST_TABLE` answering engine property callbacks: `engine_by_id` names the engine and
-/// `resolve_callback` answers, for tests outside this module.
-#[cfg(test)]
-pub(crate) const fn test_table_with_callback(
-    engine_by_id: unsafe extern "C" fn(u16) -> *const OpenTTDEngine,
-    resolve_callback: unsafe extern "C" fn(*mut State, u16, u16, u32, u32, *mut i32, usize) -> u16,
-) -> Services {
-    Services {
-        resolve_callback,
-        engine_by_id,
-        ..TEST_TABLE
+/// `VehicleResolverObject::VehicleResolverObject`'s body, for the C++ object's constructor.
+///
+/// # Safety
+/// As [`vehicle_resolver_object_body`].
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_resolver_object(
+    s: &Services,
+    ro: *mut ResolverObject,
+    self_scope: *const VehicleScopeResolver,
+    wagon_override: u8,
+) {
+    // SAFETY: The caller's contract.
+    unsafe { vehicle_resolver_object_body(s, ro, self_scope, WagonOverride(wagon_override)) };
+}
+
+/// `VehicleResolverObject::GetScope`, for the C++ object's override: its three scope records,
+/// the address of its `cached_relative_count`, and the scope and relative it is asked for.
+/// Returns the scope the object maps to its member, or another for `ResolverObject::GetScope`.
+///
+/// # Safety
+/// As [`vehicle_get_scope`].
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
+    self_scope: *const VehicleScopeResolver,
+    parent_scope: *const VehicleScopeResolver,
+    relative_scope: *mut VehicleScopeResolver,
+    cached_relative_count: *const u8,
+    scope: u8,
+    relative: u8,
+) -> u8 {
+    // SAFETY: The caller's contract.
+    unsafe {
+        vehicle_get_scope(
+            VarSpriteGroupScope(scope),
+            relative,
+            self_scope,
+            parent_scope,
+            relative_scope,
+            cached_relative_count,
+        )
+    }
+    .0
+}
+
+/// `VehicleScopeResolver::SetVehicle`, for the C++ scope.
+///
+/// # Safety
+/// `scope` is a live scope record.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_scope_set(
+    scope: *mut VehicleScopeResolver,
+    v: *const OpenTTDVehicle,
+) {
+    // SAFETY: The caller's contract.
+    unsafe { (*scope).set_vehicle(v) };
+}
+
+/// `VehicleScopeResolver::GetVariable`, for the C++ scope: its record and its object's record.
+///
+/// # Safety
+/// As [`get_variable`].
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_scope_variable(
+    s: &Services,
+    scope: *const VehicleScopeResolver,
+    ro: *mut ResolverObject,
+    variable: u8,
+    parameter: u32,
+    available: *mut bool,
+) -> u32 {
+    // SAFETY: The caller's contract.
+    unsafe { get_variable(s, scope, ro, variable, parameter, available) }
+}
+
+/// `VehicleScopeResolver::GetRandomBits`, for the C++ scope.
+///
+/// # Safety
+/// `scope` is a live scope record.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_random_bits(
+    s: &Services,
+    scope: *const VehicleScopeResolver,
+) -> u32 {
+    get_random_bits(s, scope)
+}
+
+/// `VehicleScopeResolver::GetRandomTriggers`, for the C++ scope.
+///
+/// # Safety
+/// `scope` is a live scope record.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_random_triggers(
+    s: &Services,
+    scope: *const VehicleScopeResolver,
+) -> u32 {
+    get_random_triggers(s, scope)
+}
+
+/// `Vehicle::InvalidateNewGRFCache`: invalidates cached `NewGRF` variables.
+#[allow(unsafe_code, reason = "the module's contract")]
+pub(crate) fn invalidate_newgrf_cache(v: VehicleRef) {
+    // SAFETY: The module's contract: the shell's cache, one field-sized store.
+    unsafe {
+        (*v.grf_cache()).cache_valid = 0;
     }
 }
+
+/// `Vehicle::InvalidateNewGRFCacheOfChain`: invalidates cached `NewGRF` variables of all
+/// vehicles in the chain (after the current vehicle).
+pub(crate) fn invalidate_newgrf_cache_of_chain(v: VehicleRef) {
+    let mut u = Some(v);
+    while let Some(part) = u {
+        invalidate_newgrf_cache(part);
+        u = part.next();
+    }
+}
+
+/// `Vehicle::InvalidateNewGRFCache`, or `InvalidateNewGRFCacheOfChain` for `chain`, for the
+/// C++ shell's facades.
+///
+/// # Safety
+/// `v` is a live record.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_grf_invalidate(v: *mut OpenTTDVehicle, chain: bool) {
+    if chain {
+        invalidate_newgrf_cache_of_chain(VehicleRef::of(v));
+    } else {
+        invalidate_newgrf_cache(VehicleRef::of(v));
+    }
+}
+
+/// A new shell's `NewGRFCache` and visual effect, default-initialised.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_vehicle_grf_cache_new() -> *mut NewGRFCache {
+    Box::into_raw(Box::<VehicleCacheOwner>::default()).cast()
+}
+
+/// The address of the visual effect of the cache `cache` allocated.
+///
+/// # Safety
+/// `cache` is a live allocation of [`openttd_rust_vehicle_grf_cache_new`].
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_visual_cache(cache: *mut NewGRFCache) -> *mut u8 {
+    // SAFETY: The caller's contract; the address forms no reference.
+    unsafe { &raw mut (*cache.cast::<VehicleCacheOwner>()).visual_effect }
+}
+
+/// Release the allocation of [`openttd_rust_vehicle_grf_cache_new`].
+///
+/// # Safety
+/// `cache` is a live allocation of [`openttd_rust_vehicle_grf_cache_new`], released once.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_grf_cache_delete(cache: *mut NewGRFCache) {
+    // SAFETY: The caller's contract.
+    drop(unsafe { Box::from_raw(cache.cast::<VehicleCacheOwner>()) });
+}
+
+/// `UsesWagonOverride`: check if a wagon is currently using a wagon override.
+pub(crate) fn uses_wagon_override(s: &Services, v: VehicleRef) -> bool {
+    services_assert::assert_with(|| v.vehicle_type() == VehicleType::VEH_TRAIN);
+    !crate::train::Handle::from_vehicle(v)
+        .cached_override(s)
+        .is_null()
+}
+
+/// `GetWagonOverrideSpriteSet`, for the C++ facade.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_vehicle_wagon_override(
+    s: &Services,
+    engine: u16,
+    cargo: u8,
+    overriding_engine: u16,
+) -> *const SpriteGroup {
+    crate::engine::bindings::get_wagon_override_sprite_set(
+        crate::engine_capabilities::get(s.capabilities, EngineID(engine)),
+        CargoType(cargo),
+        EngineID(overriding_engine),
+    )
+}
+
+/// `GetVehicleCallback`: evaluate a newgrf callback for vehicles. `callback` is the callback
+/// to evaluate, `param1` and `param2` its first and second parameters, `engine` the engine
+/// type of the vehicle to evaluate the callback for, `v` the vehicle to evaluate the callback
+/// for, or `None` if it doesn't exist yet, and `regs100` receives additional result values
+/// from registers 100+. Returns the value the callback returned, or `CALLBACK_FAILED` if it
+/// failed.
+pub(crate) fn get_vehicle_callback(
+    s: &Services,
+    callback: CallbackID,
+    param1: u32,
+    param2: u32,
+    engine: EngineID,
+    v: Option<VehicleRef>,
+    regs100: RegisterSpan,
+) -> u16 {
+    let mut object = VehicleResolverObject::new(
+        s,
+        engine,
+        v,
+        WagonOverride::WO_UNCACHED,
+        callback,
+        param1,
+        param2,
+    );
+    object.resolve_callback(s, regs100)
+}
+
+/// The arguments of `GetVehicleCallbackParent`, in its parameters' order.
+pub(crate) struct VehicleCallbackParent<'a> {
+    /// The callback to evaluate.
+    pub callback: CallbackID,
+    /// First parameter of the callback.
+    pub param1: u32,
+    /// Second parameter of the callback.
+    pub param2: u32,
+    /// Engine type of the vehicle to evaluate the callback for.
+    pub engine: EngineID,
+    /// The vehicle to evaluate the callback for, or `None` if it doesn't exist yet.
+    pub v: Option<VehicleRef>,
+    /// The vehicle to use for parent scope.
+    pub parent: Option<VehicleRef>,
+    /// Additional result values from registers 100+.
+    pub regs100: RegisterSpan<'a>,
+}
+
+/// `GetVehicleCallbackParent`: evaluate a newgrf callback for vehicles with a different
+/// vehicle for parent scope. Returns the value the callback returned, or `CALLBACK_FAILED` if
+/// it failed.
+pub(crate) fn get_vehicle_callback_parent(s: &Services, args: &VehicleCallbackParent<'_>) -> u16 {
+    let mut object = VehicleResolverObject::new(
+        s,
+        args.engine,
+        args.v,
+        WagonOverride::WO_NONE,
+        args.callback,
+        args.param1,
+        args.param2,
+    );
+    object.parent_scope.set_vehicle(record_of(args.parent));
+    object.resolve_callback(s, args.regs100)
+}
+
+/// `GetVehicleCallback`, or `GetVehicleCallbackParent` where `has_parent`, for the C++
+/// facades: `regs` and `count` give the register output.
+///
+/// # Safety
+/// `v` and `parent` are null or live records, and `regs` holds `count` writable values or is
+/// null with `count` zero.
+#[allow(unsafe_code, reason = "export")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the two facades' parameters as base integers, behind one shim"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_callback(
+    s: &Services,
+    callback: u16,
+    param1: u32,
+    param2: u32,
+    engine: u16,
+    v: *mut OpenTTDVehicle,
+    parent: *mut OpenTTDVehicle,
+    has_parent: bool,
+    regs: *mut i32,
+    count: usize,
+) -> u16 {
+    let v = std::ptr::NonNull::new(v).map(VehicleRef);
+    // SAFETY: The caller's contract: `regs` addresses `count` writable registers for the call.
+    let regs100 = unsafe { RegisterSpan::from_raw(regs, count) };
+    if has_parent {
+        get_vehicle_callback_parent(
+            s,
+            &VehicleCallbackParent {
+                callback: CallbackID(callback),
+                param1,
+                param2,
+                engine: EngineID(engine),
+                v,
+                parent: std::ptr::NonNull::new(parent).map(VehicleRef),
+                regs100,
+            },
+        )
+    } else {
+        get_vehicle_callback(
+            s,
+            CallbackID(callback),
+            param1,
+            param2,
+            EngineID(engine),
+            v,
+            regs100,
+        )
+    }
+}
+
+/* Callback 36 handlers */
+/// `GetVehicleProperty`.
+pub(crate) fn get_vehicle_property(
+    s: &Services,
+    v: VehicleRef,
+    property: PropertyID,
+    orig_value: i32,
+    is_signed: bool,
+) -> i32 {
+    get_engine_property(s, v.engine_type(), property, orig_value, Some(v), is_signed)
+}
+
+/// `GetEngineProperty`: callback 0x36 for `property` of `engine`, or `orig_value` if the
+/// callback fails. `v` is `None` for an engine without a vehicle.
+pub(crate) fn get_engine_property(
+    s: &Services,
+    engine: EngineID,
+    property: PropertyID,
+    orig_value: i32,
+    v: Option<VehicleRef>,
+    is_signed: bool,
+) -> i32 {
+    let callback = get_vehicle_callback(
+        s,
+        CallbackID::CBID_VEHICLE_MODIFY_PROPERTY,
+        u32::from(property.0),
+        0,
+        engine,
+        v,
+        RegisterSpan::EMPTY,
+    );
+    if callback != CALLBACK_FAILED {
+        if is_signed {
+            /* Sign extend 15 bit integer */
+            return i32::from((callback << 1).cast_signed()) / 2;
+        }
+        return i32::from(callback);
+    }
+
+    orig_value
+}
+
+/// `GetEngineProperty`, or `GetVehicleProperty` where `v` is given, for the C++ facades.
+///
+/// # Safety
+/// `v` is null or a live record.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_property(
+    s: &Services,
+    engine: u16,
+    property: u8,
+    orig_value: i32,
+    v: *mut OpenTTDVehicle,
+    is_signed: bool,
+) -> i32 {
+    get_engine_property(
+        s,
+        EngineID(engine),
+        PropertyID(property),
+        orig_value,
+        std::ptr::NonNull::new(v).map(VehicleRef),
+        is_signed,
+    )
+}
+
+/// `BuildProbabilityType`.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BuildProbabilityType(pub u8);
+
+#[allow(non_upper_case_globals)]
+impl BuildProbabilityType {
+    /// `BuildProbabilityType::Reversed`.
+    pub(crate) const Reversed: Self = Self(0);
+}
+
+/// `TestVehicleBuildProbability`: test for vehicle build probability type. `v` is the vehicle
+/// whose build probability to test, and `type` the build probability type to test for.
+/// Returns true or false depending on the probability result, or `None` if the callback
+/// failed.
+pub(crate) fn test_vehicle_build_probability(
+    s: &Services,
+    v: Option<VehicleRef>,
+    engine: EngineID,
+    r#type: BuildProbabilityType,
+) -> Option<bool> {
+    const PROBABILITY_RANGE: u16 = 100;
+    let p = get_vehicle_callback(
+        s,
+        CallbackID::CBID_VEHICLE_BUILD_PROBABILITY,
+        u32::from(r#type.0),
+        0,
+        engine,
+        v,
+        RegisterSpan::EMPTY,
+    );
+    if p == CALLBACK_FAILED {
+        return None;
+    }
+
+    Some(
+        u32::from(p) + s.shared.random_range(u32::from(PROBABILITY_RANGE))
+            >= u32::from(PROBABILITY_RANGE),
+    )
+}
+
+/// `TestVehicleBuildProbability`, for the C++ facade: -1 for `std::nullopt`, else 0 or 1.
+///
+/// # Safety
+/// `v` is null or a live record.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_build_probability(
+    s: &Services,
+    v: *mut OpenTTDVehicle,
+    engine: u16,
+    r#type: u8,
+) -> i8 {
+    match test_vehicle_build_probability(
+        s,
+        std::ptr::NonNull::new(v).map(VehicleRef),
+        EngineID(engine),
+        BuildProbabilityType(r#type),
+    ) {
+        None => -1,
+        Some(result) => i8::from(result),
+    }
+}
+
+/// `DoTriggerVehicleRandomisation`.
+#[allow(
+    clippy::match_same_arms,
+    reason = "the original's switch over the five triggers, each with its own comment"
+)]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "uint16_t new_random_bits = Random() and the uint16_t random_bits' compound assignments keep the original's conversions"
+)]
+fn do_trigger_vehicle_randomisation(
+    s: &Services,
+    v: VehicleRef,
+    trigger: VehicleRandomTrigger,
+    base_random_bits: u16,
+    first: bool,
+) {
+    /* We can't trigger a non-existent vehicle... */
+    // `assert(v != nullptr)`: a reference is never null, and the C++ facade's export asserts.
+
+    let mut object = VehicleResolverObject::new(
+        s,
+        v.engine_type(),
+        Some(v),
+        WagonOverride::WO_CACHED,
+        CallbackID::CBID_RANDOM_TRIGGER,
+        0,
+        0,
+    );
+    // store now for var 5F
+    v.set_waiting_random_triggers(s, v.waiting_random_triggers(s).set(trigger));
+    object.set_waiting_random_triggers(v.waiting_random_triggers(s));
+    object.resolve_rerandomisation(s);
+
+    /* Store remaining triggers. */
+    v.set_waiting_random_triggers(
+        s,
+        v.waiting_random_triggers(s)
+            .without(object.get_used_random_triggers()),
+    );
+
+    /* Rerandomise bits. Scopes other than SELF are invalid for rerandomisation. For bug-to-bug-compatibility with TTDP we ignore the scope. */
+    let new_random_bits = s.shared.random() as u16;
+    let reseed = object.get_reseed_sum();
+    v.set_random_bits(s, v.random_bits(s) & !(reseed as u16));
+    v.set_random_bits(
+        s,
+        v.random_bits(s)
+            | ((if first {
+                new_random_bits
+            } else {
+                base_random_bits
+            }) & reseed as u16),
+    );
+
+    match trigger {
+        VehicleRandomTrigger::NewCargo => {
+            /* All vehicles in chain get ANY_NEW_CARGO trigger now.
+             * So we call it for the first one and they will recurse.
+             * Indexing part of vehicle random bits needs to be
+             * same for all triggered vehicles in the chain (to get
+             * all the random-cargo wagons carry the same cargo,
+             * i.e.), so we give them all the NEW_CARGO triggered
+             * vehicle's portion of random bits. */
+            services_assert::native_check(first);
+            do_trigger_vehicle_randomisation(
+                s,
+                v.first(),
+                VehicleRandomTrigger::AnyNewCargo,
+                new_random_bits,
+                false,
+            );
+        }
+
+        VehicleRandomTrigger::Depot => {
+            /* We now trigger the next vehicle in chain recursively.
+             * The random bits portions may be different for each
+             * vehicle in chain. */
+            if let Some(next) = v.next() {
+                do_trigger_vehicle_randomisation(s, next, trigger, 0, true);
+            }
+        }
+
+        VehicleRandomTrigger::Empty => {
+            /* We now trigger the next vehicle in chain
+             * recursively.  The random bits portions must be same
+             * for each vehicle in chain, so we give them all
+             * first chained vehicle's portion of random bits. */
+            if let Some(next) = v.next() {
+                do_trigger_vehicle_randomisation(
+                    s,
+                    next,
+                    trigger,
+                    if first {
+                        new_random_bits
+                    } else {
+                        base_random_bits
+                    },
+                    false,
+                );
+            }
+        }
+
+        VehicleRandomTrigger::AnyNewCargo => {
+            /* Now pass the trigger recursively to the next vehicle
+             * in chain. */
+            services_assert::native_check(!first);
+            if let Some(next) = v.next() {
+                do_trigger_vehicle_randomisation(s, next, trigger, base_random_bits, false);
+            }
+        }
+
+        VehicleRandomTrigger::Callback32 => { /* Do not do any recursion */ }
+
+        _ => {}
+    }
+}
+
+/// `TriggerVehicleRandomisation`.
+pub(crate) fn trigger_vehicle_randomisation(
+    s: &Services,
+    v: VehicleRef,
+    trigger: VehicleRandomTrigger,
+) {
+    invalidate_newgrf_cache_of_chain(v);
+    do_trigger_vehicle_randomisation(s, v, trigger, 0, true);
+    invalidate_newgrf_cache_of_chain(v);
+}
+
+/// `TriggerVehicleRandomisation`, for the C++ facade.
+///
+/// # Safety
+/// `v` is a live record.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_randomise(
+    s: &Services,
+    v: *mut OpenTTDVehicle,
+    trigger: u8,
+) {
+    services_assert::native_check(!v.is_null());
+    trigger_vehicle_randomisation(s, VehicleRef::of(v), VehicleRandomTrigger(trigger));
+}
+
+/// `FillNewGRFVehicleCache`: fill the `grf_cache` of the given vehicle.
+#[allow(
+    unsafe_code,
+    reason = "the module's contract and the object's own records"
+)]
+pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
+    /* These variables we have to check; these are the ones with a cache. */
+    const CACHE_ENTRIES: [(u8, NewGRFCacheValidValues); 5] = [
+        (0x40, NewGRFCacheValidValues::NCVV_POSITION_CONSIST_LENGTH),
+        (0x41, NewGRFCacheValidValues::NCVV_POSITION_SAME_ID_LENGTH),
+        (0x42, NewGRFCacheValidValues::NCVV_CONSIST_CARGO_INFORMATION),
+        (0x43, NewGRFCacheValidValues::NCVV_COMPANY_INFORMATION),
+        (0x4D, NewGRFCacheValidValues::NCVV_POSITION_IN_VEHICLE),
+    ];
+    const _: () = assert!(NewGRFCacheValidValues::NCVV_END.0 as usize == CACHE_ENTRIES.len());
+
+    let mut ro = VehicleResolverObject::new(
+        s,
+        v.engine_type(),
+        Some(v),
+        WagonOverride::WO_NONE,
+        CallbackID::CBID_NO_CALLBACK,
+        0,
+        0,
+    );
+
+    /* Resolve all the variables, so their caches are set. */
+    let grf_cache = v.grf_cache();
+    let record = ro.bind();
+    for (variable, bit) in CACHE_ENTRIES {
+        /* Only resolve when the cache isn't valid. */
+        // SAFETY: The module's contract; a field-sized load.
+        if has_bit(unsafe { (*grf_cache).cache_valid }, bit.0) {
+            continue;
+        }
+        let mut stub = true;
+        // SAFETY: The object's own self scope and record; `stub` is this function's.
+        unsafe {
+            get_variable(
+                s,
+                &raw const ro.self_scope,
+                record,
+                variable,
+                0,
+                &raw mut stub,
+            );
+        }
+    }
+
+    /* Make sure really all bits are set. */
+    // SAFETY: The module's contract; a field-sized load.
+    let cache_valid = unsafe { (*grf_cache).cache_valid };
+    services_assert::assert_with(|| {
+        u32::from(cache_valid) == (1 << NewGRFCacheValidValues::NCVV_END.0) - 1
+    });
+}
+
+/// `FillNewGRFVehicleCache`, for the C++ facade.
+///
+/// # Safety
+/// `v` is a live record.
+#[allow(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_grf_fill(s: &Services, v: *mut OpenTTDVehicle) {
+    fill_newgrf_vehicle_cache(s, VehicleRef::of(v));
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "OpenTTDVehicleResolverServices" ["vehicle_resolver"] => Services {
+        age,
+        aircraft,
+        breakdown_chance,
+        breakdown_delay,
+        breakdowns_since_last_service,
+        build_year,
+        cached_override,
+        capabilities,
+        cargo,
+        cargo_storage,
+        cargo_subtype,
+        cargo_type,
+        common,
+        date_of_last_service,
+        date_of_last_service_newgrf,
+        get_engine_livery,
+        get_service_interval,
+        index,
+        load_unload_ticks,
+        max_age,
+        random_bits,
+        reliability,
+        reliability_spd_dec,
+        roadtype,
+        set_cached_override,
+        set_random_bits,
+        set_service_interval,
+        set_waiting_random_triggers,
+        shared,
+        spritenum,
+        unitnumber,
+        value,
+        vehicle,
+        waiting_random_triggers,
+    };
+    "NewGRFCache" ["vehicle_resolver"] => NewGRFCache { position_consist_length, position_same_id_length, consist_cargo_information, company_information, position_in_vehicle, cache_valid };
+}
+
+/// Test-only table with every leaf unreachable; its private fields keep it in this module.
+#[cfg(test)]
+pub(crate) const TEST_TABLE: Services = {
+    use crate::test_tables::{unreachable0, unreachable1, unreachable2, unreachable4};
+    Services {
+        age: unreachable1,
+        aircraft: unreachable0,
+        breakdown_chance: unreachable1,
+        breakdown_delay: unreachable1,
+        breakdowns_since_last_service: unreachable1,
+        build_year: unreachable1,
+        cached_override: unreachable1,
+        capabilities: &crate::engine_capabilities::TEST_TABLE,
+        cargo: unreachable1,
+        cargo_storage: unreachable0,
+        cargo_subtype: unreachable1,
+        cargo_type: unreachable1,
+        common: unreachable0,
+        date_of_last_service: unreachable1,
+        date_of_last_service_newgrf: unreachable1,
+        get_engine_livery: unreachable4,
+        get_service_interval: unreachable1,
+        index: unreachable1,
+        load_unload_ticks: unreachable1,
+        max_age: unreachable1,
+        random_bits: unreachable1,
+        reliability: unreachable1,
+        reliability_spd_dec: unreachable1,
+        roadtype: unreachable1,
+        set_cached_override: unreachable2,
+        set_random_bits: unreachable2,
+        set_service_interval: unreachable2,
+        set_waiting_random_triggers: unreachable2,
+        shared: &crate::test_tables::SHARED,
+        spritenum: unreachable1,
+        unitnumber: unreachable1,
+        value: unreachable1,
+        vehicle: &crate::test_tables::VEHICLE,
+        waiting_random_triggers: unreachable1,
+    }
+};
 
 /// Builders over a test table, for tests outside this module, which cannot name its private
 /// fields.
@@ -302,1923 +3101,300 @@ macro_rules! test_leaves {
 }
 #[cfg(test)]
 test_leaves! {
-    with_age: age: unsafe extern "C" fn(V) -> i32;
-    with_cache: cache: unsafe extern "C" fn(V) -> *mut Cache;
+    /// `Vehicle::age`.
+    with_age: age: unsafe extern "C" fn(*mut OpenTTDVehicle) -> i32;
+    /// The engine table.
     with_capabilities: capabilities: &'static crate::engine_capabilities::Services;
-    with_cargo_owner: cargo_owner: unsafe extern "C" fn(V) -> *const crate::cargo_storage::VehicleCargoList;
-    with_cargo_services: cargo_services: unsafe extern "C" fn() -> *const crate::cargo_storage::Services;
-    with_cargo_type: cargo_type: unsafe extern "C" fn(V) -> u8;
-    with_engine_by_id: engine_by_id: unsafe extern "C" fn(u16) -> *const OpenTTDEngine;
-    with_id: id: unsafe extern "C" fn(V) -> u32;
-    with_resolve_callback: resolve_callback:
-        unsafe extern "C" fn(*mut State, u16, u16, u32, u32, *mut i32, usize) -> u16;
+    /// `Vehicle::cargo`.
+    with_cargo: cargo: unsafe extern "C" fn(
+        *mut OpenTTDVehicle,
+    ) -> *const crate::cargo_storage::VehicleCargoList;
+    /// The cargo storage table.
+    with_cargo_storage: cargo_storage: unsafe extern "C" fn() -> *const crate::cargo_storage::Services;
+    /// `Vehicle::cargo_type`.
+    with_cargo_type: cargo_type: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8;
+    /// The sprite-group table.
+    with_common: common: unsafe extern "C" fn() -> *const crate::newgrf_spritegroup::Services;
+    /// `Vehicle::index`.
+    with_index: index: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u32;
+    /// The shared table.
     with_shared: shared: &'static crate::services::Services;
-    /// `VehicleScopeResolver`'s store of the waiting random triggers.
-    with_write_waiting: write_waiting: unsafe extern "C" fn(V, u8);
+    /// Store `Vehicle::waiting_random_triggers`.
+    with_set_waiting_random_triggers: set_waiting_random_triggers: unsafe extern "C" fn(*mut OpenTTDVehicle, u8);
+    /// `Vehicle::unitnumber`.
+    with_unitnumber: unitnumber: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16;
 }
+
 #[cfg(test)]
 impl Services {
-    /// This table with a randomisation that reads no waiting trigger, no random bits and no
-    /// reseed, and stores no random bits.
+    /// This table with a randomisation that reads no waiting trigger and no random bits, and
+    /// stores none, over a sprite-group table that resolves no group: the engines a test
+    /// triggers have no sprite group, so the randomisation reseeds nothing.
     pub(crate) const fn with_inert_randomisation(self) -> Self {
-        unsafe extern "C" fn waiting(_: V) -> u8 {
+        extern "C" fn waiting_random_triggers(_: *mut OpenTTDVehicle) -> u8 {
             0
         }
-        unsafe extern "C" fn resolve_random(_: *mut State, _: u16, _: u8) -> RandomResult {
-            RandomResult { used: 0, reseed: 0 }
-        }
-        unsafe extern "C" fn random_bits(_: V) -> u16 {
+        extern "C" fn set_waiting_random_triggers(_: *mut OpenTTDVehicle, _: u8) {}
+        extern "C" fn random_bits(_: *mut OpenTTDVehicle) -> u16 {
             0
         }
-        unsafe extern "C" fn write_random(_: V, _: u16) {}
+        extern "C" fn set_random_bits(_: *mut OpenTTDVehicle, _: u16) {}
+        extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
+            &crate::newgrf_spritegroup::TEST_TABLE
+        }
         Self {
+            common,
             random_bits,
-            waiting,
-            write_random,
-            resolve_random,
+            set_random_bits,
+            set_waiting_random_triggers,
+            waiting_random_triggers,
             ..self
         }
     }
 }
 
-/// `TEST_TABLE` with the vehicle member readers `id` (`v->index`), `cargo_type`,
-/// `cargo_subtype` and `cargo_owner` (`v->cargo`), for tests outside this module.
+/// `TEST_TABLE` with the vehicle member readers `index`, `cargo_type`, `cargo_subtype` and
+/// `cargo`, for tests outside this module.
 #[cfg(test)]
 pub(crate) const fn test_table_with_members(
-    id: unsafe extern "C" fn(V) -> u32,
-    cargo_type: unsafe extern "C" fn(V) -> u8,
-    cargo_subtype: unsafe extern "C" fn(V) -> u8,
-    cargo_owner: unsafe extern "C" fn(V) -> *const crate::cargo_storage::VehicleCargoList,
+    index: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u32,
+    cargo_type: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    cargo_subtype: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u8,
+    cargo: unsafe extern "C" fn(
+        *mut OpenTTDVehicle,
+    ) -> *const crate::cargo_storage::VehicleCargoList,
 ) -> Services {
     Services {
-        cargo_owner,
-        id,
-        cargo_type,
+        cargo,
         cargo_subtype,
+        cargo_type,
+        index,
         ..TEST_TABLE
     }
 }
 
-/// `table` answering engine property callbacks: `engine_by_id` names the engine and
-/// `resolve_callback` answers, for tests outside this module.
+/// The address a test engine's default sprite group stands at: a `native_table`'s groups are
+/// native groups whatever their address, and the evaluator only reads them through the
+/// table.
 #[cfg(test)]
-pub(crate) const fn test_table_answering(
-    table: &Services,
-    engine_by_id: unsafe extern "C" fn(u16) -> *const OpenTTDEngine,
-    resolve_callback: unsafe extern "C" fn(*mut State, u16, u16, u32, u32, *mut i32, usize) -> u16,
-) -> Services {
-    Services {
-        resolve_callback,
-        engine_by_id,
-        ..*table
-    }
-}
+static TEST_GROUP: u8 = 0;
 
-/// Test-only table with every leaf unreachable; its private fields keep it in this module.
+/// Give the test engine `engine` the stand-in default sprite group, so its vehicle callbacks
+/// resolve through the table's `common`, a `newgrf_spritegroup::native_table`.
 #[cfg(test)]
-pub(crate) const TEST_TABLE: Services = Services {
-    vehicle: &crate::test_tables::VEHICLE,
-    shared: &crate::test_tables::SHARED,
-    cache: crate::test_tables::unreachable1,
-    capabilities: &crate::engine_capabilities::TEST_TABLE,
-    cargo_classes: crate::test_tables::unreachable1,
-    cargo_bitnum: crate::test_tables::unreachable1,
-    livery: crate::test_tables::unreachable4,
-    company_info: crate::test_tables::unreachable2,
-    cached_override: crate::test_tables::unreachable1,
-    write_override: crate::test_tables::unreachable2,
-    random_bits: crate::test_tables::unreachable1,
-    waiting: crate::test_tables::unreachable1,
-    write_random: crate::test_tables::unreachable2,
-    write_waiting: crate::test_tables::unreachable2,
-    resolve_callback: crate::test_tables::unreachable7,
-    resolve_random: crate::test_tables::unreachable3,
-    order: crate::test_tables::unreachable1,
-    cargo_owner: crate::test_tables::unreachable1,
-    engine_by_id: crate::test_tables::unreachable1,
-    cargo_info: crate::test_tables::unreachable1,
-    build_year: crate::test_tables::unreachable1,
-    date_of_last_service: crate::test_tables::unreachable1,
-    last_service: crate::test_tables::unreachable1,
-    primary: crate::test_tables::unreachable1,
-    train_services: crate::test_tables::unreachable0,
-    id: crate::test_tables::unreachable1,
-    old_order: crate::test_tables::unreachable1,
-    num_orders: crate::test_tables::unreachable1,
-    real_order: crate::test_tables::unreachable1,
-    load_ticks: crate::test_tables::unreachable1,
-
-    service_interval: crate::test_tables::unreachable1,
-    set_service_interval: crate::test_tables::unreachable2,
-
-    cargo_type: crate::test_tables::unreachable1,
-    cargo_subtype: crate::test_tables::unreachable1,
-    age: crate::test_tables::unreachable1,
-    max_age: crate::test_tables::unreachable1,
-    unit: crate::test_tables::unreachable1,
-    sprite: crate::test_tables::unreachable1,
-    breakdowns: crate::test_tables::unreachable1,
-    breakdown_delay: crate::test_tables::unreachable1,
-    breakdown_chance: crate::test_tables::unreachable1,
-    reliability: crate::test_tables::unreachable1,
-    reliability_decay: crate::test_tables::unreachable1,
-    value: crate::test_tables::unreachable1,
-    profit_this: crate::test_tables::unreachable1,
-    vehicle_flags: crate::test_tables::unreachable1,
-    target_airport: crate::test_tables::unreachable1,
-    moving_flags: crate::test_tables::unreachable2,
-    roadtype: crate::test_tables::unreachable1,
-    tile_roadtype: crate::test_tables::unreachable2,
-    rail_catenary: crate::test_tables::unreachable1,
-    road_catenary: crate::test_tables::unreachable1,
-    compatible_rail: crate::test_tables::unreachable2,
-    powered_rail: crate::test_tables::unreachable2,
-    powered_single_rail: crate::test_tables::unreachable2,
-    badge_count: crate::test_tables::unreachable1,
-    badge_at: crate::test_tables::unreachable2,
-    rail_badge: crate::test_tables::unreachable1,
-    road_badge: crate::test_tables::unreachable1,
-    aircraft_leaves: crate::test_tables::unreachable0,
-    ground: crate::test_tables::unreachable0,
-    cargo_services: crate::test_tables::unreachable0,
-};
-fn handle(v: V) -> VehicleRef {
-    VehicleRef(std::ptr::NonNull::new(v).unwrap())
-}
-fn next(v: V) -> V {
-    (handle(v)).next().map_or(null_mut(), |v| v.0.as_ptr())
-}
-fn engine(v: V) -> u16 {
-    handle(v).engine_type_raw()
-}
-fn ground(v: V) -> bool {
-    crate::vehicle_base::is_ground_vehicle(handle(v).vehicle_type())
-}
-// SAFETY throughout: the game-state mutex serializes shell/cache access. The
-// caller retains live shells and immutable services. Raw cache reads/writes are
-// short operations, ending before any native callback or evaluator entry.
-unsafe fn livery(s: &Services, id: u16, v: V) -> *const c_void {
-    unsafe {
-        if v.is_null() {
-            let company = (s.shared.current_company)();
-            if !(s.shared.company_valid)(company) {
-                return null();
-            }
-            (s.livery)(id, company, crate::engine_type::INVALID_ENGINE, v)
-        } else {
-            let first_engine = if ground(v) {
-                first_engine(v)
-            } else {
-                crate::engine_type::INVALID_ENGINE
-            };
-            (s.livery)(engine(v), handle(v).owner_raw(), first_engine, v)
-        }
-    }
-}
-/// `GroundVehicleCache::first_engine` of a live ground record.
-fn first_engine(v: V) -> u16 {
-    crate::raw_field::read_field!(
-        crate::vehicle::VehicleRef::of(v).ground_cache(),
-        first_engine
-    )
-}
-unsafe fn position(v: V, consecutive: bool) -> u32 {
-    {
-        let mut before = 0u8;
-        let mut after = 0u8;
-        let mut u = crate::vehicle::VehicleRef::of(v).first().0.as_ptr();
-        while u != v {
-            before = before.wrapping_add(1);
-            if consecutive && engine(u) != engine(v) {
-                before = 0;
-            }
-            u = next(u);
-        }
-        while !next(u).is_null() && (!consecutive || engine(next(u)) == engine(v)) {
-            after = after.wrapping_add(1);
-            u = next(u);
-        }
-        u32::from(before)
-            | u32::from(after) << 8
-            | (u32::from(before) + u32::from(after) + u32::from(consecutive)) << 16
-    }
-}
-fn first_max(values: &[u8]) -> u8 {
-    let mut best = 0;
-    for i in 1..values.len() {
-        if values[i] > values[best] {
-            best = i;
-        }
-    }
-    if values[best] == 0 {
-        u8::MAX
-    } else {
-        best as u8
-    }
-}
-unsafe fn cached_variable(s: &Services, v: V, variable: u8, grf: *const c_void) -> u32 {
-    unsafe {
-        let (bit, field) = match variable {
-            0x40 => (NCVV_POSITION_CONSIST_LENGTH, 0),
-            0x41 => (NCVV_POSITION_SAME_ID_LENGTH, 1),
-            0x42 => (NCVV_CONSIST_CARGO_INFORMATION, 2),
-            0x43 => (NCVV_COMPANY_INFORMATION, 3),
-            0x4d => (NCVV_POSITION_IN_VEHICLE, 4),
-            _ => unreachable!(),
-        };
-        let cache = (s.cache)(v);
-        if !crate::bitmath_func::has_bit((*cache).cache_valid, bit) {
-            let value = match variable {
-                0x40 | 0x41 => position(v, variable == 0x41),
-                0x42 => {
-                    let mut cargoes = [0u8; NUM_CARGO as usize];
-                    let mut classes = 0u8;
-                    let mut user_data = 0u8;
-                    let mut u = v;
-                    while !u.is_null() {
-                        if handle(v).vehicle_type_raw() == 0 {
-                            user_data |= crate::train::Handle::from_vehicle(
-                                crate::vehicle::VehicleRef::of(u),
-                            )
-                            .user_def_data();
-                        }
-                        if crate::engine_capabilities::openttd_rust_engine_can_carry_abi(
-                            s.capabilities,
-                            (s.vehicle.engine)(handle(u)).0.as_ptr(),
-                        ) != 0
-                        {
-                            let cargo_type = (s.cargo_type)(u);
-                            classes |= (s.cargo_classes)(cargo_type) as u8;
-                            cargoes[cargo_type as usize] =
-                                cargoes[cargo_type as usize].wrapping_add(1);
-                        }
-                        u = next(u);
-                    }
-                    let cargo = first_max(&cargoes);
-                    let mut subtypes = [0u8; 256];
-                    u = v;
-                    while !u.is_null() {
-                        let cargo_type = (s.cargo_type)(u);
-                        if cargo_type == cargo
-                            && (crate::engine_capabilities::openttd_rust_engine_can_carry_abi(
-                                s.capabilities,
-                                (s.vehicle.engine)(handle(u)).0.as_ptr(),
-                            ) != 0)
-                        {
-                            let subtype = usize::from((s.cargo_subtype)(u));
-                            subtypes[subtype] = subtypes[subtype].wrapping_add(1);
-                        }
-                        u = next(u);
-                    }
-                    u32::from(classes)
-                        | u32::from(cargo) << 8
-                        | u32::from(first_max(&subtypes)) << 16
-                        | u32::from(user_data) << 24
-                }
-                0x43 => (s.company_info)(handle(v).owner_raw(), livery(s, engine(v), v)),
-                0x4d => {
-                    let mut before = 0u8;
-                    let mut after = 0u8;
-                    let mut u = v;
-                    while crate::vehicle::VehicleRef::of(u).is_articulated_part() {
-                        before = before.wrapping_add(1);
-                        u = crate::vehicle::VehicleRef::of(u)
-                            .previous()
-                            .map_or(std::ptr::null_mut(), |v| v.0.as_ptr());
-                    }
-                    u = v;
-                    while crate::vehicle::VehicleRef::of(u).has_articulated_part() {
-                        after = after.wrapping_add(1);
-                        u = next(u);
-                    }
-                    u32::from(before) | u32::from(after) << 8
-                }
-                _ => unreachable!(),
-            };
-            // Each field is accessed separately; cache is never borrowed across a service.
-            match field {
-                0 => (*cache).position_consist_length = value,
-                1 => (*cache).position_same_id_length = value,
-                2 => (*cache).consist_cargo_information = value,
-                3 => (*cache).company_information = value,
-                _ => (*cache).position_in_vehicle = value,
-            }
-            let mut valid = u32::from((*cache).cache_valid);
-            crate::bitmath_func::set_bit(&mut valid, bit);
-            (*cache).cache_valid = valid as u8;
-        }
-        let value = match field {
-            0 => (*cache).position_consist_length,
-            1 => (*cache).position_same_id_length,
-            2 => (*cache).consist_cargo_information,
-            3 => (*cache).company_information,
-            _ => (*cache).position_in_vehicle,
-        };
-        if variable != 0x42 {
-            return value;
-        }
-        let cargo = (value >> 8) as u8;
-        let bitnum = if cargo == INVALID_CARGO {
-            255
-        } else if grf.is_null() || (s.shared.grf_file_version)(grf) < 8 {
-            (s.cargo_bitnum)(cargo)
-        } else {
-            (s.shared.grf_cargo_map)(grf, cargo)
-        };
-        (value & 0xffff_00ff) | u32::from(bitnum) << 8
-    }
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_grf_cache_new() -> *mut Cache {
-    Box::into_raw(Box::<VehicleCacheOwner>::default()).cast()
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_visual_cache(cache: *mut Cache) -> *mut u8 {
-    unsafe { &raw mut (*cache.cast::<VehicleCacheOwner>()).visual_effect }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_grf_cache_delete(cache: *mut Cache) {
-    unsafe {
-        drop(Box::from_raw(cache.cast::<VehicleCacheOwner>()));
-    }
-}
-/// `Vehicle::InvalidateNewGRFCache`: invalidates cached `NewGRF` variables.
-///
-/// # Safety
-/// `v` is a live serialized record.
-pub(crate) unsafe fn invalidate_newgrf_cache(s: &Services, v: VehicleRef) {
-    // SAFETY: As this function's contract; the cache belongs to `v`.
-    unsafe { (*(s.cache)(v.0.as_ptr())).cache_valid = 0 };
-}
-/// `Vehicle::InvalidateNewGRFCacheOfChain`: invalidates cached `NewGRF` variables of all
-/// vehicles in the chain (after the current vehicle).
-///
-/// # Safety
-/// `v` and its chain are live serialized records.
-pub(crate) unsafe fn invalidate_newgrf_cache_of_chain(s: &Services, v: VehicleRef) {
-    let mut u = Some(v);
-    while let Some(part) = u {
-        // SAFETY: As this function's contract.
-        unsafe { invalidate_newgrf_cache(s, part) };
-        u = part.next();
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_grf_invalidate(s: &Services, v: V, chain: bool) {
-    // SAFETY: The native `this` is a live serialized record.
-    unsafe {
-        if chain {
-            invalidate_newgrf_cache_of_chain(s, handle(v));
-        } else {
-            invalidate_newgrf_cache(s, handle(v));
-        }
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_grf_fill(s: &Services, v: V) {
-    unsafe {
-        for (bit, variable) in [0x40, 0x41, 0x42, 0x43, 0x4d].into_iter().enumerate() {
-            if (*(s.cache)(v)).cache_valid & (1 << bit) == 0 {
-                cached_variable(s, v, variable, null());
-            }
-        }
-        crate::movement::native_assert(
-            s.shared,
-            (*(s.cache)(v)).cache_valid == (1 << NCVV_END) - 1,
+pub(crate) fn give_test_group(engine: *const crate::engine_type::OpenTTDEngine) {
+    crate::vehicle::EngineRef::of(engine)
+        .grf_prop()
+        .set_sprite_group(
+            CargoGRFFileProps::SG_DEFAULT,
+            (&raw const TEST_GROUP).cast(),
         );
-    }
 }
-/// `UsesWagonOverride` (`newgrf_engine.cpp`): check if a wagon is currently using a wagon
-/// override.
-pub(crate) fn uses_wagon_override(s: &Services, v: VehicleRef) -> bool {
-    crate::services_assert::assert_with(|| {
-        v.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
-    });
-    // SAFETY: A live record and the immutable binding; one field read.
-    !unsafe { (s.cached_override)(v.0.as_ptr()) }.is_null()
-}
-unsafe fn wagon_override(s: &Services, id: u16, cargo: u8, overriding: u16) -> Group {
-    let engine = unsafe { (s.engine_by_id)(id) };
-    crate::engine::bindings::get_wagon_override_sprite_set(
-        crate::vehicle::EngineRef::of(engine),
-        crate::cargo_type::CargoType(cargo),
-        crate::engine_type::EngineID(overriding),
-    )
-    .cast()
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_wagon_override(
-    s: &Services,
-    id: u16,
-    cargo: u8,
-    overriding: u16,
-) -> Group {
-    unsafe { wagon_override(s, id, cargo, overriding) }
-}
-unsafe fn init(s: &Services, id: u16, v: V, wagon: u8, rotor: bool) -> State {
-    unsafe {
-        let scope = Scope {
-            v,
-            self_type: id,
-            rotor_in_gui: rotor,
-        };
-        let mut state = State {
-            self_scope: scope,
-            parent: Scope {
-                v: if v.is_null() {
-                    v
-                } else {
-                    crate::vehicle::VehicleRef::of(v).first().0.as_ptr()
-                },
-                ..scope
-            },
-            relative: scope,
-            cached_relative_count: 0,
-            root: null(),
-        };
-        if wagon == 3 {
-            state.root = wagon_override(s, id, crate::newgrf_commons::SG_DEFAULT, id);
-        } else {
-            if wagon != 0 && !v.is_null() && ground(v) {
-                crate::movement::native_assert(s.shared, engine(v) == id);
-                state.root = if wagon == 2 && handle(v).vehicle_type_raw() == 0 {
-                    (s.cached_override)(v)
-                } else {
-                    wagon_override(s, engine(v), (s.cargo_type)(v), first_engine(v))
-                };
-            }
-            if state.root.is_null() {
-                use crate::newgrf_commons::CargoGRFFileProps;
-                let cargo = if v.is_null() {
-                    CargoGRFFileProps::SG_PURCHASE
-                } else {
-                    crate::cargo_type::CargoType((s.cargo_type)(v))
-                };
-                state.root = crate::newgrf_commons::get_first_sprite_group_of(
-                    [cargo, CargoGRFFileProps::SG_DEFAULT],
-                    |cargo| {
-                        crate::vehicle::EngineRef::of((s.engine_by_id)(id))
-                            .grf_prop()
-                            .get_sprite_group(cargo)
-                            .cast()
-                    },
-                );
-            }
-        }
-        state
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_resolver_init(
-    s: &Services,
-    state: *mut State,
-    id: u16,
-    v: V,
-    wagon: u8,
-    rotor: bool,
-) {
-    unsafe {
-        state.write(init(s, id, v, wagon, rotor));
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_scope_set(scope: *mut Scope, v: V) {
-    unsafe {
-        (*scope).set_vehicle(v);
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_scope_random(
-    s: &Services,
-    scope: *const Scope,
-    triggers: bool,
-) -> u32 {
-    unsafe { scope_random(s, scope, triggers) }
-}
-/// `VehicleScopeResolver::GetRandomBits`, or `GetRandomTriggers` for `triggers`.
+
+/// The evaluating record's self scope, for a test's native group.
 ///
 /// # Safety
-/// `scope` is the evaluating object's live scope.
-pub(crate) unsafe fn scope_random(s: &Services, scope: *const Scope, triggers: bool) -> u32 {
-    unsafe {
-        let v = (*scope).v;
-        if v.is_null() {
-            return 0;
-        }
-        if triggers {
-            u32::from((s.waiting)(v))
-        } else {
-            u32::from((s.random_bits)(v))
-        }
-    }
+/// `ro` is a vehicle object's record under evaluation.
+#[cfg(test)]
+#[allow(unsafe_code, reason = "the evaluating record's bound scope")]
+pub(crate) unsafe fn test_self_scope(ro: *const ResolverObject) -> VehicleScopeResolver {
+    // SAFETY: The caller's contract: a bound vehicle scope.
+    unsafe { *(*ro).scopes.self_scope.data.vehicle }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
-    s: &Services,
-    state: *mut State,
-    _ro: *const c_void,
-    scope: u8,
-    relative: u8,
-) -> u8 {
-    unsafe {
-        get_scope(
-            s,
-            state,
-            crate::newgrf_spritegroup::VarSpriteGroupScope(scope),
-            relative,
-        )
-        .0
+
+/// `GetVehicleProperty` returns the callback's result when callback 0x36 answers and the
+/// fallback when it fails. The properties and fallbacks are those the aircraft and road
+/// boundary fixtures supply.
+#[cfg(test)]
+mod property_tests {
+    use super::{Services, TEST_TABLE, get_vehicle_property, give_test_group};
+    use crate::engine_type::OpenTTDEngine;
+    use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
+    use crate::newgrf_properties::PropertyID;
+    use crate::newgrf_spritegroup::{ResolverObject, ResolverResult, ResultValue, SpriteGroup};
+    use crate::vehicle::VehicleRef;
+    use crate::vehicle_type::VehicleType;
+    use std::cell::Cell;
+
+    thread_local! {
+        static ENGINE: Cell<*const OpenTTDEngine> = const { Cell::new(std::ptr::null()) };
+        /// The callback's answer, and the property it was last asked for.
+        static ANSWER: Cell<u16> = const { Cell::new(CALLBACK_FAILED) };
+        static ASKED: Cell<Option<(u16, u32)>> = const { Cell::new(None) };
     }
-}
-/// `VehicleResolverObject::GetScope`: the scope it returns, after it updates the relative
-/// scope.
-///
-/// # Safety
-/// `state` is the evaluating object's live state.
-pub(crate) unsafe fn get_scope(
-    _s: &Services,
-    state: *mut State,
-    scope: crate::newgrf_spritegroup::VarSpriteGroupScope,
-    relative: u8,
-) -> crate::newgrf_spritegroup::VarSpriteGroupScope {
-    unsafe {
-        if scope != crate::newgrf_spritegroup::VarSpriteGroupScope::VSG_SCOPE_RELATIVE {
-            return scope;
-        }
-        let self_v = (*state).self_scope.v;
-        let mut count = i32::from(relative & 15);
-        if !self_v.is_null() && (relative != (*state).cached_relative_count || count == 0) {
-            // Note: This caching only works as long as the VSG_SCOPE_RELATIVE cannot be used in
-            // VarAct2 with procedure calls.
-            if count == 0 {
-                count = crate::newgrf_spritegroup::get_register(0x100);
-            }
-            let v = match relative >> 6 {
-                // count back (away from the engine), starting at this vehicle
-                0 => self_v,
-                // count forward (toward the engine), starting at this vehicle
-                1 => {
-                    count = count.wrapping_neg();
-                    self_v
-                }
-                // count back, starting at the engine
-                2 => (*state).parent.v,
-                // count back, starting at the first vehicle in this chain of vehicles with the
-                // same ID, as for vehicle variable 41
-                _ => {
-                    let mut first: V = null_mut();
-                    let mut u = crate::vehicle::VehicleRef::of(self_v).first().0.as_ptr();
-                    while u != self_v {
-                        if engine(u) != engine(self_v) {
-                            first = null_mut();
-                        } else if first.is_null() {
-                            first = u;
-                        }
-                        u = next(u);
-                    }
-                    if first.is_null() { self_v } else { first }
-                }
-            };
-            // Original initializes cached_relative_count but never updates it.
-            let relative_v = crate::vehicle::VehicleRef::move_by(v, count);
-            (*state).relative.set_vehicle(relative_v);
-        }
-        scope
+    extern "C" fn engine(_: u16) -> *const OpenTTDEngine {
+        ENGINE.get()
     }
-}
-/// `VehicleResolverObject::ResolveReal`.
-///
-/// # Safety
-/// `state` is the evaluating object's live state and `group` a live `RealSpriteGroup`.
-pub(crate) unsafe fn resolve_real(
-    s: &Services,
-    common: &crate::newgrf_spritegroup::Services,
-    state: *const State,
-    group: *const crate::newgrf_spritegroup::SpriteGroup,
-) -> *const crate::newgrf_spritegroup::SpriteGroup {
-    use crate::newgrf_spritegroup::{loaded, loading};
-    unsafe {
-        let v = (*state).self_scope.v;
-        if v.is_null() {
-            let loading = loading(common, group);
-            if loading.len != 0 {
-                return *loading.data;
-            }
-            let loaded = loaded(common, group);
-            if loaded.len != 0 {
-                return *loaded.data;
-            }
-            return null();
+    extern "C" fn cargo_type(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
+        0
+    }
+    #[allow(unsafe_code, reason = "the evaluating record")]
+    extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
+        // SAFETY: The evaluator passes its live record.
+        let (callback, param1) = unsafe { ((*ro).callback, (*ro).callback_param1) };
+        ASKED.set(Some((callback.0, param1)));
+        let answer = ANSWER.get();
+        if answer == CALLBACK_FAILED {
+            return ResolverResult::Monostate.into();
         }
-        let order = (s.order)(crate::vehicle::VehicleRef::of(v).first().0.as_ptr());
-        let not_loading = order.unload == crate::order_type::OUFB_NO_UNLOAD
-            && order.load == crate::order_type::OLFB_NO_LOAD;
-        let in_motion = !order.loading || not_loading;
-        let groups = if in_motion {
-            loaded(common, group)
-        } else {
-            loading(common, group)
+        ResolverResult::CallbackResult(answer).into()
+    }
+    extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
+        thread_local! {
+            static TABLE: &'static crate::newgrf_spritegroup::Services =
+                Box::leak(Box::new(crate::newgrf_spritegroup::native_table(answer)));
+        }
+        TABLE.with(|t| std::ptr::from_ref(*t))
+    }
+
+    #[test]
+    #[allow(unsafe_code, reason = "the test's own records")]
+    fn get_vehicle_property_returns_the_fallback_when_the_callback_fails() {
+        let _lock = crate::newgrf_spritegroup::temp_store_lock();
+        let capabilities: &'static _ = Box::leak(Box::new(
+            (crate::engine_capabilities::TEST_TABLE).with_engine(engine),
+        ));
+        let s = Services {
+            capabilities,
+            cargo_type,
+            common,
+            ..TEST_TABLE
         };
-        let totalsets = groups.len as u32;
-        if totalsets == 0 {
-            return null();
-        }
-        let cargo = (*(s.cargo_owner)(v)).stored_count();
-        let set = cargo.wrapping_mul(totalsets)
-            / u32::from(crate::vehicle::VehicleRef::of(v).cargo_cap().max(1));
-        *groups.data.add(set.min(totalsets - 1) as usize)
-    }
-}
-/// `VehicleResolverObject::WO_NONE`: no wagon override.
-const WO_NONE: u8 = 0;
-/// `VehicleResolverObject::WO_UNCACHED`: the uncached wagon override.
-const WO_UNCACHED: u8 = 1;
-
-/// The arguments of `GetVehicleCallback` and `GetVehicleCallbackParent`.
-pub(crate) struct VehicleCallback<'a> {
-    /// The callback to evaluate.
-    pub callback: CallbackID,
-    /// First parameter of the callback.
-    pub param1: u32,
-    /// Second parameter of the callback.
-    pub param2: u32,
-    /// Engine type of the vehicle to evaluate the callback for.
-    pub engine: EngineID,
-    /// The vehicle to evaluate the callback for, or `None` if it doesn't exist yet.
-    pub v: Option<VehicleRef>,
-    /// `GetVehicleCallbackParent`'s vehicle for the parent scope.
-    pub parent: Option<V>,
-    /// Additional result values from registers 100+, written only where the callback
-    /// result sets them.
-    pub regs100: &'a mut [std::mem::MaybeUninit<i32>],
-}
-
-/// `GetVehicleCallback`, or `GetVehicleCallbackParent` where `parent` is given: evaluate a
-/// newgrf callback for vehicles. Returns the value the callback returned, or
-/// `CALLBACK_FAILED` if it failed.
-pub(crate) fn resolve_vehicle_callback(s: &Services, args: VehicleCallback<'_>) -> u16 {
-    let VehicleCallback {
-        callback,
-        param1,
-        param2,
-        engine,
-        v,
-        parent,
-        regs100,
-    } = args;
-    let v = v.map_or(null_mut(), |v| v.0.as_ptr());
-    let wagon = if parent.is_some() {
-        WO_NONE
-    } else {
-        WO_UNCACHED
-    };
-    // SAFETY: A handle names a live record of the serialized game state, and a parent is
-    // the caller's live vehicle.
-    unsafe {
-        let mut state = init(s, engine.0, v, wagon, false);
-        if let Some(parent) = parent {
-            state.parent.set_vehicle(parent);
-        }
-        // No Rust reference into state is retained while generic Action2 reenters.
-        (s.resolve_callback)(
-            &raw mut state,
-            engine.0,
-            callback.0,
-            param1,
-            param2,
-            regs100.as_mut_ptr().cast::<i32>(),
-            regs100.len(),
-        )
-    }
-}
-
-/// `GetVehicleCallback(callback, param1, param2, engine, v)` with no register output.
-pub(crate) fn get_vehicle_callback(
-    s: &Services,
-    callback: CallbackID,
-    param1: u32,
-    param2: u32,
-    engine: EngineID,
-    v: Option<VehicleRef>,
-) -> u16 {
-    resolve_vehicle_callback(
-        s,
-        VehicleCallback {
-            callback,
-            param1,
-            param2,
-            engine,
-            v,
-            parent: None,
-            regs100: &mut [],
-        },
-    )
-}
-
-/// The export of [`resolve_vehicle_callback`]; `regs` and `count` give the register output.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_callback(
-    s: &Services,
-    callback: u16,
-    p1: u32,
-    p2: u32,
-    id: u16,
-    v: V,
-    parent: V,
-    override_parent: bool,
-    regs: *mut i32,
-    count: usize,
-) -> u16 {
-    let regs100: &mut [std::mem::MaybeUninit<i32>] = if regs.is_null() {
-        &mut []
-    } else {
-        // SAFETY: The caller's span of `count` registers, live for the call; the slice
-        // claims no initialisation.
-        unsafe { std::slice::from_raw_parts_mut(regs.cast(), count) }
-    };
-    resolve_vehicle_callback(
-        s,
-        VehicleCallback {
-            callback: CallbackID(callback),
-            param1: p1,
-            param2: p2,
-            engine: EngineID(id),
-            v: std::ptr::NonNull::new(v).map(VehicleRef),
-            parent: override_parent.then_some(parent),
-            regs100,
-        },
-    )
-}
-/// `GetEngineProperty`: callback 0x36 for `property` of `engine`, or `orig_value` if the
-/// callback fails. `v` is `None` for an engine without a vehicle.
-pub(crate) fn get_engine_property(
-    s: &Services,
-    engine: EngineID,
-    property: PropertyID,
-    orig_value: i32,
-    v: Option<VehicleRef>,
-    is_signed: bool,
-) -> i32 {
-    let callback = get_vehicle_callback(
-        s,
-        CBID_VEHICLE_MODIFY_PROPERTY,
-        u32::from(property.0),
-        0,
-        engine,
-        v,
-    );
-    if callback != CALLBACK_FAILED {
-        if is_signed {
-            /* Sign extend 15 bit integer */
-            return i32::from((callback << 1) as i16) / 2;
-        }
-        return i32::from(callback);
-    }
-
-    orig_value
-}
-/// `GetVehicleProperty(v, property, orig_value)`, the unsigned form.
-pub(crate) fn get_vehicle_property(
-    s: &Services,
-    v: VehicleRef,
-    property: PropertyID,
-    orig_value: i32,
-) -> i32 {
-    get_engine_property(s, v.engine_type(), property, orig_value, Some(v), false)
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_property(
-    s: &Services,
-    id: u16,
-    property: u8,
-    fallback: i32,
-    v: V,
-    signed: bool,
-) -> i32 {
-    let v = std::ptr::NonNull::new(v).map(VehicleRef);
-    get_engine_property(s, EngineID(id), PropertyID(property), fallback, v, signed)
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_build_probability(
-    s: &Services,
-    v: V,
-    id: u16,
-    kind: u8,
-) -> i8 {
-    let result = get_vehicle_callback(
-        s,
-        CBID_VEHICLE_BUILD_PROBABILITY,
-        u32::from(kind),
-        0,
-        EngineID(id),
-        std::ptr::NonNull::new(v).map(VehicleRef),
-    );
-    if result == CALLBACK_FAILED {
-        -1
-    } else {
-        i8::from(u32::from(result) + s.shared.random_range(100) >= 100)
-    }
-}
-unsafe fn randomise(s: &Services, v: V, trigger: u8, base: u16, first: bool) {
-    unsafe {
-        crate::movement::native_assert(s.shared, !v.is_null());
-        let mut state = init(s, engine(v), v, 2, false);
-        let waiting = (s.waiting)(v) | (1 << trigger);
-        (s.write_waiting)(v, waiting);
-        let result = (s.resolve_random)(&raw mut state, engine(v), waiting);
-        (s.write_waiting)(v, (s.waiting)(v) & !(result.used as u8));
-        let random = s.shared.random() as u16; // Draw even if reseed is zero.
-        let bits = (s.random_bits)(v);
-        (s.write_random)(
-            v,
-            (bits & !(result.reseed as u16))
-                | ((if first { random } else { base }) & result.reseed as u16),
+        let e = crate::engine::openttd_rust_engine_new();
+        give_test_group(e);
+        ENGINE.set(e);
+        let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
+            std::ptr::null_mut(),
+            VehicleType::VEH_AIRCRAFT,
         );
-        match trigger {
-            0 => {
-                crate::movement::native_assert(s.shared, first);
-                randomise(
-                    s,
-                    crate::vehicle::VehicleRef::of(v).first().0.as_ptr(),
-                    Trigger::AnyNewCargo.0,
-                    random,
-                    false,
-                );
-            }
-            1 => {
-                let u = next(v);
-                if !u.is_null() {
-                    randomise(s, u, trigger, 0, true);
-                }
-            }
-            2 => {
-                let u = next(v);
-                if !u.is_null() {
-                    randomise(s, u, trigger, if first { random } else { base }, false);
-                }
-            }
-            3 => {
-                crate::movement::native_assert(s.shared, !first);
-                let u = next(v);
-                if !u.is_null() {
-                    randomise(s, u, trigger, base, false);
-                }
-            }
-            _ => {}
+        // SAFETY: The test's fresh record is its own first part.
+        unsafe { (*record).first = record };
+        let v = VehicleRef::of(record);
+        for (property, fallback) in [
+            (PropertyID::PROP_AIRCRAFT_SPEED, 0),
+            (PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD, 71),
+            (PropertyID::PROP_AIRCRAFT_RANGE, 41),
+            (PropertyID::PROP_ROADVEH_CARGO_AGE_PERIOD, 0),
+            (PropertyID::PROP_ROADVEH_RUNNING_COST_FACTOR, 3),
+        ] {
+            ANSWER.set(CALLBACK_FAILED);
+            assert_eq!(
+                get_vehicle_property(&s, v, property, fallback, false),
+                fallback
+            );
+            assert_eq!(
+                ASKED.get(),
+                Some((
+                    CallbackID::CBID_VEHICLE_MODIFY_PROPERTY.0,
+                    u32::from(property.0)
+                ))
+            );
+            ANSWER.set(200);
+            assert_eq!(get_vehicle_property(&s, v, property, fallback, false), 200);
+        }
+        // SAFETY: The test's owners, deleted once.
+        unsafe {
+            crate::vehicle_base::openttd_rust_vehicle_record_delete(record);
+            crate::engine::openttd_rust_engine_destroy(e);
         }
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_randomise(s: &Services, v: V, trigger: u8) {
-    unsafe {
-        invalidate_newgrf_cache_of_chain(s, handle(v));
-        randomise(s, v, trigger, 0, true);
-        invalidate_newgrf_cache_of_chain(s, handle(v));
-    }
-}
-// Named source compatibility helpers. Opaque shells remain native; these helpers
-// read only scalars at the original branches and never retain owner references.
-unsafe fn current_max_speed(s: &Services, v: V, kind: u8) -> i32 {
-    unsafe {
-        match kind {
-            0 => crate::train::get_current_max_speed(
-                &*(s.train_services)(),
-                s.shared,
-                crate::train::Handle::from_vehicle(crate::vehicle::VehicleRef::of(v)),
-            ),
-            1 => crate::road::current_max_speed(s.shared, handle(v)),
-            2 => crate::ship_control::get_current_max_speed(handle(v)),
-            3 => crate::aircraft::speed_old_units(u32::from((handle(v)).cached_max_speed())) as i32,
-            _ => 0,
-        }
-    }
-}
-unsafe fn old_subtype(s: &Services, v: V, kind: u8) -> u32 {
-    match kind {
-        0 => {
-            let subtype = handle(v).subtype();
-            if crate::ground_vehicle::is_engine(subtype) {
-                0
-            } else if crate::ground_vehicle::is_free_wagon(subtype) {
-                4
-            } else {
-                2
-            }
-        }
-        1 | 2 => 0,
-        3 | 5 => u32::from(handle(v).subtype()),
-        4 => u32::from(handle(v).subtype()) << 1,
-        _ => {
-            crate::movement::native_assert(s.shared, false);
-            unreachable!()
-        }
-    }
-}
-const AMS_TTDP_HANGAR: u32 = 0;
-const AMS_TTDP_TO_HANGAR: u32 = 1;
-const AMS_TTDP_TO_PAD1: u32 = 2;
-const AMS_TTDP_TO_PAD2: u32 = 3;
-const AMS_TTDP_TO_PAD3: u32 = 4;
-const AMS_TTDP_TO_ENTRY_2_AND_3_AND_H: u32 = 6;
-const AMS_TTDP_TO_JUNCTION: u32 = 7;
-const AMS_TTDP_TO_INWAY: u32 = 9;
-const AMS_TTDP_TO_OUTWAY: u32 = 11;
-const AMS_TTDP_TAKEOFF: u32 = 13;
-const AMS_TTDP_CLIMBING: u32 = 15;
-const AMS_TTDP_FLIGHT_APPROACH: u32 = 16;
-const AMS_TTDP_FLIGHT_TO_TOWER: u32 = 18;
-const AMS_TTDP_FLIGHT_DESCENT: u32 = 21;
-const AMS_TTDP_BRAKING: u32 = 22;
-const AMS_TTDP_HELI_TAKEOFF_AIRPORT: u32 = 23;
-const AMS_TTDP_HELI_LAND_AIRPORT: u32 = 25;
-const AMS_TTDP_HELI_TAKEOFF_HELIPORT: u32 = 26;
-const AMS_TTDP_HELI_LAND_HELIPORT: u32 = 28;
-const AMA_TTDP_IN_HANGAR: u32 = 0;
-const AMA_TTDP_ON_PAD1: u32 = 1;
-const AMA_TTDP_ON_PAD2: u32 = 2;
-const AMA_TTDP_ON_PAD3: u32 = 3;
-const AMA_TTDP_LANDING_TO_PAD1: u32 = 7;
-const AMA_TTDP_LANDING_TO_PAD2: u32 = 8;
-const AMA_TTDP_LANDING_TO_PAD3: u32 = 9;
-const AMA_TTDP_PAD1_TO_TAKEOFF: u32 = 13;
-const AMA_TTDP_LANDING_TO_HANGAR: u32 = 17;
-const AMA_TTDP_IN_FLIGHT: u32 = 18;
 
-unsafe fn aircraft_movement_state(s: &Services, v: V) -> u32 {
-    use crate::airport::{
-        AMD_BRAKE, AMD_EXACT_POSITION, AMD_HELI_LOWER, AMD_HELI_RAISE, AMD_HOLD, AMD_SLOW_TURN,
-        ENDLANDING, ENDTAKEOFF, FLYING, HANGAR, HELIENDLANDING, HELILANDING, HELIPAD1, HELIPAD2,
-        HELIPAD3, HELITAKEOFF, LANDING, STARTTAKEOFF, TAKEOFF, TERM1, TERM2, TERM3, TERM4, TERM5,
-        TERM6, TERM7, TERM8,
+/// The two native assertions no caller reaches: a wagon override for a vehicle of another
+/// engine, and the `NewCargo` trigger of a part that is not the first of its trigger.
+#[cfg(test)]
+mod assertion_tests {
+    use super::{
+        Services, TEST_TABLE, VehicleScopeResolver, WagonOverride,
+        do_trigger_vehicle_randomisation, vehicle_resolver_object_body,
     };
-    unsafe {
-        let st = (s.target_airport)(v);
-        if st.is_null() {
-            return AMS_TTDP_FLIGHT_TO_TOWER;
-        } // AMS_TTDP_FLIGHT_TO_TOWER
-        let leaves = &*(s.aircraft_leaves)();
-        let airport = crate::station_base::station_airport_get_fta(
-            st.cast_mut().cast(),
-            crate::newgrf_airport::runtime(),
-        );
-        let a = crate::vehicle::VehicleRef::of(v).aircraft_state();
-        let flags = (s.moving_flags)(airport, (*a).pos);
-        let has = |flag: u8| flags & (1u16 << flag) != 0;
-        match (*a).state {
-            HANGAR => {
-                if has(AMD_HELI_LOWER) {
-                    AMS_TTDP_HELI_LAND_AIRPORT
-                } else if has(AMD_SLOW_TURN) {
-                    AMS_TTDP_FLIGHT_TO_TOWER
-                } else if has(AMD_EXACT_POSITION) {
-                    AMS_TTDP_HANGAR
-                } else {
-                    AMS_TTDP_TO_HANGAR
-                }
-            }
-            TERM1 => {
-                if has(AMD_EXACT_POSITION) {
-                    AMS_TTDP_TO_PAD1
-                } else {
-                    AMS_TTDP_TO_JUNCTION
-                }
-            }
-            TERM2 => {
-                if has(AMD_EXACT_POSITION) {
-                    AMS_TTDP_TO_PAD2
-                } else {
-                    AMS_TTDP_TO_ENTRY_2_AND_3_AND_H
-                }
-            }
-            TERM3 | TERM4 | TERM5 | TERM6 | TERM7 | TERM8 => {
-                if has(AMD_EXACT_POSITION) {
-                    AMS_TTDP_TO_PAD3
-                } else {
-                    AMS_TTDP_TO_ENTRY_2_AND_3_AND_H
-                }
-            }
-            HELIPAD1 | HELIPAD2 | HELIPAD3 => {
-                if has(AMD_HELI_LOWER) {
-                    AMS_TTDP_HELI_LAND_AIRPORT
-                } else if has(AMD_SLOW_TURN) {
-                    AMS_TTDP_FLIGHT_TO_TOWER
-                } else {
-                    AMS_TTDP_TO_JUNCTION
-                }
-            }
-            TAKEOFF => AMS_TTDP_TO_OUTWAY,
-            STARTTAKEOFF => AMS_TTDP_TAKEOFF,
-            ENDTAKEOFF => AMS_TTDP_CLIMBING,
-            HELITAKEOFF => {
-                if (leaves.airport_delta_z)(airport) == 0 {
-                    if has(AMD_HELI_RAISE) {
-                        AMS_TTDP_HELI_TAKEOFF_AIRPORT
-                    } else {
-                        AMS_TTDP_TO_JUNCTION
-                    }
-                } else {
-                    AMS_TTDP_HELI_TAKEOFF_HELIPORT
-                }
-            }
-            FLYING => {
-                if has(AMD_HOLD) {
-                    AMS_TTDP_FLIGHT_APPROACH
-                } else {
-                    AMS_TTDP_FLIGHT_TO_TOWER
-                }
-            }
-            LANDING => AMS_TTDP_FLIGHT_DESCENT,
-            ENDLANDING => {
-                if has(AMD_BRAKE) {
-                    AMS_TTDP_BRAKING
-                } else {
-                    AMS_TTDP_TO_INWAY
-                }
-            }
-            HELILANDING | HELIENDLANDING => {
-                if has(AMD_HELI_LOWER) {
-                    if (leaves.airport_delta_z)(airport) == 0 {
-                        AMS_TTDP_HELI_LAND_AIRPORT
-                    } else {
-                        AMS_TTDP_HELI_LAND_HELIPORT
-                    }
-                } else {
-                    AMS_TTDP_FLIGHT_TO_TOWER
-                }
-            }
-            _ => AMS_TTDP_HANGAR,
-        }
+    use crate::engine_type::{EngineID, OpenTTDEngine};
+    use crate::newgrf_callbacks::CallbackID;
+    use crate::newgrf_spritegroup::ResolverObject;
+    use crate::vehicle::VehicleRef;
+    use crate::vehicle_type::{VehicleRandomTrigger, VehicleType};
+
+    extern "C" fn engine(_: u16) -> *const OpenTTDEngine {
+        crate::engine::openttd_rust_engine_new()
     }
-}
-unsafe fn aircraft_movement_action(v: V) -> u32 {
-    use crate::airport::{
-        ENDLANDING, ENDTAKEOFF, FLYING, HANGAR, HELIENDLANDING, HELILANDING, HELIPAD1, HELIPAD2,
-        HELIPAD3, HELITAKEOFF, LANDING, STARTTAKEOFF, TAKEOFF, TERM1, TERM2, TERM3, TERM4, TERM5,
-        TERM6, TERM7, TERM8,
-    };
-    unsafe {
-        let a = crate::vehicle::VehicleRef::of(v).aircraft_state();
-        match (*a).state {
-            HANGAR => {
-                if (handle(v)).cur_speed() > 0 {
-                    AMA_TTDP_LANDING_TO_HANGAR
-                } else {
-                    AMA_TTDP_IN_HANGAR
-                }
-            }
-            TERM1 | HELIPAD1 => {
-                if handle(v).current_order().kind() == OrderType::OT_LOADING {
-                    AMA_TTDP_ON_PAD1
-                } else {
-                    AMA_TTDP_LANDING_TO_PAD1
-                }
-            }
-            TERM2 | HELIPAD2 => {
-                if handle(v).current_order().kind() == OrderType::OT_LOADING {
-                    AMA_TTDP_ON_PAD2
-                } else {
-                    AMA_TTDP_LANDING_TO_PAD2
-                }
-            }
-            TERM3 | TERM4 | TERM5 | TERM6 | TERM7 | TERM8 | HELIPAD3 => {
-                if handle(v).current_order().kind() == OrderType::OT_LOADING {
-                    AMA_TTDP_ON_PAD3
-                } else {
-                    AMA_TTDP_LANDING_TO_PAD3
-                }
-            }
-            TAKEOFF | STARTTAKEOFF | ENDTAKEOFF | HELITAKEOFF => AMA_TTDP_PAD1_TO_TAKEOFF,
-            FLYING => AMA_TTDP_IN_FLIGHT,
-            LANDING | ENDLANDING | HELILANDING | HELIENDLANDING => {
-                if handle(v).current_order().kind() == OrderType::OT_GOTO_DEPOT {
-                    AMA_TTDP_LANDING_TO_HANGAR
-                } else {
-                    AMA_TTDP_LANDING_TO_PAD1
-                }
-            }
-            _ => AMA_TTDP_IN_HANGAR,
-        }
+    /// The marker each draw writes, so the isolated test can count the draws before the
+    /// assertion.
+    const DRAW_MARKER: &str = "newgrf_vehicle test random draw";
+    extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
+        eprintln!("{DRAW_MARKER}");
+        0x1234_5678
     }
-}
-fn service_date(date: i32) -> u32 {
-    date.wrapping_sub(crate::timer_game_common::DAYS_TILL_ORIGINAL_BASE_YEAR)
-        .clamp(0, i32::from(u16::MAX)) as u32
-}
-fn old_year(year: i32) -> u32 {
-    use crate::timer_game_common::{ORIGINAL_BASE_YEAR, ORIGINAL_MAX_YEAR};
-    (year.clamp(ORIGINAL_BASE_YEAR, ORIGINAL_MAX_YEAR) - ORIGINAL_BASE_YEAR) as u32
-}
-unsafe fn cargo_info(s: &Services, cargo: u8, grf: *const c_void) -> u32 {
-    unsafe {
-        let info = (s.cargo_info)(cargo);
-        u32::from(info.classes) << 16
-            | u32::from(info.weight) << 8
-            | u32::from((s.shared.grf_cargo_map)(grf, cargo))
+    extern "C" fn cargo_type(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
+        0
     }
-}
-unsafe fn variable(
-    s: &Services,
-    v: V,
-    rotor: bool,
-    ro: *const c_void,
-    grf: *const c_void,
-    callback: u16,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    use crate::direction_func::{change_dir_diff_raw, dir_difference_raw};
-    use crate::direction_type::{DIR_W, DIRDIFF_REVERSE, DIRDIFF_SAME};
-    use crate::newgrf_callbacks::{
-        CBID_NO_CALLBACK, CBID_RANDOM_TRIGGER, CBID_TRAIN_ALLOW_WAGON_ATTACH,
-        CBID_VEHICLE_32DAY_CALLBACK, CBID_VEHICLE_COLOUR_MAPPING, CBID_VEHICLE_SPAWN_VISUAL_EFFECT,
-        CBID_VEHICLE_START_STOP_CHECK,
-    };
-    unsafe {
-        let h = handle(v);
-        let kind = || h.vehicle_type_raw();
-        let check = |ok| crate::movement::native_assert(s.shared, ok);
-        match variable {
-            0x25 => {
-                return crate::engine_capabilities::openttd_rust_engine_grfid(
-                    s.capabilities,
-                    (s.vehicle.engine)(handle(v)).0.as_ptr(),
-                );
-            }
-            0x40 | 0x41 | 0x42 | 0x43 | 0x4d => return cached_variable(s, v, variable, grf),
-            0x44 => {
-                if kind() != 3 || !crate::aircraft::is_normal_aircraft(h.subtype()) {
-                    return u32::MAX;
-                }
-                let w = next(v);
-                crate::movement::native_assert(s.shared, !w.is_null());
-                let altitude = (h)
-                    .z_pos()
-                    .wrapping_sub((handle(w)).z_pos())
-                    .clamp(0, i32::from(u16::MAX));
-                let st = (s.target_airport)(v);
-                let leaves = &*(s.aircraft_leaves)();
-                let airport = if !st.is_null()
-                    && (leaves.airport_tile)(st) != crate::tile_type::INVALID_TILE
-                {
-                    let airports = crate::newgrf_airport::runtime();
-                    (airports.ttd_airport_type)(crate::station_base::station_airport_get_spec(
-                        st.cast(),
-                        airports,
-                    ))
-                    .0
-                } else {
-                    crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.0
-                };
-                return (altitude.min(i32::from(u8::MAX)) as u32) << 8 | u32::from(airport);
-            }
-            0x45 => {
-                if !ground(v) {
-                    return 0;
-                }
-                let p = crate::vehicle::VehicleRef::of(v)
-                    .previous()
-                    .map_or(std::ptr::null_mut(), |v| v.0.as_ptr());
-                let n = next(v);
-                let direction = (h).direction_raw();
-                let f = if p.is_null() {
-                    DIRDIFF_SAME
-                } else {
-                    dir_difference_raw((handle(p)).direction_raw(), direction, check)
-                };
-                let b = if n.is_null() {
-                    DIRDIFF_SAME
-                } else {
-                    dir_difference_raw(direction, (handle(n)).direction_raw(), check)
-                };
-                let t = change_dir_diff_raw(f, b);
-                let encode = |d| u32::from(if d > DIRDIFF_REVERSE { d | 8 } else { d });
-                return encode(t) << 16 | encode(b) << 8 | encode(f);
-            }
-            0x46 => return crate::vehicle::VehicleRef::of(v).motion_counter(),
-            0x47 => return cargo_info(s, (s.cargo_type)(v), grf),
-            0x48 => {
-                return u32::from((s.vehicle.engine)(h).flags().0);
-            }
-            0x49 => return (s.build_year)(v) as u32,
-            0x4a => {
-                let tile = (h).tile_raw();
-                match kind() {
-                    0 => {
-                        let rt = crate::map_func::World::new(s.shared)
-                            .get_tile_rail_type(crate::tile_type::TileIndex(tile));
-                        let types =
-                            crate::train::Handle::from_vehicle(crate::vehicle::VehicleRef::of(v))
-                                .railtypes()
-                                .0;
-                        return (u32::from((s.rail_catenary)(rt)) * 0x200)
-                            | (u32::from((s.powered_rail)(types, rt)) * 0x100)
-                            | u32::from(crate::type_registry::openttd_rust_rail_reverse(
-                                rt.0, grf,
-                            ));
-                    }
-                    1 => {
-                        let rtt = crate::road::get_road_tram_type((s.roadtype)(v));
-                        let rt = (s.tile_roadtype)(tile, rtt);
-                        return (u32::from((s.road_catenary)(rt)) * 0x200)
-                            | 0x100
-                            | u32::from(crate::type_registry::openttd_rust_road_reverse(
-                                rt.0, grf,
-                            ));
-                    }
-                    _ => return 0,
-                }
-            }
-            0x4b => return (s.last_service)(v) as u32,
-            0x4c => {
-                return if (s.primary)(v) {
-                    current_max_speed(s, v, kind()) as u32
-                } else {
-                    0
-                };
-            }
-            0x60 => {
-                if kind() != 0 {
-                    return u32::from(
-                        u32::from(
-                            (*(s.vehicle.engine)(h).0.as_ptr())
-                                .bindings
-                                .grf_prop
-                                .local_id,
-                        ) == parameter,
-                    );
-                }
-                let mut count = 0u32;
-                let mut u = v;
-                while !u.is_null() {
-                    if u32::from(
-                        (*(s.vehicle.engine)(handle(u)).0.as_ptr())
-                            .bindings
-                            .grf_prop
-                            .local_id,
-                    ) == parameter
-                    {
-                        count = count.wrapping_add(1);
-                    }
-                    u = next(u);
-                }
-                return count;
-            }
-            0x61 => {
-                if ground(v)
-                    && parameter != 0x61
-                    && [
-                        CBID_NO_CALLBACK.0,
-                        CBID_RANDOM_TRIGGER.0,
-                        CBID_TRAIN_ALLOW_WAGON_ATTACH.0,
-                        CBID_VEHICLE_START_STOP_CHECK.0,
-                        CBID_VEHICLE_32DAY_CALLBACK.0,
-                        CBID_VEHICLE_COLOUR_MAPPING.0,
-                        CBID_VEHICLE_SPAWN_VISUAL_EFFECT.0,
-                    ]
-                    .contains(&callback)
-                {
-                    let u = crate::vehicle::VehicleRef::move_by(
-                        v,
-                        crate::newgrf_spritegroup::get_register(0x10f),
-                    );
-                    if u.is_null() {
-                        return 0;
-                    }
-                    if parameter == 0x5f {
-                        return u32::from((s.random_bits)(u)) << 8 | u32::from((s.waiting)(u));
-                    }
-                    return self::variable(
-                        s,
-                        u,
-                        rotor,
-                        ro,
-                        grf,
-                        callback,
-                        parameter as u8,
-                        crate::newgrf_spritegroup::get_register(0x10e) as u32,
-                        available,
-                    );
-                }
-            }
-            0x62 => {
-                if !ground(v) {
-                    return 0;
-                }
-                let u = crate::vehicle::VehicleRef::move_by(v, i32::from(parameter as i8));
-                if u.is_null() {
-                    return 0;
-                }
-                let prev = (parameter as i8) < 0;
-                let a = (h).direction_raw();
-                let b = (handle(u)).direction_raw();
-                let mut result = u32::from(if prev {
-                    dir_difference_raw(b, a, check)
-                } else {
-                    dir_difference_raw(a, b, check)
-                });
-                if result > u32::from(DIRDIFF_REVERSE) {
-                    result |= 8;
-                }
-                if (handle(u)).vehstatus_raw() & crate::vehicle_base::VS_HIDDEN != 0 {
-                    result |= 0x80;
-                }
-                let a = (h.x_pos(), h.y_pos(), h.z_pos());
-                let b = (handle(u).x_pos(), handle(u).y_pos(), handle(u).z_pos());
-                let difference = |a: i32, b: i32| {
-                    (if prev {
-                        b.wrapping_sub(a)
-                    } else {
-                        a.wrapping_sub(b)
-                    } as u32)
-                        & 0xff
-                };
-                return result
-                    | difference(a.0, b.0) << 8
-                    | difference(a.1, b.1) << 16
-                    | difference(a.2, b.2) << 24;
-            }
-            0x63 => match kind() {
-                0 => {
-                    let param = crate::services::RailType(
-                        crate::type_registry::openttd_rust_rail_translate(parameter as u8, grf),
-                    );
-                    if param.0 == crate::rail_type::INVALID_RAILTYPE {
-                        return 0;
-                    }
-                    let tile = crate::map_func::World::new(s.shared)
-                        .get_tile_rail_type(crate::tile_type::TileIndex((h).tile_raw()));
-                    if tile.0 == param.0 {
-                        return 15;
-                    }
-                    return (u32::from((s.powered_single_rail)(param, tile)) * 4)
-                        | (u32::from((s.compatible_rail)(param, tile)) * 2)
-                        | 1;
-                }
-                1 => {
-                    let rtt = crate::road::get_road_tram_type((s.roadtype)(v));
-                    let param = crate::services::RoadType(
-                        crate::type_registry::openttd_rust_road_translate(
-                            rtt,
-                            parameter as u8,
-                            grf,
-                        ),
-                    );
-                    if param.0 == crate::road_type::INVALID_ROADTYPE {
-                        return 0;
-                    }
-                    let tile = (s.tile_roadtype)((h).tile_raw(), rtt);
-                    if tile.0 == param.0 {
-                        return 15;
-                    }
-                    return if (s.shared.road_powered)(param.0, tile.0) {
-                        7
-                    } else {
-                        1
-                    };
-                }
-                _ => return 0,
-            },
-            0x64 => {
-                if kind() != 0 {
-                    return (s.vehicle.engine)(h)
-                        .badges()
-                        .get_badge_variable_result_raw(s.shared, ro, parameter);
-                }
-                if u64::from(parameter) >= (s.badge_count)(grf) as u64 {
-                    return u32::MAX;
-                }
-                let badge = (s.badge_at)(grf, parameter);
-                let mut count = 0u32;
-                let mut u = v;
-                while !u.is_null() {
-                    if (*((s.vehicle.engine)(handle(u)).0.as_ptr()))
-                        .bindings
-                        .badges
-                        .as_slice()
-                        .contains(&badge)
-                    {
-                        count = count.wrapping_add(1);
-                    }
-                    u = next(u);
-                }
-                return count;
-            }
-            0x65 => match kind() {
-                0 => {
-                    return (s.rail_badge)(((&*(s.ground)()).rail_type)((h).tile_raw()))
-                        .get_badge_variable_result_raw(s.shared, ro, parameter);
-                }
-                1 => {
-                    let rtt = crate::road::get_road_tram_type((s.roadtype)(v));
-                    return (s.road_badge)((s.tile_roadtype)((h).tile_raw(), rtt))
-                        .get_badge_variable_result_raw(s.shared, ro, parameter);
-                }
-                _ => return u32::MAX,
-            },
-            0x7a => {
-                return (s.vehicle.engine)(h)
-                    .badges()
-                    .get_badge_variable_result_raw(s.shared, ro, parameter);
-            }
-            0xfe | 0xff => {
-                let mut flags = 0u32;
-                if kind() == 0 {
-                    let t = crate::train::Handle::from_vehicle(crate::vehicle::VehicleRef::of(v));
-                    let f = t.flags();
-                    let wagon = f.test(crate::train::VehicleRailFlag::PoweredWagon);
-                    let u = if wagon {
-                        crate::train::Handle::from_vehicle(
-                            crate::vehicle::VehicleRef::of(v).first(),
-                        )
-                    } else {
-                        t
-                    };
-                    let rt = ((&*(s.ground)()).rail_type)((h).tile_raw());
-                    let powered = crate::ground_vehicle::is_engine(h.subtype()) || wagon;
-                    let power = (s.powered_rail)(u.railtypes().0, rt);
-                    if powered {
-                        flags |= if power { 1 << 5 } else { 1 << 6 };
-                    }
-                    if f.test(crate::train::VehicleRailFlag::Reversed) {
-                        flags |= 1 << 8;
-                    }
-                }
-                let f = (s.vehicle_flags)(v);
-                if f & crate::base_consist::VF_CARGO_UNLOADING != 0 {
-                    flags |= 1 << 1;
-                }
-                if f & crate::base_consist::VF_BUILT_AS_PROTOTYPE != 0 {
-                    flags |= 1 << 10;
-                }
-                return if variable == 0xfe { flags } else { flags >> 8 };
-            }
-            _ => {}
+
+    /// `assert(v->engine_type == engine_type)`: a wagon override other than `WO_NONE` and
+    /// `WO_SELF` of a ground vehicle of another engine than the object's.
+    #[test]
+    #[allow(unsafe_code, reason = "the test's own records")]
+    fn a_wagon_override_of_another_engine_ends_at_the_native_assertion() {
+        if crate::services_assert::isolate_test_exit(
+            "newgrf_vehicle::assertion_tests::a_wagon_override_of_another_engine_ends_at_the_native_assertion",
+        ) {
+            return;
         }
-        // Byte slices are computed here from the complete scalar, preserving the
-        // source distinction between an unmasked low word and its high bytes.
-        let high = |value: u32| {
-            if variable & 1 == 0 {
-                value
-            } else {
-                (value >> 8) & 0xff
-            }
+        let capabilities: &'static _ = Box::leak(Box::new(
+            (crate::engine_capabilities::TEST_TABLE).with_engine(engine),
+        ));
+        let s = Services {
+            capabilities,
+            ..TEST_TABLE
         };
-        match variable {
-            0x80 => return u32::from(kind()) + 0x10,
-            0x81 => return old_subtype(s, v, kind()),
-            0x84 | 0x85 => return high((s.id)(v)),
-            0x8a => return u32::from((s.old_order)(v)),
-            0x8b => return u32::from(h.current_order().destination_raw()),
-            0x8c => return u32::from((s.num_orders)(v)),
-            0x8d => return u32::from((s.real_order)(v)),
-            0x90 | 0x91 => {
-                let ticks = if h.current_order().kind() == OrderType::OT_LOADING {
-                    u32::from((s.load_ticks)(v))
-                } else {
-                    match kind() {
-                        0 => u32::from(
-                            crate::train::Handle::from_vehicle(crate::vehicle::VehicleRef::of(v))
-                                .wait_counter(),
-                        ),
-                        3 => u32::from(
-                            (*crate::vehicle::VehicleRef::of(v).aircraft_state()).turn_counter,
-                        ),
-                        _ => 0,
-                    }
-                };
-                return high(ticks);
-            }
-            0x92 | 0x93 => return high(service_date((s.last_service)(v))),
-            0x94 | 0x95 => return high(u32::from((s.service_interval)(v))),
-            0x96 => return u32::from((h).last_station_visited_raw()),
-            0x97 => return u32::from((h).tick_counter()),
-            0x98 | 0x99 => {
-                let speed = u32::from((h).cached_max_speed());
-                return high(if kind() == 3 {
-                    crate::aircraft::speed_old_units(speed)
-                } else {
-                    speed
-                });
-            }
-            0x9a | 0x9b => return high((h).x_pos() as u32),
-            0x9c | 0x9d => return high((h).y_pos() as u32),
-            0x9e => return (h).z_pos() as u32,
-            0x9f => {
-                return u32::from(if rotor { DIR_W } else { (h).direction_raw() });
-            }
-            0xa8 | 0xa9 | 0xb3 => return 0,
-            0xb2 => return u32::from((h).vehstatus_raw()),
-            0xb4 | 0xb5 => {
-                let speed = u32::from((h).cur_speed());
-                return high(if kind() == 3 { speed * 10 / 128 } else { speed });
-            }
-            0xb6 => return u32::from((h).subspeed()),
-            0xb7 => return u32::from(crate::vehicle::VehicleRef::of(v).acceleration()),
-            0xb9 => return u32::from((s.cargo_type)(v)),
-            0xba | 0xbb => return high(u32::from(crate::vehicle::VehicleRef::of(v).cargo_cap())),
-            0xbc | 0xbd => {
-                return high(
-                    (*(s.cargo_owner)(v))
-                        .stored_count()
-                        .min(u32::from(u16::MAX)),
-                );
-            }
-            0xbe => {
-                return u32::from((*(s.cargo_owner)(v)).get_first_station(s.storage()).0);
-            }
-            0xbf => {
-                return (*(s.cargo_owner)(v))
-                    .periods_in_transit()
-                    .min(u32::from(u8::MAX));
-            }
-            0xc0 | 0xc1 => return high((s.age)(v).clamp(0, i32::from(u16::MAX)) as u32),
-            0xc2 | 0xc3 => return high((s.max_age)(v).clamp(0, i32::from(u16::MAX)) as u32),
-            0xc4 => return old_year((s.build_year)(v)),
-            0xc5 => return u32::from((s.unit)(v)),
-            0xc6 | 0xc7 => {
-                return high(u32::from(
-                    (*(s.vehicle.engine)(h).0.as_ptr())
-                        .bindings
-                        .grf_prop
-                        .local_id,
-                ));
-            }
-            0xc8 => {
-                let sprite = (s.sprite)(v);
-                if kind() != 0 || sprite != crate::vehicle_func::CUSTOM_VEHICLE_SPRITENUM {
-                    return u32::from(sprite);
-                }
-                return u32::from(
-                    if crate::train::Handle::from_vehicle(crate::vehicle::VehicleRef::of(v))
-                        .flags()
-                        .test(crate::train::VehicleRailFlag::Flipped)
-                    {
-                        crate::vehicle_func::CUSTOM_VEHICLE_SPRITENUM_REVERSED
-                    } else {
-                        crate::vehicle_func::CUSTOM_VEHICLE_SPRITENUM
-                    },
-                );
-            }
-            0xc9 => return u32::from((h).day_counter()),
-            0xca => return u32::from((s.breakdowns)(v)),
-            0xcb => return u32::from(crate::vehicle::VehicleRef::of(v).breakdown_ctr()),
-            0xcc => return u32::from((s.breakdown_delay)(v)),
-            0xcd => return u32::from((s.breakdown_chance)(v)),
-            0xce | 0xcf => return high(u32::from((s.reliability)(v))),
-            0xd0 | 0xd1 => return high(u32::from((s.reliability_decay)(v))),
-            0xd2..=0xd9 | 0xdc..=0xdf => {
-                let value = match variable {
-                    0xd2..=0xd5 => (s.profit_this)(v),
-                    0xd6..=0xd9 => {
-                        crate::vehicle::VehicleRef::of(v).get_display_profit_last_year(s.vehicle)
-                    }
-                    _ => (s.value)(v),
-                }
-                .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as u32;
-                let shift = u32::from(match variable {
-                    0xd2..=0xd5 => variable - 0xd2,
-                    0xd6..=0xd9 => variable - 0xd6,
-                    _ => variable - 0xdc,
-                }) * 8;
-                return value >> shift;
-            }
-            0xda => {
-                let n = next(v);
-                return if n.is_null() {
-                    crate::vehicle_type::VehicleID::INVALID.0
-                } else {
-                    (s.id)(n)
-                };
-            }
-            0xf2 => return u32::from((s.cargo_subtype)(v)),
-            0xfa => return u32::from((s.random_bits)(v)),
-            0xfb => return u32::from((s.waiting)(v)),
-            _ => {}
-        }
-        match kind() {
-            0 => match variable {
-                0xe2 => {
-                    return u32::from(
-                        crate::train::Handle::from_vehicle(crate::vehicle::VehicleRef::of(v))
-                            .track()
-                            .0,
-                    );
-                }
-                0xe6 => {
-                    let bits =
-                        crate::train::Handle::from_vehicle(crate::vehicle::VehicleRef::of(v))
-                            .railtypes()
-                            .0;
-                    return u32::from(
-                        crate::base_bitset_type::get_nth_set_bit(bits, 0)
-                            .unwrap_or(crate::rail_type::INVALID_RAILTYPE),
-                    );
-                }
-                0xf3 => {
-                    let owner = crate::ground_vehicle::Owner::of(handle(v));
-                    return (0x80 + u32::from(crate::vehicle::VEHICLE_LENGTH))
-                        .wrapping_sub(u32::from((*owner.state).cache.cached_veh_length));
-                }
-                0xf4..=0xf7 => {
-                    let owner = crate::ground_vehicle::Owner::of(handle(v));
-                    return (*owner.state).cache.cached_power >> (u32::from(variable - 0xf4) * 8);
-                }
-                0xfc | 0xfd => {
-                    return high((s.id)(crate::vehicle::VehicleRef::of(v).first().0.as_ptr()));
-                }
-                0xff => return 0,
-                _ => {}
-            },
-            1 => match variable {
-                0xe2 | 0xe4..=0xe9 => {
-                    let owner = crate::ground_vehicle::Owner::of(handle(v));
-                    return match variable {
-                        0xe2 => u32::from(crate::road::state(owner.road)),
-                        0xe4 | 0xe5 => high(u32::from(crate::road::blocked_ctr(owner.road))),
-                        0xe6 => u32::from(crate::road::overtaking(owner.road)),
-                        0xe7 => u32::from(crate::road::overtaking_ctr(owner.road)),
-                        _ => high(u32::from(crate::road::crashed_ctr(owner.road))),
-                    };
-                }
-                _ => {}
-            },
-            2 => {
-                let ship = crate::ship_control::Ship::from_vehicle(handle(v));
-                if variable == 0xe2 {
-                    return u32::from(ship.state().0);
-                }
-            }
-            3 => match variable {
-                0xe2 => return aircraft_movement_state(s, v),
-                0xe3 => {
-                    return u32::from(
-                        (*crate::vehicle::VehicleRef::of(v).aircraft_state()).targetairport,
-                    );
-                }
-                0xe6 => return aircraft_movement_action(v),
-                _ => {}
-            },
-            _ => {}
-        }
-        debug!(
-            grf,
-            1,
-            "Unhandled vehicle variable 0x{:X}, type 0x{:X}",
-            variable,
-            u32::from(kind())
+        let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
+            std::ptr::null_mut(),
+            VehicleType::VEH_TRAIN,
         );
-        *available = false;
-        u32::MAX
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_scope_variable(
-    s: &Services,
-    scope: *const Scope,
-    ro: *const c_void,
-    grf: *const c_void,
-    callback: u16,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    unsafe {
-        get_variable(
-            s,
-            scope,
-            VariableObject { ro, grf, callback },
-            variable,
-            parameter,
-            available,
-        )
-    }
-}
-/// What `VehicleScopeResolver::GetVariable` reads of its resolver object.
-#[derive(Clone, Copy)]
-pub(crate) struct VariableObject {
-    /// The C++ `VehicleResolverObject`.
-    pub(crate) ro: *const c_void,
-    /// Its `grffile`.
-    pub(crate) grf: *const c_void,
-    /// Its `callback`.
-    pub(crate) callback: u16,
-}
-/// `VehicleScopeResolver::GetVariable`.
-///
-/// # Safety
-/// `scope` is the evaluating object's live scope and `available` is writable.
-pub(crate) unsafe fn get_variable(
-    s: &Services,
-    scope: *const Scope,
-    object: VariableObject,
-    variable: u8,
-    parameter: u32,
-    available: *mut bool,
-) -> u32 {
-    let VariableObject { ro, grf, callback } = object;
-    unsafe {
-        let v = (*scope).v;
-        if !v.is_null() {
-            return self::variable(
-                s,
-                v,
-                (*scope).rotor_in_gui,
-                ro,
-                grf,
-                callback,
-                variable,
-                parameter,
-                available,
+        // SAFETY: The test's fresh record.
+        unsafe { (*record).engine_type = EngineID(3) };
+        let self_scope = VehicleScopeResolver::new(EngineID(4), record, false);
+        let mut ro = ResolverObject::new(std::ptr::null(), CallbackID::CBID_NO_CALLBACK, 0, 0);
+        // SAFETY: The test's own records; the body ends at the assertion.
+        unsafe {
+            vehicle_resolver_object_body(
+                &s,
+                &raw mut ro,
+                &raw const self_scope,
+                WagonOverride::WO_UNCACHED,
             );
         }
-        match variable {
-            0x43 => (s.company_info)(
-                (s.shared.current_company)(),
-                livery(s, (*scope).self_type, null_mut()),
-            ),
-            0x46 | 0xf2 => 0,
-            0x47 => {
-                let cargo = crate::vehicle::EngineRef::of((s.engine_by_id)((*scope).self_type))
-                    .get_default_cargo_type()
-                    .0;
-                if crate::cargo_type::is_valid_cargo_type(cargo) {
-                    cargo_info(s, cargo, grf)
-                } else {
-                    0xff
-                }
-            }
-            0x48 => u32::from(
-                crate::vehicle::EngineRef::of((s.engine_by_id)((*scope).self_type))
-                    .flags()
-                    .0,
-            ),
-            0x49 => crate::timer_game_common::calendar_year().0 as u32,
-            0x4b => crate::timer_game_common::calendar_date().0 as u32,
-            0x7a => crate::vehicle::EngineRef::of((s.engine_by_id)((*scope).self_type))
-                .badges()
-                .get_badge_variable_result_raw(s.shared, ro, parameter),
-            0x92 => service_date(crate::timer_game_common::calendar_date().0),
-            0x93 => service_date(crate::timer_game_common::calendar_date().0) >> 8,
-            0xc4 => old_year(crate::timer_game_common::calendar_year().0),
-            0xc6 => u32::from(
-                (*(s.engine_by_id)((*scope).self_type))
-                    .bindings
-                    .grf_prop
-                    .local_id,
-            ),
-            0xc7 => {
-                u32::from(
-                    (*(s.engine_by_id)((*scope).self_type))
-                        .bindings
-                        .grf_prop
-                        .local_id,
-                ) >> 8
-            }
-            0xda => crate::vehicle_type::VehicleID::INVALID.0,
-            _ => {
-                *available = false;
-                u32::MAX
-            }
+        unreachable!("the native assertion ends the process");
+    }
+
+    /// `assert(first)` of `VehicleRandomTrigger::AnyNewCargo`, after the one draw of the
+    /// randomisation.
+    #[test]
+    fn any_new_cargo_as_the_first_trigger_ends_at_the_native_assertion() {
+        if crate::services_assert::isolate_test_exit_after(
+            "newgrf_vehicle::assertion_tests::any_new_cargo_as_the_first_trigger_ends_at_the_native_assertion",
+            DRAW_MARKER,
+        ) {
+            return;
         }
-    }
-}
-
-/// Compatibility name for the original vehicle trigger element.
-pub use crate::vehicle_type::VehicleRandomTrigger as Trigger;
-/// `Train::tcache.cached_override = GetWagonOverrideSpriteSet(...)`.
-pub(crate) unsafe fn cache_override(vs: &VehicleServices, v: VehicleRef) {
-    unsafe {
-        let s = &*(vs.newgrf)();
-        let shell = v.0.as_ptr();
-        let group = wagon_override(
-            s,
-            v.engine_type_raw(),
-            (s.cargo_type)(shell),
-            first_engine(shell),
+        let _lock = crate::newgrf_spritegroup::temp_store_lock();
+        let capabilities: &'static _ = Box::leak(Box::new(
+            (crate::engine_capabilities::TEST_TABLE).with_engine(engine),
+        ));
+        let s = Services {
+            capabilities,
+            shared: Box::leak(Box::new(crate::services::fixture(
+                std::ptr::null_mut(),
+                random,
+            ))),
+            ..TEST_TABLE
+        }
+        .with_cargo_type(cargo_type)
+        .with_inert_randomisation();
+        let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
+            std::ptr::null_mut(),
+            VehicleType::VEH_AIRCRAFT,
         );
-        (s.write_override)(shell, group);
+        let v = VehicleRef::of(record);
+        do_trigger_vehicle_randomisation(&s, v, VehicleRandomTrigger::AnyNewCargo, 0, true);
+        unreachable!("the native assertion ends the process");
     }
-}
-/// Direct owner entry; the caller preserves the live shell through evaluation.
-pub(crate) unsafe fn trigger(vs: &VehicleServices, v: VehicleRef, trigger: Trigger) {
-    unsafe { openttd_rust_vehicle_randomise(&*(vs.newgrf)(), v.0.as_ptr(), trigger.0) }
-}
-/// Direct callback; `None` preserves purchase/clone-estimate contexts without a shell.
-pub(crate) unsafe fn callback(
-    vs: &VehicleServices,
-    v: Option<VehicleRef>,
-    engine: u16,
-    callback: u16,
-    parameter: u32,
-    parent: V,
-    override_parent: bool,
-    registers: *mut i32,
-    count: usize,
-) -> u16 {
-    let regs100: &mut [std::mem::MaybeUninit<i32>] = if registers.is_null() {
-        &mut []
-    } else {
-        // SAFETY: The caller's span of `count` registers, live for the call; the slice
-        // claims no initialisation.
-        unsafe { std::slice::from_raw_parts_mut(registers.cast(), count) }
-    };
-    resolve_vehicle_callback(
-        vs.newgrf(),
-        VehicleCallback {
-            callback: CallbackID(callback),
-            param1: parameter,
-            param2: 0,
-            engine: EngineID(engine),
-            v,
-            parent: override_parent.then_some(parent),
-            regs100,
-        },
-    )
-}
-/// `TestVehicleBuildProbability(..., Reversed).has_value()` still consumes its RNG.
-pub(crate) unsafe fn reverse_probability(vs: &VehicleServices, v: VehicleRef) -> bool {
-    unsafe {
-        openttd_rust_vehicle_build_probability(
-            &*(vs.newgrf)(),
-            v.0.as_ptr(),
-            v.engine_type_raw(),
-            BUILD_PROBABILITY_REVERSED,
-        ) >= 0
-    }
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDVehicleLoadingOrder" ["vehicle_resolver"] => OrderState { unload, load, loading };
-    "OpenTTDVehicleRandomResult" ["vehicle_resolver"] => RandomResult { used, reseed };
-    "OpenTTDVehicleCargoInfo" ["vehicle_resolver"] => CargoInfo { classes, weight };
-    "OpenTTDVehicleResolverServices" ["vehicle_resolver"] => Services {
-        vehicle,
-        shared,
-        cache,
-        capabilities,
-        cargo_classes,
-        cargo_bitnum,
-        livery,
-        company_info,
-        cached_override,
-        write_override,
-        random_bits,
-        waiting,
-        write_random,
-        write_waiting,
-        resolve_callback,
-        resolve_random,
-        order,
-        cargo_owner,
-        engine_by_id,
-        cargo_info,
-        build_year,
-        date_of_last_service,
-        last_service,
-        primary,
-        train_services,
-        id,
-        old_order,
-        num_orders,
-        real_order,
-        load_ticks,
-
-        service_interval,
-        set_service_interval,
-
-        cargo_type,
-        cargo_subtype,
-        age,
-        max_age,
-        unit,
-        sprite,
-        breakdowns,
-        breakdown_delay,
-        breakdown_chance,
-        reliability,
-        reliability_decay,
-        value,
-        profit_this,
-        vehicle_flags,
-        target_airport,
-        moving_flags,
-        roadtype,
-        tile_roadtype,
-        rail_catenary,
-        road_catenary,
-        compatible_rail,
-        powered_rail,
-        powered_single_rail,
-        badge_count,
-        badge_at,
-        rail_badge,
-        road_badge,
-        aircraft_leaves,
-        ground,
-        cargo_services,
-    };
-    "NewGRFCache" ["vehicle_resolver"] => Cache { position_consist_length, position_same_id_length, consist_cargo_information, company_information, position_in_vehicle, cache_valid };
-    "OpenTTDVehicleScopeState" ["vehicle_resolver"] => Scope { v, self_type, rotor_in_gui };
-    "OpenTTDVehicleResolverState" ["vehicle_resolver"] => State { self_scope => self_, parent, relative, cached_relative_count, root };
 }

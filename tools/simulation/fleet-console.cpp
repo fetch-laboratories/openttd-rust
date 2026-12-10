@@ -38,6 +38,7 @@
 #include "newgrf.h"
 #include "newgrf_config.h"
 #include "newgrf_engine.h"
+#include "newgrf_profiling.h"
 #include "newgrf_text.h"
 #include "table/strings.h"
 #include "newgrf_engine.h"
@@ -58,6 +59,17 @@
 [[noreturn]] static void FixtureAbort(int line) { fmt::print(stderr, "FLEET setup-failure {}\n", line); std::fflush(stderr); std::abort(); }
 static bool SameRandom(const SavedRandomSeeds &a, const SavedRandomSeeds &b);
 
+/* The vehicle of a callback object's scope, and a variable of that scope. The candidate's
+ * callback objects are Rust-built: their bound scopes are the scope records. */
+#ifdef WITH_RUST
+#define FIXTURE_RESOLVER_SCOPE(object, scope) static_cast<const OpenTTDVehicleScopeResolver *>((object).CommonState()->scopes.scope.data)
+#define FIXTURE_RESOLVER_VEHICLE(object, scope) VehicleFromRecord(FIXTURE_RESOLVER_SCOPE(object, scope)->v)
+#define FIXTURE_RESOLVER_VARIABLE(object, scope, variable, available) openttd_rust_vehicle_scope_variable(&GetRustVehicleResolverServices(), FIXTURE_RESOLVER_SCOPE(object, scope), (object).CommonState(), variable, 0, &(available))
+#else
+#define FIXTURE_RESOLVER_VEHICLE(object, scope) (static_cast<const VehicleResolverObject &>(object).scope.v)
+#define FIXTURE_RESOLVER_VARIABLE(object, scope, variable, available) static_cast<const VehicleResolverObject &>(object).scope.GetVariable(variable, 0, available)
+#endif
+
 /* Observe the real resolver at its Action2 entry, then run a normal deterministic
  * group (including register 100). No callback service or command body is replaced. */
 struct AttachmentObserver : SpriteGroup {
@@ -68,8 +80,7 @@ struct AttachmentObserver : SpriteGroup {
 	ResolverResult Resolve(ResolverObject &object) const override
 	{
 		if (object.callback != CBID_TRAIN_ALLOW_WAGON_ATTACH) return {};
-		const auto &resolver = static_cast<const VehicleResolverObject &>(object);
-		const Train *self = Train::From(FIXTURE_SCOPE_VEHICLE(resolver.self_scope)), *head = Train::From(FIXTURE_SCOPE_VEHICLE(resolver.parent_scope));
+		const Train *self = Train::From(FIXTURE_RESOLVER_VEHICLE(object, self_scope)), *head = Train::From(FIXTURE_RESOLVER_VEHICLE(object, parent_scope));
 		++this->calls;
 		this->valid &= self->Next() == nullptr && self->Previous() == nullptr && self->First() == self;
 		this->valid &= EngineID(self->gcache.first_engine) == EngineID::Invalid() && self->grf_cache.cache_valid == 0 && head->grf_cache.cache_valid == 0;
@@ -77,8 +88,8 @@ struct AttachmentObserver : SpriteGroup {
 		uint length = 0;
 		for (const Train *part = head; part != nullptr; part = part->Next()) ++length;
 		/* var 40 caches the current, temporarily shortened chain, not the final consist. */
-		this->valid &= resolver.self_scope.GetVariable(0x40, 0, available) == 0;
-		this->valid &= resolver.parent_scope.GetVariable(0x40, 0, available) == (length - 1) * 0x10100;
+		this->valid &= FIXTURE_RESOLVER_VARIABLE(object, self_scope, 0x40, available) == 0;
+		this->valid &= FIXTURE_RESOLVER_VARIABLE(object, parent_scope, 0x40, available) == (length - 1) * 0x10100;
 		this->valid &= available;
 		return SpriteGroup::Resolve(this->program, object, false);
 	}
@@ -251,7 +262,7 @@ struct RefitCostObserver : SpriteGroup {
 	ResolverResult Resolve(ResolverObject &object) const override
 	{
 		if (object.callback == CBID_VEHICLE_REFIT_COST) {
-			if (FIXTURE_SCOPE_VEHICLE(static_cast<const VehicleResolverObject &>(object).self_scope) == nullptr) ++this->null_calls;
+			if (FIXTURE_RESOLVER_VEHICLE(object, self_scope) == nullptr) ++this->null_calls;
 			else ++this->live_calls;
 		}
 		return SpriteGroup::Resolve(this->program, object, false);
@@ -324,12 +335,12 @@ struct CapabilityObserver : SpriteGroup {
 	{
 		if (object.callback == CBID_VEHICLE_REFIT_CAPACITY) {
 			++refits;
-			const Vehicle *v = FIXTURE_SCOPE_VEHICLE(static_cast<VehicleResolverObject &>(object).self_scope);
+			const Vehicle *v = FIXTURE_RESOLVER_VEHICLE(object, self_scope);
 			if (inspect_mail && v != nullptr) { ++mail_calls; mail_valid &= FIXTURE_GET(v, Type, type) == VEH_AIRCRAFT && v->Next() != nullptr && FIXTURE_FIELD(v->Next(), cargo_cap) == 17; }
 		}
 		if (object.callback == CBID_VEHICLE_ARTIC_ENGINE) {
 			indices.push_back(object.callback_param1);
-			const Vehicle *v = FIXTURE_SCOPE_VEHICLE(static_cast<VehicleResolverObject &>(object).self_scope);
+			const Vehicle *v = FIXTURE_RESOLVER_VEHICLE(object, self_scope);
 			purchase &= v == nullptr;
 			if (v != nullptr) {
 				pooled &= Vehicle::GetIfValid(v->index) == v && FIXTURE_GET(v, Owner, owner) == _current_company;
@@ -936,6 +947,12 @@ static void ResolverProbe()
 		std::array<int32_t, 2> registers{};
 		uint16_t nested = GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v, registers);
 		fmt::print(stderr, "FLEET resolver-reentry {} {} {}\n", nested == (v->index.base() & 0x7FFF), registers[0] == 1, registers[1] == static_cast<int32_t>(v->Next()->index.base() & 0x7FFF));
+		/* A started profiler records the callback object's feature and its engine's local ID. */
+		_newgrf_profilers.emplace_back(&grf); _newgrf_profilers.back().Start();
+		GetVehicleCallback(CBID_VEHICLE_MODIFY_PROPERTY, 0, 0, FIXTURE_GET(v, EngineType, engine_type), v);
+		const auto &profile = _newgrf_profilers.back();
+		fmt::print(stderr, "FLEET resolver-profile {} {} {}\n", profile.calls.size() == 1, !profile.calls.empty() && profile.calls[0].feat == GSF_TRAINS, !profile.calls.empty() && profile.calls[0].item == EngineBindings(e).grf_prop.local_id);
+		_newgrf_profilers.back().Abort(); _newgrf_profilers.pop_back();
 		det->adjusts = {{.operation = DSGA_OP_RST, .variable = 0x1A, .and_mask = 0x7FFE}};
 		fmt::print(stderr, "FLEET resolver-property {} {}\n", GetVehicleProperty(v, PROP_TRAIN_SPEED, 17, true) == -2, GetVehicleProperty(v, PROP_TRAIN_SPEED, 17) == 0x7FFE);
 		SavedRandomSeeds probability_before, probability_after;

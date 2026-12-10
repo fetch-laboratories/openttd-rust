@@ -145,6 +145,16 @@ impl VehicleRandomTriggers {
     pub const fn from_element(element: VehicleRandomTrigger) -> Self {
         Self((1_u64 << element.0) as u8)
     }
+    /// Native `EnumBitSet::Set`: set the named element.
+    #[must_use]
+    pub const fn set(self, element: VehicleRandomTrigger) -> Self {
+        Self(self.0 | Self::from_element(element).0)
+    }
+    /// Native `EnumBitSet::Reset` of a set: reset every element of `other`.
+    #[must_use]
+    pub const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
 }
 
 impl VehicleID {

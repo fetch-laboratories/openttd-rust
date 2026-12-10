@@ -1349,8 +1349,10 @@ pub unsafe extern "C" fn openttd_rust_house_callback(
     registers: *mut i32,
     count: usize,
 ) -> u16 {
+    // SAFETY: The caller's contract: `registers` addresses `count` writable registers for the call.
+    let regs100 = unsafe { RegisterSpan::from_raw(registers, count) };
     // SAFETY: The caller's contract.
-    get_house_callback_args(unsafe { &*args }, RegisterSpan::from_raw(registers, count))
+    get_house_callback_args(unsafe { &*args }, regs100)
 }
 /// `GetHouseCallback`: direct owner entry for lifecycle, production, acceptance and animation.
 ///

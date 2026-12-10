@@ -108,19 +108,6 @@ impl AirportMovingDataFlags {
     }
 }
 
-/// `AirportMovingDataFlag::SlowTurn` bit number.
-pub const AMD_SLOW_TURN: u8 = AirportMovingDataFlag::SLOW_TURN.0;
-/// `AirportMovingDataFlag::ExactPosition` bit number.
-pub const AMD_EXACT_POSITION: u8 = AirportMovingDataFlag::EXACT_POSITION.0;
-/// `AirportMovingDataFlag::Brake` bit number.
-pub const AMD_BRAKE: u8 = AirportMovingDataFlag::BRAKE.0;
-/// `AirportMovingDataFlag::HeliRaise` bit number.
-pub const AMD_HELI_RAISE: u8 = AirportMovingDataFlag::HELI_RAISE.0;
-/// `AirportMovingDataFlag::HeliLower` bit number.
-pub const AMD_HELI_LOWER: u8 = AirportMovingDataFlag::HELI_LOWER.0;
-/// `AirportMovingDataFlag::Hold` bit number.
-pub const AMD_HOLD: u8 = AirportMovingDataFlag::HOLD.0;
-
 /// Native `AirportMovementStates`: Movement States on Airports (headings target). The values
 /// Rust names.
 #[repr(transparent)]

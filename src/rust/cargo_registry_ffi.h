@@ -33,6 +33,7 @@ struct OpenTTDCargoRegistryServices {
 	uint8_t (*town_production_effect)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(town_production_effect);
 	uint16_t (*town_production_multiplier)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(town_production_multiplier);
 	const uint8_t *(*transit_periods)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(transit_periods);
+	uint8_t (*weight)(const CargoSpec *) noexcept OPENTTD_SERVICE_DEFAULT(weight);
 
 	void (*set_abbrev)(CargoSpec *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_abbrev);
 	void (*set_grffile)(CargoSpec *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(set_grffile);

@@ -731,6 +731,7 @@
   "tools/migration/script-list-comparison.cpp",
   "tools/migration/train-edge-comparison.cpp",
   "tools/migration/utf8-comparison.cpp",
+  "tools/migration/vehicle-callbacks.hpp",
   "tools/migration/widget-parser-comparison.cpp",
   "tools/migration/windows-abi.cpp",
   "tools/migration/windows-abi/aircraft.inc",

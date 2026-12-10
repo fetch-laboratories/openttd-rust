@@ -71,7 +71,7 @@ unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
 }
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services =
-        crate::newgrf_vehicle::TEST_TABLE.with_id(vehicle_id);
+        crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
     ptr::from_ref(&TABLE)
 }
 unsafe extern "C" fn list(_: *mut c_void) -> *mut List {
@@ -536,7 +536,7 @@ fn view_getters_decode_the_original_bit_layout() {
     assert_eq!(view.depot_type(), OrderDepotTypeFlags(2));
     assert_eq!(view.depot_action_flags(), OrderDepotActionFlags(11));
     assert_eq!(view.destination(), DestinationID(0x1234));
-    assert_eq!(view.destination_raw(), 0x1234);
+    assert_eq!(view.destination().0, 0x1234);
     assert_eq!(view.max_speed(), 0x4567);
     // Load type 5 is neither `FullLoad` (2) nor `FullLoadAny` (3).
     assert!(!view.is_full_load());

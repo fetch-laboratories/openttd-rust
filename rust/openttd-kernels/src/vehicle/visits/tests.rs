@@ -103,26 +103,27 @@ extern "C" fn write_profit(_: VehicleRef, value: i64) {
 extern "C" fn mark_dirty(_: VehicleRef) {
     record(Call::MarkDirty);
 }
-unsafe extern "C" fn engine_by_id(_: u16) -> *const crate::engine_type::OpenTTDEngine {
+extern "C" fn engine_by_id(_: u16) -> *const crate::engine_type::OpenTTDEngine {
     ENGINE.get()
 }
-/// Every callback fails. `DetermineCapacity`'s ship capacity property callback records the
-/// cargo type and subtype the vehicle has then.
-unsafe extern "C" fn no_callback(
-    _: *mut crate::newgrf_vehicle::State,
-    _: u16,
-    callback: u16,
-    property: u32,
-    _: u32,
-    _: *mut i32,
-    _: usize,
-) -> u16 {
-    if callback == crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_MODIFY_PROPERTY.0
+/// The engine's sprite group, in which every callback fails. `DetermineCapacity`'s ship
+/// capacity property callback records the cargo type and subtype the vehicle has then.
+#[allow(unsafe_code, reason = "the evaluating record")]
+extern "C" fn no_callback(
+    _: *const crate::newgrf_spritegroup::SpriteGroup,
+    ro: *mut crate::newgrf_spritegroup::ResolverObject,
+) -> crate::newgrf_spritegroup::ResultValue {
+    // SAFETY: The evaluator passes its live record.
+    let (callback, property) = unsafe { ((*ro).callback, (*ro).callback_param1) };
+    if callback == crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_MODIFY_PROPERTY
         && property == u32::from(crate::newgrf_properties::PropertyID::PROP_SHIP_CARGO_CAPACITY.0)
     {
         record(Call::Capacity(CARGO_TYPE.get(), CARGO_SUBTYPE.get()));
     }
-    crate::newgrf_callbacks::CALLBACK_FAILED
+    crate::newgrf_spritegroup::ResolverResult::Monostate.into()
+}
+extern "C" fn no_callback_table() -> *const crate::newgrf_spritegroup::Services {
+    leak(crate::newgrf_spritegroup::native_table(no_callback))
 }
 // The engine capability table's leaves.
 extern "C" fn capacity_engine_id(_: *const crate::engine_type::OpenTTDEngine) -> u16 {
@@ -179,16 +180,19 @@ fn visits(
     let mut loading = crate::test_tables::STATION_LOADING;
     edit(&mut shared, &mut station, &mut loading);
     let shared = leak(shared);
-    let resolver = leak(crate::newgrf_vehicle::test_table_answering(
-        &crate::newgrf_vehicle::test_table_with_members(
+    let resolver_capabilities = leak(
+        (crate::engine_capabilities::test_table_with_shared(shared)).with_engine(engine_by_id),
+    );
+    let resolver = leak(
+        crate::newgrf_vehicle::test_table_with_members(
             index,
             cargo_type,
             cargo_subtype,
             cargo_owner,
-        ),
-        engine_by_id,
-        no_callback,
-    ));
+        )
+        .with_capabilities(resolver_capabilities)
+        .with_common(no_callback_table),
+    );
     RESOLVER.set(resolver);
     let vehicles = leak(crate::vehicle::VehicleServices {
         engine,
@@ -354,6 +358,7 @@ fn autorefit_restore_reuses_storage_and_restores_payload() {
 /// remaining capacity of its old cargo.
 #[test]
 fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
+    let _lock = crate::newgrf_spritegroup::temp_store_lock();
     let s = visits(|_, _, _| {});
     let engine = crate::engine::openttd_rust_engine_new();
     // A ship engine carrying cargo 1, with capacity 40 and no callbacks.
@@ -365,6 +370,7 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
         (*engine).vehicle_info_type = VehicleType::VEH_SHIP;
         (*crate::engine::Lifecycle::ship(engine)).capacity = 40;
     }
+    crate::newgrf_vehicle::give_test_group(engine);
     ENGINE.set(engine);
     CARGO_TYPE.set(2);
     CARGO_SUBTYPE.set(7);

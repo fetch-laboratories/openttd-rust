@@ -22,14 +22,11 @@
 
 /** Resolver for a vehicle scope. */
 struct VehicleScopeResolver : public ScopeResolver {
-	OpenTTDVehicleScopeState &state;
-	const OpenTTDVehicle *&v;
-	uint16_t &self_type;
-	bool &rotor_in_gui;
-	VehicleScopeResolver(ResolverObject &ro, OpenTTDVehicleScopeState &state)
-		: ScopeResolver(ro), state(state), v(state.v), self_type(state.self_type), rotor_in_gui(state.rotor_in_gui) {}
+	mutable OpenTTDVehicleScopeResolver state; ///< The Rust scope record, which holds the scope's members.
+
+	VehicleScopeResolver(ResolverObject &ro, EngineID engine_type, const Vehicle *v, bool rotor_in_gui);
+
 	void SetVehicle(const Vehicle *v);
-	const Vehicle *GetVehicle() const { return VehicleFromRecord(this->v); }
 
 	uint32_t GetRandomBits() const override;
 	uint32_t GetVariable(uint8_t variable, [[maybe_unused]] uint32_t parameter, bool &available) const override;
@@ -46,14 +43,11 @@ struct VehicleResolverObject : public SpecializedResolverObject<VehicleRandomTri
 		WO_SELF,     //!< Resolve self-override (helicopter rotors and such).
 	};
 
-	OpenTTDVehicleResolverState owned_state{};
-	OpenTTDVehicleResolverState &state;
-	/** Borrow a Rust stack invocation; no allocation or retained pointer. */
-	VehicleResolverObject(OpenTTDVehicleResolverState &state, EngineID engine, CallbackID callback, uint32_t p1, uint32_t p2);
 	VehicleScopeResolver self_scope;     ///< Scope resolver for the indicated vehicle.
 	VehicleScopeResolver parent_scope;   ///< Scope resolver for its parent vehicle.
 
 	VehicleScopeResolver relative_scope; ///< Scope resolver for an other vehicle in the chain.
+	uint8_t cached_relative_count;          ///< Relative position of the other vehicle.
 
 	VehicleResolverObject(EngineID engine_type, const Vehicle *v, WagonOverride wagon_override, bool rotor_in_gui = false,
 			CallbackID callback = CBID_NO_CALLBACK, uint32_t callback_param1 = 0, uint32_t callback_param2 = 0);

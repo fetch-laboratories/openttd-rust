@@ -476,17 +476,6 @@ macro_rules! timer_game_const {
 }
 pub(crate) use timer_game_const;
 
-/// `CalendarTime::ORIGINAL_BASE_YEAR` as its base integer, for the files no pass has finished.
-pub const ORIGINAL_BASE_YEAR: i32 =
-    crate::timer_game_calendar::CalendarTime::ORIGINAL_BASE_YEAR.base();
-/// `CalendarTime::ORIGINAL_MAX_YEAR` as its base integer, for the files no pass has finished.
-pub const ORIGINAL_MAX_YEAR: i32 =
-    crate::timer_game_calendar::CalendarTime::ORIGINAL_MAX_YEAR.base();
-/// `CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR` as its base integer, for the files no pass has
-/// finished.
-pub const DAYS_TILL_ORIGINAL_BASE_YEAR: i32 =
-    crate::timer_game_calendar::CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR.base();
-
 /// The static members of `TimerGameCalendar` and `TimerGameEconomy`, the `calendar_` and
 /// `economy_` prefix standing for the class. C++ binds each member's alias to its field here.
 #[repr(C)]

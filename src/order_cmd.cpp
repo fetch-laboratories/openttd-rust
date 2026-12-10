@@ -222,16 +222,6 @@ bool Order::Equals(const Order &other) const
 }
 
 /**
- * Pack this order into a 16 bits integer as close to the TTD
- * representation as possible.
- * @return the TTD-like packed representation.
- */
-uint16_t Order::MapOldOrder() const
-{
-	return openttd_rust_order_convert(const_cast<Order *>(this));
-}
-
-/**
  *
  * Updates the widgets of a vehicle which contains the order-data
  *

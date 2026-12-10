@@ -548,8 +548,7 @@ impl<'a> Game<'a> {
     }
     /// `v->index`.
     fn index(&self, v: Handle) -> VehicleID {
-        // SAFETY: A live record and the immutable binding.
-        VehicleID(unsafe { (self.vs.newgrf().id)(v.vehicle().0.as_ptr()) })
+        v.vehicle().index(self.vs.newgrf())
     }
     /// `GetVehicleProperty(v, property, orig_value)`.
     fn get_vehicle_property(&self, v: Handle, property: PropertyID, orig_value: i32) -> i32 {
@@ -558,12 +557,8 @@ impl<'a> Game<'a> {
             v.vehicle(),
             property,
             orig_value,
+            false,
         )
-    }
-    /// `v->InvalidateNewGRFCache()`.
-    fn invalidate_newgrf_cache(&self, v: Handle) {
-        // SAFETY: A live serialized record; the invalidation retains no borrow.
-        unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache(self.vs.newgrf(), v.vehicle()) };
     }
     /// `v->UpdatePosition()`.
     fn update_position(&self, v: Handle) {
@@ -856,8 +851,8 @@ impl Game<'_> {
 
             /* Set user defined data to its default value */
             u.set_user_def_data(rvi_u.rail_veh_info().user_def_data());
-            self.invalidate_newgrf_cache(this);
-            self.invalidate_newgrf_cache(u);
+            crate::newgrf_vehicle::invalidate_newgrf_cache(this.vehicle());
+            crate::newgrf_vehicle::invalidate_newgrf_cache(u.vehicle());
             u = u.next();
         }
 
@@ -869,8 +864,8 @@ impl Game<'_> {
                 PropertyID::PROP_TRAIN_USER_DATA,
                 i32::from(u.user_def_data()),
             ) as u8);
-            self.invalidate_newgrf_cache(this);
-            self.invalidate_newgrf_cache(u);
+            crate::newgrf_vehicle::invalidate_newgrf_cache(this.vehicle());
+            crate::newgrf_vehicle::invalidate_newgrf_cache(u.vehicle());
             u = u.next();
         }
 
@@ -884,8 +879,15 @@ impl Game<'_> {
             min_curve_speed_mod = min_curve_speed_mod.min(self.get_curve_speed_modifier(u));
 
             /* Cache wagon override sprite group. nullptr is returned if there is none */
-            // SAFETY: A live serialized shell; evaluation retains no owner reference.
-            unsafe { crate::newgrf_vehicle::cache_override(self.vs, u.vehicle()) };
+            let newgrf = self.vs.newgrf();
+            u.set_cached_override(
+                newgrf,
+                crate::engine::bindings::get_wagon_override_sprite_set(
+                    crate::engine_capabilities::get(newgrf.capabilities, u.vehicle().engine_type()),
+                    u.vehicle().cargo_type(newgrf),
+                    u.vehicle().gcache().first_engine(),
+                ),
+            );
 
             /* Reset colour map */
             (self.vs.set_colourmap)(u.vehicle(), PAL_NONE);
@@ -999,6 +1001,7 @@ impl Game<'_> {
                     0,
                     u.vehicle().engine_type(),
                     Some(u.vehicle()),
+                    crate::newgrf_spritegroup::RegisterSpan::EMPTY,
                 );
             }
             if veh_len == CALLBACK_FAILED {
@@ -1028,8 +1031,8 @@ impl Game<'_> {
                 this.cached_total_length()
                     .wrapping_add(u16::from(u.cached_veh_length()))
             );
-            self.invalidate_newgrf_cache(this);
-            self.invalidate_newgrf_cache(u);
+            crate::newgrf_vehicle::invalidate_newgrf_cache(this.vehicle());
+            crate::newgrf_vehicle::invalidate_newgrf_cache(u.vehicle());
             u = u.next();
         }
 
@@ -1087,16 +1090,16 @@ impl Game<'_> {
         };
     }
 
-    /// `Train::GetCurveSpeedModifier`: get the curve speed modifier of a single part of a
-    /// train.
+    /// `Train::GetCurveSpeedModifier`: returns the curve speed modifier of this vehicle:
+    /// current curve speed modifier, in fixed-point binary representation with 8 fractional
+    /// bits.
     #[inline]
     fn get_curve_speed_modifier(&self, v: Handle) -> i16 {
-        crate::newgrf_vehicle::get_engine_property(
+        crate::newgrf_vehicle::get_vehicle_property(
             self.vs.newgrf(),
-            v.vehicle().engine_type(),
+            v.vehicle(),
             PropertyID::PROP_TRAIN_CURVE_SPEED_MOD,
             i32::from(self.engine(v).rail_veh_info().curve_speed_mod()),
-            Some(v.vehicle()),
             true,
         ) as i16
     }

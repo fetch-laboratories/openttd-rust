@@ -305,6 +305,16 @@ impl<'a> GRFFileRef<'a> {
         unsafe { (self.shared.grf_file_name)(self.file()).bytes() }
     }
 
+    /// `std::size(GRFFile::badge_list)`.
+    pub(crate) fn badge_list_size(self) -> usize {
+        (self.shared.grf_file_badge_list_size)(self.as_ptr())
+    }
+
+    /// `GRFFile::badge_list[index]`: the global ID of the file's local badge `index`.
+    pub(crate) fn badge_list(self, index: usize) -> crate::newgrf_badge_type::BadgeID {
+        crate::newgrf_badge_type::BadgeID((self.shared.grf_file_badge_list)(self.as_ptr(), index))
+    }
+
     /// `GRFFile::cargo_map`: inverse cargo translation table (`CargoType` -> local ID).
     pub(crate) fn cargo_map(self, cargo: CargoType) -> u8 {
         (self.shared.grf_cargo_map)(self.file(), cargo.0)

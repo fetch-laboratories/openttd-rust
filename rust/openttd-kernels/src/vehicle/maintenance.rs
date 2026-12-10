@@ -1058,25 +1058,26 @@ mod tests {
     unsafe extern "C" fn date_of_last_service(_: *mut OpenTTDVehicle) -> i32 {
         0
     }
-    unsafe extern "C" fn engine_by_id(id: u16) -> *const Lifecycle {
-        assert_eq!(id, NEW_ID, "the new engine's property");
-        ENGINE.get()
-    }
-    /// The new engine's cost factor callback, answering `PRICE.factor` and then running
-    /// `PRICE.then`, as a `NewGRF` callback may change any state before the second budget test.
-    unsafe extern "C" fn resolve_callback(
-        _: *mut crate::newgrf_vehicle::State,
-        id: u16,
-        callback: u16,
-        property: u32,
-        _: u32,
-        _: *mut i32,
-        _: usize,
-    ) -> u16 {
-        assert_eq!(id, NEW_ID, "the new engine's callback");
+    /// The new engine's sprite group: its cost factor callback answers `PRICE.factor` and then
+    /// runs `PRICE.then`, as a `NewGRF` callback may change any state before the second budget
+    /// test.
+    #[allow(unsafe_code, reason = "the evaluating record")]
+    extern "C" fn resolve_callback(
+        _: *const crate::newgrf_spritegroup::SpriteGroup,
+        ro: *mut crate::newgrf_spritegroup::ResolverObject,
+    ) -> crate::newgrf_spritegroup::ResultValue {
+        // SAFETY: The evaluator passes its live vehicle record.
+        let (callback, property, scope) = unsafe {
+            (
+                (*ro).callback,
+                (*ro).callback_param1,
+                newgrf_vehicle::test_self_scope(ro),
+            )
+        };
+        assert_eq!(scope.self_type.0, NEW_ID, "the new engine's callback");
         assert_eq!(
             callback,
-            crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_MODIFY_PROPERTY.0
+            crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_MODIFY_PROPERTY
         );
         assert_eq!(
             property,
@@ -1085,7 +1086,10 @@ mod tests {
         read("price");
         let price = PRICE.get();
         (price.then)();
-        price.factor
+        crate::newgrf_spritegroup::ResolverResult::CallbackResult(price.factor).into()
+    }
+    extern "C" fn resolver_common() -> *const crate::newgrf_spritegroup::Services {
+        leak(crate::newgrf_spritegroup::native_table(resolve_callback))
     }
     extern "C" fn grf_price_shift(_: *const std::ffi::c_void, index: u32) -> i32 {
         assert_eq!(index, crate::economy_type::PR_BUILD_VEHICLE_ROAD);
@@ -1165,18 +1169,17 @@ mod tests {
     extern "C" fn newgrf() -> *const newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static newgrf_vehicle::Services = {
-                let mut t =
-                    newgrf_vehicle::test_table_with_callback(engine_by_id, resolve_callback);
+                let mut t = newgrf_vehicle::TEST_TABLE.with_common(resolver_common);
                 t.age = age;
                 t.max_age = max_age;
-                t.breakdowns = breakdowns;
+                t.breakdowns_since_last_service = breakdowns;
                 t.breakdown_delay = breakdown_delay;
                 t.breakdown_chance = breakdown_chance;
                 t.reliability = reliability;
-                t.reliability_decay = reliability_decay;
+                t.reliability_spd_dec = reliability_decay;
                 t.value = value;
-                t.id = id;
-                t.service_interval = service_interval;
+                t.index = id;
+                t.get_service_interval = service_interval;
                 t.date_of_last_service = date_of_last_service;
                 t.vehicle = resolver_vehicles();
                 t.capabilities = capabilities();
@@ -1451,9 +1454,12 @@ mod tests {
         record: *mut VehicleRecord,
         engine: *mut Lifecycle,
         base: &'static crate::vehicle::VehicleServices,
+        /// The evaluator's temporary store, which the price callback writes.
+        _temp_store: std::sync::MutexGuard<'static, ()>,
     }
     impl Fixture {
         fn new() -> Self {
+            let temp_store = crate::newgrf_spritegroup::temp_store_lock();
             // Bind the recording window and news services.
             crate::window_func::testing::take();
             crate::news_func::testing::take();
@@ -1474,6 +1480,7 @@ mod tests {
             // reaches only the recording `grf_price_shift`.
             engine.bindings.grf_prop.grffile = std::ptr::from_ref(Box::leak(Box::new(0_u8))).cast();
             let engine = Box::into_raw(engine);
+            newgrf_vehicle::give_test_group(engine);
             ENGINE.set(engine);
             let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
                 ptr::null_mut(),
@@ -1500,6 +1507,7 @@ mod tests {
                 record,
                 engine,
                 base: leak(vehicles()),
+                _temp_store: temp_store,
             }
         }
         fn set_owner(&self, company: CompanyID) {

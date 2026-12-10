@@ -117,7 +117,7 @@ unsafe fn get_refit_cost_factor(
     new_cargo_type: CargoType,
     new_subtype: u8,
 ) -> (i32, bool) {
-    let (engine, cargo, subtype) = (engine_type.0, new_cargo_type.0, new_subtype);
+    let (cargo, subtype) = (new_cargo_type.0, new_subtype);
     /* Prepare callback param with info about the new cargo type. */
     let e = crate::engine_capabilities::get(s.capabilities, engine_type);
     /* Is this vehicle a NewGRF vehicle? */
@@ -127,20 +127,16 @@ unsafe fn get_refit_cost_factor(
         let local = grffile.cargo_map(new_cargo_type);
         let param =
             (u32::from(cs.classes().0) << 16) | (u32::from(subtype) << 8) | u32::from(local);
-        let result = unsafe {
-            crate::newgrf_vehicle::callback(
-                s.common.vehicles,
-                std::ptr::NonNull::new((s.common.vehicles.record_from_shell)(v.cast()))
-                    .map(crate::vehicle::VehicleRef),
-                engine,
-                crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_REFIT_COST.0,
-                param,
-                std::ptr::null_mut(),
-                false,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
+        let result = crate::newgrf_vehicle::get_vehicle_callback(
+            s.common.vehicles.newgrf(),
+            crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_REFIT_COST,
+            param,
+            0,
+            engine_type,
+            std::ptr::NonNull::new((s.common.vehicles.record_from_shell)(v.cast()))
+                .map(crate::vehicle::VehicleRef),
+            crate::newgrf_spritegroup::RegisterSpan::EMPTY,
+        );
         if result != crate::newgrf_callbacks::CALLBACK_FAILED {
             let mut factor = i32::from(result & 0x3fff);
             if factor >= 0x2000 {
