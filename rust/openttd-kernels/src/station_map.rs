@@ -30,15 +30,16 @@ pub const GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET: u8 = 4;
 /// tile-type assertion policy.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-#[allow(clippy::cast_possible_truncation)] // GB returns the original four-bit value.
 pub(crate) fn get_station_type(m: &TileTypeAccess, tile: TileIndex) -> Option<StationType> {
     let fields = m.require_type(tile, TileType::MP_STATION)?;
     Some(get_station_type_from_fields(&fields))
 }
 /// `GetStationType`'s bit extraction after the caller's tile-type check.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-#[allow(clippy::cast_possible_truncation)] // GB returns the original four-bit value.
+#[inline]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "GetStationType's (StationType)GB(t.m6(), 3, 4) keeps the original four-bit value"
+)]
 fn get_station_type_from_fields(fields: &TileFields<'_>) -> StationType {
     StationType(gb(u32::from(fields.m6()), 3, 4) as u8)
 }
