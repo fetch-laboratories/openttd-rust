@@ -13,7 +13,6 @@ struct OpenTTDNetworkSocketSync;
 /** Native leaves of the command queues; packet pointers are valid only during the call. */
 struct OpenTTDNetworkCommandServices {
 	void (*admin_log)(const void *, const OpenTTDCommandPacket *) noexcept OPENTTD_SERVICE_DEFAULT(admin_log);
-	void (*allow_list_key)(OpenTTDByteSpan, void *) noexcept OPENTTD_SERVICE_DEFAULT(allow_list_key);
 	const void *(*callback)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(callback);
 	size_t callback_count;
 	uint16_t (*commands_per_frame)() noexcept OPENTTD_SERVICE_DEFAULT(commands_per_frame);
@@ -23,7 +22,6 @@ struct OpenTTDNetworkCommandServices {
 	void (*execute)(const OpenTTDCommandPacket *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(execute);
 	void (*execute_past)() noexcept OPENTTD_SERVICE_DEFAULT(execute_past);
 	bool (*has_unpack)(uint8_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(has_unpack);
-	bool (*info_key_equals)(void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(info_key_equals);
 	uint16_t (*max_commands_in_queue)() noexcept OPENTTD_SERVICE_DEFAULT(max_commands_in_queue);
 	const OpenTTDNetworkFrameServices &(*network)() noexcept OPENTTD_SERVICE_DEFAULT(network);
 	bool (*next_client)(size_t, OpenTTDNetworkCommandClient *) noexcept OPENTTD_SERVICE_DEFAULT(next_client);

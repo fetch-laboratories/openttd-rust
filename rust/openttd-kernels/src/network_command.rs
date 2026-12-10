@@ -11,7 +11,9 @@ use crate::company_type::CompanyID;
 use crate::console_func::iconsole_print;
 use crate::console_type::CC_WARNING;
 use crate::debug::{Bytes, debug};
+use crate::endian_buffer::EndianBufferReader;
 use crate::game_state::GameState;
+use crate::network_connection::ClientInfo;
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
 use crate::network_type::{NetworkErrorCode, NetworkRecvStatus};
@@ -163,7 +165,6 @@ impl CommandQueue {
 #[repr(C)]
 pub struct Services {
     pub admin_log: extern "C" fn(*const c_void, *const CommandPacket),
-    pub allow_list_key: extern "C" fn(ByteSpan, *mut c_void),
     pub callback: extern "C" fn(usize) -> *const c_void,
     pub callback_count: usize,
     pub commands_per_frame: extern "C" fn() -> u16,
@@ -173,7 +174,6 @@ pub struct Services {
     pub execute: extern "C" fn(*const CommandPacket, usize),
     pub execute_past: extern "C" fn(),
     pub has_unpack: extern "C" fn(u8, usize) -> bool,
-    pub info_key_equals: extern "C" fn(*mut c_void, *mut c_void) -> bool,
     pub max_commands_in_queue: extern "C" fn() -> u16,
     pub network: extern "C" fn() -> &'static crate::network_frame::Services,
     pub next_client: extern "C" fn(usize, *mut Client) -> bool,
@@ -642,6 +642,27 @@ pub(crate) fn receive_server(
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
+/// `Receive_CLIENT_COMMAND`'s allow-list check: whether the public key of a
+/// `CMD_COMPANY_ALLOW_LIST_CTRL`'s arguments is the key of a joined client.
+fn is_allow_list_key_joined(f: &crate::network_frame::Services, data: &[u8]) -> bool {
+    // `std::get<1>` of `CmdCompanyAllowListCtrl`'s (action, public_key) arguments.
+    let mut reader = EndianBufferReader::new(data);
+    let _action = reader.read_u8();
+    let public_key = reader.read_str();
+    let mut cursor = 0;
+    loop {
+        let info = ClientInfo::from_iteration((f.command.next_info)(&raw mut cursor));
+        if info.is_null() {
+            return false;
+        }
+        // SAFETY: The iteration returns live records, and nothing changes a key during the
+        // comparison.
+        if unsafe { info.public_key(f.connection) } == public_key {
+            return true;
+        }
+    }
+}
+
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_COMMAND`: the client has done a command and
 /// wants us to handle it.
 #[allow(clippy::too_many_lines)] // The original ordered command admission/error precedence.
@@ -649,7 +670,6 @@ pub(crate) fn receive_client(
     f: &crate::network_frame::Services,
     game: *mut socket::GameSocket,
     p: *mut crate::packet::State,
-    frame: *mut crate::session::Frame,
     work: crate::network_action::Actions,
 ) -> NetworkRecvStatus {
     use crate::company_type::{CompanyCtrlAction, CompanyID};
@@ -792,20 +812,7 @@ pub(crate) fn receive_client(
         }
 
         /* Only allow clients to add/remove currently joined clients. The server owner does not go via this method, so is allowed to do more. */
-        let public_key = (f.dispatch.text_begin)(frame);
-        (s.allow_list_key)(cp.data.span(), public_key);
-        let mut cursor = 0;
-        let found = loop {
-            let info = (s.next_info)(&raw mut cursor);
-            if info.is_null() {
-                break false;
-            }
-            if (s.info_key_equals)(info, public_key) {
-                break true;
-            }
-        };
-        // The original key temporary ends before client-ID replacement and queue insertion.
-        (f.dispatch.packet_end)(frame);
+        let found = is_allow_list_key_joined(f, cp.data.as_slice());
 
         /* Maybe the client just left? */
         if !found {
@@ -849,7 +856,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDNetworkCommandServices" ["probe"] => Services {
         admin_log,
-        allow_list_key,
         callback,
         callback_count,
         commands_per_frame,
@@ -859,7 +865,6 @@ crate::abi::layouts! {
         execute,
         execute_past,
         has_unpack,
-        info_key_equals,
         max_commands_in_queue,
         network,
         next_client,
@@ -872,6 +877,64 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        static JOINED_KEYS: std::cell::Cell<&'static [&'static [u8]]> = const { std::cell::Cell::new(&[]) };
+    }
+    /// Iterates `JOINED_KEYS`, one record per key, at the address one past its index.
+    extern "C" fn next_joined(cursor: *mut u32) -> *mut c_void {
+        // SAFETY: The caller's cursor is live.
+        let index = unsafe { &mut *cursor };
+        let keys = JOINED_KEYS.with(std::cell::Cell::get);
+        if *index as usize >= keys.len() {
+            return null_mut();
+        }
+        *index += 1;
+        std::ptr::without_provenance_mut(*index as usize)
+    }
+    extern "C" fn joined_key(info: *const c_void) -> ByteSpan {
+        let key = JOINED_KEYS.with(std::cell::Cell::get)[info.addr() - 1];
+        ByteSpan {
+            data: key.as_ptr(),
+            size: key.len(),
+        }
+    }
+
+    /// The allow-list check reads the key as `EndianBufferReader` does and compares it in Rust
+    /// with each joined client's: no match drops the command, a match queues it. A key that
+    /// ends at the buffer's end has no NUL; command data that ends before the key reads the
+    /// empty key; a shorter or longer key is another key.
+    #[test]
+    fn allow_list_key_is_compared_with_each_joined_clients_key() {
+        const COMMAND: crate::network_command::Services = crate::network_command::Services {
+            next_info: next_joined,
+            ..crate::test_tables::NETWORK_COMMAND
+        };
+        const CONNECTION: crate::network_connection::Services =
+            crate::network_connection::Services {
+                client_public_key: joined_key,
+                ..crate::test_tables::NETWORK_CONNECTION
+            };
+        let f = crate::network_frame::Services {
+            command: &COMMAND,
+            connection: &CONNECTION,
+            ..crate::test_tables::NETWORK_FRAME
+        };
+        let joined = |keys: &'static [&'static [u8]], data: &[u8]| {
+            JOINED_KEYS.with(|k| k.set(keys));
+            super::is_allow_list_key_joined(&f, data)
+        };
+        let keys: &[&[u8]] = &[b"AB12", b"CD34"];
+        assert!(!joined(keys, b"\x01EF56\0"));
+        assert!(joined(keys, b"\x01CD34\0"));
+        assert!(joined(keys, b"\x00AB12"));
+        assert!(!joined(keys, b"\x01AB1\0"));
+        assert!(!joined(keys, b"\x01AB123\0"));
+        assert!(!joined(keys, b"\x01"));
+        assert!(!joined(keys, b""));
+        assert!(joined(&[b"AB12", b""], b"\x01"));
+        assert!(joined(&[b""], b""));
+    }
 
     /// Frame services whose one valid command, 0x34, is single-player only.
     fn offline_command_services() -> crate::network_frame::Services {

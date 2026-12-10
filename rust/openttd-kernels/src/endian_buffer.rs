@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Endian-aware buffer writer (`misc/endian_buffer.hpp`), for the arguments of the commands
-//! Rust posts.
+//! Endian-aware buffer writer and reader (`misc/endian_buffer.hpp`), for the arguments of the
+//! commands Rust posts and reads.
 
 /// `EndianBufferWriter<std::vector<uint8_t>>`: endian-aware buffer adapter that always writes
 /// values in little endian order.
@@ -45,9 +45,74 @@ impl EndianBufferWriter {
     }
 }
 
+/// `EndianBufferReader`: endian-aware buffer adapter that always reads values in little endian
+/// order. A read past the end of the buffer yields the type's empty value.
+pub(crate) struct EndianBufferReader<'a> {
+    /// Reference to storage buffer.
+    buffer: &'a [u8],
+    /// Current read position.
+    read_pos: usize,
+}
+
+impl<'a> EndianBufferReader<'a> {
+    pub(crate) fn new(buffer: &'a [u8]) -> Self {
+        Self {
+            buffer,
+            read_pos: 0,
+        }
+    }
+
+    /// `operator >>(T &data)` with the fundamental `Read` of a one-byte value, or of an enum
+    /// or a `ConvertibleThroughBase` over one, through its base.
+    pub(crate) fn read_u8(&mut self) -> u8 {
+        if self.read_pos + 1 > self.buffer.len() {
+            return 0;
+        }
+        let value = self.buffer[self.read_pos];
+        self.read_pos += 1;
+        value
+    }
+
+    /// `operator >>(std::string &data)` with `ReadStr`: read overload for string data. The
+    /// bytes up to a `'\0'`, which is consumed, or to the end of the buffer.
+    pub(crate) fn read_str(&mut self) -> &'a [u8] {
+        let start = self.read_pos;
+        let mut end = start;
+        while self.read_pos < self.buffer.len() {
+            let ch = self.read_u8();
+            if ch == 0 {
+                break;
+            }
+            end = self.read_pos;
+        }
+        &self.buffer[start..end]
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::EndianBufferWriter;
+    use super::{EndianBufferReader, EndianBufferWriter};
+
+    /// The reader returns what the writer wrote, then zero and the empty string past the end;
+    /// a string stops at a NUL or at the end of the buffer.
+    #[test]
+    fn reader_returns_what_the_writer_wrote_and_empty_values_past_the_end() {
+        let written = EndianBufferWriter::from_value(|w| {
+            w.write_u8(0xA5).write_string(b"key\xFF").write_string(b"");
+        });
+        let mut reader = EndianBufferReader::new(&written);
+        assert_eq!(reader.read_u8(), 0xA5);
+        assert_eq!(reader.read_str(), b"key\xFF");
+        assert_eq!(reader.read_str(), b"");
+        assert_eq!(reader.read_u8(), 0);
+        assert_eq!(reader.read_str(), b"");
+
+        let mut unterminated = EndianBufferReader::new(b"\x02ab");
+        assert_eq!(unterminated.read_u8(), 2);
+        assert_eq!(unterminated.read_str(), b"ab");
+        assert_eq!(unterminated.read_str(), b"");
+        assert_eq!(EndianBufferReader::new(b"").read_u8(), 0);
+    }
 
     /// A string writes each of its bytes, embedded zeros and high bytes included, then one
     /// zero, after what was written before it, as `misc/endian_buffer.hpp`'s string `Write`.

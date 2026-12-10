@@ -192,7 +192,6 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
 {
 	static const OpenTTDNetworkCommandServices services{
 		.admin_log = [](const void *owner, const OpenTTDCommandPacket *cp) noexcept { NetworkAdminCmdLogging(static_cast<const NetworkClientSocket *>(owner), *cp); },
-		.allow_list_key = [](OpenTTDByteSpan data, void *text) noexcept { *static_cast<std::string *>(text) = std::get<1>(EndianBufferReader::ToValue<CommandTraits<CMD_COMPANY_ALLOW_LIST_CTRL>::Args>(std::span(data.data, data.size))); },
 		.callback = [](size_t index) noexcept { return reinterpret_cast<const void *>(_callback_table[index]); },
 		.callback_count = _callback_table.size(),
 		.commands_per_frame = RustCommandsPerFrame,
@@ -206,7 +205,6 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
 		},
 		.execute_past = []() noexcept { FatalError("[net] Trying to execute a packet in the past!"); },
 		.has_unpack = [](uint8_t cmd, size_t callback) noexcept { return _cmd_dispatch[cmd].Unpack[callback] != nullptr; },
-		.info_key_equals = [](void *info, void *text) noexcept { return static_cast<NetworkClientInfo *>(info)->public_key == *static_cast<std::string *>(text); },
 		.max_commands_in_queue = RustMaxCommandsInQueue,
 		.network = GetRustNetworkFrameServices,
 		.next_client = [](size_t from, OpenTTDNetworkCommandClient *client) noexcept {

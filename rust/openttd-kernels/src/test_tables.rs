@@ -1242,7 +1242,6 @@ pub(crate) const COMMAND_POST: crate::command_post::Services = crate::command_po
 pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
     crate::network_command::Services {
         admin_log: unreachable2,
-        allow_list_key: unreachable2,
         callback: unreachable1,
         callback_count: 0,
         commands_per_frame: unreachable0,
@@ -1252,7 +1251,6 @@ pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
         execute: unreachable2,
         execute_past: unreachable0,
         has_unpack: unreachable2,
-        info_key_equals: unreachable2,
         max_commands_in_queue: unreachable0,
         network: unreachable0,
         next_client: unreachable2,

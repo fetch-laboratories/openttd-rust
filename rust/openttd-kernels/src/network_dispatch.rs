@@ -92,7 +92,7 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_COMMAND => match read_field!(game, role) {
-            role::SERVER => crate::network_command::receive_client(s, game, p, frame, work),
+            role::SERVER => crate::network_command::receive_client(s, game, p, work),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_ERROR => match read_field!(game, role) {

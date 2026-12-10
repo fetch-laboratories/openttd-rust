@@ -135,6 +135,11 @@ impl ClientInfo {
     /// No client: `nullptr`.
     pub(crate) const NONE: Self = Self(std::ptr::null_mut());
 
+    /// A record the native pool's iteration returned, or null at its end.
+    pub(crate) fn from_iteration(info: *mut c_void) -> Self {
+        Self(info)
+    }
+
     /// `cs->GetInfo()` of a live server socket.
     pub(crate) fn get_info(s: &Services, cs: *mut socket::GameSocket) -> Self {
         Self((s.info)(socket::server(cs)))
