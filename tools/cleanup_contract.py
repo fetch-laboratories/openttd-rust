@@ -429,14 +429,24 @@ def commit_pulls(repository: str, sha: str) -> list[dict[str, Any]]:
         return []
 
 
-def context(base_ref: str) -> tuple[str, list[dict[str, Any]], list[str], str]:
+def context(
+    base_ref: str, revision: str | None = None
+) -> tuple[str, list[dict[str, Any]], list[str], str]:
     """Tracked proposals, with the PR's author, discussion and head.
+
+    Without `revision`, the records the working tree adds and the PR of HEAD.
+    With one, the records that commit adds against `base_ref` itself, such as
+    its first parent, and the PR that commit merged: a push of several merges
+    judges each with its own records and discussion.
 
     Carries need no review, so a change with only carries reads no GitHub
     state. An unreadable discussion leaves every acceptance unchecked.
     """
-    proposals = tracked(base_ref)
-    head = git("rev-parse", "HEAD").strip()
+    if revision is None:
+        proposals = tracked(base_ref)
+    else:
+        proposals = records_between(base_ref, revision)
+    head = git("rev-parse", revision or "HEAD").strip()
     if all(record["kind"] == "carry" for record in proposals):
         return "", proposals, [], head
     try:
@@ -448,7 +458,8 @@ def context(base_ref: str) -> tuple[str, list[dict[str, Any]], list[str], str]:
 
 
 def pull_discussion(head: str) -> tuple[str, list[str], str]:
-    """The PR author's attribution, its comments and review bodies, and its head."""
+    """The PR author's attribution, its comments and review bodies, and its
+    head, for the PR of commit `head`: HEAD's SHA, or a merge a push carried."""
     event = (
         json.loads(open(path).read())
         if (path := os.getenv("GITHUB_EVENT_PATH"))
@@ -466,9 +477,9 @@ def pull_discussion(head: str) -> tuple[str, list[str], str]:
     ]
     if pull:
         head = pull["head"]["sha"]
-    elif len(git("rev-list", "--parents", "-n", "1", "HEAD").split()) == 3:
+    elif len(git("rev-list", "--parents", "-n", "1", head).split()) == 3:
         merge = head
-        second = git("rev-parse", "HEAD^2").strip()
+        second = git("rev-parse", f"{merge}^2").strip()
         candidates += [
             (
                 second,
@@ -477,7 +488,7 @@ def pull_discussion(head: str) -> tuple[str, list[str], str]:
                 ),
             ),
             (
-                git("rev-parse", "HEAD^1").strip(),
+                git("rev-parse", f"{merge}^1").strip(),
                 lambda found: found["state"] == "open",
             ),
         ]

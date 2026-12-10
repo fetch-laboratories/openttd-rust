@@ -714,15 +714,18 @@ class GrowthTests(unittest.TestCase):
         unknown: frozenset[str] = frozenset(),
         event: Mapping[str, object] | None = None,
     ) -> str:
-        """Run `context` on a two-parent HEAD with no network.
+        """Run `pull_discussion` on a two-parent commit with no network.
 
         GitHub's commit lookup fails for the `unknown` commits, as it does for an
         unpushed local merge. Without an `event` payload there is no event file.
+        The commit's parents are read from it, never from HEAD, so a push's
+        earlier merge reads its own PR.
         """
-        shas = {"HEAD": "merge", "HEAD^1": "first", "HEAD^2": "second"}
+        shas = {"merge^1": "first", "merge^2": "second"}
 
         def fake_git(*args: str) -> str:
             if args[:2] == ("rev-list", "--parents"):
+                assert args[-1] == "merge", args
                 return "merge first second\n"
             assert args[0] == "rev-parse", args
             return shas[args[1]] + "\n"
@@ -1047,6 +1050,148 @@ class GrowthTests(unittest.TestCase):
                         ),
                     )
                 )
+
+
+class PushGrowthTests(unittest.TestCase):
+    """A push to the base may carry several merges, each bound to its own PR's
+    proposals (run 48343039580): `--event push` judges each first-parent commit
+    against its own first parent."""
+
+    @staticmethod
+    def proposal(key: str) -> GrowthProposal:
+        # The totals are not bound (growth-ratchet.BOUND): other merges move them.
+        return GrowthProposal(
+            counter="exports",
+            old=0,
+            new=1,
+            added={key: 1},
+            kind="growth",
+            reason="source contract",
+            existing_alternatives="none available",
+            retiring_owner="owner",
+            retirement_condition="native shell removed",
+        )
+
+    @contextlib.contextmanager
+    def pushed(
+        self, records: Sequence[list[GrowthProposal]], retire: bool = False
+    ) -> Generator[tuple[Path, list[str], list[str]]]:
+        """A base, then one merge per PR, each adding its records file and one
+        export key; yields the repository, the merges and the PR heads. With
+        `retire`, each later PR deletes the earlier PRs' records files, as the
+        tools batch's retirement does, so the head's tree lacks them."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            initialize(root, {"README": "base\n"})
+            git("branch", "-M", "main", cwd=root)
+            merges, heads = [], []
+            for number, added in enumerate(records, 1):
+                git("checkout", "-qb", f"pr{number}", cwd=root)
+                path = root / f"migration/cleanup-records/pr{number}.json"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(added))
+                if retire:
+                    for earlier in range(1, number):
+                        git(
+                            "rm",
+                            "-q",
+                            f"migration/cleanup-records/pr{earlier}.json",
+                            cwd=root,
+                        )
+                git("add", ".", cwd=root)
+                heads.append(commit(root))
+                git("checkout", "-q", "main", cwd=root)
+                git(
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "merge",
+                    "-q",
+                    "--no-ff",
+                    "-m",
+                    f"Merge pull request #{number}",
+                    f"pr{number}",
+                    cwd=root,
+                )
+                merges.append(git("rev-parse", "HEAD", cwd=root).strip())
+            yield root, merges, heads
+
+    def judge(
+        self, root: Path, merges: list[str], heads: list[str], event: str
+    ) -> tuple[int, str]:
+        """Run the gate on the push with no network: merge N adds export key
+        kN, and its PR's discussion accepts PR N's proposal."""
+        base = git("rev-parse", f"{merges[0]}^1", cwd=root).strip()
+        keys = {base: {}} | {
+            merge: {f"k{n}": 1 for n in range(1, index + 2)}
+            for index, merge in enumerate(merges)
+        }
+
+        def inventory(revision: str) -> dict[str, dict[str, int]]:
+            sha = git("rev-parse", revision, cwd=root).strip()
+            return {"exports": keys[sha]}
+
+        def discussion(merge: str) -> tuple[str, list[str], str]:
+            number = merges.index(merge) + 1
+            accepted = acceptance_comment(
+                heads[number - 1], self.proposal(f"k{number}")
+            )
+            return f"/impl{number}", [accepted], heads[number - 1]
+
+        argv = ["growth-ratchet.py", "--base-ref", base, "--event", event]
+        out = io.StringIO()
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(GROWTH.METRICS, "git", partial(git, cwd=root)),
+            patch.object(GROWTH.METRICS, "growth_inventory", inventory),
+            patch.object(GROWTH.METRICS, "boundary", lambda _: 0),
+            patch.object(GROWTH.METRICS, "keep_code_lines", lambda: None),
+            patch.object(cleanup_contract, "ROOT", root),
+            patch.object(cleanup_contract, "git", partial(git, cwd=root)),
+            patch.object(cleanup_contract, "pull_discussion", discussion),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = GROWTH.main()
+        return code, out.getvalue()
+
+    def test_each_merge_of_a_push_is_judged_with_its_own_pr(self) -> None:
+        records = [[self.proposal("k1")], [self.proposal("k2")]]
+        # The second merge retires the first's records: each merge's own commit
+        # holds its proposal, and the checked-out tree no longer does.
+        with self.pushed(records, retire=True) as (root, merges, heads):
+            self.assertFalse((root / "migration/cleanup-records/pr1.json").exists())
+            code, out = self.judge(root, merges, heads, "push")
+            self.assertEqual(code, 0, out)
+            steps = [line for line in out.splitlines() if line.startswith("step ")]
+            base = git("rev-parse", f"{merges[0]}^1", cwd=root).strip()
+            self.assertEqual(
+                steps, [f"step {base}..{merges[0]}", f"step {merges[0]}..{merges[1]}"]
+            )
+            self.assertEqual(out.count('"accepted_at"'), 2)
+            # As at base, one comparison reads both PRs' keys as one growth,
+            # which neither proposal binds (the recorded failure).
+            code, out = self.judge(root, merges, heads, "merge_group")
+            self.assertEqual(code, 1)
+            self.assertNotIn("step ", out)
+            self.assertIn("exports has no proposal", out)
+            # `context` with a revision reads that commit's records alone.
+            with (
+                patch.object(cleanup_contract, "ROOT", root),
+                patch.object(cleanup_contract, "git", partial(git, cwd=root)),
+            ):
+                proposals = cleanup_contract.records_between(
+                    f"{merges[1]}^1", merges[1]
+                )
+            self.assertEqual(proposals, [self.proposal("k2")])
+
+    def test_a_merge_without_its_proposal_fails_the_push(self) -> None:
+        with self.pushed([[], [self.proposal("k2")]]) as (root, merges, heads):
+            code, out = self.judge(root, merges, heads, "push")
+            self.assertEqual(code, 1)
+            self.assertIn(f"..{merges[0]} fails", out)
+            self.assertNotIn(f"..{merges[1]} fails", out)
 
 
 def growth_accepted(
