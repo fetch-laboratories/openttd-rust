@@ -272,6 +272,48 @@ class StaleTests(unittest.TestCase):
                 self.assertEqual(preflight.stale("base"), expected)
         self.assertEqual(preflight.STALE[-2:], ["--stale", "--base"])
 
+    def test_a_stop_during_the_stale_checks_start_still_ends_it(self) -> None:
+        started: list[subprocess.Popen[bytes]] = []
+        real = subprocess.Popen
+
+        def popen(
+            command: list[str],
+            *,
+            cwd: Path,
+            env: dict[str, str],
+            stdout: int,
+            stderr: int,
+            start_new_session: bool,
+        ) -> subprocess.Popen[bytes]:
+            process = real(
+                command,
+                cwd=cwd,
+                env=env,
+                stdout=stdout,
+                stderr=stderr,
+                start_new_session=start_new_session,
+            )
+            started.append(process)
+            # The stop lands after the child exists, before any cleanup is set.
+            os.kill(os.getpid(), signal.SIGTERM)
+            return process
+
+        previous = signal.signal(signal.SIGTERM, preflight.interrupt)
+        script = "import time; time.sleep(60)"
+        try:
+            with (
+                patch.object(preflight, "STALE", [sys.executable, "-c", script]),
+                patch.object(preflight.subprocess, "Popen", popen),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                preflight.stale("base")
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+        self.assertEqual(len(started), 1)
+        self.assertIsNotNone(started[0].returncode)
+        with self.assertRaises(ProcessLookupError):
+            os.killpg(started[0].pid, 0)
+
     def test_a_stop_ends_the_stale_check_and_its_group(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             started = Path(directory) / "pid"
@@ -2058,6 +2100,19 @@ class CompileCheckTests(unittest.TestCase):
                 self.assertEqual(check.stale_build("base"), "")
                 os.utime(build / "openttd-rust", (250, 250))
                 self.assertIn(f"base merge {merge}", check.stale_build("base"))
+                # base_update takes no merge of three parents for a base update.
+                at(900, "checkout", "-q", "base")
+                at(900, "commit", "-q", "--allow-empty", "-m", "Base again")
+                at(900, "checkout", "-q", "-b", "side2", "work~1")
+                at(900, "commit", "-q", "--allow-empty", "-m", "Side again")
+                at(950, "checkout", "-q", "work")
+                at(950, "merge", "-q", "--no-edit", "base", "side2")
+                parents = vcs.git("log", "-1", "--format=%P", cwd=root).split()
+                self.assertEqual(len(parents), 3)
+                self.assertIn(f"base merge {merge}", check.stale_build("base"))
+                os.utime(build / "openttd-rust", (600, 600))
+                self.assertEqual(check.stale_build("base"), "")
+                os.utime(build / "openttd-rust", (250, 250))
                 # Without a CMake cache the check skips, so this stays silent.
                 (build / "CMakeCache.txt").unlink()
                 self.assertEqual(check.stale_build("base"), "")

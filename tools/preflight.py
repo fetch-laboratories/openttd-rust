@@ -768,15 +768,25 @@ def stale(base: str) -> str:
     """The compile check's reason that build-rust predates the latest base
     merge (#1170), or nothing. A check that cannot tell is left to the step.
     Like a step, it runs in its own process group, which a stop ends."""
-    with subprocess.Popen(
-        [*STALE, base],
-        cwd=migration.ROOT,
-        env=environment(),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    ) as process:
+    # As in launch(): a stop signal held across the start arrives where the
+    # cleanup below can end the new group.
+    if on_main_thread():
+        signal.pthread_sigmask(signal.SIG_BLOCK, STOPS_AND_INT)
+    try:
+        process = subprocess.Popen(
+            [*STALE, base],
+            cwd=migration.ROOT,
+            env=environment(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    except BaseException:
+        unblock()
+        raise
+    with process:
         try:
+            unblock()
             out, err = (text.decode(errors="replace") for text in process.communicate())
         except BaseException:
             stop([process])

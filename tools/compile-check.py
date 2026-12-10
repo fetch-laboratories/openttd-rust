@@ -110,7 +110,11 @@ def base_merge(base: str) -> tuple[int, str] | None:
         f"{merge_base}..HEAD", cwd=ROOT,
     )  # fmt: skip
     for line in listed.splitlines():
-        when, sha, _first, second, *_ = line.split()
+        when, sha, *parents = line.split()
+        # base_update takes only a two-parent merge for a base update.
+        if len(parents) != 2:
+            continue
+        second = parents[1]
         on_base = subprocess.run(
             ["git", "merge-base", "--is-ancestor", second, base],
             cwd=ROOT,
