@@ -408,7 +408,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// Common movement and consist fields of one native shell, read and written
     /// in place by both languages. Widths and defaults are the original members'.
-    "VehicleRecord" ["vehicle"] => pub struct VehicleRecord {
+    "OpenTTDVehicle" ["vehicle"] => pub struct VehicleRecord {
         /// Owning native shell; stable while the record lives.
         pub shell: *mut OpenTTDVehicleShell,
         /// `Vehicle::next`: pointer to the next vehicle in the chain.

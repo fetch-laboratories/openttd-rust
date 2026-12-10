@@ -81,7 +81,7 @@ use crate::witness::{
 crate::abi::shared_records! {
     fn abi_record;
     /// Canonical lifecycle and name, stable through temporary shell relocation.
-    "Lifecycle" ["engine"] => pub struct Lifecycle {
+    "OpenTTDEngine" ["engine"] => pub struct Lifecycle {
         pub shell: *const crate::engine_type::NativeEngine => "const Engine *",
         pub company_avail: u16 => "CompanyMask",
         pub company_hidden: u16 => "CompanyMask",

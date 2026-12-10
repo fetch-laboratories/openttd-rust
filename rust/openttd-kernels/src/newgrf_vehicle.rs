@@ -55,7 +55,7 @@ crate::abi::shared_records! {
     #[derive(Clone, Copy)]
     "OpenTTDVehicleScopeResolver" ["vehicle_resolver"] => pub struct VehicleScopeResolver {
         /// The vehicle being resolved.
-        pub v: *const VehicleRecord => "const VehicleRecord *",
+        pub v: *const VehicleRecord => "const OpenTTDVehicle *",
         /// Type of the vehicle.
         pub self_type: EngineID => "EngineID",
         /// Helicopter rotor is drawn in GUI.
