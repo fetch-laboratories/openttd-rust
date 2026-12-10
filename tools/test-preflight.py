@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
 from functools import partial
 from pathlib import Path
@@ -254,7 +254,83 @@ def steps_of(*pairs: tuple[str, str]) -> list[preflight.Step]:
     return [preflight.Step(name, [command]) for name, command in pairs]
 
 
+class StaleTests(unittest.TestCase):
+    def test_the_stale_check_reads_the_compile_checks_verdict(self) -> None:
+        reason = "build-rust predates the base merge abc"
+        for code, out, expected in (
+            (1, reason, reason),
+            (0, "", ""),
+            (1, "", ""),
+            (2, "", ""),
+        ):
+            script = f"import sys; print({out!r}); sys.exit({code})"
+            with (
+                self.subTest(code=code, out=out),
+                patch.object(preflight, "STALE", [sys.executable, "-c", script]),
+                patch("builtins.print"),
+            ):
+                self.assertEqual(preflight.stale("base"), expected)
+        self.assertEqual(preflight.STALE[-2:], ["--stale", "--base"])
+
+    def test_a_stop_during_the_stale_checks_start_still_ends_it(self) -> None:
+        # The child stops preflight as it starts, so the stop can land before
+        # preflight's cleanup would be in place without the held signals.
+        with tempfile.TemporaryDirectory() as directory:
+            started = Path(directory) / "pid"
+            script = (
+                "import os, signal, sys, time;"
+                " open(sys.argv[1], 'w').write(str(os.getpid()));"
+                " os.kill(os.getppid(), signal.SIGTERM); time.sleep(60)"
+            )
+            previous = signal.signal(signal.SIGTERM, preflight.interrupt)
+            try:
+                with (
+                    patch.object(preflight, "STALE", [sys.executable, "-c", script]),
+                    self.assertRaises(KeyboardInterrupt),
+                ):
+                    preflight.stale(str(started))
+            finally:
+                signal.signal(signal.SIGTERM, previous)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(started.read_text()), 0)
+
+    def test_a_stop_ends_the_stale_check_and_its_group(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            started = Path(directory) / "pid"
+            script = (
+                "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid()));"
+                " time.sleep(60)"
+            )
+
+            def signal_once_started() -> None:
+                deadline = time.monotonic() + 20
+                while not started.exists() or not started.read_text():
+                    if time.monotonic() > deadline:
+                        return
+                    time.sleep(0.05)
+                os.kill(os.getpid(), signal.SIGTERM)
+
+            previous = signal.signal(signal.SIGTERM, preflight.interrupt)
+            sender = threading.Thread(target=signal_once_started)
+            try:
+                with patch.object(preflight, "STALE", [sys.executable, "-c", script]):
+                    sender.start()
+                    with self.assertRaises(KeyboardInterrupt):
+                        preflight.stale(str(started))
+            finally:
+                sender.join()
+                signal.signal(signal.SIGTERM, previous)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(started.read_text()), 0)
+
+
 class RunTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # The stale-build check runs compile-check; a test of it patches it.
+        stale = patch.object(preflight, "stale", return_value="")
+        stale.start()
+        self.addCleanup(stale.stop)
+
     def test_steps_do_not_inherit_the_driver_target_folder(self) -> None:
         # #1138: run from a `migration.py env` shell, Quick's Python tests built
         # their scratch crates into the worktree's target folder.
@@ -733,6 +809,43 @@ class RunTests(unittest.TestCase):
             self.assertIn(
                 ["python3", "tools/compile-check.py", "--base", "sha"], commands
             )
+
+    def test_a_stale_build_refuses_the_run_before_any_step(self) -> None:
+        quick = workflow({"name": "Only", "run": "true"})
+        popen, commands = fake_popen()
+        stale = Mock(return_value="build-rust predates the base merge abc")
+        for argv, refused in (
+            (["preflight.py"], True),
+            (["preflight.py", "--step", "probes"], True),
+            (["preflight.py", "--stale-build"], False),
+            (["preflight.py", "--step", "only"], False),
+        ):
+            commands.clear()
+            stale.reset_mock()
+            with (
+                self.subTest(argv=argv),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(preflight, "hooks_checkout", return_value=Path("/h")),
+                patch.object(preflight, "git", return_value="sha"),
+                patch.object(preflight, "stale", stale),
+                patch.object(preflight.yaml, "safe_load", return_value=quick),
+                patch.object(preflight.migration, "LOCAL", Path(directory)),
+                patch.object(preflight.migration, "COMMON_LOCAL", Path(directory)),
+                patch.object(preflight.subprocess, "Popen", popen),
+                patch.object(sys, "argv", argv),
+                patch("builtins.print") as printed,
+            ):
+                self.assertEqual(preflight.main(), int(refused))
+                self.assertEqual(not commands, refused)
+                self.assertEqual(
+                    stale.called, "--stale-build" not in argv and argv[-1] != "only"
+                )
+                if refused:
+                    self.assertIn("refused before any step", printed.call_args.args[0])
+                    self.assertFalse(
+                        (Path(directory) / preflight.RUNS).exists(),
+                        "a refusal is no run",
+                    )
 
     def test_selected_steps_skip_the_commit_checker(self) -> None:
         quick = workflow({"name": "Only", "run": "true"})
@@ -1337,6 +1450,43 @@ class OracleCaptureTests(unittest.TestCase):
         )
 
 
+@contextmanager
+def stale_history(
+    check: ModuleType, differ: list[str]
+) -> Generator[tuple[Callable[..., None], Path, Path]]:
+    """A dated repository: base at 100, work at 200, base moving at 300, work
+    checked out at 400; and a configured build linked at 250 (#1170)."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        ids = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid"}
+        ids |= {"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+        def at(when: int, *arguments: str) -> None:
+            date = f"@{when} +0000"
+            env = {"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date}
+            with patch.dict(os.environ, ids | env):
+                vcs.git(*arguments, cwd=root)
+
+        at(100, "init", "-q", "-b", "base")
+        at(100, "commit", "-q", "--allow-empty", "-m", "Base")
+        at(200, "checkout", "-q", "-b", "work")
+        at(200, "commit", "-q", "--allow-empty", "-m", "Work")
+        at(300, "checkout", "-q", "base")
+        at(300, "commit", "-q", "--allow-empty", "-m", "Base moves")
+        at(400, "checkout", "-q", "work")
+        build = root / "build-rust"
+        build.mkdir()
+        for name in ("compile_commands.json", "CMakeCache.txt", "openttd-rust"):
+            (build / name).write_text("")
+        os.utime(build / "openttd-rust", (250, 250))
+        with (
+            patch.object(check, "ROOT", root),
+            patch.object(check, "BUILD", build),
+            patch.object(check, "generated_abi_changed", return_value=differ),
+        ):
+            yield at, root, build / "openttd-rust"
+
+
 class CompileCheckTests(unittest.TestCase):
     def test_inputs_select_headers_abi_probes_and_adapters_only(self) -> None:
         check = tool("compile-check")
@@ -1906,6 +2056,59 @@ class CompileCheckTests(unittest.TestCase):
             ):
                 paths = ["src/engine.cpp", "src/old.cpp", "docs/x.md"]
                 self.assertEqual(check.newer_than_build(paths), ["src/engine.cpp"])
+
+    def test_a_build_older_than_the_latest_base_merge_is_stale(self) -> None:
+        # #1170: 5 runs on 2026-12-09/10 failed the probe step after 273 to
+        # 880 s, each on a merge of the base newer than the build.
+        check = tool("compile-check")
+        differ = ["abi-record-vehicle.h"]
+        with stale_history(check, differ) as (at, root, game):
+            # No merge on the branch yet: the check decides as before.
+            self.assertEqual(check.stale_build("base"), "")
+            at(500, "merge", "-q", "--no-edit", "base")
+            merge = vcs.git("rev-parse", "--short", "HEAD", cwd=root).strip()
+            reason = check.stale_build("base")
+            self.assertIn(f"base merge {merge}", reason)
+            self.assertIn("abi-record-vehicle.h", reason)
+            self.assertIn("python3 tools/migration.py build", reason)
+            # An ABI the merge left alone links as before.
+            differ.clear()
+            self.assertEqual(check.stale_build("base"), "")
+            differ.append("abi-record-vehicle.h")
+            # A build after the merge is current.
+            os.utime(game, (600, 600))
+            self.assertEqual(check.stale_build("base"), "")
+            # Without a CMake cache the check skips, so this stays silent.
+            os.utime(game, (250, 250))
+            (game.parent / "CMakeCache.txt").unlink()
+            self.assertEqual(check.stale_build("base"), "")
+            (game.parent / "CMakeCache.txt").write_text("")
+            # No linked game: nothing to judge.
+            game.unlink()
+            self.assertEqual(check.stale_build("base"), "")
+
+    def test_only_a_two_parent_merge_from_base_is_a_base_update(self) -> None:
+        check = tool("compile-check")
+        with stale_history(check, ["abi-record-vehicle.h"]) as (at, root, game):
+            at(500, "merge", "-q", "--no-edit", "base")
+            merge = vcs.git("rev-parse", "--short", "HEAD", cwd=root).strip()
+            # A later merge of a side branch brings nothing from base.
+            at(700, "checkout", "-q", "-b", "side", "work~1")
+            at(700, "commit", "-q", "--allow-empty", "-m", "Side")
+            at(800, "checkout", "-q", "work")
+            at(800, "merge", "-q", "--no-edit", "side")
+            # Nor, under base_update's rule, does a merge of three parents.
+            at(900, "checkout", "-q", "base")
+            at(900, "commit", "-q", "--allow-empty", "-m", "Base again")
+            at(900, "checkout", "-q", "-b", "side2", "work~1")
+            at(900, "commit", "-q", "--allow-empty", "-m", "Side again")
+            at(950, "checkout", "-q", "work")
+            at(950, "merge", "-q", "--no-edit", "base", "side2")
+            parents = vcs.git("log", "-1", "--format=%P", cwd=root).split()
+            self.assertEqual(len(parents), 3)
+            self.assertIn(f"base merge {merge}", check.stale_build("base"))
+            os.utime(game, (600, 600))
+            self.assertEqual(check.stale_build("base"), "")
 
     def test_skips_with_a_notice_without_a_configured_build(self) -> None:
         check = tool("compile-check")
