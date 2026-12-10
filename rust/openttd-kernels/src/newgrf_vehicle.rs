@@ -205,10 +205,6 @@ impl Services {
         // SAFETY: The binding returns the immutable process-lifetime table.
         unsafe { &*(self.cargo_storage)() }
     }
-    /// The sprite-group table.
-    fn common(&self) -> &crate::newgrf_spritegroup::Services {
-        self.shared.sprite_groups()
-    }
 }
 
 #[allow(
@@ -2147,7 +2143,7 @@ impl VehicleResolverObject {
     /// `ResolverObject::ResolveCallback`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_callback(&mut self, s: &Services, regs100: RegisterSpan) -> u16 {
-        let common = s.common();
+        let common = s.shared.sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, its engine's file and groups are live, and the
         // span is the caller's.
@@ -2166,7 +2162,7 @@ impl VehicleResolverObject {
     /// `ResolverObject::ResolveRerandomisation`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_rerandomisation(&mut self, s: &Services) {
-        let common = s.common();
+        let common = s.shared.sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, and its engine's file and groups are live.
         unsafe { ResolverObject::resolve_rerandomisation(common, ro) };

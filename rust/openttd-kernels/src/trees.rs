@@ -230,11 +230,6 @@ impl Trees<'_> {
     }
 }
 
-/// `_settings_game.game_creation.landscape`.
-fn landscape(s: &Services) -> LandscapeType {
-    s.settings().landscape()
-}
-
 /// `_game_mode == GM_EDITOR`.
 fn editor() -> bool {
     crate::session::game_mode() == GameMode::GM_EDITOR
@@ -326,7 +321,7 @@ fn get_random_tree_type(w: &World, tile: TileIndex, seed: u32) -> TreeType {
                 .wrapping_add(u32::from(base.0)) as u8,
         )
     };
-    match landscape(w.shared) {
+    match w.shared.settings().landscape() {
         LandscapeType::Temperate => tree(TREE_COUNT_TEMPERATE, TreeType::TREE_TEMPERATE),
         LandscapeType::Arctic => tree(TREE_COUNT_SUB_ARCTIC, TreeType::TREE_SUB_ARCTIC),
         LandscapeType::Tropic => match w.asserted(|m| crate::tile_map::get_tropic_zone(m, tile)) {
@@ -649,7 +644,7 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
                 // The higher we get, the more trees we plant
                 let mut j = get_tile_z(&w, tile) * 2;
                 // Above snowline more trees!
-                if landscape(s) == LandscapeType::Arctic
+                if s.settings().landscape() == LandscapeType::Arctic
                     && ht > i32::from(crate::snow_line::get_snow_line(s))
                 {
                     j *= 3;
@@ -675,7 +670,7 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
     }
 
     // place extra trees at rainforest area
-    if landscape(s) == LandscapeType::Tropic {
+    if s.settings().landscape() == LandscapeType::Tropic {
         let w = World::new(s);
         i = w
             .dimensions
@@ -799,14 +794,14 @@ pub(crate) fn generate_trees(c: &Trees) -> bool {
 
     let mut i: u32 = match tree_placer() {
         TreePlacer::TP_ORIGINAL => {
-            if landscape(s) == LandscapeType::Arctic {
+            if s.settings().landscape() == LandscapeType::Arctic {
                 15
             } else {
                 6
             }
         }
         TreePlacer::TP_IMPROVED => {
-            if landscape(s) == LandscapeType::Arctic {
+            if s.settings().landscape() == LandscapeType::Arctic {
                 4
             } else {
                 2
@@ -818,11 +813,11 @@ pub(crate) fn generate_trees(c: &Trees) -> bool {
     let w = World::new(s);
     let scale_by_size = |n: u32| w.dimensions.scale_by_size(w.size_y(), n);
     let mut total = scale_by_size(u32::from(DEFAULT_TREE_STEPS));
-    if landscape(s) == LandscapeType::Tropic {
+    if s.settings().landscape() == LandscapeType::Tropic {
         total = total.wrapping_add(scale_by_size(u32::from(DEFAULT_RAINFOREST_TREE_STEPS)));
     }
     total = total.wrapping_mul(i);
-    let num_groups = if landscape(s) == LandscapeType::Toyland {
+    let num_groups = if s.settings().landscape() == LandscapeType::Toyland {
         0
     } else {
         scale_by_size(gb(s.random(), 0, 5) + 25)
@@ -865,7 +860,7 @@ fn cmd_plant_tree(
         return;
     }
     // Check the tree type within the current climate
-    let climate = usize::from(landscape(s).0);
+    let climate = usize::from(s.settings().landscape().0);
     if TreeType(args.tree_to_plant) != TreeType::TREE_INVALID
         && !is_inside_bs(
             usize::from(args.tree_to_plant),
@@ -961,7 +956,7 @@ fn cmd_plant_tree(
                     let mut treetype = TreeType(args.tree_to_plant);
                     let zone = || w.asserted(|m| crate::tile_map::get_tropic_zone(m, current_tile));
                     // Be a bit picky about which trees go where.
-                    if landscape(s) == LandscapeType::Tropic
+                    if s.settings().landscape() == LandscapeType::Tropic
                         && treetype != TreeType::TREE_INVALID
                         && (
                             // No cacti outside the desert
@@ -1478,7 +1473,7 @@ pub(crate) fn on_tick_trees(c: &Trees) {
     }
 
     // place a tree at a random rainforest spot
-    if landscape(s) == LandscapeType::Tropic {
+    if s.settings().landscape() == LandscapeType::Tropic {
         let mut c_ = w.dimensions.scale_by_size(w.size_y(), 1);
         while c_ > 0 {
             plant_random_tree(c, &w, true);
