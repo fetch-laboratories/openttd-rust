@@ -1075,8 +1075,8 @@ def gate(base_ref: str, head: str) -> int:
 
 
 def kept_fixture_problems(head: str) -> list[str]:
-    """Each kept-fixture entry whose fixture or calling file is gone at head, or that
-    matches no export call there."""
+    """Each kept-fixture entry whose fixture or calling file is gone at head, or whose file
+    there does not hold exactly one call of its callee."""
     problems = []
     for call in KEPT_FIXTURE_CALLS:
         where = (
@@ -1088,11 +1088,18 @@ def kept_fixture_problems(head: str) -> list[str]:
             )
             continue
         source = show(head, call.path)
-        if source is None or not any(
-            site.kind == "export call" and site.detail == call.callee
-            for site in residue(call.path, source)
-        ):
+        calls = (
+            0
+            if source is None
+            else sum(
+                site.kind == "export call" and site.detail == call.callee
+                for site in residue(call.path, source)
+            )
+        )
+        if calls == 0:
             problems.append(f"{where}: matches no call; delete the entry")
+        elif calls > 1:
+            problems.append(f"{where}: {calls} calls; the entry keeps one")
     return problems
 
 

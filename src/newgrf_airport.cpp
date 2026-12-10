@@ -32,7 +32,6 @@
 const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 {
 	static const OpenTTDAirportResolverServices services{
-		.airport = RustStationAirport,
 		.airport_psa = RustStationAirportPSA,
 		.animation_special_flags = [](const AirportTileSpec *ats) noexcept { return ats->animation_special_flags; },
 		.animation_triggers = [](const AirportTileSpec *ats) noexcept { return ats->animation.triggers.base(); },

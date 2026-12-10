@@ -99,8 +99,6 @@ impl TTDPAirportType {
 /// The airport table, which C++ fills.
 #[repr(C)]
 pub struct Services {
-    /// `&st->airport` of a station.
-    airport: extern "C" fn(*mut Station) -> *mut crate::tilearea::TileArea,
     /// `st->airport.psa`.
     airport_psa: extern "C" fn(*const BaseStation) -> *mut PersistentStorageArray<256>,
     /// `AirportTileSpec::animation_special_flags`.
@@ -183,7 +181,6 @@ impl Services {
     ) -> Self {
         use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
-            airport: unreachable1,
             airport_psa: unreachable1,
             animation_special_flags: unreachable1,
             animation_triggers: unreachable1,
@@ -1444,9 +1441,9 @@ pub(crate) fn trigger_airport_animation(
 ) -> bool {
     let s = runtime();
     let shared = s.shared();
-    // SAFETY: The binding addresses the live station's airport area; one record read.
-    let airport = unsafe { (s.airport)(st).read() };
-    if airport.tile == TileIndex::INVALID {
+    let airport = (s.commands().airport_area)(st);
+    // SAFETY: The binding addresses the live station's airport area; one field-sized load.
+    if unsafe { ptr::addr_of!((*airport).tile).read() } == TileIndex::INVALID {
         return false;
     }
 
@@ -1454,7 +1451,9 @@ pub(crate) fn trigger_airport_animation(
     let mut random = shared.random();
     let world = World::new(shared);
     let index = s.index(st);
-    for tile in airport.tiles(shared.map()) {
+    // SAFETY: As above; the loop's range is read where the original's range-for reads it.
+    let area = unsafe { airport.read() };
+    for tile in area.tiles(shared.map()) {
         if !crate::station_base::tile_belongs_to_airport(&world, index, tile) {
             continue;
         }
@@ -1561,7 +1560,6 @@ impl crate::newgrf_animation_base::AnimationBase for AirportTileAnimationBase {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAirportResolverServices" ["probe"] => Services {
-        airport,
         airport_psa,
         animation_special_flags,
         animation_triggers,

@@ -114,11 +114,16 @@ impl StationNaming {
 }
 
 impl CommandServicesTable {
-    /// `st->airport`: the airport tile area of a live station, read at this observation
-    /// point.
+    /// `Station::From(st)->airport`: the airport tile area of a live station, read at this
+    /// observation point.
     pub(crate) fn airport(&self, st: *mut BaseStation) -> TileArea {
         // SAFETY: The binding addresses the live station's airport area.
-        unsafe { (self.airport_area)(st).read() }
+        unsafe { self.airport_area_of(st).read() }
+    }
+    /// `&Station::From(st)->airport`, in place.
+    pub(crate) fn airport_area_of(&self, st: *mut BaseStation) -> *mut TileArea {
+        // SAFETY: The command table names the static station services.
+        (self.airport_area)((unsafe { &*self.station }.as_station)(st))
     }
     /// `BaseStation::facilities`, through the station table's binding.
     pub(crate) fn facilities(&self, st: *const BaseStation) -> StationFacilities {
@@ -295,8 +300,8 @@ pub struct CommandServicesTable {
     pub airport_airplanes: extern "C" fn(*const std::ffi::c_void) -> bool,
     pub set_airport_details: extern "C" fn(*mut BaseStation, u8, u8, u8),
     pub make_airport: extern "C" fn(u32, u8, u16, u8, u8),
-    /// `airport`, in place.
-    pub airport_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
+    /// `&st->airport` of a station, in place.
+    pub airport_area: extern "C" fn(*mut crate::station::Station) -> *mut TileArea,
     pub airport_animated: extern "C" fn(*const crate::newgrf_airport::AirportTileSpec) -> bool,
 
     pub station_view_invalidate: extern "C" fn(*mut BaseStation, i32),
@@ -4373,7 +4378,7 @@ impl Ctx<'_> {
                 iter.tile,
                 gb((self.shared.random)(self.shared.context), 0, 4) as u8,
             );
-            self.area_add((self.s.airport_area)(st), TileIndex(iter.tile));
+            self.area_add(self.s.airport_area_of(st), TileIndex(iter.tile));
             let airports = unsafe { &*self.s.airport_runtime };
             if (self.s.airport_animated)(crate::newgrf_airport::airport_tile_spec_get(
                 crate::newgrf_airport::get_translated_airport_tile_id(
@@ -5300,7 +5305,7 @@ impl Ctx<'_> {
         );
         (self.s.set_station_owner)(st, CompanyID::NONE.0);
         (self.s.set_airport_kind_rotation)(st, AT_OILRIG, Direction::DIR_N.0);
-        self.area_add((self.s.airport_area)(st), tile);
+        self.area_add(self.s.airport_area_of(st), tile);
         self.area_add((self.s.ship_station_area)(st), tile);
         (self.s.set_facilities)(
             st,

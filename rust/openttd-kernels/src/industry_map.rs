@@ -19,15 +19,18 @@ pub(crate) fn get_industry_index(
 pub(crate) fn get_industry_gfx(shared: &crate::services::Services, t: TileIndex) -> IndustryGfx {
     IndustryGfx((shared.industry_gfx)(t.0))
 }
-/// `Industry::GetByTile` (`industry.h`): get the industry of the given tile.
+/// `Industry::GetByTile` (`industry.h`): get the industry of the given tile,
+/// `Industry::Get(GetIndustryIndex(tile))`. `GetIndustryIndex` holds the one tile-type
+/// assertion, which `check` takes.
 pub(crate) fn get_industry_by_tile(
     m: &crate::map_func::TileTypeAccess,
     tile: TileIndex,
     get: extern "C" fn(IndustryID) -> *mut ShellHandle,
     check: extern "C" fn(bool),
 ) -> *mut ShellHandle {
-    check(m.read(tile) == TileType::MP_INDUSTRY);
-    get(get_industry_index(m, tile).unwrap())
+    get(m
+        .with_native_assert(check, |m| get_industry_index(m, tile))
+        .expect("live map scalar"))
 }
 /// `GetIndustryType`: retrieve the type for this industry. Although it is called
 /// `IndustryType`, it is in fact an index in the `_industry_specs` array. The source asserts

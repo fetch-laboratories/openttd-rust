@@ -281,7 +281,11 @@ mod tests {
         self.assertEqual(self.gate(False, typed, long), 0)
 
     def kept_gate(
-        self, head: str | None, fixture: bool, finished: bool = True
+        self,
+        head: str | None,
+        fixture: bool,
+        finished: bool = True,
+        base: str = FINISHED_BASE,
     ) -> tuple[int, list[str]]:
         """The gate over RUST with one kept-fixture entry for `openttd_rust_kept`."""
         entry = INVENTORY.KeptFixtureCall(
@@ -295,7 +299,7 @@ mod tests {
                 return "// fixture\n" if fixture else None
             if path != RUST:
                 return None
-            return FINISHED_BASE if revision == "base" else head
+            return base if revision == "base" else head
 
         with (
             patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", (entry,)),
@@ -321,6 +325,10 @@ mod tests {
         )
         self.assertEqual(self.kept_gate(kept, fixture=True)[0], 0)
         self.assertEqual(self.kept_gate(twice, fixture=True)[0], 1)
+        # A second call where the base already held the first is still one too many.
+        again, lines = self.kept_gate(twice, fixture=True, base=kept)
+        self.assertEqual(again, 1)
+        self.assertTrue(any("2 calls" in line for line in lines))
         self.assertEqual(self.kept_gate(other, fixture=True)[0], 1)
         stale, lines = self.kept_gate(FINISHED_BASE, fixture=True)
         self.assertEqual(stale, 1)

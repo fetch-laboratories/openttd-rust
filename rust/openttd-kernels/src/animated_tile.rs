@@ -69,13 +69,18 @@ impl Services {
 /// The table/list with animated tiles.
 static ANIMATED_TILES: GameState<Vec<TileIndex>> = GameState::new(Vec::new());
 
-/// Run `operation` on `_animated_tiles`. The borrow lives only inside `operation`, which
-/// calls nothing that can reach the list.
+/// Run `operation` on `_animated_tiles`. The list is moved out of its static for the
+/// operation and back after it, so no borrow of the static outlives one move; a nested call
+/// sees an empty list rather than a second borrow. Moving a `Vec` allocates nothing.
 #[allow(unsafe_code, reason = "the list under the module's contract")]
 fn with_animated_tiles<R>(operation: impl FnOnce(&mut Vec<TileIndex>) -> R) -> R {
-    // SAFETY: The module's contract: every entry holds the game-state mutex, and no
-    // operation reaches the list again, so this is the list's only borrow.
-    operation(unsafe { &mut *ANIMATED_TILES.get() })
+    // SAFETY: The module's contract: every entry holds the game-state mutex. Each access is
+    // one move into or out of the static, with no reference held across `operation`.
+    let mut list = unsafe { std::mem::take(&mut *ANIMATED_TILES.get()) };
+    let result = operation(&mut list);
+    // SAFETY: As above.
+    unsafe { *ANIMATED_TILES.get() = list };
+    result
 }
 
 /// `_animated_tiles.size()`, for the native loaders and fixtures.
