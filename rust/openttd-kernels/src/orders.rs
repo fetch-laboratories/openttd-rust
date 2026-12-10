@@ -6518,12 +6518,6 @@ pub extern "C" fn openttd_rust_order_equals(p: *const Order, other: *const Order
 pub extern "C" fn openttd_rust_order_assign(p: *mut Order, other: *const Order) {
     order_mut(p).assign_order(order_arg(other));
 }
-/// `Order::MapOldOrder`.
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_order_convert(p: *const Order) -> u16 {
-    order_arg(p).map_old_order()
-}
 /// `Order::GetLocation`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]

@@ -27,12 +27,8 @@ rebound | RustBaseStationID | src/rust/services.cpp | station_id
 rebound | RustBaseStationID | src/station.cpp | id
 rebound | RustClosestWaterDistance | src/newgrf_industries.cpp | water_distance
 rebound | RustClosestWaterDistance | src/town_cmd.cpp | water_distance
-rebound | RustCompanyInfo | src/newgrf_station.cpp | company
-rebound | RustCompanyInfo | src/rust/vehicle_services_newgrf.h | company_info
 rebound | RustCurrentCompanyID | src/rust/company_adapter.cpp | current_company
 rebound | RustCurrentCompanyID | src/rust/services.cpp | current_company
-rebound | RustEngineByID | src/rust/engine_capabilities_services.hpp | engine
-rebound | RustEngineByID | src/rust/vehicle_services_newgrf.h | engine_by_id
 rebound | RustHouseSpec | src/animated_tile.cpp | house_spec
 rebound | RustHouseSpec | src/rust/house_definition_services.hpp | get
 rebound | RustIndustryBuilderState | src/genworld.cpp | industry_builder
@@ -86,5 +82,3 @@ rebound | RustVehicleCargoType | src/economy.cpp | cargo_type
 rebound | RustVehicleCargoType | src/station_cmd.cpp | cargo_type
 rebound | RustVehicleIndexOpaque | src/pbs.cpp | index
 rebound | RustVehicleIndexOpaque | src/timer/timer_game_common.cpp | vehicle_id
-rebound | RustVehicleLoadUnloadTicks | src/economy.cpp | load_unload_ticks
-rebound | RustVehicleLoadUnloadTicks | src/rust/vehicle_services_newgrf.h | load_ticks
