@@ -650,6 +650,12 @@ mod tests {
         ),
     ];
 
+    /// `GetTropicZone` through the entry's assertion handler.
+    fn tropic_zone(w: &World<'_>, t: u32) -> [i32; 2] {
+        let zone = w.asserted(|m| super::get_tropic_zone(m, TileIndex(t)));
+        [zone.0.into(), 0]
+    }
+
     /// Returning native assertions preserve nested assertion sites and raw results.
     #[test]
     #[allow(unsafe_code)] // The raw reader over this test's arrays only.
@@ -691,15 +697,7 @@ mod tests {
                 0,
             ),
             // `GetTropicZone` asserts `tile < Map::Size()` once, then reads the bits.
-            (
-                "GetTropicZone",
-                |w, t| {
-                    let zone = w.asserted(|m| super::get_tropic_zone(m, TileIndex(t)));
-                    [zone.0.into(), 0]
-                },
-                [1, 0],
-                1,
-            ),
+            ("GetTropicZone", tropic_zone, [1, 0], 1),
         ];
         let shared = crate::services::Services {
             movement: MOVEMENT.with(std::ptr::from_ref),
