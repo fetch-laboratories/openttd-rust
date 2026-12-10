@@ -583,7 +583,7 @@ unsafe fn get_distance_from_nearby_house(
     );
     while !spiral.is_end() {
         let tile = map.tile_xy(spiral.x, spiral.y);
-        if TileType((unsafe { &*s.shared }.tile_type)(tile.0)) == TileType::MP_HOUSE {
+        if crate::map_func::World::new(unsafe { &*s.shared }).kind(tile) == TileType::MP_HOUSE {
             let mut house = (unsafe { &*leaves.houses }.house_type)(tile.0);
             let hs = (s.search_spec)(house);
             // must be one from a grf file
@@ -665,7 +665,8 @@ pub(crate) unsafe fn house_get_variable(
     let dimensions = OnceCell::new();
     let map = || *dimensions.get_or_init(|| Map::from_log_x((l.map_log_x)()));
     let tile = scope.tile;
-    let is_house = |tile: u32| TileType((shared.tile_type)(tile)) == TileType::MP_HOUSE;
+    let is_house =
+        |tile: u32| crate::map_func::World::new(shared).kind(TileIndex(tile)) == TileType::MP_HOUSE;
     match variable {
         // Construction stage.
         0x40 => {

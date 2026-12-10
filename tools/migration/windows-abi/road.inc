@@ -125,7 +125,6 @@ static void RoadBoundary()
 	stop_map.extended[100].m6 = 3 << 3;
 	t.shared.map = &stop_map.statics;
 	t.shared.road_stops = []() noexcept { return &road_abi_stops; };
-	t.shared.is_bay_stop = [](uint32_t tile) noexcept { CHECK(tile == 100); return false; };
 	probe.stop->entries = &probe.entries;
 	probe.entries.east.occupied = 8;
 	/* Leaving reads the record's direction and the ground total length. */
@@ -250,8 +249,6 @@ static void RoadBoundary()
 	CHECK((rd & 0xC0) == 0 && (rd & 15) < 15);
 	road_abi_vehicle.x_pos = (rd & 15) + 1; road_abi_vehicle.y_pos = (rd >> 8) & 15;
 
-
-	t.shared.station_index = [](uint32_t tile) noexcept -> uint16_t { CHECK(tile == 100); return 55; };
 	probe.stop->status = 0xFF; // Entering the bay frees its entrance, then the bay tile marks it busy again.
 	t.vehicle.play_vehicle_sound = [](OpenTTDVehicle *, VehicleSoundEvent event) noexcept { CHECK(event == 1); return true; };
 	t.vehicle.start_stop_dirty = [](OpenTTDVehicle *) noexcept {};
@@ -262,6 +259,7 @@ static void RoadBoundary()
 	for (uint32_t tile = 0; tile < map.size; ++tile) map.base[tile].type = movement_map.base[tile].type = 9 << 4;
 	map.base[100].type = 5 << 4; // The bus bay stop above.
 	map.extended[100].m6 = 3 << 3;
+	map.base[100].m2 = 55; // Its station index.
 	static OpenTTDSharedServices movement_world{};
 	movement_world.map = &movement_map.statics; movement_world.tile_type = [](uint32_t) noexcept -> uint8_t { return 9; };
 	static OpenTTDMovementServices movement{};

@@ -11,8 +11,8 @@ use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::TileTypeAccess;
 use crate::services::Services;
 use crate::station_type::{RoadStopType, StationID, StationType};
+use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
-use crate::tile_type::{MP_STATION, TileIndex};
 use crate::track_type::{Track, TrackBits};
 
 /// Native `StationGfx`: index of station graphics (`_station_display_datas`).
@@ -93,7 +93,7 @@ pub(crate) fn is_rail_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub(crate) fn is_road_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
-    (s.tile_type)(tile.0) == MP_STATION && (s.station_type)(tile.0) == StationType::RoadWaypoint
+    crate::map_func::World::new(s).is_road_waypoint_tile(tile)
 }
 
 /// `GetAirportGfx`: get the station graphics of this airport tile.
@@ -234,6 +234,11 @@ pub(crate) fn set_road_waypoint_roadside(
 }
 
 impl crate::map_func::World<'_> {
+    /// `GetStationType`: get the station type of this tile. Keeps its tile-type assertion.
+    #[inline]
+    pub(crate) fn get_station_type(&self, t: TileIndex) -> StationType {
+        self.asserted(|m| get_station_type(m, t))
+    }
     /// `IsRailStationTile`: is this tile a station tile and a rail station?
     #[allow(clippy::inline_always)]
     #[inline(always)]
@@ -340,6 +345,11 @@ impl crate::map_func::World<'_> {
     pub(crate) fn is_rail_waypoint_tile(&self, t: TileIndex) -> bool {
         self.kind(t) == TileType::MP_STATION
             && get_station_type(&self.types, t).expect("station tile") == StationType::RailWaypoint
+    }
+    /// `IsRoadWaypointTile`: is this tile a station tile and a road waypoint?
+    pub(crate) fn is_road_waypoint_tile(&self, t: TileIndex) -> bool {
+        self.kind(t) == TileType::MP_STATION
+            && get_station_type(&self.types, t).expect("station tile") == StationType::RoadWaypoint
     }
     /// `HasStationTileRail`: is this a station tile with rail, a rail station
     /// or rail waypoint?

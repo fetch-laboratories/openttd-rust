@@ -235,7 +235,8 @@ fn scan_for_station_tiles(
         |ok| c.check(ok),
     );
     ta.tiles(c.map).any(|tile| {
-        TileType((c.s.tile_type)(tile.0)) == TileType::MP_STATION && c.station_index(tile) == id
+        crate::map_func::World::new(c.s).kind(tile) == TileType::MP_STATION
+            && c.station_index(tile) == id
     })
 }
 
@@ -501,7 +502,7 @@ impl<'a> Ctx<'a> {
     }
     /// `GetStationIndex`.
     fn station_index(&self, tile: TileIndex) -> StationID {
-        StationID((self.s.station_index)(tile.0))
+        crate::map_func::World::new(self.s).get_station_index(tile)
     }
     fn industry_stations(&self, industry: *mut ShellHandle) -> *mut StationList {
         crate::industry::stations_near((self.c.industry_owner)(industry))
@@ -511,8 +512,9 @@ impl<'a> Ctx<'a> {
 /// `GetTileCatchmentRadius`: get the catchment size of an individual station
 /// tile.
 fn tile_catchment_radius(tile: TileIndex, st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
-    c.check(TileType((c.s.tile_type)(tile.0)) == TileType::MP_STATION);
-    let kind = (c.s.station_type)(tile.0);
+    let world = crate::map_func::World::new(c.s);
+    c.check(world.kind(tile) == TileType::MP_STATION);
+    let kind = world.get_station_type(tile);
     if (c.c.modified_catchment)() {
         match kind {
             StationType::Rail => CA_TRAIN,
@@ -669,7 +671,7 @@ pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, state: *mut Ser
     // SAFETY: Live owner; immediate geometry copy.
     let area = unsafe { (*catchment(state)).tiles.area };
     for tile in area.tiles(c.map) {
-        let kind = TileType((c.s.tile_type)(tile.0));
+        let kind = crate::map_func::World::new(c.s).kind(tile);
         if kind == TileType::MP_HOUSE {
             flat_insert(&mut towns, c.town_index(tile));
         } else if kind == TileType::MP_INDUSTRY {
@@ -697,7 +699,9 @@ pub(crate) unsafe fn catchment_covers_town(state: *mut Service, t: TownID, c: &C
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
     while it.tile() != TileIndex::INVALID {
         let tile = it.tile();
-        if TileType((c.s.tile_type)(tile.0)) == TileType::MP_HOUSE && c.town_index(tile) == t {
+        if crate::map_func::World::new(c.s).kind(tile) == TileType::MP_HOUSE
+            && c.town_index(tile) == t
+        {
             return true;
         }
         unsafe { it.advance(bitmap, c.map, check) };
@@ -725,7 +729,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         unsafe { (*catchment(state)).tiles.initialize(location) };
         let industry_id = (c.c.industry_id)(industry);
         for tile in location.tiles(c.map) {
-            if TileType((c.s.tile_type)(tile.0)) == TileType::MP_INDUSTRY
+            if crate::map_func::World::new(c.s).kind(tile) == TileType::MP_INDUSTRY
                 && c.industry_index(tile) == industry_id
             {
                 // SAFETY: Live owner; immediate mutation.
@@ -775,7 +779,8 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
     );
     let id = (c.c.id)(st);
     for tile in ta.tiles(c.map) {
-        if TileType((c.s.tile_type)(tile.0)) != TileType::MP_STATION || c.station_index(tile) != id
+        if crate::map_func::World::new(c.s).kind(tile) != TileType::MP_STATION
+            || c.station_index(tile) != id
         {
             continue;
         }
@@ -804,7 +809,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
     while it.tile() != TileIndex::INVALID {
         let tile = it.tile();
-        let kind = TileType((c.s.tile_type)(tile.0));
+        let kind = crate::map_func::World::new(c.s).kind(tile);
         if kind == TileType::MP_HOUSE {
             // SAFETY: Live town owner; immediate mutation.
             unsafe { (*crate::town::stations_near(c.town_by_tile(tile))).insert(st, id) };
@@ -868,7 +873,7 @@ pub(crate) fn for_all_stations_around_tiles(
     #[allow(clippy::cast_possible_wrap)]
     ext.expand(max_c as i32, c.map, c.size_y);
     for tile in ext.tiles(c.map) {
-        if TileType((c.s.tile_type)(tile.0)) != TileType::MP_STATION {
+        if crate::map_func::World::new(c.s).kind(tile) != TileType::MP_STATION {
             continue;
         }
         flat_insert(&mut seen, c.station_index(tile));
@@ -913,7 +918,7 @@ impl StationFinder {
     pub fn get_stations(&mut self, c: &Ctx<'_>) -> &StationList {
         if self.area.tile != TileIndex::INVALID {
             let tile = self.area.tile;
-            if TileType((c.s.tile_type)(tile.0)) == TileType::MP_HOUSE {
+            if crate::map_func::World::new(c.s).kind(tile) == TileType::MP_HOUSE {
                 // Only one tile is supported: town nearby stations are
                 // filtered per tile.
                 c.check(self.area.w == 1 && self.area.h == 1);
@@ -970,7 +975,7 @@ pub(crate) fn production_around_tiles(
     // Loop over all tiles to get the produced cargo of
     // everything except industries.
     for tile in ta.tiles(c.map) {
-        if TileType((c.s.tile_type)(tile.0)) == TileType::MP_INDUSTRY {
+        if crate::map_func::World::new(c.s).kind(tile) == TileType::MP_INDUSTRY {
             flat_insert(&mut industries, c.industry_index(tile));
         }
         crate::tile_cmd::add_produced_cargo(tile, &mut produced, c);
@@ -1017,7 +1022,7 @@ pub(crate) fn acceptance_around_tiles(
     for tile in ta.tiles(c.map) {
         // Ignore industry if it has a neutral station.
         if !(c.s.station_serve_neutral)()
-            && TileType((c.s.tile_type)(tile.0)) == TileType::MP_INDUSTRY
+            && crate::map_func::World::new(c.s).kind(tile) == TileType::MP_INDUSTRY
             && !(c.c.industry_neutral)((c.c.industry_by_id)(c.industry_index(tile))).is_null()
         {
             continue;

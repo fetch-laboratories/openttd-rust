@@ -208,7 +208,8 @@ impl<'a> Founding<'a> {
             return Some(STR_ERROR_TOO_CLOSE_TO_ANOTHER_TOWN);
         }
         // Can only build on clear flat areas, possibly with trees.
-        let tile_type = TileType(observed!((self.shared.tile_type)(tile.0)));
+        let world = crate::map_func::World::new(self.shared);
+        let tile_type = world.kind(tile);
         if (tile_type != TileType::MP_CLEAR && tile_type != TileType::MP_TREES)
             || !observed!((self.s.flat)(tile))
         {
@@ -220,27 +221,29 @@ impl<'a> Founding<'a> {
             // Half of the tiles in the search must be valid for the town to build upon.
             const VALID_TILE_GOAL: u32 = (SEARCH_DIAMETER * SEARCH_DIAMETER) / 2;
             let mut counter = 0;
-            let town_height = observed!((self.shared.tile_z)(tile.0));
+            let town_height = world.tile_z(tile);
             let mut spiral = self.spiral(tile, SEARCH_DIAMETER);
             while !spiral.is_end() {
                 if counter == VALID_TILE_GOAL {
                     break;
                 }
                 let at = self.map().tile_xy(spiral.x, spiral.y);
-                let valid = match TileType(observed!((self.shared.tile_type)(at.0))) {
+                let valid = match world.kind(at) {
                     // Don't allow rough tiles, as they are likely wetlands.
                     TileType::MP_CLEAR => {
-                        observed!((self.shared.clear_ground)(at.0)) != ClearGround::CLEAR_ROUGH
+                        world.asserted(|m| crate::clear_map::get_clear_ground(m, at))
+                            != ClearGround::CLEAR_ROUGH
                     }
                     // Don't allow rough trees, as they are likely wetlands.
                     TileType::MP_TREES => {
-                        observed!((self.shared.tree_ground)(at.0)) != TreeGround::TREE_GROUND_ROUGH
+                        world.asserted(|m| crate::tree_map::get_tree_ground(m, at))
+                            != TreeGround::TREE_GROUND_ROUGH
                     }
                     _ => false,
                 };
                 if valid
-                    && observed!((self.shared.tile_max_z)(at.0)) <= town_height.wrapping_add(1)
-                    && observed!((self.shared.tile_z)(at.0)) >= town_height.wrapping_sub(1)
+                    && world.tile_max_z(at) <= town_height.wrapping_add(1)
+                    && world.tile_z(at) >= town_height.wrapping_sub(1)
                 {
                     counter += 1;
                 }
@@ -267,13 +270,13 @@ impl<'a> Founding<'a> {
         while !coast.is_end() {
             let at = self.map().tile_xy(coast.x, coast.y);
             // Find nearest land tile.
-            if TileType(observed!((self.shared.tile_type)(at.0))) == TileType::MP_CLEAR {
+            if crate::map_func::World::new(self.shared).kind(at) == TileType::MP_CLEAR {
                 let mut furthest = TileIndex::INVALID;
                 let mut max_dist = 0;
                 let mut test = self.spiral(at, 10);
                 while !test.is_end() {
                     let tile = self.map().tile_xy(test.x, test.y);
-                    if TileType(observed!((self.shared.tile_type)(tile.0))) == TileType::MP_CLEAR
+                    if crate::map_func::World::new(self.shared).kind(tile) == TileType::MP_CLEAR
                         && observed!((self.s.flat)(tile))
                         && self.is_tile_aligned_to_grid(tile, layout)
                         && self.town_can_be_placed_here(tile, true).is_none()
@@ -443,13 +446,13 @@ impl<'a> Founding<'a> {
                 self.align_tile_to_grid(self.map().random_tile_seed(self.size_y(), random), layout);
             // If we tried to place the town on water, find a suitable land tile nearby.
             // Otherwise, evaluate the land tile.
-            let valid =
-                if TileType(observed!((self.shared.tile_type)(tile.0))) == TileType::MP_WATER {
-                    tile = self.find_nearest_good_coastal_town_spot(tile, layout);
-                    tile != TileIndex::INVALID
-                } else {
-                    self.town_can_be_placed_here(tile, true).is_none()
-                };
+            let valid = if crate::map_func::World::new(self.shared).kind(tile) == TileType::MP_WATER
+            {
+                tile = self.find_nearest_good_coastal_town_spot(tile, layout);
+                tile != TileIndex::INVALID
+            } else {
+                self.town_can_be_placed_here(tile, true).is_none()
+            };
             if valid {
                 // Allocate a town struct
                 let town = observed!((self.s.allocate)(tile));

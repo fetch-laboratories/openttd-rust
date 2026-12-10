@@ -196,7 +196,7 @@ impl<'a> Commands<'a> {
         CompanyID((self.shared.current_company)())
     }
     fn tile_type(&self, tile: TileIndex) -> TileType {
-        TileType((self.shared.tile_type)(tile.0))
+        crate::map_func::World::new(self.shared).kind(tile)
     }
     fn map(&self) -> Map {
         *self.map.get_or_init(|| self.shared.map())

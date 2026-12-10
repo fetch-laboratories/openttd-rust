@@ -145,6 +145,8 @@ struct MapLeafOracle {
 	uint32_t tree_ground, tree_density, tree_type, tree_count, tree_growth;
 	uint32_t clear_snow, clear_density, clear_counter;
 	uint32_t fence_ne, fence_se, fence_sw, fence_nw, field_type, field_industry;
+	int32_t tile_z;
+	uint32_t tropic_zone, clear_ground, tile_type, may_have_road, station_type;
 };
 static void ObserveMapLeaves(uint32_t index, MapLeafOracle *out) noexcept
 {
@@ -152,6 +154,9 @@ static void ObserveMapLeaves(uint32_t index, MapLeafOracle *out) noexcept
 	*out = {};
 	auto [slope, z] = GetTileSlopeZ(tile);
 	out->slope = slope; out->z = z;
+	out->tile_z = GetTileZ(tile); out->tropic_zone = GetTropicZone(tile);
+	out->tile_type = GetTileType(tile); out->may_have_road = MayHaveRoad(tile);
+	if (IsTileType(tile, MP_STATION)) out->station_type = to_underlying(GetStationType(tile));
 	if (IsTileType(tile, MP_WATER)) {
 		out->water_class = to_underlying(GetWaterClass(tile));
 		out->coast = IsCoast(tile); out->non_flooding = IsNonFloodingWaterTile(tile);
@@ -169,6 +174,7 @@ static void ObserveMapLeaves(uint32_t index, MapLeafOracle *out) noexcept
 	}
 	if (IsTileType(tile, MP_CLEAR)) {
 		out->clear_snow = IsSnowTile(tile); out->clear_density = GetClearDensity(tile); out->clear_counter = GetClearCounter(tile);
+		out->clear_ground = GetClearGround(tile);
 		if (IsClearGround(tile, CLEAR_FIELDS)) {
 			out->fence_ne = GetFence(tile, DIAGDIR_NE); out->fence_se = GetFence(tile, DIAGDIR_SE); out->fence_sw = GetFence(tile, DIAGDIR_SW); out->fence_nw = GetFence(tile, DIAGDIR_NW);
 			out->field_type = GetFieldType(tile); out->field_industry = GetIndustryIndexOfField(tile).base();

@@ -503,7 +503,8 @@ pub(crate) fn industries_get_variable(
             }
             // Lowest height of the tile
             0x8A => {
-                return (s.shared().tile_z)(c.tile().0)
+                return crate::map_func::World::new(s.shared())
+                    .tile_z(c.tile())
                     .wrapping_mul(if s.resolver_grffile(ro).grf_version() >= 8 {
                         1
                     } else {

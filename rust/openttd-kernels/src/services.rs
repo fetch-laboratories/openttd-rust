@@ -299,8 +299,6 @@ pub struct Services {
     pub bridge_speed: extern "C" fn(u32) -> u16,
     /// `ClearBridgeMiddle`.
     pub clear_bridge_middle: extern "C" fn(u32),
-    /// `GetClearGround`.
-    pub clear_ground: extern "C" fn(u32) -> crate::clear_map::ClearGround,
     /// `GetDepotIndex`.
     pub depot_index: extern "C" fn(u32) -> u16,
     /// `GetIndustryGfx`, with its tile-type assertion and its translation through the
@@ -322,8 +320,6 @@ pub struct Services {
     pub set_tropic_zone: extern "C" fn(u32, u8),
     /// `GetTileMaxZ(tile)`.
     pub tile_max_z: extern "C" fn(u32) -> i32,
-    /// `GetTileOwner`.
-    pub tile_owner: extern "C" fn(u32) -> u8,
     /// `GetTileSlope`.
     pub tile_slope: extern "C" fn(u32) -> u8,
     /// `GetTileType`.
@@ -334,10 +330,6 @@ pub struct Services {
     pub tile_z: extern "C" fn(u32) -> i32,
     /// `GetTownIndex(tile)`.
     pub town_index: extern "C" fn(u32) -> u16,
-    /// `GetTreeGround`.
-    pub tree_ground: extern "C" fn(u32) -> crate::tree_map::TreeGround,
-    /// `GetTropicZone`.
-    pub tropic_zone: extern "C" fn(u32) -> u8,
     // Rail types.
     /// `RailTypeInfo::acceleration_type`.
     pub rail_type_acceleration_type: extern "C" fn(*const crate::rail::RailTypeInfo) -> u8,
@@ -371,8 +363,6 @@ pub struct Services {
     // Road.
     /// `HasCrossingReservation(tile)`.
     pub crossing_reserved: extern "C" fn(u32) -> bool,
-    /// `MayHaveRoad(tile)`.
-    pub may_have_road: extern "C" fn(u32) -> bool,
     /// `GetAnyRoadBits(tile, rtt, straight_tunnel_bridge_entrance)`.
     pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
     /// `HasPowerOnRoad(enginetype, tiletype)`.
@@ -390,22 +380,12 @@ pub struct Services {
     // Stations and waypoints.
     /// `BaseStation::Get(station)`.
     pub base_station: extern "C" fn(u16) -> *mut crate::station::BaseStation,
-    /// `GetBayRoadStopDir(tile)`.
-    pub bay_stop_direction: extern "C" fn(u32) -> u8,
-    /// `GetDriveThroughStopAxis(tile)`.
-    pub drive_through_axis: extern "C" fn(u32) -> u8,
     /// `for (Station *st : Station::Iterate())`, visiting each station with its
     /// canonical service owner and index. Visits may reenter but never add or
     /// delete a station.
     pub for_each_station: extern "C" fn(*mut c_void, StationVisitor),
-    /// `IsBayRoadStopTile(tile)`.
-    pub is_bay_stop: extern "C" fn(u32) -> bool,
-    /// `IsDriveThroughStopTile(tile)`.
-    pub is_drive_through_stop: extern "C" fn(u32) -> bool,
     /// `&st->had_vehicle_of_type` of a resolved `Station *`, as its base byte's address.
     pub station_had_vehicle_of_type_field: extern "C" fn(*mut crate::station::Station) -> *mut u8,
-    /// `GetStationIndex`.
-    pub station_index: extern "C" fn(u32) -> u16,
     /// `GetStationType(tile)`.
     pub station_type: extern "C" fn(u32) -> crate::station_type::StationType,
     /// `Waypoint::Get(waypoint)->IsSingleTile()`.
@@ -888,7 +868,6 @@ crate::abi::layouts! {
         apply_foundation,
         bridge_speed,
         clear_bridge_middle,
-        clear_ground,
         depot_index,
         industry_gfx,
         make_shore,
@@ -899,14 +878,11 @@ crate::abi::layouts! {
         set_tile_owner,
         set_tropic_zone,
         tile_max_z,
-        tile_owner,
         tile_slope,
         tile_type,
         tile_valid,
         tile_z,
         town_index,
-        tree_ground,
-        tropic_zone,
         // Rail types.
         rail_type_acceleration_type,
         rail_type_badges,
@@ -923,7 +899,6 @@ crate::abi::layouts! {
         rail_type_powered_railtypes,
         // Road.
         crossing_reserved,
-        may_have_road,
         road_bits,
         road_powered,
         set_crossing_reserved,
@@ -933,13 +908,8 @@ crate::abi::layouts! {
         set_road_type,
         // Stations and waypoints.
         base_station,
-        bay_stop_direction,
-        drive_through_axis,
         for_each_station,
-        is_bay_stop,
-        is_drive_through_stop,
         station_had_vehicle_of_type_field,
-        station_index,
         station_type,
         waypoint_is_single_tile,
         // Towns.
@@ -1100,12 +1070,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn tick0() -> u64 {
         0
     }
-    extern "C" fn clear_ground(_: u32) -> crate::clear_map::ClearGround {
-        crate::clear_map::ClearGround(0)
-    }
-    extern "C" fn tree_ground(_: u32) -> crate::tree_map::TreeGround {
-        crate::tree_map::TreeGround(0)
-    }
     extern "C" fn make_snow(_: u32, _: u32) {}
     extern "C" fn play_sound(_: u32, _: u16) {}
     extern "C" fn set_fence(_: u32, _: crate::direction_type::DiagDirection, _: u32) {}
@@ -1182,7 +1146,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         apply_foundation,
         bridge_speed: short,
         clear_bridge_middle: tile,
-        clear_ground,
         depot_index: short,
         industry_gfx: crate::test_tables::unreachable1,
         make_shore: tile,
@@ -1193,14 +1156,11 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_tile_owner: zone,
         set_tropic_zone: zone,
         tile_max_z: height,
-        tile_owner: byte,
         tile_slope: byte,
         tile_type: byte,
         tile_valid: flag,
         tile_z: height,
         town_index: index,
-        tree_ground,
-        tropic_zone: byte,
         // Rail types.
         rail_type_acceleration_type: crate::test_tables::unreachable1,
         rail_type_badges: crate::test_tables::unreachable1,
@@ -1217,7 +1177,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         rail_type_powered_railtypes: crate::test_tables::unreachable1,
         // Road.
         crossing_reserved: flag,
-        may_have_road: flag,
         road_bits: bits,
         road_powered: two_types,
         set_crossing_reserved: set_reserved,
@@ -1227,13 +1186,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_road_type: set_three,
         // Stations and waypoints.
         base_station: crate::test_tables::unreachable1,
-        bay_stop_direction: byte,
-        drive_through_axis: byte,
         for_each_station,
-        is_bay_stop: flag,
-        is_drive_through_stop: flag,
         station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
-        station_index: short,
         station_type: crate::test_tables::unreachable1,
         waypoint_is_single_tile: crate::test_tables::unreachable1,
         // Towns.

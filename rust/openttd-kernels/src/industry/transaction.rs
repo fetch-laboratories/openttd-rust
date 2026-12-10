@@ -159,7 +159,7 @@ impl Engine<'_> {
             .tile_add_xy(tile, x, y)
     }
     fn tile_type(&self, tile: TileIndex) -> TileType {
-        TileType((self.s.shared().tile_type)(tile.0))
+        crate::map_func::World::new(self.s.shared()).kind(tile)
     }
     fn tile_height(&self, tile: TileIndex) -> u32 {
         unsafe { (self.x.tile_height)(tile.0) }
@@ -172,7 +172,8 @@ impl Engine<'_> {
         )
     }
     fn tropic_zone(&self, tile: TileIndex) -> TropicZone {
-        TropicZone((self.s.shared().tropic_zone)(tile.0))
+        crate::map_func::World::new(self.s.shared())
+            .asserted(|m| crate::tile_map::get_tropic_zone(m, tile))
     }
     fn editor(&self) -> bool {
         (self.g.environment.editor)()
@@ -211,7 +212,7 @@ impl Engine<'_> {
             // the arctic climate.
             CheckProc::CHECK_FOREST => {
                 if self.arctic()
-                    && (shared.tile_z)(tile.0)
+                    && crate::map_func::World::new(shared).tile_z(tile)
                         < i32::from(crate::snow_line::highest_snow_line(shared)) + 2
                 {
                     return self.fail(STR_ERROR_FOREST_CAN_ONLY_BE_PLANTED);
@@ -232,7 +233,9 @@ impl Engine<'_> {
             // `CheckNewIndustry_Farm`: industry should be below the snow line in the arctic.
             CheckProc::CHECK_FARM => {
                 if self.arctic()
-                    && (shared.tile_z)(tile.0).wrapping_add(2)
+                    && crate::map_func::World::new(shared)
+                        .tile_z(tile)
+                        .wrapping_add(2)
                         >= i32::from(crate::snow_line::highest_snow_line(shared))
                 {
                     return self.fail(STR_ERROR_SITE_UNSUITABLE);
@@ -255,7 +258,7 @@ impl Engine<'_> {
                 return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_IN_RAINFOREST);
             }
             // `CheckNewIndustry_BubbleGen`: industry should be in low land.
-            CheckProc::CHECK_BUBBLEGEN if (shared.tile_z)(tile.0) > 4 => {
+            CheckProc::CHECK_BUBBLEGEN if crate::map_func::World::new(shared).tile_z(tile) > 4 => {
                 return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_IN_LOW_AREAS);
             }
             // `CheckNewIndustry_OilRig`: industries at sea should be positioned near the

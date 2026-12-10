@@ -68,7 +68,7 @@ pub(crate) fn add_accepted_cargo(
     always_accepted: *mut CargoTypes,
     c: &crate::station::Ctx<'_>,
 ) {
-    let kind = TileType((c.s.tile_type)(tile.0));
+    let kind = crate::map_func::World::new(c.s).kind(tile);
     if !matches!(
         kind,
         TileType::MP_HOUSE | TileType::MP_INDUSTRY | TileType::MP_OBJECT
@@ -120,7 +120,7 @@ pub(crate) fn add_produced_cargo(
     let cargoes = produced.as_mut_ptr();
     // SAFETY: Live immutable tables; the output outlives the synchronous procs.
     unsafe {
-        match TileType((c.s.tile_type)(tile.0)) {
+        match crate::map_func::World::new(c.s).kind(tile) {
             TileType::MP_HOUSE => {
                 crate::town::house::openttd_rust_house_produced(c.c.town, c.s, tile.0, cargoes);
             }

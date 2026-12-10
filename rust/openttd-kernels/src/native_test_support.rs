@@ -146,10 +146,12 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
     let x = world.dimensions.size_x();
     let y = world.size_y();
     let index = TileIndex(tile);
+    let mut leaves = MapLeafOracle::default();
+    observe(tile, &raw mut leaves);
     if crate::tile_map::is_tile_flat(map, index, x, y)
         != Some((unsafe { &*(s.station_commands)() }.tile_flat)(tile))
-        || get_tile_z(map, index, x, y) != Some((s.tile_z)(tile))
-        || get_tropic_zone(map, index) != Some(crate::tile_type::TropicZone((s.tropic_zone)(tile)))
+        || get_tile_z(map, index, x, y) != Some(leaves.tile_z)
+        || get_tropic_zone(map, index).map(|zone| u32::from(zone.0)) != Some(leaves.tropic_zone)
     {
         return u8::from(false);
     }
@@ -158,7 +160,7 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
             let mut clear = MapLeafOracle::default();
             observe(tile, &raw mut clear);
             if is_snow_tile(map, index).map(u32::from) != Some(clear.clear_snow)
-                || get_clear_ground(map, index) != Some((s.clear_ground)(tile))
+                || get_clear_ground(map, index).map(|g| u32::from(g.0)) != Some(clear.clear_ground)
                 || get_clear_density(map, index).map(u32::from) != Some(clear.clear_density)
                 || get_clear_counter(map, index).map(u32::from) != Some(clear.clear_counter)
             {

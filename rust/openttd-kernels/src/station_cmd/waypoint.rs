@@ -376,11 +376,11 @@ impl Ctx<'_> {
         /* if waypoint is set, then we have special handling to allow building on top of already existing waypoints.
          * so waypoint points to StationID::Invalid() if we can build on any waypoint.
          * Or it points to a waypoint if we're only allowed to build on exactly that waypoint. */
-        if TileType((self.shared.tile_type)(tile.0)) == TileType::MP_STATION {
+        if crate::map_func::World::new(self.shared).kind(tile) == TileType::MP_STATION {
             if !crate::map_func::World::new(self.shared).is_rail_waypoint(tile) {
                 return self.auto_clear(out, tile); // get error message
             }
-            let wp = StationID((self.shared.station_index)(tile.0));
+            let wp = crate::map_func::World::new(self.shared).get_station_index(tile);
             if *waypoint == StationID::INVALID {
                 *waypoint = wp;
             } else if *waypoint != wp {
@@ -390,7 +390,7 @@ impl Ctx<'_> {
         if self.get_axis_for_new_rail_waypoint(tile) != axis {
             return out.error(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK);
         }
-        let owner = CompanyID((self.shared.tile_owner)(tile.0));
+        let owner = crate::map_func::World::new(self.shared).owner(tile);
         unsafe { self.command.ownership(out.0, owner, TileIndex(0)) };
         if out.ok() {
             self.command.no_vehicle(out.0, tile);
@@ -597,7 +597,7 @@ impl Ctx<'_> {
             /* Move existing (recently deleted) waypoint to the new location */
             (self.s.set_location)(wp, start_tile.0);
         }
-        let owner = CompanyID((self.shared.tile_owner)(start_tile.0));
+        let owner = crate::map_func::World::new(self.shared).owner(start_tile);
         (self.s.set_station_owner)(wp, owner.0);
         self.before_add_rect(
             ret,
@@ -643,7 +643,9 @@ impl Ctx<'_> {
                 crate::track_func::axis_to_track(crate::direction_type::Axis(axis.0), |ok| {
                     crate::movement::native_assert(self.shared, ok);
                 });
-            let reserved = if TileType((self.shared.tile_type)(tile.0)) == TileType::MP_RAILWAY {
+            let reserved = if crate::map_func::World::new(self.shared).kind(tile)
+                == TileType::MP_RAILWAY
+            {
                 crate::bitmath_func::has_bit((self.rail_map().rail_reservation)(tile.0).0, track.0)
             } else {
                 world().has_station_reservation(tile)
@@ -986,7 +988,11 @@ impl Ctx<'_> {
         {
             return cost.error(StringID::INVALID_STRING_ID);
         }
-        let wp = (self.world().get)((self.shared.station_index)(tile.0));
+        let wp = (self.world().get)(
+            crate::map_func::World::new(self.shared)
+                .get_station_index(tile)
+                .0,
+        );
         if self.has_station_in_use(
             StationID((self.links().graphs.station_id)(wp)),
             false,
