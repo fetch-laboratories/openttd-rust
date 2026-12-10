@@ -936,6 +936,25 @@ fn acceptance_case(
     out
 }
 
+/// The acceptance fixture writes its cargo sentinel and its three flags by name; the original's
+/// encodings are pinned here, independently of the constants the acceptance body tests.
+#[test]
+fn acceptance_fixture_encodings_are_the_originals() {
+    assert_eq!(CargoType::INVALID_CARGO.0, 0xFF);
+    assert_eq!(
+        crate::industrytype::IndustryTileSpecialFlag::AcceptsAllCargo.0,
+        1
+    );
+    assert_eq!(
+        crate::newgrf_callbacks::IndustryTileCallbackMask::CargoAcceptance.0,
+        2
+    );
+    assert_eq!(
+        crate::newgrf_callbacks::IndustryTileCallbackMask::AcceptCargo.0,
+        3
+    );
+}
+
 #[test]
 #[allow(
     unsafe_code,

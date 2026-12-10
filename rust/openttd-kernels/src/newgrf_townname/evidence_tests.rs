@@ -160,7 +160,8 @@ fn hex(bytes: &[u8]) -> String {
 struct Fixture {
     shared: crate::services::Services,
     text: crate::newgrf_text::Services,
-    engine: crate::engine_loading::Services,
+    /// Its own allocation, so that the loader's pointer to it outlives the fixture's borrows.
+    engine: Box<crate::engine_loading::Services>,
     loading: LoadingServices,
 }
 impl Fixture {
@@ -171,11 +172,11 @@ impl Fixture {
         let mut f = Box::new(Self {
             shared,
             text: crate::newgrf_text::test_services(),
-            engine: crate::engine_loading::TEST_TABLE,
+            engine: Box::new(crate::engine_loading::TEST_TABLE),
             loading: TEST_TABLE,
         });
         f.engine.shared = &raw const f.shared;
-        f.loading.engine = &raw const f.engine;
+        f.loading.engine = &raw const *f.engine;
         f.loading.text = &raw const f.text;
         f.loading.set_status = set_status;
         f.loading.errors_find = errors_find;
