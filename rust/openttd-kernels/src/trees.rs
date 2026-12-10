@@ -1614,7 +1614,7 @@ crate::abi::layouts! {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::table::strings::STR_ERROR_CLEARING_LIMIT_REACHED;
@@ -1622,7 +1622,7 @@ mod tests {
     use std::ffi::c_void;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum Event {
+    pub(crate) enum Event {
         Draw,
         Progress,
         Total(u32),
@@ -1662,17 +1662,17 @@ mod tests {
     fn log(event: Event) {
         LOG.with_borrow_mut(|l| l.push(event));
     }
-    fn events() -> Vec<Event> {
+    pub(crate) fn events() -> Vec<Event> {
         LOG.with_borrow_mut(std::mem::take)
     }
 
     /// A 64x64 (or larger) map of real tile bytes. The tree and clear writer mocks store
     /// the fields `tree_map.h` and `clear_map.h` store.
-    struct TestMap {
+    pub(crate) struct TestMap {
         _base: Vec<BaseTileLayout>,
         _extended: Vec<ExtendedTileLayout>,
     }
-    fn install(log_x: u32, kind: TileType, assertions: bool) -> TestMap {
+    pub(crate) fn install(log_x: u32, kind: TileType, assertions: bool) -> TestMap {
         let count = 1_usize << (2 * log_x);
         let mut base: Vec<_> = (0..count)
             .map(|_| BaseTileLayout {
@@ -1730,7 +1730,7 @@ mod tests {
             b.m3 = 0;
         });
     }
-    fn tree(
+    pub(crate) fn tree(
         tile: TileIndex,
         r#type: TreeType,
         count: u8,
@@ -1749,7 +1749,7 @@ mod tests {
             u8::try_from((b.m2 >> 6) & 7).unwrap()
         }))
     }
-    fn growth(TileIndex(tile): TileIndex) -> TreeGrowthStage {
+    pub(crate) fn growth(TileIndex(tile): TileIndex) -> TreeGrowthStage {
         TreeGrowthStage(byte(TileIndex(tile), |b| b.m5 & 7))
     }
 
@@ -1862,7 +1862,7 @@ mod tests {
             ..crate::settings_type::SettingAddresses::NULL
         }))
     }
-    fn shared() -> &'static Services {
+    pub(crate) fn shared() -> &'static Services {
         let fixture = crate::services::fixture(std::ptr::null_mut(), random);
         Box::leak(Box::new(Services {
             settings: settings(),
@@ -1968,7 +1968,7 @@ mod tests {
         PROGRESS.set(PROGRESS.get() + 1);
         PROGRESS.get() == ABORT_AT.get()
     }
-    fn services() -> &'static TreeServices {
+    pub(crate) fn services() -> &'static TreeServices {
         Box::leak(Box::new(TreeServices {
             add_count,
             add_growth,
@@ -1990,7 +1990,7 @@ mod tests {
             })),
         }))
     }
-    fn trees() -> Trees<'static> {
+    pub(crate) fn trees() -> Trees<'static> {
         Trees {
             t: services(),
             s: shared(),
@@ -2061,7 +2061,7 @@ mod tests {
         finances.clear_limit = clear_limit;
         finances
     }
-    fn loop_settings(climate: LandscapeType, extra: ExtraTreePlacement) -> LoopSettings {
+    pub(crate) fn loop_settings(climate: LandscapeType, extra: ExtraTreePlacement) -> LoopSettings {
         LoopSettings {
             size_x: 64,
             climate,

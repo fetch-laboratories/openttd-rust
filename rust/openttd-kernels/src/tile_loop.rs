@@ -98,7 +98,7 @@ pub struct Services {
 // call to `run`; its silent reader serves every arm.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-unsafe fn dispatch<const AMBIENT: bool>(
+pub(crate) unsafe fn dispatch<const AMBIENT: bool>(
     tile: TileIndex,
     settings: trees::LoopSettings,
     tick_counter: u64,
@@ -764,5 +764,69 @@ mod comparison_tests {
         batch(6, 6, 1, 4100);
         assert_eq!(FAILED_AT.with(|failed| failed.borrow().clone()), [0, 1]);
         TILES.set(ptr::null_mut());
+    }
+
+    /// `dispatch` passes the batch's `TimerGameTick::counter` to `TileLoop_Trees`: over the
+    /// tree tests' tile 2, whose tree is at growth stage 7, a counter of 2304 makes the tile's
+    /// cycle 31 and the growth advances; a counter of 0 makes it 22 and nothing is written.
+    #[test]
+    fn dispatch_passes_the_tick_counter_to_the_tree_loop() {
+        use crate::tree_map::{TreeGround, TreeGrowthStage, TreeType};
+        use crate::trees::tests as t;
+        for (tick, grows) in [(2304, true), (0, false)] {
+            let _map = t::install(6, TileType::MP_CLEAR, true);
+            t::tree(
+                TileIndex(2),
+                TreeType(0),
+                1,
+                TreeGrowthStage(7),
+                TreeGround::TREE_GROUND_GRASS,
+            );
+            let shared = t::shared();
+            let services = Services {
+                shared,
+                trees: t::services(),
+                industry: IndustryServices {
+                    production: ptr::null(),
+                    construction: ptr::null(),
+                    lifecycle: ptr::null(),
+                    tiles: ptr::null(),
+                    generation: ptr::null(),
+                },
+                ground: GroundServices {
+                    clear: ptr::null(),
+                    rail: ptr::null(),
+                    road: ptr::null(),
+                    road_command: ptr::null(),
+                    tunnel: ptr::null(),
+                    water: ptr::null(),
+                    climate: crate::landscape_type::LandscapeType(0),
+                    editor: false,
+                    rebuild: false,
+                },
+                town: ptr::null(),
+                station: ptr::null(),
+                objects: ptr::null(),
+            };
+            let settings = t::loop_settings(
+                crate::landscape_type::LandscapeType::Temperate,
+                trees::ExtraTreePlacement::ETP_NO_SPREAD,
+            );
+            let world = crate::map_func::World::new(shared);
+            let ground = ground::TileLoop::new(&world, 64, &services.ground, settings);
+            t::events();
+            // SAFETY: The tree tests' tables and map live for the call.
+            unsafe { dispatch::<false>(TileIndex(2), settings, tick, &services, &ground) };
+            if grows {
+                assert_eq!(
+                    t::events(),
+                    [t::Event::Write("add_growth", 2), t::Event::Dirty(2)]
+                );
+                assert_eq!(t::growth(TileIndex(2)), TreeGrowthStage::Growing1);
+            } else {
+                assert_eq!(t::events(), []);
+                assert_eq!(t::growth(TileIndex(2)), TreeGrowthStage(7));
+            }
+        }
     }
 }
