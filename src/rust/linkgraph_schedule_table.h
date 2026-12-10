@@ -5,11 +5,13 @@
 #include "linkgraph_schedule_ffi.h"
 #include "service_defaults.hpp"
 
+struct OpenTTDCargoRegistryServices;
 struct OpenTTDLiveGraphServices;
 struct OpenTTDSharedServices;
 struct RustPoolCore;
 /** What the scheduler reaches of C++. Leaves are noexcept; panics abort. */
 struct OpenTTDScheduleServices {
+	const OpenTTDCargoRegistryServices *cargo;
 	void (OPENTTD_RUST_CALL *destroy_job)(OpenTTDLinkGraphJobRecord *) noexcept OPENTTD_SERVICE_DEFAULT(destroy_job);
 	const OpenTTDLiveGraphServices *graphs;
 	/* Canonical member address: load at game entry, after construction and before teardown. */

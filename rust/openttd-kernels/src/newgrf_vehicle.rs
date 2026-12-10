@@ -1480,10 +1480,10 @@ unsafe fn vehicle_get_variable(
         }
 
         0x65 => {
-            // SAFETY: The module's contract.
-            let grffile = unsafe { ro_grffile(s, ro) };
             if v.vehicle_type() == VehicleType::VEH_TRAIN {
                 let rt = World::new(shared).get_rail_type(v.tile());
+                // SAFETY: The module's contract.
+                let grffile = unsafe { ro_grffile(s, ro) };
                 return crate::rail::get_rail_type_info(shared, rt)
                     .badges()
                     .get_badge_variable_result(shared, grffile, parameter);
@@ -1491,6 +1491,8 @@ unsafe fn vehicle_get_variable(
             if v.vehicle_type() == VehicleType::VEH_ROAD {
                 let rt = World::new(shared)
                     .get_road_type(v.tile(), crate::road::get_road_tram_type(v.roadtype(s)));
+                // SAFETY: The module's contract.
+                let grffile = unsafe { ro_grffile(s, ro) };
                 let types = crate::type_availability::services(shared);
                 return crate::road::get_road_type_info(types, rt)
                     .badges()
@@ -2267,8 +2269,9 @@ pub(crate) unsafe fn get_debug_id(s: &Services, self_scope: *const VehicleScopeR
 
 /// `GetEngineGrfFile`: get the grf file associated with an engine type.
 fn get_engine_grf_file(s: &Services, engine_type: EngineID) -> *const GRFFile {
-    let e = crate::engine_capabilities::get(s.capabilities, engine_type);
-    e.get_grf(s.shared).map_or(ptr::null(), GRFFileRef::as_ptr)
+    let e = crate::vehicle::EngineRef::new((s.capabilities.engine)(engine_type.0));
+    e.and_then(|e| e.get_grf(s.shared))
+        .map_or(ptr::null(), GRFFileRef::as_ptr)
 }
 
 /// `VehicleResolverObject::VehicleResolverObject`'s body, after the base and the scopes are
@@ -3102,6 +3105,8 @@ test_leaves! {
     with_shared: shared: &'static crate::services::Services;
     /// Store `Vehicle::waiting_random_triggers`.
     with_set_waiting_random_triggers: set_waiting_random_triggers: unsafe extern "C" fn(*mut OpenTTDVehicle, u8);
+    /// `Vehicle::unitnumber`.
+    with_unitnumber: unitnumber: unsafe extern "C" fn(*mut OpenTTDVehicle) -> u16;
 }
 
 #[cfg(test)]
@@ -3296,7 +3301,11 @@ mod assertion_tests {
     extern "C" fn engine(_: u16) -> *const OpenTTDEngine {
         crate::engine::openttd_rust_engine_new()
     }
+    /// The marker each draw writes, so the isolated test can count the draws before the
+    /// assertion.
+    const DRAW_MARKER: &str = "newgrf_vehicle test random draw";
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
+        eprintln!("{DRAW_MARKER}");
         0x1234_5678
     }
     extern "C" fn cargo_type(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
@@ -3344,8 +3353,9 @@ mod assertion_tests {
     /// randomisation.
     #[test]
     fn any_new_cargo_as_the_first_trigger_ends_at_the_native_assertion() {
-        if crate::services_assert::isolate_test_exit(
+        if crate::services_assert::isolate_test_exit_after(
             "newgrf_vehicle::assertion_tests::any_new_cargo_as_the_first_trigger_ends_at_the_native_assertion",
+            DRAW_MARKER,
         ) {
             return;
         }

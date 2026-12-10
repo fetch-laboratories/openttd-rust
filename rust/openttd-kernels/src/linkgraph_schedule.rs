@@ -34,6 +34,8 @@ struct Queues {
 /// `LinkGraphSchedule::services`: what the scheduler reaches of C++.
 #[repr(C)]
 pub(crate) struct Services {
+    /// The cargo registry table, immutable after setup, for the worker's `CargoSpec::Get`.
+    cargo: *const crate::cargo_registry::Services,
     /// `delete next`, which implicitly joins the job's thread.
     destroy_job: extern "C" fn(*mut Job),
     /// The live link graphs' table.
@@ -50,6 +52,7 @@ pub(crate) struct Services {
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
+    cargo: std::ptr::null(),
     destroy_job: crate::test_tables::unreachable1,
     graphs: std::ptr::null(),
     job_pool: std::ptr::null(),
@@ -60,6 +63,7 @@ pub(crate) const TEST_TABLE: Services = Services {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDScheduleServices" ["linkgraph_schedule"] => Services {
+        cargo,
         destroy_job,
         graphs,
         job_pool,
@@ -143,13 +147,18 @@ fn spawn_thread(s: &Services, job: *mut Job) {
 /// [`spawn_thread`]'s fallback. The handlers' abort test comes first, so that a job `Clear`
 /// aborted reads nothing more; then the worker observes the cargo's classes and the map's
 /// dimensions and runs the handlers over its job.
-#[allow(unsafe_code, reason = "runs the job's worker")]
+#[allow(
+    unsafe_code,
+    reason = "reads the immutable cargo table and runs the job's worker"
+)]
 pub(crate) fn run(s: &Services, job: *mut Job) {
     if Job::is_job_aborted(job) {
         return;
     }
     let cargo = Job::cargo(job);
-    let classes = crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), cargo)
+    // SAFETY: The module's contract: the process-lifetime cargo table, which the worker reads
+    // without the registry's mutable state.
+    let classes = crate::cargotype::cargo_spec_get(unsafe { &*s.cargo }, cargo)
         .classes()
         .0;
     // SAFETY: The module's contract: `job` is live from its spawn to its join.

@@ -15,7 +15,7 @@
 #include "../misc_cmd.h"
 #include "../rust/linkgraph_schedule_table.h"
 #include "../rust/services_ffi.h"
-#include "../rust/vehicle_ffi.h"
+#include "../rust/cargo_registry_ffi.h"
 #include "../rust/services_linkgraph.h"
 
 #include "../safeguards.h"
@@ -29,6 +29,7 @@
 
 static_assert(LinkGraphSchedule::SPAWN_JOIN_TICK == 21 && EconomyTime::SECONDS_PER_DAY == 2);
 const OpenTTDScheduleServices LinkGraphSchedule::services = {
+	.cargo = &GetRustCargoRegistryServices(),
 	.destroy_job = +[](OpenTTDLinkGraphJobRecord *j) noexcept { delete j->shell; },
 	.graphs = &GetRustLiveGraphServices(),
 	.job_pool = &_link_graph_job_pool.owner,

@@ -1017,10 +1017,3 @@ pub unsafe extern "C" fn openttd_test_rail_yapf(
         td: result.td.0,
     }
 }
-
-/// Installs the cargo registry table `s`, which `CargoSpec::Get` then reads, for a fixture
-/// without the cargo setup.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_cargo_services_install(s: *const crate::cargo_registry::Services) {
-    crate::cargo_registry::install_services(s);
-}

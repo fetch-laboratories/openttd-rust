@@ -312,13 +312,6 @@ fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
     f(unsafe { &mut *REGISTRY.get() })
 }
 
-/// Install `s` as the registry's table, for a native fixture that reads cargo specs without
-/// the cargo setup.
-#[cfg(feature = "native-test-support")]
-pub(crate) fn install_services(s: *const Services) {
-    with_registry(|r| r.services = s);
-}
-
 /// The table the last setup or sort installed.
 #[allow(unsafe_code, reason = "the installed process-lifetime table")]
 pub(crate) fn services() -> &'static Services {

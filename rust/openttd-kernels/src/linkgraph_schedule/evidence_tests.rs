@@ -715,6 +715,7 @@ fn install_with(not_reached: extern "C" fn()) -> &'static Services {
         ..crate::test_tables::LINK_GRAPHS
     }));
     let schedule: &'static Services = Box::leak(Box::new(Services {
+        cargo: std::ptr::null(),
         destroy_job,
         graphs,
         job_pool: Box::leak(Box::new(job_pool)),

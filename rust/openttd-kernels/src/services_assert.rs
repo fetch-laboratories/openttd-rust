@@ -193,6 +193,29 @@ pub(crate) fn isolate_test_exit(name: &str) -> bool {
     true
 }
 
+/// [`isolate_test_exit`], also requiring the child's standard error to hold `marker` exactly
+/// once, before the policy's marker: an observation the body makes on its way to the
+/// assertion, such as the one random draw that precedes it.
+#[cfg(test)]
+pub(crate) fn isolate_test_exit_after(name: &str, marker: &str) -> bool {
+    const CHILD: &str = "OPENTTD_ASSERT_EXIT_TEST_CHILD";
+    if std::env::var(CHILD).ok().as_deref() == Some(name) {
+        bind_test_check(exit_on_failure);
+        return false;
+    }
+    let (status, stdout, stderr) = run_isolated_child(CHILD, name);
+    let before = stderr.find(ASSERT_EXIT_MARKER).map(|end| &stderr[..end]);
+    assert!(
+        status.code() == Some(ASSERT_EXIT_CODE)
+            && stdout.contains("running 1 test")
+            && before.is_some_and(|before| before.matches(marker).count() == 1)
+            && stderr.matches(marker).count() == 1,
+        "isolated native assertion test {name} did not observe {marker:?} once and then end \
+         at a failed native assertion: {status:?}\n{stdout}{stderr}",
+    );
+    true
+}
+
 /// Run a test in a separate process that the test body itself ends, with
 /// `std::process::exit(code)` after writing `marker` to standard error, at an observation
 /// point inside the code under test. Require the child to start the named test and end

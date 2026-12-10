@@ -3,8 +3,6 @@
 #include "rust/linkgraph_schedule_table.h"
 #include "rust/shared_services_table.h"
 
-extern "C" void openttd_test_cargo_services_install(const OpenTTDCargoRegistryServices *);
-
 static void LinkGraphJob()
 {
 	/* The job reads its cargo's classes through the cargo table. */
@@ -15,7 +13,6 @@ static void LinkGraphJob()
 		.spec = [](uint8_t cargo) noexcept { CHECK(cargo == 0); return const_cast<CargoSpec *>(reinterpret_cast<const CargoSpec *>(&cargo_spec)); },
 		.classes = [](const CargoSpec *cs) noexcept -> uint16_t { CHECK(cs == reinterpret_cast<const CargoSpec *>(&cargo_spec)); return 1; },
 	};
-	openttd_test_cargo_services_install(&cargo);
 	static const OpenTTDSharedServices shared{
 		.clear_square_services = {},
 		.context = nullptr,
@@ -24,6 +21,7 @@ static void LinkGraphJob()
 		.snow_line_support = {},
 	};
 	static const OpenTTDScheduleServices services{
+		.cargo = &cargo,
 		.graphs = nullptr,
 		.job_pool = nullptr,
 		.shared = &shared,

@@ -1592,12 +1592,9 @@ mod tests {
             ship_curve90_penalty: &raw const penalties[1],
             ..crate::settings_type::SettingAddresses::NULL
         };
-        let newgrf = Box::leak(Box::new(std::mem::MaybeUninit::<
-            crate::newgrf_vehicle::Services,
-        >::uninit()));
-        // SAFETY: Only `unitnumber` is read from this table.
-        unsafe { (&raw mut (*newgrf.as_mut_ptr()).unitnumber).write(unit) };
-        let newgrf: *const crate::newgrf_vehicle::Services = newgrf.as_ptr();
+        let newgrf: *const crate::newgrf_vehicle::Services = Box::leak(Box::new(
+            crate::newgrf_vehicle::TEST_TABLE.with_unitnumber(unit),
+        ));
         thread_local! {
             static NEWGRF: Cell<*const crate::newgrf_vehicle::Services> = const { Cell::new(ptr::null()) };
         }
