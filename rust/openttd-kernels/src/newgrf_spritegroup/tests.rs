@@ -159,6 +159,7 @@ fn invalid_size_is_not_reached() {
 const QUOTIENT: i32 = 0x5EED;
 const REMAINDER: i32 = 0x5EE0;
 
+#[cfg(test)]
 thread_local! {
     /// The native divisions the evaluator asked for: the slot, the dividend and the divisor.
     static DIVISIONS: std::cell::RefCell<Vec<(&'static str, i32, i32)>> =

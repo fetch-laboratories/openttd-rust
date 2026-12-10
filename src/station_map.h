@@ -563,17 +563,6 @@ inline void SetRailStationReservation(Tile t, bool b)
 }
 
 /**
- * Get the reserved track bits for a waypoint
- * @pre HasStationRail(t)
- * @param t the tile
- * @return reserved track bits
- */
-inline TrackBits GetStationReservationTrackBits(Tile t)
-{
-	return HasStationReservation(t) ? GetRailStationTrackBits(t) : TRACK_BIT_NONE;
-}
-
-/**
  * Get the direction of a dock.
  * @param t Tile to query
  * @pre IsDock(t)

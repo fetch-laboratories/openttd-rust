@@ -1,0 +1,68 @@
+[
+ {
+  "added": {
+   "rust/expanded.rs | openttd_rust_vehicle_invalidate_newgrf_cache": 1,
+   "rust/expanded.rs | openttd_rust_vehicle_invalidate_newgrf_cache_of_chain": 1
+  },
+  "counter": "exports",
+  "existing_alternatives": "Keeping the flag, which docs/porting.md's design faults forbid; or a native-side branch over one export, which keeps the same mode parameter at the boundary.",
+  "kind": "growth",
+  "reason": "#1190 sweep S3, steering 42's row on `newgrf_vehicle.rs`: `openttd_rust_vehicle_grf_invalidate(v, chain)` chose `Vehicle::InvalidateNewGRFCache` or `InvalidateNewGRFCacheOfChain` by a flag, the opcode-dispatch design fault. It becomes one export per original member, which `vehicle_base.h`'s two inline members call, so the export count grows by one while the PR's callback slots fall by ten.",
+  "retirement_condition": "Both exports go when the vehicle shell's `InvalidateNewGRFCache` members are Rust's and no C++ caller is left.",
+  "retiring_owner": "#656"
+ },
+ {
+  "from": "rust/openttd-kernels/src/newgrf_loading.rs | fn param_set | allow clippy::manual_checked_ops",
+  "kind": "carry",
+  "to": "rust/openttd-kernels/src/newgrf_loading.rs | fn param_set_operation | allow clippy::manual_checked_ops",
+  "tool": "rust"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/newgrf_vehicle.rs | fn openttd_rust_vehicle_grf_invalidate | allow unsafe_code",
+  "to": "rust/openttd-kernels/src/newgrf_vehicle.rs | fn openttd_rust_vehicle_invalidate_newgrf_cache | allow unsafe_code"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/newgrf_vehicle.rs | impl Services > fn common | allow unsafe_code",
+  "to": "rust/openttd-kernels/src/services.rs | impl Services > fn sprite_groups | allow unsafe_code"
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_vehicle.rs | fn openttd_rust_vehicle_invalidate_newgrf_cache_of_chain | allow unsafe_code",
+  "operation": "newgrf_vehicle::openttd_rust_vehicle_invalidate_newgrf_cache_of_chain",
+  "source_contract": "`v` is a live vehicle record, as `Vehicle::InvalidateNewGRFCacheOfChain`'s `this` (newgrf_vehicle_ffi.h); the module's contract",
+  "reason": "#1190 S3: the export of `Vehicle::InvalidateNewGRFCacheOfChain`, split from `openttd_rust_vehicle_grf_invalidate`'s chain flag (steering 42); `#[unsafe(no_mangle)]` and the raw record pointer need the allow, as on its sibling `openttd_rust_vehicle_invalidate_newgrf_cache`.",
+  "retiring_owner": "#656",
+  "retirement_condition": "Retires when `vehicle_base.h`'s `InvalidateNewGRFCacheOfChain` has no C++ caller and the vehicle shell is Rust's."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/road_yapf.rs | mod tests > fn search_to | allow unsafe_code",
+  "operation": "road_yapf::tests::search_to",
+  "source_contract": "The test's fresh record from `VehicleRecord::new`, live and owned by the search for the test process",
+  "reason": "#1190 S3 decision C (#999): road YAPF reads the vehicle's live order, so the test search's record carries a leaked `VehicleOrders` whose current order is the case's; the store to `(*record).orders` needs the allow.",
+  "retiring_owner": "#656",
+  "retirement_condition": "Retires when the vehicle record's order state is a Rust field set through a safe constructor."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_spritegroup/tests.rs | fn eval | allow unsafe_code",
+  "operation": "newgrf_spritegroup::tests::eval",
+  "source_contract": "`eval_adjust_t`'s contract: the module's, and `adjust` is a live element; a division operation reaches neither the object nor the scope, so the test passes null for both",
+  "reason": "#1190 S3 decision A: the tests of the division stop call `eval_adjust_t` directly on a stack adjust, so the recording slots observe each native division; the call needs the allow.",
+  "retiring_owner": "#1192",
+  "retirement_condition": "Retires when `DeterministicSpriteGroupAdjust` is Rust's and `eval_adjust_t` takes a reference, which F1's `SpriteGroupPool` ownership brings."
+ }
+]

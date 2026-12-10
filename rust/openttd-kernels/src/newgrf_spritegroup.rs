@@ -1907,21 +1907,17 @@ const fn traps(a: i32, b: i32) -> bool {
 
 /// `a / b` on `int` operands. Where the original's division traps, the native division performs
 /// it, so the processor's trap, the signal and the crash log are the original's.
-#[allow(unsafe_code, reason = "a call of the table's division slot")]
 pub(crate) fn int_divide(s: &Services, a: i32, b: i32) -> i32 {
     if traps(a, b) {
-        // SAFETY: The table is live under the module's contract; the slot takes two integers.
-        return unsafe { (s.divide)(a, b) };
+        return (s.divide)(a, b);
     }
     a / b
 }
 
 /// `a % b` on `int` operands, as [`int_divide`].
-#[allow(unsafe_code, reason = "a call of the table's division slot")]
 pub(crate) fn int_remainder(s: &Services, a: i32, b: i32) -> i32 {
     if traps(a, b) {
-        // SAFETY: As `int_divide`.
-        return unsafe { (s.remainder)(a, b) };
+        return (s.remainder)(a, b);
     }
     a % b
 }
@@ -2169,7 +2165,7 @@ pub struct Services {
     /// `DeterministicSpriteGroup::var_scope`.
     deterministic_var_scope: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// `a / b` on `int` operands, performed by the native processor's division.
-    divide: unsafe extern "C" fn(i32, i32) -> i32,
+    divide: extern "C" fn(i32, i32) -> i32,
     /// `NewGRFProfiler::EndResolve`.
     end_resolve: unsafe extern "C" fn(*mut NewGRFProfiler, *const ResultValue),
     /// `DeterministicSpriteGroup::error_group`.
@@ -2214,7 +2210,7 @@ pub struct Services {
     /// `NewGRFProfiler::RecursiveResolve`.
     recursive_resolve: unsafe extern "C" fn(*mut NewGRFProfiler),
     /// `a % b` on `int` operands, performed by the native processor's division.
-    remainder: unsafe extern "C" fn(i32, i32) -> i32,
+    remainder: extern "C" fn(i32, i32) -> i32,
     /// The class and scopes of a C++-built object.
     resolver_binding: unsafe extern "C" fn(*mut NativeResolverObject, *mut ResolverScopes),
     /// `CallbackResultSpriteGroup::result`.
@@ -2612,8 +2608,8 @@ impl Services {
     /// module, which cannot name its private fields.
     pub(crate) const fn with_divisions(
         self,
-        divide: unsafe extern "C" fn(i32, i32) -> i32,
-        remainder: unsafe extern "C" fn(i32, i32) -> i32,
+        divide: extern "C" fn(i32, i32) -> i32,
+        remainder: extern "C" fn(i32, i32) -> i32,
     ) -> Self {
         Self {
             divide,
