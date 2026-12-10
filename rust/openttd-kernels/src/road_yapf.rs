@@ -1038,6 +1038,22 @@ pub(crate) unsafe fn yapf_road_vehicle_choose_track(
     // SAFETY: As this function's contract.
     let mut pf = unsafe { CYapfRoad::reused(s, v, input, false) };
     // SAFETY: As this function's contract.
+    unsafe { choose_track(&mut pf, state, tile, enterdir, trackdirs, path_found) }
+}
+
+/// The body of `YapfRoadVehicleChooseTrack` over a search built for the vehicle.
+///
+/// # Safety
+/// As [`yapf_road_vehicle_choose_track`].
+unsafe fn choose_track(
+    pf: &mut CYapfRoad<'_>,
+    state: *mut State,
+    tile: TileIndex,
+    enterdir: DiagDirection,
+    trackdirs: TrackdirBits,
+    path_found: &mut bool,
+) -> Trackdir {
+    // SAFETY: As this function's contract.
     let td_ret = unsafe { pf.choose_road_track(tile, enterdir, path_found, state) };
 
     if td_ret == Trackdir::INVALID_TRACKDIR {
@@ -1115,18 +1131,15 @@ pub unsafe extern "C" fn openttd_rust_road_yapf_choose(
     // SAFETY: As this function's contract.
     let mut pf = unsafe { CYapfRoad::reused(s, v, input, false) };
     // SAFETY: As this function's contract.
-    let td_ret = unsafe {
-        pf.choose_road_track(
+    let direction = unsafe {
+        choose_track(
+            &mut pf,
+            state,
             TileIndex(tile),
             DiagDirection(entry),
+            TrackdirBits(dirs),
             &mut path_found,
-            state,
         )
-    };
-    let direction = if td_ret == Trackdir::INVALID_TRACKDIR {
-        Trackdir(find_first_bit(u64::from(dirs)))
-    } else {
-        td_ret
     };
     pf.result(direction, path_found)
 }
