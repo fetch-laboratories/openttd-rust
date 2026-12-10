@@ -393,9 +393,11 @@ impl TTDPAircraftMovementStates {
     const AMS_TTDP_TO_TAKEOFF: Self = Self(14);
     const AMS_TTDP_CLIMBING: Self = Self(15);
     const AMS_TTDP_FLIGHT_APPROACH: Self = Self(16);
-    const AMS_TTDP_UNUSED_0X11: Self = Self(17);
+    #[allow(non_upper_case_globals, reason = "the original's name")]
+    const AMS_TTDP_UNUSED_0x11: Self = Self(17);
     const AMS_TTDP_FLIGHT_TO_TOWER: Self = Self(18);
-    const AMS_TTDP_UNUSED_0X13: Self = Self(19);
+    #[allow(non_upper_case_globals, reason = "the original's name")]
+    const AMS_TTDP_UNUSED_0x13: Self = Self(19);
     const AMS_TTDP_FLIGHT_FINAL: Self = Self(20);
     const AMS_TTDP_FLIGHT_DESCENT: Self = Self(21);
     const AMS_TTDP_BRAKING: Self = Self(22);
@@ -832,7 +834,7 @@ fn max_element(values: &[u8]) -> usize {
     best
 }
 
-/// `CargoSpec::Get(cargo_type)->weight`, as the original's `int` operand.
+/// `cs->weight`, as the original's `int` operand.
 fn cargo_weight(cs: crate::cargotype::CargoSpecRef<'_>) -> u32 {
     u32::from(cs.weight())
 }
@@ -2479,19 +2481,26 @@ pub(crate) fn invalidate_newgrf_cache_of_chain(v: VehicleRef) {
     }
 }
 
-/// `Vehicle::InvalidateNewGRFCache`, or `InvalidateNewGRFCacheOfChain` for `chain`, for the
-/// C++ shell's facades.
+/// `Vehicle::InvalidateNewGRFCache`, for the C++ shell's facade.
 ///
 /// # Safety
 /// `v` is a live record.
 #[allow(unsafe_code, reason = "the module's contract")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_grf_invalidate(v: *mut VehicleRecord, chain: bool) {
-    if chain {
-        invalidate_newgrf_cache_of_chain(VehicleRef::of(v));
-    } else {
-        invalidate_newgrf_cache(VehicleRef::of(v));
-    }
+pub unsafe extern "C" fn openttd_rust_vehicle_invalidate_newgrf_cache(v: *mut VehicleRecord) {
+    invalidate_newgrf_cache(VehicleRef::of(v));
+}
+
+/// `Vehicle::InvalidateNewGRFCacheOfChain`, for the C++ shell's facade.
+///
+/// # Safety
+/// `v` is a live record.
+#[allow(unsafe_code, reason = "the module's contract")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_vehicle_invalidate_newgrf_cache_of_chain(
+    v: *mut VehicleRecord,
+) {
+    invalidate_newgrf_cache_of_chain(VehicleRef::of(v));
 }
 
 /// A new shell's `NewGRFCache` and visual effect, default-initialised.

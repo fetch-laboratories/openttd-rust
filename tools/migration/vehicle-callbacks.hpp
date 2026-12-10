@@ -11,7 +11,7 @@ struct SpriteGroup;
 extern "C" void openttd_test_engine_sprite(const OpenTTDEngine *, CargoType, const SpriteGroup *);
 /* The standalone probes do not link the game's sprite-group and commons headers. */
 inline constexpr uint8_t FIXTURE_NATIVE_GROUP_KIND = 7; ///< `SpriteGroup::Kind::Native`.
-inline constexpr CargoType FIXTURE_SG_DEFAULT = NUM_CARGO; ///< `FIXTURE_SG_DEFAULT`.
+inline constexpr CargoType FIXTURE_SG_DEFAULT = NUM_CARGO; ///< `CargoGRFFileProps::SG_DEFAULT`.
 /** The callback result `value`, or no result where it is `CALLBACK_FAILED`. */
 inline OpenTTDResolverResult FixtureCallbackResult(uint16_t value) { return value == CALLBACK_FAILED ? OpenTTDResolverResult{} : OpenTTDResolverResult{nullptr, value, 1}; }
 /** Give `engine` a default group whose body is `answer`, through the sprite-group table of `resolver`. */
