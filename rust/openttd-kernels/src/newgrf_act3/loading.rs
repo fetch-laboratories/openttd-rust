@@ -2,6 +2,7 @@
 //! Action 3 dispatch and ordered sprite bindings. Engine history is process-wide
 //! and survives loader resets. No history borrow spans native engine operations.
 #![allow(clippy::cast_possible_truncation, clippy::too_many_lines)]
+use crate::cargo_type::CargoType;
 use crate::debug::grf_msg;
 use crate::engine_type::EngineID;
 use crate::game_state::GameState;
@@ -115,7 +116,7 @@ unsafe fn vehicle_map(
                 "VehicleMapSpriteGroup: * [{cargo_index}] Cargo type 0x{cargo:X}, group id 0x{id:02X}"
             );
             let cargo = super::translate_cargo(feature, cargo, file);
-            if !crate::cargo_type::is_valid_cargo_type(cargo) {
+            if !crate::cargo_type::is_valid_cargo_type(CargoType(cargo)) {
                 continue;
             }
             for (i, (engine, record)) in engines.iter().enumerate() {

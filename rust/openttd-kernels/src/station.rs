@@ -984,7 +984,7 @@ pub(crate) fn production_around_tiles(
             continue;
         }
         crate::industry::for_each_cargo_produced((c.c.industry_owner)(i), |cargo| {
-            if crate::cargo_type::is_valid_cargo_type(cargo.0) {
+            if crate::cargo_type::is_valid_cargo_type(cargo) {
                 let slot = &mut produced[usize::from(cargo.0)];
                 *slot = slot.wrapping_add(1);
             }

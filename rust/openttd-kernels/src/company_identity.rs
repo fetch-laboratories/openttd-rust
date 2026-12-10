@@ -828,14 +828,14 @@ pub(crate) fn get_engine_livery_scheme(
                 // Note: Luckily cargo_type is not needed for engines
             }
 
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 cargo_type = EngineRef::of(e).get_default_cargo_type();
             }
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
-            assert_with(|| is_valid_cargo_type(cargo_type.0));
+            assert_with(|| is_valid_cargo_type(cargo_type));
             if EngineRef::of(e).rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
                 if (s.is_freight)(cargo_type) {
                     LiveryScheme::LS_FREIGHT_WAGON
@@ -903,14 +903,14 @@ pub(crate) fn get_engine_livery_scheme(
                 e = (s.capabilities().engine)(engine_type.0);
                 cargo_type = v.first().cargo_type(resolver);
             }
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 cargo_type = EngineRef::of(e).get_default_cargo_type();
             }
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
-            assert_with(|| is_valid_cargo_type(cargo_type.0));
+            assert_with(|| is_valid_cargo_type(cargo_type));
 
             // Important: Use Tram Flag of front part. Luckily engine_type refers to the front part here.
             if EngineRef::of(e)
@@ -935,14 +935,14 @@ pub(crate) fn get_engine_livery_scheme(
         }
 
         VehicleType::VEH_SHIP => {
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 cargo_type = EngineRef::of(e).get_default_cargo_type();
             }
-            if !is_valid_cargo_type(cargo_type.0) {
+            if !is_valid_cargo_type(cargo_type) {
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
-            assert_with(|| is_valid_cargo_type(cargo_type.0));
+            assert_with(|| is_valid_cargo_type(cargo_type));
             if is_passengers(cargo_type) {
                 LiveryScheme::LS_PASSENGER_SHIP
             } else {

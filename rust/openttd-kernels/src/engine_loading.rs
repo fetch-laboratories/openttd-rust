@@ -696,7 +696,7 @@ pub(crate) fn translate_refit_mask(refit_mask: u32, grffile: GRFFileRef<'_>) -> 
     let mut result = CargoTypes(0);
     for bit in crate::bitmath_func::SetBitIterator::new(u64::from(refit_mask)) {
         let cargo = get_cargo_translation(bit, grffile, true);
-        if is_valid_cargo_type(cargo.0) {
+        if is_valid_cargo_type(cargo) {
             result.set_bit(cargo);
         }
     }
@@ -1050,7 +1050,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
 
         // Apply default cargo translation map if cargo type hasn't been set, either
         // explicitly or by aircraft cargo handling.
-        if !is_valid_cargo_type(e.info().cargo_type().0) {
+        if !is_valid_cargo_type(e.info().cargo_type()) {
             e.info()
                 .set_cargo_type(get_cargo_type_by_label(get_active_cargo_label(
                     e.info().cargo_label(),
@@ -1160,7 +1160,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
             }
             unsafe { (*g).update_refittability(!(*g).cargo_allowed.none()) };
 
-            if is_valid_cargo_type(ei.cargo_type().0) {
+            if is_valid_cargo_type(ei.cargo_type()) {
                 unsafe { (*g).ctt_exclude_mask.clr_bit(ei.cargo_type()) };
             }
         }
@@ -1242,7 +1242,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
         }
 
         // Clear invalid cargoslots (from default vehicles or pre-NewCargo GRFs)
-        if is_valid_cargo_type(ei.cargo_type().0) && !cargo_mask().has_bit(ei.cargo_type()) {
+        if is_valid_cargo_type(ei.cargo_type()) && !cargo_mask().has_bit(ei.cargo_type()) {
             ei.set_cargo_type(CargoType::INVALID_CARGO);
         }
 
@@ -1252,7 +1252,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
         // a single cargo. The latter might have subtypes.
         if !only_defaultcargo
             && (e.r#type() != VehicleType::VEH_SHIP || e.ship_veh_info().old_refittable())
-            && is_valid_cargo_type(ei.cargo_type().0)
+            && is_valid_cargo_type(ei.cargo_type())
             && !ei.refit_mask().has_bit(ei.cargo_type())
         {
             ei.set_cargo_type(CargoType::INVALID_CARGO);
@@ -1260,7 +1260,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
 
         // Check if this engine's cargo type is valid. If not, set to the first refittable
         // cargo type. Finally disable the vehicle, if there is still no cargo.
-        if !is_valid_cargo_type(ei.cargo_type().0) && ei.refit_mask() != CargoTypes(0) {
+        if !is_valid_cargo_type(ei.cargo_type()) && ei.refit_mask() != CargoTypes(0) {
             // Figure out which CTT to use for the default cargo, if it is 'first refittable'.
             let file = defaultcargo_grf_or_grf(shared, e, g);
             if let Some(file) = file
@@ -1279,14 +1279,14 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                 }
             }
 
-            if !is_valid_cargo_type(ei.cargo_type().0) {
+            if !is_valid_cargo_type(ei.cargo_type()) {
                 // Use first refittable cargo slot
                 ei.set_cargo_type(CargoType(crate::bitmath_func::find_first_bit(
                     ei.refit_mask().0,
                 )));
             }
         }
-        if !is_valid_cargo_type(ei.cargo_type().0)
+        if !is_valid_cargo_type(ei.cargo_type())
             && e.r#type() == VehicleType::VEH_TRAIN
             && e.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
             && e.rail_veh_info().capacity() == 0
@@ -1300,7 +1300,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                 )));
             }
         }
-        if !is_valid_cargo_type(ei.cargo_type().0) {
+        if !is_valid_cargo_type(ei.cargo_type()) {
             ei.set_climates(LandscapeTypes::EMPTY);
         }
 

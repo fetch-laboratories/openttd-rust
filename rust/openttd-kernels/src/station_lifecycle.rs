@@ -141,7 +141,7 @@ fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess, s: &Services) -> bool {
         /* The industry extracts something non-liquid, i.e. no oil or plastic, so it is a mine.
          * Also the production of passengers and mail is ignored. */
         if !result
-            && is_valid_cargo_type(cargo.0)
+            && is_valid_cargo_type(cargo)
             && !crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), cargo)
                 .classes()
                 .any(

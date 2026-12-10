@@ -1673,7 +1673,7 @@ pub(crate) fn add_accepted_cargo_object(
     // Top town building generates 10, so to make HQ interesting, the top
     // type makes 20.
     let pass = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_PASSENGERS);
-    if crate::cargo_type::is_valid_cargo_type(pass.0) {
+    if crate::cargo_type::is_valid_cargo_type(pass) {
         let entry = &mut acceptance[usize::from(pass.0)];
         *entry = entry.wrapping_add(level.max(1));
         crate::bitmath_func::set_bit64(&mut always_accepted.0, pass.0);
@@ -1684,7 +1684,7 @@ pub(crate) fn add_accepted_cargo_object(
     // commercial building generates unusually high amount of mail
     // correspondence per physical visitor.
     let mail = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_MAIL);
-    if crate::cargo_type::is_valid_cargo_type(mail.0) {
+    if crate::cargo_type::is_valid_cargo_type(mail) {
         let entry = &mut acceptance[usize::from(mail.0)];
         *entry = entry.wrapping_add((level / 2).max(1));
         crate::bitmath_func::set_bit64(&mut always_accepted.0, mail.0);
@@ -1703,12 +1703,12 @@ pub(crate) fn add_produced_cargo_object(
     }
 
     let pass = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_PASSENGERS);
-    if crate::cargo_type::is_valid_cargo_type(pass.0) {
+    if crate::cargo_type::is_valid_cargo_type(pass) {
         let entry = &mut produced[usize::from(pass.0)];
         *entry = entry.wrapping_add(1);
     }
     let mail = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_MAIL);
-    if crate::cargo_type::is_valid_cargo_type(mail.0) {
+    if crate::cargo_type::is_valid_cargo_type(mail) {
         let entry = &mut produced[usize::from(mail.0)];
         *entry = entry.wrapping_add(1);
     }
@@ -1819,7 +1819,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     let r = c.shared.random();
     // Top town buildings generate 250, so the top HQ type makes 256.
     let pass = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_PASSENGERS);
-    if crate::cargo_type::is_valid_cargo_type(pass.0)
+    if crate::cargo_type::is_valid_cargo_type(pass)
         && crate::bitmath_func::gb(r, 0, 8) < 256 / 4 / 6_u32.wrapping_sub(level)
     {
         let mut amt = crate::bitmath_func::gb(r, 0, 8) / 8 / 4 + 1;
@@ -1840,7 +1840,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     // proportion passengers:mail is about the same as in the acceptance
     // equations.
     let mail = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_MAIL);
-    if crate::cargo_type::is_valid_cargo_type(mail.0)
+    if crate::cargo_type::is_valid_cargo_type(mail)
         && crate::bitmath_func::gb(r, 8, 8) < 196 / 4 / 6_u32.wrapping_sub(level)
     {
         let mut amt = crate::bitmath_func::gb(r, 8, 8) / 8 / 4 + 1;

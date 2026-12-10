@@ -364,7 +364,7 @@ unsafe fn supplied_history(
     cargo: CargoType,
     period: u8,
 ) -> Option<SuppliedHistory> {
-    if !is_valid_cargo_type(cargo.0) {
+    if !is_valid_cargo_type(cargo) {
         return None;
     }
     let index = unsafe { find_supplied(state, cargo) };
@@ -3567,7 +3567,7 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
 /// `Town::GetPercentTransported`: the last-month transported percentage of a cargo.
 /// SAFETY: Serialized live owner; no callback or owner borrow survives this call.
 pub(crate) unsafe fn get_percent_transported(state: *const State, cargo_type: CargoType) -> u8 {
-    if !is_valid_cargo_type(cargo_type.0) {
+    if !is_valid_cargo_type(cargo_type) {
         return 0;
     }
     let rows = unsafe { &(*state).supplied };

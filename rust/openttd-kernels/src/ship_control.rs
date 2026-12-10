@@ -1426,7 +1426,7 @@ pub(crate) unsafe fn cmd_build_ship(
         (tables.vs.write_spritenum)(v.v, svi.image_index());
         v.v.set_cargo_type(tables.vs, engine.get_default_cargo_type());
         crate::services_assert::assert_with(|| {
-            is_valid_cargo_type(v.v.cargo_type(tables.vs.newgrf()).0)
+            is_valid_cargo_type(v.v.cargo_type(tables.vs.newgrf()))
         });
         v.v.set_cargo_cap(svi.capacity());
         v.v.set_refit_cap(0);

@@ -151,7 +151,7 @@ pub(crate) fn can_carry_cargo(e: EngineRef) -> bool {
 
         _ => not_reached(),
     }
-    is_valid_cargo_type(e.get_default_cargo_type().0)
+    is_valid_cargo_type(e.get_default_cargo_type())
 }
 
 /// `Engine::DetermineCapacity`: determines capacity of a given vehicle from scratch. For
@@ -292,7 +292,7 @@ pub(crate) fn determine_capacity(
                     v,
                 );
             }
-            if is_valid_cargo_type(get_cargo_type_by_label(CargoLabel::CT_MAIL).0)
+            if is_valid_cargo_type(get_cargo_type_by_label(CargoLabel::CT_MAIL))
                 && !new_multipliers
                 && cargo_type == get_cargo_type_by_label(CargoLabel::CT_MAIL)
             {
@@ -319,8 +319,7 @@ pub(crate) fn determine_capacity(
         };
         let cargo_multiplier = multiplier(cargo_type);
         capacity = capacity.wrapping_mul(u32::from(cargo_multiplier));
-        if extra_mail_cap > 0 && is_valid_cargo_type(get_cargo_type_by_label(CargoLabel::CT_MAIL).0)
-        {
+        if extra_mail_cap > 0 && is_valid_cargo_type(get_cargo_type_by_label(CargoLabel::CT_MAIL)) {
             let mail_multiplier =
                 u32::from(multiplier(get_cargo_type_by_label(CargoLabel::CT_MAIL)));
             capacity = capacity.wrapping_add(
@@ -547,7 +546,7 @@ pub(crate) fn is_engine_refittable(s: &Services, engine: EngineID) -> bool {
     let default_cargo = e.get_default_cargo_type();
     let mut default_cargo_mask = CargoTypes(0);
     default_cargo_mask.set_bit(default_cargo);
-    is_valid_cargo_type(default_cargo.0) && ei.refit_mask() != default_cargo_mask
+    is_valid_cargo_type(default_cargo) && ei.refit_mask() != default_cargo_mask
 }
 
 /// `GetNextArticulatedPart`: determines the next articulated part to attach, at position
@@ -695,7 +694,7 @@ fn get_vehicle_default_capacity(s: &Services, engine: EngineID) -> (CargoType, u
     } else {
         CargoType::INVALID_CARGO
     };
-    let capacity = if is_valid_cargo_type(cargo.0) {
+    let capacity = if is_valid_cargo_type(cargo) {
         get_display_default_capacity(s, e, None) as u16
     } else {
         0
@@ -731,7 +730,7 @@ pub(crate) fn get_capacity_of_articulated_parts(s: &Services, engine: EngineID) 
     let e = get(s, engine);
 
     let (cargo, cap) = get_vehicle_default_capacity(s, engine);
-    if is_valid_cargo_type(cargo.0) {
+    if is_valid_cargo_type(cargo) {
         capacity[usize::from(cargo.0)] = u32::from(cap);
     }
 
@@ -754,7 +753,7 @@ pub(crate) fn get_capacity_of_articulated_parts(s: &Services, engine: EngineID) 
         }
 
         let (cargo, cap) = get_vehicle_default_capacity(s, artic_engine);
-        if is_valid_cargo_type(cargo.0) {
+        if is_valid_cargo_type(cargo) {
             capacity[usize::from(cargo.0)] =
                 capacity[usize::from(cargo.0)].wrapping_add(u32::from(cap));
         }
@@ -769,7 +768,7 @@ pub(crate) fn get_cargo_types_of_articulated_parts(s: &Services, engine: EngineI
     let e = get(s, engine);
 
     let (cargo, cap) = get_vehicle_default_capacity(s, engine);
-    if is_valid_cargo_type(cargo.0) && cap > 0 {
+    if is_valid_cargo_type(cargo) && cap > 0 {
         cargoes.set_bit(cargo);
     }
 
@@ -792,7 +791,7 @@ pub(crate) fn get_cargo_types_of_articulated_parts(s: &Services, engine: EngineI
         }
 
         let (cargo, cap) = get_vehicle_default_capacity(s, artic_engine);
-        if is_valid_cargo_type(cargo.0) && cap > 0 {
+        if is_valid_cargo_type(cargo) && cap > 0 {
             cargoes.set_bit(cargo);
         }
     }
@@ -913,9 +912,9 @@ pub(crate) fn get_cargo_types_of_articulated_vehicle(
     let mut part = Some(v);
     while let Some(v) = part {
         let cargo = v.cargo_type(r);
-        if is_valid_cargo_type(cargo.0) && can_carry_cargo((s.vehicles.engine)(v)) {
+        if is_valid_cargo_type(cargo) && can_carry_cargo((s.vehicles.engine)(v)) {
             cargoes.set_bit(cargo);
-            if !is_valid_cargo_type(first_cargo.0) {
+            if !is_valid_cargo_type(first_cargo) {
                 first_cargo = cargo;
             }
             if first_cargo != cargo

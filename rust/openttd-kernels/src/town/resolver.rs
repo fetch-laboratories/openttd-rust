@@ -869,7 +869,7 @@ unsafe fn acceptance_history(
         unsafe { s.resolver_grffile_of(ro) },
         false,
     );
-    if !is_valid_cargo_type(cargo.0) {
+    if !is_valid_cargo_type(cargo) {
         return 0;
     }
     // Extract tile offset. ResolverObject::GetRegister uses this process-wide canonical

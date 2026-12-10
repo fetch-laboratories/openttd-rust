@@ -358,7 +358,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
                 );
                 if has_at_most_one_bit(cargo_mask.0) {
                     // Did the old vehicle carry anything?
-                    if is_valid_cargo_type(cargo_type.0) {
+                    if is_valid_cargo_type(cargo_type) {
                         // We can't refit the vehicle to carry the cargo we want.
                         if !has_bit64(available_cargo_types.0, cargo_type.0) {
                             break 'check;

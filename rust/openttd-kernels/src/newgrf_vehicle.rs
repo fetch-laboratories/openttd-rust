@@ -1981,7 +1981,7 @@ pub(crate) unsafe fn get_variable(
             0x47 => {
                 let e = engine();
                 let cargo_type = e.get_default_cargo_type();
-                if is_valid_cargo_type(cargo_type.0) {
+                if is_valid_cargo_type(cargo_type) {
                     let cs = cargo_spec(cargo_type);
                     // SAFETY: The module's contract.
                     let grffile = unsafe { ro_grffile(s, ro) };

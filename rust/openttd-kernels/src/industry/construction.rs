@@ -204,7 +204,7 @@ fn cargo_callbacks(
         // order/slots of cargo types. They need to be able to blank out specific slots
         // without aborting the callback sequence, and solve this by returning undefined
         // cargo indexes. Skip these.
-        if !is_valid_cargo_type(cargo.0) && !unlimited {
+        if !is_valid_cargo_type(cargo) && !unlimited {
             // As slots are allocated as needed now, this means we do need to add a slot
             // for the invalid cargo.
             unsafe {
@@ -309,7 +309,7 @@ pub(crate) unsafe fn do_create_new_industry(
     };
     let mut produced_count = 0;
     for (index, cargo) in lists.produced.iter().enumerate() {
-        if is_valid_cargo_type(*cargo) {
+        if is_valid_cargo_type(CargoType(*cargo)) {
             produced_count = index + 1;
         }
     }
@@ -324,7 +324,7 @@ pub(crate) unsafe fn do_create_new_industry(
     }
     let mut accepted_count = 0;
     for (index, cargo) in lists.accepted.iter().enumerate() {
-        if is_valid_cargo_type(*cargo) {
+        if is_valid_cargo_type(CargoType(*cargo)) {
             accepted_count = index + 1;
         }
     }
@@ -420,7 +420,7 @@ pub(crate) unsafe fn do_create_new_industry(
             super::industry_production_callback(industry, owner, 1, prod);
             for slot in 0..super::produced_count(owner) {
                 let p = produced(owner, slot);
-                if is_valid_cargo_type(unsafe { (*p).cargo }) {
+                if is_valid_cargo_type(CargoType(unsafe { (*p).cargo })) {
                     let waiting = unsafe { u32::from((*p).waiting) };
                     let production = unsafe { (prod.scale_cargo)(waiting.wrapping_mul(8)) };
                     unsafe {
@@ -435,7 +435,7 @@ pub(crate) unsafe fn do_create_new_industry(
         }
         for slot in 0..super::produced_count(owner) {
             let p = produced(owner, slot);
-            if is_valid_cargo_type(unsafe { (*p).cargo }) {
+            if is_valid_cargo_type(CargoType(unsafe { (*p).cargo })) {
                 let rate = unsafe { u32::from((*p).rate) };
                 let production = unsafe { (prod.scale_cargo)(rate.wrapping_mul(8)) };
                 let p = produced(owner, slot);

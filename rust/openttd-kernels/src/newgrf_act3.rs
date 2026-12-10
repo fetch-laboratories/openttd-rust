@@ -42,7 +42,7 @@ pub(crate) fn translate_cargo(feature: u8, cargo: u8, file: *const c_void) -> u8
     }
     let label = cl.0;
     let result = get_cargo_type_by_label(cl).0;
-    if !is_valid_cargo_type(result) {
+    if !is_valid_cargo_type(CargoType(result)) {
         grf_msg!(
             5,
             "TranslateCargo: Cargo '{}{}{}{}' unsupported, skipping.",

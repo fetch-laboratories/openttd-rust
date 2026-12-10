@@ -1348,12 +1348,12 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
     let result = if condtype >= 0x0B {
         // Tests that ignore 'param'
         match condtype {
-            0x0B => !is_valid_cargo_type(
-                crate::cargo_registry::get_cargo_type_by_label(CargoLabel(cond_val.swap_bytes())).0,
-            ),
-            0x0C => is_valid_cargo_type(
-                crate::cargo_registry::get_cargo_type_by_label(CargoLabel(cond_val.swap_bytes())).0,
-            ),
+            0x0B => !is_valid_cargo_type(crate::cargo_registry::get_cargo_type_by_label(
+                CargoLabel(cond_val.swap_bytes()),
+            )),
+            0x0C => is_valid_cargo_type(crate::cargo_registry::get_cargo_type_by_label(
+                CargoLabel(cond_val.swap_bytes()),
+            )),
             0x0D => {
                 crate::type_registry::get_rail_type_by_label(
                     RailTypeLabel(cond_val.swap_bytes()),

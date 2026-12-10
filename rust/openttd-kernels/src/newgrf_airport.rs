@@ -1496,7 +1496,7 @@ pub(crate) fn trigger_airport_animation(
         }
 
         let mut var18_extra: u8 = 0;
-        if is_valid_cargo_type(cargo_type.0) {
+        if is_valid_cargo_type(cargo_type) {
             // SAFETY: A spec with a GRF file has its live file.
             let grffile = unsafe {
                 GRFFileRef::of(shared, (shared.specs().airport_tile().grffile)(ats).cast())

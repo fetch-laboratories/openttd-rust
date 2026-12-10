@@ -7,12 +7,6 @@
 
 //! Shared inline cargo identities from `cargo_type.h`.
 #![allow(unsafe_code)]
-/// Original `IsValidCargoType`; validity differs from cargo-spec validity.
-#[must_use]
-pub const fn is_valid_cargo_type(cargo: u8) -> bool {
-    cargo != CargoType::INVALID_CARGO.0
-}
-
 /// Native `CargoArray`: one amount per cargo type.
 pub type CargoArray = [u32; CargoType::NUM_CARGO.0 as usize];
 
@@ -66,6 +60,13 @@ impl CargoType {
     pub const CARGO_NO_REFIT: Self = Self(0xFE);
     /// Invalid cargo slot.
     pub const INVALID_CARGO: Self = Self(u8::MAX);
+}
+
+/// Original `IsValidCargoType`: whether `cargo` is not `INVALID_CARGO`. Validity differs from
+/// cargo-spec validity.
+#[must_use]
+pub const fn is_valid_cargo_type(cargo: CargoType) -> bool {
+    !matches!(cargo, CargoType::INVALID_CARGO)
 }
 
 impl CargoTypes {

@@ -873,7 +873,7 @@ impl<'a> House<'a> {
                     self.house_grffile(house_id),
                     false,
                 );
-                if !is_valid_cargo_type(cargo.0) {
+                if !is_valid_cargo_type(cargo) {
                     continue;
                 }
                 let amt = gb(u32::from(callback), 0, 8);
@@ -1311,7 +1311,7 @@ impl<'a> House<'a> {
         acceptance: &mut CargoArray,
         always_accepted: &mut CargoTypes,
     ) {
-        if !is_valid_cargo_type(cargo.0) || amount == 0 {
+        if !is_valid_cargo_type(cargo) || amount == 0 {
             return;
         }
         let slot = &mut acceptance[usize::from(cargo.0)];
@@ -1435,7 +1435,7 @@ impl<'a> House<'a> {
                     self.house_grffile(house_id),
                     false,
                 );
-                if !is_valid_cargo_type(cargo.0) {
+                if !is_valid_cargo_type(cargo) {
                     continue;
                 }
                 add_one(produced, cargo);

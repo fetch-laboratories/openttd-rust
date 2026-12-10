@@ -46,6 +46,7 @@ use crate::newgrf_spritegroup::{
 };
 /// A sprite group, opaque to the loader.
 type Handle = *const c_void;
+use crate::cargo_type::CargoType;
 use crate::sprites::{
     PAL_NONE, PALETTE_MODIFIER_COLOUR, PALETTE_MODIFIER_TRANSPARENT, SPR_IMG_QUERY,
     SPRITE_MODIFIER_CUSTOM_SPRITE, SPRITE_MODIFIER_OPAQUE, SPRITE_WIDTH,
@@ -607,7 +608,7 @@ unsafe fn production<R: Read>(
                     (*loading::cur_gps()).grffile.cast(),
                     false,
                 );
-                if !crate::cargo_type::is_valid_cargo_type(cargo) {
+                if !crate::cargo_type::is_valid_cargo_type(CargoType(cargo)) {
                     *f.version = 0xFF;
                 } else if (0..i).any(|j| *f.cargo_input.add(j) == cargo) {
                     disable(
@@ -638,7 +639,7 @@ unsafe fn production<R: Read>(
                     (*loading::cur_gps()).grffile.cast(),
                     false,
                 );
-                if !crate::cargo_type::is_valid_cargo_type(cargo) {
+                if !crate::cargo_type::is_valid_cargo_type(CargoType(cargo)) {
                     *f.version = 0xFF;
                 } else if (0..i).any(|j| *f.cargo_output.add(j) == cargo) {
                     disable(

@@ -248,7 +248,7 @@ pub(crate) fn tile_belongs_to_industry(
 /// `Industry::IsCargoAccepted()`: any slot holds a valid cargo.
 pub(crate) fn is_cargo_accepted(owner: *mut Industry) -> bool {
     (0..accepted_count(owner))
-        .any(|slot| is_valid_cargo_type(unsafe { (*accepted(owner, slot)).cargo }))
+        .any(|slot| is_valid_cargo_type(CargoType(unsafe { (*accepted(owner, slot)).cargo })))
 }
 /// `for (const auto &p : i->produced)`: visit each produced slot's cargo in slot order.
 pub(crate) fn for_each_cargo_produced(owner: *mut Industry, mut visit: impl FnMut(CargoType)) {
@@ -685,7 +685,7 @@ unsafe fn get_accepted(owner: *const Industry, slot: usize) -> *const Accepted {
 
 /// `Industry::GetCargoProduced`: invalid cargo never matches, then first slot wins.
 unsafe fn get_cargo_produced(owner: *const Industry, cargo: CargoType) -> Option<usize> {
-    if !is_valid_cargo_type(cargo.0) {
+    if !is_valid_cargo_type(cargo) {
         return None;
     }
     unsafe { &(*owner).produced }
@@ -694,7 +694,7 @@ unsafe fn get_cargo_produced(owner: *const Industry, cargo: CargoType) -> Option
 }
 /// `Industry::GetCargoAccepted`, with the same validity and ordering contract.
 pub(crate) unsafe fn get_cargo_accepted(owner: *const Industry, cargo: CargoType) -> Option<usize> {
-    if !is_valid_cargo_type(cargo.0) {
+    if !is_valid_cargo_type(cargo) {
         return None;
     }
     unsafe { &(*owner).accepted }
@@ -759,7 +759,7 @@ fn produce_industry_goods_helper(owner: *mut Industry, s: &Services, scale: bool
     for n in 0..produced_count(owner) {
         let p = produced(owner, n);
         unsafe {
-            if !is_valid_cargo_type((*p).cargo) {
+            if !is_valid_cargo_type(CargoType((*p).cargo)) {
                 continue;
             }
         }
@@ -973,7 +973,8 @@ unsafe fn transport_industry_goods(
     for n in 0..produced_count(owner) {
         let p = produced(owner, n);
         let mut cw = unsafe { u32::from((*p).waiting).min(u32::from(u8::MAX)) };
-        if cw <= u32::from(minimal_cargo) || unsafe { !is_valid_cargo_type((*p).cargo) } {
+        if cw <= u32::from(minimal_cargo) || unsafe { !is_valid_cargo_type(CargoType((*p).cargo)) }
+        {
             continue;
         }
         unsafe {
@@ -1061,7 +1062,7 @@ fn update_industry_statistics(owner: *mut Industry) {
     for n in 0..produced_count(owner) {
         let p = produced(owner, n);
         unsafe {
-            if !is_valid_cargo_type((*p).cargo) {
+            if !is_valid_cargo_type(CargoType((*p).cargo)) {
                 continue;
             }
             if (*p).history[usize::from(THIS_MONTH)].first != 0 {
@@ -1073,7 +1074,7 @@ fn update_industry_statistics(owner: *mut Industry) {
     for n in 0..accepted_count(owner) {
         let a = accepted(owner, n);
         unsafe {
-            if !is_valid_cargo_type((*a).cargo) || (*a).history.is_null() {
+            if !is_valid_cargo_type(CargoType((*a).cargo)) || (*a).history.is_null() {
                 continue;
             }
             let history = (*a).history;
@@ -1251,7 +1252,7 @@ fn change_industry_production(
             );
             for slot in 0..produced_count(obs.owner) {
                 let p = produced(obs.owner, slot);
-                if unsafe { !is_valid_cargo_type((*p).cargo) } {
+                if unsafe { !is_valid_cargo_type(CargoType((*p).cargo)) } {
                     continue;
                 }
                 let r = random(svc);
@@ -1923,14 +1924,14 @@ unsafe fn trim_industry_accepted_produced(i: *mut Industry) {
         let a = &mut (*i).accepted;
         let n = a
             .iter()
-            .rposition(|a| is_valid_cargo_type(a.cargo))
+            .rposition(|a| is_valid_cargo_type(CargoType(a.cargo)))
             .map_or(0, |n| n + 1);
         a.truncate(n);
         a.shrink_to_fit();
         let p = &mut (*i).produced;
         let n = p
             .iter()
-            .rposition(|p| is_valid_cargo_type(p.cargo))
+            .rposition(|p| is_valid_cargo_type(CargoType(p.cargo)))
             .map_or(0, |n| n + 1);
         p.truncate(n);
         p.shrink_to_fit();
@@ -2164,7 +2165,9 @@ fn chop_lumber_mill_trees(
     builder: *mut Builder,
 ) {
     // Don't process lumber mill if cargo is not set up correctly.
-    if produced_count(owner) == 0 || unsafe { !is_valid_cargo_type((*produced(owner, 0)).cargo) } {
+    if produced_count(owner) == 0
+        || unsafe { !is_valid_cargo_type(CargoType((*produced(owner, 0)).cargo)) }
+    {
         return;
     }
     let location = location(owner);
@@ -2238,12 +2241,12 @@ pub(crate) unsafe fn trigger_industry_production(
         for ita in 0..accepted_count(owner) {
             let a = accepted(owner, ita);
             let waiting = unsafe { (*a).waiting };
-            if waiting == 0 || !is_valid_cargo_type(unsafe { (*a).cargo }) {
+            if waiting == 0 || !is_valid_cargo_type(CargoType(unsafe { (*a).cargo })) {
                 continue;
             }
             for itp in 0..produced_count(owner) {
                 let p = produced(owner, itp);
-                if !is_valid_cargo_type(unsafe { (*p).cargo }) {
+                if !is_valid_cargo_type(CargoType(unsafe { (*p).cargo })) {
                     continue;
                 }
                 let old = unsafe { (*p).waiting };
@@ -2441,7 +2444,7 @@ pub(crate) fn industry_production_callback(
                     break;
                 }
                 let a = accepted(owner, n);
-                if !is_valid_cargo_type(unsafe { (*a).cargo }) {
+                if !is_valid_cargo_type(CargoType(unsafe { (*a).cargo })) {
                     continue;
                 }
                 take_cargo(
@@ -2455,7 +2458,7 @@ pub(crate) fn industry_production_callback(
                     break;
                 }
                 let p = produced(owner, n);
-                if !is_valid_cargo_type(unsafe { (*p).cargo }) {
+                if !is_valid_cargo_type(CargoType(unsafe { (*p).cargo })) {
                     continue;
                 }
                 give_cargo(
@@ -2677,7 +2680,7 @@ pub(crate) unsafe fn location_tile(owner: *const Industry) -> TileIndex {
 pub(crate) unsafe fn subsidy_produced_count(owner: *const Industry) -> u32 {
     unsafe { &(*owner).produced }
         .iter()
-        .filter(|p| is_valid_cargo_type(p.cargo))
+        .filter(|p| is_valid_cargo_type(CargoType(p.cargo)))
         .count() as u32
 }
 /// SAFETY: Original random cargo ordinal is less than the valid cargo count.
@@ -2689,7 +2692,7 @@ pub(crate) unsafe fn subsidy_produced_slot(owner: *const Industry, number: u32) 
     unsafe { &(*owner).produced }
         .iter()
         .enumerate()
-        .filter(|(_, p)| is_valid_cargo_type(p.cargo))
+        .filter(|(_, p)| is_valid_cargo_type(CargoType(p.cargo)))
         .nth(number as usize)
         .map(|(slot, _)| slot)
 }

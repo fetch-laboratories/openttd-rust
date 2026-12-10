@@ -407,7 +407,7 @@ fn get_new_cargo_type_for_replace(
         return CargoType::INVALID_CARGO; // We cannot refit to mixed cargoes in an automated way
     }
 
-    if !is_valid_cargo_type(cargo_type.0) {
+    if !is_valid_cargo_type(cargo_type) {
         if v.vehicle_type() != VehicleType::VEH_TRAIN {
             return CargoType::CARGO_NO_REFIT; // If the vehicle does not carry anything at all, every replacement is fine.
         }
@@ -560,7 +560,7 @@ fn build_replacement_vehicle(
     /* Does it need to be refitted */
     let refit_cargo = get_new_cargo_type_for_replace(w, old_veh, e, part_of_chain);
     let newgrf = w.newgrf();
-    if !is_valid_cargo_type(refit_cargo.0) {
+    if !is_valid_cargo_type(refit_cargo) {
         if !w.is_local_company() || !flags.test(DoCommandFlag::Execute) {
             cost.zero();
             return None;

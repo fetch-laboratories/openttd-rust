@@ -1181,7 +1181,7 @@ pub(crate) fn trigger_road_stop_animation(
         let ss = get_road_stop_spec(cur_tile);
         if !ss.is_null() && s.animation_triggers(ss).test(trigger) {
             let mut var18_extra: u8 = 0;
-            if is_valid_cargo_type(cargo_type.0) {
+            if is_valid_cargo_type(cargo_type) {
                 // SAFETY: A spec with Action 3 sprites has its live file.
                 let grffile = unsafe { GRFFileRef::of(shared, s.grffile(ss)) };
                 var18_extra |= (u32::from(grffile.cargo_map(cargo_type)) << 8) as u8;
@@ -1253,7 +1253,7 @@ pub(crate) fn trigger_road_stop_randomisation(
     if cached_roadstop_cargo_triggers == CargoTypes(0) {
         return;
     }
-    if is_valid_cargo_type(cargo_type.0) && !cached_roadstop_cargo_triggers.has_bit(cargo_type) {
+    if is_valid_cargo_type(cargo_type) && !cached_roadstop_cargo_triggers.has_bit(cargo_type) {
         return;
     }
 
@@ -1286,7 +1286,7 @@ pub(crate) fn trigger_road_stop_randomisation(
             return;
         }
 
-        if !is_valid_cargo_type(cargo_type.0)
+        if !is_valid_cargo_type(cargo_type)
             || CargoTypes((s.cargo_triggers)(ss)).has_bit(cargo_type)
         {
             let world = World::new(shared);

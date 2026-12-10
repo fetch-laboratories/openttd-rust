@@ -477,7 +477,7 @@ impl Services {
         // or if the cargo is automatically distributed
         if total == 0
             || trans > SUBSIDY_MAX_PCT_TRANSPORTED
-            || !is_valid_cargo_type(cargo_type.0)
+            || !is_valid_cargo_type(cargo_type)
             || !(self.manual)(cargo_type.0)
         {
             return false;

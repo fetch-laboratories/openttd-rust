@@ -459,7 +459,7 @@ pub(crate) fn rail_vehicle_change_info(
                     *ctt = CargoTypes(0);
                     for _ in 0..count {
                         let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
-                        if is_valid_cargo_type(ctype.0) {
+                        if is_valid_cargo_type(ctype) {
                             (*ctt).set_bit(ctype);
                         }
                     }
@@ -795,7 +795,7 @@ pub(crate) fn road_vehicle_change_info(
                     *ctt = CargoTypes(0);
                     for _ in 0..count {
                         let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
-                        if is_valid_cargo_type(ctype.0) {
+                        if is_valid_cargo_type(ctype) {
                             (*ctt).set_bit(ctype);
                         }
                     }
@@ -1063,7 +1063,7 @@ pub(crate) fn ship_vehicle_change_info(
                     *ctt = CargoTypes(0);
                     for _ in 0..count {
                         let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
-                        if is_valid_cargo_type(ctype.0) {
+                        if is_valid_cargo_type(ctype) {
                             (*ctt).set_bit(ctype);
                         }
                     }
@@ -1310,7 +1310,7 @@ pub(crate) fn aircraft_vehicle_change_info(
                     *ctt = CargoTypes(0);
                     for _ in 0..count {
                         let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
-                        if is_valid_cargo_type(ctype.0) {
+                        if is_valid_cargo_type(ctype) {
                             (*ctt).set_bit(ctype);
                         }
                     }
