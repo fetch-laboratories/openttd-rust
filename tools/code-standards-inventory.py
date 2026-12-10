@@ -1670,16 +1670,18 @@ def macro_name(node: Node, data: bytes) -> str:
 
 
 def unsafe_macros(rust: dict[str, str]) -> frozenset[str]:
-    """The crate's `macro_rules!` names whose definition holds an `unsafe` token."""
-    found = set()
+    """The crate's `macro_rules!` names whose every definition holds an `unsafe`
+    token. A name that also has a definition without one is left out: a call
+    is not resolved to its definition, so it keeps its candidate row."""
+    unsafe, safe = set(), set()
     for source in rust.values():
         data = source.encode()
         for node in walk(PARSERS["rust"].parse(data).root_node):
-            if node.type == "macro_definition" and any(
-                inner.type == "unsafe" for inner in walk(node)
-            ):
-                found.add(text(node.child_by_field_name("name"), data))
-    return frozenset(found)
+            if node.type == "macro_definition":
+                name = text(node.child_by_field_name("name"), data)
+                found = any(inner.type == "unsafe" for inner in walk(node))
+                (unsafe if found else safe).add(name)
+    return frozenset(unsafe - safe)
 
 
 def needs_unsafe(node: Node, data: bytes, macros: frozenset[str]) -> bool:

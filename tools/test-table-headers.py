@@ -447,6 +447,18 @@ class GrowthTests(unittest.TestCase):
         )
         self.assertEqual(checker.service_tables({CORE: text}), {})
 
+    def test_an_indented_table_in_a_core_header_fails(self) -> None:
+        def header(*names: str) -> str:
+            body = "".join(f"\t\t{member(name)}\n" for name in names)
+            return (
+                f"namespace demo {{\n\tstruct OpenTTDDemoServices {{\n{body}\t}};\n}}\n"
+            )
+
+        hits = self.hits({CORE: header("a", "b")}, {CORE: header("a")})
+        self.assertEqual(
+            hits, [f"{CORE}: OpenTTDDemoServices gains b (reached by {CORE})"]
+        )
+
     def test_the_tree_has_not_grown_against_its_base(self) -> None:
         self.assertEqual(
             checker.table_growth_hits(checker.ROOT, "origin/rust-migration"), []

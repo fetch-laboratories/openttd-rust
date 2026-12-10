@@ -48,6 +48,13 @@ SERVICE_TABLE = re.compile(
     r"(.*?)^\}[^;\n]*;",
     re.M | re.S,
 )
+# The same where a declaration may be indented, as inside a namespace: what the
+# placement check reads, which a table nested anywhere must not escape.
+INDENTED_TABLE = re.compile(
+    r"^[ \t]*(?:typedef\s+)?(?:template\s*<[^>\n]*>\s*)?struct\s+"
+    r"(OpenTTD\w*(?:Services|Leaves))\s*\{[^\n]*\n(.*?)^[ \t]*\}[^;\n]*;",
+    re.M | re.S,
+)
 # A function pointer member's name, past a calling-convention macro.
 POINTER_NAME = re.compile(r"\(\s*(?:\w+\s+)?\*\s*(\w+)\s*\)")
 # A comment, which becomes its own line breaks so that line numbers survive.
@@ -209,14 +216,14 @@ def service_tables(
 
 
 def declared_tables(
-    files: Mapping[PurePosixPath, str],
+    files: Mapping[PurePosixPath, str], pattern: re.Pattern[str] = SERVICE_TABLE
 ) -> Iterator[tuple[str, PurePosixPath, Groups]]:
     """Each service table in any header: its name, header and members in groups."""
     for path in sorted(files):
         if path.suffix not in HEADER_SUFFIXES:
             continue
         text = COMMENT.sub(lambda c: "\n" * c.group(0).count("\n"), files[path])
-        for match in SERVICE_TABLE.finditer(text):
+        for match in pattern.finditer(text):
             groups: Groups = [[]]
             for line in match.group(2).split("\n"):
                 names = members(line)
@@ -238,7 +245,7 @@ def grown(
     ) -> dict[tuple[str, PurePosixPath], set[str]]:
         return {
             (name, path): {n for group in groups for line in group for n in line}
-            for name, path, groups in declared_tables(files)
+            for name, path, groups in declared_tables(files, INDENTED_TABLE)
         }
 
     before = names(base)
