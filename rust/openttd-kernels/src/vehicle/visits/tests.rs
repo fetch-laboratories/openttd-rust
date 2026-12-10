@@ -11,7 +11,7 @@
 use super::*;
 use crate::cargo_storage::VehicleCargoList;
 use crate::orders::Order;
-use crate::vehicle::OpenTTDVehicle;
+use crate::vehicle_base::VehicleRecord;
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -47,7 +47,7 @@ thread_local! {
     static CARGO_LIST: Cell<*const VehicleCargoList> = const { Cell::new(std::ptr::null()) };
     static CARGO_TYPE: Cell<u8> = const { Cell::new(0) };
     static CARGO_SUBTYPE: Cell<u8> = const { Cell::new(0) };
-    static ENGINE: Cell<*mut crate::engine_type::OpenTTDEngine> =
+    static ENGINE: Cell<*mut crate::engine::Lifecycle> =
         const { Cell::new(std::ptr::null_mut()) };
     static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
         const { Cell::new(std::ptr::null()) };
@@ -66,16 +66,16 @@ fn leak<T>(value: T) -> &'static T {
 }
 
 // The vehicle resolver's member readers.
-unsafe extern "C" fn index(_: *mut OpenTTDVehicle) -> u32 {
+unsafe extern "C" fn index(_: *mut VehicleRecord) -> u32 {
     INDEX
 }
-unsafe extern "C" fn cargo_type(_: *mut OpenTTDVehicle) -> u8 {
+unsafe extern "C" fn cargo_type(_: *mut VehicleRecord) -> u8 {
     CARGO_TYPE.get()
 }
-unsafe extern "C" fn cargo_subtype(_: *mut OpenTTDVehicle) -> u8 {
+unsafe extern "C" fn cargo_subtype(_: *mut VehicleRecord) -> u8 {
     CARGO_SUBTYPE.get()
 }
-unsafe extern "C" fn cargo_owner(_: *mut OpenTTDVehicle) -> *const VehicleCargoList {
+unsafe extern "C" fn cargo_owner(_: *mut VehicleRecord) -> *const VehicleCargoList {
     CARGO_LIST.get()
 }
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
@@ -103,7 +103,7 @@ extern "C" fn write_profit(_: VehicleRef, value: i64) {
 extern "C" fn mark_dirty(_: VehicleRef) {
     record(Call::MarkDirty);
 }
-extern "C" fn engine_by_id(_: u16) -> *const crate::engine_type::OpenTTDEngine {
+extern "C" fn engine_by_id(_: u16) -> *const crate::engine::Lifecycle {
     ENGINE.get()
 }
 /// The engine's sprite group, in which every callback fails. `DetermineCapacity`'s ship
@@ -126,7 +126,7 @@ extern "C" fn no_callback_table() -> *const crate::newgrf_spritegroup::Services 
     leak(crate::newgrf_spritegroup::native_table(no_callback))
 }
 // The engine capability table's leaves.
-extern "C" fn capacity_engine_id(_: *const crate::engine_type::OpenTTDEngine) -> u16 {
+extern "C" fn capacity_engine_id(_: *const crate::engine::Lifecycle) -> u16 {
     0
 }
 extern "C" fn best_fitting_sub_type(_: VehicleRef, _: VehicleRef, cargo: CargoType) -> u8 {

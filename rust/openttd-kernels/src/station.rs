@@ -24,7 +24,7 @@ pub(crate) mod spatial;
 
 use crate::base_station_base::{self, StationRectMode};
 use crate::bitmap_type::{BitmapTileArea, BitmapTileIterator};
-use crate::cargo_type::{CargoArray, CargoType, CargoTypes, NUM_CARGO};
+use crate::cargo_type::{CargoArray, CargoType, CargoTypes};
 use crate::company_type::CompanyID;
 use crate::geometry_type::{rect_height, rect_width};
 use crate::industry::tile::ShellHandle;
@@ -37,7 +37,7 @@ use crate::station_type::StationID;
 use crate::station_type::{
     CA_BUS, CA_DOCK, CA_NONE, CA_TRAIN, CA_TRUCK, CA_UNMODIFIED, MAX_CATCHMENT, StationType,
 };
-use crate::tile_type::{INVALID_TILE, TileIndex, TileType};
+use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::town_type::TownID;
 use StationRectMode as RectMode;
@@ -549,20 +549,20 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
         if f.truck {
             ret = ret.max(CA_TRUCK);
         }
-        if f.train != INVALID_TILE {
+        if TileIndex(f.train) != TileIndex::INVALID {
             ret = ret.max(CA_TRAIN);
         }
-        if f.ship != INVALID_TILE {
+        if TileIndex(f.ship) != TileIndex::INVALID {
             ret = ret.max(CA_DOCK);
         }
-        if f.airport != INVALID_TILE {
+        if TileIndex(f.airport) != TileIndex::INVALID {
             ret = ret.max(airport_catchment(st, c));
         }
     } else if f.bus
         || f.truck
-        || f.train != INVALID_TILE
-        || f.ship != INVALID_TILE
-        || f.airport != INVALID_TILE
+        || TileIndex(f.train) != TileIndex::INVALID
+        || TileIndex(f.ship) != TileIndex::INVALID
+        || TileIndex(f.airport) != TileIndex::INVALID
     {
         ret = CA_UNMODIFIED;
     }
@@ -959,7 +959,7 @@ pub(crate) fn production_around_tiles(
     rad: i32,
     c: &Ctx<'_>,
 ) -> CargoArray {
-    let mut produced = [0_u32; NUM_CARGO as usize];
+    let mut produced = [0_u32; CargoType::NUM_CARGO.0 as usize];
     let mut industries = Vec::new();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let mut ta = TileArea {
@@ -985,7 +985,7 @@ pub(crate) fn production_around_tiles(
             continue;
         }
         crate::industry::for_each_cargo_produced((c.c.industry_owner)(i), |cargo| {
-            if crate::cargo_type::is_valid_cargo_type(cargo.0) {
+            if crate::cargo_type::is_valid_cargo_type(cargo) {
                 let slot = &mut produced[usize::from(cargo.0)];
                 *slot = slot.wrapping_add(1);
             }
@@ -1003,7 +1003,7 @@ pub(crate) fn acceptance_around_tiles(
     always_accepted: *mut CargoTypes,
     c: &Ctx<'_>,
 ) -> CargoArray {
-    let mut acceptance = [0_u32; NUM_CARGO as usize];
+    let mut acceptance = [0_u32; CargoType::NUM_CARGO.0 as usize];
     // SAFETY: Null or the caller's writable mask.
     if let Some(always) = unsafe { always_accepted.as_mut() } {
         *always = CargoTypes(0);
@@ -1034,8 +1034,8 @@ pub(crate) unsafe fn get_acceptance_around_station(
     state: *mut Service,
     always_accepted: *mut CargoTypes,
     c: &Ctx<'_>,
-) -> [u32; NUM_CARGO as usize] {
-    let mut acceptance = [0_u32; NUM_CARGO as usize];
+) -> [u32; CargoType::NUM_CARGO.0 as usize] {
+    let mut acceptance = [0_u32; CargoType::NUM_CARGO.0 as usize];
     // SAFETY: Null or the caller's writable mask.
     if let Some(always) = unsafe { always_accepted.as_mut() } {
         *always = CargoTypes(0);
@@ -1206,7 +1206,7 @@ pub unsafe extern "C" fn openttd_rust_station_production_around(
     w: i32,
     h: i32,
     rad: i32,
-    out: *mut [u32; NUM_CARGO as usize],
+    out: *mut [u32; CargoType::NUM_CARGO.0 as usize],
     c: *const CatchmentServices,
 ) {
     let produced = production_around_tiles(TileIndex(tile), w, h, rad, &unsafe { Ctx::new(c) });
@@ -1221,7 +1221,7 @@ pub unsafe extern "C" fn openttd_rust_station_acceptance_around(
     w: i32,
     h: i32,
     rad: i32,
-    out: *mut [u32; NUM_CARGO as usize],
+    out: *mut [u32; CargoType::NUM_CARGO.0 as usize],
     always: *mut u64,
     c: *const CatchmentServices,
 ) {

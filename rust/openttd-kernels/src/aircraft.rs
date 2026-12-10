@@ -28,7 +28,7 @@ use crate::direction_func::{
 };
 use crate::direction_type::{DiagDirection, DirDiff, Direction};
 use crate::effectvehicle_func::EffectVehicleType;
-use crate::engine_type::{AIR_CTOL, AIR_FAST};
+use crate::engine_type::AircraftSubTypeBits;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::map_func::Map;
 use crate::newgrf_properties::PropertyID;
@@ -53,7 +53,7 @@ use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex};
 use crate::vehicle::maintenance;
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::VehState;
-use crate::vehicle_type::OpenTTDVehicle;
+use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
@@ -219,7 +219,7 @@ pub struct AircraftState {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Vehicle {
-    pub handle: *mut OpenTTDVehicle,
+    pub handle: *mut VehicleRecord,
     pub state: *mut AircraftState,
     pub id: u32,
 }
@@ -629,11 +629,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `st->facilities.Test(StationFacility::Airport)`.
     fn station_has_airport(st: *const Station) -> bool {
         let runtime = crate::newgrf_airport::runtime();
-        // SAFETY: The station command table names its immutable station table.
-        let facilities = Self::call(|| unsafe {
-            ((*runtime.commands().station).facilities)(st.cast_mut().cast())
-        });
-        facilities & crate::station_type::FACILITY_AIRPORT != 0
+        let facilities = Self::call(|| runtime.commands().facilities(st.cast()));
+        facilities.test(crate::station_type::StationFacility::Airport)
     }
     /// `CanVehicleUseStation(v, st)`.
     fn can_vehicle_use_station(v: Vehicle, st: *const Station) -> bool {
@@ -873,7 +870,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
             /* don't crash the plane if we know it can't land at the airport */
             if self.fta_flags(afc).test(AirportFTAClassFlag::SHORT_STRIP)
-                && avi.aircraft_veh_info().subtype() & AIR_FAST != 0
+                && avi.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_FAST.0 != 0
                 && !Self::call(|| (self.ss.no_jetcrash)())
             {
                 return;
@@ -881,7 +878,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
             /* the plane won't land at any helicopter station */
             if !self.fta_flags(afc).test(AirportFTAClassFlag::AIRPLANES)
-                && avi.aircraft_veh_info().subtype() & AIR_CTOL != 0
+                && avi.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.0 != 0
             {
                 return;
             }
@@ -2172,7 +2169,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let prob: u32 = if self
             .fta_flags(Self::airport_get_fta(st))
             .test(AirportFTAClassFlag::SHORT_STRIP)
-            && self.engine_subtype(v) & AIR_FAST != 0
+            && self.engine_subtype(v) & AircraftSubTypeBits::AIR_FAST.0 != 0
             && !Self::call(|| (self.ss.no_jetcrash)())
         {
             3276
@@ -2189,7 +2186,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         /* Crash the airplane. Remove all goods stored at the station. */
-        for cargo in 0..crate::cargo_type::NUM_CARGO {
+        for cargo in 0..crate::cargo_type::CargoType::NUM_CARGO.0 {
             Self::station_call(|| unsafe {
                 (self.leaves.landing_rating)(v.targetairport().0, cargo);
             });

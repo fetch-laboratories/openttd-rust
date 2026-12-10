@@ -12,8 +12,27 @@
 
 use crate::encoded::{self, Descriptor};
 use crate::news_func::services;
-use crate::strings_type::{EncodedString, StringID, StringParameterData};
+use crate::services_assert::assert_with;
+use crate::strings_type::{
+    EncodedString, StringID, StringIndexInTab, StringParameterData, StringTab, TAB_SIZE,
+    TAB_SIZE_BITS, TAB_SIZE_GAMESCRIPT, TAB_SIZE_NEWGRF,
+};
 use std::ffi::c_void;
+
+/// `MakeStringID`: create a `StringID` from the string tab `tab` and the index `index` of the
+/// string within that tab.
+#[must_use]
+pub fn make_string_id(tab: StringTab, index: StringIndexInTab) -> StringID {
+    if tab == StringTab::TEXT_TAB_NEWGRF_START {
+        assert_with(|| index.0 < TAB_SIZE_NEWGRF);
+    } else if tab == StringTab::TEXT_TAB_GAMESCRIPT_START {
+        assert_with(|| index.0 < TAB_SIZE_GAMESCRIPT);
+    } else {
+        assert_with(|| tab < StringTab::TEXT_TAB_END);
+        assert_with(|| index.0 < TAB_SIZE);
+    }
+    StringID((u32::from(tab.0) << TAB_SIZE_BITS).wrapping_add(index.0))
+}
 
 /// `GetEncodedStringWithArgs`: encode a string with its parameters into an encoded string.
 /// The encoded string can be stored and decoded later without requiring parameters to be
@@ -115,4 +134,40 @@ pub(crate) fn descriptor(parameter: StringParameterData<'_>) -> Descriptor {
 /// Sink a native string into `target` (see [`crate::news_func::Sink`]).
 pub(crate) fn sink_into(target: &mut Vec<u8>) -> (crate::news_func::Sink, *mut c_void) {
     (append, (&raw mut *target).cast())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::make_string_id;
+    use crate::strings_type::{StringID, StringIndexInTab, StringTab};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static FAILED: AtomicU32 = AtomicU32::new(0);
+    extern "C" fn check(condition: bool) {
+        if !condition {
+            FAILED.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// `MakeStringID(TEXT_TAB_NEWGRF_START, index)` asserts `index < TAB_SIZE_NEWGRF` and returns
+    /// `(64 << 11) + index` either way.
+    #[test]
+    fn make_string_id_asserts_the_newgrf_tab_size() {
+        if crate::services_assert::isolate_test_check(
+            "strings_func::tests::make_string_id_asserts_the_newgrf_tab_size",
+            check,
+        ) {
+            return;
+        }
+        let last = make_string_id(StringTab::TEXT_TAB_NEWGRF_START, StringIndexInTab(524_287));
+        assert_eq!(
+            (last, FAILED.load(Ordering::Relaxed)),
+            (StringID(655_359), 0)
+        );
+        let over = make_string_id(StringTab::TEXT_TAB_NEWGRF_START, StringIndexInTab(524_288));
+        assert_eq!(
+            (over, FAILED.load(Ordering::Relaxed)),
+            (StringID(655_360), 1)
+        );
+    }
 }

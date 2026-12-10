@@ -11,42 +11,10 @@
 pub const TILE_SIZE: u32 = 16;
 /// `TILE_HEIGHT`, shared by raw-to-pixel map consumers.
 pub const TILE_HEIGHT: u32 = 8;
-/// `TileType::MP_CLEAR`.
-pub const MP_CLEAR: u8 = TileType::CLEAR.0;
-/// `TileType::MP_RAILWAY`.
-pub const MP_RAILWAY: u8 = TileType::RAILWAY.0;
-/// `TileType::MP_ROAD`.
-pub const MP_ROAD: u8 = TileType::ROAD.0;
-/// `TileType::MP_HOUSE`.
-pub const MP_HOUSE: u8 = TileType::HOUSE.0;
-/// `TileType::MP_TREES`.
-pub const MP_TREES: u8 = TileType::TREES.0;
-/// `TileType::MP_STATION`.
-pub const MP_STATION: u8 = TileType::STATION.0;
-/// `TileType::MP_WATER`.
-pub const MP_WATER: u8 = TileType::WATER.0;
-/// `TileType::MP_VOID`.
-pub const MP_VOID: u8 = TileType::VOID.0;
-/// `TileType::MP_INDUSTRY`.
-pub const MP_INDUSTRY: u8 = TileType::INDUSTRY.0;
-/// `TileType::MP_OBJECT`.
-pub const MP_OBJECT: u8 = TileType::OBJECT.0;
-/// `TileType::MP_TUNNELBRIDGE`.
-pub const MP_TUNNELBRIDGE: u8 = TileType::TUNNELBRIDGE.0;
-/// `INVALID_TILE`.
-pub const INVALID_TILE: u32 = TileIndex::INVALID.0;
 
 /// `MAX_TILE_HEIGHT`.
 pub const MAX_TILE_HEIGHT: u32 = 255;
 
-/// `TROPICZONE_NORMAL`.
-pub const TROPICZONE_NORMAL: u8 = TropicZone::TROPICZONE_NORMAL.0;
-
-/// `TROPICZONE_DESERT`.
-pub const TROPICZONE_DESERT: u8 = TropicZone::TROPICZONE_DESERT.0;
-
-/// `TROPICZONE_RAINFOREST`.
-pub const TROPICZONE_RAINFOREST: u8 = TropicZone::TROPICZONE_RAINFOREST.0;
 /// `TILE_UNIT_MASK`.
 pub const TILE_UNIT_MASK: u32 = TILE_SIZE - 1;
 
@@ -114,7 +82,8 @@ impl TileType {
 
 /// `MAX_MAP_HEIGHT_LIMIT`.
 pub const MAX_MAP_HEIGHT_LIMIT: u32 = MAX_TILE_HEIGHT;
-/// `DEF_SNOWLINE_HEIGHT`.
+/// `DEF_SNOWLINE_HEIGHT`: default snowline height. The pin's `uint`, held as `u8` since every
+/// user stores it to a `uint8_t` field.
 pub const DEF_SNOWLINE_HEIGHT: u8 = 10;
 
 /// Native `TropicZone`, retaining every underlying `u8` value.
@@ -129,29 +98,4 @@ impl TropicZone {
     pub const TROPICZONE_DESERT: Self = Self(1);
     /// Rainforest tile
     pub const TROPICZONE_RAINFOREST: Self = Self(2);
-}
-
-impl TileType {
-    /// Compatibility spelling for `MP_CLEAR`.
-    pub const CLEAR: Self = Self::MP_CLEAR;
-    /// Compatibility spelling for `MP_RAILWAY`.
-    pub const RAILWAY: Self = Self::MP_RAILWAY;
-    /// Compatibility spelling for `MP_ROAD`.
-    pub const ROAD: Self = Self::MP_ROAD;
-    /// Compatibility spelling for `MP_HOUSE`.
-    pub const HOUSE: Self = Self::MP_HOUSE;
-    /// Compatibility spelling for `MP_TREES`.
-    pub const TREES: Self = Self::MP_TREES;
-    /// Compatibility spelling for `MP_STATION`.
-    pub const STATION: Self = Self::MP_STATION;
-    /// Compatibility spelling for `MP_WATER`.
-    pub const WATER: Self = Self::MP_WATER;
-    /// Compatibility spelling for `MP_VOID`.
-    pub const VOID: Self = Self::MP_VOID;
-    /// Compatibility spelling for `MP_INDUSTRY`.
-    pub const INDUSTRY: Self = Self::MP_INDUSTRY;
-    /// Compatibility spelling for `MP_TUNNELBRIDGE`.
-    pub const TUNNELBRIDGE: Self = Self::MP_TUNNELBRIDGE;
-    /// Compatibility spelling for `MP_OBJECT`.
-    pub const OBJECT: Self = Self::MP_OBJECT;
 }

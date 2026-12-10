@@ -200,6 +200,24 @@ impl SubstituteProps {
     pub fn has_grf_file(&self) -> bool {
         !self.grffile.is_null()
     }
+    /// `GRFFilePropsBase::SetGRFFile`: set the `NewGRF` file, and its grfid, associated with
+    /// grf props.
+    pub(crate) fn set_grf_file(&mut self, grffile: Option<crate::newgrf::GRFFileRef<'_>>) {
+        self.grffile = grffile.map_or(std::ptr::null(), |grffile| grffile.as_ptr().cast());
+        self.grfid = grffile.map_or(0, crate::newgrf::GRFFileRef::grfid);
+    }
+    /// `StandardGRFFileProps::SetSpriteGroup`: set the sprite group of `index`.
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "spritegroups[static_cast<size_t>(index)] of the enum class's int"
+    )]
+    pub(crate) fn set_sprite_group(
+        &mut self,
+        index: StandardSpriteGroup,
+        spritegroup: *const crate::newgrf_spritegroup::SpriteGroup,
+    ) {
+        self.spritegroups[index.0 as usize] = spritegroup.cast();
+    }
     /// `StandardGRFFileProps::HasSpriteGroups`.
     pub fn has_sprite_groups(&self) -> bool {
         !self.spritegroups[StandardSpriteGroup::Default.0 as usize].is_null()

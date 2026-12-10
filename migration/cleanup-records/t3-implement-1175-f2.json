@@ -1,0 +1,26 @@
+[
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/cargo_type.rs | fn cargo_array_count | allow unsafe_code",
+  "operation": "cargo_type::cargo_array_count",
+  "source_contract": "`CargoArray::GetCount` (cargo_type.h) over a native `CargoArray`'s `data()`, which the caller keeps live with `NUM_CARGO` elements for the call",
+  "reason": "#1175 F2: Moved from the file-level allow: reads a native CargoArray's elements through its data() pointer.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when every CargoArray the count reads is a Rust array passed by reference."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/vehicle_effect.rs | fn update_visual_effect | allow clippy::too_many_lines",
+  "operation": "vehicle_effect::update_visual_effect",
+  "source_contract": "`Vehicle::UpdateVisualEffect` (vehicle.cpp), one original body ported as one function",
+  "reason": "#1175 F2: Naming the VisualEffect enumerators through their wrapper lengthens the ported body past the limit; splitting it would cut the original's one body.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the body fits the limit or the lint is retired for ported bodies (ADR 0024)."
+ }
+]

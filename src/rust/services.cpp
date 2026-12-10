@@ -49,6 +49,9 @@
 #include "services_rail.h"
 #include "rail_yapf_ffi.h"
 #include "services_newgrf.h"
+#include "../road.h"
+#include "../rail.h"
+#include "../newgrf_canal.h"
 #include "spec_services.hpp"
 #include "services_road.h"
 #include "../road_map.h"
@@ -559,6 +562,9 @@ static void RustBadVariantAccess() noexcept
 /** `&st->had_vehicle_of_type` of a resolved station, as its base byte's address. */
 static uint8_t *StationHadVehicleOfTypeField(Station *st) noexcept { return reinterpret_cast<uint8_t *>(&st->had_vehicle_of_type); }
 
+/* Action 3's handlers pass these bounds and keys to the slots below as integers. */
+static_assert(CF_END == 9 && RTSG_END == 13 && ROTSG_END == 12 && GSF_DEFAULT == 22);
+static_assert(GSF_ORIGINAL_STRINGS == 0x48 && static_cast<uint8_t>(StandardSpriteGroup::Default) == 0 && static_cast<uint8_t>(StandardSpriteGroup::Purchase) == 1);
 constinit const OpenTTDSharedServices _rust_shared_services{
 	/* The entry's context and random draw. */
 	.context = nullptr,
@@ -657,7 +663,10 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */
 	.add_string_for_mapping = [](uint32_t source, StringID *target) noexcept { AddStringForMapping(GRFStringID{source}, target); },
+	.badge_set_grf_file = [](Badge *badge, const GRFFile *grffile) noexcept { badge->grf_prop.SetGRFFile(grffile); },
+	.badge_set_local_id = [](Badge *badge, uint16_t local_id) noexcept { badge->grf_prop.local_id = local_id; },
 	.badge_set_name = [](Badge *badge, StringID name) noexcept { badge->name = name; },
+	.badge_set_sprite_group = [](Badge *badge, uint8_t feature, const SpriteGroup *group) noexcept { badge->grf_prop.SetSpriteGroup(static_cast<GrfSpecFeature>(feature), group); },
 	.copyable_badges = RustCopyableBadges,
 	.error_unknown_callback_result = RustUnknownCallbackResult,
 	.get_badge = [](uint32_t index) noexcept { return GetBadge(BadgeID{index}); },
@@ -696,6 +705,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_housespec_size = [](const GRFFile *file) noexcept { return file->housespec.size(); },
 	.grf_file_id = RustGRFFileID,
 	.grf_file_name = RustGRFFileName,
+	.grf_file_objectspec_get = [](const GRFFile *file, size_t id) noexcept { return file->objectspec[id].get(); },
+	.grf_file_objectspec_size = [](const GRFFile *file) noexcept { return file->objectspec.size(); },
 	.grf_file_param_resize = [](GRFFile *file, size_t size) noexcept { file->param.resize(size); },
 	.grf_file_param_size = [](const GRFFile *file) noexcept { return file->param.size(); },
 	.grf_file_railtype_list = [](const GRFFile *file) noexcept { return OpenTTDRailTypeLabels{.data = file->railtype_list.data(), .size = file->railtype_list.size()}; },
@@ -727,6 +738,9 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_price_shift = RustGRFPriceShift,
 	.nearby_tile_information = RustNearbyTileInformation,
 	.terrain_type = RustTerrainType,
+	.water_feature = [](uint8_t feature) noexcept { return &_water_feature[feature]; },
+	.water_feature_set_grffile = [](WaterFeature *wf, const GRFFile *grffile) noexcept { wf->grffile = grffile; },
+	.water_feature_set_group = [](WaterFeature *wf, const SpriteGroup *group) noexcept { wf->group = group; },
 	/* Native library operations. */
 	.kdtree_partition = RustKdtreePartition,
 	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },

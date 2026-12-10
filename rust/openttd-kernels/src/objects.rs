@@ -22,7 +22,7 @@
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::economy_type::Price;
 use crate::game_state::GameState;
@@ -1049,7 +1049,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     if load((s.flags)(spec)).test(ObjectFlag::OnlyInGame)
         && (crate::genworld::generating()
             || crate::session::game_mode() != GameMode::GM_NORMAL
-            || c.current_company() > CompanyID::MAX_COMPANIES)
+            || c.current_company().0 > MAX_COMPANIES)
     {
         return cost.error(StringID::INVALID_STRING_ID);
     }
@@ -1611,8 +1611,8 @@ fn clear_tile_object(
                     crate::cargo_storage::CargoPacket::invalidate_all_from_source(
                         table(s.cargo),
                         crate::source_type::Source {
-                            id: u16::from(company.index.0),
-                            kind: crate::source_type::Source::HEADQUARTERS,
+                            id: crate::source_type::SourceID(u16::from(company.index.0)),
+                            r#type: crate::source_type::SourceType::Headquarters,
                         },
                     );
                 }
@@ -1673,7 +1673,7 @@ pub(crate) fn add_accepted_cargo_object(
     // Top town building generates 10, so to make HQ interesting, the top
     // type makes 20.
     let pass = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_PASSENGERS);
-    if crate::cargo_type::is_valid_cargo_type(pass.0) {
+    if crate::cargo_type::is_valid_cargo_type(pass) {
         let entry = &mut acceptance[usize::from(pass.0)];
         *entry = entry.wrapping_add(level.max(1));
         crate::bitmath_func::set_bit64(&mut always_accepted.0, pass.0);
@@ -1684,7 +1684,7 @@ pub(crate) fn add_accepted_cargo_object(
     // commercial building generates unusually high amount of mail
     // correspondence per physical visitor.
     let mail = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_MAIL);
-    if crate::cargo_type::is_valid_cargo_type(mail.0) {
+    if crate::cargo_type::is_valid_cargo_type(mail) {
         let entry = &mut acceptance[usize::from(mail.0)];
         *entry = entry.wrapping_add((level / 2).max(1));
         crate::bitmath_func::set_bit64(&mut always_accepted.0, mail.0);
@@ -1703,12 +1703,12 @@ pub(crate) fn add_produced_cargo_object(
     }
 
     let pass = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_PASSENGERS);
-    if crate::cargo_type::is_valid_cargo_type(pass.0) {
+    if crate::cargo_type::is_valid_cargo_type(pass) {
         let entry = &mut produced[usize::from(pass.0)];
         *entry = entry.wrapping_add(1);
     }
     let mail = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_MAIL);
-    if crate::cargo_type::is_valid_cargo_type(mail.0) {
+    if crate::cargo_type::is_valid_cargo_type(mail) {
         let entry = &mut produced[usize::from(mail.0)];
         *entry = entry.wrapping_add(1);
     }
@@ -1800,8 +1800,8 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
         let ctx = catchment.get_or_init(|| crate::station::Ctx::from_shared(c.shared));
         let all_stations = ptr::from_ref(stations.get_stations(ctx));
         let source = crate::source_type::Source {
-            id: u16::from(c.map().owner(tile).0),
-            kind: crate::source_type::Source::HEADQUARTERS,
+            id: crate::source_type::SourceID(u16::from(c.map().owner(tile).0)),
+            r#type: crate::source_type::SourceType::Headquarters,
         };
         // SAFETY: The call-local finder's set outlives the delivery, and no service reaches it.
         unsafe {
@@ -1819,7 +1819,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     let r = c.shared.random();
     // Top town buildings generate 250, so the top HQ type makes 256.
     let pass = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_PASSENGERS);
-    if crate::cargo_type::is_valid_cargo_type(pass.0)
+    if crate::cargo_type::is_valid_cargo_type(pass)
         && crate::bitmath_func::gb(r, 0, 8) < 256 / 4 / 6_u32.wrapping_sub(level)
     {
         let mut amt = crate::bitmath_func::gb(r, 0, 8) / 8 / 4 + 1;
@@ -1840,7 +1840,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     // proportion passengers:mail is about the same as in the acceptance
     // equations.
     let mail = crate::cargo_registry::get_cargo_type_by_label(CargoLabel::CT_MAIL);
-    if crate::cargo_type::is_valid_cargo_type(mail.0)
+    if crate::cargo_type::is_valid_cargo_type(mail)
         && crate::bitmath_func::gb(r, 8, 8) < 196 / 4 / 6_u32.wrapping_sub(level)
     {
         let mut amt = crate::bitmath_func::gb(r, 8, 8) / 8 / 4 + 1;

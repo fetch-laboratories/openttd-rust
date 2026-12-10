@@ -358,7 +358,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
                 );
                 if has_at_most_one_bit(cargo_mask.0) {
                     // Did the old vehicle carry anything?
-                    if is_valid_cargo_type(cargo_type.0) {
+                    if is_valid_cargo_type(cargo_type) {
                         // We can't refit the vehicle to carry the cargo we want.
                         if !has_bit64(available_cargo_types.0, cargo_type.0) {
                             break 'check;
@@ -965,7 +965,6 @@ mod tests {
     };
     use crate::vehicle::EngineRef;
     use crate::vehicle_base::VehicleRecord;
-    use crate::vehicle_type::OpenTTDVehicle;
     use crate::window_func::testing::Effect as Window;
     use std::cell::{Cell, RefCell};
     use std::ptr;
@@ -1025,37 +1024,37 @@ mod tests {
     }
 
     // The resolver's member slots.
-    unsafe extern "C" fn age(_: *mut OpenTTDVehicle) -> i32 {
+    unsafe extern "C" fn age(_: *mut VehicleRecord) -> i32 {
         native().age
     }
-    unsafe extern "C" fn max_age(_: *mut OpenTTDVehicle) -> i32 {
+    unsafe extern "C" fn max_age(_: *mut VehicleRecord) -> i32 {
         native().max_age
     }
-    unsafe extern "C" fn breakdowns(_: *mut OpenTTDVehicle) -> u8 {
+    unsafe extern "C" fn breakdowns(_: *mut VehicleRecord) -> u8 {
         native().breakdowns_since_last_service
     }
-    unsafe extern "C" fn breakdown_delay(_: *mut OpenTTDVehicle) -> u8 {
+    unsafe extern "C" fn breakdown_delay(_: *mut VehicleRecord) -> u8 {
         native().breakdown_delay
     }
-    unsafe extern "C" fn breakdown_chance(_: *mut OpenTTDVehicle) -> u8 {
+    unsafe extern "C" fn breakdown_chance(_: *mut VehicleRecord) -> u8 {
         native().breakdown_chance
     }
-    unsafe extern "C" fn reliability(_: *mut OpenTTDVehicle) -> u16 {
+    unsafe extern "C" fn reliability(_: *mut VehicleRecord) -> u16 {
         native().reliability
     }
-    unsafe extern "C" fn reliability_decay(_: *mut OpenTTDVehicle) -> u16 {
+    unsafe extern "C" fn reliability_decay(_: *mut VehicleRecord) -> u16 {
         native().reliability_spd_dec
     }
-    unsafe extern "C" fn value(_: *mut OpenTTDVehicle) -> i64 {
+    unsafe extern "C" fn value(_: *mut VehicleRecord) -> i64 {
         native().value
     }
-    unsafe extern "C" fn id(_: *mut OpenTTDVehicle) -> u32 {
+    unsafe extern "C" fn id(_: *mut VehicleRecord) -> u32 {
         INDEX
     }
-    unsafe extern "C" fn service_interval(_: *mut OpenTTDVehicle) -> u16 {
+    unsafe extern "C" fn service_interval(_: *mut VehicleRecord) -> u16 {
         native().service_interval
     }
-    unsafe extern "C" fn date_of_last_service(_: *mut OpenTTDVehicle) -> i32 {
+    unsafe extern "C" fn date_of_last_service(_: *mut VehicleRecord) -> i32 {
         0
     }
     /// The new engine's sprite group: its cost factor callback answers `PRICE.factor` and then
@@ -1092,7 +1091,10 @@ mod tests {
         leak(crate::newgrf_spritegroup::native_table(resolve_callback))
     }
     extern "C" fn grf_price_shift(_: *const std::ffi::c_void, index: u32) -> i32 {
-        assert_eq!(index, crate::economy_type::PR_BUILD_VEHICLE_ROAD);
+        assert_eq!(
+            index,
+            u32::from(crate::economy_type::Price::PR_BUILD_VEHICLE_ROAD.0)
+        );
         read("shift");
         0
     }

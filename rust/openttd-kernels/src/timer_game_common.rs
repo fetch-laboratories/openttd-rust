@@ -977,7 +977,7 @@ pub unsafe extern "C" fn openttd_rust_clock_subsidy_monthly(
 ) -> u8 {
     // SAFETY: The module's contract: the context is the registration's table.
     let c = unsafe { &*context.cast::<crate::subsidy::Services>() };
-    let mut cargo = [0; crate::cargo_type::NUM_CARGO as usize];
+    let mut cargo = [0; crate::cargo_type::CargoType::NUM_CARGO.0 as usize];
     // SAFETY: The owner's entry, on the table its registration names.
     unsafe {
         crate::subsidy::openttd_rust_subsidy_monthly(

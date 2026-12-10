@@ -66,7 +66,7 @@ fn slot(index: usize) -> PoolSlot {
 extern "C" fn record_from_shell(shell: *mut c_void) -> *mut VehicleRecord {
     slot(shell.addr() - 1).record.cast()
 }
-unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
     u32::try_from(VehicleRef::of(v).shell().addr() - 1).unwrap()
 }
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {

@@ -7,68 +7,6 @@
 
 //! `economy_type.h` `Price` indices. `services.cpp` asserts every value.
 
-/// `PR_BUILD_SIGNALS`.
-pub const PR_BUILD_SIGNALS: usize = Price::PR_BUILD_SIGNALS.0 as usize;
-/// `PR_BUILD_DEPOT_TRAIN`.
-pub const PR_BUILD_DEPOT_TRAIN: usize = Price::PR_BUILD_DEPOT_TRAIN.0 as usize;
-/// `PR_BUILD_DEPOT_ROAD`.
-pub const PR_BUILD_DEPOT_ROAD: usize = Price::PR_BUILD_DEPOT_ROAD.0 as usize;
-/// `PR_BUILD_STATION_BUS`.
-pub const PR_BUILD_STATION_BUS: usize = Price::PR_BUILD_STATION_BUS.0 as usize;
-/// `PR_BUILD_STATION_RAIL`.
-pub const PR_BUILD_STATION_RAIL: usize = Price::PR_BUILD_STATION_RAIL.0 as usize;
-/// `PR_BUILD_STATION_RAIL_LENGTH`.
-pub const PR_BUILD_STATION_RAIL_LENGTH: usize = Price::PR_BUILD_STATION_RAIL_LENGTH.0 as usize;
-/// `PR_CLEAR_ROUGH`.
-pub const PR_CLEAR_ROUGH: usize = Price::PR_CLEAR_ROUGH.0 as usize;
-/// `PR_CLEAR_SIGNALS`.
-pub const PR_CLEAR_SIGNALS: usize = Price::PR_CLEAR_SIGNALS.0 as usize;
-/// `PR_CLEAR_DEPOT_TRAIN`.
-pub const PR_CLEAR_DEPOT_TRAIN: usize = Price::PR_CLEAR_DEPOT_TRAIN.0 as usize;
-/// `PR_CLEAR_WATER`.
-pub const PR_CLEAR_WATER: usize = Price::PR_CLEAR_WATER.0 as usize;
-/// `PR_BUILD_FOUNDATION`.
-pub const PR_BUILD_FOUNDATION: usize = Price::PR_BUILD_FOUNDATION.0 as usize;
-
-/// `PR_BUILD_TREES`.
-pub const PR_BUILD_TREES: usize = Price::PR_BUILD_TREES.0 as usize;
-/// `PR_TERRAFORM`.
-pub const PR_TERRAFORM: usize = Price::PR_TERRAFORM.0 as usize;
-/// `PR_CLEAR_CANAL`.
-pub const PR_CLEAR_CANAL: usize = Price::PR_CLEAR_CANAL.0 as usize;
-
-/// `PR_CLEAR_TREES`.
-pub const PR_CLEAR_TREES: usize = Price::PR_CLEAR_TREES.0 as usize;
-
-/// `PR_BUILD_BRIDGE`.
-pub const PR_BUILD_BRIDGE: usize = Price::PR_BUILD_BRIDGE.0 as usize;
-/// `PR_BUILD_TUNNEL`.
-pub const PR_BUILD_TUNNEL: usize = Price::PR_BUILD_TUNNEL.0 as usize;
-/// `PR_CLEAR_BRIDGE`.
-pub const PR_CLEAR_BRIDGE: usize = Price::PR_CLEAR_BRIDGE.0 as usize;
-/// `PR_CLEAR_TUNNEL`.
-pub const PR_CLEAR_TUNNEL: usize = Price::PR_CLEAR_TUNNEL.0 as usize;
-/// `PR_BUILD_AQUEDUCT`.
-pub const PR_BUILD_AQUEDUCT: usize = Price::PR_BUILD_AQUEDUCT.0 as usize;
-/// `PR_CLEAR_AQUEDUCT`.
-pub const PR_CLEAR_AQUEDUCT: usize = Price::PR_CLEAR_AQUEDUCT.0 as usize;
-
-/// `PR_TOWN_ACTION`.
-pub const PR_TOWN_ACTION: usize = Price::PR_TOWN_ACTION.0 as usize;
-
-/// `EXPENSES_CONSTRUCTION`.
-pub const EXPENSES_CONSTRUCTION: u8 = ExpensesType::EXPENSES_CONSTRUCTION.0;
-/// `EXPENSES_OTHER`.
-pub const EXPENSES_OTHER: u8 = ExpensesType::EXPENSES_OTHER.0;
-
-/// `PR_BUILD_STATION_TRUCK`.
-pub const PR_BUILD_STATION_TRUCK: usize = Price::PR_BUILD_STATION_TRUCK.0 as usize;
-/// `PR_BUILD_WAYPOINT_RAIL`.
-pub const PR_BUILD_WAYPOINT_RAIL: usize = Price::PR_BUILD_WAYPOINT_RAIL.0 as usize;
-/// `PR_BUILD_WAYPOINT_BUOY`.
-pub const PR_BUILD_WAYPOINT_BUOY: usize = Price::PR_BUILD_WAYPOINT_BUOY.0 as usize;
-/// `PR_CLEAR_WAYPOINT_BUOY`.
-pub const PR_CLEAR_WAYPOINT_BUOY: usize = Price::PR_CLEAR_WAYPOINT_BUOY.0 as usize;
 /// `TUNNELBRIDGE_TRACKBIT_FACTOR`: multiplier for how many regular track bits a
 /// tunnel/bridge counts.
 pub const TUNNELBRIDGE_TRACKBIT_FACTOR: u32 = 4;
@@ -82,32 +20,6 @@ pub const ROAD_STOP_TRACKBIT_FACTOR: u32 = 2;
 pub const ROAD_DEPOT_TRACKBIT_FACTOR: u32 = 2;
 /// `LOCK_DEPOT_TILE_FACTOR`: multiplier for how many regular tiles a lock counts.
 pub const LOCK_DEPOT_TILE_FACTOR: u32 = 2;
-
-/// `PR_BUILD_INDUSTRY`.
-pub const PR_BUILD_INDUSTRY: usize = Price::PR_BUILD_INDUSTRY.0 as usize;
-/// `PR_CLEAR_INDUSTRY`.
-pub const PR_CLEAR_INDUSTRY: usize = Price::PR_CLEAR_INDUSTRY.0 as usize;
-/// `PR_BUILD_INDUSTRY_RAW`.
-pub const PR_BUILD_INDUSTRY_RAW: usize = Price::PR_BUILD_INDUSTRY_RAW.0 as usize;
-/// `PR_CLEAR_HOUSE`.
-pub const PR_CLEAR_HOUSE: usize = Price::PR_CLEAR_HOUSE.0 as usize;
-
-/// `PR_CLEAR_GRASS`.
-pub const PR_CLEAR_GRASS: usize = Price::PR_CLEAR_GRASS.0 as usize;
-/// `PR_CLEAR_ROCKS`.
-pub const PR_CLEAR_ROCKS: usize = Price::PR_CLEAR_ROCKS.0 as usize;
-/// `PR_CLEAR_FIELDS`.
-pub const PR_CLEAR_FIELDS: usize = Price::PR_CLEAR_FIELDS.0 as usize;
-/// `PR_BUILD_VEHICLE_ROAD`.
-pub const PR_BUILD_VEHICLE_ROAD: u32 = Price::PR_BUILD_VEHICLE_ROAD.0 as u32;
-/// `PR_BUILD_DEPOT_SHIP`.
-pub const PR_BUILD_DEPOT_SHIP: usize = Price::PR_BUILD_DEPOT_SHIP.0 as usize;
-/// `PR_BUILD_STATION_DOCK`.
-pub const PR_BUILD_STATION_DOCK: usize = Price::PR_BUILD_STATION_DOCK.0 as usize;
-/// `PR_BUILD_CANAL`.
-pub const PR_BUILD_CANAL: usize = Price::PR_BUILD_CANAL.0 as usize;
-/// `PR_BUILD_LOCK`.
-pub const PR_BUILD_LOCK: usize = Price::PR_BUILD_LOCK.0 as usize;
 
 /// Native `EconomyType`: type of the game economy.
 #[repr(transparent)]

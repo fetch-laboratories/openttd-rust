@@ -13,12 +13,9 @@
 )]
 use crate::bitmath_func::{gb, has_bit, set_bit64};
 use crate::cargo_registry::{get_cargo_translation, get_cargo_type_by_label};
-use crate::cargo_type::{
-    CT_CANDY, CT_FIZZY_DRINKS, CT_FOOD, CT_GOODS, CT_INVALID, CargoLabel, INVALID_CARGO,
-    is_valid_cargo_type,
-};
+use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
 use crate::debug::{Bytes, debug, grf_msg};
-use crate::gfx_type::{COLOUR_BLUE, COLOUR_GREEN, COLOUR_ORANGE, COLOUR_RED};
+use crate::gfx_type::Colours;
 use crate::house::{
     BuildingFlag, BuildingFlags, HOUSE_NUM_ACCEPTS, HOUSE_ORIGINAL_NUM_ACCEPTS, HouseExtraFlags,
     HouseSpec, HouseZones, INVALID_HOUSE_ID, NEW_HOUSE_OFFSET, NUM_HOUSES, NUM_HOUSES_PER_GRF,
@@ -218,9 +215,14 @@ pub(crate) fn town_house_change_info(
                     (specs.substitute().set_subst_id)(housespec, HouseID::from(substitute));
                     (specs.set_grf_file)(housespec, grffile.as_ptr());
                     // Default randomization colours, used if not overridden.
-                    for (index, colour) in [COLOUR_RED, COLOUR_BLUE, COLOUR_ORANGE, COLOUR_GREEN]
-                        .into_iter()
-                        .enumerate()
+                    for (index, colour) in [
+                        Colours::COLOUR_RED.0,
+                        Colours::COLOUR_BLUE.0,
+                        Colours::COLOUR_ORANGE.0,
+                        Colours::COLOUR_GREEN.0,
+                    ]
+                    .into_iter()
+                    .enumerate()
                     {
                         (s.set_colour)(spec, index as u8, colour);
                     }
@@ -240,12 +242,12 @@ pub(crate) fn town_house_change_info(
                     // of a house that accepts food, where the new house is valid
                     // in the temperate climate.
                     let cargo = (s.cargo)(spec, 2);
-                    let cargo = if is_valid_cargo_type(cargo.cargo) {
+                    let cargo = if is_valid_cargo_type(CargoType(cargo.cargo)) {
                         cargo.cargo
                     } else {
                         get_cargo_type_by_label(CargoLabel(cargo.label)).0
                     };
-                    if !is_valid_cargo_type(cargo) {
+                    if !is_valid_cargo_type(CargoType(cargo)) {
                         (s.set_acceptance)(spec, 2, 0);
                     }
                 }
@@ -282,19 +284,23 @@ pub(crate) fn town_house_change_info(
                     LandscapeType(unsafe { (*s.resolver).shared().settings().climate.read() })
                         == LandscapeType::Toyland;
                 let label = if goods >= 0 {
-                    if toyland { CT_CANDY } else { CT_GOODS }
+                    if toyland {
+                        CargoLabel::CT_CANDY.0
+                    } else {
+                        CargoLabel::CT_GOODS.0
+                    }
                 } else if toyland {
-                    CT_FIZZY_DRINKS
+                    CargoLabel::CT_FIZZY_DRINKS.0
                 } else {
-                    CT_FOOD
+                    CargoLabel::CT_FOOD.0
                 };
                 let cargo = get_cargo_type_by_label(CargoLabel(label)).0;
                 // Make sure the cargo type is valid in this climate.
-                if !is_valid_cargo_type(cargo) {
+                if !is_valid_cargo_type(CargoType(cargo)) {
                     goods = 0;
                 }
                 (s.set_cargo)(spec, 2, cargo);
-                (s.set_label)(spec, 2, CT_INVALID);
+                (s.set_label)(spec, 2, CargoLabel::CT_INVALID.0);
                 // Acceptance needs the positive value.
                 (s.set_acceptance)(spec, 2, goods.unsigned_abs() as u8);
             }
@@ -395,13 +401,13 @@ pub(crate) fn town_house_change_info(
                     // Get the cargo number from the list.
                     let cargo =
                         get_cargo_translation(gb(cargos, 8 * index, 8) as u8, grffile, false).0;
-                    if is_valid_cargo_type(cargo) {
+                    if is_valid_cargo_type(CargoType(cargo)) {
                         (s.set_cargo)(spec, index, cargo);
                     } else {
                         // Disable acceptance of an invalid cargo type.
                         (s.set_acceptance)(spec, index, 0);
                     }
-                    (s.set_label)(spec, index, CT_INVALID);
+                    (s.set_label)(spec, index, CargoLabel::CT_INVALID.0);
                 }
             }
             // Minimum life span.
@@ -411,7 +417,7 @@ pub(crate) fn town_house_change_info(
                 let count = reader.read_byte()?;
                 for _ in 0..count {
                     let cargo = get_cargo_translation(reader.read_byte()?, grffile, false).0;
-                    if is_valid_cargo_type(cargo) {
+                    if is_valid_cargo_type(CargoType(cargo)) {
                         (s.set_watched)(spec, set_bit64(&mut (s.watched)(spec), cargo));
                     }
                 }
@@ -453,11 +459,11 @@ pub(crate) fn town_house_change_info(
                         );
                         (s.set_acceptance)(spec, index, reader.read_byte()?);
                     } else {
-                        (s.set_cargo)(spec, index, INVALID_CARGO);
+                        (s.set_cargo)(spec, index, CargoType::INVALID_CARGO.0);
                         (s.set_acceptance)(spec, index, 0);
                     }
                     if index < HOUSE_ORIGINAL_NUM_ACCEPTS {
-                        (s.set_label)(spec, index, CT_INVALID);
+                        (s.set_label)(spec, index, CargoLabel::CT_INVALID.0);
                     }
                 }
             }
@@ -700,7 +706,7 @@ pub fn finalise(s: &Services) {
         // Apply the default cargo translation map for unset cargo slots.
         for index in 0..HOUSE_ORIGINAL_NUM_ACCEPTS {
             let info = (s.cargo)(spec, index);
-            let cargo = if is_valid_cargo_type(info.cargo) {
+            let cargo = if is_valid_cargo_type(CargoType(info.cargo)) {
                 info.cargo
             } else {
                 let cargo = get_cargo_type_by_label(CargoLabel(info.label)).0;
@@ -708,7 +714,7 @@ pub fn finalise(s: &Services) {
                 cargo
             };
             // Disable acceptance if the cargo type is invalid.
-            if !is_valid_cargo_type(cargo) {
+            if !is_valid_cargo_type(CargoType(cargo)) {
                 (s.set_acceptance)(spec, index, 0);
             }
         }

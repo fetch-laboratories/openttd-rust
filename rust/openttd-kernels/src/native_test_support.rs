@@ -38,7 +38,7 @@ use crate::tree_map::{
     get_tree_count, get_tree_density, get_tree_ground, get_tree_growth, get_tree_type,
 };
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::OpenTTDVehicle;
+use crate::vehicle_base::VehicleRecord;
 use crate::witness::{
     RAIL_CACHE_FLUSHES, RAIL_LIMIT_STOPS, RAIL_SIGNALS_RED, RAIL_SIGNALS_RESTORED,
     openttd_rust_witness_count as count, openttd_rust_witness_enable,
@@ -257,7 +257,7 @@ fn follower_output(state: &State, followed: bool) -> FollowerOutput {
 pub unsafe extern "C" fn openttd_test_follower_new(
     s: *const Services,
     mode: u8,
-    v: *mut OpenTTDVehicle,
+    v: *mut VehicleRecord,
     owner: u8,
     types: u64,
     allow90: bool,
@@ -309,7 +309,7 @@ pub unsafe extern "C" fn openttd_test_follower_mask(
 pub unsafe extern "C" fn openttd_test_follower_speed(
     s: *const Services,
     mode: u8,
-    v: *mut OpenTTDVehicle,
+    v: *mut VehicleRecord,
     tile: u32,
 ) -> i32 {
     get_speed_limit(
@@ -967,7 +967,7 @@ pub struct RailYapfSearch {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_rail_yapf(
     s: *const Services,
-    v: *mut OpenTTDVehicle,
+    v: *mut VehicleRecord,
     safe_tile: bool,
     tile: u32,
     td: u8,

@@ -7,23 +7,8 @@
 
 //! `company_type.h` owner values. `services.cpp` asserts every value.
 
-/// `OWNER_TOWN`.
-pub const OWNER_TOWN: u8 = Owner::TOWN.0;
-/// `OWNER_NONE`.
-pub const OWNER_NONE: u8 = Owner::NONE.0;
-/// `OWNER_WATER`.
-pub const OWNER_WATER: u8 = Owner::WATER.0;
-/// `OWNER_DEITY`.
-pub const OWNER_DEITY: u8 = Owner::DEITY.0;
-/// `OWNER_END`.
-pub const OWNER_END: u8 = 0x13;
-/// `MAX_COMPANIES`.
-pub const MAX_COMPANIES: u8 = CompanyID::MAX_COMPANIES.0;
-/// `INVALID_OWNER`.
-pub const INVALID_OWNER: u8 = Owner::INVALID.0;
-
-/// `COMPANY_SPECTATOR`.
-pub const COMPANY_SPECTATOR: u8 = CompanyID::SPECTATOR.0;
+/// `MAX_COMPANIES`: `CompanyID::End().base()`.
+pub const MAX_COMPANIES: u8 = CompanyID::END.0;
 
 /// Opaque native `Company`; valid only while its native pool shell lives.
 #[repr(C)]
@@ -50,8 +35,6 @@ impl CompanyID {
     pub const BEGIN: Self = Self(0);
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(u8::MAX);
-    /// Native `MAX_COMPANIES`.
-    pub const MAX_COMPANIES: Self = Self(0x0F);
 }
 
 /// Native `Owner` is the same type as `CompanyID`.
@@ -64,22 +47,10 @@ pub struct CompanyMask(pub u16);
 impl CompanyMask {
     /// `BaseBitSet::MASK` of `CompanyMask`: every bit of its `uint16_t` storage.
     pub const MASK: u16 = u16::MAX;
-    /// The bit `BaseBitSet` shifts in for a company: `1ULL << value`, truncated to the
-    /// `uint16_t` storage, so an owner of 16 or more has no bit.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "`BaseBitSet`'s store of the shifted bit in its `uint16_t`"
-    )]
-    const fn bit(company: CompanyID) -> u16 {
-        match 1_u64.checked_shl(company.0 as u32) {
-            Some(bit) => bit as u16,
-            None => 0,
-        }
-    }
     /// `BaseBitSet::Test`.
     #[must_use]
     pub const fn test(self, company: CompanyID) -> bool {
-        self.0 & Self::bit(company) != 0
+        crate::base_bitset_type::test(self.0 as u64, company.0)
     }
     /// `BaseBitSet::All`: whether every company is in the set.
     #[must_use]
@@ -98,12 +69,12 @@ impl CompanyMask {
     }
     /// `BaseBitSet::Set`.
     pub const fn set(&mut self, company: CompanyID) -> &mut Self {
-        self.0 |= Self::bit(company);
+        self.0 = crate::base_bitset_type::set_u16(self.0, company.0);
         self
     }
     /// `BaseBitSet::Reset`.
     pub const fn reset(&mut self, company: CompanyID) -> &mut Self {
-        self.0 &= !Self::bit(company);
+        self.0 = crate::base_bitset_type::reset_u16(self.0, company.0);
         self
     }
     /// `BaseBitSet::Set()`: every company.
@@ -134,6 +105,8 @@ impl CompanyID {
     pub const WATER: Self = Self(0x11);
     /// Native `OWNER_DEITY`.
     pub const DEITY: Self = Self(0x12);
+    /// Native `OWNER_END`: last + 1 owner.
+    pub const OWNER_END: Self = Self(0x13);
     /// Native `COMPANY_NEW_COMPANY`: the client wants a new company.
     pub const NEW_COMPANY: Self = Self(254);
     /// Native `COMPANY_SPECTATOR`.
@@ -145,10 +118,8 @@ pub const MAX_LENGTH_COMPANY_NAME_CHARS: usize = 32;
 /// Native `MAX_LENGTH_PRESIDENT_NAME_CHARS`.
 pub const MAX_LENGTH_PRESIDENT_NAME_CHARS: usize = 32;
 
-/// `COMPANY_NEW_COMPANY`.
-pub const COMPANY_NEW_COMPANY: u8 = CompanyID::NEW_COMPANY.0;
-
-/// `MAX_HISTORY_QUARTERS`: the maximum number of quarters kept as performance's history.
+/// `MAX_HISTORY_QUARTERS`: the maximum number of quarters kept as performance's history. The
+/// pin's `uint`, held as `usize` since it is a Rust array length.
 pub const MAX_HISTORY_QUARTERS: usize = 24;
 
 /// `CompanyRemoveReason`: the reason why the company was removed.
@@ -164,7 +135,8 @@ impl CompanyRemoveReason {
     pub const CRR_BANKRUPT: Self = Self(2);
     /// Sentinel for end.
     pub const CRR_END: Self = Self(3);
-    /// Dummy reason for actions that don't need one.
+    /// Dummy reason for actions that don't need one; the pin defines it as `CRR_MANUAL`
+    /// (`company_type.h:67`).
     pub const CRR_NONE: Self = Self::CRR_MANUAL;
 }
 
@@ -194,20 +166,6 @@ impl CompanyAllowListCtrlAction {
     pub const CALCA_REMOVE: Self = Self(1);
     /// Sentinel for end.
     pub const CALCA_END: Self = Self(2);
-}
-
-/// `LoanCommand` of `misc_cmd.h`, beside the other command enums: how a loan command reads
-/// its amount.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LoanCommand(pub u8);
-impl LoanCommand {
-    /// One `LOAN_INTERVAL`.
-    pub const INTERVAL: Self = Self(0);
-    /// As much as possible.
-    pub const MAX: Self = Self(1);
-    /// The amount the command gives.
-    pub const AMOUNT: Self = Self(2);
 }
 
 impl CompanyID {

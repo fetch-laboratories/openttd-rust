@@ -928,7 +928,7 @@ impl<'a> Signals<'a> {
 
 /// Check whether there is a train on rail, not in a depot.
 fn is_train_and_not_in_depot(v: VehicleRef) -> bool {
-    v.vehicle_type() == VehicleType::TRAIN && {
+    v.vehicle_type() == VehicleType::VEH_TRAIN && {
         crate::witness::hit(crate::witness::SIGNAL_OCCUPANCY_ACCESSORS);
         crate::train::Handle::from_vehicle(v).track() != TrackBits::TRACK_BIT_DEPOT
     }

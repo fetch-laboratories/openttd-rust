@@ -311,7 +311,10 @@ mod financial_command_tests {
                 1
             };
             let flags = if self.execute {
-                crate::command_type::DoCommandFlag::EXECUTE
+                crate::command_type::DoCommandFlags::from_element(
+                    crate::command_type::DoCommandFlag::Execute,
+                )
+                .0
             } else {
                 0
             };
@@ -537,7 +540,7 @@ mod road_price_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod control_tests {
     use crate::company::*;
-    use crate::company_type::{CompanyID, CompanyMask, OWNER_END, OpenTTDCompany, Owner};
+    use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, OpenTTDCompany, Owner};
     use crate::settings_table::VehicleDefaults;
     use crate::test_tables::{COMMAND_COSTS, COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
     use crate::tile_type::TileIndex;
@@ -690,8 +693,10 @@ mod control_tests {
     }
 
     /// "Company economy - special owners have no bankruptcy takeover offer": no current owner
-    /// at or above 16, which lies outside the 16-bit offer mask, can buy company 1, hostile or
-    /// not, whether no offer or every offer bit is set.
+    /// at or above 16 whose bit lies outside the 16-bit offer mask can buy company 1, hostile or
+    /// not, whether no offer or every offer bit is set. `BaseBitSet::Test` shifts `1ULL` by the
+    /// owner, a count the processor masks to six bits, so an owner whose count modulo 64 is below
+    /// 16 tests the mask's own bits and is left out.
     #[test]
     fn special_owners_have_no_takeover_offer() {
         let mut s = services();
@@ -718,7 +723,7 @@ mod control_tests {
         };
         for asked in [0, u16::MAX] {
             offered.bankrupt_asked = CompanyMask(asked);
-            for current in 16..=u8::MAX {
+            for current in (16..=u8::MAX).filter(|current| current % 64 >= 16) {
                 CURRENT.set(current);
                 for hostile in [false, true] {
                     ERRORS.with(|e| e.borrow_mut().clear());
@@ -882,7 +887,7 @@ mod control_tests {
         CURRENT.set(0);
         LOCAL.set(CompanyID::SPECTATOR.0);
         for (owner, tile) in [
-            (CompanyID(OWNER_END), TileIndex(1)),
+            (Owner::OWNER_END, TileIndex(1)),
             (Owner::TOWN, TileIndex(0)),
         ] {
             FAILED.lock().unwrap().clear();
@@ -1502,7 +1507,9 @@ mod startup_tests {
     }
     fn control_frame(cca: CompanyCtrlAction, client: ClientID) -> Control {
         Control::new(
-            crate::command_type::DoCommandFlags(crate::command_type::DoCommandFlag::EXECUTE),
+            crate::command_type::DoCommandFlags::from_element(
+                crate::command_type::DoCommandFlag::Execute,
+            ),
             CmdCompanyCtrl {
                 cca,
                 company_id: CompanyID::INVALID,
@@ -1883,7 +1890,7 @@ mod evidence_tests {
                 .map(|&p| crate::vehicle::VehicleRef(std::ptr::NonNull::new(p.cast()).unwrap()))
         })
     }
-    unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         VEHICLES.with_borrow(|all| all.iter().position(|&p| p.cast() == v).unwrap() as u32)
     }
     extern "C" fn destroy_vehicle(v: crate::vehicle::VehicleRef) {
@@ -2029,7 +2036,7 @@ mod evidence_tests {
     extern "C" fn next_industry(_: u32) -> u32 {
         u32::MAX
     }
-    extern "C" fn clear_source_flags(_: crate::subsidy::Source) {}
+    extern "C" fn clear_source_flags(_: crate::source_type::Source) {}
     extern "C" fn settings() -> &'static crate::settings_table::Services {
         &SETTINGS
     }
@@ -3040,7 +3047,7 @@ mod evidence_tests {
     }
     extern "C" fn record_from_shell(
         shell: *mut std::ffi::c_void,
-    ) -> *mut crate::vehicle::OpenTTDVehicle {
+    ) -> *mut crate::vehicle_base::VehicleRecord {
         trace(format!("resolve {}", shell_index(shell.cast())));
         SHELLS.with_borrow(|s| s[shell_index(shell.cast())].0.cast())
     }

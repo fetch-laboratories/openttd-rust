@@ -26,6 +26,9 @@ struct OpenTTDCommandCost;
 struct RoadStopSpec;
 struct AirportSpec;
 class Badge;
+struct WaterFeature;
+struct SpriteGroup;
+struct ObjectSpec;
 struct AirportTileSpec;
 struct HouseSpec;
 struct StationSpec;
@@ -160,7 +163,10 @@ struct OpenTTDSharedServices {
 	OpenTTDVehicle *(*vehicle_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(vehicle_next);
 	/* NewGRF files and callbacks. */
 	void (*add_string_for_mapping)(uint32_t, StringID *) noexcept OPENTTD_SERVICE_DEFAULT(add_string_for_mapping);
+	void (*badge_set_grf_file)(Badge *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_grf_file);
+	void (*badge_set_local_id)(Badge *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_local_id);
 	void (*badge_set_name)(Badge *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_name);
+	void (*badge_set_sprite_group)(Badge *, uint8_t, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_sprite_group);
 	size_t (*copyable_badges)(OpenTTDBadgeSpan, OpenTTDBadgeSpan, GrfSpecFeature, BadgeID *) noexcept OPENTTD_SERVICE_DEFAULT(copyable_badges);
 	void (*error_unknown_callback_result)(uint32_t, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(error_unknown_callback_result);
 	Badge *(*get_badge)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(get_badge);
@@ -199,6 +205,8 @@ struct OpenTTDSharedServices {
 	size_t (*grf_file_housespec_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_housespec_size);
 	uint32_t (*grf_file_id)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_id);
 	OpenTTDByteSpan (*grf_file_name)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_name);
+	ObjectSpec *(*grf_file_objectspec_get)(const GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_objectspec_get);
+	size_t (*grf_file_objectspec_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_objectspec_size);
 	void (*grf_file_param_resize)(GRFFile *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_param_resize);
 	size_t (*grf_file_param_size)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_param_size);
 	OpenTTDRailTypeLabels (*grf_file_railtype_list)(const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(grf_file_railtype_list);
@@ -230,6 +238,9 @@ struct OpenTTDSharedServices {
 	int32_t (*grf_price_shift)(const GRFFile *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(grf_price_shift);
 	uint32_t (*nearby_tile_information)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(nearby_tile_information);
 	uint32_t (*terrain_type)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(terrain_type);
+	WaterFeature *(*water_feature)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(water_feature);
+	void (*water_feature_set_grffile)(WaterFeature *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(water_feature_set_grffile);
+	void (*water_feature_set_group)(WaterFeature *, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(water_feature_set_group);
 	/* Native library operations. */
 	size_t (*kdtree_partition)(OpenTTDKdtreeKey *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(kdtree_partition);
 	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);

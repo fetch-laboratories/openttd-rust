@@ -1,20 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared constants of `industry_type.h`.
-/// Native `NUM_INDUSTRYTYPES`.
-pub const NUM_INDUSTRYTYPES: u8 = IndustryType::NUM_INDUSTRYTYPES.0;
-/// Native `IT_INVALID`.
-pub const IT_INVALID: u8 = IndustryType::IT_INVALID.0;
-/// Native `NEW_INDUSTRYTILEOFFSET`.
-pub const NEW_INDUSTRYTILEOFFSET: u16 = IndustryGfx::NEW_INDUSTRYTILEOFFSET.0;
 
-/// Native `NEW_INDUSTRYOFFSET`.
-pub const NEW_INDUSTRYOFFSET: u16 = IndustryType::NEW_INDUSTRYOFFSET.0 as u16;
-/// Native `NUM_INDUSTRYTILES`.
-pub const NUM_INDUSTRYTILES: u16 = IndustryGfx::NUM_INDUSTRYTILES.0;
-
-/// Native `INDUSTRY_NUM_INPUTS`.
+/// Native `INDUSTRY_NUM_INPUTS`: number of cargo types an industry can accept. The pin's `int`,
+/// held as `usize` since it is a Rust array length.
 pub const INDUSTRY_NUM_INPUTS: usize = 16;
-/// Native `INDUSTRY_NUM_OUTPUTS`.
+/// Native `INDUSTRY_NUM_OUTPUTS`: number of cargo types an industry can produce. The pin's
+/// `int`, held as `usize` since it is a Rust array length.
 pub const INDUSTRY_NUM_OUTPUTS: usize = 16;
 /// Native `INDUSTRY_ORIGINAL_NUM_INPUTS`.
 pub const INDUSTRY_ORIGINAL_NUM_INPUTS: usize = 3;
@@ -71,7 +62,8 @@ impl IndustryGfx {
     pub const NEW_INDUSTRYTILEOFFSET: Self = Self(175);
     /// Total number of industry tiles, new and old.
     pub const NUM_INDUSTRYTILES: Self = Self(512);
-    /// One above the tile count is invalid.
+    /// One above amount is considered invalid; the pin defines it as `NUM_INDUSTRYTILES`
+    /// (`industry_type.h:53`).
     pub const INVALID_INDUSTRYTILE: Self = Self::NUM_INDUSTRYTILES;
 }
 /// Final stage of industry construction.
@@ -82,7 +74,10 @@ pub const INDUSTRY_COMPLETED: i32 = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryRandomTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class IndustryRandomTrigger` (industry_type.h)"
+)]
 impl IndustryRandomTrigger {
     /// The tile of the industry has been triggered during the tileloop.
     pub const TileLoop: Self = Self(0);
@@ -102,16 +97,12 @@ impl IndustryRandomTriggers {
     /// Native `BaseBitSet::Test`.
     #[must_use]
     pub const fn test(self, element: IndustryRandomTrigger) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit set containing one element.
     #[must_use]
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "EnumBitSet<IndustryRandomTrigger, uint8_t> stores the element bit in uint8_t"
-    )]
     pub const fn from_element(element: IndustryRandomTrigger) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
     /// Native bit-set union.
     #[must_use]
@@ -127,7 +118,10 @@ crate::base_bitset_type::impl_bitset_ops!(IndustryRandomTriggers);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryAnimationTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class IndustryAnimationTrigger` (industry_type.h)"
+)]
 impl IndustryAnimationTrigger {
     /// Trigger whenever the construction stage changes.
     pub const ConstructionStageChanged: Self = Self(0);
@@ -151,6 +145,6 @@ impl IndustryAnimationTriggers {
     /// Native `BaseBitSet::Test`.
     #[must_use]
     pub const fn test(self, element: IndustryAnimationTrigger) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
 }

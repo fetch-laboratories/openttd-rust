@@ -1,51 +1,46 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Whole Action2 construction. Native nodes and final payload vectors stay pooled; only
-//! temporary algorithms and the process-wide callback interner are Rust-owned. The game-state
-//! mutex serializes calls. Scalar storage aliases are used without creating references across
-//! callbacks, and vector element addresses expire at the next mutation of that vector.
-//! Checked reads return errors after dropping local vectors; no exception crosses Rust.
-//! Native allocation/diagnostic leaves are noexcept; allocation failure and Rust panic abort.
-#![allow(
-    unsafe_code,
-    missing_docs,
-    clippy::missing_safety_doc,
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::if_not_else, // Preserve the original branch order.
-)]
+//! `newgrf/newgrf_act2.cpp`: `NewGRF` Action 0x02 handler.
+//!
+//! The sprite groups stay C++ pool items with virtual tables, and a `NewGRFSpriteLayout` holds
+//! C++ vectors, so Rust builds them through [`Services`]: one leaf per constructor, member or
+//! container operation of the original, until their storage moves (#669). The members the
+//! sprite-group table already reads are written through [`newgrf_spritegroup`]'s typed
+//! accessors.
+//!
+//! # Contract
+//!
+//! The loader runs Action 2 under the game-state mutex, with `_cur_gps` naming a live file.
+//! A group or layout a leaf returns is live for the rest of the action. The address of a
+//! vector element (`emplace_back`, `seq[i]`, `registers[i]`) is used only until that vector's
+//! next growth, and every member is written by a field-sized store through its address, so no
+//! Rust reference aliases C++ storage. `_cached_callback_groups` is borrowed only between
+//! leaf calls that do not reach it.
 use crate::bitmath_func::{clr_bit, gb, has_bit, has_exactly_one_bit, sb, set_bit};
+use crate::cargo_registry::get_cargo_translation;
+use crate::cargo_type::is_valid_cargo_type;
 use crate::debug::grf_msg;
 use crate::game_state::GameState;
+use crate::gfx_type::SpriteID;
 use crate::industry_type::{
     INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS, INDUSTRY_ORIGINAL_NUM_INPUTS,
     INDUSTRY_ORIGINAL_NUM_OUTPUTS,
 };
 use crate::math::is_inside_mm;
-use crate::newgrf::{
-    GSF_AIRCRAFT, GSF_AIRPORTS, GSF_AIRPORTTILES, GSF_BADGES, GSF_CANALS, GSF_CARGOES, GSF_END,
-    GSF_HOUSES, GSF_INDUSTRIES, GSF_INDUSTRYTILES, GSF_OBJECTS, GSF_RAILTYPES, GSF_ROADSTOPS,
-    GSF_ROADTYPES, GSF_ROADVEHICLES, GSF_SHIPS, GSF_STATIONS, GSF_TRAINS, GSF_TRAMTYPES,
-    GrfSpecFeature,
-};
+use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
-use crate::newgrf_commons::{
-    TLF_BB_XY_OFFSET, TLF_BB_Z_OFFSET, TLF_CHILD_X_OFFSET, TLF_CHILD_Y_OFFSET, TLF_CUSTOM_PALETTE,
-    TLF_DODRAW, TLF_DRAWING_FLAGS, TLF_KNOWN_FLAGS, TLF_NON_GROUND_FLAGS, TLF_NOTHING, TLF_PALETTE,
-    TLF_PALETTE_REG_FLAGS, TLF_PALETTE_VAR10, TLF_SPRITE, TLF_SPRITE_REG_FLAGS, TLF_SPRITE_VAR10,
-    TLF_VAR10_FLAGS, TLR_MAX_VAR10,
-};
+use crate::newgrf_commons::{TLR_MAX_VAR10, TileLayoutFlags, TileLayoutRegisters};
+use crate::newgrf_internal::MAX_SPRITEGROUP;
 use crate::newgrf_layout::{DrawTileSeqStruct, NewGRFSpriteLayout, PalSpriteID};
-use crate::newgrf_loading::{self as loading, GrfProcessingState, Services as LoadingServices};
-use crate::newgrf_spritegroup::{
-    DSG_SIZE_BYTE, DSG_SIZE_DWORD, DSG_SIZE_WORD, DSGA_OP_ADD, DSGA_TYPE_NONE,
-    DeterministicSpriteGroupRange, DeterministicSpriteGroupResult, RSG_CMP_ALL, RSG_CMP_ANY,
-    VSG_SCOPE_PARENT, VSG_SCOPE_RELATIVE, VSG_SCOPE_SELF,
+use crate::newgrf_loading::{
+    GrfProcessingState, Services as LoadingServices, cur_gps, cur_grffile, disable_grf,
 };
-/// A sprite group, opaque to the loader.
-type Handle = *const c_void;
+use crate::newgrf_spritegroup::{
+    self, DeterministicSpriteGroupAdjustOperation, DeterministicSpriteGroupAdjustType,
+    DeterministicSpriteGroupRange, DeterministicSpriteGroupResult, DeterministicSpriteGroupSize,
+    ProductionGroup, RandomizedSpriteGroupCompareMode, SpriteGroup, SpriteGroupID,
+    VarSpriteGroupScope,
+};
+use crate::services_assert;
 use crate::sprites::{
     PAL_NONE, PALETTE_MODIFIER_COLOUR, PALETTE_MODIFIER_TRANSPARENT, SPR_IMG_QUERY,
     SPRITE_MODIFIER_CUSTOM_SPRITE, SPRITE_MODIFIER_OPAQUE, SPRITE_WIDTH,
@@ -53,1019 +48,1319 @@ use crate::sprites::{
 use crate::table::strings::{
     STR_NEWGRF_ERROR_INDPROD_CALLBACK, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT,
 };
-use std::{ffi::c_void, ptr};
+use std::ptr;
+
+/// `&grf_sprite->sprite` and `&grf_sprite->pal` of a `PalSpriteID`, which `StationChangeInfo`
+/// and the recolour export share with the layout readers.
 #[repr(C)]
 pub struct PalSpriteStorage {
-    sprite: *mut u32,
+    /// `&PalSpriteID::sprite`.
+    sprite: *mut SpriteID,
+    /// `&PalSpriteID::pal`.
     pal: *mut u32,
 }
-#[repr(C)]
-pub struct LayoutRegisters {
-    pub flags: u8,
-    pub dodraw: u8,
-    pub sprite: u8,
-    pub palette: u8,
-    pub max_sprite_offset: u16,
-    pub max_palette_offset: u16,
-    pub delta: [u8; 3],
-    pub sprite_var10: u8,
-    pub palette_var10: u8,
-}
-#[repr(C)]
-pub struct AdjustStorage {
-    operation: *mut u8,
-    kind: *mut u8,
-    variable: *mut u8,
-    parameter: *mut u8,
-    shift_num: *mut u8,
-    and_mask: *mut u32,
-    add_val: *mut u32,
-    divmod_val: *mut u32,
-    subroutine: *mut Handle,
-}
-#[repr(C)]
-pub struct RandomStorage {
-    scope: *mut u8,
-    compare: *mut u8,
-    triggers: *mut u8,
-    count: *mut u8,
-    lowest_bit: *mut u8,
-}
-#[repr(C)]
-pub struct ProductionStorage {
-    version: *mut u8,
-    num_input: *mut u8,
-    subtract_input: *mut i16,
-    cargo_input: *mut u8,
-    num_output: *mut u8,
-    add_output: *mut u16,
-    cargo_output: *mut u8,
-    again: *mut u8,
-}
+
+/// `&dts->ground` and `&dts->consistent_max_offset` of a `NewGRFSpriteLayout`, which
+/// `StationChangeInfo` shares.
 #[repr(C)]
 pub struct LayoutStorage {
+    /// `&NewGRFSpriteLayout::ground`.
     pub(crate) ground: *mut PalSpriteID,
+    /// `&NewGRFSpriteLayout::consistent_max_offset`.
     pub(crate) consistent_max_offset: *mut u32,
 }
+
+/// The members of a `DrawTileSeqStruct` the layout readers write, which `StationChangeInfo`
+/// shares.
 #[repr(C)]
 pub struct SequenceStorage {
+    /// `&DrawTileSeqStruct::image`.
     pub(crate) image: *mut PalSpriteID,
-    pub(crate) x: *mut i8,
-    pub(crate) y: *mut i8,
-    pub(crate) z: *mut i8,
+    /// `&DrawTileSeqStruct::origin.x`.
+    pub(crate) origin_x: *mut i8,
+    /// `&DrawTileSeqStruct::origin.y`.
+    pub(crate) origin_y: *mut i8,
+    /// `&DrawTileSeqStruct::origin.z`.
+    pub(crate) origin_z: *mut i8,
+    /// `&DrawTileSeqStruct::extent.x`.
     pub(crate) extent_x: *mut u8,
+    /// `&DrawTileSeqStruct::extent.y`.
     pub(crate) extent_y: *mut u8,
+    /// `&DrawTileSeqStruct::extent.z`.
     pub(crate) extent_z: *mut u8,
 }
+
+/// Action 2's table: the sprite groups' constructors, members and container operations, and
+/// the layouts'.
 #[repr(C)]
 pub struct Services {
-    pal_sprite_storage: unsafe extern "C" fn(*mut PalSpriteID) -> PalSpriteStorage,
-    callback_new: unsafe extern "C" fn(u16) -> Handle,
-    group_index: unsafe extern "C" fn(Handle) -> u32,
-    group_get: unsafe extern "C" fn(u32) -> Handle,
-    result_new: unsafe extern "C" fn(u32, u8) -> Handle,
-    assert_loaded: unsafe extern "C" fn(u32, u32),
-    deterministic_new: unsafe extern "C" fn(u32, u8, u8) -> Handle,
-    random_new: unsafe extern "C" fn(u32) -> Handle,
-    real_new: unsafe extern "C" fn(u32) -> Handle,
-    layout_new: unsafe extern "C" fn(u32) -> Handle,
-    production_new: unsafe extern "C" fn(u32) -> Handle,
-    adjust_begin: unsafe extern "C" fn(Handle) -> AdjustStorage,
-    deterministic_default: unsafe extern "C" fn(Handle, DeterministicSpriteGroupResult),
-    deterministic_error: unsafe extern "C" fn(Handle, Handle),
-    range_append: unsafe extern "C" fn(Handle, DeterministicSpriteGroupRange),
-    random_storage: unsafe extern "C" fn(Handle) -> RandomStorage,
-    random_reserve: unsafe extern "C" fn(Handle, usize),
-    random_append: unsafe extern "C" fn(Handle, Handle),
-    loaded_reserve: unsafe extern "C" fn(Handle, usize),
-    loaded_append: unsafe extern "C" fn(Handle, Handle),
-    loading_reserve: unsafe extern "C" fn(Handle, usize),
-    loading_append: unsafe extern "C" fn(Handle, Handle),
-    production_storage: unsafe extern "C" fn(Handle) -> ProductionStorage,
-    group_layout: unsafe extern "C" fn(Handle) -> *mut NewGRFSpriteLayout,
-    layout_allocate: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32),
-    pub(crate) layout_storage: unsafe extern "C" fn(*mut NewGRFSpriteLayout) -> LayoutStorage,
-    layout_sequence: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32) -> *mut DrawTileSeqStruct,
-    pub(crate) sequence_storage: unsafe extern "C" fn(*mut DrawTileSeqStruct) -> SequenceStorage,
-    is_parent: unsafe extern "C" fn(*const DrawTileSeqStruct) -> bool,
-    has_registers: unsafe extern "C" fn(*const NewGRFSpriteLayout) -> bool,
+    /// `NewGRFSpriteLayout::Allocate(num_sprites)`.
+    allocate: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32),
+    /// `NewGRFSpriteLayout::AllocateRegisters()`.
     allocate_registers: unsafe extern "C" fn(*mut NewGRFSpriteLayout),
-    registers: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32) -> *mut LayoutRegisters,
-    assert_offsets: unsafe extern "C" fn(bool, bool, u32),
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDAdjustStorage" ["act2"] => AdjustStorage { operation, kind, variable, parameter, shift_num, and_mask, add_val, divmod_val, subroutine };
-    "OpenTTDRandomStorage" ["act2"] => RandomStorage { scope, compare, triggers, count, lowest_bit };
-    "OpenTTDProductionStorage" ["act2"] => ProductionStorage { version, num_input, subtract_input, cargo_input, num_output, add_output, cargo_output, again };
-    "OpenTTDLayoutStorage" ["act2"] => LayoutStorage { ground, consistent_max_offset };
-    "OpenTTDSequenceStorage" ["act2"] => SequenceStorage { image, x, y, z, extent_x, extent_y, extent_z };
-    "OpenTTDPalSpriteStorage" ["act2"] => PalSpriteStorage { sprite, pal };
-    "OpenTTDLayoutRegisters" ["act2"] => LayoutRegisters { flags, dodraw, sprite, palette, max_sprite_offset, max_palette_offset, delta, sprite_var10, palette_var10 };
-    "OpenTTDAction2Services" ["act2"] => Services { pal_sprite_storage, callback_new, group_index, group_get, result_new, assert_loaded, deterministic_new, random_new, real_new, layout_new, production_new, adjust_begin, deterministic_default, deterministic_error, range_append, random_storage, random_reserve, random_append, loaded_reserve, loaded_append, loading_reserve, loading_append, production_storage, group_layout, layout_allocate, layout_storage, layout_sequence, sequence_storage, is_parent, has_registers, allocate_registers, registers, assert_offsets };
+    /// `new CallbackResultSpriteGroup(value)`.
+    callback_result_sprite_group_new: unsafe extern "C" fn(u16) -> *const SpriteGroup,
+    /// The sprite-group table. C++ fills it at first use.
+    common: unsafe extern "C" fn() -> *const newgrf_spritegroup::Services,
+    /// `DeterministicSpriteGroup::adjusts.emplace_back()`: the new element.
+    deterministic_adjusts_emplace_back:
+        unsafe extern "C" fn(
+            *const SpriteGroup,
+        ) -> *mut newgrf_spritegroup::DeterministicSpriteGroupAdjust,
+    /// `DeterministicSpriteGroup::ranges.emplace_back()`: the new element.
+    deterministic_ranges_emplace_back:
+        unsafe extern "C" fn(*const SpriteGroup) -> *mut DeterministicSpriteGroupRange,
+    /// Store `DeterministicSpriteGroup::error_group`.
+    deterministic_set_error_group: unsafe extern "C" fn(*const SpriteGroup, *const SpriteGroup),
+    /// Store `DeterministicSpriteGroup::size`.
+    deterministic_set_size: unsafe extern "C" fn(*const SpriteGroup, u8),
+    /// Store `DeterministicSpriteGroup::var_scope`.
+    deterministic_set_var_scope: unsafe extern "C" fn(*const SpriteGroup, u8),
+    /// `new DeterministicSpriteGroup()`.
+    deterministic_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
+    /// `&TileLayoutSpriteGroup::dts`.
+    dts: unsafe extern "C" fn(*const SpriteGroup) -> *mut NewGRFSpriteLayout,
+    /// `SpriteGroup::Get(index)`.
+    get: unsafe extern "C" fn(u32) -> *const SpriteGroup,
+    /// `SpriteGroup::index`.
+    index: unsafe extern "C" fn(*const SpriteGroup) -> u32,
+    /// `new IndustryProductionSpriteGroup()`.
+    industry_production_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
+    /// `DrawTileSeqStruct::IsParentSprite()`.
+    is_parent_sprite: unsafe extern "C" fn(*const DrawTileSeqStruct) -> bool,
+    /// The addresses of a layout's `ground` and `consistent_max_offset`.
+    pub(crate) layout_storage: unsafe extern "C" fn(*mut NewGRFSpriteLayout) -> LayoutStorage,
+    /// The addresses of a `PalSpriteID`'s `sprite` and `pal`.
+    pal_sprite_storage: unsafe extern "C" fn(*mut PalSpriteID) -> PalSpriteStorage,
+    /// `RandomizedSpriteGroup::groups.push_back(group)`.
+    randomized_groups_push_back: unsafe extern "C" fn(*const SpriteGroup, *const SpriteGroup),
+    /// `RandomizedSpriteGroup::groups.reserve(count)`.
+    randomized_groups_reserve: unsafe extern "C" fn(*const SpriteGroup, usize),
+    /// Store `RandomizedSpriteGroup::cmp_mode`.
+    randomized_set_cmp_mode: unsafe extern "C" fn(*const SpriteGroup, u8),
+    /// Store `RandomizedSpriteGroup::count`.
+    randomized_set_count: unsafe extern "C" fn(*const SpriteGroup, u8),
+    /// Store `RandomizedSpriteGroup::lowest_randbit`.
+    randomized_set_lowest_randbit: unsafe extern "C" fn(*const SpriteGroup, u8),
+    /// Store `RandomizedSpriteGroup::triggers`.
+    randomized_set_triggers: unsafe extern "C" fn(*const SpriteGroup, u8),
+    /// Store `RandomizedSpriteGroup::var_scope`.
+    randomized_set_var_scope: unsafe extern "C" fn(*const SpriteGroup, u8),
+    /// `new RandomizedSpriteGroup()`.
+    randomized_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
+    /// `RealSpriteGroup::loaded.push_back(group)`.
+    real_loaded_push_back: unsafe extern "C" fn(*const SpriteGroup, *const SpriteGroup),
+    /// `RealSpriteGroup::loaded.reserve(count)`.
+    real_loaded_reserve: unsafe extern "C" fn(*const SpriteGroup, usize),
+    /// `RealSpriteGroup::loading.push_back(group)`.
+    real_loading_push_back: unsafe extern "C" fn(*const SpriteGroup, *const SpriteGroup),
+    /// `RealSpriteGroup::loading.reserve(count)`.
+    real_loading_reserve: unsafe extern "C" fn(*const SpriteGroup, usize),
+    /// `new RealSpriteGroup()`.
+    real_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
+    /// `&NewGRFSpriteLayout::registers[index]`.
+    registers: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32) -> *mut TileLayoutRegisters,
+    /// `NewGRFSpriteLayout::registers.empty()`.
+    registers_empty: unsafe extern "C" fn(*const NewGRFSpriteLayout) -> bool,
+    /// `new ResultSpriteGroup(sprite, num_sprites)`.
+    result_sprite_group_new: unsafe extern "C" fn(SpriteID, u8) -> *const SpriteGroup,
+    /// `&NewGRFSpriteLayout::seq[index]`.
+    seq: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32) -> *mut DrawTileSeqStruct,
+    /// The addresses of the `DrawTileSeqStruct` members the layout readers write.
+    pub(crate) sequence_storage: unsafe extern "C" fn(*mut DrawTileSeqStruct) -> SequenceStorage,
+    /// Store `SpriteGroup::nfo_line`.
+    set_nfo_line: unsafe extern "C" fn(*const SpriteGroup, u32),
+    /// `new TileLayoutSpriteGroup()`.
+    tile_layout_sprite_group_new: unsafe extern "C" fn() -> *const SpriteGroup,
 }
 
-const GROUPID_CALLBACK_FAILED: u16 = 0x7FFF;
+impl Services {
+    /// The sprite-group table.
+    #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
+    fn common(&self) -> &newgrf_spritegroup::Services {
+        // SAFETY: The sprite-group table is process-lifetime.
+        unsafe { &*(self.common)() }
+    }
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "OpenTTDAction2Services" ["act2"] => Services { allocate, allocate_registers, callback_result_sprite_group_new, common, deterministic_adjusts_emplace_back, deterministic_ranges_emplace_back, deterministic_set_error_group, deterministic_set_size, deterministic_set_var_scope, deterministic_sprite_group_new, dts, get, index, industry_production_sprite_group_new, is_parent_sprite, layout_storage, pal_sprite_storage, randomized_groups_push_back, randomized_groups_reserve, randomized_set_cmp_mode, randomized_set_count, randomized_set_lowest_randbit, randomized_set_triggers, randomized_set_var_scope, randomized_sprite_group_new, real_loaded_push_back, real_loaded_reserve, real_loading_push_back, real_loading_reserve, real_sprite_group_new, registers, registers_empty, result_sprite_group_new, seq, sequence_storage, set_nfo_line, tile_layout_sprite_group_new };
+    "OpenTTDLayoutStorage" ["act2"] => LayoutStorage { ground, consistent_max_offset };
+    "OpenTTDPalSpriteStorage" ["act2"] => PalSpriteStorage { sprite, pal };
+    "OpenTTDSequenceStorage" ["act2"] => SequenceStorage { image, origin_x, origin_y, origin_z, extent_x, extent_y, extent_z };
+}
+
 #[cfg(test)]
 mod evidence_tests;
 
+/// Explicit "failure" result.
+const GROUPID_CALLBACK_FAILED: u16 = 0x7FFF;
+/// Return calculated result from `VarAction2`.
 const GROUPID_CALCULATED_RESULT: u16 = 0x7FFE;
-static CALLBACKS: GameState<Vec<(u16, u32)>> = GameState::new(Vec::new());
 
-/// `ResetCallbacks`.
-pub(crate) fn reset_callbacks(r#final: bool) {
-    // SAFETY: The game-state mutex serializes the loader; the borrow ends with the body.
-    let cache = unsafe { &mut *CALLBACKS.get() };
-    cache.clear();
-    if r#final {
-        cache.shrink_to_fit();
-    }
-}
-unsafe fn callback(s: &Services, l: &LoadingServices, mut value: u16) -> Handle {
+/// `MapSpriteMappingRecolour`: map the colour modifiers of `TTDPatch` to those that Open is
+/// using. `grf_sprite` holds the addresses of the structure being modified.
+#[allow(unsafe_code, reason = "stores to the caller's live PalSpriteID")]
+fn map_sprite_mapping_recolour(grf_sprite: &PalSpriteStorage) {
+    // SAFETY: The module's contract: both addresses are of one live `PalSpriteID`, and each
+    // access below is a field-sized load or store.
     unsafe {
-        let file = (*loading::cur_gps()).grffile;
-        if ((*(*l.global).shared).grf_file_version)(file.cast()) < 8
-            && gb(u32::from(value), 8, 8) == 0xFF
-        {
-            value &= !0xFF00;
-        } else {
-            value &= !0x8000;
+        if has_bit(grf_sprite.pal.read(), 14) {
+            let mut pal = grf_sprite.pal.read();
+            clr_bit(&mut pal, 14);
+            grf_sprite.pal.write(pal);
+            let mut sprite = grf_sprite.sprite.read();
+            set_bit(&mut sprite, SPRITE_MODIFIER_OPAQUE);
+            grf_sprite.sprite.write(sprite);
         }
-        let position = (*CALLBACKS.get()).partition_point(|entry| entry.0 < value);
-        let cached = (&*CALLBACKS.get()).get(position).copied();
-        if let Some((key, index)) = cached
-            && key == value
-        {
-            return (s.group_get)(index);
+
+        if has_bit(grf_sprite.sprite.read(), 14) {
+            let mut sprite = grf_sprite.sprite.read();
+            clr_bit(&mut sprite, 14);
+            grf_sprite.sprite.write(sprite);
+            let mut sprite = grf_sprite.sprite.read();
+            set_bit(&mut sprite, PALETTE_MODIFIER_TRANSPARENT);
+            grf_sprite.sprite.write(sprite);
         }
-        let group = (s.callback_new)(value);
-        let index = (s.group_index)(group);
-        (*CALLBACKS.get()).insert(position, (value, index));
-        group
+
+        if has_bit(grf_sprite.sprite.read(), 15) {
+            let mut sprite = grf_sprite.sprite.read();
+            clr_bit(&mut sprite, 15);
+            grf_sprite.sprite.write(sprite);
+            let mut sprite = grf_sprite.sprite.read();
+            set_bit(&mut sprite, PALETTE_MODIFIER_COLOUR);
+            grf_sprite.sprite.write(sprite);
+        }
     }
 }
-unsafe fn group_ref(s: &Services, l: &LoadingServices, setid: u8, kind: u8, id: u16) -> Handle {
-    unsafe {
-        if has_bit(id, 15) {
-            return callback(s, l, id);
-        }
-        if id == GROUPID_CALLBACK_FAILED {
-            return ptr::null();
-        }
-        let group = if u32::from(id) <= crate::newgrf_internal::MAX_SPRITEGROUP {
-            (*loading::cur_gps()).spritegroups[usize::from(id)].cast::<c_void>()
-        } else {
-            ptr::null()
-        };
-        if group.is_null() {
-            grf_msg!(
-                1,
-                "GetGroupFromGroupID(0x{:02X}:0x{:02X}): Groupid 0x{:04X} does not exist, leaving empty",
-                setid,
-                kind,
-                id
-            );
-        }
-        group
-    }
-}
-unsafe fn create_group(
-    s: &Services,
-    l: &LoadingServices,
-    feature: u8,
-    setid: u8,
-    kind: u8,
-    id: u16,
-) -> Handle {
-    unsafe {
-        if has_bit(id, 15) {
-            return callback(s, l, id);
-        }
-        if !GrfProcessingState::is_valid_sprite_set(GrfSpecFeature(feature), u32::from(id)) {
-            grf_msg!(
-                1,
-                "CreateGroupFromGroupID(0x{:02X}:0x{:02X}): Sprite set {} invalid",
-                setid,
-                kind,
-                id
-            );
-            return ptr::null();
-        }
-        let start = GrfProcessingState::get_sprite(GrfSpecFeature(feature), u32::from(id));
-        let count = GrfProcessingState::get_num_ents(GrfSpecFeature(feature), u32::from(id));
-        (s.assert_loaded)(start.wrapping_add(count), (*loading::cur_gps()).spriteid);
-        (s.result_new)(start, count as u8)
-    }
-}
-fn result(group: Handle) -> DeterministicSpriteGroupResult {
-    DeterministicSpriteGroupResult {
-        calculated_result: false,
-        group: group.cast(),
-    }
-}
-unsafe fn read_result(
-    s: &Services,
-    l: &LoadingServices,
-    setid: u8,
-    kind: u8,
-    id: u16,
-) -> DeterministicSpriteGroupResult {
-    if id == GROUPID_CALCULATED_RESULT {
-        DeterministicSpriteGroupResult {
-            calculated_result: true,
-            group: ptr::null(),
-        }
-    } else {
-        result(unsafe { group_ref(s, l, setid, kind, id) })
-    }
-}
-unsafe fn deterministic<R: Read>(
-    s: &Services,
-    l: &LoadingServices,
-    b: &mut R,
-    setid: u8,
-    kind: u8,
-    line: u32,
-) -> Result<Handle, OTTDByteReaderSignal> {
-    unsafe {
-        let scope = if has_bit(kind, 1) {
-            VSG_SCOPE_PARENT
-        } else {
-            VSG_SCOPE_SELF
-        };
-        let (size, varsize) = match gb(u32::from(kind), 2, 2) {
-            0 => (DSG_SIZE_BYTE, 1),
-            1 => (DSG_SIZE_WORD, 2),
-            _ => (DSG_SIZE_DWORD, 4),
-        };
-        let group = (s.deterministic_new)(line, scope, size);
-        let mut first = true;
-        loop {
-            let a = (s.adjust_begin)(group);
-            *a.operation = if first { DSGA_OP_ADD } else { b.read_byte()? };
-            first = false;
-            let variable = b.read_byte()?;
-            *a.variable = variable;
-            if variable == 0x7E {
-                *a.subroutine = group_ref(s, l, setid, kind, u16::from(b.read_byte()?));
-            } else {
-                *a.parameter = if is_inside_mm(usize::from(variable), 0x60, 0x80) {
-                    b.read_byte()?
-                } else {
-                    0
-                };
-            }
-            let varadjust = b.read_byte()?;
-            *a.shift_num = gb(u32::from(varadjust), 0, 5) as u8;
-            let adjust_type = gb(u32::from(varadjust), 6, 2) as u8;
-            *a.kind = adjust_type;
-            *a.and_mask = b.read_var_size(varsize)?;
-            if adjust_type != DSGA_TYPE_NONE {
-                *a.add_val = b.read_var_size(varsize)?;
-                let divisor = b.read_var_size(varsize)?;
-                *a.divmod_val = if divisor == 0 { 1 } else { divisor };
-            } else {
-                *a.add_val = 0;
-                *a.divmod_val = 0;
-            }
-            if !has_bit(varadjust, 5) {
-                break;
-            }
-        }
-        let count = b.read_byte()?;
-        let mut ranges = Vec::with_capacity(usize::from(count));
-        for _ in 0..count {
-            let r = read_result(s, l, setid, kind, b.read_word()?);
-            let low = b.read_var_size(varsize)?;
-            let high = b.read_var_size(varsize)?;
-            ranges.push(DeterministicSpriteGroupRange {
-                result: r,
-                low,
-                high,
-            });
-        }
-        let mut default = read_result(s, l, setid, kind, b.read_word()?);
-        (s.deterministic_default)(group, default);
-        (s.deterministic_error)(
-            group,
-            ranges
-                .first()
-                .map_or(default.group, |r| r.result.group)
-                .cast(),
-        );
-        if ranges.is_empty() {
-            default = DeterministicSpriteGroupResult {
-                calculated_result: true,
-                group: ptr::null(),
-            };
-            (s.deterministic_default)(group, default);
-        }
-        let mut bounds = Vec::with_capacity(ranges.len());
-        for r in &ranges {
-            bounds.push(r.low);
-            if r.high != u32::MAX {
-                bounds.push(r.high + 1);
-            }
-        }
-        bounds.sort_unstable();
-        bounds.dedup();
-        let mut target = Vec::with_capacity(bounds.len());
-        for &bound in &bounds {
-            target.push(
-                ranges
-                    .iter()
-                    .find(|r| r.low <= bound && bound <= r.high)
-                    .map_or(default, |r| r.result),
-            );
-        }
-        let mut j = 0;
-        while j < bounds.len() {
-            if target[j] != default {
-                let value = target[j];
-                let low = bounds[j];
-                while j < bounds.len() && target[j] == value {
-                    j += 1;
-                }
-                let high = if j < bounds.len() {
-                    bounds[j] - 1
-                } else {
-                    u32::MAX
-                };
-                (s.range_append)(
-                    group,
-                    DeterministicSpriteGroupRange {
-                        result: value,
-                        low,
-                        high,
-                    },
-                );
-            } else {
-                j += 1;
-            }
-        }
-        Ok(group)
-    }
-}
-unsafe fn randomized<R: Read>(
-    s: &Services,
-    l: &LoadingServices,
-    b: &mut R,
-    feature: u8,
-    setid: u8,
-    kind: u8,
-    line: u32,
-) -> Result<Handle, OTTDByteReaderSignal> {
-    unsafe {
-        let group = (s.random_new)(line);
-        let fields = (s.random_storage)(group);
-        *fields.scope = if has_bit(kind, 1) {
-            VSG_SCOPE_PARENT
-        } else {
-            VSG_SCOPE_SELF
-        };
-        if has_bit(kind, 2) {
-            if feature <= GSF_AIRCRAFT {
-                *fields.scope = VSG_SCOPE_RELATIVE;
-            }
-            *fields.count = b.read_byte()?;
-        }
-        let triggers = b.read_byte()?;
-        *fields.triggers = gb(u32::from(triggers), 0, 7) as u8;
-        *fields.compare = if has_bit(triggers, 7) {
-            RSG_CMP_ALL
-        } else {
-            RSG_CMP_ANY
-        };
-        *fields.lowest_bit = b.read_byte()?;
-        let count = b.read_byte()?;
-        if !has_exactly_one_bit(count) {
-            grf_msg!(
-                1,
-                "NewSpriteGroup: Random Action 2 nrand should be power of 2"
-            );
-        }
-        (s.random_reserve)(group, usize::from(count));
-        for _ in 0..count {
-            let value = group_ref(s, l, setid, kind, b.read_word()?);
-            (s.random_append)(group, value);
-        }
-        Ok(group)
-    }
-}
-unsafe fn real<R: Read>(
-    s: &Services,
-    l: &LoadingServices,
-    b: &mut R,
-    feature: u8,
-    setid: u8,
-    kind: u8,
-    line: u32,
-) -> Result<Option<Handle>, OTTDByteReaderSignal> {
-    unsafe {
-        let num_loading = b.read_byte()?;
-        if !GrfProcessingState::has_valid_sprite_sets(GrfSpecFeature(feature)) {
-            grf_msg!(0, "NewSpriteGroup: No sprite set to work on! Skipping");
-            return Ok(None);
-        }
-        grf_msg!(
-            6,
-            "NewSpriteGroup: New SpriteGroup 0x{:02X}, {} loaded, {} loading",
-            setid,
-            kind,
-            num_loading
-        );
-        match u16::from(kind) + u16::from(num_loading) {
-            0 => {
-                grf_msg!(
-                    1,
-                    "NewSpriteGroup: no result, skipping invalid RealSpriteGroup"
-                );
-                return Ok(Some(ptr::null()));
-            }
-            1 => {
-                let id = b.read_word()?;
-                let group = create_group(s, l, feature, setid, kind, id);
-                grf_msg!(
-                    8,
-                    "NewSpriteGroup: one result, skipping RealSpriteGroup = subset {}",
-                    id
-                );
-                return Ok(Some(group));
-            }
-            _ => (),
-        }
-        let mut loaded = Vec::with_capacity(usize::from(kind));
-        for i in 0..kind {
-            let id = b.read_word()?;
-            loaded.push(id);
-            grf_msg!(
-                8,
-                "NewSpriteGroup: + rg->loaded[{}]  = subset {}",
-                u32::from(i),
-                id
-            );
-        }
-        let mut loading = Vec::with_capacity(usize::from(num_loading));
-        for i in 0..num_loading {
-            let id = b.read_word()?;
-            loading.push(id);
-            grf_msg!(
-                8,
-                "NewSpriteGroup: + rg->loading[{}] = subset {}",
-                u32::from(i),
-                id
-            );
-        }
-        let loaded_same = !loaded.is_empty() && loaded.windows(2).all(|p| p[0] == p[1]);
-        let loading_same = !loading.is_empty() && loading.windows(2).all(|p| p[0] == p[1]);
-        if loaded_same && loading_same && loaded[0] == loading[0] {
-            let group = create_group(s, l, feature, setid, kind, loaded[0]);
-            grf_msg!(
-                8,
-                "NewSpriteGroup: same result, skipping RealSpriteGroup = subset {}",
-                loaded[0]
-            );
-            return Ok(Some(group));
-        }
-        let group = (s.real_new)(line);
-        if loaded_same && loaded.len() > 1 {
-            loaded.truncate(1);
-        }
-        (s.loaded_reserve)(group, loaded.len());
-        for id in loaded {
-            let value = create_group(s, l, feature, setid, kind, id);
-            (s.loaded_append)(group, value);
-        }
-        if loading_same && loading.len() > 1 {
-            loading.truncate(1);
-        }
-        (s.loading_reserve)(group, loading.len());
-        for id in loading {
-            let value = create_group(s, l, feature, setid, kind, id);
-            (s.loading_append)(group, value);
-        }
-        Ok(Some(group))
-    }
-}
-unsafe fn disable(_: &Services, l: &LoadingServices, message: u32, data: &[u8]) {
-    let error = loading::disable_grf(l, crate::strings_type::StringID(message), None);
-    if !data.is_empty() {
-        (l.set_data)(error, data.as_ptr(), data.len());
-    }
-}
-unsafe fn production<R: Read>(
-    s: &Services,
-    l: &LoadingServices,
-    b: &mut R,
-    kind: u8,
-    line: u32,
-) -> Result<Option<Handle>, OTTDByteReaderSignal> {
-    unsafe {
-        if kind > 2 {
-            grf_msg!(
-                1,
-                "NewSpriteGroup: Unsupported industry production version {}, skipping",
-                kind
-            );
-            return Ok(Some(ptr::null()));
-        }
-        let group = (s.production_new)(line);
-        let f = (s.production_storage)(group);
-        *f.version = kind;
-        if kind < 2 {
-            *f.num_input = INDUSTRY_ORIGINAL_NUM_INPUTS as u8;
-            for i in 0..INDUSTRY_ORIGINAL_NUM_INPUTS {
-                *f.subtract_input.add(i) = if kind == 0 {
-                    b.read_word()? as i16
-                } else {
-                    i16::from(b.read_byte()?)
-                };
-            }
-            *f.num_output = INDUSTRY_ORIGINAL_NUM_OUTPUTS as u8;
-            for i in 0..INDUSTRY_ORIGINAL_NUM_OUTPUTS {
-                *f.add_output.add(i) = if kind == 0 {
-                    b.read_word()?
-                } else {
-                    u16::from(b.read_byte()?)
-                };
-            }
-        } else {
-            let count = b.read_byte()?;
-            *f.num_input = count;
-            if usize::from(count) > INDUSTRY_NUM_INPUTS {
-                disable(
-                    s,
-                    l,
-                    STR_NEWGRF_ERROR_INDPROD_CALLBACK.0,
-                    b"too many inputs (max 16)",
-                );
-                return Ok(None);
-            }
-            for i in 0..usize::from(count) {
-                let cargo = crate::cargo_registry::openttd_rust_cargo_translate(
-                    b.read_byte()?,
-                    (*loading::cur_gps()).grffile.cast(),
-                    false,
-                );
-                if !crate::cargo_type::is_valid_cargo_type(cargo) {
-                    *f.version = 0xFF;
-                } else if (0..i).any(|j| *f.cargo_input.add(j) == cargo) {
-                    disable(
-                        s,
-                        l,
-                        STR_NEWGRF_ERROR_INDPROD_CALLBACK.0,
-                        b"duplicate input cargo",
-                    );
-                    return Ok(None);
-                }
-                *f.cargo_input.add(i) = cargo;
-                *f.subtract_input.add(i) = i16::from(b.read_byte()?);
-            }
-            let count = b.read_byte()?;
-            *f.num_output = count;
-            if usize::from(count) > INDUSTRY_NUM_OUTPUTS {
-                disable(
-                    s,
-                    l,
-                    STR_NEWGRF_ERROR_INDPROD_CALLBACK.0,
-                    b"too many outputs (max 16)",
-                );
-                return Ok(None);
-            }
-            for i in 0..usize::from(count) {
-                let cargo = crate::cargo_registry::openttd_rust_cargo_translate(
-                    b.read_byte()?,
-                    (*loading::cur_gps()).grffile.cast(),
-                    false,
-                );
-                if !crate::cargo_type::is_valid_cargo_type(cargo) {
-                    *f.version = 0xFF;
-                } else if (0..i).any(|j| *f.cargo_output.add(j) == cargo) {
-                    disable(
-                        s,
-                        l,
-                        STR_NEWGRF_ERROR_INDPROD_CALLBACK.0,
-                        b"duplicate output cargo",
-                    );
-                    return Ok(None);
-                }
-                *f.cargo_output.add(i) = cargo;
-                *f.add_output.add(i) = u16::from(b.read_byte()?);
-            }
-        }
-        *f.again = b.read_byte()?;
-        Ok(Some(group))
-    }
-}
+
+/// `MapSpriteMappingRecolour` for its C++ caller.
+///
+/// # Safety
+/// `grf_sprite` is a live `PalSpriteID`.
+#[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_action2_recolour(s: &Services, image: *mut PalSpriteID) {
-    unsafe {
-        recolour(&(s.pal_sprite_storage)(image));
-    }
+pub unsafe extern "C" fn openttd_rust_action2_recolour(s: &Services, grf_sprite: *mut PalSpriteID) {
+    // SAFETY: The caller's contract.
+    map_sprite_mapping_recolour(&unsafe { (s.pal_sprite_storage)(grf_sprite) });
 }
-unsafe fn recolour(image: &PalSpriteStorage) {
-    unsafe {
-        if has_bit(*image.pal, 14) {
-            clr_bit(&mut *image.pal, 14);
-            set_bit(&mut *image.sprite, SPRITE_MODIFIER_OPAQUE);
-        }
-        if has_bit(*image.sprite, 14) {
-            clr_bit(&mut *image.sprite, 14);
-            set_bit(&mut *image.sprite, PALETTE_MODIFIER_TRANSPARENT);
-        }
-        if has_bit(*image.sprite, 15) {
-            clr_bit(&mut *image.sprite, 15);
-            set_bit(&mut *image.sprite, PALETTE_MODIFIER_COLOUR);
-        }
-    }
+
+/// `ReadSpriteLayoutSprite`'s parameters after the reader.
+pub(crate) struct ReadSpriteLayoutSprite<'a> {
+    /// Whether to read `TileLayoutFlags`.
+    pub(crate) read_flags: bool,
+    /// Set to true, if palette bit 15 means 'not from action 1'.
+    pub(crate) invert_action1_flag: bool,
+    /// Whether to use currently referenceable action 1 sets.
+    pub(crate) use_cur_spritesets: bool,
+    /// `GrfSpecFeature` to use spritesets from.
+    pub(crate) feature: GrfSpecFeature,
+    /// Read sprite and palette.
+    pub(crate) grf_sprite: *mut PalSpriteID,
+    /// Optionally returns the number of sprites in the spriteset of the sprite. (0 if no
+    /// spritset)
+    pub(crate) max_sprite_offset: Option<&'a mut u16>,
+    /// Optionally returns the number of sprites in the spriteset of the palette. (0 if no
+    /// spritset)
+    pub(crate) max_palette_offset: Option<&'a mut u16>,
 }
-pub(crate) unsafe fn layout_sprite<R: Read>(
-    s: &Services,
-    l: &LoadingServices,
-    b: &mut R,
-    read_flags: bool,
-    invert: bool,
-    use_sets: bool,
-    feature: u8,
-    image: *mut PalSpriteID,
-    max_sprite: *mut u16,
-    max_palette: *mut u16,
-) -> Result<u8, OTTDByteReaderSignal> {
+
+/// `ReadSpriteLayoutSprite`: read a sprite and a palette from the GRF and convert them into a
+/// format suitable to `OpenTTD`. Returns the read `TileLayoutFlags`.
+#[allow(unsafe_code, reason = "stores to the caller's live PalSpriteID")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "(TileLayoutFlags)buf.ReadWord(), and GetNumEnts's uint stored to uint16_t"
+)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one original body, ReadSpriteLayoutSprite (newgrf/newgrf_act2.cpp)"
+)]
+pub(crate) fn read_sprite_layout_sprite<R: Read>(
+    s: &LoadingServices,
+    buf: &mut R,
+    args: ReadSpriteLayoutSprite<'_>,
+) -> Result<TileLayoutFlags, OTTDByteReaderSignal> {
+    let ReadSpriteLayoutSprite {
+        read_flags,
+        invert_action1_flag,
+        use_cur_spritesets,
+        feature,
+        grf_sprite,
+        max_sprite_offset,
+        max_palette_offset,
+    } = args;
+    // SAFETY: The module's contract: `grf_sprite` is a live `PalSpriteID`, and each access
+    // below is a field-sized load or store through its members' addresses.
     unsafe {
-        let image = (s.pal_sprite_storage)(image);
-        *image.sprite = u32::from(b.read_word()?);
-        *image.pal = u32::from(b.read_word()?);
+        let grf_sprite = (s.action2().pal_sprite_storage)(grf_sprite);
+        grf_sprite.sprite.write(SpriteID::from(buf.read_word()?));
+        grf_sprite.pal.write(u32::from(buf.read_word()?));
         let flags = if read_flags {
-            b.read_word()? as u8
+            TileLayoutFlags(buf.read_word()? as u8)
         } else {
-            TLF_NOTHING
+            TileLayoutFlags::TLF_NOTHING
         };
-        recolour(&image);
-        let custom = has_bit(*image.pal, 15) != invert;
-        clr_bit(&mut *image.pal, 15);
-        if custom {
-            let index = gb(*image.sprite, 0, 14);
-            if use_sets
-                && (!GrfProcessingState::is_valid_sprite_set(GrfSpecFeature(feature), index)
-                    || GrfProcessingState::get_num_ents(GrfSpecFeature(feature), index) == 0)
+
+        map_sprite_mapping_recolour(&grf_sprite);
+
+        let custom_sprite = has_bit(grf_sprite.pal.read(), 15) != invert_action1_flag;
+        let mut pal = grf_sprite.pal.read();
+        clr_bit(&mut pal, 15);
+        grf_sprite.pal.write(pal);
+        if custom_sprite {
+            // Use sprite from Action 1
+            let index = gb(grf_sprite.sprite.read(), 0, 14);
+            if use_cur_spritesets
+                && (!GrfProcessingState::is_valid_sprite_set(feature, index)
+                    || GrfProcessingState::get_num_ents(feature, index) == 0)
             {
                 grf_msg!(
                     1,
                     "ReadSpriteLayoutSprite: Spritelayout uses undefined custom spriteset {}",
                     index
                 );
-                *image.sprite = SPR_IMG_QUERY;
-                *image.pal = PAL_NONE;
+                grf_sprite.sprite.write(SPR_IMG_QUERY);
+                grf_sprite.pal.write(PAL_NONE);
             } else {
-                let sprite = if use_sets {
-                    GrfProcessingState::get_sprite(GrfSpecFeature(feature), index)
+                let sprite = if use_cur_spritesets {
+                    GrfProcessingState::get_sprite(feature, index)
                 } else {
                     index
                 };
-                if !max_sprite.is_null() {
-                    *max_sprite = if use_sets {
-                        GrfProcessingState::get_num_ents(GrfSpecFeature(feature), index) as u16
+                if let Some(max_sprite_offset) = max_sprite_offset {
+                    *max_sprite_offset = if use_cur_spritesets {
+                        GrfProcessingState::get_num_ents(feature, index) as u16
                     } else {
                         u16::MAX
                     };
                 }
-                sb(&mut *image.sprite, 0, SPRITE_WIDTH, sprite);
-                set_bit(&mut *image.sprite, SPRITE_MODIFIER_CUSTOM_SPRITE);
+                let mut value = grf_sprite.sprite.read();
+                sb(&mut value, 0, SPRITE_WIDTH, sprite);
+                grf_sprite.sprite.write(value);
+                let mut value = grf_sprite.sprite.read();
+                set_bit(&mut value, SPRITE_MODIFIER_CUSTOM_SPRITE);
+                grf_sprite.sprite.write(value);
             }
-        } else if flags & TLF_SPRITE_VAR10 != 0 && flags & TLF_SPRITE_REG_FLAGS == 0 {
+        } else if (flags & TileLayoutFlags::TLF_SPRITE_VAR10).0 != 0
+            && (flags & TileLayoutFlags::TLF_SPRITE_REG_FLAGS).0 == 0
+        {
             grf_msg!(
                 1,
                 "ReadSpriteLayoutSprite: Spritelayout specifies var10 value for non-action-1 sprite"
             );
-            disable(s, l, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.0, b"");
+            disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
             return Ok(flags);
         }
-        if flags & TLF_CUSTOM_PALETTE != 0 {
-            let index = gb(*image.pal, 0, 14);
-            if use_sets
-                && (!GrfProcessingState::is_valid_sprite_set(GrfSpecFeature(feature), index)
-                    || GrfProcessingState::get_num_ents(GrfSpecFeature(feature), index) == 0)
+
+        if (flags & TileLayoutFlags::TLF_CUSTOM_PALETTE).0 != 0 {
+            // Use palette from Action 1
+            let index = gb(grf_sprite.pal.read(), 0, 14);
+            if use_cur_spritesets
+                && (!GrfProcessingState::is_valid_sprite_set(feature, index)
+                    || GrfProcessingState::get_num_ents(feature, index) == 0)
             {
                 grf_msg!(
                     1,
                     "ReadSpriteLayoutSprite: Spritelayout uses undefined custom spriteset {} for 'palette'",
                     index
                 );
-                *image.pal = PAL_NONE;
+                grf_sprite.pal.write(PAL_NONE);
             } else {
-                let sprite = if use_sets {
-                    GrfProcessingState::get_sprite(GrfSpecFeature(feature), index)
+                let sprite = if use_cur_spritesets {
+                    GrfProcessingState::get_sprite(feature, index)
                 } else {
                     index
                 };
-                if !max_palette.is_null() {
-                    *max_palette = if use_sets {
-                        GrfProcessingState::get_num_ents(GrfSpecFeature(feature), index) as u16
+                if let Some(max_palette_offset) = max_palette_offset {
+                    *max_palette_offset = if use_cur_spritesets {
+                        GrfProcessingState::get_num_ents(feature, index) as u16
                     } else {
                         u16::MAX
                     };
                 }
-                sb(&mut *image.pal, 0, SPRITE_WIDTH, sprite);
-                set_bit(&mut *image.pal, SPRITE_MODIFIER_CUSTOM_SPRITE);
+                let mut value = grf_sprite.pal.read();
+                sb(&mut value, 0, SPRITE_WIDTH, sprite);
+                grf_sprite.pal.write(value);
+                let mut value = grf_sprite.pal.read();
+                set_bit(&mut value, SPRITE_MODIFIER_CUSTOM_SPRITE);
+                grf_sprite.pal.write(value);
             }
-        } else if flags & TLF_PALETTE_VAR10 != 0 && flags & TLF_PALETTE_REG_FLAGS == 0 {
+        } else if (flags & TileLayoutFlags::TLF_PALETTE_VAR10).0 != 0
+            && (flags & TileLayoutFlags::TLF_PALETTE_REG_FLAGS).0 == 0
+        {
             grf_msg!(
                 1,
                 "ReadSpriteLayoutRegisters: Spritelayout specifies var10 value for non-action-1 palette"
             );
-            disable(s, l, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.0, b"");
+            disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
+            return Ok(flags);
         }
+
         Ok(flags)
     }
 }
-unsafe fn layout_registers<R: Read>(
-    s: &Services,
-    l: &LoadingServices,
-    b: &mut R,
-    flags: u8,
-    parent: bool,
-    layout: *mut NewGRFSpriteLayout,
+
+/// `ReadSpriteLayoutRegisters`: preprocess the `TileLayoutFlags` and read register modifiers
+/// from the GRF. `flags` are the `TileLayoutFlags` to process, `is_parent` whether the sprite
+/// is a parentsprite with a bounding box, `dts` the sprite layout to insert data into and
+/// `index` the sprite index to process; 0 for ground sprite.
+#[allow(unsafe_code, reason = "stores to a live layout's register element")]
+fn read_sprite_layout_registers<R: Read>(
+    s: &LoadingServices,
+    buf: &mut R,
+    flags: TileLayoutFlags,
+    is_parent: bool,
+    dts: *mut NewGRFSpriteLayout,
     index: u32,
 ) -> Result<(), OTTDByteReaderSignal> {
+    if (flags & TileLayoutFlags::TLF_DRAWING_FLAGS).0 == 0 {
+        return Ok(());
+    }
+
+    let a2 = s.action2();
+    // SAFETY: The module's contract: `dts` is a live layout, and `regs` is its element until
+    // the vector next grows, which nothing below does. Each access is a field-sized store.
     unsafe {
-        if flags & TLF_DRAWING_FLAGS == 0 {
-            return Ok(());
+        if (a2.registers_empty)(dts) {
+            (a2.allocate_registers)(dts);
         }
-        if !(s.has_registers)(layout) {
-            (s.allocate_registers)(layout);
+        let regs = (a2.registers)(dts, index);
+        (*regs).flags = flags & TileLayoutFlags::TLF_DRAWING_FLAGS;
+
+        if (flags & TileLayoutFlags::TLF_DODRAW).0 != 0 {
+            (*regs).dodraw = buf.read_byte()?;
         }
-        let regs = (s.registers)(layout, index);
-        (*regs).flags = flags & TLF_DRAWING_FLAGS;
-        if flags & TLF_DODRAW != 0 {
-            (*regs).dodraw = b.read_byte()?;
+        if (flags & TileLayoutFlags::TLF_SPRITE).0 != 0 {
+            (*regs).sprite = buf.read_byte()?;
         }
-        if flags & TLF_SPRITE != 0 {
-            (*regs).sprite = b.read_byte()?;
+        if (flags & TileLayoutFlags::TLF_PALETTE).0 != 0 {
+            (*regs).palette = buf.read_byte()?;
         }
-        if flags & TLF_PALETTE != 0 {
-            (*regs).palette = b.read_byte()?;
-        }
-        if parent {
-            if flags & TLF_BB_XY_OFFSET != 0 {
-                (*regs).delta[0] = b.read_byte()?;
-                (*regs).delta[1] = b.read_byte()?;
+
+        if is_parent {
+            if (flags & TileLayoutFlags::TLF_BB_XY_OFFSET).0 != 0 {
+                (*regs).delta[0] = buf.read_byte()?;
+                (*regs).delta[1] = buf.read_byte()?;
             }
-            if flags & TLF_BB_Z_OFFSET != 0 {
-                (*regs).delta[2] = b.read_byte()?;
+            if (flags & TileLayoutFlags::TLF_BB_Z_OFFSET).0 != 0 {
+                (*regs).delta[2] = buf.read_byte()?;
             }
         } else {
-            if flags & TLF_CHILD_X_OFFSET != 0 {
-                (*regs).delta[0] = b.read_byte()?;
+            if (flags & TileLayoutFlags::TLF_CHILD_X_OFFSET).0 != 0 {
+                (*regs).delta[0] = buf.read_byte()?;
             }
-            if flags & TLF_CHILD_Y_OFFSET != 0 {
-                (*regs).delta[1] = b.read_byte()?;
+            if (flags & TileLayoutFlags::TLF_CHILD_Y_OFFSET).0 != 0 {
+                (*regs).delta[1] = buf.read_byte()?;
             }
         }
-        if flags & TLF_SPRITE_VAR10 != 0 {
-            let value = b.read_byte()?;
-            (*regs).sprite_var10 = value;
-            if u32::from(value) > TLR_MAX_VAR10 {
+
+        if (flags & TileLayoutFlags::TLF_SPRITE_VAR10).0 != 0 {
+            (*regs).sprite_var10 = buf.read_byte()?;
+            if u32::from((*regs).sprite_var10) > TLR_MAX_VAR10 {
                 grf_msg!(
                     1,
                     "ReadSpriteLayoutRegisters: Spritelayout specifies var10 ({}) exceeding the maximal allowed value {}",
-                    value,
+                    (*regs).sprite_var10,
                     TLR_MAX_VAR10
                 );
-                disable(s, l, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.0, b"");
+                disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
                 return Ok(());
             }
         }
-        if flags & TLF_PALETTE_VAR10 != 0 {
-            let value = b.read_byte()?;
-            (*regs).palette_var10 = value;
-            if u32::from(value) > TLR_MAX_VAR10 {
+
+        if (flags & TileLayoutFlags::TLF_PALETTE_VAR10).0 != 0 {
+            (*regs).palette_var10 = buf.read_byte()?;
+            if u32::from((*regs).palette_var10) > TLR_MAX_VAR10 {
                 grf_msg!(
                     1,
                     "ReadSpriteLayoutRegisters: Spritelayout specifies var10 ({}) exceeding the maximal allowed value {}",
-                    value,
+                    (*regs).palette_var10,
                     TLR_MAX_VAR10
                 );
-                disable(s, l, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.0, b"");
+                disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
+                return Ok(());
             }
         }
-        Ok(())
     }
+    Ok(())
 }
-unsafe fn disabled() -> bool {
-    unsafe { (*loading::cur_gps()).skip_sprites < 0 }
+
+/// `ReadSpriteLayout`'s parameters after the reader.
+#[derive(Clone, Copy)]
+pub(crate) struct ReadSpriteLayout {
+    /// Number of building sprites to read.
+    pub(crate) num_building_sprites: u32,
+    /// Whether to use currently referenceable action 1 sets.
+    pub(crate) use_cur_spritesets: bool,
+    /// `GrfSpecFeature` to use spritesets from.
+    pub(crate) feature: GrfSpecFeature,
+    /// Whether the spritelayout may specify var10 values for resolving multiple action-1-2-3
+    /// chains.
+    pub(crate) allow_var10: bool,
+    /// Whether bounding boxes have no Z offset.
+    pub(crate) no_z_position: bool,
+    /// Layout container to output into.
+    pub(crate) dts: *mut NewGRFSpriteLayout,
 }
-pub(crate) unsafe fn read_layout<R: Read>(
-    s: &Services,
-    l: &LoadingServices,
-    b: &mut R,
-    mut count: u32,
-    use_sets: bool,
-    feature: u8,
-    allow_var10: bool,
-    no_z: bool,
-    layout: *mut NewGRFSpriteLayout,
+
+/// `ReadSpriteLayout`: read a spritelayout from the GRF. Returns true on error (GRF was
+/// disabled).
+#[allow(
+    unsafe_code,
+    reason = "stores to a live layout's members and elements, and reads of `_cur_gps`"
+)]
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "seq->origin's int8_t members stored from buf.ReadByte()"
+)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one original body, ReadSpriteLayout (newgrf/newgrf_act2.cpp)"
+)]
+pub(crate) fn read_sprite_layout<R: Read>(
+    s: &LoadingServices,
+    buf: &mut R,
+    args: ReadSpriteLayout,
 ) -> Result<bool, OTTDByteReaderSignal> {
+    let ReadSpriteLayout {
+        mut num_building_sprites,
+        use_cur_spritesets,
+        feature,
+        allow_var10,
+        no_z_position,
+        dts,
+    } = args;
+    let a2 = s.action2();
+    let has_flags = has_bit(num_building_sprites, 6);
+    clr_bit(&mut num_building_sprites, 6);
+    let mut valid_flags = TileLayoutFlags::TLF_KNOWN_FLAGS;
+    if !allow_var10 {
+        valid_flags &= !TileLayoutFlags::TLF_VAR10_FLAGS;
+    }
+    // SAFETY: The module's contract: `dts` is a live layout, `ground` and
+    // `consistent_max_offset` are its members, and `seq` and `regs` its elements until the
+    // vectors next grow, which only `Allocate` and `AllocateRegisters` do. Each access is a
+    // field-sized load or store, and `_cur_gps` is read by field.
     unsafe {
-        let has_flags = has_bit(count, 6);
-        clr_bit(&mut count, 6);
-        let valid = if allow_var10 {
-            TLF_KNOWN_FLAGS
-        } else {
-            TLF_KNOWN_FLAGS & !TLF_VAR10_FLAGS
-        };
-        (s.layout_allocate)(layout, count);
-        let fields = (s.layout_storage)(layout);
-        let mut max_sprite = vec![0u16; count as usize + 1];
-        let mut max_palette = vec![0u16; count as usize + 1];
-        let flags = layout_sprite(
+        (a2.allocate)(dts, num_building_sprites); // allocate before reading groundsprite flags
+        let layout = (a2.layout_storage)(dts);
+
+        let mut max_sprite_offset = vec![0u16; num_building_sprites as usize + 1];
+        let mut max_palette_offset = vec![0u16; num_building_sprites as usize + 1];
+
+        // Groundsprite
+        let mut flags = read_sprite_layout_sprite(
             s,
-            l,
-            b,
-            has_flags,
-            false,
-            use_sets,
-            feature,
-            fields.ground,
-            max_sprite.as_mut_ptr(),
-            max_palette.as_mut_ptr(),
+            buf,
+            ReadSpriteLayoutSprite {
+                read_flags: has_flags,
+                invert_action1_flag: false,
+                use_cur_spritesets,
+                feature,
+                grf_sprite: layout.ground,
+                max_sprite_offset: Some(&mut max_sprite_offset[0]),
+                max_palette_offset: Some(&mut max_palette_offset[0]),
+            },
         )?;
-        if disabled() {
+        if (*cur_gps()).skip_sprites < 0 {
             return Ok(true);
         }
-        let invalid = flags & !(valid & !TLF_NON_GROUND_FLAGS);
-        if invalid != 0 {
+
+        let invalid = flags & !(valid_flags & !TileLayoutFlags::TLF_NON_GROUND_FLAGS);
+        if invalid.0 != 0 {
             grf_msg!(
                 1,
                 "ReadSpriteLayout: Spritelayout uses invalid flag 0x{:X} for ground sprite",
-                invalid
+                invalid.0
             );
-            disable(s, l, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.0, b"");
+            disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
             return Ok(true);
         }
-        layout_registers(s, l, b, flags, false, layout, 0)?;
-        if disabled() {
+
+        read_sprite_layout_registers(s, buf, flags, false, dts, 0)?;
+        if (*cur_gps()).skip_sprites < 0 {
             return Ok(true);
         }
-        for i in 0..count {
-            let seq = (s.layout_sequence)(layout, i);
-            let f = (s.sequence_storage)(seq);
-            let flags = layout_sprite(
+
+        for i in 0..num_building_sprites {
+            let seq = (a2.seq)(dts, i);
+            let fields = (a2.sequence_storage)(seq);
+
+            flags = read_sprite_layout_sprite(
                 s,
-                l,
-                b,
-                has_flags,
-                false,
-                use_sets,
-                feature,
-                f.image,
-                max_sprite.as_mut_ptr().add(i as usize + 1),
-                max_palette.as_mut_ptr().add(i as usize + 1),
+                buf,
+                ReadSpriteLayoutSprite {
+                    read_flags: has_flags,
+                    invert_action1_flag: false,
+                    use_cur_spritesets,
+                    feature,
+                    grf_sprite: fields.image,
+                    max_sprite_offset: Some(&mut max_sprite_offset[i as usize + 1]),
+                    max_palette_offset: Some(&mut max_palette_offset[i as usize + 1]),
+                },
             )?;
-            if disabled() {
+            if (*cur_gps()).skip_sprites < 0 {
                 return Ok(true);
             }
-            if flags & !valid != 0 {
+
+            if (flags & !valid_flags).0 != 0 {
                 grf_msg!(
                     1,
                     "ReadSpriteLayout: Spritelayout uses unknown flag 0x{:X}",
-                    flags & !valid
+                    (flags & !valid_flags).0
                 );
-                disable(s, l, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.0, b"");
+                disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
                 return Ok(true);
             }
-            *f.x = b.read_byte()? as i8;
-            *f.y = b.read_byte()? as i8;
-            if !no_z {
-                *f.z = b.read_byte()? as i8;
+
+            *fields.origin_x = buf.read_byte()? as i8;
+            *fields.origin_y = buf.read_byte()? as i8;
+
+            if !no_z_position {
+                *fields.origin_z = buf.read_byte()? as i8;
             }
-            if (s.is_parent)(seq) {
-                *f.extent_x = b.read_byte()?;
-                *f.extent_y = b.read_byte()?;
-                *f.extent_z = b.read_byte()?;
+
+            if (a2.is_parent_sprite)(seq) {
+                *fields.extent_x = buf.read_byte()?;
+                *fields.extent_y = buf.read_byte()?;
+                *fields.extent_z = buf.read_byte()?;
             }
-            layout_registers(s, l, b, flags, (s.is_parent)(seq), layout, i + 1)?;
-            if disabled() {
+
+            read_sprite_layout_registers(s, buf, flags, (a2.is_parent_sprite)(seq), dts, i + 1)?;
+            if (*cur_gps()).skip_sprites < 0 {
                 return Ok(true);
             }
         }
-        let mut consistent = true;
-        *fields.consistent_max_offset = 0;
-        for i in 0..=count as usize {
-            if max_sprite[i] > 0 {
-                if *fields.consistent_max_offset == 0 {
-                    *fields.consistent_max_offset = u32::from(max_sprite[i]);
-                } else if *fields.consistent_max_offset != u32::from(max_sprite[i]) {
-                    consistent = false;
+
+        // Check if the number of sprites per spriteset is consistent
+        let mut is_consistent = true;
+        *layout.consistent_max_offset = 0;
+        for i in 0..=num_building_sprites as usize {
+            if max_sprite_offset[i] > 0 {
+                if *layout.consistent_max_offset == 0 {
+                    *layout.consistent_max_offset = u32::from(max_sprite_offset[i]);
+                } else if *layout.consistent_max_offset != u32::from(max_sprite_offset[i]) {
+                    is_consistent = false;
                     break;
                 }
             }
-            if max_palette[i] > 0 {
-                if *fields.consistent_max_offset == 0 {
-                    *fields.consistent_max_offset = u32::from(max_palette[i]);
-                } else if *fields.consistent_max_offset != u32::from(max_palette[i]) {
-                    consistent = false;
+            if max_palette_offset[i] > 0 {
+                if *layout.consistent_max_offset == 0 {
+                    *layout.consistent_max_offset = u32::from(max_palette_offset[i]);
+                } else if *layout.consistent_max_offset != u32::from(max_palette_offset[i]) {
+                    is_consistent = false;
                     break;
                 }
             }
         }
-        (s.assert_offsets)(use_sets, consistent, *fields.consistent_max_offset);
-        if !consistent || (s.has_registers)(layout) {
-            *fields.consistent_max_offset = 0;
-            if !(s.has_registers)(layout) {
-                (s.allocate_registers)(layout);
+
+        // When the Action1 sets are unknown, everything should be 0 (no spriteset usage) or
+        // UINT16_MAX (some spriteset usage)
+        services_assert::assert_with(|| {
+            use_cur_spritesets
+                || (is_consistent
+                    && (*layout.consistent_max_offset == 0
+                        || *layout.consistent_max_offset == u32::from(u16::MAX)))
+        });
+
+        if !is_consistent || !(a2.registers_empty)(dts) {
+            *layout.consistent_max_offset = 0;
+            if (a2.registers_empty)(dts) {
+                (a2.allocate_registers)(dts);
             }
-            for i in 0..=count {
-                let regs = (s.registers)(layout, i);
-                (*regs).max_sprite_offset = max_sprite[i as usize];
-                (*regs).max_palette_offset = max_palette[i as usize];
+
+            for i in 0..=num_building_sprites {
+                let regs = (a2.registers)(dts, i);
+                (*regs).max_sprite_offset = max_sprite_offset[i as usize];
+                (*regs).max_palette_offset = max_palette_offset[i as usize];
             }
         }
-        Ok(false)
+    }
+
+    Ok(false)
+}
+
+/// A cached callback result: its value and its group's index.
+type CachedCallback = (u16, SpriteGroupID);
+
+/// `_cached_callback_groups`: sorted list of cached callback result spritegroups.
+static CACHED_CALLBACK_GROUPS: GameState<Vec<CachedCallback>> = GameState::new(Vec::new());
+
+/// `_cached_callback_groups`, borrowed until the caller's next leaf call.
+#[allow(unsafe_code, reason = "the serialized loader's static")]
+fn cached_callback_groups<'a>() -> &'a mut Vec<CachedCallback> {
+    // SAFETY: The module's contract: the game-state mutex serializes the loader, and no leaf
+    // reaches the static.
+    unsafe { &mut *CACHED_CALLBACK_GROUPS.get() }
+}
+
+/// `ResetCallbacks`.
+pub(crate) fn reset_callbacks(r#final: bool) {
+    cached_callback_groups().clear();
+    if r#final {
+        cached_callback_groups().shrink_to_fit();
     }
 }
-unsafe fn parse<R: Read>(
-    s: &Services,
-    l: &LoadingServices,
-    b: &mut R,
+
+/// `GetCallbackResultGroup`.
+#[allow(unsafe_code, reason = "the pool's constructor and lookup leaves")]
+fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const SpriteGroup {
+    let a2 = s.action2();
+    // Old style callback results (only valid for version < 8) have the highest byte 0xFF to
+    // signify it is a callback result.
+    // New style ones only have the highest bit set (allows 15-bit results, instead of just 8)
+    if cur_grffile(s).grf_version() < 8 && gb(u32::from(value), 8, 8) == 0xFF {
+        value &= !0xFF00;
+    } else {
+        value &= !0x8000;
+    }
+
+    // Find position for value within the cached callback list.
+    let it = cached_callback_groups().partition_point(|entry| entry.0 < value);
+    let found = cached_callback_groups().get(it).copied();
+    if let Some((first, second)) = found
+        && first == value
+    {
+        // SAFETY: The module's contract: the index is of a live group.
+        return unsafe { (a2.get)(second.0) };
+    }
+
+    // Result value is not present, so make it and add to cache.
+    // SAFETY: The module's contract; the leaf asserts that the pool can allocate.
+    let group = unsafe { (a2.callback_result_sprite_group_new)(value) };
+    // SAFETY: The module's contract.
+    let index = SpriteGroupID(unsafe { (a2.index)(group) });
+    cached_callback_groups().insert(it, (value, index));
+    group
+}
+
+/// `GetGroupFromGroupID`: helper function to either create a callback or link to a
+/// previously defined spritegroup.
+#[allow(unsafe_code, reason = "reads of `_cur_gps`")]
+fn get_group_from_group_id(
+    s: &LoadingServices,
+    setid: u8,
+    r#type: u8,
+    groupid: u16,
+) -> *const SpriteGroup {
+    if has_bit(groupid, 15) {
+        return get_callback_result_group(s, groupid);
+    }
+    if groupid == GROUPID_CALLBACK_FAILED {
+        return ptr::null();
+    }
+
+    // SAFETY: The module's contract; each read ends with its expression.
+    if u32::from(groupid) > MAX_SPRITEGROUP
+        || unsafe { (*cur_gps()).spritegroups[usize::from(groupid)] }.is_null()
+    {
+        grf_msg!(
+            1,
+            "GetGroupFromGroupID(0x{:02X}:0x{:02X}): Groupid 0x{:04X} does not exist, leaving empty",
+            setid,
+            r#type,
+            groupid
+        );
+        return ptr::null();
+    }
+
+    // SAFETY: As above.
+    unsafe { (*cur_gps()).spritegroups[usize::from(groupid)] }
+}
+
+/// `CreateGroupFromGroupID`: helper function to either create a callback or a result sprite
+/// group. `feature` is the `GrfSpecFeature` to define the spritegroup for, `setid` and `type`
+/// the set ID and type of the Action 2 being parsed (only for debug output), and `spriteid`
+/// the raw value from the GRF for the new spritegroup, which describes either the return
+/// value or the referenced spritegroup. Returns the created spritegroup.
+#[allow(unsafe_code, reason = "a read of `_cur_gps` and a pool constructor")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ResultSpriteGroup(SpriteID, uint8_t num_sprites) takes the uint num_sprites"
+)]
+fn create_group_from_group_id(
+    s: &LoadingServices,
+    feature: GrfSpecFeature,
+    setid: u8,
+    r#type: u8,
+    spriteid: u16,
+) -> *const SpriteGroup {
+    if has_bit(spriteid, 15) {
+        return get_callback_result_group(s, spriteid);
+    }
+
+    if !GrfProcessingState::is_valid_sprite_set(feature, u32::from(spriteid)) {
+        grf_msg!(
+            1,
+            "CreateGroupFromGroupID(0x{:02X}:0x{:02X}): Sprite set {} invalid",
+            setid,
+            r#type,
+            spriteid
+        );
+        return ptr::null();
+    }
+
+    let spriteset_start = GrfProcessingState::get_sprite(feature, u32::from(spriteid));
+    let num_sprites = GrfProcessingState::get_num_ents(feature, u32::from(spriteid));
+
+    // Ensure that the sprites are loeded
+    // SAFETY: The module's contract; the read ends with the expression.
+    services_assert::assert_with(|| {
+        spriteset_start.wrapping_add(num_sprites) <= unsafe { (*cur_gps()).spriteid }
+    });
+
+    // SAFETY: The module's contract; the leaf asserts that the pool can allocate.
+    unsafe { (s.action2().result_sprite_group_new)(spriteset_start, num_sprites as u8) }
+}
+
+/// `NewSpriteGroup`: Action 0x02.
+#[allow(
+    unsafe_code,
+    reason = "stores to live groups' members and elements, and `_cur_gps`"
+)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one original body, NewSpriteGroup (newgrf/newgrf_act2.cpp)"
+)]
+#[allow(clippy::if_not_else, reason = "the original's branch order")]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "the uint8_t stores of GB(type/varadjust/triggers, ...), (int16_t)buf.ReadWord() and the uint8_t INDUSTRY_ORIGINAL_NUM_* counts"
+)]
+pub(crate) fn new_sprite_group(
+    s: &LoadingServices,
+    buf: &mut ByteReader,
 ) -> Result<(), OTTDByteReaderSignal> {
+    // <02> <feature> <set-id> <type/num-entries> <feature-specific-data...>
+    //
+    // B feature       see action 1
+    // B set-id        ID of this particular definition
+    // B type/num-entries
+    //                 if 80 or greater, this is a randomized or variational
+    //                 list definition, see below
+    //                 otherwise it specifies a number of entries, the exact
+    //                 meaning depends on the feature
+    // V feature-specific-data (huge mess, don't even look it up --pasky)
+    let a2 = s.action2();
+    let common = a2.common();
+    let mut act_group: *const SpriteGroup = ptr::null();
+
+    let feature = GrfSpecFeature(buf.read_byte()?);
+    if feature >= GrfSpecFeature::GSF_END {
+        grf_msg!(
+            1,
+            "NewSpriteGroup: Unsupported feature 0x{:02X}, skipping",
+            feature.0
+        );
+        return Ok(());
+    }
+
+    let setid = buf.read_byte()?;
+    let r#type = buf.read_byte()?;
+
+    // Sprite Groups are created here but they are allocated from a pool, so
+    // we do not need to delete anything if there is an exception from the
+    // ByteReader.
+
+    // SAFETY: The module's contract: each group is live, each element address is used before
+    // its vector next grows, each access is a field-sized load or store, and `_cur_gps` is
+    // read and written by field.
     unsafe {
-        let feature = b.read_byte()?;
-        if feature >= GSF_END {
-            grf_msg!(
-                1,
-                "NewSpriteGroup: Unsupported feature 0x{:02X}, skipping",
-                feature
-            );
-            return Ok(());
-        }
-        let setid = b.read_byte()?;
-        let kind = b.read_byte()?;
-        let line = (*loading::cur_gps()).nfo_line;
-        let group = match kind {
-            0x81 | 0x82 | 0x85 | 0x86 | 0x89 | 0x8A => deterministic(s, l, b, setid, kind, line)?,
-            0x80 | 0x83 | 0x84 => randomized(s, l, b, feature, setid, kind, line)?,
+        match r#type {
+            // Deterministic Sprite Group
+            0x81 // Self scope, byte
+            | 0x82 // Parent scope, byte
+            | 0x85 // Self scope, word
+            | 0x86 // Parent scope, word
+            | 0x89 // Self scope, dword
+            | 0x8A // Parent scope, dword
+            => {
+                let group = (a2.deterministic_sprite_group_new)();
+                (a2.set_nfo_line)(group, (*cur_gps()).nfo_line);
+                act_group = group;
+                (a2.deterministic_set_var_scope)(
+                    group,
+                    if has_bit(r#type, 1) {
+                        VarSpriteGroupScope::VSG_SCOPE_PARENT
+                    } else {
+                        VarSpriteGroupScope::VSG_SCOPE_SELF
+                    }
+                    .0,
+                );
+
+                let varsize: u8 = match gb(u32::from(r#type), 2, 2) {
+                    0 => {
+                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_BYTE.0);
+                        1
+                    }
+                    1 => {
+                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_WORD.0);
+                        2
+                    }
+                    2 => {
+                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_DWORD.0);
+                        4
+                    }
+                    _ => services_assert::not_reached(),
+                };
+
+                // Loop through the var adjusts. Unfortunately we don't know how many we have
+                // from the outset, so we shall have to keep reallocing.
+                loop {
+                    let adjust = (a2.deterministic_adjusts_emplace_back)(group);
+
+                    // The first var adjust doesn't have an operation specified, so we set it to add.
+                    (*adjust).operation = if newgrf_spritegroup::adjusts_size(common, group) == 1 {
+                        DeterministicSpriteGroupAdjustOperation::DSGA_OP_ADD
+                    } else {
+                        DeterministicSpriteGroupAdjustOperation(buf.read_byte()?)
+                    };
+                    (*adjust).variable = buf.read_byte()?;
+                    if (*adjust).variable == 0x7E {
+                        // Link subroutine group
+                        (*adjust).subroutine =
+                            get_group_from_group_id(s, setid, r#type, u16::from(buf.read_byte()?));
+                    } else {
+                        (*adjust).parameter =
+                            if is_inside_mm(usize::from((*adjust).variable), 0x60, 0x80) {
+                                buf.read_byte()?
+                            } else {
+                                0
+                            };
+                    }
+
+                    let varadjust = buf.read_byte()?;
+                    (*adjust).shift_num = gb(u32::from(varadjust), 0, 5) as u8;
+                    (*adjust).r#type =
+                        DeterministicSpriteGroupAdjustType(gb(u32::from(varadjust), 6, 2) as u8);
+                    (*adjust).and_mask = buf.read_var_size(varsize)?;
+
+                    if (*adjust).r#type != DeterministicSpriteGroupAdjustType::DSGA_TYPE_NONE {
+                        (*adjust).add_val = buf.read_var_size(varsize)?;
+                        (*adjust).divmod_val = buf.read_var_size(varsize)?;
+                        if (*adjust).divmod_val == 0 {
+                            (*adjust).divmod_val = 1; // Ensure that divide by zero cannot occur
+                        }
+                    } else {
+                        (*adjust).add_val = 0;
+                        (*adjust).divmod_val = 0;
+                    }
+
+                    // Continue reading var adjusts while bit 5 is set.
+                    if !has_bit(varadjust, 5) {
+                        break;
+                    }
+                }
+
+                let mut ranges = vec![
+                    DeterministicSpriteGroupRange {
+                        result: DeterministicSpriteGroupResult {
+                            calculated_result: false,
+                            group: ptr::null(),
+                        },
+                        low: 0,
+                        high: 0,
+                    };
+                    usize::from(buf.read_byte()?)
+                ];
+                for range in &mut ranges {
+                    let groupid = buf.read_word()?;
+                    if groupid == GROUPID_CALCULATED_RESULT {
+                        range.result.calculated_result = true;
+                    } else {
+                        range.result.group = get_group_from_group_id(s, setid, r#type, groupid);
+                    }
+                    range.low = buf.read_var_size(varsize)?;
+                    range.high = buf.read_var_size(varsize)?;
+                }
+
+                let default_result = newgrf_spritegroup::default_result(common, group);
+                let defgroupid = buf.read_word()?;
+                if defgroupid == GROUPID_CALCULATED_RESULT {
+                    (*default_result).calculated_result = true;
+                } else {
+                    (*default_result).group = get_group_from_group_id(s, setid, r#type, defgroupid);
+                }
+                // 'calculated_result' makes no sense for the 'error' case. Use callback failure
+                // (nullptr) instead
+                (a2.deterministic_set_error_group)(
+                    group,
+                    if ranges.is_empty() {
+                        (*default_result).group
+                    } else {
+                        ranges[0].result.group
+                    },
+                );
+                // nvar == 0 is a special case:
+                // - set "default_result" to "calculated_result".
+                // - the old value specifies the "error_group".
+                if ranges.is_empty() {
+                    (*default_result).calculated_result = true;
+                    (*default_result).group = ptr::null();
+                }
+
+                // Sort ranges ascending. When ranges overlap, this may required clamping or
+                // splitting them
+                let mut bounds: Vec<u32> = Vec::with_capacity(ranges.len());
+                for range in &ranges {
+                    bounds.push(range.low);
+                    if range.high != u32::MAX {
+                        bounds.push(range.high + 1);
+                    }
+                }
+                bounds.sort_unstable();
+                bounds.dedup();
+
+                let mut target: Vec<DeterministicSpriteGroupResult> =
+                    Vec::with_capacity(bounds.len());
+                for &bound in &bounds {
+                    let mut t = *default_result;
+                    for range in &ranges {
+                        if range.low <= bound && bound <= range.high {
+                            t = range.result;
+                            break;
+                        }
+                    }
+                    target.push(t);
+                }
+                services_assert::assert_with(|| target.len() == bounds.len());
+
+                let mut j = 0;
+                while j < bounds.len() {
+                    if target[j] != *default_result {
+                        let r = (a2.deterministic_ranges_emplace_back)(group);
+                        (*r).result = target[j];
+                        (*r).low = bounds[j];
+                        while j < bounds.len() && target[j] == (*r).result {
+                            j += 1;
+                        }
+                        (*r).high = if j < bounds.len() {
+                            bounds[j] - 1
+                        } else {
+                            u32::MAX
+                        };
+                    } else {
+                        j += 1;
+                    }
+                }
+            }
+
+            // Randomized Sprite Group
+            0x80 // Self scope
+            | 0x83 // Parent scope
+            | 0x84 // Relative scope
+            => {
+                let group = (a2.randomized_sprite_group_new)();
+                (a2.set_nfo_line)(group, (*cur_gps()).nfo_line);
+                act_group = group;
+                (a2.randomized_set_var_scope)(
+                    group,
+                    if has_bit(r#type, 1) {
+                        VarSpriteGroupScope::VSG_SCOPE_PARENT
+                    } else {
+                        VarSpriteGroupScope::VSG_SCOPE_SELF
+                    }
+                    .0,
+                );
+
+                if has_bit(r#type, 2) {
+                    if feature <= GrfSpecFeature::GSF_AIRCRAFT {
+                        (a2.randomized_set_var_scope)(
+                            group,
+                            VarSpriteGroupScope::VSG_SCOPE_RELATIVE.0,
+                        );
+                    }
+                    (a2.randomized_set_count)(group, buf.read_byte()?);
+                }
+
+                let triggers = buf.read_byte()?;
+                (a2.randomized_set_triggers)(group, gb(u32::from(triggers), 0, 7) as u8);
+                (a2.randomized_set_cmp_mode)(
+                    group,
+                    if has_bit(triggers, 7) {
+                        RandomizedSpriteGroupCompareMode::RSG_CMP_ALL
+                    } else {
+                        RandomizedSpriteGroupCompareMode::RSG_CMP_ANY
+                    }
+                    .0,
+                );
+                (a2.randomized_set_lowest_randbit)(group, buf.read_byte()?);
+
+                let num_groups = buf.read_byte()?;
+                if !has_exactly_one_bit(num_groups) {
+                    grf_msg!(
+                        1,
+                        "NewSpriteGroup: Random Action 2 nrand should be power of 2"
+                    );
+                }
+
+                (a2.randomized_groups_reserve)(group, usize::from(num_groups));
+                for _ in 0..num_groups {
+                    let result = get_group_from_group_id(s, setid, r#type, buf.read_word()?);
+                    (a2.randomized_groups_push_back)(group, result);
+                }
+            }
+
+            // Neither a variable or randomized sprite group... must be a real group
             _ => {
-                if kind >= 0x80 {
+                if r#type >= 0x80 {
                     grf_msg!(
                         0,
                         "NewSpriteGroup: Reserved group type 0x{:02X}, skipping",
-                        kind
+                        r#type
                     );
                     return Ok(());
                 }
+
                 match feature {
-                    GSF_TRAINS | GSF_ROADVEHICLES | GSF_SHIPS | GSF_AIRCRAFT | GSF_STATIONS
-                    | GSF_CANALS | GSF_CARGOES | GSF_AIRPORTS | GSF_RAILTYPES | GSF_ROADTYPES
-                    | GSF_TRAMTYPES | GSF_BADGES => {
-                        let Some(group) = real(s, l, b, feature, setid, kind, line)? else {
+                    GrfSpecFeature::GSF_TRAINS
+                    | GrfSpecFeature::GSF_ROADVEHICLES
+                    | GrfSpecFeature::GSF_SHIPS
+                    | GrfSpecFeature::GSF_AIRCRAFT
+                    | GrfSpecFeature::GSF_STATIONS
+                    | GrfSpecFeature::GSF_CANALS
+                    | GrfSpecFeature::GSF_CARGOES
+                    | GrfSpecFeature::GSF_AIRPORTS
+                    | GrfSpecFeature::GSF_RAILTYPES
+                    | GrfSpecFeature::GSF_ROADTYPES
+                    | GrfSpecFeature::GSF_TRAMTYPES
+                    | GrfSpecFeature::GSF_BADGES => 'real: {
+                        let num_loaded = r#type;
+                        let num_loading = buf.read_byte()?;
+
+                        if !GrfProcessingState::has_valid_sprite_sets(feature) {
+                            grf_msg!(0, "NewSpriteGroup: No sprite set to work on! Skipping");
                             return Ok(());
-                        };
-                        group
+                        }
+
+                        grf_msg!(
+                            6,
+                            "NewSpriteGroup: New SpriteGroup 0x{:02X}, {} loaded, {} loading",
+                            setid,
+                            num_loaded,
+                            num_loading
+                        );
+
+                        if u32::from(num_loaded) + u32::from(num_loading) == 0 {
+                            grf_msg!(
+                                1,
+                                "NewSpriteGroup: no result, skipping invalid RealSpriteGroup"
+                            );
+                            break 'real;
+                        }
+
+                        if u32::from(num_loaded) + u32::from(num_loading) == 1 {
+                            // Avoid creating 'Real' sprite group if only one option.
+                            let spriteid = buf.read_word()?;
+                            act_group =
+                                create_group_from_group_id(s, feature, setid, r#type, spriteid);
+                            grf_msg!(
+                                8,
+                                "NewSpriteGroup: one result, skipping RealSpriteGroup = subset {}",
+                                spriteid
+                            );
+                            break 'real;
+                        }
+
+                        let mut loaded: Vec<u16> = Vec::with_capacity(usize::from(num_loaded));
+                        for i in 0..usize::from(num_loaded) {
+                            loaded.push(buf.read_word()?);
+                            grf_msg!(
+                                8,
+                                "NewSpriteGroup: + rg->loaded[{}]  = subset {}",
+                                i,
+                                loaded[i]
+                            );
+                        }
+
+                        let mut loading: Vec<u16> = Vec::with_capacity(usize::from(num_loading));
+                        for i in 0..usize::from(num_loading) {
+                            loading.push(buf.read_word()?);
+                            grf_msg!(
+                                8,
+                                "NewSpriteGroup: + rg->loading[{}] = subset {}",
+                                i,
+                                loading[i]
+                            );
+                        }
+
+                        let loaded_same =
+                            !loaded.is_empty() && loaded.windows(2).all(|p| p[0] == p[1]);
+                        let loading_same =
+                            !loading.is_empty() && loading.windows(2).all(|p| p[0] == p[1]);
+                        if loaded_same && loading_same && loaded[0] == loading[0] {
+                            // Both lists only contain the same value, so don't create 'Real'
+                            // sprite group
+                            act_group =
+                                create_group_from_group_id(s, feature, setid, r#type, loaded[0]);
+                            grf_msg!(
+                                8,
+                                "NewSpriteGroup: same result, skipping RealSpriteGroup = subset {}",
+                                loaded[0]
+                            );
+                            break 'real;
+                        }
+
+                        let group = (a2.real_sprite_group_new)();
+                        (a2.set_nfo_line)(group, (*cur_gps()).nfo_line);
+                        act_group = group;
+
+                        if loaded_same && loaded.len() > 1 {
+                            loaded.truncate(1);
+                        }
+                        (a2.real_loaded_reserve)(group, loaded.len());
+                        for &spriteid in &loaded {
+                            let t = create_group_from_group_id(s, feature, setid, r#type, spriteid);
+                            (a2.real_loaded_push_back)(group, t);
+                        }
+
+                        if loading_same && loading.len() > 1 {
+                            loading.truncate(1);
+                        }
+                        (a2.real_loading_reserve)(group, loading.len());
+                        for &spriteid in &loading {
+                            let t = create_group_from_group_id(s, feature, setid, r#type, spriteid);
+                            (a2.real_loading_push_back)(group, t);
+                        }
                     }
-                    GSF_HOUSES | GSF_AIRPORTTILES | GSF_OBJECTS | GSF_INDUSTRYTILES
-                    | GSF_ROADSTOPS => {
-                        let group = (s.layout_new)(line);
-                        let layout = (s.group_layout)(group);
-                        if read_layout(
+
+                    GrfSpecFeature::GSF_HOUSES
+                    | GrfSpecFeature::GSF_AIRPORTTILES
+                    | GrfSpecFeature::GSF_OBJECTS
+                    | GrfSpecFeature::GSF_INDUSTRYTILES
+                    | GrfSpecFeature::GSF_ROADSTOPS => {
+                        let num_building_sprites = r#type.max(1);
+
+                        let group = (a2.tile_layout_sprite_group_new)();
+                        (a2.set_nfo_line)(group, (*cur_gps()).nfo_line);
+                        act_group = group;
+
+                        // On error, bail out immediately. Temporary GRF data was already freed
+                        if read_sprite_layout(
                             s,
-                            l,
-                            b,
-                            u32::from(kind.max(1)),
-                            true,
-                            feature,
-                            false,
-                            kind == 0,
-                            layout,
+                            buf,
+                            ReadSpriteLayout {
+                                num_building_sprites: u32::from(num_building_sprites),
+                                use_cur_spritesets: true,
+                                feature,
+                                allow_var10: false,
+                                no_z_position: r#type == 0,
+                                dts: (a2.dts)(group),
+                            },
                         )? {
                             return Ok(());
                         }
-                        group
                     }
-                    GSF_INDUSTRIES => {
-                        let Some(group) = production(s, l, b, kind, line)? else {
-                            return Ok(());
-                        };
-                        group
+
+                    GrfSpecFeature::GSF_INDUSTRIES => 'production: {
+                        if r#type > 2 {
+                            grf_msg!(
+                                1,
+                                "NewSpriteGroup: Unsupported industry production version {}, skipping",
+                                r#type
+                            );
+                            break 'production;
+                        }
+
+                        let group = (a2.industry_production_sprite_group_new)();
+                        (a2.set_nfo_line)(group, (*cur_gps()).nfo_line);
+                        act_group = group;
+                        let production = ProductionGroup::new(common, group);
+                        production.set_version(r#type);
+                        // `std::size(group->subtract_input)` and `std::size(group->add_output)`
+                        // are the arrays' declared sizes, `INDUSTRY_NUM_INPUTS` and
+                        // `INDUSTRY_NUM_OUTPUTS`.
+                        if r#type == 0 {
+                            production.set_num_input(INDUSTRY_ORIGINAL_NUM_INPUTS as u8);
+                            for i in 0..INDUSTRY_ORIGINAL_NUM_INPUTS {
+                                production.set_subtract_input(i, buf.read_word()? as i16); // signed
+                            }
+                            production.set_num_output(INDUSTRY_ORIGINAL_NUM_OUTPUTS as u8);
+                            for i in 0..INDUSTRY_ORIGINAL_NUM_OUTPUTS {
+                                production.set_add_output(i, buf.read_word()?); // unsigned
+                            }
+                            production.set_again(buf.read_byte()?);
+                        } else if r#type == 1 {
+                            production.set_num_input(INDUSTRY_ORIGINAL_NUM_INPUTS as u8);
+                            for i in 0..INDUSTRY_ORIGINAL_NUM_INPUTS {
+                                production.set_subtract_input(i, i16::from(buf.read_byte()?));
+                            }
+                            production.set_num_output(INDUSTRY_ORIGINAL_NUM_OUTPUTS as u8);
+                            for i in 0..INDUSTRY_ORIGINAL_NUM_OUTPUTS {
+                                production.set_add_output(i, u16::from(buf.read_byte()?));
+                            }
+                            production.set_again(buf.read_byte()?);
+                        } else if r#type == 2 {
+                            production.set_num_input(buf.read_byte()?);
+                            if production.num_input() > INDUSTRY_NUM_INPUTS {
+                                let error =
+                                    disable_grf(s, STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
+                                let data = b"too many inputs (max 16)";
+                                (s.set_data)(error, data.as_ptr(), data.len());
+                                return Ok(());
+                            }
+                            for i in 0..production.num_input() {
+                                let rawcargo = buf.read_byte()?;
+                                let cargo = get_cargo_translation(rawcargo, cur_grffile(s), false);
+                                if !is_valid_cargo_type(cargo) {
+                                    // The mapped cargo is invalid. This is permitted at this point,
+                                    // as long as the result is not used. Mark it invalid so this
+                                    // can be tested later.
+                                    production.set_version(0xFF);
+                                } else if (0..i).any(|j| production.cargo_input(j) == cargo) {
+                                    let error =
+                                        disable_grf(s, STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
+                                    let data = b"duplicate input cargo";
+                                    (s.set_data)(error, data.as_ptr(), data.len());
+                                    return Ok(());
+                                }
+                                production.set_cargo_input(i, cargo);
+                                production.set_subtract_input(i, i16::from(buf.read_byte()?));
+                            }
+                            production.set_num_output(buf.read_byte()?);
+                            if production.num_output() > INDUSTRY_NUM_OUTPUTS {
+                                let error =
+                                    disable_grf(s, STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
+                                let data = b"too many outputs (max 16)";
+                                (s.set_data)(error, data.as_ptr(), data.len());
+                                return Ok(());
+                            }
+                            for i in 0..production.num_output() {
+                                let rawcargo = buf.read_byte()?;
+                                let cargo = get_cargo_translation(rawcargo, cur_grffile(s), false);
+                                if !is_valid_cargo_type(cargo) {
+                                    // Mark this result as invalid to use
+                                    production.set_version(0xFF);
+                                } else if (0..i).any(|j| production.cargo_output(j) == cargo) {
+                                    let error =
+                                        disable_grf(s, STR_NEWGRF_ERROR_INDPROD_CALLBACK, None);
+                                    let data = b"duplicate output cargo";
+                                    (s.set_data)(error, data.as_ptr(), data.len());
+                                    return Ok(());
+                                }
+                                production.set_cargo_output(i, cargo);
+                                production.set_add_output(i, u16::from(buf.read_byte()?));
+                            }
+                            production.set_again(buf.read_byte()?);
+                        } else {
+                            services_assert::not_reached();
+                        }
                     }
-                    _ => {
-                        grf_msg!(
-                            1,
-                            "NewSpriteGroup: Unsupported feature 0x{:02X}, skipping",
-                            feature
-                        );
-                        ptr::null()
-                    }
+
+                    // Loading of Tile Layout and Production Callback groups would happen here
+                    _ => grf_msg!(
+                        1,
+                        "NewSpriteGroup: Unsupported feature 0x{:02X}, skipping",
+                        feature.0
+                    ),
                 }
             }
-        };
-        (*loading::cur_gps()).spritegroups[usize::from(setid)] = group.cast();
-        Ok(())
+        }
+
+        (*cur_gps()).spritegroups[usize::from(setid)] = act_group;
     }
-}
-pub(crate) unsafe fn parse_action(
-    s: &Services,
-    l: &LoadingServices,
-    reader: &mut ByteReader,
-) -> bool {
-    unsafe { parse(s, l, reader).is_ok() }
+    Ok(())
 }

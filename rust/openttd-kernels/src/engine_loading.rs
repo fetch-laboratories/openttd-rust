@@ -26,6 +26,7 @@ use crate::cargotype::{CargoClass, CargoClasses};
 use crate::container_func::slide;
 use crate::debug::{Bytes, grf_msg};
 use crate::economy_type::Price;
+use crate::engine::Lifecycle;
 use crate::engine::access::EngineInfoRef;
 use crate::engine_capabilities::{get, index, iterate};
 use crate::engine_type::{EngineDisplayFlag, EngineDisplayFlags, EngineID, RailVehicleTypes};
@@ -44,7 +45,7 @@ use crate::services_assert::{assert_with, not_reached};
 use crate::sound_type::SoundID;
 use crate::table::strings::STR_NEWGRF_INVALID_ENGINE;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
-use crate::vehicle::{EngineRef, OpenTTDEngine, VehicleType};
+use crate::vehicle::{EngineRef, VehicleType};
 use crate::vehicle_func::CustomVehicleSpriteNum;
 use crate::window_type::WindowClass;
 use std::collections::BTreeMap;
@@ -76,7 +77,7 @@ pub struct Services {
     /// `_engine_pool.CleanPool()`.
     clean_pool: extern "C" fn(),
     /// `new Engine(type, internal_id)`: the new engine's record.
-    construct: extern "C" fn(u8, u16) -> *const OpenTTDEngine,
+    construct: extern "C" fn(u8, u16) -> *const Lifecycle,
     /// `new (index) Engine(type, internal_id)`.
     construct_at: extern "C" fn(u8, u16, u16),
     /// `GetFileByGRFID`: `_grf_files` is C++.
@@ -631,7 +632,7 @@ pub unsafe extern "C" fn openttd_rust_get_new_engine(
     r#type: u8,
     internal_id: u16,
     static_access: bool,
-) -> *const OpenTTDEngine {
+) -> *const Lifecycle {
     // SAFETY: The caller's contract.
     let file = unsafe { GRFFileRef::of(s.shared(), file) };
     get_new_engine(s, file, VehicleType(r#type), internal_id, static_access)
@@ -696,7 +697,7 @@ pub(crate) fn translate_refit_mask(refit_mask: u32, grffile: GRFFileRef<'_>) -> 
     let mut result = CargoTypes(0);
     for bit in crate::bitmath_func::SetBitIterator::new(u64::from(refit_mask)) {
         let cargo = get_cargo_translation(bit, grffile, true);
-        if is_valid_cargo_type(cargo.0) {
+        if is_valid_cargo_type(cargo) {
             result.set_bit(cargo);
         }
     }
@@ -1050,7 +1051,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
 
         // Apply default cargo translation map if cargo type hasn't been set, either
         // explicitly or by aircraft cargo handling.
-        if !is_valid_cargo_type(e.info().cargo_type().0) {
+        if !is_valid_cargo_type(e.info().cargo_type()) {
             e.info()
                 .set_cargo_type(get_cargo_type_by_label(get_active_cargo_label(
                     e.info().cargo_label(),
@@ -1119,7 +1120,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                     }
                     e.ship_veh_info().set_old_refittable(true);
                 } else if e.r#type() == VehicleType::VEH_TRAIN
-                    && e.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
+                    && e.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
                 {
                     // Train engines default to all cargoes, so you can build single-cargo
                     // consists with fast engines. Trains loading multiple cargoes may start
@@ -1160,7 +1161,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
             }
             unsafe { (*g).update_refittability(!(*g).cargo_allowed.none()) };
 
-            if is_valid_cargo_type(ei.cargo_type().0) {
+            if is_valid_cargo_type(ei.cargo_type()) {
                 unsafe { (*g).ctt_exclude_mask.clr_bit(ei.cargo_type()) };
             }
         }
@@ -1242,7 +1243,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
         }
 
         // Clear invalid cargoslots (from default vehicles or pre-NewCargo GRFs)
-        if is_valid_cargo_type(ei.cargo_type().0) && !cargo_mask().has_bit(ei.cargo_type()) {
+        if is_valid_cargo_type(ei.cargo_type()) && !cargo_mask().has_bit(ei.cargo_type()) {
             ei.set_cargo_type(CargoType::INVALID_CARGO);
         }
 
@@ -1252,7 +1253,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
         // a single cargo. The latter might have subtypes.
         if !only_defaultcargo
             && (e.r#type() != VehicleType::VEH_SHIP || e.ship_veh_info().old_refittable())
-            && is_valid_cargo_type(ei.cargo_type().0)
+            && is_valid_cargo_type(ei.cargo_type())
             && !ei.refit_mask().has_bit(ei.cargo_type())
         {
             ei.set_cargo_type(CargoType::INVALID_CARGO);
@@ -1260,7 +1261,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
 
         // Check if this engine's cargo type is valid. If not, set to the first refittable
         // cargo type. Finally disable the vehicle, if there is still no cargo.
-        if !is_valid_cargo_type(ei.cargo_type().0) && ei.refit_mask() != CargoTypes(0) {
+        if !is_valid_cargo_type(ei.cargo_type()) && ei.refit_mask() != CargoTypes(0) {
             // Figure out which CTT to use for the default cargo, if it is 'first refittable'.
             let file = defaultcargo_grf_or_grf(shared, e, g);
             if let Some(file) = file
@@ -1279,16 +1280,16 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                 }
             }
 
-            if !is_valid_cargo_type(ei.cargo_type().0) {
+            if !is_valid_cargo_type(ei.cargo_type()) {
                 // Use first refittable cargo slot
                 ei.set_cargo_type(CargoType(crate::bitmath_func::find_first_bit(
                     ei.refit_mask().0,
                 )));
             }
         }
-        if !is_valid_cargo_type(ei.cargo_type().0)
+        if !is_valid_cargo_type(ei.cargo_type())
             && e.r#type() == VehicleType::VEH_TRAIN
-            && e.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
+            && e.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
             && e.rail_veh_info().capacity() == 0
         {
             // For train engines which do not carry cargo it does not matter if their cargo type
@@ -1300,7 +1301,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                 )));
             }
         }
-        if !is_valid_cargo_type(ei.cargo_type().0) {
+        if !is_valid_cargo_type(ei.cargo_type()) {
             ei.set_climates(LandscapeTypes::EMPTY);
         }
 
@@ -1387,7 +1388,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
 
         // Skip wagons, there livery is defined via the engine
         if e.r#type() != VehicleType::VEH_TRAIN
-            || e.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
+            || e.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
         {
             let ls = crate::company_identity::get_engine_livery_scheme(
                 s.identity,

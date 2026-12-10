@@ -6,12 +6,6 @@
  */
 
 //! Shared `transport_type.h` values.
-/// Railway transport.
-pub const TRANSPORT_RAIL: u8 = TransportType::TRANSPORT_RAIL.0;
-/// Road transport.
-pub const TRANSPORT_ROAD: u8 = TransportType::TRANSPORT_ROAD.0;
-/// Water transport.
-pub const TRANSPORT_WATER: u8 = TransportType::TRANSPORT_WATER.0;
 
 /// Native `TransportType` with its unchanged uint8 representation.
 #[repr(transparent)]
@@ -22,7 +16,7 @@ impl TransportType {
     /// Begin of the iterator.
     pub const TRANSPORT_BEGIN: Self = Self(0);
     /// Transport by train
-    pub const TRANSPORT_RAIL: Self = Self(0);
+    pub const TRANSPORT_RAIL: Self = Self::TRANSPORT_BEGIN;
     /// Transport by road vehicle
     pub const TRANSPORT_ROAD: Self = Self(1);
     /// Transport over water

@@ -1759,7 +1759,7 @@ mod tests {
         thread_local! {
             static DAY: RefCell<Vec<Day>> = const { RefCell::new(Vec::new()) };
             static ANSWER: Cell<u16> = const { Cell::new(CALLBACK_FAILED) };
-            static ENGINE: Cell<*mut crate::vehicle::OpenTTDEngine> = const { Cell::new(null_mut()) };
+            static ENGINE: Cell<*mut crate::engine::Lifecycle> = const { Cell::new(null_mut()) };
         }
         fn day(event: Day) {
             DAY.with(|d| d.borrow_mut().push(event));
@@ -1804,7 +1804,7 @@ mod tests {
             }
             TABLE.with(|t| std::ptr::from_ref(*t))
         }
-        extern "C" fn engine_by_id(_: u16) -> *const crate::vehicle::OpenTTDEngine {
+        extern "C" fn engine_by_id(_: u16) -> *const crate::engine::Lifecycle {
             ENGINE.get()
         }
         extern "C" fn cargo_type(_: *mut VehicleRecord) -> u8 {

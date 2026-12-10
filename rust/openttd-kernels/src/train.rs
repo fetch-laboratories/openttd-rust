@@ -24,7 +24,7 @@ use crate::direction_func::{
     dir_to_diag_dir, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
-use crate::engine_type::{EngineID, EngineMiscFlag, VE_DISABLE_WAGON_POWER};
+use crate::engine_type::{EngineID, EngineMiscFlag, VisualEffect};
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::ground_vehicle::{AccelStatus, GroundVehicleFlags};
 use crate::map_func::{Map, World};
@@ -56,7 +56,7 @@ use crate::table::strings::{
     STR_NEWS_TRAIN_IS_STUCK,
 };
 use crate::tile_cmd::{VehicleEnterTileState, VehicleEnterTileStates};
-use crate::tile_type::{INVALID_TILE, TILE_SIZE, TileIndex, TileType};
+use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::train_reservation as reservation;
 use crate::train_state::State;
@@ -221,7 +221,7 @@ pub const CCF_ARRANGE: ConsistChangeFlags =
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Handle {
-    pub record: *mut crate::vehicle::OpenTTDVehicle,
+    pub record: *mut crate::vehicle_base::VehicleRecord,
     pub owner: *mut State,
 }
 impl PartialEq for Handle {
@@ -263,7 +263,7 @@ impl Handle {
     }
     /// The handle of a record the original already holds as a `Train *`, or
     /// [`Handle::NONE`] for null.
-    pub(crate) fn from_record(record: *mut crate::vehicle::OpenTTDVehicle) -> Self {
+    pub(crate) fn from_record(record: *mut crate::vehicle_base::VehicleRecord) -> Self {
         if record.is_null() {
             Self::NONE
         } else {
@@ -896,11 +896,11 @@ impl Game<'_> {
             crate::vehicle_effect::update_visual_effect(self.vs, self.services, u.vehicle(), true);
 
             if rvi_v.rail_veh_info().pow_wag_power() != 0
-                && e_u.rail_veh_info().railveh_type() == RailVehicleTypes::WAGON
+                && e_u.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
                 && crate::newgrf_vehicle::uses_wagon_override(self.vs.newgrf(), u.vehicle())
                 && !crate::bitmath_func::has_bit(
                     u.vehicle().cached_vis_effect(),
-                    VE_DISABLE_WAGON_POWER,
+                    VisualEffect::VE_DISABLE_WAGON_POWER.0,
                 )
             {
                 /* wagon is powered */
@@ -927,7 +927,7 @@ impl Game<'_> {
                 }
 
                 /* max speed is the minimum of the speed limits of all vehicles in the consist */
-                if (e_u.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
+                if (e_u.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
                     || self.wagon_speed_limits())
                     && !crate::newgrf_vehicle::uses_wagon_override(self.vs.newgrf(), u.vehicle())
                 {
@@ -1817,13 +1817,13 @@ impl Game<'_> {
         }
 
         /* update crossing we were approaching */
-        if crossing != TileIndex(INVALID_TILE) {
+        if crossing != TileIndex::INVALID {
             self.update_level_crossing(crossing, true, false);
         }
 
         /* maybe we are approaching crossing now, after reversal */
         crossing = self.train_approaching_crossing_tile(v);
-        if crossing != TileIndex(INVALID_TILE) {
+        if crossing != TileIndex::INVALID {
             self.maybe_bar_crossing_with_sound(crossing);
         }
 
@@ -2155,7 +2155,7 @@ impl Game<'_> {
             t.vehicle().tile(),
             crate::track_func::trackdir_to_exitdir(self.get_vehicle_trackdir(t), self.check()),
         );
-        if next_tile == TileIndex(INVALID_TILE)
+        if next_tile == TileIndex::INVALID
             || !self.is_tile_type(next_tile, TileType::MP_RAILWAY)
             || !self.world().has_signals(next_tile)
         {
@@ -2551,7 +2551,7 @@ impl Game<'_> {
             /* we may need to update crossing we were approaching,
              * but must be updated after the train has been marked crashed */
             let crossing = self.train_approaching_crossing_tile(this);
-            if crossing != TileIndex(INVALID_TILE) {
+            if crossing != TileIndex::INVALID {
                 self.update_level_crossing(crossing, true, false);
             }
 
@@ -3178,7 +3178,7 @@ impl Game<'_> {
 
                                 /* If we are approaching a crossing that is reserved, play the sound now. */
                                 let crossing = self.train_approaching_crossing_tile(v);
-                                if crossing != TileIndex(INVALID_TILE)
+                                if crossing != TileIndex::INVALID
                                     && self.has_crossing_reservation(crossing)
                                     && self.ambient()
                                 {
@@ -3649,7 +3649,7 @@ impl Game<'_> {
         crate::services_assert::assert_with(|| !v.vehicle().vehstatus().test(VehState::Crashed));
 
         if !self.train_can_leave_tile(v) {
-            return TileIndex(INVALID_TILE);
+            return TileIndex::INVALID;
         }
 
         let dir =
@@ -3661,7 +3661,7 @@ impl Game<'_> {
             || diag_dir_to_axis(dir, self.check()) == self.get_crossing_road_axis(tile)
             || !self.check_compatible_rail(v, tile)
         {
-            return TileIndex(INVALID_TILE);
+            return TileIndex::INVALID;
         }
 
         tile
@@ -4144,7 +4144,7 @@ impl Game<'_> {
                 // SAFETY: The shared table names the immutable station command table.
                 let commands = unsafe { &*(self.services.station_commands)() };
                 let tile = (commands.tile_area)(st, StationType::Rail.0).tile;
-                if tile != TileIndex(INVALID_TILE) {
+                if tile != TileIndex::INVALID {
                     this.vehicle().set_dest_tile(tile);
                 }
             }

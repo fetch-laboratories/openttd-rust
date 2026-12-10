@@ -7,11 +7,6 @@
 
 //! `linkgraph_type.h` values. `services.cpp` asserts every value.
 
-/// `INVALID_NODE`.
-pub const INVALID_NODE: u16 = NodeID::INVALID_NODE.0;
-/// `LinkGraphID::Invalid()`.
-pub const INVALID_LINK_GRAPH: u16 = LinkGraphID::INVALID.0;
-
 /// `LinkGraphID`, retaining the native u16 coordinate and reuse semantics.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -37,18 +32,10 @@ impl crate::pool::PoolId for LinkGraphJobID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EdgeUpdateModes(pub u8);
 impl EdgeUpdateModes {
-    /// `EdgeUpdateMode::Increase`.
-    pub const INCREASE: Self = Self::from_element(EdgeUpdateMode::Increase);
-    /// `EdgeUpdateMode::Refresh`.
-    pub const REFRESH: Self = Self::from_element(EdgeUpdateMode::Refresh);
-    /// `EdgeUpdateMode::Restricted`.
-    pub const RESTRICTED: Self = Self::from_element(EdgeUpdateMode::Restricted);
-    /// `EdgeUpdateMode::Unrestricted`.
-    pub const UNRESTRICTED: Self = Self::from_element(EdgeUpdateMode::Unrestricted);
     /// `EnumBitSet::Test`: whether the set holds the update mode `element`.
     #[must_use]
     pub const fn test(self, element: EdgeUpdateMode) -> bool {
-        self.0 & Self::from_element(element).0 != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Set union, `{a, b}`.
     #[must_use]
@@ -86,7 +73,10 @@ impl LinkGraphJobID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EdgeUpdateMode(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class EdgeUpdateMode` (linkgraph_type.h)"
+)]
 impl EdgeUpdateMode {
     /// Increase capacity.
     pub const Increase: Self = Self(0);
@@ -122,9 +112,8 @@ impl EdgeUpdateModes {
     pub const EMPTY: Self = Self(0);
     /// Native `EnumBitSet` construction from one element (a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: EdgeUpdateMode) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 

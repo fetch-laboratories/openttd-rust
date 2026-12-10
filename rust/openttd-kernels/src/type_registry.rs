@@ -257,6 +257,11 @@ pub struct RailServices {
     pub(crate) set_fallback_railtype: extern "C" fn(*mut RailTypeInfo, u8),
     /// Store `RailTypeInfo::flags`.
     pub(crate) set_flags: extern "C" fn(*mut RailTypeInfo, RailTypeFlags),
+    /// Store `RailTypeInfo::grffile[rtsg]`.
+    pub(crate) set_grffile: extern "C" fn(*mut RailTypeInfo, u8, *const crate::newgrf::GRFFile),
+    /// Store `RailTypeInfo::group[rtsg]`.
+    pub(crate) set_group:
+        extern "C" fn(*mut RailTypeInfo, u8, *const crate::newgrf_spritegroup::SpriteGroup),
     /// Store `RailTypeInfo::introduces_railtypes`.
     pub(crate) set_introduces_railtypes: extern "C" fn(*mut RailTypeInfo, RailTypes),
     /// Store `RailTypeInfo::introduction_date`.
@@ -324,6 +329,11 @@ pub struct RoadServices {
     pub(crate) set_cost_multiplier: extern "C" fn(*mut RoadTypeInfo, u16),
     /// Store `RoadTypeInfo::flags`.
     pub(crate) set_flags: extern "C" fn(*mut RoadTypeInfo, RoadTypeFlags),
+    /// Store `RoadTypeInfo::grffile[rotsg]`.
+    pub(crate) set_grffile: extern "C" fn(*mut RoadTypeInfo, u8, *const crate::newgrf::GRFFile),
+    /// Store `RoadTypeInfo::group[rotsg]`.
+    pub(crate) set_group:
+        extern "C" fn(*mut RoadTypeInfo, u8, *const crate::newgrf_spritegroup::SpriteGroup),
     /// Store `RoadTypeInfo::introduces_roadtypes`.
     pub(crate) set_introduces_roadtypes: extern "C" fn(*mut RoadTypeInfo, RoadTypes),
     /// Store `RoadTypeInfo::introduction_date`.
@@ -378,6 +388,8 @@ pub(crate) const TEST_RAIL: RailServices = RailServices {
     set_curve_speed: crate::test_tables::unreachable2,
     set_fallback_railtype: crate::test_tables::unreachable2,
     set_flags: crate::test_tables::unreachable2,
+    set_grffile: crate::test_tables::unreachable3,
+    set_group: crate::test_tables::unreachable3,
     set_introduces_railtypes: crate::test_tables::unreachable2,
     set_introduction_date: crate::test_tables::unreachable2,
     set_label: crate::test_tables::unreachable2,
@@ -413,6 +425,8 @@ pub(crate) const TEST_ROAD: RoadServices = RoadServices {
     powered_roadtypes_set: crate::test_tables::unreachable2,
     set_cost_multiplier: crate::test_tables::unreachable2,
     set_flags: crate::test_tables::unreachable2,
+    set_grffile: crate::test_tables::unreachable3,
+    set_group: crate::test_tables::unreachable3,
     set_introduces_roadtypes: crate::test_tables::unreachable2,
     set_introduction_date: crate::test_tables::unreachable2,
     set_label: crate::test_tables::unreachable2,
@@ -1367,6 +1381,8 @@ crate::abi::layouts! {
         set_curve_speed,
         set_fallback_railtype,
         set_flags,
+        set_grffile,
+        set_group,
         set_introduces_railtypes,
         set_introduction_date,
         set_label,
@@ -1399,6 +1415,8 @@ crate::abi::layouts! {
         powered_roadtypes_set,
         set_cost_multiplier,
         set_flags,
+        set_grffile,
+        set_group,
         set_introduces_roadtypes,
         set_introduction_date,
         set_label,

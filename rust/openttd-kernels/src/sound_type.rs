@@ -6,10 +6,6 @@
  */
 
 //! Shared `sound_type.h` values.
-pub const SND_05_TRAIN_THROUGH_TUNNEL: u16 = SoundFx::SND_05_TRAIN_THROUGH_TUNNEL.0 as u16;
-
-/// `SND_14_CASHTILL`.
-pub const SND_14_CASHTILL: u16 = SoundFx::SND_14_CASHTILL.0 as u16;
 
 /// Baseset sound effects in TTD/`NewGRF` order. The first two samples in the baseset
 /// occur at position 39 here; enum names identify baseset positions, so names 02

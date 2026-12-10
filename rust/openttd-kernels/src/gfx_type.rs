@@ -9,10 +9,6 @@ pub type PaletteID = u32;
 
 /// `MILLISECONDS_PER_TICK`.
 pub(crate) const MILLISECONDS_PER_TICK: u32 = 27;
-pub const COLOUR_RED: u8 = Colours::COLOUR_RED.0;
-pub const COLOUR_BLUE: u8 = Colours::COLOUR_BLUE.0;
-pub const COLOUR_ORANGE: u8 = Colours::COLOUR_ORANGE.0;
-pub const COLOUR_GREEN: u8 = Colours::COLOUR_GREEN.0;
 
 /// Native `gfx_type.h::Colours`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -22,7 +18,7 @@ pub struct Colours(pub u8);
 impl Colours {
     /// Beginning of the native colour range.
     pub const COLOUR_BEGIN: Self = Self(0);
-    /// Native `COLOUR_DARK_BLUE`.
+    /// Native `COLOUR_DARK_BLUE`, which the pin defines as `COLOUR_BEGIN` (`gfx_type.h:284`).
     pub const COLOUR_DARK_BLUE: Self = Self::COLOUR_BEGIN;
     /// Native `COLOUR_PALE_GREEN`.
     pub const COLOUR_PALE_GREEN: Self = Self(1);

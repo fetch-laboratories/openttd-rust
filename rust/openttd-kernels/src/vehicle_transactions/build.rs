@@ -107,7 +107,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
         return Result::default();
     }
     /* Validate the cargo type. */
-    if cargo >= CargoType::NUM_CARGO.0 && is_valid_cargo_type(cargo) {
+    if cmd.cargo >= CargoType::NUM_CARGO && is_valid_cargo_type(cmd.cargo) {
         value.error(StringID::INVALID_STRING_ID);
         return Result::default();
     }
@@ -126,8 +126,8 @@ pub(crate) unsafe fn cmd_build_vehicle(
     let refitting = (c.valid_cargo)(cargo) && cargo != default_cargo;
     /* Check whether the number of vehicles we need to build can be built according to pool space. */
     let count = match kind {
-        VehicleType::TRAIN => {
-            u32::from(e.rail_veh_info().railveh_type() == RailVehicleTypes::MULTIHEAD)
+        VehicleType::VEH_TRAIN => {
+            u32::from(e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_MULTIHEAD)
                 + 1
                 + crate::engine_capabilities::count_articulated_parts(
                     r.capabilities,
@@ -135,16 +135,18 @@ pub(crate) unsafe fn cmd_build_vehicle(
                     false,
                 )
         }
-        VehicleType::ROAD => {
+        VehicleType::VEH_ROAD => {
             1 + crate::engine_capabilities::count_articulated_parts(
                 r.capabilities,
                 EngineID(engine),
                 false,
             )
         }
-        VehicleType::SHIP => 1,
-        VehicleType::AIRCRAFT => {
-            if e.aircraft_veh_info().subtype() & crate::engine_type::AIR_CTOL != 0 {
+        VehicleType::VEH_SHIP => 1,
+        VehicleType::VEH_AIRCRAFT => {
+            if e.aircraft_veh_info().subtype() & crate::engine_type::AircraftSubTypeBits::AIR_CTOL.0
+                != 0
+            {
                 2
             } else {
                 3
@@ -164,8 +166,8 @@ pub(crate) unsafe fn cmd_build_vehicle(
      * and (train) wagons don't have an unit number in any scenario. */
     let unit = if flags.test(DoCommandFlag::QueryCost)
         || flags.test(DoCommandFlag::AutoReplace)
-        || (kind == VehicleType::TRAIN
-            && e.rail_veh_info().railveh_type() == RailVehicleTypes::WAGON)
+        || (kind == VehicleType::VEH_TRAIN
+            && e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON)
     {
         0
     } else {
@@ -188,7 +190,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
      * seeds to prevent desyncs. */
     let seeds = unsafe { (s.random.save)() };
     let v = match kind {
-        VehicleType::TRAIN => unsafe {
+        VehicleType::VEH_TRAIN => unsafe {
             rail::cmd_build_rail_vehicle(
                 s,
                 temporary,
@@ -199,7 +201,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 },
             )
         },
-        VehicleType::ROAD => unsafe {
+        VehicleType::VEH_ROAD => unsafe {
             construct::cmd_build_road_vehicle(
                 s,
                 temporary,
@@ -210,7 +212,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 },
             )
         },
-        VehicleType::SHIP => unsafe {
+        VehicleType::VEH_SHIP => unsafe {
             crate::ship_control::cmd_build_ship(
                 s,
                 temporary,
@@ -221,7 +223,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 },
             )
         },
-        VehicleType::AIRCRAFT => unsafe {
+        VehicleType::VEH_AIRCRAFT => unsafe {
             construct::cmd_build_aircraft(
                 s,
                 temporary,
@@ -271,7 +273,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                 )
             };
             value.add(Cost(temporary, b.cost));
-        } else if kind == VehicleType::TRAIN || kind == VehicleType::ROAD {
+        } else if kind == VehicleType::VEH_TRAIN || kind == VehicleType::VEH_ROAD {
             /* Fill in non-refitted capacities */
             result.capacity.cargo = crate::engine_capabilities::get_capacity_of_articulated_parts(
                 r.capabilities,
@@ -294,7 +296,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             }
         }
         if flags.test(DoCommandFlag::Execute) {
-            if kind == VehicleType::TRAIN
+            if kind == VehicleType::VEH_TRAIN
                 && cmd.use_free_vehicles
                 && !flags.test(DoCommandFlag::AutoReplace)
                 && (s.is_engine)(v)

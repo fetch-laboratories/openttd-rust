@@ -37,7 +37,7 @@ use crate::bridge::MAX_BRIDGES;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::TownAcceptanceEffect;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, OWNER_TOWN, Owner};
+use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, Owner};
 use crate::direction_func::{
     change_diag_dir, diag_dir_to_axis, is_valid_diag_direction, reverse_diag_dir,
 };
@@ -219,13 +219,12 @@ impl TownActions {
     }
 }
 
-pub use crate::town_type::TownId;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TownRef {
     pub shell: *mut crate::town_type::TownHandle,
     pub state: *mut State,
-    pub id: TownId,
+    pub id: TownID,
 }
 use crate::game_state::GameState;
 use crate::raw_field::{read_field, write_field};
@@ -364,7 +363,7 @@ unsafe fn supplied_history(
     cargo: CargoType,
     period: u8,
 ) -> Option<SuppliedHistory> {
-    if !is_valid_cargo_type(cargo.0) {
+    if !is_valid_cargo_type(cargo) {
         return None;
     }
     let index = unsafe { find_supplied(state, cargo) };
@@ -539,8 +538,8 @@ unsafe fn change_population(
 /// `Town::Iterate()`: the valid towns in pool order from `TownID::BEGIN`. `next(from)`
 /// is the pool's next valid index at or after `from`, or `u32::MAX` past the end; it is
 /// called only when the iteration advances, after the previous town's visit.
-pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = TownId> {
-    let mut from = Some(u32::from(TownId::BEGIN.0));
+pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = TownID> {
+    let mut from = Some(u32::from(TownID::BEGIN.0));
     std::iter::from_fn(move || {
         let id = next(from?);
         if id == u32::MAX {
@@ -548,12 +547,12 @@ pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = 
             return None;
         }
         from = Some(id.wrapping_add(1));
-        Some(TownId(id as u16))
+        Some(TownID(id as u16))
     })
 }
 /// `Town::Iterate()` over a lookup that resolves each town, ending at a null shell.
 pub(crate) fn iterate_refs(mut next: impl FnMut(u32) -> TownRef) -> impl Iterator<Item = TownRef> {
-    let mut from = Some(u32::from(TownId::BEGIN.0));
+    let mut from = Some(u32::from(TownID::BEGIN.0));
     std::iter::from_fn(move || {
         let town = next(from?);
         if town.shell.is_null() {
@@ -1408,14 +1407,16 @@ impl Engine<'_> {
     }
 }
 /// `{DoCommandFlag::Auto, DoCommandFlag::NoWater}`.
-const DC_AUTO_NO_WATER: DoCommandFlags =
-    DoCommandFlags(DoCommandFlag::AUTO | DoCommandFlag::NO_WATER);
+const DC_AUTO_NO_WATER: DoCommandFlags = DoCommandFlags::from_element(DoCommandFlag::Auto)
+    .with(DoCommandFlags::from_element(DoCommandFlag::NoWater));
 /// `{DoCommandFlag::Execute, DoCommandFlag::Auto, DoCommandFlag::NoWater}`.
 const DC_EXECUTE_AUTO_NO_WATER: DoCommandFlags =
-    DoCommandFlags(DoCommandFlag::EXECUTE | DoCommandFlag::AUTO | DoCommandFlag::NO_WATER);
+    DoCommandFlags::from_element(DoCommandFlag::Execute)
+        .with(DoCommandFlags::from_element(DoCommandFlag::Auto))
+        .with(DoCommandFlags::from_element(DoCommandFlag::NoWater));
 /// `{DoCommandFlag::Execute, DoCommandFlag::Auto}`.
-const DC_EXECUTE_AUTO: DoCommandFlags =
-    DoCommandFlags(DoCommandFlag::EXECUTE | DoCommandFlag::AUTO);
+const DC_EXECUTE_AUTO: DoCommandFlags = DoCommandFlags::from_element(DoCommandFlag::Execute)
+    .with(DoCommandFlags::from_element(DoCommandFlag::Auto));
 /// Growth rates, station ratings and growth state (`town_cmd.cpp`).
 impl Engine<'_> {
     /// `ForAllStationsNearTown`: `func` receives the station catchment table with
@@ -1584,7 +1585,9 @@ impl Engine<'_> {
         const ASSUME_MAX_SPEED: u16 = 50;
         let mut best_rt = RoadType::ROADTYPE_ROAD;
         let mut best_speed = None;
-        for rt in crate::road::get_mask_for_road_tram_type(crate::road_type::RTT_ROAD).iter() {
+        for rt in crate::road::get_mask_for_road_tram_type(crate::road_type::RoadTramType::RTT_ROAD)
+            .iter()
+        {
             let rti = (self.leaves.road_info)(rt.0);
             /* Can town build this road. */
             if !rti.town_build {
@@ -2602,7 +2605,7 @@ impl Engine<'_> {
         /* Current "company" is a town */
         // Ordinary shared commands are noexcept; restore the original company on each return.
         // The exchange service carries the saved `CompanyID` in its base integer.
-        let cur_company = CompanyID((self.leaves.exchange_company)(u32::from(OWNER_TOWN)) as u8);
+        let cur_company = CompanyID((self.leaves.exchange_company)(u32::from(Owner::TOWN.0)) as u8);
         let mut tile = self.xy(); // The tile we are working with ATM
 
         /* Find a road that we can base the construction on. */
@@ -3454,7 +3457,7 @@ pub(crate) unsafe fn get_rating(
 #[derive(Clone, Copy)]
 pub(crate) struct RatedTown {
     pub state: *mut State,
-    pub id: TownId,
+    pub id: TownID,
     pub shell: *const crate::town_type::TownHandle,
 }
 /// The arguments of one `ChangeTownRating` call; `company` is `_current_company` and
@@ -3548,7 +3551,7 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
             &*services,
             RatedTown {
                 state,
-                id: TownId(town as u16),
+                id: TownID(town as u16),
                 shell: shell as *const crate::town_type::TownHandle,
             },
             RatingChange {
@@ -3565,7 +3568,7 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
 /// `Town::GetPercentTransported`: the last-month transported percentage of a cargo.
 /// SAFETY: Serialized live owner; no callback or owner borrow survives this call.
 pub(crate) unsafe fn get_percent_transported(state: *const State, cargo_type: CargoType) -> u8 {
-    if !is_valid_cargo_type(cargo_type.0) {
+    if !is_valid_cargo_type(cargo_type) {
         return 0;
     }
     let rows = unsafe { &(*state).supplied };
@@ -3851,7 +3854,7 @@ mod policy_tests {
         if ABSENT.get() {
             0
         } else {
-            crate::tile_type::MP_HOUSE
+            crate::tile_type::TileType::MP_HOUSE.0
         }
     }
     extern "C" fn no_towns() -> usize {
@@ -5146,7 +5149,7 @@ mod protocol_tests {
         TownRef {
             shell: ptr::null_mut(),
             state: owner(),
-            id: TownId(0),
+            id: TownID(0),
         }
     }
     extern "C" fn loop_tile(_: u32) -> HouseLoopTile {
@@ -5299,7 +5302,7 @@ mod protocol_tests {
     }
     extern "C" fn road_tile_at_centre(tile: u32) -> u8 {
         if tile == 2080 {
-            crate::tile_type::MP_ROAD
+            crate::tile_type::TileType::MP_ROAD.0
         } else {
             0
         }
@@ -5894,7 +5897,7 @@ mod protocol_tests {
         let world = crate::map_func::World::new(unsafe { &*services });
         let _ = world
             .types
-            .set_kind(TileIndex(2080), crate::tile_type::MP_ROAD << 4);
+            .set_kind(TileIndex(2080), crate::tile_type::TileType::MP_ROAD.0 << 4);
         let _ = world.types.set_m4(TileIndex(2080), 0);
         with(|w| {
             w.writes.clear();

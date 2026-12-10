@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Depot and list command dispatch with retained, transaction-local selection.
-use super::{CommonServices, ERROR, SelectionServices, depot_list, generate_list};
+use super::{CommonServices, SelectionServices, depot_list, generate_list};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
@@ -143,17 +143,17 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
     let b = s.common.base;
     let mut list = List::new();
     if !cmd.vli.valid() || !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vli.vtype) {
-        (b.cost.error)(cost, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     }
     if cmd.vehicle_list_window {
         if !unsafe { generate(s, &mut list, &cmd.vli) } {
-            (b.cost.error)(cost, ERROR);
+            crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
             return;
         }
     } else {
         if !depot(s, cmd.tile) {
-            (b.cost.error)(cost, ERROR);
+            crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
             return;
         }
         /* Get the list of vehicles in the depot */
@@ -244,7 +244,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
     if !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vehicle_type)
         || !depot(s, cmd.tile)
     {
-        (b.cost.error)(cost, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     }
     /* Get the list of vehicles in the depot */
@@ -260,7 +260,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
             },
         );
     }
-    (b.cost.error)(last_error, ERROR);
+    crate::command_func::cmd_error(crate::services::Cost(last_error, b.cost));
     let mut had_success = false;
     for i in 0..list.0.len() {
         let v = list.0[i];
@@ -325,7 +325,7 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
     if !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vehicle_type)
         || !depot(s, cmd.tile)
     {
-        (b.cost.error)(cost, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     }
     /* Get the list of vehicles in the depot */
@@ -403,7 +403,7 @@ unsafe fn send_one(
     let b = s.common.base;
     let v = crate::orders::vehicle_get_if_valid(veh_id, b.groups.vehicles.orders());
     let Some(v) = v.filter(|v| v.is_primary_vehicle()) else {
-        (b.cost.error)(cost, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     };
     (s.send)(cost, v.shell().cast(), flags.0, depot_cmd.0);
@@ -420,7 +420,7 @@ unsafe fn send_all_vehicles_to_depot(
     let b = s.common.base;
     let mut list = List::new();
     if !unsafe { generate(s, &mut list, vli) } {
-        (b.cost.error)(cost, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     }
     /* Send all the vehicles to a depot */
@@ -455,7 +455,7 @@ unsafe fn send_all_vehicles_to_depot(
     if had_success {
         (b.cost.zero)(cost);
     } else {
-        (b.cost.error)(cost, ERROR);
+        crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
     }
 }
 /// `CmdSendVehicleToDepot`'s arguments.
@@ -483,7 +483,7 @@ pub(crate) unsafe fn cmd_send_vehicle_to_depot(
     if cmd.depot_cmd.0 & s.mass_send != 0 {
         /* Mass goto depot requested */
         if !cmd.vli.valid() {
-            (s.common.base.cost.error)(cost, ERROR);
+            crate::command_func::cmd_error(crate::services::Cost(cost, s.common.base.cost));
             return;
         }
         unsafe {

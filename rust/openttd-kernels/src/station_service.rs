@@ -18,10 +18,10 @@ use crate::base_station_base::xy;
 use crate::bitmath_func::{clr_bit64, gb, has_bit, has_bit64, set_bit64};
 use crate::cargo_payment::NativePayment;
 use crate::cargo_storage::{StationCargoList, VehicleCargoList};
-use crate::cargo_type::{CargoArray, CargoType, CargoTypes, NUM_CARGO};
+use crate::cargo_type::{CargoArray, CargoType, CargoTypes};
 use crate::cargopacket::MoveToAction;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, OWNER_END, Owner};
+use crate::company_type::{CompanyID, Owner};
 use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph_type::NodeID;
 use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
@@ -118,7 +118,7 @@ pub struct Fields {
 }
 pub struct Service {
     fields: Fields,
-    cargo: [CargoFields; NUM_CARGO as usize],
+    cargo: [CargoFields; CargoType::NUM_CARGO.0 as usize],
     // Each entry is raw-owned: native iterators retain raw pointers, so even a
     // temporary Box/&mut reborrow on a surviving entry would invalidate them.
     queue: Vec<*mut QueueEntry>,
@@ -188,7 +188,7 @@ impl Service {
                 time_since_unload: 255,
                 last_vehicle_type: VehicleType::VEH_INVALID.0,
             },
-            cargo: [CargoFields::default(); NUM_CARGO as usize],
+            cargo: [CargoFields::default(); CargoType::NUM_CARGO.0 as usize],
             queue: Vec::new(),
             catchment: crate::station::Catchment::default(),
         }
@@ -574,7 +574,7 @@ impl CargoFields {
 /// `GetAcceptanceMask`: get a mask of the cargo types that the station accepts.
 pub(crate) unsafe fn acceptance_mask(state: *mut Service) -> CargoTypes {
     let mut mask = 0;
-    for cargo in 0..NUM_CARGO {
+    for cargo in 0..CargoType::NUM_CARGO.0 {
         if unsafe { CargoFields::status(cp(state, CargoType(cargo))) }.test(GoodsState::Acceptance)
         {
             set_bit64(&mut mask, cargo);
@@ -650,7 +650,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
     /* old accepted goods types */
     let old_acc = unsafe { acceptance_mask(state) };
     /* And retrieve the acceptance. */
-    let mut acceptance = [0_u32; NUM_CARGO as usize];
+    let mut acceptance = [0_u32; CargoType::NUM_CARGO.0 as usize];
     // SAFETY: Live owner; the tile procs cannot reset this station's catchment.
     if !unsafe { crate::station::rect_is_empty(state) } {
         let c = crate::station::Ctx::from_shared(unsafe { &*w.shared });
@@ -659,7 +659,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
     }
     /* Adjust in case our station only accepts fewer kinds of goods */
     let facilities = StationFacilities((w.facilities)(st));
-    for cargo in (0..NUM_CARGO).map(CargoType) {
+    for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
         let mut amt = acceptance[usize::from(cargo.0)];
         /* Make sure the station can accept the goods type. */
         let is_passengers = (w.passenger_cargo)(cargo.0);
@@ -724,7 +724,7 @@ unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
     let state = (w.owner)(st);
     /* Collect cargoes accepted since the last big tick. */
     let mut cargoes = 0_u64;
-    for cargo_type in 0..NUM_CARGO {
+    for cargo_type in 0..CargoType::NUM_CARGO.0 {
         if unsafe { CargoFields::status(cp(state, CargoType(cargo_type))) }
             .test(GoodsState::AcceptedBigtick)
         {
@@ -871,7 +871,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
                 rating += b >> 2;
             }
             let mut waittime = unsafe { (*ge).time_since_pickup };
-            if VehicleType(unsafe { (*state).fields.last_vehicle_type }) == VehicleType::SHIP {
+            if VehicleType(unsafe { (*state).fields.last_vehicle_type }) == VehicleType::VEH_SHIP {
                 waittime >>= 2;
             }
             if waittime <= 21 {
@@ -985,7 +985,7 @@ pub(crate) unsafe fn station_monthly_loop(w: &World) {
             continue;
         }
         let state = (w.owner)(st);
-        for cargo in (0..NUM_CARGO).map(CargoType) {
+        for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
             let ge = unsafe { cp(state, cargo) };
             let mut status = unsafe { CargoFields::status(ge) };
             status.set_to(GoodsState::LastMonth, status.test(GoodsState::CurrentMonth));
@@ -1164,8 +1164,8 @@ pub(crate) unsafe fn move_goods_to_station(
         amount = amount.wrapping_mul(rating(first_state) + 1);
         return unsafe { update_station_waiting(first_station, cargo, amount, source, w, visits) };
     }
-    let mut company_best = [0_u32; OWNER_END as usize]; // best rating for each company, including OWNER_NONE
-    let mut company_sum = [0_u32; OWNER_END as usize]; // sum of ratings for each company
+    let mut company_best = [0_u32; Owner::OWNER_END.0 as usize]; // best rating for each company, including OWNER_NONE
+    let mut company_sum = [0_u32; Owner::OWNER_END.0 as usize]; // sum of ratings for each company
     let mut best_rating = 0;
     let mut best_sum = 0_u32; // sum of best ratings for each company
     for &(_, state, owner, _) in &used_stations {
@@ -1307,7 +1307,7 @@ pub(crate) unsafe fn reroute_cargo(
 #[allow(clippy::too_many_lines)]
 unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visits: &Visits) {
     let map = crate::map_func::World::new(unsafe { &*w.shared });
-    for cargo in (0..NUM_CARGO).map(CargoType) {
+    for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
         let auto_distributed = (l.automatic_distribution)(cargo.0);
         let lg = live::station_graph(from, cargo, l.graphs);
         if lg.is_null() {
@@ -1515,7 +1515,7 @@ unsafe fn station_handle_big_tick(st: *mut BaseStation, w: &World) -> bool {
     }
     if (w.is_station)(st) {
         unsafe { trigger_watched_cargo_callbacks(st, w) };
-        for cargo in (0..NUM_CARGO).map(CargoType) {
+        for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
             let ge = unsafe { cp(state, cargo) };
             let mut status = unsafe { CargoFields::status(ge) };
             status.reset(GoodsState::AcceptedBigtick);
@@ -1691,7 +1691,7 @@ fn iterate_vehicle_parts(v: VehicleRef, mut action: impl FnMut(VehicleRef) -> bo
         if !action(part) {
             return false;
         }
-        if part.vehicle_type() == VehicleType::TRAIN
+        if part.vehicle_type() == VehicleType::VEH_TRAIN
             && crate::ground_vehicle::is_multiheaded(part.subtype())
             && !action(part.other_multiheaded_part().unwrap())
         {
@@ -1703,7 +1703,8 @@ fn iterate_vehicle_parts(v: VehicleRef, mut action: impl FnMut(VehicleRef) -> bo
             None
         };
     }
-    if v.vehicle_type() == VehicleType::AIRCRAFT && crate::aircraft::is_normal_aircraft(v.subtype())
+    if v.vehicle_type() == VehicleType::VEH_AIRCRAFT
+        && crate::aircraft::is_normal_aircraft(v.subtype())
     {
         // SAFETY: A normal aircraft always has its shadow as the next part; the original
         // dereferences `Next()` unchecked.
@@ -1757,8 +1758,9 @@ fn reserve_consist(
             false
         } else {
             let kind = v.vehicle_type();
-            (kind != VehicleType::TRAIN || !crate::ground_vehicle::is_rear_dualheaded(v.subtype()))
-                && (kind != VehicleType::AIRCRAFT
+            (kind != VehicleType::VEH_TRAIN
+                || !crate::ground_vehicle::is_rear_dualheaded(v.subtype()))
+                && (kind != VehicleType::VEH_AIRCRAFT
                     || crate::aircraft::is_normal_aircraft(v.subtype()))
                 && (must_reserve || control.refit_cargo == (l.cargo_type)(v))
         };
@@ -1799,7 +1801,7 @@ fn get_load_amount(
     let e = (vehicle.engine)(v);
     let mut load_amount = u32::from(e.info().load_amount());
     /* The default loadamount for mail is 1/4 of the load amount for passengers */
-    let air_mail = v.vehicle_type() == VehicleType::AIRCRAFT
+    let air_mail = v.vehicle_type() == VehicleType::VEH_AIRCRAFT
         && !crate::aircraft::is_normal_aircraft(v.subtype());
     if air_mail {
         load_amount = ceil_div(load_amount, 4);
@@ -2021,7 +2023,8 @@ fn handle_station_refit(
         }
     }
     /* Refit if given a valid cargo. */
-    if new_cargo_type.0 < NUM_CARGO && new_cargo_type.0 != (l.cargo_type)(v_start) {
+    if new_cargo_type < CargoType::NUM_CARGO && new_cargo_type != CargoType((l.cargo_type)(v_start))
+    {
         /* StationID::Invalid() because in the DT_MANUAL case that's correct and in the DT_(A)SYMMETRIC
          * cases the next hop of the vehicle doesn't really tell us anything if the cargo had been
          * "via any station" before reserving. We rather produce some more "any station" cargo than
@@ -2137,7 +2140,7 @@ fn update_load_unload_ticks(
     w: &World,
     l: &Loading,
 ) {
-    if front.vehicle_type() == VehicleType::TRAIN && (l.station_length_penalty)() {
+    if front.vehicle_type() == VehicleType::VEH_TRAIN && (l.station_length_penalty)() {
         /* Each platform tile is worth 2 rail vehicles. */
         let cached_length = u32::from(crate::raw_field::read_field!(
             front.ground_cache(),
@@ -2174,7 +2177,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let control = (l.control)(front);
     let use_autorefit =
         control.refit && CargoType(control.refit_cargo) == CargoType::CARGO_AUTO_REFIT;
-    let mut consist_capleft: CargoArray = [0; NUM_CARGO as usize];
+    let mut consist_capleft: CargoArray = [0; CargoType::NUM_CARGO.0 as usize];
     if if control.improved && use_autorefit {
         (l.get_payment)(front).is_null()
     } else {
@@ -2200,7 +2203,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     if control.ticks != 0 {
         return;
     }
-    if front.vehicle_type() == VehicleType::TRAIN && {
+    if front.vehicle_type() == VehicleType::VEH_TRAIN && {
         let tile = front.tile();
         let world = crate::map_func::World::new(unsafe { &*w.shared });
         !world.is_tile_type(tile, crate::tile_type::TileType::MP_STATION)
@@ -2374,9 +2377,9 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         v.set_refit_cap(v.cargo_cap());
         /* update stats */
         let t = match front.vehicle_type() {
-            VehicleType::TRAIN | VehicleType::SHIP => i32::from(front.cached_max_speed()),
-            VehicleType::ROAD => i32::from(front.cached_max_speed()) / 2,
-            VehicleType::AIRCRAFT => {
+            VehicleType::VEH_TRAIN | VehicleType::VEH_SHIP => i32::from(front.cached_max_speed()),
+            VehicleType::VEH_ROAD => i32::from(front.cached_max_speed()) / 2,
+            VehicleType::VEH_AIRCRAFT => {
                 // Convert to old units.
                 crate::aircraft::speed_old_units(u32::from(front.cached_max_speed())) as i32
             }
@@ -2505,7 +2508,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         current = v.next();
     }
     if anything_loaded || anything_unloaded {
-        if front.vehicle_type() == VehicleType::TRAIN {
+        if front.vehicle_type() == VehicleType::VEH_TRAIN {
             crate::newgrf_station::trigger_station_randomisation(
                 st.base,
                 front.tile(),
@@ -2518,7 +2521,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 StationAnimationTrigger::VehicleLoads,
                 CargoType::INVALID_CARGO,
             );
-        } else if front.vehicle_type() == VehicleType::ROAD {
+        } else if front.vehicle_type() == VehicleType::VEH_ROAD {
             crate::newgrf_roadstop::trigger_road_stop_randomisation(
                 st.base,
                 front.tile(),
@@ -2570,7 +2573,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             if OrderLoadType(control.load_type) == OrderLoadType::FullLoadAny {
                 /* if the aircraft carries passengers and is NOT full, then
                  * continue loading, no matter how much mail is in */
-                if (front.vehicle_type() == VehicleType::AIRCRAFT
+                if (front.vehicle_type() == VehicleType::VEH_AIRCRAFT
                     && (l.passenger_cargo)(front)
                     && u32::from(front.cargo_cap()) > l.cargo_list(front).stored_count())
                     || (cargo_not_full != 0 && (cargo_full & !cargo_not_full) == 0)
@@ -2746,7 +2749,7 @@ unsafe fn load_unload_station_queue(
 /// `ModifyStationRatingAround`'s per-station update: change the rating of every goods entry
 /// with any status by `amount`.
 pub(crate) unsafe fn modify_rating(state: *mut Service, amount: i32) {
-    for cargo in (0..NUM_CARGO).map(CargoType) {
+    for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
         let ge = unsafe { cp(state, cargo) };
         if unsafe { CargoFields::status(ge) }.any() {
             unsafe {

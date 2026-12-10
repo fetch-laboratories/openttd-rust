@@ -132,8 +132,42 @@ impl RoadTypeFlags {
     }
 }
 
-/// `RoadTypeSpriteGroup::ROTSG_END`.
-pub const ROTSG_END: u8 = 12;
+/// `RoadTypeSpriteGroup`: sprite groups for a road type.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RoadTypeSpriteGroup(pub u8);
+
+#[allow(dead_code, reason = "road.h's whole enum; Rust reads ROTSG_END only")]
+impl RoadTypeSpriteGroup {
+    /// Optional: Cursor and toolbar icon images
+    pub const ROTSG_CURSORS: Self = Self(0);
+    /// Optional: Images for overlaying track
+    pub const ROTSG_OVERLAY: Self = Self(1);
+    /// Required: Main group of ground images
+    pub const ROTSG_GROUND: Self = Self(2);
+    /// Optional: Ground images for tunnels
+    pub const ROTSG_TUNNEL: Self = Self(3);
+    /// Optional: Catenary front
+    pub const ROTSG_CATENARY_FRONT: Self = Self(4);
+    /// Optional: Catenary back
+    pub const ROTSG_CATENARY_BACK: Self = Self(5);
+    /// Required: Bridge surface images
+    pub const ROTSG_BRIDGE: Self = Self(6);
+    /// Placeholder, if we need specific level crossing sprites.
+    #[allow(non_upper_case_globals, reason = "road.h's ROTSG_reserved2")]
+    pub const ROTSG_reserved2: Self = Self(7);
+    /// Optional: Depot images
+    pub const ROTSG_DEPOT: Self = Self(8);
+    /// Placeholder, if we add road fences (for highways).
+    #[allow(non_upper_case_globals, reason = "road.h's ROTSG_reserved3")]
+    pub const ROTSG_reserved3: Self = Self(9);
+    /// Required: Bay stop surface
+    pub const ROTSG_ROADSTOP: Self = Self(10);
+    /// Optional: One-way indicator images
+    pub const ROTSG_ONEWAY: Self = Self(11);
+    /// `ROTSG_END`.
+    pub const ROTSG_END: Self = Self(12);
+}
 
 /// Native `RoadTypeInfo` (`road.h`), opaque: `RoadTypeInfo` stays a C++ class in `_roadtypes`
 /// until its storage port, and Rust holds one only through a [`RoadTypeInfoRef`].

@@ -1,34 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared constants from `rail_type.h`.
-/// `INVALID_RAILTYPE`.
-pub const INVALID_RAILTYPE: u8 = RailType::INVALID_RAILTYPE.0;
-
-/// Native standard railtype identities.
-pub const RAILTYPE_RAIL: u8 = RailType::RAILTYPE_RAIL.0;
-/// `RAILTYPE_ELECTRIC`.
-pub const RAILTYPE_ELECTRIC: u8 = RailType::RAILTYPE_ELECTRIC.0;
-/// `RAILTYPE_MONO`.
-pub const RAILTYPE_MONO: u8 = RailType::RAILTYPE_MONO.0;
-/// `RAILTYPE_MAGLEV`.
-pub const RAILTYPE_MAGLEV: u8 = RailType::RAILTYPE_MAGLEV.0;
-
-/// `RAILTYPE_END`.
-pub const RAILTYPE_END: u8 = RailType::RAILTYPE_END.0;
-
-/// `RAILTYPE_BEGIN`.
-pub const RAILTYPE_BEGIN: u8 = RailType::RAILTYPE_BEGIN.0;
-
-/// Native standard railtype labels.
-pub const RAILTYPE_LABEL_RAIL: u32 = RailTypeLabel::RAILTYPE_LABEL_RAIL.0;
-/// `RAILTYPE_LABEL_ELECTRIC`.
-pub const RAILTYPE_LABEL_ELECTRIC: u32 = RailTypeLabel::RAILTYPE_LABEL_ELECTRIC.0;
-/// `RAILTYPE_LABEL_MONO`.
-pub const RAILTYPE_LABEL_MONO: u32 = RailTypeLabel::RAILTYPE_LABEL_MONO.0;
-/// `RAILTYPE_LABEL_MAGLEV`.
-pub const RAILTYPE_LABEL_MAGLEV: u32 = RailTypeLabel::RAILTYPE_LABEL_MAGLEV.0;
-
-/// `INVALID_RAILTYPES`, the original all-types sentinel for follower initialization.
-pub const INVALID_RAILTYPES: u64 = RailTypes::INVALID_RAILTYPES.0;
 
 /// Native `RailType` with its unchanged uint8 representation.
 #[repr(transparent)]
@@ -63,7 +34,7 @@ impl RailTypes {
     /// Set containing the named element (the element is a bit position).
     #[must_use]
     pub const fn from_element(element: RailType) -> Self {
-        Self(1_u64 << element.0)
+        Self(crate::base_bitset_type::set(0, element.0))
     }
 }
 
@@ -91,11 +62,10 @@ impl RailTypes {
     /// Native `BaseBitSet::Set(value, set)`: set or reset `element` depending on `set`.
     #[must_use]
     pub const fn set(self, element: RailType, set: bool) -> Self {
-        let bit = 1_u64.wrapping_shl(element.0 as u32);
         if set {
-            Self(self.0 | bit)
+            Self(crate::base_bitset_type::set(self.0, element.0))
         } else {
-            Self(self.0 & !bit)
+            Self(crate::base_bitset_type::reset(self.0, element.0))
         }
     }
     /// Native `BaseBitSet::Reset` of every element in `other`.
@@ -142,7 +112,7 @@ mod tests {
     /// with no rail; a checked shift would end the game instead.
     #[test]
     fn test_masks_an_out_of_range_rail_type_as_the_processor_does() {
-        let invalid = RailType(INVALID_RAILTYPE);
+        let invalid = RailType::INVALID_RAILTYPE;
         assert!(!RailTypes(0).test(invalid));
         assert!(!RailTypes(u64::MAX >> 1).test(invalid));
         assert!(RailTypes(1 << 63).test(invalid));

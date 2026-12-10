@@ -6,63 +6,9 @@
  */
 
 //! Shared values from `road_type.h`.
-/// `INVALID_ROADTYPE`.
-pub const INVALID_ROADTYPE: u8 = RoadType::INVALID_ROADTYPE.0;
 
-/// `ROAD_X`.
-pub const ROAD_X: u8 = RoadBits::ROAD_X.0;
-/// `ROAD_Y`.
-pub const ROAD_Y: u8 = RoadBits::ROAD_Y.0;
-
-/// `ROAD_W`.
-pub const ROAD_W: u8 = RoadBits::ROAD_W.0;
-/// `ROAD_N`.
-pub const ROAD_N: u8 = RoadBits::ROAD_N.0;
-/// `ROAD_E`.
-pub const ROAD_E: u8 = RoadBits::ROAD_E.0;
-/// `ROAD_S`.
-pub const ROAD_S: u8 = RoadBits::ROAD_S.0;
-/// `ROAD_NW`.
-pub const ROAD_NW: u8 = RoadBits::ROAD_NW.0;
-
-/// `ROAD_SW`.
-pub const ROAD_SW: u8 = RoadBits::ROAD_SW.0;
-/// `ROAD_SE`.
-pub const ROAD_SE: u8 = RoadBits::ROAD_SE.0;
-/// `ROAD_NE`.
-pub const ROAD_NE: u8 = RoadBits::ROAD_NE.0;
-
-/// `ROADTYPE_END`.
-pub const ROADTYPE_END: u8 = RoadType::ROADTYPE_END.0;
-
-/// `ROADTYPE_ROAD`.
-pub const ROADTYPE_ROAD: u8 = RoadType::ROADTYPE_ROAD.0;
-/// `ROADTYPE_TRAM`.
-pub const ROADTYPE_TRAM: u8 = RoadType::ROADTYPE_TRAM.0;
-
-/// `ROADTYPE_BEGIN`.
-pub const ROADTYPE_BEGIN: u8 = RoadType::ROADTYPE_BEGIN.0;
-/// `RTT_ROAD`.
-pub const RTT_ROAD: RoadTramType = RoadTramType::RTT_ROAD;
-/// `RTT_TRAM`.
-pub const RTT_TRAM: RoadTramType = RoadTramType::RTT_TRAM;
-/// `_roadtramtypes`.
+/// `_roadtramtypes` (`road_type.h`): the road and tram types in order.
 pub const ROADTRAMTYPES: [RoadTramType; 2] = [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM];
-
-/// `ROAD_NONE`.
-pub const ROAD_NONE: u8 = RoadBits::ROAD_NONE.0;
-
-/// `ROAD_END`.
-pub const ROAD_END: u8 = RoadBits::ROAD_END.0;
-
-/// `DisallowedRoadDirections::DRD_NONE`.
-pub const DRD_NONE: u8 = DisallowedRoadDirections::DRD_NONE.0;
-/// `DisallowedRoadDirections::DRD_SOUTHBOUND`.
-pub const DRD_SOUTHBOUND: u8 = DisallowedRoadDirections::DRD_SOUTHBOUND.0;
-/// `DisallowedRoadDirections::DRD_NORTHBOUND`.
-pub const DRD_NORTHBOUND: u8 = DisallowedRoadDirections::DRD_NORTHBOUND.0;
-/// `DisallowedRoadDirections::DRD_BOTH`.
-pub const DRD_BOTH: u8 = DisallowedRoadDirections::DRD_BOTH.0;
 
 /// Native `RoadTramType : bool`; true denotes the tram mask.
 #[repr(transparent)]
@@ -106,9 +52,9 @@ pub struct RoadTramTypes(pub u8);
 
 impl RoadTramTypes {
     /// Road road type bit.
-    pub const RTTB_ROAD: Self = Self(1);
+    pub const RTTB_ROAD: Self = Self(1 << RoadTramType::RTT_ROAD.0 as u8);
     /// Tram road type bit.
-    pub const RTTB_TRAM: Self = Self(2);
+    pub const RTTB_TRAM: Self = Self(1 << RoadTramType::RTT_TRAM.0 as u8);
 }
 
 impl RoadBits {
@@ -123,21 +69,21 @@ impl RoadBits {
     /// North-east part
     pub const ROAD_NE: Self = Self(8);
     /// Full road along the x-axis (south-west + north-east)
-    pub const ROAD_X: Self = Self(10);
+    pub const ROAD_X: Self = Self(Self::ROAD_SW.0 | Self::ROAD_NE.0);
     /// Full road along the y-axis (north-west + south-east)
-    pub const ROAD_Y: Self = Self(5);
+    pub const ROAD_Y: Self = Self(Self::ROAD_NW.0 | Self::ROAD_SE.0);
     /// Road at the two northern edges
-    pub const ROAD_N: Self = Self(9);
+    pub const ROAD_N: Self = Self(Self::ROAD_NE.0 | Self::ROAD_NW.0);
     /// Road at the two eastern edges
-    pub const ROAD_E: Self = Self(12);
+    pub const ROAD_E: Self = Self(Self::ROAD_NE.0 | Self::ROAD_SE.0);
     /// Road at the two southern edges
-    pub const ROAD_S: Self = Self(6);
+    pub const ROAD_S: Self = Self(Self::ROAD_SE.0 | Self::ROAD_SW.0);
     /// Road at the two western edges
-    pub const ROAD_W: Self = Self(3);
+    pub const ROAD_W: Self = Self(Self::ROAD_NW.0 | Self::ROAD_SW.0);
     /// Full 4-way crossing
-    pub const ROAD_ALL: Self = Self(15);
+    pub const ROAD_ALL: Self = Self(Self::ROAD_X.0 | Self::ROAD_Y.0);
     /// Out-of-range roadbits, used for iterations
-    pub const ROAD_END: Self = Self(16);
+    pub const ROAD_END: Self = Self(Self::ROAD_ALL.0 + 1);
 }
 
 /// Native `DisallowedRoadDirections`, retaining every underlying `u8` value.
@@ -169,7 +115,7 @@ impl RoadTypes {
     /// Set containing the named element (the element is a bit position).
     #[must_use]
     pub const fn from_element(element: RoadType) -> Self {
-        Self(1_u64 << element.0)
+        Self(crate::base_bitset_type::set(0, element.0))
     }
 }
 
@@ -177,7 +123,7 @@ impl RoadTypes {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: RoadType) -> bool {
-        self.0 & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -187,11 +133,10 @@ impl RoadTypes {
     /// Native `BaseBitSet::Set(value, set)`: set or reset `element` depending on `set`.
     #[must_use]
     pub const fn set(self, element: RoadType, set: bool) -> Self {
-        let bit = 1_u64.wrapping_shl(element.0 as u32);
         if set {
-            Self(self.0 | bit)
+            Self(crate::base_bitset_type::set(self.0, element.0))
         } else {
-            Self(self.0 & !bit)
+            Self(crate::base_bitset_type::reset(self.0, element.0))
         }
     }
     /// Native `BaseBitSet::Reset` of every element in `other`.

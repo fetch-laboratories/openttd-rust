@@ -8,17 +8,16 @@
 //! Complete town founding, placement and generation; owners are never borrowed
 //! across native callbacks. Cancellation returns to its native exception frame.
 use super::{
-    Engine, Leaves, State, TOWN_GROWTH_DESERT, TOWN_GROWTH_WINTER, TownId, TownRef, names,
+    Engine, Leaves, State, TOWN_GROWTH_DESERT, TOWN_GROWTH_WINTER, TownRef, names,
     town_ticks_to_game_ticks, update_town_radius,
 };
 use crate::cargotype::TownAcceptanceEffect;
 use crate::clear_map::ClearGround;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, MAX_COMPANIES};
-use crate::economy_type::EXPENSES_OTHER;
+use crate::economy_type::ExpensesType;
 use crate::landscape_type::LandscapeType;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
-use crate::strings_type::INVALID_STRING_ID;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::TownHandle;
@@ -64,7 +63,7 @@ pub struct FoundingServices {
     pub names: *const names::NameServices,
     pub cost: *const CommandCostServices,
     pub allocate: extern "C" fn(Tile) -> TownRef,
-    pub resolve: extern "C" fn(TownId) -> TownRef,
+    pub resolve: extern "C" fn(TownID) -> TownRef,
     pub can_allocate: extern "C" fn() -> bool,
     pub flat: extern "C" fn(Tile) -> bool,
     pub water_distance: extern "C" fn(Tile, bool) -> u32,
@@ -81,13 +80,13 @@ pub struct FoundingServices {
     pub name_changed: extern "C" fn(*mut TownHandle, ByteSpan),
     pub directory_rebuild: extern "C" fn(),
     pub update_noise: extern "C" fn(),
-    pub delete_town: extern "C" fn(TownId),
+    pub delete_town: extern "C" fn(TownID),
     pub assert_random_context: extern "C" fn(),
     pub assert_allocation: extern "C" fn(),
     pub initialize_cost: extern "C" fn(*mut CommandCost, i32),
     pub command: *const crate::services::CommandServices,
     pub money_deficit: extern "C" fn(*mut Frame, *const CommandCost),
-    pub set_result: extern "C" fn(*mut Frame, TownId),
+    pub set_result: extern "C" fn(*mut Frame, TownID),
     pub exchange_generating: extern "C" fn(bool) -> bool,
     pub clear_station_names: extern "C" fn(),
     pub clear_industry_names: extern "C" fn(),
@@ -643,7 +642,9 @@ pub(crate) unsafe fn cmd_found_town(
     f.road = road;
     w::hit(w::TOWN_ENTRIES);
     let par = unsafe { crate::townname_type::TownNameParams::new(observed!((f.s.name_style)())) };
-    observed!((f.cost.error)(result, INVALID_STRING_ID));
+    observed!(crate::command_func::cmd_error(crate::services::Cost(
+        result, f.cost
+    )));
     if size.0 >= TownSize::TSZ_END.0 || layout.0 >= TownLayout::NUM_TLS.0 {
         w::hit(w::TOWN_INVALID);
         return;
@@ -722,7 +723,11 @@ pub(crate) unsafe fn cmd_found_town(
         } {
             w::hit(w::TOWN_MONEY);
             observed!((f.s.money_deficit)(frame, result));
-            observed!((f.cost.expense_money)(result, EXPENSES_OTHER, 0));
+            observed!((f.cost.expense_money)(
+                result,
+                ExpensesType::EXPENSES_OTHER.0,
+                0
+            ));
             return;
         }
         let previous = observed!((f.s.exchange_generating)(true));
@@ -777,7 +782,7 @@ pub(crate) unsafe fn cmd_found_town(
     }
 }
 /// `CmdFoundTown`'s news item and script events for `town`, founded at `tile` by `current`.
-fn found_town_news(current: CompanyID, town: TownId, tile: Tile) {
+fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
     if current == CompanyID::DEITY {
         observed!(add_tile_news_item(
             &get_encoded_string(STR_NEWS_NEW_TOWN_UNSPONSORED, &[Integer(u64::from(town.0))],),
@@ -962,7 +967,7 @@ pub(crate) unsafe fn generate_towns(
 pub unsafe extern "C" fn openttd_rust_town_rename(
     s: *const FoundingServices,
     result: *mut CommandCost,
-    town_id: TownId,
+    town_id: TownID,
     text: ByteSpan,
     execute: bool,
 ) {
@@ -972,7 +977,7 @@ pub unsafe extern "C" fn openttd_rust_town_rename(
 /// Gameplay arguments of `town_cmd.cpp::CmdRenameTown`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdRenameTown {
-    pub town_id: TownId,
+    pub town_id: TownID,
     pub text: ByteSpan,
 }
 /// `CmdRenameTown`: rename a town (server-only).
@@ -990,7 +995,9 @@ pub(crate) unsafe fn cmd_rename_town(
     w::hit(w::TOWN_ENTRIES);
     w::hit(w::TOWN_RENAME);
     let town = observed!((f.s.resolve)(town_id));
-    observed!((f.cost.error)(result, INVALID_STRING_ID));
+    observed!(crate::command_func::cmd_error(crate::services::Cost(
+        result, f.cost
+    )));
     if town.shell.is_null() {
         return;
     }
@@ -1074,7 +1081,7 @@ crate::abi::layouts! {
 
 #[cfg(test)]
 mod news_tests {
-    use super::{CompanyID, Tile, TownId, found_town_news};
+    use super::{CompanyID, Tile, TownID, found_town_news};
     use crate::news_func::testing::{Effect, Param, encoded, formatted, take};
     use crate::news_type::{AdviceType, NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType};
     use crate::script_event_types::ScriptEvent;
@@ -1097,9 +1104,9 @@ mod news_tests {
             data: None,
             advice_type: AdviceType::Invalid,
         };
-        let event = ScriptEvent::town_founded(TownId(9));
+        let event = ScriptEvent::town_founded(TownID(9));
         take();
-        found_town_news(CompanyID::DEITY, TownId(9), Tile(0x1234));
+        found_town_news(CompanyID::DEITY, TownID(9), Tile(0x1234));
         assert_eq!(
             take(),
             [
@@ -1108,7 +1115,7 @@ mod news_tests {
                 Effect::GameNewEvent(event),
             ]
         );
-        found_town_news(CompanyID(1), TownId(9), Tile(0x1234));
+        found_town_news(CompanyID(1), TownID(9), Tile(0x1234));
         let name = formatted(STR_COMPANY_NAME.0, &[1]);
         assert_eq!(
             take(),

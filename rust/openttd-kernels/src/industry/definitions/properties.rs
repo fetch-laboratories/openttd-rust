@@ -4,7 +4,7 @@
 use super::Services;
 use crate::bitmath_func::{gb, sb};
 use crate::cargo_registry::get_cargo_translation;
-use crate::cargo_type::{CT_INVALID, CargoType};
+use crate::cargo_type::{CargoLabel, CargoType};
 use crate::debug::grf_msg;
 use crate::industry_type::{
     INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS, INDUSTRY_ORIGINAL_NUM_INPUTS,
@@ -25,14 +25,9 @@ use crate::{newgrf_loading, override_manager};
 use std::ptr;
 /// `CT_INVALID` as a default cargo label.
 const INVALID_LABEL: crate::newgrf::CargoLabelChoice = crate::newgrf::CargoLabelChoice {
-    value: CT_INVALID,
+    value: CargoLabel::CT_INVALID.0,
     mixed: false,
 };
-/// `GRFFilePropsBase::SetGRFFile` with the loader's non-null current file.
-fn set_grf_file(props: &mut industrytype::SubstituteProps, grffile: GRFFileRef<'_>) {
-    props.grffile = grffile.as_ptr().cast_mut().cast();
-    props.grfid = grffile.grfid();
-}
 /// `GRFFile::industryspec[id]`, or null.
 fn file_industry(file: *const GRFFile, id: u32) -> *mut IndustrySpec {
     unsafe { industrytype::file_specs(file) }.industries[id as usize]
@@ -340,7 +335,7 @@ pub(crate) unsafe fn industrytiles_change_info(
                     tile.anim_next = IndustryGfx::INDUSTRYTILE_NOANIM.0 as u8;
                     tile.grf_prop.local_id = id as u16;
                     tile.grf_prop.subst_id = u16::from(subs_id);
-                    set_grf_file(&mut tile.grf_prop, grffile);
+                    tile.grf_prop.set_grf_file(Some(grffile));
                     unsafe { industrytype::file_specs(grffile.as_ptr()) }.tiles[id as usize] =
                         Some(Box::new(tile));
                     tsp = file_tile(grffile.as_ptr(), id);
@@ -525,7 +520,7 @@ pub(crate) unsafe fn industries_change_info(
                     industry.enabled = true;
                     industry.grf_prop.local_id = id as u16;
                     industry.grf_prop.subst_id = u16::from(subs_id);
-                    set_grf_file(&mut industry.grf_prop, grffile);
+                    industry.grf_prop.set_grf_file(Some(grffile));
                     // If the grf industry needs to check its surrounding upon creation, it should
                     // rely on callbacks, not on the original placement functions
                     industry.check_proc = CheckProc::CHECK_NOTHING.0;

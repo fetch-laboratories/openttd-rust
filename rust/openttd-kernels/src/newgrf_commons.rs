@@ -71,6 +71,57 @@ impl TileLayoutFlags {
     pub const TLF_PALETTE_REG_FLAGS: Self = Self::TLF_PALETTE;
 }
 
+impl std::ops::BitAnd for TileLayoutFlags {
+    type Output = Self;
+    fn bitand(self, rhs: Self) -> Self {
+        Self(self.0 & rhs.0)
+    }
+}
+
+impl std::ops::BitAndAssign for TileLayoutFlags {
+    fn bitand_assign(&mut self, rhs: Self) {
+        self.0 &= rhs.0;
+    }
+}
+
+impl std::ops::Not for TileLayoutFlags {
+    type Output = Self;
+    fn not(self) -> Self {
+        Self(!self.0)
+    }
+}
+
+/// `TileLayoutRegisters`: additional modifiers for items in sprite layouts, stored in place
+/// in a C++ `NewGRFSpriteLayout::registers`.
+#[repr(C)]
+pub struct TileLayoutRegisters {
+    /// Flags defining which members are valid and to be used.
+    pub flags: TileLayoutFlags,
+    /// Register deciding whether the sprite shall be drawn at all. Non-zero means drawing.
+    pub dodraw: u8,
+    /// Register specifying a signed offset for the sprite.
+    pub sprite: u8,
+    /// Register specifying a signed offset for the palette.
+    pub palette: u8,
+    /// Maximum offset to add to the sprite. (limited by size of the spriteset)
+    pub max_sprite_offset: u16,
+    /// Maximum offset to add to the palette. (limited by size of the spriteset)
+    pub max_palette_offset: u16,
+    /// The union `delta`: `parent[3]`, the registers for signed offsets for the bounding box
+    /// position of parent sprites, or `child[2]`, the registers for signed offsets for the
+    /// position of child sprites, which share its first two bytes.
+    pub delta: [u8; 3],
+    /// Value for variable 10 when resolving the sprite.
+    pub sprite_var10: u8,
+    /// Value for variable 10 when resolving the palette.
+    pub palette_var10: u8,
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "TileLayoutRegisters" ["act2"] => TileLayoutRegisters { flags, dodraw, sprite, palette, max_sprite_offset, max_palette_offset, delta, sprite_var10, palette_var10 };
+}
+
 /// Maximum value for var 10.
 pub const TLR_MAX_VAR10: u32 = 7;
 
@@ -176,49 +227,6 @@ impl CargoGRFFileProps {
     pub const SG_DEFAULT_NA: CargoType = CargoType(CargoType::NUM_CARGO.0 + 2);
 }
 
-// Raw values of the typed constants for files no pass has finished; each goes with its last
-// user's pass (#734's residue).
-
-/// `CargoGRFFileProps::SG_PURCHASE`, for `newgrf_act3.rs` and `newgrf_roadstop.rs`.
-pub(crate) const SG_PURCHASE: u8 = CargoGRFFileProps::SG_PURCHASE.0;
-/// `CargoGRFFileProps::SG_DEFAULT_NA`, for `newgrf_act3.rs` and `newgrf_roadstop.rs`.
-pub(crate) const SG_DEFAULT_NA: u8 = CargoGRFFileProps::SG_DEFAULT_NA.0;
-
-/// `TileLayoutFlags::TLF_NOTHING`, for `newgrf_act2.rs`.
-pub const TLF_NOTHING: u8 = TileLayoutFlags::TLF_NOTHING.0;
-/// `TileLayoutFlags::TLF_DODRAW`, for `newgrf_act2.rs`.
-pub const TLF_DODRAW: u8 = TileLayoutFlags::TLF_DODRAW.0;
-/// `TileLayoutFlags::TLF_SPRITE`, for `newgrf_act2.rs`.
-pub const TLF_SPRITE: u8 = TileLayoutFlags::TLF_SPRITE.0;
-/// `TileLayoutFlags::TLF_PALETTE`, for `newgrf_act2.rs`.
-pub const TLF_PALETTE: u8 = TileLayoutFlags::TLF_PALETTE.0;
-/// `TileLayoutFlags::TLF_CUSTOM_PALETTE`, for `newgrf_act2.rs`.
-pub const TLF_CUSTOM_PALETTE: u8 = TileLayoutFlags::TLF_CUSTOM_PALETTE.0;
-/// `TileLayoutFlags::TLF_BB_XY_OFFSET`, for `newgrf_act2.rs`.
-pub const TLF_BB_XY_OFFSET: u8 = TileLayoutFlags::TLF_BB_XY_OFFSET.0;
-/// `TileLayoutFlags::TLF_BB_Z_OFFSET`, for `newgrf_act2.rs`.
-pub const TLF_BB_Z_OFFSET: u8 = TileLayoutFlags::TLF_BB_Z_OFFSET.0;
-/// `TileLayoutFlags::TLF_CHILD_X_OFFSET`, for `newgrf_act2.rs`.
-pub const TLF_CHILD_X_OFFSET: u8 = TileLayoutFlags::TLF_CHILD_X_OFFSET.0;
-/// `TileLayoutFlags::TLF_CHILD_Y_OFFSET`, for `newgrf_act2.rs`.
-pub const TLF_CHILD_Y_OFFSET: u8 = TileLayoutFlags::TLF_CHILD_Y_OFFSET.0;
-/// `TileLayoutFlags::TLF_SPRITE_VAR10`, for `newgrf_act2.rs`.
-pub const TLF_SPRITE_VAR10: u8 = TileLayoutFlags::TLF_SPRITE_VAR10.0;
-/// `TileLayoutFlags::TLF_PALETTE_VAR10`, for `newgrf_act2.rs`.
-pub const TLF_PALETTE_VAR10: u8 = TileLayoutFlags::TLF_PALETTE_VAR10.0;
-/// `TileLayoutFlags::TLF_KNOWN_FLAGS`, for `newgrf_act2.rs`.
-pub const TLF_KNOWN_FLAGS: u8 = TileLayoutFlags::TLF_KNOWN_FLAGS.0;
-/// `TileLayoutFlags::TLF_DRAWING_FLAGS`, for `newgrf_act2.rs`.
-pub const TLF_DRAWING_FLAGS: u8 = TileLayoutFlags::TLF_DRAWING_FLAGS.0;
-/// `TileLayoutFlags::TLF_NON_GROUND_FLAGS`, for `newgrf_act2.rs`.
-pub const TLF_NON_GROUND_FLAGS: u8 = TileLayoutFlags::TLF_NON_GROUND_FLAGS.0;
-/// `TileLayoutFlags::TLF_VAR10_FLAGS`, for `newgrf_act2.rs`.
-pub const TLF_VAR10_FLAGS: u8 = TileLayoutFlags::TLF_VAR10_FLAGS.0;
-/// `TileLayoutFlags::TLF_SPRITE_REG_FLAGS`, for `newgrf_act2.rs`.
-pub const TLF_SPRITE_REG_FLAGS: u8 = TileLayoutFlags::TLF_SPRITE_REG_FLAGS.0;
-/// `TileLayoutFlags::TLF_PALETTE_REG_FLAGS`, for `newgrf_act2.rs`.
-pub const TLF_PALETTE_REG_FLAGS: u8 = TileLayoutFlags::TLF_PALETTE_REG_FLAGS.0;
-
 /// `LabelObject`: container for a label for rail or road type conversion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LabelObject<T> {
@@ -233,7 +241,7 @@ mod tests {
     use super::get_nearby_tile;
     use crate::direction_type::Axis;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
-    use crate::tile_type::{MP_CLEAR, MP_STATION, TileIndex};
+    use crate::tile_type::{TileIndex, TileType};
 
     extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
         std::process::abort()
@@ -291,7 +299,7 @@ mod tests {
     fn get_nearby_tile_matches_the_original() {
         let mut base: Vec<BaseTileLayout> = (0..4096)
             .map(|_| BaseTileLayout {
-                kind: MP_CLEAR << 4,
+                kind: TileType::MP_CLEAR.0 << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -308,9 +316,9 @@ mod tests {
             })
             .collect();
         // A rail station (type 0) with graphics 0, axis X.
-        base[1300].kind = MP_STATION << 4;
+        base[1300].kind = TileType::MP_STATION.0 << 4;
         // A rail waypoint (type 7) with graphics 1, axis Y.
-        base[1950].kind = MP_STATION << 4;
+        base[1950].kind = TileType::MP_STATION.0 << 4;
         base[1950].m5 = 1;
         extended[1950].m6 = 7 << 3;
         let allocation = TileTypeAllocation {

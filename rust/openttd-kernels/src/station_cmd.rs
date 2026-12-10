@@ -21,7 +21,6 @@ use crate::base_station_base::{self, StationRectMode};
 use crate::bitmath_func::find_first_bit;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
-use crate::cargo_type::NUM_CARGO;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_type::CompanyID;
@@ -934,7 +933,7 @@ impl Ctx<'_> {
         if !(self.world().is_station)(st) {
             return;
         }
-        for cargo in 0..NUM_CARGO {
+        for cargo in 0..CargoType::NUM_CARGO.0 {
             let lg = crate::linkgraph::live::station_graph(
                 st,
                 crate::cargo_type::CargoType(cargo),
@@ -6284,7 +6283,7 @@ mod docking_tests {
     fn docking_neighbours_wrap_at_the_north_edge_under_native_debug() {
         let mut base: Vec<_> = (0..64 * 64)
             .map(|_| crate::map_func::BaseTileLayout {
-                kind: crate::tile_type::MP_INDUSTRY << 4,
+                kind: crate::tile_type::TileType::MP_INDUSTRY.0 << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -6301,8 +6300,8 @@ mod docking_tests {
             })
             .collect();
         // The buoys themselves are clear tiles.
-        base[320].kind = crate::tile_type::MP_CLEAR << 4;
-        base[0].kind = crate::tile_type::MP_CLEAR << 4;
+        base[320].kind = crate::tile_type::TileType::MP_CLEAR.0 << 4;
+        base[0].kind = crate::tile_type::TileType::MP_CLEAR.0 << 4;
         fixture::set(
             TileTypeAllocation {
                 base: base.as_ptr(),

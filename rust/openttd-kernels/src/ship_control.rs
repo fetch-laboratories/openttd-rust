@@ -1360,7 +1360,7 @@ pub(crate) fn set_dest_tile(v: Ship, tile: TileIndex) {
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildShip {
     pub tile: TileIndex,
-    pub e: *const crate::engine_type::OpenTTDEngine,
+    pub e: *const crate::engine::Lifecycle,
 }
 
 /// `CmdBuildShip`: build a ship at the depot `tile`; returns the new ship, or null when
@@ -1426,7 +1426,7 @@ pub(crate) unsafe fn cmd_build_ship(
         (tables.vs.write_spritenum)(v.v, svi.image_index());
         v.v.set_cargo_type(tables.vs, engine.get_default_cargo_type());
         crate::services_assert::assert_with(|| {
-            is_valid_cargo_type(v.v.cargo_type(tables.vs.newgrf()).0)
+            is_valid_cargo_type(v.v.cargo_type(tables.vs.newgrf()))
         });
         v.v.set_cargo_cap(svi.capacity());
         v.v.set_refit_cap(0);

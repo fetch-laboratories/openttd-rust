@@ -411,8 +411,19 @@ pub struct Services {
     /// `StringID` at `target` once the strings are loaded.
     pub add_string_for_mapping:
         extern "C" fn(crate::newgrf_text_type::GRFStringID, *mut crate::strings_type::StringID),
+    /// `badge->grf_prop.SetGRFFile(grffile)` of a badge `GetBadge` returned.
+    pub badge_set_grf_file:
+        extern "C" fn(*mut crate::newgrf_badge::Badge, *const crate::newgrf::GRFFile),
+    /// `badge->grf_prop.local_id = local_id` of a badge `GetBadge` returned.
+    pub badge_set_local_id: extern "C" fn(*mut crate::newgrf_badge::Badge, u16),
     /// `badge->name = name` of a badge `GetBadge` returned.
     pub badge_set_name: extern "C" fn(*mut crate::newgrf_badge::Badge, u32),
+    /// `badge->grf_prop.SetSpriteGroup(feature, group)` of a badge `GetBadge` returned.
+    pub badge_set_sprite_group: extern "C" fn(
+        *mut crate::newgrf_badge::Badge,
+        u8,
+        *const crate::newgrf_spritegroup::SpriteGroup,
+    ),
     /// `AppendCopyableBadgeList` over readable spans; output holds their combined capacity.
     pub copyable_badges: extern "C" fn(
         crate::newgrf_specs::BadgeSpan,
@@ -529,6 +540,11 @@ pub struct Services {
     pub grf_file_id: extern "C" fn(*const c_void) -> u32,
     /// `GRFFile::filename` of a non-null file, live while the file is.
     pub grf_file_name: extern "C" fn(*const c_void) -> ByteSpan,
+    /// `GRFFile::objectspec[id].get()` of a non-null file, unchecked.
+    pub grf_file_objectspec_get:
+        extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::objects::ObjectSpec,
+    /// `GRFFile::objectspec.size()` of a non-null file.
+    pub grf_file_objectspec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// `GRFFile::param.resize(size)` of a non-null file.
     pub grf_file_param_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `GRFFile::param.size()` of a non-null file.
@@ -598,6 +614,16 @@ pub struct Services {
     pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
     /// `GetTerrainType`.
     pub terrain_type: extern "C" fn(u32) -> u32,
+    /// `&_water_feature[feature]`.
+    pub water_feature: extern "C" fn(u8) -> *mut crate::newgrf_canal::WaterFeature,
+    /// Store `WaterFeature::grffile`.
+    pub water_feature_set_grffile:
+        extern "C" fn(*mut crate::newgrf_canal::WaterFeature, *const crate::newgrf::GRFFile),
+    /// Store `WaterFeature::group`.
+    pub water_feature_set_group: extern "C" fn(
+        *mut crate::newgrf_canal::WaterFeature,
+        *const crate::newgrf_spritegroup::SpriteGroup,
+    ),
     // Native library operations.
     /// `std::nth_element` and `std::partition` of the k-d tree's split keys about their median.
     pub kdtree_partition: extern "C" fn(*mut crate::kdtree::SplitKey<u16>, usize) -> usize,
@@ -923,7 +949,10 @@ crate::abi::layouts! {
         vehicle_next,
         // NewGRF files and callbacks.
         add_string_for_mapping,
+        badge_set_grf_file,
+        badge_set_local_id,
         badge_set_name,
+        badge_set_sprite_group,
         copyable_badges,
         error_unknown_callback_result,
         get_badge,
@@ -962,6 +991,8 @@ crate::abi::layouts! {
         grf_file_housespec_size,
         grf_file_id,
         grf_file_name,
+        grf_file_objectspec_get,
+        grf_file_objectspec_size,
         grf_file_param_resize,
         grf_file_param_size,
         grf_file_railtype_list,
@@ -993,6 +1024,9 @@ crate::abi::layouts! {
         grf_price_shift,
         nearby_tile_information,
         terrain_type,
+        water_feature,
+        water_feature_set_grffile,
+        water_feature_set_group,
         // Native library operations.
         kdtree_partition,
         network_client_info,
@@ -1201,7 +1235,10 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
         add_string_for_mapping: crate::test_tables::unreachable2,
+        badge_set_grf_file: crate::test_tables::unreachable2,
+        badge_set_local_id: crate::test_tables::unreachable2,
         badge_set_name: crate::test_tables::unreachable2,
+        badge_set_sprite_group: crate::test_tables::unreachable3,
         copyable_badges: crate::test_tables::unreachable4,
         error_unknown_callback_result: crate::test_tables::unreachable3,
         get_badge: crate::test_tables::unreachable1,
@@ -1240,6 +1277,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_housespec_size: crate::test_tables::unreachable1,
         grf_file_id: crate::test_tables::unreachable1,
         grf_file_name: crate::test_tables::unreachable1,
+        grf_file_objectspec_get: crate::test_tables::unreachable2,
+        grf_file_objectspec_size: crate::test_tables::unreachable1,
         grf_file_param_resize: crate::test_tables::unreachable2,
         grf_file_param_size: crate::test_tables::unreachable1,
         grf_file_railtype_list: crate::test_tables::unreachable1,
@@ -1271,6 +1310,9 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_price_shift: crate::test_tables::unreachable2,
         nearby_tile_information: crate::test_tables::unreachable2,
         terrain_type: crate::test_tables::unreachable1,
+        water_feature: crate::test_tables::unreachable1,
+        water_feature_set_grffile: crate::test_tables::unreachable2,
+        water_feature_set_group: crate::test_tables::unreachable2,
         // Native library operations.
         kdtree_partition: crate::test_tables::unreachable2,
         network_client_info: crate::test_tables::unreachable1,

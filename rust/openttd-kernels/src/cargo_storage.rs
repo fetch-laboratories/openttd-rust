@@ -56,19 +56,19 @@ impl Default for CargoPacket {
     fn default() -> Self {
         let source = Source {
             id: Source::Invalid,
-            kind: crate::source_type::SourceType::Industry.0,
+            r#type: crate::source_type::SourceType::Industry,
         };
         Self {
             feeder_share: 0,
-            source_xy: crate::tile_type::INVALID_TILE,
+            source_xy: crate::tile_type::TileIndex::INVALID.0,
             count: 0,
             periods_in_transit: 0,
             first_station: StationID::INVALID.0,
             next_hop: StationID::INVALID.0,
-            source_id: source.id,
+            source_id: source.id.0,
             travelled_x: 0,
             travelled_y: 0,
-            source_type: source.kind,
+            source_type: source.r#type.0,
             in_vehicle: 0,
         }
     }
@@ -487,7 +487,7 @@ impl CargoPacket {
         shared: &crate::services::Services,
         tile: TileIndex,
     ) {
-        if self.source_xy == crate::tile_type::INVALID_TILE {
+        if crate::tile_type::TileIndex(self.source_xy) == crate::tile_type::TileIndex::INVALID {
             self.source_xy = tile.0;
         }
         // `in_vehicle` and its assertion are `#ifdef WITH_ASSERT` in the original; the record
@@ -551,8 +551,8 @@ impl CargoPacket {
     /// `CargoPacket::GetSource`: gets the source of the packet for subsidy purposes.
     pub(crate) fn get_source(&self) -> Source {
         Source {
-            id: self.source_id,
-            kind: self.source_type,
+            id: crate::source_type::SourceID(self.source_id),
+            r#type: crate::source_type::SourceType(self.source_type),
         }
     }
     /// `CargoPacket::GetFirstStation`: gets the ID of the station where the cargo was loaded
@@ -574,7 +574,9 @@ impl CargoPacket {
         shared: &crate::services::Services,
         current_tile: TileIndex,
     ) -> u32 {
-        assert_with(|| self.source_xy != crate::tile_type::INVALID_TILE);
+        assert_with(|| {
+            crate::tile_type::TileIndex(self.source_xy) != crate::tile_type::TileIndex::INVALID
+        });
         assert_with(|| self.in_vehicle != 0);
         let world = crate::map_func::World::new(shared);
         // Distance is always requested when the cargo is still inside the vehicle. So first
@@ -618,7 +620,7 @@ impl CargoPacket {
             if cp.get_source() == src {
                 let mut source = cp.get_source();
                 source.make_invalid();
-                cp.source_id = source.id;
+                cp.source_id = source.id.0;
             }
             shell = (s.packet_next)(shell);
         }
@@ -2300,7 +2302,7 @@ pub(crate) unsafe fn transfer_cargo(
             (*source.cargo).total_count() == (*source.cargo).action_count(MoveToAction::MTA_KEEP)
         });
         if !part_of_chain
-            && src_part.vehicle_type() == crate::vehicle_type::VehicleType::TRAIN
+            && src_part.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
             && src_part != old_veh
             && Some(src_part) != old_veh.other_multiheaded_part()
             && !src_part.is_articulated_part()
@@ -2326,7 +2328,7 @@ pub(crate) unsafe fn transfer_cargo(
                     == (*destination.cargo).action_count(MoveToAction::MTA_KEEP)
             });
             if !part_of_chain
-                && dest_part.vehicle_type() == crate::vehicle_type::VehicleType::TRAIN
+                && dest_part.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
                 && dest_part != new_head
                 && Some(dest_part) != new_head.other_multiheaded_part()
                 && !dest_part.is_articulated_part()
@@ -2355,14 +2357,14 @@ pub(crate) unsafe fn transfer_cargo(
         src = src_part.next();
     }
     // Update train weight etc., the old vehicle will be sold anyway.
-    part_of_chain && new_head.vehicle_type() == crate::vehicle_type::VehicleType::TRAIN
+    part_of_chain && new_head.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
 }
 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCargoSource" ["probe"] => Source {
         id,
-        kind => type,
+        r#type => type,
     };
     "OpenTTDCargoListFields" ["probe"] => Fields {
         cargo_periods_in_transit,
@@ -2450,7 +2452,15 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
 #[allow(unsafe_code, reason = "the exported symbol and the native pool")]
 pub unsafe extern "C" fn openttd_rust_cargo_invalidate(s: *const Services, id: u16, kind: u8) {
     // SAFETY: The caller's live table.
-    unsafe { CargoPacket::invalidate_all_from_source(&*s, Source { id, kind }) };
+    unsafe {
+        CargoPacket::invalidate_all_from_source(
+            &*s,
+            Source {
+                id: crate::source_type::SourceID(id),
+                r#type: crate::source_type::SourceType(kind),
+            },
+        );
+    };
 }
 /// `CargoList()`: a new list for a vehicle (`vehicle` 1) or a station.
 #[unsafe(no_mangle)]
@@ -3286,7 +3296,7 @@ pub(crate) mod tests {
         assert_eq!(observed.source_xy, u32::MAX);
         assert_eq!(observed.first_station, StationID::INVALID.0);
         assert_eq!(observed.next_hop, StationID::INVALID.0);
-        assert_eq!(observed.source_id, Source::Invalid);
+        assert_eq!(observed.source_id, Source::Invalid.0);
         assert_eq!(observed.count, 0);
         assert_eq!(observed.periods_in_transit, 0);
         assert_eq!(observed.feeder_share, 0);
@@ -3560,7 +3570,7 @@ pub(crate) mod tests {
             }));
             let front = crate::vehicle_base::openttd_rust_vehicle_record_new(
                 std::ptr::dangling_mut(),
-                crate::vehicle_type::VehicleType::TRAIN,
+                crate::vehicle_type::VehicleType::VEH_TRAIN,
             );
             // Company 0's vehicle at station 200.
             unsafe {
@@ -3745,7 +3755,7 @@ pub(crate) mod tests {
             VehicleCargoList::age_cargo::<false>(vehicle(veh), &s);
             assert_eq!(fields(veh).cargo_periods_in_transit, 51);
             openttd_rust_cargo_invalidate(&raw const s, 9, 0);
-            assert_eq!(packet(nodes(veh)[0].shell).source_id, Source::Invalid);
+            assert_eq!(packet(nodes(veh)[0].shell).source_id, Source::Invalid.0);
             ALLOCATE.with(|flag| flag.set(false));
             let destination = list(true);
             assert_eq!(
@@ -3850,7 +3860,7 @@ pub(crate) mod tests {
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
-    unsafe fn part_of(v: *mut crate::vehicle::OpenTTDVehicle) -> &'static Part {
+    unsafe fn part_of(v: *mut crate::vehicle_base::VehicleRecord) -> &'static Part {
         unsafe { &*VehicleRef::of(v).shell().cast::<Part>() }
     }
     /// `v->cargo`, the read the typed path makes once for each part it visits.
@@ -3859,7 +3869,7 @@ pub(crate) mod tests {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     unsafe extern "C" fn capacity_owner(
-        v: *mut crate::vehicle::OpenTTDVehicle,
+        v: *mut crate::vehicle_base::VehicleRecord,
     ) -> *const VehicleCargoList {
         let part = unsafe { part_of(v) };
         CAPACITY_CALLS.with(|calls| calls.borrow_mut().push(("read", part.id)));
@@ -3869,7 +3879,7 @@ pub(crate) mod tests {
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
-    unsafe extern "C" fn capacity_cargo_type(v: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
+    unsafe extern "C" fn capacity_cargo_type(v: *mut crate::vehicle_base::VehicleRecord) -> u8 {
         unsafe { part_of(v) }.cargo
     }
     thread_local! {
@@ -3910,7 +3920,7 @@ pub(crate) mod tests {
         let shell = std::ptr::from_mut(&mut *part).cast();
         part.record = crate::vehicle_base::openttd_rust_vehicle_record_new(
             shell,
-            crate::vehicle_type::VehicleType::TRAIN,
+            crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
         unsafe {
             (*part.record).cargo_cap = cap;

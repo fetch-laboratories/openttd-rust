@@ -189,9 +189,6 @@ impl RailTypeSpriteGroup {
     pub const RTSG_END: Self = Self(13);
 }
 
-/// `RailTypeSpriteGroup::RTSG_END`, for the files no pass has finished.
-pub const RTSG_END: u8 = RailTypeSpriteGroup::RTSG_END.0;
-
 /// `GetAllCompatibleRailTypes`: returns all compatible rail types for a set of rail types.
 pub(crate) fn get_all_compatible_rail_types(shared: &Shared, railtypes: RailTypes) -> RailTypes {
     let mut compatible = RailTypes::EMPTY;
@@ -371,7 +368,7 @@ fn shared_of(s: &Services) -> &Shared {
 
 /// `Engine::IterateType(VEH_TRAIN)`: each train engine in ascending ID order.
 fn train_engines(s: &Services) -> impl Iterator<Item = crate::vehicle::EngineRef> + '_ {
-    crate::engine_capabilities::iterate_type(s.capabilities(), VehicleType::TRAIN)
+    crate::engine_capabilities::iterate_type(s.capabilities(), VehicleType::VEH_TRAIN)
 }
 
 /// `AddDateIntroducedRailTypes`: add the rail types that are to be introduced at the given
@@ -444,7 +441,7 @@ pub(crate) fn get_company_rail_types(
             .climates()
             .test(shared_of(s).settings().landscape())
             && company_available(engine, company)
-            && engine.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON
+            && engine.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON
         {
             rts = rts.with(engine_rail_types(
                 s,
@@ -472,7 +469,7 @@ pub(crate) fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
             continue;
         }
 
-        if engine.rail_veh_info().railveh_type() != RailVehicleTypes::WAGON {
+        if engine.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON {
             rts = rts.with(engine_rail_types(
                 s,
                 engine.rail_veh_info().railtypes(),
@@ -871,8 +868,8 @@ mod tests {
     fn company_rail_types_gate_on_availability_and_skip_wagons() {
         let engine = |railtypes: u8, wagon: bool, company_avail: u16| {
             let mut record = Lifecycle::default();
-            record.r#type = VehicleType::TRAIN;
-            record.vehicle_info_type = VehicleType::TRAIN;
+            record.r#type = VehicleType::VEH_TRAIN;
+            record.vehicle_info_type = VehicleType::VEH_TRAIN;
             record.company_avail = company_avail;
             // The calendar date is 0, before its first year of exclusivity ends.
             record.intro_date = 1000;
@@ -880,7 +877,11 @@ mod tests {
             record.vehicle_info = crate::engine::records::VehicleInfo {
                 rail: crate::engine::records::RailVehicleInfo {
                     railtypes: set(&[railtypes]).0,
-                    railveh_type: if wagon { RailVehicleTypes::WAGON.0 } else { 0 },
+                    railveh_type: if wagon {
+                        RailVehicleTypes::RAILVEH_WAGON.0
+                    } else {
+                        0
+                    },
                     ..crate::engine::records::RailVehicleInfo::default()
                 },
             };

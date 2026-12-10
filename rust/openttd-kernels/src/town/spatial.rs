@@ -3,12 +3,12 @@
 //! load rebuilds. Coordinate services read live records and cannot reenter this index.
 use super::TownRef;
 use crate::tile_type::{TileIndex, TileType};
-use crate::{game_state::GameState, kdtree::Kdtree, services::Services, town_type::TownId};
+use crate::{game_state::GameState, kdtree::Kdtree, services::Services, town_type::TownID};
 use std::ptr;
-static TREE: GameState<Kdtree<TownId>> = GameState::new(Kdtree::new());
+static TREE: GameState<Kdtree<TownID>> = GameState::new(Kdtree::new());
 
 /// Kd-tree coordinate of a town: `TileX` or `TileY` of its `xy`.
-fn coordinate(s: &Services, map: crate::map_func::Map, id: TownId, dim: usize) -> u16 {
+fn coordinate(s: &Services, map: crate::map_func::Map, id: TownID, dim: usize) -> u16 {
     let owner = (s.town_owner_by_id)(u32::from(id.0));
     let tile = unsafe { super::position(owner) };
     if dim == 0 {
@@ -28,7 +28,7 @@ pub(crate) fn rebuild_town_kdtree(s: &Services) {
     }
 }
 /// `_town_kdtree.Insert`.
-pub(crate) fn insert(s: &Services, id: TownId) {
+pub(crate) fn insert(s: &Services, id: TownID) {
     let map = s.map();
     unsafe {
         (*TREE.get()).insert(id, &|id, dim| coordinate(s, map, id, dim), &|keys| {
@@ -37,7 +37,7 @@ pub(crate) fn insert(s: &Services, id: TownId) {
     }
 }
 /// `_town_kdtree.Remove`.
-pub(crate) fn remove(s: &Services, id: TownId) {
+pub(crate) fn remove(s: &Services, id: TownID) {
     let map = s.map();
     unsafe {
         (*TREE.get()).remove(id, &|id, dim| coordinate(s, map, id, dim), &|keys| {
@@ -46,7 +46,7 @@ pub(crate) fn remove(s: &Services, id: TownId) {
     }
 }
 /// `_town_kdtree.FindNearest(TileX(tile), TileY(tile))`.
-fn find_nearest(s: &Services, tile: TileIndex) -> TownId {
+fn find_nearest(s: &Services, tile: TileIndex) -> TownID {
     let map = s.map();
     unsafe {
         (*TREE.get()).nearest(
@@ -101,8 +101,8 @@ pub(crate) fn closest_town_from_tile(
                 return calc_closest_town_from_tile(s, tile, threshold);
             }
             if !world.has_town_owned_road(tile) {
-                let tid = TownId((s.town_index)(tile.0));
-                if tid == TownId::INVALID {
+                let tid = TownID((s.town_index)(tile.0));
+                if tid == TownID::INVALID {
                     // In the case we are generating "many random towns", this value may be
                     // TownID::Invalid().
                     if crate::genworld::generating() {
@@ -133,11 +133,11 @@ pub(crate) fn get_random_town(s: &Services) -> TownRef {
         return TownRef {
             shell: ptr::null_mut(),
             state: ptr::null_mut(),
-            id: TownId::INVALID,
+            id: TownID::INVALID,
         };
     }
     let mut num = s.random_range(u32::from(count as u16));
-    let mut id = (s.town_next_id)(u32::from(TownId::BEGIN.0));
+    let mut id = (s.town_next_id)(u32::from(TownID::BEGIN.0));
     while num != 0 {
         num -= 1;
         id = (s.town_next_id)(id + 1);
@@ -145,7 +145,7 @@ pub(crate) fn get_random_town(s: &Services) -> TownRef {
     TownRef {
         shell: (s.town_by_id)(id),
         state: (s.town_owner_by_id)(id),
-        id: TownId(id as u16),
+        id: TownID(id as u16),
     }
 }
 #[unsafe(no_mangle)]

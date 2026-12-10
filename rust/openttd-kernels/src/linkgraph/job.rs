@@ -738,7 +738,7 @@ pub(crate) unsafe fn run(
 mod tests {
     use super::*;
     use crate::cargotype::CargoClass;
-    use crate::linkgraph_type::{DistributionType, EdgeUpdateModes};
+    use crate::linkgraph_type::{DistributionType, EdgeUpdateMode, EdgeUpdateModes};
     use crate::station_type::StationID;
     use crate::tile_type::TileIndex;
 
@@ -769,7 +769,13 @@ mod tests {
             graph.nodes[1].demand = 1;
             graph.nodes[1].station = StationID(24);
             graph.nodes[1].xy = TileIndex(132);
-            graph.nodes[0].add_edge(NodeID(1), 20, 0, 0, EdgeUpdateModes::UNRESTRICTED);
+            graph.nodes[0].add_edge(
+                NodeID(1),
+                20,
+                0,
+                0,
+                EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted),
+            );
             let job = Box::into_raw(Box::new(LinkGraphJob::new(
                 &graph,
                 LinkGraphID(42),
