@@ -129,7 +129,7 @@ extern "C" fn company_table() -> *const crate::company::Services {
 }
 
 // The engine pool.
-fn engine_record(id: u16) -> *const crate::engine::Lifecycle {
+fn engine_record(id: EngineID) -> *const crate::engine::Lifecycle {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static ENGINES: [&'static crate::engine::Lifecycle; 3] = [1, 2, 3].map(|id| {
@@ -150,18 +150,18 @@ fn engine_record(id: u16) -> *const crate::engine::Lifecycle {
             &*e
         });
     }
-    match id {
-        1..=3 => ENGINES.with(|e| ptr::from_ref(e[usize::from(id - 1)])),
+    match id.0 {
+        1..=3 => ENGINES.with(|e| ptr::from_ref(e[usize::from(id.0 - 1)])),
         _ => ptr::null(),
     }
 }
 extern "C" fn engine_if_valid(id: u16) -> *const crate::engine::Lifecycle {
     call(format!("engine_if_valid {id}"));
-    engine_record(id)
+    engine_record(EngineID(id))
 }
 extern "C" fn engine(id: u16) -> *const crate::engine::Lifecycle {
     call(format!("engine {id}"));
-    engine_record(id)
+    engine_record(EngineID(id))
 }
 extern "C" fn invalidate_autoreplace_window(e: u16, id_g: u16) {
     call(format!("invalidate_autoreplace_window {e} {id_g}"));

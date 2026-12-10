@@ -280,18 +280,6 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
-  "site": "rust/openttd-kernels/src/newgrf_townname/evidence_tests.rs | fn has_town_name | allow unsafe_code",
-  "operation": "newgrf_townname::evidence_tests::has_town_name",
-  "source_contract": "The process-wide town-name and text lists and the loader state, serialized by `GLOBAL_LOCK`",
-  "reason": "#1173: The test reads the process-wide lists.",
-  "retiring_owner": "#734",
-  "retirement_condition": "Retires when the town-name lists and the loader state have safe accessors, or with the test's oracle."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
   "site": "rust/openttd-kernels/src/newgrf_townname/evidence_tests.rs | fn name_id | allow unsafe_code",
   "operation": "newgrf_townname::evidence_tests::name_id",
   "source_contract": "The process-wide town-name and text lists and the loader state, serialized by `GLOBAL_LOCK`",
@@ -388,18 +376,6 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
-  "site": "rust/openttd-kernels/src/newgrf_townname/evidence_tests.rs | impl Fixture > fn new | allow unsafe_code",
-  "operation": "newgrf_townname::evidence_tests::Fixture::new",
-  "source_contract": "The process-wide town-name and text lists and the loader state, serialized by `GLOBAL_LOCK`",
-  "reason": "#1173: The test writes the one field of the zeroed engine table.",
-  "retiring_owner": "#734",
-  "retirement_condition": "Retires when the town-name lists and the loader state have safe accessors, or with the test's oracle."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
   "site": "rust/openttd-kernels/src/road/tests.rs | mod controller > fn bay | allow unsafe_code",
   "operation": "road::tests::controller::bay",
   "source_contract": "The fixture's vehicle record, its owners, map and leaked tables, and the process-wide tables it swaps under `GLOBAL_LOCK`",
@@ -464,18 +440,6 @@
   "operation": "road::tests::controller::service_search_orders_the_depot_only_within_the_configured_penalty",
   "source_contract": "The fixture's vehicle record, its owners, map and leaked tables, and the process-wide tables it swaps under `GLOBAL_LOCK`",
   "reason": "#1173: The test stores to the fixture's record and releases its order owner.",
-  "retiring_owner": "#669",
-  "retirement_condition": "Retires with the test when the vehicle and road stop pools are Rust-owned and the test builds its records and tables through safe accessors (#669's vehicle storage line)."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
-  "site": "rust/openttd-kernels/src/road/tests.rs | mod controller > fn service_start_stop_dirty | allow unsafe_code",
-  "operation": "road::tests::controller::service_start_stop_dirty",
-  "source_contract": "The fixture's vehicle record, its owners, map and leaked tables, and the process-wide tables it swaps under `GLOBAL_LOCK`",
-  "reason": "#1173: The test reads the vehicle's ground owner.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires with the test when the vehicle and road stop pools are Rust-owned and the test builds its records and tables through safe accessors (#669's vehicle storage line)."
  },
@@ -598,18 +562,6 @@
   "reason": "#1173: The test swaps the process-wide airport table.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires with the test when the vehicle and road stop pools are Rust-owned and the test builds its records and tables through safe accessors (#669's vehicle storage line)."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
-  "site": "rust/openttd-kernels/src/train/evidence_tests.rs | fn resolve | allow unsafe_code",
-  "operation": "train::evidence_tests::resolve",
-  "source_contract": "The fixture's 16 vehicle records, their owners, map and tables, serialized by `GLOBAL_LOCK`",
-  "reason": "#1173: The test reads the fixture record's train owner.",
-  "retiring_owner": "#669",
-  "retirement_condition": "Retires with the test when the vehicle pool is Rust-owned and the test builds its records and map through safe accessors (#669's vehicle storage line), or with the test's oracle."
  },
  {
   "kind": "suppression",
@@ -850,5 +802,17 @@
   "reason": "#1173: The test stores the train owner to the test's fresh record.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires with the test when the vehicle pool is Rust-owned and the test builds its records and map through safe accessors (#669's vehicle storage line)."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_townname/evidence_tests.rs | fn action_0f_parsing_and_generation_match_the_original | allow unsafe_code",
+  "operation": "newgrf_townname::evidence_tests::action_0f_parsing_and_generation_match_the_original",
+  "source_contract": "The process-wide town-name and text lists and the loader state, serialized by `GLOBAL_LOCK`",
+  "reason": "#1173: The test looks up a file's town names in the process-wide lists.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the town-name lists and the loader state have safe accessors, or with the test's oracle."
  }
 ]

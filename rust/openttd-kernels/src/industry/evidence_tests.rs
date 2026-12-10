@@ -891,11 +891,20 @@ fn acceptance_case(
     // SAFETY: The live owner and spec; serialized by the lock.
     unsafe {
         openttd_rust_industry_accepted_resize(owner, 4);
-        for (slot, cargo) in [2, 5, 255, 2].into_iter().enumerate() {
+        for (slot, cargo) in [2, 5, CargoType::INVALID_CARGO.0, 2]
+            .into_iter()
+            .enumerate()
+        {
             (*accepted(owner, slot)).cargo = cargo;
         }
-        (*spec).special_flags = (flags & 1) << 1;
-        (*spec).callback_mask = ((flags & 2) << 2) | (flags & 4);
+        // Case bit 0 sets `AcceptsAllCargo`, bit 1 the `AcceptCargo` callback and bit 2 the
+        // `CargoAcceptance` callback.
+        (*spec).special_flags =
+            (flags & 1) << crate::industrytype::IndustryTileSpecialFlag::AcceptsAllCargo.0;
+        (*spec).callback_mask = (((flags >> 1) & 1)
+            << crate::newgrf_callbacks::IndustryTileCallbackMask::AcceptCargo.0)
+            | (((flags >> 2) & 1)
+                << crate::newgrf_callbacks::IndustryTileCallbackMask::CargoAcceptance.0);
         for n in 0..16_u8 {
             (*spec).accepts_cargo[usize::from(n)] = match pattern {
                 0 => CargoType::INVALID_CARGO.0,

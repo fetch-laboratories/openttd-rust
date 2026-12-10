@@ -182,7 +182,6 @@ extern "C" fn viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
         w.events.push((2, i));
     });
 }
-#[allow(unsafe_code, reason = "reads the fixture record's train owner")]
 extern "C" fn resolve(v: VehicleRef) -> MovementVehicle {
     let i = index(v.0.as_ptr());
     let (entered, next) = with(|w| {
@@ -198,11 +197,8 @@ extern "C" fn resolve(v: VehicleRef) -> MovementVehicle {
     if let Some(tile) = next {
         set_kind(tile, RAILWAY);
     }
-    let record = v.0.as_ptr();
-    // SAFETY: The fixture record is live and links its train state.
-    let owner = unsafe { (*record).train };
     MovementVehicle {
-        train: Handle { record, owner },
+        train: Handle::from_record(v.0.as_ptr()),
         road: null_mut(),
         kind: VehicleType::VEH_TRAIN,
     }

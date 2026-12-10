@@ -39,14 +39,14 @@ use std::sync::atomic::Ordering;
 
 /// The fixture's `LinkGraph` shell: its pool index and the tag its trace entries name.
 struct GraphShell {
-    index: u16,
+    index: LinkGraphID,
     tag: u16,
     owner: *mut Graph,
 }
 /// The fixture's `LinkGraphJob` shell.
 struct JobShell {
-    index: u16,
-    graph: u16,
+    index: crate::linkgraph_type::LinkGraphJobID,
+    graph: LinkGraphID,
     record: *mut Job,
 }
 
@@ -208,7 +208,7 @@ fn shells<T>(pool: *mut PoolDescriptor) -> Vec<*mut T> {
     unsafe_code,
     reason = "reads or writes the fixture's native shells, records, pools or statics in place"
 )]
-fn new_graph(index: u16, count: u16, tag: u16) -> *mut GraphShell {
+fn new_graph(index: LinkGraphID, count: u16, tag: u16) -> *mut GraphShell {
     let owner = Box::into_raw(Box::new(LinkGraph::new(crate::cargo_type::CargoType(0))));
     let shell = Box::into_raw(Box::new(GraphShell { index, tag, owner }));
     // SAFETY: `owner` is the fresh, uniquely owned record.
@@ -222,7 +222,7 @@ fn new_graph(index: u16, count: u16, tag: u16) -> *mut GraphShell {
     }
     set_slot(
         graphs(),
-        index,
+        index.0,
         PoolSlot {
             shell: shell.cast(),
             record: owner.cast(),
@@ -238,10 +238,10 @@ fn new_graph(index: u16, count: u16, tag: u16) -> *mut GraphShell {
 fn delete_graph(shell: *mut GraphShell) {
     // SAFETY: `shell` came from `new_graph` and is deleted once.
     let shell = unsafe { Box::from_raw(shell) };
-    if slot(graphs(), shell.index).shell == (&raw const *shell).cast_mut().cast() {
+    if slot(graphs(), shell.index.0).shell == (&raw const *shell).cast_mut().cast() {
         set_slot(
             graphs(),
-            shell.index,
+            shell.index.0,
             PoolSlot {
                 shell: null_mut(),
                 record: null_mut(),
@@ -279,11 +279,11 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
     // SAFETY: `owner` is the graph's live record.
     let record = Box::into_raw(Box::new(crate::linkgraph::job::LinkGraphJob::new(
         unsafe { &*owner },
-        LinkGraphID(graph_index),
+        graph_index,
         settings,
     )));
     let shell = Box::into_raw(Box::new(JobShell {
-        index,
+        index: crate::linkgraph_type::LinkGraphJobID(index),
         graph: graph_index,
         record,
     }));
@@ -311,10 +311,10 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
 fn delete_job(shell: *mut JobShell) {
     // SAFETY: `shell` came from `new_job` and is deleted once.
     let shell = unsafe { Box::from_raw(shell) };
-    observe([3, shell.index.into(), shell.graph.into()]);
+    observe([3, shell.index.0.into(), shell.graph.0.into()]);
     set_slot(
         jobs(),
-        shell.index,
+        shell.index.0,
         PoolSlot {
             shell: null_mut(),
             record: null_mut(),
@@ -332,7 +332,7 @@ fn recycle() {
     if !previous.is_null() {
         delete_graph(previous);
     }
-    let replacement = new_graph(1, 2, 19);
+    let replacement = new_graph(LinkGraphID(1), 2, 19);
     with(|f| f.replacement = replacement);
     queue(replacement);
     queue(replacement);
@@ -369,7 +369,7 @@ fn set_completed(job: *mut JobShell, completed: bool) {
 )]
 extern "C" fn graph_index(graph: *const Graph) -> u16 {
     // SAFETY: Production passes a live record whose shell is a fixture graph.
-    unsafe { (*(*graph).shell.cast::<GraphShell>()).index }
+    unsafe { (*(*graph).shell.cast::<GraphShell>()).index.0 }
 }
 /// `PerformanceMeasurer::SetInactive` (0) or the construction (1) and destruction (2) of the
 /// client's `PerformanceMeasurer` around the join.
@@ -406,7 +406,7 @@ extern "C" fn new_job_record(graph: *const Graph) -> *mut Job {
 extern "C" fn start_thread(job: *mut Job) -> bool {
     // SAFETY: Production passes a live record whose shell is a fixture job.
     let index = unsafe { (*(*job).shell.cast::<JobShell>()).index };
-    observe([4, index.into(), 0]);
+    observe([4, index.0.into(), 0]);
     // SAFETY: As above.
     unsafe { (*job).completed.store(true, Ordering::Release) };
     true
@@ -612,7 +612,7 @@ fn capture() {
     for job in running {
         // SAFETY: Running records of live fixture jobs.
         let shell = unsafe { &*(*job).shell.cast::<JobShell>() };
-        observe([22, shell.index.into(), shell.graph.into()]);
+        observe([22, shell.index.0.into(), shell.graph.0.into()]);
     }
 }
 #[allow(
@@ -821,8 +821,8 @@ fn observe_dates() {
                 (*record).aborted.load(Ordering::Acquire),
             )
         };
-        observe([32, index.into(), join_date]);
-        observe([33, index.into(), aborted.into()]);
+        observe([32, index.0.into(), join_date]);
+        observe([33, index.0.into(), aborted.into()]);
     }
 }
 /// The fixture's `Run`, step for step; returns its trace and the shells to delete.
@@ -835,9 +835,9 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     pause_frame(PauseModes::default());
     pause_frame(PauseModes::from_element(PauseMode::LinkGraph));
     after_load_pause();
-    let small = new_graph(0, 1, 10);
-    let large = new_graph(1, 2, 11);
-    let unqueued = new_graph(2, 3, 12);
+    let small = new_graph(LinkGraphID(0), 1, 10);
+    let large = new_graph(LinkGraphID(1), 2, 11);
+    let unqueued = new_graph(LinkGraphID(2), 3, 12);
     tick(0, 21, false);
     import(&[small], &[]);
     tick(0, 21, false);
@@ -894,7 +894,7 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     for job in [listed, unlisted] {
         // SAFETY: A live fixture job.
         assert_eq!(
-            slot(jobs(), unsafe { (*job).index }).shell,
+            slot(jobs(), unsafe { (*job).index.0 }).shell,
             job.cast::<c_void>()
         );
     }
@@ -1047,7 +1047,7 @@ fn queue_asserts_the_graph_is_its_pool_slot() {
     crate::services_assert::bind_test_check(check);
     install();
     import(&[], &[]);
-    let graph = new_graph(1, 2, 10);
+    let graph = new_graph(LinkGraphID(1), 2, 10);
     set_slot(
         graphs(),
         1,
@@ -1086,7 +1086,7 @@ fn pool_get_asserts_the_extent() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     crate::services_assert::bind_test_check(check);
     install();
-    new_graph(1, 2, 10);
+    new_graph(LinkGraphID(1), 2, 10);
     // SAFETY: The live fixture pool; slot 1 stays initialized and holds the graph.
     unsafe { (*graphs()).first_unused = 1 };
     // SAFETY: As above.
@@ -1116,7 +1116,7 @@ fn spawn_next_asserts_the_graph_is_its_pool_slot() {
     crate::services_assert::bind_test_check(check);
     install();
     import(&[], &[]);
-    let graph = new_graph(0, 2, 10);
+    let graph = new_graph(LinkGraphID(0), 2, 10);
     queue(graph);
     set_slot(
         graphs(),
@@ -1162,7 +1162,7 @@ fn spawn_next_without_a_free_job_is_not_reached() {
     // SAFETY: The leaked shared table and this thread's map statics live through the child.
     unsafe { crate::services_assert::bind_test_policy(check, schedule.shared) };
     import(&[], &[]);
-    let graph = new_graph(0, 2, 10);
+    let graph = new_graph(LinkGraphID(0), 2, 10);
     queue(graph);
     // Every job slot is in use.
     // SAFETY: The fixture's live job pool descriptor.

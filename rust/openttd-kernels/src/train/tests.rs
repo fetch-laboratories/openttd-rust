@@ -864,7 +864,8 @@ mod bodies {
                     Call::Rating,
                     Call::Sound(
                         v.record.cast(),
-                        SoundID::from(SoundFx::SND_13_TRAIN_COLLISION)
+                        // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
+                        SoundID(17)
                     )
                 ]
             );
@@ -912,7 +913,8 @@ mod bodies {
                     Call::Rating,
                     Call::Sound(
                         v.record.cast(),
-                        SoundID::from(SoundFx::SND_13_TRAIN_COLLISION)
+                        // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
+                        SoundID(17)
                     ),
                 ]
             );
@@ -946,7 +948,8 @@ mod bodies {
             /// `CheckOwnership`'s error owner.
             ErrorOwner(Owner),
         }
-        const CMD_ERROR: Cost = Cost::Error(StringID::INVALID_STRING_ID);
+        /// `CMD_ERROR`: `INVALID_STRING_ID`, pinned, as `cmd_error` passes the named constant.
+        const CMD_ERROR: Cost = Cost::Error(StringID(0xFFFF));
         thread_local! {
             static COSTS: RefCell<Vec<Cost>> = const { RefCell::new(Vec::new()) };
             static FAILED: Cell<bool> = const { Cell::new(false) };
@@ -1038,17 +1041,11 @@ mod bodies {
                 TRAIN.set(f.record);
                 // SAFETY: The fixture's record; `ResetDepotUnbunching` writes its consist.
                 unsafe {
-                    (*f.record).consist = Box::leak(Box::new(crate::orders::Consist {
-                        current_order_time: 0,
-                        lateness_counter: 0,
-                        timetable_start: 0,
-                        depot_unbunching_last_departure: 1,
-                        depot_unbunching_next_departure: 2,
-                        round_trip_time: 3,
-                        cur_real_order_index: 0,
-                        cur_implicit_order_index: 0,
-                        vehicle_flags: 0,
-                    }));
+                    let consist = crate::orders::openttd_rust_consist_new();
+                    (*f.record).consist = consist;
+                    (*consist).depot_unbunching_last_departure = 1;
+                    (*consist).depot_unbunching_next_departure = 2;
+                    (*consist).round_trip_time = 3;
                 }
                 let costs = Box::leak(Box::new(crate::services::CommandCostServices {
                     zero,
@@ -1197,6 +1194,8 @@ mod bodies {
             );
             assert_eq!(c.force(VehicleID(VEHICLE_ID.0 + 1), execute()), [CMD_ERROR]);
 
+            // The original's string ID, pinned: the ownership check passes the named constant.
+            assert_eq!(STR_ERROR_OWNED_BY, StringID(0xF61));
             let other = CompanyID(LOCAL.0 + 1);
             let owned_by = [
                 Cost::Error(STR_ERROR_OWNED_BY),
@@ -1273,6 +1272,15 @@ mod bodies {
         /// query succeeds without a change.
         #[test]
         fn reverse_single_unit_returns_the_two_strings_and_passes_a_free_wagon_in_its_depot() {
+            // The original's string IDs, pinned: the body passes the named constants.
+            assert_eq!(
+                STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS,
+                StringID(0xFE1)
+            );
+            assert_eq!(
+                STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT,
+                StringID(0xFDE)
+            );
             let c = Command::new(
                 LOCAL,
                 crate::ground_vehicle::set_multiheaded(front_engine()),

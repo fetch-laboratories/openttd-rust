@@ -60,9 +60,9 @@ struct Settings {
     never_expire_vehicles: Cell<bool>,
 }
 
-/// The fixture engine `index`.
-fn engine(index: u16) -> EngineRef {
-    EngineRef::of(ENGINES.with(|e| e.borrow()[usize::from(index)]))
+/// The fixture engine `id`.
+fn engine(id: EngineID) -> EngineRef {
+    EngineRef::of(ENGINES.with(|e| e.borrow()[usize::from(id.0)]))
 }
 /// A fresh enabled engine record of `type` in the temperate climate.
 fn record(r#type: VehicleType) -> Lifecycle {
@@ -112,7 +112,7 @@ extern "C" fn vehicle_cargo(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
     0
 }
 extern "C" fn vehicle_engine(_: VehicleRef) -> EngineRef {
-    engine(0)
+    engine(EngineID(0))
 }
 extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -329,7 +329,7 @@ fn train(wagon: bool) -> Lifecycle {
 #[test]
 fn new_vehicle_available_orders_its_windows_event_and_news() {
     let (s, _) = fixture(vec![train(true), train(true), road()], 0);
-    let e = engine(2);
+    let e = engine(EngineID(2));
     new_vehicle_available(s, e);
     assert_eq!(e.flags(), EngineFlags::from_element(EngineFlag::Available));
     assert!(e.company_avail().all());
@@ -391,14 +391,14 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
 
     // Neither for a road vehicle no company may build, though it has news.
     let (s, settings) = fixture(vec![train(true), train(true), road()], 0);
-    let e = engine(2);
+    let e = engine(EngineID(2));
     settings.max_roadveh.set(0);
     new_vehicle_available(s, e);
     assert_eq!(calls(), [refresh, toolbar, close]);
 
     // A wagon becomes available but introduces nothing.
     let (s, _) = fixture(vec![train(true)], 0);
-    let e = engine(0);
+    let e = engine(EngineID(0));
     new_vehicle_available(s, e);
     assert_eq!(e.flags(), EngineFlags::from_element(EngineFlag::Available));
     assert!(e.company_avail().all());
@@ -461,14 +461,14 @@ fn check_engines_reports_the_earliest_introduction_or_none() {
     );
 
     // An available engine ends the check.
-    let e = engine(2);
+    let e = engine(EngineID(2));
     e.set_flags(EngineFlags::from_element(EngineFlag::Available));
     e.set_company_avail(*CompanyMask::default().set(CompanyID(3)));
     check_engines(s);
     assert_eq!(calls(), []);
 
     // With no enabled engine but the wagon, nothing is available at all.
-    for index in [0, 2] {
+    for index in [EngineID(0), EngineID(2)] {
         // SAFETY: The fixture's live record, with no view of it open.
         unsafe { (*engine(index).as_ptr().cast_mut()).info.climates = LandscapeTypes::EMPTY.0 };
     }
@@ -503,7 +503,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     // SAFETY: The fresh record.
     unsafe { (*v).owner = CompanyID(1) };
     VEHICLES.with(|vs| vs.borrow_mut().push(VehicleRef::of(v)));
-    let e = engine(1);
+    let e = engine(EngineID(1));
     let offer = || {
         e.set_flags(EngineFlags::from_element(EngineFlag::ExclusivePreview));
         e.set_preview_company(CompanyID::INVALID);
@@ -553,13 +553,16 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
 #[test]
 fn clear_last_variant_resets_only_same_type_engines_naming_the_engine() {
     let (s, _) = fixture(vec![train(false), train(false), road(), train(false)], 0);
-    engine(1).set_display_last_variant(EngineID(0));
-    engine(2).set_display_last_variant(EngineID(0));
-    engine(3).set_display_last_variant(EngineID(2));
+    engine(EngineID(1)).set_display_last_variant(EngineID(0));
+    engine(EngineID(2)).set_display_last_variant(EngineID(0));
+    engine(EngineID(3)).set_display_last_variant(EngineID(2));
     clear_last_variant(s, EngineID(0), VehicleType::TRAIN);
-    assert_eq!(engine(1).display_last_variant(), EngineID::INVALID);
-    assert_eq!(engine(2).display_last_variant(), EngineID(0));
-    assert_eq!(engine(3).display_last_variant(), EngineID(2));
+    assert_eq!(
+        engine(EngineID(1)).display_last_variant(),
+        EngineID::INVALID
+    );
+    assert_eq!(engine(EngineID(2)).display_last_variant(), EngineID(0));
+    assert_eq!(engine(EngineID(3)).display_last_variant(), EngineID(2));
     finish();
 }
 
@@ -573,29 +576,33 @@ fn is_variant_hidden_tests_each_parents_display_variant() {
     let mut parent = train(false);
     parent.info.variant_id = EngineID(0);
     let (s, _) = fixture(vec![train(false), parent, child, train(false)], 0);
-    engine(1).set_display_last_variant(EngineID(3));
+    engine(EngineID(1)).set_display_last_variant(EngineID(3));
     let c = CompanyID(1);
-    let hide = |index: u16, hidden: bool| {
-        engine(index).set_company_hidden(*CompanyMask::default().set_to(c, hidden));
+    let hide = |id: EngineID, hidden: bool| {
+        engine(id).set_company_hidden(*CompanyMask::default().set_to(c, hidden));
     };
 
     // The display variant of the parent is hidden, the parent is not.
-    hide(3, true);
-    assert!(is_variant_hidden(s, engine(2), c));
-    assert!(!is_variant_hidden(s, engine(2), CompanyID(2)));
+    hide(EngineID(3), true);
+    assert!(is_variant_hidden(s, engine(EngineID(2)), c));
+    assert!(!is_variant_hidden(s, engine(EngineID(2)), CompanyID(2)));
 
     // The parent is hidden, its display variant is not.
-    hide(3, false);
-    hide(1, true);
-    assert!(!is_variant_hidden(s, engine(2), c));
+    hide(EngineID(3), false);
+    hide(EngineID(1), true);
+    assert!(!is_variant_hidden(s, engine(EngineID(2)), c));
 
     // The root parent is its own display variant.
-    hide(0, true);
-    assert!(is_variant_hidden(s, engine(2), c));
+    hide(EngineID(0), true);
+    assert!(is_variant_hidden(s, engine(EngineID(2)), c));
 
     // A spectator sees nothing hidden, even an engine hidden for every company.
-    engine(2).set_company_hidden(CompanyMask(CompanyMask::MASK));
-    assert!(!is_variant_hidden(s, engine(2), CompanyID::SPECTATOR));
-    assert!(is_variant_hidden(s, engine(2), c));
+    engine(EngineID(2)).set_company_hidden(CompanyMask(CompanyMask::MASK));
+    assert!(!is_variant_hidden(
+        s,
+        engine(EngineID(2)),
+        CompanyID::SPECTATOR
+    ));
+    assert!(is_variant_hidden(s, engine(EngineID(2)), c));
     finish();
 }

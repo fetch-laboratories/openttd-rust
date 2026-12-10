@@ -1202,18 +1202,14 @@ mod controller {
     }
     /// Each order the handler sends to the depot: a go-to-depot order for depot 55, with
     /// implicit orders suppressed.
-    #[allow(unsafe_code, reason = "reads the vehicle's ground owner")]
     extern "C" fn service_start_stop_dirty(v: VehicleRef) {
         let order = v.current_order();
         assert_eq!(order.kind(), OrderType::OT_GOTO_DEPOT);
         assert_eq!(order.destination().0, 55);
-        // SAFETY: The test's live ground owner of `v`.
-        let flags = unsafe { (*(*v.0.as_ptr()).ground).flags };
-        assert_ne!(
-            flags
-                & (1 << crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0),
-            0
-        );
+        assert!(crate::bitmath_func::has_bit(
+            v.ground_vehicle_flags(),
+            crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0
+        ));
         DEPOT_ORDERS.set(DEPOT_ORDERS.get() + 1);
     }
 
@@ -1364,17 +1360,7 @@ mod controller {
         unsafe {
             (*f.record).orders = orders;
             (*f.record).shell = shell().cast();
-            (*f.record).consist = Box::leak(Box::new(crate::orders::Consist {
-                current_order_time: 0,
-                lateness_counter: 0,
-                timetable_start: 0,
-                depot_unbunching_last_departure: 0,
-                depot_unbunching_next_departure: 0,
-                round_trip_time: 0,
-                cur_real_order_index: 0,
-                cur_implicit_order_index: 0,
-                vehicle_flags: 0,
-            }));
+            (*f.record).consist = crate::orders::openttd_rust_consist_new();
         }
         BUS.set(true);
         ROADTYPE.set(RoadType::ROADTYPE_ROAD);

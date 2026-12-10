@@ -17,8 +17,7 @@ use crate::newgrf_config::{GRFConfig, GRFError, GRFStatus};
 use crate::newgrf_loading::{Services as LoadingServices, TEST_TABLE};
 use crate::table::strings::STR_NEWGRF_ERROR_INVALID_ID;
 use crate::test_tables::SHARED;
-use std::mem::MaybeUninit;
-use std::ptr::{addr_of_mut, null_mut};
+use std::ptr::null_mut;
 use std::sync::Mutex;
 
 static STATUSES: Mutex<Vec<GRFStatus>> = Mutex::new(Vec::new());
@@ -161,14 +160,10 @@ fn hex(bytes: &[u8]) -> String {
 struct Fixture {
     shared: crate::services::Services,
     text: crate::newgrf_text::Services,
-    engine: Box<MaybeUninit<crate::engine_loading::Services>>,
+    engine: crate::engine_loading::Services,
     loading: LoadingServices,
 }
 impl Fixture {
-    #[allow(
-        unsafe_code,
-        reason = "writes the one field of the zeroed engine table"
-    )]
     fn new() -> Box<Self> {
         let mut shared = SHARED;
         shared.grf_file_id = grf_file_id;
@@ -176,15 +171,11 @@ impl Fixture {
         let mut f = Box::new(Self {
             shared,
             text: crate::newgrf_text::test_services(),
-            engine: Box::new(MaybeUninit::zeroed()),
+            engine: crate::engine_loading::TEST_TABLE,
             loading: TEST_TABLE,
         });
-        // Only `shared` of this zeroed table is ever read, through raw pointers.
-        // SAFETY: The fresh boxed table, which nothing else reaches yet.
-        unsafe {
-            addr_of_mut!((*f.engine.as_mut_ptr()).shared).write(&raw const f.shared);
-        }
-        f.loading.engine = f.engine.as_ptr();
+        f.engine.shared = &raw const f.shared;
+        f.loading.engine = &raw const f.engine;
         f.loading.text = &raw const f.text;
         f.loading.set_status = set_status;
         f.loading.errors_find = errors_find;
@@ -279,14 +270,12 @@ fn name_type(gen_: u16) -> u16 {
     // SAFETY: The module's contract.
     unsafe { get_grf_town_name_type(gen_) }
 }
-/// Whether `GetGRFTownName` finds the file's town names.
-#[allow(unsafe_code, reason = "reads the process-wide lists")]
-fn has_town_name(grfid: u32) -> bool {
-    // SAFETY: The module's contract.
-    !unsafe { get_grf_town_name(grfid) }.is_null()
-}
 
 #[test]
+#[allow(
+    unsafe_code,
+    reason = "looks up a file's town names in the process-wide lists"
+)]
 fn action_0f_parsing_and_generation_match_the_original() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     STATUSES.lock().unwrap().clear();
@@ -319,7 +308,8 @@ fn action_0f_parsing_and_generation_match_the_original() {
     assert_eq!(Fixture::name(tna, 1, 0xFFFF), b"Y Hill");
     assert_eq!(Fixture::name(tnb, 0, 0), "Gam\u{20ac}".as_bytes());
     // The invalid reference deleted its entry and disabled its file.
-    assert!(!has_town_name(tnx));
+    // SAFETY: The module's contract.
+    assert!(unsafe { get_grf_town_name(tnx) }.is_null());
     assert_eq!(Fixture::name(tnx, 0, 0), b"");
     assert_eq!(*STATUSES.lock().unwrap(), [GRFStatus::GCS_DISABLED]);
     assert_eq!(*ERRORS.lock().unwrap(), [STR_NEWGRF_ERROR_INVALID_ID.0]);
