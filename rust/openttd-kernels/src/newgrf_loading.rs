@@ -1978,7 +1978,7 @@ fn param_set_operation<'s>(
     clippy::too_many_lines,
     reason = "one original body, ParamSet (newgrf/newgrf_actd.cpp)"
 )]
-fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
+pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     // <0D> <target> <operation> <source1> <source2> [<data>]
     //
     // B target        parameter number where result is stored
