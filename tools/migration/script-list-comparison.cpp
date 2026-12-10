@@ -12,6 +12,7 @@
 #include "script/api/script_stationlist.hpp"
 #include "station_base.h"
 #ifdef WITH_RUST
+#include "rust/debug_ffi.h"
 #include "rust/station_cargo_ffi.h"
 #endif
 #include "script/squirrel.hpp"
@@ -31,6 +32,16 @@ void Squirrel::DecreaseOps(HSQUIRRELVM vm, int amount) { charges.push_back(amoun
 static std::vector<std::string> diagnostics;
 int _debug_script_level = 9;
 void DebugPrint(std::string_view category, int level, std::string &&message) { diagnostics.push_back(fmt::format("{}:{}:{}", category, level, message)); }
+#ifdef WITH_RUST
+/* The Rust ScriptList::Next and IsEnd print their level-0 script diagnostics through this
+ * binding; a level-0 message reads no level, and nothing here calls GrfMsg. */
+static const OpenTTDDebugServices rust_debug_services{
+	.grf_msg = [](int, const char *, size_t) noexcept { std::abort(); },
+	.print = [](const char *category, size_t category_size, int level, const char *message, size_t size) noexcept { DebugPrint({category, category_size}, level, std::string(message, size)); },
+	.script = &_debug_script_level,
+};
+[[maybe_unused]] static const bool rust_debug_bound = (openttd_rust_debug_bind(&rust_debug_services), true);
+#endif
 static void Require(bool valid) { if (!valid) throw std::runtime_error("fixture requirement"); }
 class TestList : public ScriptList {
 public:
@@ -68,15 +79,8 @@ template <CargoModificationTag::type Pointer> struct CargoModificationAccess {
 };
 template struct CargoModificationAccess<&ScriptList::modifications>;
 #endif
-static int CargoToken(CargoProbeList &list)
-{
-#ifdef WITH_RUST
-	return openttd_rust_list_token(list.Owner());
-#else
-	return list.*CargoModificationMember(CargoModificationTag{});
-#endif
-}
-static int ListToken(TestList &list)
+template <class List>
+static int Token(List &list)
 {
 #ifdef WITH_RUST
 	return openttd_rust_list_token(list.Owner());
@@ -147,7 +151,7 @@ private:
 };
 static void CargoRecord(std::string_view label, CargoProbeList &list)
 {
-	std::cout << "cargo " << label << " token=" << CargoToken(list) << " end=" << list.IsEnd() << " count=" << list.Count() << " items=";
+	std::cout << "cargo " << label << " token=" << Token(list) << " end=" << list.IsEnd() << " count=" << list.Count() << " items=";
 	for (int64_t key : {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 20, 30, 40, 65535}) if (list.HasItem(key)) std::cout << key << '=' << list.GetValue(key) << ',';
 	std::cout << '\n';
 }
@@ -433,7 +437,7 @@ static void ControlObservation(std::string_view label, unsigned number, HSQUIRRE
 	auto stack = Stack(vm);
 	sq_getlasterror(vm); auto error = VMValue(vm, -1); sq_poptop(vm);
 	std::cout << "vm-control " << label << ' ' << number << " result=" << result << " thrown=" << thrown
-			<< " token=" << ListToken(list) << " content=" << Content(list) << " stack=" << stack << " error=" << error
+			<< " token=" << Token(list) << " content=" << Content(list) << " stack=" << stack << " error=" << error
 			<< " allow=" << allow_commands << " calls=";
 	for (auto key : calls) std::cout << key << ',';
 	std::cout << " valid=";

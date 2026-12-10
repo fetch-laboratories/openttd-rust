@@ -41,8 +41,17 @@ impl Collector {
 
     /// `CargoCollector::SetValue`.
     fn flush(&self, list: &mut List) {
-        if self.amount != 0 {
-            list.cargo_merge(i64::from(self.last_key), i64::from(self.amount));
+        if self.amount > 0 {
+            if list.has_item(i64::from(self.last_key)) {
+                // A fresh public collector sums fewer than 2^24 u16 packets or at most 2^16
+                // u32 origin totals, which fit an SQInteger.
+                list.set_value(
+                    i64::from(self.last_key),
+                    list.get_value(i64::from(self.last_key)) + i64::from(self.amount),
+                );
+            } else {
+                list.add_item(i64::from(self.last_key), i64::from(self.amount));
+            }
         }
     }
 
