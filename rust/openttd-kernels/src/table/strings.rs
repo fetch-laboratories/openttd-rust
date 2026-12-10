@@ -15,6 +15,10 @@ use crate::strings_type::StringID;
 
 include!(concat!(env!("OUT_DIR"), "/strings.rs"));
 
+/// `LANGUAGE_MAX_PLURAL_FORMS`: the most forms of any plural form, which strgen writes into
+/// `table/strings.h`. `src/newgrf_text.cpp` holds the value to the build's.
+pub const LANGUAGE_MAX_PLURAL_FORMS: u32 = 5;
+
 /// `openttd-strgen` runs before this crate is built, so it keeps copies of three kernels ports
 /// until #998's shared crate. These tests hold each copy to its port on the port's oracle inputs;
 /// the build check holds the copies' output on `english.txt` to C++ strgen's.

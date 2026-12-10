@@ -315,6 +315,18 @@ impl<'a> GRFFileRef<'a> {
         crate::newgrf_badge_type::BadgeID((self.shared.grf_file_badge_list)(self.as_ptr(), index))
     }
 
+    /// `GRFFile::badge_map.find(id)`: the badge the file's local ID maps to, if any.
+    pub(crate) fn badge_map_find(self, id: u16) -> Option<crate::newgrf_badge_type::BadgeID> {
+        let mut badge = 0;
+        (self.shared.grf_file_badge_map_find)(self.as_ptr(), id, &raw mut badge)
+            .then_some(crate::newgrf_badge_type::BadgeID(badge))
+    }
+
+    /// `GRFFile::grf_features.Set(feature)`: mark the feature as used by the file.
+    pub(crate) fn grf_features_set(self, feature: GrfSpecFeature) {
+        (self.shared.grf_file_grf_features_set)(self.grffile.as_ptr(), feature.0);
+    }
+
     /// `GRFFile::cargo_map`: inverse cargo translation table (`CargoType` -> local ID).
     pub(crate) fn cargo_map(self, cargo: CargoType) -> u8 {
         (self.shared.grf_cargo_map)(self.file(), cargo.0)
@@ -898,8 +910,7 @@ pub const GSF_TRAINS: u8 = GrfSpecFeature::GSF_TRAINS.0;
 pub const GSF_ROADVEHICLES: u8 = GrfSpecFeature::GSF_ROADVEHICLES.0;
 /// `GrfSpecFeature::GSF_SHIPS`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
 pub const GSF_SHIPS: u8 = GrfSpecFeature::GSF_SHIPS.0;
-/// `GrfSpecFeature::GSF_AIRCRAFT`, for `newgrf_act2.rs`, `newgrf_act3/loading.rs` and
-/// `newgrf_text/actions.rs`.
+/// `GrfSpecFeature::GSF_AIRCRAFT`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
 pub const GSF_AIRCRAFT: u8 = GrfSpecFeature::GSF_AIRCRAFT.0;
 /// `GrfSpecFeature::GSF_STATIONS`, for `newgrf_act2.rs`, `newgrf_act3.rs` and
 /// `newgrf_act3/loading.rs`.
@@ -932,16 +943,12 @@ pub const GSF_TRAMTYPES: u8 = GrfSpecFeature::GSF_TRAMTYPES.0;
 /// `GrfSpecFeature::GSF_ROADSTOPS`, for `newgrf_act2.rs`, `newgrf_act3.rs` and
 /// `newgrf_act3/loading.rs`.
 pub const GSF_ROADSTOPS: u8 = GrfSpecFeature::GSF_ROADSTOPS.0;
-/// `GrfSpecFeature::GSF_BADGES`, for `newgrf_act2.rs`, `newgrf_act3/loading.rs` and
-/// `newgrf_text/actions.rs`.
+/// `GrfSpecFeature::GSF_BADGES`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
 pub const GSF_BADGES: u8 = GrfSpecFeature::GSF_BADGES.0;
-/// `GrfSpecFeature::GSF_END`, for `newgrf_act2.rs`, `newgrf_act3/loading.rs` and
-/// `newgrf_text/actions.rs`.
+/// `GrfSpecFeature::GSF_END`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
 pub const GSF_END: u8 = GrfSpecFeature::GSF_END.0;
 /// `GrfSpecFeature::GSF_DEFAULT`, for `newgrf_act3/loading.rs`.
 pub const GSF_DEFAULT: u8 = GrfSpecFeature::GSF_DEFAULT.0;
-/// `GrfSpecFeature::GSF_ORIGINAL_STRINGS`, for `newgrf_text/actions.rs`.
-pub const GSF_ORIGINAL_STRINGS: u8 = GrfSpecFeature::GSF_ORIGINAL_STRINGS.0;
 
 /// Test-only global-variable table with every leaf unreachable; its private fields keep it here.
 #[cfg(test)]

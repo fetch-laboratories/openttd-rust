@@ -68,7 +68,7 @@
 #include "rust/services_map.h"
 #include "rust/tile_animation_services.h"
 #include "rust/orders_ffi.h"
-#include "rust/newgrf_text_ffi.h"
+#include "rust/newgrf_text_table.h"
 const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices();
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices();
 static const OpenTTDIndustryCommandServices &GetIndustryCommandServices();

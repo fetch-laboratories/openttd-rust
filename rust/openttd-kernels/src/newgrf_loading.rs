@@ -358,7 +358,7 @@ pub struct Services {
     /// The airport definitions' table.
     pub(crate) airports: *const crate::airport_definitions::Services,
     /// The loading bindings' table.
-    pub(crate) bindings: *const crate::newgrf_text::actions::BindingServices,
+    pub(crate) bindings: *const crate::newgrf_act3::loading::BindingServices,
     /// The cargo registry's table.
     cargo: *const crate::cargo_registry::Services,
     /// The clock table.
@@ -623,6 +623,16 @@ impl Services {
     pub(crate) fn global(&self) -> &crate::newgrf::Services {
         // SAFETY: The module's contract: the table is process-lifetime.
         unsafe { &*self.global }
+    }
+
+    /// The text table's leaves.
+    #[allow(
+        unsafe_code,
+        reason = "the process-lifetime table the loader table names"
+    )]
+    pub(crate) fn text(&self) -> &crate::newgrf_text::Services {
+        // SAFETY: The module's contract: the table is process-lifetime.
+        unsafe { &*self.text }
     }
 
     /// The type registry's table.
@@ -2497,10 +2507,7 @@ fn invoke_grf_action_handler(
         (0x03, G::GLS_ACTIVATION) => unsafe {
             crate::newgrf_act3::loading::feature_map_sprite_group(s, buf)
         },
-        // SAFETY: The module's contract.
-        (0x04, G::GLS_ACTIVATION) => unsafe {
-            crate::newgrf_text::actions::feature_new_name(s, buf)
-        },
+        (0x04, G::GLS_ACTIVATION) => crate::newgrf_text::actions::feature_new_name(s, buf),
         (0x05, G::GLS_ACTIVATION) => parse(s.graphics_new, buf),
         (
             0x05,
@@ -2532,10 +2539,7 @@ fn invoke_grf_action_handler(
             0x12,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
         ) => parse(s.skip_act12, buf),
-        // SAFETY: The module's contract.
-        (0x13, G::GLS_ACTIVATION) => unsafe {
-            crate::newgrf_text::actions::translate_grf_strings(s, buf)
-        },
+        (0x13, G::GLS_ACTIVATION) => crate::newgrf_text::actions::translate_grf_strings(s, buf),
         (0x14, G::GLS_FILESCAN) => parse(s.static_grf_info, buf),
         // The empty handlers of the six stages.
         (

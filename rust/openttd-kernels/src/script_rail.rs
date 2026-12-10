@@ -5,835 +5,1318 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `ScriptRail` (`script_rail.cpp`): rail tile queries, rail type availability
-//! and the preconditions and arguments of the multi-check command wrappers.
-//! The module contract is `script_tile.rs`'s. Command wrappers keep their native
-//! company-mode macro first and call these entries for the remaining checks.
-#![allow(unsafe_code)] // Exported symbol attributes only.
+//! Everything to query and build rails (`script_rail.cpp`): the rail tile queries, rail type
+//! availability, signals, build costs and the preconditions of the command wrappers. The
+//! module contract is `script_tile.rs`'s.
+//!
+//! The native command wrappers keep `EnforceCompanyModeValid` and their
+//! `ScriptObject::Command<...>::Do` call, which may throw `Script_Suspend`, so it never runs on
+//! a Rust frame: each precondition entry returns what the command needs, or the type's invalid
+//! value when a precondition fails, which the original's command arguments never hold.
 
-use crate::direction_type::DiagDirection;
+use crate::direction_type::{Axis, DiagDirection};
+use crate::economy_type::Price;
 use crate::map_func::World;
-use crate::script_companymode::deity_or_company_mode_valid_raw as deity_or_company_mode_valid;
-use crate::script_error::{
-    ERR_PRECONDITION_FAILED_RAW as ERR_PRECONDITION_FAILED,
-    ERR_PRECONDITION_INVALID_COMPANY_RAW as ERR_PRECONDITION_INVALID_COMPANY,
-    enforce_precondition_custom_error_raw as enforce,
-};
-use crate::script_host::{self, Services, world};
-use crate::script_map::is_valid_tile_raw as valid;
-use crate::script_tile::has_transport_type_raw as has_transport_type;
-use crate::tile_type::TileIndex;
-use crate::tile_type::TileType;
-use crate::track_type::{
-    INVALID_TRACK, INVALID_TRACKDIR, TRACK_BIT_ALL, TRACK_LEFT, TRACK_LOWER, TRACK_RIGHT,
-    TRACK_UPPER, TRACK_X, TRACK_Y, TRACKDIR_LEFT_N, TRACKDIR_LEFT_S, TRACKDIR_LOWER_E,
-    TRACKDIR_LOWER_W, TRACKDIR_RIGHT_N, TRACKDIR_RIGHT_S, TRACKDIR_UPPER_E, TRACKDIR_UPPER_W,
-    TRACKDIR_X_NE, TRACKDIR_X_SW, TRACKDIR_Y_NW, TRACKDIR_Y_SE,
-};
+use crate::rail_type::RailType as GameRailType;
+use crate::script_error::{enforce_deity_or_company_mode_valid, enforce_precondition};
+use crate::script_host::{self, Services};
+use crate::script_map;
+use crate::script_tile::{self, TransportType};
+use crate::tile_type::{TileIndex, TileType};
+use crate::track_type::{Track, TrackBits, Trackdir};
 
-/// `ScriptRail::RAILTRACK_*`, the `TrackBits` of each track.
-const RAILTRACK_NE_SW: u32 = 1;
-const RAILTRACK_NW_SE: u32 = 2;
-const RAILTRACK_NW_NE: u32 = 4;
-const RAILTRACK_SW_SE: u32 = 8;
-const RAILTRACK_NW_SW: u32 = 16;
-const RAILTRACK_NE_SE: u32 = 32;
-const RAILTRACK_INVALID: u32 = 0xFF;
-/// `ScriptRail::RAILTYPE_INVALID`.
-const RAILTYPE_INVALID: u32 = u32::MAX;
-/// `ScriptRail::SIGNALTYPE_*`.
-const SIGNALTYPE_NORMAL: i32 = 0;
-const SIGNALTYPE_PBS: i32 = 4;
-const SIGNALTYPE_PBS_ONEWAY: i32 = 5;
-const SIGNALTYPE_TWOWAY: i32 = 8;
-const SIGNALTYPE_NORMAL_TWOWAY: i32 = 8;
-const SIGNALTYPE_COMBO_TWOWAY: i32 = 11;
-const SIGNALTYPE_NONE: u32 = 0xFF;
-/// `ScriptTile::TRANSPORT_RAIL`.
-const TRANSPORT_RAIL: u32 = 0;
-/// The refused result of the byte-valued command entries.
-const REFUSED: u8 = 0xFF;
-
-/// Native assertion of the shared map view.
-fn check<'a>(w: &'a World<'a>) -> impl Fn(bool) + Copy + 'a {
-    move |ok| w.check(ok)
-}
-
-/// `ScriptRail::IsRailTypeAvailable`; `(::RailType)` truncates to the `uint8_t` enum.
-#[allow(clippy::cast_possible_truncation)]
-pub(crate) fn rail_type_available(s: &Services, rail_type: u32) -> bool {
-    if !enforce(
-        deity_or_company_mode_valid(s),
-        ERR_PRECONDITION_INVALID_COMPANY,
-    ) {
-        return false;
-    }
-    let rail_type = rail_type as u8;
-    if rail_type >= crate::rail_type::RAILTYPE_END {
-        return false;
-    }
-    let company = script_host::get_company_raw();
-    company == crate::company_type::OWNER_DEITY
-        || crate::rail::has_rail_type_avail_raw(
-            crate::type_availability::services(s.command.shared),
-            company,
-            rail_type,
-        )
-}
-
-/// `ScriptRail::GetCurrentRailType`.
-pub(crate) fn current_rail_type() -> u32 {
-    u32::from(script_host::get_rail_type_raw())
-}
-
-fn rail_tile(s: &Services, tile: u32) -> bool {
-    let w = world(s);
-    if !valid(&w, tile) {
-        return false;
-    }
-    (w.kind(TileIndex(tile)) == TileType::MP_RAILWAY && !w.is_rail_depot_tile_raw(tile))
-        || (w.station_rail_raw(tile) && !w.station_blocked(tile))
-        || w.is_level_crossing_tile_raw(tile)
-}
-
-fn level_crossing_tile(s: &Services, tile: u32) -> bool {
-    let w = world(s);
-    valid(&w, tile) && w.is_level_crossing_tile_raw(tile)
-}
-
-fn rail_depot_tile(s: &Services, tile: u32) -> bool {
-    let w = world(s);
-    valid(&w, tile) && w.is_rail_depot_tile_raw(tile)
-}
-
-fn rail_station_tile(s: &Services, tile: u32) -> bool {
-    let w = world(s);
-    valid(&w, tile) && w.rail_station(tile)
-}
-
-fn rail_waypoint_tile(s: &Services, tile: u32) -> bool {
-    let w = world(s);
-    valid(&w, tile) && w.rail_waypoint_tile(tile)
-}
-
-/// `ScriptRail::GetRailTracks`.
-fn rail_tracks(s: &Services, tile: u32) -> u32 {
-    use crate::track_func::{axis_to_track, axis_to_track_bits_raw, track_to_track_bits_raw};
-    if !rail_tile(s, tile) {
-        return RAILTRACK_INVALID;
-    }
-    let w = world(s);
-    let c = check(&w);
-    if rail_station_tile(s, tile) || rail_waypoint_tile(s, tile) {
-        let track = axis_to_track(crate::services::Axis(w.station_axis(tile)), c).0;
-        return u32::from(track_to_track_bits_raw(track, c));
-    }
-    if level_crossing_tile(s, tile) {
-        let axis = crate::direction_func::other_axis_raw(w.get_crossing_road_axis_raw(tile), c);
-        return u32::from(axis_to_track_bits_raw(axis, c));
-    }
-    if rail_depot_tile(s, tile) {
-        return 0;
-    }
-    u32::from(w.get_track_bits_raw(tile))
-}
-
-/// `ScriptRail::GetRailTracks` as the C `uint`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_tracks(s: &Services, tile: u32) -> u32 {
-    rail_tracks(s, tile)
-}
-
-/// `ScriptRail::GetCurrentRailType`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_current_type() -> u32 {
-    current_rail_type()
-}
-
-/// `ScriptRail::SetCurrentRailType`.
-#[unsafe(no_mangle)]
-#[allow(clippy::cast_possible_truncation)]
-pub extern "C" fn openttd_rust_script_rail_set_current_type(s: &Services, rail_type: u32) {
-    if !rail_type_available(s, rail_type) {
-        return;
-    }
-    script_host::set_rail_type_raw(rail_type as u8);
-}
-
-/// `ScriptRail::TrainCanRunOnRail`.
-#[allow(clippy::cast_possible_truncation)]
-fn train_can_run_on_rail(s: &Services, engine: u32, track: u32) -> bool {
-    if !rail_type_available(s, engine) || !rail_type_available(s, track) {
-        return false;
-    }
-    crate::rail::is_compatible_rail_raw(s.command.shared, engine as u8, track as u8)
-}
-
-/// `ScriptRail::TrainHasPowerOnRail`.
-#[unsafe(no_mangle)]
-#[allow(clippy::cast_possible_truncation)]
-pub extern "C" fn openttd_rust_script_rail_train_has_power(
-    s: &Services,
-    engine: u32,
-    track: u32,
-) -> u8 {
-    u8::from(
-        rail_type_available(s, engine)
-            && rail_type_available(s, track)
-            && crate::rail::has_power_on_rail(
-                s.command.shared,
-                crate::services::RailType(engine as u8),
-                crate::services::RailType(track as u8),
-            ),
-    )
-}
-
-/// `ScriptRail::RailType`: the script API's rail type, the native `RailType` values and
-/// `RAILTYPE_INVALID`. The field is crate-visible only, so that the ABI generator, which
-/// resolves wrappers by name, keeps the game's `RailType` for that name.
+/// `ScriptRail::RailType`: types of rail known to the game, over the enum's signed `int` (it
+/// holds `RAILTYPE_INVALID = -1`); the C++ facade passes its bits as `uint32_t`. The field is
+/// crate-visible only, so that the ABI generator, which resolves wrappers by name, keeps the
+/// game's `RailType` for that name.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RailType(pub(crate) u32);
-
-/// `ScriptRail::GetMaxSpeed`: the availability check on the script rail type, then the
-/// native rail type's `max_speed`.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "GetMaxSpeed's (::RailType)railtype cast"
-)]
-fn get_max_speed(s: &Services, railtype: RailType) -> i64 {
-    if !rail_type_available(s, railtype.0) {
-        return -1;
-    }
-    i64::from(
-        crate::rail::get_rail_type_info(
-            s.command.shared,
-            crate::services::RailType(railtype.0 as u8),
-        )
-        .max_speed(),
-    )
-}
-/// `ScriptRail::GetMaxSpeed`'s export.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_max_speed(s: &Services, rail_type: u32) -> i64 {
-    get_max_speed(s, RailType(rail_type))
+pub struct RailType(pub(crate) i32);
+impl RailType {
+    /// Invalid `RailType`.
+    pub const RAILTYPE_INVALID: Self = Self(-1);
 }
 
-/// `ScriptRail::GetBuildCost`, retaining availability before build-type validation.
-#[unsafe(no_mangle)]
-#[allow(clippy::cast_possible_truncation)]
-pub extern "C" fn openttd_rust_script_rail_build_cost(
-    s: &Services,
-    rail_type: u32,
-    build_type: u32,
-) -> i64 {
-    use crate::economy_type::{
-        PR_BUILD_DEPOT_TRAIN, PR_BUILD_SIGNALS, PR_BUILD_STATION_RAIL,
-        PR_BUILD_STATION_RAIL_LENGTH, PR_BUILD_WAYPOINT_RAIL,
-    };
-    if !rail_type_available(s, rail_type) {
-        return -1;
-    }
-    let price = |index| crate::economy_func::get_price_raw(index as u32, 1, 0, 0);
-    match build_type {
-        0 => crate::rail::rail_build_cost(
-            s.command.shared,
-            crate::services::RailType(rail_type as u8),
-        ),
-        1 => price(PR_BUILD_SIGNALS),
-        2 => price(PR_BUILD_DEPOT_TRAIN),
-        3 => price(PR_BUILD_STATION_RAIL).wrapping_add(price(PR_BUILD_STATION_RAIL_LENGTH)),
-        4 => price(PR_BUILD_WAYPOINT_RAIL),
-        _ => -1,
-    }
+/// `ScriptRail::RailTrack`: a bitmap with all possible rail tracks on a tile. These values
+/// represent part of the in-game `TrackBits` enum.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RailTrack(pub(crate) u32);
+impl RailTrack {
+    /// Track along the x-axis (north-east to south-west).
+    pub const RAILTRACK_NE_SW: Self = Self(TrackBits::TRACK_BIT_X.0 as u32);
+    /// Track along the y-axis (north-west to south-east).
+    pub const RAILTRACK_NW_SE: Self = Self(TrackBits::TRACK_BIT_Y.0 as u32);
+    /// Track in the upper corner of the tile (north).
+    pub const RAILTRACK_NW_NE: Self = Self(TrackBits::TRACK_BIT_UPPER.0 as u32);
+    /// Track in the lower corner of the tile (south).
+    pub const RAILTRACK_SW_SE: Self = Self(TrackBits::TRACK_BIT_LOWER.0 as u32);
+    /// Track in the left corner of the tile (west).
+    pub const RAILTRACK_NW_SW: Self = Self(TrackBits::TRACK_BIT_LEFT.0 as u32);
+    /// Track in the right corner of the tile (east).
+    pub const RAILTRACK_NE_SE: Self = Self(TrackBits::TRACK_BIT_RIGHT.0 as u32);
+    /// Flag for an invalid track.
+    pub const RAILTRACK_INVALID: Self = Self(0xFF);
 }
 
-/// `ScriptRail::GetRailType`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_type(s: &Services, tile: u32) -> u32 {
-    if !has_transport_type(s, tile, TRANSPORT_RAIL) {
-        return RAILTYPE_INVALID;
-    }
-    u32::from(world(s).get_rail_type_raw(tile))
+/// `ScriptRail::SignalType`: types of signal known to the game. These values represent part
+/// of the in-game `SignalType` enum.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SignalType(pub(crate) u32);
+impl SignalType {
+    /// Block signal.
+    pub const SIGNALTYPE_NORMAL: Self =
+        Self(crate::signal_type::SignalType::SIGTYPE_BLOCK.0 as u32);
+    /// Normal PBS signal.
+    pub const SIGNALTYPE_PBS: Self = Self(crate::signal_type::SignalType::SIGTYPE_PBS.0 as u32);
+    /// No-entry PBS signal.
+    pub const SIGNALTYPE_PBS_ONEWAY: Self =
+        Self(crate::signal_type::SignalType::SIGTYPE_PBS_ONEWAY.0 as u32);
+    /// Combo signal.
+    pub const SIGNALTYPE_COMBO: Self = Self(crate::signal_type::SignalType::SIGTYPE_COMBO.0 as u32);
+    /// Bit mask for twoway signal.
+    pub const SIGNALTYPE_TWOWAY: Self = Self(8);
+    /// Normal twoway signal.
+    pub const SIGNALTYPE_NORMAL_TWOWAY: Self =
+        Self(Self::SIGNALTYPE_NORMAL.0 | Self::SIGNALTYPE_TWOWAY.0);
+    /// Combo twoway signal.
+    pub const SIGNALTYPE_COMBO_TWOWAY: Self =
+        Self(Self::SIGNALTYPE_COMBO.0 | Self::SIGNALTYPE_TWOWAY.0);
+    /// No signal.
+    pub const SIGNALTYPE_NONE: Self = Self(0xFF);
 }
 
-/// `ScriptRail::GetRailDepotFrontTile`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_depot_front_tile(s: &Services, depot: u32) -> u32 {
-    if !rail_depot_tile(s, depot) {
-        return crate::tile_type::INVALID_TILE;
-    }
-    let w = world(s);
-    depot.wrapping_add(
-        w.dimensions
-            .tile_offs_by_diag_dir(
-                DiagDirection(w.get_rail_depot_direction_raw(depot)),
-                crate::map_func::native_check,
-            )
-            .cast_unsigned(),
-    )
+/// `ScriptRail::BuildType`: types of rail-related objects in the game.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildType(pub(crate) u32);
+impl BuildType {
+    /// Build a track.
+    pub const BT_TRACK: Self = Self(0);
+    /// Build a signal.
+    pub const BT_SIGNAL: Self = Self(1);
+    /// Build a depot.
+    pub const BT_DEPOT: Self = Self(2);
+    /// Build a station.
+    pub const BT_STATION: Self = Self(3);
+    /// Build a rail waypoint.
+    pub const BT_WAYPOINT: Self = Self(4);
 }
 
-/// `ScriptRail::GetRailStationDirection`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_station_direction(s: &Services, tile: u32) -> u32 {
-    if !rail_station_tile(s, tile) {
-        return RAILTRACK_INVALID;
-    }
-    let w = world(s);
-    u32::from(crate::track_func::axis_to_track_bits_raw(
-        w.station_axis(tile),
-        check(&w),
-    ))
-}
-
-/// `ScriptMap::DistanceManhattan`, which validates both tiles.
-fn script_distance(s: &Services, a: u32, b: u32) -> i64 {
-    crate::script_map::distance_manhattan_raw(s, a, b)
-}
-
-/// `ScriptRail::AreTilesConnected`; tile differences are unsigned `TileIndex` arithmetic.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn tiles_connected(s: &Services, from: u32, tile: u32, to: u32) -> bool {
-    if !rail_tile(s, tile) {
+/// `ScriptRail::IsRailTile`: checks whether the given tile is actually a tile with rail that
+/// can be used to traverse a tile. This excludes rail depots but includes stations and
+/// waypoints.
+pub(crate) fn is_rail_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
         return false;
     }
-    if from == to || script_distance(s, from, tile) != 1 || script_distance(s, tile, to) != 1 {
+
+    (w.is_tile_type(tile, TileType::MP_RAILWAY) && !w.is_rail_depot(tile))
+        || (w.has_station_tile_rail(tile) && !w.is_station_tile_blocked(tile))
+        || w.is_level_crossing_tile(tile)
+}
+
+/// `ScriptRail::IsLevelCrossingTile`: checks whether there is a road / rail crossing on a
+/// tile.
+pub(crate) fn is_level_crossing_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
         return false;
     }
-    let (from, to) = if to < from { (to, from) } else { (from, to) };
-    let size_x = crate::script_map::get_map_size_x_raw(s) as i32 as u32;
-    if tile.wrapping_sub(from) == 1 {
-        if to.wrapping_sub(tile) == 1 {
-            return rail_tracks(s, tile) & RAILTRACK_NE_SW != 0;
-        }
-        if to.wrapping_sub(tile) == size_x {
-            return rail_tracks(s, tile) & RAILTRACK_NE_SE != 0;
-        }
-    } else if tile.wrapping_sub(from) == size_x {
-        if tile.wrapping_sub(to) == 1 {
-            return rail_tracks(s, tile) & RAILTRACK_NW_NE != 0;
-        }
-        if to.wrapping_sub(tile) == 1 {
-            return rail_tracks(s, tile) & RAILTRACK_NW_SW != 0;
-        }
-        if to.wrapping_sub(tile) == size_x {
-            return rail_tracks(s, tile) & RAILTRACK_NW_SE != 0;
-        }
-    } else {
-        return rail_tracks(s, tile) & RAILTRACK_SW_SE != 0;
+
+    w.is_level_crossing_tile(tile)
+}
+
+/// `ScriptRail::IsRailDepotTile`: checks whether the given tile is actually a tile with a rail
+/// depot.
+pub(crate) fn is_rail_depot_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
     }
-    (s.command.shared.not_reached)();
-    false
+
+    w.is_rail_depot_tile(tile)
 }
 
-/// `abs(abs(dx) - abs(dy))` of `ScriptRail::BuildRail`, `RemoveRail` and `SimulateDrag`.
-#[allow(clippy::cast_possible_wrap)]
-fn diag_offset(w: &World<'_>, to: u32, tile: u32) -> i32 {
-    let m = w.dimensions;
-    let dx = (m.tile_x(TileIndex(to)) as i32).wrapping_sub(m.tile_x(TileIndex(tile)) as i32);
-    let dy = (m.tile_y(TileIndex(to)) as i32).wrapping_sub(m.tile_y(TileIndex(tile)) as i32);
-    dx.wrapping_abs()
-        .wrapping_sub(dy.wrapping_abs())
-        .wrapping_abs()
+/// `ScriptRail::IsRailStationTile`: checks whether the given tile is actually a tile with a
+/// rail station.
+pub(crate) fn is_rail_station_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_rail_station_tile(tile)
 }
 
-/// `SimulateDrag`: the track and the adjusted end tile of a dragged build or removal.
+/// `ScriptRail::IsRailWaypointTile`: checks whether the given tile is actually a tile with a
+/// rail waypoint.
+pub(crate) fn is_rail_waypoint_tile(w: &World<'_>, tile: TileIndex) -> bool {
+    if !w.is_valid_tile(tile) {
+        return false;
+    }
+
+    w.is_rail_waypoint_tile(tile)
+}
+
+/// `ScriptRail::IsRailTypeAvailable`: check if a given `RailType` is available.
 #[allow(
     clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss
+    clippy::cast_sign_loss,
+    reason = "ScriptRail::IsRailTypeAvailable's (::RailType)rail_type"
 )]
-fn simulate_drag(s: &Services, from: u32, tile: u32, mut to: u32) -> (u8, u32) {
-    let map = world(s);
-    let dims = map.dimensions;
-    let size_x = crate::script_map::get_map_size_x_raw(s);
-    let x = |t: u32| dims.tile_x(TileIndex(t)) as i32;
-    let y = |t: u32| dims.tile_y(TileIndex(t)) as i32;
-    let offset = diag_offset(&map, to, tile);
-    let step_x = |to: u32| to.wrapping_sub(x(to).wrapping_sub(x(tile)).clamp(-1, 1) as u32);
-    let step_y = |to: u32| {
-        let step = size_x.wrapping_mul(i64::from(y(to).wrapping_sub(y(tile)).clamp(-1, 1)));
-        to.wrapping_sub(step as u32)
-    };
-    let mut track = TRACK_X;
-    if y(from) == y(to) {
-        track = TRACK_X;
-        to = step_x(to);
-    } else if x(from) == x(to) {
-        track = TRACK_Y;
-        to = step_y(to);
-    } else if y(from) < y(tile) {
-        track = if x(to) < x(tile) {
-            TRACK_UPPER
-        } else {
-            TRACK_LEFT
-        };
-        to = if offset != 0 { step_x(to) } else { step_y(to) };
-    } else if y(from) > y(tile) {
-        track = if x(to) < x(tile) {
-            TRACK_RIGHT
-        } else {
-            TRACK_LOWER
-        };
-        to = if offset != 0 { step_x(to) } else { step_y(to) };
-    } else if x(from) < x(tile) {
-        track = if y(to) < y(tile) {
-            TRACK_UPPER
-        } else {
-            TRACK_RIGHT
-        };
-        to = if offset == 0 { step_x(to) } else { step_y(to) };
-    } else if x(from) > x(tile) {
-        track = if y(to) < y(tile) {
-            TRACK_LEFT
-        } else {
-            TRACK_LOWER
-        };
-        to = if offset == 0 { step_x(to) } else { step_y(to) };
+pub(crate) fn is_rail_type_available(
+    shared: &crate::services::Services,
+    rail_type: RailType,
+) -> bool {
+    if !enforce_deity_or_company_mode_valid(shared) {
+        return false;
     }
-    (track, to)
+    if GameRailType(rail_type.0 as u8) >= GameRailType::RAILTYPE_END {
+        return false;
+    }
+
+    crate::script_companymode::is_deity()
+        || crate::rail::has_rail_type_avail(
+            crate::type_availability::services(shared),
+            script_host::get_company(),
+            GameRailType(rail_type.0 as u8),
+        )
 }
 
-/// A dragged rail command: whether it runs, its track and adjusted end tile.
-#[repr(C)]
-pub struct DragPlan {
-    pub run: u8,
-    pub track: u8,
-    pub to: u32,
+/// `ScriptRail::GetCurrentRailType`: get the current `RailType`.
+pub(crate) fn get_current_rail_type() -> RailType {
+    RailType(i32::from(script_host::get_rail_type().0))
 }
 
-/// `ScriptRail::BuildRail` (`build`) and `RemoveRail` preconditions after the
-/// native company-mode check, then `SimulateDrag`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_drag(
-    s: &Services,
-    from: u32,
-    tile: u32,
-    to: u32,
-    build: u8,
-) -> DragPlan {
-    let refused = DragPlan {
-        run: 0,
-        track: INVALID_TRACK,
-        to,
-    };
-    let w = world(s);
+/// `ScriptRail::SetCurrentRailType`: set the `RailType` for all further `Build*Rail` calls.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptRail::SetCurrentRailType's (::RailType)rail_type"
+)]
+pub(crate) fn set_current_rail_type(shared: &crate::services::Services, rail_type: RailType) {
+    if !is_rail_type_available(shared, rail_type) {
+        return;
+    }
+
+    script_host::set_rail_type(GameRailType(rail_type.0 as u8));
+}
+
+/// `ScriptRail::TrainCanRunOnRail`: check if a train build for a rail type can run on another
+/// rail type.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptRail::TrainCanRunOnRail's (::RailType) casts"
+)]
+pub(crate) fn train_can_run_on_rail(
+    shared: &crate::services::Services,
+    engine_rail_type: RailType,
+    track_rail_type: RailType,
+) -> bool {
+    if !is_rail_type_available(shared, engine_rail_type) {
+        return false;
+    }
+    if !is_rail_type_available(shared, track_rail_type) {
+        return false;
+    }
+
+    crate::rail::is_compatible_rail(
+        shared,
+        GameRailType(engine_rail_type.0 as u8),
+        GameRailType(track_rail_type.0 as u8),
+    )
+}
+
+/// `ScriptRail::TrainHasPowerOnRail`: check if a train build for a rail type has power on
+/// another rail type.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptRail::TrainHasPowerOnRail's (::RailType) casts"
+)]
+pub(crate) fn train_has_power_on_rail(
+    shared: &crate::services::Services,
+    engine_rail_type: RailType,
+    track_rail_type: RailType,
+) -> bool {
+    if !is_rail_type_available(shared, engine_rail_type) {
+        return false;
+    }
+    if !is_rail_type_available(shared, track_rail_type) {
+        return false;
+    }
+
+    crate::rail::has_power_on_rail(
+        shared,
+        GameRailType(engine_rail_type.0 as u8),
+        GameRailType(track_rail_type.0 as u8),
+    )
+}
+
+/// `ScriptRail::GetRailType`: get the `RailType` that is used on a tile.
+pub(crate) fn get_rail_type(w: &World<'_>, tile: TileIndex) -> RailType {
+    if !script_tile::has_transport_type(w, tile, TransportType::TRANSPORT_RAIL) {
+        return RailType::RAILTYPE_INVALID;
+    }
+
+    RailType(i32::from(w.get_rail_type(tile).0))
+}
+
+/// `ScriptRail::ConvertRailType`'s preconditions after the native company-mode check.
+pub(crate) fn convert_rail_type(
+    w: &World<'_>,
+    start_tile: TileIndex,
+    end_tile: TileIndex,
+    convert_to: RailType,
+) -> bool {
+    if !enforce_precondition(w.is_valid_tile(start_tile)) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(end_tile)) {
+        return false;
+    }
+    enforce_precondition(is_rail_type_available(w.shared, convert_to))
+}
+
+/// `ScriptRail::GetRailDepotFrontTile`: gets the tile in front of a rail depot.
+pub(crate) fn get_rail_depot_front_tile(w: &World<'_>, depot: TileIndex) -> TileIndex {
+    if !is_rail_depot_tile(w, depot) {
+        return TileIndex::INVALID;
+    }
+
+    depot
+        + w.dimensions.tile_offs_by_diag_dir(
+            w.get_rail_depot_direction(depot),
+            crate::map_func::native_check,
+        )
+}
+
+/// `ScriptRail::GetRailStationDirection`: gets the direction of a rail station tile.
+pub(crate) fn get_rail_station_direction(w: &World<'_>, tile: TileIndex) -> RailTrack {
+    if !is_rail_station_tile(w, tile) {
+        return RailTrack::RAILTRACK_INVALID;
+    }
+
+    RailTrack(u32::from(w.get_rail_station_track_bits(tile).0))
+}
+
+/// `ScriptRail::BuildRailDepot`'s preconditions after the native company-mode check: the
+/// entrance direction the command takes, or `INVALID_DIAGDIR` when a precondition fails.
+pub(crate) fn build_rail_depot(w: &World<'_>, tile: TileIndex, front: TileIndex) -> DiagDirection {
     let m = w.dimensions;
-    if !enforce(valid(&w, from), ERR_PRECONDITION_FAILED)
-        || !enforce(valid(&w, tile), ERR_PRECONDITION_FAILED)
-        || !enforce(valid(&w, to), ERR_PRECONDITION_FAILED)
-        || !enforce(
-            m.distance_manhattan(TileIndex(from), TileIndex(tile)) == 1,
-            ERR_PRECONDITION_FAILED,
-        )
-        || !enforce(
-            m.distance_manhattan(TileIndex(tile), TileIndex(to)) >= 1,
-            ERR_PRECONDITION_FAILED,
-        )
-        || (build != 0
-            && !enforce(
-                rail_type_available(s, current_rail_type()),
-                ERR_PRECONDITION_FAILED,
-            ))
+    if !enforce_precondition(tile != front) {
+        return DiagDirection::INVALID_DIAGDIR;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return DiagDirection::INVALID_DIAGDIR;
+    }
+    if !enforce_precondition(w.is_valid_tile(front)) {
+        return DiagDirection::INVALID_DIAGDIR;
+    }
+    if !enforce_precondition(m.tile_x(tile) == m.tile_x(front) || m.tile_y(tile) == m.tile_y(front))
     {
-        return refused;
+        return DiagDirection::INVALID_DIAGDIR;
     }
-    let straight = (m.tile_x(TileIndex(from)) == m.tile_x(TileIndex(tile))
-        && m.tile_x(TileIndex(tile)) == m.tile_x(TileIndex(to)))
-        || (m.tile_y(TileIndex(from)) == m.tile_y(TileIndex(tile))
-            && m.tile_y(TileIndex(tile)) == m.tile_y(TileIndex(to)));
-    if !enforce(
-        diag_offset(&w, to, tile) <= 1 || straight,
-        ERR_PRECONDITION_FAILED,
+    if !enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type())) {
+        return DiagDirection::INVALID_DIAGDIR;
+    }
+
+    match m.tile_x(tile).cmp(&m.tile_x(front)) {
+        std::cmp::Ordering::Equal => {
+            if m.tile_y(tile) < m.tile_y(front) {
+                DiagDirection::DIAGDIR_SE
+            } else {
+                DiagDirection::DIAGDIR_NW
+            }
+        }
+        std::cmp::Ordering::Less => DiagDirection::DIAGDIR_SW,
+        std::cmp::Ordering::Greater => DiagDirection::DIAGDIR_NE,
+    }
+}
+
+/// `ScriptRail::BuildRailStation`'s preconditions after the native company-mode check and
+/// before its `station_id` check.
+pub(crate) fn build_rail_station(
+    w: &World<'_>,
+    tile: TileIndex,
+    direction: RailTrack,
+    num_platforms: i64,
+    platform_length: i64,
+) -> bool {
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+    if !enforce_precondition(
+        direction == RailTrack::RAILTRACK_NW_SE || direction == RailTrack::RAILTRACK_NE_SW,
     ) {
-        return refused;
+        return false;
     }
-    let (track, to) = simulate_drag(s, from, tile, to);
-    DragPlan { run: 1, track, to }
+    if !enforce_precondition(num_platforms > 0 && num_platforms <= 0xFF) {
+        return false;
+    }
+    if !enforce_precondition(platform_length > 0 && platform_length <= 0xFF) {
+        return false;
+    }
+    enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type()))
 }
 
-/// `ScriptRail::ConvertRailType` preconditions after the native company-mode check.
-fn convert_rail_type(s: &Services, start: u32, end: u32, convert_to: u32) -> bool {
-    let w = world(s);
-    enforce(valid(&w, start), ERR_PRECONDITION_FAILED)
-        && enforce(valid(&w, end), ERR_PRECONDITION_FAILED)
-        && enforce(rail_type_available(s, convert_to), ERR_PRECONDITION_FAILED)
+/// `ScriptRail::BuildNewGRFRailStation`'s preconditions after the native company-mode check
+/// and before its `station_id` check.
+pub(crate) fn build_new_grf_rail_station(
+    w: &World<'_>,
+    tile: TileIndex,
+    direction: RailTrack,
+    num_platforms: i64,
+    platform_length: i64,
+) -> bool {
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+    if !enforce_precondition(
+        direction == RailTrack::RAILTRACK_NW_SE || direction == RailTrack::RAILTRACK_NE_SW,
+    ) {
+        return false;
+    }
+    if !enforce_precondition(num_platforms > 0 && num_platforms <= 0xFF) {
+        return false;
+    }
+    if !enforce_precondition(platform_length > 0 && platform_length <= 0xFF) {
+        return false;
+    }
+    enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type()))
 }
 
-/// `ScriptRail::BuildRailDepot` preconditions after the native company-mode check;
-/// the entrance `DiagDirection`, or `REFUSED`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_depot(s: &Services, tile: u32, front: u32) -> u8 {
-    use crate::direction_type::{DIAGDIR_NE, DIAGDIR_NW, DIAGDIR_SE, DIAGDIR_SW};
-    let w = world(s);
-    let m = w.dimensions;
-    if !enforce(tile != front, ERR_PRECONDITION_FAILED)
-        || !enforce(valid(&w, tile), ERR_PRECONDITION_FAILED)
-        || !enforce(valid(&w, front), ERR_PRECONDITION_FAILED)
-        || !enforce(
-            m.tile_x(TileIndex(tile)) == m.tile_x(TileIndex(front))
-                || m.tile_y(TileIndex(tile)) == m.tile_y(TileIndex(front)),
-            ERR_PRECONDITION_FAILED,
-        )
-        || !enforce(
-            rail_type_available(s, current_rail_type()),
-            ERR_PRECONDITION_FAILED,
-        )
+/// `ScriptRail::BuildRailWaypoint`'s preconditions after the native company-mode check: the
+/// waypoint's axis the command takes, or `INVALID_AXIS` when a precondition fails.
+pub(crate) fn build_rail_waypoint(w: &World<'_>, tile: TileIndex) -> Axis {
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return Axis::INVALID_AXIS;
+    }
+    if !enforce_precondition(is_rail_tile(w, tile)) {
+        return Axis::INVALID_AXIS;
+    }
+    if !enforce_precondition(
+        get_rail_tracks(w, tile) == RailTrack::RAILTRACK_NE_SW.0
+            || get_rail_tracks(w, tile) == RailTrack::RAILTRACK_NW_SE.0,
+    ) {
+        return Axis::INVALID_AXIS;
+    }
+    if !enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type())) {
+        return Axis::INVALID_AXIS;
+    }
+
+    if get_rail_tracks(w, tile) == RailTrack::RAILTRACK_NE_SW.0 {
+        Axis::AXIS_X
+    } else {
+        Axis::AXIS_Y
+    }
+}
+
+/// `ScriptRail::GetRailTracks`: get all `RailTrack`s on the tile.
+pub(crate) fn get_rail_tracks(w: &World<'_>, tile: TileIndex) -> u32 {
+    if !is_rail_tile(w, tile) {
+        return RailTrack::RAILTRACK_INVALID.0;
+    }
+
+    if is_rail_station_tile(w, tile) || is_rail_waypoint_tile(w, tile) {
+        return u32::from(
+            crate::track_func::track_to_track_bits(w.get_rail_station_track(tile), |ok| {
+                w.check(ok);
+            })
+            .0,
+        );
+    }
+    if is_level_crossing_tile(w, tile) {
+        return u32::from(w.get_crossing_rail_bits(tile).0);
+    }
+    if is_rail_depot_tile(w, tile) {
+        return u32::from(TrackBits::TRACK_BIT_NONE.0);
+    }
+    u32::from(w.get_track_bits(tile).0)
+}
+
+/// `ScriptRail::BuildRailTrack`'s preconditions after the native company-mode check: the
+/// track the command takes, or `INVALID_TRACK` when a precondition fails.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ScriptRail::BuildRailTrack's (::TrackBits)rail_track"
+)]
+pub(crate) fn build_rail_track(w: &World<'_>, tile: TileIndex, rail_track: RailTrack) -> Track {
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(rail_track.0 != 0) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition((rail_track.0 & !u32::from(TrackBits::TRACK_BIT_ALL.0)) == 0) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(crate::bitmath_func::kill_first_bit_u32(rail_track.0) == 0) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type())) {
+        return Track::INVALID_TRACK;
+    }
+
+    crate::track_func::find_first_track(TrackBits(rail_track.0 as u8))
+}
+
+/// `ScriptRail::RemoveRailTrack`'s preconditions after the native company-mode check: the
+/// track the command takes, or `INVALID_TRACK` when a precondition fails.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ScriptRail::RemoveRailTrack's (::TrackBits)rail_track"
+)]
+pub(crate) fn remove_rail_track(w: &World<'_>, tile: TileIndex, rail_track: RailTrack) -> Track {
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(w.is_plain_rail_tile(tile) || w.is_level_crossing_tile(tile)) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(get_rail_tracks(w, tile) & rail_track.0 != 0) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(crate::bitmath_func::kill_first_bit_u32(rail_track.0) == 0) {
+        return Track::INVALID_TRACK;
+    }
+
+    crate::track_func::find_first_track(TrackBits(rail_track.0 as u8))
+}
+
+/// `ScriptRail::AreTilesConnected`: check if a tile connects two adjacent tiles. The tile
+/// differences are unsigned `TileIndex` arithmetic, and `(int)ScriptMap::GetMapSizeX()`
+/// converts back to it for each comparison.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptRail::AreTilesConnected's (int)ScriptMap::GetMapSizeX(), compared as TileIndex"
+)]
+pub(crate) fn are_tiles_connected(
+    w: &World<'_>,
+    mut from: TileIndex,
+    tile: TileIndex,
+    mut to: TileIndex,
+) -> bool {
+    if !is_rail_tile(w, tile) {
+        return false;
+    }
+    if from == to
+        || script_map::distance_manhattan(w, from, tile) != 1
+        || script_map::distance_manhattan(w, tile, to) != 1
     {
-        return REFUSED;
+        return false;
     }
-    #[allow(clippy::if_same_then_else, clippy::comparison_chain)]
-    if m.tile_x(TileIndex(tile)) == m.tile_x(TileIndex(front)) {
-        if m.tile_y(TileIndex(tile)) < m.tile_y(TileIndex(front)) {
-            DIAGDIR_SE
-        } else {
-            DIAGDIR_NW
+
+    if to < from {
+        std::mem::swap(&mut from, &mut to);
+    }
+
+    let map_size_x = script_map::get_map_size_x(w) as i32 as u32;
+    if tile.0.wrapping_sub(from.0) == 1 {
+        if to.0.wrapping_sub(tile.0) == 1 {
+            return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_NE_SW.0) != 0;
         }
-    } else if m.tile_x(TileIndex(tile)) < m.tile_x(TileIndex(front)) {
-        DIAGDIR_SW
+        if to.0.wrapping_sub(tile.0) == map_size_x {
+            return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_NE_SE.0) != 0;
+        }
+    } else if tile.0.wrapping_sub(from.0) == map_size_x {
+        if tile.0.wrapping_sub(to.0) == 1 {
+            return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_NW_NE.0) != 0;
+        }
+        if to.0.wrapping_sub(tile.0) == 1 {
+            return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_NW_SW.0) != 0;
+        }
+        if to.0.wrapping_sub(tile.0) == map_size_x {
+            return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_NW_SE.0) != 0;
+        }
     } else {
-        DIAGDIR_NE
+        return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_SW_SE.0) != 0;
+    }
+
+    crate::services_assert::not_reached()
+}
+
+/// `(int)::TileX(t)`.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "script_rail.cpp's (int)::TileX and (int)::TileY casts"
+)]
+fn tile_x(w: &World<'_>, t: TileIndex) -> i32 {
+    w.dimensions.tile_x(t) as i32
+}
+
+/// `(int)::TileY(t)`.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "script_rail.cpp's (int)::TileX and (int)::TileY casts"
+)]
+fn tile_y(w: &World<'_>, t: TileIndex) -> i32 {
+    w.dimensions.tile_y(t) as i32
+}
+
+/// `*to -= Clamp((int)::TileX(*to) - (int)::TileX(tile), -1, 1)`, in unsigned `TileIndex`
+/// arithmetic.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "SimulateDrag's int subtracted from the unsigned TileIndex"
+)]
+fn step_x(w: &World<'_>, tile: TileIndex, to: &mut TileIndex) {
+    let step = crate::math::clamp(tile_x(w, *to).wrapping_sub(tile_x(w, tile)), -1, 1, |ok| {
+        w.check(ok);
+    });
+    to.0 = to.0.wrapping_sub(step as u32);
+}
+
+/// `*to -= ScriptMap::GetMapSizeX() * Clamp((int)::TileY(*to) - (int)::TileY(tile), -1, 1)`:
+/// the `SQInteger` product, subtracted from the unsigned `TileIndex`.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "SimulateDrag's SQInteger subtracted from the unsigned TileIndex"
+)]
+fn step_y(w: &World<'_>, tile: TileIndex, to: &mut TileIndex) {
+    let step = script_map::get_map_size_x(w).wrapping_mul(i64::from(crate::math::clamp(
+        tile_y(w, *to).wrapping_sub(tile_y(w, tile)),
+        -1,
+        1,
+        |ok| w.check(ok),
+    )));
+    to.0 = to.0.wrapping_sub(step as u32);
+}
+
+/// `SimulateDrag`: prepare the second parameter for `CmdBuildRailroadTrack` and
+/// `CmdRemoveRailroadTrack`. The direction depends on all three tiles. Sometimes the third
+/// tile needs to be adjusted.
+fn simulate_drag(w: &World<'_>, from: TileIndex, tile: TileIndex, to: &mut TileIndex) -> Track {
+    let diag_offset = tile_x(w, *to)
+        .wrapping_sub(tile_x(w, tile))
+        .wrapping_abs()
+        .wrapping_sub(tile_y(w, *to).wrapping_sub(tile_y(w, tile)).wrapping_abs())
+        .wrapping_abs();
+    let mut track = Track::TRACK_BEGIN;
+    if w.dimensions.tile_y(from) == w.dimensions.tile_y(*to) {
+        track = Track::TRACK_X;
+        step_x(w, tile, to);
+    } else if w.dimensions.tile_x(from) == w.dimensions.tile_x(*to) {
+        track = Track::TRACK_Y;
+        step_y(w, tile, to);
+    } else if w.dimensions.tile_y(from) < w.dimensions.tile_y(tile) {
+        if w.dimensions.tile_x(*to) < w.dimensions.tile_x(tile) {
+            track = Track::TRACK_UPPER;
+        } else {
+            track = Track::TRACK_LEFT;
+        }
+        if diag_offset != 0 {
+            step_x(w, tile, to);
+        } else {
+            step_y(w, tile, to);
+        }
+    } else if w.dimensions.tile_y(from) > w.dimensions.tile_y(tile) {
+        if w.dimensions.tile_x(*to) < w.dimensions.tile_x(tile) {
+            track = Track::TRACK_RIGHT;
+        } else {
+            track = Track::TRACK_LOWER;
+        }
+        if diag_offset != 0 {
+            step_x(w, tile, to);
+        } else {
+            step_y(w, tile, to);
+        }
+    } else if w.dimensions.tile_x(from) < w.dimensions.tile_x(tile) {
+        if w.dimensions.tile_y(*to) < w.dimensions.tile_y(tile) {
+            track = Track::TRACK_UPPER;
+        } else {
+            track = Track::TRACK_RIGHT;
+        }
+        if diag_offset == 0 {
+            step_x(w, tile, to);
+        } else {
+            step_y(w, tile, to);
+        }
+    } else if w.dimensions.tile_x(from) > w.dimensions.tile_x(tile) {
+        if w.dimensions.tile_y(*to) < w.dimensions.tile_y(tile) {
+            track = Track::TRACK_LEFT;
+        } else {
+            track = Track::TRACK_LOWER;
+        }
+        if diag_offset == 0 {
+            step_x(w, tile, to);
+        } else {
+            step_y(w, tile, to);
+        }
+    }
+    track
+}
+
+/// `ScriptRail::BuildRail`'s preconditions after the native company-mode check, then
+/// `SimulateDrag`: the track the command takes, with `to` adjusted, or `INVALID_TRACK` when a
+/// precondition fails.
+pub(crate) fn build_rail(
+    w: &World<'_>,
+    from: TileIndex,
+    tile: TileIndex,
+    to: &mut TileIndex,
+) -> Track {
+    let m = w.dimensions;
+    if !enforce_precondition(w.is_valid_tile(from)) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(w.is_valid_tile(*to)) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(m.distance_manhattan(from, tile) == 1) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(m.distance_manhattan(tile, *to) >= 1) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type())) {
+        return Track::INVALID_TRACK;
+    }
+    let diag_offset = tile_x(w, *to)
+        .wrapping_sub(tile_x(w, tile))
+        .wrapping_abs()
+        .wrapping_sub(tile_y(w, *to).wrapping_sub(tile_y(w, tile)).wrapping_abs())
+        .wrapping_abs();
+    if !enforce_precondition(
+        diag_offset <= 1
+            || (m.tile_x(from) == m.tile_x(tile) && m.tile_x(tile) == m.tile_x(*to))
+            || (m.tile_y(from) == m.tile_y(tile) && m.tile_y(tile) == m.tile_y(*to)),
+    ) {
+        return Track::INVALID_TRACK;
+    }
+
+    simulate_drag(w, from, tile, to)
+}
+
+/// `ScriptRail::RemoveRail`'s preconditions after the native company-mode check, then
+/// `SimulateDrag`: the track the command takes, with `to` adjusted, or `INVALID_TRACK` when a
+/// precondition fails.
+pub(crate) fn remove_rail(
+    w: &World<'_>,
+    from: TileIndex,
+    tile: TileIndex,
+    to: &mut TileIndex,
+) -> Track {
+    let m = w.dimensions;
+    if !enforce_precondition(w.is_valid_tile(from)) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(w.is_valid_tile(*to)) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(m.distance_manhattan(from, tile) == 1) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(m.distance_manhattan(tile, *to) >= 1) {
+        return Track::INVALID_TRACK;
+    }
+    let diag_offset = tile_x(w, *to)
+        .wrapping_sub(tile_x(w, tile))
+        .wrapping_abs()
+        .wrapping_sub(tile_y(w, *to).wrapping_sub(tile_y(w, tile)).wrapping_abs())
+        .wrapping_abs();
+    if !enforce_precondition(
+        diag_offset <= 1
+            || (m.tile_x(from) == m.tile_x(tile) && m.tile_x(tile) == m.tile_x(*to))
+            || (m.tile_y(from) == m.tile_y(tile) && m.tile_y(tile) == m.tile_y(*to)),
+    ) {
+        return Track::INVALID_TRACK;
+    }
+
+    simulate_drag(w, from, tile, to)
+}
+
+/// `ScriptRailSignalData`: contains information about the trackdir that belongs to a track
+/// when entering from a specific direction.
+#[derive(Clone, Copy)]
+struct ScriptRailSignalData {
+    /// The track that will be taken to travel.
+    track: Track,
+    /// The Trackdir belonging to that track.
+    trackdir: Trackdir,
+    /// How many times the signal should be cycled in order to build it in the correct
+    /// direction.
+    signal_cycles: u32,
+}
+
+/// `NUM_TRACK_DIRECTIONS`: the number of directions you can go when entering a tile.
+const NUM_TRACK_DIRECTIONS: usize = 3;
+
+/// `ScriptRailSignalData` initializer of `_possible_trackdirs`.
+const fn signal_data(track: Track, trackdir: Trackdir, signal_cycles: u32) -> ScriptRailSignalData {
+    ScriptRailSignalData {
+        track,
+        trackdir,
+        signal_cycles,
     }
 }
 
-/// The checks `ScriptRail::BuildRailStation` and `BuildNewGRFRailStation` share
-/// after the native company-mode check and before their station checks.
-fn rail_station(s: &Services, tile: u32, direction: u32, platforms: i64, length: i64) -> bool {
-    enforce(valid(&world(s), tile), ERR_PRECONDITION_FAILED)
-        && enforce(
-            direction == RAILTRACK_NW_SE || direction == RAILTRACK_NE_SW,
-            ERR_PRECONDITION_FAILED,
-        )
-        && enforce((1..=0xFF).contains(&platforms), ERR_PRECONDITION_FAILED)
-        && enforce((1..=0xFF).contains(&length), ERR_PRECONDITION_FAILED)
-        && enforce(
-            rail_type_available(s, current_rail_type()),
-            ERR_PRECONDITION_FAILED,
-        )
-}
-
-/// `ScriptRail::BuildRailWaypoint` preconditions after the native company-mode check;
-/// the waypoint `Axis`, or `REFUSED`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_waypoint(s: &Services, tile: u32) -> u8 {
-    if !enforce(valid(&world(s), tile), ERR_PRECONDITION_FAILED)
-        || !enforce(rail_tile(s, tile), ERR_PRECONDITION_FAILED)
-        || !enforce(
-            rail_tracks(s, tile) == RAILTRACK_NE_SW || rail_tracks(s, tile) == RAILTRACK_NW_SE,
-            ERR_PRECONDITION_FAILED,
-        )
-        || !enforce(
-            rail_type_available(s, current_rail_type()),
-            ERR_PRECONDITION_FAILED,
-        )
-    {
-        return REFUSED;
-    }
-    if rail_tracks(s, tile) == RAILTRACK_NE_SW {
-        crate::direction_type::AXIS_X
-    } else {
-        crate::direction_type::AXIS_Y
-    }
-}
-
-/// `KillFirstBit((uint)rail_track) == 0`.
-fn single_bit(rail_track: u32) -> bool {
-    crate::bitmath_func::kill_first_bit_u32(rail_track) == 0
-}
-
-/// `ScriptRail::BuildRailTrack` preconditions after the native company-mode check;
-/// `FindFirstTrack((::TrackBits)rail_track)`, or `REFUSED`.
-#[unsafe(no_mangle)]
-#[allow(clippy::cast_possible_truncation)]
-pub extern "C" fn openttd_rust_script_rail_build_track(
-    s: &Services,
-    tile: u32,
-    rail_track: u32,
-) -> u8 {
-    if !enforce(valid(&world(s), tile), ERR_PRECONDITION_FAILED)
-        || !enforce(rail_track != 0, ERR_PRECONDITION_FAILED)
-        || !enforce(
-            rail_track & !u32::from(TRACK_BIT_ALL) == 0,
-            ERR_PRECONDITION_FAILED,
-        )
-        || !enforce(single_bit(rail_track), ERR_PRECONDITION_FAILED)
-        || !enforce(
-            rail_type_available(s, current_rail_type()),
-            ERR_PRECONDITION_FAILED,
-        )
-    {
-        return REFUSED;
-    }
-    crate::track_func::find_first_track_raw(rail_track as u8)
-}
-
-/// `ScriptRail::RemoveRailTrack` preconditions after the native company-mode check;
-/// `FindFirstTrack((::TrackBits)rail_track)`, or `REFUSED`.
-#[unsafe(no_mangle)]
-#[allow(clippy::cast_possible_truncation)]
-pub extern "C" fn openttd_rust_script_rail_remove_track(
-    s: &Services,
-    tile: u32,
-    rail_track: u32,
-) -> u8 {
-    let w = world(s);
-    if !enforce(valid(&w, tile), ERR_PRECONDITION_FAILED)
-        || !enforce(
-            w.is_plain_rail_tile_raw(tile) || w.is_level_crossing_tile_raw(tile),
-            ERR_PRECONDITION_FAILED,
-        )
-        || !enforce(
-            rail_tracks(s, tile) & rail_track != 0,
-            ERR_PRECONDITION_FAILED,
-        )
-        || !enforce(single_bit(rail_track), ERR_PRECONDITION_FAILED)
-    {
-        return REFUSED;
-    }
-    crate::track_func::find_first_track_raw(rail_track as u8)
-}
-
-/// `ScriptRailSignalData` (`_possible_trackdirs`): track, trackdir and signal cycles
-/// by `2 + dx + 2 * dy` of the front tile.
-const POSSIBLE_TRACKDIRS: [[(u8, u8, u8); 3]; 5] = [
+/// `_possible_trackdirs`: list information about the trackdir and number of needed cycles for
+/// building signals when entering a track from a specific direction. The first index is the
+/// difference between the `TileIndex` of the previous and current tile, where (-)`MapSizeX`
+/// is replaced with -2 / 2 and 2 it added.
+const POSSIBLE_TRACKDIRS: [[ScriptRailSignalData; NUM_TRACK_DIRECTIONS]; 5] = [
     [
-        (TRACK_UPPER, TRACKDIR_UPPER_E, 0),
-        (TRACK_Y, TRACKDIR_Y_SE, 0),
-        (TRACK_LEFT, TRACKDIR_LEFT_S, 1),
+        signal_data(Track::TRACK_UPPER, Trackdir::TRACKDIR_UPPER_E, 0),
+        signal_data(Track::TRACK_Y, Trackdir::TRACKDIR_Y_SE, 0),
+        signal_data(Track::TRACK_LEFT, Trackdir::TRACKDIR_LEFT_S, 1),
     ],
     [
-        (TRACK_RIGHT, TRACKDIR_RIGHT_S, 1),
-        (TRACK_X, TRACKDIR_X_SW, 1),
-        (TRACK_UPPER, TRACKDIR_UPPER_W, 1),
+        signal_data(Track::TRACK_RIGHT, Trackdir::TRACKDIR_RIGHT_S, 1),
+        signal_data(Track::TRACK_X, Trackdir::TRACKDIR_X_SW, 1),
+        signal_data(Track::TRACK_UPPER, Trackdir::TRACKDIR_UPPER_W, 1),
     ],
     [
-        (INVALID_TRACK, INVALID_TRACKDIR, 0),
-        (INVALID_TRACK, INVALID_TRACKDIR, 0),
-        (INVALID_TRACK, INVALID_TRACKDIR, 0),
+        signal_data(Track::INVALID_TRACK, Trackdir::INVALID_TRACKDIR, 0),
+        signal_data(Track::INVALID_TRACK, Trackdir::INVALID_TRACKDIR, 0),
+        signal_data(Track::INVALID_TRACK, Trackdir::INVALID_TRACKDIR, 0),
     ],
     [
-        (TRACK_LOWER, TRACKDIR_LOWER_E, 0),
-        (TRACK_X, TRACKDIR_X_NE, 0),
-        (TRACK_LEFT, TRACKDIR_LEFT_N, 0),
+        signal_data(Track::TRACK_LOWER, Trackdir::TRACKDIR_LOWER_E, 0),
+        signal_data(Track::TRACK_X, Trackdir::TRACKDIR_X_NE, 0),
+        signal_data(Track::TRACK_LEFT, Trackdir::TRACKDIR_LEFT_N, 0),
     ],
     [
-        (TRACK_RIGHT, TRACKDIR_RIGHT_N, 0),
-        (TRACK_Y, TRACKDIR_Y_NW, 1),
-        (TRACK_LOWER, TRACKDIR_LOWER_W, 1),
+        signal_data(Track::TRACK_RIGHT, Trackdir::TRACKDIR_RIGHT_N, 0),
+        signal_data(Track::TRACK_Y, Trackdir::TRACKDIR_Y_NW, 1),
+        signal_data(Track::TRACK_LOWER, Trackdir::TRACKDIR_LOWER_W, 1),
     ],
 ];
 
-/// `2 + (TileX(front) - TileX(tile)) + 2 * (TileY(front) - TileY(tile))` in `uint`, as `int`.
-#[allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
-fn data_index(w: &World<'_>, tile: u32, front: u32) -> usize {
+/// `ScriptRail::GetSignalType`: get the `SignalType` of the signal on a tile facing to a
+/// given tile.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "GetSignalType's int data_index, used as an array index"
+)]
+pub(crate) fn get_signal_type(w: &World<'_>, tile: TileIndex, front: TileIndex) -> SignalType {
+    if script_map::distance_manhattan(w, tile, front) != 1 {
+        return SignalType::SIGNALTYPE_NONE;
+    }
+    if !w.is_tile_type(tile, TileType::MP_RAILWAY) || !w.has_signals(tile) {
+        return SignalType::SIGNALTYPE_NONE;
+    }
+
     let m = w.dimensions;
-    let dx = m
-        .tile_x(TileIndex(front))
-        .wrapping_sub(m.tile_x(TileIndex(tile)));
-    let dy = m
-        .tile_y(TileIndex(front))
-        .wrapping_sub(m.tile_y(TileIndex(tile)));
-    2_u32.wrapping_add(dx).wrapping_add(dy.wrapping_mul(2)) as i32 as usize
-}
+    let data_index = 2_u32
+        .wrapping_add(m.tile_x(front).wrapping_sub(m.tile_x(tile)))
+        .wrapping_add(2_u32.wrapping_mul(m.tile_y(front).wrapping_sub(m.tile_y(tile))))
+        .cast_signed();
 
-/// The first `_possible_trackdirs` entry whose track the tile has.
-fn signal_entry(s: &Services, tile: u32, front: u32) -> Option<(u8, u8, u8)> {
-    let w = world(s);
-    POSSIBLE_TRACKDIRS[data_index(&w, tile, front)]
-        .into_iter()
-        .find(|&(track, _, _)| {
-            u32::from(crate::track_func::track_to_track_bits_raw(track, check(&w)))
-                & rail_tracks(s, tile)
-                != 0
-        })
-}
-
-/// `ScriptRail::GetSignalType`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_signal_type(s: &Services, tile: u32, front: u32) -> u32 {
-    if script_distance(s, tile, front) != 1 {
-        return SIGNALTYPE_NONE;
-    }
-    let w = world(s);
-    if w.kind(TileIndex(tile)) != TileType::MP_RAILWAY || !w.has_signals_raw(tile) {
-        return SIGNALTYPE_NONE;
-    }
-    for (track, trackdir, _) in POSSIBLE_TRACKDIRS[data_index(&w, tile, front)] {
-        if u32::from(crate::track_func::track_to_track_bits_raw(track, check(&w)))
-            & rail_tracks(s, tile)
+    for data in &POSSIBLE_TRACKDIRS[data_index as usize] {
+        let track = data.track;
+        if u32::from(crate::track_func::track_to_track_bits(track, |ok| w.check(ok)).0)
+            & get_rail_tracks(w, tile)
             == 0
         {
             continue;
         }
-        if !w.has_signal_on_track_raw(tile, track) || !w.has_signal_on_trackdir_raw(tile, trackdir)
+        if !w.has_signal_on_track(tile, track) {
+            continue;
+        }
+        if !w.has_signal_on_trackdir(tile, data.trackdir) {
+            continue;
+        }
+        let mut st = SignalType(u32::from(w.get_signal_type(tile, track).0));
+        if w.has_signal_on_trackdir(
+            tile,
+            crate::track_func::reverse_trackdir(data.trackdir, |ok| w.check(ok)),
+        ) {
+            st = SignalType(st.0 | SignalType::SIGNALTYPE_TWOWAY.0);
+        }
+        return st;
+    }
+
+    SignalType::SIGNALTYPE_NONE
+}
+
+/// `IsValidSignalType`: check if `signal_type` is a valid `SignalType`.
+fn is_valid_signal_type(signal_type: i32) -> bool {
+    if signal_type < SignalType::SIGNALTYPE_NORMAL.0.cast_signed()
+        || signal_type > SignalType::SIGNALTYPE_COMBO_TWOWAY.0.cast_signed()
+    {
+        return false;
+    }
+    if signal_type > SignalType::SIGNALTYPE_PBS_ONEWAY.0.cast_signed()
+        && signal_type < SignalType::SIGNALTYPE_NORMAL_TWOWAY.0.cast_signed()
+    {
+        return false;
+    }
+    true
+}
+
+/// `ScriptRail::BuildSignal`'s preconditions after the native company-mode check: the track
+/// the command takes, with its signal type and cycle count, or `INVALID_TRACK` when a
+/// precondition fails.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptRail::BuildSignal's (::SignalType) cast and its int data_index, used as an array index"
+)]
+pub(crate) fn build_signal(
+    w: &World<'_>,
+    tile: TileIndex,
+    front: TileIndex,
+    signal: SignalType,
+    sig_type: &mut crate::signal_type::SignalType,
+    signal_cycles: &mut u32,
+) -> Track {
+    if !enforce_precondition(script_map::distance_manhattan(w, tile, front) == 1) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(w.is_plain_rail_tile(tile)) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(is_valid_signal_type(signal.0.cast_signed())) {
+        return Track::INVALID_TRACK;
+    }
+
+    let mut track = Track::INVALID_TRACK;
+    *signal_cycles = 0;
+
+    let m = w.dimensions;
+    let data_index = 2_u32
+        .wrapping_add(m.tile_x(front).wrapping_sub(m.tile_x(tile)))
+        .wrapping_add(2_u32.wrapping_mul(m.tile_y(front).wrapping_sub(m.tile_y(tile))))
+        .cast_signed();
+    for data in &POSSIBLE_TRACKDIRS[data_index as usize] {
+        let t = data.track;
+        if u32::from(crate::track_func::track_to_track_bits(t, |ok| w.check(ok)).0)
+            & get_rail_tracks(w, tile)
+            == 0
         {
             continue;
         }
-        let mut signal = u32::from(w.get_signal_type_raw(tile, track));
-        let reverse = crate::track_func::reverse_trackdir_raw(trackdir);
-        if w.has_signal_on_trackdir_raw(tile, reverse) {
-            signal |= SIGNALTYPE_TWOWAY as u32;
-        }
-        return signal;
+        track = t;
+        *signal_cycles = data.signal_cycles;
+        break;
     }
-    SIGNALTYPE_NONE
-}
-
-/// `IsValidSignalType` of `script_rail.cpp`.
-fn is_valid_signal_type(signal: i32) -> bool {
-    if !(SIGNALTYPE_NORMAL..=SIGNALTYPE_COMBO_TWOWAY).contains(&signal) {
-        return false;
+    if !enforce_precondition(track != Track::INVALID_TRACK) {
+        return Track::INVALID_TRACK;
     }
-    !(signal > SIGNALTYPE_PBS_ONEWAY && signal < SIGNALTYPE_NORMAL_TWOWAY)
-}
 
-/// A single-signal command: whether it runs, its track, `SignalType` and cycles.
-#[repr(C)]
-pub struct SignalPlan {
-    pub run: u8,
-    pub track: u8,
-    pub signal: u8,
-    pub cycles: u8,
-}
-
-/// `ScriptRail::BuildSignal` preconditions after the native company-mode check, then
-/// its track, cycle count and in-game signal type.
-#[unsafe(no_mangle)]
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub extern "C" fn openttd_rust_script_rail_build_signal(
-    s: &Services,
-    tile: u32,
-    front: u32,
-    signal: u32,
-) -> SignalPlan {
-    let refused = SignalPlan {
-        run: 0,
-        track: INVALID_TRACK,
-        signal: 0,
-        cycles: 0,
-    };
-    let signal = signal.cast_signed();
-    if !enforce(
-        script_distance(s, tile, front) == 1,
-        ERR_PRECONDITION_FAILED,
-    ) || !enforce(
-        world(s).is_plain_rail_tile_raw(tile),
-        ERR_PRECONDITION_FAILED,
-    ) || !enforce(is_valid_signal_type(signal), ERR_PRECONDITION_FAILED)
-    {
-        return refused;
-    }
-    let Some((track, _, mut cycles)) = signal_entry(s, tile, front) else {
-        enforce(false, ERR_PRECONDITION_FAILED);
-        return refused;
-    };
-    if signal < SIGNALTYPE_TWOWAY {
-        if signal != SIGNALTYPE_PBS && signal != SIGNALTYPE_PBS_ONEWAY {
-            cycles += 1;
+    if signal.0 < SignalType::SIGNALTYPE_TWOWAY.0 {
+        if signal != SignalType::SIGNALTYPE_PBS && signal != SignalType::SIGNALTYPE_PBS_ONEWAY {
+            *signal_cycles = signal_cycles.wrapping_add(1);
         }
     } else {
-        cycles = 0;
+        *signal_cycles = 0;
     }
-    let kind = if signal >= SIGNALTYPE_TWOWAY {
-        signal ^ SIGNALTYPE_TWOWAY
+    *sig_type = crate::signal_type::SignalType(if signal.0 >= SignalType::SIGNALTYPE_TWOWAY.0 {
+        signal.0 ^ SignalType::SIGNALTYPE_TWOWAY.0
     } else {
-        signal
-    };
-    SignalPlan {
-        run: 1,
-        track,
-        signal: kind as u8,
-        cycles,
-    }
-}
+        signal.0
+    } as u8);
 
-/// `ScriptRail::RemoveSignal` preconditions after the native company-mode check;
-/// the signal's track, or `REFUSED`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_remove_signal(
-    s: &Services,
-    tile: u32,
-    front: u32,
-) -> u8 {
-    if !enforce(
-        script_distance(s, tile, front) == 1,
-        ERR_PRECONDITION_FAILED,
-    ) || !enforce(
-        openttd_rust_script_rail_signal_type(s, tile, front) != SIGNALTYPE_NONE,
-        ERR_PRECONDITION_FAILED,
-    ) {
-        return REFUSED;
-    }
-    let Some((track, _, _)) = signal_entry(s, tile, front) else {
-        enforce(false, ERR_PRECONDITION_FAILED);
-        return REFUSED;
-    };
     track
 }
 
-/// C byte exports of the boolean entries.
-macro_rules! byte_entries {
-    ($($(#[$doc:meta])* $name:ident => $inner:ident($($arg:ident: $ty:ty),*);)*) => {$(
-        $(#[$doc])*
-        #[unsafe(no_mangle)]
-        pub extern "C" fn $name(s: &Services, $($arg: $ty),*) -> u8 {
-            u8::from($inner(s, $($arg),*))
+/// `ScriptRail::RemoveSignal`'s preconditions after the native company-mode check: the track
+/// the command takes, or `INVALID_TRACK` when a precondition fails.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "RemoveSignal's int data_index, used as an array index"
+)]
+pub(crate) fn remove_signal(w: &World<'_>, tile: TileIndex, front: TileIndex) -> Track {
+    if !enforce_precondition(script_map::distance_manhattan(w, tile, front) == 1) {
+        return Track::INVALID_TRACK;
+    }
+    if !enforce_precondition(get_signal_type(w, tile, front) != SignalType::SIGNALTYPE_NONE) {
+        return Track::INVALID_TRACK;
+    }
+
+    let mut track = Track::INVALID_TRACK;
+    let m = w.dimensions;
+    let data_index = 2_u32
+        .wrapping_add(m.tile_x(front).wrapping_sub(m.tile_x(tile)))
+        .wrapping_add(2_u32.wrapping_mul(m.tile_y(front).wrapping_sub(m.tile_y(tile))))
+        .cast_signed();
+    for data in &POSSIBLE_TRACKDIRS[data_index as usize] {
+        let t = data.track;
+        if u32::from(crate::track_func::track_to_track_bits(t, |ok| w.check(ok)).0)
+            & get_rail_tracks(w, tile)
+            == 0
+        {
+            continue;
         }
-    )*};
+        track = t;
+        break;
+    }
+    if !enforce_precondition(track != Track::INVALID_TRACK) {
+        return Track::INVALID_TRACK;
+    }
+
+    track
 }
 
-byte_entries! {
-    /// `ScriptRail::IsRailTile`.
-    openttd_rust_script_rail_is_rail_tile => rail_tile(tile: u32);
-    /// `ScriptRail::IsLevelCrossingTile`.
-    openttd_rust_script_rail_is_level_crossing_tile => level_crossing_tile(tile: u32);
-    /// `ScriptRail::IsRailDepotTile`.
-    openttd_rust_script_rail_is_depot_tile => rail_depot_tile(tile: u32);
-    /// `ScriptRail::IsRailStationTile`.
-    openttd_rust_script_rail_is_station_tile => rail_station_tile(tile: u32);
-    /// `ScriptRail::IsRailWaypointTile`.
-    openttd_rust_script_rail_is_waypoint_tile => rail_waypoint_tile(tile: u32);
-    /// `ScriptRail::IsRailTypeAvailable`.
-    openttd_rust_script_rail_is_type_available => rail_type_available(rail_type: u32);
-    /// `ScriptRail::TrainCanRunOnRail`.
-    openttd_rust_script_rail_train_can_run => train_can_run_on_rail(engine: u32, track: u32);
-    /// `ScriptRail::AreTilesConnected`.
-    openttd_rust_script_rail_tiles_connected => tiles_connected(from: u32, tile: u32, to: u32);
-    /// `ScriptRail::ConvertRailType` preconditions after the native company-mode check.
-    openttd_rust_script_rail_convert => convert_rail_type(start: u32, end: u32, convert_to: u32);
-    /// Shared `ScriptRail::BuildRailStation` and `BuildNewGRFRailStation` preconditions.
-    openttd_rust_script_rail_station => rail_station(tile: u32, direction: u32, platforms: i64, length: i64);
+/// `ScriptRail::GetBuildCost`: get the base cost of building/clearing several things.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptRail::GetBuildCost's (::RailType)railtype"
+)]
+pub(crate) fn get_build_cost(
+    shared: &crate::services::Services,
+    railtype: RailType,
+    build_type: BuildType,
+) -> i64 {
+    if !is_rail_type_available(shared, railtype) {
+        return -1;
+    }
+
+    let price = |index| crate::economy_func::get_price(shared, index, 1, None, 0);
+    match build_type {
+        BuildType::BT_TRACK => crate::rail::rail_build_cost(shared, GameRailType(railtype.0 as u8)),
+        BuildType::BT_SIGNAL => price(Price::PR_BUILD_SIGNALS),
+        BuildType::BT_DEPOT => price(Price::PR_BUILD_DEPOT_TRAIN),
+        BuildType::BT_STATION => price(Price::PR_BUILD_STATION_RAIL)
+            .saturating_add(price(Price::PR_BUILD_STATION_RAIL_LENGTH)),
+        BuildType::BT_WAYPOINT => price(Price::PR_BUILD_WAYPOINT_RAIL),
+        _ => -1,
+    }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDScriptRailDrag" ["script"] => DragPlan { run, track, to };
-    "OpenTTDScriptRailSignal" ["script"] => SignalPlan { run, track, signal, cycles };
+/// `ScriptRail::GetMaxSpeed`: get the maximum speed of trains running on this railtype.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptRail::GetMaxSpeed's (::RailType)railtype"
+)]
+pub(crate) fn get_max_speed(shared: &crate::services::Services, railtype: RailType) -> i64 {
+    if !is_rail_type_available(shared, railtype) {
+        return -1;
+    }
+
+    i64::from(crate::rail::get_rail_type_info(shared, GameRailType(railtype.0 as u8)).max_speed())
 }
 
-/// `ScriptRailTypeList`: the rail types a deity or the company may use, in type
-/// order; an invalid company mode records its error and leaves the list empty.
-/// # Safety
-/// `owner` is the live list of the constructing object.
+// The exports below are the native `ScriptRail` facade's shims: each builds the entry's
+// `World` and calls the body. `script_rail.hpp` and `script_rail.cpp` pass tiles and script
+// enums as their base integers and read the results back the same way; the script `RailType`
+// crosses as its `int32_t`.
+
+/// `ScriptRail::IsRailTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_rail_type_list(
+pub extern "C" fn openttd_rust_script_rail_is_rail_tile(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_rail_tile(&script_host::world(s), tile))
+}
+
+/// `ScriptRail::IsLevelCrossingTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_is_level_crossing_tile(
     s: &Services,
-    owner: *mut crate::script_list::List,
-) {
-    if !enforce(
-        deity_or_company_mode_valid(s),
-        ERR_PRECONDITION_INVALID_COMPANY,
-    ) {
-        return;
-    }
-    let owner_company = script_host::get_company_raw();
-    let is_deity = owner_company == crate::company_type::OWNER_DEITY;
-    let types = crate::type_availability::services(s.command.shared);
-    for rt in 0..crate::rail_type::RAILTYPE_END {
-        if is_deity || crate::rail::has_rail_type_avail_raw(types, owner_company, rt) {
-            // SAFETY: caller contract.
-            unsafe { (*owner).add_item(i64::from(rt), 0) };
-        }
-    }
+    tile: TileIndex,
+) -> u8 {
+    u8::from(is_level_crossing_tile(&script_host::world(s), tile))
+}
+
+/// `ScriptRail::IsRailDepotTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_is_depot_tile(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_rail_depot_tile(&script_host::world(s), tile))
+}
+
+/// `ScriptRail::IsRailStationTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_is_station_tile(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_rail_station_tile(&script_host::world(s), tile))
+}
+
+/// `ScriptRail::IsRailWaypointTile`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_is_waypoint_tile(s: &Services, tile: TileIndex) -> u8 {
+    u8::from(is_rail_waypoint_tile(&script_host::world(s), tile))
+}
+
+/// `ScriptRail::IsRailTypeAvailable`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_is_type_available(
+    s: &Services,
+    rail_type: RailType,
+) -> u8 {
+    u8::from(is_rail_type_available(s.command.shared, rail_type))
+}
+
+/// `ScriptRail::GetCurrentRailType`, as the bits of its `int`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_current_type() -> u32 {
+    get_current_rail_type().0.cast_unsigned()
+}
+
+/// `ScriptRail::SetCurrentRailType`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_set_current_type(s: &Services, rail_type: RailType) {
+    set_current_rail_type(s.command.shared, rail_type);
+}
+
+/// `ScriptRail::TrainCanRunOnRail`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_train_can_run(
+    s: &Services,
+    engine_rail_type: RailType,
+    track_rail_type: RailType,
+) -> u8 {
+    u8::from(train_can_run_on_rail(
+        s.command.shared,
+        engine_rail_type,
+        track_rail_type,
+    ))
+}
+
+/// `ScriptRail::TrainHasPowerOnRail`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_train_has_power(
+    s: &Services,
+    engine_rail_type: RailType,
+    track_rail_type: RailType,
+) -> u8 {
+    u8::from(train_has_power_on_rail(
+        s.command.shared,
+        engine_rail_type,
+        track_rail_type,
+    ))
+}
+
+/// `ScriptRail::GetRailType`, as the bits of its `int`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_type(s: &Services, tile: TileIndex) -> u32 {
+    get_rail_type(&script_host::world(s), tile)
+        .0
+        .cast_unsigned()
+}
+
+/// `ScriptRail::ConvertRailType`'s preconditions, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_convert(
+    s: &Services,
+    start_tile: TileIndex,
+    end_tile: TileIndex,
+    convert_to: RailType,
+) -> u8 {
+    u8::from(convert_rail_type(
+        &script_host::world(s),
+        start_tile,
+        end_tile,
+        convert_to,
+    ))
+}
+
+/// `ScriptRail::GetRailDepotFrontTile`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_depot_front_tile(s: &Services, depot: TileIndex) -> u32 {
+    get_rail_depot_front_tile(&script_host::world(s), depot).0
+}
+
+/// `ScriptRail::GetRailStationDirection`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_station_direction(s: &Services, tile: TileIndex) -> u32 {
+    get_rail_station_direction(&script_host::world(s), tile).0
+}
+
+/// `ScriptRail::BuildRailDepot`'s preconditions; the entrance direction, or `INVALID_DIAGDIR`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_depot(
+    s: &Services,
+    tile: TileIndex,
+    front: TileIndex,
+) -> DiagDirection {
+    build_rail_depot(&script_host::world(s), tile, front)
+}
+
+/// `ScriptRail::BuildRailStation`'s preconditions before its `station_id` check, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_build_rail_station(
+    s: &Services,
+    tile: TileIndex,
+    direction: RailTrack,
+    num_platforms: i64,
+    platform_length: i64,
+) -> u8 {
+    u8::from(build_rail_station(
+        &script_host::world(s),
+        tile,
+        direction,
+        num_platforms,
+        platform_length,
+    ))
+}
+
+/// `ScriptRail::BuildNewGRFRailStation`'s preconditions before its `station_id` check, as a C
+/// byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_build_new_grf_rail_station(
+    s: &Services,
+    tile: TileIndex,
+    direction: RailTrack,
+    num_platforms: i64,
+    platform_length: i64,
+) -> u8 {
+    u8::from(build_new_grf_rail_station(
+        &script_host::world(s),
+        tile,
+        direction,
+        num_platforms,
+        platform_length,
+    ))
+}
+
+/// `ScriptRail::BuildRailWaypoint`'s preconditions; the waypoint's axis, or `INVALID_AXIS`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_waypoint(s: &Services, tile: TileIndex) -> Axis {
+    build_rail_waypoint(&script_host::world(s), tile)
+}
+
+/// `ScriptRail::GetRailTracks`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_tracks(s: &Services, tile: TileIndex) -> u32 {
+    get_rail_tracks(&script_host::world(s), tile)
+}
+
+/// `ScriptRail::BuildRailTrack`'s preconditions; the track, or `INVALID_TRACK`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_build_track(
+    s: &Services,
+    tile: TileIndex,
+    rail_track: RailTrack,
+) -> Track {
+    build_rail_track(&script_host::world(s), tile, rail_track)
+}
+
+/// `ScriptRail::RemoveRailTrack`'s preconditions; the track, or `INVALID_TRACK`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_remove_track(
+    s: &Services,
+    tile: TileIndex,
+    rail_track: RailTrack,
+) -> Track {
+    remove_rail_track(&script_host::world(s), tile, rail_track)
+}
+
+/// `ScriptRail::AreTilesConnected`, as a C byte.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_tiles_connected(
+    s: &Services,
+    from: TileIndex,
+    tile: TileIndex,
+    to: TileIndex,
+) -> u8 {
+    u8::from(are_tiles_connected(&script_host::world(s), from, tile, to))
+}
+
+/// `ScriptRail::BuildRail`'s preconditions and `SimulateDrag`; the track, or
+/// `INVALID_TRACK`, with `to` adjusted in place.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_build_rail(
+    s: &Services,
+    from: TileIndex,
+    tile: TileIndex,
+    to: &mut TileIndex,
+) -> Track {
+    build_rail(&script_host::world(s), from, tile, to)
+}
+
+/// `ScriptRail::RemoveRail`'s preconditions and `SimulateDrag`; the track, or
+/// `INVALID_TRACK`, with `to` adjusted in place.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_remove_rail(
+    s: &Services,
+    from: TileIndex,
+    tile: TileIndex,
+    to: &mut TileIndex,
+) -> Track {
+    remove_rail(&script_host::world(s), from, tile, to)
+}
+
+/// `ScriptRail::GetSignalType`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_signal_type(
+    s: &Services,
+    tile: TileIndex,
+    front: TileIndex,
+) -> u32 {
+    get_signal_type(&script_host::world(s), tile, front).0
+}
+
+/// `ScriptRail::BuildSignal`'s preconditions; the track, or `INVALID_TRACK`, with the in-game
+/// signal type and the cycle count written through the two pointers.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_build_signal(
+    s: &Services,
+    tile: TileIndex,
+    front: TileIndex,
+    signal: SignalType,
+    sig_type: &mut crate::signal_type::SignalType,
+    signal_cycles: &mut u32,
+) -> Track {
+    build_signal(
+        &script_host::world(s),
+        tile,
+        front,
+        signal,
+        sig_type,
+        signal_cycles,
+    )
+}
+
+/// `ScriptRail::RemoveSignal`'s preconditions; the track, or `INVALID_TRACK`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_remove_signal(
+    s: &Services,
+    tile: TileIndex,
+    front: TileIndex,
+) -> Track {
+    remove_signal(&script_host::world(s), tile, front)
+}
+
+/// `ScriptRail::GetBuildCost`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_build_cost(
+    s: &Services,
+    railtype: RailType,
+    build_type: BuildType,
+) -> i64 {
+    get_build_cost(s.command.shared, railtype, build_type)
+}
+
+/// `ScriptRail::GetMaxSpeed`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_max_speed(s: &Services, railtype: RailType) -> i64 {
+    get_max_speed(s.command.shared, railtype)
 }

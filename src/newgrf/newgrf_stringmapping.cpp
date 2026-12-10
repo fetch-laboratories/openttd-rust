@@ -13,7 +13,7 @@
 #include "../newgrf_text.h"
 #include "../newgrf_text_type.h"
 #include "../strings_type.h"
-#include "../rust/newgrf_text_ffi.h"
+#include "../rust/newgrf_text_table.h"
 #include "newgrf_internal.h"
 #include "newgrf_stringmapping.h"
 

@@ -23,5 +23,12 @@ pub struct GRFTextWrapper {
     _private: [u8; 0],
 }
 
+/// `LanguageMap`: mapping of language data between a `NewGRF` and `OpenTTD`, stored in its
+/// `GRFFile`. Opaque to Rust.
+#[repr(C)]
+pub struct LanguageMap {
+    _private: [u8; 0],
+}
+
 /// Thorn indicates a Unicode string to NFO.
 pub const NFO_UTF8_IDENTIFIER: u32 = 0x00DE;

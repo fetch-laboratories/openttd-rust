@@ -192,19 +192,6 @@ pub fn axis_to_diag_dirs(a: Axis, check: impl Fn(bool)) -> DiagDirections {
     }
 }
 
-/// Raw adapter: `DiagDirToAxis` over base values, for files no pass has finished yet.
-pub fn diag_dir_to_axis_raw(direction: u8, check: impl Fn(bool)) -> u8 {
-    diag_dir_to_axis(DiagDirection(direction), check).0
-}
-/// Raw adapter: `ReverseDiagDir` over base values.
-pub fn reverse_diag_dir_raw(direction: u8, check: impl Fn(bool)) -> u8 {
-    reverse_diag_dir(DiagDirection(direction), check).0
-}
-/// Raw adapter: `OtherAxis` over base values.
-pub fn other_axis_raw(axis: u8, check: impl Fn(bool)) -> u8 {
-    other_axis(Axis(axis), check).0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

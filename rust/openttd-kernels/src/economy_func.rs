@@ -37,20 +37,6 @@ pub(crate) fn get_price(
     shift_price(cost, shift)
 }
 
-/// Raw adapter of `get_price` for the unfinished callers that read the file's multiplier
-/// themselves: `grf_shift` is the file's `price_base_multipliers[index]`, zero without one.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "Below `PR_END`, the index is a `Price`, an enum over `uint8_t`."
-)]
-pub(crate) fn get_price_raw(index: u32, cost_factor: u32, grf_shift: i32, shift: i32) -> i64 {
-    if index >= u32::from(Price::PR_END.0) {
-        return 0;
-    }
-    let cost = multiply_price(Price(index as u8), cost_factor);
-    shift_price(cost, shift.wrapping_add(grf_shift))
-}
-
 /// `_price[index] * cost_factor`: `Money` is an `OverflowSafeInt64`, whose `uint` product
 /// saturates.
 #[expect(
@@ -198,7 +184,6 @@ pub(crate) mod tests {
             get_price_with_stub_file(Multiplier::Unread, Price(Price::PR_END.0 + 1), 1, 0),
             0
         );
-        assert_eq!(get_price_raw(u32::from(Price::PR_END.0), 1, 0, 0), 0);
     }
 
     /// A null file adds nothing; a file's multiplier adds to `shift`, and a negative total
@@ -212,10 +197,6 @@ pub(crate) mod tests {
         assert_eq!(get_price(&none, Price::PR_BUILD_OBJECT, 3, None, -4), -150);
         assert_eq!(
             get_price_with_stub_file(Multiplier::FileShift, Price::PR_BUILD_OBJECT, 3, 2),
-            -1200
-        );
-        assert_eq!(
-            get_price_raw(u32::from(Price::PR_BUILD_OBJECT.0), 3, -3, 2),
             -1200
         );
         set_price(Price::PR_BUILD_OBJECT, earlier);

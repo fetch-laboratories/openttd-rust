@@ -859,31 +859,6 @@ pub unsafe extern "C" fn openttd_rust_script_event_waiting(host: *mut Host) -> u
     u8::from(is_event_waiting(unsafe { owner(host) }))
 }
 
-/// Raw adapter of [`get_company`] for the files no pass has finished yet.
-pub(crate) fn get_company_raw() -> u8 {
-    get_company().0
-}
-
-/// Raw adapter of [`get_rail_type`] for the files no pass has finished yet.
-pub(crate) fn get_rail_type_raw() -> u8 {
-    get_rail_type().0
-}
-
-/// Raw adapter of [`set_rail_type`] for the files no pass has finished yet.
-pub(crate) fn set_rail_type_raw(rail_type: u8) {
-    set_rail_type(RailType(rail_type));
-}
-
-/// Raw adapter of [`get_road_type`] for the files no pass has finished yet.
-pub(crate) fn get_road_type_raw() -> u8 {
-    get_road_type().0
-}
-
-/// Raw adapter of [`set_road_type`] for the files no pass has finished yet.
-pub(crate) fn set_road_type_raw(road_type: u8) {
-    set_road_type(RoadType(road_type));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
