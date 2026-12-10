@@ -1042,12 +1042,24 @@ fn unselect(s: &Services, cid: ContentID) {
     check_dependency_state(s, ci);
 }
 
-/// `SelectAll` and `SelectUpgrade`.
-fn select_where(s: &Services, upgrade_only: bool) {
+/// `SelectAll`: select everything we can select.
+fn select_all(s: &Services) {
     let mut i = 0;
     while let Some(ci) = with(|c| c.infos.get(i).copied()) {
         i += 1;
-        if info(ci).state() == ContentInfoState::Unselected && (!upgrade_only || info(ci).upgrade) {
+        if info(ci).state() == ContentInfoState::Unselected {
+            info_mut(ci).set_state(ContentInfoState::Selected);
+            check_dependency_state(s, ci);
+        }
+    }
+}
+
+/// `SelectUpgrade`: select everything that's an update for something we've got.
+fn select_upgrade(s: &Services) {
+    let mut i = 0;
+    while let Some(ci) = with(|c| c.infos.get(i).copied()) {
+        i += 1;
+        if info(ci).state() == ContentInfoState::Unselected && info(ci).upgrade {
             info_mut(ci).set_state(ContentInfoState::Selected);
             check_dependency_state(s, ci);
         }
@@ -1320,8 +1332,13 @@ pub extern "C" fn openttd_rust_content_unselect(s: &Services, cid: u32) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_content_select_all(s: &Services, upgrade_only: bool) {
-    select_where(s, upgrade_only);
+pub extern "C" fn openttd_rust_content_select_all(s: &Services) {
+    select_all(s);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_content_select_upgrade(s: &Services) {
+    select_upgrade(s);
 }
 
 fn unselect_all() {

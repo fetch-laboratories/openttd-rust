@@ -264,8 +264,8 @@ void ClientNetworkContentSocketHandler::DownloadSelectedContent(uint &files, uin
 void ClientNetworkContentSocketHandler::RequestQueuedContentInfo() { openttd_rust_content_request_queued(&S()); }
 void ClientNetworkContentSocketHandler::Select(ContentID cid) { openttd_rust_content_select(&S(), cid); }
 void ClientNetworkContentSocketHandler::Unselect(ContentID cid) { openttd_rust_content_unselect(&S(), cid); }
-void ClientNetworkContentSocketHandler::SelectAll() { openttd_rust_content_select_all(&S(), false); }
-void ClientNetworkContentSocketHandler::SelectUpgrade() { openttd_rust_content_select_all(&S(), true); }
+void ClientNetworkContentSocketHandler::SelectAll() { openttd_rust_content_select_all(&S()); }
+void ClientNetworkContentSocketHandler::SelectUpgrade() { openttd_rust_content_select_upgrade(&S()); }
 void ClientNetworkContentSocketHandler::UnselectAll() { openttd_rust_content_unselect_all(); }
 void ClientNetworkContentSocketHandler::ToggleSelectedState(const ContentInfo &ci) { openttd_rust_content_toggle(&S(), &ci); }
 void ClientNetworkContentSocketHandler::ReverseLookupTreeDependency(ConstContentVector &tree, const ContentInfo *child) const { openttd_rust_content_tree(&S(), &tree, child); }

@@ -78,7 +78,8 @@ void openttd_rust_content_request_queued(const OpenTTDContentServices *) noexcep
 void openttd_rust_content_request_type(const OpenTTDContentServices *, ContentType) noexcept;
 void openttd_rust_content_request_vector(const OpenTTDContentServices *, ContentVector *, bool) noexcept;
 void openttd_rust_content_select(const OpenTTDContentServices *, ContentID) noexcept;
-void openttd_rust_content_select_all(const OpenTTDContentServices *, bool) noexcept;
+void openttd_rust_content_select_all(const OpenTTDContentServices *) noexcept;
+void openttd_rust_content_select_upgrade(const OpenTTDContentServices *) noexcept;
 void openttd_rust_content_send_receive(const OpenTTDContentServices *) noexcept;
 void openttd_rust_content_toggle(const OpenTTDContentServices *, const OpenTTDContentInfo *) noexcept;
 void openttd_rust_content_tree(const OpenTTDContentServices *, ConstContentVector *, const OpenTTDContentInfo *) noexcept;
