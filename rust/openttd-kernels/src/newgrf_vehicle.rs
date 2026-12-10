@@ -2284,7 +2284,7 @@ pub(crate) unsafe fn get_debug_id(s: &Services, self_scope: *const VehicleScopeR
 
 /// `GetEngineGrfFile`: get the grf file associated with an engine type.
 fn get_engine_grf_file(s: &Services, engine_type: EngineID) -> *const GRFFile {
-    let e = crate::vehicle::EngineRef::new((s.capabilities.engine)(engine_type.0));
+    let e = crate::engine_capabilities::get_or_null(s.capabilities, engine_type);
     e.and_then(|e| e.get_grf(s.shared))
         .map_or(ptr::null(), GRFFileRef::as_ptr)
 }

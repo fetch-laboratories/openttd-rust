@@ -13,9 +13,9 @@
 #include "../command_func.h"
 #include "../network/network.h"
 #include "../misc_cmd.h"
+#include "../rust/cargo_registry_ffi.h"
 #include "../rust/linkgraph_schedule_table.h"
 #include "../rust/services_ffi.h"
-#include "../rust/cargo_registry_ffi.h"
 #include "../rust/services_linkgraph.h"
 
 #include "../safeguards.h"

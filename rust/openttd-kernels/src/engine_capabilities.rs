@@ -55,6 +55,12 @@ pub(crate) fn get(s: &Services, index: EngineID) -> EngineRef {
     EngineRef::of((s.engine)(index.0))
 }
 
+/// `Engine::Get(index)` where the original tests its result: the engine, or `None` for a free
+/// slot. The binding keeps `Engine::Get`'s index assertion.
+pub(crate) fn get_or_null(s: &Services, index: EngineID) -> Option<EngineRef> {
+    EngineRef::new((s.engine)(index.0))
+}
+
 /// `Engine::GetIfValid(index)`: the engine, or `None` for an index with no engine.
 pub(crate) fn get_if_valid(s: &Services, index: EngineID) -> Option<EngineRef> {
     EngineRef::new((s.engine_if_valid)(index.0))
