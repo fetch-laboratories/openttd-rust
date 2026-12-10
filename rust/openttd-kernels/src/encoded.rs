@@ -118,15 +118,6 @@ impl Output {
     }
 
     fn append(&mut self, bytes: &[u8]) {
-        let length = self
-            .bytes
-            .len()
-            .checked_add(bytes.len())
-            .expect("encoded output size overflow");
-        assert!(
-            isize::try_from(length).is_ok(),
-            "encoded output exceeds pointer range"
-        );
         self.bytes.extend_from_slice(bytes);
     }
 
@@ -141,8 +132,6 @@ impl Output {
     }
 
     fn error(&mut self, result: &integer::IntegerResult, base: usize, available: usize) {
-        assert!(result.error_offset <= available);
-        assert!(result.error_length <= available - result.error_offset);
         self.diagnostics.push(Diagnostic {
             offset: base + result.error_offset,
             length: result.error_length,

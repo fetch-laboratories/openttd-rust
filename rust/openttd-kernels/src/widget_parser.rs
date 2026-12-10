@@ -72,8 +72,16 @@ const QUERY_SHADE: WidgetOperation = WidgetOperation(18);
 const CREATE_SHADE: WidgetOperation = WidgetOperation(19);
 const WRITE_SHADE: WidgetOperation = WidgetOperation(20);
 
+/// Where a frame's walk stands: entering a node and reading its attributes, or completing it.
 #[derive(Clone, Copy)]
 enum Stage {
+    Entry(EntryStage),
+    Completion(CompletionStage),
+}
+
+/// The stages of entering a node, which `begin_node` advances.
+#[derive(Clone, Copy)]
+enum EntryStage {
     Enter,
     Parent,
     Loop,
@@ -83,6 +91,11 @@ enum Stage {
     Attributes,
     AttributeType,
     AttributeApplied,
+}
+
+/// The stages of completing a node, which `finish_node` advances.
+#[derive(Clone, Copy)]
+enum CompletionStage {
     Descend,
     ObjectType,
     ChildFinished,
@@ -212,7 +225,7 @@ impl Engine {
             child: 0,
             capabilities: 0,
             fill: false,
-            stage: Stage::Enter,
+            stage: Stage::Entry(EntryStage::Enter),
         });
     }
 
@@ -329,120 +342,122 @@ impl Engine {
         None
     }
 
-    fn begin_node(&mut self, top: usize, response: u8) -> Option<Action> {
+    fn begin_node(&mut self, top: usize, stage: EntryStage, response: u8) -> Option<Action> {
         let slot = self.frames[top].slot;
-        match self.frames[top].stage {
-            Stage::Enter => {
-                self.frames[top].stage = Stage::Parent;
+        match stage {
+            EntryStage::Enter => {
+                self.frames[top].stage = Stage::Entry(EntryStage::Parent);
                 return Some(self.action(OBSERVE_PARENT, slot, 0));
             }
-            Stage::Parent => {
+            EntryStage::Parent => {
                 /* If parent is null, only the first widget is read and returned.
                  * Otherwise it is a container or background, and parts are added as much as possible. */
                 self.frames[top].capabilities = response;
-                self.frames[top].stage = Stage::Loop;
+                self.frames[top].stage = Stage::Entry(EntryStage::Loop);
             }
-            Stage::Loop if self.position == self.length => self.finish_tree(),
-            Stage::Loop => {
-                self.frames[top].stage = Stage::Node;
+            EntryStage::Loop if self.position == self.length => self.finish_tree(),
+            EntryStage::Loop => {
+                self.frames[top].stage = Stage::Entry(EntryStage::Node);
                 return Some(self.action(READ_PART, slot, 0));
             }
-            Stage::Node if is_attribute_widget_part_type(WidgetType(response)) => {
+            EntryStage::Node if is_attribute_widget_part_type(WidgetType(response)) => {
                 return Some(self.action(ERROR_ATTRIBUTE, slot, 0));
             }
-            Stage::Node if WidgetType(response) == WidgetType::WPT_ENDCONTAINER => {
-                self.frames[top].stage = Stage::EndChecked;
+            EntryStage::Node if WidgetType(response) == WidgetType::WPT_ENDCONTAINER => {
+                self.frames[top].stage = Stage::Completion(CompletionStage::EndChecked);
                 return Some(self.action(ASSERT_END, slot, 0));
             }
-            Stage::Node => {
+            EntryStage::Node => {
                 self.frames[top].fill = is_container_widget_type(WidgetType(response));
                 let child = self.allocate_slot();
                 self.frames[top].child = child;
-                self.frames[top].stage = Stage::Created;
+                self.frames[top].stage = Stage::Entry(EntryStage::Created);
                 return Some(self.action(CREATE_NODE, child, 0));
             }
-            Stage::Created if response == 0 => {
-                self.frames[top].stage = Stage::NullChild;
+            EntryStage::Created if response == 0 => {
+                self.frames[top].stage = Stage::Entry(EntryStage::NullChild);
                 return Some(self.action(RELEASE, self.frames[top].child, 0));
             }
-            Stage::Created | Stage::AttributeApplied => {
+            EntryStage::Created | EntryStage::AttributeApplied => {
                 self.position += 1;
-                self.frames[top].stage = Stage::Attributes;
+                self.frames[top].stage = Stage::Entry(EntryStage::Attributes);
             }
             /* Break out of loop when end reached. */
-            Stage::NullChild => {
-                self.frames[top].stage = Stage::EndChecked;
+            EntryStage::NullChild => {
+                self.frames[top].stage = Stage::Completion(CompletionStage::EndChecked);
                 return Some(self.action(ASSERT_END, slot, 0));
             }
             /* Once a widget is created, we're now looking for attributes. */
-            Stage::Attributes if self.position == self.length => {
-                self.frames[top].stage = Stage::Descend;
+            EntryStage::Attributes if self.position == self.length => {
+                self.frames[top].stage = Stage::Completion(CompletionStage::Descend);
             }
-            Stage::Attributes => {
-                self.frames[top].stage = Stage::AttributeType;
+            EntryStage::Attributes => {
+                self.frames[top].stage = Stage::Entry(EntryStage::AttributeType);
                 return Some(self.action(READ_PART, slot, 0));
             }
-            Stage::AttributeType if is_attribute_widget_part_type(WidgetType(response)) => {
-                self.frames[top].stage = Stage::AttributeApplied;
+            EntryStage::AttributeType if is_attribute_widget_part_type(WidgetType(response)) => {
+                self.frames[top].stage = Stage::Entry(EntryStage::AttributeApplied);
                 return Some(self.action(APPLY_ATTRIBUTE, self.frames[top].child, 0));
             }
-            Stage::AttributeType => self.frames[top].stage = Stage::Descend,
-            _ => unreachable!("node entry stages dispatched separately"),
+            EntryStage::AttributeType => {
+                self.frames[top].stage = Stage::Completion(CompletionStage::Descend)
+            }
         }
         None
     }
 
-    fn finish_node(&mut self, top: usize, response: u8) -> Option<Action> {
+    fn finish_node(&mut self, top: usize, stage: CompletionStage, response: u8) -> Option<Action> {
         let slot = self.frames[top].slot;
         let child = self.frames[top].child;
         let capabilities = self.frames[top].capabilities;
-        match self.frames[top].stage {
-            Stage::Descend if self.frames[top].fill => {
-                self.frames[top].stage = Stage::ObjectType;
+        match stage {
+            CompletionStage::Descend if self.frames[top].fill => {
+                self.frames[top].stage = Stage::Completion(CompletionStage::ObjectType);
                 return Some(self.action(OBSERVE_TYPE, child, 0));
             }
             /* If sub-widget is a container, recursively fill that container. */
-            Stage::ObjectType if is_container_widget_type(WidgetType(response)) => {
-                self.frames[top].stage = Stage::ChildFinished;
+            CompletionStage::ObjectType if is_container_widget_type(WidgetType(response)) => {
+                self.frames[top].stage = Stage::Completion(CompletionStage::ChildFinished);
                 self.start_tree(child);
             }
-            Stage::Descend | Stage::ObjectType | Stage::ChildFinished => {
-                self.frames[top].stage = Stage::Attach;
+            CompletionStage::Descend
+            | CompletionStage::ObjectType
+            | CompletionStage::ChildFinished => {
+                self.frames[top].stage = Stage::Completion(CompletionStage::Attach);
             }
             /* Add sub_widget to parent container if available, otherwise return the widget to the caller. */
-            Stage::Attach => {
-                self.frames[top].stage = Stage::ContainerAdded;
+            CompletionStage::Attach => {
+                self.frames[top].stage = Stage::Completion(CompletionStage::ContainerAdded);
                 if capabilities & PARENT_CONTAINER != 0 {
                     return Some(self.action(ADD_CONTAINER, slot, child));
                 }
             }
-            Stage::ContainerAdded => {
-                self.frames[top].stage = Stage::BackgroundAdded;
+            CompletionStage::ContainerAdded => {
+                self.frames[top].stage = Stage::Completion(CompletionStage::BackgroundAdded);
                 if capabilities & PARENT_BACKGROUND != 0 {
                     return Some(self.action(ADD_BACKGROUND, slot, child));
                 }
             }
-            Stage::BackgroundAdded
+            CompletionStage::BackgroundAdded
                 if capabilities & (PARENT_CONTAINER | PARENT_BACKGROUND) == 0 =>
             {
-                self.frames[top].stage = Stage::Assigned;
+                self.frames[top].stage = Stage::Completion(CompletionStage::Assigned);
                 return Some(self.action(ASSIGN_PARENT, slot, child));
             }
-            Stage::BackgroundAdded => {
-                self.frames[top].stage = Stage::Loop;
+            CompletionStage::BackgroundAdded => {
+                self.frames[top].stage = Stage::Entry(EntryStage::Loop);
                 return Some(self.action(RELEASE, child, 0));
             }
-            Stage::Assigned => {
-                self.frames[top].stage = Stage::Return;
+            CompletionStage::Assigned => {
+                self.frames[top].stage = Stage::Completion(CompletionStage::Return);
                 return Some(self.action(RELEASE, child, 0));
             }
-            Stage::Return => self.finish_tree(),
-            Stage::EndChecked => {
+            CompletionStage::Return => self.finish_tree(),
+            CompletionStage::EndChecked => {
                 // The end-container part is also used.
                 self.position += 1;
                 self.finish_tree();
             }
-            _ => unreachable!("node completion stages dispatched separately"),
         }
         None
     }
@@ -457,16 +472,8 @@ impl Engine {
             }
             let top = self.frames.len() - 1;
             let action = match self.frames[top].stage {
-                Stage::Enter
-                | Stage::Parent
-                | Stage::Loop
-                | Stage::Node
-                | Stage::Created
-                | Stage::NullChild
-                | Stage::Attributes
-                | Stage::AttributeType
-                | Stage::AttributeApplied => self.begin_node(top, response),
-                _ => self.finish_node(top, response),
+                Stage::Entry(stage) => self.begin_node(top, stage, response),
+                Stage::Completion(stage) => self.finish_node(top, stage, response),
             };
             if let Some(action) = action {
                 return action;

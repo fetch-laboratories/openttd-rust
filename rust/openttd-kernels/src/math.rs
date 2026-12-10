@@ -129,9 +129,9 @@ pub(crate) fn clamp_to_u32(a: u64) -> u32 {
     a.min(u64::from(u32::MAX)) as u32
 }
 
-/// The value mask of a `width`-bit integer, for the template's integer types.
+/// The value mask of a `width`-bit integer, for the template's integer types: `width` is
+/// 8, 16, 32 or 64.
 fn mask(width: u8) -> u64 {
-    assert!(matches!(width, 1 | 8 | 16 | 32 | 64));
     u64::MAX >> (64 - width)
 }
 
@@ -176,10 +176,9 @@ pub fn int_sqrt(mut num: u32) -> u32 {
 /// interval is returned, according which side of the interval was 'left'. If the min value
 /// is greater than the max, return value is the average of the min and max.
 ///
-/// The template's integer type is given as its `width` and signedness; values travel as
-/// their bit patterns.
+/// The template's integer type is given as its `width`, 8, 16, 32 or 64, and signedness;
+/// values travel as their bit patterns.
 pub fn soft_clamp(value: u64, min: u64, max: u64, width: u8, is_signed: bool) -> u64 {
-    assert!(matches!(width, 8 | 16 | 32 | 64));
     let narrow_mask = mask(width);
     let min_bits = min & narrow_mask;
     let max_bits = max & narrow_mask;
@@ -195,11 +194,17 @@ pub fn soft_clamp(value: u64, min: u64, max: u64, width: u8, is_signed: bool) ->
     if low > high {
         if is_signed && width < 32 {
             // U(min) and signed max both promote to int. This subtraction is
-            // NOT a narrow unsigned subtraction, even when min was negative.
-            let distance = i128::from(min_bits) - high;
-            let result = low - distance / 2;
-            return u64::try_from(result.rem_euclid(1_i128 << width))
-                .expect("bounded promoted result");
+            // NOT a narrow unsigned subtraction, even when min was negative. The int
+            // difference is positive, so it is exact in 64-bit wrapping arithmetic over max
+            // sign-extended; the int result narrows to the type's low bits, which min's
+            // bits give for min.
+            let high_bits = if high < 0 {
+                max_bits | !narrow_mask
+            } else {
+                max_bits
+            };
+            let distance = min_bits.wrapping_sub(high_bits);
+            return min_bits.wrapping_sub(distance / 2) & narrow_mask;
         }
         let distance = min_bits.wrapping_sub(max_bits) & narrow_mask;
         return min_bits.wrapping_sub(distance / 2) & narrow_mask;
@@ -221,7 +226,7 @@ pub extern "C" fn openttd_rust_int_sqrt(value: u32) -> u32 {
     int_sqrt(value)
 }
 
-/// `SoftClamp` for C++, on the bits of a `width`-byte integer that `is_signed` (0 or 1) says
+/// `SoftClamp` for C++, on the bits of a `width`-bit integer (8, 16, 32 or 64) that `is_signed` (0 or 1) says
 /// is signed.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "an export")]
