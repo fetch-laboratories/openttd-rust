@@ -1722,7 +1722,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         road_waypoint_tile_area: unreachable1,
         set_facility_bits: unreachable2,
         set_location: unreachable2,
-        set_rail_station_reservation: unreachable2,
         set_road_waypoint: unreachable1,
         set_string_id: unreachable2,
         string_id: unreachable1,

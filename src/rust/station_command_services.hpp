@@ -151,7 +151,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.road_waypoint_tile_area = RustWaypointRoadArea,
 		.set_facility_bits = RustStationSetFacilityBits,
 		.set_location = RustStationSetLocation,
-		.set_rail_station_reservation = RustSetRailStationReservation,
 		.set_road_waypoint = RustWaypointSetRoad,
 		.set_string_id = RustStationSetStringID,
 		.string_id = RustStationStringID,

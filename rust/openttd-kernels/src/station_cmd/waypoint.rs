@@ -659,7 +659,7 @@ impl Ctx<'_> {
             );
             (self.s.set_custom_rail_index)(tile.0, specindex.value);
             self.set_rail_station_tile_flags(tile, spec);
-            (self.s.set_rail_station_reservation)(tile.0, reserved);
+            world.set_rail_station_reservation(tile, reserved);
             (self.shared.mark_dirty)(tile.0);
             crate::station_association::deallocate(self.s.rail_association, wp, old_specindex);
             if spec.is_null() {

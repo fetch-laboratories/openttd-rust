@@ -41,8 +41,6 @@ rebound | RustOpaqueVehicleInvoke | src/rust/rail_construction_services.hpp | re
 rebound | RustOpaqueVehicleInvoke | src/rust/vehicle_articulated_services.hpp | flip_image
 rebound | RustSelectedHangarTile | src/newgrf_airport.cpp | hangar_tile
 rebound | RustSelectedHangarTile | src/rust/station_command_services.hpp | hangar_tile
-rebound | RustSetRailStationReservation | src/pbs.cpp | set_station
-rebound | RustSetRailStationReservation | src/rust/station_command_services.hpp | set_rail_station_reservation
 rebound | RustSpecRegisterName | src/rust/airport_definitions.cpp | airport_name
 rebound | RustSpecRegisterName | src/rust/station_definitions.cpp | road_name
 rebound | RustSpecRegisterName | src/rust/station_definitions.cpp | station_name
