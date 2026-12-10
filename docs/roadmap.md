@@ -6,30 +6,30 @@ this roadmap over conflicting issues; it is the current state of umbrella issue
 
 ## Where the fork stands
 
-Measured by steering 42 at merge 164 (`e9f655ffc9`, #1167), with the census navigation took of the same commit ([Phases](#phases)). The last stocktake was at merge 155 (`6ac1401d4e`); the next follows merge 167. Root's session of 2026-12-09 from 09:34Z merged 145 to 164: two implementers, and from about 18:00Z up to four for that session only. At the user's word it filled no slot after 02:08Z on 2026-12-10 and winds down once #1166, the last open pass, merges or stops. The platform cadences after merges 159 and 164 passed on every job, macOS included. No rollback has happened since merge 32.
+Measured by root's wind-down at merge 166 (`bc845050f7`, #1166); steering 42 measured merge 164 (`e9f655ffc9`), and navigation took the census of that commit ([Phases](#phases)). The last stocktake was at merge 155 (`6ac1401d4e`). #1171, steering 42's fathom fix for #1170, merged after these figures as merge 167 (`a3e40f1564`), so the next stocktake is due and is root's first action at resume. Root's session of 2026-12-09 from 09:34Z merged 145 to 166 in 24 running hours: two implementers, and from about 18:00Z up to four for that session only. At the user's word it filled no slot after 02:08Z on 2026-12-10 and wound down when #1166, the last open pass, merged. The platform cadences after merges 159 and 164 passed on every job, macOS included. No rollback has happened since merge 32.
 
-- **#734 has 32,631 lines left in unfinished Rust files** ([selection](planning.md#selection)): 17,170 in 60 workset files (15: 3,022 in 6; 18: 720 in 2, #1166; 19: 2,000 in 4; F: 11,428 in 48) and 15,461 in 56 files no workset holds, which root places at the next refill. 256 of 316 workset files are finished; worksets 01 to 14, 16, 17 and 20 to 23 are done. In merges 156 to 164 (8 running hours) the workset lines left fell by 1,101 a running hour.
-- **Fork C++ is at 265,677 lines** (266,236 at merge 155): 559 fewer, 70 a running hour. Original C++ retired is 63,865 lines, 22.46% (simulation 42,137 of 61,148, 68.91%). The boundary has 2,188 callback slots (86 fewer) and 1,511 textual exports (25 more, each with a growth record; 15 of them are #1162's hand-written exports, which the counter now sees where a macro hid them). #735 is at 45 functions over seven parameters (from 52), #892 has 40 run-time assertion macro sites in 18 files (from 47 in 22), and the rebound-callee baseline fell from 115 to 80 and orphan-export from 12 to 11.
-- **Full phase-3 planning is not triggered:** 15's parts 6 and 7, 19's part 3, F and the 56 files in no workset have no dispatched entry. Near-full reproduction is not met. `python3 docs/skills/steer/issues.py` ended `71 open: 0 unplaced, 1 excluded, 0 roadmap exclusions without an issue` before this commit; this commit places #1168 and #1170, opened by steering 42.
+- **#734 has 31,834 lines left in unfinished Rust files** ([selection](planning.md#selection)): 16,404 in 58 workset files (15: 3,022 in 6; 19: 2,000 in 4; F: 11,382 in 48) and 15,430 in 56 files no workset holds, which root places at the next refill. 258 of 316 workset files are finished; worksets 01 to 14, 16 to 18 and 20 to 23 are done. In merges 156 to 166 (11 running hours) the lines left fell from 41,580 by 886 a running hour; at that pace the remainder takes about 36 running hours.
+- **Fork C++ is at 265,520 lines** (266,236 at merge 155): 716 fewer, 65 a running hour. Original C++ retired is 63,874 lines, 22.46% (simulation 42,146 of 61,148, 68.92%). The boundary has 2,178 callback slots (96 fewer) and 1,516 textual exports (30 more, each with a growth record; 20 of them are #1162's 15 and #1166's five `openttd_rust_animate_*` hand-written exports, which the counter now sees where a macro hid them). #735 is at 45 functions over seven parameters (from 52), #892 has 40 run-time assertion macro sites in 18 files (from 47 in 22), and the rebound-callee baseline fell from 115 to 74 and orphan-export from 12 to 11.
+- **Full phase-3 planning is not triggered:** 15's parts 6 and 7, 19's part 3, F and the 56 files in no workset have no dispatched entry. Near-full reproduction is not met. `python3 docs/skills/steer/issues.py` ends `66 open: 0 unplaced, 1 excluded, 0 roadmap exclusions without an issue` after the wind-down commit.
 
 Reproduce the census with `python3 tools/port-metrics.py --whole-fork` (metric version 3).
 
-| Measured quantity | Merge 155 | Merge 164 | Change per running hour (m156–164, 8 h) |
+| Measured quantity | Merge 155 | Merge 166 | Change per running hour (m156–166, 11 h) |
 | --- | ---: | ---: | ---: |
-| Original C++ remaining | 220,729 | 220,490 | −30 |
-| Fork source glue, including generated records | 26,894 | 26,588 | −38 |
-| Compiled source and generated records C++ | 247,623 | 247,078 | −68 |
-| Tracked tools C++ evidence | 14,522 | 14,601 | +10 |
-| ABI-generated non-record C++ evidence | 4,091 | 3,998 | −12 |
-| Measured fork C++ series | 266,236 | 265,677 | −70 |
-| Original C++ retired, of 284,355 | 63,626 (22.38%) | 63,865 (22.46%) | +30 |
-| Simulation C++ retired, of 61,148 | 42,134 (68.90%) | 42,137 (68.91%) | 0 |
-| Historical regex exports / callback slots | 1,486 / 2,274 | 1,511 / 2,188 | +3.1 / −10.8 |
-| Shared-accessor / rebound-callee / orphan-export baseline rows | 16 / 115 / 12 | 16 / 80 / 11 | |
+| Original C++ remaining | 220,729 | 220,481 | −23 |
+| Fork source glue, including generated records | 26,894 | 26,503 | −36 |
+| Compiled source and generated records C++ | 247,623 | 246,984 | −58 |
+| Tracked tools C++ evidence | 14,522 | 14,601 | +7 |
+| ABI-generated non-record C++ evidence | 4,091 | 3,935 | −14 |
+| Measured fork C++ series | 266,236 | 265,520 | −65 |
+| Original C++ retired, of 284,355 | 63,626 (22.38%) | 63,874 (22.46%) | +23 |
+| Simulation C++ retired, of 61,148 | 42,134 (68.90%) | 42,146 (68.92%) | +1 |
+| Historical regex exports / callback slots | 1,486 / 2,274 | 1,516 / 2,178 | +2.7 / −8.7 |
+| Shared-accessor / rebound-callee / orphan-export baseline rows | 16 / 115 / 12 | 16 / 74 / 11 | |
 | Exports held only by uncalled members (baseline only shrinks) | 19 | 19 | |
 | Uncalled C++ free functions in #1077's baseline | 0 | 0 | |
-| Embedded C++ outside the census: oracle recipes | 341 | 341 | |
-| Rust / tooling code lines | 236,763 / 87,696 | 239,394 / 88,487 | +329 / +99 |
+| Embedded C++ outside the census: oracle recipes | 341 | 344 | |
+| Rust / tooling code lines | 236,763 / 87,696 | 239,391 / 89,165 | +239 / +134 |
 
 The census by source area and the phase that removes each is in [Phases](#phases).
 
@@ -82,6 +82,8 @@ The stocktake's profile of merge 155 (`6ac1401d4e`, `20261209T215359Z-198411`) i
 Every scenario runs fewer instructions than its anchor, so every projection is its anchor's ratio, as at merge 145. None is in its band: generation is at 1.172x against 1.235x and the highest play record, P2000, at 1.401x against 1.52x. No projection rose, so [speed policy](speed.md#policy) asks for no attribution. P2016's +0.39% since merge 145 is the sum the passes measured and explained one by one (#1148 +0.26%, #1151 about +0.1%, #1153 +0.27%, less the falls of #1142 and #1156), most of it redraw marking that follows wall-clock time.
 
 A play save's count is not a pure function of the binary. A second count of `play-padhattan-ridge-2016-manual` on the same executable came 4.2M lower (−0.031%) with the same end state, all of it in C++ redraw marking, vehicle sprite and window lookups and the allocator ([#275](https://github.com/fetch-laboratories/openttd-rust/issues/275#issuecomment-7548827256)): what is open on screen follows wall-clock time. The 0.1% to 0.4% rises in redraw marking that four passes met on P2016 in merges 132 to 143 fit it. A pass attributes such a rise to this noise and says so; whether the harness pins the clock is a tools-batch candidate counted by the attributions it costs. #1145 gives passes a count that needs no anchor; until a quiet speed pass re-anchors, the stocktake's `simulate --instructions` exits 1 after recording its counts.
+
+#1166 measured +0.24% on `generate-tgp-256-1` and +0.28% on `play-padhattan-ridge-2016-manual` against its base. About 1M is the animated-tile list; most of the rest is its port of `TileBelongsToAirport` in `trigger_airport_animation`, where `tile_belongs_to_airport` and `is_airport` evaluate the original's assertions on every airport tile (about 51M, against 13.6M for the C++ member they replaced). A proof that checks the precondition once, in the finished `station_base.rs` and `station_map.rs`, would remove it; that is a repair the roadmap selects, and the merge-167 stocktake's profile measures it first.
 
 ## Course
 
@@ -295,9 +297,16 @@ Full phase-3 planning remains untriggered: 15's parts 6 and 7, 19's part 3, F an
 
 ## Resume checkpoint
 
-Not paused. Root's session resumed on 2026-12-09 at 09:34Z from the pause at merge 144; the next wind-down writes the open PRs' rows here, and until then each open PR's status comment holds its state and next action, and root's status comment on #3 holds the queue.
+Paused at the user's request on 2026-12-10 at merge 167 (`a3e40f1564`); the figures above are of merge 166.
 
-Root's rulings of this session are on their issues and PRs: the tools batch's answers on #1145, part 3b's placement on #1120, the duplicate-slot ruling on #1148, part 5's split on #1064, the third plan review on #1152 and the cadence judgments on #1134.
+| Item | Head | State and next action | Running jobs or CI |
+| --- | --- | --- | --- |
+| #1064 part 6 (`newgrf_text.rs` and its two modules) | none | Planner held at the user's word; plan it at the tip at resume. | None |
+| #1152 part 3 (`script_rail.rs`, `script_road.rs`, `script_tunnelbridge.rs`, `script_vehicle.rs`) | none | Planner held at the user's word; plan it at the tip at resume. | None |
+
+No PR is open, the merge queue is empty and root has no running child. The stocktake after merge 167 comes first at resume. The ready queue's in-flight line for 18 is done: #1166 merged as merge 166, finishing workset 18. Before the next session's first dispatch, read #1168 and #1170 (steering 42); at the next refill, place the 56 files no workset holds ([Ready queue](#ready-queue)).
+
+Root's rulings of this session are on their issues and PRs: the tools batch's answers on #1145, part 3b's placement on #1120, the duplicate-slot ruling on #1148, part 5's split on #1064, the third plan review on #1152, the cadence judgments on #1134, and the kept-fixture residue gate for `pbs.rs`'s two export calls on #1166 (owner #725).
 
 The implementer limit is two ([ADR 0049](adr/0049-two-implementers-waiting-keeps-slot.md)), and the [role table](team.md#roles-and-models) gives each role's model and effort.
 
@@ -317,10 +326,10 @@ Flakes and limits carried forward:
 
 Retained state for housekeeping:
 
-- `python3 tools/housekeeping.py --apply` ran at the session's start and with the platform cadence after merge 149; `/` has 3.2T free.
+- `python3 tools/housekeeping.py --apply` ran at the session's start, with the platform cadences after merges 149, 159 and 164, and after the wind-down commit; `/` has 3.2T free.
 - Each open PR's checkout stays while its PR is open. The merged PRs' checkouts and the pushed review and plan checkouts go with housekeeping.
 - A name below protects a worktree only when it is the whole folder name ([housekeeping](root-workflow.md#housekeeping)). The `t3-` names of eight hex digits in this list are whole folder names from an earlier host version.
-- Keep the locked profile checkouts `.local/worktrees/root-profile-merge155` (the profile the [speed](#speed) table reads) and `.local/worktrees/root-profile-merge145` (the previous tip for attribution, and the two P2016 counts of one binary on [#275](https://github.com/fetch-laboratories/openttd-rust/issues/275#issuecomment-7548827256)) until the next profile is recorded. `.local/worktrees/root-profile-merge131` and `.local/worktrees/root-profile-merge119` are free to go. Preserve all current speed, deep and evidence anchors; the speed anchors live in the main checkout's `.local/speed-pass`, and `20261123-hardware-f80cbaf` there is the pass the current anchors come from. `.local/stocktake-155/` holds the merge-155 stocktake's counts and the scripts that took them until the merge-167 stocktake. Keep `.local/steering-42/` (steering 42's audits and transcript digest, cited by #1168, #1170 and #1134) until those cases close, and with it `.local/steering-41/audits/` and `.local/steering-40/work/` (the findings definitions and slot-time labeller steering 42 reused). `.local/steering-39/` and `.local/steering-38/` are free to go: the cases that cited them are closed.
+- Keep the locked profile checkouts `.local/worktrees/root-profile-merge155` (the profile the [speed](#speed) table reads) and `.local/worktrees/root-profile-merge145` (the previous tip for attribution, and the two P2016 counts of one binary on [#275](https://github.com/fetch-laboratories/openttd-rust/issues/275#issuecomment-7548827256)) until the next profile is recorded. `.local/worktrees/root-profile-merge131` and `.local/worktrees/root-profile-merge119` are free to go. Preserve all current speed, deep and evidence anchors; the speed anchors live in the main checkout's `.local/speed-pass`, and `20261123-hardware-f80cbaf` there is the pass the current anchors come from. `.local/stocktake-155/` holds the merge-155 stocktake's counts and the scripts that took them until the merge-167 stocktake, and `.local/winddown-166/` the wind-down's counts of merge 166 (census, worksets, inventory, running hours), free to go after that stocktake. Keep `.local/steering-42/` (steering 42's audits and transcript digest, cited by #1168, #1170 and #1134) until those cases close, and with it `.local/steering-41/audits/` and `.local/steering-40/work/` (the findings definitions and slot-time labeller steering 42 reused). `.local/steering-39/` and `.local/steering-38/` are free to go: the cases that cited them are closed.
 - Keep `t3-f6bd08df`: three unpushed docs commits from 2026-11-10. Keep `t3-f4cf7a0b` (one unique unpushed commit, `125ea2440a`).
 - The rest is carried forward as preservation guidance from earlier checkpoints; steering 38 found each dirty tree it names still dirty and did not check the others.
   - Keep the planning checkout `t3-20fec9ce` with its private plan, and origin `preserve/housekeeping-foundation-6ab9c20e5d`. Preserve every checkout with uncommitted or unpushed work.
