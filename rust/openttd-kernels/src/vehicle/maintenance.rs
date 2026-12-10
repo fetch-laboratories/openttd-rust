@@ -1111,6 +1111,8 @@ mod tests {
         static PRICE: Cell<Price> = const {
             Cell::new(Price { factor: crate::newgrf_callbacks::CALLBACK_FAILED, then: || {} })
         };
+        /// Each `breakdown_chance` store, in order.
+        static CHANCE_STORES: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
     // The maintenance table's member slots.
@@ -1128,10 +1130,6 @@ mod tests {
     }
     extern "C" fn set_breakdown_delay(_: VehicleRef, value: u8) {
         set(|n| n.breakdown_delay = value);
-    }
-    thread_local! {
-        /// Each `breakdown_chance` store, in order.
-        static CHANCE_STORES: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     }
     extern "C" fn set_breakdown_chance(_: VehicleRef, value: u8) {
         CHANCE_STORES.with_borrow_mut(|stores| stores.push(value));
@@ -2002,7 +2000,11 @@ mod tests {
             assert_eq!(crate::window_func::testing::take(), [details()]);
         }
     }
+}
 
+/// `OverflowSafeInt::operator*=`, which autorenew's doubled cost uses.
+#[cfg(test)]
+mod overflow_tests {
     /// `OverflowSafeInt64::operator*=` keeps an in-range product and saturates toward the
     /// result's sign past the range, for a positive and a negative factor.
     #[test]
