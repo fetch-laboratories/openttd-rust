@@ -144,6 +144,22 @@ static void ResolverBinding(ResolverObject *ro, OpenTTDResolverScopes *out) noex
 		out->resolver_class = OpenTTDResolverClass::Unported;
 	}
 }
+/**
+ * The int division EvalAdjustT and ParamSet perform, for the operands whose division the
+ * original leaves undefined: a zero divisor, or INT32_MIN by -1. Rust passes only those, so
+ * the processor's trap, its SIGFPE and the crash log are the original's own.
+ */
+static int32_t IntDivide(int32_t a, int32_t b) noexcept
+{
+	return a / b;
+}
+
+/** The int remainder, as IntDivide. */
+static int32_t IntRemainder(int32_t a, int32_t b) noexcept
+{
+	return a % b;
+}
+
 const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 {
 	static const OpenTTDSpriteGroupServices services{
@@ -159,6 +175,7 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 		.count = [](const SpriteGroup *g) noexcept { return Randomized(g).count; },
 		.default_result = [](const SpriteGroup *g) noexcept { return &Deterministic(g).default_result; },
 		.deterministic_var_scope = [](const SpriteGroup *g) noexcept -> uint8_t { return Deterministic(g).var_scope; },
+		.divide = IntDivide,
 		.end_resolve = [](NewGRFProfiler *p, const OpenTTDResolverResult *result) noexcept { p->EndResolve(NativeResult(*result)); },
 		.error_group = [](const SpriteGroup *g) noexcept { return Deterministic(g).error_group; },
 		.global = &GetRustGlobalVariableServices(),
@@ -179,6 +196,7 @@ const OpenTTDSpriteGroupServices &GetRustSpriteGroupServices() noexcept
 		.random_triggers = [](const ScopeResolver *s) noexcept { return s->GetRandomTriggers(); },
 		.ranges = [](const SpriteGroup *g, size_t *size) noexcept { return VectorLeaf(Deterministic(g).ranges, size); },
 		.recursive_resolve = [](NewGRFProfiler *p) noexcept { p->RecursiveResolve(); },
+		.remainder = IntRemainder,
 		.resolver_binding = ResolverBinding,
 		.result = [](const SpriteGroup *g) noexcept { return static_cast<const CallbackResultSpriteGroup *>(g)->result; },
 		.scope = [](ResolverObject *ro, uint8_t scope, uint8_t relative) noexcept { return ro->GetScope(static_cast<VarSpriteGroupScope>(scope), relative); },

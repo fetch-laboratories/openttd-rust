@@ -154,3 +154,149 @@ fn invalid_size_is_not_reached() {
     // Reaching this line would mean the unreachable path returned.
     std::process::exit(0);
 }
+
+/// What the table's division slots return in place of the native trap.
+const QUOTIENT: i32 = 0x5EED;
+const REMAINDER: i32 = 0x5EE0;
+
+thread_local! {
+    /// The native divisions the evaluator asked for: the slot, the dividend and the divisor.
+    static DIVISIONS: std::cell::RefCell<Vec<(&'static str, i32, i32)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+extern "C" fn record_divide(a: i32, b: i32) -> i32 {
+    DIVISIONS.with_borrow_mut(|calls| calls.push(("divide", a, b)));
+    QUOTIENT
+}
+extern "C" fn record_remainder(a: i32, b: i32) -> i32 {
+    DIVISIONS.with_borrow_mut(|calls| calls.push(("remainder", a, b)));
+    REMAINDER
+}
+
+/// The base table with the recording division slots.
+const DIVISION_TABLE: Services = Services {
+    divide: record_divide,
+    remainder: record_remainder,
+    ..super::TEST_TABLE
+};
+
+/// One adjust of `operation` and `type` over all bits, with `divmod_val`.
+fn adjust(
+    operation: DeterministicSpriteGroupAdjustOperation,
+    r#type: DeterministicSpriteGroupAdjustType,
+    divmod_val: u32,
+) -> DeterministicSpriteGroupAdjust {
+    DeterministicSpriteGroupAdjust {
+        operation,
+        r#type,
+        variable: 0x10,
+        parameter: 0,
+        shift_num: 0,
+        and_mask: 0xFFFF_FFFF,
+        add_val: 0,
+        divmod_val,
+        subroutine: ptr::null(),
+    }
+}
+
+/// `EvalAdjustT<U, S>` of `adjust` on `last_value` and `value`, with the native divisions it
+/// asked for.
+#[allow(unsafe_code, reason = "evaluates a live stack adjust")]
+fn eval<T: super::AdjustSize>(
+    adjust: &DeterministicSpriteGroupAdjust,
+    last_value: u32,
+    value: u32,
+) -> (u32, Vec<(&'static str, i32, i32)>) {
+    DIVISIONS.with_borrow_mut(Vec::clear);
+    // SAFETY: The adjust is live, and a division operation reaches neither the object nor the
+    // scope.
+    let result = unsafe {
+        super::eval_adjust_t::<T>(
+            adjust,
+            &DIVISION_TABLE,
+            ptr::null_mut(),
+            super::ScopeResolver::base(ptr::null_mut()),
+            last_value,
+            value,
+        )
+    };
+    (result, DIVISIONS.with_borrow_mut(std::mem::take))
+}
+
+/// A byte or word divisor operation tests the whole `value` and divides by its narrowed form:
+/// a non-zero `value` whose low byte or word is zero divides by zero, which the native division
+/// performs, and the evaluator carries on with what it returns. A zero `value` returns the last
+/// value and divides nothing.
+#[test]
+fn a_narrowed_zero_divisor_divides_natively() {
+    use DeterministicSpriteGroupAdjustOperation as Op;
+    use DeterministicSpriteGroupAdjustType as Type;
+    for (op, slot, returned) in [
+        (Op::DSGA_OP_SDIV, "divide", QUOTIENT),
+        (Op::DSGA_OP_SMOD, "remainder", REMAINDER),
+        (Op::DSGA_OP_UDIV, "divide", QUOTIENT),
+        (Op::DSGA_OP_UMOD, "remainder", REMAINDER),
+    ] {
+        let a = adjust(op, Type::DSGA_TYPE_NONE, 0);
+        #[allow(
+            clippy::cast_sign_loss,
+            reason = "the original's int result returned as U"
+        )]
+        let byte = u32::from(returned as u32 as u8);
+        assert_eq!(eval::<(u8, i8)>(&a, 7, 0x100), (byte, vec![(slot, 7, 0)]));
+        assert_eq!(eval::<(u8, i8)>(&a, 7, 0), (7, vec![]));
+        #[allow(
+            clippy::cast_sign_loss,
+            reason = "the original's int result returned as U"
+        )]
+        let word = u32::from(returned as u32 as u16);
+        assert_eq!(
+            eval::<(u16, i16)>(&a, 7, 0x1_0000),
+            (word, vec![(slot, 7, 0)])
+        );
+        assert_eq!(eval::<(u16, i16)>(&a, 7, 0), (7, vec![]));
+    }
+}
+
+/// A dword division of `INT32_MIN` by `-1` overflows; the native division performs it, for the
+/// adjust's own division and the signed operations. By `1` it divides in Rust.
+#[test]
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "the original's int values as uint32_t"
+)]
+fn int32_min_by_minus_one_divides_natively() {
+    use DeterministicSpriteGroupAdjustOperation as Op;
+    use DeterministicSpriteGroupAdjustType as Type;
+    const MIN: u32 = i32::MIN as u32;
+    const MINUS_ONE: u32 = u32::MAX;
+    for (r#type, slot, returned) in [
+        (Type::DSGA_TYPE_DIV, "divide", QUOTIENT),
+        (Type::DSGA_TYPE_MOD, "remainder", REMAINDER),
+    ] {
+        let rst = adjust(Op::DSGA_OP_RST, r#type, MINUS_ONE);
+        assert_eq!(
+            eval::<(u32, i32)>(&rst, 0, MIN),
+            (returned as u32, vec![(slot, i32::MIN, -1)])
+        );
+        let rst = adjust(Op::DSGA_OP_RST, r#type, 1);
+        let rust = if r#type == Type::DSGA_TYPE_DIV {
+            MIN
+        } else {
+            0
+        };
+        assert_eq!(eval::<(u32, i32)>(&rst, 0, MIN), (rust, vec![]));
+    }
+    for (op, slot, returned) in [
+        (Op::DSGA_OP_SDIV, "divide", QUOTIENT),
+        (Op::DSGA_OP_SMOD, "remainder", REMAINDER),
+    ] {
+        let a = adjust(op, Type::DSGA_TYPE_NONE, 0);
+        assert_eq!(
+            eval::<(u32, i32)>(&a, MIN, MINUS_ONE),
+            (returned as u32, vec![(slot, i32::MIN, -1)])
+        );
+        let rust = if op == Op::DSGA_OP_SDIV { MIN } else { 0 };
+        assert_eq!(eval::<(u32, i32)>(&a, MIN, 1), (rust, vec![]));
+    }
+}

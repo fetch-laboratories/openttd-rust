@@ -1780,6 +1780,10 @@ impl AdjustSize for (u32, i32) {
     clippy::cast_sign_loss,
     reason = "the original's int results stored to uint32_t value and returned as U"
 )]
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "the original's promotion of a byte or word (U)last_value to int"
+)]
 unsafe fn eval_adjust_t<T: AdjustSize>(
     adjust: *const DeterministicSpriteGroupAdjust,
     s: &Services,
@@ -1796,18 +1800,20 @@ unsafe fn eval_adjust_t<T: AdjustSize>(
     value >>= unsafe { (*adjust).shift_num };
     value &= unsafe { (*adjust).and_mask };
 
-    // A narrowed zero divisor and `INT32_MIN / -1` are undefined in the original, which
-    // traps on x86-64; here the first panics and the second wraps (#1040).
     match unsafe { (*adjust).r#type } {
         DeterministicSpriteGroupAdjustType::DSGA_TYPE_DIV => {
-            value = signed(value)
-                .wrapping_add(signed(unsafe { (*adjust).add_val }))
-                .wrapping_div(signed(unsafe { (*adjust).divmod_val })) as u32;
+            value = int_divide(
+                s,
+                signed(value).wrapping_add(signed(unsafe { (*adjust).add_val })),
+                signed(unsafe { (*adjust).divmod_val }),
+            ) as u32;
         }
         DeterministicSpriteGroupAdjustType::DSGA_TYPE_MOD => {
-            value = signed(value)
-                .wrapping_add(signed(unsafe { (*adjust).add_val }))
-                .wrapping_rem(signed(unsafe { (*adjust).divmod_val })) as u32;
+            value = int_remainder(
+                s,
+                signed(value).wrapping_add(signed(unsafe { (*adjust).add_val })),
+                signed(unsafe { (*adjust).divmod_val }),
+            ) as u32;
         }
         _ => {}
     }
@@ -1820,24 +1826,29 @@ unsafe fn eval_adjust_t<T: AdjustSize>(
         Op::DSGA_OP_UMIN => last_value.min(unsigned(value)),
         Op::DSGA_OP_UMAX => last_value.max(unsigned(value)),
         // `value` is tested whole and narrowed after: a value whose low byte or word is zero
-        // divides by zero, and a dword `INT32_MIN / -1` overflows (#1040).
+        // divides by zero, and a dword `INT32_MIN / -1` overflows; both reach the native
+        // division.
         Op::DSGA_OP_SDIV => {
             (if value == 0 {
                 signed(last_value)
             } else {
-                signed(last_value).wrapping_div(signed(value))
+                int_divide(s, signed(last_value), signed(value))
             }) as u32
         }
         Op::DSGA_OP_SMOD => {
             (if value == 0 {
                 signed(last_value)
             } else {
-                signed(last_value).wrapping_rem(signed(value))
+                int_remainder(s, signed(last_value), signed(value))
             }) as u32
         }
+        // A byte or word `(U)` operand promotes to `int`; a dword's divisor is `value` itself,
+        // which is not zero here.
         Op::DSGA_OP_UDIV => {
             if value == 0 {
                 last_value
+            } else if unsigned(value) == 0 {
+                int_divide(s, last_value as i32, 0) as u32
             } else {
                 last_value / unsigned(value)
             }
@@ -1845,6 +1856,8 @@ unsafe fn eval_adjust_t<T: AdjustSize>(
         Op::DSGA_OP_UMOD => {
             if value == 0 {
                 last_value
+            } else if unsigned(value) == 0 {
+                int_remainder(s, last_value as i32, 0) as u32
             } else {
                 last_value % unsigned(value)
             }
@@ -1884,6 +1897,33 @@ unsafe fn eval_adjust_t<T: AdjustSize>(
         _ => value,
     };
     unsigned(result)
+}
+
+/// Whether the original's `int` division `a / b` or `a % b` is undefined: a zero divisor, or
+/// `INT32_MIN` by `-1`. On x86-64 either traps with `SIGFPE`.
+const fn traps(a: i32, b: i32) -> bool {
+    b == 0 || (a == i32::MIN && b == -1)
+}
+
+/// `a / b` on `int` operands. Where the original's division traps, the native division performs
+/// it, so the processor's trap, the signal and the crash log are the original's.
+#[allow(unsafe_code, reason = "a call of the table's division slot")]
+fn int_divide(s: &Services, a: i32, b: i32) -> i32 {
+    if traps(a, b) {
+        // SAFETY: The table is live under the module's contract; the slot takes two integers.
+        return unsafe { (s.divide)(a, b) };
+    }
+    a / b
+}
+
+/// `a % b` on `int` operands, as [`int_divide`].
+#[allow(unsafe_code, reason = "a call of the table's division slot")]
+fn int_remainder(s: &Services, a: i32, b: i32) -> i32 {
+    if traps(a, b) {
+        // SAFETY: As `int_divide`.
+        return unsafe { (s.remainder)(a, b) };
+    }
+    a % b
 }
 
 /// `RangeHighComparator`.
@@ -2128,6 +2168,8 @@ pub struct Services {
         unsafe extern "C" fn(*const SpriteGroup) -> *const DeterministicSpriteGroupResult,
     /// `DeterministicSpriteGroup::var_scope`.
     deterministic_var_scope: unsafe extern "C" fn(*const SpriteGroup) -> u8,
+    /// `a / b` on `int` operands, performed by the native processor's division.
+    divide: unsafe extern "C" fn(i32, i32) -> i32,
     /// `NewGRFProfiler::EndResolve`.
     end_resolve: unsafe extern "C" fn(*mut NewGRFProfiler, *const ResultValue),
     /// `DeterministicSpriteGroup::error_group`.
@@ -2171,6 +2213,8 @@ pub struct Services {
     ) -> *const DeterministicSpriteGroupRange,
     /// `NewGRFProfiler::RecursiveResolve`.
     recursive_resolve: unsafe extern "C" fn(*mut NewGRFProfiler),
+    /// `a % b` on `int` operands, performed by the native processor's division.
+    remainder: unsafe extern "C" fn(i32, i32) -> i32,
     /// The class and scopes of a C++-built object.
     resolver_binding: unsafe extern "C" fn(*mut NativeResolverObject, *mut ResolverScopes),
     /// `CallbackResultSpriteGroup::result`.
@@ -2490,7 +2534,7 @@ crate::abi::layouts! {
     "DeterministicSpriteGroupRange" ["storage"] => DeterministicSpriteGroupRange { result, low, high };
     "DeterministicSpriteGroupResult" ["storage"] => DeterministicSpriteGroupResult { calculated_result, group };
     "OpenTTDResolverResult" ["storage"] => ResultValue { group, callback, kind };
-    "OpenTTDSpriteGroupServices" ["storage"] => Services { active_profiler, add_output, adjusts, again, airport, begin_resolve, cargo_input, cargo_output, cmp_mode, count, default_result, deterministic_var_scope, end_resolve, error_group, global, groups, house, industry, industry_builder, kind, loaded, loading, lowest_randbit, native, num_input, num_output, object, randomized_var_scope, random_bits, random_triggers, ranges, recursive_resolve, resolver_binding, result, scope, scope_binding, size, storage, store_psa, subtract_input, triggers, variable, vehicle, version };
+    "OpenTTDSpriteGroupServices" ["storage"] => Services { active_profiler, add_output, adjusts, again, airport, begin_resolve, cargo_input, cargo_output, cmp_mode, count, default_result, deterministic_var_scope, divide, end_resolve, error_group, global, groups, house, industry, industry_builder, kind, loaded, loading, lowest_randbit, native, num_input, num_output, object, randomized_var_scope, random_bits, random_triggers, ranges, recursive_resolve, remainder, resolver_binding, result, scope, scope_binding, size, storage, store_psa, subtract_input, triggers, variable, vehicle, version };
 }
 
 /// Serializes the tests that resolve through `DoResolve`, which writes the process-wide
@@ -2525,6 +2569,7 @@ pub(crate) const TEST_TABLE: Services = {
         count: unreachable1,
         default_result: unreachable1,
         deterministic_var_scope: unreachable1,
+        divide: unreachable2,
         end_resolve: unreachable2,
         error_group: unreachable1,
         global: ptr::null(),
@@ -2545,6 +2590,7 @@ pub(crate) const TEST_TABLE: Services = {
         random_triggers: unreachable1,
         ranges: unreachable2,
         recursive_resolve: unreachable1,
+        remainder: unreachable2,
         resolver_binding: unreachable2,
         result: unreachable1,
         scope: unreachable3,

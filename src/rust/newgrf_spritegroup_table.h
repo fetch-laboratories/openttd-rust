@@ -29,6 +29,7 @@ struct OpenTTDSpriteGroupServices {
 	uint8_t (*count)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(count);
 	const DeterministicSpriteGroupResult *(*default_result)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(default_result);
 	uint8_t (*deterministic_var_scope)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(deterministic_var_scope);
+	int32_t (*divide)(int32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(divide);
 	void (*end_resolve)(NewGRFProfiler *, const OpenTTDResolverResult *) noexcept OPENTTD_SERVICE_DEFAULT(end_resolve);
 	const SpriteGroup *(*error_group)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(error_group);
 	const OpenTTDGlobalVariableServices *global;
@@ -49,6 +50,7 @@ struct OpenTTDSpriteGroupServices {
 	uint32_t (*random_triggers)(const ScopeResolver *) noexcept OPENTTD_SERVICE_DEFAULT(random_triggers);
 	const DeterministicSpriteGroupRange *(*ranges)(const SpriteGroup *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(ranges);
 	void (*recursive_resolve)(NewGRFProfiler *) noexcept OPENTTD_SERVICE_DEFAULT(recursive_resolve);
+	int32_t (*remainder)(int32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(remainder);
 	void (*resolver_binding)(ResolverObject *, OpenTTDResolverScopes *) noexcept OPENTTD_SERVICE_DEFAULT(resolver_binding);
 	uint16_t (*result)(const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(result);
 	ScopeResolver *(*scope)(ResolverObject *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(scope);
