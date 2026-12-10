@@ -5297,7 +5297,7 @@ class EnqueueWorld:
     # The PR's comments as `enqueue` lists them for review reports, and the
     # comparison's commit rows in place of bare `commits`.
     reports: list[dict[str, str]] = field(default_factory=list)
-    rows: list[dict[str, Any]] | None = None
+    rows: list[ci.CommitRow] | None = None
     # Successive reads of the head's statuses, the last repeating; the
     # repository's variables; and the error a dispatch of ci-invalidate.yml meets.
     # A read given as an error fails with it.
@@ -6918,7 +6918,7 @@ def on_row(sha: str, agent: str, closing: str) -> str:
     return f"Reviewed commit: {sha}\n{attribution}\n{closing}"
 
 
-def row(sha: str, message: str, parents: int = 1) -> dict[str, Any]:
+def row(sha: str, message: str, parents: int = 1) -> ci.CommitRow:
     """A commit row of GitHub's comparison."""
     return {
         "sha": sha,
