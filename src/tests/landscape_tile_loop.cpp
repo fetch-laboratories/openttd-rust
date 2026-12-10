@@ -35,6 +35,7 @@
 #include "../water_map.h"
 #include "../tree_map.h"
 #include "../station_type.h"
+#include "../station_map.h"
 #include "../rust/landscape_loop_ffi.h"
 #include "../rust/shared_services_table.h"
 #include "../rust/object_resolver_table.h"
