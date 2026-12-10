@@ -233,11 +233,6 @@ static void GetTileDesc_Trees(TileIndex tile, TileDesc &td)
 
 
 
-static void ChangeTileOwner_Trees(TileIndex, Owner, Owner)
-{
-	/* not used */
-}
-
 
 
 
@@ -250,7 +245,7 @@ extern const TileTypeProcs _tile_type_trees_procs = {
 	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     // click_tile_proc
 	nullptr,                 // Rust scheduler calls the owner directly.
-	ChangeTileOwner_Trees,    // change_tile_owner_proc
+	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                     // add_produced_cargo_proc
 	nullptr,                     // vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.
