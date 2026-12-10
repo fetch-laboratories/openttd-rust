@@ -157,6 +157,7 @@ pub(crate) unsafe fn new_company(
                 size: allow.len(),
             },
         );
+        drop(allow);
         // SAFETY: As for the key: the name is borrowed only until its bytes are packed.
         let client_name = unsafe { ci.client_name(f.connection) };
         let president = EndianBufferWriter::from_value(|w| {
@@ -173,6 +174,7 @@ pub(crate) unsafe fn new_company(
                 size: president.len(),
             },
         );
+        drop(president);
 
         network_server_send_chat(
             NetworkAction::NETWORK_ACTION_COMPANY_NEW,
