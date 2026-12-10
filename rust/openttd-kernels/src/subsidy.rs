@@ -721,29 +721,33 @@ impl Services {
             if !applies {
                 return;
             }
-            if dst.r#type == SourceType::Industry {
-                // SAFETY: The live station owner; each entry is copied before the award.
-                unsafe {
-                    crate::station::for_each_industry_near(station_state, |near| {
-                        if dst.to_industry_id() == near.id {
-                            (self.assert_destination)(dst);
-                            subsidised = true;
-                            if !(*state).is_awarded() {
-                                self.award_to(id, company);
+            match dst.r#type {
+                SourceType::Industry => {
+                    // SAFETY: The live station owner; each entry is copied before the award.
+                    unsafe {
+                        crate::station::for_each_industry_near(station_state, |near| {
+                            if dst.to_industry_id() == near.id {
+                                (self.assert_destination)(dst);
+                                subsidised = true;
+                                if !(*state).is_awarded() {
+                                    self.award_to(id, company);
+                                }
                             }
-                        }
-                        true
-                    });
-                }
-            } else {
-                let town = dst.to_town_id();
-                if towns_near[town_word(town)] & town_bit(town) != 0 {
-                    (self.assert_destination)(dst);
-                    subsidised = true;
-                    if unsafe { !(*state).is_awarded() } {
-                        self.award_to(id, company);
+                            true
+                        });
                     }
                 }
+                SourceType::Town => {
+                    let town = dst.to_town_id();
+                    if towns_near[town_word(town)] & town_bit(town) != 0 {
+                        (self.assert_destination)(dst);
+                        subsidised = true;
+                        if unsafe { !(*state).is_awarded() } {
+                            self.award_to(id, company);
+                        }
+                    }
+                }
+                _ => crate::services_assert::not_reached(),
             }
         });
         subsidised
