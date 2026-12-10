@@ -438,7 +438,7 @@ CommandCost CmdBuildIndustry(DoCommandFlags flags, TileIndex tile, IndustryType 
  */
 CommandCost CmdIndustrySetFlags(DoCommandFlags flags, IndustryID ind_id, IndustryControlFlags ctlflags)
 {
-	return openttd_rust_industry_set_flags_command(ind_id.base(), flags.Test(DoCommandFlag::Execute), ctlflags.base(), &GetIndustryCommandServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_flags_command(ind_id.base(), flags.base(), ctlflags.base(), &GetIndustryCommandServices()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -452,9 +452,7 @@ CommandCost CmdIndustrySetFlags(DoCommandFlags flags, IndustryID ind_id, Industr
  */
 CommandCost CmdIndustrySetProduction(DoCommandFlags flags, IndustryID ind_id, uint8_t prod_level, bool show_news, const EncodedString &custom_news)
 {
-	(void)show_news;
-	(void)custom_news; // The original post-assignment news test is always false.
-	return openttd_rust_industry_set_production_command(ind_id.base(), flags.Test(DoCommandFlag::Execute), prod_level, &GetIndustryCommandServices(), &GetIndustryRustServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_production_command(ind_id.base(), flags.base(), prod_level, show_news, Industry::TextView(custom_news), &GetIndustryCommandServices(), &GetIndustryRustServices()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -468,7 +466,7 @@ CommandCost CmdIndustrySetProduction(DoCommandFlags flags, IndustryID ind_id, ui
  */
 CommandCost CmdIndustrySetExclusivity(DoCommandFlags flags, IndustryID ind_id, Owner company_id, bool consumer)
 {
-	return openttd_rust_industry_set_exclusivity_command(ind_id.base(), flags.Test(DoCommandFlag::Execute), company_id.base(), consumer, &GetIndustryCommandServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_exclusivity_command(ind_id.base(), flags.base(), company_id.base(), consumer, &GetIndustryCommandServices()) ? CommandCost() : CMD_ERROR;
 }
 
 /**
@@ -480,7 +478,7 @@ CommandCost CmdIndustrySetExclusivity(DoCommandFlags flags, IndustryID ind_id, O
  */
 CommandCost CmdIndustrySetText(DoCommandFlags flags, IndustryID ind_id, const EncodedString &text)
 {
-	return openttd_rust_industry_set_text_command(ind_id.base(), flags.Test(DoCommandFlag::Execute), Industry::TextView(text), &GetIndustryCommandServices()) ? CommandCost() : CMD_ERROR;
+	return openttd_rust_industry_set_text_command(ind_id.base(), flags.base(), Industry::TextView(text), &GetIndustryCommandServices()) ? CommandCost() : CMD_ERROR;
 }
 
 /**

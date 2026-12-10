@@ -237,14 +237,14 @@ typedef struct OpenTTDIndustryCommandServices {
 	OpenTTDIndustry * (*owner)(OpenTTDIndustryShell *) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(owner);
 	bool (*valid_company)(uint8_t) OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(valid_company);
 } OpenTTDIndustryCommandServices;
-uint8_t openttd_rust_industry_set_flags_command_abi(uint16_t id, bool execute, uint8_t value, const OpenTTDIndustryCommandServices *);
-extern "C++" inline bool openttd_rust_industry_set_flags_command(uint16_t a0, bool a1, uint8_t a2, const OpenTTDIndustryCommandServices *a3) { return openttd_rust_industry_set_flags_command_abi(a0, a1, a2, a3) != 0; }
-uint8_t openttd_rust_industry_set_production_command_abi(uint16_t id, bool execute, uint8_t level, const OpenTTDIndustryCommandServices *, const OpenTTDIndustryServices *);
-extern "C++" inline bool openttd_rust_industry_set_production_command(uint16_t a0, bool a1, uint8_t a2, const OpenTTDIndustryCommandServices *a3, const OpenTTDIndustryServices *a4) { return openttd_rust_industry_set_production_command_abi(a0, a1, a2, a3, a4) != 0; }
-uint8_t openttd_rust_industry_set_exclusivity_command_abi(uint16_t id, bool execute, uint8_t company, bool consumer, const OpenTTDIndustryCommandServices *);
-extern "C++" inline bool openttd_rust_industry_set_exclusivity_command(uint16_t a0, bool a1, uint8_t a2, bool a3, const OpenTTDIndustryCommandServices *a4) { return openttd_rust_industry_set_exclusivity_command_abi(a0, a1, a2, a3, a4) != 0; }
-uint8_t openttd_rust_industry_set_text_command_abi(uint16_t id, bool execute, OpenTTDByteSpan text, const OpenTTDIndustryCommandServices *);
-extern "C++" inline bool openttd_rust_industry_set_text_command(uint16_t a0, bool a1, OpenTTDByteSpan a2, const OpenTTDIndustryCommandServices *a3) { return openttd_rust_industry_set_text_command_abi(a0, a1, a2, a3) != 0; }
+uint8_t openttd_rust_industry_set_flags_command_abi(uint16_t id, uint16_t flags, uint8_t value, const OpenTTDIndustryCommandServices *);
+extern "C++" inline bool openttd_rust_industry_set_flags_command(uint16_t a0, uint16_t a1, uint8_t a2, const OpenTTDIndustryCommandServices *a3) { return openttd_rust_industry_set_flags_command_abi(a0, a1, a2, a3) != 0; }
+uint8_t openttd_rust_industry_set_production_command_abi(uint16_t id, uint16_t flags, uint8_t level, bool show_news, OpenTTDByteSpan custom_news, const OpenTTDIndustryCommandServices *, const OpenTTDIndustryServices *);
+extern "C++" inline bool openttd_rust_industry_set_production_command(uint16_t a0, uint16_t a1, uint8_t a2, bool a3, OpenTTDByteSpan a4, const OpenTTDIndustryCommandServices *a5, const OpenTTDIndustryServices *a6) { return openttd_rust_industry_set_production_command_abi(a0, a1, a2, a3, a4, a5, a6) != 0; }
+uint8_t openttd_rust_industry_set_exclusivity_command_abi(uint16_t id, uint16_t flags, uint8_t company, bool consumer, const OpenTTDIndustryCommandServices *);
+extern "C++" inline bool openttd_rust_industry_set_exclusivity_command(uint16_t a0, uint16_t a1, uint8_t a2, bool a3, const OpenTTDIndustryCommandServices *a4) { return openttd_rust_industry_set_exclusivity_command_abi(a0, a1, a2, a3, a4) != 0; }
+uint8_t openttd_rust_industry_set_text_command_abi(uint16_t id, uint16_t flags, OpenTTDByteSpan text, const OpenTTDIndustryCommandServices *);
+extern "C++" inline bool openttd_rust_industry_set_text_command(uint16_t a0, uint16_t a1, OpenTTDByteSpan a2, const OpenTTDIndustryCommandServices *a3) { return openttd_rust_industry_set_text_command_abi(a0, a1, a2, a3) != 0; }
 void openttd_rust_industry_build_reset(OpenTTDIndustryBuilder *builder, const OpenTTDIndustryServices *services);
 void openttd_rust_industry_trim(OpenTTDIndustry *industry);
 struct OpenTTDIndustrySpecHandle;
