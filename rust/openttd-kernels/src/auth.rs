@@ -432,12 +432,17 @@ pub(crate) unsafe fn receive_response(
             "Receiving {} authentication response",
             combined.current().map_or("Unknown", Handler::name)
         );
-        let result = unsafe { receive_response(combined.active(), packet) };
+        // The active handler calls the native providers: no borrow of the combined handler
+        // spans the call, and its handlers are reached again for the fallback.
+        let active: *mut Handler = combined.active();
+        let combined: *mut Combined = combined;
+        let result = unsafe { receive_response(active, packet) };
         if result != ResponseResult::NotAuthenticated {
             return result;
         }
-        combined.handlers.pop();
-        return if combined.handlers.is_empty() {
+        let handlers = unsafe { &mut (*combined).handlers };
+        handlers.pop();
+        return if handlers.is_empty() {
             ResponseResult::NotAuthenticated
         } else {
             ResponseResult::RetryNextMethod
