@@ -699,32 +699,3 @@ impl IndustryCallbackMasks {
         self.0 & other.0 != 0
     }
 }
-
-// Adapters of the typed constants for files no pass has finished; each goes with its
-// last user's pass (#734's residue).
-
-/// `CallbackID::CBID_VEHICLE_32DAY_CALLBACK`, for `newgrf_vehicle.rs`.
-pub const CBID_VEHICLE_32DAY_CALLBACK: CallbackID = CallbackID::CBID_VEHICLE_32DAY_CALLBACK;
-/// `CallbackID::CBID_VEHICLE_MODIFY_PROPERTY`, for `newgrf_vehicle.rs`.
-pub const CBID_VEHICLE_MODIFY_PROPERTY: CallbackID = CallbackID::CBID_VEHICLE_MODIFY_PROPERTY;
-/// `CallbackID::CBID_VEHICLE_BUILD_PROBABILITY`, for `newgrf_vehicle.rs`.
-pub const CBID_VEHICLE_BUILD_PROBABILITY: CallbackID = CallbackID::CBID_VEHICLE_BUILD_PROBABILITY;
-/// `CallbackID::CBID_NO_CALLBACK`, for `cargo_registry.rs`, `newgrf_vehicle.rs`.
-pub const CBID_NO_CALLBACK: CallbackID = CallbackID::CBID_NO_CALLBACK;
-/// `CallbackID::CBID_RANDOM_TRIGGER`, for `newgrf_spritegroup.rs`, `newgrf_vehicle.rs`.
-pub const CBID_RANDOM_TRIGGER: CallbackID = CallbackID::CBID_RANDOM_TRIGGER;
-/// `CallbackID::CBID_TRAIN_ALLOW_WAGON_ATTACH`, for `newgrf_vehicle.rs`.
-pub const CBID_TRAIN_ALLOW_WAGON_ATTACH: CallbackID = CallbackID::CBID_TRAIN_ALLOW_WAGON_ATTACH;
-/// `CallbackID::CBID_VEHICLE_START_STOP_CHECK`, for `newgrf_vehicle.rs`.
-pub const CBID_VEHICLE_START_STOP_CHECK: CallbackID = CallbackID::CBID_VEHICLE_START_STOP_CHECK;
-/// `CallbackID::CBID_VEHICLE_COLOUR_MAPPING`, for `newgrf_vehicle.rs`.
-pub const CBID_VEHICLE_COLOUR_MAPPING: CallbackID = CallbackID::CBID_VEHICLE_COLOUR_MAPPING;
-/// `CallbackID::CBID_VEHICLE_SPAWN_VISUAL_EFFECT`, for `newgrf_vehicle.rs`.
-pub const CBID_VEHICLE_SPAWN_VISUAL_EFFECT: CallbackID =
-    CallbackID::CBID_VEHICLE_SPAWN_VISUAL_EFFECT;
-/// `CallbackID::CBID_OBJECT_LAND_SLOPE_CHECK`, for `objects.rs`.
-pub const CBID_OBJECT_LAND_SLOPE_CHECK: CallbackID = CallbackID::CBID_OBJECT_LAND_SLOPE_CHECK;
-/// `CallbackID::CBID_OBJECT_COLOUR`, for `objects.rs`.
-pub const CBID_OBJECT_COLOUR: CallbackID = CallbackID::CBID_OBJECT_COLOUR;
-/// `CallbackID::CBID_CARGO_PROFIT_CALC`, for `cargo_payment.rs`.
-pub const CBID_CARGO_PROFIT_CALC: CallbackID = CallbackID::CBID_CARGO_PROFIT_CALC;

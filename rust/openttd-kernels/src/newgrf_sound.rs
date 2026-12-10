@@ -38,6 +38,3 @@ crate::abi::layouts! {
     "VehicleSoundEvent" ["maintenance"] => VehicleSoundEvent {
     };
 }
-
-/// `VehicleSoundEvent::VSE_LOAD_UNLOAD`, for `cargo_payment.rs`, which no pass has finished.
-pub const VSE_LOAD_UNLOAD: VehicleSoundEvent = VehicleSoundEvent::VSE_LOAD_UNLOAD;
