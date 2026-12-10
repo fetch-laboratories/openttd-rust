@@ -1,0 +1,182 @@
+[
+  {
+    "from": "rust/openttd-kernels/src/genworld.rs | impl World<'_> > fn generate | allow clippy::if_not_else",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/genworld.rs | fn _generate_world | allow clippy::if_not_else",
+    "tool": "rust"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/landscape_generation.rs | impl<'a> World<'a> > fn run_tile_loop | allow unsafe_code",
+    "to": "rust/openttd-kernels/src/landscape_generation.rs | fn run_tile_loop | allow unsafe_code"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn openttd_rust_generate_world_abi | allow unsafe_code",
+    "operation": "genworld::openttd_rust_generate_world_abi",
+    "source_contract": "The C++ facade of `GenerateWorld`, which passes the live tables under the game-state mutex",
+    "reason": "#1109 part 4: A C ABI export (`#[unsafe(no_mangle)]`) for the C++ `GenerateWorld`; its body is the Rust function the export calls.",
+    "retiring_owner": "#730",
+    "retirement_condition": "Retires with the export's last C++ caller, the native facade of the original function in genworld.cpp, when its callers are ported."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn openttd_rust_world_aborted_abi | allow unsafe_code",
+    "operation": "genworld::openttd_rust_world_aborted_abi",
+    "source_contract": "The C++ facade of `IsGeneratingWorldAborted`, which passes the live tables under the game-state mutex",
+    "reason": "#1109 part 4: A C ABI export (`#[unsafe(no_mangle)]`) for the C++ `IsGeneratingWorldAborted`; its body is the Rust function the export calls.",
+    "retiring_owner": "#730",
+    "retirement_condition": "Retires with the export's last C++ caller, the native facade of the original function in genworld.cpp, when its callers are ported."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn openttd_rust_world_handle_abort_abi | allow unsafe_code",
+    "operation": "genworld::openttd_rust_world_handle_abort_abi",
+    "source_contract": "The C++ facade of `HandleGeneratingWorldAbortion`, which passes the live tables under the game-state mutex",
+    "reason": "#1109 part 4: A C ABI export (`#[unsafe(no_mangle)]`) for the C++ `HandleGeneratingWorldAbortion`; its body is the Rust function the export calls.",
+    "retiring_owner": "#730",
+    "retirement_condition": "Retires with the export's last C++ caller, the native facade of the original function in genworld.cpp, when its callers are ported."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn openttd_rust_world_request_abort | allow unsafe_code",
+    "operation": "genworld::openttd_rust_world_request_abort",
+    "source_contract": "The C++ facade of `AbortGeneratingWorld`, which passes the live tables under the game-state mutex",
+    "reason": "#1109 part 4: A C ABI export (`#[unsafe(no_mangle)]`) for the C++ `AbortGeneratingWorld`; its body is the Rust function the export calls.",
+    "retiring_owner": "#730",
+    "retirement_condition": "Retires with the export's last C++ caller, the native facade of the original function in genworld.cpp, when its callers are ported."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn openttd_rust_generating_world | allow unsafe_code",
+    "operation": "genworld::openttd_rust_generating_world",
+    "source_contract": "The native `extern bool &_generating_world` alias, read and written under the game-state mutex",
+    "reason": "#1109 part 4: A C ABI export (`#[unsafe(no_mangle)]`) that gives C++ the address of the `_generating_world` cell, which unported C++ reads and writes in place.",
+    "retiring_owner": "#730",
+    "retirement_condition": "Retires when no C++ reads or writes `_generating_world`."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | impl GenWorldInfo > fn get | allow unsafe_code",
+    "operation": "genworld::GenWorldInfo::get",
+    "source_contract": "genworld.rs's module contract: the game-state mutex is held outside progress calls and callbacks, and the world generation tables C++ binds live for the process",
+    "reason": "#1109 part 4: `GenWorldInfo`'s static members as one process-wide record of cells; the reference covers only `Cell`s, each read or written by value under the game-state mutex.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when `GameState` gives a safe accessor for a static of cells, or the record moves to an owner that holds it."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn generating_world | allow unsafe_code",
+    "operation": "genworld::generating_world",
+    "source_contract": "genworld.rs's module contract: the game-state mutex is held outside progress calls and callbacks, and the world generation tables C++ binds live for the process",
+    "reason": "#1109 part 4: `_generating_world`'s process-wide cell; the reference covers only a `Cell<bool>` that C++ also reaches through its address, each access by value under the game-state mutex.",
+    "retiring_owner": "#730",
+    "retirement_condition": "Retires with `fn openttd_rust_generating_world`'s alias, when no C++ reads `_generating_world`."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | impl WorldServices > fn landscape | allow unsafe_code",
+    "operation": "genworld::WorldServices::landscape",
+    "source_contract": "genworld.rs's module contract: the game-state mutex is held outside progress calls and callbacks, and the world generation tables C++ binds live for the process",
+    "reason": "#1109 part 4: Dereferences the landscape generation table that `GetRustWorldServices()` binds for the process.",
+    "retiring_owner": "#730",
+    "retirement_condition": "Retires when the world table is a Rust-owned table of Rust references, after its native leaves are ported."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | impl WorldServices > fn shared | allow unsafe_code",
+    "operation": "genworld::WorldServices::shared",
+    "source_contract": "genworld.rs's module contract: the game-state mutex is held outside progress calls and callbacks, and the world generation tables C++ binds live for the process",
+    "reason": "#1109 part 4: Dereferences the shared table, through the landscape table that `GetRustWorldServices()` binds for the process.",
+    "retiring_owner": "#730",
+    "retirement_condition": "Retires when the world table is a Rust-owned table of Rust references, after its native leaves are ported."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn _generate_world | allow unsafe_code",
+    "operation": "genworld::_generate_world",
+    "source_contract": "genworld.rs's module contract: the game-state mutex is held outside progress calls and callbacks, and the world generation tables C++ binds live for the process",
+    "reason": "#1109 part 4: `_GenerateWorld` dereferences the world table's process-lifetime links and calls the `unsafe fn` entries of its callees (`generate_landscape`, `flat_empty_world`, `convert_ground_tiles_into_water_tiles`, `generate_towns`, `generate_industries`, `generate_objects`, `trees::generate`, `startup_disasters`) over the frame's native storage.",
+    "retiring_owner": "#730",
+    "retirement_condition": "Retires when those callees take Rust references and the frame's storage is Rust-owned."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn generate_world | allow unsafe_code",
+    "operation": "genworld::generate_world",
+    "source_contract": "genworld.rs's module contract: the game-state mutex is held outside progress calls and callbacks, and the world generation tables C++ binds live for the process",
+    "reason": "#1109 part 4: `GenerateWorld` dereferences the town table's links and calls `initialize_building_counts`, an `unsafe fn` over the process-wide building counts.",
+    "retiring_owner": "#730",
+    "retirement_condition": "Retires when `initialize_building_counts` and the town tables are reached through Rust references."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn _generate_world | allow clippy::too_many_lines",
+    "operation": "genworld::_generate_world",
+    "source_contract": "The original `_GenerateWorld` (genworld.cpp), one body with its try and catch",
+    "reason": "#1109 part 4: The original's one body, kept as one function with its statements in order, as the plan's decision 2 requires.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires if the original body is split upstream; the port keeps the original's function boundaries."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn generate_world | allow clippy::too_many_lines",
+    "operation": "genworld::generate_world",
+    "source_contract": "The original `GenerateWorld` (genworld.cpp), one body",
+    "reason": "#1109 part 4: The original's one body, with the base's `setup` folded back into it in statement order, as the plan's decision 2 requires.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires if the original body is split upstream; the port keeps the original's function boundaries."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/genworld.rs | fn generate_world | allow clippy::used_underscore_items",
+    "operation": "genworld::generate_world",
+    "source_contract": "The original `GenerateWorld`'s call of `_GenerateWorld`",
+    "reason": "#1109 part 4: The callee keeps the original's name `_GenerateWorld` as `_generate_world`, the profiling entry `tools/simulation/instructions.py` names.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires if the original renames `_GenerateWorld`."
+  }
+]

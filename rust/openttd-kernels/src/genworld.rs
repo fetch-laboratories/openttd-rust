@@ -776,6 +776,10 @@ pub extern "C" fn openttd_rust_world_handle_abort_abi(s: &WorldServices, frame: 
     clippy::cast_possible_truncation,
     reason = "the uint result of std::max(.., std::min(..)) stored to the uint8_t map_height_limit"
 )]
+#[allow(
+    clippy::used_underscore_items,
+    reason = "the original's `_GenerateWorld`, the profiling entry"
+)]
 pub(crate) fn generate_world(
     session: &crate::session::Session<'_>,
     mode: GenWorldMode,
@@ -876,10 +880,6 @@ pub(crate) fn generate_world(
     };
     crate::session::complete((parent.world_setup_end)(session.frame()))?;
     if ready {
-        #[allow(
-            clippy::used_underscore_items,
-            reason = "the original's `_GenerateWorld`, the profiling entry"
-        )]
         _generate_world(session)?;
     }
     Ok(())

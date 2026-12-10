@@ -364,7 +364,6 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 			bool caught = false;
 			try {
 #ifdef WITH_RUST
-				/* The world table's two progress calls reach the probe's injections; there is no world frame. */
 				static std::exception_ptr thrown;
 				OpenTTDWorldServices world{};
 				world.increase_progress = [](OpenTTDWorldFrame *, GenWorldProgress cls) noexcept { try { ObjectProbeIncreaseProgress(cls); } catch (...) { thrown = std::current_exception(); return false; } return true; };
