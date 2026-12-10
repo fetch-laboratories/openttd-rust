@@ -22,7 +22,6 @@ struct OpenTTDStationResolverServices {
 	const OpenTTDCargoList *(*cargo_owner)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(cargo_owner);
 	uint16_t (*cargo_threshold)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_threshold);
 	uint64_t (*cargo_triggers)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_triggers);
-	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	uint8_t (*flags)(const StationSpec *) noexcept OPENTTD_SERVICE_DEFAULT(flags);
 	const SpriteGroup *(*get_sprite_group)(const CargoGRFFileProps *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(get_sprite_group);

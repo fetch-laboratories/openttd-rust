@@ -470,8 +470,6 @@ pub struct Services {
     cargo_threshold: extern "C" fn(*const RailSpec) -> u16,
     /// `StationSpec::cargo_triggers`.
     pub(crate) cargo_triggers: extern "C" fn(*const RailSpec) -> u64,
-    /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
-    common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     /// `StationResolverObject::town_scope` of a C++ object: its scope, or null.
     existing_town: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     /// `StationSpec::flags`.
@@ -516,7 +514,7 @@ impl Services {
             u8,
         ) -> *const crate::cargo_storage::StationCargoList,
     ) -> Self {
-        use crate::test_tables::{unreachable0, unreachable1, unreachable2, unreachable3};
+        use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
             animation_triggers: unreachable1,
             build_date: unreachable1,
@@ -526,7 +524,6 @@ impl Services {
             cargo_owner,
             cargo_threshold: unreachable1,
             cargo_triggers: unreachable1,
-            common: unreachable0,
             existing_town: unreachable1,
             flags: unreachable1,
             get_sprite_group: unreachable2,
@@ -573,15 +570,9 @@ pub(crate) fn services<'a>() -> &'a Services {
 impl Services {
     /// The shared table.
     #[allow(unsafe_code, reason = "the process-lifetime shared table")]
-    fn shared(&self) -> &Shared {
+    pub(crate) fn shared(&self) -> &Shared {
         // SAFETY: C++ points it at the process-lifetime shared table.
         unsafe { &*self.shared }
-    }
-    /// The sprite-group table.
-    #[allow(unsafe_code, reason = "the process-lifetime sprite-group table")]
-    pub(crate) fn common(&self) -> &crate::newgrf_spritegroup::Services {
-        // SAFETY: C++ returns the process-lifetime sprite-group table.
-        unsafe { &*(self.common)() }
     }
     /// `StationSpec::flags`.
     fn flags(&self, statspec: *const RailSpec) -> StationSpecFlags {
@@ -1482,7 +1473,7 @@ impl StationResolverObject {
     /// `ResolverObject::ResolveCallback`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = services().common();
+        let common = services().shared().sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, its spec's file and groups are live, and the
         // span is the caller's.
@@ -1501,7 +1492,7 @@ impl StationResolverObject {
     /// `ResolverObject::ResolveRerandomisation`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_rerandomisation(&mut self) {
-        let common = services().common();
+        let common = services().shared().sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, and its spec's file and groups are live.
         unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
@@ -2250,7 +2241,6 @@ crate::abi::layouts! {
         cargo_owner,
         cargo_threshold,
         cargo_triggers,
-        common,
         existing_town,
         flags,
         get_sprite_group,

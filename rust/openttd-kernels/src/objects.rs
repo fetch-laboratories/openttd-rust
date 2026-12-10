@@ -394,11 +394,9 @@ pub struct ObjectServices {
     pub views: extern "C" fn(*const ObjectSpec) -> *const u8,
 }
 
-/// The native leaves of the C++-built `ObjectResolverObject` and the sprite-group table.
+/// The native leaves of the C++-built `ObjectResolverObject`.
 #[repr(C)]
 pub struct ResolverServices {
-    /// The sprite-group table. A getter: that table's initialiser takes the object table.
-    pub common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     /// `town_scope.has_value()` of a C++-built `ObjectResolverObject`: the scope, or null.
     pub existing_town: extern "C" fn(*mut NativeResolverObject) -> *mut NativeScopeResolver,
     /// `town_scope.emplace(*this, t, readonly)` of a C++-built `ObjectResolverObject`.
@@ -3133,11 +3131,11 @@ impl ObjectResolverObject {
     /// `ResolverObject::ResolveCallback`.
     #[allow(unsafe_code, reason = "the object's own record")]
     fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = (table(services().resolver).common)();
+        let common = table(services().shared).sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, its spec's file and groups are live, and the
         // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(&*common, ro, regs100) }
+        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
     }
 }
 
@@ -3229,7 +3227,7 @@ impl crate::newgrf_animation_base::AnimationBase for ObjectAnimationBase {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDObjectHiddenArea" ["landscape"] => HiddenArea { index, first_tile };
-    "OpenTTDObjectResolverServices" ["landscape"] => ResolverServices { common, existing_town, make_town };
+    "OpenTTDObjectResolverServices" ["landscape"] => ResolverServices { existing_town, make_town };
     "OpenTTDObjectServices" ["landscape"] => ObjectServices {
         animation_triggers,
         authority,

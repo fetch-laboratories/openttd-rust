@@ -258,7 +258,7 @@ extern "C" fn adjusts(
 extern "C" fn default_result(group: *const SpriteGroup) -> *const DeterministicSpriteGroupResult {
     deterministic_of(group).default_result.as_ptr()
 }
-/// The sprite-group table over the test's groups.
+/// The sprite-group table over the test's groups, through the shared table.
 const COMMON: newgrf_spritegroup::Services = construction_table(adjusts, default_result);
 extern "C" fn common() -> *const newgrf_spritegroup::Services {
     &COMMON
@@ -268,7 +268,6 @@ const SERVICES: Services = Services {
     allocate,
     allocate_registers: unreachable1,
     callback_result_sprite_group_new,
-    common,
     deterministic_adjusts_emplace_back,
     deterministic_ranges_emplace_back,
     deterministic_set_error_group,
@@ -344,6 +343,7 @@ impl Fixture {
         let mut shared = SHARED;
         crate::cargo_registry::stub_test_label_file(&mut shared);
         shared.grf_file_version = grf_file_version;
+        shared.sprite_groups = common;
         let mut f = Box::new(Self {
             shared,
             global: crate::newgrf::TEST_TABLE,

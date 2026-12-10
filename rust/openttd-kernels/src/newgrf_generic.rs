@@ -179,7 +179,11 @@ impl GenericResolverObject {
                 ),
                 ..ResolverScopes::of(ResolverClass::GENERIC, ptr::null_mut())
             };
-            ResolverObject::resolve_callback(&*services().common, &raw mut (*object).base, regs100)
+            ResolverObject::resolve_callback(
+                services().shared().sprite_groups(),
+                &raw mut (*object).base,
+                regs100,
+            )
         }
     }
 }
@@ -194,8 +198,6 @@ pub struct Result {
 /// The generic callback table.
 #[repr(C)]
 pub struct Services {
-    /// The common sprite-group table.
-    common: *const crate::newgrf_spritegroup::Services,
     /// The global-variable table.
     global: *const crate::newgrf::Services,
     /// The shared table.
@@ -560,5 +562,5 @@ pub(crate) fn ambient_sound_effect(enabled: bool, tile: TileIndex) {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDGenericResult" ["probe"] => Result { file, result };
-    "OpenTTDGenericServices" ["probe"] => Services { common, global, shared };
+    "OpenTTDGenericServices" ["probe"] => Services { global, shared };
 }

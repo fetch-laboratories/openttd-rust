@@ -57,7 +57,6 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 		.cargo_owner = RustStationExistingCargoOwner,
 		.cargo_threshold = [](const StationSpec *s) noexcept { return s->cargo_threshold; },
 		.cargo_triggers = RustStationCargoTriggers,
-		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<StationResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.flags = [](const StationSpec *s) noexcept { return s->flags.base(); },
 		.get_sprite_group = RustCargoGRFFilePropsGetSpriteGroup,
