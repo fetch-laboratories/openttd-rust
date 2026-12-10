@@ -2277,7 +2277,6 @@ pub(crate) unsafe fn trigger_industry_production(
             IndustryAnimationTrigger::CargoReceived,
             services.shared().map().size_x(),
             services,
-            resolver.lifecycle(),
         );
     }
 }
@@ -2752,7 +2751,6 @@ crate::abi::layouts! {
         production,
         generation,
         construction,
-        lifecycle,
         tiles,
         commands,
         command_checks,
@@ -2867,10 +2865,6 @@ crate::abi::layouts! {
         gfx,
         enabled,
     };
-    "OpenTTDIndustryAnimationSpec" ["industry"] => crate::industry::AnimationSpec {
-        spec,
-        triggers,
-    };
     "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
         neutral_station,
         cleanup_tile,
@@ -2887,7 +2881,6 @@ crate::abi::layouts! {
         set_random_triggers,
         random_bits,
         set_random_bits,
-        animation_spec,
 
     };
     "OpenTTDIndustryFields" ["industry"] => Fields {

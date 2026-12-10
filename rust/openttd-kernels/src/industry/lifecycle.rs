@@ -38,11 +38,6 @@ pub struct RandomisationSpec {
     pub enabled: bool,
 }
 #[repr(C)]
-pub struct AnimationSpec {
-    pub spec: *const c_void,
-    pub triggers: u8,
-}
-#[repr(C)]
 pub struct LifecycleServices {
     pub neutral_station: unsafe extern "C" fn(*mut c_void) -> *mut super::StationHandle,
     pub cleanup_tile: unsafe extern "C" fn(u32) -> CleanupTile,
@@ -60,7 +55,6 @@ pub struct LifecycleServices {
     pub set_random_triggers: unsafe extern "C" fn(u32, u8),
     pub random_bits: unsafe extern "C" fn(u32) -> u8,
     pub set_random_bits: unsafe extern "C" fn(u32, u8),
-    pub animation_spec: unsafe extern "C" fn(u32) -> AnimationSpec,
 }
 
 /// `Industry::location`, read from the canonical metadata.
@@ -395,15 +389,17 @@ unsafe fn do_trigger_industry_tile_animation(
     random: u32,
     var18_extra: u32,
     s: &Services,
-    w: &LifecycleServices,
 ) -> bool {
-    let itspec = unsafe { (w.animation_spec)(tile.0) };
-    if !IndustryAnimationTriggers(itspec.triggers).test(iat) {
+    let itspec = crate::industrytype::get_industry_tile_spec(
+        crate::industry_map::get_industry_gfx(s.shared(), tile),
+    );
+    // SAFETY: The tile spec array is live; one field-sized read.
+    if !IndustryAnimationTriggers(unsafe { (*itspec).animation.triggers }).test(iat) {
         return false;
     }
     IndustryAnimationBase::change_animation_frame(
         CallbackID::CBID_INDTILE_ANIMATION_TRIGGER,
-        itspec.spec.cast(),
+        itspec.cast_const().cast(),
         super::tile::industry_get_by_tile(s.shared(), tile),
         tile,
         random,
@@ -422,10 +418,9 @@ pub(crate) unsafe fn trigger_industry_tile_animation(
     iat: IndustryAnimationTrigger,
     extra: u32,
     s: &Services,
-    w: &LifecycleServices,
 ) -> bool {
     let random = s.shared().random();
-    unsafe { do_trigger_industry_tile_animation(tile, iat, random, extra, s, w) }
+    unsafe { do_trigger_industry_tile_animation(tile, iat, random, extra, s) }
 }
 /// `TriggerIndustryTileAnimation`.
 ///
@@ -437,7 +432,6 @@ pub unsafe extern "C" fn openttd_rust_industry_animate_tile_abi(
     trigger: u8,
     extra: u32,
     services: *const Services,
-    lifecycle: *const LifecycleServices,
 ) -> u8 {
     u8::from(unsafe {
         trigger_industry_tile_animation(
@@ -445,7 +439,6 @@ pub unsafe extern "C" fn openttd_rust_industry_animate_tile_abi(
             IndustryAnimationTrigger(trigger),
             extra,
             &*services,
-            &*lifecycle,
         )
     })
 }
@@ -459,13 +452,12 @@ pub(crate) unsafe fn trigger_industry_animation(
     iat: IndustryAnimationTrigger,
     size_x: u32,
     s: &Services,
-    w: &LifecycleServices,
 ) -> bool {
     let mut ret = true;
     let mut random = s.shared().random();
     tiles(unsafe { location(owner) }, size_x, |tile| unsafe {
         if super::tile_belongs_to_industry(&crate::map_func::World::new(s.shared()), tile, id) {
-            if do_trigger_industry_tile_animation(tile, iat, random, 0, s, w) {
+            if do_trigger_industry_tile_animation(tile, iat, random, 0, s) {
                 // SB does not mask its input, so the draw can set high bits too.
                 crate::bitmath_func::sb(&mut random, 0, 16, s.shared().random());
             } else {
@@ -486,7 +478,6 @@ pub unsafe extern "C" fn openttd_rust_industry_animate_abi(
     trigger: u8,
     size_x: u32,
     services: *const Services,
-    lifecycle: *const LifecycleServices,
 ) -> u8 {
     u8::from(unsafe {
         trigger_industry_animation(
@@ -495,7 +486,6 @@ pub unsafe extern "C" fn openttd_rust_industry_animate_abi(
             IndustryAnimationTrigger(trigger),
             size_x,
             &*services,
-            &*lifecycle,
         )
     })
 }

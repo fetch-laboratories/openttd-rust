@@ -14,7 +14,6 @@
 #include "../rust/industry_generation_adapter.hpp"
 #include "../rust/industry_shell_services.h"
 #include "../rust/industry_resolver_ffi.h"
-#include "../rust/industry_lifecycle_table.h"
 #include "../rust/override_manager_ffi.h"
 #include "../rust/industry_definition_ffi.h"
 #include "../newgrf/newgrf_internal.h"
@@ -446,7 +445,6 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	production.resolver = &resolver;
 	OpenTTDIndustryGenerationServices generation{};
 	OpenTTDIndustryConstructionServices construction{};
-	OpenTTDIndustryLifecycleServices lifecycle{};
 	OpenTTDIndustryTileServices tiles{};
 	OpenTTDIndustryCommandServices commands{};
 	OpenTTDIndustryCostServices costs{};
@@ -509,7 +507,7 @@ TEST_CASE("Industry - borrowed stack resolver shell and callback policy")
 	OpenTTDIndustryTransactionContext context{
 		.map = {},
 		.builder = nullptr, .production = &production, .generation = &generation,
-		.construction = &construction, .lifecycle = &lifecycle, .tiles = &tiles,
+		.construction = &construction, .tiles = &tiles,
 		.commands = &commands, .command_checks = nullptr, .costs = &costs,
 		.transaction = &transaction,
 	};

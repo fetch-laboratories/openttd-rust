@@ -345,7 +345,6 @@ void TrimIndustryAcceptedProduced(Industry *ind);
 const OpenTTDIndustryServices &GetIndustryRustServices();
 const OpenTTDIndustryLifecycleServices &GetIndustryLifecycleRustServices();
 OpenTTDIndustryRandomisationSpec IndustryRandomisationSpec(uint32_t tile) noexcept;
-OpenTTDIndustryAnimationSpec IndustryAnimationSpec(uint32_t tile) noexcept;
 
 template <> struct RustHistory::Operations<Industry::ProducedHistory> : RustHistory::IndustryOperations {};
 template <> struct RustHistory::Operations<Industry::AcceptedHistory> : RustHistory::IndustryOperations {};

@@ -149,16 +149,15 @@ struct OpenTTDIndustryPair { uint16_t first, second; };
 /** Minimal destruction map facts, queried at the original observation point. */
 typedef struct OpenTTDIndustryCleanupTile { uint16_t industry; uint8_t type; bool oilrig; } OpenTTDIndustryCleanupTile;
 typedef struct OpenTTDIndustryRandomisationSpec { uint16_t gfx; bool enabled; } OpenTTDIndustryRandomisationSpec;
-typedef struct OpenTTDIndustryAnimationSpec { const void *spec; uint8_t triggers; } OpenTTDIndustryAnimationSpec;
 struct OpenTTDWaterRestorationServices;
 struct OpenTTDIndustryLifecycleServices;
 void openttd_rust_industry_cleanup(void *, OpenTTDIndustry *, OpenTTDIndustryBuilder *, uint16_t, bool, OpenTTDIndustryMap, const OpenTTDIndustryServices *, const OpenTTDIndustryLifecycleServices *);
 void openttd_rust_industry_randomise_tile(uint32_t, uint8_t, void *, OpenTTDIndustry *, const OpenTTDIndustryServices *, const OpenTTDIndustryLifecycleServices *);
 void openttd_rust_industry_randomise(void *, OpenTTDIndustry *, uint16_t, uint8_t, uint32_t, const OpenTTDIndustryServices *, const OpenTTDIndustryLifecycleServices *);
-uint8_t openttd_rust_industry_animate_tile_abi(uint32_t, uint8_t, uint32_t, const OpenTTDIndustryServices *, const OpenTTDIndustryLifecycleServices *);
-extern "C++" inline bool openttd_rust_industry_animate_tile(uint32_t a0, uint8_t a1, uint32_t a2, const OpenTTDIndustryServices *a3, const OpenTTDIndustryLifecycleServices *a4) { return openttd_rust_industry_animate_tile_abi(a0, a1, a2, a3, a4) != 0; }
-uint8_t openttd_rust_industry_animate_abi(OpenTTDIndustry *, uint16_t, uint8_t, uint32_t, const OpenTTDIndustryServices *, const OpenTTDIndustryLifecycleServices *);
-extern "C++" inline bool openttd_rust_industry_animate(OpenTTDIndustry *a0, uint16_t a1, uint8_t a2, uint32_t a3, const OpenTTDIndustryServices *a4, const OpenTTDIndustryLifecycleServices *a5) { return openttd_rust_industry_animate_abi(a0, a1, a2, a3, a4, a5) != 0; }
+uint8_t openttd_rust_industry_animate_tile_abi(uint32_t, uint8_t, uint32_t, const OpenTTDIndustryServices *);
+extern "C++" inline bool openttd_rust_industry_animate_tile(uint32_t a0, uint8_t a1, uint32_t a2, const OpenTTDIndustryServices *a3) { return openttd_rust_industry_animate_tile_abi(a0, a1, a2, a3) != 0; }
+uint8_t openttd_rust_industry_animate_abi(OpenTTDIndustry *, uint16_t, uint8_t, uint32_t, const OpenTTDIndustryServices *);
+extern "C++" inline bool openttd_rust_industry_animate(OpenTTDIndustry *a0, uint16_t a1, uint8_t a2, uint32_t a3, const OpenTTDIndustryServices *a4) { return openttd_rust_industry_animate_abi(a0, a1, a2, a3, a4) != 0; }
 typedef struct OpenTTDIndustrySpecHandle OpenTTDIndustrySpecHandle;
 typedef struct OpenTTDIndustryGenerationContext OpenTTDIndustryGenerationContext;
 typedef struct OpenTTDIndustryGenerationServices {
@@ -288,7 +287,6 @@ typedef struct OpenTTDIndustryTransactionContext {
 	const OpenTTDIndustryServices *production;
 	const OpenTTDIndustryGenerationServices *generation;
 	const OpenTTDIndustryConstructionServices *construction;
-	const OpenTTDIndustryLifecycleServices *lifecycle;
 	const OpenTTDIndustryTileServices *tiles;
 	const OpenTTDIndustryCommandServices *commands;
 	const OpenTTDCommandServices *command_checks;

@@ -9,8 +9,8 @@
 //! `CommandCost`; specs and layouts are immutable.
 use super::{
     Builder, ConstructionRequest, ConstructionServices, GenerationServices, Industry,
-    IndustryCommandServices, IndustryCost, IndustryCostServices, LayoutHandle, LifecycleServices,
-    Services, ShellHandle, SpecHandle, TileServices, TownHandle,
+    IndustryCommandServices, IndustryCost, IndustryCostServices, LayoutHandle, Services,
+    ShellHandle, SpecHandle, TileServices, TownHandle,
 };
 use crate::bitmath_func::{gb, has_bit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -83,7 +83,6 @@ pub struct TransactionContext {
     pub production: *const Services,
     pub generation: *const GenerationServices,
     pub construction: *const ConstructionServices,
-    pub lifecycle: *const LifecycleServices,
     pub tiles: *const TileServices,
     pub commands: *const IndustryCommandServices,
     pub command_checks: *const crate::services::CommandServices,
@@ -1358,7 +1357,6 @@ mod tests {
             production: ptr::null(),
             generation: ptr::null(),
             construction: ptr::null(),
-            lifecycle: ptr::null(),
             tiles: ptr::null(),
             commands: ptr::null(),
             command_checks: ptr::null(),

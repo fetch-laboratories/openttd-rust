@@ -1805,7 +1805,6 @@ pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
         set_random_triggers: unreachable2,
         random_bits: unreachable1,
         set_random_bits: unreachable2,
-        animation_spec: unreachable1,
     };
 
 /// `crate::industry::ConstructionServices` with every callback unreachable.

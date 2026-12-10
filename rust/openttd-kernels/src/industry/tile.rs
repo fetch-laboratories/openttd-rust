@@ -11,8 +11,7 @@
 #![allow(clippy::verbose_bit_mask)]
 use super::resolver::IndustryAnimationBase;
 use super::{
-    ConstructionServices, Industry, IndustryCost, IndustryCostServices, LifecycleServices,
-    Services, SpecHandle,
+    ConstructionServices, Industry, IndustryCost, IndustryCostServices, Services, SpecHandle,
 };
 use crate::animated_tile::add_animated_tile;
 use crate::bitmath_func::{gb, has_bit, set_bit64};
@@ -419,7 +418,6 @@ fn make_industry_tile_bigger(
     map: crate::map_func::Map,
     s: &Services,
     c: &ConstructionServices,
-    l: &LifecycleServices,
     t: &TileServices,
 ) {
     let cnt = unsafe { (t.construction_counter)(tile.0) }.wrapping_add(1);
@@ -437,7 +435,6 @@ fn make_industry_tile_bigger(
             IndustryAnimationTrigger::ConstructionStageChanged,
             0,
             s,
-            l,
         );
         if i32::from(stage) == INDUSTRY_COMPLETED {
             t.set_industry_completed(tile);
@@ -552,7 +549,7 @@ pub(crate) unsafe fn tile_loop(
         );
     };
     if !unsafe { (tiles.completed)(tile.0) } {
-        make_industry_tile_bigger(tile, map, prod, cons, life, tiles);
+        make_industry_tile_bigger(tile, map, prod, cons, tiles);
         return;
     }
     if (generation.environment.editor)() {
@@ -567,7 +564,6 @@ pub(crate) unsafe fn tile_loop(
                 IndustryAnimationTrigger::CargoDistributed,
                 map.size_x(),
                 prod,
-                life,
             )
         } {
             let gfx = tiles.get_industry_gfx(tile);
@@ -584,13 +580,7 @@ pub(crate) unsafe fn tile_loop(
         }
     }
     if unsafe {
-        super::trigger_industry_tile_animation(
-            tile,
-            IndustryAnimationTrigger::TileLoop,
-            0,
-            prod,
-            life,
-        )
+        super::trigger_industry_tile_animation(tile, IndustryAnimationTrigger::TileLoop, 0, prod)
     } {
         return;
     }

@@ -289,7 +289,6 @@ pub(crate) unsafe fn do_create_new_industry(
     let req = *request;
     let prod = unsafe { &*context.production };
     let generation: &GenerationServices = unsafe { &*context.generation };
-    let life = unsafe { &*context.lifecycle };
     let cons = unsafe { &*context.construction };
     let (tile, kind, id) = (
         TileIndex(req.tile),
@@ -549,7 +548,6 @@ pub(crate) unsafe fn do_create_new_industry(
                 IndustryAnimationTrigger::ConstructionStageChanged,
                 0x100,
                 prod,
-                life,
             );
         }
     });

@@ -752,7 +752,6 @@ static const OpenTTDIndustryLifecycleServices _industry_lifecycle_services = {
 	.set_random_triggers = [](uint32_t tile, uint8_t bits) noexcept { SetIndustryRandomTriggers(TileIndex(tile), IndustryRandomTriggers(bits)); },
 	.random_bits = [](uint32_t tile) noexcept -> uint8_t { return GetIndustryRandomBits(TileIndex(tile)); },
 	.set_random_bits = [](uint32_t tile, uint8_t bits) noexcept { SetIndustryRandomBits(TileIndex(tile), bits); },
-	.animation_spec = IndustryAnimationSpec,
 
 };
 const OpenTTDIndustryLifecycleServices &GetIndustryLifecycleRustServices() { return _industry_lifecycle_services; }
@@ -867,7 +866,6 @@ static OpenTTDIndustryTransactionContext GetIndustryTransactionContext()
 		.production = &GetIndustryRustServices(),
 		.generation = &GetIndustryGenerationServices(),
 		.construction = &GetIndustryConstructionServices(),
-		.lifecycle = &GetIndustryLifecycleRustServices(),
 		.tiles = &GetIndustryTileServices(),
 		.commands = &GetIndustryCommandServices(),
 		.command_checks = &GetRustCommandServices(),
