@@ -1208,7 +1208,7 @@ pub(crate) fn clear_road_type_label_list() {
     with_registry(|r| r.roadtype_list.clear());
 }
 
-/* Shims for the C++ facades and the files no pass has finished. */
+/* Shims for the C++ facades. */
 
 /// Shim for `GetRailTypeByLabel`.
 #[allow(unsafe_code, reason = "export")]

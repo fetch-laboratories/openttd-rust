@@ -12,8 +12,7 @@
 //! map is `World::assert_with`, so that the read runs only where the native build asserts.
 //! A reader whose precondition the native test fixtures probe keeps its body as a function
 //! over `TileTypeAccess`, where `None` is a failed precondition, and its method runs that body
-//! through `World::asserted`. The `_raw` methods at the end keep integer signatures for files
-//! no pass has finished. `SetRoadType` and the tile builders stay typed map services; the
+//! through `World::asserted`. `SetRoadType` and the tile builders stay typed map services; the
 //! setters below write in place.
 use crate::bitmath_func::{gb_u8, has_bit};
 use crate::company_type::{CompanyID, Owner};

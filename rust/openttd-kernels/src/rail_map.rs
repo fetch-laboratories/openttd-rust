@@ -10,7 +10,6 @@
 //! Each reads its field in place at the original's observation point and keeps the
 //! original's assertions: one on a value is `World::check`, one whose condition reads the
 //! map is `World::assert_with`, so that the read runs only where the native build asserts.
-//! The `_raw` methods at the end keep integer signatures for files no pass has finished.
 //! The setters, reservation and depot bits of the header stay typed map services.
 use crate::bitmath_func::gb;
 use crate::direction_type::DiagDirection;

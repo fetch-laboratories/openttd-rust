@@ -12,8 +12,7 @@
 //! original's assertions through `World::assert_with`, so that the read runs only where the
 //! native build asserts. `GetTunnelBridgeTransportType` keeps its body as a function over
 //! `TileTypeAccess` for the readers that probe it there, where `None` is a failed precondition.
-//! The `_raw` methods at the end keep integer signatures for files no pass has finished. The
-//! setters stay typed map services.
+//! The setters stay typed map services.
 use crate::bitmath_func::{gb_u8, has_bit};
 use crate::direction_type::DiagDirection;
 use crate::map_func::{TileTypeAccess, World};

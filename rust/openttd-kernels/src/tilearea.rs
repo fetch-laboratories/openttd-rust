@@ -175,10 +175,6 @@ impl OrthogonalTileArea {
             Some(tile)
         })
     }
-    /// Raw adapter of [`Self::tiles`] for callers in unfinished files.
-    pub fn tiles_raw(self, map: Map) -> impl Iterator<Item = u32> + use<> {
-        self.tiles(map).map(|tile| tile.0)
-    }
 }
 
 /// `OrthogonalTileIterator`: iterator to iterate over a tile area (rectangle) of the map.
