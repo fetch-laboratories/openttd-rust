@@ -433,7 +433,7 @@ static void RoadBoundary()
 	openttd_rust_airport_exchange(previous_airports);
 	openttd_rust_effect_bind(previous_creation);
 	openttd_rust_effect_destroy(emission_owner);
-	std::printf("road_native_typed_reentry_path_and_owner_destruction passed\n");
+	std::printf("road_native_typed_reentry_path_and_owner_destruction passed\n"); _vehicle_start_stop_dirty = nullptr;
 	t.vehicle.engine = nullptr;
 	openttd_rust_engine_destroy(std::exchange(road_abi_new_engine, nullptr));
 	openttd_rust_engine_destroy(std::exchange(road_abi_engine, nullptr));
@@ -558,7 +558,7 @@ static void RoadServiceBoundary()
 	openttd_rust_road_destroy(probe.tail);
 	t.vehicle.engine = nullptr;
 	openttd_rust_engine_destroy(std::exchange(service_engine, nullptr));
-	std::printf("road_service_moving_partial_and_parked_branches passed\n");
+	std::printf("road_service_moving_partial_and_parked_branches passed\n"); _vehicle_start_stop_dirty = nullptr;
 }
 ABI_PROBE(RoadBoundary);
 ABI_PROBE(RoadServiceBoundary);

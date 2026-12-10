@@ -238,7 +238,7 @@ static void AircraftPhaseBoundary()
 	CHECK(p.moves == 2 && p.record.z_pos == 25);
 	openttd_rust_occupancy_update(nullptr, p.vehicle.handle, true);
 	openttd_rust_occupancy_update(nullptr, &aircraft_probe.shadow, true);
-	std::printf("aircraft rotor/order/loading phases and post-dirty motion mutation passed\n");
+	std::printf("aircraft rotor/order/loading phases and post-dirty motion mutation passed\n"); _vehicle_start_stop_dirty = nullptr;
 }
 
 static void AircraftOwnership()
