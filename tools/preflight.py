@@ -822,18 +822,20 @@ def stale(base: str) -> str:
 def execute(
     options: argparse.Namespace,
     chosen: list[Step],
-    env: dict[str, str],
     logs: Path,
     head: str,
-    waited: int = 0,
 ) -> Verdicts:
-    """Run the chosen steps, in workflow order with --jobs 1; log a full run
-    with the seconds it waited for its build slot."""
-    started = time.monotonic()
-    if options.jobs == 1:
-        verdicts = serial(chosen, env, logs, options.keep_going)
-    else:
-        verdicts = run_steps(chosen, env, logs, options.jobs, options.keep_going)
+    """Run the chosen steps, in workflow order with --jobs 1, under a build
+    slot if the run needs one; log a full run with the seconds it waited for
+    the slot, which its own seconds leave out."""
+    with slot(options, chosen) as waited:
+        # Built inside the slot, so each step's environment names it.
+        env = environment()
+        started = time.monotonic()
+        if options.jobs == 1:
+            verdicts = serial(chosen, env, logs, options.keep_going)
+        else:
+            verdicts = run_steps(chosen, env, logs, options.jobs, options.keep_going)
     if not options.step:
         record_run(
             head, options.jobs, time.monotonic() - started, verdicts.failed, waited
@@ -933,11 +935,8 @@ def check(options: argparse.Namespace) -> int:
         logs = migration.LOCAL / "preflight" / time.strftime("%Y%m%d-%H%M%S")
         logs.mkdir(parents=True, exist_ok=True)
         chosen = [step for step in steps if step.name in names]
-        with slot(options, chosen) as waited:
-            # Built inside the slot, so each step's environment names it.
-            env = environment()
-            started = time.monotonic()
-            verdicts = execute(options, chosen, env, logs, head, waited)
+        started = time.monotonic()
+        verdicts = execute(options, chosen, logs, head)
         # A step can change tracked files; the summary describes the end state too.
         warning = warning or uncommitted()
         if not verdicts.failed:

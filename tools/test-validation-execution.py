@@ -459,12 +459,12 @@ class BuildSlotTests(unittest.TestCase):
         with (
             patch.dict(os.environ, self.environment, clear=True),
             contextlib.redirect_stdout(output),
-            validation_execution.build_slot(self.slots, label="lone") as slot,
         ):
-            self.assertIsNotNone(slot)
-            self.assertEqual(cast(validation_execution.Slot, slot).waited, 0)
-            self.assertIn(validation_execution.SLOT_VARIABLE, os.environ)
-        self.assertNotIn(validation_execution.SLOT_VARIABLE, os.environ)
+            with validation_execution.build_slot(self.slots, label="lone") as slot:
+                self.assertIsNotNone(slot)
+                self.assertEqual(cast(validation_execution.Slot, slot).waited, 0)
+                self.assertIn(validation_execution.SLOT_VARIABLE, os.environ)
+            self.assertNotIn(validation_execution.SLOT_VARIABLE, os.environ)
         self.assertEqual(output.getvalue(), "")
 
     def test_killed_holder_frees_its_slot_only_when_its_child_exits(self) -> None:

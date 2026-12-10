@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Generator
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -459,7 +460,7 @@ class BuildSlotOrderTests(unittest.TestCase):
 
         def recorded(name: str, stop: bool = False) -> mock.Mock:
             @contextlib.contextmanager
-            def lock(*_: object, **__: object):  # noqa: ANN202
+            def lock(*_: object, **__: object) -> Generator[None, None, None]:
                 events.append(f"enter {name}")
                 if stop:
                     raise RuntimeError("stopped after the build lock")
@@ -494,10 +495,12 @@ class BuildSlotOrderTests(unittest.TestCase):
         events.clear()
         with (
             mock.patch.object(migration, "build_slot", recorded("slot")),
+            # With no builds, the body's one call marks where it runs.
+            mock.patch.object(execution, "builds", {}),
             mock.patch.object(
                 migration,
-                "build_each_game",
-                mock.Mock(side_effect=lambda _: events.append("build")),
+                "compiler_cache_options",
+                mock.Mock(side_effect=lambda _: events.append("build") or []),
             ),
             mock.patch.object(migration, "profiling_options", return_value=[]),
             mock.patch.object(migration, "simulate_command", return_value=["sim"]),

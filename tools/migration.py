@@ -581,111 +581,107 @@ def build_games(execution: Execution) -> None:
     """Configure and build each game under a build slot, taken before the
     build locks; a caller's games run after the slot is released."""
     with build_slot(f"migration.py {execution.args.action}"):
-        build_each_game(execution)
-
-
-def build_each_game(execution: Execution) -> None:
-    args, run = execution.args, execution.run
-    builds, report = execution.builds, execution.report
-    cache_executable = execution.cache_executable
-    instruction_mode = execution.instruction_mode
-    select_role = execution.select_role
-    common = [
-        "-G",
-        "Ninja",
-        "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
-        "-DOPTION_USE_ASSERTS=ON",
-        "-DOPTION_DEDICATED=OFF",
-        "-DCMAKE_DISABLE_FIND_PACKAGE_Grfcodec=ON",
-        "-DBUILD_TESTING=ON",
-    ]
-    if args.sanitize or args.tsan:
-        common += [
-            f"-DCMAKE_{kind}_FLAGS={TSAN_FLAGS if args.tsan else SANITIZER_FLAGS}"
-            for kind in ("C", "CXX", "EXE_LINKER")
-        ]
-    if args.action == "tools":
-        builds = {"candidate": LOCAL / "build-tools-rust"}
+        args, run = execution.args, execution.run
+        builds, report = execution.builds, execution.report
+        cache_executable = execution.cache_executable
+        instruction_mode = execution.instruction_mode
+        select_role = execution.select_role
         common = [
             "-G",
             "Ninja",
             "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
-            "-DOPTION_USE_ASSERTS=OFF",
+            "-DOPTION_USE_ASSERTS=ON",
+            "-DOPTION_DEDICATED=OFF",
+            "-DCMAKE_DISABLE_FIND_PACKAGE_Grfcodec=ON",
+            "-DBUILD_TESTING=ON",
         ]
-    if args.action == "coverage":
-        common += [
-            "-DCMAKE_C_COMPILER=gcc",
-            "-DCMAKE_CXX_COMPILER=g++",
-            "-DCMAKE_C_FLAGS=--coverage",
-            "-DCMAKE_CXX_FLAGS=--coverage",
-            "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
-            "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
-            "-DCMAKE_EXE_LINKER_FLAGS=--coverage",
-            "-DBUILD_TESTING=OFF",
-        ]
-    common.extend(compiler_cache_options(cache_executable))
-    for name, build in builds.items():
-        with (
-            reference_lock()
-            if name == "reference" and args.action != "coverage"
-            else candidate_lock(build)
-        ):
-            # Other worktrees rebuild the shared pinned reference concurrently;
-            # its record stays bound to the executable digest instead.
-            if name != "reference":
-                (build / "instruction-build.json").unlink(missing_ok=True)
-            env = select_role(name)
-            source = REFERENCE.resolve() if name == "reference" else ROOT
-            extra = (
-                []
-                if name == "reference"
-                else [
-                    "-DBINARY_NAME=openttd-rust",
-                    *deps_build_options(),
-                ]
-            )
-            if args.action == "tools":
-                extra.append("-DOPTION_TOOLS_ONLY=ON")
-            configure = [
-                "cmake",
-                "-S",
-                str(source),
-                "-B",
-                str(build),
-                *common,
-                *extra,
+        if args.sanitize or args.tsan:
+            common += [
+                f"-DCMAKE_{kind}_FLAGS={TSAN_FLAGS if args.tsan else SANITIZER_FLAGS}"
+                for kind in ("C", "CXX", "EXE_LINKER")
             ]
-            # Ninja reruns CMake itself when any CMake input changes, so an
-            # explicit configure is only needed when the cache lacks a requested value.
-            if configured_as(build, source, configure, env):
-                print(
-                    f"{name}-configure: CMakeCache already matches; reusing {build}",
-                    flush=True,
+        if args.action == "tools":
+            builds = {"candidate": LOCAL / "build-tools-rust"}
+            common = [
+                "-G",
+                "Ninja",
+                "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+                "-DOPTION_USE_ASSERTS=OFF",
+            ]
+        if args.action == "coverage":
+            common += [
+                "-DCMAKE_C_COMPILER=gcc",
+                "-DCMAKE_CXX_COMPILER=g++",
+                "-DCMAKE_C_FLAGS=--coverage",
+                "-DCMAKE_CXX_FLAGS=--coverage",
+                "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
+                "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
+                "-DCMAKE_EXE_LINKER_FLAGS=--coverage",
+                "-DBUILD_TESTING=OFF",
+            ]
+        common.extend(compiler_cache_options(cache_executable))
+        for name, build in builds.items():
+            with (
+                reference_lock()
+                if name == "reference" and args.action != "coverage"
+                else candidate_lock(build)
+            ):
+                # Other worktrees rebuild the shared pinned reference concurrently;
+                # its record stays bound to the executable digest instead.
+                if name != "reference":
+                    (build / "instruction-build.json").unlink(missing_ok=True)
+                env = select_role(name)
+                source = REFERENCE.resolve() if name == "reference" else ROOT
+                extra = (
+                    []
+                    if name == "reference"
+                    else [
+                        "-DBINARY_NAME=openttd-rust",
+                        *deps_build_options(),
+                    ]
                 )
-            else:
-                run(f"{name}-configure", configure)
-            report[f"{name}_compiler_settings"] = verify_compiler_cache_options(
-                build, cache_executable
-            )
-            if name == "candidate":
-                report["rust_configuration"] = rust_configuration(build)
-            if args.action != "tools":
-                supply_graphics(build)
-            # Sanitized trees build only the game and its runtime data: the test
-            # executables would also run under ASan during test discovery.
-            targets = ["--target", "openttd", "regression_files"]
-            run(
-                f"{name}-build",
-                ["cmake", "--build", str(build), "--parallel", str(args.jobs)]
-                + (
-                    targets
-                    if args.sanitize or args.tsan or args.action == "coverage"
-                    else []
-                ),
-            )
-            sanitized_rust_tests(execution, name, build)
-            if instruction_mode:
-                record_instruction_build(report, build, source, name, env)
+                if args.action == "tools":
+                    extra.append("-DOPTION_TOOLS_ONLY=ON")
+                configure = [
+                    "cmake",
+                    "-S",
+                    str(source),
+                    "-B",
+                    str(build),
+                    *common,
+                    *extra,
+                ]
+                # Ninja reruns CMake itself when any CMake input changes, so an
+                # explicit configure is only needed when the cache lacks a requested value.
+                if configured_as(build, source, configure, env):
+                    print(
+                        f"{name}-configure: CMakeCache already matches; reusing {build}",
+                        flush=True,
+                    )
+                else:
+                    run(f"{name}-configure", configure)
+                report[f"{name}_compiler_settings"] = verify_compiler_cache_options(
+                    build, cache_executable
+                )
+                if name == "candidate":
+                    report["rust_configuration"] = rust_configuration(build)
+                if args.action != "tools":
+                    supply_graphics(build)
+                # Sanitized trees build only the game and its runtime data: the test
+                # executables would also run under ASan during test discovery.
+                targets = ["--target", "openttd", "regression_files"]
+                run(
+                    f"{name}-build",
+                    ["cmake", "--build", str(build), "--parallel", str(args.jobs)]
+                    + (
+                        targets
+                        if args.sanitize or args.tsan or args.action == "coverage"
+                        else []
+                    ),
+                )
+                sanitized_rust_tests(execution, name, build)
+                if instruction_mode:
+                    record_instruction_build(report, build, source, name, env)
 
 
 # Where crash_stacks.py writes a crashed test binary's full stacks.
