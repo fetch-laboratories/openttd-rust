@@ -700,7 +700,7 @@ impl PlaceHouses {
     pub const PH_ALLOWED_CONSTRUCTED: Self = Self(2);
 }
 
-/// Native `settings_type.h::TimekeepingUnits`: possible values for the "timekeeping_units"
+/// Native `settings_type.h::TimekeepingUnits`: possible values for the `timekeeping_units`
 /// setting.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

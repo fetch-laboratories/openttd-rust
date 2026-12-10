@@ -160,6 +160,20 @@ fn vehicle_default_settings(s: &Services) -> (*mut VehicleDefaults, Option<*mut 
     }
 }
 
+/// `ShowErrorMessage(GetEncodedString(summary_msg), {}, WL_ERROR)`, the call each refusal of
+/// `settings_table.cpp` makes, with `ShowErrorMessage`'s defaults written out.
+fn show_setting_error(summary_msg: crate::strings_type::StringID) {
+    show_error_message(
+        &get_encoded_string(summary_msg, &[]),
+        &EncodedString::default(),
+        WarningLevel::WL_ERROR,
+        0,
+        0,
+        &EncodedString::default(),
+        CompanyID::INVALID,
+    );
+}
+
 /// `UpdateConsists`.
 fn update_consists(s: &Services) {
     for v in vehicles(s) {
@@ -449,15 +463,7 @@ fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
             /* Check if there is a ship on the northern border. */
             if map.tile_x(v.tile()) == 0 || map.tile_y(v.tile()) == 0 {
                 hit(witness::SETTINGS_EDGES_OCCUPIED);
-                show_error_message(
-                    &get_encoded_string(STR_CONFIG_SETTING_EDGES_NOT_EMPTY, &[]),
-                    &EncodedString::default(),
-                    WarningLevel::WL_ERROR,
-                    0,
-                    0,
-                    &EncodedString::default(),
-                    CompanyID::INVALID,
-                );
+                show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_EMPTY);
                 return false;
             }
         }
@@ -481,15 +487,7 @@ fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
                     || map.tile_y(base_station_base::xy(st)) == 0)
             {
                 hit(witness::SETTINGS_EDGES_OCCUPIED);
-                show_error_message(
-                    &get_encoded_string(STR_CONFIG_SETTING_EDGES_NOT_EMPTY, &[]),
-                    &EncodedString::default(),
-                    WarningLevel::WL_ERROR,
-                    0,
-                    0,
-                    &EncodedString::default(),
-                    CompanyID::INVALID,
-                );
+                show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_EMPTY);
                 return false;
             }
         }
@@ -500,15 +498,7 @@ fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
         for i in 0..map.max_x() {
             if tile_height_in(&w, map.tile_xy(i, 1)) != 0 {
                 hit(witness::SETTINGS_EDGES_NOT_WATER);
-                show_error_message(
-                    &get_encoded_string(STR_CONFIG_SETTING_EDGES_NOT_WATER, &[]),
-                    &EncodedString::default(),
-                    WarningLevel::WL_ERROR,
-                    0,
-                    0,
-                    &EncodedString::default(),
-                    CompanyID::INVALID,
-                );
+                show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_WATER);
                 return false;
             }
         }
@@ -517,30 +507,14 @@ fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
                 || tile_height_in(&w, map.tile_xy(1, max_y)) != 0
             {
                 hit(witness::SETTINGS_EDGES_NOT_WATER);
-                show_error_message(
-                    &get_encoded_string(STR_CONFIG_SETTING_EDGES_NOT_WATER, &[]),
-                    &EncodedString::default(),
-                    WarningLevel::WL_ERROR,
-                    0,
-                    0,
-                    &EncodedString::default(),
-                    CompanyID::INVALID,
-                );
+                show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_WATER);
                 return false;
             }
         }
         for i in 0..max_y {
             if tile_height_in(&w, map.tile_xy(1, i)) != 0 {
                 hit(witness::SETTINGS_EDGES_NOT_WATER);
-                show_error_message(
-                    &get_encoded_string(STR_CONFIG_SETTING_EDGES_NOT_WATER, &[]),
-                    &EncodedString::default(),
-                    WarningLevel::WL_ERROR,
-                    0,
-                    0,
-                    &EncodedString::default(),
-                    CompanyID::INVALID,
-                );
+                show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_WATER);
                 return false;
             }
         }
@@ -549,15 +523,7 @@ fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
                 || tile_height_in(&w, map.tile_xy(map.max_x(), i)) != 0
             {
                 hit(witness::SETTINGS_EDGES_NOT_WATER);
-                show_error_message(
-                    &get_encoded_string(STR_CONFIG_SETTING_EDGES_NOT_WATER, &[]),
-                    &EncodedString::default(),
-                    WarningLevel::WL_ERROR,
-                    0,
-                    0,
-                    &EncodedString::default(),
-                    CompanyID::INVALID,
-                );
+                show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_WATER);
                 return false;
             }
         }
@@ -597,7 +563,7 @@ fn update_freeform_edges(s: &Services, new_value: i32) {
     (s.shared.screen_dirty)();
 }
 
-/// `CheckDynamicEngines`: changing the setting "allow multiple NewGRF sets" is not allowed if
+/// `CheckDynamicEngines`: changing the setting "allow multiple `NewGRF` sets" is not allowed if
 /// there are vehicles.
 fn check_dynamic_engines(s: &Services) -> bool {
     if game_mode() == GameMode::GM_MENU {
@@ -606,15 +572,7 @@ fn check_dynamic_engines(s: &Services) -> bool {
 
     if !crate::engine_loading::reset_to_current_newgrf_config(s.engines) {
         hit(witness::SETTINGS_DYNAMIC_REFUSED);
-        show_error_message(
-            &get_encoded_string(STR_CONFIG_SETTING_DYNAMIC_ENGINES_EXISTING_VEHICLES, &[]),
-            &EncodedString::default(),
-            WarningLevel::WL_ERROR,
-            0,
-            0,
-            &EncodedString::default(),
-            CompanyID::INVALID,
-        );
+        show_setting_error(STR_CONFIG_SETTING_DYNAMIC_ENGINES_EXISTING_VEHICLES);
         return false;
     }
 
@@ -642,15 +600,7 @@ fn check_max_height_level(s: &Services, new_value: i32) -> bool {
         )]
         if tile_height_in(&w, t) as i32 > new_value {
             hit(witness::SETTINGS_HEIGHT_REFUSED);
-            show_error_message(
-                &get_encoded_string(STR_CONFIG_SETTING_TOO_HIGH_MOUNTAIN, &[]),
-                &EncodedString::default(),
-                WarningLevel::WL_ERROR,
-                0,
-                0,
-                &EncodedString::default(),
-                CompanyID::INVALID,
-            );
+            show_setting_error(STR_CONFIG_SETTING_TOO_HIGH_MOUNTAIN);
             /* Return old, unchanged value */
             return false;
         }
@@ -703,19 +653,19 @@ fn change_timekeeping_units(s: &Services) {
     /* It is possible to change these units in Scenario Editor. We must set the economy date appropriately. */
     if game_mode() == GameMode::GM_EDITOR {
         hit(witness::SETTINGS_TIMEKEEPING_EDITOR);
-        let new_economy_date;
-        let new_economy_date_fract;
-
-        if using_wallclock_units(s.clock, false) {
+        let (new_economy_date, new_economy_date_fract) = if using_wallclock_units(s.clock, false) {
             /* If the new mode is wallclock units, set the economy year back to 1. */
-            new_economy_date =
-                crate::timer_game_economy::convert_ymd_to_date(s.clock, EconomyYear(1), 0, 1);
-            new_economy_date_fract = 0;
+            (
+                crate::timer_game_economy::convert_ymd_to_date(s.clock, EconomyYear(1), 0, 1),
+                0,
+            )
         } else {
             /* If the new mode is calendar units, sync the economy year with the calendar year. */
-            new_economy_date = EconomyDate(crate::timer_game_common::calendar_date().base());
-            new_economy_date_fract = crate::timer_game_common::calendar_date_fract();
-        }
+            (
+                EconomyDate(crate::timer_game_common::calendar_date().base()),
+                crate::timer_game_common::calendar_date_fract(),
+            )
+        };
 
         /* If you open a savegame as a scenario, there may already be link graphs and/or vehicles. These use economy date. */
         crate::linkgraph_schedule::shift_dates(
