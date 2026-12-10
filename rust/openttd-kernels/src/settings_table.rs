@@ -191,8 +191,7 @@ fn update_consists(s: &Services) {
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "`VehicleDefaultSettings::servint_*` and `SetServiceInterval` take `uint16_t` \
-              from the `uint` defaults and the `int` of `CompanyServiceInterval`"
+    reason = "`VehicleDefaultSettings::servint_*` and `SetServiceInterval` take `uint16_t` from the `uint` defaults and the `int` of `CompanyServiceInterval`"
 )]
 fn update_all_service_interval(s: &Services, new_value: i32) {
     let (vds, company) = vehicle_default_settings(s);
@@ -682,14 +681,12 @@ fn station_catchment_changed(s: &Services) {
 /// `ChangeTimekeepingUnits`: callback for when the player changes the timekeeping units.
 #[allow(
     unsafe_code,
-    reason = "reads the client defaults and stores the new-game minutes in place under the \
-              module contract"
+    reason = "reads the client defaults and stores the new-game minutes in place under the module contract"
 )]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "`minutes_per_calendar_year` is `uint16_t`; `CalendarTime::DEF_MINUTES_PER_YEAR` \
-              is 12"
+    reason = "`minutes_per_calendar_year` is `uint16_t`; `CalendarTime::DEF_MINUTES_PER_YEAR` is 12"
 )]
 fn change_timekeeping_units(s: &Services) {
     /* If service intervals are in time units (calendar days or real-world minutes), reset them to the correct defaults. */
