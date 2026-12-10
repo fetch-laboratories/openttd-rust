@@ -214,8 +214,8 @@ fn visits(
     let base = leak(crate::vehicle_transactions::TransactionServices {
         shared,
         cost: leak(crate::services::CommandCostServices {
-            success,
             money,
+            success,
             ..crate::test_tables::COMMAND_COSTS
         }),
         ..crate::test_tables::VEHICLE_TRANSACTION

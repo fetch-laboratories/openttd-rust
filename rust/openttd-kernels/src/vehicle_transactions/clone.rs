@@ -185,7 +185,7 @@ unsafe fn cmd_clone_vehicle(
      */
     unsafe {
         b.commands
-            .ownership(temporary, handle.owner(), TileIndex(0))
+            .ownership(temporary, handle.owner(), TileIndex(0));
     };
     if !(b.cost.success)(temporary) {
         total.take(Cost(temporary, b.cost));

@@ -915,7 +915,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     }
     unsafe {
         x.t.commands
-            .ownership(out, Ctx::vref(src).owner(), TileIndex(0))
+            .ownership(out, Ctx::vref(src).owner(), TileIndex(0));
     };
     if !(cost.success)(out) {
         return;
@@ -942,7 +942,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         }
         unsafe {
             x.t.commands
-                .ownership(out, Ctx::vref(dst).owner(), TileIndex(0))
+                .ownership(out, Ctx::vref(dst).owner(), TileIndex(0));
         };
         if !(cost.success)(out) {
             return;

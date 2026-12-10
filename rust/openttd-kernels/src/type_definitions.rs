@@ -780,10 +780,10 @@ mod tests {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let shared: &'static Shared = Box::leak(Box::new(Shared {
             rail_type_label,
-            grf_file_version,
             add_string_for_mapping,
             grf_file_railtype_map,
             grf_file_roadtype_map,
+            grf_file_version,
             ..crate::test_tables::SHARED
         }));
         let rail: &'static RailServices = Box::leak(Box::new(RailServices {

@@ -295,8 +295,8 @@ mod tests {
                 ..crate::test_tables::COMMANDS
             })),
             costs: Box::leak(Box::new(crate::services::CommandCostServices {
-                zero,
                 success,
+                zero,
                 ..crate::test_tables::COMMAND_COSTS
             })),
             rail: Box::leak(Box::new(crate::rail_cmd::RailCommandServices {

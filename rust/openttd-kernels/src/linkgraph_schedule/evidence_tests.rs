@@ -737,11 +737,11 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
     let costs: &'static _ = Box::leak(Box::new(crate::services::CommandCostServices {
         construct,
         destroy,
-        zero,
         error,
+        money,
         move_cost,
         success,
-        money,
+        zero,
         ..crate::test_tables::COMMAND_COSTS
     }));
     let signals: &'static _ = Box::leak(Box::new(crate::signal::SignalServices {

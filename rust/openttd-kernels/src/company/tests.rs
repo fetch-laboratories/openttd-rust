@@ -100,10 +100,10 @@ mod financial_command_tests {
         };
     }
     const COSTS: CommandCostServices = CommandCostServices {
-        zero,
         error,
-        expense_money,
         error_param,
+        expense_money,
+        zero,
         ..crate::test_tables::COMMAND_COSTS
     };
 
@@ -639,10 +639,10 @@ mod control_tests {
             ..SHARED
         });
         let costs = leak(crate::services::CommandCostServices {
-            zero,
-            error,
             encode_owned_by,
+            error,
             error_owner,
+            zero,
             ..COMMAND_COSTS
         });
         Services {
@@ -2791,12 +2791,12 @@ mod evidence_tests {
     const POST_COSTS: crate::services::CommandCostServices = crate::services::CommandCostServices {
         construct,
         destroy,
-        zero,
         error,
+        expense,
+        money,
         move_cost,
         success,
-        money,
-        expense,
+        zero,
         ..crate::test_tables::COMMAND_COSTS
     };
     extern "C" fn holds(condition: bool) {
@@ -3344,8 +3344,8 @@ mod cash_error_tests {
             ..crate::test_tables::FINANCE
         };
         let costs = crate::services::CommandCostServices {
-            money,
             make_error,
+            money,
             set_encoded_message,
             ..crate::test_tables::COMMAND_COSTS
         };
