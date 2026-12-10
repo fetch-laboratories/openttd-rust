@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Read helpers of `clear_map.h` for the audited map reader.
+//! Readers and writers of `clear_map.h` over the audited map access.
 //! `None` routes to the original typed native accessor (including failed assertions).
 use crate::direction_type::DiagDirection;
 use crate::industry_type::IndustryID;

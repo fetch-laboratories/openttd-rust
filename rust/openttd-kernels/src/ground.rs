@@ -1115,7 +1115,6 @@ mod tests {
                 ..NO_TABLES
             })),
             crate::trees::LoopSettings {
-                tick_counter: 0,
                 size_x: 64,
                 climate: landscape,
                 extra: crate::trees::ExtraTreePlacement(0),

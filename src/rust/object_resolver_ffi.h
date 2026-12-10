@@ -15,7 +15,6 @@ struct Town;
 struct ScopeResolver;
 struct ResolverObject;
 struct OpenTTDResolverObject;
-struct OpenTTDSpriteGroupServices;
 struct OpenTTDObjectServices;
 struct OpenTTDObjectResolverArgs;
 /* `ObjectScopeResolver`'s members, defined once in Rust (`objects.rs`). */

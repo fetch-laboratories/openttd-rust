@@ -10,8 +10,7 @@
 //! Each helper takes and returns the original's types. A helper whose original asserts, or
 //! calls a helper that asserts, takes the caller's native assertion policy `check` as its
 //! last parameter and reports each failed `assert` there, at the original's position; with
-//! assertions off the original's computation follows. The `_raw` adapters at the end keep
-//! integer signatures for files no pass has finished.
+//! assertions off the original's computation follows.
 use crate::bitmath_func::{clr_bit8, clr_bit16, find_first_bit, has_bit, kill_first_bit};
 use crate::direction_func::{
     change_diag_dir, dir_to_diag_dir, is_valid_axis, is_valid_diag_direction, is_valid_direction,
@@ -786,9 +785,6 @@ pub fn vehicle_exit_dir(
 
     diagdir
 }
-
-/* Raw adapters with integer signatures for callers in files no pass has finished. Each
- * wraps its arguments, calls the typed helper above and unwraps its result. */
 
 #[cfg(test)]
 mod tests {

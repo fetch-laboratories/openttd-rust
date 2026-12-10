@@ -511,6 +511,23 @@ impl crate::map_func::World<'_> {
         self.assert_with(|| self.has_station_rail(t));
         has_bit(Self::byte(self.types.m6(t)), 2)
     }
+    /// `SetRailStationReservation`: set the reservation state of the rail station. Requires
+    /// `HasStationRail(t)`.
+    pub(crate) fn set_rail_station_reservation(&self, t: TileIndex, b: bool) {
+        self.assert_with(|| self.has_station_rail(t));
+        let mut m6 = Self::byte(self.types.m6(t));
+        crate::bitmath_func::assign_bit8(&mut m6, 2, b);
+        let _ = self.types.set_m6(t, m6);
+    }
+    /// `GetStationReservationTrackBits`: get the reserved track bits for a waypoint. Requires
+    /// `HasStationRail(t)`.
+    pub(crate) fn get_station_reservation_track_bits(&self, t: TileIndex) -> TrackBits {
+        if self.has_station_reservation(t) {
+            self.get_rail_station_track_bits(t)
+        } else {
+            TrackBits::TRACK_BIT_NONE
+        }
+    }
     /// `IsCompatibleTrainStationTile`: check if `test_tile` is a valid
     /// continuation to the rail station tile `station_tile`: it is a rail
     /// station tile with a compatible railtype, tracks in the same direction,
@@ -532,5 +549,111 @@ impl crate::map_func::World<'_> {
             )
             && self.get_rail_station_axis(test_tile) == self.get_rail_station_axis(station_tile)
             && self.get_station_index(test_tile) == self.get_station_index(station_tile)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::station_type::StationType;
+    use crate::tile_type::{TileIndex, TileType};
+    use crate::track_type::TrackBits;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static CHECKS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
+    }
+    extern "C" fn record_check(condition: bool) {
+        CHECKS.with(|c| c.borrow_mut().push(condition));
+    }
+    fn take_checks() -> Vec<bool> {
+        CHECKS.with(|c| std::mem::take(&mut *c.borrow_mut()))
+    }
+
+    /// A shared table over a four-tile map whose native assertion records: tiles 0 and 1 are
+    /// rail station tiles of axis X and Y, tile 2 a rail waypoint of axis X with every other
+    /// m6 bit set, tile 3 a bus stop.
+    fn map() -> &'static crate::services::Services {
+        let gfx = [0, 1, 0, 0];
+        let types = [
+            StationType::Rail,
+            StationType::Rail,
+            StationType::RailWaypoint,
+            StationType::Bus,
+        ];
+        let base: Box<[BaseTileLayout]> = (0..4)
+            .map(|i| BaseTileLayout {
+                kind: TileType::MP_STATION.0 << 4,
+                height: 0,
+                m2: 0,
+                m1: 0,
+                m3: 0,
+                m4: 0,
+                m5: gfx[i],
+            })
+            .collect();
+        let extended: Box<[ExtendedTileLayout]> = (0..4)
+            .map(|i| ExtendedTileLayout {
+                m6: (types[i].0 << 3) | if i == 2 { 0x83 } else { 0 },
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        crate::map_func::fixture::set(
+            TileTypeAllocation {
+                base: Box::into_raw(base).cast::<BaseTileLayout>(),
+                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
+                count: 4,
+                assertions: true,
+            },
+            1,
+        );
+        Box::leak(Box::new(crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            movement: Box::leak(Box::new(crate::movement::MovementServices {
+                native_assert: record_check,
+                ..crate::test_tables::MOVEMENT
+            })),
+            ..crate::test_tables::SHARED
+        }))
+    }
+
+    /// `SetRailStationReservation` stores m6 bit 2 in place and leaves the other bits;
+    /// `GetStationReservationTrackBits` then reads the station's axis as track bits, or
+    /// `TRACK_BIT_NONE` without the reservation. Both assert `HasStationRail(t)`.
+    #[test]
+    fn rail_station_reservation_is_m6_bit_2_and_reads_back_as_the_axis_track() {
+        let world = World::new(map());
+        take_checks();
+        for (tile, track) in [
+            (0, TrackBits::TRACK_BIT_X),
+            (1, TrackBits::TRACK_BIT_Y),
+            (2, TrackBits::TRACK_BIT_X),
+        ] {
+            let t = TileIndex(tile);
+            let m6 = world.types.m6(t).unwrap();
+            assert_eq!(
+                world.get_station_reservation_track_bits(t),
+                TrackBits::TRACK_BIT_NONE
+            );
+            world.set_rail_station_reservation(t, true);
+            assert_eq!(world.types.m6(t), Some(m6 | 0x04), "tile {tile}");
+            assert_eq!(
+                world.get_station_reservation_track_bits(t),
+                track,
+                "tile {tile}"
+            );
+            world.set_rail_station_reservation(t, false);
+            assert_eq!(world.types.m6(t), Some(m6), "tile {tile}");
+        }
+        assert!(take_checks().iter().all(|&ok| ok));
+        // Tile 3 is a bus stop: the setter's precondition fails once and it still stores the
+        // bit, as the release build's `AssignBit` does. The reader then fails
+        // `HasStationReservation`'s precondition, reads the stored bit and fails
+        // `GetRailStationAxis`'s.
+        world.set_rail_station_reservation(TileIndex(3), true);
+        assert_eq!(take_checks().iter().filter(|&&ok| !ok).count(), 1);
+        let _ = world.get_station_reservation_track_bits(TileIndex(3));
+        assert_eq!(take_checks().iter().filter(|&&ok| !ok).count(), 2);
     }
 }

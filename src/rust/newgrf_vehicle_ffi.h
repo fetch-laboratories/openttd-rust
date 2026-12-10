@@ -16,7 +16,8 @@ extern "C" {
 NewGRFCache *openttd_rust_vehicle_grf_cache_new();
 void openttd_rust_vehicle_grf_cache_delete(NewGRFCache *);
 uint8_t *openttd_rust_vehicle_visual_cache(NewGRFCache *);
-void openttd_rust_vehicle_grf_invalidate(const OpenTTDVehicle *, bool);
+void openttd_rust_vehicle_invalidate_newgrf_cache(const OpenTTDVehicle *);
+void openttd_rust_vehicle_invalidate_newgrf_cache_of_chain(const OpenTTDVehicle *);
 void openttd_rust_vehicle_grf_fill(const OpenTTDVehicleResolverServices *, const OpenTTDVehicle *);
 void openttd_rust_vehicle_resolver_object(const OpenTTDVehicleResolverServices *, OpenTTDResolverObject *, const OpenTTDVehicleScopeResolver *, uint8_t);
 uint8_t openttd_rust_vehicle_resolver_scope(const OpenTTDVehicleScopeResolver *, const OpenTTDVehicleScopeResolver *, OpenTTDVehicleScopeResolver *, const uint8_t *, uint8_t, uint8_t);

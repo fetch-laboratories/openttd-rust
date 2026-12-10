@@ -704,10 +704,6 @@ impl<'a> Game<'a> {
     fn try_reserve_rail_track(&self, tile: TileIndex, t: Track, trigger_stations: bool) -> bool {
         self.pbs().try_reserve_rail_track(tile, t, trigger_stations)
     }
-    /// `HasCrossingReservation(tile)`.
-    fn has_crossing_reservation(&self, tile: TileIndex) -> bool {
-        (self.services.crossing_reserved)(tile.0)
-    }
     /// `_settings_client.sound.ambient`.
     fn ambient(&self) -> bool {
         // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
@@ -1502,7 +1498,7 @@ impl Game<'_> {
     #[inline]
     fn check_level_crossing(&self, tile: TileIndex) -> bool {
         /* reserved || train on crossing || train approaching crossing */
-        self.has_crossing_reservation(tile)
+        self.world().has_crossing_reservation(tile)
             || self.train_on_crossing(tile)
             || self.train_approaching_crossing(tile)
     }
@@ -3179,7 +3175,7 @@ impl Game<'_> {
                                 /* If we are approaching a crossing that is reserved, play the sound now. */
                                 let crossing = self.train_approaching_crossing_tile(v);
                                 if crossing != TileIndex::INVALID
-                                    && self.has_crossing_reservation(crossing)
+                                    && self.world().has_crossing_reservation(crossing)
                                     && self.ambient()
                                 {
                                     self.snd_play_tile_fx(SoundFx::SND_0E_LEVEL_CROSSING, crossing);

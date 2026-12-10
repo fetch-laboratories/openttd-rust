@@ -755,7 +755,7 @@ impl RoadStopResolverObject {
     /// `ResolverObject::ResolveCallback`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = crate::newgrf_station::services().common();
+        let common = crate::newgrf_station::services().shared().sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, its spec's file and groups are live, and the
         // span is the caller's.
@@ -774,7 +774,7 @@ impl RoadStopResolverObject {
     /// `ResolverObject::ResolveRerandomisation`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn resolve_rerandomisation(&mut self) {
-        let common = crate::newgrf_station::services().common();
+        let common = crate::newgrf_station::services().shared().sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, and its spec's file and groups are live.
         unsafe { ResolverObject::resolve_rerandomisation(common, ro) };

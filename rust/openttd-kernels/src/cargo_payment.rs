@@ -21,7 +21,7 @@ use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, Owner};
 use crate::industry_type::{Industry, IndustryID};
 use crate::math::{clamp_to_u8, clamp_to_u16};
-use crate::newgrf_callbacks::{CALLBACK_FAILED, CBID_CARGO_PROFIT_CALC, CargoCallbackMask};
+use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, CargoCallbackMask};
 use crate::source_type::{Source, SourceType};
 use crate::station_service::LoadingStation;
 use crate::station_type::{Station, StationID};
@@ -137,7 +137,7 @@ pub(crate) fn get_transported_goods_income(
             | (u32::from(clamp_to_u8(i64::from(num_pieces))) << 16)
             | (u32::from(clamp_to_u8(i64::from(transit_periods))) << 24);
         let callback = crate::cargo_registry::get_cargo_callback(
-            CBID_CARGO_PROFIT_CALC,
+            CallbackID::CBID_CARGO_PROFIT_CALC,
             0,
             var18,
             cs,
@@ -504,7 +504,10 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
 
     if unsafe { (*p).fields.route_profit } != 0
         && crate::company::is_local_company(shared)
-        && !(vehicles.play_vehicle_sound)(front, crate::newgrf_sound::VSE_LOAD_UNLOAD)
+        && !(vehicles.play_vehicle_sound)(
+            front,
+            crate::newgrf_sound::VehicleSoundEvent::VSE_LOAD_UNLOAD,
+        )
     {
         (vehicles.play_sound)(
             front,
@@ -1186,7 +1189,7 @@ mod settlement_tests {
         _: VehicleRef,
         event: crate::newgrf_sound::VehicleSoundEvent,
     ) -> bool {
-        assert_eq!(event.0, crate::newgrf_sound::VSE_LOAD_UNLOAD.0);
+        assert!(event == crate::newgrf_sound::VehicleSoundEvent::VSE_LOAD_UNLOAD);
         log(6, 0, 0);
         CUSTOM_SOUND.get()
     }

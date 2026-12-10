@@ -296,11 +296,6 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 }
 
 
-static void ChangeTileOwner_Town(TileIndex, Owner, Owner)
-{
-	/* not used */
-}
-
 /* Constants consumed by the Rust policy retain their original values. */
 static_assert(Ticks::TOWN_GROWTH_TICKS == 70 && MAX_BRIDGES == 13);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16);
@@ -917,7 +912,7 @@ extern const TileTypeProcs _tile_type_town_procs = {
 	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                    // click_tile_proc
 	nullptr,                 // Rust scheduler calls the owner directly.
-	ChangeTileOwner_Town,    // change_tile_owner_proc
+	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	AddProducedCargo_Town,   // add_produced_cargo_proc
 	nullptr,                    // vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.

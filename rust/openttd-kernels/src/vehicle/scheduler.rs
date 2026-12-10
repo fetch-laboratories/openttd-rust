@@ -1850,7 +1850,7 @@ mod tests {
                             .with_shared(day_shared())
                             .with_inert_randomisation()
                             .with_set_waiting_random_triggers(write_waiting)
-                            .with_common(common),
+                            .with_sprite_groups(common),
                     ));
             }
             RESOLVER.with(|r| *r)

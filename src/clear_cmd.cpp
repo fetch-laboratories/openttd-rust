@@ -177,11 +177,6 @@ static void GetTileDesc_Clear(TileIndex tile, TileDesc &td)
 	td.owner[0] = GetTileOwner(tile);
 }
 
-static void ChangeTileOwner_Clear(TileIndex, Owner, Owner)
-{
-	return;
-}
-
 
 
 extern const TileTypeProcs _tile_type_clear_procs = {
@@ -193,7 +188,7 @@ extern const TileTypeProcs _tile_type_clear_procs = {
 	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     ///< click_tile_proc
 	nullptr,                 // Rust scheduler calls the owner directly.
-	ChangeTileOwner_Clear,    ///< change_tile_owner_proc
+	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                     ///< add_produced_cargo_proc
 	nullptr,                     ///< vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.

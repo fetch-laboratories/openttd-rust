@@ -1097,7 +1097,7 @@ impl<'a> Ctx<'a> {
                         == RoadType::INVALID_ROADTYPE
                     {
                         let tracks = self.world.get_crossing_rail_bits(tile);
-                        let reserved = (self.shared.crossing_reserved)(tile.0);
+                        let reserved = self.world.has_crossing_reservation(tile);
                         (self.rail.make_rail_normal)(
                             tile.0,
                             self.world.owner(tile).0,

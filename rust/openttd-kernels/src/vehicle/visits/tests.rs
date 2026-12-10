@@ -191,7 +191,7 @@ fn visits(
             cargo_owner,
         )
         .with_capabilities(resolver_capabilities)
-        .with_common(no_callback_table),
+        .with_sprite_groups(no_callback_table),
     );
     RESOLVER.set(resolver);
     let vehicles = leak(crate::vehicle::VehicleServices {

@@ -12,8 +12,7 @@
 //! map is `World::assert_with`, so that the read runs only where the native build asserts.
 //! A reader whose precondition the native test fixtures probe keeps its body as a function
 //! over `TileTypeAccess`, where `None` is a failed precondition, and its method runs that body
-//! through `World::asserted`. The `_raw` methods at the end keep integer signatures for files
-//! no pass has finished. `SetRoadType` and the tile builders stay typed map services; the
+//! through `World::asserted`. `SetRoadType` and the tile builders stay typed map services; the
 //! setters below write in place.
 use crate::bitmath_func::{gb_u8, has_bit};
 use crate::company_type::{CompanyID, Owner};
@@ -405,6 +404,25 @@ impl World<'_> {
         axis_to_track_bits(self.get_crossing_rail_axis(tile), |ok| self.check(ok))
     }
 
+    /// `HasCrossingReservation`: get the reservation state of the rail crossing. Requires
+    /// `IsLevelCrossingTile(t)`.
+    #[inline]
+    pub(crate) fn has_crossing_reservation(&self, t: TileIndex) -> bool {
+        self.assert_with(|| self.is_level_crossing_tile(t));
+        has_bit(Self::byte(self.types.m5(t)), 4)
+    }
+
+    /// `GetCrossingReservationTrackBits`: get the reserved track bits for a rail crossing.
+    /// Requires `IsLevelCrossingTile(t)`.
+    #[inline]
+    pub(crate) fn get_crossing_reservation_track_bits(&self, t: TileIndex) -> TrackBits {
+        if self.has_crossing_reservation(t) {
+            self.get_crossing_rail_bits(t)
+        } else {
+            TrackBits::TRACK_BIT_NONE
+        }
+    }
+
     /// `IsCrossingBarred`: check if the level crossing is barred. Requires
     /// `IsLevelCrossing(t)`.
     #[inline]
@@ -673,5 +691,41 @@ mod crossing_tests {
             );
         }
         assert!(take_checks().iter().all(|&ok| ok));
+    }
+
+    /// `GetCrossingReservationTrackBits` is the crossing's rail bits where m5 bit 4 holds a
+    /// reservation and `TRACK_BIT_NONE` where it does not; the rail axis is the other of the
+    /// road axis in m5 bit 0. Its `HasCrossingReservation` asserts `IsLevelCrossingTile(t)`.
+    #[test]
+    fn crossing_reservation_track_bits_follow_bit_4_and_the_rail_axis() {
+        use crate::track_type::TrackBits;
+        let road = crate::tile_type::TileType::MP_ROAD.0;
+        let crossing = 0x40;
+        let shared = map(
+            [crossing | 0x10, crossing | 0x10 | 0x01, crossing, 0],
+            [road, road, road, road],
+            true,
+        );
+        let world = World::new(shared);
+        take_checks();
+        assert_eq!(
+            world.get_crossing_reservation_track_bits(TileIndex(0)),
+            TrackBits::TRACK_BIT_Y
+        );
+        assert_eq!(
+            world.get_crossing_reservation_track_bits(TileIndex(1)),
+            TrackBits::TRACK_BIT_X
+        );
+        assert_eq!(
+            world.get_crossing_reservation_track_bits(TileIndex(2)),
+            TrackBits::TRACK_BIT_NONE
+        );
+        assert!(take_checks().iter().all(|&ok| ok));
+        // Tile 3 is a normal road: the precondition fails once.
+        assert_eq!(
+            world.get_crossing_reservation_track_bits(TileIndex(3)),
+            TrackBits::TRACK_BIT_NONE
+        );
+        assert_eq!(take_checks().iter().filter(|&&ok| !ok).count(), 1);
     }
 }

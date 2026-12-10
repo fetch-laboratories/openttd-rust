@@ -209,9 +209,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/rail_yapf.rs | module | too_many_arguments | 4a33eacd5fa65f2b2e28": [
-      9
-    ],
     "rust/openttd-kernels/src/road_cmd.rs | fn simple_slope | disallowed_macros | 4a33eacd5fa65f2b2e28": [
       1
     ],

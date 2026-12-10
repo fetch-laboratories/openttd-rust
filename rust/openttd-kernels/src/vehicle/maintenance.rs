@@ -1171,7 +1171,7 @@ mod tests {
     extern "C" fn newgrf() -> *const newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static newgrf_vehicle::Services = {
-                let mut t = newgrf_vehicle::TEST_TABLE.with_common(resolver_common);
+                let mut t = newgrf_vehicle::TEST_TABLE.with_sprite_groups(resolver_common);
                 t.age = age;
                 t.max_age = max_age;
                 t.breakdowns_since_last_service = breakdowns;

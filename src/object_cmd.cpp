@@ -356,7 +356,6 @@ const OpenTTDObjectServices &GetRustObjectServices() noexcept
 		.restoration = &GetRustWaterRestorationServices(),
 		.shared = &GetRustSharedServices(),
 		.size = [](const ObjectSpec *spec) noexcept { return &spec->size; },
-		.slope_error = RustLocationCallbackErrorOf<STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION>,
 		.spec_get = [](uint16_t type) noexcept { return ObjectSpec::Get(type); },
 		.spec_get_by_tile = [](uint32_t tile) noexcept { return ObjectSpec::GetByTile(TileIndex{tile}); },
 		.specs_count = []() noexcept { return ObjectSpec::Count(); },

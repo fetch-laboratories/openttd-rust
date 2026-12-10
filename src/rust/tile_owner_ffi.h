@@ -15,16 +15,12 @@
 #include "industry_ffi.h"
 struct OpenTTDObjectServices;
 struct OpenTTDTileOwnerServices {
-	void (*clear)(uint32_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(clear);
-	void (*house)(uint32_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(house);
 	const OpenTTDIndustryTileServices *industry;
 	const OpenTTDObjectServices *objects;
 	const OpenTTDRailCommandServices *rail;
 	const OpenTTDSharedServices *shared;
 	const OpenTTDStationCommandServices *station;
-	void (*trees)(uint32_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(trees);
 	const OpenTTDTunnelBridgeServices *tunnel_bridge;
-	void (*void_tile)(uint32_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(void_tile);
 	const OpenTTDWaterCommandServices *water;
 };
 struct OpenTTDTileOwnerContext {

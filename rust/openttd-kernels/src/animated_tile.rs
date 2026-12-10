@@ -47,6 +47,12 @@ static REGISTRY: GameState<*const Services> = GameState::new(std::ptr::null());
 pub unsafe extern "C" fn openttd_rust_animation_exchange(
     table: *const Services,
 ) -> *const Services {
+    exchange(table)
+}
+/// Install `table`, returning the previous one; [`openttd_rust_animation_exchange`]'s body.
+/// The previous table is never dereferenced, and `services` reads the installed one under
+/// the module's contract.
+pub(crate) fn exchange(table: *const Services) -> *const Services {
     REGISTRY.exchange(table)
 }
 /// The installed table.

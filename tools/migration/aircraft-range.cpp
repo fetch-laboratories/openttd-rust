@@ -137,7 +137,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	FixtureVehicleCallbacks<[](const SpriteGroup *, OpenTTDResolverObject *ro) noexcept {
 		if (ro->callback != CBID_VEHICLE_MODIFY_PROPERTY || (ro->callback_param1 != 0x0C && ro->callback_param1 != 0x1C)) std::abort();
 		return FixtureCallbackResult(CALLBACK_FAILED);
-	}>(resolver, engine.get());
+	}>(shared, engine.get());
 	shared.map_max_x = shared.map_max_y = []() noexcept { return uint32_t{63}; };
 	shared.plane_speed = []() noexcept { return uint8_t{1}; };
 	shared.local_company = []() noexcept { return _local_company; };

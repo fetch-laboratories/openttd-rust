@@ -39,11 +39,6 @@ static void GetTileDesc_Void(TileIndex, TileDesc &td)
 }
 
 
-static void ChangeTileOwner_Void(TileIndex, Owner, Owner)
-{
-	/* not used */
-}
-
 
 extern const TileTypeProcs _tile_type_void_procs = {
 	DrawTile_Void,            // draw_tile_proc
@@ -54,7 +49,7 @@ extern const TileTypeProcs _tile_type_void_procs = {
 	nullptr, // Rust movement owner dispatches directly.
 	nullptr,                     // click_tile_proc
 	nullptr,                 // Rust scheduler calls the owner directly.
-	ChangeTileOwner_Void,     // change_tile_owner_proc
+	nullptr,                 // Rust ownership dispatcher calls the owner directly.
 	nullptr,                     // add_produced_cargo_proc
 	nullptr,                     // vehicle_enter_tile_proc
 	nullptr, // Rust movement owner dispatches directly.

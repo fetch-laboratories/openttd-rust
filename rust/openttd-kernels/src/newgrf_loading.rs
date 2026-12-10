@@ -1868,6 +1868,101 @@ fn perform_grm(
     u32::MAX
 }
 
+/// `ParamSet`'s operation `oper` on its two sources, or `None` for an unknown operation.
+#[allow(
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "ParamSet's (int32_t) casts of the uint32_t sources and the uint32_t result"
+)]
+#[allow(
+    clippy::manual_checked_ops,
+    reason = "ParamSet's divisions and modulos (newgrf/newgrf_actd.cpp) test src2 before they divide"
+)]
+fn param_set_operation<'s>(
+    sprite_groups: impl Fn() -> &'s crate::newgrf_spritegroup::Services,
+    oper: u8,
+    src1: u32,
+    src2: u32,
+) -> Option<u32> {
+    Some(match oper {
+        0x00 => src1,
+
+        0x01 => src1.wrapping_add(src2),
+
+        0x02 => src1.wrapping_sub(src2),
+
+        0x03 => src1.wrapping_mul(src2),
+
+        0x04 => (src1 as i32).wrapping_mul(src2 as i32) as u32,
+
+        0x05 => {
+            if (src2 as i32) < 0 {
+                src1.wrapping_shr((src2 as i32).wrapping_neg() as u32)
+            } else {
+                // Same behaviour as in EvalAdjustT, mask 'value' to 5 bits, which should
+                // behave the same on all architectures.
+                src1.wrapping_shl(src2 & 0x1F)
+            }
+        }
+
+        0x06 => {
+            if (src2 as i32) < 0 {
+                (src1 as i32).wrapping_shr((src2 as i32).wrapping_neg() as u32) as u32
+            } else {
+                // Same behaviour as in EvalAdjustT, mask 'value' to 5 bits, which should
+                // behave the same on all architectures.
+                (src1 as i32).wrapping_shl(src2 & 0x1F) as u32
+            }
+        }
+
+        // Bitwise AND
+        0x07 => src1 & src2,
+
+        // Bitwise OR
+        0x08 => src1 | src2,
+
+        // Unsigned division
+        0x09 => {
+            if src2 == 0 {
+                src1
+            } else {
+                src1 / src2
+            }
+        }
+
+        // Signed division
+        0x0A => {
+            if src2 == 0 {
+                src1
+            } else {
+                crate::newgrf_spritegroup::int_divide(sprite_groups, src1 as i32, src2 as i32)
+                    as u32
+            }
+        }
+
+        // Unsigned modulo
+        0x0B => {
+            if src2 == 0 {
+                src1
+            } else {
+                src1 % src2
+            }
+        }
+
+        // Signed modulo
+        0x0C => {
+            if src2 == 0 {
+                src1
+            } else {
+                crate::newgrf_spritegroup::int_remainder(sprite_groups, src1 as i32, src2 as i32)
+                    as u32
+            }
+        }
+
+        _ => return None,
+    })
+}
+
 /// `ParamSet`: Action 0x0D, set parameter.
 #[allow(
     unsafe_code,
@@ -1883,11 +1978,7 @@ fn perform_grm(
     clippy::too_many_lines,
     reason = "one original body, ParamSet (newgrf/newgrf_actd.cpp)"
 )]
-#[allow(
-    clippy::manual_checked_ops,
-    reason = "ParamSet's divisions and modulos (newgrf/newgrf_actd.cpp) test src2 before they divide"
-)]
-fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
+pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal> {
     // <0D> <target> <operation> <source1> <source2> [<data>]
     //
     // B target        parameter number where result is stored
@@ -2130,85 +2221,9 @@ fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSig
         };
     }
 
-    let res = match oper {
-        0x00 => src1,
-
-        0x01 => src1.wrapping_add(src2),
-
-        0x02 => src1.wrapping_sub(src2),
-
-        0x03 => src1.wrapping_mul(src2),
-
-        0x04 => (src1 as i32).wrapping_mul(src2 as i32) as u32,
-
-        0x05 => {
-            if (src2 as i32) < 0 {
-                src1.wrapping_shr((src2 as i32).wrapping_neg() as u32)
-            } else {
-                // Same behaviour as in EvalAdjustT, mask 'value' to 5 bits, which should
-                // behave the same on all architectures.
-                src1.wrapping_shl(src2 & 0x1F)
-            }
-        }
-
-        0x06 => {
-            if (src2 as i32) < 0 {
-                (src1 as i32).wrapping_shr((src2 as i32).wrapping_neg() as u32) as u32
-            } else {
-                // Same behaviour as in EvalAdjustT, mask 'value' to 5 bits, which should
-                // behave the same on all architectures.
-                (src1 as i32).wrapping_shl(src2 & 0x1F) as u32
-            }
-        }
-
-        // Bitwise AND
-        0x07 => src1 & src2,
-
-        // Bitwise OR
-        0x08 => src1 | src2,
-
-        // Unsigned division
-        0x09 => {
-            if src2 == 0 {
-                src1
-            } else {
-                src1 / src2
-            }
-        }
-
-        // Signed division
-        0x0A => {
-            if src2 == 0 {
-                src1
-            } else {
-                // INT32_MIN / -1 traps in the original (#1040).
-                (src1 as i32).wrapping_div(src2 as i32) as u32
-            }
-        }
-
-        // Unsigned modulo
-        0x0B => {
-            if src2 == 0 {
-                src1
-            } else {
-                src1 % src2
-            }
-        }
-
-        // Signed modulo
-        0x0C => {
-            if src2 == 0 {
-                src1
-            } else {
-                // INT32_MIN % -1 traps in the original (#1040).
-                (src1 as i32).wrapping_rem(src2 as i32) as u32
-            }
-        }
-
-        _ => {
-            grf_msg!(0, "ParamSet: Unknown operation {}, skipping", oper);
-            return Ok(());
-        }
+    let Some(res) = param_set_operation(|| s.shared().sprite_groups(), oper, src1, src2) else {
+        grf_msg!(0, "ParamSet: Unknown operation {}, skipping", oper);
+        return Ok(());
     };
 
     match target {
@@ -3336,3 +3351,58 @@ pub(crate) const TEST_TABLE: Services = Services {
     reset_water_features: crate::test_tables::unreachable0,
     sort_industries: crate::test_tables::unreachable0,
 };
+
+#[cfg(test)]
+mod param_set_tests {
+    use super::param_set_operation;
+
+    thread_local! {
+        /// The native divisions `ParamSet` asked for: the slot, the dividend and the divisor.
+        static DIVISIONS: std::cell::RefCell<Vec<(&'static str, i32, i32)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+    /// What the recording slots return in place of the native trap.
+    const QUOTIENT: i32 = 0x5EED;
+    const REMAINDER: i32 = 0x5EE0;
+    extern "C" fn divide(a: i32, b: i32) -> i32 {
+        DIVISIONS.with_borrow_mut(|calls| calls.push(("divide", a, b)));
+        QUOTIENT
+    }
+    extern "C" fn remainder(a: i32, b: i32) -> i32 {
+        DIVISIONS.with_borrow_mut(|calls| calls.push(("remainder", a, b)));
+        REMAINDER
+    }
+    const TABLE: crate::newgrf_spritegroup::Services =
+        crate::newgrf_spritegroup::TEST_TABLE.with_divisions(divide, remainder);
+    fn run(oper: u8, src1: u32, src2: u32) -> (Option<u32>, Vec<(&'static str, i32, i32)>) {
+        DIVISIONS.with_borrow_mut(Vec::clear);
+        let res = param_set_operation(|| &TABLE, oper, src1, src2);
+        (res, DIVISIONS.with_borrow_mut(std::mem::take))
+    }
+
+    /// `ParamSet`'s signed division (0x0A) and modulo (0x0C) of `INT32_MIN` by `-1` overflow;
+    /// the native division performs them and its result is stored. A zero divisor stores
+    /// `src1` and divides nothing, and `INT32_MIN` by `1` divides in Rust.
+    #[test]
+    fn signed_division_of_int32_min_by_minus_one_divides_natively() {
+        let min = i32::MIN.cast_unsigned();
+        assert_eq!(
+            run(0x0A, min, u32::MAX),
+            (
+                Some(QUOTIENT.cast_unsigned()),
+                vec![("divide", i32::MIN, -1)]
+            )
+        );
+        assert_eq!(
+            run(0x0C, min, u32::MAX),
+            (
+                Some(REMAINDER.cast_unsigned()),
+                vec![("remainder", i32::MIN, -1)]
+            )
+        );
+        assert_eq!(run(0x0A, min, 0), (Some(min), vec![]));
+        assert_eq!(run(0x0C, min, 0), (Some(min), vec![]));
+        assert_eq!(run(0x0A, min, 1), (Some(min), vec![]));
+        assert_eq!(run(0x0C, min, 1), (Some(0), vec![]));
+    }
+}

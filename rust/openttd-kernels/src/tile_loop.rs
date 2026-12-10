@@ -98,9 +98,10 @@ pub struct Services {
 // call to `run`; its silent reader serves every arm.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-unsafe fn dispatch<const AMBIENT: bool>(
+pub(crate) unsafe fn dispatch<const AMBIENT: bool>(
     tile: TileIndex,
     settings: trees::LoopSettings,
+    tick_counter: u64,
     s: &Services,
     ground: &ground::TileLoop<'_>,
 ) {
@@ -126,6 +127,7 @@ unsafe fn dispatch<const AMBIENT: bool>(
                 types,
                 tile,
                 &settings,
+                tick_counter,
             );
         },
         TileType::MP_STATION => unsafe {
@@ -183,16 +185,13 @@ pub(crate) unsafe fn run(settings: trees::LoopSettings, services: *const Service
     // SAFETY: The caller's live immutable table.
     let shared = unsafe { &*(*services).shared };
     let log_y = shared.map_log_y();
-    let settings = trees::LoopSettings {
-        tick_counter: (shared.tick_counter)(),
-        ..settings
-    };
+    let tick_counter = (shared.tick_counter)();
     // SAFETY: Same contract; the gate was read once for the batch.
     unsafe {
         if settings.ambient_callback {
-            run_batch::<true>(log_y, settings, services);
+            run_batch::<true>(log_y, settings, tick_counter, services);
         } else {
-            run_batch::<false>(log_y, settings, services);
+            run_batch::<false>(log_y, settings, tick_counter, services);
         }
     }
 }
@@ -205,6 +204,7 @@ pub(crate) unsafe fn run(settings: trees::LoopSettings, services: *const Service
 unsafe fn run_batch<const AMBIENT: bool>(
     log_y: c_uint,
     settings: trees::LoopSettings,
+    tick_counter: u64,
     services: *const Services,
 ) {
     // SAFETY: The caller supplies a live immutable table; no state borrow spans
@@ -245,17 +245,14 @@ unsafe fn run_batch<const AMBIENT: bool>(
 
     // Manually update tile 0 every TILE_UPDATE_FREQUENCY ticks - the LFSR never iterates
     // over it itself.
-    if settings
-        .tick_counter
-        .is_multiple_of(u64::from(TILE_UPDATE_FREQUENCY))
-    {
-        unsafe { dispatch::<AMBIENT>(TileIndex(0), settings, s, &ground) };
+    if tick_counter.is_multiple_of(u64::from(TILE_UPDATE_FREQUENCY)) {
+        unsafe { dispatch::<AMBIENT>(TileIndex(0), settings, tick_counter, s, &ground) };
         count -= 1;
     }
 
     while count != 0 {
         count -= 1;
-        unsafe { dispatch::<AMBIENT>(tile, settings, s, &ground) };
+        unsafe { dispatch::<AMBIENT>(tile, settings, tick_counter, s, &ground) };
 
         // Get the next tile in sequence using a Galois LFSR.
         tile = TileIndex(
@@ -472,8 +469,6 @@ mod comparison_tests {
             objects: &raw const objects,
         };
         let settings = trees::LoopSettings {
-            // `run` reads the counter through the shared table.
-            tick_counter: 0,
             size_x: 1 << log_x,
             climate: crate::landscape_type::LandscapeType::Temperate,
             extra: trees::ExtraTreePlacement::ETP_NO_SPREAD,
@@ -769,5 +764,69 @@ mod comparison_tests {
         batch(6, 6, 1, 4100);
         assert_eq!(FAILED_AT.with(|failed| failed.borrow().clone()), [0, 1]);
         TILES.set(ptr::null_mut());
+    }
+
+    /// `dispatch` passes the batch's `TimerGameTick::counter` to `TileLoop_Trees`: over the
+    /// tree tests' tile 2, whose tree is at growth stage 7, a counter of 2304 makes the tile's
+    /// cycle 31 and the growth advances; a counter of 0 makes it 22 and nothing is written.
+    #[test]
+    fn dispatch_passes_the_tick_counter_to_the_tree_loop() {
+        use crate::tree_map::{TreeGround, TreeGrowthStage, TreeType};
+        use crate::trees::tests as t;
+        for (tick, grows) in [(2304, true), (0, false)] {
+            let _map = t::install(6, TileType::MP_CLEAR, true);
+            t::tree(
+                TileIndex(2),
+                TreeType(0),
+                1,
+                TreeGrowthStage(7),
+                TreeGround::TREE_GROUND_GRASS,
+            );
+            let shared = t::shared();
+            let services = Services {
+                shared,
+                trees: t::services(),
+                industry: IndustryServices {
+                    production: ptr::null(),
+                    construction: ptr::null(),
+                    lifecycle: ptr::null(),
+                    tiles: ptr::null(),
+                    generation: ptr::null(),
+                },
+                ground: GroundServices {
+                    clear: ptr::null(),
+                    rail: ptr::null(),
+                    road: ptr::null(),
+                    road_command: ptr::null(),
+                    tunnel: ptr::null(),
+                    water: ptr::null(),
+                    climate: crate::landscape_type::LandscapeType(0),
+                    editor: false,
+                    rebuild: false,
+                },
+                town: ptr::null(),
+                station: ptr::null(),
+                objects: ptr::null(),
+            };
+            let settings = t::loop_settings(
+                crate::landscape_type::LandscapeType::Temperate,
+                trees::ExtraTreePlacement::ETP_NO_SPREAD,
+            );
+            let world = crate::map_func::World::new(shared);
+            let ground = ground::TileLoop::new(&world, 64, &services.ground, settings);
+            t::events();
+            // SAFETY: The tree tests' tables and map live for the call.
+            unsafe { dispatch::<false>(TileIndex(2), settings, tick, &services, &ground) };
+            if grows {
+                assert_eq!(
+                    t::events(),
+                    [t::Event::Write("add_growth", 2), t::Event::Dirty(2)]
+                );
+                assert_eq!(t::growth(TileIndex(2)), TreeGrowthStage::Growing1);
+            } else {
+                assert_eq!(t::events(), []);
+                assert_eq!(t::growth(TileIndex(2)), TreeGrowthStage(7));
+            }
+        }
     }
 }

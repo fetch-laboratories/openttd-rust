@@ -22,6 +22,7 @@
 
 use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, get_clear_density, get_clear_ground, is_clear_ground};
+use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
@@ -32,6 +33,7 @@ use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
+use crate::services_assert::not_reached;
 use crate::settings_type::TreePlacer;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
@@ -89,8 +91,6 @@ pub extern "C" fn openttd_rust_tree_counter() -> *mut u8 {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct LoopSettings {
-    /// `TimerGameTick::counter`, which `tile_loop::run` reads inside its timing scope.
-    pub tick_counter: u64,
     pub size_x: u32,
     pub climate: LandscapeType,
     pub extra: ExtraTreePlacement,
@@ -230,20 +230,9 @@ impl Trees<'_> {
     }
 }
 
-/// `_settings_game.game_creation.landscape`.
-fn landscape(s: &Services) -> LandscapeType {
-    // SAFETY: The module's settings contract.
-    LandscapeType(unsafe { s.settings().climate.read() })
-}
-
 /// `_game_mode == GM_EDITOR`.
 fn editor() -> bool {
     crate::session::game_mode() == GameMode::GM_EDITOR
-}
-
-/// `NOT_REACHED()`, through the native fatal error.
-fn not_reached() -> ! {
-    crate::services_assert::not_reached()
 }
 
 /// Tests if a tile can be converted to `MP_TREES`.
@@ -332,7 +321,7 @@ fn get_random_tree_type(w: &World, tile: TileIndex, seed: u32) -> TreeType {
                 .wrapping_add(u32::from(base.0)) as u8,
         )
     };
-    match landscape(w.shared) {
+    match w.shared.settings().landscape() {
         LandscapeType::Temperate => tree(TREE_COUNT_TEMPERATE, TreeType::TREE_TEMPERATE),
         LandscapeType::Arctic => tree(TREE_COUNT_SUB_ARCTIC, TreeType::TREE_SUB_ARCTIC),
         LandscapeType::Tropic => match w.asserted(|m| crate::tile_map::get_tropic_zone(m, tile)) {
@@ -655,7 +644,7 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
                 // The higher we get, the more trees we plant
                 let mut j = get_tile_z(&w, tile) * 2;
                 // Above snowline more trees!
-                if landscape(s) == LandscapeType::Arctic
+                if s.settings().landscape() == LandscapeType::Arctic
                     && ht > i32::from(crate::snow_line::get_snow_line(s))
                 {
                     j *= 3;
@@ -681,7 +670,7 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
     }
 
     // place extra trees at rainforest area
-    if landscape(s) == LandscapeType::Tropic {
+    if s.settings().landscape() == LandscapeType::Tropic {
         let w = World::new(s);
         i = w
             .dimensions
@@ -805,14 +794,14 @@ pub(crate) fn generate_trees(c: &Trees) -> bool {
 
     let mut i: u32 = match tree_placer() {
         TreePlacer::TP_ORIGINAL => {
-            if landscape(s) == LandscapeType::Arctic {
+            if s.settings().landscape() == LandscapeType::Arctic {
                 15
             } else {
                 6
             }
         }
         TreePlacer::TP_IMPROVED => {
-            if landscape(s) == LandscapeType::Arctic {
+            if s.settings().landscape() == LandscapeType::Arctic {
                 4
             } else {
                 2
@@ -824,11 +813,11 @@ pub(crate) fn generate_trees(c: &Trees) -> bool {
     let w = World::new(s);
     let scale_by_size = |n: u32| w.dimensions.scale_by_size(w.size_y(), n);
     let mut total = scale_by_size(u32::from(DEFAULT_TREE_STEPS));
-    if landscape(s) == LandscapeType::Tropic {
+    if s.settings().landscape() == LandscapeType::Tropic {
         total = total.wrapping_add(scale_by_size(u32::from(DEFAULT_RAINFOREST_TREE_STEPS)));
     }
     total = total.wrapping_mul(i);
-    let num_groups = if landscape(s) == LandscapeType::Toyland {
+    let num_groups = if s.settings().landscape() == LandscapeType::Toyland {
         0
     } else {
         scale_by_size(gb(s.random(), 0, 5) + 25)
@@ -867,11 +856,11 @@ fn cmd_plant_tree(
     let w = World::new(s);
 
     if args.start_tile >= w.types.count() {
-        out.error(StringID::INVALID_STRING_ID);
+        cmd_error(out);
         return;
     }
     // Check the tree type within the current climate
-    let climate = usize::from(landscape(s).0);
+    let climate = usize::from(s.settings().landscape().0);
     if TreeType(args.tree_to_plant) != TreeType::TREE_INVALID
         && !is_inside_bs(
             usize::from(args.tree_to_plant),
@@ -879,7 +868,7 @@ fn cmd_plant_tree(
             usize::from(TREE_COUNT_BY_LANDSCAPE[climate]),
         )
     {
-        out.error(StringID::INVALID_STRING_ID);
+        cmd_error(out);
         return;
     }
 
@@ -967,7 +956,7 @@ fn cmd_plant_tree(
                     let mut treetype = TreeType(args.tree_to_plant);
                     let zone = || w.asserted(|m| crate::tile_map::get_tropic_zone(m, current_tile));
                     // Be a bit picky about which trees go where.
-                    if landscape(s) == LandscapeType::Tropic
+                    if s.settings().landscape() == LandscapeType::Tropic
                         && treetype != TreeType::TREE_INVALID
                         && (
                             // No cacti outside the desert
@@ -1136,7 +1125,7 @@ pub(crate) fn clear_tile_trees(c: &Trees, tile: TileIndex, flags: DoCommandFlags
 }
 
 /// `TileLoopTreesDesert`.
-fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: &LoopSettings) {
+fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: LoopSettings) {
     match w.asserted(|m| crate::tile_map::get_tropic_zone(m, tile)) {
         TropicZone::TROPICZONE_DESERT => {
             if w.asserted(|m| get_tree_ground(m, tile)) != TreeGround::TREE_GROUND_SNOW_DESERT {
@@ -1165,7 +1154,7 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: &Loop
 
 /// `TileLoopTreesAlps`.
 #[allow(clippy::cast_sign_loss, reason = "std::min<uint> of a nonnegative int")]
-fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: &LoopSettings) {
+fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSettings) {
     let k = get_tile_z(w, tile) - i32::from(crate::snow_line::get_snow_line(c.s)) + 1;
 
     if k < 0 {
@@ -1212,7 +1201,7 @@ fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: &LoopSe
 
 /// Check if trees on this tile are allowed to spread.
 /// If they are allowed to spread, they are also allowed to die.
-fn trees_on_tile_can_spread(w: &World, tile: TileIndex, settings: &LoopSettings) -> bool {
+fn trees_on_tile_can_spread(w: &World, tile: TileIndex, settings: LoopSettings) -> bool {
     // Desert and rainforest trees need special handling.
     if settings.climate == LandscapeType::Tropic {
         return match w.asserted(|m| crate::tile_map::get_tropic_zone(m, tile)) {
@@ -1229,7 +1218,8 @@ fn trees_on_tile_can_spread(w: &World, tile: TileIndex, settings: &LoopSettings)
     settings.extra == ExtraTreePlacement::ETP_SPREAD_ALL
 }
 
-/// `TileLoop_Trees`. `types` is the tile-loop batch's map descriptor.
+/// `TileLoop_Trees`. `types` is the tile-loop batch's map descriptor; `tick_counter` is the
+/// `TimerGameTick::counter` that `tile_loop::run` read for the batch.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "the uint32_t cycle of a uint64_t sum"
@@ -1239,6 +1229,7 @@ pub(crate) fn tile_loop_trees(
     types: &TileTypeAccess,
     tile: TileIndex,
     settings: &LoopSettings,
+    tick_counter: u64,
 ) {
     /// How many tile updates happen for one tree update
     const TREE_UPDATE_FREQUENCY: u32 = 16;
@@ -1264,8 +1255,8 @@ pub(crate) fn tile_loop_trees(
         );
     } else {
         match settings.climate {
-            LandscapeType::Tropic => tile_loop_trees_desert(c, &w, tile, settings),
-            LandscapeType::Arctic => tile_loop_trees_alps(c, &w, tile, settings),
+            LandscapeType::Tropic => tile_loop_trees_desert(c, &w, tile, *settings),
+            LandscapeType::Arctic => tile_loop_trees_alps(c, &w, tile, *settings),
             _ => {}
         }
     }
@@ -1277,7 +1268,7 @@ pub(crate) fn tile_loop_trees(
     // 11 and 9 are just some co-prime numbers for better spread.
     let cycle = (11 * w.dimensions.tile_x(tile))
         .wrapping_add(9 * w.dimensions.tile_y(tile))
-        .wrapping_add((settings.tick_counter >> 8) as u32);
+        .wrapping_add((tick_counter >> 8) as u32);
 
     // Handle growth of grass (under trees/on MP_TREES tiles) at every 8th processings, like
     // it's done for grass on MP_CLEAR tiles.
@@ -1317,7 +1308,7 @@ pub(crate) fn tile_loop_trees(
                     // add a tree
                     1 => {
                         if w.asserted(|m| get_tree_count(m, tile)) < 4
-                            && trees_on_tile_can_spread(&w, tile, settings)
+                            && trees_on_tile_can_spread(&w, tile, *settings)
                         {
                             c.add_tree_count(tile, 1);
                             c.set_tree_growth(tile, TreeGrowthStage::Growing1);
@@ -1330,7 +1321,7 @@ pub(crate) fn tile_loop_trees(
                     _ => return,
                 };
                 // add a neighbouring tree
-                if spread && trees_on_tile_can_spread(&w, tile, settings) {
+                if spread && trees_on_tile_can_spread(&w, tile, *settings) {
                     let treetype = w.asserted(|m| get_tree_type(m, tile));
 
                     let direction = crate::direction_type::Direction(
@@ -1361,7 +1352,7 @@ pub(crate) fn tile_loop_trees(
 
         // final stage of tree destruction
         TreeGrowthStage::Dead => {
-            if !trees_on_tile_can_spread(&w, tile, settings) {
+            if !trees_on_tile_can_spread(&w, tile, *settings) {
                 // if trees can't spread just plant a new one to prevent deforestation
                 c.set_tree_growth(tile, TreeGrowthStage::Growing1);
             } else if w.asserted(|m| get_tree_count(m, tile)) > 1 {
@@ -1482,7 +1473,7 @@ pub(crate) fn on_tick_trees(c: &Trees) {
     }
 
     // place a tree at a random rainforest spot
-    if landscape(s) == LandscapeType::Tropic {
+    if s.settings().landscape() == LandscapeType::Tropic {
         let mut c_ = w.dimensions.scale_by_size(w.size_y(), 1);
         while c_ > 0 {
             plant_random_tree(c, &w, true);
@@ -1614,7 +1605,6 @@ crate::abi::layouts! {
         town,
     };
     "OpenTTDTreeLoopSettings" ["probe"] => LoopSettings {
-        tick_counter,
         size_x,
         climate,
         extra,
@@ -1624,7 +1614,7 @@ crate::abi::layouts! {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
     use crate::table::strings::STR_ERROR_CLEARING_LIMIT_REACHED;
@@ -1632,7 +1622,7 @@ mod tests {
     use std::ffi::c_void;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum Event {
+    pub(crate) enum Event {
         Draw,
         Progress,
         Total(u32),
@@ -1672,17 +1662,17 @@ mod tests {
     fn log(event: Event) {
         LOG.with_borrow_mut(|l| l.push(event));
     }
-    fn events() -> Vec<Event> {
+    pub(crate) fn events() -> Vec<Event> {
         LOG.with_borrow_mut(std::mem::take)
     }
 
     /// A 64x64 (or larger) map of real tile bytes. The tree and clear writer mocks store
     /// the fields `tree_map.h` and `clear_map.h` store.
-    struct TestMap {
+    pub(crate) struct TestMap {
         _base: Vec<BaseTileLayout>,
         _extended: Vec<ExtendedTileLayout>,
     }
-    fn install(log_x: u32, kind: TileType, assertions: bool) -> TestMap {
+    pub(crate) fn install(log_x: u32, kind: TileType, assertions: bool) -> TestMap {
         let count = 1_usize << (2 * log_x);
         let mut base: Vec<_> = (0..count)
             .map(|_| BaseTileLayout {
@@ -1740,7 +1730,7 @@ mod tests {
             b.m3 = 0;
         });
     }
-    fn tree(
+    pub(crate) fn tree(
         tile: TileIndex,
         r#type: TreeType,
         count: u8,
@@ -1759,7 +1749,7 @@ mod tests {
             u8::try_from((b.m2 >> 6) & 7).unwrap()
         }))
     }
-    fn growth(TileIndex(tile): TileIndex) -> TreeGrowthStage {
+    pub(crate) fn growth(TileIndex(tile): TileIndex) -> TreeGrowthStage {
         TreeGrowthStage(byte(TileIndex(tile), |b| b.m5 & 7))
     }
 
@@ -1872,7 +1862,7 @@ mod tests {
             ..crate::settings_type::SettingAddresses::NULL
         }))
     }
-    fn shared() -> &'static Services {
+    pub(crate) fn shared() -> &'static Services {
         let fixture = crate::services::fixture(std::ptr::null_mut(), random);
         Box::leak(Box::new(Services {
             settings: settings(),
@@ -1978,7 +1968,7 @@ mod tests {
         PROGRESS.set(PROGRESS.get() + 1);
         PROGRESS.get() == ABORT_AT.get()
     }
-    fn services() -> &'static TreeServices {
+    pub(crate) fn services() -> &'static TreeServices {
         Box::leak(Box::new(TreeServices {
             add_count,
             add_growth,
@@ -2000,7 +1990,7 @@ mod tests {
             })),
         }))
     }
-    fn trees() -> Trees<'static> {
+    pub(crate) fn trees() -> Trees<'static> {
         Trees {
             t: services(),
             s: shared(),
@@ -2070,9 +2060,8 @@ mod tests {
         finances.clear_limit = clear_limit;
         finances
     }
-    fn loop_settings(climate: LandscapeType, extra: ExtraTreePlacement) -> LoopSettings {
+    pub(crate) fn loop_settings(climate: LandscapeType, extra: ExtraTreePlacement) -> LoopSettings {
         LoopSettings {
-            tick_counter: 0,
             size_x: 64,
             climate,
             extra,
@@ -2215,7 +2204,7 @@ mod tests {
         );
         let c = trees();
         let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL);
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(0), &s);
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(0), &s, 0);
         assert_eq!(events(), []);
     }
 
@@ -2230,11 +2219,9 @@ mod tests {
             TreeGround::TREE_GROUND_GRASS,
         );
         let c = trees();
-        let s = LoopSettings {
-            tick_counter: 2304, // Tile 2: cycle 31.
-            ..loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_NO_SPREAD)
-        };
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(2), &s);
+        let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_NO_SPREAD);
+        // Tile 2: cycle 31.
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(2), &s, 2304);
         assert_eq!(events(), [Event::Write("add_growth", 2), Event::Dirty(2)]);
         assert_eq!(growth(TileIndex(2)), TreeGrowthStage::Growing1);
     }
@@ -2256,7 +2243,7 @@ mod tests {
         let c = trees();
         let s = loop_settings(LandscapeType::Arctic, ExtraTreePlacement::ETP_SPREAD_ALL);
         // Height 8 above snow line 4 is full density: the snow sound is the only effect.
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s);
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s, 0);
         assert_eq!(
             events(),
             [
@@ -2266,7 +2253,7 @@ mod tests {
         );
         // Below the snow line, snow turns back into grass.
         SNOW_LINE.set(10);
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s);
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s, 0);
         assert_eq!(events(), [Event::Write("ground", 65), Event::Dirty(65)]);
         assert_eq!(tree_ground(TileIndex(65)), TreeGround::TREE_GROUND_GRASS);
         SNOW_LINE.set(4);
@@ -2811,12 +2798,9 @@ mod tests {
                 ..*shared
             })),
         };
-        let s = LoopSettings {
-            // (11 * 1 + 9 * 0 + 4) % 16 is 15: this cycle updates the tree.
-            tick_counter: 4 << 8,
-            ..loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL)
-        };
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(1), &s);
+        let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL);
+        // (11 * 1 + 9 * 0 + 4) % 16 is 15: this cycle updates the tree.
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(1), &s, 4 << 8);
         unreachable!("tile 4294967233 is off the map");
     }
 }

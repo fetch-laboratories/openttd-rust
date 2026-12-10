@@ -64,8 +64,6 @@ pub struct Input {
     pub occupied: i32,
     pub bay: i32,
     pub curve: i32,
-    pub order_destination: u16,
-    pub order_type: u8,
     pub bus: u8,
     pub articulated: u8,
     pub trackdir: u8,
@@ -691,9 +689,9 @@ impl<'a> CYapfRoad<'a> {
 
     /// `SetDestination`.
     fn set_destination(&mut self) {
-        let order_type = OrderType(self.settings.order_type);
-        if order_type == OrderType::OT_GOTO_STATION {
-            self.dest_station = StationID(self.settings.order_destination);
+        let order = self.vehicle.current_order();
+        if order.is_type(OrderType::OT_GOTO_STATION) {
+            self.dest_station = order.destination().to_station_id();
             self.station_type = if self.settings.bus != 0 {
                 StationType::Bus
             } else {
@@ -709,8 +707,8 @@ impl<'a> CYapfRoad<'a> {
             );
             self.non_artic = self.settings.articulated == 0;
             self.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
-        } else if order_type == OrderType::OT_GOTO_WAYPOINT {
-            self.dest_station = StationID(self.settings.order_destination);
+        } else if order.is_type(OrderType::OT_GOTO_WAYPOINT) {
+            self.dest_station = order.destination().to_station_id();
             self.station_type = StationType::RoadWaypoint;
             self.dest_tile = calc_closest_station_tile(
                 self.s,
@@ -830,7 +828,10 @@ impl<'a> CYapfRoad<'a> {
          * tile might not be a station, but a junction, in which case
          * this method forces the vehicle to jump in circles. */
         if tile.0 == self.settings.dest_tile
-            && OrderType(self.settings.order_type) != OrderType::OT_GOTO_STATION
+            && !self
+                .vehicle
+                .current_order()
+                .is_type(OrderType::OT_GOTO_STATION)
         {
             /* choose diagonal trackdir reachable from enterdir */
             return diag_dir_to_diag_trackdir(enterdir, |ok| self.check(ok));
@@ -1001,7 +1002,6 @@ fn road_input(s: &Services, v: VehicleRef, trackdir: Trackdir) -> Input {
             settings.road_curve_penalty.read(),
         )
     };
-    let order = v.current_order();
     Input {
         tile,
         dest_tile,
@@ -1012,8 +1012,6 @@ fn road_input(s: &Services, v: VehicleRef, trackdir: Trackdir) -> Input {
         occupied: occupied.cast_signed(),
         bay: bay.cast_signed(),
         curve: curve.cast_signed(),
-        order_destination: order.destination().0,
-        order_type: order.kind().0,
         bus: u8::from(crate::road_stop::is_bus(s, v)),
         articulated: u8::from(v.has_articulated_part()),
         trackdir: trackdir.0,
@@ -1039,6 +1037,22 @@ pub(crate) unsafe fn yapf_road_vehicle_choose_track(
     let input = road_input(s, v, Trackdir::INVALID_TRACKDIR);
     // SAFETY: As this function's contract.
     let mut pf = unsafe { CYapfRoad::reused(s, v, input, false) };
+    // SAFETY: As this function's contract.
+    unsafe { choose_track(&mut pf, state, tile, enterdir, trackdirs, path_found) }
+}
+
+/// The body of `YapfRoadVehicleChooseTrack` over a search built for the vehicle.
+///
+/// # Safety
+/// As [`yapf_road_vehicle_choose_track`].
+unsafe fn choose_track(
+    pf: &mut CYapfRoad<'_>,
+    state: *mut State,
+    tile: TileIndex,
+    enterdir: DiagDirection,
+    trackdirs: TrackdirBits,
+    path_found: &mut bool,
+) -> Trackdir {
     // SAFETY: As this function's contract.
     let td_ret = unsafe { pf.choose_road_track(tile, enterdir, path_found, state) };
 
@@ -1117,18 +1131,15 @@ pub unsafe extern "C" fn openttd_rust_road_yapf_choose(
     // SAFETY: As this function's contract.
     let mut pf = unsafe { CYapfRoad::reused(s, v, input, false) };
     // SAFETY: As this function's contract.
-    let td_ret = unsafe {
-        pf.choose_road_track(
+    let direction = unsafe {
+        choose_track(
+            &mut pf,
+            state,
             TileIndex(tile),
             DiagDirection(entry),
+            TrackdirBits(dirs),
             &mut path_found,
-            state,
         )
-    };
-    let direction = if td_ret == Trackdir::INVALID_TRACKDIR {
-        Trackdir(find_first_bit(u64::from(dirs)))
-    } else {
-        td_ret
     };
     pf.result(direction, path_found)
 }
@@ -1165,8 +1176,6 @@ crate::abi::layouts! {
         occupied,
         bay,
         curve,
-        order_destination,
-        order_type,
         bus,
         articulated,
         trackdir,
@@ -1286,19 +1295,42 @@ mod tests {
             occupied: 0,
             bay: 0,
             curve: 0,
-            order_destination: 0,
-            order_type: 0,
             bus: 0,
             articulated: 0,
             trackdir: 0,
         }
     }
-    /// A search for a road vehicle record that lives for the test process.
+    /// A search for a road vehicle record that lives for the test process, with no order.
     fn search(s: &Services, input: Input) -> CYapfRoad<'_> {
+        search_to(s, input, OrderType::OT_NOTHING, 0)
+    }
+    /// A search for a road vehicle record that lives for the test process, whose current
+    /// order's stored type byte is `order_type` and its destination `dest`.
+    #[allow(
+        unsafe_code,
+        reason = "attaches the leaked order state to the live record"
+    )]
+    fn search_to(s: &Services, input: Input, order_type: OrderType, dest: u16) -> CYapfRoad<'_> {
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_ROAD,
         );
+        let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
+            current_order: std::mem::MaybeUninit::new(crate::orders::Order {
+                r#type: order_type.0,
+                flags: 0,
+                dest,
+                refit_cargo: 0,
+                wait_time: 0,
+                travel_time: 0,
+                max_speed: 0,
+            }),
+            orders: ptr::null_mut(),
+            next_shared: ptr::null_mut(),
+            previous_shared: ptr::null_mut(),
+        }));
+        // SAFETY: The record is live and owned by the search.
+        unsafe { (*record).orders = orders };
         CYapfRoad::new(
             s,
             VehicleRef(NonNull::new(record).unwrap()),
@@ -1404,20 +1436,6 @@ mod tests {
             road_stops,
             ..shared()
         };
-        let mut orders = crate::orders::VehicleOrders {
-            current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                r#type: OrderType::OT_GOTO_WAYPOINT.0 | 0x40,
-                flags: 0,
-                dest: 4321,
-                refit_cargo: 0,
-                wait_time: 0,
-                travel_time: 0,
-                max_speed: 0,
-            }),
-            orders: ptr::null_mut(),
-            next_shared: ptr::null_mut(),
-            previous_shared: ptr::null_mut(),
-        };
         let front = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_ROAD,
@@ -1430,7 +1448,6 @@ mod tests {
         unsafe {
             (*front).tile = TileIndex(1111);
             (*front).dest_tile = TileIndex(2222);
-            (*front).orders = &raw mut orders;
             (*part).subtype =
                 1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.0;
         }
@@ -1460,11 +1477,6 @@ mod tests {
                 ],
                 [101, 102, 103, 104, 105, 106, 107],
                 "settings in RoadInput's order"
-            );
-            assert_eq!(
-                (input.order_destination, input.order_type),
-                (4321, OrderType::OT_GOTO_WAYPOINT.0),
-                "the current order's destination and type"
             );
             assert_eq!(
                 (input.bus, input.articulated, input.trackdir),
@@ -1534,13 +1546,7 @@ mod tests {
             },
             6,
         );
-        let mut pf = search(
-            &s,
-            Input {
-                order_type: OrderType::OT_GOTO_STATION.0,
-                ..input()
-            },
-        );
+        let mut pf = search_to(&s, input(), OrderType::OT_GOTO_STATION, 0);
         let mut state = crate::road::State::default();
         // A destination origin node on tile 2, where the vehicle's next tile is
         // tile 3: unreachable from SetOrigin, which places every origin on it.
@@ -1562,6 +1568,40 @@ mod tests {
         assert_eq!(td, Trackdir::TRACKDIR_X_NE);
         assert_eq!(FAILED_ASSERTIONS.get(), 1);
         assert!(state.path.is_empty());
+        // Leave the thread's fixture map empty, as `shared` installs it.
+        shared();
+    }
+
+    thread_local! {
+        static ASKED_STATION: Cell<Option<u16>> = const { Cell::new(None) };
+    }
+    extern "C" fn asked_station(id: u16) -> *mut crate::station::BaseStation {
+        ASKED_STATION.set(Some(id));
+        NonNull::dangling().as_ptr()
+    }
+
+    /// `SetDestination` reads the live order: a waypoint order, whose stored type byte carries
+    /// a flag above the type bits, selects the waypoint of its destination as a road-waypoint
+    /// destination, at the tile `CalcClosestStationTile` gives for an absent area (the sign).
+    #[test]
+    fn a_waypoint_order_selects_its_waypoint_as_the_destination() {
+        let s = Services {
+            base_station: asked_station,
+            ..shared()
+        };
+        ASKED_STATION.set(None);
+        let waypoint = OrderType(OrderType::OT_GOTO_WAYPOINT.0 | 0x40);
+        let mut pf = search_to(&s, input(), waypoint, 4321);
+        pf.set_destination();
+        assert_eq!(ASKED_STATION.get(), Some(4321));
+        assert_eq!(pf.dest_station, crate::station_type::StationID(4321));
+        assert_eq!(
+            pf.station_type,
+            crate::station_type::StationType::RoadWaypoint
+        );
+        assert_eq!(pf.dest_tile, TileIndex(7));
+        assert_eq!(pf.dest_trackdirs, TrackdirBits::INVALID_TRACKDIR_BIT);
+        assert_eq!(FAILED_ASSERTIONS.get(), 0);
         // Leave the thread's fixture map empty, as `shared` installs it.
         shared();
     }

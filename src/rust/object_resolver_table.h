@@ -10,7 +10,6 @@
 #define RUST_OBJECT_RESOLVER_TABLE_H
 #include "object_resolver_ffi.h"
 struct OpenTTDObjectResolverServices {
-	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
 	ScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	ScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
 };
