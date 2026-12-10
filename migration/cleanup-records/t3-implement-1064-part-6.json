@@ -268,5 +268,29 @@
   "reason": "#1064 part 6: The typed reader of the loader's text table, beside its readers of the other process-lifetime tables.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires when the loader table is a Rust record (#669's \"GRF configuration/common publication/actions\" line)."
+ },
+ {
+  "kind": "growth",
+  "counter": "callback_slots",
+  "added": {
+   "rust/expanded.rs | newgrf_act3::loading::BindingServices.badge_bind": 1,
+   "rust/expanded.rs | newgrf_act3::loading::BindingServices.canal_bind": 1,
+   "rust/expanded.rs | newgrf_act3::loading::BindingServices.cargo_bind": 1,
+   "rust/expanded.rs | newgrf_act3::loading::BindingServices.object_spec": 1,
+   "rust/expanded.rs | newgrf_act3::loading::BindingServices.rail_bind": 1,
+   "rust/expanded.rs | newgrf_act3::loading::BindingServices.road_bind": 1,
+   "rust/expanded.rs | newgrf_text::Services.get_language_map": 1,
+   "rust/expanded.rs | newgrf_text::Services.get_mapping": 1,
+   "rust/expanded.rs | newgrf_text::Services.get_reverse_mapping": 1,
+   "rust/expanded.rs | newgrf_text::Services.ttdp_string_id_to_ottd_string_id_mapping": 1,
+   "rust/expanded.rs | services::Services.badge_set_name": 1,
+   "rust/expanded.rs | services::Services.get_badge": 1,
+   "rust/expanded.rs | services::Services.grf_file_badge_map_find": 1,
+   "rust/expanded.rs | services::Services.grf_file_grf_features_set": 1
+  },
+  "reason": "#1064 part 6 decision 6: `BindingServices.badge_name` was a composite written for one call site (`badge_map.find`, `GetBadge` and the address of `Badge::name`); it splits into the shared `GRFFile` accessor `badge_map_find`, `GetBadge` and the badge's `name` writer, and `mark_feature` becomes the shared `grf_features_set` beside the file's other writers. `CommonServices.grf_string` (a Rust-to-C++-to-Rust bounce) goes, net one slot. The other added keys are moves and renames: `BindingServices` moves to `newgrf_act3/loading.rs`, and the text table's leaves take their C++ members' names (decision 5). Fork C++ does not grow.",
+  "existing_alternatives": "Keeping `badge_name` leaves a one-call carrier in a finished file; writing `FeatureNewName`'s badge arm through a single `badge_set_name(id)` accessor resolves the badge per field and gives part 7's `badge_bind` nothing to share.",
+  "retiring_owner": "#669",
+  "retirement_condition": "The badge accessors retire when `GRFFile::badge_map` and the badge records move to Rust (#669's \"GRF configuration/common publication/actions\" line)."
  }
 ]
