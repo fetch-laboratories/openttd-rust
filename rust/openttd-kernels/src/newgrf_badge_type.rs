@@ -12,7 +12,10 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BadgeFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "Preserves BadgeFlag enumerator spelling from newgrf_badge_type.h"
+)]
 impl BadgeFlag {
     /// Copy badge to related things.
     pub const Copy: Self = Self(0);
@@ -38,9 +41,18 @@ impl BadgeFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: BadgeFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
+    }
+    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
+    #[must_use]
+    pub const fn test(self, element: BadgeFlag) -> bool {
+        crate::base_bitset_type::test(self.0 as u64, element.0)
+    }
+    /// Native bit-set union.
+    #[must_use]
+    pub const fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 }
 
@@ -53,18 +65,5 @@ pub struct BadgeID(pub u32);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BadgeClassID(pub u32);
-
-impl BadgeFlags {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: BadgeFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
 
 crate::base_bitset_type::impl_bitset_ops!(BadgeFlags);

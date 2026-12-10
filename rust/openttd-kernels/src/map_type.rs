@@ -5,8 +5,8 @@
 pub const MIN_MAP_SIZE_BITS: u32 = 6;
 /// `MAX_MAP_SIZE_BITS`: maximal size of map is equal to 2 ^ `MAX_MAP_SIZE_BITS`.
 pub const MAX_MAP_SIZE_BITS: u32 = 12;
-/// `MAX_MAP_SIZE`.
-pub const MAX_MAP_SIZE: u32 = 1 << 12;
+/// `MAX_MAP_SIZE`: maximal map size = 4096.
+pub const MAX_MAP_SIZE: u32 = 1 << MAX_MAP_SIZE_BITS;
 
 /// Native `LevelMode`: argument for `CmdLevelLand` describing what to do,
 /// retaining every underlying `u8` value.
@@ -22,14 +22,17 @@ impl LevelMode {
     pub const LM_RAISE: Self = Self(2);
 }
 
-/// `TileIndexDiffC` coordinate pair.
 /// `TileIndexDiff`: an offset between two tile indices.
 pub type TileIndexDiff = i32;
 
+/// `TileIndexDiffC`: a pair-construct of a `TileIndexDiff`, the difference between two tiles
+/// as a pair of x and y value.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TileIndexDiffC {
+    /// The x value of the coordinate
     pub x: i16,
+    /// The y value of the coordinate
     pub y: i16,
 }
 crate::abi::layouts! {

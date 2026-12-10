@@ -432,7 +432,7 @@ fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
     let stub = with(|c| {
         c.infos.iter().copied().find(|&ici| {
             let (old, new) = (info(ici), info(ci));
-            old.content_type() == new.content_type()
+            old.r#type() == new.r#type()
                 && old.unique_id == new.unique_id
                 && new.md5sum == old.md5sum
         })
@@ -570,7 +570,7 @@ fn request_content_list_vector(s: &Services, cv: *mut ContentVector, send_md5sum
         let found = with(|c| {
             c.infos.iter().any(|&ci2| {
                 let ci2 = info(ci2);
-                ci.content_type() == ci2.content_type()
+                ci.r#type() == ci2.r#type()
                     && ci.unique_id == ci2.unique_id
                     && (!send_md5sum || ci.md5sum == ci2.md5sum)
             })

@@ -8,7 +8,10 @@
 //! Shared inline geometry helpers declared in `core/geometry_type.hpp`.
 
 /// `Rect::Contains`, with the original unsigned comparison of coordinate deltas.
-#[allow(clippy::cast_sign_loss)]
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "Rect::Contains compares (uint)(x - left) <= (uint)(right - left) (core/geometry_type.hpp)"
+)]
 pub fn rect_contains(left: i32, top: i32, right: i32, bottom: i32, x: i32, y: i32) -> bool {
     x.wrapping_sub(left) as u32 <= right.wrapping_sub(left) as u32
         && y.wrapping_sub(top) as u32 <= bottom.wrapping_sub(top) as u32

@@ -125,7 +125,7 @@ impl NewsFlags {
         let mut bits = 0;
         let mut i = 0;
         while i < flags.len() {
-            bits |= 1 << flags[i].0;
+            bits = crate::base_bitset_type::set_u8(bits, flags[i].0);
             i += 1;
         }
         Self(bits)

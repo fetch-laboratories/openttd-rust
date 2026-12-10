@@ -143,8 +143,13 @@ static SERVICES: OnceLock<&'static Services> = OnceLock::new();
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_event_bind(services: *const Services) {
-    // SAFETY: This function's contract; the table binds once.
-    let _ = SERVICES.set(unsafe { &*services });
+    // SAFETY: This function's contract.
+    bind(unsafe { &*services });
+}
+
+/// Bind `services` for the process; the first binding stays.
+pub(crate) fn bind(services: &'static Services) {
+    let _ = SERVICES.set(services);
 }
 
 /// The bound table, or the aborting services before the native table binds.

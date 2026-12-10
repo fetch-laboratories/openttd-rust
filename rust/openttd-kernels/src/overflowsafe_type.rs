@@ -6,8 +6,12 @@
  */
 
 //! Operations from `core/overflowsafe_type.hpp` needed by simulation owners.
-#![allow(clippy::cast_possible_wrap)]
+
 /// `OverflowSafeInt32::operator+=`: conversion to its signed backend precedes addition.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "OverflowSafeInt32::operator+= converts its addend to the int32_t backend (core/overflowsafe_type.hpp)"
+)]
 pub fn add_u32(value: &mut i32, amount: u32) {
     *value = value.saturating_add(amount as i32);
 }

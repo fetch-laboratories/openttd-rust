@@ -1,11 +1,19 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Native abstract file kinds.
+//! File types and subdirectories from `fileio_type.h`.
+
+/// Native `AbstractFileType : uint8_t`: the different abstract types of files that the system
+/// knows about. Every underlying byte remains valid.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AbstractFileType(pub u8);
-pub(crate) const FT_SAVEGAME: AbstractFileType = AbstractFileType(1);
-pub(crate) const FT_SCENARIO: AbstractFileType = AbstractFileType(2);
-pub(crate) const FT_HEIGHTMAP: AbstractFileType = AbstractFileType(3);
+impl AbstractFileType {
+    /// old or new savegame
+    pub(crate) const FT_SAVEGAME: Self = Self(1);
+    /// old or new scenario
+    pub(crate) const FT_SCENARIO: Self = Self(2);
+    /// heightmap file
+    pub(crate) const FT_HEIGHTMAP: Self = Self(3);
+}
 
 /// Native `DetailedFileType : uint8_t`: kinds of files in each `AbstractFileType`.
 /// Every underlying byte remains valid.

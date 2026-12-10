@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Generator
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -446,6 +447,77 @@ class SimulateListTests(unittest.TestCase):
             ):
                 migration.arguments(argv)
             self.assertIn("unrecognized arguments", errors.getvalue())
+
+
+class BuildSlotOrderTests(unittest.TestCase):
+    """A build takes its build slot before the build locks, and `simulate`'s
+    games run after the slot is released (#1178)."""
+
+    def test_a_childs_environment_names_the_slot_only_while_it_is_held(
+        self,
+    ) -> None:
+        variable = migration.SLOT_VARIABLE
+        env = {"PATH": "/bin", variable: "an earlier slot"}
+        with mock.patch.dict(os.environ, {variable: "held"}):
+            self.assertEqual(migration.slot_environment(env)[variable], "held")
+        with mock.patch.dict(os.environ):
+            os.environ.pop(variable, None)
+            self.assertEqual(migration.slot_environment(env), {"PATH": "/bin"})
+
+    def test_the_slot_comes_before_the_build_locks_and_not_over_the_games(
+        self,
+    ) -> None:
+        events: list[str] = []
+
+        def recorded(name: str, stop: bool = False) -> mock.Mock:
+            @contextlib.contextmanager
+            def lock(*_: object, **__: object) -> Generator[None, None, None]:
+                events.append(f"enter {name}")
+                if stop:
+                    raise RuntimeError("stopped after the build lock")
+                yield
+                events.append(f"leave {name}")
+
+            return mock.Mock(side_effect=lock)
+
+        args = SimpleNamespace(
+            action="build", sanitize=False, tsan=False, jobs=1, instructions=False
+        )
+        execution = cast(
+            migration.Execution,
+            SimpleNamespace(
+                args=args,
+                builds={"reference": Path("/reference"), "candidate": Path("/c")},
+                report={},
+                cache_executable=None,
+                instruction_mode=False,
+                select_role=mock.Mock(),
+                run=mock.Mock(side_effect=lambda name, _: events.append(name)),
+                simulate_args=[],
+            ),
+        )
+        with (
+            mock.patch.object(migration, "build_slot", recorded("slot")),
+            mock.patch.object(migration, "reference_lock", recorded("lock", True)),
+        ):
+            with self.assertRaises(RuntimeError):
+                migration.build_games(execution)
+        self.assertEqual(events, ["enter slot", "enter lock"])
+        events.clear()
+        with (
+            mock.patch.object(migration, "build_slot", recorded("slot")),
+            # With no builds, the body's one call marks where it runs.
+            mock.patch.object(execution, "builds", {}),
+            mock.patch.object(
+                migration,
+                "compiler_cache_options",
+                mock.Mock(side_effect=lambda _: events.append("build") or []),
+            ),
+            mock.patch.object(migration, "profiling_options", return_value=[]),
+            mock.patch.object(migration, "simulate_command", return_value=["sim"]),
+        ):
+            migration.command_simulate(execution)
+        self.assertEqual(events, ["enter slot", "build", "leave slot", "simulate"])
 
 
 class SimulateSelectionTests(unittest.TestCase):

@@ -1,13 +1,19 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Types and constants from `goal_type.h`.
-#![allow(missing_docs)]
+
+/// ID of a goal
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GoalID(pub u16);
 impl GoalID {
+    /// Native `PoolID::Begin()`.
+    pub const BEGIN: Self = Self(0);
+    /// Native `PoolID::End()`.
+    pub const END: Self = Self(64000);
     /// Native `INVALID`.
     pub const INVALID: Self = Self(u16::MAX);
 }
+/// Opaque native `Goal`; valid only while its native pool shell lives.
 #[repr(C)]
 pub struct Goal {
     _private: [u8; 0],
@@ -53,10 +59,3 @@ impl GoalType {
 
 /// Contains either tile, industry ID, town ID, company ID, or story page ID
 pub type GoalTypeID = u32;
-
-impl GoalID {
-    /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
-    /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
-}

@@ -50,6 +50,10 @@ impl ObjectFlag {
     pub const ScaleByWater: Self = Self(13);
 }
 
+/// The value of a `NewGRF`'s size property when the object is 1x1 tiles: low nibble for X,
+/// high nibble for Y.
+pub const OBJECT_SIZE_1X1: u8 = 0x11;
+
 /// Native `ObjectFlags`, an `EnumBitSet<ObjectFlag, uint16_t>` retaining every
 /// underlying `u16` value.
 #[repr(transparent)]
