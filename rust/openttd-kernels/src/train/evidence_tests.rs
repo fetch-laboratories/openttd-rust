@@ -1,17 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Variable-length curve limits and reversal swaps the stock-engine scenarios cannot reach
-//! (#736, #946).
+//! Variable-length curve limits and reversal swaps the stock-engine scenarios cannot reach.
 //!
-//! Moved from `tools/migration/train-edge-comparison.cpp`, which ran the pinned original's
-//! `Train::GetCurveSpeedLimit` and `ReverseTrainSwapVeh` and these production entries over
-//! the same random consists and compared them. The original's results are frozen in
-//! `edge-oracle.txt` (`python3 tools/oracle-capture.py train_edge`), whose header gives the
-//! line format. This test regenerates the probe's 20,000 trials from its generator, builds
-//! the 16 vehicle records the probe linked, and calls:
+//! `edge-oracle.txt` holds the pinned original's `Train::GetCurveSpeedLimit` and
+//! `ReverseTrainSwapVeh` over the random consists of the probe
+//! `tools/migration/train-edge-comparison.cpp`, which `python3 tools/oracle-capture.py
+//! train_edge` builds at its pinned commit and runs; its header gives the line format. This test regenerates the
+//! probe's 20,000 trials from its generator, builds the 16 vehicle records the probe links,
+//! and calls:
 //!
 //! - `get_curve_speed_limit`, the crate function `settings_table.rs` calls, for the curve
-//!   limit. The probe called the export it replaced, which had no other caller.
-//! - The export `openttd_rust_train_reverse_swap`, as the probe did, for the reversal.
+//!   limit.
+//! - The export `openttd_rust_train_reverse_swap`, which the native caller links, for the
+//!   reversal.
 //!
 //! The live services are the probe's and no more: the curve advantage, the viewport, the
 //! virtual tile, the vehicle records' tile links and map width, the acceleration model, a 256
@@ -36,7 +36,7 @@ use crate::track_type::TrackBits;
 use crate::train_state::{State, openttd_rust_train_state_destroy, openttd_rust_train_state_new};
 use crate::vehicle::occupancy::openttd_rust_occupancy_update;
 use crate::vehicle::{OpenTTDVehicle, VehicleRef, VehicleServices};
-use crate::vehicle_base::{openttd_rust_vehicle_record_delete, openttd_rust_vehicle_record_new};
+use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
 use crate::vehicle_type::VehicleType;
 use std::fmt::Write as _;
 use std::ptr::{self, null_mut};
@@ -45,7 +45,7 @@ const ORACLE: &str = include_str!("edge-oracle.txt");
 const TRIALS: usize = 20_000;
 const VEHICLES: usize = 16;
 /// `MP_RAILWAY` in the tile type bits.
-const RAILWAY: u8 = 1 << 4;
+const RAILWAY: u8 = crate::tile_type::TileType::MP_RAILWAY.0 << 4;
 const MAP_LOG_X: u32 = 8;
 const MAP_SIZE: usize = 1 << (2 * MAP_LOG_X);
 
@@ -217,7 +217,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let records = std::array::from_fn(|_| {
-            openttd_rust_vehicle_record_new(null_mut(), VehicleType::VEH_TRAIN)
+            VehicleRecord::new(null_mut(), VehicleType::VEH_TRAIN)
         });
         let grounds = std::array::from_fn(|_| Box::into_raw(Box::new(GroundState::default())));
         let states = std::array::from_fn(|_| openttd_rust_train_state_new());
@@ -316,7 +316,8 @@ impl Fixture {
                 v.z_pos = z_pos as i32;
                 v.direction = crate::direction_type::Direction(direction as u8);
                 v.vehstatus = crate::vehicle_base::VehStates(status as u8);
-                v.subtype = ((i % 2) << 2) as u8;
+                // Every second vehicle is a wagon.
+                v.subtype = ((i % 2) << GroundVehicleSubtypeFlags::GVSF_WAGON.0) as u8;
                 let ground = &mut *self.grounds[i];
                 ground.cache.cached_veh_length = t.lengths[i] as u8;
                 ground.flags = flags as u16;
@@ -365,7 +366,7 @@ impl Drop for Fixture {
         // vehicles left the tile index after the last trial.
         unsafe {
             for i in 0..VEHICLES {
-                openttd_rust_vehicle_record_delete(self.records[i]);
+                VehicleRecord::delete(self.records[i]);
                 drop(Box::from_raw(self.grounds[i]));
                 openttd_rust_train_state_destroy(self.states[i]);
             }
