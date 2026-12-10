@@ -12,9 +12,9 @@ struct OpenTTDCargoStorageServices;
 struct OpenTTDEngineCapabilitiesServices;
 struct OpenTTDSharedServices;
 struct OpenTTDVehicleServices;
-/* Each member reader is the one binding of a member of the vehicle shell. The aircraft, cargo
- * storage and sprite-group tables are filled at first use, since static initialisation order
- * does not give their addresses at this table's. */
+/* Each member reader is the one binding of a member of the vehicle shell. The aircraft and cargo
+ * storage tables are filled at first use, since static initialisation order does not give their
+ * addresses at this table's. */
 struct OpenTTDVehicleResolverServices {
 	int32_t (*age)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(age);
 	const OpenTTDAircraftLeaves *(*aircraft)() noexcept OPENTTD_SERVICE_DEFAULT(aircraft);

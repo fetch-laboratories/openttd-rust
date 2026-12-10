@@ -1184,10 +1184,7 @@ mod settlement_tests {
         _: VehicleRef,
         event: crate::newgrf_sound::VehicleSoundEvent,
     ) -> bool {
-        assert_eq!(
-            event.0,
-            crate::newgrf_sound::VehicleSoundEvent::VSE_LOAD_UNLOAD.0
-        );
+        assert!(event == crate::newgrf_sound::VehicleSoundEvent::VSE_LOAD_UNLOAD);
         log(6, 0, 0);
         CUSTOM_SOUND.get()
     }

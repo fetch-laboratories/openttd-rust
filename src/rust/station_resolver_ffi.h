@@ -9,7 +9,7 @@
 #include "../direction_type.h"
 #include "../tile_type.h"
 struct CargoGRFFileProps; struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct SpriteGroup; struct Town;
-struct OpenTTDResolverObject; struct OpenTTDSpriteGroupServices;
+struct OpenTTDResolverObject;
 /* The scope record, defined once in Rust (`newgrf_station.rs`); the C++ StationScopeResolver
  * embeds it. Calls hold the game-state mutex. */
 #include "abi-record-station_resolver.h"

@@ -511,14 +511,16 @@ impl crate::map_func::World<'_> {
         self.assert_with(|| self.has_station_rail(t));
         has_bit(Self::byte(self.types.m6(t)), 2)
     }
-    /// `SetRailStationReservation`: set the reservation state of the rail station.
+    /// `SetRailStationReservation`: set the reservation state of the rail station. Requires
+    /// `HasStationRail(t)`.
     pub(crate) fn set_rail_station_reservation(&self, t: TileIndex, b: bool) {
         self.assert_with(|| self.has_station_rail(t));
         let mut m6 = Self::byte(self.types.m6(t));
         crate::bitmath_func::assign_bit8(&mut m6, 2, b);
         let _ = self.types.set_m6(t, m6);
     }
-    /// `GetStationReservationTrackBits`: get the reserved track bits for a waypoint.
+    /// `GetStationReservationTrackBits`: get the reserved track bits for a waypoint. Requires
+    /// `HasStationRail(t)`.
     pub(crate) fn get_station_reservation_track_bits(&self, t: TileIndex) -> TrackBits {
         if self.has_station_reservation(t) {
             self.get_rail_station_track_bits(t)
