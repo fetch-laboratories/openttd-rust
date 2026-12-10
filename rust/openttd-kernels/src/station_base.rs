@@ -210,5 +210,18 @@ pub(crate) fn tile_belongs_to_airport(
     index: StationID,
     tile: TileIndex,
 ) -> bool {
-    world.is_airport_tile(tile) && world.get_station_index(tile) == index
+    airport_tile_of(world, index, tile).is_some()
+}
+/// `Station::TileBelongsToAirport`, with the tile's airport-tile proof for the
+/// reads that follow it: `IsAirportTile(tile) && GetStationIndex(tile) == index`,
+/// the index read through the proof.
+#[inline]
+pub(crate) fn airport_tile_of<'w>(
+    world: &'w crate::map_func::World<'w>,
+    index: StationID,
+    tile: TileIndex,
+) -> Option<crate::station_map::AirportTile<'w>> {
+    world
+        .airport_tile(tile)
+        .filter(|airport_tile| airport_tile.station_index() == index)
 }

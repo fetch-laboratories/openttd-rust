@@ -451,12 +451,39 @@ pub(crate) fn airport_tile_spec_get_by_tile(
     reason = "returning the uint16_t override_id as StationGfx keeps the original's implicit conversion"
 )]
 pub(crate) fn get_translated_airport_tile_id(gfx: StationGfx, s: &Services) -> StationGfx {
+    translate_airport_tile_id(gfx, s).0
+}
+/// `GetTranslatedAirportTileID`'s body: the translated gfx, with the spec its
+/// `AirportTileSpec::Get(gfx)` found.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "returning the uint16_t override_id as StationGfx keeps the original's implicit conversion"
+)]
+#[inline]
+fn translate_airport_tile_id(
+    gfx: StationGfx,
+    s: &Services,
+) -> (StationGfx, *const AirportTileSpec) {
     let it = airport_tile_spec_get(gfx, s);
     let override_id = (s.shared().specs().airport_tile().substitute().override_id)(it);
     if override_id == INVALID_AIRPORTTILE {
-        gfx
+        (gfx, it)
     } else {
-        StationGfx(override_id as u8)
+        (StationGfx(override_id as u8), it)
+    }
+}
+/// `AirportTileSpec::Get(GetTranslatedAirportTileID(gfx))`, the spec
+/// `AirportTileSpec::GetByTile` returns for an airport tile's untranslated gfx.
+/// `Get` is address arithmetic on a static table, so where the translated gfx is
+/// `gfx` the second lookup returns the spec the translation's lookup found, with
+/// no write, call or draw between them, and shares it.
+#[inline]
+fn airport_tile_spec_get_translated(gfx: StationGfx, s: &Services) -> *const AirportTileSpec {
+    let (translated, spec) = translate_airport_tile_id(gfx, s);
+    if translated == gfx {
+        spec
+    } else {
+        airport_tile_spec_get(translated, s)
     }
 }
 /// `GetTranslatedAirportTileID`, for the C++ facade.
@@ -903,11 +930,12 @@ fn get_airport_tile_id_at_offset(
     cur_grfid: u32,
 ) -> u32 {
     let shared = s.shared();
-    if !crate::station_base::tile_belongs_to_airport(world, s.index(st), tile) {
+    // The proof's window holds only the index comparison and the gfx load.
+    let Some(airport_tile) = crate::station_base::airport_tile_of(world, s.index(st), tile) else {
         return 0xFFFF;
-    }
+    };
 
-    let gfx = crate::station_map::get_airport_gfx(tile, shared, s);
+    let gfx = get_translated_airport_tile_id(airport_tile.station_gfx(), s);
     let ats = airport_tile_spec_get(gfx, s);
     let specs = shared.specs().airport_tile();
 
@@ -1454,11 +1482,13 @@ pub(crate) fn trigger_airport_animation(
     // SAFETY: As above; the loop's range is read where the original's range-for reads it.
     let area = unsafe { airport.read() };
     for tile in area.tiles(shared.map()) {
-        if !crate::station_base::tile_belongs_to_airport(&world, index, tile) {
+        // `TileBelongsToAirport`, then `GetByTile`'s `GetAirportGfx` through the tile's
+        // proof: the window holds only the index comparison and the gfx load.
+        let Some(airport_tile) = crate::station_base::airport_tile_of(&world, index, tile) else {
             continue;
-        }
+        };
 
-        let ats = airport_tile_spec_get_by_tile(tile, s);
+        let ats = airport_tile_spec_get_translated(airport_tile.station_gfx(), s);
         if !(shared.specs().airport_tile().has_grf_file)(ats) {
             continue;
         }
