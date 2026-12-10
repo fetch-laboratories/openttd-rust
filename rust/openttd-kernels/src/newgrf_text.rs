@@ -423,10 +423,10 @@ const fn string_control_code(byte80: u32) -> crate::control_codes::StringControl
     crate::control_codes::StringControlCode(byte80 as u16)
 }
 
-/// The `StringIndexInTab` the C++ facade passes as its `size_t` base.
+/// The `StringIndexInTab` whose `uint32_t` base the C++ facade widens to the export's `size_t`.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "GetGRFStringPtr's StringIndexInTab, which the facade passes as size_t"
+    reason = "GetGRFStringPtr's StringIndexInTab, whose uint32_t base the facade widens to size_t"
 )]
 const fn string_index_in_tab(stringid: usize) -> StringIndexInTab {
     StringIndexInTab(stringid as u32)
