@@ -218,15 +218,6 @@ pub(crate) unsafe fn cmd_build_aircraft(
     v.set_last_station_visited(StationID::INVALID);
     v.set_last_loading_station(c.vehicles.visits(), StationID::INVALID);
     v.set_engine_type(crate::engine_capabilities::index(r.capabilities, engine));
-    v.set_reliability(c.vehicles, engine.reliability());
-    v.set_reliability_spd_dec(
-        unsafe { &*c.vehicles.maintenance },
-        engine.reliability_spd_dec(),
-    );
-    (c.vehicles.set_max_age)(
-        v,
-        crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
-    );
     let subtype = if avi.subtype() & AircraftSubTypeBits::AIR_CTOL.0 != 0 {
         AIR_AIRCRAFT
     } else {
@@ -239,10 +230,18 @@ pub(crate) unsafe fn cmd_build_aircraft(
         crate::engine_capabilities::index(r.capabilities, engine).0,
         subtype,
     );
-    unsafe { c.vehicles.set_next_shell(v_shell.cast(), u_shell.cast()) };
-    let hv = crate::aircraft::Vehicle::of(v, v.index(c.vehicles.newgrf()));
     (c.vehicles.update_delta)(v);
     (c.vehicles.update_delta)(u);
+    v.set_reliability(c.vehicles, engine.reliability());
+    v.set_reliability_spd_dec(
+        unsafe { &*c.vehicles.maintenance },
+        engine.reliability_spd_dec(),
+    );
+    (c.vehicles.set_max_age)(
+        v,
+        crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
+    );
+    let hv = crate::aircraft::Vehicle::of(v, v.index(c.vehicles.newgrf()));
     let pos =
         crate::airport::get_vehicle_pos_on_build(TileIndex(tile), crate::newgrf_airport::runtime());
     let target = crate::map_func::World::new(b.shared)
@@ -255,6 +254,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         (*hv.state).previous_pos = pos;
         (*hv.state).targetairport = target;
     }
+    unsafe { c.vehicles.set_next_shell(v_shell.cast(), u_shell.cast()) };
     (k.service_dates)(
         v_shell,
         b.interval_default(company, VehicleType::VEH_AIRCRAFT) as u16,

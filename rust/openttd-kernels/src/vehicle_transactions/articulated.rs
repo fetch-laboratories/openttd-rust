@@ -65,7 +65,6 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         // Sets the previous part's cached first engine: needs to be set before first callback.
         let gcache = (s.prepare_previous)(v.shell().cast());
         let e_artic = crate::engine_capabilities::get(r.capabilities, engine_type);
-        let can_carry = crate::engine_capabilities::can_carry_cargo(e_artic);
         match kind {
             VehicleType::VEH_TRAIN => {
                 let front = crate::train::Handle::from_vehicle(first);
@@ -74,11 +73,12 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                 unsafe { c.vehicles.set_next_shell(v.shell(), shell.cast()) };
                 v = unsafe { vehicle_ref(shell, c.vehicles) };
                 v.set_subtype(0);
-                let t = crate::train::Handle::from_vehicle(v);
+                // `Train *t = new Train()`: the new part is a train, so no cast is made.
+                let t = crate::train::Handle::from_record(v.0.as_ptr());
                 t.set_track(front.track());
                 t.set_railtypes(front.railtypes());
                 (c.vehicles.write_spritenum)(v, e_artic.rail_veh_info().image_index());
-                if can_carry {
+                if crate::engine_capabilities::can_carry_cargo(e_artic) {
                     v.set_cargo_type(c.vehicles, e_artic.get_default_cargo_type());
                     // Callback 36 is called when the consist is finished
                     v.set_cargo_cap(u16::from(e_artic.rail_veh_info().capacity()));
@@ -91,6 +91,10 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                 (s.mark_train)(v.shell().cast());
             }
             VehicleType::VEH_ROAD => {
+                // `RoadVehicle::From(first)`'s type assertion.
+                crate::services_assert::assert_with(|| {
+                    first.vehicle_type() == VehicleType::VEH_ROAD
+                });
                 let shell = (s.new_road)();
                 // SAFETY: New and previous shells are live through assembly.
                 unsafe { c.vehicles.set_next_shell(v.shell(), shell.cast()) };
@@ -101,7 +105,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                 unsafe { crate::road::set_state(v.road(), crate::roadveh::RVSB_IN_DEPOT) };
                 (s.copy_roadtype)(v.shell().cast(), first.shell().cast());
                 (c.vehicles.write_spritenum)(v, e_artic.road_veh_info().image_index());
-                if can_carry {
+                if crate::engine_capabilities::can_carry_cargo(e_artic) {
                     v.set_cargo_type(c.vehicles, e_artic.get_default_cargo_type());
                     crate::services_assert::assert_with(|| {
                         is_valid_cargo_type(v.cargo_type(c.vehicles.newgrf()))
