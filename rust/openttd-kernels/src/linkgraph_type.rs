@@ -35,7 +35,7 @@ impl EdgeUpdateModes {
     /// `EnumBitSet::Test`: whether the set holds the update mode `element`.
     #[must_use]
     pub const fn test(self, element: EdgeUpdateMode) -> bool {
-        self.0 & Self::from_element(element).0 != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Set union, `{a, b}`.
     #[must_use]

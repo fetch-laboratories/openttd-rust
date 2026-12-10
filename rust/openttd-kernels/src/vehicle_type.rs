@@ -132,7 +132,7 @@ impl VehicleRandomTriggers {
     /// Native `EnumBitSet::Set`: set the named element.
     #[must_use]
     pub const fn set(self, element: VehicleRandomTrigger) -> Self {
-        Self(self.0 | Self::from_element(element).0)
+        Self(crate::base_bitset_type::set_u8(self.0, element.0))
     }
     /// Native `EnumBitSet::Reset` of a set: reset every element of `other`.
     #[must_use]

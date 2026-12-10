@@ -324,7 +324,7 @@ impl StationRandomTriggers {
     }
     /// Native `BaseBitSet::Set(element)`.
     pub const fn set(&mut self, element: StationRandomTrigger) {
-        self.0 |= Self::from_element(element).0;
+        self.0 = crate::base_bitset_type::set_u8(self.0, element.0);
     }
     /// Native `BaseBitSet::Reset(other)`: clear every element of `other`.
     pub const fn reset(&mut self, other: Self) {
